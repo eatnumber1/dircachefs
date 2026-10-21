@@ -4815,3 +4815,25 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
 - 2026-10-20, clerk batch 58: 25.65 amended (russ, "Agreed"): the clang-tidy
   plugin also checks that every named constant has a comment above it, read
   from the AST's comment attachment.
+- 2026-10-21, clerk batch 59: the dashboard's weekly-quota zero dips were
+  caused by a new per-model "Current week (Fable)" section of the `/usage`
+  panel, which `parse_claude_usage` took for the all-models figure. Fixed by
+  parsing only the all-models heading, plus a no-regression-within-a-reset-
+  window invariant that also cleaned three history rows (2026-10-20 02:14Z,
+  05:13Z, 16:43Z). Step 25.49 style review (dcfs-style-reviewer, round 1)
+  findings are in `review-findings.tsv`, outcome fixed at merge (commits
+  `f6c28acc` and `38e46b9a`).
+- 2026-10-21, clerk batch 59: 25.80 added to M0 before 25.41, after the
+  Fri 2026-10-23 reset (russ, 2026-10-20: "dcfs/backing.cc uses ints for
+  FDs. Use FileDescriptor. We need to mechanically prevent this."). 25.38
+  items 2 and 7 are pulled forward for `dcfs/backing.cc`.
+- 2026-10-21, clerk batch 59: deterministic FUSE generations queued as
+  14.11, a low-priority exploration backlog after M3 (russ, 2026-10-20:
+  "queue it up late in the project. It is not important, but I would like to
+  explore it at some point.").
+- 2026-10-21, clerk batch 59: 25.81 added to M0 after the Fri 2026-10-23
+  reset (russ, 2026-10-21: "The rule should be that foo_test lives next to
+  foo."; approved "Yes please"). Cause: `tools/waitexit.c` and
+  `test/qemu/waitexit_test.cc` both arrived in 88b30933 (25.33b, 2026-10-17);
+  no rule said where a test lives. Rule `rule-test-beside-code` and its check
+  are in 25.81 and are not yet written.

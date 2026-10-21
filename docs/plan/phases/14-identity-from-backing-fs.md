@@ -470,3 +470,26 @@ changes the server lost, so delete the cache database), and nothing about
 hard or soft mounts; the Requirements list says what a backing without a
 UUID needs (only NFS is accepted); design.md's section loses its "until
 then" sentence and its "not sound on NFS yet" paragraph once item 4 lands.
+
+## 14.11 Deterministic FUSE generations (russ, 2026-10-20; backlog)
+
+Backlog after M3, low priority (russ, 2026-10-20: "queue it up late in the
+project. It is not important, but I would like to explore it at some point.").
+Not in any milestone. Owner
+dcfs-protocol. The rationale is `docs/design.md` "Why random rather than a
+counter" (around line 405).
+
+Explore deterministic FUSE generations that cannot collide, replacing a random
+generation per row.
+
+- A durable run epoch is incremented in its own `synchronous=FULL`
+  transaction and fsynced before the first lookup is answered. Every row made
+  in that run carries it as, or within, its 32-bit generation.
+- A rolled-back id can only be reissued in a later run, so an old (id, gen)
+  handle is guaranteed ESTALE.
+- A wiped database is covered by a random starting epoch at database creation,
+  so there is one 2^-32 chance per rebuild instead of 2^-32 per reissued id.
+- Benefits: deterministic in normal operation, and tests need no fixed seeds.
+
+Order (TDD): model first in `formal/ident.tla`, then the code, then
+`docs/design.md`.

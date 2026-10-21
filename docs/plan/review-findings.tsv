@@ -527,3 +527,8 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-20	25.68a	1	dcfs-style-reviewer/sonnet/high	nit	naming	docs/style.md 5	tools/repo_shape.py:1065	loop variable `problem` shadows module function `problem`	no	fixed/merged 1764c63f
 2026-10-20	25.68a	1	dcfs-style-reviewer/sonnet/high	nit	comment-accuracy	docs/style.md 1.9	tools/repo_shape.py:900	long_line_rule docstring restates the name	no	fixed/merged 1764c63f
 2026-10-20	25.68a	1	dcfs-style-reviewer/sonnet/high	none	style-other	docs/style.md 3	tools/repo_shape.py:909-910	question: 80-column anchor for Bazel/.sh files; rule-bazel-style does not state 80 columns	no	decided: option A, in 25.68b
+2026-10-20	25.49	1	dcfs-style-reviewer/sonnet/high	should	commit-hygiene	-	f6c28acc/38e46b9a	commits with no bodies	no	fixed at merge
+2026-10-20	25.49	1	dcfs-style-reviewer/sonnet/high	should	correctness	-	tools/agents/dashboard_lanes.py:608-619	a missing, bad or naive "when" raises; the TypeError is uncaught	no	fixed at merge
+2026-10-20	25.49	1	dcfs-style-reviewer/sonnet/high	should	test-gap	-	tools/agents/dashboard_lanes_test.py	QuotaCommandTest: reset boundary not pinned	no	fixed at merge
+2026-10-20	25.49	1	dcfs-style-reviewer/sonnet/high	nit	test-shape	-	tools/agents/dashboard_lanes_test.py	test_lower_reading_in_same_window_is_refused: vacuous assertNotIn	no	fixed at merge
+2026-10-20	25.49	1	dcfs-style-reviewer/sonnet/high	nit	comments	-	tools/agents/dashboard_lanes.py:581-600	comment block flagged by the style review	no	fixed at merge

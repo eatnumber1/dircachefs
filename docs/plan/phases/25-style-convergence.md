@@ -1680,6 +1680,9 @@ table says the same for `(const T *p, size_t n)`, with that reason.
 
 Dependencies: after 25.37 and the dependency-injection step, to be written.
 
+Clerk batch 59 (2026-10-21): 25.80 pulls items 2 and 7 forward for
+`dcfs/backing.cc`.
+
 Russ's decisions:
 
 1. Flag bitmasks are typed: `OpenFlags`, `AtFlags`, `RenameFlags` and
@@ -3511,3 +3514,75 @@ for analysis, with results confirmed on the real kernel through kernel_facts
 (25.75).
 
 Owner: dcfs-investigator. Dependencies: 25.75 to 25.78 (queue order).
+
+## 25.80 Typed FDs in `dcfs/backing.cc` (russ, 2026-10-20; queued, M0)
+
+russ, 2026-10-20: "dcfs/backing.cc uses ints for FDs. Use FileDescriptor. We
+need to mechanically prevent this."
+
+Placed in M0 right before 25.41, after the Fri 2026-10-23 reset (`README.md`
+M0 row). Mechanical batches go to Haiku, in slices of about 800 lines.
+
+Facts at queue time: about 54 `int fd` and `int dirfd` style parameters in
+`dcfs/backing.cc`, fed by `FileDescriptor::operator*` (`*fd`) at call sites.
+`dcfs/fd.h` exposes the raw int through `operator*` and `Release()` to anyone.
+
+(a) Ownership in the signatures. `backing.cc` functions take
+`const FileDescriptor&` to borrow, and `FileDescriptor` by value to take
+ownership. This pulls 25.38 items 2 (`DirFd` distinct from `FileDescriptor`
+for the `*at` calls) and 7 (calls that return a new descriptor return
+`FileDescriptor`) forward for `backing.cc`. 25.38 says so.
+
+(b) Prevention by the type system (`rule-types-over-comments`; the compiler is
+the authoritative model). `FileDescriptor::operator*` and `Release()` take a
+passkey that only `Syscalls` and `RealSyscalls` (and any listed libc-boundary
+adapter, for example a socket received from systemd) can construct. Outside
+those, no code can get an int fd, so int-fd parameters have nothing to
+receive. Where a non-dcfs API hands us an int fd, the adapter wraps it at once.
+
+(c) A clang-query matcher as the second check: no call of
+`FileDescriptor::operator*` or `Release` outside the passkey holders, with
+fixtures.
+
+(d) Tests stay unweakened. Fakes construct `FileDescriptor`s the 25.41 way.
+
+Coordinate with 25.41: `FileDescriptor` is bound to the `Syscalls` that made
+it, so the passkey is the same one.
+
+Owner: dcfs-implementer for the type and matcher; Haiku for the mechanical
+slices. Dependencies: 25.57; 25.41 follows it.
+
+## 25.81 A test lives next to the code it tests (russ, 2026-10-21; queued, M0)
+
+russ, 2026-10-21: "The rule should be that foo_test lives next to foo."
+Approved "Yes please".
+
+Placed in M0 after the Fri 2026-10-23 reset and after 25.79 (`README.md` M0
+row).
+
+Cause: `tools/waitexit.c` and `test/qemu/waitexit_test.cc` both arrived in
+88b30933 (25.33b, 2026-10-17). No rule said where a test lives, and the agent
+took "runs in QEMU" to mean "goes in `test/qemu/`". A file-name scan on
+2026-10-21 found this is the only case.
+
+(a) The rule, in `docs/style.md` section 2, anchor `rule-test-beside-code`,
+with a line in `docs/rules/index-tests.md`: `foo_test` lives in the same
+directory and Bazel package as `foo`. `test/qemu/` holds only end-to-end
+tests. Running in a guest does not change where a test lives, since
+`qemu_cc_test` loads from any package.
+
+(b) A check built on the build graph (`rule-authoritative-model`): for each
+test target `N_test`, `bazel query` whether it depends directly on a target
+`N` in another package, and fail if so. The message gives the fix ("move it to
+`<package>/N_test`") and the anchor (25.68 direction). Fixtures: a misplaced
+test fails, a co-located one passes, and an end-to-end test with no
+same-named library is ignored.
+
+(c) Move `test/qemu/waitexit_test.cc` to `tools/waitexit_test.cc`, with its
+BUILD target and its `--wrap` linkopts, keeping the test unchanged. It fakes
+`pidfd_open` and `poll`, so 25.76 and 25.77 cover it.
+
+Test first: the check fails on the current tree before the move. Haiku can do
+(c).
+
+Owner: dcfs-implementer for (a) and (b); Haiku for (c).
