@@ -1360,6 +1360,32 @@ class UsageParsersTest(unittest.TestCase):
         rows = dashboard_lanes.parse_agy_usage(text)
         self.assertEqual(len(rows), 5)
 
+    def test_parse_claude_usage_ignores_model_specific_week(self):
+        env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
+        env.now = lambda: "2026-10-17T15:00:00Z"
+        text = CLAUDE_USAGE_FIXTURE + (
+            "Currentweek(Fable)\n"
+            "0%used\n"
+            "ResetsOct23,1am(America/Los_Angeles)\n"
+        )
+        rows = dashboard_lanes.parse_claude_usage(text, env)
+        self.assertEqual(
+            [(r["pool"], r["used_pct"]) for r in rows],
+            [("Claude session", 1), ("Claude week", 57)],
+        )
+
+    def test_parse_claude_usage_partial_panel_has_no_week_row(self):
+        env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
+        env.now = lambda: "2026-10-17T15:00:00Z"
+        for text in (
+            "Currentweek(allmodels)\nRefreshing...\n",
+            "Currentweek(allmodels)\nResetsOct23,1am(America/Los_Angeles)\n",
+            "Currentweek(allmodels)\n57%used\nRests Oct23,1am(Amrica/Los)\n",
+        ):
+            self.assertEqual(
+                dashboard_lanes.parse_claude_usage(text, env), [], text
+            )
+
     def test_parse_claude_usage_unparseable_reset_skipped_and_reported(self):
         err = io.StringIO()
         env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
@@ -1477,6 +1503,91 @@ class QuotaCommandTest(Fixture):
         err_output = err.getvalue()
         self.assertIn("dashboard_lanes", err_output)
         self.assertIn("claude_usage.py", err_output)
+
+    def run_quota(self):
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("budget.json"), encoding="utf-8") as f:
+            return json.load(f), err.getvalue()
+
+    def budget_row(self, when, actual, label="x", target=None):
+        return {"when": when, "label": label, "target": target,
+                "actual": actual}
+
+    def test_lower_reading_in_same_window_is_refused(self):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 80),
+        ]))
+        self.write(self.env.path("quota.json"), json.dumps([{
+            "pool": "Claude week", "used_pct": 80,
+            "resets": "2026-10-23T08:00:00Z",
+        }]))
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [80])
+        self.assertIn("Claude week", err)
+        self.assertIn("57", err)
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            weeks = [r for r in json.load(f) if r["pool"] == "Claude week"]
+        self.assertEqual([r["used_pct"] for r in weeks], [80])
+
+    def test_window_starts_exactly_seven_days_before_the_reset(self):
+        os.makedirs(self.dash, exist_ok=True)
+        for when, actuals in (("2026-10-16T08:00:00Z", [95]),
+                              ("2026-10-16T07:59:59Z", [95, 57])):
+            self.write(self.env.path("budget.json"), json.dumps([
+                self.budget_row(when, 95),
+            ]))
+            budget, _ = self.run_quota()
+            self.assertEqual([r["actual"] for r in budget], actuals, when)
+
+    def test_rows_with_a_missing_or_naive_when_are_kept(self):
+        os.makedirs(self.dash, exist_ok=True)
+        no_when = {"label": "x", "target": 5, "actual": 3}
+        naive = self.budget_row("2026-10-17T07:00:00", 99)
+        unparseable = self.budget_row("soon", 99)
+        self.write(self.env.path("budget.json"), json.dumps(
+            [no_when, naive, unparseable,
+             self.budget_row("2026-10-17T08:00:00Z", 10)]))
+        budget, err = self.run_quota()
+        for row in (no_when, naive, unparseable):
+            self.assertIn(row, budget)
+        self.assertEqual(
+            sorted(r["actual"] for r in budget), [3, 10, 57, 99, 99]
+        )
+        self.assertEqual(err, "")
+
+    def test_reading_in_a_new_window_may_be_lower(self):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-10T07:00:00Z", 95),
+        ]))
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [95, 57])
+        self.assertEqual(err, "")
+
+    def test_history_regressions_are_dropped_and_window_start_kept(self):
+        os.makedirs(self.dash, exist_ok=True)
+        plan = [
+            self.budget_row("2026-10-16T08:00:00Z", 0, "Fri start", 0),
+            self.budget_row("2026-10-17T07:00:00Z", 22),
+            self.budget_row("2026-10-17T08:00:00Z", 0),
+            self.budget_row("2026-10-17T09:00:00Z", 30),
+            self.budget_row("2026-10-17T10:00:00Z", None, target=40),
+            self.budget_row("2026-10-17T11:00:00Z", 0),
+        ]
+        self.write(self.env.path("budget.json"), json.dumps(plan))
+        budget, err = self.run_quota()
+        self.assertEqual(
+            [r["when"] for r in budget],
+            ["2026-10-16T08:00:00Z", "2026-10-17T07:00:00Z",
+             "2026-10-17T09:00:00Z", "2026-10-17T10:00:00Z",
+             "2026-10-17T15:00:00Z"],
+        )
+        self.assertEqual(budget[-1]["actual"], 57)
 
     def test_budget_plan_preserved_and_reading_inserted_in_order(self):
         os.makedirs(self.dash, exist_ok=True)

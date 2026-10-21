@@ -474,7 +474,10 @@ def parse_claude_usage(text, env=None):
             current_pool = "Claude session"
             used_pct = None
         elif "current" in lower and "week" in lower:
-            current_pool = "Claude week"
+            # The panel also draws per-model weeks, "Current week (Fable)",
+            # whose own 0% would overwrite the all-models figure.
+            all_models = "allmodels" in lower.replace(" ", "")
+            current_pool = "Claude week" if all_models else None
             used_pct = None
         pct_match = re.search(r"(\d+)%\s*used", line_clean)
         if pct_match and current_pool:
@@ -575,6 +578,77 @@ def run_meter(cmd, runner, env, **kwargs):
         return None
 
 
+WEEK = datetime.timedelta(days=7)
+
+
+def week_window(when, resets):
+    """Index of the weekly meter window containing `when`; 0 ends at `resets`.
+
+    A window is [resets - 7 days, resets), stepped back from `resets`.
+    """
+    diff = parse_iso_datetime(resets) - parse_iso_datetime(when)
+    # Ceiling by negation: resets - 7 days belongs to window 0, and resets
+    # itself starts the next window.
+    return -((-diff) // WEEK) - 1
+
+
+def row_window(row, resets):
+    """The row's window; None if its `when` is missing or not aware.
+
+    Budget plan rows are hand-written, so a bad `when` is reachable.
+    """
+    try:
+        return week_window(row["when"], resets)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def window_peak(budget, resets, window):
+    """The highest actual in `window`; None if there is none."""
+    peaks = [
+        r["actual"] for r in budget
+        if r.get("actual") is not None and row_window(r, resets) == window
+    ]
+    return max(peaks, default=None)
+
+
+def drop_regressions(budget, resets, env):
+    """Drops readings lower than an earlier one in the same weekly window.
+
+    Weekly usage never decreases until the window resets, so such a row is a
+    misread of the meter.
+    """
+    kept = []
+    for row in budget:
+        actual = row.get("actual")
+        window = row_window(row, resets)
+        if actual is not None and window is not None:
+            peak = window_peak(kept, resets, window)
+            if peak is not None and actual < peak:
+                env.stderr.write(
+                    "dashboard_lanes: dropped Claude week %d%% at %s: "
+                    "lower than %d%% earlier in its window\n"
+                    % (actual, row["when"], peak)
+                )
+                continue
+        kept.append(row)
+    return kept
+
+
+def week_reading_ok(budget, reading, env):
+    """False, and says so, if the reading is below its window's peak."""
+    window = week_window(env.current_time(), reading["resets"])
+    peak = window_peak(budget, reading["resets"], window)
+    if peak is None or reading["used_pct"] >= peak:
+        return True
+    env.stderr.write(
+        "dashboard_lanes: refused Claude week %d%%: lower than %d%% already "
+        "recorded before its reset at %s\n"
+        % (reading["used_pct"], peak, reading["resets"])
+    )
+    return False
+
+
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
     claude_out = run_meter(
@@ -600,9 +674,18 @@ def quota(env):
     existing = load_json(env.path("quota.json"), [])
     by_pool = {r["pool"]: r for r in existing if "pool" in r}
 
+    # Loaded before the quota.json write: a refused week reading must leave
+    # the previous week row in quota.json, so the check needs the history.
+    budget = load_json(env.path("budget.json"), [])
+    refused = False
     if claude_out is not None:
         try:
             for r in parse_claude_usage(claude_out, env):
+                if r["pool"] == "Claude week":
+                    budget = drop_regressions(budget, r["resets"], env)
+                    if not week_reading_ok(budget, r, env):
+                        refused = True
+                        continue
                 by_pool[r["pool"]] = r
         except (ValueError, KeyError, IndexError) as e:
             env.stderr.write("dashboard_lanes: parse claude: %r\n" % e)
@@ -633,16 +716,16 @@ def quota(env):
         local_tz = local_timezone(env)
         local_dt = now_dt.astimezone(local_tz)
         label = local_dt.strftime("%a %H:%M")
-        budget = load_json(env.path("budget.json"), [])
         idx = 0
         while idx < len(budget) and budget[idx].get("when", "") <= when:
             idx += 1
-        budget.insert(idx, {
-            "when": when,
-            "label": label,
-            "target": None,
-            "actual": actual,
-        })
+        if not refused:
+            budget.insert(idx, {
+                "when": when,
+                "label": label,
+                "target": None,
+                "actual": actual,
+            })
         write_atomic(
             env.path("budget.json"), json.dumps(budget, indent=2) + "\n"
         )
