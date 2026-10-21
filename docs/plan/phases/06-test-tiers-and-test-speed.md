@@ -172,3 +172,30 @@ fault_shutdown 54/27 (13 daemon starts), bench_smoke 43/6, fault_power
 23/5 (one JVM each). Final tree: fast 230 + 2, presubmit qemu 126, large
 40 of 43 with three stress_long load timeouts that passed on rerun.
 
+## 6.6 Tree-reading tests become cacheable (clerk batch 60, 2026-10-21)
+
+Queued, M2, low urgency. russ, 2026-10-21: "Agreed."
+
+`//tools:repo_shape_test`, `//tools:format_test` and
+`//tools:totw_citations_test` (`tools/BUILD.bazel:105`, `:305`, `:1037`),
+and `repo_shape_self_check_test`, are tagged `external`, so Bazel never
+caches them. They read the source tree
+through MODULE.bazel's real path and git's file list, outside their declared
+inputs. That breaks `rule-authoritative-model`: the build graph does not know
+what they read.
+
+(a) `repo_shape_self_check_test`: declare the real docs that its 25.68a anchor
+meta-test reads as data, and drop `external`.
+
+(b) The three tree-wide tests: survey first (`rule-survey-and-name-mechanism`).
+The candidate starts with a repository rule using `repository_ctx.watch_tree`
+(Bazel 7.1 and later), which exposes the tracked source tree as a real input,
+defined in one place. Measure its cost on this tree. If it is too slow, fall
+back to a per-package `all_files` filegroup plus a completeness check, as
+25.58 does with `all_cxx_sources` and `scan_covers_cxx`.
+
+Test first: changing a tracked file reruns the test; leaving the tree alone
+serves it from cache.
+
+Owner: dcfs-implementer. Dependencies: 25.68a (merged 2026-10-20).
+

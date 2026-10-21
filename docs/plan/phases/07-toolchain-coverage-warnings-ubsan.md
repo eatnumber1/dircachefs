@@ -247,3 +247,27 @@ target whose redistribution carries the LGPL relinking offer. The guest
 tests run the release binary with the guest's own libfuse3, so a mismatch
 fails a test; README says what must be installed; docs/licenses.md's
 linking section is updated. Implementer.
+
+## 7.10 Sanitizer tests use a Bazel transition (clerk batch 60)
+
+Backlog after M3, low priority. russ, 2026-10-21: "Let's fix it, but late.
+It's not important."
+
+`dcfs/BUILD.bazel` (about lines 2190 to 2230 at queue time) has three targets
+that are `target_compatible_with "@platforms//:incompatible"` unless built
+under `--config=asan` or `--config=ubsan`: `asan_runtime_test`,
+`ubsan_runtime_test` and `sanitizer_cmdline_test`. So
+`bazel test //dcfs:asan_runtime_test` fails with a dependency chain and no
+hint that `--config=asan` is needed, and `bazel test //...` skips the test
+silently.
+
+Fix: a configuration transition on each target sets its own sanitizer
+configuration, so each always builds and runs, with or without flags.
+
+Test first: running each target with no flags actually runs it, and the test
+fails when the sanitizer runtime is missing.
+
+Unchanged: the exclusions of sanitizer builds in `host_only.bzl`,
+`xfstests.bzl` and `tools/BUILD.bazel:133-137` stay as they are.
+
+Owner: dcfs-implementer. Dependencies: none; after M3.

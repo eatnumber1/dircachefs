@@ -3515,6 +3515,35 @@ for analysis, with results confirmed on the real kernel through kernel_facts
 
 Owner: dcfs-investigator. Dependencies: 25.75 to 25.78 (queue order).
 
+### Part 3: deterministic whole-system simulation that includes the kernel
+
+russ, 2026-10-21: "Yes, agreed with your recommendation." Still time-boxed,
+and the output note covers all three parts.
+
+Simulating through the 25.41 `Syscalls` seam alone covers only dcfs. The
+kernel's FUSE side is a fake there, so gaps in our FUSE model carry over
+unseen. Part 3 asks for a deterministic simulation that runs the real kernel
+side too. Candidates:
+
+(a) QEMU `-icount` with record/replay (rr). TCG only, one vCPU. Check replay
+support for virtio-scsi and for block devices. The strongest option for
+replaying a failing run.
+(b) UML time-travel: the `inf-cpu` mode and `ext` with an external
+controller, on the exact pinned source.
+(c) LKL with our own `host_ops` for threads, semaphores and timers: full
+control of scheduling and time in one process. Caveats: the 6.12.0 base and
+page-cache behaviour (see the LKL rebase measurement above).
+
+Measure each candidate on: whether it runs our guest workloads; whether it is
+deterministic across reruns; whether it can explore schedules; and how fast it
+is.
+
+Baselines: code-only simulation through the 25.41 seam, and GenMC on small
+concurrent units such as the dirty set.
+
+Owner: dcfs-investigator. Dependencies: 25.41 for the seam baseline; the
+rest of the spike is independent.
+
 ## 25.80 Typed FDs in `dcfs/backing.cc` (russ, 2026-10-20; queued, M0)
 
 russ, 2026-10-20: "dcfs/backing.cc uses ints for FDs. Use FileDescriptor. We

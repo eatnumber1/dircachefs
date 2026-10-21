@@ -161,6 +161,14 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     per rule with front matter, every index generated from it (authors', one
     per reviewer kind, the mechanized table); three slices. Next to 25.47,
     which it serves; after 25.58. Queued.
+2g. 26.46 CI triage of the umount-helper tests under host load (russ,
+    2026-10-21; clerk batch 60): a timing wait or a real race in releasing a
+    crashed instance's cache lock; test first. First in M0 after the Fri
+    2026-10-23 reset. Owner dcfs-investigator, escalating to dcfs-protocol.
+    Queued.
+2h. 12.25 TLC tests declare their resources (moved here from item 12, clerk
+    batch 60): next to 26.46 at the head of the post-reset M0 work; seven TLC
+    tests timed out under Bazel's oversubscription on 2026-10-21. Queued.
 3. 25.50 done 2026-10-19 (cef83075..626595ad); 25.51 keeps main green
    (repo_shape CLI checks); none.
 4. 25.45 items 4-6: step numbers in comments, const locals, bazel pipes leave
@@ -198,6 +206,11 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     killed by a property or config, or entered in `formal/equivalent.txt`
     with its reason; the weekly `mutation-tla` job then fails on an
     unexplained survivor. After 12.13c. Owner dcfs-protocol. Queued.
+11b1. 12.29 bounded provers: a spike on Apalache (typecheck, inductive
+    invariant, speed against TLC) and ESBMC or CBMC on small C++ functions
+    (russ, 2026-10-21: "Yes, agreed"; clerk batch 60). Survey first; output a
+    note in `docs/plan/notes/`. After 12.13b. Owner dcfs-investigator.
+    Queued.
 11c. 12.28 TLC output streams to `test.log` (orchestrator's proposal,
     2026-10-20, clerk batch 55; a CI runner hang, see the phase file): tee
     the output while it streams, keeping TLC's exit status. Small tooling.
@@ -225,8 +238,10 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     batch 58, M0 tooling, russ 2026-10-20: "OK to doing 1-3"). Queued.
 11i. 25.79 kernel analysis tools spike, after 25.75 to 25.78 (russ
     2026-10-20: "OK"; widened twice the same day, parts 1 and 2 with the LKL
-    rebase measurement). Owner dcfs-investigator, time-boxed. Queued.
-12. 12.25 TLC resources: cheap model runs for the model lane; none.
+    rebase measurement; part 3, whole-system deterministic simulation
+    including the kernel, added 2026-10-21 in clerk batch 60). Owner
+    dcfs-investigator, time-boxed. Queued.
+12. 12.25 moved to item 2h (clerk batch 60, 2026-10-21).
 
 M1 block 1, prove the gaps (lane P unless marked):
 
@@ -288,8 +303,15 @@ one library at a time; pause it during 22.7 if conflicts bite):
     5.9, 5.11, 5.14, 7.6b, 25.33b, 17.5, 25.40, 26.42: hygiene, speed; check
     each step's status first.
 41. 12.26 item 5 (split `dcfs.tla`): items 1-4 and 22.7.
+42. 6.6 tree-reading tests become cacheable (russ, 2026-10-21: "Agreed";
+    clerk batch 60; low urgency): `repo_shape_self_check_test` declares its
+    docs as data, and the three tree-wide tests read the tree through an
+    input Bazel can see, after a survey. After 25.68a (merged). Queued.
 
-Later: 12.23 after M1, 12.22 after M3, 14.10b in M4.
+Later: 12.23 after M1, 12.22 after M3, 14.10b in M4. Backlog after M3, low
+priority (russ, 2026-10-21: "Let's fix it, but late. It's not important."):
+7.10, sanitizer runtime tests carry their configuration through a Bazel
+transition (clerk batch 60).
 
 Parked from the 2026-10-11 queue, in no order (to be scheduled by what
 real use teaches):

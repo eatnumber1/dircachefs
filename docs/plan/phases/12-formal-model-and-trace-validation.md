@@ -416,6 +416,30 @@ Done 2026-10-20 (aeac8fa1, squashed from 72dbf108 and 66acb253; clerk batch
 55): `test_first_tool` ACCEPTED; tools tier 51/51. The hang is logged in
 `docs/plan/log.md` as a one-off runner hang, local rerun green.
 
+## 12.29 Bounded provers: a spike (russ, 2026-10-21; queued, M0)
+
+russ, 2026-10-21: "Yes, agreed". Time-boxed spike, owner dcfs-investigator,
+after 12.13b. Survey first (`rule-survey-and-name-mechanism`): say what each
+tool would cost and which mechanism the spike picks. Output: a note in
+`docs/plan/notes/`, with answers and a recommendation.
+
+Part 1, Apalache (the SMT-based TLA+ checker, which uses Z3) on the existing
+specs:
+(a) Can it typecheck `formal/ident.tla` and one `dcfs.tla` configuration,
+with type annotations added in a copy?
+(b) Can it prove one key invariant inductively, so that it holds at every
+bound and not only up to a depth?
+(c) How fast is its bounded check against TLC on the same configuration?
+This feeds 12.26.
+
+Part 2, ESBMC or CBMC on two or three small pure C++ functions (the
+open-flag and mode translation, the killpriv rules, one parser): can they
+prove no integer overflow, no undefined behaviour, and that the `RET_CHECK`
+failure path is unreachable where the code says it is? Can they run as a
+Bazel test?
+
+Dependencies: 12.13b.
+
 ## 12.3 done (2026-10-07, 2c3d79c)
 
 `formal/reval.tla` (not `fds.tla`: the widened revalidation model), with
@@ -1014,6 +1038,13 @@ The first pass is `notes/contract-audit-2026-10-17.md` (about 45 of about
   evidence; 12.25 addresses the load.
 
 ## 12.25 TLC tests declare their resources (russ, 2026-10-18: approved; queued)
+
+Moved to the head of the post-reset M0 queue, next to 26.46 (clerk batch 60,
+2026-10-21). In russ's local `bazel test //...:all` of that day, seven TLC
+tests (borndirty_ext4, crash_ext4, ident_power_oob, liveness, long_names,
+nolock, small) timed out because Bazel oversubscribed them. Until this step
+lands, local full runs use `--local_test_jobs=2` (`docs/testing.md`, "Test
+tiers and where they run").
 
 Four TLC JVMs ran at `-workers auto` with 8 GC threads each, while Bazel
 counted each as 1 CPU. That drove the load to 55 on 8 cores.

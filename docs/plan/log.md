@@ -4837,3 +4837,32 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   `test/qemu/waitexit_test.cc` both arrived in 88b30933 (25.33b, 2026-10-17);
   no rule said where a test lives. Rule `rule-test-beside-code` and its check
   are in 25.81 and are not yet written.
+- 2026-10-21, clerk batch 60: 12.29 added (bounded provers: Apalache on the
+  specs, ESBMC or CBMC on small C++ functions), after 12.13b, owner
+  dcfs-investigator (russ, 2026-10-21: "Yes, agreed"). 25.79 gains part 3,
+  whole-system deterministic simulation including the kernel (QEMU icount
+  record/replay, UML time-travel, LKL with our own host_ops; baselines the
+  25.41 seam and GenMC). CI note: OR-Tools CP-SAT for shard balance, in
+  phase 5, not a step (russ, 2026-10-21).
+- 2026-10-21, clerk batch 60: 26.46 CI triage, first in M0 after the Fri
+  2026-10-23 reset (russ, 2026-10-21). Local `bazel test //...:all` under
+  87% host CPU pressure failed three `mount_dcfs_test` umount-helper subtests
+  (cache lock held by another dcfs process; `umount` EINVAL with mounts=0;
+  fusectl entry still present). Whether it is a timing wait or a real race is
+  open. The step asks why CI missed it if it is real.
+- 2026-10-21, clerk batch 60: 12.25 moved to the head of the post-reset M0
+  queue, next to 26.46 (russ, 2026-10-21). Seven TLC tests timed out in the
+  same run from Bazel's oversubscription. `docs/testing.md` gains the
+  `--local_test_jobs=2` workaround until 12.25 lands. Notes added under 26.41
+  and 26.43: `dir_cache_fs_slope_test`'s 240 s guest hang guard tripped in
+  that run (flagged load-starved).
+- 2026-10-21, clerk batch 60: 7.10 added to the backlog after M3, low
+  priority (russ, 2026-10-21: "Let's fix it, but late. It's not important."):
+  sanitizer runtime tests (`asan_runtime_test`, `ubsan_runtime_test`,
+  `sanitizer_cmdline_test`) get their sanitizer configuration from a Bazel
+  transition, so they run with no flags.
+- 2026-10-21, clerk batch 60: 6.6 added to M2, low urgency (russ,
+  2026-10-21: "Agreed"): the `external` tags on `repo_shape_test`,
+  `format_test`, `totw_citations_test` and `repo_shape_self_check_test`
+  mean they are never cached, because they read the tree outside their
+  declared inputs. Survey first (`watch_tree` or an `all_files` filegroup).

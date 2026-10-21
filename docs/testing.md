@@ -154,6 +154,11 @@ configs to tiers: `--config=fast` runs `small`, `--config=presubmit` runs
 `small` and `medium` (`.bazelrc:68-69`), and plain `bazel test //...` runs
 everything not tagged `manual`.
 
+For local full runs, use `bazel test --local_test_jobs=2 //...` until 12.25
+lands. TLC tests do not declare their resources yet, so Bazel oversubscribes
+them: on 2026-10-21 seven of them timed out (12.25 in
+`docs/plan/phases/12-formal-model-and-trace-validation.md`).
+
 `bazel query 'tests(//...)'` finds 663 test targets:
 
 | Tier | Targets | Examples |

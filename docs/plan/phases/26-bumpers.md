@@ -1426,6 +1426,11 @@ query plan), 2a (worst cases), 3a and 3b (internal work and allocations), 4
 re-baselined); item 5 shrinks 5.16. The readdir slope test is red until
 22.7 and is 22.7a's prerequisite. Milestone M2.
 
+Note (clerk batch 60, 2026-10-21): in russ's local `bazel test //...:all` of
+that day, `dcfs/dir_cache_fs_slope_test`'s 240 s guest hang guard tripped
+under host load (the harness flagged the run load-starved). Not diagnosed;
+the slope tests are in this step's scope (item 6 and the readdir slope test).
+
 ## 26.43 Load-agnostic to zero (russ, 2026-10-18; queued, not started, M2)
 
 Gathers the load-sensitivity work that was scattered as un-numbered
@@ -1471,6 +1476,10 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 An investigation first, then items 2, 3 (split by the A to H list) and 4, one
 round each. Prerequisites: 26.41 item 6, 25.28c and 25.28f. Milestone M2.
 
+Note (clerk batch 60, 2026-10-21): the same load-starved run of 2026-10-21
+tripped `dcfs/dir_cache_fs_slope_test`'s 240 s guest hang guard (see 26.41).
+Load-agnostic to zero covers that guard; the cause is not yet diagnosed.
+
 ## 26.44 A TCG boot test: one guest under `DCFS_FORCE_TCG=1` (clerk batch 27, 2026-10-18; merged 2026-10-18)
 
 Status (2026-10-19): merged as 79358b7c (a test boots a guest under forced
@@ -1500,3 +1509,48 @@ every guest test (26.44), so either delete the tag, per the
 no-unnecessary-code rule, or make CI select on it (CI's `full` job skips
 xfstests and the xfs and btrfs pjdfstest runs without KVM, `test.sh:66-76`
 and `test.sh:79-81`). Owner: dcfs-mechanical.
+
+## 26.46 CI triage: umount-helper tests under host load (russ, 2026-10-21)
+
+Queued, first in M0 after the Fri 2026-10-23 reset.
+
+Observed in russ's local `bazel test //...:all` on 2026-10-21 (8 CPUs; host
+CPU pressure at 87% of wall time; the harness flagged the run load-starved).
+`test/qemu/mount_dcfs_test` failed three subtests:
+- `umount-helper-crashed-instance-mounts-again`: "Cache database
+  /cache/slow3.db is in use by another dcfs process".
+- `umount-helper-bind-copy-keeps-the-daemon`: "umount: can't unmount /mnt:
+  Invalid argument" (mounts=0).
+- `umount-helper-last-copy-waits`: the fusectl entry was still present after
+  the umount.
+
+Owner: dcfs-investigator, escalating to dcfs-protocol if the daemon is at
+fault.
+
+1. Reproduce under artificial CPU load on this host. Record the load and
+   which of the three subtests fail.
+2. Decide the cause. (a) If the test waits on time instead of the event, the
+   fix waits on the old daemon's exit through a pidfd, under
+   `rule-load-agnostic-tests`. (b) If it is a real race in releasing a crashed
+   instance's cache lock, the failing test comes first, and the fix goes
+   through dcfs-protocol.
+3. Check whether the second and third failures follow from the first. A
+   crashed instance that still holds the cache lock would explain the
+   remount error and the busy fusectl entry; if so, one cause is enough.
+   Otherwise they are independent.
+
+If it is a true failure, also explain why CI did not catch it:
+- how often `mount_dcfs_test` runs on CI, and on which shard;
+- under what CPU contention it runs there;
+- whether the race window opens only under host load, which CI's isolated
+  shards never produce;
+- whether any CI job should have exposed it: the noisy job (26.14e,
+  `DCFS_NOISY`) or the stress shards.
+
+Then propose a mechanical change so CI catches this class. Examples: run the
+umount-helper and crash-restart tests under the noisy or CPU-contention
+configuration; or add a deterministic hook that holds the old daemon at the
+lock-release point. Test first. Record the proposal for russ.
+
+Queue: 26.46 is ordered ahead of 12.25 (TLC resources) at the head of the
+post-reset M0 work.
