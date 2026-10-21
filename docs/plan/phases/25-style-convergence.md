@@ -2957,6 +2957,11 @@ Owner: not yet assigned. Dependencies: 25.58, 25.64.
 *Test:* an unapproved macro in a fixture is reported, an approved one, a
 header guard and a third-party macro are not (each fails first).
 
+Amendment (russ, 2026-10-20: "Agreed"; clerk batch 58): the clang-tidy
+plugin also checks that every named constant has a comment above it, read
+from the AST's comment attachment. Enforces `docs/style.md`
+`rule-numbers-cite-their-source` for the constants 25.72 introduces.
+
 ## 25.59 Dashboard plan.json (orchestrator proposal, 2026-10-19; queued)
 
 Orchestrator's proposal, not russ's words (clerk batch 51). Source: the
@@ -3323,3 +3328,186 @@ Run on Gemini Flash via `foreman --single --read-only`, Thu 2026-10-22 after
 dcfs's current practice. Log it in `docs/plan/log.md`.
 
 Owner: the orchestrator, through the `dcfs-foreman` skill. Dependencies: none.
+
+## 25.72 Magic numbers: named constants with their source (russ, 2026-10-20)
+
+Queued. russ, 2026-10-20: "turn on
+cppcoreguidelines-avoid-magic-numbers with the smaller list (0, 1, and 2)".
+Turn on `cppcoreguidelines-avoid-magic-numbers` (or its alias
+`readability-magic-numbers`; one of the two) with `IgnoredIntegerValues`
+0;1;2 and no other default ignores.
+
+0. Part 0 counts the findings per directory and reports them before any
+   conversion.
+1. Each literal becomes a named constant with a comment that cites where its
+   value comes from (`docs/style.md` `rule-numbers-cite-their-source`).
+2. Mechanical batches to `dcfs-mechanical` (Haiku), in slices of about 800
+   changed lines.
+
+Owner: not yet assigned (`dcfs-mechanical` for the batches). Dependencies:
+none stated at queue time.
+
+*Test:* a fixture with a bare literal is reported by the check, and the same
+code with a named constant is not (fails first, before the check is on).
+
+## 25.73 clang-tidy check inventory (russ, 2026-10-20; queued)
+
+russ, 2026-10-20: "do an inventory of all clang-tidy checks and turn them on
+if appropriate for our project".
+
+Inventory every clang-tidy check in the pinned clang-tidy 22.1.8 and enable
+each one appropriate for dcfs, with a reason recorded for each one left off.
+Output a table in `docs/plan/notes/`, plus `.clang-tidy` changes in slices.
+
+Owner: not yet assigned. Dependencies: none stated at queue time.
+
+*Test:* the table lists every check in the pinned binary, each with either
+enabled or a reason; a check missing from the table fails the step.
+
+## 25.74 `ReadLinkAt` without the `PATH_MAX*4` cap (russ, 2026-10-20; queued)
+
+Fix `dcfs/backing.cc` `ReadLinkAt` (about lines 106 to 126). Drop the doubling
+loop and its unexplained `PATH_MAX*4` cap, added in 1.2 (308dcb7a) and
+unreachable on a real kernel by 4.14's own commit message. Follow
+`readlink(2)`'s documented example instead: size the buffer from the symlink's
+size plus one, make one call, and report a full buffer as the target having
+changed. `/proc` magic links report size 0 and need a cited fallback.
+
+Kernel facts at queue time: `symlink(2)` creation is limited to `PATH_MAX`
+including the NUL, but reading has no `PATH_MAX` cap (`readlink_copy`,
+`fs/namei.c:6402`). Filesystems bound it instead: ext4 at its block size, FUSE
+at `folio_size-1` (`fs/fuse/dir.c:1831`). Delete the link-time fake of 4.14's
+commit if nothing needs it.
+
+Test first, on the current code: a target longer than the old cap is read
+whole, and a full buffer is reported as a changed target. Owner: not yet
+assigned. Dependencies: none; 25.75's first case re-measures the longest target
+per filesystem on the tested kernel.
+
+## 25.75 Kernel-facts probes for every bound the code branches on
+
+M0 tooling (russ, 2026-10-20: "OK to doing 1-3").
+`test/qemu/kernel_facts.cc` measures each bound or result the code branches
+on, on the tested kernel, per supported backing (ext4, xfs, btrfs, tmpfs, FUSE).
+Each value is pinned, and the code cites the fact. First case: the longest
+symlink target per filesystem, for 25.74.
+
+Owner: not yet assigned. Dependencies: 25.74 (its fact is the first case).
+
+*Test:* a probe that reads a known fixture value fails before the probe exists,
+and the pinned value fails when the measured value differs.
+
+## 25.76 Fake manifest for wrapped syscalls and fakes
+
+M0 tooling (russ, 2026-10-20: "OK to doing 1-3"). Every link-time wrapped
+syscall (`-Wl,--wrap`, found by `bazel query`) and every `__wrap_` function
+(found from the AST) has a manifest entry. The entry lists each result the
+fake injects and where the real kernel produces it: a man-page ERRORS entry,
+a kernel source line, or a kernel_facts test. Kernel source and kernel facts
+are allowed because man pages omit real errnos (Rubio-Gonzalez and
+Liblit, "Expect the Unexpected", 2010).
+
+A check fails on an unlisted fake, and on an injected errno that none of the
+three sources supports.
+
+Owner: not yet assigned. Dependencies: 25.75.
+
+*Test:* a fixture fake with an unlisted errno fails the check; a listed errno
+with a valid source passes (each fails first).
+
+## 25.77 Coverage of code only fakes reach
+
+M0 tooling (russ, 2026-10-20: "OK to doing 1-3"). Bazel-tag the tests that
+fake the kernel or backing (e.g. `fakes-kernel`).
+Compare coverage from all tests with coverage from tests against the real kernel
+and backing, using llvm-cov's per-test reports. Every line or branch covered
+only by faked tests must cite its real cause through 25.76's manifest, or be
+deleted. A check fails on any unexplained one. This would have flagged
+`ReadLinkAt`'s `PATH_MAX*4` branch.
+
+Order: 25.77 first of the M0 tooling steps, after 25.72 to 25.74 and before
+25.75. Owner: not yet assigned. Dependencies: 25.72 to 25.74 (queue order).
+
+*Test:* a line covered only by a faked test with no cause fails the check; the
+same line with a manifest cause passes (each fails first).
+
+## 25.78 Constant-mutant survivors must be explained
+
+M0 tooling (russ agreed to the idea, 2026-10-20). The weekly C++ mutation
+job, and `mutation-changed` for the constants a push touches, fail on a
+surviving constant mutant with no `tools/mutation` `equivalent.txt` entry.
+The entry names the file and the constant, and its reason points to the
+constant's own comment. Flag entries whose constant is gone.
+
+Owner: not yet assigned. Dependencies: 25.76 and 25.77 first (order in the
+README queue).
+
+*Test:* a surviving constant mutant without an entry fails the job; with an
+entry whose reason cites the constant's comment, it passes; an entry naming a
+removed constant is flagged (each fails first).
+
+## 25.79 Kernel analysis tools: a comparison spike
+
+M0; owner dcfs-investigator, time-boxed (russ, 2026-10-20: "OK").
+Dead-code finding needs the kernel's real behaviour. Compare kernel analysis
+tools for finding code that is dead given that behaviour. Candidates: Smatch
+(static, return-value database); LKL plus KLEE (the kernel as a userspace
+library, so syscalls are function calls and the analysis crosses the boundary
+in one program); UML (in-tree `ARCH=um`, likely a harness rather than an
+analyzer, since its syscalls are still trapped); S2E (whole-system selective
+symbolic execution; check its maintenance and 6.12 support).
+
+Benchmark questions, from the `PATH_MAX*4` case:
+- Q1: the longest result `readlinkat` can return, on ext4 and on FUSE.
+- Q2: the errnos `readlinkat` can return.
+
+Judge each tool on: whether it runs on our pinned 6.12 source and config;
+whether its answer is a proof (static over-approximation) or a witness
+(symbolic under-approximation); the effort to make it hermetic under Bazel; and
+maintenance.
+
+Before any test: Smatch for Q2, to check 25.76's fake manifests mechanically;
+LKL plus KLEE for Q1; UML and S2E only far enough to confirm or rule them out.
+
+Output: `docs/plan/notes/kernel-analysis-spike.md`, with a recommendation and a
+follow-up step if one tool earns it. Time-boxed.
+
+### Part 2: fit the test infrastructure
+
+russ, 2026-10-20: "Yes, widen the spike". Still time-boxed. The output note
+covers both parts.
+
+(a) UML. Run a slice of the guest suite under `ARCH=um` at the pinned 6.12.
+Measure its speed against QEMU with KVM and against QEMU with TCG. List the
+fidelity gaps: block devices, dm-log-writes, power cuts, and virtio-scsi versus
+ubd. Check whether time-travel mode (virtual time) removes timing flakiness.
+Note how easy KASAN, gcov and gdb on the kernel become.
+
+(b) LKL. Check MMU and page-cache fidelity (historically no MMU; check the
+current state) for the page-cache, mmap, writeback and passthrough paths.
+Measure kernel-facts probes in-process (mount an image, measure a limit) as a
+fast path for 25.75. Note filesystem-image fuzzing (Janus-style). Sketch what an
+`LklSyscalls` backend behind the 25.41 `ctx.syscalls()` seam would cost, for
+single-process protocol tests with sanitizers, coverage and symbolic execution
+spanning dcfs, FUSE and the backing. Any change to where tests run goes to
+russ, since it touches `docs/style.md` `rule-tests-in-qemu`.
+
+### LKL rebase measurement
+
+russ, 2026-10-20: "UML being in the mainline tree is a significant positive
+over LKL ... although LKL does let static analyzers cross the syscall
+boundary."
+
+Fact at queue time: `lkl/linux` master is based on v6.12.0 (Makefile 6.12.0;
+last push 2026-09-28). The pinned test kernel is Alpine v3.22's 6.12.y LTS,
+with the patch level floating (e.g. 6.12.113), so LKL lacks about a hundred
+stable releases. UML builds from the exact pinned source.
+
+Try applying LKL's diff against v6.12 (`arch/lkl`, `tools/lkl` and the rest)
+onto the pinned 6.12.y source. Report whether it applies and builds, and the
+conflicts and their cost. If it works, LKL analysis runs on the same kernel as
+the tests. If not, evaluate the split: UML for tests on the exact kernel, LKL
+for analysis, with results confirmed on the real kernel through kernel_facts
+(25.75).
+
+Owner: dcfs-investigator. Dependencies: 25.75 to 25.78 (queue order).

@@ -29,6 +29,10 @@ that holds its reasoning. `AGENTS.md` says which indexes to read for which task.
   at compile time instead of needing a test; overrides Google's "avoid
   complexifying function definitions" only where the design is not distorted
   (russ, 2026-10-19). [style 1.1](/docs/style.md#rule-prefer-consteval)
+- Every bound, limit or size constant says where its value comes from: a
+  kernel or man-page contract cited at its source, a measurement, or russ's
+  ruling; "headroom" is not a source (russ, 2026-10-20: "Agreed").
+  [style 1.1](/docs/style.md#rule-numbers-cite-their-source)
 - Warnings are errors: `-Werror` today, `-Weverything -Werror` from phase 7.
   [style 1.1](/docs/style.md#rule-warnings-are-errors)
 - Narrowing Google's C++ rules:

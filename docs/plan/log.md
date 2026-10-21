@@ -4788,3 +4788,30 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   (literature survey, Gemini Flash via foreman, Thu 2026-10-22 after 20:07 PDT,
   in-session cron at 20:23). Queued in M0 and in the README queue as 10a,
   11e and 11f.
+- 2026-10-20, clerk batch 58: russ, "Agreed": every bound, limit or size
+  constant says where its value comes from (a kernel or man-page contract
+  cited at its source, a measurement, or russ's ruling; "headroom" is not a
+  source). Written as `docs/style.md` `rule-numbers-cite-their-source`
+  (after `rule-prefer-consteval`), with an index line in
+  `docs/rules/index-style.md`. The prompt is `ReadLinkAt` in
+  `dcfs/backing.cc`: a doubling loop capped at `PATH_MAX*4`, added in 1.2
+  (308dcb7a), which 4.14's own commit message says a real kernel cannot
+  reach. Reading a symlink has no `PATH_MAX` cap (`readlink_copy`,
+  `fs/namei.c:6402`); ext4 and FUSE bound it. Queued 25.74 to fix it (test
+  first, `readlink(2)` sizing, a full buffer reported as changed).
+- 2026-10-20, clerk batch 58: phase 25 gains 25.72 (magic-number constants,
+  `cppcoreguidelines-avoid-magic-numbers` with 0, 1 and 2 ignored), 25.73
+  (inventory of every check in clang-tidy 22.1.8) and 25.74 (`ReadLinkAt`).
+  The M0 tooling 25.77 (coverage that only fakes reach), 25.75 (kernel-facts
+  probes), 25.76 (fake manifest) and 25.78 (constant-mutant survivors) queue
+  in that order, after 25.72 to 25.74 (russ, "OK to doing 1-3"). 25.79 is the
+  kernel analysis tools spike (russ, "OK"), widened twice on 2026-10-20: part
+  2 fits the test infrastructure (UML speed and fidelity, LKL MMU and
+  page-cache, the 25.41 seam), and the LKL rebase measurement onto the pinned
+  6.12.y source (russ: "UML being in the mainline tree is a significant
+  positive over LKL ... although LKL does let static analyzers cross the
+  syscall boundary."). Any change to where tests run goes to russ, since it
+  touches `rule-tests-in-qemu`.
+- 2026-10-20, clerk batch 58: 25.65 amended (russ, "Agreed"): the clang-tidy
+  plugin also checks that every named constant has a comment above it, read
+  from the AST's comment attachment.

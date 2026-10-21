@@ -173,6 +173,18 @@ use it as design guidance rather than firm rules."
   function runtime and test it. Google's ban on using `constexpr` or
   `consteval` to force inlining stands. See also
   [move logic to compile time](#rule-compile-time-logic).
+- <a id="rule-numbers-cite-their-source"></a>
+  **Every bound, limit or size constant says where its value comes from**
+  (russ, 2026-10-20: "Agreed"). The source is a kernel or man-page contract
+  cited at its source, a measurement, or russ's ruling. "Headroom" is not a
+  source. Reviewers ask where each number comes from. The history that
+  prompted it: `ReadLinkAt` in `dcfs/backing.cc` grew a doubling loop capped
+  at `PATH_MAX*4` (added in 1.2, 308dcb7a). Nothing cited that cap, and
+  4.14's own commit message says a real kernel cannot reach it. Reading a
+  symlink has no `PATH_MAX` cap in the kernel (`readlink_copy`,
+  `fs/namei.c`); the filesystem bounds it. A number with no source is a
+  defect, and a branch only a fake reaches is dead code until it cites its
+  real cause.
 - <a id="rule-mechanize-rules"></a>
   **Mechanize every rule you can** (russ, 2026-10-09, asked whether the three
   syscall-wrapper libraries `syscalls.h`, `syscalls_backing.h` (with a golden
