@@ -4914,3 +4914,134 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   `tools/repo_shape.py` reads `git ls-files`, so an untracked new file passes
   until committed (found when `1e78c266` broke the check). Check the index
   plus untracked files, or document the gap.
+- 2026-10-22, clerk batch 62: merges since clerk batch 61, then the russ
+  decisions and answers from `docs/plan/notes/opencode-pending-2026-10-21.md`,
+  copied as written:
+  - 25.84 downloader config (`4d42770d`, russ approved; implementer Sonnet
+    5.5 medium, style review Haiku 5.5 high).
+  - 25.88 lanes inside the repo (`52df5841`, `.bazelignore` and `.gitignore`
+    for `lanes`, dashboard path).
+  - 25.86 no binary blobs (`33cf9212`).
+  - 25.85 model chains (`49b3b039`).
+  - 25.87 foreman Claude CLI (`7858437e`; style commit `33b30c74`).
+  - 25.83 S1, Starlark test files and owners (`04da34e0`); S1b holds its two
+    known limits, after 2026-11-07.
+  - 12.30 crash releases in TLA+ (`52a3a84b`; two commits kept, known bugs
+    first, with `24a60268`).
+- russ, 2026-10-21, decisions to land in the plan:
+  - 25.83 re-split into slices S1 (Starlark test files and owners; the
+    H1 ruling: a Starlark slice is credited only with a failing test its
+    own BUILD statements add), S2 (exit 3 tied to the package), S3 (the
+    unloaded-package review rebuilt on buildozer, russ: "I do want the
+    buildozer approach"); paced on Sonnet with Haiku reviews, Opus kept
+    for 26.46 and 12.30 (orchestrator, option (b), with the grant at
+    about $112 of $200). S1 dispatched, lane-4 `step-25.83-s1`, session
+    `ses_e9da2fb1fffeFyr6HPfT0gSJj3`. 12.25 waits for S3.
+  - 25.84 (downloader config; russ approved, and asked why the
+    orchestrator asked at all: a ratified principle settled it), session
+    `ses_e9daddc0effe85vqOVDwRc02aI`, lane-7.
+  - 25.85 (model chains; russ: "I'd like in-repo to have the concept of
+    model chains, and we'll have an out-of-repo config file that defines
+    my particular chain"), lane-8, done; style review on Haiku running.
+  - DeepSeek shadows the deciding style reviewer on the next three real
+    merges and graduates if it does well (russ). Its 25.85 shadow review
+    hit the free cap; rerun after the reset.
+  - 25.86 (russ: "no binary blobs in the repository without my
+    permission"), lane-5, session `ses_e9da331d5ffeKYwg6e9U4Ttu4y`. The one
+    tracked binary, `third_party/alpine/testdata/busybox-binsh-1.37.0-r31.apk`,
+    awaits russ's approval.
+  - umount -v sets the helper's stderr threshold to INFO (russ), added to
+    the 26.46 fix round.
+- russ, 2026-10-22, answers:
+  - Q1 (25.85): free and local models lead a chain only in roles the trial
+    found them fit for. Drop "pending russ" from `rule-chain-free-local-fit`
+    in OPENCODE.md and its index line; attribute it to russ, 2026-10-22.
+  - Q2 (25.87): Bash stays allowed in Claude write jobs, as in agy
+    ("Yes. Keep it that way."). Record it beside the README note.
+  - 25.85 invalid key: one hour confirmed by russ, "although if there's a
+    way to query the credit reset time, do that instead". Follow-up, after
+    the grant resets: where an error carries a reset time (Anthropic's
+    `retry-after` or `anthropic-ratelimit-*-reset` headers, if OpenCode
+    passes them into the error text), `from-error` uses it instead of the
+    fixed hour. Replace the "russ's own words are not recorded" comment in
+    `model_chain.py`.
+  - 25.71 harness survey: run it on Gemini Flash via foreman (russ). agy
+    `/usage` at 00:22 PDT 2026-10-22: Gemini weekly 1%, resets
+    2026-10-24T03:07Z (Fri 20:07 PDT, not Thursday as 25.71 says). Run it
+    after that reset: `--single --read-only`, `--min-weekly-pct 15`,
+    `gemini-3.8-flash-high`, prompt per the skill's single-mode template.
+    russ allowed additions to his crontab (2026-10-22; never remove his
+    lines): two one-shot wakeups into session
+    `ses_e9e6b77edffdXWKfd0OL9FCOjg` via `opencode run --session`, at
+    17:05 PDT 2026-10-22 (free cap reset: DeepSeek shadows) and 20:15 PDT
+    2026-10-23 (25.71). Each message says to delete its own line
+    afterwards. Log: `/tmp/opencode/cron-wake.log`.
+  - Lane migration: move each lane the moment its step merges (russ
+    repeated it, 2026-10-22).
+  - Google (Argon) is metered from russ's pocket: only as-needed reviews
+    of in-flight work, and none at all after the running 26.46 review
+    until russ has checked the bill (russ, 2026-10-22).
+  - Model trial, decomposed prompts: the runs from
+    `/tmp/opencode/dec-empty` had tools, and several models used them
+    (shell calls in the `.err` files: beam 48, minimax 53, mimo 31, big
+    pickle 29, deepseek 15, nemotron lightning 10, yubaba 4 on t1a-d), some
+    searching `/tmp/opencode`, where other models' worktrees live. Scoring
+    must check each answer's `.err` for tool calls and discount answers
+    that read other models' work. From 2026-10-22 01:40 the directory has
+    `opencode.json` with `"permission": {"*": "deny"}` (checked: a tool
+    call becomes text, nothing runs); Yubaba's remaining 36 prompts rerun
+    under it.
+  - Anthropic credit stopped at $188.29 (2026-10-22, about 01:30 PDT);
+    no Anthropic API dispatches until 2026-11-07. 26.46 fix round 2 done
+    (lane-2 `c5b72e78` tests, `8c0ea535` fix; owner check: `<dev>.owner`
+    holds A's pid and start time). Argon re-review
+    `ses_e9d44286affeNs2dK60YA7Ok6K` running (Google key). At the Max
+    reset (cron 01:05 2026-10-23), through foreman's claude backend
+    (25.87): (1) a write job in lane-2 that rebases `step-26.46` onto main
+    (12.30 merged) and lands the owner-check model change
+    (`~/.cache/dcfs/26.46-instance_owner_check.diff`, durable copy) in
+    `formal/instance.tla` as its own commit, the BugStaleLink known bug
+    failing first; (2) read-only Opus and Haiku re-reviews of 26.46 in
+    plan mode. Then merge 26.46 and move lane-2.
+  - Spend: at $160 of $200 (2026-10-22), slow down on new work; land a
+    little short of $200, then stop until the credits reset.
+  - The 25.87 `haiku`-answered-by-`claude-sonnet-5-5` oddity did not
+    reproduce: CLI 2.1.302, `claude -p --model haiku` stream-json gave
+    init, `message.model` and `modelUsage` all `claude-haiku-5-5`
+    (2026-10-22).
+- 25.27 (duplicate-code gates), russ, 2026-10-21: "let's also include
+  embedding models as a consideration. A small, CPU-only model could be
+  run under Blaze in CI." And: "In general, I want mechanical gates that
+  are deterministic, but am also open to embedding models that are AI. In
+  certain circumstances, they can even be made deterministic :)". Add to
+  25.27's survey: a small CPU-only embedding model run as a Bazel test
+  (weights pinned by sha256 as a hermetic external; one inference thread;
+  CPU feature dispatch pinned so SIMD width cannot change float sums
+  between CI and lanes; int8-quantized or rounded embeddings; a margin
+  band around the similarity threshold so scores near it are reported,
+  not flapping; results checked against a golden of known pairs like the
+  other gates). Its determinism is to be shown, not assumed: the same
+  inputs give byte-identical scores across runs and across the CI and
+  lane machines. Compare against the token/AST clone detectors the step
+  already names, for recall on the repository's known duplicates and for
+  run time. russ, 2026-10-21: an ARM runner would break float determinism;
+  "Maybe we'd have to run it within qemu? ... if it's not too slow, then
+  maybe ok?" GitHub's x86 runners already mix Intel and AMD SIMD, so the
+  survey ranks: (1) integer-only inference (I-BERT style: int8 weights,
+  int32 accumulation, integer GELU, softmax and LayerNorm), bit-identical
+  on any CPU, with a test that the scalar and SIMD paths agree byte for
+  byte; (2) strict scalar float (one thread, `-ffp-contract=off`, a fixed
+  summation order, our own exp and tanh), reproducible but seconds per
+  chunk; (3) QEMU TCG, deterministic but 10 to 50 times slower. Embed per
+  source file as its own Bazel action, so caching by content re-embeds
+  only changed files. Not a gate until byte-identical scores are shown on
+  two different CPUs.
+- Embedding steps russ agreed to (2026-10-21), queued after 25.27, reusing
+  its deterministic embedding setup: (a) rule retrieval for reviews: embed
+  each anchored rule and each changed hunk, pick the applicable rules per
+  hunk, so decomposed reviews for small models are generated, not built
+  by hand; (b) clustering `review-findings.tsv` to find recurring finding
+  classes, the best candidates for new gates. Also agreed, lower: (c) the
+  "rule is homed once" check catching paraphrased restatements; (d) stale
+  comments flagged as a reviewer hint; (e) near-duplicate plan steps when
+  the clerk adds one; (f) clustering CI failure output.
