@@ -310,6 +310,7 @@ alpine_package(
 alpine_package(
     name = "alpine_busybox",
     index = "@alpine_index//:index.json",
+    keep_apks = True,  # :apks is signature_test's genuine signed package
     packages = ["busybox-static"],
 )
 

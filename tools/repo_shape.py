@@ -42,6 +42,10 @@ Each function takes the root of a source tree and returns a list of problems
   fenced code and table rows in Markdown, link definitions, a line made long
   by one unbreakable token, and the known ones counted per file in
   tools/repo_shape_long_lines.txt, a list that only shrinks (step 25.45);
+- approved_binaries: every tracked file git classifies as binary
+  (`git ls-files --eol`, `i/-text`) is listed in
+  tools/approved_binaries.txt, and every listed file still is one (russ,
+  2026-10-21, step 25.86);
 - split_code_spans: no Markdown backtick code span runs over a line break
   (it renders with a space), except those counted in
   tools/repo_shape_split_spans.txt, a list that only shrinks.
@@ -1045,6 +1049,66 @@ def scan_covers_cxx(root):
     return sorted(set(problems))
 
 
+APPROVED_BINARIES_LIST = ("tools", "approved_binaries.txt")
+
+
+def approved_binaries(root, tracked=None):
+    """Every tracked file git classifies as binary is listed in
+    tools/approved_binaries.txt (path | approver and date | reason), and
+    every listed path is still tracked and still binary (docs/style.md,
+    "no binary blobs", step 25.86). `tracked` is the entries of
+    `git ls-files -z --eol` unless given.
+
+    The model is git's own (rule-authoritative-model): `--eol` shows
+    `<eolinfo>`, "the file content identification used by Git"
+    (git-ls-files(1)), and `i/-text` is that identification for the index
+    side: content git's text statistics call binary (observed: a NUL, a
+    lone CR, or control bytes). `git diff` uses a narrower NUL test, so a
+    file can be `i/-text` and still diff as text. An empty file is
+    `i/none` and a symlink or submodule `i/`, so neither counts."""
+    if tracked is None:
+        tracked = subprocess.run(
+            ["git", "ls-files", "-z", "--eol"], cwd=root,
+            capture_output=True, text=True,
+            check=True).stdout.split("\0")
+    binaries = set()
+    for entry in tracked:
+        info, _, path = entry.partition("\t")
+        if info.split(" ", 1)[0] == "i/-text":
+            binaries.add(path)
+    rows = table_rows(root, APPROVED_BINARIES_LIST)
+    listed = {row[0] for row in rows}
+    anchor = "docs/style.md#rule-no-binary-blobs"
+    problems = []
+    for row in rows:
+        if len(row) < 3 or not all(row[:3]):
+            problems.append(problem(
+                row[0],
+                "has a row in tools/approved_binaries.txt without three "
+                "non-empty fields (path | approver and date | reason)",
+                "write all three fields of its row in "
+                "tools/approved_binaries.txt",
+                anchor))
+    for path in sorted(binaries - listed):
+        problems.append(problem(
+            path,
+            "is a binary file (git: i/-text) and is not listed in "
+            "tools/approved_binaries.txt",
+            "remove it and add the artifact as a pinned Bazel external "
+            "(sha256-checked, or signature-checked for an Alpine package), "
+            "or ask russ to approve it and list it in "
+            "tools/approved_binaries.txt",
+            anchor))
+    for path in sorted(p for p in listed - binaries if p):
+        problems.append(problem(
+            path,
+            "is listed in tools/approved_binaries.txt but is not a tracked "
+            "binary file",
+            "remove its row from tools/approved_binaries.txt",
+            anchor))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -1055,7 +1119,7 @@ CHECKS = (
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,
     agent_file_attributions, spdx_licenses, long_lines, split_code_spans,
-    scan_covers_cxx)
+    scan_covers_cxx, approved_binaries)
 
 
 def all_problems(root):

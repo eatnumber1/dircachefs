@@ -45,7 +45,11 @@ prints the path relative to `bazel info output_base`.
 `//third_party/alpine:signature_test` checks that a tampered index, a
 tampered apk (control or data segment), a signature by an unknown key and a
 package missing from the branch are all refused, and that a real Alpine
-apk (`testdata/`, `busybox-binsh`, 1.5 KB) verifies against the checked-in keys.
+package verifies against the checked-in keys. That package is not a file in
+the repository (no binary blobs, `docs/style.md`, 3): it is the apk that
+`@alpine_busybox` downloaded, which `keep_apks = True` leaves under
+`apks/` and exports as `@alpine_busybox//:apks`. The test derives its
+tampered variants from it at run time.
 
 ## Fetching, and getting a newer build
 

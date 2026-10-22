@@ -24,19 +24,20 @@ py_library(
 )
 
 # A tampered index and a tampered apk are refused, a package missing from the
-# branch fails with a clear message, and a real signed package verifies
-# against the checked-in keys. Host-side: it needs neither root nor a kernel.
+# branch fails with a clear message, and a real signed package (the apk
+# @alpine_busybox fetched, kept by keep_apks) verifies against the checked-in
+# keys. Host-side: it needs neither root nor a kernel.
 py_test(
     name = "signature_test",
     size = "small",
     srcs = ["signature_test.py"],
     args = [
-        "$(location testdata/busybox-binsh-1.37.0-r31.apk)",
+        "$(location @alpine_busybox//:apks)",
         "$(locations :keys)",
     ],
     data = [
-        "testdata/busybox-binsh-1.37.0-r31.apk",
         ":keys",
+        "@alpine_busybox//:apks",
     ],
     main = "signature_test.py",
     deps = [":apk"],

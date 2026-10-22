@@ -608,6 +608,7 @@ class RepoShapeCliTest(unittest.TestCase):
         write(self.root, "tools/repo_shape_split_spans.txt", "# known\n")
         write(self.root, "tools/licenses_allowed.txt", "MIT\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
+        write(self.root, "tools/approved_binaries.txt", "# none\n")
         for path in sorted(self.files()):
             if repo_shape.spdx_wanted(path):
                 with open(os.path.join(self.root, path), "r+") as f:
@@ -734,6 +735,95 @@ class ScanSourcesTest(unittest.TestCase):
         self.assertEqual([], repo_shape.scan_covers_cxx(self.root))
 
 
+def eol_entry(path, binary):
+    """One entry of `git ls-files -z --eol`: the index side reads `i/-text`
+    for a file git treats as binary."""
+    kind = "-text" if binary else "lf"
+    return "i/%s w/%s attr/\t%s" % (kind, kind, path)
+
+
+class ApprovedBinariesTest(unittest.TestCase):
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.root = self._dir.name
+
+    def problems(self, entries, listed=""):
+        write(self.root, "tools/approved_binaries.txt",
+              "# path | approver and date | reason\n" + listed)
+        return repo_shape.approved_binaries(self.root, tracked=entries)
+
+    def test_an_unlisted_binary_is_reported(self):
+        problems = self.problems([eol_entry("blob/x.bin", True)])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("blob/x.bin: is a binary file", problems[0])
+        self.assertIn("docs/style.md#rule-no-binary-blobs", problems[0])
+
+    def test_a_row_without_approver_or_reason_is_reported(self):
+        for row in ("blob/x.bin\n", "blob/x.bin | |  reason\n",
+                    "blob/x.bin | russ, 2026-10-21\n",
+                    "blob/x.bin | russ, 2026-10-21 | \n"):
+            with self.subTest(row=row):
+                problems = self.problems([eol_entry("blob/x.bin", True)], row)
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("blob/x.bin: ", problems[0])
+                self.assertIn("three non-empty fields", problems[0])
+                self.assertIn("docs/style.md#rule-no-binary-blobs",
+                              problems[0])
+
+    def test_an_empty_file_and_a_symlink_do_not_count(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        write(self.root, "empty", "")
+        os.symlink("empty", os.path.join(self.root, "link"))
+        subprocess.run(["git", "add", "empty", "link"], cwd=self.root,
+                       check=True)
+        write(self.root, "tools/approved_binaries.txt", "# none\n")
+        self.assertEqual([], repo_shape.approved_binaries(self.root))
+
+    def test_a_binary_is_refused_when_the_list_is_empty(self):
+        problems = self.problems([eol_entry("blob/x.bin", True)], "")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("blob/x.bin: is a binary file", problems[0])
+
+    def test_an_empty_list_and_no_binaries_pass(self):
+        self.assertEqual([], self.problems([eol_entry("a.txt", False), ""]))
+
+    def test_a_listed_binary_passes(self):
+        self.assertEqual([], self.problems(
+            [eol_entry("blob/x.bin", True)],
+            "blob/x.bin | russ, 2026-10-21 | a fixture\n"))
+
+    def test_a_text_file_is_not_a_binary(self):
+        self.assertEqual([], self.problems([eol_entry("a.txt", False)]))
+
+    def test_a_stale_entry_for_a_missing_file_is_reported(self):
+        problems = self.problems(
+            [], "gone.bin | russ, 2026-10-21 | a fixture\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("gone.bin: is listed in tools/approved_binaries.txt",
+                      problems[0])
+
+    def test_a_stale_entry_for_a_text_file_is_reported(self):
+        problems = self.problems(
+            [eol_entry("now.txt", False)],
+            "now.txt | russ, 2026-10-21 | was a blob\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("now.txt: is listed", problems[0])
+
+    def test_git_itself_classifies_a_real_repository(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        write(self.root, "t.txt", "text\n")
+        with open(os.path.join(self.root, "b.bin"), "wb") as f:
+            f.write(b"\x00\x01\x02")
+        subprocess.run(["git", "add", "t.txt", "b.bin"], cwd=self.root,
+                       check=True)
+        write(self.root, "tools/approved_binaries.txt", "# none\n")
+        problems = repo_shape.approved_binaries(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("b.bin: is a binary file", problems[0])
+
+
 # Every check's messages state the problem, give one fix line and name the
 # anchor of the rule they enforce (step 25.68). A check in UNRULED has no rule
 # marker yet: its messages give a fix and no anchor. The set shrinks to empty
@@ -744,6 +834,7 @@ UNRULED = frozenset({
     "project_prefix"})
 # Checks that take git's list of tracked files as a keyword.
 TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans"})
+EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
@@ -776,6 +867,7 @@ MUTATIONS = {
     "long_lines": lambda root: write(root, "docs/long.md", "word " * 17 + "\n"),
     "split_code_spans": lambda root: write(
         root, "docs/split.md", "a `b\nc` d\n"),
+    "approved_binaries": lambda root: write(root, "blob/x.bin"),
     "scan_covers_cxx": lambda root: (
         write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
         write(root, "dcfs/q.cc")),
@@ -805,9 +897,13 @@ class ErrorMessageTest(unittest.TestCase):
                 write(root, "tools/third_party_files.txt", "# known\n")
                 write(root, "tools/repo_shape_long_lines.txt", "# known\n")
                 write(root, "tools/repo_shape_split_spans.txt", "# known\n")
+                write(root, "tools/approved_binaries.txt", "# known\n")
                 MUTATIONS[name](root)
                 if name in TRACKED:
                     problems = check(root, tracked=sorted(files(root)))
+                elif name in EOL_TRACKED:
+                    problems = check(root, tracked=[
+                        eol_entry(p, True) for p in sorted(files(root))])
                 else:
                     problems = check(root)
                 self.assertTrue(problems, name)

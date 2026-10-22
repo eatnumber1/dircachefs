@@ -94,6 +94,10 @@ that holds its reasoning. `AGENTS.md` says which indexes to read for which task.
   [style 3](/docs/style.md#rule-bazel-style),
   [style 3](/docs/style.md#rule-everything-through-bazel),
   [style 3](/docs/style.md#rule-third-party-by-bazel)
+- No binary blobs in the repository without russ's permission (russ,
+  2026-10-21: "no binary blobs in the repository without my permission");
+  each is listed in `tools/approved_binaries.txt`.
+  [style 3](/docs/style.md#rule-no-binary-blobs)
 - Unmodified third-party code we carry copies of is exempt from our rules; if
   we modify it, all of it matches our rules, with TDD (russ, 2026-10-19:
   "However, if we need to modify the code at all, it must all be changed to

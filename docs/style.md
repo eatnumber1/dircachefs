@@ -1946,6 +1946,18 @@ necessary, but if you think one is necessary, come to me."
   The exception is Alpine's packages (Phase 24), which have no sha256 and no
   Pin section: they are pinned to a stable release branch and verified by
   Alpine's signatures, and `third_party/alpine/README.md` says how.
+- <a id="rule-no-binary-blobs"></a>
+  **No binary blobs in the repository without russ's permission** (russ,
+  2026-10-21: "no binary blobs in the repository without my permission").
+  A binary cannot be reviewed as a diff, carries content and a licence
+  nobody has read, and stays in history forever. An external artifact comes
+  in as a pinned Bazel external (sha256-checked, or for an Alpine package
+  signature-checked, as `rule-third-party-by-bazel` says), not as a file.
+  "Binary" is git's own classification: `git ls-files --eol` shows
+  `i/-text` for the index side. Every such tracked file is listed in
+  `tools/approved_binaries.txt` (path, approver and date, reason), and
+  `tools/repo_shape.py` fails on a binary that is not listed and on a row
+  whose file is gone or no longer binary (step 25.86).
 - <a id="rule-carried-third-party"></a>
   Unmodified third-party code we carry copies of (like `fhtest.c`) is exempt
   from all of our rules. If we modify it at all, all of it must be changed to

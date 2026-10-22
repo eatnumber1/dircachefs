@@ -131,6 +131,15 @@ filegroup(
 )
 """
 
+_APKS_BUILD = """
+# The verified apks as downloaded (keep_apks), e.g. :apks for a test that
+# needs a genuine signed package.
+filegroup(
+    name = "apks",
+    srcs = glob(["apks/*.apk"]),
+)
+"""
+
 _TOOL_BUILD = """
 # Runs root/{path} through musl's loader (wrappers/{name}).
 filegroup(
@@ -249,8 +258,9 @@ def _alpine_package_impl(rctx):
             "unpacking %s" % package["file"],
         )
     _run(rctx, ["finish", "--root", "root"], "fixing symlinks")
-    for package in selected:
-        rctx.delete("apks/" + package["file"])
+    if not rctx.attr.keep_apks:
+        for package in selected:
+            rctx.delete("apks/" + package["file"])
 
     resolved = sorted(
         [
@@ -269,7 +279,10 @@ def _alpine_package_impl(rctx):
         "branch": branch,
         "packages": resolved,
     }) + "\n")
-    rctx.file("BUILD.bazel", _BUILD + _write_wrappers(rctx))
+    build = _BUILD + _write_wrappers(rctx)
+    if rctx.attr.keep_apks:
+        build += _APKS_BUILD
+    rctx.file("BUILD.bazel", build)
     rctx.file("MODULE.bazel", 'module(name = "%s")\n' % rctx.name)
 
 alpine_package = repository_rule(
@@ -292,6 +305,14 @@ alpine_package = repository_rule(
         "env": attr.string_dict(
             doc = "Environment variables set for every tool; {root} is " +
                   "the unpacked tree.",
+        ),
+        "keep_apks": attr.bool(
+            default = False,
+            doc = "Keep the downloaded apks under apks/ and export them as " +
+                  "the filegroup :apks (signature_test uses one as its " +
+                  "genuine signed package) instead of deleting them. A " +
+                  "caller that takes $(location :apks) needs exactly one " +
+                  "apk: no `closure`, one package.",
         ),
         "library_path": attr.string_list(
             default = ["usr/lib", "lib"],

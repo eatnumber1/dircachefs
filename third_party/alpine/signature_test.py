@@ -3,10 +3,11 @@
 
 A tampered APKINDEX and a tampered .apk are refused (signature, control
 checksum and data hash), a package missing from the branch fails with a
-message naming it, and one real, signed Alpine package verifies against the
-checked-in keys, so the format and the keys are what Alpine really uses. The
-other cases use packages signed here with a throwaway RSA key (generated at
-run time; only the public half is ever given to apk.py).
+message naming it, and one real, signed Alpine package (the one
+@alpine_busybox fetched) verifies against the checked-in keys, so the format
+and the keys are what Alpine really uses. The other cases use packages signed
+here with a throwaway RSA key (generated at run time; only the public half is
+ever given to apk.py).
 """
 
 import base64
@@ -537,6 +538,12 @@ class RealPackageTest(unittest.TestCase):
         with self.assertRaises(apk.ApkError):
             apk.verify_apk(flip(self.package, control_start + 20), self.keys)
 
+    def test_tampered_data_segment_is_refused(self):
+        streams = apk.split_streams(self.package)
+        data_start = len(streams[0][0]) + len(streams[1][0])
+        with self.assertRaises(apk.ApkError):
+            apk.verify_apk(flip(self.package, data_start + 20), self.keys)
+
     def test_unknown_key_is_refused(self):
         with self.assertRaisesRegex(apk.ApkError, 'not one of the'):
             apk.verify_apk(self.package, {'unrelated.rsa.pub': KEY.pem})
@@ -596,4 +603,6 @@ class ResolveTest(unittest.TestCase):
 
 if __name__ == '__main__':
     REAL_APK, *KEY_FILES = sys.argv[1:]
+    # @alpine_busybox has no `closure`, so :apks is exactly one apk and
+    # $(location) gives that file; a second apk would make Bazel fail.
     unittest.main(argv=sys.argv[:1])

@@ -1,0 +1,4 @@
+# Tracked binary files russ approved (docs/style.md, "No binary blobs").
+# Checked by tools/repo_shape.py, approved_binaries. A row whose file is
+# gone or no longer binary fails the check.
+# Format: path | approver and date | reason.
