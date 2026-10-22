@@ -13,8 +13,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Lanes: steps run in the two lane clones, with a `cd` into the lane in every
   command, never in the main checkout and never with worktree isolation.
   [process](/docs/plan/process.md#rule-lane-clones),
-  [CLAUDE.md](/CLAUDE.md#rule-cd-into-lane),
-  [CLAUDE.md](/CLAUDE.md#rule-no-worktree-isolation)
+  [AGENTS.md](/AGENTS.md#rule-cd-into-lane),
+  [AGENTS.md](/AGENTS.md#rule-lane-checkouts)
 - Dispatch, report, review and merge procedure.
   [process](/docs/plan/process.md#rule-dispatch-prompt),
   [process](/docs/plan/process.md#rule-agent-report),
@@ -68,19 +68,19 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   `~/Sources/fuse-generation-qemu`; copy borrowed files in full (russ,
   2026-09-27). [process](/docs/plan/process.md#rule-dont-modify-linux),
   [process](/docs/plan/process.md#rule-borrowed-files-in-full)
-- Docker on this machine is production (russ, 2026-10-06).
-  [CLAUDE.md](/CLAUDE.md#rule-docker-is-production)
+- Docker on this machine is production (russ, 2026-10-06): the rule is in
+  the maintainer's `AGENTS.local.md`, not the repository.
 - Polling loops are banned only in checked-in code (russ, 2026-10-20: "Polling
   loops are only banned in checked-in code. Agents may use polling loops while
   working on a change."). Never leave an orphaned background loop, and no
   `pkill -f` of a pattern in your own command line.
-  [CLAUDE.md](/CLAUDE.md#rule-no-polling-loops),
-  [CLAUDE.md](/CLAUDE.md#rule-no-pkill-self)
+  [AGENTS.md](/AGENTS.md#rule-no-polling-loops),
+  [AGENTS.md](/AGENTS.md#rule-no-pkill-self)
 - zsh has `noclobber`: overwrite with `>|`; `make` and `diff` are broken
   functions. [process](/docs/plan/process.md#rule-zsh-noclobber)
 - Plan notes live in the repository; commit to `main` at sensible points (russ,
-  2026-10-05). [CLAUDE.md](/CLAUDE.md#rule-repo-is-the-notebook),
-  [CLAUDE.md](/CLAUDE.md#rule-commit-to-main)
+  2026-10-05). [AGENTS.md](/AGENTS.md#rule-repo-is-the-notebook),
+  [AGENTS.md](/AGENTS.md#rule-commit-to-main)
 - Agents may set timers for themselves (russ, 2026-10-17: "The timer ban only
   applies inside our codebase. Not to agents themselves.").
   [process](/docs/plan/process.md#rule-agent-timers)

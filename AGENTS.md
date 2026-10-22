@@ -8,13 +8,13 @@ Rules marked "(from phase N)" take effect when that plan phase lands.
 reasoning, in one of the topic indexes under `docs/rules/` (russ, 2026-10-18:
 "make AGENTS.md the complete index", then "multiple 'roles'": AGENTS.md says
 which index to read in which case). This file holds only what every task needs.
-`tools/repo_shape.py` fails when a rule marked in `docs/style.md`,
-`docs/design.md`, `docs/plan/process.md`, `CLAUDE.md`, `OPENCODE.md` or
-`docs/plan/orchestrator.md` is in no index, or an index links to a marker
-that is gone. To add a rule: write it and its reasoning where it belongs,
-put an anchor `<a id="rule-NAME"></a>` on it, and add a line to the one
-index it belongs to. `.claude/agents/*.md` name the indexes each role
-always reads and restate no rule.
+`tools/repo_shape.py` fails when a rule marked in `AGENTS.md`,
+`docs/style.md`, `docs/design.md`, `docs/plan/process.md`, `CLAUDE.md`,
+`OPENCODE.md` or `docs/plan/orchestrator.md` is in no index, or an index
+links to a marker that is gone. To add a rule: write it and its reasoning
+where it belongs, put an anchor `<a id="rule-NAME"></a>` on it, and add a
+line to the one index it belongs to. `.claude/agents/*.md` name the
+indexes each role always reads and restate no rule.
 
 ## Always
 
@@ -50,6 +50,38 @@ always reads and restate no rule.
   ([process](/docs/plan/process.md#rule-delegate-down))
 - **Stop and report on a permission denial**; do not work around it.
   ([process](/docs/plan/process.md#rule-stop-on-denial))
+
+## Working in this repository
+
+- <a id="rule-repo-is-the-notebook"></a>
+  Do the work in this repository: plan, notes and logs go under
+  `docs/plan/`, not in session scratch space or personal memory.
+- <a id="rule-lane-checkouts"></a>
+  Lane checkouts for agents: `~/Sources/dircachefs/lanes/lane-N`
+  (N = 1 to 8, gitignored; `docs/plan/process.md`). Do not use the agent
+  tool's worktree isolation; use the lanes.
+- Run Bazel with access to `/dev/kvm` and `bazel shutdown` first when
+  switching: see [process](/docs/plan/process.md#rule-bazel-kvm).
+- <a id="rule-no-polling-loops"></a>
+  Polling loops are only banned in checked-in code. Agents may use polling
+  loops while working on a change (russ's words). What stays forbidden is
+  leaving an orphaned background loop: one that outlives its run, or whose
+  pattern matches its own command line (`while pgrep -f ...; do sleep`,
+  `until grep -q MARKER log; do sleep`), since the marker never arrives once
+  the run it waits for dies. About 90 such orphans were found on 2026-10-07.
+- <a id="rule-no-pkill-self"></a>
+  Never `pkill -f` / `pgrep -f` with a pattern that also appears in your
+  own command line: it matches (and kills) your own shell. Prefer
+  `pgrep -f '^bazel\(name\)'` anchored patterns or kill by PID.
+- <a id="rule-cd-into-lane"></a>
+  Agents' shells start in the main checkout. An agent must `cd` into its
+  lane at the start of every command; a forgotten `cd` once left a
+  downloaded fakeroot source tree in the main checkout (2026-10-05). A Bazel
+  command run from the main checkout starts a server there and builds the
+  wrong tree (2026-10-06).
+- <a id="rule-commit-to-main"></a>
+  Commit to `main` at sensible points without asking (russ, 2026-10-05);
+  subagents commit on their step branches. Never push.
 
 ## Read before you start
 

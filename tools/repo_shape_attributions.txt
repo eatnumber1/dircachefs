@@ -1,3 +1,2 @@
-# Attributions ("russ, 20NN-") that stay in .claude/agents/*.md and CLAUDE.md: path count | reason.
-CLAUDE.md 2 | the machine rules Docker and commit-to-main, which no other document holds
+# Attributions ("russ, 20NN-") that stay in .claude/agents/*.md: path count | reason.
 .claude/agents/dcfs-style-reviewer.md 2 | role-only: why the style reviewer exists and the questions mandate russ gave it

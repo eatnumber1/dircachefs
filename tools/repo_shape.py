@@ -30,8 +30,9 @@ Each function takes the root of a source tree and returns a list of problems
   for code, or a ForTest / _for_test name (docs/style.md, "No test-only
   things in production code", step 25.7);
 - rule_index: every ratified rule is in exactly one rule index. A rule in
-  docs/style.md, docs/design.md, docs/plan/process.md, CLAUDE.md,
-  OPENCODE.md or docs/plan/orchestrator.md is marked by an anchor
+  AGENTS.md, docs/style.md, docs/design.md,
+  docs/plan/process.md, CLAUDE.md, OPENCODE.md or
+  docs/plan/orchestrator.md is marked by an anchor
   `<a id="rule-NAME"></a>`; exactly one docs/rules/index-*.md
   links to `/<file>#rule-NAME` for every marker, every such link has its
   marker, and AGENTS.md links to every index (russ, 2026-10-18);
@@ -680,8 +681,9 @@ def spdx_licenses(root, tracked=None):
     return problems
 
 
-RULE_FILES = ("docs/style.md", "docs/design.md", "docs/plan/process.md",
-              "CLAUDE.md", "OPENCODE.md", "docs/plan/orchestrator.md")
+RULE_FILES = ("AGENTS.md", "docs/style.md", "docs/design.md",
+              "docs/plan/process.md", "CLAUDE.md", "OPENCODE.md",
+              "docs/plan/orchestrator.md")
 RULE_MARKER = re.compile(r'<a id="rule-([a-z0-9-]+)"></a>')
 RULE_INDEX_LINK = re.compile(r"\]\(/?(docs/rules/index-[a-z0-9-]+\.md)\)")
 RULE_LINK = re.compile(r"\]\(([^)#\s]+)#rule-([a-z0-9-]+)\)")

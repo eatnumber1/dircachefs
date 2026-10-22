@@ -3,7 +3,6 @@
 # list only shrinks. FORMAT: path count
 
 AGENTS.md 1
-CLAUDE.md 2
 docs/abseil-utilities.md 2
 docs/conformance.md 2
 docs/coverage.md 1

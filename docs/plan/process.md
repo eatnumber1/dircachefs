@@ -707,7 +707,8 @@ reading. Not for writing code, nor for subtle protocol judgement.
    (russ, 2026-10-17: "Gemini isn't so bad it must be only read-only.
    Feel free to use it. But check its work and keep an eye on it."), under
    the same rules as a Claude subagent: its own lane checkout and step
-   branch, `--sandbox`, the brief's AGENTS.md/CLAUDE.md rules spelled out
+   branch, `--sandbox`, the brief's AGENTS.md and AGENTS.local.md rules
+   spelled out
    in the prompt (never push, Docker is production, no timers or retry
    loops, test first), and the orchestrator reviews every diff before a
    merge, as it would a Claude subagent's (russ, the same day: "you can

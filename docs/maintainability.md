@@ -586,8 +586,9 @@ Planned, and not built:
 Short, because it is largely infrastructure.
 
 - **Everything goes through Bazel.** Each build step, tool, image and test is
-  a Bazel target with declared inputs (`AGENTS.md`, "Running Bazel"); the
-  disk cache makes unchanged tests count as passed soundly. Exceptions are
+  a Bazel target with declared inputs
+  [process](/docs/plan/process.md#rule-bazel-kvm); the disk cache makes
+  unchanged tests count as passed soundly. Exceptions are
   named in the tool that has them (for example, the mutation tool drives
   Bazel itself, `tools/mutation/README.md`).
 - **Third-party code is fetched and built by Bazel.** `MODULE.bazel` has 14

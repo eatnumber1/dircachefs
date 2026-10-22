@@ -5,7 +5,7 @@ A chain is, for one role, an ordered list of `provider/model#variant`, first
 choice first. `pick ROLE` prints the first one that is available; `exhausted`,
 `clear` and `from-error` keep the availability state; `show` prints every
 chain. The chain file is each user's own, outside the repository (see
-OPENCODE.md, "Model chains", and tools/agents/README.md).
+docs/plan/orchestrator.md, "Model chains", and tools/agents/README.md).
 
 Exit codes: 0 done, 2 usage or configuration error, 3 `pick` found the whole
 chain exhausted, 4 `from-error` marked nothing.

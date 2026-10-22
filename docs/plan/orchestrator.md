@@ -1,10 +1,11 @@
 # Orchestrator notes
 
-What the orchestrator (the session the maintainer talks to, which
-dispatches and merges steps) reads at the start of every session,
-together with every `*.local.md` file at the repository root: those are
-the maintainer's own, gitignored notes (accounts, budget, preferred
-models). Workers and subagents read neither.
+The orchestrator (the session the maintainer talks to, which dispatches
+and merges steps) reads `docs/plan/orchestrator.md` and the root
+`*.local.md` files at the start of every session. Workers and subagents
+read neither, except `AGENTS.local.md` (and `CLAUDE.local.md`, which only
+imports it): those hold the maintainer's machine rules and load for every
+agent.
 
 ## Orchestration
 
@@ -43,11 +44,12 @@ up one row (implementer to protocol, mechanical to implementer).
 ## OpenCode
 
 What changes when the orchestrator runs under OpenCode instead of Claude
-Code. `.opencode/opencode.jsonc` loads `OPENCODE.md`, `CLAUDE.md` and any
-`*.local.md` at the root into every OpenCode session. Claude Code reads
-none of `OPENCODE.md` or `.opencode/`, so moving back to Claude Code needs
-no edits. Everything in `AGENTS.md` and `CLAUDE.md` still applies, except
-where this file replaces a Claude Code mechanism.
+Code. `.opencode/opencode.jsonc` loads `OPENCODE.md` and `AGENTS.local.md`.
+OpenCode reads `AGENTS.md` itself. `CLAUDE.md` and the other `*.local.md`
+files are not loaded. Claude Code reads none of `OPENCODE.md` or
+`.opencode/`, so moving back to Claude Code needs no edits. Everything in
+`AGENTS.md` and `CLAUDE.md` still applies, except where this file replaces
+a Claude Code mechanism.
 
 Nothing here depends on one person's accounts or machine. Personal
 settings go in two places, both outside version control:

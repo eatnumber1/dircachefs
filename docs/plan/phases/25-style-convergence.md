@@ -3764,3 +3764,14 @@ with a 32K context is coming, so every token a subagent does not need
 should go.
 
 Owner: not yet assigned.
+
+## 25.92 Instruction files that do not depend on the harness (russ, 2026-10-22; draft)
+
+russ, 2026-10-22: "Ideally it wouldn't be Claude specific." AGENTS.md
+holds every rule every agent needs, and CLAUDE.md becomes an import of
+it plus one line for the orchestrator; the rules about the maintainer's
+own machine move to a gitignored AGENTS.local.md, which Claude Code
+loads through a one-line CLAUDE.local.md and OpenCode through its
+instructions list.
+
+Owner: not yet assigned.
