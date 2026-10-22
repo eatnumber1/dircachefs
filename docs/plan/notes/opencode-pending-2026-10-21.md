@@ -62,7 +62,27 @@ from this session has landed in the plan, the log and the ledger.
   inputs give byte-identical scores across runs and across the CI and
   lane machines. Compare against the token/AST clone detectors the step
   already names, for recall on the repository's known duplicates and for
-  run time.
+  run time. russ, 2026-10-21: an ARM runner would break float determinism;
+  "Maybe we'd have to run it within qemu? ... if it's not too slow, then
+  maybe ok?" GitHub's x86 runners already mix Intel and AMD SIMD, so the
+  survey ranks: (1) integer-only inference (I-BERT style: int8 weights,
+  int32 accumulation, integer GELU, softmax and LayerNorm), bit-identical
+  on any CPU, with a test that the scalar and SIMD paths agree byte for
+  byte; (2) strict scalar float (one thread, `-ffp-contract=off`, a fixed
+  summation order, our own exp and tanh), reproducible but seconds per
+  chunk; (3) QEMU TCG, deterministic but 10 to 50 times slower. Embed per
+  source file as its own Bazel action, so caching by content re-embeds
+  only changed files. Not a gate until byte-identical scores are shown on
+  two different CPUs.
+- Embedding steps russ agreed to (2026-10-21), queued after 25.27, reusing
+  its deterministic embedding setup: (a) rule retrieval for reviews: embed
+  each anchored rule and each changed hunk, pick the applicable rules per
+  hunk, so decomposed reviews for small models are generated, not built
+  by hand; (b) clustering `review-findings.tsv` to find recurring finding
+  classes, the best candidates for new gates. Also agreed, lower: (c) the
+  "rule is homed once" check catching paraphrased restatements; (d) stale
+  comments flagged as a reviewer hint; (e) near-duplicate plan steps when
+  the clerk adds one; (f) clustering CI failure output.
 - Session cleanup: remove the trial worktrees afterwards: lane-6
   `/tmp/opencode/model-trial/t1-12.24`, lane-1
   `/tmp/opencode/model-trial/t1-25.52-slice2` and
