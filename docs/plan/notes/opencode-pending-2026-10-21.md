@@ -106,7 +106,7 @@ from this session has landed in the plan, the log and the ledger.
   rejects model slices (non-test files), so the
   evidence is the first commit's quoted TLC violations and Argon's
   merge verdict), 25.83 S1 merged (`04da34e0`; follow-up
-  slice S1b for its two known limits, after 2026-11-10); russ's chain file
+  slice S1b for its two known limits, after 2026-11-07); russ's chain file
   is at `~/.config/dcfs/model_chains.toml`.
 - russ, 2026-10-22, answers:
   - Q1 (25.85): free and local models lead a chain only in roles the trial
