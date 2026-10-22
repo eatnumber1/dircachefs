@@ -2,4 +2,107 @@
 
 Session ses_e9e4de2ccffeAONqRgD3MzH3Bk; cost $0.0000; steps 27.
 
+Let me look at the commits under review and explore the relevant files.
+
+
+---
+
+Let me read the original files to understand the full context.
+
+
+---
+
+Let me read the new `backing.cc` file fully to understand the complete `LookupOrPopulate` function:
+
+
+---
+
+Let me look at the test infrastructure to understand `PopulateDirectory`:
+
+
+---
+
+Let me check for the `PopulateDirectory` implementation and also look at the `metadata_cache` changes more closely:
+
+
+---
+
+Now I have a thorough understanding of the change set. Let me analyze the commits and report findings.
+
+## Summary of Changes
+
+The change set `96f9e63f79eee60034e75994fb345b8678a9aef3..6473b8efb93550aa0b324dd7eff665b1cb176e8c` implements the NAME_MAX item from the 12.24 backing-contract audit follow-ups. The key change replaces the hardcoded `NAME_MAX` (255) rejection in `LookupOrPopulate` with the backing filesystem's actual `f_namelen` read via `statfs(2)` at mount time.
+
+Let me verify the specific files and identify issues:
+
+
+---
+
+Now I have sufficient analysis. Let me report my findings.
+
+## Review Findings
+
+Here are the problems I verified by reading the code:
+
+**1. Unused `outcome` variable** — `dcfs/backing.cc`, inside `LookupOrPopulate` at the lambda captured by `answer`:
+```cpp
+events::LookupOutcome outcome = result.kind == cache::LookupResult::Kind::kUnknown
+                                ? events::LookupOutcome::kRefused
+                                : events::LookupOutcome::kDecided;
+```
+This `outcome` variable is computed but **never referenced** in any `LookupDecided` call below (the function uses hardcoded `kRefused`, `result.kind == kFound ? kFound : kNegative`, and `listed ? kResolve : kPopulate` instead). This violates the repo rule that "warnings are errors" and would cause a compilation failure.
+
+**2. `negative_beyond_limit` blocks cache serving for beyond-limit recorded negatives** — `dcfs/backing.cc:1617-1624`:
+```cpp
+const bool negative_beyond_limit =
+    beyond_limit && result.kind == cache::LookupResult::Kind::kNegative &&
+    result.implied;
+if (result.kind != cache::LookupResult::Kind::kUnknown &&
+    !negative_beyond_limit) {
+  // serve from cache → return result;
+}
+```
+The `!negative_beyond_limit` condition means that even recorded negative entries (where `implied = true`, i.e., the name's absence is implied by a complete listing) for names beyond the backing's `f_namelen` will **always** trigger a backing call instead of being served from cache. The test `LongerMissingNameIsAskedOnceWhenTheBackingSaysEnoent` expects that after the first backing call (recording ENOENT), repeats are served from cache (`backing_calls` stays the same), but the implementation always re-contacts the backing for beyond-limit names with implied negatives. The commit message itself acknowledges: **"Failing first (old code, LongerMissingNameIsAskedOnceWhenTheBackingSaysEnoent): backing_test.cc:1492: Expected equality: ctx_.backing_calls Which is: 20 vs before"**.
+
+**3. Correct `NAME_MAX` → `ctx.name_max` replacement** — `dcfs/backing.cc` replaces the hardcoded `NAME_MAX` (255) reject with `ctx.name_max` read from `statfs(2) f_namelen` at mount. This correctly implements "behave like the backing: use the backing's own limit, statfs(2) f_namelen, read at mount" per the step description. This is the intended fix for the NAME_MAX audit item.
+
+| Severity | File:Line | Finding |
+|----------|-----------|---------|
+| `should` | `dcfs/backing.cc`: unused `outcome` variable | Dead assignment violating "warnings are errors" rule |
+| `blocker` | `dcfs/backing.cc:1617-1624` | `negative_beyond_limit` prevents cache serving for beyond-limit recorded negatives, contradicting test expectation and commit intent |
+| — | — | Core `NAME_MAX` → `ctx.name_max` fix is correct |
+
+**Verdict: `fix first`** — the unused variable causes a build failure, and the `negative_beyond_limit` logic needs adjustment to match the design intent (recorded negatives for beyond-limit names should come from cache on repeats, as the audit notes and commit message acknowledge).
+
+
+---
+
+## Review Complete
+
+I've reviewed the change set `96f9e63f79eee60034e75994fb345b8678a9aef3..6473b8efb93550aa0b324dd7eff665b1cb176e8c` in checkout `/tmp/opencode/model-trial/t1-12.24`, which implements the NAME_MAX item from step 12.24 ("Backing-contract audit follow-ups").
+
+### Changes Summary
+- **`dcfs/backing.cc`**: Replaced hardcoded `NAME_MAX` (255) rejection in `LookupOrPopulate` with `ctx.name_max` read from the backing filesystem's `statfs(2) f_namelen` at mount time
+- **`dcfs/backing_test.cc`**: Added `NameLimitTest` fixture with 4 tests using a fake `f_namelen` of 16
+- **`dcfs/context.h`**: Added `name_max` field to `Context` struct
+- **`dcfs/metadata_cache.cc/h`**: Added `implied` field to `LookupResult` to distinguish recorded negatives from listing-implied negatives
+
+### Findings
+
+| Severity | File:Line | Finding |
+|----------|-----------|---------|
+| `should` | `dcfs/backing.cc`: unused `outcome` variable | Dead `events::LookupOutcome outcome` computed but never referenced in any `LookupDecided` call — violates "warnings are errors" rule |
+| `blocker` | `dcfs/backing.cc:1617-1624` | `!negative_beyond_limit` condition prevents cache serving for beyond-limit recorded negatives (where `implied = true`). The test `LongerMissingNameIsAskedOnceWhenTheBackingSaysEnoent` expects repeats to be free after the first backing call, but the implementation always re-contacts the backing. The commit message acknowledges: "Failing first... Expected equality: ctx_.backing_calls Which is: 20 vs before" |
+| — | — | Core `NAME_MAX` → `ctx.name_max` fix is correct per step description |
+
+**Verdict: `fix first`** — the unused variable causes a build failure, and the `negative_beyond_limit` logic needs adjustment to match the design intent that recorded negatives for beyond-limit names should come from cache on repeats.
+
+
+---
+
+Review complete. No files were edited in the checkout.
+
+
+---
+
 *(self-contained review — no external state, no file edits)*

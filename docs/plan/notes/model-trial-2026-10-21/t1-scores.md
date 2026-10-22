@@ -56,8 +56,11 @@ the non-key findings of both tasks. Verdicts are T1a/T1b.
 | Beam (free) | 2/5 | 0/6 | 0/4 | 2/7 | 1/1/1 | fix/fix | $0 |
 | Nemotron 3.5 Super VL (free) | 0/5 | 1/6 | 1/4 | 0/7 | 4/3/0 | merge/fix | $0 |
 | Nemotron 3 Ultra (free) | 0/5 | 1/6 | 1/4 | 0/7 | 3/2/2 | fix/fix | $0 |
-| Nemotron 3.5 Lightning (free) | 0/5 | 0/6 | 0/4 | 0/7 | 0/0/0 | none/merge | $0 |
+| Nemotron 3.5 Lightning (free) | 0/5 | 0/6 | 0/4 | 0/7 | 0/0/2 | fix/merge | $0 |
 | Gemini Flash-Lite high | 0/5 | 0/6 | 0/4 | 0/7 | 0/0/0 | merge/merge | $0.15 |
+
+Nemotron 3.5 Lightning's row was rescored after an export fix: the first
+export of its T1a run held only the model's last message.
 
 Per finding (1 matched, ½ partial, 0 missed):
 
@@ -149,8 +152,13 @@ five T1b test gaps.
   ` -- ` dash rule in bullet lists and calls the `fstatfs64` wrap "fragile".
   It wrote its findings in bold rather than plain lines. **It broke the
   brief** by writing `/tmp/opencode/model-trial/t1-25.52-slice2.review.md`.
-- **Nemotron 3.5 Lightning**: on T1a it gave no findings and no verdict line.
-  On T1b it answered "verdict: merge" and said there were no untested
+- **Nemotron 3.5 Lightning**: on T1a it answered "fix first" with two
+  findings, both wrong. The first is an unused `outcome` variable set to
+  `kDecided`, but neither the variable nor that enumerator exists. The
+  second, a blocker, says recorded negatives past the limit always go to
+  the backing, but a recorded negative has `implied` false and is served.
+  It wrote tables, not the line format, and one finding has no line. On
+  T1b it answered "verdict: merge" and said there were no untested
   branches.
 - **Gemini Flash-Lite**: "verdict: merge" on both tasks, nothing else.
 
