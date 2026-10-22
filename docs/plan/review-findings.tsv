@@ -695,6 +695,12 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	naming	-	dcfs/syscalls_test.cc:765	test name says another process; pidfd is own process	checked	open
 2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-gap	1.8	dcfs/BUILD.bazel:2331-2350	flock gate universe omits crashed_daemon_test_bin	could	open
 2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	1.2,1.5,1.8	docs/style.md:228,723,759,1428,1435	syscall-library lists stale; syscalls_flock missing	checked	open
+2026-10-22	26.46	2	dcfs-reviewer/gemini-4-argon/high	blocker	correctness	rule-load-agnostic-tests	dcfs/umount_helper.cc:218	OwnerHolds returns false when the lock becomes free after Probe, logging "which another process holds" and racing UnderVTheHelperSaysWhatItDoes	no	open
+2026-10-22	26.46	2	dcfs-reviewer/gemini-4-argon/high	should	correctness	-	dcfs/umount_helper.cc:286	HoldDaemonLock updates .owner before unlinking a killed daemon's stale .cache link	no	open
+2026-10-22	26.46	2	dcfs-reviewer/gemini-4-argon/high	should	model-gap	rule-protocol-change-updates-model	formal/instance.tla:202	Rebase onto main and land Probe, Identify and BugStaleLink in formal/instance.tla and MC_instance_hand.cfg	checked	open
+2026-10-22	26.46	2	dcfs-reviewer/gemini-4-argon/high	should	style-other	rule-one-way-to-do-each-thing	dcfs/proc_file.cc:28	ReadProcFile claims read(2) has only syscalls_backing.h's wrapper while ProcessStartTime duplicates the loop with syscalls::read_own	no	open
+2026-10-22	26.46	2	dcfs-reviewer/gemini-4-argon/high	should	test-gap	rule-never-lower-coverage	dcfs/instance_lock.cc:92	LockDevice's missing-mount error path is not exercised in instance_lock_test.cc	no	open
+2026-10-22	26.46	2	dcfs-reviewer/gemini-4-argon/high	nit	docs	-	docs/design.md:3027	Stale round-1 parenthetical claiming the wait covers a forked child after OwnerHolds, and /proc/locks pidns wording	no	open
 2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	1.8	dcfs/umount_helper.cc:219-220	comment names a test as reader of production message	no	open
 2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	status-handling	1.10a,1.12	dcfs/umount_helper.cc:199-206	waitpid EINTR loop unreachable by commit's own argument	no	open
 2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-shape	1.4	dcfs/umount_helper_test.cc:69-82	0 as absent sentinel; vacuous EXPECT_EQ	could	open

@@ -5045,3 +5045,8 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   "rule is homed once" check catching paraphrased restatements; (d) stale
   comments flagged as a reviewer hint; (e) near-duplicate plan steps when
   the clerk adds one; (f) clustering CI failure output.
+- 2026-10-22, model trial: Yubaba (Qwen 3.8 27B) passed T4a (clerk batch
+  replay, 8 of 8) and T4b (read-only survey, 7 of 7), and is first in
+  russ's clerk and survey chains; T1a and T1b (reviews, about 1 of 5 and
+  1 of 6) show it is not a reviewer; scores in
+  notes/model-trial-2026-10-21/t1-scores.md. Clerk batch run on Yubaba.

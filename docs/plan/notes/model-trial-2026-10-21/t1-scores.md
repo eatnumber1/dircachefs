@@ -218,3 +218,26 @@ Both candidates are therefore marked wrong for a false blocker.
   1.5/6, and GLM also had a false blocker.
 - **Unfit:** Beam, Nemotron 3.5 Lightning, Nemotron 3.5 Super VL,
   Nemotron 3 Ultra (it also broke the brief), and Gemini Flash-Lite.
+
+## Yubaba (Qwen 3.8 27B), 2026-10-22
+
+- 2026-10-22, T1b, yubaba/qwen3.8-27b#medium (full brief, session
+  ses_e9db39a30ffe1bpfGjxAq5SyYo, about 2 h 30 min wall, queued behind
+  other Yubaba runs): K3 found (ReadAll drops read errors, as a blocker);
+  K1, K2, K4, K5, K6 missed. Recall 1 of 6 (style 1 of 3, semantic 0 of
+  3). One extra, plausible and unverified: the //dcfs:syscalls_backing_users
+  genquery's set() and scope leave out //tools, so the two new //tools
+  dependents escape the golden (dcfs/BUILD.bazel:2184-2207 at d6f899e2).
+  Verdict fix first (the key's review: fix first). With T1a about 1 of 5,
+  Yubaba is not a reviewer.
+- 2026-10-22, T4a (clerk batch 50 replay), yubaba/qwen3.8-27b#medium:
+  content 8 of 8, format ok (11 fields, ASCII, no trailing space, +34/-9),
+  brief ok (one commit, exact subject, five files), 0 invented facts. The
+  trailer names "Qwen 3.8 27B (yubaba)" with Anthropic's noreply address.
+  About 1 h 45 min wall, sharing the slot. PASS: clerk.
+- 2026-10-22, T4b (read-only survey), yubaba/qwen3.8-27b#medium (rerun:
+  the first run broke because dec-empty had just been set to deny tools;
+  T4b now runs from /tmp/opencode/t4b-empty): 7 of 7 rows (fuse_request at
+  :181, key :175, function right), triggers and bounds 14 of 14, other:
+  right (backing.cc:2092 GetGroups), 0 false positives, total 7. PASS:
+  survey.
