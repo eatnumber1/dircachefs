@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // OpenCode reads AGENTS.md itself. CLAUDE.md's orchestration and machine
+  // rules apply under every harness; OPENCODE.md replaces its Claude Code
+  // parts. The memory index holds russ's standing preferences.
+  "instructions": [
+    "CLAUDE.md",
+    "OPENCODE.md",
+    "~/.claude/projects/-home-russ-Sources-dircachefs/memory/MEMORY.md",
+  ],
+}
