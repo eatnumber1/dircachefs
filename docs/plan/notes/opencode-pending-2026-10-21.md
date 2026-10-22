@@ -157,8 +157,16 @@ from this session has landed in the plan, the log and the ledger.
     (12.30 merged) and lands the owner-check model change
     (`~/.cache/dcfs/26.46-instance_owner_check.diff`, durable copy) in
     `formal/instance.tla` as its own commit, the BugStaleLink known bug
-    failing first; (2) read-only Opus and Haiku re-reviews of 26.46 in
-    plan mode. Then merge 26.46 and move lane-2.
+    failing first; the same job fixes Argon's round-2 findings (session
+    `ses_e9d44286affeNs2dK60YA7Ok6K`, verdict fix first): blocker, the
+    lock released between Probe and OwnerHolds reads as "another process
+    holds" (fix: re-Probe, free falls through to "is free; returning";
+    the -v test races without it); unlink the stale `.cache` link before
+    `LinkOwner`; one read loop in `proc_file.cc` via `read_own`; test
+    `LockDevice`'s no-mount branch; two `design.md` sentences; the
+    stale-link finding moves to `known_bugs` with `WaitsOnlyOnOwn` in the
+    hand config. (2) Read-only Opus and Haiku re-reviews of 26.46 in plan
+    mode. Then merge 26.46 and move lane-2.
   - Spend: at $160 of $200 (2026-10-22), slow down on new work; land a
     little short of $200, then stop until the credits reset.
   - The 25.87 `haiku`-answered-by-`claude-sonnet-5-5` oddity did not
