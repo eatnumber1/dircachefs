@@ -843,6 +843,57 @@ tlc_test(
     srcs = ["instance.tla"],
 )
 
+# Step 26.46's design: every property, with a daemon of a second database
+# (3,194 distinct states); with a daemon of the same database started by
+# hand too, the properties such a daemon does not break by design (43,804).
+tlc_test(
+    name = "instance_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_instance.cfg",
+    spec = "instance.tla",
+)
+
+tlc_test(
+    name = "instance_hand_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_instance_hand.cfg",
+    spec = "instance.tla",
+)
+
+# OwnerReleased, RestartSucceeds and RestartHappens (under FairSpec), each
+# alone, bite on the lock file's known bug.
+tlc_test(
+    name = "premise_owner_released_test",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_owner_released.cfg",
+    expect_violation = "Invariant OwnerReleased is violated",
+    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    srcs = ["instance.tla"],
+)
+
+tlc_test(
+    name = "premise_restart_succeeds_test",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_restart_succeeds.cfg",
+    expect_violation = "Invariant RestartSucceeds is violated",
+    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    srcs = ["instance.tla"],
+)
+
+tlc_test(
+    name = "premise_restart_happens_test",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_restart_happens.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    srcs = ["instance.tla"],
+)
+
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
 # nodeids the kernel holds and what dcfs keeps for each. Every invariant in
 # each: MC_lifetime; MC_lifetime_stubs, with boundary stubs going out of

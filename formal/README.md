@@ -32,6 +32,12 @@ A fifth, `durability.tla`, gives the cache database's durability a clock:
 how old a cache commit a power loss can take away, given when sync points
 make the cache durable: see [The durability model](#the-durability-model).
 
+A sixth, `instance.tla`, splits a crash's release of the daemon's locks into
+one step per lock, in any order, and checks what the umount helper must wait
+for so that the next start finds the cache database free, and that it waits
+for nothing else, with device numbers reused across mounts: see
+[The instance model](#the-instance-model).
+
 This file assumes no TLA+ background.
 
 Contents:
@@ -55,6 +61,7 @@ Contents:
 17. [The lifetime model](#the-lifetime-model)
 18. [The identity model](#the-identity-model)
 19. [The durability model](#the-durability-model)
+20. [The instance model](#the-instance-model)
 
 ## Running it
 
@@ -222,6 +229,12 @@ on the detail:
   FSYNCDIR's before its reply (`FsyncDurable`). How old a commit
   stays losable needs a clock, which this model has not:
   [The durability model](#the-durability-model).
+- One daemon over one database: `Crash` drops everything the daemon holds
+  in one step, and `Restart` may follow at once. A killed process's locks
+  go one at a time, in any order, and the next start refuses a cache
+  database whose instance lock is still held; that the start after the
+  umount helper has returned finds it free is
+  [The instance model](#the-instance-model)'s (step 12.30).
 - `clean_shutdown` is modelled but changes nothing: `StartRun` runs
   `RecoverDirty` whatever it says, and `RecoverDirty` with an empty dirty
   set does nothing.
@@ -361,7 +374,7 @@ prints. A request's first step runs inside `Arrive`.
 | (write, first step), `WriteSyscall`, `WriteReply` | Step 12.8: a write of new contents to the file a name holds, through its writable open (passthrough; `ENOENT` if the name holds none), then the reply. It changes the file's data only, which no record of D's covers (the open's phase 1 and release are the file's, not modelled); it gives the crash regimes data to reorder | | `fuse_ops.cc` WRITE through passthrough |
 | `InterruptArrives` | With `Interrupts` (step 22.5): the kernel's FUSE_INTERRUPT for a request in flight arrives, at any step, once (in the safety configurations, only where its next step reads it: `CanArriveWhereItMatters`). Nothing changes but the request's `intr`; it goes on to its next interruption point | Cancellation | libfuse's `do_interrupt` (`SessionLoop::Drain`) |
 | `Interrupt` | An interruption point, just before a backing syscall (`RN_probe`, `PD_read`, `PD_commit`: the population's reads abandoned, `PD_commit` standing for the checks between probe batches only; `GA_stat`: the refresh not taken; `C_sys`, `U_sys`, `R_sys`, `A_sys`; F's `FC_sys`, `FS_sys`, `FG_stat`, `FG_rstat`, a write's `W_sys`), finds the request's interrupt arrived: the request replies `EINTR`; a mutation past phase 1 `End`s (D's, or F's for F's setattr) without phase 3, its names and attributes left unknown and dirty, the backing unchanged. An obligation (step 22.5): at an interruption point an interrupted request has no other step (`Proceeds`, in `At`). Never between a syscall and its phase 3 | Cancellation | `CheckInterrupted` (`dcfs/interruption_point.h`), `SessionLoop` |
-| `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6) | Crashes, power loss and recovery | |
+| `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6). The locks a crashed daemon held go in this one step; `instance.tla` releases them one at a time ([The instance model](#the-instance-model)) | Crashes, power loss and recovery | |
 | `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again: `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; it keeps the dirty set, which only a sync point clears: step 12.6b), then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends | Recovery; Startup | `backing::StartRun`, `cache::RecoverDirty`, `backing::Startup` |
 | `BeginShutdown`, `StopSync`, `StopClear`, `StopCkpt`, `StopFlag` | Unmount, sync point, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync, exit | Shutdown; What the clean-shutdown flag adds | `backing::FinishRun` |
 
@@ -768,6 +781,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
 | `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 764 (440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
+| `MC_instance.cfg`, `MC_instance_hand.cfg` | `instance_test`, `instance_hand_test` (small) | step 12.30: [The instance model](#the-instance-model) | 3,194; 43,804 | 2 s; 4 s (2026-10-22) |
 
 `small_coverage_test` and `nolock_small_coverage_test` (large, step
 12.12a) run `MC_small.cfg` and `MC_nolock_small.cfg` with TLC's
@@ -868,6 +882,7 @@ test checks another property first; four needed a new variant.
 | `ForgetKnown` | lifetime | new `lifetime_lookup_uncounted` (an entry reply dcfs does not count; no existing bug breaks it) |
 | `RecoveryIdempotent` | lifetime | `lifetime_probe_list_in_memory` |
 | `HandlesResolveToTheirObject`, `GoneIsStale` | ident | `ident_skip_identity_statx` |
+| `OwnerReleased`, `RestartSucceeds`, `RestartHappens` | instance | `instance_helper_waits_on_lock_file` (step 12.30) |
 
 Step 22.5's properties bite on their own known bugs or premises, each of
 which checks that property alone (`InterruptPrompt` on `interrupt_ignored`,
@@ -923,6 +938,22 @@ new finding goes the same way.
   ended since a snapshot taken before the resolve, or is in flight, and
   `Rename` resolves again if one did (`R1` in the model). `MC_nolock.cfg`
   includes rename (the finding's configuration).
+
+Open, in `instance.tla` (step 12.30), against step 26.46's design (queued):
+
+- `instance_stale_link` (`finding_instance_stale_link_test`, found by the
+  26.46 Opus review and by the model): a killed daemon leaves its link
+  `/run/dcfs/<major>_<minor>.cache`. If a daemon of the same database
+  starts at another mount point before the dead mount is unmounted, the
+  helper opens the database through the stale link and waits on the new
+  daemon, which the unmount did not stop, so the unit's stop hangs until
+  that daemon exits (`WaitsOnlyOnOwn`). No removal of stale links at
+  startup closes it: the start's flock(2) and its unlink(2) are two system
+  calls, and a helper's open can always land between them. The helper must
+  wait on something only the daemon of its mount holds.
+  `instance_stale_link_holder_pid` (`finding_instance_stale_link_holder_pid_test`)
+  shows that the review's candidate, a pidfd of the lock's holder, does not
+  either: the holder is the new daemon.
 
 ## Trace validation
 
@@ -1040,7 +1071,7 @@ right after the code the model's step stands for, with no backing syscall
 | `SyncfsDone` | `SyncBacking`, after the syncfs calls | `syncfs` | nothing (the model's syncfs takes effect at S1) | Sync points |
 | `SyncCleared` | `SyncBacking`, after `cache::ClearDirty` | `sync_clear`, `stop_clear` | `SyncClearDirty`; `StopClear` | Sync points |
 | `CacheMadeDurable` | `DirCacheFS::MakeCacheDurable`, after the cache's durable point: the periodic sync point's, or an FSYNC's or FSYNCDIR's (step 25.28b) | `cache_durable`, in every directory's trace | `CacheDurable` | Sync points (the cache's durable point) |
-| `RunStarting` | `backing::StartRun`, first | `crash` (if the clean-shutdown flag is 0), `restart` | `Crash`, `Restart` | Crashes, power loss and recovery |
+| `RunStarting` | `backing::StartRun`, first | `crash` (if the clean-shutdown flag is 0), `restart` | `Crash`, `Restart` (`instance.tla`'s steps, a dying daemon's releases and the umount helper's wait, have no event: the code records none, and `StartRun` comes after the start's instance lock check) | Crashes, power loss and recovery |
 | `Recovered` | `StartRun`, after `cache::RecoverDirty` | `recover`, with the keys of the inodes that were dirty (read at `RunStarting`) | `Recover`, a dentry made unknown in a clean D only if its object's key is among them | Recovery |
 | `RunStarted` | `StartRun`, after its kSync commit | `start_run` | `StartRun` | Startup |
 | `RecoveryDone` | `backing::Startup`, after the probe of the recovered rows (step 12.6b) | `recovery_done` | `ProbesDone` | Startup |
@@ -2034,6 +2065,11 @@ model in the same change (AGENTS.md). In practice:
 - A change to when a sync point runs, or to what makes the cache's commits
   durable (the durable points, the kSync commits), updates
   `durability.tla` too (see [The durability model](#the-durability-model)).
+- A change to which locks a daemon holds, the order a shutdown lets go of
+  them, the files in `/run/dcfs` (the lock files and the links the umount
+  helper follows), what the helper waits on, or what a start checks before
+  it serves updates `instance.tla` (see
+  [The instance model](#the-instance-model)).
 - Every table or column that mirrors the backing filesystem (a row, a
   dentry, a mark, a completeness flag) has its row lifecycle in the
   model, not only its contents: where the code creates and deletes it,
@@ -2896,4 +2932,144 @@ bazel test //formal:durability_test //formal:known_bug_durability_never_checkpoi
            //formal:premise_lost_only_since_sync_test \
            //formal:limitation_durability_durable_point_fails_test \
            //formal:limitation_durability_idle_test
+```
+
+## The instance model
+
+`instance.tla` (step 12.30) answers a question `dcfs.tla` leaves out: when
+`umount.fuse.dcfs` returns and systemd starts the unit again, is the cache
+database free, and does the helper wait for nothing else? `dcfs.tla`'s
+`Crash` drops everything the daemon holds in one step, and its `Restart` may
+follow. In the kernel a dying process lets go of its files one at a time:
+`close_files` (`fs/file.c`) queues an `fput` for each as task work, and
+`task_work_run` (`kernel/task_work.c`) runs them newest first with a
+`cond_resched()` after each, so the dying daemon can wait for a CPU between
+two releases while other processes run. Until step 26.46 the helper waited
+on the daemon's lock file, which had the higher descriptor: after a kill it
+could return while the database was still locked, and under host CPU
+pressure the next start refused it as in use
+(`docs/plan/phases/26-bumpers.md`, 26.46's "As found", 2026-10-21). Here each
+release is a step of its own, in any order, since nothing promises the
+kernel's.
+
+The model is of step 26.46's design (queued): names it gives that are not
+yet in the tree are marked "planned" at first use. It has two cache
+databases, two device numbers and four daemons: `A` (database a), serving at
+the start, whose mount the helper unmounts; `B` (a), started by hand at
+another mount point at any moment (`HandStart`; or fsck.dcfs, which takes
+the same lock); `R` (a), the start systemd makes once the helper has
+returned; and `C` (b), a daemon of the second database at any moment
+(`SecondDatabase`). A mount takes a device number no mounted mount has, so
+numbers are reused once their mount is unmounted.
+
+| Variable | Meaning | In dcfs |
+|---|---|---|
+| `pc` | each daemon's step: `"none"`, `"refused"`, `"locked"`, `"mounted"`, `"serving"`, `"stop_lockfile"`, `"stop_release"` (a clean shutdown's later steps), `"exiting"` (killed, crashed or shut down) | `RunDaemon` |
+| `held` | which of `"cache"`, `"lockfile"`, `"fuse"` each daemon's process still holds | the instance lock (26.46's `InstanceLock`, planned; today the flock in `RunDaemon`), the flock on `/run/dcfs/<major>_<minor>.lock` (`HoldDaemonLock`), `/dev/fuse` |
+| `lfLinked` | each daemon's lock file is still at its path | |
+| `dev`, `mounted` | each daemon's device number, and whether its mount is still mounted | |
+| `link` | the database each device number's `/run/dcfs/<major>_<minor>.cache` names | 26.46's link, planned |
+| `hpc` | the helper: `"idle"`, `"opened"`, `"unmounted"`, `"waiting"`, `"returned"` | `umount.fuse.dcfs` (`UmountAndWait`) |
+| `hdb`, `hHolder`, `hBefore` | the database it opened through the link; under `CandidateHolderPid` the process it waits on; the daemons that had begun starting when it opened (a ghost, for `WaitsOnlyOnOwn`) | 26.46's `OpenDaemonCache`, planned |
+
+| Action | What it does | dcfs |
+|---|---|---|
+| `Start(i)` | `B` and `C` at any moment, `R` once the helper has returned: takes its database's instance lock, or is refused if a process holds it | 26.46's `InstanceLock::TryAcquire`, planned ("Cache database ... is in use by another dcfs process"); `dcfs.tla`'s `Restart` when it succeeds |
+| `Mount(i)` | mounts on a device number no mounted mount has | `fuse_session_mount` |
+| `MakeLink(i)` | takes its device's lock file once no daemon of the number holds the one at the path, and under it makes the link, replacing one a killed daemon left | `HoldDaemonLock` |
+| `Crash(i)` | a kill or a crash (not `R`), also during a clean shutdown: from here the kernel lets go of what is left | SIGKILL, or any fatal signal |
+| `StopUnlinkLink(i)`, `StopUnlinkLockFile(i)`, `StopRelease(i)` | once the unmount has ended the session, three system calls: the link's unlink, the lock file's, the instance lock's release. Before them `fuse_session_unmount` and `fuse_session_destroy` closed `/dev/fuse`, folded into the first step: `"fuse"` affects nothing here. The lock file's flock stays until the exit | 26.46's `RemoveDaemonFiles` and `InstanceLock::Release`, planned |
+| `Release(i, r)` | the exiting process's kernel lets go of one resource, in any order | the task work of its `fput` |
+| `HelperOpens` | the helper opens the database through the link of `A`'s device number | 26.46's `OpenDaemonCache`, planned |
+| `HelperUnmounts` | `umount -i`; then it waits unless it found no link | `UmountAndWait` |
+| `HelperReturns` | its flock is granted once no process holds what it waits on: the instance lock (`BugHelperWaitsOnLockFile`: `A`'s lock file; `CandidateHolderPid`: the holder's exit); it returns | 26.46's `InstanceLock::Await`, planned |
+
+The helper's own shared lock is gone before umount(8)'s parent sees it exit
+(`do_exit` in `kernel/exit.c` runs `exit_files` and its task work before
+`exit_notify`), so its wait and its return are one step. Once a clean
+shutdown has removed the lock file, its flock binds no one (the next daemon
+of the device number locks a new file at the path).
+
+| Property | Kind | Says |
+|---|---|---|
+| `OneHolder` | invariant | at most one process holds a database's instance lock |
+| `OwnerReleased` | invariant | the helper returns only once `A` has let go of its database |
+| `WaitsOnlyOnOwn` | invariant | the helper waits only on `A`, or on a start that began after it opened the link (during the unmount) |
+| `HelperReturnedMeansFree` | invariant | the property step 26.46 broke: once the helper has returned, and until `R` starts, database a's instance lock is free. Only without `B`: a daemon a person started is one `R` must refuse |
+| `RestartSucceeds` | invariant | `R` is not refused. Only without `B` |
+| `LinkedToOwn` | invariant | a serving daemon whose mount is mounted has the link of its device number naming its own database, so its helper would wait on the right lock |
+| `RestartHappens` | temporal (`FairSpec`) | every behavior gets to an `R` that serves, so the helper never returning cannot make the others hold |
+
+The review of 26.46 (Opus, 2026-10-22) proposed `OwnerReleased` as "the
+helper returns only when the database is free, or held by a start that began
+during the unmount". With a `B` that started before the unmount and holds
+the database after `A` has died, that and `WaitsOnlyOnOwn` cannot both hold:
+the helper may neither return nor wait. `OwnerReleased` says what the helper
+is for, that `A` has let go.
+
+| Configuration | Test (tier) | Bounds | States | Time |
+|---|---|---|---|---|
+| `MC_instance.cfg` | `instance_test` (small) | `C`, no `B`; every property | 3,194 | 2 s (2026-10-22) |
+| `MC_instance_hand.cfg` | `instance_hand_test` (small) | `B` and `C`; `OneHolder`, `OwnerReleased`, `LinkedToOwn` | 43,804 | 4 s |
+
+What is left out, each outside the guarantee:
+
+- An unmount while the daemon is still starting, before it made its link,
+  does not wait (`docs/design.md`, "The wrapper (`mount.dcfs`)"), unless a
+  killed daemon of the same device number left its link: then the helper
+  waits on the database that link names, as in the
+  [finding](#findings) `instance_stale_link`.
+  `mount(8)` returns only once the daemon answered FUSE_INIT, after it made
+  its link (`dcfs/startup_channel.h`), and systemd stops a unit only once its
+  start has finished, so `A` starts out serving. No helper unmounts `B`'s,
+  `R`'s or `C`'s mount.
+- A daemon that gets SIGTERM, SIGINT or SIGHUP unmounts its own mount:
+  libfuse's signal handlers (`fuse_set_signal_handlers`) end its session
+  loop, and `RunDaemon` calls `fuse_session_unmount`. No helper runs, so
+  nothing waits for it.
+- The helper waits only when its unmount ended the superblock (fusectl); here
+  it always does.
+- `R`'s own end is `A`'s again (`R` does not crash here), and its steps after
+  it has made its link are `dcfs.tla`'s.
+
+No protocol event marks these steps: the code records none for the helper or
+for a process's exit, and `RunStarting` (`dcfs.tla`'s `Restart`) comes after
+the start's instance lock check.
+
+Known bugs (`Bug*` constants, FALSE in the real configurations; small
+tests):
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `instance_helper_waits_on_lock_file` | before step 26.46: the helper waited on the daemon's lock file; no `B` or `C`, so the kill is the only cause | `HelperReturnedMeansFree` | `A` is killed and the kernel lets go of its lock file first; the helper opens it, unmounts and returns while `A` still holds the instance lock |
+| `instance_helper_opens_after_unmount` | not the code: the helper opens the link after the unmount | `HelperReturnedMeansFree` | the helper unmounts; `A` removes its link as it shuts down; the helper finds none and returns while `A` still holds the instance lock |
+| `instance_no_lock_file_guard` | not the code: a start makes its link without waiting for the lock file of an exiting daemon of its device number | `LinkedToOwn` | `C` takes its lock; the helper unmounts `A`, freeing d1; `C` mounts on d1 and makes its link before `A` has shut down; `A`'s shutdown removes d1's link, which is `C`'s |
+
+The premises, each a property alone on `instance_helper_waits_on_lock_file`
+(small tests):
+
+| Test | Configuration | Property | Bites because |
+|---|---|---|---|
+| `premise_owner_released_test` | `known_bugs/premise_owner_released.cfg` | `OwnerReleased` | the helper returns while `A` holds the instance lock |
+| `premise_restart_succeeds_test` | `known_bugs/premise_restart_succeeds.cfg` | `RestartSucceeds` | one step further, `R` is refused |
+| `premise_restart_happens_test` | `known_bugs/premise_restart_happens.cfg` | `RestartHappens` (under `FairSpec`) | `R` is refused, so it never serves |
+
+`WaitsOnlyOnOwn` is violated only by the open
+[finding](#findings) `instance_stale_link`, and by its candidate fix
+`instance_stale_link_holder_pid`. `OneHolder` holds by construction (`Start`
+takes a lock only when no process holds it) and is stated for what it
+documents. The helper's no-link branch (`hdb = None`) is reached only under
+`BugHelperOpensAfterUnmount`: opened before the unmount, `A`'s link is
+there.
+
+```sh
+bazel test //formal:instance_test //formal:instance_hand_test \
+           //formal:known_bug_instance_helper_waits_on_lock_file_test \
+           //formal:known_bug_instance_helper_opens_after_unmount_test \
+           //formal:known_bug_instance_no_lock_file_guard_test \
+           //formal:finding_instance_stale_link_test \
+           //formal:finding_instance_stale_link_holder_pid_test \
+           //formal:premise_owner_released_test \
+           //formal:premise_restart_succeeds_test \
+           //formal:premise_restart_happens_test
 ```

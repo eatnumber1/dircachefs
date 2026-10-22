@@ -1916,6 +1916,10 @@ PowerLoss ==
 DaemonCrash ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts>>
     /\ fm' = [NoF EXCEPT !.lost = fm.lost]
+\* This crash drops every lock the daemon held in one step; the kernel lets
+\* go of them one at a time, in an order nothing promises. instance.tla
+\* (step 12.30) has those steps, and shows that the start after the umount
+\* helper has returned finds the cache database free.
 Crash ==
     /\ mode # "down" /\ crashes < MaxCrashes
     /\ PowerLoss \/ DaemonCrash
@@ -1923,7 +1927,9 @@ Crash ==
     /\ ResetMemory
     /\ UNCHANGED <<servedWrong, stamp, muts>>
 
-\* main.cc starts the daemon again.
+\* main.cc starts the daemon again, after taking its instance lock
+\* (instance.tla's Start(R) takes it; HelperReturnedMeansFree says that
+\* succeeds once the umount helper has returned).
 Restart ==
     /\ mode = "down" /\ mode' = "recover"
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, durableD, fm,
