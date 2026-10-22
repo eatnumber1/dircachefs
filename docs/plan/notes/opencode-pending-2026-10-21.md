@@ -34,6 +34,12 @@ arise so none is lost. Delete each line once the batch lands it.
 - repo_shape.py checks only tracked files, so an untracked new file
   passes until committed (found when `1e78c266` broke it). A step to
   consider: check the index plus untracked files, or document it.
+- Free-model daily cap hit on 2026-10-21 about 21:25 PT: the trial
+  scripts (`~/.cache/dcfs-trial/run_*.sh`) kept starting runs for every
+  free model after it, 231 failed runs in all (russ noticed). The scripts
+  now stop on the first failure and stop all free models on a usage-limit
+  error; failed runs are cleared, never scored. Free models' decomposed
+  and full-brief results are partial until the cap resets.
 - Trial worktrees to remove afterwards: lane-6 `/tmp/opencode/model-trial/t1-12.24`,
   lane-1 `/tmp/opencode/model-trial/t1-25.52-slice2` and
   `/tmp/opencode/model-trial/wt/*`.

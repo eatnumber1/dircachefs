@@ -85,6 +85,11 @@ and write the score to `docs/plan/notes/`. Until a model passes, use free
 models only for read-only work whose output a paid model or the
 orchestrator checks.
 
+The free models share one daily cap per account ("Free usage limit
+reached", first hit on 2026-10-21 after a few hundred trial runs), so
+no step may depend on them, and a scripted loop over free-model runs
+stops at the first usage-limit error instead of trying the next prompt.
+
 ## Claude Code features
 
 | Claude Code | Under OpenCode |
