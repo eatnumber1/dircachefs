@@ -65,6 +65,7 @@ struct Stage {
   Outcome outcome = Outcome::kNotRun;
   std::vector<std::string> failing;
   std::vector<std::string> passed;  // targets that passed (a mixed run)
+  std::vector<std::string> failed;  // targets whose tests ran and failed
   std::vector<std::string> errors;  // the first of Bazel's ERROR: lines
 };
 

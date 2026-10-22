@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/test_first.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <iterator>
@@ -11,12 +12,15 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
@@ -30,6 +34,13 @@ namespace {
 // What a slice's first commit may change (the one list).
 constexpr std::array<std::string_view, 3> kTestSuffixes = {
     "_test.cc", "_test.py", "_test.sh"};
+// A Starlark test file (skylib unittest and analysistest suites): the
+// repository's own convention (tools/warnings/flags_test.bzl) and the one in
+// Bazel's testing guide ("mypkg/myrules_test.bzl"). It is not a test source: no
+// target has it in srcs, so its owners are the tests of the packages that load
+// it (`rbuildfiles`), where `rdeps` reports an error (a .bzl file is no
+// target, "not declared in package").
+constexpr std::string_view kStarlarkTestSuffix = "_test.bzl";
 // Directories that hold only tests, their data or test-only helpers.
 constexpr std::array<std::string_view, 2> kTestDirectories = {"testdata",
                                                               "testonly"};
@@ -45,6 +56,10 @@ bool IsBuildFile(std::string_view path) {
   return path.substr(path.rfind('/') + 1) == kBuildFile;
 }
 
+bool IsStarlarkTest(std::string_view path) {
+  return path.ends_with(kStarlarkTestSuffix);
+}
+
 // A test's own source, as against its data and helpers.
 bool IsTestSource(std::string_view path) {
   return absl::c_any_of(kTestSuffixes, [&](std::string_view suffix) {
@@ -55,6 +70,41 @@ bool IsTestSource(std::string_view path) {
 bool HasDirectory(std::string_view path, std::string_view directory) {
   return absl::StrContains(absl::StrCat("/", path),
                            absl::StrCat("/", directory, "/"));
+}
+
+// A character that can continue a name; a dot continues it only when a name
+// character follows.
+bool IsNameCharacter(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
+         c == '-' || c == '+';
+}
+
+// What can follow a name and continue it: besides the name characters, the
+// ones Bazel allows in a target name (`//dcfs:foo/bar`, `a=b`, `a,b`, `a@b`,
+// `a~b`), so a longer target is another name.
+bool ContinuesName(char c) {
+  return IsNameCharacter(c) || absl::StrContains("/=,@~", c);
+}
+
+// Whether `text` names `name`, as a whole on the right and as a suffix on the
+// left: `//dcfs:foo` is not in `//dcfs:foo_bar` or `//dcfs:foo/bar`, nor
+// `dcfs/foo_test.cc` in `dcfs/foo_test.cc.orig` or `olddcfs/foo_test.cc`, but
+// it is in `/w/dcfs/foo_test.cc` and `x/dcfs/foo_test.cc` (an absolute path
+// names the file so; the left side is a name's end, not a path's start). A name
+// may be followed by the end of a sentence, a colon (`file.cc:3:1`) or a quote.
+bool Mentions(std::string_view text, std::string_view name) {
+  for (size_t at = text.find(name); at != std::string_view::npos;
+       at = text.find(name, at + 1)) {
+    const bool starts =
+        at == 0 || (!IsNameCharacter(text[at - 1]) && text[at - 1] != '.');
+    const std::string_view rest = text.substr(at + name.size());
+    const bool continues =
+        !rest.empty() &&
+        (ContinuesName(rest[0]) ||
+         (rest[0] == '.' && rest.size() > 1 && IsNameCharacter(rest[1])));
+    if (starts && !continues) return true;
+  }
+  return false;
 }
 
 // The output of a command that has to succeed, without the final newline.
@@ -78,9 +128,10 @@ struct Change {
 
 // The test files of a first commit.
 struct Changes {
-  std::vector<std::string> files;          // paths
-  std::vector<std::string> labels;         // their Bazel labels
-  std::vector<std::string> source_labels;  // the labels of the test sources
+  std::vector<std::string> files;           // paths
+  std::vector<std::string> labels;          // their Bazel labels
+  std::vector<std::string> source_labels;   // the labels of the test sources
+  std::vector<std::string> starlark_files;  // Starlark test files, no label
   std::vector<std::string>
       build_packages;  // packages whose BUILD.bazel changed
 };
@@ -153,6 +204,25 @@ std::vector<std::string> ErrorLines(std::string_view output) {
   return errors;
 }
 
+// The targets whose tests ran and failed, by Bazel's summary lines "//pkg:t
+// FAILED in 0.3s" (also "(cached)" and "FAILED in 2 out of 3 in ..."). A
+// target that did not build, timed out or has no status is not among them.
+std::vector<std::string> ParseFailedTargets(std::string_view output) {
+  std::vector<std::string> names;
+  for (std::string_view line : absl::StrSplit(output, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (!line.starts_with("//") && !line.starts_with("@")) continue;
+    const std::vector<std::string_view> words =
+        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+    const size_t verdict = words.size() > 1 && words[1] == "(cached)" ? 2 : 1;
+    if (words.size() > verdict + 1 && words[verdict] == "FAILED" &&
+        words[verdict + 1] == "in") {
+      names.emplace_back(words[0]);
+    }
+  }
+  return names;
+}
+
 absl::Status Detach(CommandRunner &runner, const std::string &commit) {
   return Capture(runner, {"git", "checkout", "-q", "--detach", commit})
       .status();
@@ -174,6 +244,7 @@ absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
                .outcome = outcome,
                .failing = ParseFailures(result.output),
                .passed = ParsePassed(result.output),
+               .failed = ParseFailedTargets(result.output),
                .errors = ErrorLines(result.output)};
 }
 
@@ -232,13 +303,45 @@ absl::StatusOr<absl::flat_hash_map<std::string, std::string>> RulesAtParent(
   return before;
 }
 
+// One hunk of `git diff -U0` of a BUILD file.
+struct Hunk {
+  int first = 0;  // the first line it covers in the new file; for a deletion,
+                  // the line before the deleted ones
+  int last = 0;   // the last line it covers in the new file
+  bool deletion = false;  // lines were removed and none added
+  bool code = false;      // a line added or removed is not blank or a comment
+};
+
+// The hunks of `git diff -U0`.
+std::vector<Hunk> ParseHunks(std::string_view diff);
+
+// The targets of a package that the first commit adds or changes, by name: the
+// rules of every statement (macro call) that a hunk of the BUILD file touches
+// and that made a rule new or different from the parent's. Rules whose text
+// changed only through a .bzl a statement loads are not touched: the ruling is
+// "BUILD statements add or change" (25.83 round 3, H1). `build_text` is the
+// BUILD file at the first commit. Defined with the rule reader below.
+std::vector<std::string> TouchedTargets(std::string_view before,
+                                        std::string_view after,
+                                        std::string_view build_text,
+                                        const std::vector<Hunk> &hunks);
+
+// What the build files of the packages that changed say in the first commit.
+struct BuildChanges {
+  std::vector<std::string> reasons;  // a rule that may not change there
+  // The names of the targets each package's BUILD file adds or changes.
+  absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> touched;
+};
+
 // What the build files of `packages` say in the first commit against its
-// parent: a reason for each rule that may not change in a tests-only commit.
+// parent: a reason for each rule that may not change in a tests-only commit,
+// and the targets they add or change. A package that does not load at the
+// first commit is an error (no verdict): its rules are unknown.
 // The commit checked out is the first commit, and is again on return.
-absl::StatusOr<std::vector<std::string>> BuildFileViolations(
+absl::StatusOr<BuildChanges> BuildFileViolations(
     CommandRunner &runner, const std::string &first,
-    const std::vector<std::string> &packages) {
-  std::vector<std::string> reasons;
+    const std::vector<std::string> &packages, bool want_touched) {
+  BuildChanges changes;
   absl::flat_hash_map<std::string, std::string> after;
   for (const std::string &package : packages) {
     ASSIGN_OR_RETURN(after[package], QueryBuild(runner, package));
@@ -246,15 +349,32 @@ absl::StatusOr<std::vector<std::string>> BuildFileViolations(
   ASSIGN_OR_RETURN(auto before, RulesAtParent(runner, first, packages));
   for (const std::string &package : packages) {
     absl::c_move(BuildRuleViolations(before[package], after[package], package),
-                 std::back_inserter(reasons));
+                 std::back_inserter(changes.reasons));
+    if (!want_touched) continue;
+    const std::string path = package.empty()
+                                 ? std::string(kBuildFile)
+                                 : absl::StrCat(package, "/", kBuildFile);
+    // The diff of the first commit is against its parent.
+    ASSIGN_OR_RETURN(
+        std::string diff,
+        Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
+                         "--no-renames", "--root", first, "--", path}));
+    ASSIGN_OR_RETURN(
+        std::string text,
+        Capture(runner, {"git", "show", absl::StrCat(first, ":", path)}));
+    for (std::string &name : TouchedTargets(before[package], after[package],
+                                            text, ParseHunks(diff))) {
+      changes.touched[package].insert(std::move(name));
+    }
   }
-  return reasons;
+  return changes;
 }
 
 struct Owners {
-  std::vector<std::string> all;  // the tests that read any of the files
-  std::vector<std::string> own;  // those whose own source is among them
-  bool partial = false;          // some package did not load
+  std::vector<std::string> all;      // the tests that read any of the files
+  std::vector<std::string> own;      // those whose own source is among them
+  std::vector<std::string> loading;  // packages that load a Starlark test file
+  bool partial = false;              // some package did not load
 };
 
 struct QueryResult {
@@ -262,21 +382,16 @@ struct QueryResult {
   bool partial = false;  // some package did not load
 };
 
-// The test targets that own `labels`, found at the commit checked out. Bazel
-// exits 3 when it answers from the packages that did load.
-absl::StatusOr<QueryResult> Query(CommandRunner &runner,
-                                  const std::vector<std::string> &labels) {
-  const std::vector<std::string> argv = {
-      "bazel",
-      "query",
-      "--keep_going",
-      "--output=label",
-      "--color=no",
-      "--curses=no",
-      absl::StrCat("kind(\"(cc|py|sh)_test\", rdeps(//..., set(",
-                   absl::StrJoin(labels, " "), ")))")};
+// Runs `bazel query`; the output is the answer when it exits 0, and also when
+// it exits 3 (Bazel answered from the packages that did load) if
+// `allow_partial`. A package that fails to load is otherwise no verdict.
+absl::StatusOr<QueryResult> RunQuery(CommandRunner &runner,
+                                     const std::vector<std::string> &argv,
+                                     bool allow_partial) {
   ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
-  if (result.exit_code != 0 && result.exit_code != 3) {
+  const bool answered =
+      result.exit_code == 0 || (allow_partial && result.exit_code == 3);
+  if (!answered) {
     return InternalErrorBuilder()
            << "`" << absl::StrJoin(argv, " ") << "` exit " << result.exit_code
            << ": " << result.output;
@@ -292,16 +407,93 @@ absl::StatusOr<QueryResult> Query(CommandRunner &runner,
   return found;
 }
 
+// The test targets that own `labels` (those that read them) and every test of
+// `packages`, found at the commit checked out. Any test rule counts, as Bazel
+// has it.
+absl::StatusOr<QueryResult> Query(CommandRunner &runner,
+                                  const std::vector<std::string> &labels,
+                                  const std::vector<std::string> &packages,
+                                  bool allow_partial) {
+  std::vector<std::string> parts;
+  parts.reserve(2);
+  if (!labels.empty()) {
+    // `tests` expands a test_suite to all its members, so the readers are
+    // intersected with it, not wrapped by it.
+    parts.push_back(absl::StrCat("tests(//...) ^ rdeps(//..., set(",
+                                 absl::StrJoin(labels, " "), "))"));
+  }
+  if (!packages.empty()) {
+    std::vector<std::string> alls;
+    alls.reserve(packages.size());
+    for (const std::string &package : packages) {
+      alls.push_back(absl::StrCat("//", package, ":all"));
+    }
+    parts.push_back(absl::StrCat("tests(", absl::StrJoin(alls, " + "), ")"));
+  }
+  if (parts.empty()) return QueryResult{};
+  const std::string expression =
+      parts.size() == 1 ? parts[0]
+                        : absl::StrCat("(", parts[0], ") + ", parts[1]);
+  return RunQuery(runner,
+                  {"bazel", "query", "--keep_going", "--output=label",
+                   "--color=no", "--curses=no", expression},
+                  allow_partial);
+}
+
+// The packages whose BUILD files load `files`, directly or through other .bzl
+// files, found at the commit checked out. `rbuildfiles` needs the universe and
+// takes its files as a comma-separated list (`rbuildfiles(a b)` is a syntax
+// error). It is no verdict when a package does not load.
+absl::StatusOr<QueryResult> LoadingPackages(
+    CommandRunner &runner, const std::vector<std::string> &files) {
+  ASSIGN_OR_RETURN(
+      QueryResult labels,
+      RunQuery(runner,
+               {"bazel", "query", "--keep_going", "--universe_scope=//...",
+                "--output=label", "--color=no", "--curses=no",
+                absl::StrCat("rbuildfiles(", absl::StrJoin(files, ","), ")")},
+               false));
+  QueryResult found;
+  for (const std::string &label : labels.targets) {
+    // Only this repository's BUILD.bazel files can load its .bzl files.
+    const size_t colon = label.find(':');
+    if (!label.starts_with("//") || colon == std::string::npos ||
+        std::string_view(label).substr(colon + 1) != kBuildFile) {
+      return InternalErrorBuilder()
+             << "unexpected label in the output of rbuildfiles: " << label;
+    }
+    std::string package = label.substr(2, colon - 2);
+    if (!absl::c_linear_search(found.targets, package)) {
+      found.targets.push_back(std::move(package));
+    }
+  }
+  return found;
+}
+
+// The owners of the test files. For a `*_test.bzl`, every test of every
+// package that loads it: no target reads a .bzl file, so they cannot be
+// narrowed to the tests that use what it defines, and which of them the slice
+// itself adds is judged by `JudgeFirst`.
 absl::StatusOr<Owners> FindOwners(CommandRunner &runner,
                                   const Changes &changes) {
   Owners owners;
-  ASSIGN_OR_RETURN(QueryResult all, Query(runner, changes.labels));
+  const bool starlark = !changes.starlark_files.empty();
+  if (starlark) {
+    ASSIGN_OR_RETURN(QueryResult loading,
+                     LoadingPackages(runner, changes.starlark_files));
+    owners.loading = std::move(loading.targets);
+  }
+  // A package that does not load at the first commit is tolerated only for the
+  // other test files, whose owners are then looked for at the last commit.
+  ASSIGN_OR_RETURN(QueryResult all,
+                   Query(runner, changes.labels, owners.loading, !starlark));
   owners.all = std::move(all.targets);
   owners.partial = all.partial;
-  if (changes.source_labels.size() == changes.labels.size()) {
+  if (!starlark && changes.source_labels.size() == changes.labels.size()) {
     owners.own = owners.all;
   } else if (!changes.source_labels.empty()) {
-    ASSIGN_OR_RETURN(QueryResult own, Query(runner, changes.source_labels));
+    ASSIGN_OR_RETURN(QueryResult own,
+                     Query(runner, changes.source_labels, {}, !starlark));
     owners.own = std::move(own.targets);
     owners.partial = owners.partial || own.partial;
   }
@@ -314,19 +506,52 @@ bool NamesSomethingOfTheSlice(const std::vector<std::string> &errors,
   return absl::c_any_of(errors, [&](const std::string &error) {
     return absl::c_any_of(changes.files,
                           [&](const std::string &file) {
-                            return absl::StrContains(error, file);
+                            return Mentions(error, file);
                           }) ||
            absl::c_any_of(targets, [&](const std::string &target) {
-             return absl::StrContains(error, target);
+             return Mentions(error, target);
            });
   });
 }
 
+// Whether `label` is a target of a loading package whose BUILD file the first
+// commit changed, that one of its statements adds or changes. Names are
+// compared whole.
+bool AddedByTheSlice(const std::string &label, const Owners &owners,
+                     const BuildChanges &build) {
+  const size_t colon = label.find(':');
+  if (!label.starts_with("//") || colon == std::string::npos) return false;
+  const std::string package = label.substr(2, colon - 2);
+  const auto touched = build.touched.find(package);
+  return absl::c_linear_search(owners.loading, package) &&
+         touched != build.touched.end() &&
+         touched->second.contains(label.substr(colon + 1));
+}
+
+// The tests that are the slice's own: those that read its test sources, and,
+// for a Starlark test file, the targets its BUILD statements add or change (the
+// other tests of the loading packages are not).
+std::vector<std::string> SliceTargets(const Changes &changes,
+                                      const Owners &owners,
+                                      const BuildChanges &build) {
+  if (changes.starlark_files.empty()) return owners.all;
+  std::vector<std::string> targets = owners.own;
+  for (const std::string &target : owners.all) {
+    if (AddedByTheSlice(target, owners, build) &&
+        !absl::c_linear_search(targets, target)) {
+      targets.push_back(target);
+    }
+  }
+  return targets;
+}
+
 // What the first stage says against the slice.
-void JudgeFirst(const Changes &changes, const Owners &owners, Report &report) {
+void JudgeFirst(const Changes &changes, const Owners &owners,
+                const BuildChanges &build, Report &report) {
   const Stage &stage = report.at_first;
   if (stage.outcome == Outcome::kBuildFailed &&
-      !NamesSomethingOfTheSlice(stage.errors, changes, owners.all)) {
+      !NamesSomethingOfTheSlice(stage.errors, changes,
+                                SliceTargets(changes, owners, build))) {
     report.reasons.emplace_back(
         "the build failed at the first commit with errors that name no test "
         "file or target of the slice");
@@ -344,6 +569,26 @@ void JudgeFirst(const Changes &changes, const Owners &owners, Report &report) {
     report.reasons.emplace_back(
         "every test passed at the first commit (one must fail there)");
   }
+  // A Starlark test file is owned by every test of the packages that load it,
+  // so a failure of one the slice did not add (it may fail already, or from
+  // the file's change alone) proves nothing about the slice's tests
+  // (orchestrator's ruling, 25.83 round 3, H1).
+  if (changes.starlark_files.empty()) return;
+  for (const std::string &target : stage.passed) {
+    if (!AddedByTheSlice(target, owners, build)) continue;
+    report.reasons.push_back(
+        absl::StrCat(target,
+                     " passed at the first commit, though the slice adds or "
+                     "changes it (it must fail there)"));
+  }
+  // H1 credits a target, not a case, and only one whose tests ran and failed.
+  if (!absl::c_any_of(stage.failed, [&](const std::string &label) {
+        return AddedByTheSlice(label, owners, build);
+      })) {
+    report.reasons.emplace_back(
+        "no test the slice adds fails at the first commit (a test the "
+        "statements of its BUILD files add or change must fail there)");
+  }
 }
 
 // Runs the tests at both commits of the slice, detached from the branch; the
@@ -351,8 +596,11 @@ void JudgeFirst(const Changes &changes, const Owners &owners, Report &report) {
 absl::Status RunStages(CommandRunner &runner, const Options &options,
                        const Changes &changes, Report &report) {
   RETURN_IF_ERROR(Detach(runner, report.first));
-  ASSIGN_OR_RETURN(report.reasons, BuildFileViolations(runner, report.first,
-                                                       changes.build_packages));
+  ASSIGN_OR_RETURN(
+      BuildChanges build,
+      BuildFileViolations(runner, report.first, changes.build_packages,
+                          !changes.starlark_files.empty()));
+  report.reasons = std::move(build.reasons);
   if (!report.reasons.empty()) return absl::OkStatus();
   ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, changes));
   if (owners.partial) {
@@ -370,7 +618,7 @@ absl::Status RunStages(CommandRunner &runner, const Options &options,
   }
   ASSIGN_OR_RETURN(report.at_first,
                    Test(runner, report.first, options, report.targets));
-  JudgeFirst(changes, owners, report);
+  JudgeFirst(changes, owners, build, report);
   if (report.at_first.errors.size() > kErrorsQuoted) {
     report.at_first.errors.resize(kErrorsQuoted);
   }
@@ -380,6 +628,41 @@ absl::Status RunStages(CommandRunner &runner, const Options &options,
   if (report.at_last.outcome != Outcome::kPassed) {
     report.reasons.emplace_back(
         "the tests still fail at the last commit (they must pass there)");
+  }
+  return absl::OkStatus();
+}
+
+// Records one changed file of the first commit in `changes`, or a reason in
+// `report` when it may not change there.
+absl::Status AddChange(CommandRunner &runner, const Change &change,
+                       Changes &changes, Report &report) {
+  const bool starlark = change.path.ends_with(".bzl");
+  if (!IsTestFile(change.path)) {
+    report.reasons.push_back(absl::StrCat("the first commit touches ",
+                                          change.path,
+                                          ", which is not a test file"));
+  } else if (change.status == 'D' && starlark) {
+    report.reasons.push_back(
+        absl::StrCat("deleting a Starlark test file is no tests-first slice (",
+                     change.path, ")"));
+  } else if (change.status == 'D') {
+    // A deleted file has no target to query.
+  } else if (starlark) {
+    // Any .bzl file here is a test file (a `*_test.bzl`, or one under
+    // testonly/) and no target.
+    changes.starlark_files.push_back(change.path);
+    changes.files.push_back(change.path);
+  } else if (IsBuildFile(change.path)) {
+    changes.build_packages.push_back(std::string(
+        change.path.substr(0, change.path.size() > kBuildFile.size()
+                                  ? change.path.size() - kBuildFile.size() - 1
+                                  : 0)));
+  } else {
+    ASSIGN_OR_RETURN(std::string label,
+                     LabelOf(runner, report.first, change.path));
+    if (IsTestSource(change.path)) changes.source_labels.push_back(label);
+    changes.labels.push_back(std::move(label));
+    changes.files.push_back(change.path);
   }
   return absl::OkStatus();
 }
@@ -395,26 +678,7 @@ absl::StatusOr<Changes> ClassifyFirstCommit(CommandRunner &runner,
   }
   Changes changes;
   for (const Change &change : changed) {
-    if (!IsTestFile(change.path)) {
-      report.reasons.push_back(absl::StrCat("the first commit touches ",
-                                            change.path,
-                                            ", which is not a test file"));
-      continue;
-    }
-    // A deleted file has no target to query, and a build file is not a test.
-    if (change.status == 'D') continue;
-    if (IsBuildFile(change.path)) {
-      changes.build_packages.push_back(std::string(
-          change.path.substr(0, change.path.size() > kBuildFile.size()
-                                    ? change.path.size() - kBuildFile.size() - 1
-                                    : 0)));
-      continue;
-    }
-    ASSIGN_OR_RETURN(std::string label,
-                     LabelOf(runner, report.first, change.path));
-    if (IsTestSource(change.path)) changes.source_labels.push_back(label);
-    changes.labels.push_back(std::move(label));
-    changes.files.push_back(change.path);
+    RETURN_IF_ERROR(AddChange(runner, change, changes, report));
   }
   return changes;
 }
@@ -512,6 +776,7 @@ struct Rule {
   std::string visibility;
   std::string body;  // without comments, which carry line numbers
   bool testonly = false;
+  int line = 0;  // where its statement starts in the BUILD file; 0 if unknown
 };
 
 // The value of `  attribute = value,` in a rule's line, or empty.
@@ -557,8 +822,8 @@ class RuleReader {
     }
   }
 
-  void Begin(std::string_view kind) {
-    rule_ = Rule{.kind = std::string(kind)};
+  void Begin(std::string_view kind, int line) {
+    rule_ = Rule{.kind = std::string(kind), .line = line};
     name_.clear();
     collecting_visibility_ = false;
   }
@@ -571,16 +836,43 @@ class RuleReader {
   bool collecting_visibility_ = false;
 };
 
+// The line of the BUILD file in a rule's first comment of `bazel query
+// --output=build`, "# /abs/pkg/BUILD.bazel:12:5": the statement (a macro call,
+// for a generated rule) that made it; 0 for any other comment. Text, because
+// the location is not an attribute: only `generator_location` is, for a macro's
+// rules and not for a direct call. `--output=location` prints the same
+// location, but would cost another query per package for what the output
+// compared here already holds (rule-authoritative-model: the model is
+// Bazel's, read from its own output, not re-derived from the BUILD file).
+int StatementLine(std::string_view comment) {
+  if (!absl::ConsumePrefix(&comment, "# /") ||
+      absl::StrContains(comment, ' ')) {
+    return 0;
+  }
+  const std::vector<std::string_view> parts = absl::StrSplit(comment, ':');
+  int line = 0;
+  if (parts.size() < 3 || !parts[parts.size() - 3].ends_with(kBuildFile) ||
+      !absl::SimpleAtoi(parts[parts.size() - 2], &line)) {
+    return 0;
+  }
+  return line;
+}
+
 absl::btree_map<std::string, Rule> ParseRules(std::string_view output) {
   absl::btree_map<std::string, Rule> rules;
   RuleReader reader;
   bool inside = false;
+  int statement_line = 0;
   for (std::string_view line : absl::StrSplit(output, '\n')) {
     line = absl::StripTrailingAsciiWhitespace(line);
-    if (line.starts_with("#") || line.empty()) continue;
+    if (line.starts_with("#")) {
+      if (const int at = StatementLine(line); at > 0) statement_line = at;
+      continue;
+    }
+    if (line.empty()) continue;
     if (!inside) {
       inside = absl::ConsumeSuffix(&line, "(");
-      if (inside) reader.Begin(line);
+      if (inside) reader.Begin(line, std::exchange(statement_line, 0));
     } else if (line == ")") {
       rules[reader.name()] = reader.rule();
       inside = false;
@@ -676,10 +968,111 @@ std::string RuleViolation(const std::string &label, const Rule *was,
   return "";
 }
 
+// Whether a diff line's text is blank or a comment (it has no `+` or `-`).
+bool IsCodeLine(std::string_view text) {
+  text = absl::StripAsciiWhitespace(text);
+  return !text.empty() && !text.starts_with("#");
+}
+
+// Git has no structured form of a diff: `git diff -U0` prints the hunks in
+// its documented unified format (git-diff(1), "Generating patch text with
+// -p"), `@@ -12,3 +14,5 @@` then the `-` and `+` lines, which is read here.
+// The new file's side is a first line and a count (one when omitted).
+std::vector<Hunk> ParseHunks(std::string_view diff) {
+  std::vector<Hunk> hunks;
+  for (std::string_view line : absl::StrSplit(diff, '\n')) {
+    if (absl::ConsumePrefix(&line, "@@ ")) {
+      const size_t plus = line.find(" +");
+      if (plus == std::string_view::npos) continue;
+      line.remove_prefix(plus + 2);
+      line = line.substr(0, line.find(' '));
+      const std::vector<std::string_view> numbers = absl::StrSplit(line, ',');
+      Hunk hunk;
+      int count = 1;
+      if (!absl::SimpleAtoi(numbers[0], &hunk.first) ||
+          (numbers.size() > 1 && !absl::SimpleAtoi(numbers[1], &count))) {
+        continue;
+      }
+      hunk.deletion = count == 0;
+      hunk.last = hunk.first + std::max(count, 1) - 1;
+      hunks.push_back(hunk);
+    } else if (!hunks.empty() &&
+               (line.starts_with("+") || line.starts_with("-"))) {
+      hunks.back().code = hunks.back().code || IsCodeLine(line.substr(1));
+    }
+  }
+  return hunks;
+}
+
+// The last line of the statement that starts at `start`. Bazel does not say
+// where a statement ends and its syntax tree is not exposed, so the BUILD text
+// is read, by buildifier's layout (the repository's BUILD files are formatted
+// by it): a statement's lines are indented or are a closing `)`, so it ends
+// before the next line that starts at column 0 with anything else (a comment,
+// an assignment, the next call), or before the next statement's start in
+// `starts`, and does not include the blank lines before that.
+int StatementEnd(const std::vector<std::string_view> &lines,
+                 const absl::btree_set<int> &starts, int start) {
+  const auto next = starts.upper_bound(start);
+  const int limit =
+      next == starts.end() ? static_cast<int>(lines.size()) : *next - 1;
+  int last = start;
+  for (int at = start + 1; at <= limit; ++at) {
+    const std::string_view text = lines[at - 1];
+    if (text.empty() ||
+        absl::ascii_isspace(static_cast<unsigned char>(text[0]))) {
+      // Blank lines and indented ones: the latter belong to the statement.
+      if (!absl::StripAsciiWhitespace(text).empty()) last = at;
+    } else if (text[0] == ')') {
+      last = at;
+    } else {
+      break;
+    }
+  }
+  return last;
+}
+
+// Whether a hunk with code lies in the lines `first` to `last`. A deletion
+// lies in them if lines on both sides of it do.
+bool Touches(const std::vector<Hunk> &hunks, int first, int last) {
+  return absl::c_any_of(hunks, [&](const Hunk &hunk) {
+    if (!hunk.code) return false;
+    if (hunk.deletion) return hunk.first >= first && hunk.first < last;
+    return hunk.first <= last && hunk.last >= first;
+  });
+}
+
+std::vector<std::string> TouchedTargets(std::string_view before,
+                                        std::string_view after,
+                                        std::string_view build_text,
+                                        const std::vector<Hunk> &hunks) {
+  const absl::btree_map<std::string, Rule> old_rules = ParseRules(before);
+  const absl::btree_map<std::string, Rule> new_rules = ParseRules(after);
+  const std::vector<std::string_view> lines = absl::StrSplit(build_text, '\n');
+  absl::btree_set<int> starts;
+  for (const auto &entry : new_rules) {
+    if (entry.second.line > 0) starts.insert(entry.second.line);
+  }
+  absl::flat_hash_set<int> changed;
+  for (const auto &[name, rule] : new_rules) {
+    const auto was = old_rules.find(name);
+    const bool same = was != old_rules.end() && was->second.body == rule.body;
+    if (rule.line > 0 && !same &&
+        Touches(hunks, rule.line, StatementEnd(lines, starts, rule.line))) {
+      changed.insert(rule.line);
+    }
+  }
+  std::vector<std::string> touched;
+  for (const auto &[name, rule] : new_rules) {
+    if (changed.contains(rule.line)) touched.push_back(name);
+  }
+  return touched;
+}
+
 }  // namespace
 
 bool IsTestFile(std::string_view path) {
-  return IsBuildFile(path) || IsTestSource(path) ||
+  return IsBuildFile(path) || IsTestSource(path) || IsStarlarkTest(path) ||
          absl::c_any_of(kTestDirectories,
                         [&](std::string_view directory) {
                           return HasDirectory(path, directory);
@@ -769,7 +1162,7 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
 
   ASSIGN_OR_RETURN(Changes changes, ClassifyFirstCommit(runner, report));
   if (!report.reasons.empty()) return report;
-  if (changes.labels.empty()) {
+  if (changes.labels.empty() && changes.starlark_files.empty()) {
     report.reasons.emplace_back(
         "the first commit changes no test file, only build files or deletions");
     return report;

@@ -607,7 +607,8 @@ What it does:
 
 1. Refuses a dirty tree and a first commit that is not an ancestor of the last.
 2. Lists the files of the first commit. Each must be a test file, one table in
-   `tools/test_first.cc`: `*_test.cc`, `*_test.py`, `*_test.sh`, `testdata/`
+   `tools/test_first.cc`: `*_test.cc`, `*_test.py`, `*_test.sh`, `*_test.bzl`
+   (Starlark tests), `testdata/`
    and `testonly/` directories, the `test/`, `formal/known_bugs/` and
    `formal/limitations/` trees, and `BUILD.bazel`. A touched `BUILD.bazel` is
    read as rules (the output of `bazel query //pkg:all --output=build`, at the
@@ -616,15 +617,67 @@ What it does:
    `filegroup` whose `srcs` differ only by test files (same kind, visibility
    unchanged) is allowed; a rule that was production may not become
    `testonly`, and no visibility may change.
-3. Finds the test targets that read those files (`bazel query rdeps`) and runs
-   them at the first commit, expecting failure, and at the last, expecting a
-   pass. A target that passes at the first commit is listed
-   (`passed at first`) and rejects the slice only if its own `_test.*` source
-   changed there, or if nothing failed at all.
+3. Finds the test targets that own those files and runs them at the first
+   commit, expecting failure, and at the last, expecting a pass. Owners are
+   test rules of any kind (not only cc, py and sh), found with `bazel query`:
+   for a test source or its data, `tests(//...) ^ rdeps(//..., set(FILES))`,
+   the tests that read it (`tests` alone would also list every member of a
+   `test_suite` that holds one reader). A `.bzl` file is no target (`rdeps`
+   reports "not declared in package"), so the owners of a changed `.bzl` test
+   file are every test of every package that loads it, directly or through
+   another `.bzl`, found with `rbuildfiles` under `--universe_scope=//...`
+   and `tests(//pkg:all)`. A package that fails to load there, or a label
+   `rbuildfiles` prints that is not a `//pkg:BUILD.bazel`, is no verdict. For
+   example
+   `bazel query --universe_scope=//... 'rbuildfiles(tools/warnings/flags_test.bzl,test/qemu/refusals_test.bzl)'`
+   prints `//dcfs:BUILD.bazel`, `//test/qemu:BUILD.bazel` and
+   `//tools/warnings:BUILD.bazel`. A target that passes at the first commit is
+   listed (`passed at first`) and rejects the slice only if its own `_test.*`
+   source changed there, or if nothing failed at all.
+
+   A slice that changes a `.bzl` test file (a deleted one is refused: "deleting
+   a Starlark test file is no tests-first slice") is held to more, since every
+   test of the loading packages is an owner (orchestrator's ruling, 25.83
+   round 3, H1):
+   - (a) A target is the slice's own only if its own BUILD statement changed:
+     in a package that loads the `.bzl` and whose BUILD file the first commit
+     changed, a statement that a hunk of `git diff -U0` lies in and that made a
+     rule new or different from the parent's text. The rules and their
+     statements' first lines are the output of
+     `bazel query //pkg:all --output=build` (each rule's first comment names
+     the line). A statement ends where the BUILD text at the first commit says,
+     by buildifier's layout: before the next line that starts at column 0 and
+     is not a closing `)`, or before the next rule's statement, not counting
+     the blank lines before that. A hunk counts only if it adds or removes a
+     line of code inside a statement, so a comment, a blank line, an
+     assignment or a deletion between two rules (outside any statement), an
+     edit after the last rule, and a comment inside a statement credit none.
+     Two known limits, queued as a follow-up slice: an indented non-rule line
+     after a rule's closing `)` inside a top-level `for` or `if` block (no
+     BUILD file in this repository has one) is taken as part of that rule, and
+     a hunk that mixes a comment change with a code change counts as code. All
+     the rules of a touched statement are the slice's. A rule whose text
+     changed only through a macro's `.bzl`, with no such hunk in its statement,
+     is not.
+   - (b) It must fail with a test failure: the summary line `FAILED in`. A
+     target that failed to build, timed out or has no status is not credited.
+     If none of the slice's targets fails the slice is refused with "no test
+     the slice adds fails at the first commit"; a failure of any other test
+     that loads the file does not count.
+   - (c) Every one of the slice's targets must fail: one that passes at the
+     first commit refuses the slice, named in the reason, even when another
+     fails.
+   - H1 credits a target, not a case; a case added to a target whose BUILD
+     statement is unchanged is not seen.
 4. A build failure at the first commit counts as failing and is labelled
    `build failed`, with its first five `ERROR:` lines; the reviewer confirms
    they name a symbol or target the code commit adds. It is refused when no
-   `ERROR:` line names a test file or target of the slice.
+   `ERROR:` line names a test file or a test of the slice (for a Starlark test
+   file, the slice's own targets by (a), not every test of the loading
+   packages). A name counts only whole on its right and as a suffix on its
+   left: `//dcfs:foo` is not in `//dcfs:foo_bar` or `//dcfs:foo/bar`, and
+   `dcfs/foo_test.cc` is in `x/dcfs/foo_test.cc` (an absolute path) but not in
+   `dcfs/foo_test.cc.orig`.
 5. Checks the starting branch out again, also when Bazel breaks.
 
 The report (stdout) is what the merge record quotes: `ACCEPTED` or `REJECTED`,

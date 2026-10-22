@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
@@ -41,12 +42,14 @@ using ::testing::StartsWith;
 constexpr char kFirstSha[] = "1111111111111111111111111111111111111111";
 constexpr char kLastSha[] = "2222222222222222222222222222222222222222";
 constexpr char kParentSha[] = "0000000000000000000000000000000000000000";
+// The tests that read the files (a test_suite is expanded by `tests`, so its
+// members are intersected with the readers).
 constexpr char kQuery[] =
-    "kind(\"(cc|py|sh)_test\", rdeps(//..., set(//dcfs:foo_test.cc "
-    "//dcfs:testdata/case.txt)))";
+    "tests(//...) ^ rdeps(//..., set(//dcfs:foo_test.cc "
+    "//dcfs:testdata/case.txt))";
 // The same for the test sources among them (not the test data).
 constexpr char kSourceQuery[] =
-    "kind(\"(cc|py|sh)_test\", rdeps(//..., set(//dcfs:foo_test.cc)))";
+    "tests(//...) ^ rdeps(//..., set(//dcfs:foo_test.cc))";
 
 // The query of a package's rules as BUILD text, which the check reads at the
 // parent and at the first commit.
@@ -80,6 +83,11 @@ class ScriptedRunner : public CommandRunner {
       head = argv.back();
       return CommandResult{};
     }
+    if (line.starts_with("bazel test ")) {
+      if (auto at = test_lines.find(line); at != test_lines.end()) {
+        return at->second;
+      }
+    }
     if (auto at = query_at_head.find(absl::StrCat(head, "|", line));
         at != query_at_head.end()) {
       return at->second;
@@ -109,6 +117,8 @@ class ScriptedRunner : public CommandRunner {
 
   absl::flat_hash_map<std::string, CommandResult> answers;
   absl::flat_hash_map<std::string, CommandResult> test_results;  // by commit
+  // The result of one `bazel test` command line, before `test_results`.
+  absl::flat_hash_map<std::string, CommandResult> test_lines;
   // The answer to a command while a commit is checked out ("sha|command"),
   // before `answers`.
   absl::flat_hash_map<std::string, CommandResult> query_at_head;
@@ -167,6 +177,17 @@ TEST(IsTestFileTest, RecognisesTests) {
   EXPECT_TRUE(IsTestFile("formal/known_bugs/atime.cfg"));
   EXPECT_TRUE(IsTestFile("formal/limitations/x.cfg"));
   EXPECT_TRUE(IsTestFile("dcfs/BUILD.bazel"));
+}
+
+// Starlark tests: the repository's `*_test.bzl`
+// (tools/warnings/flags_test.bzl, test/qemu/refusals_test.bzl), not any .bzl.
+TEST(IsTestFileTest, RecognisesStarlarkTestsAndNothingElseStarlark) {
+  EXPECT_TRUE(IsTestFile("tools/warnings/flags_test.bzl"));
+  EXPECT_TRUE(IsTestFile("flags_test.bzl"));
+  EXPECT_TRUE(IsTestFile("dcfs/testonly/helpers.bzl"));
+  EXPECT_FALSE(IsTestFile("tools/warnings/flags.bzl"));
+  EXPECT_FALSE(IsTestFile("tools/warnings/contest.bzl"));
+  EXPECT_FALSE(IsTestFile("tools/warnings/flags_test.bzl.orig"));
 }
 
 TEST(IsTestFileTest, RefusesCode) {
@@ -315,8 +336,7 @@ TEST(CheckTest, TestFilesAtTheRepositoryRootAreInPackageRoot) {
                  kFirstSha] = Exit(0, "A\tx_test.py\n");
   runner.answers[std::string("git cat-file -e ") + kFirstSha + ":BUILD.bazel"] =
       Exit(0, "");
-  runner.answers[QueryLine(
-      "kind(\"(cc|py|sh)_test\", rdeps(//..., set(//:x_test.py)))")] =
+  runner.answers[QueryLine("tests(//...) ^ rdeps(//..., set(//:x_test.py))")] =
       Exit(0, "//:x_test\n");
   ASSERT_OK_AND_ASSIGN(Report report,
                        Check(runner, {.first = "FIRST", .last = "LAST"}));
@@ -808,6 +828,709 @@ TEST(CheckTest, ACommitThatOnlyDeletesTestsIsRejected) {
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("changes no test file")));
   EXPECT_THAT(runner.Checkouts(), IsEmpty());
+}
+
+// The last checkout, or empty when there was none (the tests below must fail
+// rather than crash on code that never got that far).
+std::string LastCheckout(const ScriptedRunner &runner) {
+  const std::vector<std::string> checkouts = runner.Checkouts();
+  return checkouts.empty() ? "" : checkouts.back();
+}
+
+TEST(CheckTest, OwnersAreFoundWithTestsWhichCoversAnyTestRule) {
+  ScriptedRunner runner = HappyRunner();
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(runner.calls, Contains(QueryLine(kQuery)));
+  for (const std::string &call : runner.calls) {
+    EXPECT_THAT(call, Not(HasSubstr("kind(")));
+  }
+}
+
+TEST(CheckTest, ATestSuiteExpandedByTestsDoesNotMakeItsOtherMembersOwners) {
+  // //dcfs:suite holds reader_test, which reads the changed data, and
+  // other_test, which does not: `tests(rdeps(...))` lists both, and a slice of
+  // data only would be accepted on other_test failing.
+  ScriptedRunner runner = HappyRunner();
+  runner.answers[DiffTree()] = Exit(0, "A\tdcfs/testdata/case.txt\n");
+  runner.answers[QueryLine(
+      "tests(//...) ^ rdeps(//..., set(//dcfs:testdata/case.txt))")] =
+      Exit(0, "//dcfs:reader_test\n");
+  runner.answers[QueryLine(
+      "tests(rdeps(//..., set(//dcfs:testdata/case.txt)))")] =
+      Exit(0, "//dcfs:reader_test\n//dcfs:other_test\n");
+  runner.test_lines[absl::StrCat(
+      "bazel test --keep_going --test_output=errors --color=no --curses=no ",
+      "//dcfs:reader_test //dcfs:other_test")] =
+      Exit(3,
+           "//dcfs:other_test              FAILED in 1s\n"
+           "//dcfs:reader_test             PASSED in 1s\n");
+  runner.test_results[kFirstSha] =
+      Exit(0, "//dcfs:reader_test             PASSED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:reader_test             PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:reader_test"));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("every test passed")));
+}
+
+TEST(CheckTest, ABuildErrorNamingAnotherTargetWithTheSamePrefixIsRefused) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, "ERROR: no such target '//dcfs:foo_test_extra'\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("name no test file or target")));
+  // The target itself, quoted or at the end of a sentence, is named.
+  for (const char *error : {"ERROR: no such target '//dcfs:foo_test'\n",
+                            "ERROR: could not build //dcfs:foo_test.\n"}) {
+    ScriptedRunner named = HappyRunner();
+    named.test_results[kFirstSha] = Exit(1, error);
+    ASSERT_OK_AND_ASSIGN(Report found,
+                         Check(named, {.first = "FIRST", .last = "LAST"}));
+    EXPECT_TRUE(found.Accepted()) << error;
+  }
+}
+
+TEST(CheckTest, ABuildErrorNamingAnotherFileWithTheSameNameInsideIsRefused) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kFirstSha] = Exit(1,
+                                        "ERROR: dcfs/foo_test.cc.orig:3:1: x\n"
+                                        "ERROR: olddcfs/foo_test.cc:3:1: y\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("name no test file or target")));
+}
+
+std::string RbuildfilesLine(std::string_view paths) {
+  return absl::StrCat(
+      "bazel query --keep_going --universe_scope=//... --output=label "
+      "--color=no --curses=no rbuildfiles(",
+      paths, ")");
+}
+
+// The rules of dcfs/BUILD.bazel at the parent and at the first commit.
+void ScriptDcfsRules(ScriptedRunner &runner, std::string parent,
+                     std::string first) {
+  runner.query_at_head[absl::StrCat(kParentSha, "|", BuildQueryLine("dcfs"))] =
+      Exit(0, std::move(parent));
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", BuildQueryLine("dcfs"))] =
+      Exit(0, std::move(first));
+}
+
+// The `@@` line of a hunk of `git diff -U0` that adds `count` lines from line
+// `first` of the new file.
+std::string Hunk(int first, int count) {
+  return absl::StrCat(
+      "@@ -", first - 1, ",0 +", first, ",", count, " @@\n",
+      absl::StrJoin(std::vector<std::string>(count, "+  x"), "\n"), "\n");
+}
+
+// A hunk that adds these lines from line `first`.
+std::string Hunk(int first, std::initializer_list<std::string_view> added) {
+  std::string text = absl::StrCat("@@ -", first - 1, ",0 +", first, ",",
+                                  added.size(), " @@\n");
+  for (std::string_view line : added) absl::StrAppend(&text, "+", line, "\n");
+  return text;
+}
+
+// A hunk that deletes these lines, which were below line `after` (new file).
+std::string DeletedHunk(int after,
+                        std::initializer_list<std::string_view> gone) {
+  std::string text =
+      absl::StrCat("@@ -", after + 1, ",", gone.size(), " +", after, ",0 @@\n");
+  for (std::string_view line : gone) absl::StrAppend(&text, "-", line, "\n");
+  return text;
+}
+
+// A call of `kind` that fills exactly `lines` lines (at least three).
+std::string Call(std::string_view kind, std::string_view name, int lines) {
+  std::string text = absl::StrCat(kind, "(\n    name = \"", name, "\",\n");
+  for (int i = 3; i < lines; ++i) {
+    absl::StrAppend(&text, "    arg", i, " = 1,\n");
+  }
+  return absl::StrCat(text, ")");
+}
+
+// A BUILD file whose blocks start at the given lines, with blank lines
+// between them.
+std::string BuildLines(
+    std::initializer_list<std::pair<int, std::string>> blocks) {
+  std::string text;
+  int line = 1;
+  for (const auto &[at, block] : blocks) {
+    for (; line < at; ++line) text += "\n";
+    absl::StrAppend(&text, block, "\n");
+    line += 1 + static_cast<int>(absl::c_count(block, '\n'));
+  }
+  return text;
+}
+
+// The text of dcfs/BUILD.bazel in the first commit (`git show`), which says
+// where each statement ends.
+void ScriptDcfsBuildText(ScriptedRunner &runner, std::string text) {
+  runner.answers[absl::StrCat("git show ", kFirstSha, ":dcfs/BUILD.bazel")] =
+      Exit(0, std::move(text));
+}
+
+// What `git diff-tree -p -U0` prints for dcfs/BUILD.bazel in the first commit:
+// the hunks, which say which lines of the file the commit touched.
+void ScriptDcfsHunks(ScriptedRunner &runner,
+                     std::initializer_list<std::string> hunks) {
+  runner.answers[absl::StrCat(
+      "git diff-tree -p -U0 --no-commit-id --no-renames --root ", kFirstSha,
+      " -- dcfs/BUILD.bazel")] =
+      Exit(0, absl::StrCat("diff --git a/dcfs/BUILD.bazel b/dcfs/BUILD.bazel\n"
+                           "--- a/dcfs/BUILD.bazel\n+++ b/dcfs/BUILD.bazel\n",
+                           absl::StrJoin(hunks, "")));
+}
+
+// A slice that adds the Starlark test file dcfs/foo_test.bzl and calls its
+// rule in dcfs/BUILD.bazel (lines 20 to 24) as //dcfs:foo_analysis_test, below
+// the package's old_test (line 10). dcfs/BUILD.bazel is the only package that
+// loads the file.
+ScriptedRunner BzlRunner() {
+  ScriptedRunner r = HappyRunner();
+  r.answers[DiffTree()] = Exit(0,
+                               "A\tdcfs/foo_test.bzl\n"
+                               "M\tdcfs/BUILD.bazel\n");
+  r.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
+      Exit(0, "//dcfs:BUILD.bazel\n");
+  r.answers[QueryLine("tests(//dcfs:all)")] =
+      Exit(0, "//dcfs:foo_analysis_test\n//dcfs:old_test\n");
+  ScriptDcfsRules(
+      r, BuildRule("sh_test", "old_test"),
+      absl::StrCat(BuildRule("sh_test", "old_test"),
+                   BuildRule("foo_test", "foo_analysis_test", "", 20)));
+  ScriptDcfsHunks(r, {Hunk(20, 5)});
+  ScriptDcfsBuildText(
+      r, BuildLines({{10, Call("sh_test", "old_test", 3)},
+                     {20, Call("foo_test", "foo_analysis_test", 5)}}));
+  r.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:old_test                PASSED in 1s\n");
+  r.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:foo_analysis_test       PASSED in 1s\n"
+           "//dcfs:old_test                PASSED in 1s\n");
+  return r;
+}
+
+TEST(CheckTest, AStarlarkTestSliceWhoseNewTestFailsFirstIsAccepted) {
+  ScriptedRunner runner = BzlRunner();
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets,
+              ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
+  EXPECT_THAT(report.at_first.failing, ElementsAre("//dcfs:foo_analysis_test"));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, AStarlarkTestFileIsOwnedByTheTestsOfEveryPackageLoadingIt) {
+  // rbuildfiles names the BUILD files that load it, directly or through
+  // another .bzl; `rdeps` cannot, because a .bzl file is no target.
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
+      Exit(0, "//dcfs:BUILD.bazel\n//test/qemu:BUILD.bazel\n");
+  runner.answers[QueryLine("tests(//dcfs:all + //test/qemu:all)")] =
+      Exit(0, "//dcfs:foo_analysis_test\n//test/qemu:q_test\n");
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//test/qemu:q_test             PASSED in 1s\n");
+  runner.test_results[kLastSha] = Exit(0, "//test/qemu:q_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets,
+              ElementsAre("//dcfs:foo_analysis_test", "//test/qemu:q_test"));
+}
+
+TEST(CheckTest, StarlarkAndOtherTestFilesAreOwnedTogether) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.cc\n"
+                                    "A\tdcfs/foo_test.bzl\n"
+                                    "A\tdcfs/bar_test.bzl\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  // The query language takes a comma-separated list: `rbuildfiles(a b)` is a
+  // syntax error (exit 2). A package that loads both is named once.
+  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl,dcfs/bar_test.bzl")] =
+      Exit(0, "//dcfs:BUILD.bazel\n//dcfs:BUILD.bazel\n");
+  runner.answers[QueryLine(
+      "(tests(//...) ^ rdeps(//..., set(//dcfs:foo_test.cc))) + "
+      "tests(//dcfs:all)")] =
+      Exit(0, "//dcfs:foo_test\n//dcfs:foo_analysis_test\n");
+  runner.answers[QueryLine(kSourceQuery)] = Exit(0, "//dcfs:foo_test\n");
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "//dcfs:foo_analysis_test       FAILED in 1s\n");
+  runner.test_results[kLastSha] = Exit(0, "//dcfs:foo_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets,
+              ElementsAre("//dcfs:foo_test", "//dcfs:foo_analysis_test"));
+}
+
+TEST(CheckTest, AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders) {
+  // A .bzl under testonly/ is a test file, and no target, like a *_test.bzl.
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/testonly/helpers.bzl\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.answers[RbuildfilesLine("dcfs/testonly/helpers.bzl")] =
+      Exit(0, "//dcfs:BUILD.bazel\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets,
+              ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
+}
+
+TEST(CheckTest, AStarlarkFileLoadedByNoPackageHasNoOwner) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
+}
+
+TEST(CheckTest, AFailureOfALoaderTestTheSliceDoesNotAddIsNotCredited) {
+  // old_test is in a package that loads the file, but no statement of the
+  // slice adds or changes it.
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       PASSED in 1s\n"
+           "//dcfs:old_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, AStarlarkTestThatPassesAtTheFirstCommitIsRefused) {
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(0,
+           "//dcfs:foo_analysis_test       PASSED in 1s\n"
+           "//dcfs:old_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, ATestOfAPackageWhoseBuildFileDidNotChangeIsNotCredited) {
+  // //test/qemu:foo_analysis_test has the name of a statement the slice adds,
+  // in a package whose BUILD file the slice does not touch.
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
+      Exit(0, "//dcfs:BUILD.bazel\n//test/qemu:BUILD.bazel\n");
+  runner.answers[QueryLine("tests(//dcfs:all + //test/qemu:all)")] =
+      Exit(0, "//dcfs:foo_analysis_test\n//test/qemu:foo_analysis_test\n");
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       PASSED in 1s\n"
+           "//test/qemu:foo_analysis_test  FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited) {
+  // `foo` is a prefix of the added `foo_bar` and a suffix of the added
+  // `bar_foo`; it is neither.
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[QueryLine("tests(//dcfs:all)")] =
+      Exit(0, "//dcfs:foo\n//dcfs:foo_bar\n//dcfs:bar_foo\n");
+  ScriptDcfsRules(runner, BuildRule("sh_test", "foo"),
+                  absl::StrCat(BuildRule("sh_test", "foo", "", 10),
+                               BuildRule("foo_test", "foo_bar", "", 20),
+                               BuildRule("foo_test", "bar_foo", "", 30)));
+  ScriptDcfsHunks(runner, {Hunk(20, 15)});
+  ScriptDcfsBuildText(runner,
+                      BuildLines({{10, Call("sh_test", "foo", 5)},
+                                  {20, Call("foo_test", "foo_bar", 5)},
+                                  {30, Call("foo_test", "bar_foo", 5)}}));
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo                     FAILED in 1s\n"
+           "//dcfs:foo_bar                 PASSED in 1s\n"
+           "//dcfs:bar_foo                 PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, AllTheRulesOfAChangedStatementAreAddedByIt) {
+  // The statement at line 10 makes x (a testonly binary) and x_inner, a test
+  // whose own text does not change when the statement's arguments do.
+  const std::string generated = "  generator_name = \"x\",\n";
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[QueryLine("tests(//dcfs:all)")] = Exit(0, "//dcfs:x_inner\n");
+  ScriptDcfsRules(
+      runner,
+      absl::StrCat(BuildRule("sh_binary", "x", generated + "  testonly = 1,\n"),
+                   BuildRule("sh_test", "x_inner", generated)),
+      absl::StrCat(
+          BuildRule("sh_binary", "x",
+                    generated + "  testonly = 1,\n  args = [\"a\"],\n"),
+          BuildRule("sh_test", "x_inner", generated)));
+  ScriptDcfsHunks(runner, {Hunk(12, 1)});
+  ScriptDcfsBuildText(runner, BuildLines({{10, Call("x", "x", 5)}}));
+  runner.test_results[kFirstSha] =
+      Exit(3, "//dcfs:x_inner                 FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ABuildFileThatCannotBeReadAtTheFirstCommitIsNoVerdict) {
+  // The package does not load (the test file needs what the code adds): the
+  // rules of its BUILD file are unknown, so there is nothing to credit.
+  ScriptedRunner runner = BzlRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", BuildQueryLine("dcfs"))] =
+      Exit(3, "ERROR: error loading package 'dcfs'\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, AnRbuildfilesThatDoesNotLoadEverythingIsNoVerdict) {
+  ScriptedRunner runner = BzlRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|",
+                                    RbuildfilesLine("dcfs/foo_test.bzl"))] =
+      Exit(3, "ERROR: error loading package 'dcfs'\n//dcfs:BUILD.bazel\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, ATestsQueryThatDoesNotLoadEverythingIsNoVerdictForStarlark) {
+  ScriptedRunner runner = BzlRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|",
+                                    QueryLine("tests(//dcfs:all)"))] =
+      Exit(3, "ERROR: error loading package 'dcfs'\n//dcfs:old_test\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckErrorsTest, RbuildfilesThatFailsOutright) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] = Exit(7, "server died");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 7")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, ATestThatOnlyMovedWithTheLinesAboveItIsNotCredited) {
+  // The rule's location is a comment in the query's output and shifts with
+  // every line added above it; the rule is the same.
+  ScriptedRunner runner = BzlRunner();
+  ScriptDcfsRules(
+      runner, BuildRule("sh_test", "old_test", "", 10),
+      absl::StrCat(BuildRule("foo_test", "foo_analysis_test", "", 10),
+                   BuildRule("sh_test", "old_test", "", 20)));
+  ScriptDcfsHunks(runner, {Hunk(10, 5)});
+  ScriptDcfsBuildText(
+      runner, BuildLines({{10, Call("foo_test", "foo_analysis_test", 5)},
+                          {20, Call("sh_test", "old_test", 5)}}));
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       PASSED in 1s\n"
+           "//dcfs:old_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, AMacroFileEditThatChangesARulesTextDoesNotCreditIt) {
+  // The slice adds unrelated_test (line 30) to the BUILD file and edits a .bzl
+  // that old_test (line 10) is made by: old_test's text changed, its statement
+  // did not.
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[QueryLine("tests(//dcfs:all)")] =
+      Exit(0, "//dcfs:old_test\n//dcfs:unrelated_test\n");
+  ScriptDcfsRules(
+      runner, BuildRule("sh_test", "old_test", "  args = [],\n", 10),
+      absl::StrCat(BuildRule("sh_test", "old_test", "  args = [\"x\"],\n", 10),
+                   BuildRule("sh_test", "unrelated_test", "", 30)));
+  ScriptDcfsHunks(runner, {Hunk(30, 5)});
+  ScriptDcfsBuildText(runner,
+                      BuildLines({{10, Call("sh_test", "old_test", 5)},
+                                  {30, Call("sh_test", "unrelated_test", 5)}}));
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:old_test                FAILED in 1s\n"
+           "//dcfs:unrelated_test          PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[QueryLine("tests(//dcfs:all)")] =
+      Exit(0, "//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n");
+  ScriptDcfsRules(
+      runner, BuildRule("sh_test", "old_test", "", 10),
+      absl::StrCat(BuildRule("sh_test", "old_test", "", 10),
+                   BuildRule("foo_test", "foo_analysis_test", "", 20),
+                   BuildRule("foo_test", "foo_b_test", "", 30)));
+  ScriptDcfsHunks(runner, {Hunk(20, 15)});
+  ScriptDcfsBuildText(
+      runner, BuildLines({{10, Call("sh_test", "old_test", 3)},
+                          {20, Call("foo_test", "foo_analysis_test", 5)},
+                          {30, Call("foo_test", "foo_b_test", 5)}}));
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:foo_b_test passed at the first")));
+}
+
+TEST(CheckTest, ATimeoutDoesNotCreditATest) {
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       TIMEOUT in 60.0s\n"
+           "//dcfs:old_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, AFailureToBuildDoesNotCreditATest) {
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /w/dcfs/BUILD.bazel:20:1: Analysis of target "
+           "'//dcfs:foo_analysis_test' failed\n"
+           "//dcfs:foo_analysis_test       FAILED TO BUILD\n"
+           "//dcfs:old_test                NO STATUS\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, ADeletedStarlarkTestFileIsRefused) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.bzl\n"
+                                    "D\tdcfs/old_test.bzl\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("deleting a Starlark test file is no "
+                                    "tests-first slice")));
+}
+
+TEST(CheckTest, ABuildErrorNamingAnUnrelatedLoaderTestIsRefused) {
+  // old_test is in a package that loads the file, but it is not a test of the
+  // slice.
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, "ERROR: no such target '//dcfs:old_test'\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("name no test file or target")));
+}
+
+TEST(CheckTest, ABuildErrorNamingALongerTargetOfTheSliceIsRefused) {
+  // The tests fail with a `FAILED in` line, so only the build error is at
+  // issue: `//dcfs:foo_analysis_test/sub` is a longer target name. And
+  // `x/dcfs/foo_test.bzl` ends with the changed file's path, which is how an
+  // absolute path names it.
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: no such target '//dcfs:foo_analysis_test/sub'\n"
+           "//dcfs:foo_analysis_test       FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("name no test file or target")));
+  ScriptedRunner suffix = BzlRunner();
+  suffix.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: x/dcfs/foo_test.bzl:3:1: boom\n"
+           "//dcfs:foo_analysis_test       FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report found,
+                       Check(suffix, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(found.Accepted()) << FormatReport(found);
+}
+
+TEST(CheckTest, AnUnexpectedLabelFromRbuildfilesIsNoVerdict) {
+  for (const char *label : {"@other//pkg:BUILD.bazel", "//dcfs:BUILD",
+                            "//dcfs:foo.bzl", "//dcfs"}) {
+    ScriptedRunner runner = BzlRunner();
+    runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
+        Exit(0, absl::StrCat(label, "\n"));
+    EXPECT_THAT(
+        Check(runner, {.first = "FIRST", .last = "LAST"}),
+        StatusIs(absl::StatusCode::kInternal, HasSubstr("unexpected label")))
+        << label;
+  }
+}
+
+// ---- A statement ends where the BUILD text says -------------------------
+//
+// The statement at lines 10 to 14 makes old_gen, a test whose text changes
+// through a .bzl edit (the slice edits none of its lines) and which fails at
+// the first commit; the slice's hunks lie elsewhere.
+ScriptedRunner GenRunner() {
+  ScriptedRunner r = BzlRunner();
+  r.answers[QueryLine("tests(//dcfs:all)")] = Exit(0, "//dcfs:old_gen\n");
+  ScriptDcfsRules(r, BuildRule("sh_test", "old_gen", "  args = [],\n", 10),
+                  BuildRule("sh_test", "old_gen", "  args = [\"x\"],\n", 10));
+  ScriptDcfsBuildText(r, BuildLines({{10, Call("old_gen", "old_gen", 5)}}));
+  r.test_results[kFirstSha] =
+      Exit(3, "//dcfs:old_gen                 FAILED in 1s\n");
+  r.test_results[kLastSha] =
+      Exit(0, "//dcfs:old_gen                 PASSED in 1s\n");
+  return r;
+}
+
+void ExpectNothingIsAdded(ScriptedRunner &runner) {
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails")));
+}
+
+// The first commit adds a testonly binary at `line`, after the statement.
+void AddBinary(ScriptedRunner &r, int line) {
+  ScriptDcfsRules(
+      r, BuildRule("sh_test", "old_gen", "  args = [],\n", 10),
+      absl::StrCat(
+          BuildRule("sh_test", "old_gen", "  args = [\"x\"],\n", 10),
+          BuildRule("sh_binary", "helper", "  testonly = 1,\n", line)));
+}
+
+TEST(CheckTest, ACommentBetweenRulesDoesNotCreditTheRuleAbove) {
+  ScriptedRunner runner = GenRunner();
+  AddBinary(runner, 16);
+  ScriptDcfsHunks(
+      runner, {Hunk(15, {"# a helper", "sh_binary(", "    name = \"helper\",",
+                         "    testonly = 1,", ")"})});
+  ScriptDcfsBuildText(runner,
+                      BuildLines({{10, Call("old_gen", "old_gen", 5)},
+                                  {15, "# a helper"},
+                                  {16, Call("sh_binary", "helper", 4)}}));
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, AnAssignmentBetweenRulesDoesNotCreditTheRuleAbove) {
+  ScriptedRunner runner = GenRunner();
+  AddBinary(runner, 17);
+  ScriptDcfsHunks(
+      runner, {Hunk(15, {"EXTRA = [\"a\"]", "", "sh_binary(",
+                         "    name = \"helper\",", "    testonly = 1,", ")"})});
+  ScriptDcfsBuildText(runner,
+                      BuildLines({{10, Call("old_gen", "old_gen", 5)},
+                                  {15, "EXTRA = [\"a\"]"},
+                                  {17, Call("sh_binary", "helper", 4)}}));
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, ADeletionBetweenRulesDoesNotCreditTheRuleAbove) {
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {DeletedHunk(14, {"EXTRA = 1"})});
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, AnEditAfterTheLastRuleDoesNotCreditIt) {
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {Hunk(16, {"EXTRA = 1"})});
+  ScriptDcfsBuildText(runner, BuildLines({{10, Call("old_gen", "old_gen", 5)},
+                                          {16, "EXTRA = 1"}}));
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, ABlankLineBetweenRulesDoesNotCreditTheRuleAbove) {
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {Hunk(15, {""})});
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, ACommentInsideTheStatementDoesNotCreditIt) {
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {Hunk(12, {"    # a note"})});
+  ScriptDcfsBuildText(runner, BuildLines({{10,
+                                           "old_gen(\n    name = \"old_gen\",\n"
+                                           "    # a note\n    arg3 = 1,\n)"}}));
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, AChangedLineInsideTheStatementCreditsIt) {
+  // The guard of the cases above: a code line of the statement itself.
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {Hunk(13, {"    arg3 = 2,"})});
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ACachedFailureAndARepeatedFailureCreditATest) {
+  for (const char *line :
+       {"//dcfs:foo_analysis_test       (cached) FAILED in 0.2s\n",
+        "//dcfs:foo_analysis_test       FAILED in 2 out of 3 in 1.0s\n"}) {
+    ScriptedRunner runner = BzlRunner();
+    runner.test_results[kFirstSha] = Exit(3, line);
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         Check(runner, {.first = "FIRST", .last = "LAST"}));
+    EXPECT_TRUE(report.Accepted()) << line << FormatReport(report);
+  }
+}
+
+TEST(CheckTest, AFlakyTestDoesNotCreditATest) {
+  // Bazel's summary for a test that failed and then passed.
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] = Exit(
+      0, "//dcfs:foo_analysis_test  FLAKY, failed in 1 out of 3 in 1.0s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails")));
 }
 
 TEST(FormatReportTest, QuotesTheFailingNamesForTheMergeRecord) {
