@@ -2,10 +2,13 @@
   "$schema": "https://opencode.ai/config.json",
   // OpenCode reads AGENTS.md itself. CLAUDE.md's orchestration and machine
   // rules apply under every harness; OPENCODE.md replaces its Claude Code
-  // parts. The memory index holds russ's standing preferences.
+  // parts. OPENCODE.local.md is each contributor's own, gitignored notes
+  // (accounts, preferred models). OpenCode skips missing instruction files
+  // ("Missing files are skipped", https://opencode.ai/v2/docs/instructions/),
+  // so a checkout without OPENCODE.local.md loads cleanly.
   "instructions": [
     "CLAUDE.md",
     "OPENCODE.md",
-    "~/.claude/projects/-home-russ-Sources-dircachefs/memory/MEMORY.md",
+    "OPENCODE.local.md",
   ],
 }

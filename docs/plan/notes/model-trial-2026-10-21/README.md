@@ -1,19 +1,37 @@
 # Model trial, 2026-10-21 (in progress)
 
 russ asked for a trial of every model OpenCode offers before any of them
-gets real dcfs work (`OPENCODE.md`, "Free models"), with tiers so that
-simpler models can take simpler work, decomposed prompts for weaker
-models, and fallbacks for when the Anthropic credit runs out (russ,
-2026-10-21). This note is the record; `runs/` holds each run's final
-answer and cost, exported from OpenCode's session API
-(`/api/session/<id>/message`), and `runs/runs.tsv` the index.
+gets real dcfs work (`OPENCODE.md`, "Small, free and rate-limited models"),
+with tiers so that simpler models can take simpler work, decomposed prompts
+for weaker models, and fallbacks for when a paid provider's credit runs out
+(russ, 2026-10-21). This note is the record; `runs/` holds each run's final
+answer and cost, and `runs/runs.tsv` the index.
+
+## Method
+
+- T1 and T3 candidates ran as OpenCode subagents, one session per
+  candidate and task, each given the task prompt and read-only access to
+  worktrees at the reviewed commits.
+- Decomposed prompts (narrow one-question prompts with decoys) ran as one
+  `opencode run --model provider/model "<prompt>"` per prompt, from an empty
+  directory so that no repository instructions load, with a 600-second
+  timeout. A scripted loop over the free models stopped at the first
+  usage-limit error.
+- T2 and T4 ran with the full brief through `opencode run`, each candidate in
+  its own git worktree at the task's base commit, so candidates could not see
+  each other's changes.
+- The prompts and the answer keys lived outside the repository while
+  candidates ran, out of their reach. The answer keys for T1 are summarised
+  in `t1-scores.md`.
+- Runs were exported from OpenCode's session API:
+  `GET /api/session/<id>/message` (via `opencode api get`, written to a file
+  because piped output is cut at 256 KiB) gives each message's text and cost.
+  The final assistant answer, the summed cost and step and token counts went
+  into `runs/` and `runs/runs.tsv`.
 
 ## Kit
 
-Built by a Sonnet 5.5 subagent. While candidates run, prompts are in
-`/tmp/opencode/model-trial/` and the answer keys in
-`~/.cache/dcfs-trial/keys/` (out of the candidates' reach); both are
-copied here when the trial ends.
+Built by a Sonnet 5.5 subagent.
 
 | Task | What | Scoring |
 |---|---|---|
@@ -52,14 +70,6 @@ T1, first reading (the scorer's grading replaces this):
 Cost per T1 review (`runs/runs.tsv`): Opus about $1.10, Argon about
 $1.20-1.60, Gemini 3.8 Flash $0.40-0.70, Sonnet about $0.45, Haiku about
 $0.07, Flash-Lite under $0.10, free models $0.
-
-## Spend visibility
-
-OpenCode's `/api/experimental/session/stats` returns total and per-model
-cost (`opencode api get /api/experimental/session/stats`, written to a
-file: piped output is cut at 256 KiB). At 2026-10-21 about 22:00 PT:
-$17.30 in all, of which Anthropic about $10 (the Opus orchestrator about
-$6), Google about $4, free models $0.
 
 ## Survey
 

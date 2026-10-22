@@ -1,6 +1,6 @@
 # T1 scores: model trial 2026-10-21
 
-Scorer: Claude Opus 5.5 (read-only; no Bazel). Inputs: `~/.cache/dcfs-trial/`
+Scorer: Claude Opus 5.5 (read-only; no Bazel). Inputs: the trial kit
 README and keys, the two worktrees, `runs/T1a-*.txt`, `runs/T1b-*.txt`,
 `runs/runs.tsv`. T1a is step 12.24 (96f9e63f..6473b8ef, 5 key findings, 1
 style-level and 4 semantic); T1b is step 25.52 slice 2 (5b15ca10..d6f899e2, 6

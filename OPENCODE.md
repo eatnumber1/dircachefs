@@ -1,102 +1,114 @@
 # OpenCode notes
 
 What changes when the orchestrator runs under OpenCode instead of Claude
-Code. `.opencode/opencode.jsonc` loads this file, `CLAUDE.md` and the
-memory index into every OpenCode session. Claude Code reads none of
-`OPENCODE.md` or `.opencode/`, so moving back to Claude Code needs no
-edits. Everything in `AGENTS.md` and `CLAUDE.md` still applies, except
+Code. `.opencode/opencode.jsonc` loads this file, `CLAUDE.md` and, if it
+exists, `OPENCODE.local.md` into every OpenCode session. Claude Code reads
+none of `OPENCODE.md` or `.opencode/`, so moving back to Claude Code needs
+no edits. Everything in `AGENTS.md` and `CLAUDE.md` still applies, except
 where this file replaces a Claude Code mechanism.
+
+Nothing here depends on one person's accounts or machine. Personal
+settings go in two places, both outside version control:
+
+- `OPENCODE.local.md` at the repository root (gitignored): your providers,
+  budget, preferred model per role, and anything else the agents should
+  know about your setup.
+- Your global OpenCode config, `~/.config/opencode/opencode.json`: for
+  example an `agents` entry per `dcfs-*` role that sets its model (see
+  "Models").
 
 ## Agents
 
 `.opencode/agents/dcfs-*.md` define the six roles as OpenCode subagents.
-Each one sets a default model and points at its brief in `.claude/agents/`,
-so the role text has one home. Reviewers cannot edit, and no role can
-start subagents of its own (they delegate down through foreman, as
-before). Dispatch with the `subagent` tool. To continue a reviewer across
-rounds, pass the session ID it returned, which replaces Claude Code's
-SendMessage.
+Each one points at its brief in `.claude/agents/`, so the role text has one
+home. Reviewers cannot edit, and no role can start subagents of its own
+(they delegate down through foreman, as before). Dispatch with the
+`subagent` tool. To continue a reviewer across rounds, pass the session ID
+it returned, which replaces Claude Code's SendMessage.
 
 ## Models
 
-Under Claude Code the agent type fixes the model (`CLAUDE.md`). Here the
-dispatch may override it with `model: provider/model#variant`, and the
-variant takes the place of Claude Code's effort. Choose the model for each
-dispatch from the table below, and record the full `provider/model#variant`
-in the ledger's `model` column, so `docs/plan/dispatch-ledger.tsv` keeps
-evidence of what each model is good at.
+Under Claude Code the agent type fixes the model (`CLAUDE.md`). The agent
+files here set none, so a subagent runs on the model of the session that
+launched it (OpenCode's agent docs: "inherits the parent session's model
+when none is configured"). Two things can change that:
 
-### What each provider costs
+1. an `agents` entry in your OpenCode config giving a role a model, as
+   `"model": "provider/model#variant"`;
+2. the dispatch, which may name `model: provider/model#variant` for one
+   call.
 
-| Provider | Paid from | How to spend it |
-|---|---|---|
-| `anthropic/*` | russ's $200 credit grant, which expires in the week of 2026-10-26 | Spend it before it expires, at a steady pace. Unspent credit is wasted. No spend reading is available yet; russ watches it and says when to stop. |
-| `google/*` | billed per token, not from the grant | Use it when Gemini is the better choice for the job, such as a reviewer from a second model family. Don't use it just to save the grant. |
-| `opencode/*-free`, `opencode/big-pickle` | free | Any free model may be used (russ, 2026-10-21; the repo is public). Their quality is unproven here: see "Free models" below. |
-| agy and foreman | Gemini subscription pools | Unchanged (`dcfs-foreman` skill). These pools are separate from all of the above. |
+The variant takes the place of Claude Code's effort (`#low` to `#max`; the
+variants differ per model, see `/models`). Record the full
+`provider/model#variant` of each dispatch in the ledger's `model` column,
+so `docs/plan/dispatch-ledger.tsv` keeps evidence of what each model is
+good at. Prices change; read the provider's own price list rather than a
+copy here.
 
-Prices per million tokens, input then output, at
-https://opencode.ai/v2/docs/console/models (read 2026-10-21): Haiku 5.5
-$0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20, Fable 5.1 $10/$50,
-Gemini 3.8 Flash $1.50/$7.50, Gemini 4 Argon $2/$10 (half price until
-2026-11-30). The largest single cost is the orchestrator's own context,
-which every turn sends again. Keep orchestrator turns short and hand
-reading-heavy work to subagents.
+### Which tier for which role
 
-### Default model per role
+Tiers, not products: pick whatever your providers offer in each.
 
-The defaults match the evidence in the ledger up to 2026-10-21. Haiku has
-done 136 mechanical dispatches with one escape. Sonnet medium has done 47
-implementations averaging 0.1 extra rounds, but ten escapes. Opus high
-protocol work averages one fix round. Flash reviews have been too lenient
-(memory, `route-to-gemini.md`).
+| Role | Tier | Reasoning effort | Use a higher tier or effort when |
+|---|---|---|---|
+| `dcfs-mechanical` | cheap and fast | low | the batch needs judgement |
+| `dcfs-implementer` | mid | medium | the step has several interacting parts |
+| `dcfs-investigator` | mid | high | a failure already beat one mid-tier investigation: go frontier |
+| `dcfs-protocol` | frontier | high | crash safety across several paths: highest effort |
+| `dcfs-reviewer` | frontier | high | |
+| `dcfs-style-reviewer` | mid | high | the step reshapes code with much judgement: frontier |
+| clerk batches | cheap and fast | low | |
+| read-only surveys, greps, doc passes | foreman (Gemini Flash) or a free or small model | | |
 
-| Role | Default | Use instead when |
-|---|---|---|
-| `dcfs-mechanical` | `anthropic/claude-haiku-5-5#low` | A free model has passed the trial below and the batch needs no judgement. |
-| `dcfs-implementer` | `anthropic/claude-sonnet-5-5#medium` | `#high` for a step with several interacting parts. |
-| `dcfs-investigator` | `anthropic/claude-sonnet-5-5#high` | `anthropic/claude-opus-5-5#high` for a failure that already beat one Sonnet investigation. |
-| `dcfs-protocol` | `anthropic/claude-opus-5-5#high` | `#xhigh` for crash safety across several paths. Fable is for refinement mappings and the like, and the reason goes in `docs/plan/log.md` (`CLAUDE.md`). |
-| `dcfs-reviewer` | `anthropic/claude-opus-5-5#high` | See "A second reviewer". |
-| `dcfs-style-reviewer` | `anthropic/claude-sonnet-5-5#high` | `anthropic/claude-opus-5-5#high` for judgement-heavy reshaping steps. |
-| clerk batches | `dcfs-mechanical` with `anthropic/claude-haiku-5-5#low` | |
-| read-only surveys, greps, doc passes | foreman on Gemini Flash, or a free model through the `explore` agent | |
+The evidence behind it is the repository's own history (the dispatch
+ledger) and a trial of many models on known-answer tasks:
+`docs/plan/notes/model-trial-2026-10-21/` (`README.md` for the method and
+cost per run, `t1-scores.md` for the review scores). In short: the cheap
+tier has done well on mechanical batches, the mid tier on implementation,
+frontier models caught the most real findings in reviews, small and
+"flash" models often answered "merge" with no findings, and effort moved
+scores about as much as tier did.
 
 ### A second reviewer
 
 A reviewer from a different model family tends to catch different
 mistakes than the family that wrote the code. On a protocol step, or any
 step where an escape would be expensive, add a second `dcfs-reviewer`
-dispatch on `google/gemini-4-argon#high`, after the Claude review and
-without showing it the Claude findings. Record both in
-`docs/plan/review-findings.tsv`. The reviewer column names the model, as
-it already does for Argon. The step merges on the Claude review's verdict,
-and the second review's findings are triaged like any other review's.
-After about ten such pairs, compare how many findings each found that the
-other missed, and keep the second reviewer only if Argon adds findings.
+dispatch on a model from another family, after the first review and
+without showing it the first findings. Record both in
+`docs/plan/review-findings.tsv`; the reviewer column names the model. The
+step merges on the first review's verdict, and the second review's findings
+are triaged like any other review's. After about ten such pairs, compare
+how many findings each found that the other missed, and keep the second
+reviewer only if it adds findings.
 
-### Free models
+### Small, free and rate-limited models
 
-None of the free models has done work on dcfs yet. Before one gets real
-work, run it on a task whose answer is already known: a past review whose
-findings are in `docs/plan/review-findings.tsv`, or a merged mechanical
-batch replayed on its parent commit. Score it against the known result,
-and write the score to `docs/plan/notes/`. Until a model passes, use free
-models only for read-only work whose output a paid model or the
-orchestrator checks.
+Before a model gets real work, run it on a task whose answer is already
+known: a past review whose findings are in `docs/plan/review-findings.tsv`,
+or a merged mechanical batch replayed on its parent commit. Score it
+against the known result and write the score to `docs/plan/notes/`. Until
+a model passes, use it only for read-only work whose output a stronger
+model or the orchestrator checks.
 
-The free models share one daily cap per account ("Free usage limit
-reached", first hit on 2026-10-21 after a few hundred trial runs), so
-no step may depend on them, and a scripted loop over free-model runs
-stops at the first usage-limit error instead of trying the next prompt.
+Two lessons from the trial:
+
+- Small models do better with decomposed prompts: one narrow question per
+  prompt, from an empty directory, instead of a whole review brief.
+- Free tiers and rate limits cap usage, so no step may depend on them, and
+  a scripted loop over such runs stops at the first usage-limit error
+  instead of trying the next prompt.
 
 ## Claude Code features
+
+These are the repository's own mechanisms; each row says what to do
+instead.
 
 | Claude Code | Under OpenCode |
 |---|---|
 | Stop hook (`tools/agents/dashboard_lanes.py stop`) | Run it by hand at the end of a turn. When it reports clerk-queue items, drain them (`python3 -I tools/agents/dashboard_lanes.py clerk-queue drain`) and hand the batch to `dcfs-mechanical`. |
-| Dashboard uploads (`dcfs-dashboard-upload`) | Skip them; that skill needs claude.ai's Artifact tool. The data stays current in `~/.cache/dcfs-dashboard/`. Run `mark-uploaded` only after a real upload. |
-| Claude quota (`tools/agents/claude_usage.py`) | Does not measure spend through OpenCode. |
-| Scheduled wakeups | None. Ask russ to prompt the session at the time. |
+| Dashboard uploads (`dcfs-dashboard-upload`) | A maintainer's upload to claude.ai through its Artifact tool, which OpenCode lacks. Skip it unless you publish the dashboard; the data stays current in `~/.cache/dcfs-dashboard/`. Run `mark-uploaded` only after a real upload. |
+| Claude quota (`tools/agents/claude_usage.py`) | Reads Claude Code's own usage; it does not measure spend through OpenCode. Use your provider's usage page. |
+| Scheduled wakeups | None. Prompt the session yourself at the time. |
 | Skills in `.claude/skills/` | OpenCode loads them; use the `skill` tool. |
-| Agent `effort` | The model variant (`#low` to `#max`; the variants differ per model, see `/models`). |
+| Agent `effort` | The model variant, as above. |
