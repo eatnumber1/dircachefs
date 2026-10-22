@@ -137,6 +137,33 @@ from this session has landed in the plan, the log and the ledger.
     afterwards. Log: `/tmp/opencode/cron-wake.log`.
   - Lane migration: move each lane the moment its step merges (russ
     repeated it, 2026-10-22).
+  - 25.91 (`fe02a9af`, `dcd65828`) and 25.92 (`02035898`) merged after
+    russ's review and a Haiku style review; `AGENTS.local.md` (machine
+    rules) and `CLAUDE.local.md` (`@AGENTS.local.md`) placed at the root,
+    gitignored.
+  - Choosing a model (russ, 2026-10-22): "first prioritize
+    fit-for-purpose, then prioritize cost". Cost order: (1) free
+    third-party models, (2) yubaba, (3) subscription credits (claude max,
+    agy), (4) paid credits (opencode claude, opencode gemini, etc). Fit is
+    judged on the whole step (cost per merged step including review rounds
+    and orchestration; for reviews, what the panel catches, so a second
+    family counts). Slowness is fine "as long as we spend before the quota
+    expires". Subscription quota is nearly free up to what will be used
+    before its reset, "but it's not free if we run out of it by using it on
+    things that the free models could have done". The free models share
+    one daily cap, so it is "better spent on models I can't run on my
+    machine (like DeepSeek)": Yubaba (uncapped) first for what it is fit
+    for, the free cap for what Yubaba cannot do. The orchestrator's seat:
+    long-term on the monthly $200 API credit; until then russ pays a
+    little overage, "but not too much!".
+  - From the refreshes the orchestrator oversees foremen (russ,
+    2026-10-22): foremen on both Claude Max (`--backend claude`) and agy,
+    running steps and launching their own reviews (they can run `agy`,
+    `claude` and `opencode`). Max overage cap $25 at first, with the weekly
+    meter recorded per job. First job on each pool: find the slash
+    commands that report and compact context, then compact foremen at
+    pause points (Yubaba's survey:
+    `docs/plan/notes/compaction-survey-2026-10-22.md`, on its way).
   - Google (Argon) is metered from russ's pocket: only as-needed reviews
     of in-flight work, and none at all after the running 26.46 review
     until russ has checked the bill (russ, 2026-10-22).
