@@ -47,6 +47,39 @@ from this session has landed in the plan, the log and the ledger.
   dcfs-implementer to dcfs-protocol (CLAUDE.md), session
   `ses_e9dd65cc9ffea6FyXNujH6wEdu`. The clerk applies the new 4a sentence
   in `docs/plan/process.md:197-199` once the protocol agent gives it.
+- 25.83 escalated round (dcfs-protocol): `43a83516` + `d56f2b85`, the tool
+  ACCEPTED on itself. The agent seeded the shared Bazel repository cache
+  (`~/.cache/bazel/_bazel_russ/cache/repos/v1`) with libpfm's archive,
+  fetched once through `downloads.sourceforge.net` and checked against the
+  BCR sha256, because its only BCR mirror (`netcologne.dl.sourceforge.net`)
+  does not resolve here and every `//...` query exit-3'd. Question for
+  russ: commit a `--downloader_config` rewrite so other machines and CI
+  can fetch it. Its replacement for `docs/plan/process.md:197-199` is in
+  that session's answer; apply after the round-3 style review.
+- russ, 2026-10-21, decisions to land in the plan:
+  - 25.83 re-split into slices S1 (Starlark test files and owners; the
+    H1 ruling: a Starlark slice is credited only with a failing test its
+    own BUILD statements add), S2 (exit 3 tied to the package), S3 (the
+    unloaded-package review rebuilt on buildozer, russ: "I do want the
+    buildozer approach"); paced on Sonnet with Haiku reviews, Opus kept
+    for 26.46 and 12.30 (orchestrator, option (b), with the grant at
+    about $112 of $200). S1 dispatched, lane-4 `step-25.83-s1`, session
+    `ses_e9da2fb1fffeFyr6HPfT0gSJj3`. 12.25 waits for S3.
+  - 25.84 (downloader config; russ approved, and asked why the
+    orchestrator asked at all: a ratified principle settled it), session
+    `ses_e9daddc0effe85vqOVDwRc02aI`, lane-7.
+  - 25.85 (model chains; russ: "I'd like in-repo to have the concept of
+    model chains, and we'll have an out-of-repo config file that defines
+    my particular chain"), lane-8, done; style review on Haiku running.
+  - DeepSeek shadows the deciding style reviewer on the next three real
+    merges and graduates if it does well (russ). Its 25.85 shadow review
+    hit the free cap; rerun after the reset.
+  - 25.86 (russ: "no binary blobs in the repository without my
+    permission"), lane-5, session `ses_e9da331d5ffeKYwg6e9U4Ttu4y`. The one
+    tracked binary, `third_party/alpine/testdata/busybox-binsh-1.37.0-r31.apk`,
+    awaits russ's approval.
+  - umount -v sets the helper's stderr threshold to INFO (russ), added to
+    the 26.46 fix round.
 - 25.27 (duplicate-code gates), russ, 2026-10-21: "let's also include
   embedding models as a consideration. A small, CPU-only model could be
   run under Blaze in CI." And: "In general, I want mechanical gates that
