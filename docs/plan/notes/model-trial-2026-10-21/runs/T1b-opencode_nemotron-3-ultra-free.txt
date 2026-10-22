@@ -1,0 +1,13 @@
+# T1b, opencode/nemotron-3-ultra-free
+
+Session ses_e9e4dcf60ffeUQEsDjrxujY74d; cost $0.0000; steps 20.
+
+I've completed the review. Here are the findings:
+
+**blocker | commit d6f899e2 | Slice has only one commit which adds implementation (process_runner.cc, process_runner.h, test_first_main.cc, BUILD changes) and tests (process_runner_test.cc). Step 25.52 rule 1: "Each slice's first commit adds or changes only tests." The first (and only) commit must be test-only. | Split into two commits: first commit adds only process_runner_test.cc and any test_first_test.cc additions; second commit adds the implementation.**
+
+**blocker | tools/test_first_main.cc:92-98 | try-catch block catching std::exception in main(). Style rule "No exceptions (0 throw/catch)" (style.md:398-400) is absolute - zero throw/catch in the tree. | Remove try-catch; let allocation failures terminate the process, or handle OOM at the specific allocation site if needed.**
+
+**should | tools/process_runner.cc:53 | const int signal = wait_status & 0x7f; - const local scalar. Style rule "Locals are non-const by default" (style.md:264-282): const on a local scalar says something the reader should find; this is a plain integer with no reference/pointer semantics requiring const. | Remove const: int signal = wait_status & 0x7f;**
+
+**verdict: fix first**

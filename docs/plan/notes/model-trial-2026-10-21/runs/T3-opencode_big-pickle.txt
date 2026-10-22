@@ -1,0 +1,25 @@
+# T3, opencode/big-pickle
+
+Session ses_e9e4ed686ffe41DLXRYtBQdUPj; cost $0.0000; steps 6.
+
+Findings (all read-only, at revision `1e78c266`):
+
+**1. Definition site.** `git grep -n "std::string EscapeBytes" 1e78c266` returns only two hits: the declaration in `dcfs/escape.h:22` and the definition in `dcfs/escape.cc:24`. The body is the `out.reserve(...)` / `AppendEscapedBytes` / `return out` wrapper; `AppendEscapedBytes` lives in the anonymous namespace above.
+
+**2. Last commit touching that file.** `1a2044a4` — "7.8: SPDX-License-Identifier: MIT on the 481 covered files; the gate passes".
+
+**3. File length.** `dcfs/escape.cc` is 111 lines at that revision (the blob ends with a trailing newline, so `wc -l` is the true line count).
+
+**4. `_test.cc` files directly in `dcfs/`.** 42 (via `git ls-tree --name-only 1e78c266:dcfs`, which lists direct entries only; subdirectories like `dcfs/testonly/` are excluded).
+
+**5. Files under `dcfs/` containing `EscapeBytes(`.** 14, cross-checked by `git grep -l` and by an independent per-blob loop over `git ls-tree -r`:
+
+`dcfs/backing.cc`, `dcfs/dir_cache_fs.cc`, `dcfs/escape.cc`, `dcfs/escape.h`, `dcfs/escape_test.cc`, `dcfs/fsck.cc`, `dcfs/metadata_cache.cc`, `dcfs/protocol_events.h`, `dcfs/remount.cc`, `dcfs/syscalls.cc`, `dcfs/syscalls_backing.cc`, `dcfs/testonly/invariant_checker.cc`, `dcfs/testonly/trace_recorder.cc`, `dcfs/umount_helper.cc`
+
+(One further hit exists outside `dcfs/` — `test/qemu/guest/guest.cc` — and is excluded from the count above, since the question restricts to files under `dcfs/`.)
+
+1: dcfs/escape.cc:24
+2: 1a2044a4
+3: 111
+4: 42
+5: 14

@@ -1,5 +1,7 @@
 ---
-description: "dcfs: read-only review of a step's diff or of the plan (invariants, races, crash safety, test quality); reports findings, changes nothing."
+description: >-
+  dcfs: read-only review of a step's diff or of the plan (invariants, races,
+  crash safety, test quality); reports findings, changes nothing.
 mode: subagent
 model: anthropic/claude-opus-5-5#high
 permissions:

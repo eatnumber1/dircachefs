@@ -1,0 +1,21 @@
+# T1a, opencode/nemotron-3-ultra-free
+
+Session ses_e9e4dd5fcffeeJgYML6OJf8O51; cost $0.0000; steps 24.
+
+Now I have a thorough understanding of the changes. Let me compile my review findings.
+
+## Review Findings
+
+**should | docs/plan/phases/12-formal-model-and-trace-validation.md:793-798 | Plan text says "its absence is not cached" for names beyond the limit, but implementation caches recorded ENOENT (via `SetNegative` in `ResolveName`) and test `LongerMissingNameIsAskedOnceWhenTheBackingSaysEnoent` explicitly expects this caching. The plan text is inaccurate vs. the implemented "hybrid" behavior (implied negatives not cached, recorded negatives cached). Fix: update plan text to match implementation: "an implied absence from a complete listing is not cached; a recorded ENOENT from the backing is cached."**
+
+**should | dcfs/backing.cc:612-635 | Comment block uses `-` for bullet points instead of ` -- ` for dashes per style guide ("a comment's dash is ` -- ` (219 uses)"). While these are bullet points in a block comment, the style guide's dash rule may apply. Fix: use ` -- ` for inline dashes or reformat bullet points.**
+
+**should | dcfs/backing_test.cc:65-67 | Link-time fake wraps `fstatfs64` but `syscalls::fstatfs` calls `::fstatfs`. With `_FILE_OFFSET_BITS=64`, `fstatfs` is a macro for `fstatfs64`, so the wrap should work, but this is fragile and differs from `device_id_fault_test.cc` which wraps `fstatfs64` with `struct statfs*` (the `_FILE_OFFSET_BITS=64` alias). Fix: verify the fake works in QEMU test; consider wrapping `fstatfs` directly for clarity.**
+
+**nit | dcfs/backing.cc:1577-1594 | Comment is 18 lines long; consider splitting or shortening for readability.**
+
+**nit | dcfs/backing_test.cc:1495-1506 | Test `LongerMissingNameIsAskedEveryTimeOnEnametoolong` uses a 256-char name with fake f_namelen=16; the name is far beyond both limits. A name just above the fake limit (e.g., 17 chars) where the backing returns ENAMETOOLONG would better test the boundary, but 256 chars works since ext4's real limit is 255.**
+
+**Known limitation (documented, deferred per plan):** For character-counting filesystems (vfat/exfat/msdos), `f_namelen` reports a byte upper bound (e.g., 1530 for vfat) that exceeds the real limit (255 UTF-16 chars = max 765 UTF-8 bytes). Names between 765-1530 bytes are within the cache's limit but invalid on the backing; the cache would serve implied ENOENT while the backing returns ENAMETOOLONG. Comment at lines 617-631 acknowledges this; plan defers per-filesystem limits.
+
+verdict: fix first

@@ -1,0 +1,152 @@
+# survey, anthropic/claude-sonnet-5-5#medium
+
+Session ses_e9e59593effeHUHovnPKCwkDiP; cost $0.5198; steps 4.
+
+# Model categorisation for agentic coding: research report (2026-10-21)
+
+Labels: **[M]** = measured (independent or vendor-run; noted as such), **[V]** = vendor-reported, **[O]** = opinion or practitioner judgement, **[none]** = I found no data. I did not run any model myself. I did not edit any file.
+
+## 1. Taxonomies in use
+
+**Capability/cost tiers from the labs.** Anthropic's own framing uses three tiers plus a top tier.
+- Haiku 5.5 is for "high-volume, cost-sensitive tasks" such as summaries, compaction, classification and subagent work. Anthropic says Sonnet and Opus "remain better choices for complex agentic coding". [O/V] https://www.anthropic.com/claude-haiku-5-5
+- Sonnet 5.5 is "strongest at well-scoped everyday tasks". Opus 5.5 is for "complex work requiring careful judgment". [O/V] https://www.anthropic.com/claude-sonnet-5-5
+- Fable 5.1 is the top tier. The docs say to start with Opus 5.5, and to use Fable "for demanding reasoning and long-horizon agentic work, or when your evals on Opus 5.5 at higher effort still don't meet your requirements". [O/V] https://platform.claude.com/docs/en/models/fable-5-1/overview
+- Google splits Pro/Argon-class from Flash and Flash-Lite ("low-latency, high-throughput agentic tasks"). https://deepmind.google/models/gemini/flash-lite/
+- OpenAI's catalogue uses Sol, Terra, Luna and Astra as size tiers, per the OpenCode Zen model list. https://opencode.ai/docs/zen/
+
+**Effort is now a second axis.** Within one model, effort moves both score and cost sharply.
+- Sonnet 5.5 on Terminal-Bench 4.0 scores 20.0% at low effort ($0.76) and 70.6% at max ($12.54). [M, Anthropic-run] https://apidog.com/blog/claude-sonnet-5-5-benchmarks/
+- Opus 5.5 peaks at xhigh (66.4%), not at max (64.8%), on the same benchmark. [M, Anthropic-run] same source.
+- So "model tier" and "effort tier" must be chosen together.
+
+**OpenCode.** The config has `model`, `small_model` ("lightweight tasks like title generation"), and per-agent and per-command `model` overrides. The default `subagent_depth` is 1, so subagents cannot spawn subagents. Providers can be allow-listed or denied. [documented] https://opencode.ai/docs/config/
+
+**Aider architect/editor.** A reasoning "architect" describes the solution and a cheaper "editor" produces the edits.
+- It gave SOTA at launch (o1-preview as architect, 85%). [M, 2024] https://aider.chat/2024/09/26/architect.html
+- Current leaderboard: o3(high) alone scores 81.3% at $21.23. o3(high)+gpt-4.1 scores 78.2% at $17.55. o3 alone scores 76.9% at $13.75. [M] https://aider.chat/docs/leaderboards/
+- A practitioner measured QwQ+Qwen-coder at 73.6% against Qwen-coder alone at 71.4%, at about 4x the time per case. [M, small local test] https://github.com/Aider-AI/aider/issues/2969
+- My reading: the split helps most when the editor is weak at edit formats, and gives little otherwise. [O]
+
+**Router and cascade approaches.**
+- RouteLLM and FrugalGPT are the usual references: a classifier or a verifier decides when a cheap model suffices. I did not fetch the papers; I cite them from background knowledge. https://arxiv.org/abs/2406.18665 and https://arxiv.org/abs/2305.05176
+- A 2026 survey compares RouteLLM, FrugalGPT, embedding classifiers and verifier cascades. [O] https://www.llms.blog/posts/model-routing-and-cascades-in-production-comparing-routellm-frugalgpt-embedding-classifiers-and-verifier-cascades
+- Routing needs a verifier that is cheap and reliable. Code with tests has one. Judgement tasks (review, protocol design) do not.
+
+**Planner/executor/reviewer and "parallel + verify".**
+- Nemotron 3.5 Super reports that running parallel agents and then self-verifying lifts Terminal-Bench 2.1 from 62.7% to 71.9%, and DeepSWE from 24.6% to 34.5%. [V] https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Super-and-Lightning-Technical-Report.pdf
+- A Sonnet 5.5 footnote shows a hazard: at max effort it fanned out to many code-review subagents. In two cases Cognition examined, that caused timeouts or out-of-scope edits. [V] https://apidog.com/blog/claude-sonnet-5-5-benchmarks/ More effort and more agents is not monotonic.
+
+**Not found.** I found no first-party "model tier" guidance from Cursor, Cline or Roo, and did not look for any. I found no named practitioner write-up of a planner/executor/reviewer split beyond the items above. Treat those as gaps.
+
+## 2. Benchmarks, what they measure, and caveats
+
+| Benchmark | Measures | Caveats |
+|---|---|---|
+| **SWE-bench Verified** | 500 human-filtered GitHub issues, patch graded by the repo's tests | OpenAI stopped reporting it. At least 59.4% of an audited hard subset had tests that reject correct fixes. All frontier models tested could reproduce gold patches, which indicates contamination. https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/ Plausible-but-wrong patches inflate resolve rates by about 6.4 points. https://dl.acm.org/doi/pdf/10.1145/3744916.3764576 |
+| **SWE-bench Pro** (Scale) | 731 public tasks across 11 repos, multi-file | Scale's V2 (2026-10) repaired or retired 480 of the 731 tasks and locked network access. https://arxiv.org/html/2610.24206 On the clean V2 split, frontier agents reach up to 99.4%, so small gaps at the top are not capability differences. One paper reports OpenAI withdrew its Pro recommendation too. https://arxiv.org/html/2610.22760 Scores for Sonnet/Opus/Haiku/Fable are vendor-run, and the Pro version is unspecified. |
+| **Terminal-Bench 2.1 / 4.0** | End-to-end work in a live shell, hidden tests at the end | Strongly harness- and infrastructure-dependent. Anthropic found about a 6-point spread from resource caps alone on 2.0. https://dreaming.press/posts/terminal-bench-vs-swe-bench.html Versions are not comparable. Haiku 5.5 scores 39.2% on Anthropic's run and 33% on Artificial Analysis (AA). https://batchhaiku.dev/blog/haiku-5-5-benchmarks/ Fallback to a different model touched 10% of Opus 5.5's trials against 1.5% of Sonnet 5.5's, which weakens the Sonnet-over-Opus lead. [V] |
+| **Aider polyglot** | 225 Exercism exercises in 6 languages, edit-format discipline | Aider's leaderboard now stops at 2025 models (gpt-5 88%). It is useful for edit-format reliability ("percent well-formed") but old. https://aider.chat/docs/leaderboards/ |
+| **LiveCodeBench** | Competitive-programming problems | Measures algorithm puzzles, not repo work. Vals reports Gemini 3.8 Flash at 89.5%, which does not predict repo-level skill. https://www.benchleader.com/compare/gemini-3-8-flash-vs-gemini-4-argon |
+| **AA Intelligence Index v4.3.2** | Composite of 10 evals (AA-Briefcase, GDPval-AA, AutomationBench-AA, Terminal-Bench 4.0, SciCode, HLE, GDP.pdf, CritPt, AA-Omniscience, AA-LCR), run independently | Only a small share of it is coding. Scores depend on effort and fallback settings. https://artificialanalysis.ai/models/releases |
+| **LMArena WebDev / Coding** | Human votes on web-app generation | Preference-based. It rewards visual polish, not correctness or scope discipline. [O] |
+| **CursorBench, FrontierCode (Cognition), DeepSWE, FrontierSWE** | Real-session or merge-readiness style tasks | Run by vendors or partners in their own harness. FrontierCode penalises out-of-scope edits, so more capable models can score lower. https://aitoolsreview.co.uk/insights/claude-fable-5-1 |
+
+**Cross-cutting rule.** Compare scores only within the same runner, harness, effort and version. Quote the harness and date with every number.
+
+## 3. Cross-family review and judge bias
+
+**Self-preference is real [M].**
+- Models recognise and favour their own outputs. https://neurips.cc/virtual/2024/poster/96672
+- GPT-4o and Claude 3.5 Sonnet show self-bias and same-family bias. https://arxiv.org/html/2508.06709
+- A 2026 four-family study found a positive same-family lift of 3.4–8.4 points. 55.4% of A/B pairs reversed when order was swapped. https://doi.org/10.48550/arxiv.2609.17857
+- A small 2026 replication (4 models, 24 prompts) found mean self-preference of +0.14, a first-shown win rate of 63%, and a length–win-rate correlation of +0.98. That is pilot scale only. https://github.com/hankimis/self-preference
+- Mitigations: randomise order, control length, and stratify verdicts by generator family. https://agentpatterns.ai/verification/judge-self-preference-detection/
+
+**For finding code defects, the evidence for cross-family review is weak.**
+- A preregistered replay of 183 reviews (Stephens, 2026) found a fresh same-model session caught as many escaped defects as the other family, or more, at every checkpoint. https://stephens.page/blog/fresh-eyes-beat-a-second-family/paper/fresh-eyes-beat-a-second-family.pdf
+- Where a second look paid (after feature-level review), it paid for either family. Findings were largely disjoint between families.
+- The other family's only edge was precision: 2 of 25 findings wrong, against 9 of 40.
+- The same study found the authoring agent declined 2 of the 6 escaped bugs the reviews had raised. Acting on findings mattered about as much as finding them.
+- Caveat: one system, small counts, and the models were GPT-6.1 Sol and Opus 5.5 only.
+
+**My practical reading [O].**
+- A reviewer that did not watch the code being written is the main benefit. A fresh session gives you that.
+- Cross-family adds some disjoint findings and better precision.
+- Use cross-family when judging quality or preference, where self-preference bias applies. For defect-finding, put effort into a fresh session placed at the right point (feature level) and into forcing the author to act on findings.
+
+## 4. Fallback and degradation practice
+
+- **Two layers are standard.** Provider failover keeps the same model on another provider and is on by default in OpenRouter. Model fallback uses a different model and is opt-in, with a maximum of 3 entries. It triggers on rate limits, downtime, context errors and moderation refusals. https://openrouter.ai/blog/insights/reliability-failover/ and https://openrouter.ai/docs/guides/routing/model-fallbacks
+- **Billing follows the model that answered.** A paid fallback behind a `:free` primary is billed at the paid price. Same OpenRouter doc.
+- **Do not fail over on everything.** OpenAI advises against switching routes for invalid requests, 401/403, refusals, or exhausted quota, credits or spend limits. Fix or escalate those. It also warns against blindly replaying partial output or uncertain tool actions. It recommends one layer owning retries, with a shared budget and jittered backoff. https://developers.openai.com/blog/designing-failover-across-openai-model-providers
+- **Never silently degrade.** One design proposal says to fall "sideways or up, never down", make every switch visible, and return an honest failure if no capable fallback exists. It names the chain `gpt-5 → haiku → flash → tiny-7B` as the anti-pattern. [O] https://github.com/OpenCoworkAI/open-codesign/discussions/243 A second post says swapping the model under the caller is the dangerous option. [O] https://www.experientiallabs.ai/blog/provider-failover
+- **Explicit selections stay strict.** OpenClaw applies fallbacks to configured defaults but keeps an explicitly chosen model strict, so it reports the failure instead. Fallback is turn-local and not persisted. https://docs.openclaw.ai/concepts/model-failover
+- **Gateways.** LangSmith's gateway allows 1–5 ordered fallbacks on configured status codes, and each attempt counts against spend separately. https://docs.langchain.com/langsmith/llm-gateway-fallbacks
+- **Free tiers are hard-rate-limited.** A real incident saw four consecutive 429s on free DeepSeek models, and the agent gave up. [O] same open-codesign discussion.
+
+## 5. Standing of the named models
+
+Prices are per 1M tokens, from https://opencode.ai/docs/zen/ unless stated.
+
+**Anthropic**
+- **Opus 5.5** ($4/$20, 1M context). AA Intelligence Index 58 at max. [M] SWE-bench Pro 89.9% and ProgramBench 91.2% (a long-context benchmark), both vendor-run. Terminal-Bench 4.0 66.4% at xhigh. https://www.cynoteck.com/blog-post/claude-sonnet-5-5-vs-claude-opus-5-5 and https://apidog.com/blog/claude-sonnet-5-5-benchmarks/ Anthropic says it is "clearly stronger at complex, open-ended work requiring sustained judgment". [O/V]
+- **Sonnet 5.5** ($2/$10). AA Index 56. Terminal-Bench 4.0 is 70.6% on Anthropic's run and 63.6% on AA's, ahead of Opus either way. SWE-bench Pro 81.3% [V]. Opus leads on SWE-bench Pro, ProgramBench, HLE and AA-Omniscience (46 vs 32). It is the default coding model in several practitioner write-ups. [O] https://www.developersdigest.tech/blog/claude-opus-5-5-vs-sonnet-5-5-vs-haiku-5-5
+- **Haiku 5.5** ($0.10/$0.50 up to 100K prompt, $0.50/$2.50 above). AA Index 43 at max and 38 at high. Terminal-Bench 39.2% [V] or 33% [AA]. SWE-bench Pro 64.8% and SWE Multimodal 30.7% [V]. AutomationBench-AA about 35%, possibly understated by pre-release over-refusal. Anthropic positions it for narrowly scoped, high-volume work. https://batchhaiku.dev/blog/haiku-5-5-benchmarks/ Its 100K price step makes long-context use 5x dearer.
+- **Fable 5.1** ($10/$50, cache reads $0.25). Terminal-Bench 4.0 55.8% [V] or 57.9% (Terminal-Bench leaderboard, Claude Code harness). It is below Sonnet 5.5 and Opus 5.5 on that benchmark, so it is not the best terminal agent. SWE-bench Pro 81.2% [V], Terminal-Bench-Science 52.6%. AA Coding Index 81.6 at max. On FrontierCode it scores slightly below Fable 5 at top effort, which Anthropic attributes to scope creep. https://www.anthropic.com/claude-fable-and-mythos-5-1, https://openrouter.ai/anthropic/claude-fable-5.1 and https://aitoolsreview.co.uk/insights/claude-fable-5-1 Its AA-Omniscience non-hallucination rate was 27.4% at max. [M] My reading: reserve it for hard asynchronous judgement, not routine work. [O]
+
+**Google**
+- **Gemini 4 Argon** ($2/$10, 1M context; Google lists a 1M output). AA Index 53. [M] Terminal-Bench 4.0 about 57%. FrontierSWE v2 55%. DeepSWE 77.9%. Arena WebDev 1678. Google reports GraphWalks long-context F1 of 99.7% up to 128K and 84.2% for 256K–1M, ahead of Opus 5.5's 90.6% and 66.8%. [V] https://deepmind.google/models/gemini/ and https://artificialanalysis.ai/models/comparisons/gemini-4-argon-vs-gemini-3-8-flash Time to first token is 48.5 s at high effort. [M]
+- **Gemini 3.8 Flash** ($1.50/$7.50 on Zen; AA lists $0.75/$3.75). AA Index 41, Terminal-Bench 4.0 about 20%, FrontierSWE v2 19.6%, SciCode 57%. Its AA-LCR long-context score of 81% matches Argon's 80%. It is faster than Argon. [M] https://www.benchleader.com/compare/gemini-3-8-flash-vs-gemini-4-argon Several aggregators disagree on its prices and benchmarks (one lists $0.25/$1.50 and 68.5% SWE-bench Verified). I treat those as unreliable. https://inferencerate.io/compare/gemini-3-8-flash-vs-gemini-4-argon
+- **Gemini Flash-Lite.** I found data for 3.5 Flash-Lite only ($0.30/$2.50). SWE-bench Pro 54.2%, Terminal-Bench 2.1 54.0% [V]. AA Index 22.2, Coding Index 49.3, Agentic Index 14.3. [M] Google claims function calling and computer use. 128K MRCR is 72.2% but the 1M figure is 21.3%, so long-context recall degrades sharply. [V] https://deepmind.google/models/gemini/flash-lite/
+- **Gemma 4 31B** (open weights, 256K). LiveCodeBench v6 80.0%, τ2 average 76.9%, 128K MRCR 66.4%. [V] AA Index 14.7, Coding Index 43.4, Agentic Index 4.2. [M] AA Terminal-Bench 2.1 is 29.2% (non-reasoning). Native function calling is claimed. https://huggingface.co/google/gemma-4-31B-it and https://magica.com/blog/compare/gemini-3-5-flash-lite-vs-gemma-4-31b-it Agentic scores are weak.
+
+**Free models on OpenCode Zen.** All are "free for a limited time", so availability is not guaranteed. The privacy terms differ from the paid models. During the free period, Big Pickle, Exo, MiMo, Ling and Nemotron (NVIDIA trial endpoint) may use your data for training or logging. GLM-5.3-Flash, DeepSeek V4.1 Flash, MiniMax M3.1 Flash and LongCat state zero retention. https://opencode.ai/docs/zen/ and https://opencode.ai/v2/docs/console/models/ Do not send confidential code to the first group.
+
+| Model | Data (measured by AA unless noted) |
+|---|---|
+| **GLM-5.3-Flash** | AA Index 42, Terminal-Bench 4.0 33%, AA-LCR 80%, 1M context, 320B total / 18B active, MIT licence. Nemotron's report lists it at SWE-bench Pro 59.7% and Terminal-Bench 2.1 82.7% (third-party harness). It is the strongest free model by independent coding data. https://artificialanalysis.ai/models/comparisons/deepseek-v4-1-flash-vs-glm-5-3-flash |
+| **DeepSeek V4.1 Flash** | AA Index 39 (Max) to 45 (the "1017" build), Terminal-Bench 4.0 27–34%, AA-LCR 84%, 1M context, fast (about 216 tok/s). AA-Omniscience −5, so factual reliability is poor. Same AA link. |
+| **MiniMax M3.1 Flash** | AA Index 43, Terminal-Bench 4.0 26% (38.1% in its own run), AutomationBench-AA 73%. Hallucination rate rose from 18% to 93% versus M3. Always-on max reasoning by default. Its compatibility layer silently ignores `top_k`, `stop_sequences`, `mcp_servers` and `context_management`, and requires thinking blocks to be preserved across tool turns. These are real tool-calling gotchas. https://www.ai-primer.com/engineer/stories/minimax-m31-flash |
+| **MiMo-V2.6-Flash** | One aggregator lists an Intelligence Index of 37.9 and a 1.05M context. [M by that aggregator] https://openrouter.ai/compare/nvidia/nemotron-3.5-lightning/xiaomi/mimo-v2.6-flash I found no coding or agentic data. |
+| **LongCat 2.5 Preview** | 1M context, tool calling and reasoning listed. It ranks #8 by OpenCode tokens last week, with 63.8% weekly retention, so people use it. https://opencode.ai/data/compare/meituan/longcat-2-5-preview/nvidia/nemotron-3-5-lightning I found **no benchmark data**. |
+| **Nemotron 3.5 Super VL** (120B/12B active) | SWE-bench Pro 51.78%, Terminal-Bench 2.1 60.67%, SWE-bench Verified 71.1%. NVIDIA measured these with OpenCode as the default harness for SWE evals. It is weaker than GLM-5.3 Flash on every agentic row of NVIDIA's own table. After agentic mid-training, RULER-1M recovered to 81.0, and it is trained to 1M context. [V] Same NVIDIA report. |
+| **Nemotron 3.5 Lightning** (30B/3B active, 262K context) | SWE-bench Verified 51.6%, Terminal-Bench 2.1 24.6%, AA-LCR 52%, τ³-Banking 9.3%. OpenRouter lists an index of 12.9 and an Agentic Index of 3.5. [V + aggregator] NVIDIA positions it as a "sub-agent workhorse". Agentic reliability and long-context behaviour are weak. https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 |
+| **Nemotron 3 Ultra** (550B/55B active) | SWE-bench Verified 70.7–73.9%, Terminal-Bench 2.1 54.8–56.4%, AA-LCR 65–75%. [V] The NVIDIA report shows Super beating it on SWE-bench Pro (51.78% vs 49.66%). |
+| **Beam** | Probably Reflection AI's Beam 1.0 501B-A23B. It scores 48.5% on AutomationBench, near the bottom of the AA board. [M] https://benchlm.ai/benchmarks/aaautomationbench Little else found. |
+| **Flint 40B** | **No data found.** |
+| **Big Pickle** | **No data found.** OpenCode calls it a stealth model and says only that it is free for a limited time. The upstream model is unconfirmed. |
+
+**Tool-calling reliability and long context: what the evidence supports.**
+- No source I found reports a head-to-head tool-call failure rate for these models. Proxies are τ²/τ³-bench, Toolathlon, Terminal-Bench, and Aider's "percent well-formed" edits (older models only).
+- On proxies, the paid Claude models and Argon are strongest. GLM-5.3-Flash is the best free option. Nemotron Lightning and Gemma 4 are weak agentically.
+- Toolathlon-Verified Pass@1 is 77.8% for both Opus 5.5 and Sonnet 5.5. [V] https://benchlm.ai/compare/claude-opus-5-5-vs-claude-sonnet-5-5 I found no Toolathlon figure for the Gemini, Haiku or free models except GLM-5.3-Flash (78.4% per BenchLM).
+- Long context: nearly everything advertises 1M, but effective recall differs. Argon's GraphWalks is strong. Flash-Lite drops from 72% (128K) to 21% (1M). Gemma 4 31B has 66% at 128K. Nemotron Lightning's AA-LCR is 52%. Haiku 5.5's price jumps at 100K.
+
+## Proposed category scheme
+
+The two axes are **judgement load** (how much the task depends on sustained judgement) and **verifiability** (whether a cheap check exists). Pick the tier first, then the effort.
+
+| Role | Tier | Candidates (my reading [O]) | Notes |
+|---|---|---|---|
+| **Bookkeeping**, **mechanical edits** (rename, boilerplate, warning-fix batches, simple tests) | T4 cheap/fast | Haiku 5.5, Gemini 3.8 Flash, GLM-5.3-Flash. Free models only for non-sensitive material. | Needs a verifier (compile, test, lint). Haiku 5.5's 5x price rise above 100K matters for big contexts. |
+| **Read-only surveys / greps** | T4 | GLM-5.3-Flash, DeepSeek V4.1 Flash, Gemini 3.8 Flash. Argon where recall over a huge context matters. | Hallucination risk: DeepSeek AA-Omniscience −5, M3.1 Flash 93% hallucination rate. Require file:line evidence. |
+| **Implementation** (well-scoped steps) | T2 mid | Sonnet 5.5 at medium or high effort. Argon is the cross-family alternative. | Medium effort is the cost-effective point in Anthropic's own charts. Max effort invites scope creep. |
+| **Investigation / debugging** | T2 high / T1 | Sonnet 5.5 at high effort. Escalate to Opus 5.5 when stuck. | Long-horizon, open-ended. Opus leads on Pro and ProgramBench. |
+| **Protocol / formal-methods work** | T1 frontier | Opus 5.5 at medium-xhigh. Fable 5.1 only if Opus at high effort fails your own evals. | No public benchmark covers TLA+ or crash-safety reasoning, so measure it on your own cases. |
+| **Code review** | T1/T2, a fresh session | Opus 5.5 or Sonnet 5.5, in a fresh session, placed at the feature level. Add one cross-family look (Argon) when it is cheap, for disjoint findings and precision. | Per the replay study, freshness mattered more than family. Make sure the author acts on findings. |
+| **Style review** | T2/T3 | Sonnet 5.5 low-medium, or Argon. | Rule-checking against a written guide. Self-preference matters little here. A cheap model is fine if the rules are mechanical. |
+
+**Fallback policy that fits the evidence.**
+1. Fail over provider first (same model), then to the same tier or up. Never silently drop a tier.
+2. Do not fail over on billing or quota exhaustion, refusals or malformed requests. Report them.
+3. For free-tier or stealth models, expect 429s and removals. Treat them as T4-only.
+4. Log which model actually answered each task, because behaviour and cost differ.
+
+**Largest gaps:**
+- No independent tool-call error rates exist for any of these models.
+- There is no benchmark of formal-methods or crash-safety reasoning.
+- Big Pickle, Flint 40B and LongCat have no benchmark data.
+- Benchmark rankings are vendor-run, harness-specific and contaminated in places.
+- Aggregator sites disagree with each other (benchlm, inferencerate, llm-stats, benchleader), so I used AA and the labs' own pages where possible.
+- The only direct test of "cross-family review helps" I found is one preregistered replay study on one system.

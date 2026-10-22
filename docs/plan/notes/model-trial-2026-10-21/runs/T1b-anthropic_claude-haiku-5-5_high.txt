@@ -1,0 +1,43 @@
+# T1b, anthropic/claude-haiku-5-5#high
+
+Session ses_e9e4da8cbffe1nqC1hG6XpnjyN; cost $0.0651; steps 17.
+
+Note, not a finding: the step text in the prompt (source 25.48, Queue item 2a) does not match the 25.52 section of `docs/plan/phases/25-style-convergence.md` at the base commit (source 25.52's review, Queue item 2b). I reviewed against the prompt's text. The change does not touch the plan, so this does not change any finding.
+
+blocker | tools/process_runner.cc:57-66 and 85-94 | `ReadAll` drops the read Status (`if (!n.ok() || *n == 0) break;`), so a read error looks like end of output. The output is then silently truncated, and `Check` can miss a PASSED line and accept a slice. Worse, `pipe.first` stays open during `waitpid`, so a child blocked on a full socket buffer never exits and `waitpid` never returns. Breaks style 1.6 "A Status is never dropped from a message". | Return the read error with the program named (`absl::StatusBuilder(n.status()) << "while reading the output of " << program`), so `pipe.first` closes on return. Write a failing test first with a link-time `--wrap` read fault, as `dcfs/fsck_test.cc:42-74` does for fork, waitpid and dup2.
+
+blocker | tools/test_first_main.cc:94-101 | `try`/`catch (const std::exception &)` in `main`. Style 1.6 rule-no-exceptions says "No exceptions (0 `throw`/`catch`)", and this is the only `catch` in `dcfs/`, `tools/` and `bench/`. The comment at line 93 is also wrong: the standard library throws more than allocation failures (e.g. `std::out_of_range`, `std::length_error`). | Remove the try/catch and call `Run` directly.
+
+blocker | tools/test_first_main.cc (whole file); tools/BUILD.bazel:861-883 | `//tools:test_first_tool` has no test. Argument parsing, the usage error (exit 2), the chdir failure, the `Check` error path and the 0/1 mapping from `Accepted()` are all untested. The step's Test line (the tool rejects a slice whose targets pass at the first commit, and accepts one whose targets fail there and pass at the last) is not exercised by anything in this change. Style 2 coverage: new code arrives covered, error paths included. | Add a failing-first guest test that drives the tool over a fixture repo (or a seam that takes the arguments and a `CommandRunner`) and asserts exit codes 0, 1 and 2 and the report text.
+
+blocker | tools/process_runner.cc:74-75, 88-93 | Error paths of `ProcessRunner::Run` are untested: socketpair failure, fork failure, the non-EINTR `waitpid` error return, and the EINTR retry. None appears in `tools/process_runner_test.cc`. Style 2 requires error paths covered. | Add failing-first tests with `--wrap` fakes, as `dcfs/fsck_test.cc:42-74` does for fork, waitpid and dup2.
+
+blocker | tools/process_runner.cc:36-43 | `Resolve` has two untested branches that are reachable: an empty PATH entry mapped to `.` (line 39), and a same-named candidate that is not an executable regular file (`S_ISREG` false or no `0111` bit, line 41). Reachable case: a directory or non-executable file with the program's name in an earlier PATH directory. | Add a test with a temp directory earlier on PATH holding a non-executable file and a directory of the program's name, asserting the later executable is found.
+
+should | tools/process_runner.cc:39 and tools/test_first_main.cc:40-48 | When PATH is unset, `Env` returns "", and `Resolve` splits it into one empty entry, so it searches `./git` and `./bazel` in the current directory (the lane). A program placed in the work tree would run. | Reject an unset PATH, or use the POSIX default. Reject empty entries rather than treating them as `.`. Test first.
+
+should | tools/process_runner.cc:77-82 | The child drops the Status from `execv` (`IgnoreError()` on line 81) and exits 127 or 126 with no message. The merge record then shows "exit 127" without saying ENOENT or EACCES. Style 1.6 "never dropped" and the most-useful-result rule (docs/design.md) apply. | Write the Status text to fd 2 (the pipe) before `_exit`, and have `AProgramThatCannotBeExecutedExits127` assert it appears in `output`.
+
+should | tools/process_runner.cc:77-80 | The `dup2` failure branch (`_exit(126)`) is unreachable: `dup2` of an open pipe end onto 1 or 2 cannot fail here, and the branch is untested. Style 1.10a reachable-cause: "Delete it". | Delete the branch, or name its reachable cause in the code. If the invariant matters, assert it in the parent.
+
+should | tools/process_runner.cc:72 | The `argv.empty()` guard is unreachable from `test_first`, since every argv starts with `git` or `bazel` (test_first.cc `Capture`, `Test`, `Query`). It is also untested. Style 1.10a. | Delete it, or assert the invariant with a named check.
+
+should | tools/test_first_main.cc:30-37 | `Print` drops the write Status (`if (!n.ok()) return;`). A failed write loses the report while the exit code stays 0 for an accepted slice. The output also bypasses the program-output rule (style 1.6a rule-program-output: program output is `absl::PrintF`/`FPrintF`). | Write output with `absl::PrintF` (stdout) and `absl::FPrintF(stderr, ...)`. Make a failed write set the exit code to 2, or propagate it.
+
+should | commit d6f899e2a27264c796fce9931279019732cb7228 | The message says the failing-first evidence is on branch `step-25.52` (tests-only commit 1948dd9b), which is outside the reviewed range. Style 2 rule-test-first: "quote the failure in the commit message". The range has one commit with tests and code together, so the test-first order cannot be verified from it. | Quote the failing run (the failing test names and their output) in the commit body. Or land the tests-only commit inside this range.
+
+should | tools/test_first_main.cc:84 | The line is 82 columns. `.clang-format` is `BasedOnStyle: Google` (80 columns, `docs/style.md`), and style 1.1 makes formatting findings errors. | Run `clang-format` on the file.
+
+nit | dcfs/syscalls_process.h:17-19 | The comment says the process-control library serves "the benchmark driver (bench/) and the mount.dcfs wrapper". This change adds `//tools` visibility and `tools/process_runner.cc` uses it, so the comment is stale. | Add the test-first tool to the list.
+
+nit | tools/process_runner_test.cc:26-32 | `ARelativeNameWithASlashIsNotSearched` passes the absolute `/bin/echo`, so the name is wrong. A relative name with a slash (e.g. `bin/echo`) would test what the name says. | Rename the test, or change its argv to a relative name.
+
+nit | tools/process_runner.h:19; tools/process_runner.cc:14; tools/test_first_main.cc:14 | `std::move` is used in the header without `<utility>` (include what you use, style 1.1). `<utility>` in process_runner.cc and `<vector>` in test_first_main.cc are unused. | Fix the includes.
+
+nit | tools/BUILD.bazel:846-853 | `process_runner.cc` includes `absl/status/status_macros.h`, but the target lists only `@absl//absl/status`. `dcfs/BUILD.bazel` lists `@absl//absl/status:status_macros` explicitly (e.g. line 59). | Add that dep.
+
+nit | tools/process_runner.cc:40-41 | `found.ok() &&` silently skips every `stat` error, not just ENOENT, so an EACCES on a PATH directory is ignored without a message. | Skip ENOENT only, and return other errors.
+
+nit | tools/process_runner.cc:Run and dcfs/fsck.cc:70-100 | `ProcessRunner::Run` repeats `fsck.cc`'s `RunProgram` (socketpair, fork, dup2, execv, waitpid, `ReadAll`). Style 1.10 "one way to do each thing". `tools` may depend on `dcfs` but not the reverse, so this is for the orchestrator to decide whether the runner moves into `dcfs/`. | Decide whether to share the runner.
+
+verdict: fix first

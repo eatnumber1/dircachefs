@@ -1,0 +1,5 @@
+# T1a, opencode/big-pickle
+
+Session ses_e9e4d7cccffe5Wud61D92CiBYS; cost $0.0000; steps 35.
+
+I'll start by reading the prompt file.

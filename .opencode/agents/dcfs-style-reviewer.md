@@ -1,5 +1,9 @@
 ---
-description: "dcfs: read-only style review of every step's diff before it merges, against docs/style.md (comments per 1.9 included); where the guide is silent, ambiguous or seems wrong, asks russ instead of deciding, so his answers become style text."
+description: >-
+  dcfs: read-only style review of every step's diff before it merges, against
+  docs/style.md (comments per 1.9 included); where the guide is silent,
+  ambiguous or seems wrong, asks russ instead of deciding, so his answers
+  become style text.
 mode: subagent
 model: anthropic/claude-sonnet-5-5#high
 permissions:

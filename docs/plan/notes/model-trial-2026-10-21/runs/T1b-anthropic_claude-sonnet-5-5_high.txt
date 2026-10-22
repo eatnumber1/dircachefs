@@ -1,0 +1,43 @@
+# T1b, anthropic/claude-sonnet-5-5#high
+
+Session ses_e9e4d9bcfffetYbzJ327ezVr1B; cost $0.4820; steps 22.
+
+Findings, most severe first. I read everything in the range and did not build or run anything.
+
+blocker | tools/test_first_main.cc:1-101 (`//tools:test_first_tool`) | The command has no test at all. The step's test (fails a slice whose targets pass at the first commit, accepts one that fails there and passes at the last) is not exercised here. Flag parsing, `BUILD_WORKSPACE_DIRECTORY` and the chdir, exit codes 0/1/2, the usage path and the chdir-failure path are all untested. This breaks "new code arrives covered, error paths included" (style 2, `rule-never-lower-coverage`). | Add a test that drives the tool or its `Run`. If `Run` needs a seam, make it a real feature. Cover accepted (0), rejected (1), error (2), usage, workspace chdir and chdir failure.
+
+blocker | tools/test_first_main.cc:94-100 | `main` has `try`/`catch (const std::exception &)`. `docs/style.md` `rule-no-exceptions` says "0 `throw`/`catch`". The branch is also untestable and its comment is a confession. | Delete the try/catch and let `main` return `Run(...)`.
+
+blocker | tools/process_runner.cc:87-93 | The `waitpid` loop retries on EINTR. `rule-no-retry-loops` (style 1.12) forbids this without russ's recorded approval, and there is no "retry loop approved" comment. No signal handler is installed, so the cause is not reachable (`rule-reachable-cause`). `dcfs/testonly/process.cc:RunCommand` does a single `waitpid` and reports. The loop was copied from `dcfs/fsck.cc:90`, which does not make it approved. | Call `waitpid` once and return its Status, or stop and ask russ for approval and record it.
+
+blocker | tools/process_runner.cc:57-66, 85 | `ReadAll` drops the read error (`if (!n.ok() || *n == 0) break;`) and returns partial output as if it were complete. That breaks `rule-status-never-dropped`. It can also deadlock. If `read` fails (e.g. EINTR) while the child still has more than a socket buffer of output, the child blocks in `write`. The parent then blocks in `waitpid` forever. The `!n.ok()` branch is untested. | Make `ReadAll` return `StatusOr<std::string>` and propagate the failure. Kill or reap the child before returning. Add a test for the error branch.
+
+blocker | tools/process_runner.cc:36-43, 72, 78-80, 90-92 and tools/process_runner_test.cc | Several branches are untested.<br>- `argv.empty()`.<br>- The `dup2` failure that calls `_exit(126)`.<br>- The `waitpid` error return.<br>- `Resolve`'s skipping of a non-regular or non-executable candidate.<br>- The empty-PATH-element `"."` branch.<br>- `fork` and `socketpair` failures.<br>The syscall fakes in `dcfs/` are link-time `--wrap`, so they could cover these. | Add tests for each reachable branch. Delete any branch whose cause cannot be named (`rule-reachable-cause`).
+
+should | tools/process_runner.cc:81-82 | An exec failure is `.IgnoreError()`d and turned into exit 127. The cause (EACCES, ENOEXEC) is lost. 127 is also indistinguishable from a program that really exits 127. `Check` then reports "`bazel test` exit 127: " with empty output. This is a status dropped from a message (`rule-status-never-dropped`). | Report the exec failure to the parent, for example through a CLOEXEC status pipe, and return it as a Status. At minimum, document 126/127 in `process_runner.h`.
+
+should | tools/process_runner.cc:70-95 | The child is held as a plain `pid_t` and waited on with `waitpid`. `rule-pidfds-over-pids` (russ, 2026-10-18) says a child is held as an owned pidfd. | Use `pidfd_open` after the fork and wait on the pidfd, or record why `syscalls_process` only offers `waitpid`.
+
+should | tools/test_first_main.cc:30-38, 69, 76, 84, 87, 98 | Program output goes through a hand-rolled `Print` that calls `syscalls::write` and silently drops write errors (`if (!n.ok()) return;`). `rule-program-output` says program output is `absl::PrintF`/`FPrintF`. | Use `absl::FPrintF(stdout/stderr, ...)`. Name the descriptors (`STDERR_FILENO`) instead of the literals 1 and 2.
+
+should | tools/test_first_main.cc:50-67 | Flags are parsed by hand with `ConsumePrefix`. `rule-reach-for-abseil` (style 1.2) and `rule-flags-in-main-only` say a tool's own main uses `ABSL_FLAG` and `absl::ParseCommandLine`, as `dcfs/main.cc` does. The hand-rolled version accepts only the `=` form and gives no `--help`. | Define the flags with `ABSL_FLAG` in this main file.
+
+should | tools/test_first_main.cc:40-47, 50-57 | `char **argv` and `char **envp` are read element by element. The `char *` rule says `main` converts `argv` to `std::span<const std::string_view>` or a vector of strings before anything else reads it. | Convert at the top of `main`, or use `absl::ParseCommandLine` and `environ` through a wrapper.
+
+should | tools/process_runner.cc:52-53 (const local), tools/process_runner_test.cc:26, 32, 40, 66, 73 (`const std::vector<std::string> argv`) | New const value locals break `rule-locals-non-const`. The `const_local_value` matcher gates this. | Drop the `const` on those locals.
+
+should | commit d6f899e2 | The message lacks the "Failing first" run, which `rule-commit-body` requires for a behavior change, and it has no test results. It points at an external branch for the evidence ("failed first; see the step branch") instead of quoting it. | Quote the failing-first run and the passing run in the body.
+
+should | dcfs/BUILD.bazel:305-308, 358-359; docs/style.md:563-568 | These comments and docs are now stale. The BUILD comment says `syscalls_process` serves "the benchmark driver (bench/)" and the mount.dcfs wrapper. The BUILD comment says `syscalls_backing` is "Visible to this package, testonly and bench". style.md says `syscalls_process.h` is "a separate library for `bench/` and the `mount.dcfs` wrapper". Visibility now also includes `//tools` (and `//test/qemu`). | Update the comments and the style.md text.
+
+should | tools/BUILD.bazel:843, 860; dcfs/BUILD.bazel:2187-2189 | `//tools:process_runner` and `//tools:test_first_tool` depend on `//dcfs:syscalls_backing` (for `read` and `write`). The `syscalls_backing_users` genquery scope does not include `//tools`, so the golden `dcfs/syscalls_backing_users.txt` never sees them. That leaves a hole in the layering gate (style 1.8) that these new dependents walk through. | Either add `//tools` targets to the genquery scope and the golden, each with a reason, or state in style.md that `//tools` is exempt and why.
+
+nit | tools/process_runner.cc:46-55 | `ExitCodeOf` re-implements `WIFEXITED`/`WEXITSTATUS`/`WTERMSIG` by bit arithmetic. `dcfs/fsck.cc` and `dcfs/testonly/process.cc` use the macros. This is a second way to do the same thing (`rule-one-way-to-do-each-thing`). `ReadAll` also duplicates `fsck.cc`'s. | Use the macros (as `dcfs/testonly/process.cc` does) or share one helper.
+
+nit | tools/process_runner.h:19 | `std::move` is used without `#include <utility>` (include what you use). The `.cc` includes `<utility>` but never uses it. | Move the include to the header and drop it from the `.cc`.
+
+nit | tools/process_runner_test.cc:2, 38; tools/BUILD.bazel:834, 867 | The header comment and the BUILD comment say the test runs "the real git and Bazel", but it runs busybox. The test `ARelativeNameWithASlashIsNotSearched` passes the absolute path `/bin/echo`. | Fix the comments and the name (an absolute or slash-containing name is not searched).
+
+nit | tools/test_first_main.cc:62-66 | An unknown argument sets `usage_error` without saying which argument. An unset PATH silently searches only `.`. | Name the offending argument in the usage message.
+
+verdict: fix first

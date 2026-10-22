@@ -1,0 +1,5 @@
+# T1a, opencode/mimo-v2.6-flash-free
+
+Session ses_e9e4e09c5ffeuRT7FE2vamq5mA; cost $0.0000; steps 23.
+
+Now let me read the key surrounding code: `ResolveName`, the syscalls wrapper for fstatfs, and the BackingTest fixture.

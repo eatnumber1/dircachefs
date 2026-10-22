@@ -1,0 +1,6 @@
+# T1b, opencode/nemotron-3.5-super-vl-free
+
+Session ses_e9e4de9adffeObwRiKI4lrLR66; cost $0.0000; steps 17.
+
+I now have a complete picture. Let me verify the coverage/tier conventions for the test (size/timeout declared) and confirm there's no process-local `read`/`write` anywhere I might have missed.
+

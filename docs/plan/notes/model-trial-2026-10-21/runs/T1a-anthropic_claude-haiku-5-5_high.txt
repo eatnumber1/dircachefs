@@ -1,0 +1,31 @@
+# T1a, anthropic/claude-haiku-5-5#high
+
+Session ses_e9e4daf35ffelsG28NgkaONOqZ; cost $0.0761; steps 26.
+
+Review of `96f9e63f..6473b8ef` (12.24, NAME_MAX item) is done. I made no edits and ran no builds or tests.
+
+Scope note: the prompt's `docs/rules/index-*.md` files do not exist in this checkout, so I read `docs/style.md` §1.9–2 and checked the code and kernel citations directly. I did not read `docs/design.md`.
+
+- blocker | dcfs/backing.cc:1636 (test gap: dcfs/backing_test.cc:1476-1523) | `listed = listed || beyond_limit;` has no test. Every over-limit test calls `PopulateDirectory` first, so none looks up an over-limit name in an unpopulated directory. Without this line, the lookup populates the directory, the name reads as absent, and the answer becomes ENOENT, the bug this change fixes (`formal/dcfs.tla:275-277`). Deleting the line survives every test. | Add a `NameLimitTest` case on a fresh directory (no `PopulateDirectory`): a 256-byte missing name returns ENAMETOOLONG, backing calls increase, and the directory stays incomplete.
+
+- should | dcfs/backing.cc:1636 and 1646-1648; dcfs/protocol_events.h:389-392, 467-472; formal/dcfs.tla:570-577 | The `listed` change makes `LookupDecided` emit `kResolve` for an over-limit name in an incomplete directory. The enum calls `kResolve` "unknown in a complete listing", and the parameter is documented as "whether the listing was complete". The model sends an incomplete-listing unknown to `PD_read`, not `ResolveProbe`. This transition is not in the model, and the event docs are now false for this case. | Pass the real completeness, or model the over-limit resolve (or state in `formal/` that over-limit names are abstracted), and update the event comments.
+
+- should | docs/plan/phases/12-formal-model-and-trace-validation.md:790-795 | The new step text says a longer name "is never answered from the cache … and its absence is not cached." The code serves a present longer name from the cache (backing.cc:1617-1621), and ENOENT is recorded (backing.cc:1790-1791; the test at 6473b8ef:1492 expects the second lookup cached). | Rewrite: over-limit names the cache holds are served; a missing one is resolved alone; ENOENT is recorded, ENAMETOOLONG is not.
+
+- should | docs/plan/phases/12-formal-model-and-trace-validation.md:790 | "Decided (russ, 2026-10-17: the hybrid)" has no record in the checkout. `docs/plan/log.md` and the phase files contain "hybrid" only in unrelated entries. AGENTS.md requires each ratified rule to have russ's words, the date and a link. | Record the ruling with the quote in `docs/plan/log.md`, or drop the attribution until it is recorded.
+
+- should | dcfs/backing.cc:1577-1581 | The comment says an over-limit name "the cache would call absent is the backing's to answer, never the cache's." The code serves recorded negatives from the cache (`negative_beyond_limit` needs `result.implied`, line 1619). The comment's own last lines say ENOENT is recorded and repeats come from the cache. | Reword to apply only to names a complete listing lacks, and not to recorded negatives.
+
+- should | dcfs/backing.cc:624-627 | "such a name's negative answer goes to the backing every time" is false. ResolveName records the ENOENT (line 1790-1791), and the next lookup gets a recorded negative served from the cache (metadata_cache.cc:175, `implied` false). | Say the first negative goes to the backing and is recorded, as lines 1593-1594 already do.
+
+- should | dcfs/BUILD.bazel:1787 | `-Wl,--wrap=fstatfs64` is added to the shared `backing_test` target, which all backing tests link. Style §2 (docs/style.md:1419-1420) and the existing BUILD convention (lines 377-378, 556-557) require a fault wrap in its own target "so the wrapping cannot affect any other test." | Move `NameLimitTest` and its `__wrap_` into a separate `qemu_cc_test` target with the same deps.
+
+- should | dcfs/backing.cc:1577-1594 and 612-636 | The comments run about 18 and 25 lines. style §1.9 (docs/style.md:1131-1134) allows about ten lines for a non-local invariant and sends longer reasoning to `docs/design.md` with a pointer. | Move the kernel and filesystem reasoning to `docs/design.md` and leave a short pointer.
+
+- nit | dcfs/backing.cc:17 | The include comment says `PATH_MAX, XATTR_*`, but backing.cc uses no `XATTR_` constant (only PATH_MAX, line 119). | Change the comment to `PATH_MAX`.
+
+- nit | dcfs/backing.cc:613, 1580, 1589 | Three kernel line citations are off in `~/Sources/linux`: the ext4 f_namelen is at `fs/ext4/super.c:7012`, not 7011; the "real kernel limit" quote is at `fs/readdir.c:151-153`, not 146-148; the xfs length check is at `fs/xfs/xfs_iops.c:322`, not 323. The other citations I checked (ext4/xfs/btrfs lookup checks, FUSE_NAME_MAX, btrfs/isofs/fat/exfat/ntfs3/udf/cifs f_namelen) are correct. | Fix the line numbers.
+
+- nit | commit 2e899d04 | "Failing first" cites backing_test.cc:1486, 1491 and 1496; in that commit the failing `EXPECT_GT` lines are 1487, 1492 and 1497. The other two commits' line citations match. | Correct the numbers if the message is amended.
+
+verdict: fix first

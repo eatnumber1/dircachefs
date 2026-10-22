@@ -1,5 +1,8 @@
 ---
-description: "dcfs: default implementer for plan steps (features, tests, build rules, docs) that do not touch the write-through protocol, identity or crash handling."
+description: >-
+  dcfs: default implementer for plan steps (features, tests, build rules,
+  docs) that do not touch the write-through protocol, identity or crash
+  handling.
 mode: subagent
 model: anthropic/claude-sonnet-5-5#medium
 permissions:

@@ -1,0 +1,9 @@
+# T3, google/gemini-4-argon#medium
+
+Session ses_e9e4ed144ffePYJXUIqD2zyusY; cost $0.0439; steps 4.
+
+1: dcfs/escape.cc:24
+2: 1a2044a4
+3: 111
+4: 42
+5: 14

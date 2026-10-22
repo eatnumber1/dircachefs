@@ -1,5 +1,7 @@
 ---
-description: "dcfs: investigation-heavy steps (performance and emulation speed, hermetic Bazel builds of the kernel, QEMU or busybox, flaky or puzzling failures)."
+description: >-
+  dcfs: investigation-heavy steps (performance and emulation speed, hermetic
+  Bazel builds of the kernel, QEMU or busybox, flaky or puzzling failures).
 mode: subagent
 model: anthropic/claude-sonnet-5-5#high
 permissions:

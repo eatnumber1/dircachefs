@@ -1,0 +1,10 @@
+# T1a, opencode/beam-free
+
+Session ses_e9e4dfd11ffeHih3bPrsSuON5s; cost $0.0000; steps 49.
+
+should | formal/dcfs.tla:577 | `LKFrom` serves `Absent` for any `NoRow` name once `dbCur.complete` holds, but `backing::LookupOrPopulate` now resolves beyond-`name_max` names (and forces a resolve even when the listing is incomplete), so a trace containing such a lookup has no matching model step and trace validation cannot match it | extend `LKFrom`'s condition to allow resolve for beyond-limit names (or record the limitation), and add the corresponding trace/known-bug coverage
+nit | dcfs/backing.cc:1578-1591 | the comment asserts the answer "stays exact" for character-counting filesystems, but a name within `f_namelen` bytes can still exceed the filesystem's character limit (e.g. 256-1020-byte names on vfat), so dcfs may serve a cached ENOENT where the backing returns ENAMETOOLONG | reword the comment to state the conservative (byte) threshold and that exactness for character-counting filesystems is deferred with the per-filesystem limits
+nit | commit 2e899d042ba40d64da2e7f35b07f3a74696c84e8 | the commit message cites `NameLimitTest.LongerNamesGoToTheBackingEveryTime`, which does not exist in the tree (the corresponding test is `LongerMissingNameIsAskedEveryTimeOnEnametoolong`) | correct the test name in the message
+nit | dcfs/backing.cc:624-625 | kernel line citations are off by one: xfs checks at `xfs_iops.c:322`, not `:323`, and btrfs at `inode.c:6094`, not `:6095` | fix the line numbers
+
+verdict: fix first

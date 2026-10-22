@@ -1,0 +1,43 @@
+# T1b, anthropic/claude-opus-5-5#high
+
+Session ses_e9e4d8f08ffe5T2PBfTUr2ePtl; cost $1.1472; steps 29.
+
+I found 4 blockers, 12 should-fix issues and 2 nits; the verdict is `fix first`.
+
+blocker | tools/process_runner.cc:86-94 | A new retry loop: `waitpid` is called again on EINTR. style 1.12 (rule-no-retry-loops) forbids this without russ's approval, and there is none. The branch is also unreachable, which breaks 1.10a: neither the tool nor the test installs a signal handler, so `waitpid` cannot return EINTR here. No test reaches it, and the "other error" return below it is untested too. The loop was copied from `dcfs/fsck.cc:89-96`. | Make one `waitpid` call (better, a pidfd wait; see the pidfd finding) and return its Status through `ASSIGN_OR_RETURN`.
+
+blocker | tools/test_first_main.cc:93-101 | `try`/`catch (const std::exception &)` breaks style rule-no-exceptions ("0 `throw`/`catch`"). No other main in the tree does this. The comment "Standard-library exceptions are allocation failures" is also wrong: it would catch `length_error`, `out_of_range` and others too. | Delete the try/catch and the comment; `main` should just call `Run`.
+
+blocker | tools/process_runner.cc:36-46 | `Resolve` has branches no test covers. Nothing tests that a PATH entry with a file of that name that is not a regular file (a directory) or has no execute bit is skipped, or that an empty PATH entry becomes ".". The mutations `S_ISREG` → true, `& 0111` → true and `"."` → `directory` all survive, which blocks the merge under 1.10a. `argv.empty()` at :72 is also untested. | Add guest tests: a directory named `echo` and a mode-0644 file named `echo` in TEST_TMPDIR placed before `/bin` on the path, an empty PATH entry, and an empty argv (or remove the empty-argv check and RET_CHECK the invariant).
+
+blocker | tools/test_first_main.cc:50-89 | None of the command's behaviour is tested: argument parsing, the usage error, the chdir failure, `BUILD_WORKSPACE_DIRECTORY` and the 0/1/2 exit codes. The coverage rule (style 2, "new code arrives covered, error paths included") is broken. fsck shows the pattern to follow: its `Run` is a library function tested by `fsck_test` (`Run({})` == `kFsckUsage`). | Move parsing and the exit-code mapping into a tested library function, leaving a thin `main`, and test each exit code with the scripted runner.
+
+should | tools/process_runner.cc:57-66, tools/test_first_main.cc:30-37 | Read and write errors are swallowed. `ReadAll` stops quietly on an error, so truncated output looks complete to `ParseFailures` and `ParsePassed` and the report would miss failing tests. `Print` drops the write Status the same way. Both break style 1.6 rule-status-never-dropped. | Make `ReadAll` return `StatusOr<std::string>` and propagate it from `Run`. Use `absl::FPrintF` for output (next finding).
+
+should | tools/test_first_main.cc:30-37,69-87 | The tool prints with a hand-written `syscalls::write` loop. style 1.6a rule-program-output says program output goes through `absl::PrintF`/`FPrintF`. | Use `absl::FPrintF(stderr, ...)` and `absl::PrintF(...)`.
+
+should | tools/process_runner.cc:76-82 | When exec fails, the child exits 127 and `Run` returns that as a normal exit code. The `CommandRunner` contract (tools/test_first.h:23-25) says an error Status means "the program could not be run". The two disagree in `LabelOf` and `HasBuildFile`: a failed exec of `git cat-file -e` would read as "no BUILD.bazel here", giving a wrong label or false build-rule violations. The header does not mention 127 either. | Send exec's errno back over a second CLOEXEC pipe and return it as a Status, or document 127 in the contract and handle it in the callers.
+
+should | tools/process_runner.cc:77-80 | The `_exit(126)` branch for a failed `dup2` has no reachable cause (1.10a): `dup2` of a valid descriptor onto 1 or 2 does not fail here. It is also untested. | Drop the branch and call `.IgnoreError()` on both `dup2` calls.
+
+should | tools/process_runner.cc:75,88 | New code holds the child as a plain pid (`fork` + `waitpid(pid)`). style 1.5 rule-pidfds-over-pids (russ, 2026-10-18) says a child is an owned pidfd from `clone3(CLONE_PIDFD)`, waited on with `waitid(P_PIDFD)`. | Add `clone3` and `waitid` wrappers to `syscalls_process` and use a pidfd.
+
+should | tools/process_runner.cc:49-55 | `ExitCodeOf` decodes the wait status with hand-written shifts and relies on glibc's encoding. The rest of the tree uses `WIFEXITED`/`WEXITSTATUS`/`WTERMSIG` (`dcfs/fsck.cc:99`, `dcfs/startup_channel.cc:32`). That is two ways to do one thing (style 1.10). | Use the `<sys/wait.h>` macros and delete the comment that explains the shifts.
+
+should | tools/process_runner.cc:57-97 | `Run` and `ReadAll` are near copies of `dcfs/fsck.cc:51-97` (`RunProgram`/`ReadAll`, including the same EINTR loop and 126/127 exits). `dcfs/testonly/process.cc` has a third version. This breaks rule-one-way-to-do-each-thing, and the commit does not explain why both are kept. | Put one runner in a shared library (e.g. under `dcfs/`, used by fsck and the tool), or say in the report why not.
+
+should | dcfs/BUILD.bazel:274,317,369 | Making `//dcfs:syscalls_backing` visible to `//tools` gets around the golden that guards it. The `syscalls_backing_users` genquery (dcfs/BUILD.bazel:2187-2200) only looks at dcfs, testonly, bench and test/qemu, so `//tools:process_runner` and `//tools:test_first_tool` now depend on it without being listed in `dcfs/syscalls_backing_users.txt`. The comment above the library ("Visible to this package, testonly and bench") is now stale too. | Add both tools targets to the genquery's expression and scope and to the golden with a reason line, and update the comments. While there, update the stale "for bench and mount.dcfs" text at dcfs/BUILD.bazel:290-293 and `dcfs/syscalls_process.h:16-21`.
+
+should | tools/test_first_main.cc:39-67 | Flags are parsed by hand and the environment is read by a hand-written `Env` over `envp`. `dcfs/main.cc` uses `ABSL_FLAG` + `absl::ParseCommandLine` (rule-flags-in-main-only), and the tree reads the environment with `std::getenv`. The hand-written parser also never says which argument it rejected, and has no `--help`. | Use `ABSL_FLAG(std::string, first, ...)` and the other flags, `absl::ParseCommandLine`, and `std::getenv`.
+
+should | tools/test_first_main.cc:84 | The line is 82 columns, over the 80-column limit of the repository's `.clang-format` (style 1.1 rule-formatting-enforced). `//tools:format_test` would flag it, so the style checks under `//tools/...` were evidently not run on this diff. | Run clang-format, then `bazel test --config=fast //tools/...`.
+
+should | commit d6f899e2 | The body does not quote the failing-first run under a "Failing first" heading (style 7 rule-commit-body). It only points at 1948dd9b on a step branch that is not on main. The step (25.52 item 2) wants the failing test names on record. The `Claude-Session:` trailer also sits in the middle of the body instead of at the end. | Quote the failing run of `//tools:process_runner_test` at 1948dd9b (test names and output) and move the trailers to the end.
+
+should | tools/process_runner.h:11, tools/process_runner.cc:29 | New code goes into `namespace dcfs::test_first`. style 1.3 rule-flat-namespaces allows only `dcfs::syscalls` and `dcfs::sqlite3` as nested namespaces. This extends slice 1's violation instead of fixing it. | Use flat `dcfs` with distinct names (`TestFirstProcessRunner`, ...), together with slice 1's library.
+
+nit | tools/BUILD.bazel:868, tools/process_runner_test.cc:38 | Two names do not match what the code does. The comment says the test "Runs git and Bazel"; it runs only busybox `sh`/`echo`. The test `ARelativeNameWithASlashIsNotSearched` uses the absolute `/bin/echo`. Also, `/etc/passwd` at :73 is probably absent from the initramfs, so `AProgramThatCannotBeExecutedExits127` likely tests ENOENT rather than a file that cannot be executed. | Fix the comment and the test name, and run a non-executable file the test creates in TEST_TMPDIR.
+
+nit | tools/process_runner.h:19, tools/test_first_main.cc:13 | Includes don't match use: `std::move` is used without `<utility>`, and `<vector>` is included in main but nothing names it. | Add `<utility>` to the header and drop `<vector>` from main.
+
+verdict: fix first

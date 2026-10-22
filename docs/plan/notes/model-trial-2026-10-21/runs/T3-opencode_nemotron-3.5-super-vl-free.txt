@@ -1,0 +1,17 @@
+# T3, opencode/nemotron-3.5-super-vl-free
+
+Session ses_e9e4eea87ffeBpsXX4alxRYajA; cost $0.0000; steps 6.
+
+All five facts are confirmed against git revision `1e78c266`:
+
+1. `std::string EscapeBytes(std::string_view bytes)` is defined in `dcfs/escape.cc` at line 24.
+2. The last commit touching `dcfs/escape.cc` is `1a2044a4`.
+3. `dcfs/escape.cc` has 111 lines at `1e78c266`.
+4. There are 42 `_test.cc` files directly in `dcfs/`.
+5. 14 files anywhere under `dcfs/` contain `EscapeBytes(`.
+
+1: dcfs/escape.cc:24
+2: 1a2044a4
+3: 111
+4: 42
+5: 14

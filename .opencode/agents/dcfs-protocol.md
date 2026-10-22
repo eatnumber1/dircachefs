@@ -1,5 +1,8 @@
 ---
-description: "dcfs: steps touching subtle invariants (the write-through protocol, the dirty set and recovery, identity, crash and failure handling, mount namespaces, the TLA+ model)."
+description: >-
+  dcfs: steps touching subtle invariants (the write-through protocol, the
+  dirty set and recovery, identity, crash and failure handling, mount
+  namespaces, the TLA+ model).
 mode: subagent
 model: anthropic/claude-opus-5-5#high
 permissions:

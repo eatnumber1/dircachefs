@@ -1,0 +1,6 @@
+# T1a, opencode/nemotron-3.5-super-vl-free
+
+Session ses_e9e4df026ffeuDhgBkhYR3paz5; cost $0.0000; steps 23.
+
+Let me check what's now at `backing.cc:1185` (cited by the style guide example) and confirm whether xattr constants are actually used in backing.cc (the include comment).
+

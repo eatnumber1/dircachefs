@@ -1,0 +1,14 @@
+# T3, opencode/deepseek-v4.1-flash-free
+
+Session ses_e9e4f077effeoQJ7OuNledSZ74; cost $0.0000; steps 5.
+
+All values verified against `1e78c266`, using read-only git commands only.
+
+- Definition (not the header declaration at `dcfs/escape.h:22`) is `dcfs/escape.cc:24`.
+- 42 top-level `dcfs/*_test.cc` files; 14 files under `dcfs/` contain `EscapeBytes(`.
+
+1: dcfs/escape.cc:24
+2: 1a2044a4
+3: 111
+4: 42
+5: 14

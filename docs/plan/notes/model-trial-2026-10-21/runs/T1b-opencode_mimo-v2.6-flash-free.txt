@@ -1,0 +1,5 @@
+# T1b, opencode/mimo-v2.6-flash-free
+
+Session ses_e9e4e0321ffeazwFDXQsLyUSBB; cost $0.0000; steps 20.
+
+

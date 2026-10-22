@@ -1,0 +1,5 @@
+# T3, opencode/longcat-2.5-preview-free
+
+Session ses_e9e4ef8f3ffeUE5cCA0h4ym85f; cost $0.0000; steps 1.
+
+

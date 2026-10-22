@@ -1,0 +1,5 @@
+# T1a, opencode/deepseek-v4.1-flash-free
+
+Session ses_e9e4e23fcffeHsofxJbYXf5P5F; cost $0.0000; steps 50.
+
+I'll start by reading the prompt file.
