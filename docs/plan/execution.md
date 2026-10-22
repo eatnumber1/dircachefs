@@ -36,8 +36,9 @@ merge); this file orders the steps.
   lane does not depend on the unfinished one; the orchestrator says so
   explicitly.
 - **Agent types** (model and effort; definitions in `.claude/agents/`,
-  table in `/CLAUDE.md`; escalate one row after two failed reviews). The
-  "Model" column below names the model; the type follows from it:
+  table in `/docs/plan/orchestrator.md`; escalate one row after two failed
+  reviews). The "Model" column below names the model; the type follows from
+  it:
   - **Haiku** -> `dcfs-mechanical` (low effort): precise, pattern-following
     batches.
   - **Sonnet** -> `dcfs-implementer` (medium) by default, or

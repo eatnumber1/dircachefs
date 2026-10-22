@@ -3754,3 +3754,13 @@ it instead of the fixed hour. Replace the "russ's own words are not
 recorded" comment in `model_chain.py`.
 
 Owner: not yet assigned.
+
+## 25.91 Agents load only what they need (russ, 2026-10-22; draft)
+
+russ, 2026-10-22: "Give it to Yubaba and I'll review it." A subagent
+starts at about 15,500 tokens, about 6,700 of them from the instruction
+files, much of which serves only the orchestrator. A small local model
+with a 32K context is coming, so every token a subagent does not need
+should go.
+
+Owner: not yet assigned.

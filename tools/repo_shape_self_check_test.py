@@ -68,6 +68,7 @@ def good_tree(root):
           '- <a id="rule-test-first"></a>**Test first.**\n')
     write(root, "docs/design.md", "# Design\n")
     write(root, "docs/plan/process.md", "# Process\n")
+    write(root, "docs/plan/orchestrator.md", "# Orchestrator\n")
     write(root, "CLAUDE.md", "# Claude\n")
     write(root, "OPENCODE.md", "# OpenCode\n")
     write(root, ".claude/agents/dcfs-x.md", "---\nname: dcfs-x\n---\nA role.\n")

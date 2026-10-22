@@ -655,7 +655,7 @@ step 5; [`.claude/agents/`](../.claude/agents/);
 4. The orchestrator checks the same list again, runs the step's tests and the
    tier the phase calls for, rebases, runs the commit-subject gate, and
    fast-forwards `main`. A step that fails review twice moves up one agent
-   tier (`CLAUDE.md`, "Orchestration").
+   tier (`docs/plan/orchestrator.md`, "Orchestration").
 5. Every gate a step adds must carry a self-check with a known-bad fixture; a
    gate without one is itself a review finding.
 

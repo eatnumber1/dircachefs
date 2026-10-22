@@ -690,7 +690,8 @@ usage is wrong, and 1 for a flag Abseil does not know.
 
 Model chains (plan step 25.85): for each role, an ordered list of
 `provider/model#variant`, and which of them are available now. The concept and
-its rules are in `OPENCODE.md`, "Model chains"; this is the tool.
+its rules are in `docs/plan/orchestrator.md`, "Model chains"; this is the
+tool.
 
 ```bash
 python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] COMMAND

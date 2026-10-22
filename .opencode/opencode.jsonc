@@ -1,8 +1,9 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  // OpenCode reads AGENTS.md itself. CLAUDE.md's orchestration and machine
-  // rules apply under every harness; OPENCODE.md replaces its Claude Code
-  // parts. Files named *.local.md at the root are each contributor's own,
+  // OpenCode reads AGENTS.md itself. CLAUDE.md's machine rules apply under
+  // every harness; CLAUDE.md's Orchestration section and OPENCODE.md point
+  // the orchestrator at docs/plan/orchestrator.md, which no subagent loads.
+  // Files named *.local.md at the root are each contributor's own,
   // gitignored instructions (accounts, preferred models, personal notes; a
   // symlink works). A glob that matches nothing loads nothing ("Missing
   // files are skipped", https://opencode.ai/v2/docs/instructions/), so a

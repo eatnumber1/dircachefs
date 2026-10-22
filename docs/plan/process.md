@@ -13,8 +13,8 @@ process (its waves and file ownership table) is in `history.md`.
   keeps `README.md`'s status table and `log.md` current, and talks to
   russ.
 - **Subagents**: one step at a time, as one of the agent types in
-  `/CLAUDE.md` (each fixes a model and an effort level), chosen from the
-  phase's "Owner" line and `execution.md`:
+  `/docs/plan/orchestrator.md` (each fixes a model and an effort level),
+  chosen from the phase's "Owner" line and `execution.md`:
   - Haiku for boilerplate with a precise spec and patterns to copy;
   - Sonnet by default;
   - Opus where subtle invariants live (the write-through protocol,

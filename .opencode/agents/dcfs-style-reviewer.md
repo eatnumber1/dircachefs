@@ -18,6 +18,7 @@ Your role brief is `.claude/agents/dcfs-style-reviewer.md`. Read it first and
 follow it. Its `model` and `effort` lines are Claude Code settings. Under
 OpenCode you run on the model of the session that launched you, unless the
 dispatch names one or the user's own OpenCode config gives this role a model
-(an `agents` entry in `~/.config/opencode/opencode.json`; `OPENCODE.md`,
-"Models"). Where the brief names a Claude Code feature, `OPENCODE.md`,
-"Claude Code features", says what to do instead.
+(an `agents` entry in `~/.config/opencode/opencode.json`;
+`docs/plan/orchestrator.md`, "Models"). Where the brief names a Claude
+Code feature, `docs/plan/orchestrator.md`, "Claude Code features", says
+what to do instead.
