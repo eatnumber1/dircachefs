@@ -114,6 +114,15 @@ from this session has landed in the plan, the log and the ledger.
     passes them into the error text), `from-error` uses it instead of the
     fixed hour. Replace the "russ's own words are not recorded" comment in
     `model_chain.py`.
+  - 25.71 harness survey: run it on Gemini Flash via foreman (russ). agy
+    `/usage` at 00:22 PDT 2026-10-22: Gemini weekly 1%, resets
+    2026-10-24T03:07Z (Fri 20:07 PDT, not Thursday as 25.71 says). Run it
+    after that reset: `--single --read-only`, `--min-weekly-pct 15`,
+    `gemini-3.8-flash-high`, prompt per the skill's single-mode template.
+    OpenCode has no wakeups: the orchestrator starts it when prompted
+    after the reset.
+  - Lane migration: move each lane the moment its step merges (russ
+    repeated it, 2026-10-22).
   - Spend: at $160 of $200 (2026-10-22), slow down on new work; land a
     little short of $200, then stop until the credits reset.
   - The 25.87 `haiku`-answered-by-`claude-sonnet-5-5` oddity did not

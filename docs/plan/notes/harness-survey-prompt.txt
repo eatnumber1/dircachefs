@@ -1,0 +1,33 @@
+Read-only research for dcfs 25.71 (the dcfs repository is the current
+directory). Do not edit any file. Do not use subagents. Run commands in
+the foreground only. Your final answer is the report, in Markdown.
+
+Goal: survey harness engineering for coding agents, in industry and
+academia, and compare it with how dcfs runs its own agents, so that
+the maintainer can decide which practices to adopt.
+
+Inputs:
+- How dcfs works today: AGENTS.md, CLAUDE.md, OPENCODE.md,
+  docs/plan/process.md, docs/plan/execution.md, .claude/agents/*.md,
+  tools/agents/README.md, tools/test_first.cc (the tests-first gate),
+  docs/plan/review-findings.tsv and docs/plan/dispatch-ledger.tsv
+  (evidence of what reviews and models found).
+- Sources to find and read on the web: OpenAI's "harness engineering"
+  writing; Anthropic's writing on long-running agent harnesses and on
+  building effective agents; SWE-agent (the agent-computer interface);
+  Agentless; sampling many candidate patches and selecting by tests
+  (e.g. CodeMonkeys, SWE-bench papers); and any other strong source
+  you find. Cite each by title and URL; never cite a source you did not
+  open.
+
+Report, citing exact paths and line numbers for dcfs practice:
+1. A table with columns: practice | source (title, URL) | what it
+   claims, with the evidence it gives | what dcfs does today (path:line)
+   | recommendation (adopt / adapt / already done / not for dcfs) | why.
+2. The five recommendations most likely to cut escaped defects or cost
+   per merged step, each with the change it implies in dcfs.
+3. Where dcfs already goes further than the literature.
+4. Unknowns: flag every claim you could not verify instead of guessing.
+
+Size: at most 300 lines. If you run short of quota, print the rows you
+have and say what is missing; a partial answer is acceptable.
