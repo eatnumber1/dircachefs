@@ -8,6 +8,7 @@ directory, the lanes root, the agent definitions and /proc.
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -175,6 +176,11 @@ class PostAgentTest(Fixture):
         self.assertEqual(
             list(rows), ["orchestrator", "lane-1", "lane-2"])
 
+    def test_missing_lanes_root_gives_no_lane_rows(self):
+        shutil.rmtree(self.lanes)
+        self.launch()
+        self.assertEqual(list(self.rows()), ["orchestrator"])
+
     def test_two_agents_on_one_lane_share_its_row(self):
         self.launch()
         self.launch(agent_id="a2", subagent_type="dcfs-reviewer")
@@ -221,6 +227,18 @@ class PostAgentTest(Fixture):
         row = self.rows()["lane-1"]
         self.assertEqual(row["step"], "25.9b")
         self.assertEqual(row["state"], "running")
+
+    def test_new_lane_path_names_the_lane(self):
+        self.launch(prompt="in ~/Sources/dircachefs/lanes/lane-1 please")
+        self.assertEqual(self.rows()["lane-1"]["state"], "running")
+
+    def test_lane_in_prompt_recognises_both_paths(self):
+        for prompt, lane in (
+            ("~/Sources/dircachefs/lanes/lane-7", "7"),
+            ("~/Sources/dircachefs-lanes/lane-8", "8"),
+        ):
+            self.assertEqual(
+                dashboard_lanes.LANE_IN_PROMPT.search(prompt).group(1), lane)
 
     def test_agent_without_lane_is_recorded_but_not_shown(self):
         self.launch(prompt="no lane here")
@@ -593,7 +611,7 @@ class EnvFromEnvironTest(unittest.TestCase):
     def test_default_dashboard_dir(self):
         env = dashboard_lanes.Env.from_environ({"HOME": "/h"})
         self.assertEqual(env.dashboard_dir, "/h/.cache/dcfs-dashboard")
-        self.assertEqual(env.lanes_root, "/h/Sources/dircachefs-lanes")
+        self.assertEqual(env.lanes_root, "/h/Sources/dircachefs/lanes")
 
     def test_main_repo_from_environment(self):
         env = dashboard_lanes.Env.from_environ({"DCFS_MAIN_REPO": "/repo"})

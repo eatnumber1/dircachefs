@@ -52,7 +52,10 @@ import tempfile
 import uuid
 import zoneinfo
 
-LANE_IN_PROMPT = re.compile(r"dircachefs-lanes/lane-(\d+)")
+# Lanes live in dircachefs/lanes/lane-N since step 25.88. The dashboard reads
+# recorded history, whose prompts still say the old dircachefs-lanes/lane-N,
+# so both spellings stay recognised.
+LANE_IN_PROMPT = re.compile(r"dircachefs(?:/lanes|-lanes)/lane-(\d+)")
 UPLOAD_SKILL = "dcfs-dashboard-upload"
 LANE_DIR = re.compile(r"lane-(\d+)$")
 EFFORT_SUFFIX = re.compile(r"(.+)-(low|medium|high)$")
@@ -131,7 +134,7 @@ class Env:
                 "DCFS_DASHBOARD_DIR",
                 os.path.join(home, ".cache", "dcfs-dashboard"),
             ),
-            lanes_root=os.path.join(home, "Sources", "dircachefs-lanes"),
+            lanes_root=os.path.join(home, "Sources", "dircachefs", "lanes"),
             agents_dir=os.path.join(
                 environ.get("CLAUDE_PROJECT_DIR", "."), ".claude", "agents"
             ),
@@ -1018,9 +1021,13 @@ def build_rows(env):
     for record in running.values():  # launch order
         by_lane.setdefault(record["lane"], []).append(record)
     agy = agy_processes(env)
+    # A checkout with no lanes yet has no lanes directory.
+    lane_names = (
+        os.listdir(env.lanes_root) if os.path.isdir(env.lanes_root) else []
+    )
     lanes = sorted(
         (int(m.group(1)), name)
-        for name in os.listdir(env.lanes_root)
+        for name in lane_names
         if (m := LANE_DIR.match(name))
     )
     overrides = load_json(env.path("lane_states.json"), {})

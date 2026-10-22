@@ -45,10 +45,10 @@ up one row (implementer to protocol, mechanical to implementer).
   Do the work in this repository: plan, notes and logs go under
   `docs/plan/`, not in session scratch space or personal memory.
 - <a id="rule-no-worktree-isolation"></a>
-  Lane checkouts for agents: `~/Sources/dircachefs-lanes/lane-{1,2}`
-  (`docs/plan/process.md`). Do not use the agent tool's `isolation:
-  "worktree"`: it resolved to the home-directory dotfiles repository on
-  this machine and triggered ssh prompts.
+  Lane checkouts for agents: `~/Sources/dircachefs/lanes/lane-N`
+  (N = 1 to 8, gitignored; `docs/plan/process.md`). Do not use the agent
+  tool's `isolation: "worktree"`: it resolved to the home-directory
+  dotfiles repository on this machine and triggered ssh prompts.
 - Run Bazel with access to `/dev/kvm` and `bazel shutdown` first when
   switching: see the process index (`docs/rules/index-process.md`, "Running
   Bazel").

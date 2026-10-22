@@ -83,7 +83,8 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
 
 - `post-agent` (PostToolUse, matcher `Agent`): records a launched background
   agent (`status` `async_launched`) with its lane (the first
-  `dircachefs-lanes/lane-N` in the prompt), model (`tool_input.model`, else
+  `dircachefs/lanes/lane-N` in the prompt, or the old
+  `dircachefs-lanes/lane-N`), model (`tool_input.model`, else
   `resolvedModel`, else the `model:` of `.claude/agents/<type>.md`) and effort
   (`tool_input.effort`, else that file's `effort:`); a foreground agent
   records nothing. Calls made by a subagent (the input has `agent_id`) are
@@ -167,7 +168,7 @@ SubagentStop hook) removes that marker. `stop` blocks with the ask (the
 `post-message` add it to their `additionalContext` at 5 items only.
 
 The table has an orchestrator row and one row per `lane-N` under
-`~/Sources/dircachefs-lanes/`. A lane with recorded agents shows the step
+`~/Sources/dircachefs/lanes/`. A lane with recorded agents shows the step
 (the branch name minus a leading `step-`; the first agent's description on a
 detached HEAD) and `running`. Its agent type, model and effort are each the
 values of every agent on the lane joined by `, ` in launch order (e.g.

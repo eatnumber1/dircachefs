@@ -15,3 +15,5 @@ __pycache__/
 /ci-profile/
 # A contributor's own OpenCode instructions (.opencode/opencode.jsonc).
 /*.local.md
+# Lane clones for agents (docs/plan/process.md).
+/lanes/

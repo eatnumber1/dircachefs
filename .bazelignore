@@ -1,0 +1,3 @@
+# Each lane clone has its own BUILD files; without this Bazel would load them
+# as packages of this workspace, so //... would build them too.
+lanes

@@ -50,13 +50,15 @@ process (its waves and file ownership table) is in `history.md`.
 ## A step, start to finish
 
 1. <a id="rule-lane-clones"></a>
-   **Prepare.** Steps run in one of two long-lived lane clones,
-   `~/Sources/dircachefs-lanes/lane-1` and `lane-2` (at most two agents
-   run at once). Each is a separate `git clone` of `~/Sources/dircachefs`
-   (its `origin` is that local path, so fetching never touches the
-   network), with its own refs: an agent's git mistakes cannot touch
-   `main` or the other lane. For a new step the orchestrator runs, in the
-   lane: `git fetch origin && git checkout -B step-N.M origin/main`.
+   **Prepare.** Steps run in long-lived lane clones,
+   `~/Sources/dircachefs/lanes/lane-1` to `lane-8`. There is no limit on
+   how many agents run at once. The lanes are git-ignored, so
+   `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
+   separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
+   local path, so fetching never touches the network), with its own refs:
+   an agent's git mistakes cannot touch `main` or the other lanes. For a
+   new step the orchestrator runs, in the lane:
+   `git fetch origin && git checkout -B step-N.M origin/main`.
    Reusing the lane keeps its Bazel output directory and server, so a
    step rebuilds only what changed; all checkouts share the disk cache
    (`.bazelrc`) and Bazel's download cache. Each lane has a git-ignored
@@ -245,7 +247,7 @@ process (its waves and file ownership table) is in `history.md`.
    in the lane (the CI subject gate; two pushed runs were lost to a
    `N4:` and a `12.5 review:` subject before this line existed). Then, in
    `~/Sources/dircachefs`: `git fetch
-   ~/Sources/dircachefs-lanes/lane-K step-N.M` and `git merge --ff-only
+   ~/Sources/dircachefs/lanes/lane-K step-N.M` and `git merge --ff-only
    FETCH_HEAD`. Update the status table and `log.md` and commit them.
    Then a Haiku subagent refreshes russ's private dashboard, "dcfs Mission
    Control" (https://claude.ai/artifact/EVypNNcogbNcxzRjBYp8rK). The
