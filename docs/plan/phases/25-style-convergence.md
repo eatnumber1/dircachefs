@@ -3615,3 +3615,22 @@ Test first: the check fails on the current tree before the move. Haiku can do
 (c).
 
 Owner: dcfs-implementer for (a) and (b); Haiku for (c).
+
+## 25.82 `repo_shape` checks untracked files (clerk batch 61; queued, M0)
+
+Clerk batch 61, 2026-10-21.
+
+Cause: `tools/repo_shape.py` takes its file list from `git ls-files` (its
+two call sites, one for the checks and one for the self-check), so a new
+file is unchecked until it is committed. A new file that breaks a rule passes
+until then. Found when `1e78c266` broke the check (pending notes,
+2026-10-21).
+
+(a) Check the index plus untracked files that are not ignored:
+`git ls-files -co --exclude-standard`. A rule violation in a new file then
+fails at once, before commit. Test first: a fixture with an untracked file
+that breaks a rule fails, and an ignored file is still skipped.
+(b) If Bazel's sandbox cannot see untracked files, document the gap in
+`docs/testing.md` and the commit checklist instead, and say so in the report.
+
+Owner: dcfs-implementer. Queued after 25.81 in M0 (`README.md`, item 12a).

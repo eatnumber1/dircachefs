@@ -1195,3 +1195,23 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 - **12.27b** items 4 to 6, 9 and 10.
 - **12.27c** items 7 and 8. Prerequisite: 12.26 (SYMMETRY).
 - **12.27d** items 11 and 12. Prerequisite: 25.46b.
+
+## 12.30 A crash releases its locks in any order (queued, M0)
+
+russ, 2026-10-21: agreed to 26.46's ideas 1, 2 and 3 (clerk batch 61). This
+step is idea 1. The model treats a crash as one step that
+releases everything. In the daemon, it releases each resource on its own:
+the cache database lock, the helper lock and the FUSE connection. The order
+is not fixed (task_work closes the descriptors newest first, so the helper
+lock goes before the cache lock on a SIGKILL).
+
+(a) Model each release as its own step, in any order, interleaved with other
+processes that may take the locks. Keep the crash model's existing events.
+(b) Invariant: when the helper has returned, a new instance can take every
+lock it needs. This is the safety property 26.46 broke.
+(c) TDD order: the config that shows the 26.46 gap goes in first, and TLC must
+fail on today's design. The fix in 26.46 then makes it pass. Those two
+land before or with the 26.46 fix.
+
+Owner: dcfs-protocol. Queued in M0 (`README.md`, item 2g1), before or with
+the 26.46 fix.

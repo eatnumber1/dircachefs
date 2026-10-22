@@ -1512,7 +1512,8 @@ and `test.sh:79-81`). Owner: dcfs-mechanical.
 
 ## 26.46 CI triage: umount-helper tests under host load (russ, 2026-10-21)
 
-Queued, first in M0 after the Fri 2026-10-23 reset.
+In progress on lane-2 `step-26.46` (2026-10-21), first in M0 after the Fri
+2026-10-23 reset.
 
 Observed in russ's local `bazel test //...:all` on 2026-10-21 (8 CPUs; host
 CPU pressure at 87% of wall time; the harness flagged the run load-starved).
@@ -1523,6 +1524,40 @@ CPU pressure at 87% of wall time; the harness flagged the run load-starved).
   Invalid argument" (mounts=0).
 - `umount-helper-last-copy-waits`: the fusectl entry was still present after
   the umount.
+
+As found (dcfs-investigator, Sonnet 5.5 high, session
+`ses_e9e5fe1e1ffeYxnkpVTO6hfmMt`, 2026-10-21): cause (b), a real race, not a
+test waiting on time. A SIGKILLed daemon's descriptors close newest first
+through task_work, so the helper lock is released before the cache database
+lock. Under host CPU pressure the next mount runs in that gap and is refused
+("in use by another dcfs process"). Failures 2 and 3 follow from failure 1:
+the crashed instance still holds the cache lock, so the umount helper and the
+fusectl entry see the old instance. One cause is enough. The tests-only commit
+is `5d2f8924` on lane-2 `step-26.46`: it fails 5 of 5 at 77% host CPU pressure
+and passes 5 of 5 on an idle host.
+
+CI answer (russ, 2026-10-21: "CI should catch this bug, but the 'no timers'
+and 'load independent' rules still hold"). No CI job creates host CPU
+contention. `DCFS_NOISY` gives two vCPUs and default writeback, not host
+pressure, so the window never opens on CI. The fix must not add load or time
+to the test (`rule-load-agnostic-tests`). Adopted: the orchestrator's ideas 1,
+2 and 3.
+- Idea 1: step 12.30 models a crash as releasing each resource (cache lock,
+  helper lock, FUSE connection) in its own step, in any order, so TLC finds
+  this gap on today's design. Owner dcfs-protocol. Before or with the fix.
+- Idea 2: a deterministic test that keeps a `pidfd_getfd` copy of the dying
+  daemon's cache-lock descriptor, so the gap is open on an idle host. It
+  replaces the 200-cycle loop. Kernel facts are probed first.
+- Idea 3: one `InstanceLock` type for the startup check and for the helper's
+  wait.
+- Not adopted: a `DCFS_HOST_LOAD` knob in `run-qemu.sh` that makes busy loops
+  for the noisy job. It would make verdicts depend on host load, which the
+  load rules forbid.
+
+Adopted plan: a deterministic `pidfd_getfd` test plus the `InstanceLock` type,
+dispatched to dcfs-protocol, in progress on lane-2 `step-26.46` (session
+`ses_e9e2d30c1ffe0OUqxPY2vm1tHG`). The fix makes the helper wait on the cache
+database's own lock.
 
 Owner: dcfs-investigator, escalating to dcfs-protocol if the daemon is at
 fault.
@@ -1554,3 +1589,22 @@ lock-release point. Test first. Record the proposal for russ.
 
 Queue: 26.46 is ordered ahead of 12.25 (TLC resources) at the head of the
 post-reset M0 work.
+
+## 26.47 The other load-dependent `mount_dcfs_test` failures (queued, M0)
+
+Clerk batch 61, 2026-10-21.
+
+At 64 busy loops on the host, 4 of 12 `mount_dcfs_test` runs failed three
+more tests, none of them the umount-helper tests of 26.46 (the pending notes
+of 2026-10-21, clerk batch 61):
+- `daemon-late-failure-reported`, and `refuses-sync-interval-inf`: the daemon
+  was still in its exit sequence when `nothing_left` ran. Inferred, not yet
+  shown.
+- `daemon-logs-to-syslog`, twice: no start line in the log. Not investigated.
+
+Owner: dcfs-investigator. Under `rule-load-agnostic-tests`: find the event
+each test should wait for (the daemon's exit, the log line, the sync reply),
+and wait on that. Never add load to the test, and never add a time bound or a
+sleep. Where the event is a real race, as in 26.46, the fix goes through
+dcfs-protocol and the failing test comes first. Each of the three gets its own
+note under `docs/plan/notes/`, and a step per test if the cause differs.

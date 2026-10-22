@@ -4866,3 +4866,51 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   `format_test`, `totw_citations_test` and `repo_shape_self_check_test`
   mean they are never cached, because they read the tree outside their
   declared inputs. Survey first (`watch_tree` or an `all_files` filegroup).
+- 2026-10-21, clerk batch 61: OPENCODE.md and `.opencode/` (russ, 2026-10-21:
+  the OpenCode guidance goes in a separate place, so moving back to Claude
+  Code needs no edits). `OPENCODE.md` says which model each role takes, how
+  to spend each provider, and what replaces each Claude Code feature.
+  `.opencode/opencode.jsonc` loads it with `CLAUDE.md` and the memory index.
+- 2026-10-21, clerk batch 61: the $200 Anthropic credit grant, which expires
+  in the week of 2026-10-26. russ: use all models from all providers that
+  work, and any free model may be used (the repo is public). Spend the grant
+  at a steady pace; no spend reading is available yet, and russ says when to
+  stop.
+- 2026-10-21, clerk batch 61: model trial, in
+  `docs/plan/notes/model-trial-2026-10-21/` (russ, 2026-10-21: a trial of every model OpenCode offers before any of
+  them gets real dcfs work, with tiers, decomposed prompts and fallbacks).
+  T1 tiering from `t1-scores.md`: Opus 5.5 high (top, about $1.10 a review)
+  and Gemini 4 Argon high (top recall, about $1.20 to $1.60) lead; Sonnet 5.5
+  high is close at about $0.45; Haiku 5.5 high is the cheapest paid model
+  with useful recall (about $0.07 a review; 13 real and 7 plausible extra
+  findings); DeepSeek V4.1 Flash is the free model closest to the paid ones
+  (its recall is 9 of 11 against Haiku's 8 of 11, and it is free, subject to the
+  daily cap). The free models
+  share one daily cap per account, first hit on 2026-10-21 about 21:25 PT.
+  The trial scripts kept starting runs after it, 231 failed runs in all (russ
+  noticed). The scripts now stop on the first failure and on any usage-limit
+  error; failed runs are cleared, never scored. Free models' decomposed and
+  full-brief results stay partial until the cap resets. Survey and kit
+  details are in the trial note.
+- 2026-10-21, clerk batch 61: 26.46's diagnosis (investigation, Sonnet 5.5
+  high). Cause (b), a real race: a SIGKILLed daemon's descriptors close newest
+  first, so the helper lock goes before the cache database lock, and under
+  host CPU pressure the next mount is refused. Failures 2 and 3 follow from
+  failure 1. Tests-only commit `5d2f8924` on lane-2 `step-26.46`; it fails
+  5 of 5 at 77% host pressure and passes 5 of 5 idle.
+- 2026-10-21, clerk batch 61: russ's decision on 26.46 (russ, 2026-10-21:
+  "CI should catch this bug, but the 'no timers' and 'load independent' rules
+  still hold"). Ideas 1, 2 and 3 adopted: 12.30 (a crash releases its locks
+  in any order, TLC first), a deterministic `pidfd_getfd` test in place of the
+  200-cycle loop, and one `InstanceLock` type. The host-load knob
+  (`DCFS_HOST_LOAD` in `run-qemu.sh`) is NOT adopted: it would make verdicts
+  depend on load. Fix in progress on lane-2 (dcfs-protocol, Opus 5.5 high).
+- 2026-10-21, clerk batch 61: 26.47 added, queued in M0: the other
+  load-dependent `mount_dcfs_test` failures (`daemon-late-failure-reported`,
+  `refuses-sync-interval-inf`, `daemon-logs-to-syslog`) seen at 64 busy loops,
+  4 of 12 runs. Owner dcfs-investigator, under the same rule: find the event,
+  never add load or time.
+- 2026-10-21, clerk batch 61: 25.82 added, queued in M0 after 25.81:
+  `tools/repo_shape.py` reads `git ls-files`, so an untracked new file passes
+  until committed (found when `1e78c266` broke the check). Check the index
+  plus untracked files, or document the gap.

@@ -166,6 +166,15 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     crashed instance's cache lock; test first. First in M0 after the Fri
     2026-10-23 reset. Owner dcfs-investigator, escalating to dcfs-protocol.
     Queued.
+2g1. 12.30 a crash releases its locks in any order (26.46's idea 1; russ,
+    2026-10-21: agreed to ideas 1, 2 and 3; clerk batch 61): the crash model
+    releases each lock in its own step; the 26.46 gap must fail TLC on today's
+    design first. Before or with the 26.46 fix. Owner dcfs-protocol. Queued.
+2g2. 26.47 the other load-dependent `mount_dcfs_test` failures
+    (`daemon-late-failure-reported`, `refuses-sync-interval-inf`,
+    `daemon-logs-to-syslog`; clerk batch 61): find the event each waits for;
+    no load, no time bound (`rule-load-agnostic-tests`). Owner
+    dcfs-investigator. Queued.
 2h. 12.25 TLC tests declare their resources (moved here from item 12, clerk
     batch 60): next to 26.46 at the head of the post-reset M0 work; seven TLC
     tests timed out under Bazel's oversubscription on 2026-10-21. Queued.
@@ -242,6 +251,9 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     including the kernel, added 2026-10-21 in clerk batch 60). Owner
     dcfs-investigator, time-boxed. Queued.
 12. 12.25 moved to item 2h (clerk batch 60, 2026-10-21).
+12a. 25.82 `repo_shape` checks untracked files as well as the index (clerk
+    batch 61, 2026-10-21): a new file that breaks a rule fails before commit,
+    or the gap is documented. After 25.81. Owner dcfs-implementer. Queued.
 
 M1 block 1, prove the gaps (lane P unless marked):
 
