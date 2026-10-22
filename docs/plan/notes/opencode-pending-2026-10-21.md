@@ -134,6 +134,18 @@ from this session has landed in the plan, the log and the ledger.
     afterwards. Log: `/tmp/opencode/cron-wake.log`.
   - Lane migration: move each lane the moment its step merges (russ
     repeated it, 2026-10-22).
+  - Anthropic credit stopped at $188.29 (2026-10-22, about 01:30 PDT);
+    no Anthropic API dispatches until 2026-11-07. 26.46 fix round 2 done
+    (lane-2 `c5b72e78` tests, `8c0ea535` fix; owner check: `<dev>.owner`
+    holds A's pid and start time). Argon re-review
+    `ses_e9d44286affeNs2dK60YA7Ok6K` running (Google key). At the Max
+    reset (cron 01:05 2026-10-23), through foreman's claude backend
+    (25.87): (1) a write job in lane-2 that rebases `step-26.46` onto main
+    (12.30 merged) and lands the owner-check model change
+    (`~/.cache/dcfs/26.46-instance_owner_check.diff`, durable copy) in
+    `formal/instance.tla` as its own commit, the BugStaleLink known bug
+    failing first; (2) read-only Opus and Haiku re-reviews of 26.46 in
+    plan mode. Then merge 26.46 and move lane-2.
   - Spend: at $160 of $200 (2026-10-22), slow down on new work; land a
     little short of $200, then stop until the credits reset.
   - The 25.87 `haiku`-answered-by-`claude-sonnet-5-5` oddity did not
