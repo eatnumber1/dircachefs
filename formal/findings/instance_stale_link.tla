@@ -1,0 +1,26 @@
+\* SPDX-License-Identifier: MIT
+-------------------------- MODULE instance_stale_link -------------------------
+(***************************************************************************)
+(* Finding, not fixed: step 26.46's design (queued), found by its Opus     *)
+(* review and by this model. A killed daemon leaves its link               *)
+(* /run/dcfs/<major>_<minor>.cache. If a daemon of the same cache database *)
+(* starts at another mount point (another device number) before the dead   *)
+(* mount is unmounted, the helper of that unmount opens the database       *)
+(* through the stale link and waits for the new daemon, which this unmount *)
+(* did not stop: the stop of the unit hangs until that daemon exits.       *)
+(*                                                                         *)
+(* No removal of stale links at startup closes it: the start's flock(2)    *)
+(* and its unlink(2) are two system calls, and a helper's open can always  *)
+(* land between them. The helper must wait on something only A holds.      *)
+(*                                                                         *)
+(* This configuration is the model as it stands (HandStart TRUE). When the *)
+(* design is fixed and the model updated, the test fails: the old design   *)
+(* then becomes a Bug constant and a known bug.                            *)
+(*                                                                         *)
+(* Expected: WaitsOnlyOnOwn is violated: A is killed and the kernel lets   *)
+(* go of its instance lock; B starts and takes it; the helper of A's mount *)
+(* opens the database through the link A left, unmounts and waits on B,    *)
+(* which began before the unmount.                                         *)
+(***************************************************************************)
+EXTENDS instance
+=============================================================================

@@ -776,6 +776,73 @@ tlc_test(
     }.items()
 ]
 
+# The instance model (instance.tla; README.md, "The instance model", step
+# 12.30): a killed daemon's locks released one at a time, in any order, the
+# files in /run/dcfs, and what the umount helper waits for, in step 26.46's
+# design (queued). Each run takes seconds.
+# TODO(12.25): each target below needs `resources = "small"` once tlc_test
+# requires it.
+#
+# Its known bugs: the code before 26.46 (the helper waited on the daemon's
+# lock file, which the kernel may release before the instance lock), and two
+# changes the properties must catch (the helper opening the link after the
+# unmount; a start not waiting for the lock file of an exiting daemon of its
+# device number).
+tlc_test(
+    name = "known_bug_instance_helper_waits_on_lock_file_test",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_helper_waits_on_lock_file.cfg",
+    expect_violation = "Invariant HelperReturnedMeansFree is violated",
+    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    srcs = ["instance.tla"],
+)
+
+tlc_test(
+    name = "known_bug_instance_helper_opens_after_unmount_test",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_helper_opens_after_unmount.cfg",
+    expect_violation = "Invariant HelperReturnedMeansFree is violated",
+    spec = "known_bugs/instance_helper_opens_after_unmount.tla",
+    srcs = ["instance.tla"],
+)
+
+tlc_test(
+    name = "known_bug_instance_no_lock_file_guard_test",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_no_lock_file_guard.cfg",
+    expect_violation = "Invariant LinkedToOwn is violated",
+    spec = "known_bugs/instance_no_lock_file_guard.tla",
+    srcs = ["instance.tla"],
+)
+
+# Gaps in step 26.46's design (queued) that the model finds: a killed
+# daemon's link leads the helper to a daemon of the same database at another
+# mount point, and the review's candidate (a pidfd of the lock's holder) does
+# not close it. When the design is fixed and the model updated, the test
+# fails: move the configuration into the real model then.
+tlc_test(
+    name = "finding_instance_stale_link_test",
+    size = "small",
+    timeout = "short",
+    config = "findings/instance_stale_link.cfg",
+    expect_violation = "Invariant WaitsOnlyOnOwn is violated",
+    spec = "findings/instance_stale_link.tla",
+    srcs = ["instance.tla"],
+)
+
+tlc_test(
+    name = "finding_instance_stale_link_holder_pid_test",
+    size = "small",
+    timeout = "short",
+    config = "findings/instance_stale_link_holder_pid.cfg",
+    expect_violation = "Invariant WaitsOnlyOnOwn is violated",
+    spec = "findings/instance_stale_link_holder_pid.tla",
+    srcs = ["instance.tla"],
+)
+
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
 # nodeids the kernel holds and what dcfs keeps for each. Every invariant in
 # each: MC_lifetime; MC_lifetime_stubs, with boundary stubs going out of
