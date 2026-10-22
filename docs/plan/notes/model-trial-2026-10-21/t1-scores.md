@@ -160,8 +160,9 @@ The claim: `bazel run //tools:test_first_tool` holds the server lock, so the
 tool's child `bazel test` waits on it forever.
 
 - How the tool runs Bazel at d6f899e2: `tools/test_first.cc:164-169` builds
-  `{"bazel", "test", "--keep_going", "--test_output=errors", "--color=no",
-  "--curses=no"}`, then `--bazel_flag` values, then the targets. `:184` runs
+  the argument list
+  `bazel test --keep_going --test_output=errors --color=no --curses=no`,
+  then `--bazel_flag` values, then the targets. `:184` runs
   `bazel query` the same way. `ProcessRunner` starts it with fork and execv.
   It passes no `--output_base` or other startup option, so the inner Bazel
   uses the outer one's server.
@@ -179,8 +180,9 @@ tool's child `bazel test` waits on it forever.
   output base. Main's `tools/test_first.cc:165` and `:185` still run plain
   `bazel test` and `bazel query`.
 - The documented command works in practice. `docs/plan/process.md:195` and
-  `tools/agents/README.md:502` document `bazel run //tools:test_first_tool
-  -- ...`, and `docs/plan/log.md` records ACCEPTED verdicts from it (for
+  `tools/agents/README.md:502` document
+  `bazel run //tools:test_first_tool -- ...`, and `docs/plan/log.md` records
+  ACCEPTED verdicts from it (for
   example the 5.19 merge at log.md:4634, and log.md:4746). A deadlock would
   have stopped every one of those.
 - GLM's other evidence is `tools/reproducible_build.sh`, which uses a
