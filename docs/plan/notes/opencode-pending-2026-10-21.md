@@ -13,6 +13,16 @@ from this session has landed in the plan, the log and the ledger.
   usage-limit error; failed runs are cleared, never scored. After the cap
   resets, rerun the missing free-model runs, rescore T1, and update the
   aggregate ledger row `model-trial-2026-10-21`.
+- 12.25 style review round 1 (Haiku 5.5 high, session
+  `ses_e9e0e451dffeqetfW6u07cCKdN`, the first real review on Haiku after
+  the trial): fix first, 6 should, 4 nit; record all ten in
+  `review-findings.tsv` (the findings block is in that session's answer)
+  and a ledger row. Orchestrator ruling on its Q1: `small_test` stays in
+  the largest class (2-worker estimate 72 % of its 900 s timeout; a loaded
+  run took 12 minutes); 12.25's plan text gains the criterion "a target
+  whose 2-worker estimate exceeds 70 % of its timeout is largest". Fix
+  round running in the implementer's session
+  `ses_e9e1b4dccffenXkPqfQ46HgH2c`.
 - Session cleanup: remove the trial worktrees afterwards: lane-6
   `/tmp/opencode/model-trial/t1-12.24`, lane-1
   `/tmp/opencode/model-trial/t1-25.52-slice2` and
