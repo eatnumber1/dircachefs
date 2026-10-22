@@ -2219,8 +2219,9 @@ command from the repository root in bash. Rows marked (new) come from the
 `using namespace`, `typedef`, `thread_local`, exceptions, casts, naming,
 header guards, `explicit` constructors, macros; for shell, indent, line
 length, shebang, `main`, `[[`, backticks; for Markdown, headings, bullets,
-fences, line length, whitespace. Other rules (the Google Python rules beyond
-line length, shellcheck findings, quoting) were not surveyed.
+fences, line length, whitespace; for Python, line length and indentation
+(row P2). Other rules (the other Google Python rules, shellcheck findings,
+quoting) were not surveyed.
 
 | # | Rule | Count | Find them |
 |---|---|---|---|
@@ -2237,6 +2238,7 @@ line length, shellcheck findings, quoting) were not surveyed.
 | C13 | BUILD list elements indented 4 (buildifier) | 292 lines at 6 spaces, all in `dcfs/BUILD.bazel` | `grep -cP '^      \S' dcfs/BUILD.bazel` |
 | C15 | Guest helpers shared in `lib.sh` | duplicated: `cleanup` 25, `normalize_stat` 5, `populate_tree`/`run_pass`/`expect_fail` 4 each, `start_daemon` 3, six more 2 each | `grep -hE '^[a-z_]+\(\) \{' test/qemu/guest/*.sh \| sort \| uniq -c \| sort -rn` |
 | P1 | Google Python: 80 columns (5) | 47 lines over 80: `sbom.py` 24, `sbom_test.py` 23 | `grep -nE '^.{81,}$' $(git ls-files '*.py')` |
+| P2 | Google Python 3.4: 4-space indent (`rule-google-is-law`) | about 21 Python files have lines indented 2 spaces, among them the agent tools `review_findings.py`, `foreman.py`, `gemini_watchdog.py` and their tests in `tools/agents/`; `model_chain.py` and its test (step 25.85) use 4. The grep locates files, it does not count exactly: it also matches a 2-space continuation line in a 4-space file | `git ls-files '*.py' \| xargs grep -lP '^  \S'` |
 | N1 | Flat `dcfs`: remove `dcfs::cache` (1.3) (new) | 3 declarations (`metadata_cache.h/.cc/_test.cc`); 673 `cache::` uses (407 production) in 20 files. Clash if flattened: `ParentOf` (same parameters as `backing::ParentOf`, differing only in return type), `SetXattr`, `RemoveXattr` all also exist in `backing` (3 names: rename one side first) | `grep -rn 'namespace cache\|cache::' dcfs bench \| wc -l` |
 | N2 | Remove `dcfs::backing`: it folds into `dcfs` as free functions; the three clashing pairs get distinguishing names (e.g. `BackingSetXattr`); a wrapper class only if the clashes prove to be more than those three and renaming reads worse | 3 declarations; 147 uses (138 production) in 15 files; clashes: `ParentOf`, `SetXattr`, `RemoveXattr` (same 3 names as N1) | `grep -rn 'namespace backing\|backing::' dcfs bench \| wc -l` |
 | N3 | Remove `dcfs::testonly` | 8 declarations (all in `dcfs/testonly/`); 4 uses | `grep -rn 'namespace testonly\|testonly::' dcfs bench` |

@@ -100,6 +100,67 @@ Two lessons from the trial:
   a scripted loop over such runs stops at the first usage-limit error
   instead of trying the next prompt.
 
+## Model chains
+
+A model chain is, for one role, an ordered list of `provider/model#variant`,
+first choice first. The roles are the six `dcfs-*` roles plus `clerk` and
+`survey`. A dispatch uses the first entry that is available. The concept is
+in the repository; each person's own chain is a file outside it, so nothing
+here names an account (russ, 2026-10-21: "I'd like in-repo to have the
+concept of model chains, and we'll have an out-of-repo config file that
+defines my particular chain.").
+
+Rules for every chain:
+
+- <a id="rule-chain-free-local-fit"></a>
+  Free and local models come first only in roles the trial or a shadow
+  comparison found them fit for (see "Small, free and rate-limited models").
+  This is the orchestrator's reading of russ's wish to use free models
+  whenever there is quota, pending russ.
+- <a id="rule-chain-never-down"></a>
+  Fall back to the same tier or a higher one, never silently down: `pick`
+  says on stderr which entries it skipped and why.
+- <a id="rule-chain-exhausted-stops"></a>
+  When a role's whole chain is exhausted, stop and report; never substitute a
+  weaker model.
+- <a id="rule-chain-non-deciding"></a>
+  A model may be listed as `non_deciding`: an extra reviewer whose findings
+  are triaged but who decides nothing (a model shadowing a role until it
+  graduates).
+
+Files, both outside the repository:
+
+- The chain file, TOML, default `~/.config/dcfs/model_chains.toml`, or the
+  path in `$DCFS_MODEL_CHAINS`, or `--chains PATH`. A `[providers]` table may
+  mark a provider `free` (a daily cap) or `local` (always available, queues);
+  then a table per role with `models` and optionally `non_deciding`. The
+  example is `tools/agents/testdata/model_chains.example.toml`.
+- The availability state, JSON, default
+  `~/.cache/dcfs/model_availability.json`, or `$DCFS_MODEL_AVAILABILITY`, or
+  `--state PATH`. A provider or one model is marked exhausted until a time,
+  with a reason.
+
+The orchestrator runs `python3 -I tools/agents/model_chain.py pick ROLE`
+before each dispatch: line 1 is the model to pass as `model:`, and each
+`non-deciding MODEL` line is an extra, separate dispatch to triage but not
+decide on. A role's `agents` entry in the OpenCode config is only the default
+for a dispatch that names no model, so `pick` decides and the dispatch names
+what it printed. Exit 3 means the chain is exhausted: stop and report. Exit 2
+with no chain file (or no chain for that role) is a setup fault: report it
+instead of choosing a model yourself, and the maintainer writes the file from
+the example.
+
+After a failed dispatch, `from-error --model MODEL "ERROR TEXT"` marks the
+model or provider when the message is an availability error (free cap until
+the next UTC midnight, rate limit or an invalid key for an hour, credit
+balance too low until cleared). Exit 0 means the text is an availability
+error: marked with `--model`, only reported without it (a dry run). Exit 4
+means it is not one, or it is not markable (a local provider), so nothing was
+marked. Marking by hand is `exhausted TARGET --until WHEN --reason TEXT` (WHEN:
+an ISO time, `next-utc-midnight`, `+2h` or `cleared`); `clear TARGET`
+unmarks; `show` prints every chain with its availability.
+`tools/agents/README.md` has the details.
+
 ## Claude Code features
 
 These are the repository's own mechanisms; each row says what to do

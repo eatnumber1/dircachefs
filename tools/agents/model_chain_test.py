@@ -1,0 +1,528 @@
+# SPDX-License-Identifier: MIT
+"""Tests for model_chain.py (plan step 25.85)."""
+
+import contextlib
+import datetime
+import io
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import model_chain
+
+TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
+EXAMPLE = os.path.join(TESTDATA, "model_chains.example.toml")
+
+NOW = datetime.datetime(2026, 10, 21, 12, 0, tzinfo=datetime.timezone.utc)
+
+CHAINS = """\
+[providers]
+free-host = "free"
+local-server = "local"
+
+[dcfs-implementer]
+models = ["pa/mid#medium", "pb/large#medium", "pa/big#medium"]
+
+[dcfs-protocol]
+models = ["pa/big#high", "pb/large#high"]
+
+[dcfs-reviewer]
+models = ["pa/big#high", "pb/large#high"]
+non_deciding = ["free-host/free-model"]
+
+[survey]
+models = ["local-server/local#medium", "pb/small#medium"]
+"""
+
+
+class ModelChainTest(unittest.TestCase):
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.state = os.path.join(self.dir, "state.json")
+        self.now = NOW
+        self.chains = self.write_chains(CHAINS)
+
+    def write_chains(self, text):
+        path = os.path.join(self.dir, "chains.toml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def write_state(self, text):
+        with open(self.state, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def run_tool(self, *args, chains=None):
+        out, err = io.StringIO(), io.StringIO()
+        code = model_chain.main(
+            ["--chains", chains or self.chains, "--state", self.state, *args],
+            stdout=out,
+            stderr=err,
+            clock=lambda: self.now,
+            environ={},
+        )
+        return code, out.getvalue(), err.getvalue()
+
+    def mark(self, target, until="cleared", reason="test"):
+        code, _, _ = self.run_tool(
+            "exhausted", target, "--until", until, "--reason", reason
+        )
+        self.assertEqual(code, 0)
+
+    def pick(self, role):
+        return self.run_tool("pick", role)
+
+    # pick
+
+    def test_pick_first_when_all_available(self):
+        code, out, err = self.pick("dcfs-implementer")
+        self.assertEqual((code, out, err), (0, "pa/mid#medium\n", ""))
+
+    def test_pick_skips_exhausted_model(self):
+        self.mark("pa/mid#medium", "2026-10-22T00:00:00Z")
+        code, out, _ = self.pick("dcfs-implementer")
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+
+    def test_pick_says_on_stderr_what_it_skipped(self):
+        self.mark("pa/mid#medium", "cleared", "grant spent")
+        self.mark("pb", "+1h", "429")
+        code, out, err = self.pick("dcfs-implementer")
+        self.assertEqual((code, out), (0, "pa/big#medium\n"))
+        self.assertEqual(
+            err,
+            "pick: skipped pa/mid#medium (pa/mid#medium until cleared "
+            "(grant spent)); pb/large#medium (pb until "
+            "2026-10-21T13:00:00Z (429))\n",
+        )
+
+    def test_provider_mark_covers_all_its_models(self):
+        self.mark("pa", "cleared", "credit")
+        code, out, _ = self.pick("dcfs-implementer")
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+
+    def test_model_mark_covers_every_variant(self):
+        self.mark("pa/mid")
+        code, out, _ = self.pick("dcfs-implementer")
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+
+    def test_expired_mark_no_longer_counts(self):
+        self.mark("pa", "2026-10-21T13:00:00Z")
+        self.assertEqual(self.pick("dcfs-implementer")[1], "pb/large#medium\n")
+        self.now = NOW + datetime.timedelta(hours=1)
+        self.assertEqual(self.pick("dcfs-implementer")[1], "pa/mid#medium\n")
+
+    def test_clear_unmarks(self):
+        self.mark("pa")
+        code, out, _ = self.run_tool("clear", "pa")
+        self.assertEqual((code, out), (0, "cleared pa\n"))
+        self.assertEqual(self.pick("dcfs-implementer")[1], "pa/mid#medium\n")
+
+    def test_clear_of_an_unmarked_target_says_so(self):
+        code, out, _ = self.run_tool("clear", "pa")
+        self.assertEqual((code, out), (0, "pa was not marked\n"))
+
+    def test_whole_chain_exhausted_gives_distinct_exit(self):
+        self.mark("pa", "cleared", "gone")
+        self.mark("pb", "cleared", "also gone")
+        code, out, err = self.pick("dcfs-protocol")
+        self.assertEqual(code, model_chain.EXIT_EXHAUSTED)
+        self.assertEqual(out, "")
+        self.assertIn("role dcfs-protocol", err)
+        self.assertIn("pa/big#high (pa until cleared (gone))", err)
+        self.assertIn("pb/large#high (pb until cleared (also gone))", err)
+        self.assertIn("do not substitute a weaker model", err)
+
+    def test_exit_codes_are_distinct(self):
+        codes = {
+            model_chain.EXIT_OK,
+            model_chain.EXIT_ERROR,
+            model_chain.EXIT_EXHAUSTED,
+            model_chain.EXIT_NOTHING_MARKED,
+        }
+        self.assertEqual(len(codes), 4)
+        self.assertEqual(
+            (model_chain.EXIT_ERROR, model_chain.EXIT_EXHAUSTED), (2, 3)
+        )
+        self.assertEqual(model_chain.EXIT_NOTHING_MARKED, 4)
+
+    def test_non_deciding_extras_listed_only_when_available(self):
+        code, out, _ = self.pick("dcfs-reviewer")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.splitlines(),
+            ["pa/big#high", "non-deciding free-host/free-model"],
+        )
+        self.mark("free-host", "next-utc-midnight", "free cap")
+        self.assertEqual(self.pick("dcfs-reviewer")[1], "pa/big#high\n")
+
+    def test_local_provider_mark_still_honoured(self):
+        self.mark("local-server", "cleared", "server down")
+        self.assertEqual(self.pick("survey")[1], "pb/small#medium\n")
+
+    def test_unknown_role_is_usage_error(self):
+        code, _, err = self.pick("dcfs-nonsense")
+        self.assertEqual(code, 2)
+        self.assertIn("dcfs-nonsense", err)
+
+    def test_role_without_chain_is_error(self):
+        code, _, err = self.pick("clerk")
+        self.assertEqual(code, 2)
+        self.assertIn("no chain for role clerk", err)
+
+    def test_missing_command_is_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(model_chain.main([]), 2)
+
+    # exhausted and its --until
+
+    def test_next_utc_midnight(self):
+        self.mark("free-host", "next-utc-midnight", "cap")
+        self.assertIn("until 2026-10-22T00:00:00Z", self.run_tool("show")[1])
+
+    def test_relative_until(self):
+        for text, expected in (
+            ("+30m", "2026-10-21T12:30:00Z"),
+            ("+2h", "2026-10-21T14:00:00Z"),
+            ("+3d", "2026-10-24T12:00:00Z"),
+        ):
+            with self.subTest(text=text):
+                code, out, _ = self.run_tool(
+                    "exhausted", "pa", "--until", text, "--reason", "r"
+                )
+                self.assertEqual(code, 0)
+                self.assertIn("until " + expected, out)
+
+    def test_bad_until_is_usage_error(self):
+        code, _, err = self.run_tool(
+            "exhausted", "pa", "--until", "tomorrow", "--reason", "r"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--until: not a time: 'tomorrow'", err)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_until_too_far_away_is_usage_error(self):
+        code, _, err = self.run_tool(
+            "exhausted", "pa", "--until", "+99999999999d", "--reason", "r"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("too far away", err)
+
+    def test_time_without_offset_is_utc(self):
+        self.mark("pa", "2026-10-21T13:00:00")
+        self.assertIn("until 2026-10-21T13:00:00Z", self.run_tool("show")[1])
+
+    def test_bad_target_is_usage_error(self):
+        for target in ("pa/", "has space", "a/b/c d"):
+            with self.subTest(target=target):
+                code, _, err = self.run_tool(
+                    "exhausted", target, "--until", "cleared", "--reason", "r"
+                )
+                self.assertEqual(code, 2)
+                self.assertIn(repr(target), err)
+
+    # show
+
+    def test_show_lists_every_role_with_availability(self):
+        self.mark("pa/big#high", "cleared", "r")
+        code, out, _ = self.run_tool("show")
+        self.assertEqual(code, 0)
+        for role in model_chain.ROLES:
+            self.assertIn(role + ":\n", out)
+        self.assertIn("clerk:\n  (no chain)\n", out)
+        self.assertIn(
+            "  1. pa/big#high [paid] exhausted pa/big#high until cleared (r)",
+            out,
+        )
+        self.assertIn("  2. pb/large#high [paid] available", out)
+        self.assertIn(
+            "  3. non-deciding free-host/free-model [free] available", out
+        )
+        self.assertIn("local-server/local#medium [local] available", out)
+
+    # the chain file
+
+    def assert_chain_error(self, text, *expected):
+        path = self.write_chains(text)
+        code, out, err = self.run_tool("show", chains=path)
+        self.assertEqual((code, out), (2, ""))
+        for want in expected:
+            self.assertIn(want.replace("PATH", path), err)
+
+    def test_toml_syntax_error_names_line(self):
+        self.assert_chain_error(
+            '[dcfs-implementer]\nmodels = [\n  "a/b#c",\n  oops,\n]\n',
+            "PATH:",
+            "line 4",
+        )
+
+    def test_bad_model_spec_names_line(self):
+        self.assert_chain_error(
+            '[dcfs-implementer]\nmodels = [\n  "a/b#c",\n  "nomodel",\n]\n',
+            "PATH:4:",
+            "'nomodel'",
+        )
+
+    def test_error_is_found_in_its_own_table(self):
+        self.assert_chain_error(
+            '[survey]\nmodels = ["a/b#c"]\n[clerk]\nmodels = 5\n',
+            "PATH:4:",
+            "[clerk] models must be a list",
+        )
+
+    def test_error_in_dotted_key_names_line(self):
+        self.assert_chain_error(
+            '[survey]\nmodels = ["a/b#c"]\n\n'
+            "dcfs-implementer.models = 5\n",
+            "PATH:4:",
+        )
+
+    def test_non_string_model_names_key_line(self):
+        self.assert_chain_error(
+            "[survey]\nmodels = [\n  1,\n]\n", "PATH:2:", "1 is not"
+        )
+
+    def test_unknown_role_in_file_names_line(self):
+        self.assert_chain_error(
+            '[providers]\nx = "free"\n\n[dcfs-bogus]\n',
+            "PATH:4:",
+            "unknown role 'dcfs-bogus'",
+        )
+
+    def test_unknown_provider_kind_names_line(self):
+        self.assert_chain_error(
+            '[providers]\nx = "free"\ny = "cheap"\n',
+            "PATH:3:",
+            "provider 'y' has kind 'cheap'",
+        )
+
+    def test_unknown_key_in_role_names_line(self):
+        self.assert_chain_error(
+            '[survey]\nmodels = ["a/b#c"]\nmodel = 1\n',
+            "PATH:3:",
+            "unknown key 'model'",
+        )
+
+    def test_role_without_models_names_line(self):
+        self.assert_chain_error(
+            "[survey]\nmodels = []\n", "PATH:2:", "[survey] lists no models"
+        )
+
+    def test_error_in_a_provider_subtable_names_its_header_line(self):
+        self.assert_chain_error(
+            '[survey]\nmodels = ["a/b#c"]\n\n[providers.free-host]\n',
+            "PATH:4:",
+            "provider 'free-host' has kind",
+        )
+
+    def test_providers_not_a_table(self):
+        self.assert_chain_error(
+            'providers = "x"\n', "PATH:1:", "[providers] must be a table"
+        )
+
+    def test_role_not_a_table(self):
+        self.assert_chain_error(
+            "dcfs-mechanical = 1\n",
+            "PATH:1:",
+            "[dcfs-mechanical] must be a table, not int",
+        )
+
+    def test_missing_chain_file_names_path(self):
+        path = os.path.join(self.dir, "absent.toml")
+        code, _, err = self.run_tool("show", chains=path)
+        self.assertEqual(code, 2)
+        self.assertIn(path, err)
+
+    def test_chain_file_not_utf8_names_path(self):
+        path = os.path.join(self.dir, "binary.toml")
+        with open(path, "wb") as f:
+            f.write(b"\xff\xfe")
+        code, _, err = self.run_tool("show", chains=path)
+        self.assertEqual(code, 2)
+        self.assertIn(path, err)
+
+    def test_example_file_has_a_chain_for_every_role(self):
+        code, out, _ = self.run_tool("show", chains=EXAMPLE)
+        self.assertEqual(code, 0)
+        self.assertNotIn("(no chain)", out)
+
+    def test_default_paths_and_environment(self):
+        self.assertEqual(
+            model_chain.chains_path(None, {"HOME": "/h"}),
+            "/h/.config/dcfs/model_chains.toml",
+        )
+        self.assertEqual(
+            model_chain.chains_path(None, {"DCFS_MODEL_CHAINS": "/e.toml"}),
+            "/e.toml",
+        )
+        self.assertEqual(model_chain.chains_path("/f", {"HOME": "/h"}), "/f")
+        self.assertEqual(
+            model_chain.state_path(None, {"HOME": "/h"}),
+            "/h/.cache/dcfs/model_availability.json",
+        )
+        self.assertEqual(
+            model_chain.state_path(
+                None, {"DCFS_MODEL_AVAILABILITY": "/s.json"}
+            ),
+            "/s.json",
+        )
+        self.assertEqual(model_chain.state_path("/g", {"HOME": "/h"}), "/g")
+
+    # the state file
+
+    def assert_state_error(self, text, *expected):
+        self.write_state(text)
+        code, _, err = self.pick("survey")
+        self.assertEqual(code, 2)
+        self.assertIn(self.state, err)
+        for want in expected:
+            self.assertIn(want, err)
+
+    def test_state_file_not_json(self):
+        self.assert_state_error("{not json", "cannot read")
+
+    def test_state_file_without_marks(self):
+        self.assert_state_error("[]", '"marks"')
+        self.assert_state_error('{"other": 1}', '"marks"')
+
+    def test_state_mark_not_an_object(self):
+        self.assert_state_error('{"marks": {"pa": 1}}', "'pa'", "not an object")
+
+    def test_state_mark_without_reason(self):
+        self.assert_state_error(
+            '{"marks": {"pa": {"until": null}}}', "'pa'", "no string reason"
+        )
+
+    def test_state_mark_without_until(self):
+        self.assert_state_error(
+            '{"marks": {"pa": {"reason": "r"}}}', "'pa'", "has no until"
+        )
+
+    def test_state_mark_with_bad_until(self):
+        for until in ("5", '["x"]', '"soon"'):
+            with self.subTest(until=until):
+                self.assert_state_error(
+                    '{"marks": {"pa": {"until": %s, "reason": "r"}}}' % until,
+                    "'pa'",
+                    "not a time or null",
+                )
+
+    def test_state_round_trips_through_the_file(self):
+        self.mark("pa", "2026-10-22T00:00:00Z", "cap")
+        with open(self.state, encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(
+            data,
+            {
+                "marks": {
+                    "pa": {"until": "2026-10-22T00:00:00Z", "reason": "cap"}
+                }
+            },
+        )
+
+    def test_unwritable_state_is_reported_and_leaves_no_temp_file(self):
+        with mock.patch("os.replace", side_effect=OSError("disk full")):
+            code, _, err = self.run_tool(
+                "exhausted", "pa", "--until", "cleared", "--reason", "r"
+            )
+        self.assertEqual(code, 2)
+        self.assertIn(f"cannot write state file {self.state}: disk full", err)
+        self.assertEqual(os.listdir(self.dir), ["chains.toml"])
+
+    # from-error
+
+    def test_from_error_free_cap_marks_the_provider(self):
+        code, out, _ = self.run_tool(
+            "from-error",
+            "--model",
+            "free-host/free-model",
+            "Free usage limit reached",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out,
+            "exhausted free-host until 2026-10-22T00:00:00Z: free usage cap\n",
+        )
+        self.assertEqual(self.pick("dcfs-reviewer")[1], "pa/big#high\n")
+
+    def test_from_error_rate_limit_marks_only_the_model(self):
+        code, out, _ = self.run_tool(
+            "from-error", "--model", "pa/mid#medium", "HTTP 429"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("exhausted pa/mid#medium until 2026-10-21T13:00:00Z", out)
+        self.assertEqual(self.pick("dcfs-implementer")[1], "pb/large#medium\n")
+        self.assertEqual(self.pick("dcfs-protocol")[1], "pa/big#high\n")
+
+    def test_from_error_classification(self):
+        midnight = "2026-10-22T00:00:00Z"
+        hour = "2026-10-21T13:00:00Z"
+        cases = [
+            ("Free usage limit reached", "provider", midnight),
+            ("Error: Invalid API Key", "provider", hour),
+            ("invalid api key", "provider", hour),
+            ("HTTP 429 Too Many Requests", "model", hour),
+            ("HTTP/1.1 429", "model", hour),
+            ("status: 429", "model", hour),
+            ("Request failed with status code 429", "model", hour),
+            ("429 Too Many Requests", "model", hour),
+            ("429 RESOURCE_EXHAUSTED: quota", "model", hour),
+            ("rate limit exceeded", "model", hour),
+            ("You are being rate-limited", "model", hour),
+            ("Credit balance is too low", "provider", None),
+            (
+                "Your credit balance is too low to access the Anthropic API",
+                "provider",
+                None,
+            ),
+        ]
+        for text, scope, until in cases:
+            with self.subTest(text=text):
+                found = model_chain.classify_error(text, NOW)
+                self.assertIsNotNone(found)
+                self.assertEqual(found.scope, scope)
+                got = None
+                if found.until is not None:
+                    got = model_chain.format_time(found.until)
+                self.assertEqual(got, until)
+
+    def test_a_bare_number_is_not_a_rate_limit(self):
+        for text in (
+            "syntax error at line 3",
+            "error at line 429 of foo.py",
+            "took 429 ms",
+            "ratelimiter.py failed",
+            "insufficient credit",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(model_chain.classify_error(text, NOW))
+
+    def test_from_error_not_an_availability_error(self):
+        code, out, _ = self.run_tool("from-error", "syntax error at line 3")
+        self.assertEqual(code, model_chain.EXIT_NOTHING_MARKED)
+        self.assertEqual(out, "not an availability error\n")
+
+    def test_from_error_without_model_only_classifies(self):
+        code, out, _ = self.run_tool("from-error", "Invalid API Key")
+        self.assertEqual(code, 0)
+        self.assertIn(
+            "would exhaust (provider) until 2026-10-21T13:00:00Z", out
+        )
+        self.assertIn("(pass --model to mark)", out)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_from_error_local_provider_is_not_marked(self):
+        code, out, _ = self.run_tool(
+            "from-error", "--model", "local-server/local#medium", "HTTP 429"
+        )
+        self.assertEqual(code, model_chain.EXIT_NOTHING_MARKED)
+        self.assertEqual(out, "local-server is local and queues: not marked\n")
+        self.assertFalse(os.path.exists(self.state))
+
+
+if __name__ == "__main__":
+    unittest.main()

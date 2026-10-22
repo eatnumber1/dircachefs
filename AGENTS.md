@@ -9,10 +9,10 @@ reasoning, in one of the topic indexes under `docs/rules/` (russ, 2026-10-18:
 "make AGENTS.md the complete index", then "multiple 'roles'": AGENTS.md says
 which index to read in which case). This file holds only what every task needs.
 `tools/repo_shape.py` fails when a rule marked in `docs/style.md`,
-`docs/design.md`, `docs/plan/process.md` or `CLAUDE.md` is in no index, or an
-index links to a marker that is gone. To add a rule: write it and its reasoning
-where it belongs, put an anchor `<a id="rule-NAME"></a>` on it, and add a line
-to the one index it belongs to. `.claude/agents/*.md` name the indexes each role
+`docs/design.md`, `docs/plan/process.md`, `CLAUDE.md` or `OPENCODE.md` is in no
+index, or an index links to a marker that is gone. To add a rule: write it and
+its reasoning where it belongs, put an anchor `<a id="rule-NAME"></a>` on it,
+and add a line to the one index it belongs to. `.claude/agents/*.md` name the indexes each role
 always reads and restate no rule.
 
 ## Always

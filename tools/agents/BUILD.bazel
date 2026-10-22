@@ -140,3 +140,29 @@ py_test(
     deps = [":review_findings_lib"],
 )
 
+# Model chains per agent role and their availability (step 25.85).
+# See README.md in this directory.
+py_library(
+    name = "model_chain_lib",
+    srcs = ["model_chain.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "model_chain",
+    srcs = ["model_chain.py"],
+    main = "model_chain.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":model_chain_lib"],
+)
+
+py_test(
+    name = "model_chain_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["model_chain_test.py"],
+    data = glob(["testdata/*"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":model_chain_lib"],
+)

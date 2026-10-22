@@ -142,3 +142,21 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Review checks that each name moved to a new home or a wider audience still
   fits it (russ, 2026-10-19: "Agreed").
   [process](/docs/plan/process.md#rule-moved-names-redecided)
+- Model chains: free and local models come first only in roles a trial or
+  shadow comparison found them fit for. russ, 2026-10-21: "I'd like to always
+  use the free models whenever there's quota available"; "only where the trial
+  found them fit" is the orchestrator's reading, pending russ.
+  [OPENCODE](/OPENCODE.md#rule-chain-free-local-fit)
+- Model chains: fall back to the same tier or higher, never silently down. The
+  orchestrator's proposal, 2026-10-21, which russ accepted when he asked for
+  the tool ("with fallback logic in case we run out of credits?").
+  [OPENCODE](/OPENCODE.md#rule-chain-never-down)
+- Model chains: when a role's whole chain is exhausted, stop and report; never
+  substitute a weaker model. The orchestrator's proposal, 2026-10-21, which
+  russ accepted when he asked for the tool ("with fallback logic in case we
+  run out of credits?"). [OPENCODE](/OPENCODE.md#rule-chain-exhausted-stops)
+- Model chains: a model may be non-deciding, an extra reviewer whose findings
+  are triaged but who decides nothing. The orchestrator's proposal,
+  2026-10-21, which russ accepted when he asked for the tool ("with fallback
+  logic in case we run out of credits?").
+  [OPENCODE](/OPENCODE.md#rule-chain-non-deciding)

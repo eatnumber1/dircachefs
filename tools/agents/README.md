@@ -545,3 +545,67 @@ the targets, the failing test names at the first commit (one `failing:` line
 each) and the reasons for a rejection. Exit code 0 is accepted and 3 rejected.
 Any other code means no verdict: 2 when the check could not be made or the
 usage is wrong, and 1 for a flag Abseil does not know.
+
+## model_chain
+
+Model chains (plan step 25.85): for each role, an ordered list of
+`provider/model#variant`, and which of them are available now. The concept and
+its rules are in `OPENCODE.md`, "Model chains"; this is the tool.
+
+```bash
+python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] COMMAND
+```
+
+- The chain file is TOML (stdlib `tomllib`): `--chains PATH`, else
+  `$DCFS_MODEL_CHAINS`, else `~/.config/dcfs/model_chains.toml`. Each role
+  table (`dcfs-mechanical`, `dcfs-implementer`, `dcfs-investigator`,
+  `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`, `clerk`, `survey`)
+  has `models` (first choice first) and optionally `non_deciding`.
+  `[providers]` maps a provider to `free`, `local` or `paid` (the default).
+  A file that does not parse or check exits 2 with `PATH:LINE: message`.
+  The example, with placeholder names, is
+  `testdata/model_chains.example.toml`.
+- The state file is JSON: `--state PATH`, else `$DCFS_MODEL_AVAILABILITY`,
+  else `~/.cache/dcfs/model_availability.json`. A mark on `PROVIDER`, on
+  `PROVIDER/MODEL` (every variant) or on `PROVIDER/MODEL#VARIANT` covers the
+  matching entries until its time; an expired mark no longer counts (the
+  stored time is compared with the clock on every read; nothing removes it).
+  Two commands that write at the same moment can lose one mark (each reads
+  the file, then replaces it whole); the orchestrator runs them one at a
+  time.
+- Times come from the system clock, in UTC; the tests inject a clock.
+
+Exit codes, the same for every command: 0 done, 2 usage or configuration
+error (an unknown role, a role with no chain, a bad `--until`, a chain or
+state file that cannot be read), 3 `pick` found the whole chain exhausted,
+4 `from-error` was given text that is not an availability error, or a local
+provider, so nothing is markable (0 there means an availability error: marked
+with `--model`, only reported without it).
+
+Commands:
+
+- `pick ROLE`: prints the first available model; then one `non-deciding MODEL`
+  line per available extra. When it does not take the first entry it writes
+  `pick: skipped A (reason); B (reason)` to stderr, so a fallback is never
+  silent; stdout and the exit code do not change. Exit 3 when the whole chain
+  is exhausted (stderr names the role and each model's mark).
+- `exhausted TARGET --until WHEN --reason TEXT`: TARGET is a provider name or
+  `provider/model[#variant]`. WHEN is an ISO 8601 time (UTC if no offset),
+  `next-utc-midnight`, `+N` with `m`, `h` or `d`, or `cleared` (until
+  `clear`).
+- `clear TARGET`: removes the mark.
+- `show`: every role's chain with `available` or `exhausted` and the mark
+  (key, time, reason), and the provider kind.
+- `from-error [--model MODEL] TEXT`: classifies an OpenCode or provider error
+  message by the table `ERROR_PATTERNS` in the source (each row says where its
+  text comes from): the free usage cap (provider, to the next UTC midnight),
+  "Credit balance is too low" (provider, until cleared), "Invalid API Key"
+  (provider, one hour: OpenCode prints it for client faults too) and HTTP 429
+  or `RESOURCE_EXHAUSTED` (the model, one hour, a guess). Without `--model` it
+  only prints what it would mark, "would exhaust ... (pass --model to
+  mark)", and exits 0. With `--model` it marks the model or its provider.
+  Exit 4 with `not an availability error` for any other text (a bare `429` in
+  a line number does not count), and exit 4 for a `local` provider, which
+  queues instead of running out.
+
+The tests are `//tools/agents:model_chain_test`.

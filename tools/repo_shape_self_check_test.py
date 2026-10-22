@@ -69,6 +69,7 @@ def good_tree(root):
     write(root, "docs/design.md", "# Design\n")
     write(root, "docs/plan/process.md", "# Process\n")
     write(root, "CLAUDE.md", "# Claude\n")
+    write(root, "OPENCODE.md", "# OpenCode\n")
     write(root, ".claude/agents/dcfs-x.md", "---\nname: dcfs-x\n---\nA role.\n")
     write(root, "tools/repo_shape_attributions.txt",
           "# known\n.claude/agents/dcfs-known.md 1 | role-only: a fixture\n")
@@ -100,6 +101,13 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("docs/design.md: marks rule bounded-memory", problems[0])
         self.assertIn("which no docs/rules/index-*.md links to", problems[0])
+
+    def test_a_rule_in_opencode_md_in_no_index_is_reported(self):
+        write(self.root, "OPENCODE.md",
+              '# OpenCode\n\n- <a id="rule-never-down"></a>Never down.\n')
+        problems = repo_shape.rule_index(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("OPENCODE.md: marks rule never-down", problems[0])
 
     def test_a_rule_in_two_indexes_is_reported(self):
         write(self.root, "docs/rules/index-code.md",

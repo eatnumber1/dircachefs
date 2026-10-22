@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+# Example model chains (plan step 25.85), with placeholder names. Copy it to
+# ~/.config/dcfs/model_chains.toml and put your own providers and models in.
+# Each role lists models as provider/model#variant, first choice first.
+# `non_deciding` models are extra reviewers whose findings are triaged but
+# who decide nothing; a free or local model shadows a role there until a
+# trial or a shadow comparison finds it fit to decide.
+
+# A provider's kind: "free" has a daily cap, "local" is always available and
+# queues, "paid" (the default) is anything not listed.
+[providers]
+free-host = "free"
+local-server = "local"
+
+[dcfs-mechanical]
+models = [
+  "provider-a/small-model#low",
+  "provider-a/mid-model#low",
+]
+
+[dcfs-implementer]
+models = [
+  "provider-a/mid-model#medium",
+  "provider-b/large-model#medium",
+]
+
+[dcfs-investigator]
+models = [
+  "provider-a/mid-model#high",
+  "provider-a/large-model#high",
+]
+
+[dcfs-protocol]
+models = [
+  "provider-a/large-model#high",
+  "provider-b/large-model#high",
+]
+
+[dcfs-reviewer]
+models = [
+  "provider-a/large-model#high",
+  "provider-b/large-model#high",
+]
+non_deciding = ["free-host/some-model-free"]
+
+[dcfs-style-reviewer]
+models = [
+  "provider-a/small-model#high",
+  "provider-a/mid-model#high",
+]
+non_deciding = ["local-server/local-model#medium"]
+
+[clerk]
+models = [
+  "provider-a/small-model#low",
+  "provider-a/mid-model#low",
+]
+
+[survey]
+models = [
+  "provider-a/small-model#medium",
+  "provider-b/small-model#medium",
+]
