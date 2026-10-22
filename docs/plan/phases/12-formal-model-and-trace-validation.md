@@ -1196,7 +1196,7 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 - **12.27c** items 7 and 8. Prerequisite: 12.26 (SYMMETRY).
 - **12.27d** items 11 and 12. Prerequisite: 25.46b.
 
-## 12.30 A crash releases its locks in any order (queued, M0)
+## 12.30 A crash releases its locks in any order (done 2026-10-22)
 
 russ, 2026-10-21: agreed to 26.46's ideas 1, 2 and 3 (clerk batch 61). This
 step is idea 1. The model treats a crash as one step that
@@ -1221,3 +1221,7 @@ exploring the daemon's exit path systematically in 25.79's deterministic
 simulation (a forced reschedule at every point the kernel may reschedule
 during exit), and the mount naming the lock's holder (its pid, and whether
 it is exiting) when it refuses a cache that is in use.
+
+Done 2026-10-22 (24a60268, 52a3a84b). Two commits kept, known bugs first;
+`test_first_tool` rejects model slices (non-test files), so the evidence
+is the first commit's quoted TLC violations and Argon's merge verdict.

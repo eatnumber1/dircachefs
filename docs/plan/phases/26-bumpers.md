@@ -1559,6 +1559,9 @@ dispatched to dcfs-protocol, in progress on lane-2 `step-26.46` (session
 `ses_e9e2d30c1ffe0OUqxPY2vm1tHG`). The fix makes the helper wait on the cache
 database's own lock.
 
+umount -v sets the helper's stderr threshold to INFO (russ, 2026-10-21),
+added to the fix round.
+
 Owner: dcfs-investigator, escalating to dcfs-protocol if the daemon is at
 fault.
 

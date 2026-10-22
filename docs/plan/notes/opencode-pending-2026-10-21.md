@@ -1,5 +1,8 @@
 # Pending bookkeeping, OpenCode session of 2026-10-21
 
+Landed in the phase files by clerk batch 2026-10-22c, except the items
+listed in that commit's body.
+
 Still in flight only, after clerk batch 61 (2026-10-21). Everything else
 from this session has landed in the plan, the log and the ledger.
 

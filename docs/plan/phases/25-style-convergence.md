@@ -3634,3 +3634,123 @@ that breaks a rule fails, and an ignored file is still skipped.
 `docs/testing.md` and the commit checklist instead, and say so in the report.
 
 Owner: dcfs-implementer. Queued after 25.81 in M0 (`README.md`, item 12a).
+
+## 25.83 test_first judges Starlark tests (S1 done 2026-10-22; S2 and S3 queued)
+
+Source: 12.25's style review round 2, Q1, ruled by the orchestrator as
+option (a) under russ's "brittle tools are not acceptable":
+`test_first_tool` cannot judge a tests-only commit with Starlark tests
+(file rule, package load failure at the first commit, owners limited to
+cc/py/sh tests), so this step fixes the tool first, and 12.25 merges
+after it.
+
+Review rounds 1 and 2 (Haiku) were both fix first; the step failed review
+twice, so it escalated from dcfs-implementer to dcfs-protocol (CLAUDE.md).
+The escalated round (`43a83516`, `d56f2b85`) got the tool to ACCEPT
+itself.
+
+russ, 2026-10-21, re-split the step into slices: S1, Starlark test files
+and owners (the H1 ruling: a Starlark slice is credited only with a
+failing test its own BUILD statements add; the orchestrator's ruling on
+S1's review, 2026-10-22: H1 credits a target, not a case); S2, exit 3
+tied to the package; S3, the unloaded-package review
+rebuilt on buildozer (russ: "I do want the buildozer approach"). Paced on
+Sonnet with Haiku reviews, Opus kept for 26.46 and 12.30 (orchestrator,
+option (b)).
+
+Done 2026-10-22 (04da34e0). S1, Starlark test files, owners, whole-name
+match, merged; the follow-up slice S1b holds S1's two known limits, after
+2026-11-07 (25.89). 12.25 waits for S3.
+
+## 25.84 Downloader config (russ, 2026-10-21; done 2026-10-22)
+
+Source: 25.83's escalated round found libpfm's only BCR mirror
+(`netcologne.dl.sourceforge.net`) does not resolve here, so every `//...`
+query exit-3'd, and asked russ to commit a `--downloader_config` rewrite
+so other machines and CI can fetch it.
+
+russ, 2026-10-21: approved, and asked why the orchestrator asked at all:
+a ratified principle settled it.
+
+Done 2026-10-22 (4d42770d). `tools/bazel_downloader.cfg` rewrites
+libpfm's dead sourceforge mirror to `downloads.sourceforge.net` and
+`.bazelrc` enables it, so other machines and CI can fetch it; the
+registry's integrity check still covers the libpfm archive.
+
+## 25.85 Model chains per role (russ, 2026-10-21; done 2026-10-22)
+
+russ, 2026-10-21: "I'd like in-repo to have the concept of model chains,
+and we'll have an out-of-repo config file that defines my particular
+chain."
+
+Rulings (russ, 2026-10-22): Q1, free and local models lead a chain only
+in roles the trial found them fit for (`rule-chain-free-local-fit` is
+attributed to russ, 2026-10-22; the "pending russ" wording leaves
+OPENCODE.md and its index line); the invalid-key mark of one hour is
+confirmed, "although if there's a way to query the credit reset time, do
+that instead" (the follow-up is 25.90).
+
+Done 2026-10-22 (49b3b039). `tools/agents/model_chain.py` picks per role
+from a chain file with availability state; russ's chain file is at
+`~/.config/dcfs/model_chains.toml`.
+
+## 25.86 No binary blobs (russ, 2026-10-21; done 2026-10-22)
+
+russ, 2026-10-21: "no binary blobs in the repository without my
+permission."
+
+Done 2026-10-22 (33cf9212). `repo_shape`'s `approved_binaries` fails a
+tracked binary not listed in `tools/approved_binaries.txt` (a row needs
+path, approver and reason); the list starts empty. The one tracked
+binary, the Alpine test apk, is replaced, not listed: `signature_test`
+takes the apk that `@alpine_busybox` downloaded, through the new
+`keep_apks` attribute.
+
+## 25.87 foreman runs the Claude Code CLI (done 2026-10-22)
+
+Source: russ's Claude Max subscription cannot be spent through the API
+(handoff, 2026-10-22); foreman drives the `claude` CLI as a backend.
+
+Rulings: Q1 (the orchestrator, 2026-10-22, under "Google style is law"):
+Python is 4-space; the style
+commit `33b30c74` converts `foreman.py` and `foreman_test.py` to
+4-space. Q2 (russ, 2026-10-22): Bash stays allowed in Claude write jobs,
+as in agy ("Yes. Keep it that way.").
+
+The `haiku`-answered-by-`claude-sonnet-5-5` oddity did not reproduce: CLI
+2.1.302, `claude -p --model haiku` stream-json gave init, `message.model`
+and `modelUsage` all `claude-haiku-5-5` (2026-10-22).
+
+Done 2026-10-22 (33b30c74 style, 7858437e). foreman runs the Claude Code
+CLI as a backend, recording the answering model from `modelUsage`.
+
+## 25.88 lanes inside the checkout (russ, 2026-10-21; done 2026-10-22)
+
+russ, 2026-10-21: "I'd like the entire project to be contained within
+~/Sources/dircachefs." This step is the prerequisite for moving the lanes
+into `lanes/`: `.bazelignore` and `.gitignore` for `lanes`, and the
+dashboard's path.
+
+Done 2026-10-22 (52df5841). `lanes/` inside the checkout: path, ignores,
+docs.
+
+## 25.89 test_first's two known limits (25.83 S1b; queued)
+
+25.83 S1's two known limits, queued as its follow-up slice after
+2026-11-07 (pending note, 2026-10-22): an indented non-rule line after a
+rule's closing `)` inside a top-level `for` or `if` block is taken as
+part of that rule, and a hunk that mixes a comment change with a code
+change counts as code.
+
+Owner: not yet assigned.
+
+## 25.90 model_chain from-error reads the reset time (25.85 follow-up; queued)
+
+russ, 2026-10-22: "although if there's a way to query the credit reset
+time, do that instead." After the grant resets: where an error carries a
+reset time (Anthropic's `retry-after` or `anthropic-ratelimit-*-reset`
+headers, if OpenCode passes them into the error text), `from-error` uses
+it instead of the fixed hour. Replace the "russ's own words are not
+recorded" comment in `model_chain.py`.
+
+Owner: not yet assigned.
