@@ -103,8 +103,15 @@ py_binary(
 
 py_test(
     name = "foreman_test",
-    size = "small",
-    timeout = "short",
+    # medium: Bazel's default timeout for the tier is "moderate", 300 s
+    # (https://bazel.build/reference/test-encyclopedia, "Test sizes"), where
+    # small's is "short", 60 s. The suite (87 tests, a few hundred git, ledger
+    # and fake-CLI processes) took 94 to 124 s on 2026-10-22 at load averages
+    # of 28 to 63, and 14 to 17 s earlier that day at lower load. The
+    # timeout is a hang guard, 1.11: production waits on the child's
+    # stdout by design (a held session runs for hours), and the one hang a
+    # test can have is a fake that never closes its output.
+    size = "medium",
     srcs = ["foreman_test.py"],
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,

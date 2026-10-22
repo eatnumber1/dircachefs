@@ -19,6 +19,26 @@ for bounded chunks.
 Foreman holds the session past agy's 30-minute print timeout, which is why
 every agy job goes through it.
 
+**Backends.** Foreman drives agy (Gemini) by default and the Claude Code CLI
+(`claude`) when asked: `--backend claude`, or just a Claude model name
+(`--model haiku`, `sonnet`, `opus`, `claude-...`), with `--effort LEVEL` for
+the effort. Pick claude when the work needs a Claude model's judgement and
+the maintainer has a Claude subscription to spend that API access does not
+reach (the CLI is the only way to spend it); pick agy for labour a Gemini
+model does well, which is the default. The claude backend needs claude CLI
+2.1.259 or later and runs `--single` jobs only (no review rounds),
+read-only in plan mode, write jobs with `acceptEdits` and a fixed tool
+allowlist, never `--dangerously-skip-permissions`. A turn that ends without
+`JOB-COMPLETE` fails the run (foreman closes stdin so the CLI exits), and
+calls the CLI refused are listed in `summary.md` and on stderr: read them,
+a job that "succeeded" may not have done what you asked. Its quota guard
+reads the subscription's all-models weekly meter
+(`tools/agents/claude_usage.py`, which needs a `claude` login, and costs no
+model call) and refuses, exit 2, when the percent left is under
+`--min-weekly-pct`; the same flag and default as for Gemini. Whose quota to
+spend, and how fast, is the maintainer's policy, kept outside the repository
+in the maintainer's local notes (`*.local.md`).
+
 What may be delegated, who may delegate and why are in
 [process](/docs/plan/process.md#rule-delegate-down); routing is
 [rule 9](/docs/plan/process.md#rule-route-before-dispatch). The invocation
@@ -30,15 +50,17 @@ output files are in the foreman section of
 only into the delegation lane its brief names; with none named, do not
 delegate and say so in your report.
 
-1. **Quota first.** `agy -p '/usage'` in the background. Size the job to
-   the pool left; with little left, choose a small job that is safe to
-   abandon. Foreman repeats the check itself and refuses (exit 2, nothing
-   started, no ledger row) when the Gemini weekly pool is under
-   `--min-weekly-pct` or the meter is unreadable. The default is 1, so only
-   an empty pool refuses (a 429 mid-run hangs foreman); pass a threshold
-   sized to the job ("don't start work you can't finish"), for example
-   `--min-weekly-pct 15` for a large survey. A refusal is final: report it
-   and do the work yourself or leave it; never rerun in a loop.
+1. **Quota first.** `agy -p '/usage'` in the background (for claude,
+   `python3 -I tools/agents/claude_usage.py` under `timeout 90`, with `--cwd`
+   a checkout claude trusts). Size the job to the pool left; with little
+   left, choose a small job that is safe to abandon. Foreman repeats the
+   check itself and refuses (exit 2, nothing started, no ledger row) when
+   the Gemini (or Claude) weekly pool is under `--min-weekly-pct` or the
+   meter is unreadable. The default is 1, so only an empty pool refuses (a
+   429 mid-run hangs foreman); pass a threshold sized to the job ("don't
+   start work you can't finish"), for example `--min-weekly-pct 15` for a
+   large survey. A refusal is final: report it and do the work yourself or
+   leave it; never rerun in a loop.
 2. **Lane and branch.** Use the lane your brief names and a new branch
    name, such as `delegate-STEP-WHAT`. A `--read-only` survey needs no
    branch and changes nothing in the lane.
@@ -65,25 +87,27 @@ delegate and say so in your report.
 5. **Read the result.** Under `--out`: `worker.out` (the worker's text); in
    read-only mode also `report.md` (that text minus the `JOB-COMPLETE`
    line); `review*.out`, `summary.md` (with a token table), `tokens.json`
-   (per-session Gemini token counts), `usage.before` and `usage.after`.
-   Foreman adds the run's dispatch-ledger row itself. Verify its claims
-   before you use them: grep or read what it cites.
+   (per-session token counts; for claude also cache creation, the model that
+   answered, and the CLI's cost estimate; a count the CLI never reported is
+   `null`, not 0), `usage.before` and `usage.after`. Foreman adds the run's
+   dispatch-ledger row itself. Verify its claims before you use them: grep
+   or read what it cites.
 6. **Check the lane** with `git status`: a non-JSON `AGY_ERROR` or 429
    makes foreman hang and can leave the lane mid-rebase (README, known
    issue); abort any rebase.
 7. **Bounded chunks use `--single`**: no review round. A write chunk still
    gets a throwaway branch; ignore it.
-8. **The ledger row is foreman's.** It adds one row for the run (step as
-   you passed it, `agent=agy`, tokens, per-session breakdown in `notes`).
-   `STEP` is the plan step the chunk serves and names the output directory;
-   `PARENT_STEP` is your own step, normally equal to `STEP` for a subagent
-   delegating from its own step.
-   Pass `--parent PARENT_STEP` (your own plan step) on every delegation:
-   foreman writes it into `notes` as the token `parent=PARENT_STEP`, a
-   stable contract that `dashboard_lanes.py ledger by-parent [STEP]` reads
-   to total a step's own tokens against its delegated ones. Add a second row
-   by hand only to record something foreman cannot know, such as the quota
-   delta (`ledger add` from the main checkout, `notes=QUOTA_DELTA`).
+8. **The ledger row is foreman's.** It adds one row for the run (step as you
+   passed it, `agent=agy` (`claude-cli` for claude), tokens, per-session
+   breakdown in `notes`). `STEP` is the plan step the chunk serves and names the
+   output directory; `PARENT_STEP` is your own step, normally equal to `STEP`
+   for a subagent delegating from its own step. Pass `--parent PARENT_STEP`
+   (your own plan step) on every delegation: foreman writes it into `notes` as
+   the token `parent=PARENT_STEP`, a stable contract that
+   `dashboard_lanes.py ledger by-parent [STEP]` reads to total a step's own
+   tokens against its delegated ones. Add a second row by hand only to record
+   something foreman cannot know, such as the quota delta (`ledger add` from
+   the main checkout, `notes=QUOTA_DELTA`).
 9. **Report it.** Your step report gets a line
-   `Delegated: WHAT, to Gemini, job output DIR, verified by HOW` (or
+   `Delegated: WHAT, to Gemini (or Claude), job output DIR, verified by HOW` (or
    `Delegated: none`).

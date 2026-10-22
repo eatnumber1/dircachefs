@@ -311,7 +311,8 @@ It runs directly with `python3 -I`, no Bazel needed; the tests are
 
 ## foreman
 
-Drives a queued development step end to end on Gemini in a lane, running worker
+Drives a queued development step end to end on Gemini (or, for single runs,
+Claude) in a lane, running worker
 and review/fix rounds, and leaving a merge-ready branch plus `summary.md`
 (orchestrator mode, the default). `--single` runs one worker session only, for a
 bounded chunk; `--read-only` with it runs a survey in plan mode and saves a
@@ -341,7 +342,11 @@ python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
     [--model M] [--out DIR] [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP DIR PROMPT_FILE --single --read-only \
     [--model M] [--out DIR] [--parent S] [--min-weekly-pct N]
+python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
+    --model sonnet [--effort E] [--parent S] [--min-weekly-pct N]
 ```
+
+The last form runs on the Claude Code CLI ("Claude backend", below).
 
 - `STEP` (required): name of the step (e.g. `25.33`).
 - `LANE` (required): lane repository directory (with `--read-only`, `DIR`: only
@@ -368,7 +373,8 @@ python3 -I tools/agents/foreman.py STEP DIR PROMPT_FILE --single --read-only \
   before the sessions). The token is a stable contract: read it with the
   regex `(?:^|; )parent=([^;]+)`, never by position, as
   `dashboard_lanes.ledger_parent` does.
-- `--min-weekly-pct N` (default 1; 0 turns the check off): before touching
+- `--min-weekly-pct N` (default 1; 0 turns the check off; the claude
+  backend reads the Claude meter instead, below): before touching
   the lane, foreman reads `agy -p /usage` and, when the Gemini weekly pool has
   less than N percent left, or the meter cannot be read (the weekly cell must
   be a whole-number percent), prints why on stderr and exits 2. Nothing else
@@ -377,6 +383,87 @@ python3 -I tools/agents/foreman.py STEP DIR PROMPT_FILE --single --read-only \
 - `--out DIR`: output directory where `.jsonl`, `.out`, usage readings,
   `summary.md`, `tokens.json` and (read-only mode) `report.md` are saved
   (default: scratchpad foreman directory or `/tmp/foreman/<step>`).
+
+### Claude backend
+
+`--backend claude` (or `--model` naming a Claude model: `haiku`, `sonnet`,
+`opus`, `fable`, `opusplan`, or `claude-...`; `--backend auto`, the default,
+decides by the name) runs the job on the Claude Code CLI instead of agy.
+Why: a Claude subscription cannot be spent through the API; the `claude`
+CLI is how it is spent.
+
+- Needs claude CLI 2.1.259 or later (`--permission-prompts`).
+- Single and read-only runs only (`--backend claude` without `--single` is
+  refused): there are no review or fix rounds.
+- Flags: `--effort LEVEL` (low, medium, high, xhigh, max; claude only),
+  `--claude-bin PATH`, `--claude-usage-cmd CMD`.
+- The session is `claude -p` with `--input-format stream-json`,
+  `--output-format stream-json`, `--verbose`, `--model M` and `--effort E`
+  (if given), in the lane, with the prompt as one `{"type":"user",...}`
+  input line plus the `JOB-COMPLETE` instruction, stdin held open as for agy.
+  Events: `system/init` (the requested model), `assistant` (text and
+  `tool_use` blocks; those with a `parent_tool_use_id` belong to a subagent
+  and are not the worker's text), `user` (`tool_result`), `system` with
+  subtype `permission_denied`, `rate_limit_event`, and `result`. The CLI
+  emits a `result` after every turn. Foreman closes stdin when the worker
+  text has the `JOB-COMPLETE` line; it also closes it on a `result` that
+  ends a turn without `JOB-COMPLETE` (so the CLI finishes its background
+  work and exits, instead of waiting for input that never comes: "Background
+  tasks at exit" in the headless docs) and on a `result` with `is_error`.
+  Either fails the run: `claude exited before JOB-COMPLETE (code N)`, or
+  `claude result SUBTYPE: TEXT`. A CLI that exits without reading the prompt
+  (a flag it rejects) fails the same way, with what it printed on stderr.
+- Permissions (the permission modes docs,
+  https://code.claude.com/docs/en/permission-modes): `--read-only` is
+  `--permission-mode plan`, which edits nothing. A write job is
+  `--permission-mode acceptEdits`, which auto-approves file edits inside the
+  working directory (the lane) only, with the tools in `CLAUDE_WRITE_TOOLS`
+  (Bash, Read, Edit, Write, Glob, Grep, NotebookEdit) as `--allowedTools`.
+  `--permission-prompts none` makes anything else refused rather than
+  waiting for an answer nobody gives. Bash is allowed outright, so it is not
+  confined to the lane (neither is agy under
+  `--dangerously-skip-permissions`, which the claude backend never uses).
+  Calls the CLI refused are listed once each, from the `result` events'
+  `permission_denials` (`tool_name`, `tool_use_id`, `tool_input`; the SDK
+  reference calls it the authoritative record), in `summary.md` under
+  "permission denials", in the session's `tokens.json` record, and on stderr
+  at the end. A `permission_denied` system event (best-effort, with
+  `tool_name` and `message` but no `tool_input`) only prints a live stderr
+  line. The run still ends as its text says, so read the list.
+- Quota: before starting, foreman runs `claude_usage.py` and reads the
+  "Current week (all models)" percent used. The meter runs in
+  `$DCFS_MAIN_REPO` (default `~/Sources/dircachefs`), which claude must
+  trust; accept its trust dialog once in an interactive `claude` there. (A
+  lane is a full clone and so its own repository root, which claude does not
+  trust: the pty meter would stop at the trust dialog.) It refuses (exit 2,
+  nothing changed) when 100 minus the percent used is under
+  `--min-weekly-pct` (default 1) or the panel cannot be read; the message
+  names `$DCFS_MAIN_REPO`. 0 skips the meter. The panel is saved to
+  `usage.before` and `usage.after`. The meter is the account's figure as the
+  local `claude` reports it; the `claude_usage.py` caveats apply.
+- Usage, from the Agent SDK's cost tracking page
+  (https://code.claude.com/docs/en/agent-sdk/cost-tracking): in streaming
+  input mode each turn's `result` has its own `usage` (that turn's main loop
+  only), while `total_cost_usd` and `modelUsage` are running totals. So
+  `tokens.json` sums `usage` over every `result`: `input_tokens`,
+  `output_tokens`, `thinking_tokens` (`output_tokens_details`),
+  `cache_read_tokens`, `total_tokens` = input + output, and takes
+  `cost_usd` (`total_cost_usd`, a client-side list-price estimate, not what
+  the subscription is charged), the model and `duration_s` (`duration_ms`:
+  the SDK reference, https://code.claude.com/docs/en/agent-sdk/typescript,
+  gives it no per-turn scope, so it is not summed) from the last one. The model
+  recorded is the keys of the last `modelUsage` joined with `+` (what
+  answered, which can differ from the alias in `--model`); the session also
+  has `requested_model`, `cache_creation_tokens` and `permission_denials`.
+  If the CLI died before any `result`, only input and cache tokens are known
+  (from distinct assistant message ids; a message's `output_tokens` is a
+  placeholder): output, thinking, total and cost are `null` in `tokens.json`,
+  `unknown` in the tables and notes, and empty in the ledger columns, never
+  0. The ledger row has `agent=claude-cli`, the answering model, `effort`,
+  `tokens` including cache reads and cache creation, a
+  `cache_creation_tokens` column, and in `notes`, after the sessions,
+  `cost_usd=` and `requested=` (the `--model` value). `summary.md` adds a
+  cost line.
 
 ### Execution and protocol
 
