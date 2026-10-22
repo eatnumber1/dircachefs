@@ -134,6 +134,19 @@ from this session has landed in the plan, the log and the ledger.
     afterwards. Log: `/tmp/opencode/cron-wake.log`.
   - Lane migration: move each lane the moment its step merges (russ
     repeated it, 2026-10-22).
+  - Google (Argon) is metered from russ's pocket: only as-needed reviews
+    of in-flight work, and none at all after the running 26.46 review
+    until russ has checked the bill (russ, 2026-10-22).
+  - Model trial, decomposed prompts: the runs from
+    `/tmp/opencode/dec-empty` had tools, and several models used them
+    (shell calls in the `.err` files: beam 48, minimax 53, mimo 31, big
+    pickle 29, deepseek 15, nemotron lightning 10, yubaba 4 on t1a-d), some
+    searching `/tmp/opencode`, where other models' worktrees live. Scoring
+    must check each answer's `.err` for tool calls and discount answers
+    that read other models' work. From 2026-10-22 01:40 the directory has
+    `opencode.json` with `"permission": {"*": "deny"}` (checked: a tool
+    call becomes text, nothing runs); Yubaba's remaining 36 prompts rerun
+    under it.
   - Anthropic credit stopped at $188.29 (2026-10-22, about 01:30 PDT);
     no Anthropic API dispatches until 2026-11-07. 26.46 fix round 2 done
     (lane-2 `c5b72e78` tests, `8c0ea535` fix; owner check: `<dev>.owner`
