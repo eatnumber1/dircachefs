@@ -94,14 +94,18 @@ from this session has landed in the plan, the log and the ledger.
   resumed session, with the new path. 25.88 merged (`52df5841`).
   [ ] lane-1 (free; holds the trial worktrees: move after Yubaba's T4
   runs)  [ ] lane-2 (26.46)  [x] lane-3
-  [x] lane-4  [x] lane-5  [ ] lane-6 (12.30)
+  [x] lane-4  [x] lane-5  [x] lane-6 (t1-12.24 worktree repaired)
   [x] lane-7  [x] lane-8
   `scratch-4-26-27`: deleted by russ (2026-10-22). Afterwards:
   `rmdir ~/Sources/dircachefs-lanes`. `~/Sources/dircachefs-wt` is already
   gone. The two `/tmp/claude-1000/.../scratchpad/` worktrees: removed and
   pruned with russ's OK (2026-10-22); both were clean.
 - 25.86 merged (`33cf9212`), 25.85 merged (`49b3b039`), 25.87 merged
-  (`33b30c74` style, `7858437e`), 25.83 S1 merged (`04da34e0`; follow-up
+  (`33b30c74` style, `7858437e`), 12.30 merged (`24a60268`,
+  `52a3a84b`: two commits kept, known bugs first; test_first_tool
+  rejects model slices (non-test files), so the
+  evidence is the first commit's quoted TLC violations and Argon's
+  merge verdict), 25.83 S1 merged (`04da34e0`; follow-up
   slice S1b for its two known limits, after 2026-11-10); russ's chain file
   is at `~/.config/dcfs/model_chains.toml`.
 - russ, 2026-10-22, answers:
