@@ -1,8 +1,10 @@
 # Orchestrator notes
 
-What the orchestrator — the session that dispatches and merges — reads at
-the start of every session (CLAUDE.md, "Orchestration"; OPENCODE.md). No
-subagent loads it.
+What the orchestrator (the session the maintainer talks to, which
+dispatches and merges steps) reads at the start of every session,
+together with every `*.local.md` file at the repository root: those are
+the maintainer's own, gitignored notes (accounts, budget, preferred
+models). Workers and subagents read neither.
 
 ## Orchestration
 

@@ -7,8 +7,10 @@ contributor).
 
 ## Orchestration
 
-The orchestrator reads `docs/plan/orchestrator.md` at the start of every
-session.
+The orchestrator (the session the maintainer talks to, which dispatches
+and merges steps) reads `docs/plan/orchestrator.md` and the root
+`*.local.md` files at the start of every session. Workers and subagents
+read neither.
 
 ## Working on russ's machine
 

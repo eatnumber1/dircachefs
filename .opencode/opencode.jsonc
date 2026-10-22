@@ -4,13 +4,12 @@
   // every harness; CLAUDE.md's Orchestration section and OPENCODE.md point
   // the orchestrator at docs/plan/orchestrator.md, which no subagent loads.
   // Files named *.local.md at the root are each contributor's own,
-  // gitignored instructions (accounts, preferred models, personal notes; a
-  // symlink works). A glob that matches nothing loads nothing ("Missing
-  // files are skipped", https://opencode.ai/v2/docs/instructions/), so a
-  // fresh checkout loads cleanly.
+  // gitignored notes for the orchestrator (accounts, budget, preferred
+  // models; a symlink works). They are not listed here, so no subagent
+  // loads them; the orchestrator reads them at the start of every session
+  // (docs/plan/orchestrator.md).
   "instructions": [
     "CLAUDE.md",
     "OPENCODE.md",
-    "*.local.md",
   ],
 }
