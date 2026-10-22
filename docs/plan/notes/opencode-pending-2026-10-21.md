@@ -91,10 +91,11 @@ from this session has landed in the plan, the log and the ledger.
   `lanes/lane-N`, then `git -C lanes/lane-N worktree repair <path>` for any
   worktree it holds (lane-1 and lane-6 hold trial worktrees under
   `/tmp/opencode/model-trial/`). Brief every later dispatch, and every
-  resumed session, with the new path. Moved: none yet.
-  [ ] lane-1 (25.87)  [ ] lane-2 (26.46)  [ ] lane-3 (25.88)
+  resumed session, with the new path. 25.88 merged (`52df5841`).
+  [ ] lane-1 (25.87)  [ ] lane-2 (26.46)  [x] lane-3
   [ ] lane-4 (25.83 S1)  [ ] lane-5 (25.86)  [ ] lane-6 (12.30)
-  [ ] lane-7 (25.84)  [ ] lane-8 (25.85)
+  [x] lane-7  [ ] lane-8 (25.85)
+  `~/Sources/dircachefs-lanes/scratch-4-26-27`: unknown origin; ask russ.
   Afterwards: `rmdir ~/Sources/dircachefs-lanes`. `~/Sources/dircachefs-wt`
   is already gone. Two worktrees of the main repo under
   `/tmp/claude-1000/.../scratchpad/` (agy-c645222, agy-main) may belong
