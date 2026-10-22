@@ -80,6 +80,25 @@ from this session has landed in the plan, the log and the ledger.
     awaits russ's approval.
   - umount -v sets the helper's stderr threshold to INFO (russ), added to
     the 26.46 fix round.
+- IN PROGRESS: lanes move into `~/Sources/dircachefs/lanes/` (russ,
+  2026-10-21: "I'd like the entire project to be contained within
+  ~/Sources/dircachefs"; "don't wait for a quiet moment, you'll forget ...
+  do it to each lane as the lane frees up"). Prerequisite: 25.88
+  (`.bazelignore` and `.gitignore` for `lanes`, dashboard path) merged on
+  main first. Per lane, once no agent or reviewer is using it:
+  `bazel clean --expunge` in the lane (stops the server, frees its output
+  base; the shared disk cache keeps the artifacts), `mv` it to
+  `lanes/lane-N`, then `git -C lanes/lane-N worktree repair <path>` for any
+  worktree it holds (lane-1 and lane-6 hold trial worktrees under
+  `/tmp/opencode/model-trial/`). Brief every later dispatch, and every
+  resumed session, with the new path. Moved: none yet.
+  [ ] lane-1 (25.87)  [ ] lane-2 (26.46)  [ ] lane-3 (25.88)
+  [ ] lane-4 (25.83 S1)  [ ] lane-5 (25.86)  [ ] lane-6 (12.30)
+  [ ] lane-7 (25.84)  [ ] lane-8 (25.85)
+  Afterwards: `rmdir ~/Sources/dircachefs-lanes`. `~/Sources/dircachefs-wt`
+  is already gone. Two worktrees of the main repo under
+  `/tmp/claude-1000/.../scratchpad/` (agy-c645222, agy-main) may belong
+  to a live Claude Code session; ask russ before pruning.
 - 25.27 (duplicate-code gates), russ, 2026-10-21: "let's also include
   embedding models as a consideration. A small, CPU-only model could be
   run under Blaze in CI." And: "In general, I want mechanical gates that
