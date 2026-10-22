@@ -1215,3 +1215,9 @@ land before or with the 26.46 fix.
 
 Owner: dcfs-protocol. Queued in M0 (`README.md`, item 2g1), before or with
 the 26.46 fix.
+
+Two further ideas from the same discussion, not adopted as steps yet:
+exploring the daemon's exit path systematically in 25.79's deterministic
+simulation (a forced reschedule at every point the kernel may reschedule
+during exit), and the mount naming the lock's holder (its pid, and whether
+it is exiting) when it refuses a cache that is in use.
