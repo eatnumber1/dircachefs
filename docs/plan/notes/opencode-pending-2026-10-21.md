@@ -119,8 +119,12 @@ from this session has landed in the plan, the log and the ledger.
     2026-10-24T03:07Z (Fri 20:07 PDT, not Thursday as 25.71 says). Run it
     after that reset: `--single --read-only`, `--min-weekly-pct 15`,
     `gemini-3.8-flash-high`, prompt per the skill's single-mode template.
-    OpenCode has no wakeups: the orchestrator starts it when prompted
-    after the reset.
+    russ allowed additions to his crontab (2026-10-22; never remove his
+    lines): two one-shot wakeups into session
+    `ses_e9e6b77edffdXWKfd0OL9FCOjg` via `opencode run --session`, at
+    17:05 PDT 2026-10-22 (free cap reset: DeepSeek shadows) and 20:15 PDT
+    2026-10-23 (25.71). Each message says to delete its own line
+    afterwards. Log: `/tmp/opencode/cron-wake.log`.
   - Lane migration: move each lane the moment its step merges (russ
     repeated it, 2026-10-22).
   - Spend: at $160 of $200 (2026-10-22), slow down on new work; land a
