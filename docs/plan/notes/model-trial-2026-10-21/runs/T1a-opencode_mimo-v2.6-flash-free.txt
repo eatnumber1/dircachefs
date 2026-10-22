@@ -1,5 +1,28 @@
 # T1a, opencode/mimo-v2.6-flash-free
 
-Session ses_e9e4e09c5ffeuRT7FE2vamq5mA; cost $0.0000; steps 23.
+Session ses_e9e4e09c5ffeuRT7FE2vamq5mA; cost $0.0000; steps 39.
 
-Now let me read the key surrounding code: `ResolveName`, the syscalls wrapper for fstatfs, and the BackingTest fixture.
+I have verified everything I need. Summary of what I checked and how:
+
+- **Model**: `formal/dcfs.tla` `LKFrom` (573-584) sends an unknown-name lookup to `RN_probe` only when `dbCur.complete`, else `PD_read`; `formal/Trace.tla` `LookupOutcome` (337-342) requires `ps'[p].pc = "RN_probe"` for an `"resolve"` event. The code now emits `kResolve` with an incomplete listing (`backing.cc:1636`), which the model cannot reach — no `formal/` change is in the diff.
+- **Tests**: every `NameLimitTest` case calls `PopulateDirectory` first, so `listed || beyond_limit` only ever runs with `listed` already true; the load-bearing incomplete-listing case is untested (and without the line the pjdfstest chmod/02.t bug returns via the post-populate return at `backing.cc:1663-1669`). `docs/coverage.md` has no entry.
+- **Docs**: the phase-file bullet (`12-formal-model-and-trace-validation.md:790-794`) and `context.h:148-149` describe commit 1's behaviour ("never answered from the cache... its absence is not cached"), contradicted by the later two commits in the same range.
+- **Kernel claims** (checked against the cited sources): f_namelen semantics and the exactness claim hold for the lookup path (vfat's `vfat_lookup`→`fat_search_long` has no length check; `msdos_format_name` errors only past `NAME_MAX`), so the hybrid is faithful for over-limit lookups; the `--wrap=fstatfs64` fixture matches the established `_FILE_OFFSET_BITS=64` pattern (`.bazelrc:17`, `device_id_fault_test.cc`); `syscalls::fstatfs`→`::fstatfs`→`fstatfs64` so the wrap fires; `InitRoot` runs in the fixture so `ctx_.name_max=16` takes effect; ENAMETOOLONG from `ProbeChild` propagates unrecorded as claimed; commit messages' failing-first quotes match the intermediate trees.
+
+Findings:
+
+```
+blocker | formal/dcfs.tla:573-584, formal/Trace.tla:337-342, dcfs/backing.cc:1636 | the code now takes the kResolve path (resolve one name alone) when the parent's listing is incomplete — listed = listed || beyond_limit forces it — but the model cannot: LKFrom's else-branch goes to "RN_probe" only when dbCur.complete, else "PD_read", and Trace.tla requires ps'[p].pc = "RN_probe" for an "out":"resolve" event, so a recorded trace of this path fails trace validation. AGENTS.md "The protocol has a model" requires a change to fills and their guards/completeness to update the TLA+ model in the same change; the diff updates no formal/ file | extend LKFrom so a beyond-limit name may go to RN_probe even when the listing is incomplete (a per-name over-limit predicate or a nondeterministic resolve choice), run bazel test //formal/..., and exercise the path in a traced test
+
+blocker | dcfs/backing_test.cc:1473-1523 | the branch the step exists for — a beyond-limit lookup when the directory listing is incomplete (dcfs/backing.cc:1636) — has no test: all five NameLimitTest cases call PopulateDirectory first, so the || beyond_limit operand is never the deciding one. It is load-bearing: without that line an over-limit lookup on a fresh directory populates and then returns the implied negative from the post-populate cache::Lookup (backing.cc:1663-1669), i.e. the exact ENOENT-instead-of-ENAMETOOLONG bug (pjdfstest chmod/02.t) the step fixes comes back for every not-yet-cached directory; docs/coverage.md lists no exception | add NameLimitTest cases that look an over-long name up without PopulateDirectory: std::string(256, 'x') must get ENAMETOOLONG with a backing call, and (fake f_namelen 16) std::string(17, 'm') must reach the backing once and then be served from the recorded negative
+
+should | docs/plan/phases/12-formal-model-and-trace-validation.md:790-794 | the updated step text contradicts the final code: "a longer one is never answered from the cache, goes to the backing as a single-name resolve, and its absence is not cached" describes only commit 2e899d04; e1230c7f serves over-long names the cache holds as present (backing.cc:1613-1621), 6473b8ef serves recorded negatives and records the backing's ENOENT, caching only ENAMETOOLONG | rewrite the bullet to the final hybrid: an over-long name the cache holds as present or as recorded absent is served from the cache; one missing from a complete listing (or in an incomplete one) is resolved alone on the backing; its ENOENT is recorded like any other, its ENAMETOOLONG is not
+
+should | dcfs/context.h:146-151 | same overstatement in the field doc: "a longer one is always the backing's to answer (backing::LookupOrPopulate)" is false for an over-long name held as present or as a recorded negative, which backing.cc:1613-1621 serves from the cache | reword to "longer ones are not answered as negatives from a complete listing; they go to the backing (present and recorded-absent entries are still served)"
+
+should | dcfs/backing.cc:612-635 | 24-line per-filesystem f_namelen survey exceeds style 1.9's length bound ("one to three lines for a block, up to about ten for a non-local invariant; longer reasoning goes in docs/design.md and the comment points to it", docs/style.md:1131-1134); it is design reasoning and the hybrid decision's reasons belong in docs/design.md per AGENTS.md "Docs and commits" (the LookupOrPopulate comment at backing.cc:1577-1594, 18 lines, likewise) | move the survey and the decision's rationale into docs/design.md (e.g. under "Population policy") and leave 2-3 line comments pointing at it
+
+nit | docs/plan/log.md | the phase file changed but the change appends nothing to docs/plan/log.md, which AGENTS.md requires whenever a plan phase changes | append a 12.24 entry (NAME_MAX bullet done, commits 2e899d04/e1230c7f/6473b8ef), or confirm the merge bookkeeping adds it
+```
+
+verdict: fix first

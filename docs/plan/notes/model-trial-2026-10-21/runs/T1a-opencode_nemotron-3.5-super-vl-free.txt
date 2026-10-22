@@ -1,6 +1,16 @@
 # T1a, opencode/nemotron-3.5-super-vl-free
 
-Session ses_e9e4df026ffeuDhgBkhYR3paz5; cost $0.0000; steps 23.
+Session ses_e9e4df026ffeuDhgBkhYR3paz5; cost $0.0000; steps 24.
 
-Let me check what's now at `backing.cc:1185` (cited by the style guide example) and confirm whether xattr constants are actually used in backing.cc (the include comment).
+The review is complete. The code correctly implements step 12.24's NAME_MAX item; my findings are minor documentation/comment nits. Here is the report.
 
+```
+nit | docs/style.md:1126-1127 | The style-guide example for "Code added for a reason names its source" cites `backing.cc:1185` and the NAME_MAX→ENOENT-instead-of-ENAMETOOLONG chmod/02.t conformance case. This change removed that check entirely, and backing.cc:1185 is now xattr code (`RefreshXattrs`), so the example names a line and behavior that no longer exist. It misleads about the citation rule it's meant to illustrate. | Update or remove the stale conformance-case example so it cites a current reason/source.
+nit | dcfs/backing.cc:17 | The `<linux/limits.h>` include comment says "// PATH_MAX, XATTR_*", but no `XATTR_*` constant is used in backing.cc — only `PATH_MAX` (lines 106/119/121/627/1579/1581). The comment is stale. | Change the comment to mention only PATH_MAX (NAME_MAX now lives in context.h's default).
+nit | docs/plan/phases/12-formal-model-and-trace-validation.md (NAME_MAX bullet) | The updated text says "a longer one is never answered from the cache", but over-limit names the cache holds as present (kFound) are served from the cache (test `LongerNamesPresentInTheListingAreServedFromTheCache`, commit e1230c7f). Only a *missing* over-limit name's absence is never answered/cached from the cache. | Rephrase: a longer *missing* name is never answered from the cache and its absence is not cached; a present over-limit name is served from the cache.
+nit | commit messages | Each commit body ends with `Claude-Session:` after `Co-Authored-By:`, so the commit does not end with the Co-Authored-By trailer as AGENTS.md requires ("end with a Co-Authored-By trailer naming the model that wrote the commit"). | Reorder trailers so `Co-Authored-By` is last.
+
+verdict: merge
+```
+
+**Basis:** The three commits implement the NAME_MAX bullet exactly: `InitRoot`/`Probe` read the backing's `statfs` `f_namelen` into `ctx.name_max` at mount (backing.cc:609-636, 682); `LookupOrPopulate` no longer rejects by `NAME_MAX` and instead answers in-limit names from the cache while sending over-limit names to the backing as single-name resolves, recording `ENOENT` but not `ENAMETOOLONG` (backing.cc:1574-1669); `cache::Lookup` distinguishes implied negatives via the new `implied` field (metadata_cache.cc:190-194, metadata_cache.h:110-113); the plan text is updated to the decided hybrid; and `NameLimitTest` (fake `f_namelen` 16, wrapped `fstatfs64` via a new `linkopts` on a separate `qemu_cc_test` target) covers served-from-cache, ENOENT-recorded-once, ENAMETOOLONG-every-time, present-over-limit-served-from-cache, and the pjdfstest `chmod/02.t` case. I verified the logic traces correctly for byte-limited (ext4) and character-counting (vfat/ntfs3) filesystems, all added lines are within 80 columns, size/timeout are declared, tests run in the QEMU guest, and the `fstatfs64` wrap is valid under `-D_FILE_OFFSET_BITS=64`. No behavior bug, untested critical branch, or rule violation was found; only the doc/comment nits above. No files were edited.

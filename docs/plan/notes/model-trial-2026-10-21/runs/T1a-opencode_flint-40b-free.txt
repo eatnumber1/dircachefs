@@ -1,5 +1,18 @@
 # T1a, opencode/flint-40b-free
 
-Session ses_e9e4c08fbffee39FKwDZyjg2yw; cost $0.0000; steps 17.
+Session ses_e9e4c08fbffee39FKwDZyjg2yw; cost $0.0000; steps 49.
 
+## Review of `96f9e63f79eee60034e75994fb345b8678a9aef3..6473b8efb93550aa0b324dd7eff665b1cb176e8c`
 
+Change set reviewed: commits `2e899d04`, `e1230c7f`, `6473b8ef` (the NAME_MAX step-12.24 follow-up), in `/tmp/opencode/model-trial/t1-12.24`.
+
+Findings, most severe first:
+
+- blocker | dcfs/backing.cc:1634-1646 | The new over-long-name branch is untested: `listed = listed || beyond_limit` (resolve-alone for a name past `ctx.name_max`) is only ever exercised with a complete listing in `NameLimitTest`; no test combines an over-long name with an incomplete directory, which is the path the new guard was added for. | Add a `NameLimitTest` case that resolves an over-long name before populating the directory.
+- should | formal/dcfs.tla:573-586 (LookupStep at 1666) and formal/README.md, Trace validation | The change rewrote the lookup decision (over-long names now resolve on the backing instead of being answered from a complete listing) without updating the TLA+ model, the lookup Trace action or the event table; a changed protocol step must get the model update in the same change, and from phase 12.2 trace validation fails when the code does something the model does not allow. | Update the lookup step for the over-long-name condition, the Trace action and the event table, then run `bazel test //formal/...`.
+- should | docs/plan/phases/12-formal-model-and-trace-validation.md:791-794 | The step text updated by this change is stale: it says a longer name "is never answered from the cache, goes to the backing as a single-name resolve, and its absence is not cached", contradicting the implemented and tested behaviour (cache-served present/recorded-negative names; the backing's ENOENT recorded for character-counting filesystems). | Correct the text.
+- should | docs/design.md:1033-1035, 1071-1075 | Design doc not updated for the new over-long-name behaviour: the population policy ("every lookup and listing in the directory is answered from the cache, including lookups of names that do not exist") and the warm-cache list ("and, by design, nothing else" touches the backing) now carry an exception. | Update design.md.
+- nit | dcfs/protocol_events.h:468-471 | `LookupDecided`'s `listed` parameter is now also true for over-long names, but the comment defines it as whether the listing was complete, for an unknown name. | Reword.
+- nit | commit 6473b8ef | The failing-first quote is garbled ("...Which is: 20 vs before" instead of a concrete expected/actual pair). | Fix the quote.
+
+verdict: fix first

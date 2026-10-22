@@ -2,5 +2,14 @@
 
 Session ses_e9e4de9adffeObwRiKI4lrLR66; cost $0.0000; steps 17.
 
-I now have a complete picture. Let me verify the coverage/tier conventions for the test (size/timeout declared) and confirm there's no process-local `read`/`write` anywhere I might have missed.
+I have everything I need. Confirmed: `read`/`write` exist **only** as backing-door wrappers in `syscalls_backing.{h,cc}` (each calls `RETURN_IF_ERROR(BackingDoor())`), with no process-local equivalents in `syscalls.h` — yet they're used on a pipe fd (`process_runner.cc:61`) and stdio (`test_first_main.cc:33`). And no test covers the `argv.empty()` → "no program" path.
 
+Here is my review.
+
+```
+should | tools/process_runner.cc:61 and tools/test_first_main.cc:33 | syscalls::read/syscalls::write are backing-door wrappers (dcfs/syscalls_backing.h, each calls RETURN_IF_ERROR(BackingDoor())) used on a pipe fd and on stdio; docs/style.md 1.8 restricts //dcfs:syscalls_backing to backing.cc, its lower layers, startup and tests, so //tools must not reach into backing wrappers for non-backing fds, and a poisoned door silently vacuates the tool's output. | Add process-local read/write wrappers to dcfs/syscalls.h (no door) and use them; drop the //dcfs:syscalls_backing dependency from //tools:process_runner and //tools:test_first_tool.
+should | tools/process_runner.cc:57-66 | ReadAll ignores a non-ok syscalls::read status: a pipe read error breaks the loop and returns partial output as though the child completed successfully, so a failing read is reported as success (and with the backing read above, a door/read failure silently vacuates the slice). | Make ReadAll return absl::StatusOr<std::string>, propagate read errors, and have Run fail on a read error.
+should | commit d6f899e2a27264c796fce9931279019732cb7228 | The slice is one squashed commit containing both implementation and tests (its own message: "Squashed with its tests-only commit 1948dd9b"); step 25.52 item 1 requires the slice's first commit to change only tests so the tool can show them fail at first and pass at last — the squash destroys that failing-first evidence. | Present the slice as a tests-only first commit followed by the implementation commit(s); do not squash them together.
+should | tools/process_runner.cc:72 | The argv.empty() -> InvalidArgument("no program") path is unreached by any test (every test passes non-empty argv), so a new error path is uncovered and the coverage baseline for the new code is not met. | Add a test that ProcessRunner::Run({}) returns InvalidArgumentError.
+verdict: fix first
+```

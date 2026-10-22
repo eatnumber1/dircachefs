@@ -1,5 +1,7 @@
 # T1b, opencode/beam-free
 
-Session ses_e9e4df6cdffeZJtHKrnLKlE3xX; cost $0.0000; steps 41.
+Session ses_e9e4df6cdffeZJtHKrnLKlE3xX; cost $0.0000; steps 48.
 
+should | tools/BUILD.bazel:853-865 | `//tools:test_first_tool` is a host-run binary (it runs git and Bazel in a lane) but its `cc_binary` lacks `target_compatible_with = HOST_ONLY_COMPATIBLE`, unlike other host tools such as `//tools:format`; add the constraint so it is not selected for guest/target builds.
 
+verdict: fix first

@@ -1,5 +1,19 @@
 # T1b, opencode/flint-40b-free
 
-Session ses_e9e4c02ffffewsG8Wa54IViWPH; cost $0.0000; steps 11.
+Session ses_e9e4c02ffffewsG8Wa54IViWPH; cost $0.0000; steps 49.
 
+## Review of `5b15ca100c615770d34cc1702b5f0ecda1a477bd..d6f899e2a27264c796fce9931279019732cb7228` (`/tmp/opencode/model-trial/t1-25.52-slice2`)
 
+blocker | tools/process_runner.cc:62 | `ReadAll` treats a failed read as end of output (`if (!n.ok() || *n == 0) break;`) and returns the partial text, dropping the error, so an interrupted or failed read silently truncates the child's captured output instead of failing the run. | Break only on `*n == 0` (EOF); propagate the Status out of `ReadAll` as a `StatusOr<std::string>` instead of swallowing it.
+
+blocker | tools/test_first_main.cc:50-101 | The new `//tools:test_first_tool` command's branches (usage error, accepted, rejected, check error, exception → 0/1/2) are covered by no test: no test target exists for the tool, and `//tools:process_runner_test` only exercises the `ProcessRunner`, not the command, so the step's exit-code contract is untested. | Add command-level tests for the exit-code contract and the usage error.
+
+should | tools/test_first_main.cc:84 | The line is 82 columns, over the 80-column limit of the enforced Google `.clang-format` (`//tools:format_test` runs `clang-format --dry-run -Werror`), so the change fails the format gate. | Reflow the line.
+
+should | tools/BUILD.bazel:867 | The comment on `//tools:process_runner_test` says it "Runs git and Bazel for //tools:test_first_tool in a guest over busybox"; the target actually runs the `ProcessRunner` over busybox in a guest, and git/Bazel are run by the tool through `Check`. | Rewrite the comment.
+
+should | tools/process_runner_test.cc:2 | The test header says the tests cover "the runner that starts the real git and Bazel processes"; they cover the runner over programs the guest has (busybox's). | Correct the header comment.
+
+should | dcfs/syscalls_backing_users.txt:1 | The change makes `//tools:process_runner` a dependent of `//dcfs:syscalls_backing` (pipe read/write) via a `//tools:__pkg__` visibility widening, but no new line was added to the layering golden that `docs/style.md` 1.8 requires for a new dependent. | Add the new dependent to `dcfs/syscalls_backing_users.txt` as the deliberate, reviewed edit in this change.
+
+verdict: fix first
