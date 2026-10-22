@@ -23,6 +23,20 @@ from this session has landed in the plan, the log and the ledger.
   whose 2-worker estimate exceeds 70 % of its timeout is largest". Fix
   round running in the implementer's session
   `ses_e9e1b4dccffenXkPqfQ46HgH2c`.
+- 12.25 style review round 2 (same Haiku session): fix first; round-1
+  findings all fixed; new: 5 should, 3 nit, 1 preference (findings block
+  in the session's answer; record in `review-findings.tsv`). Its Q1, ruled
+  by the orchestrator as option (a) under russ's "brittle tools are not
+  acceptable": `test_first_tool` cannot judge a tests-only commit with
+  Starlark tests (file rule, package load failure at the first commit,
+  owners limited to cc/py/sh tests), so a new step 25.83 fixes the tool
+  first (dcfs-implementer, lane-4 `step-25.83`, session
+  `ses_e9dfd3595ffe4Owqxv1H5UOQGE`; add it to the phase file and the
+  README queue before 12.25), and 12.25 merges after it. The preference
+  (`_classes_impl` comparing against `tlc_tags`) is not adopted: a test
+  states its expected values independently. lane-3 and lane-4 hold an
+  untracked `.scratch/` of unknown origin that makes the tool refuse the
+  tree; move it aside (not delete) before running the tool there.
 - Session cleanup: remove the trial worktrees afterwards: lane-6
   `/tmp/opencode/model-trial/t1-12.24`, lane-1
   `/tmp/opencode/model-trial/t1-25.52-slice2` and
