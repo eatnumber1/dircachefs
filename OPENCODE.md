@@ -1,8 +1,8 @@
 # OpenCode notes
 
 What changes when the orchestrator runs under OpenCode instead of Claude
-Code. `.opencode/opencode.jsonc` loads this file, `CLAUDE.md` and, if it
-exists, `OPENCODE.local.md` into every OpenCode session. Claude Code reads
+Code. `.opencode/opencode.jsonc` loads this file, `CLAUDE.md` and any
+`*.local.md` at the root into every OpenCode session. Claude Code reads
 none of `OPENCODE.md` or `.opencode/`, so moving back to Claude Code needs
 no edits. Everything in `AGENTS.md` and `CLAUDE.md` still applies, except
 where this file replaces a Claude Code mechanism.
@@ -10,9 +10,10 @@ where this file replaces a Claude Code mechanism.
 Nothing here depends on one person's accounts or machine. Personal
 settings go in two places, both outside version control:
 
-- `OPENCODE.local.md` at the repository root (gitignored): your providers,
-  budget, preferred model per role, and anything else the agents should
-  know about your setup.
+- Files named `*.local.md` at the repository root (gitignored), such as
+  `OPENCODE.local.md`: your providers, budget, preferred model per role,
+  and anything else the agents should know about your setup. A symlink to
+  notes kept elsewhere works too.
 - Your global OpenCode config, `~/.config/opencode/opencode.json`: for
   example an `agents` entry per `dcfs-*` role that sets its model (see
   "Models").

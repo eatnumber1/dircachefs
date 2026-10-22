@@ -10,8 +10,9 @@ answer and cost, and `runs/runs.tsv` the index.
 ## Method
 
 - T1 and T3 candidates ran as OpenCode subagents, one session per
-  candidate and task, each given the task prompt and read-only access to
-  worktrees at the reviewed commits.
+  candidate and task, each given the task prompt and a worktree at the
+  reviewed commits. The prompt said not to edit anything, but nothing
+  enforced it: Nemotron 3 Ultra wrote its review into a file.
 - Decomposed prompts (narrow one-question prompts with decoys) ran as one
   `opencode run --model provider/model "<prompt>"` per prompt, from an empty
   directory so that no repository instructions load, with a 600-second

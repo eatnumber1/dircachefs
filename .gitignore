@@ -13,5 +13,5 @@
 __pycache__/
 # CI Bazel profiles (.github/ci/profile.sh).
 /ci-profile/
-# A contributor's own OpenCode notes, loaded by .opencode/opencode.jsonc (OPENCODE.md).
-/OPENCODE.local.md
+# A contributor's own OpenCode instructions (.opencode/opencode.jsonc).
+/*.local.md
