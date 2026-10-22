@@ -37,6 +37,16 @@ from this session has landed in the plan, the log and the ledger.
   states its expected values independently. lane-3 and lane-4 hold an
   untracked `.scratch/` of unknown origin that makes the tool refuse the
   tree; move it aside (not delete) before running the tool there.
+- 25.83 review rounds 1 and 2 (Haiku 5.5 high, session
+  `ses_e9df17d46ffeZy6Q0bi91eFMyd`): both fix first; record both findings
+  blocks in `review-findings.tsv`. Round 1's question ruled option A
+  (`*_test.bzl` owned by the tests of every package `rbuildfiles`
+  returns); round 2's macro allowance and exit-3 findings ruled per the
+  reviewer's narrowest fixes (fail closed; `qemu_cc_test` calls in an
+  unloaded package are refused). Failed review twice, so escalated from
+  dcfs-implementer to dcfs-protocol (CLAUDE.md), session
+  `ses_e9dd65cc9ffea6FyXNujH6wEdu`. The clerk applies the new 4a sentence
+  in `docs/plan/process.md:197-199` once the protocol agent gives it.
 - 25.27 (duplicate-code gates), russ, 2026-10-21: "let's also include
   embedding models as a consideration. A small, CPU-only model could be
   run under Blaze in CI." And: "In general, I want mechanical gates that
