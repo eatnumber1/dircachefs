@@ -684,6 +684,21 @@ py_test(
     deps = [":noisy_report_lib"],
 )
 
+# Step 25.84: .bazelrc enables the downloader config, and the config rewrites
+# libpfm's dead registry mirror.
+py_test(
+    name = "downloader_config_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["downloader_config_test.py"],
+    args = ["bazelrc=$(rootpath //:.bazelrc)"],
+    data = [
+        "bazel_downloader.cfg",
+        "//:.bazelrc",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # ---- Step 25.21: zero-token style checks --------------------------------
 
 py_library(

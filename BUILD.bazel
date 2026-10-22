@@ -3,6 +3,7 @@
 # the lock file (//third_party/debian:version_check_test) and the pins the
 # SBOM test reads (//tools/sbom:sbom_test).
 exports_files([
+    ".bazelrc",  # //tools:downloader_config_test (25.84)
     ".clang-format",  # //tools:format (7.6a)
     ".clang-tidy",  # //tools:style_checks_test (25.21)
     ".github/ci/collect-logs.sh",  # //tools:collect_logs_test (26.22)
