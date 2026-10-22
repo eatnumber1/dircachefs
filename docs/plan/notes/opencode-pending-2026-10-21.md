@@ -93,13 +93,33 @@ from this session has landed in the plan, the log and the ledger.
   `/tmp/opencode/model-trial/`). Brief every later dispatch, and every
   resumed session, with the new path. 25.88 merged (`52df5841`).
   [ ] lane-1 (25.87)  [ ] lane-2 (26.46)  [x] lane-3
-  [ ] lane-4 (25.83 S1)  [ ] lane-5 (25.86)  [ ] lane-6 (12.30)
-  [x] lane-7  [ ] lane-8 (25.85)
-  `~/Sources/dircachefs-lanes/scratch-4-26-27`: unknown origin; ask russ.
-  Afterwards: `rmdir ~/Sources/dircachefs-lanes`. `~/Sources/dircachefs-wt`
-  is already gone. Two worktrees of the main repo under
-  `/tmp/claude-1000/.../scratchpad/` (agy-c645222, agy-main) may belong
-  to a live Claude Code session; ask russ before pruning.
+  [ ] lane-4 (25.83 S1)  [x] lane-5  [ ] lane-6 (12.30)
+  [x] lane-7  [x] lane-8
+  `scratch-4-26-27`: deleted by russ (2026-10-22). Afterwards:
+  `rmdir ~/Sources/dircachefs-lanes`. `~/Sources/dircachefs-wt` is already
+  gone. The two `/tmp/claude-1000/.../scratchpad/` worktrees: removed and
+  pruned with russ's OK (2026-10-22); both were clean.
+- 25.86 merged (`33cf9212`), 25.85 merged (`49b3b039`); russ's chain file
+  is at `~/.config/dcfs/model_chains.toml`.
+- russ, 2026-10-22, answers:
+  - Q1 (25.85): free and local models lead a chain only in roles the trial
+    found them fit for. Drop "pending russ" from `rule-chain-free-local-fit`
+    in OPENCODE.md and its index line; attribute it to russ, 2026-10-22.
+  - Q2 (25.87): Bash stays allowed in Claude write jobs, as in agy
+    ("Yes. Keep it that way."). Record it beside the README note.
+  - 25.85 invalid key: one hour confirmed by russ, "although if there's a
+    way to query the credit reset time, do that instead". Follow-up, after
+    the grant resets: where an error carries a reset time (Anthropic's
+    `retry-after` or `anthropic-ratelimit-*-reset` headers, if OpenCode
+    passes them into the error text), `from-error` uses it instead of the
+    fixed hour. Replace the "russ's own words are not recorded" comment in
+    `model_chain.py`.
+  - Spend: at $160 of $200 (2026-10-22), slow down on new work; land a
+    little short of $200, then stop until the credits reset.
+  - The 25.87 `haiku`-answered-by-`claude-sonnet-5-5` oddity did not
+    reproduce: CLI 2.1.302, `claude -p --model haiku` stream-json gave
+    init, `message.model` and `modelUsage` all `claude-haiku-5-5`
+    (2026-10-22).
 - 25.27 (duplicate-code gates), russ, 2026-10-21: "let's also include
   embedding models as a consideration. A small, CPU-only model could be
   run under Blaze in CI." And: "In general, I want mechanical gates that
