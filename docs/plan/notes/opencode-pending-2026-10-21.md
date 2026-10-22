@@ -37,6 +37,22 @@ from this session has landed in the plan, the log and the ledger.
   states its expected values independently. lane-3 and lane-4 hold an
   untracked `.scratch/` of unknown origin that makes the tool refuse the
   tree; move it aside (not delete) before running the tool there.
+- 25.27 (duplicate-code gates), russ, 2026-10-21: "let's also include
+  embedding models as a consideration. A small, CPU-only model could be
+  run under Blaze in CI." And: "In general, I want mechanical gates that
+  are deterministic, but am also open to embedding models that are AI. In
+  certain circumstances, they can even be made deterministic :)". Add to
+  25.27's survey: a small CPU-only embedding model run as a Bazel test
+  (weights pinned by sha256 as a hermetic external; one inference thread;
+  CPU feature dispatch pinned so SIMD width cannot change float sums
+  between CI and lanes; int8-quantized or rounded embeddings; a margin
+  band around the similarity threshold so scores near it are reported,
+  not flapping; results checked against a golden of known pairs like the
+  other gates). Its determinism is to be shown, not assumed: the same
+  inputs give byte-identical scores across runs and across the CI and
+  lane machines. Compare against the token/AST clone detectors the step
+  already names, for recall on the repository's known duplicates and for
+  run time.
 - Session cleanup: remove the trial worktrees afterwards: lane-6
   `/tmp/opencode/model-trial/t1-12.24`, lane-1
   `/tmp/opencode/model-trial/t1-25.52-slice2` and
