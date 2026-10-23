@@ -3827,3 +3827,25 @@ the questions waiting on russ.
   busy state, ledger anomalies, chain warnings, foreman calling `refresh`.
 
 Owner: dcfs-implementer (slice A: Claude through foreman).
+
+## 25.95 foreman checks a step's history (orchestrator's proposal, 2026-10-23)
+
+The orchestrator, 2026-10-23: in 25.83 S2, foreman's orchestrator mode ran a
+worker, two Haiku review rounds and two fix rounds, yet the result could not
+merge: the first commit mixed tests and code (no tests-only commit) and
+three subjects were 84 to 110 columns. The review rounds judge code, not
+history, so these surfaced only at the orchestrator's merge check and cost a
+separate job.
+
+In orchestrator mode, on both backends, after the worker's turn and after
+each fix round, foreman itself runs in the lane
+`bash .github/ci/commit_subjects.sh BASE..HEAD` and
+`bazel run //tools:test_first_tool -- --first=FIRST --last=HEAD` (FIRST is
+the first commit above BASE). A failure is treated like a review finding: its
+output goes into the next fix round with the review's findings, and the run
+does not end clean while either fails. `summary.md` records both verdicts.
+`--no-history-check` turns it off for jobs that are not plan steps; single
+and read-only runs never check. Documented in `tools/agents/README.md` and
+the `dcfs-foreman` skill; the unit tests use a fake for both commands.
+
+Owner: dcfs-implementer (Claude through foreman).

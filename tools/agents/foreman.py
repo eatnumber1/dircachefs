@@ -8,7 +8,9 @@ nothing else; with --read-only as well it runs in agy plan mode, leaves the
 lane's git state alone and saves its text, minus the JOB-COMPLETE line, as
 report.md. It refuses to start (exit 2, nothing changed) when the Gemini
 weekly pool is under --min-weekly-pct, and --parent records the delegating
-step in the ledger row.
+step in the ledger row. In orchestrator mode foreman also checks the
+branch's history itself (commit subjects, test-first) after the worker and
+after each fix round, unless --no-history-check.
 
 The Claude Code CLI is a second backend (--backend, or a Claude model name):
 the same held-open stream-json loop and JOB-COMPLETE convention. In
@@ -58,6 +60,11 @@ CLAUDE_LEDGER_AGENT = "claude-cli"
 # Review model for claude reviews when --review-model is not given (russ,
 # 2026-10-23, the 25.93 job: "--review-model (default haiku)").
 DEFAULT_CLAUDE_REVIEW_MODEL = "haiku"
+
+# The history checks of a step branch (25.95), run in the lane. Their names are
+# what summary.md and the fix prompt call them.
+SUBJECTS_SCRIPT = ".github/ci/commit_subjects.sh"
+TEST_FIRST_TARGET = "//tools:test_first_tool"
 
 COMPLETION_INSTRUCTION = (
     "\n\nWhen all work is finished and every background command has reported "
@@ -1306,6 +1313,93 @@ def run_claude_review(
     return True, None, text, is_clean, usage
 
 
+def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
+                       environ=os.environ):
+    """Runs the history checks on the commits above base, in the lane.
+
+    Returns (results, skipped, error). results is a list of dicts with name,
+    command (a string), exit_code, ok and output (stdout and stderr, which
+    both carry the verdict); a check that exits nonzero is a finding, not an
+    error. skipped says why nothing ran (no commit above base). error says a
+    command could not be started or git failed, which the worker cannot fix.
+    The first commit above base is the one test_first_tool expects to hold
+    only tests.
+    """
+    try:
+        res = subprocess.run(
+            [git_bin, "-C", lane, "rev-list", "--reverse", f"{base}..HEAD"],
+            env=environ, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, errors="replace")
+    except (subprocess.SubprocessError, OSError) as e:
+        return [], None, f"history check could not run git: {e}"
+    if res.returncode != 0:
+        return [], None, (
+            f"history check could not run git rev-list "
+            f"(code {res.returncode}): {res.stderr.strip()}")
+    commits = res.stdout.split()
+    if not commits:
+        return [], "no commit above the base", None
+    checks = [
+        ("commit subjects", [bash_bin, SUBJECTS_SCRIPT, f"{base}..HEAD"]),
+        ("test first", [
+            bazel_bin, "run", TEST_FIRST_TARGET, "--",
+            f"--first={commits[0]}", "--last=HEAD"]),
+    ]
+    results = []
+    for name, cmd in checks:
+        try:
+            res = subprocess.run(
+                cmd, cwd=lane, env=environ, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, errors="replace")
+        except (subprocess.SubprocessError, OSError) as e:
+            return results, None, (
+                f"history check could not run {shlex.join(cmd)}: {e}")
+        results.append({
+            "name": name,
+            "command": shlex.join(cmd),
+            "exit_code": res.returncode,
+            "ok": res.returncode == 0,
+            "output": res.stdout,
+        })
+    return results, None, None
+
+
+def describe_history(results):
+    """Returns the verdicts of one history check, for summary.md."""
+    return "; ".join(
+        f"{r['name']} ok" if r["ok"]
+        else f"{r['name']} FAILED (exit {r['exit_code']})"
+        for r in results)
+
+
+def history_report(results):
+    """Returns the commands, exit codes and output of one history check."""
+    return "".join(
+        f"$ {r['command']}   (exit {r['exit_code']})\n{r['output']}"
+        + ("" if r["output"].endswith("\n") else "\n")
+        for r in results)
+
+
+def fix_findings(review_text, review_clean, failed):
+    """Returns the findings a fix round gets: the review's and the history's.
+
+    failed is the history checks that did not pass. The history part says
+    what ran, because the review judges code and these judge the commits,
+    so the worker fixes them in the commits.
+    """
+    parts = []
+    if not review_clean:
+        parts.append(review_text)
+    if failed:
+        parts.append(
+            "COMMIT HISTORY CHECKS FAILED. Foreman ran these in the lane "
+            "after your last turn; they judge the branch's commits, not its "
+            "code, so fix the history itself (reword a subject, split or "
+            "reorder commits, whatever the output says), leaving the tree "
+            "as it should end:\n" + history_report(failed))
+    return "\n\n".join(parts)
+
+
 def build_fix_prompt(branch, review_output, worker_prompt, continued=False):
     """Builds prompt instructing worker to fix review findings.
 
@@ -1339,12 +1433,13 @@ def build_fix_prompt(branch, review_output, worker_prompt, continued=False):
 
 def generate_summary(
     out_dir, step, lane, branch, base, git_bin="git", error_msg=None,
-    tokens=None, single=False, read_only=False,
+    tokens=None, single=False, read_only=False, history=None,
 ):
     """Generates summary.md matching run.sh formatting.
 
     A read-only run has no branch or commits: the summary says read-only and
-    names the directory.
+    names the directory. history, when not None, is one line per history
+    check (or one saying they are off), in a section of their own.
     """
     if read_only:
         lines = [f"# {step}", "", f"read-only run in {lane}"]
@@ -1382,6 +1477,10 @@ def generate_summary(
                 rlines = rf.readlines()
                 last_review_text = "".join(rlines[-40:]).rstrip("\n")
         lines.extend(["", "## last review", last_review_text])
+
+    if history is not None:
+        lines.extend(["", "## history check"])
+        lines.extend(f"- {line}" for line in history)
 
     with open(os.path.join(out_dir, "usage.before"), "r",
               encoding="utf-8") as f:
@@ -1440,6 +1539,9 @@ def run_foreman(
     agents_dir=os.path.dirname(os.path.abspath(__file__)),
     review_backend=None,
     compact_above=None,
+    history_check=True,
+    bash_bin="bash",
+    bazel_bin="bazel",
 ):
     """Runs one queued step end to end on Gemini or Claude in a lane.
 
@@ -1466,6 +1568,13 @@ def run_foreman(
     checks the session's context with /context after the worker and before
     each fix round, and sends /compact when it is over. It needs claude CLI
     2.1.259 or later.
+
+    In orchestrator mode, unless history_check is False, foreman runs
+    commit_subjects.sh (through bash_bin) and test_first_tool (through
+    bazel_bin) on the branch in the lane after the worker and after each
+    fix round. A failure goes into the next fix round with the review's
+    findings, and a history still failing after the last fix round fails
+    the run. Single and read-only runs never check.
     """
     backend = choose_backend(backend, model)
     claude = backend == "claude"
@@ -1537,6 +1646,11 @@ def run_foreman(
 
     sessions = []
     context = []
+    # The history checks' verdicts, one line each, for summary.md; None when
+    # the run is not an orchestrated one.
+    history = None
+    if mode == "orchestrator":
+        history = [] if history_check else ["off (--no-history-check)"]
     rounds = 0
     # The claude worker session's running total_cost_usd so far: each
     # turn's own cost is the difference.
@@ -1557,6 +1671,7 @@ def run_foreman(
         generate_summary(
             out_dir, step, lane, branch, base, git_bin=git_bin, error_msg=error,
             tokens=tokens, single=single, read_only=read_only,
+            history=history,
         )
         # One ledger row per backend that ran, the worker's first.
         claude_sessions = [s for s in sessions if "cost_usd" in s]
@@ -1706,6 +1821,23 @@ def run_foreman(
         )
         return None
 
+    def check_history(at):
+        """Runs the history checks; returns (failed checks, error)."""
+        if not history_check:
+            return [], None
+        results, skipped, err = run_history_checks(
+            lane, base, bash_bin, bazel_bin, git_bin=git_bin, environ=environ)
+        if err:
+            return [], err
+        if skipped:
+            history.append(f"{at}: not run, {skipped}")
+            return [], None
+        history.append(f"{at}: {describe_history(results)}")
+        with open(os.path.join(out_dir, f"history{len(history)}.out"), "w",
+                  encoding="utf-8") as f:
+            f.write(history_report(results))
+        return [r for r in results if not r["ok"]], None
+
     def run_rounds():
         nonlocal rounds
         ok, err = run_session(
@@ -1714,6 +1846,9 @@ def run_foreman(
         if ok and read_only:
             save_report(out_dir)
         if not ok or single:
+            return err
+        failed, err = check_history("after worker")
+        if err:
             return err
         if compact_above:
             err = check_context("after-worker")
@@ -1728,7 +1863,7 @@ def run_foreman(
             if not rev_ok:
                 return rev_err
 
-            if is_clean:
+            if is_clean and not failed:
                 break
 
             if compact_above:
@@ -1737,10 +1872,18 @@ def run_foreman(
                     return err
             fix_ok, fix_err = run_session(
                 "fix", f"fix{r}",
-                build_fix_prompt(branch, rev_text, worker_prompt,
-                                 continued=claude))
+                build_fix_prompt(
+                    branch, fix_findings(rev_text, is_clean, failed),
+                    worker_prompt, continued=claude))
             if not fix_ok:
                 return fix_err
+            failed, err = check_history(f"after fix{r}")
+            if err:
+                return err
+        if failed:
+            names = ", ".join(
+                f"{f['name']} (exit {f['exit_code']})" for f in failed)
+            return f"history check failed after the last fix round: {names}"
         return None
 
     try:
@@ -1877,6 +2020,13 @@ def main(argv):
         f"than this percent left; 0 skips the check (default: "
         f"{DEFAULT_MIN_WEEKLY_PCT})",
     )
+    parser.add_argument(
+        "--no-history-check",
+        action="store_true",
+        help="Orchestrator mode: do not run commit_subjects.sh and "
+        "test_first_tool on the branch after the worker and after each fix "
+        "round (for jobs that are not plan steps)",
+    )
     args = parser.parse_args(argv)
     backend = choose_backend(args.backend, args.model)
     if args.effort and backend != "claude":
@@ -1887,6 +2037,8 @@ def main(argv):
         parser.error("--review-model has no effect with --single")
     if args.single and args.review_backend:
         parser.error("--review-backend has no effect with --single")
+    if args.no_history_check and args.single:
+        parser.error("--no-history-check has no effect with --single")
     if args.compact_above and args.single:
         parser.error("--compact-above has no effect with --single")
     if args.compact_above and backend != "claude":
@@ -1921,6 +2073,7 @@ def main(argv):
                           if args.claude_usage_cmd else None),
         review_backend=args.review_backend,
         compact_above=args.compact_above,
+        history_check=not args.no_history_check,
     )
 
 

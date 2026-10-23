@@ -1321,6 +1321,36 @@ sys.stdout.write(
 """
 
 
+FAKE_HISTORY_SCRIPT = """#!/usr/bin/env python3
+# Stands in for both `bash .github/ci/commit_subjects.sh RANGE` and
+# `bazel run //tools:test_first_tool -- --first=REV --last=HEAD`. It logs the
+# call, and fails the first N calls of a tool named in FAKE_HISTORY_FAILS
+# (`subjects=1,test_first=2`), saying so on stderr, as the real ones do.
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+name = "test_first" if args and args[0] == "run" else "subjects"
+with open(os.environ["FAKE_HISTORY_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps([name, args, os.getcwd()]) + "\\n")
+fails = dict(
+    item.split("=") for item in
+    os.environ.get("FAKE_HISTORY_FAILS", "").split(",") if item)
+state = os.environ["FAKE_HISTORY_STATE"] + "." + name
+done = 0
+if os.path.exists(state):
+    with open(state, "r", encoding="utf-8") as f:
+        done = int(f.read())
+with open(state, "w", encoding="utf-8") as f:
+    f.write(str(done + 1))
+if done < int(fails.get(name, 0)):
+    sys.stderr.write("fake %s: rejected (call %d)\\n" % (name, done + 1))
+    sys.exit(3 if name == "test_first" else 1)
+sys.stdout.write("fake %s: accepted\\n" % name)
+"""
+
+
 class ClaudeBackendTest(unittest.TestCase):
 
     @classmethod
@@ -1366,6 +1396,9 @@ class ClaudeBackendTest(unittest.TestCase):
         self.cwds_file = os.path.join(self.root, "cwds.log")
         self.prompts_file = os.path.join(self.root, "prompts.log")
         self.state_file = os.path.join(self.root, "review.state")
+        self.fake_history = self._script("fake_history.py",
+                                         FAKE_HISTORY_SCRIPT)
+        self.history_log = os.path.join(self.root, "history.log")
 
     def _script(self, name, body):
         path = os.path.join(self.root, name)
@@ -1387,6 +1420,8 @@ class ClaudeBackendTest(unittest.TestCase):
             "FAKE_CLAUDE_CWDS": self.cwds_file,
             "FAKE_CLAUDE_PROMPTS": self.prompts_file,
             "FAKE_CLAUDE_STATE": self.state_file,
+            "FAKE_HISTORY_LOG": self.history_log,
+            "FAKE_HISTORY_STATE": os.path.join(self.root, "history.state"),
         }
         environ.update(env or {})
         params = dict(
@@ -1403,6 +1438,9 @@ class ClaudeBackendTest(unittest.TestCase):
             environ=environ,
         )
         params.update(kwargs)
+        if not params["single"]:
+            params.setdefault("bash_bin", self.fake_history)
+            params.setdefault("bazel_bin", self.fake_history)
         return foreman.run_foreman(**params)
 
     def _calls(self):
@@ -2512,7 +2550,7 @@ class ClaudeBackendTest(unittest.TestCase):
                 "--model", "sonnet", "--review-backend", "claude",
                 "--review-model", "haiku", "--compact-above", "50",
                 "--out", self.out_dir, "--claude-bin", self.fake_claude,
-                "--claude-usage-cmd", self.fake_usage,
+                "--claude-usage-cmd", self.fake_usage, "--no-history-check",
             ])
         self.assertEqual(ret, 0)
         self.assertEqual(self._tokens()["sessions"][1]["role"], "review")
@@ -2596,6 +2634,148 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(ret, 0)
         self.assertFalse(os.path.exists(self.log_file))
         self.assertEqual(self._ledger_rows()[0]["agent"], "agy")
+
+    def _rev_list(self, args):
+        return subprocess.run(
+            ["git", "rev-list"] + args, cwd=self.lane, check=True,
+            capture_output=True, text=True).stdout.split()
+
+    def _history_calls(self):
+        if not os.path.exists(self.history_log):
+            return []
+        with open(self.history_log, "r", encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def _history_names(self):
+        return [c[0] for c in self._history_calls()]
+
+    def test_a_step_branch_has_its_history_checked_in_the_lane(self):
+        self.assertEqual(self._orchestrate(), 0)
+        base = subprocess.run(
+            ["git", "rev-parse", "main"], cwd=self.main_repo, check=True,
+            capture_output=True, text=True).stdout.strip()
+        first = self._rev_list(["--reverse", f"{base}..HEAD"])[0]
+        calls = self._history_calls()
+        self.assertEqual([c[:2] for c in calls], [
+            ["subjects", [".github/ci/commit_subjects.sh", f"{base}..HEAD"]],
+            ["test_first", ["run", "//tools:test_first_tool", "--",
+                            f"--first={first}", "--last=HEAD"]],
+        ])
+        for call in calls:
+            self.assertEqual(os.path.realpath(call[2]),
+                             os.path.realpath(self.lane))
+        self.assertIn(
+            "## history check\n"
+            "- after worker: commit subjects ok; test first ok\n",
+            self._out("summary.md"))
+
+    def test_a_failed_history_check_goes_into_the_fix_round(self):
+        env = {"FAKE_HISTORY_FAILS": "subjects=1"}
+        self.assertEqual(self._orchestrate(env=env), 0)
+        messages = self._messages()
+        self.assertEqual(len(messages), 2, "worker and one fix round")
+        fix = messages[1]
+        self.assertIn("fake subjects: rejected (call 1)", fix)
+        self.assertIn("commit_subjects.sh", fix)
+        self.assertNotIn("fake test_first", fix, "that one passed")
+        self.assertNotIn("NONE", fix, "the review had no findings")
+        self.assertEqual(self._history_names(),
+                         ["subjects", "test_first"] * 2,
+                         "after the worker and after the fix round")
+        self.assertEqual(
+            [s["name"] for s in self._tokens()["sessions"]],
+            ["worker", "review1", "fix1", "review2"])
+        summary = self._out("summary.md")
+        self.assertIn("- after worker: commit subjects FAILED (exit 1); "
+                      "test first ok\n", summary)
+        self.assertIn("- after fix1: commit subjects ok; test first ok\n",
+                      summary)
+        self.assertIn("fake subjects: rejected (call 1)",
+                      self._out("history1.out"))
+
+    def test_history_findings_come_with_the_reviews_findings(self):
+        env = self._defects()
+        env["FAKE_HISTORY_FAILS"] = "test_first=1"
+        self.assertEqual(self._orchestrate(env=env), 0)
+        fix = self._messages()[1]
+        self.assertIn("foo.cc:10", fix)
+        self.assertIn("fake test_first: rejected (call 1)", fix)
+        self.assertIn("exit 3", fix)
+        self.assertEqual(self._history_names(),
+                         ["subjects", "test_first"] * 2)
+
+    def test_a_history_that_stays_bad_does_not_end_the_run_clean(self):
+        env = {"FAKE_HISTORY_FAILS": "subjects=9"}
+        self.assertEqual(self._orchestrate(env=env), 1)
+        self.assertEqual(
+            [s["name"] for s in self._tokens()["sessions"]],
+            ["worker", "review1", "fix1", "review2", "fix2"])
+        self.assertEqual(self._history_names().count("subjects"), 3,
+                         "after the worker and after each fix round")
+        summary = self._out("summary.md")
+        self.assertIn("## error\nhistory check failed after the last fix "
+                      "round: commit subjects (exit 1)", summary)
+        self.assertIn("- after fix2: commit subjects FAILED (exit 1); "
+                      "test first ok\n", summary)
+        self.assertIn("failed", self._ledger_rows()[0]["notes"])
+
+    def test_a_gemini_worker_has_its_history_checked_too(self):
+        fake_agy = self._script("fake_agy.py", FAKE_AGY_SCRIPT)
+        ret = self._run(single=False, backend="agy", model="gemini-x",
+                        review_backend="claude", agy_bin=fake_agy,
+                        env={"FAKE_AGY_COMMIT": "1",
+                             "FAKE_HISTORY_FAILS": "subjects=1"})
+        self.assertEqual(ret, 0)
+        self.assertEqual(self._history_names(),
+                         ["subjects", "test_first"] * 2)
+        self.assertEqual(
+            [s["name"] for s in self._tokens()["sessions"]],
+            ["worker", "review1", "fix1", "review2"])
+
+    def test_no_history_check_turns_the_checks_off(self):
+        self.assertEqual(self._orchestrate(history_check=False), 0)
+        self.assertEqual(self._history_calls(), [])
+        self.assertIn("## history check\n- off (--no-history-check)\n",
+                      self._out("summary.md"))
+
+    def test_single_runs_never_check_the_history(self):
+        self.assertEqual(
+            self._run(bash_bin=self.fake_history,
+                      bazel_bin=self.fake_history),
+            0)
+        self.assertEqual(self._history_calls(), [])
+        self.assertNotIn("history check", self._out("summary.md"))
+
+    def test_a_branch_without_commits_has_no_history_to_check(self):
+        ret = self._orchestrate(env={"FAKE_CLAUDE_NO_COMMIT": "1"})
+        self.assertEqual(ret, 1, "the review has nothing to review")
+        self.assertEqual(self._history_calls(), [])
+        self.assertIn("- after worker: not run, no commit above the base\n",
+                      self._out("summary.md"))
+
+    def test_a_history_command_that_cannot_start_fails_the_run(self):
+        ret = self._orchestrate(
+            bash_bin=os.path.join(self.root, "no-such-bash"))
+        self.assertEqual(ret, 1)
+        self.assertIn("history check could not run", self._out("summary.md"))
+        self.assertFalse(
+            os.path.exists(os.path.join(self.out_dir, "review1.out")))
+
+    def test_main_takes_no_history_check(self):
+        argv = ["25.95", self.lane, "br", self.prompt_file, "--model", "haiku"]
+        with mock.patch.object(foreman, "run_foreman",
+                               return_value=0) as run:
+            self.assertEqual(foreman.main(argv), 0)
+            self.assertEqual(foreman.main(argv + ["--no-history-check"]), 0)
+        self.assertEqual(
+            [c.kwargs["history_check"] for c in run.call_args_list],
+            [True, False])
+
+    def test_no_history_check_has_no_effect_with_single(self):
+        err = self._parse_error([
+            "s", self.lane, "b", self.prompt_file, "--single",
+            "--model", "haiku", "--no-history-check"])
+        self.assertIn("--no-history-check has no effect with --single", err)
 
 
 if __name__ == "__main__":

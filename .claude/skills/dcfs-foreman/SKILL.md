@@ -43,6 +43,20 @@ the worker and before each fix round and sends `/compact` when it is over
 that percent of the window; the readings are in `tokens.json` and
 `summary.md`. Each backend that ran gets its own ledger row.
 
+**History check.** In orchestrator mode foreman also runs
+`bash .github/ci/commit_subjects.sh BASE..HEAD` and
+`bazel run //tools:test_first_tool -- --first=FIRST --last=HEAD` in the lane
+after the worker and after each fix round, since the review rounds judge code
+and not history (the 25.83 S2 run could not merge on a first commit that mixed
+tests and code and on subjects over 72 columns). A failure goes into the next
+fix round with the review's findings, and a history still failing after the
+last fix round fails the run; `summary.md` has the verdicts under
+`## history check`. So the worker's prompt should already say: a tests-only
+first commit, `STEP: ` subjects within 72 columns. Pass `--no-history-check`
+for a job that is not a plan step (a probe; its commits have no step prefix).
+`--single` and `--read-only` runs never check. Needs Bazel (and `/dev/kvm`)
+where foreman runs.
+
 The claude quota guard reads the subscription's all-models weekly meter
 (`tools/agents/claude_usage.py`, which needs a `claude` login, and costs no
 model call) and refuses, exit 2, when the percent left is under

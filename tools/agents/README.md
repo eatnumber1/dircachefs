@@ -418,7 +418,8 @@ Usage:
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE [--model M] [--review-model M] [--out DIR] \
     [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --model sonnet [--effort E] \
-    [--review-backend claude] [--review-model M] [--compact-above PERCENT] [--min-weekly-pct N]
+    [--review-backend claude] [--review-model M] [--compact-above PERCENT] \
+    [--no-history-check] [--min-weekly-pct N]
 ```
 
 The second form is orchestrator mode on a Claude model ("Claude backend",
@@ -460,6 +461,9 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   ("Claude backend", below). Refused with `--single`.
 - `--compact-above PERCENT` (1 to 100; off by default): claude worker in
   orchestrator mode only (refused otherwise). See "Compaction", below.
+- `--no-history-check`: orchestrator mode only (refused with `--single`): turns
+  off the history checks, for jobs that are not plan steps. See "History
+  check", below.
 - `--single`: one worker session, no review or fix rounds. The branch is set up
   as in orchestrator mode. `tokens.json` records the session with role
   `single`; the ledger row says `mode=single` and `rounds=0`; `summary.md` has
@@ -661,6 +665,44 @@ When used is over PERCENT of the window it sends `/compact` and records the
   local command has zeros).
 - agy has no compaction here; its probe is separate.
 
+### History check
+
+In orchestrator mode, on both backends, foreman itself checks the branch's
+commits, because the review rounds judge code and not history: in 25.83 S2 a
+run of a worker, two review rounds and two fix rounds still could not merge,
+since its first commit mixed tests and code and three subjects were 84 to 110
+columns, which only the merge check saw. After the worker's turn and after
+each fix round, foreman runs, in the lane:
+
+```bash
+bash .github/ci/commit_subjects.sh BASE..HEAD
+bazel run //tools:test_first_tool -- --first=FIRST --last=HEAD
+```
+
+`BASE` is the commit the branch was made from and `FIRST` the first commit
+above it (the tests-only one). A nonzero exit of either is a finding, like a
+review's: its command, exit code and output (stdout and stderr together) go
+into the next fix round after the review's findings, or alone when the review
+said `NONE`, and the round does not end the loop while either fails. A
+history still failing after the last fix round fails the run (exit 1, with
+`history check failed after the last fix round` and the failing checks in
+`summary.md`). A command that cannot be started (no `bash`, no `bazel`, git
+failing) fails the run at once, since no fix round could help. A branch with
+no commit above `BASE` has nothing to check and is recorded as not run.
+
+- `summary.md` has a `## history check` section with one line per check
+  point (`after worker`, `after fix1`, ...) giving each check's verdict, `ok`
+  or `FAILED (exit N)`, and each check's output is in `history<N>.out` beside
+  it (N counts the check points). With `--no-history-check` the section says
+  `off`.
+- Single and read-only runs never check. `--no-history-check` is for
+  orchestrator-mode jobs that are not plan steps (their commits need no step
+  prefix or test-first order).
+- The commands run in the foreground, with no timeout: `bazel run` needs the
+  maintainer's Bazel (and, for the test-first check, `/dev/kvm`), which is how
+  the foreman's own tests are run too. Foreman's tests use a fake for both
+  commands.
+
 ### Execution and protocol
 
 1. Checks out a fresh branch in `LANE` tracking `FETCH_HEAD` of the main
@@ -687,13 +729,17 @@ When used is over PERCENT of the window it sends `/compact` and records the
      agent rules. The review text goes to `review<round>.out` and agy's raw
      JSON object (with `usage`) to `review<round>.json`.
    - If review outputs `NONE`, the step is clean and the loop breaks.
+   - If review outputs `NONE` but the history check (below) failed, the loop
+     goes on to a fix round all the same.
    - Otherwise, runs a fix round in `stream-json` mode with the review
-     findings, saving events to `fix<round>.jsonl` and text to `fix<round>.out`.
+     findings (and the failed history checks' output), saving events to
+     `fix<round>.jsonl` and text to `fix<round>.out`.
      On the claude backend the fix round is a new turn of the worker's own
      session, not a new process.
 5. Measures quota after the run, and writes `summary.md` reporting the branch,
-   base commit, commits made, uncommitted changes, last review, quota delta
-   and a token table (role, model, the five counts).
+   base commit, commits made, uncommitted changes, last review, the history
+   check's verdicts, quota delta and a token table (role, model, the five
+   counts).
 6. Writes `tokens.json` and adds one dispatch-ledger row (below).
 
 ### Token counts
