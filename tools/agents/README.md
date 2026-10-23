@@ -594,6 +594,21 @@ for what, cost per merged step.
   "cost unknown". A foreman run's own ledger row repeats its `tokens.json` and
   is not counted twice.
 
+  The panel also gives each merged step's spend as a share of the Claude
+  plan's weekly meter ("% of week"), and the mean over the merged steps. A
+  step's spend is the sum of its ledger rows (its own, and foreman's rows
+  that name it as `parent=`) that draw the Claude week: an `agy` row or a
+  model with a provider prefix (`anthropic/...` is the paid credit) does
+  not. For each meter week (`budget.json`, read against the Claude week's
+  reset time), the week's peak reading is shared among the tokens of every
+  Claude-week row dispatched in it, cache reads included, so a step's
+  percent is its tokens times the week's percent per token; the panel lists
+  each week's peak, tokens and percent per million. A row without tokens, or
+  in a week with no reading, is counted as unconverted and adds nothing. The
+  ledger records no orchestrator sessions, so the orchestrator's share is not
+  apportioned by time; the meter also moves for sessions the ledger lacks, so
+  each figure includes a share of them. The panel says so in its notes.
+
 **Product**: what is being worked on, what is next, what landed, milestones.
 The README's shape makes some of it approximate, and the panels say so.
 
@@ -1022,6 +1037,9 @@ python3 -I tools/agents/review_findings.py add --step S --round R --reviewer X -
 
 # Print summary counts by category, rule, severity, and mechanizable
 python3 -I tools/agents/review_findings.py summary
+
+# List the step, file and summary of every row with mechanizable=could
+python3 -I tools/agents/review_findings.py checks-owed
 ```
 
 Or via Bazel:
@@ -1029,7 +1047,14 @@ Or via Bazel:
 ```bash
 bazel run //tools/agents:review_findings -- add --step S --round R --reviewer X --date D < block
 bazel run //tools/agents:review_findings -- summary
+bazel run //tools/agents:review_findings -- checks-owed
 ```
+
+`checks-owed` prints a `step`, `file`, `summary` table, tab-separated, for the
+clerk to turn into entries of the mechanizable-checks list. A row whose
+`mechanizable` cell mentions `could` without being exactly `could` (a
+hand-written `mechanizable: could`) is not listed; one stderr line names it
+and its line number, so the clerk can correct the cell.
 
 The findings block format has one finding per line, separated by ` | `:
 ```text

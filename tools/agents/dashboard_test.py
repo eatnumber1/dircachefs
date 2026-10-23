@@ -1995,6 +1995,185 @@ class CostTest(Fixture):
         self.assertTrue(any("foreman-runs" in s for s in cost["sources"]))
 
 
+class WeekSpendTest(Fixture):
+    """A merged step's spend as a share of the Claude plan's weekly meter."""
+
+    RESETS = "2026-10-30T08:00:00Z"
+    # The window before RESETS' week: [2026-10-16T08:00Z, 2026-10-23T08:00Z).
+    OLD = "2026-10-18"
+    NEW = "2026-10-24T09:00:00Z"
+    CLAUDE = dict(agent="dcfs-implementer", model="claude-sonnet-5-5")
+
+    def setUp(self):
+        super().setUp()
+        self.now = "2026-10-27T12:00:00Z"
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Claude week", "used_pct": 7, "resets": self.RESETS}]),
+            age=HOUR)
+
+    def budget(self, *readings):
+        """The weekly readings budget.json keeps: (when, percent) pairs."""
+        self.write(os.path.join(self.dash, "budget.json"), json.dumps([
+            {"when": when, "label": "", "target": None, "actual": pct}
+            for when, pct in readings]))
+
+    def cost(self, *rows):
+        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        return dashboard.refresh(self.env)["cost"]
+
+    def steps(self, cost):
+        return {st["step"]: st for st in cost["steps"]}
+
+    def test_a_steps_share_of_the_weeks_logged_tokens_is_its_percent(self):
+        # 2,000,000 logged tokens moved the meter to 40%: 20% per million.
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-19T00:00:00Z", 25),
+                    ("2026-10-22T00:00:00Z", 40))
+        cost = self.cost(
+            dict(id="a", step="25.1", dispatched=self.OLD, tokens=600000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="b", step="25.2", dispatched=self.OLD, tokens=300000,
+                 agent="dcfs-reviewer", model="claude-opus-5-5",
+                 verdict="merged"),
+            dict(id="c", step="25.3", dispatched=self.OLD, tokens=1100000,
+                 verdict="in review", **self.CLAUDE))
+        steps = self.steps(cost)
+        self.assertAlmostEqual(steps["25.1"]["week_pct"], 12.0)
+        self.assertAlmostEqual(steps["25.2"]["week_pct"], 6.0)
+        self.assertNotIn("25.3", steps)
+
+    def test_a_delegated_row_counts_for_its_parent_step(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 10))
+        cost = self.cost(
+            dict(id="a", step="25.1", dispatched=self.OLD, tokens=500000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="b", step="survey-7", dispatched=self.OLD, tokens=500000,
+                 agent="claude-cli", model="claude-haiku-5-5",
+                 notes="foreman mode=read-only; parent=25.1; worker=500000"))
+        self.assertAlmostEqual(self.steps(cost)["25.1"]["week_pct"], 10.0)
+
+    def test_rows_that_draw_another_pool_do_not_count(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 10))
+        cost = self.cost(
+            dict(id="a", step="25.1", dispatched=self.OLD, tokens=1000000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="b", step="25.1", dispatched=self.OLD, tokens=9000000,
+                 agent="agy", model="gemini-3.8-flash",
+                 notes="foreman mode=orchestrator; parent=25.1"),
+            dict(id="c", step="25.1", dispatched=self.OLD, tokens=9000000,
+                 agent="dcfs-style-reviewer",
+                 model="anthropic/claude-haiku-5-5#high"),
+            dict(id="d", step="25.1", dispatched=self.OLD, tokens=9000000,
+                 agent="dcfs-mechanical", model="yubaba/qwen3.8-27b#medium"))
+        self.assertAlmostEqual(self.steps(cost)["25.1"]["week_pct"], 10.0)
+
+    def test_each_week_is_converted_by_its_own_readings(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 40),
+                    ("2026-10-23T08:00:00Z", 0), ("2026-10-26T00:00:00Z", 5))
+        cost = self.cost(
+            dict(id="a", step="25.1", dispatched=self.OLD, tokens=1000000,
+                 **self.CLAUDE),
+            dict(id="b", step="25.1", dispatched=self.NEW, tokens=1000000,
+                 verdict="merged", **self.CLAUDE))
+        step = self.steps(cost)["25.1"]
+        self.assertAlmostEqual(step["week_pct"], 45.0)
+        windows = cost["week"]["windows"]
+        self.assertEqual([w["peak_pct"] for w in windows], [40, 5])
+        self.assertEqual([w["resets"] for w in windows],
+                         ["2026-10-23T08:00:00Z", self.RESETS])
+
+    def test_the_peak_not_the_last_reading_is_the_weeks_total(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-21T00:00:00Z", 30),
+                    ("2026-10-22T00:00:00Z", 20))
+        cost = self.cost(dict(id="a", step="25.1", dispatched=self.OLD,
+                              tokens=1000000, verdict="merged",
+                              **self.CLAUDE))
+        self.assertAlmostEqual(self.steps(cost)["25.1"]["week_pct"], 30.0)
+
+    def test_a_week_with_no_reading_is_unknown_not_zero(self):
+        self.budget(("2026-10-26T00:00:00Z", 5))
+        cost = self.cost(dict(id="a", step="25.1", dispatched=self.OLD,
+                              tokens=1000000, verdict="merged",
+                              **self.CLAUDE))
+        step = self.steps(cost)["25.1"]
+        self.assertIsNone(step["week_pct"])
+        self.assertEqual(step["week_unconverted"], 1)
+
+    def test_without_a_reset_time_nothing_is_converted_and_it_is_said(self):
+        os.remove(os.path.join(self.dash, "quota.json"))
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 10))
+        cost = self.cost(dict(id="a", step="25.1", dispatched=self.OLD,
+                              tokens=1000000, verdict="merged",
+                              **self.CLAUDE))
+        self.assertIsNone(self.steps(cost)["25.1"]["week_pct"])
+        self.assertTrue(any("reset" in n for n in cost["notes"]),
+                        cost["notes"])
+
+    def test_rows_without_tokens_are_counted_not_guessed(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 10))
+        cost = self.cost(
+            dict(id="a", step="25.1", dispatched=self.OLD, tokens=1000000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="b", step="25.1", dispatched=self.OLD, tokens="",
+                 **self.CLAUDE))
+        step = self.steps(cost)["25.1"]
+        self.assertAlmostEqual(step["week_pct"], 10.0)
+        self.assertEqual(step["week_unconverted"], 1)
+
+    def test_a_week_whose_rows_have_no_tokens_is_unconverted_not_divided(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 10))
+        cost = self.cost(dict(id="a", step="25.1", dispatched=self.OLD,
+                              tokens=0, verdict="merged", **self.CLAUDE))
+        step = self.steps(cost)["25.1"]
+        self.assertIsNone(step["week_pct"])
+        self.assertEqual(step["week_unconverted"], 1)
+        window = cost["week"]["windows"][0]
+        self.assertEqual(window["peak_pct"], 10)
+        self.assertIsNone(window["pct_per_mtok"])
+        text = "\n".join(dashboard.cost_lines({"cost": cost}))
+        self.assertIn("no tokens logged", text)
+        state = dict(sample_state(), cost=cost)
+        self.assertIn("no tokens logged", dashboard.render_html(state, UTC))
+
+    def test_a_step_with_no_claude_row_has_no_week_percent(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 10))
+        cost = self.cost(dict(id="a", step="25.1", dispatched=self.OLD,
+                              tokens=900, agent="agy",
+                              model="gemini-3.8-flash", verdict="merged"))
+        step = self.steps(cost)["25.1"]
+        self.assertIsNone(step["week_pct"])
+        self.assertEqual(step["week_unconverted"], 0)
+
+    def test_the_mean_is_over_the_merged_steps_with_a_percent(self):
+        self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 30))
+        cost = self.cost(
+            dict(id="a", step="25.1", dispatched=self.OLD, tokens=1000000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="b", step="25.2", dispatched=self.OLD, tokens=2000000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="c", step="25.3", dispatched=self.OLD, tokens=7000000,
+                 verdict="in review", **self.CLAUDE),
+            dict(id="d", step="25.4", dispatched=self.OLD, tokens=5,
+                 agent="agy", model="gemini-3.8-flash", verdict="merged"))
+        # 10,000,000 logged tokens, 30%: 3% per million. 25.1 is 3%, 25.2 6%.
+        self.assertAlmostEqual(cost["week"]["per_step"], 4.5)
+        self.assertEqual(cost["week"]["steps"], 2)
+
+    def test_the_orchestrators_share_is_said_to_be_left_out(self):
+        cost = self.cost()
+        self.assertTrue(any("orchestrator" in n for n in cost["notes"]),
+                        cost["notes"])
+
+    def test_the_weekly_readings_file_is_a_named_source(self):
+        self.assertIn("~/.cache/dcfs-dashboard/budget.json",
+                      self.cost()["sources"])
+
+    def test_a_missing_readings_file_is_unknown_not_an_error(self):
+        cost = self.cost(dict(id="a", step="25.1", dispatched=self.OLD,
+                              tokens=1000, verdict="merged", **self.CLAUDE))
+        self.assertIsNone(self.steps(cost)["25.1"]["week_pct"])
+        self.assertEqual(self.stderr.getvalue(), "")
+
+
 def sample_state():
     return {
         "generated": NOW_ISO,
@@ -2109,9 +2288,16 @@ def sample_state():
             "sources": ["docs/plan/dispatch-ledger.tsv",
                         "~/.cache/dcfs/foreman-runs/*/tokens.json"],
             "steps": [{"step": "25.93", "rounds": 2, "cost_usd": 3.0,
+                       "week_pct": 4.5, "week_unconverted": 0,
                        "models": ["claude-sonnet-5-5/single"]},
                       {"step": "12.25", "rounds": 1, "cost_usd": None,
+                       "week_pct": None, "week_unconverted": 2,
                        "models": ["claude-sonnet-5-5/dcfs-implementer"]}],
+            "week": {
+                "per_step": 4.5, "steps": 1,
+                "windows": [{"resets": "2026-10-23T08:00:00Z",
+                             "peak_pct": 40, "tokens": 2000000,
+                             "pct_per_mtok": 20.0}]},
             "groups": [{"model": "claude-sonnet-5-5", "role": "single",
                         "steps": 1, "cost_usd": 2.5, "cost_per_step": 2.5,
                         "rounds_per_step": 2.0, "tokens": None},
@@ -2240,6 +2426,16 @@ class RenderTest(unittest.TestCase):
         self.assertRegex(text, r"25\.93\s+2 rounds\s+\$3\.00")
         self.assertRegex(text, r"12\.25\s+1 round\s+cost unknown")
 
+    def test_the_cost_panel_shows_each_steps_share_of_the_week(self):
+        text = self.text()
+        self.assertRegex(text, r"25\.93\s+2 rounds\s+\$3\.00\s+4\.5% of week")
+        self.assertRegex(text, r"12\.25\s+1 round\s+cost unknown\s+"
+                         r"% of week unknown \(2 rows unconverted\)")
+        self.assertRegex(text, r"mean 4\.5% of week per merged step "
+                         r"\(1 step\)")
+        self.assertRegex(text, r"week to 2026-10-23T08:00:00Z: 40% over "
+                         r"2000000 tokens \(20\.0% per million\)")
+
     def test_unknown_rounds_are_not_shown_as_zero(self):
         state = sample_state()
         state["cost"]["steps"][1]["rounds"] = None
@@ -2366,6 +2562,14 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertIn("~/.cache/dcfs-trial/dec-scores-draft.md", page)
         self.assertIn("docs/plan/dispatch-ledger.tsv", page)
         self.assertIn("~/.cache/dcfs/foreman-runs/*/tokens.json", page)
+
+    def test_the_cost_panel_shows_the_week_share_and_its_readings(self):
+        page = self.html()
+        self.assertIn("% of week", page)
+        self.assertIn('<td class="num">4.5</td>', page)
+        self.assertIn("mean 4.5% of week per merged step (1 step)", page)
+        self.assertIn("2026-10-23T08:00:00Z", page)
+        self.assertIn("2000000", page)
 
     def test_the_draft_trial_is_marked_draft(self):
         self.assertIn("draft", self.html())

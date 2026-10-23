@@ -2,7 +2,8 @@
 """Review findings ledger and analysis tool.
 
 Maintains docs/plan/review-findings.tsv and provides summary statistics
-on code review findings across review sessions and models.
+on code review findings across review sessions and models, and lists the
+findings that could become mechanical checks.
 """
 
 import argparse
@@ -232,6 +233,47 @@ def cmd_summary(args, stdout=sys.stdout, stderr=sys.stderr):
   return 0
 
 
+def cmd_checks_owed(args, stdout=sys.stdout, stderr=sys.stderr):
+  """Lists the step, file and summary of every row marked mechanizable=could.
+
+  A cell that mentions "could" without being exactly it (a hand-written
+  "mechanizable: could") is named on stderr, so that no finding the reviewer
+  marked as mechanizable is missed by the exact match.
+  """
+  repo = args.repo or find_main_repo()
+  tsv_path = get_tsv_path(repo)
+
+  if not os.path.exists(tsv_path):
+    stderr.write(f"Error: {tsv_path} does not exist\n")
+    return 1
+
+  with open(tsv_path, "r", encoding="utf-8") as f:
+    lines = f.read().splitlines()
+
+  stdout.write("step\tfile\tsummary\n")
+  inexact = []
+  for line_num, line in enumerate(lines[1:], start=2):
+    fields = line.split("\t")
+    if len(fields) < 11:
+      continue
+    step, file_loc, summary, mechanizable = (
+        fields[1], fields[7], fields[8], fields[9]
+    )
+    if mechanizable == "could":
+      stdout.write(f"{step}\t{file_loc}\t{summary}\n")
+    elif "could" in mechanizable:
+      inexact.append((line_num, mechanizable))
+
+  if inexact:
+    shown = ", ".join(f"line {n} ({cell!r})" for n, cell in inexact)
+    stderr.write(
+        f"Warning: {len(inexact)} rows mention 'could' in the mechanizable"
+        f" column without being exactly 'could', so they are not listed:"
+        f" {shown}\n"
+    )
+  return 0
+
+
 def main(
     argv,
     stdin=sys.stdin,
@@ -267,12 +309,22 @@ def main(
       "--repo", default=None, help="Main repo path override"
   )
 
+  # Subcommand: checks-owed
+  parser_owed = subparsers.add_parser(
+      "checks-owed", help="List every row with mechanizable=could"
+  )
+  parser_owed.add_argument(
+      "--repo", default=None, help="Main repo path override"
+  )
+
   args = parser.parse_args(argv)
 
   if args.subcommand == "add":
     return cmd_add(args, stdin=stdin, stderr=stderr)
   elif args.subcommand == "summary":
     return cmd_summary(args, stdout=stdout, stderr=stderr)
+  elif args.subcommand == "checks-owed":
+    return cmd_checks_owed(args, stdout=stdout, stderr=stderr)
   return 0
 
 

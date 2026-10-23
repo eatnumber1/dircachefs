@@ -1286,8 +1286,10 @@ def collect_chains(env, state):
 
 
 MERGED = re.compile(r"merge", re.IGNORECASE)
+WEEK_SOURCE = "~/.cache/dcfs-dashboard/budget.json"
+NO_WEEK = {"per_step": None, "steps": 0, "windows": []}
 COST_SOURCES = ["docs/plan/dispatch-ledger.tsv",
-                "~/.cache/dcfs/foreman-runs/*/tokens.json"]
+                "~/.cache/dcfs/foreman-runs/*/tokens.json", WEEK_SOURCE]
 
 
 def base_step(name):
@@ -1322,14 +1324,110 @@ def run_costs(env, notes):
     return costs
 
 
+CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
+WEEK_NOTES = [
+    "% of week: each Claude week's meter peak shared among the tokens the "
+    "ledger logged in it, cache reads included; the meter reads whole "
+    "percents",
+    "the ledger records no orchestrator sessions, so the orchestrator's "
+    "share is not apportioned by time; the meter also moves for sessions "
+    "the ledger lacks, so each step's figure includes a share of them",
+]
+
+
+def draws_claude_week(row):
+    """Whether a ledger row's tokens came out of the Claude plan's weekly meter.
+
+    A model named with a provider prefix ran through OpenCode (the paid
+    credit, a free tier or a local server), and agy rows draw agy's pools.
+    """
+    model = row["model"].lower()
+    return (row["agent"] != "agy" and "/" not in model
+            and CLAUDE_PLAN_MODEL.match(model) is not None)
+
+
+def claude_week_resets(state):
+    """When the Claude plan's weekly meter next resets, or None."""
+    for pool in state.get("pools", []):
+        if (pool.get("kind") == "weekly" and pool.get("meter") == "claude_usage"
+                and pool.get("resets")):
+            return pool["resets"]
+    return None
+
+
+def week_of(row, resets):
+    """The index of the meter week a ledger row was dispatched in, or None."""
+    try:
+        return lanes.week_window(fmt(parse_time(row["dispatched"])), resets)
+    except ValueError:
+        return None
+
+
+def week_spend(env, state, rows, notes):
+    """(per step, per week) shares of the Claude plan's weekly meter.
+
+    A step's rows are its own and those that name it as `parent=` (foreman's
+    delegated work). Each meter week's peak reading is shared among the
+    tokens of every Claude-plan row dispatched in it, whatever step they
+    belong to, so a step's percent is its tokens times the week's percent per
+    token. A row without tokens, a time, a week with no reading, or a
+    missing reset time is counted as unconverted and adds nothing.
+    """
+    resets = claude_week_resets(state)
+    budget = []
+    if resets is None:
+        notes.append("no reset time for the Claude week is known, so no "
+                     "step's share of the week is computed")
+    else:
+        try:
+            budget = lanes.load_json(env.path("budget.json"), [])
+        except COLLECT_ERRORS as e:
+            notes.append("%s: %s" % (WEEK_SOURCE, e))
+    placed = []
+    for row in rows:
+        if not draws_claude_week(row):
+            continue
+        step = base_step(lanes.ledger_parent(row) or row["step"])
+        tokens = as_int(row["tokens"])
+        week = None if resets is None else week_of(row, resets)
+        placed.append((step, tokens, week))
+    tokens_in = {}
+    for _, tokens, week in placed:
+        if tokens is not None and week is not None:
+            tokens_in[week] = tokens_in.get(week, 0) + tokens
+    weeks = {}
+    # Week 0 ends at `resets`; week k ended k weeks earlier, so the oldest
+    # has the largest index.
+    for week, total in sorted(tokens_in.items(), reverse=True):
+        peak = lanes.window_peak(budget, resets, week)
+        end = parse_time(resets) - week * lanes.WEEK
+        weeks[week] = {
+            "resets": fmt(end), "peak_pct": peak, "tokens": total,
+            "pct_per_mtok": (None if peak is None or total == 0
+                             else 1e6 * peak / total)}
+    steps = {}
+    for step, tokens, week in placed:
+        if step is None:
+            continue
+        spend = steps.setdefault(step, {"pct": None, "unconverted": 0})
+        known = weeks.get(week, {}).get("pct_per_mtok")
+        if tokens is None or known is None:
+            spend["unconverted"] += 1
+        else:
+            spend["pct"] = (spend["pct"] or 0.0) + tokens * known / 1e6
+    return steps, list(weeks.values())
+
+
 def collect_cost(env, state):
     """Cost and review rounds of each merged step, grouped by model and role.
 
     Cost is only known for foreman runs (tokens.json); a subagent's ledger
     row has tokens. A foreman run's own ledger row repeats its tokens.json,
-    so it is not counted again.
+    so it is not counted again. The share of the Claude week is summed from
+    every row of the step instead (week_spend).
     """
     notes = []
+    spend, windows = week_spend(env, state, read_ledger(env), notes)
     by_step = {}
     last_merged = {}
     for index, row in enumerate(read_ledger(env)):
@@ -1359,9 +1457,11 @@ def collect_cost(env, state):
                 as_int(r["tokens"]) or 0)
         known = [c for e in used.values() for c in e["cost"]
                  if c is not None]
+        share = spend.get(step, {"pct": None, "unconverted": 0})
         steps.append({
             "step": step, "rounds": rounds,
             "cost_usd": sum(known) if known else None,
+            "week_pct": share["pct"], "week_unconverted": share["unconverted"],
             "models": sorted("%s/%s" % key for key in used)})
         for key, entry in used.items():
             g = groups.setdefault(key, {"steps": 0, "costs": [],
@@ -1385,9 +1485,12 @@ def collect_cost(env, state):
                                 if g["rounds"] else None),
             "tokens": g["tokens"]})
     rows.sort(key=lambda r: (-(r["cost_usd"] or 0), r["model"], r["role"]))
+    shares = [st["week_pct"] for st in steps if st["week_pct"] is not None]
+    week = {"per_step": sum(shares) / len(shares) if shares else None,
+            "steps": len(shares), "windows": windows}
     return {"sources": COST_SOURCES,
             "steps": list(reversed(steps))[:COST_STEPS_SHOWN],
-            "groups": rows, "notes": notes}
+            "groups": rows, "week": week, "notes": notes + WEEK_NOTES}
 
 
 # ---- Product: plan, README -------------------------------------------------
@@ -1641,7 +1744,8 @@ COLLECTORS = [
     ("fit", collect_fit,
      {"sources": [], "models": [], "trials": [], "notes": []}),
     ("cost", collect_cost,
-     {"sources": [], "steps": [], "groups": [], "notes": []}),
+     {"sources": [], "steps": [], "groups": [], "week": NO_WEEK,
+      "notes": []}),
     ("working", collect_working, []),
     ("landed", collect_landed,
      {"since": None, "groups": [], "bookkeeping": {}}),
@@ -1942,13 +2046,46 @@ def money(usd):
     return "cost unknown" if usd is None else "$%.2f" % usd
 
 
+def week_text(step):
+    """4.5% of week, or why there is no figure."""
+    if step["week_pct"] is not None:
+        return "%.1f%% of week" % step["week_pct"]
+    if step["week_unconverted"]:
+        return "%% of week unknown (%d row%s unconverted)" % (
+            step["week_unconverted"],
+            "" if step["week_unconverted"] == 1 else "s")
+    return "no Claude-week rows"
+
+
+def week_per_step_text(week):
+    if week["per_step"] is None:
+        return "no merged step has a share of the week"
+    return "mean %.1f%% of week per merged step (%d step%s)" % (
+        week["per_step"], week["steps"], "" if week["steps"] == 1 else "s")
+
+
+def week_window_text(window):
+    if window["peak_pct"] is None:
+        return "week to %s: no meter reading over %d tokens" % (
+            window["resets"], window["tokens"])
+    if window["pct_per_mtok"] is None:
+        return "week to %s: %d%% and no tokens logged" % (
+            window["resets"], window["peak_pct"])
+    return "week to %s: %d%% over %d tokens (%.1f%% per million)" % (
+        window["resets"], window["peak_pct"], window["tokens"],
+        window["pct_per_mtok"])
+
+
 def cost_lines(state):
     cost = state.get("cost", {"sources": [], "steps": [], "groups": []})
+    week = cost.get("week", NO_WEEK)
     lines = ["  from " + ", ".join(cost["sources"])]
     for st in cost["steps"]:
-        lines.append("  %-8s %s  %s  %s" % (
+        lines.append("  %-8s %s  %s  %s  %s" % (
             st["step"], rounds_text(st["rounds"]), money(st["cost_usd"]),
-            ", ".join(st["models"])))
+            week_text(st), ", ".join(st["models"])))
+    lines.append("  " + week_per_step_text(week))
+    lines += ["  " + week_window_text(w) for w in week["windows"]]
     for g in cost["groups"]:
         lines.append("  %-18s %-18s %2d step%s  %s%s  %s" % (
             g["model"], g["role"], g["steps"], "" if g["steps"] == 1 else "s",
@@ -2416,20 +2553,40 @@ def h_fit(state):
                    body + h_notes(fit.get("notes", [])), fit["sources"])
 
 
+def week_rate_text(window):
+    """A week's percent per million tokens, or why there is none."""
+    if window["pct_per_mtok"] is not None:
+        return "%.1f" % window["pct_per_mtok"]
+    return "" if window["peak_pct"] is None else "no tokens logged"
+
+
 def h_cost(state):
     cost = state.get("cost", {"sources": [], "steps": [], "groups": []})
+    week = cost.get("week", NO_WEEK)
     steps = [[esc(st["step"]),
               "" if st["rounds"] is None else str(st["rounds"]),
-              esc(money(st["cost_usd"])), esc(", ".join(st["models"]))]
+              esc(money(st["cost_usd"])),
+              "%.1f" % st["week_pct"] if st["week_pct"] is not None
+              else esc(week_text(st)), esc(", ".join(st["models"]))]
              for st in cost["steps"]]
+    windows = [[esc(w["resets"]),
+                "" if w["peak_pct"] is None else str(w["peak_pct"]),
+                str(w["tokens"]),
+                week_rate_text(w)]
+               for w in week["windows"]]
     groups = [[esc(g["model"]), esc(g["role"]), str(g["steps"]),
                esc(money(g["cost_usd"])),
                esc(money(g["cost_per_step"])
                    if g["cost_per_step"] is not None else ""),
                "" if g["rounds_per_step"] is None
                else "%.1f" % g["rounds_per_step"]] for g in cost["groups"]]
-    body = (h_table(["step", "rounds", "cost", "models / roles"], steps,
-                    numeric={1, 2}) if steps else h_empty("no merged step"))
+    body = (h_table(["step", "rounds", "cost", "% of week", "models / roles"],
+                    steps, numeric={1, 2, 3})
+            if steps else h_empty("no merged step"))
+    body += "<p>%s</p>" % esc(week_per_step_text(week))
+    if windows:
+        body += h_table(["week to", "peak %", "tokens logged", "% per million"],
+                        windows, numeric={1, 2, 3})
     if groups:
         body += h_table(["model", "role", "steps", "cost", "per step",
                          "rounds/step"], groups, numeric={2, 3, 4, 5})

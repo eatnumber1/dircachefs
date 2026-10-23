@@ -306,6 +306,75 @@ class ReviewFindingsTest(unittest.TestCase):
     self.assertIn("could: 2", out)
     self.assertIn("no: 2", out)
 
+  def test_checks_owed_lists_every_could_row(self):
+    content = (
+        "date\tstep\tround\treviewer\tseverity\tcategory\t"
+        "rule\tfile\tsummary\tmechanizable\toutcome\n"
+        "2026-10-18\t22.5\t2\trev1\tblocker\tcorrectness\t"
+        "docs/style.md 1.6\tdcfs/a.cc:1\tBad\tno\topen\n"
+        "2026-10-18\t22.5\t2\trev1\tshould\ttest-gap\t"
+        "AGENTS.md\tdcfs/b.cc:2\tMissing test\tcould\topen\n"
+        "2026-10-18\t22.6\t1\trev1\tnit\tnaming\t"
+        "docs/style.md 1.3\t\tName repeats namespace\tcould\tdeclined\n"
+        "2026-10-18\t22.6\t1\trev1\tnit\tdocs\t"
+        "docs/style.md 7\tdocs/x.md:4\tAlready a check\tchecked\topen\n"
+    )
+    with open(self.tsv_path, "w", encoding="utf-8") as f:
+      f.write(content)
+
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    exit_code = review_findings.main(
+        ["checks-owed", "--repo", self.repo_dir],
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    self.assertEqual(exit_code, 0)
+    self.assertEqual(
+        stdout.getvalue().splitlines(),
+        [
+            "step\tfile\tsummary",
+            "22.5\tdcfs/b.cc:2\tMissing test",
+            "22.6\t\tName repeats namespace",
+        ],
+    )
+    self.assertEqual(stderr.getvalue(), "")
+
+  def test_checks_owed_names_a_could_that_is_not_the_bare_word(self):
+    content = (
+        "date\tstep\tround\treviewer\tseverity\tcategory\t"
+        "rule\tfile\tsummary\tmechanizable\toutcome\n"
+        "2026-10-22\t25.83-S1\t1\trev1\tnit\tnaming\t"
+        "docs/style.md 1.10a\tt.cc:3\tSkips labels\t"
+        "mechanizable: could\tfixed\n"
+    )
+    with open(self.tsv_path, "w", encoding="utf-8") as f:
+      f.write(content)
+
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    exit_code = review_findings.main(
+        ["checks-owed", "--repo", self.repo_dir],
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    self.assertEqual(exit_code, 0)
+    self.assertEqual(stdout.getvalue().splitlines(), ["step\tfile\tsummary"])
+    self.assertIn("line 2", stderr.getvalue())
+    self.assertIn("mechanizable: could", stderr.getvalue())
+
+  def test_checks_owed_without_a_ledger_fails(self):
+    stderr = io.StringIO()
+    exit_code = review_findings.main(
+        ["checks-owed", "--repo", self.repo_dir],
+        stdout=io.StringIO(),
+        stderr=stderr,
+    )
+    self.assertEqual(exit_code, 1)
+    self.assertIn("does not exist", stderr.getvalue())
+
 
 if __name__ == "__main__":
   unittest.main()

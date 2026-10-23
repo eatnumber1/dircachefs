@@ -179,9 +179,12 @@ body:has(#product:target) #ops { display: none; }
 <article class="panel">
 <h2>Cost per merged step</h2>
 <p class="sources">from docs/plan/dispatch-ledger.tsv, ~/.cache/dcfs/foreman-runs/*/tokens.json</p><table>
-<tr><th>step</th><th class="num">rounds</th><th class="num">cost</th><th>models / roles</th></tr>
-<tr><td>25.93</td><td class="num">2</td><td class="num">$3.00</td><td>claude-sonnet-5-5/single</td></tr>
-<tr><td>12.25</td><td class="num">1</td><td class="num">cost unknown</td><td>claude-sonnet-5-5/dcfs-implementer</td></tr>
+<tr><th>step</th><th class="num">rounds</th><th class="num">cost</th><th class="num">% of week</th><th>models / roles</th></tr>
+<tr><td>25.93</td><td class="num">2</td><td class="num">$3.00</td><td class="num">4.5</td><td>claude-sonnet-5-5/single</td></tr>
+<tr><td>12.25</td><td class="num">1</td><td class="num">cost unknown</td><td class="num">% of week unknown (2 rows unconverted)</td><td>claude-sonnet-5-5/dcfs-implementer</td></tr>
+</table><p>mean 4.5% of week per merged step (1 step)</p><table>
+<tr><th>week to</th><th class="num">peak %</th><th class="num">tokens logged</th><th class="num">% per million</th></tr>
+<tr><td>2026-10-23T08:00:00Z</td><td class="num">40</td><td class="num">2000000</td><td class="num">20.0</td></tr>
 </table><table>
 <tr><th>model</th><th>role</th><th class="num">steps</th><th class="num">cost</th><th class="num">per step</th><th class="num">rounds/step</th></tr>
 <tr><td>claude-sonnet-5-5</td><td>single</td><td class="num">1</td><td class="num">$2.50</td><td class="num">$2.50</td><td class="num">2.0</td></tr>
