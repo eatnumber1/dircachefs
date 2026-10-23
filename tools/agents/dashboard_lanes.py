@@ -32,7 +32,7 @@ lanes.uploaded.json, lane_states.json, lane_states.uploaded.json,
 sloc.json, sloc.head, sloc.uploaded.sha256, quota.json,
 quota.uploaded.sha256, quota.read_at, quota.log, budget.json,
 budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
-clerk_queue.md, clerk_queue.dispatched,
+plan.json, plan.uploaded.sha256, clerk_queue.md, clerk_queue.dispatched,
 and an optional config.json with "model" and
 "effort" for the orchestrator row. Dispatch ledger is kept in
 docs/plan/dispatch-ledger.tsv under the main repository checkout.
@@ -786,9 +786,9 @@ def ci_read_due(env, origin):
     return any(r.get("result") in UNFINISHED_RUNS for r in runs)
 
 
-DATASETS = ["lanes", "sloc", "quota", "budget", "ci"]
+DATASETS = ["lanes", "sloc", "quota", "budget", "ci", "plan"]
 # The datasets whose changes can ask for an upload; sloc is not among them.
-ASKING = ["lanes", "quota", "budget", "ci"]
+ASKING = ["lanes", "quota", "budget", "ci", "plan"]
 
 
 def dataset_paths(env, name):

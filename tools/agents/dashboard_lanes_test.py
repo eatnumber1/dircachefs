@@ -842,6 +842,30 @@ class StopMessageTest(Fixture):
         out, _ = self.run_hook("stop", {"stop_hook_active": False})
         self.assertEqual(out, "")
 
+
+class PlanDatasetTest(Fixture):
+
+    def write_plan(self, text):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("plan.json"), text)
+
+    def test_changed_plan_is_reported_and_marked_uploaded(self):
+        self.write_plan('[{"id": "25.59"}]\n')
+        message = self.news()
+        self.assertIn("plan.json", message)
+        self.assertEqual(self.mark(*dashboard_lanes.DATASETS)[1], "")
+        self.assertEqual(self.news(), "")
+
+        self.write_plan('[{"id": "25.60"}]\n')
+        self.assertIn("plan.json", self.news())
+
+    def test_marking_lanes_leaves_changed_plan_changed(self):
+        self.write_plan("[]\n")
+        self.news()
+        self.assertEqual(self.mark("lanes")[1], "")
+        self.assertIn("plan.json", self.news())
+
+
 class DispatchLedgerTest(Fixture):
 
     def setUp(self):
