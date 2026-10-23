@@ -182,7 +182,14 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
     The result does not depend on the build configuration, so the test is
     left out of the sanitizer and coverage builds (HOST_ONLY_COMPATIBLE,
     step 6.4a).
+
+    Declare every tlc_test before //formal's tlc_runs suite: the suite lists
+    the tests declared when it is evaluated, so a later one would drop out of
+    //formal/spec_check:spec_check_test.
     """
+    if native.existing_rule("tlc_runs") != None:
+        fail("tlc_test %s is declared after the tlc_runs suite, which " % name +
+             "would leave it out of the spec checks: declare it before")
     _tlc_test(
         name = name,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -190,6 +197,26 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
         workers = workers or 0,
         tags = tags + tlc_tags(resources, workers),
         **kwargs
+    )
+
+def _javac_and_jar(runtime, src, classpath, classes, out):
+    """The shell command that compiles `src` against `classpath` into the
+    directory `classes` and archives that as the jar `out`, with the pinned
+    JDK. Every lint is an error but two that
+    report the pinned jars, not the source: `path` (tla2tools.jar's manifest
+    Class-Path names a CommunityModules.jar beside it, which is not in the
+    sandbox) and `classfile` (CommunityModules-deps.jar's classes use
+    annotation methods its copy of TLC's Evaluation lacks)."""
+    return " && ".join([
+        "{javac} -Xlint:all,-path,-classfile -Werror -d {classes} -cp {cp} {src}",
+        "{jar} cf {out} -C {classes} .",
+    ]).format(
+        javac = runtime.java_home + "/bin/javac",
+        jar = runtime.java_home + "/bin/jar",
+        classes = classes.path,
+        cp = classpath,
+        src = src.path,
+        out = out.path,
     )
 
 def _tlc_overrides_jar_impl(ctx):
@@ -202,16 +229,12 @@ def _tlc_overrides_jar_impl(ctx):
             transitive = [runtime.files],
         ),
         outputs = [out, classes],
-        command = " && ".join([
-            "{javac} -nowarn -d {classes} -cp {cp} {src}",
-            "{jar} cf {out} -C {classes} .",
-        ]).format(
-            javac = runtime.java_home + "/bin/javac",
-            jar = runtime.java_home + "/bin/jar",
-            classes = classes.path,
-            cp = ctx.file._jar.path + ":" + ctx.file._community_modules.path,
-            src = ctx.file.src.path,
-            out = out.path,
+        command = _javac_and_jar(
+            runtime,
+            ctx.file.src,
+            ctx.file._jar.path + ":" + ctx.file._community_modules.path,
+            classes,
+            out,
         ),
         mnemonic = "TlcOverridesJar",
         progress_message = "Compiling the TLC override registry %{label}",
@@ -239,3 +262,74 @@ tlc_overrides_jar = rule(
         ),
     },
 )
+
+def _tla_java_tool_impl(ctx):
+    runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
+    jar = ctx.actions.declare_file(ctx.label.name + ".jar")
+    classes = ctx.actions.declare_directory(ctx.label.name + "_classes")
+    ctx.actions.run_shell(
+        inputs = depset([ctx.file.src, ctx.file._jar], transitive = [runtime.files]),
+        outputs = [jar, classes],
+        command = _javac_and_jar(
+            runtime,
+            ctx.file.src,
+            ctx.file._jar.path,
+            classes,
+            jar,
+        ),
+        mnemonic = "TlaJavaToolJar",
+        progress_message = "Compiling %{label} against the pinned TLC",
+    )
+    script = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.expand_template(
+        template = ctx.file._runner,
+        output = script,
+        is_executable = True,
+        substitutions = {
+            "@@JAVA@@": runtime.java_executable_runfiles_path,
+            "@@TOOL_JAR@@": jar.short_path,
+            "@@TLA_JAR@@": ctx.file._jar.short_path,
+            "@@MAIN_CLASS@@": ctx.attr.main_class,
+        },
+    )
+    runfiles = ctx.runfiles(
+        files = [jar, ctx.file._jar],
+        transitive_files = runtime.files,
+    )
+    return [DefaultInfo(executable = script, runfiles = runfiles)]
+
+_tla_java_tool = rule(
+    implementation = _tla_java_tool_impl,
+    executable = True,
+    doc = "Compiles one Java file against the pinned tla2tools.jar, with the " +
+          "pinned JDK, and runs it there. The executable runs from a test's " +
+          "runfiles (RUNFILES_DIR and TEST_WORKSPACE, which `bazel run` does " +
+          "not set).",
+    attrs = {
+        "src": attr.label(allow_single_file = [".java"], mandatory = True),
+        "main_class": attr.string(mandatory = True),
+        "_jar": attr.label(
+            default = "@tla2tools//file",
+            allow_single_file = True,
+        ),
+        "_jdk": attr.label(
+            default = "@remotejdk21_linux//:jdk",
+            providers = [java_common.JavaRuntimeInfo],
+        ),
+        "_runner": attr.label(
+            default = "//third_party/tlaplus:tla_java_tool.sh.tpl",
+            allow_single_file = True,
+        ),
+    },
+)
+
+def tla_java_tool(name, **kwargs):
+    """A Java program built against the pinned TLA+ tools; see _tla_java_tool.
+
+    Like tlc_test, it runs on the host whatever the build configuration.
+    """
+    _tla_java_tool(
+        name = name,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        **kwargs
+    )

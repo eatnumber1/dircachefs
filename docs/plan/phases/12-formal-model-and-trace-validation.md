@@ -1189,6 +1189,25 @@ in `tla2tools.jar`). Items 1 to 3 come first.
 Owner: dcfs-protocol for items 5, 7, 11 and 12; dcfs-implementer for the
 others.
 
+Slice 12.27a (items 1 to 3), as built: `formal/spec_check/spec_check.py`
+runs the three checks over `//third_party/tlaplus:sany_dump`'s output (SANY's
+XML export of the semantic tree, through the `XMLExporter` code but not its
+`main`, which fetches an XSD from a web server, and TLC's `ModelConfig` for
+the configurations: no regular expression over TLA+). The checks run over
+every `tlc_test` of `//formal` (a genquery of a test suite that lists them),
+and `spec_check_self_check_test` over committed fixtures. The real model had
+two findings, both dead aggregate definitions no configuration checked
+(`IdentSafe`, `LifetimeSafe`), removed (no state count changes); the other
+findings of the first runs were the checks' own gaps (a step replaced by
+`FALSE`, a record argument that mentions a prime, a tuple of variables), each
+now a good fixture (`FrameFalse`, `RecordArgument`, `vars` in `Good`). The
+review then added bad fixtures for `FALSE` and `/\` in value positions, `<-`
+replacements, properties used only by dead definitions, names shared across
+an `INSTANCE`, and each fail-closed path (an action argument, a label, an
+applied parameter, no `[A]_v`, per-module constants and overrides). Not done: trace validation's configurations (`Trace.cfg` and the
+others) are not in the query, so their own properties are not checked for
+orphans.
+
 **Split into reviewed slices (backlog order, russ, 2026-10-19: "Yes I approve
 proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 - **12.27a** items 1 to 3.

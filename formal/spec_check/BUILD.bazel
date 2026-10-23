@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+# Mechanical checks of the TLA+ model (plan step 12.27, items 1 to 3): see
+# spec_check.py. Each runs on the host (no root, no kernel), over SANY's and
+# TLC's own reading of the model (//third_party/tlaplus:sany_dump).
+
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+
+# The checks: constants every configuration assigns, complete frames, no
+# orphaned properties. Run with //third_party/tlaplus:sany_dump.
+py_library(
+    name = "spec_check_lib",
+    srcs = ["spec_check.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//formal:__subpackages__"],
+)
+
+# The known-bad and known-good modules and configurations the self-check
+# runs the checks over.
+filegroup(
+    name = "testdata",
+    testonly = True,
+    srcs = glob(["testdata/**"]),
+)
+
+# Self-check (test/qemu/README.md, "Gates and their self-checks"): each check
+# rejects its known-bad modules, naming file, line and name, and accepts the
+# known-good ones.
+py_test(
+    name = "spec_check_self_check_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["spec_check_self_check_test.py"],
+    args = [
+        "sany_dump=$(rootpath //third_party/tlaplus:sany_dump)",
+        "testdata=" + package_name() + "/testdata",
+    ],
+    data = [
+        ":testdata",
+        "//third_party/tlaplus:sany_dump",
+    ],
+    main = "spec_check_self_check_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":spec_check_lib"],
+)
+
+# The model's own TLC runs (//formal:tlc_runs_query) pass the checks.
+py_test(
+    name = "spec_check_test",
+    size = "medium",
+    timeout = "long",
+    srcs = ["spec_check_test.py"],
+    args = [
+        "query=$(rootpath //formal:tlc_runs_query)",
+        "sany_dump=$(rootpath //third_party/tlaplus:sany_dump)",
+    ],
+    data = [
+        "//formal:model_files",
+        "//formal:tlc_runs_query",
+        "//third_party/tlaplus:sany_dump",
+    ],
+    main = "spec_check_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":spec_check_lib"],
+)

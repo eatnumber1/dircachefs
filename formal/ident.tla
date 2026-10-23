@@ -835,10 +835,4 @@ ReuseDetected ==
 \* the kernel holds for the nodeid (fuse_iget would mark it bad: EIO).
 NoBadInode == ~badMade
 
-\* Every invariant the real configurations check (ServedWhileLive only
-\* where nothing loses rows: see the configurations).
-IdentSafe ==
-    /\ OneHandleOneObject /\ HeldResolvesToItsObject
-    /\ HandlesResolveToTheirObject /\ GoneIsStale /\ ReuseDetected
-    /\ NoBadInode
 =============================================================================

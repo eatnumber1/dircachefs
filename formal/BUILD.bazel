@@ -1660,3 +1660,43 @@ ORACLE_PREMISES = {
         "nolock_small",
     ]
 ]
+
+# Step 12.27a: every TLC run above (spec, configuration and modules), for
+# //formal/spec_check:spec_check_test; the query prints their attributes and
+# the files the generated configurations are. Trace validation's runs are not
+# in it. These three stay last: the suite lists the runs, and
+# model_files the generated files, declared before them.
+test_suite(
+    name = "tlc_runs",
+    tags = ["manual"],
+    tests = [
+        ":" + name
+        for name, rule in existing_rules().items()
+        if rule["kind"] == "_tlc_test"
+    ],
+)
+
+# The modules and configurations of every run, as runfiles.
+filegroup(
+    name = "model_files",
+    srcs = glob([
+        "**/*.cfg",
+        "**/*.tla",
+    ]) + [
+        ":" + name
+        for name, rule in existing_rules().items()
+        if rule["kind"] == "genrule"
+    ],
+    visibility = ["//formal/spec_check:__pkg__"],
+)
+
+genquery(
+    name = "tlc_runs_query",
+    expression = "tests(//formal:tlc_runs) + kind(genrule, deps(//formal:tlc_runs))",
+    opts = [
+        "--output=xml",
+        "--noimplicit_deps",
+    ],
+    scope = [":tlc_runs"],
+    visibility = ["//formal/spec_check:__pkg__"],
+)

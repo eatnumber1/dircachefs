@@ -36,6 +36,19 @@ What is here:
   `IOUtils` (environment variables), `Json` (`ndJsonDeserialize`) and
   `SequencesExt`.
 
+- `tla_java_tool` (in `tlc.bzl`) and `sany/SanyDump.java` (target
+  `:sany_dump`, step 12.27a): a Java program compiled against the pinned
+  `tla2tools.jar` with the pinned JDK, run from a test's runfiles. SanyDump
+  prints one XML document for a module and its `.cfg` files: SANY's semantic
+  tree, exported by SANY's own `XMLExporter` code, and what TLC's own
+  `ModelConfig` reads from each configuration (names with their lines).
+  `formal/spec_check` reads it. `XMLExporter.main` is not used: it validates
+  its output against `http://tla.msr-inria.inria.fr/tlaps/sany.xsd`, which it
+  fetches and a hermetic test cannot. Its exit status is 1 when SANY or the
+  configuration reader rejects the input (the reason is on stderr). SANY
+  unpacks the standard modules into `java.io.tmpdir` (`TMPDIR`), so
+  concurrent runs need directories of their own.
+
 ## Pins
 
 All are declared in `MODULE.bazel`.

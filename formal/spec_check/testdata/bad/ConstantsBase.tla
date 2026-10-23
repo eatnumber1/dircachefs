@@ -1,0 +1,3 @@
+---- MODULE ConstantsBase ----
+CONSTANT LongNames
+====

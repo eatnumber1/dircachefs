@@ -72,6 +72,7 @@ bazel test //formal:known_bug_crash_f1_phase1_not_durable_test
 bazel test //formal:reval_test             # the revalidation model (~20 s)
 bazel test //formal:lifetime_test          # the lifetime model (~40 s)
 bazel test //formal:ident_test             # the identity model (~15 s)
+bazel test //formal/spec_check/...         # the mechanical checks (~2 min)
 ```
 
 (These tests don't need KVM, but the Bazel server does: run plain `bazel` from
@@ -2000,6 +2001,45 @@ every harness test, the observer would find a new backing call with no
 interruption point before it in any test that reaches it. Not built in
 step 22.5: it needs the production event and a classification of the 69
 `BackingCall` sites.
+
+## Mechanical checks of the model
+
+`formal/spec_check/` holds checks of the model itself, as Bazel tests on the
+host (step 12.27, items 1 to 3). They read what the pinned SANY (the parser in
+`tla2tools.jar`) and TLC's own configuration reader make of the modules and
+the `.cfg` files, through `//third_party/tlaplus:sany_dump`: SANY's XML export
+of the semantic tree, never the TLA+ text. Every TLC run of this package
+(`//formal:tlc_runs_query`: spec, configuration and the other modules of each
+`tlc_test`) is checked by `//formal/spec_check:spec_check_test` (about 2
+minutes; trace validation's runs are not in it). A finding names the file, the
+line and the name at fault:
+
+- **constants**: every `CONSTANT` the root module declares, or a module it
+  extends declares, is assigned (`=`) or replaced (`<-`) by the configuration.
+  (Step 22.5's configurations lacked `LongNames`; CI run 39138000104.)
+- **frame**: every action of the next-state relation (the `Next` of the
+  configuration's `NEXT`, or the `[A]_v` of its `SPECIFICATION`) primes or
+  lists in `UNCHANGED` every variable, on every branch of its disjunctions,
+  `IF`s and `CASE`s, with its operators expanded and the configuration's
+  `<-` replacements applied (to `NEXT`, `SPECIFICATION`, `UNCHANGED`
+  operands and temporal definitions too). A step a configuration replaces by
+  `FALSE` (`NoCacheDurable`) is never taken, so it needs no frame; but
+  `FALSE` as a value (`b' = FALSE`, a member of a set, a conjunct inside a
+  value) is no step and covers nothing.
+- **properties**: every name a configuration uses is defined (and an
+  `INVARIANT` takes no arguments), and every invariant and temporal property
+  defined is named by some configuration of its module. A definition counts
+  as one if it takes no arguments, is a state predicate or a temporal formula
+  (SANY's level 1 or 3), is not a tuple, set or record, and no definition
+  reachable from a configuration's entries (with its `<-` applied) uses it. A
+  name is matched to the module that defines it, so an instantiated module's
+  `Inv` is not checked by a configuration naming the root's.
+
+What a check cannot read is a finding that names it, never a pass: a module
+SANY rejects, a configuration TLC's reader rejects (a keyword it does not
+know), a recursive operator in an action, an action passed as an argument.
+`//formal/spec_check:spec_check_self_check_test` runs the checks over the
+committed known-bad and known-good modules in `spec_check/testdata/`.
 
 ## Changing the model
 

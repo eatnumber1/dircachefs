@@ -659,10 +659,4 @@ RowsNameLiveObjects ==
 \* (known_bugs/lifetime_probe_list_in_memory: before it).
 RecoveryIdempotent == \A i \in queued : i = cut
 
-\* Every invariant the real configurations check.
-LifetimeSafe ==
-    /\ NodeidStable /\ ReferencedServed /\ NotRetiredWhileReferenced
-    /\ HeldOnlyWhileWritten /\ WrittenUntilLastForget /\ ForgetKnown
-    /\ LookupsExact /\ NothingLeaks /\ KernelForgotAfterCrash
-    /\ UnnamedRowsSwept
 =============================================================================
