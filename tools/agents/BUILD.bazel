@@ -87,8 +87,14 @@ py_test(
 py_library(
     name = "foreman_lib",
     srcs = ["foreman.py"],
-    # foreman runs dashboard_lanes.py to add its dispatch-ledger row.
-    data = ["dashboard_lanes.py"],
+    # foreman runs dashboard_lanes.py to add its dispatch-ledger row, and
+    # dashboard.py (with the modules it imports) to refresh the page.
+    data = [
+        "dashboard.py",
+        "dashboard_lanes.py",
+        "model_chain.py",
+        "review_findings.py",
+    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -187,6 +193,7 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":dashboard_lanes_lib",
+        ":model_chain_lib",
         ":review_findings_lib",
     ],
 )

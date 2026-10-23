@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mission Control</title>
+<style>
+:root {
+  --surface: #fcfcfb; --panel: #ffffff; --ink: #0b0b0b; --ink-2: #4a4945;
+  --muted: #898781; --grid: #e1e0d9; --border: rgba(11, 11, 11, 0.10);
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a;
+  --critical: #d03b3b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #1a1a19; --panel: #232321; --ink: #f2f1ec; --ink-2: #c3c2b7;
+    --grid: #2c2c2a; --border: rgba(255, 255, 255, 0.10);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 1rem 1.25rem 3rem; background: var(--surface);
+  color: var(--ink); font: 15px/1.45 system-ui, sans-serif;
+}
+main { max-width: 74rem; margin: 0 auto; }
+header { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem;
+  align-items: baseline; }
+h1 { font-size: 1.4rem; margin: 0; }
+h2 { font-size: 1rem; margin: 0.6rem 0 0.5rem; }
+nav a { display: inline-block; padding: 0.2rem 0.9rem; margin-right: 0.4rem;
+  border: 1px solid var(--border); border-radius: 1rem; color: var(--ink);
+  text-decoration: none; background: var(--panel); }
+nav a:hover { border-color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--border);
+  border-radius: 0.5rem; padding: 0.8rem 1rem; margin: 0.9rem 0;
+  overflow-x: auto; }
+.panel > h2:first-child { margin-top: 0; }
+.muted { color: var(--muted); }
+.errors { color: var(--critical); margin: 0.5rem 0; }
+.stale { color: var(--critical); font-size: 0.85em; margin-left: 0.6rem; }
+.sources { color: var(--muted); font-size: 0.85em; margin: 0 0 0.5rem; }
+.note { color: var(--ink-2); font-size: 0.9em; margin: 0.2rem 0; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.25rem 0.6rem 0.25rem 0;
+  border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { font-weight: 600; color: var(--ink-2); font-size: 0.85em; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; white-space: nowrap; padding: 0 0.5rem;
+  border: 1px solid var(--border); border-radius: 0.7rem; font-size: 0.85em; }
+.chip::before { margin-right: 0.3rem; color: var(--muted); }
+.status-on-track::before, .status-ok::before, .status-available::before,
+  .status-unused::before { content: "\2713"; color: var(--good); }
+.status-under::before { content: "\25BC"; color: var(--warning); }
+.status-over::before, .status-near::before { content: "\25B2";
+  color: var(--serious); }
+.status-cannot-finish::before, .status-exhausted::before {
+  content: "\2715"; color: var(--critical); }
+.status-paused::before, .status-spent::before { content: "\2016"; }
+.status-unmetered::before, .status-no-reading::before,
+  .status-reset-passed::before, .status-no-window::before { content: "?"; }
+.bar { position: relative; width: 12rem; height: 0.7rem; margin-top: 0.3rem;
+  background: var(--grid); border-radius: 0.35rem; overflow: hidden; }
+.bar .used { position: absolute; left: 0; top: 0; bottom: 0;
+  background: var(--muted); }
+.bar .elapsed { position: absolute; top: 0; bottom: 0; width: 2px;
+  background: var(--ink); }
+.status-on-track + .bar .used, .status-ok + .bar .used,
+  .status-available + .bar .used { background: var(--good); }
+.status-under + .bar .used { background: var(--warning); }
+.status-over + .bar .used, .status-near + .bar .used {
+  background: var(--serious); }
+.status-cannot-finish + .bar .used, .status-exhausted + .bar .used {
+  background: var(--critical); }
+.busy { font-weight: 600; }
+#product { display: none; }
+#product:target { display: block; }
+body:has(#product:target) #ops { display: none; }
+@media print { #product { display: block; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Mission Control</h1>
+<nav><a href="#ops">Ops</a><a href="#product">Product</a></nav>
+<span class="muted">generated <time datetime="2026-10-23T12:00:00Z">Fri 10-23 12:00 UTC</time></span>
+</header>
+<p class="errors">! lanes: boom</p>
+<section id="ops">
+<article class="panel">
+<h2>Pools on track</h2>
+<table>
+<tr><th>pool</th><th>kind</th><th>status; used (|) against time</th><th>figures</th><th>resets</th><th>reading</th><th></th></tr>
+<tr><td>Claude week</td><td>weekly</td><td><span class="chip status-under">under</span><div class="bar" role="img" aria-label="40% used, 2% of the window elapsed"><span class="used" style="width:40%"></span><span class="elapsed" style="left:2.4%"></span></div></td><td>40% &rarr; 80% needs 8.0/day</td><td>Fri 10-30 08:00 UTC</td><td><span class="age muted" data-label="read" data-read="2026-10-23T11:50:00Z">read 10 min ago</span></td><td>15 points to place before the reset</td></tr>
+<tr><td>OpenCode free tier</td><td>daily</td><td><span class="chip status-spent">spent</span></td><td></td><td>Sat 10-24 00:00 UTC</td><td><span class="age muted" data-label="read" data-read="2026-10-23T11:00:00Z">read 60 min ago</span></td><td>limit</td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Waiting on russ</h2>
+<table>
+<tr><th>kind</th><th>id</th><th>what</th><th>provisional ruling</th><th>since</th></tr>
+<tr><td>question</td><td>q1</td><td>Ship the page?</td><td>yes</td><td>2026-10-22</td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Lanes<span class="stale">stale: the last good reading</span></h2>
+<table>
+<tr><th>lane</th><th>step</th><th>state</th><th></th><th>workers</th></tr>
+<tr><td>lane-3</td><td>25.94a</td><td>working</td><td>+2 dirty</td><td>foreman single claude/sonnet high pid 1, running 2h00m <span class="age muted" data-label="active" data-read="2026-10-23T11:58:00Z">active 2 min ago</span></td></tr>
+<tr><td>lane-4</td><td>main</td><td>idle</td><td></td><td></td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Foremen</h2>
+<table>
+<tr><th>run</th><th>state</th><th>step</th><th>cost</th><th>duration</th><th>meter</th><th>last activity</th></tr>
+<tr><td>25.93</td><td>done</td><td>25.93</td><td>$2.82</td><td>29 min</td><td>Claude week 0% &rarr; 0%</td><td><span class="age muted" data-label="active" data-read="2026-10-23T10:00:00Z">active 2 h ago</span></td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Servers</h2>
+<table>
+<tr><th>server</th><th>state</th><th></th><th>reading</th></tr>
+<tr><td>yubaba</td><td><span class="busy">busy</span></td><td>for 2h00m, 2 in flight</td><td><span class="age muted" data-label="read" data-read="2026-10-23T12:00:00Z">read just now</span></td></tr>
+<tr><td>totoro</td><td>idle</td><td>for 3h00m; 1 open but silent over 15 min</td><td><span class="age muted" data-label="read" data-read="2026-10-23T12:00:00Z">read just now</span></td></tr>
+<tr><td>nvidia</td><td>idle</td><td>no session on the newest page</td><td><span class="age muted" data-label="read" data-read="2026-10-23T12:00:00Z">read just now</span></td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Paid credit</h2>
+<table>
+<tr><th>credit</th><th>kind</th><th>status; spent (|) against time</th><th>spent</th><th>period ends</th><th>reading</th><th></th></tr>
+<tr><td>Anthropic credit</td><td>credit</td><td><span class="chip status-paused">paused</span><div class="bar" role="img" aria-label="96.6% used, 53% of the window elapsed"><span class="used" style="width:96.6%"></span><span class="elapsed" style="left:53.2%"></span></div></td><td>$188.29 of $195</td><td>Sat 11-07 00:00 UTC</td><td><span class="age muted" data-label="read" data-read="2026-10-23T11:55:00Z">read 5 min ago</span></td><td>$188.29 recorded at the stop</td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Merged and CI</h2>
+<p>main is 68 commits ahead of origin/main</p><p>last CI run: ci success on abcd1234 (read 60 min ago)</p>
+</article>
+<article class="panel">
+<h2>Findings</h2>
+<p class="sources">from docs/plan/review-findings.tsv</p><p>3 open, nit 1, should 2</p><table>
+<tr><th>step</th><th>open by severity</th></tr>
+<tr><td>25.35</td><td>should 2</td></tr>
+<tr><td>25.36</td><td>nit 1</td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Ledger anomalies</h2>
+<p class="sources">from docs/plan/dispatch-ledger.tsv</p><p>380 rows, 2 anomalies</p><table>
+<tr><th>id</th><th>step</th><th>kind</th><th></th></tr>
+<tr><td>4ca65706</td><td>26.46-style</td><td>model</td><td>asked for haiku, ran claude-sonnet-5-5</td></tr>
+<tr><td>ses_old</td><td>12.25</td><td>stale</td><td>running since 2026-10-20</td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Chains</h2>
+<table>
+<tr><th>role</th><th>leads with</th><th>warning</th></tr>
+<tr><td>dcfs-mechanical</td><td>anthropic/claude-haiku-5-5#low &rarr; yubaba/qwen3.8-27b#medium</td><td>leads with anthropic/claude-haiku-5-5#low, whose pool Anthropic credit is paused</td></tr>
+<tr><td>clerk</td><td>yubaba/qwen3.8-27b#low</td><td></td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Which model is fit for what</h2>
+<p class="sources">from docs/plan/review-findings.tsv</p><table>
+<tr><th>reviewer model</th><th class="num">raised</th><th>by severity</th><th class="num">fixed</th><th class="num">rejected</th><th class="num">decided</th><th class="num">open</th></tr>
+<tr><td>sonnet</td><td class="num">10</td><td>nit 6, should 4</td><td class="num">7</td><td class="num">1</td><td class="num">1</td><td class="num">1</td></tr>
+<tr><td>haiku</td><td class="num">3</td><td>blocker 1, nit 2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">1</td></tr>
+</table><h2>T1 scores</h2><p class="sources">from docs/plan/notes/model-trial-2026-10-21/t1-scores.md</p><table>
+<tr><th>model</th><th>recall</th></tr>
+<tr><td>Opus</td><td>6/6</td></tr>
+<tr><td>Haiku &lt;5.5&gt;</td><td>4/6</td></tr>
+</table><h2>Decomposed trial <span class="chip">draft</span></h2><p class="sources">from ~/.cache/dcfs-trial/dec-scores-draft.md</p><table>
+<tr><th>model</th><th>all</th></tr>
+<tr><td>haiku-5.5</td><td>36/5/2</td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Cost per merged step</h2>
+<p class="sources">from docs/plan/dispatch-ledger.tsv, ~/.cache/dcfs/foreman-runs/*/tokens.json</p><table>
+<tr><th>step</th><th class="num">rounds</th><th class="num">cost</th><th>models / roles</th></tr>
+<tr><td>25.93</td><td class="num">2</td><td class="num">$3.00</td><td>claude-sonnet-5-5/single</td></tr>
+<tr><td>12.25</td><td class="num">1</td><td class="num">cost unknown</td><td>claude-sonnet-5-5/dcfs-implementer</td></tr>
+</table><table>
+<tr><th>model</th><th>role</th><th class="num">steps</th><th class="num">cost</th><th class="num">per step</th><th class="num">rounds/step</th></tr>
+<tr><td>claude-sonnet-5-5</td><td>single</td><td class="num">1</td><td class="num">$2.50</td><td class="num">$2.50</td><td class="num">2.0</td></tr>
+<tr><td>claude-sonnet-5-5</td><td>dcfs-implementer</td><td class="num">1</td><td class="num">cost unknown</td><td class="num"></td><td class="num">1.0</td></tr>
+</table>
+</article>
+</section>
+<section id="product">
+<article class="panel">
+<h2>Being worked on</h2>
+<table>
+<tr><th>lane</th><th>step</th><th>plan heading</th><th></th></tr>
+<tr><td>lane-3</td><td>25.94a</td><td>25.94 Mission Control (russ)</td><td>working, foreman claude/sonnet</td></tr>
+<tr><td>lane-5</td><td>99.9</td><td>(no plan heading)</td><td>awaiting review or merge</td></tr>
+</table>
+</article>
+<article class="panel">
+<h2>Next</h2>
+<p>Milestone M0 still has:</p><ul><li>25.63</li><li>25.81 (after the reset)</li></ul><p>Queue (README order, not done):</p><table>
+<tr><th>id</th><th>state</th><th></th></tr>
+<tr><td>2c1</td><td>queued</td><td>25.59 plan.json</td></tr>
+</table><p class="note">note: queue statuses are free text</p>
+</article>
+<article class="panel">
+<h2>Landed in the last 7 days</h2>
+<table>
+<tr><th>step</th><th class="num">commits</th><th>newest</th><th></th></tr>
+<tr><td>25.93</td><td class="num">1</td><td>Fri 10-23 03:00 UTC</td><td>aaaa1111 25.93: foreman: kill sessions</td></tr>
+</table><p class="muted">195 plan, 3 other commits not listed</p>
+</article>
+<article class="panel">
+<h2>Milestones</h2>
+<table>
+<tr><th></th><th>milestone</th><th class="num">done</th><th>done when</th></tr>
+<tr><td>M0</td><td>Gates</td><td class="num">12/40</td><td>diff coverage runs</td></tr>
+</table><p class="note">note: counted by comma-separated entry</p>
+</article>
+</section>
+</main>
+<script>
+(function () {
+  var now = Date.now();
+  var spans = document.querySelectorAll("[data-read]");
+  for (var i = 0; i < spans.length; i++) {
+    var then = Date.parse(spans[i].getAttribute("data-read"));
+    if (isNaN(then)) { continue; }
+    var s = (now - then) / 1000;
+    var text;
+    if (s < 90) { text = "just now"; }
+    else if (s < 90 * 60) { text = Math.round(s / 60) + " min ago"; }
+    else if (s < 48 * 3600) { text = Math.round(s / 3600) + " h ago"; }
+    else { text = Math.round(s / 86400) + " d ago"; }
+    spans[i].textContent = spans[i].getAttribute("data-label") + " " + text;
+  }
+})();
+</script>
+</body>
+</html>

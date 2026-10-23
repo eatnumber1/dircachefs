@@ -61,6 +61,28 @@ class RealReadmeTest(unittest.TestCase):
                       dashboard.heading_for("25.94a", headings))
 
 
+class RealFindingsAndLedgerTest(unittest.TestCase):
+
+    def test_findings_parse_and_some_are_open(self):
+        rows = dashboard.parse_findings(read_plan_file("review-findings.tsv"))
+        self.assertGreater(len(rows), 100)
+        opened = [r for r in rows if dashboard.outcome_kind(r["outcome"])
+                  == "open"]
+        self.assertGreater(len(opened), 0)
+
+    def test_every_recorded_reviewer_has_a_model_or_the_unrecorded_label(self):
+        rows = dashboard.parse_findings(read_plan_file("review-findings.tsv"))
+        for row in rows:
+            self.assertTrue(dashboard.reviewer_model(row["reviewer"]))
+
+    def test_the_ledger_parses_with_the_columns_the_collectors_read(self):
+        rows = dashboard.parse_ledger(read_plan_file("dispatch-ledger.tsv"))
+        self.assertGreater(len(rows), 100)
+        for column in ("id", "dispatched", "step", "agent", "model", "rounds",
+                       "verdict", "notes", "tokens"):
+            self.assertIn(column, rows[0])
+
+
 def main():
     rest = []
     for arg in sys.argv[1:]:

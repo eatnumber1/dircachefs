@@ -550,6 +550,32 @@ def default_claude_usage_cmd(agents_dir):
     return [sys.executable, "-I", os.path.join(agents_dir, "claude_usage.py")]
 
 
+def default_dashboard_cmd(agents_dir):
+    """Returns the command that runs dashboard.py, which sits in agents_dir."""
+    return [sys.executable, "-I", os.path.join(agents_dir, "dashboard.py")]
+
+
+def refresh_dashboard(dashboard_cmd, environ=os.environ):
+    """Runs `dashboard.py refresh` at the end of a run; never fails the run.
+
+    The refresh bounds its own commands (each has a deadline), so none is
+    added here. A failure is only reported: the run's verdict is the run's.
+    """
+    try:
+        res = subprocess.run(
+            dashboard_cmd + ["refresh"], env=environ, capture_output=True,
+            text=True)
+    except OSError as e:
+        print(f"foreman: dashboard refresh: {e}", file=sys.stderr)
+        return
+    if res.returncode != 0:
+        print(
+            f"foreman: dashboard refresh: exit {res.returncode}: "
+            f"{res.stderr.strip()}",
+            file=sys.stderr,
+        )
+
+
 def read_claude_usage(usage_cmd, cwd, timeout=90, environ=os.environ):
     """Returns the /usage panel text, run in cwd (a directory claude trusts)."""
     try:
@@ -2006,6 +2032,13 @@ def main(argv):
         "(default: python3 -I claude_usage.py beside this file)",
     )
     parser.add_argument(
+        "--dashboard-cmd",
+        default=None,
+        help="Command that takes `refresh` and rewrites the Mission Control "
+        "page, run once when the run ends (default: python3 -I dashboard.py "
+        "beside this file)",
+    )
+    parser.add_argument(
         "--parent",
         default=None,
         help="Step of the subagent delegating this run, recorded in the "
@@ -2052,7 +2085,7 @@ def main(argv):
             parser.error("expected branch and prompt_file after the lane")
         branch, prompt_file = args.rest
 
-    return run_foreman(
+    code = run_foreman(
         step=args.step,
         lane=args.lane,
         branch=branch,
@@ -2075,6 +2108,10 @@ def main(argv):
         compact_above=args.compact_above,
         history_check=not args.no_history_check,
     )
+    refresh_dashboard(
+        shlex.split(args.dashboard_cmd) if args.dashboard_cmd
+        else default_dashboard_cmd(os.path.dirname(os.path.abspath(__file__))))
+    return code
 
 
 if __name__ == "__main__":

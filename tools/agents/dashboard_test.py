@@ -84,6 +84,74 @@ def weekly(name="Claude week", **extra):
                 reading=name, target=95, **extra)
 
 
+def credit(**extra):
+    """The paid credit: a ceiling over one period, read from the stats."""
+    pool = dict(name="Anthropic credit", kind="credit", meter="opencode_cost",
+                provider="anthropic", ceiling_usd=195,
+                period_start="2026-10-07T00:00:00Z",
+                period_end="2026-11-07T00:00:00Z")
+    pool.update(extra)
+    return pool
+
+
+def ms(iso_time):
+    when = datetime.datetime.fromisoformat(iso_time.replace("Z", "+00:00"))
+    return int(when.timestamp() * 1000)
+
+
+def stats(models, since="2026-10-22T02:52:25Z"):
+    """OpenCode's session stats: models is [(provider, model, cost)]."""
+    return json.dumps({"data": {
+        "range": {"from": ms(since), "to": ms(NOW_ISO)},
+        "cost": sum(m[2] for m in models),
+        "models": [{"model": {"id": m[1], "providerID": m[0],
+                              "variant": "high"}, "cost": m[2], "steps": 1}
+                   for m in models]}})
+
+
+STATS_CMD = ("opencode", "api", "get", "/api/experimental/session/stats")
+
+
+def session(provider, created_ago, updated_ago, outcome=None, parent=None,
+            sid=None, **extra):
+    row = {"id": sid or "ses_%s_%d" % (provider, created_ago),
+           "projectID": "prj", "cost": 0, "tokens": {},
+           "model": {"id": "m", "providerID": provider, "variant": "default"},
+           "time": {"created": ms(iso(created_ago)),
+                    "updated": ms(iso(updated_ago))},
+           "location": {"directory": "/tmp"}}
+    if outcome:
+        row["outcome"] = outcome
+    if parent:
+        row["parentID"] = parent
+    row.update(extra)
+    return row
+
+
+LEDGER_COLUMNS = [
+    "id", "dispatched", "step", "task_class", "agent", "model", "effort",
+    "tokens", "duration_s", "rounds", "blockers", "shoulds", "nits",
+    "escapes", "verdict", "notes", "input_tokens", "output_tokens",
+    "cache_read_tokens", "cache_creation_tokens"]
+
+
+def ledger_text(*rows):
+    """A dispatch ledger: each row a dict of columns; the rest are empty."""
+    lines = ["\t".join(LEDGER_COLUMNS)]
+    for row in rows:
+        lines.append("\t".join(str(row.get(c, "")) for c in LEDGER_COLUMNS))
+    return "\n".join(lines) + "\n"
+
+
+FINDINGS_HEADER = ("date\tstep\tround\treviewer\tseverity\tcategory\trule\t"
+                   "file\tsummary\tmechanizable\toutcome\n")
+
+
+def finding(step, reviewer, severity, outcome):
+    return "\t".join(["2026-10-20", step, "1", reviewer, severity, "c", "-",
+                      "f", "s", "no", outcome]) + "\n"
+
+
 class Fixture(unittest.TestCase):
     """The temporary trees and the injected environment the tests share."""
 
@@ -100,6 +168,8 @@ class Fixture(unittest.TestCase):
         self.main_repo = os.path.join(root, "main")
         self.avail = os.path.join(root, "model_availability.json")
         self.pools_path = os.path.join(root, "pools.toml")
+        self.chains_path = os.path.join(root, "model_chains.toml")
+        self.trial_draft = os.path.join(root, "dec-scores-draft.md")
         for d in (self.dash, self.new_lanes, self.old_lanes, self.proc,
                   self.runs, os.path.join(self.main_repo, "docs", "plan",
                                           "phases")):
@@ -125,6 +195,8 @@ class Fixture(unittest.TestCase):
             foreman_runs=self.runs,
             availability=self.avail,
             pools_path=self.pools_path,
+            chains=self.chains_path,
+            trial_draft=self.trial_draft,
         )
 
     def write(self, path, text, age=0):
@@ -175,6 +247,14 @@ class Fixture(unittest.TestCase):
 
     def pool(self, state, name):
         return {p["name"]: p for p in state["pools"]}[name]
+
+    def plan_file(self, name, text):
+        return self.write(
+            os.path.join(self.main_repo, "docs", "plan", name), text)
+
+    def opencode_sessions(self, *sessions):
+        self.runner.on(("opencode", "api", "get", "/api/session"),
+                       json.dumps({"data": list(sessions)}))
 
 
 class JudgePoolTest(unittest.TestCase):
@@ -295,11 +375,9 @@ class JudgePoolTest(unittest.TestCase):
         got = dashboard.judge_pool(go, None, [], None, NOW)
         self.assertEqual(got["status"], "unmetered")
 
-    def test_unread_meters_are_unmetered_and_say_which_slice_reads_them(self):
-        pool = dict(name="Credit", kind="monthly", meter="opencode_cost")
-        got = dashboard.judge_pool(pool, None, [], None, NOW)
-        self.assertEqual(got["status"], "unmetered")
-        self.assertIn("25.94b", got["note"])
+    def test_a_credit_pool_without_a_reading_says_so(self):
+        got = dashboard.judge_pool(credit(), None, [], None, NOW)
+        self.assertEqual(got["status"], "no reading")
 
 
 class LoadPoolsTest(Fixture):
@@ -625,6 +703,22 @@ class CollectLanesTest(Fixture):
         self.assertEqual([w["agent"] for w in rows["lane-1"]["workers"]],
                          ["dcfs-style-reviewer"])
 
+    def test_sessions_kept_by_the_first_slice_still_list_as_subagents(self):
+        # state.json written before the sessions carried `subagent`: all of
+        # its sessions were subagents. The service is down, so they serve.
+        _, _, lane3, _ = self.lane_setup()
+        self.write(os.path.join(self.dash, "state.json"), json.dumps({
+            "opencode": [{
+                "id": "ses_1", "agent": "dcfs-mechanical",
+                "provider": "yubaba", "model": "qwen3.8-27b",
+                "variant": "medium", "updated": iso(300),
+                "directory": lane3, "title": "t"}]}))
+        state = dashboard.refresh(self.env)
+        self.assertIn("opencode", state["stale"])
+        rows = {r["lane"]: r for r in state["lanes"]}
+        self.assertEqual([w["agent"] for w in rows["lane-3"]["workers"]],
+                         ["dcfs-mechanical"])
+
     def test_a_session_without_a_parent_or_outside_the_lanes_is_not_listed(
             self):
         lane1, _, lane3, _ = self.lane_setup()
@@ -794,12 +888,29 @@ class MainFindingsCiTest(Fixture):
             "2026-10-18\t25.35\t1\tr\tshould\tc\t-\tf\ts\tno\t\n",
             "2026-10-18\t25.36\t1\tr\tnit\tc\t-\tf\ts\tno\t\n",
             "2026-10-18\t25.36\t1\tr\tnone\tclean\t-\tf\ts\tno\t\n",
+            "2026-10-18\t25.36\t1\tr\tshould\tc\t-\tf\ts\tno\topen\n",
+            "2026-10-18\t25.37\t1\tr\tnit\tc\t-\tf\ts\tno\topen, known limit\n",
+            "2026-10-18\t25.37\t1\tr\tnit\tc\t-\tf\ts\tno\tfixed later\n",
         ]
         self.write(os.path.join(self.main_repo, "docs", "plan",
                                 "review-findings.tsv"), header + "".join(rows))
         findings = dashboard.refresh(self.env)["findings"]
-        self.assertEqual(findings["open"], 3)
-        self.assertEqual(findings["by_severity"], {"should": 2, "nit": 1})
+        self.assertEqual(findings["open"], 5)
+        self.assertEqual(findings["by_severity"], {"should": 3, "nit": 2})
+        self.assertEqual(findings["by_step"], {
+            "25.35": {"should": 2}, "25.36": {"nit": 1, "should": 1},
+            "25.37": {"nit": 1}})
+
+    def test_the_word_open_is_an_open_finding(self):
+        self.plan_file("review-findings.tsv", FINDINGS_HEADER + "".join([
+            finding("25.1", "r", "should", "open"),
+            finding("25.1", "r", "should", ""),
+            finding("25.1", "r", "should", "fixed/merged"),
+            finding("25.1", "r", "blocker", "moot: step cancelled"),
+        ]))
+        findings = dashboard.refresh(self.env)["findings"]
+        self.assertEqual(findings["open"], 2)
+        self.assertEqual(findings["by_severity"], {"should": 2})
 
     def test_findings_with_the_wrong_header_are_refused(self):
         self.write(os.path.join(self.main_repo, "docs", "plan",
@@ -1086,7 +1197,8 @@ class RefreshTest(Fixture):
         self.assertEqual(state["generated"], NOW_ISO)
         for key in ("errors", "stale", "pools", "lanes", "foremen", "waiting",
                     "main", "ci", "findings", "working", "next", "landed",
-                    "milestones", "pending"):
+                    "milestones", "servers", "ledger", "chains", "fit",
+                    "cost"):
             self.assertIn(key, state)
 
     def test_a_failed_collector_keeps_its_old_section_and_adds_an_error(self):
@@ -1118,11 +1230,6 @@ class RefreshTest(Fixture):
         self.write(self.pools_path, pool_toml(weekly()))
         self.assertNotIn("pools", dashboard.refresh(self.env)["stale"])
 
-    def test_pending_names_what_slice_b_adds(self):
-        pending = dashboard.refresh(self.env)["pending"]
-        for name in ("servers", "paid credit", "ledger anomalies", "chains"):
-            self.assertIn(name, pending)
-
     def test_nothing_is_retried(self):
         self.write(self.pools_path, "this is [not toml")
         self.runner.on(("rev-list", "--count"), "", returncode=1,
@@ -1133,18 +1240,779 @@ class RefreshTest(Fixture):
         self.assertEqual(len(rev_lists), 1)
 
 
+class CreditTest(Fixture):
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.pools_path, pool_toml(
+            credit(), lane_roots=[self.new_lanes]))
+
+    def stats(self, anthropic, since="2026-10-22T02:52:25Z"):
+        self.runner.on(STATS_CMD, stats([
+            ("anthropic", "claude-opus-5-5", anthropic - 20.5),
+            ("anthropic", "claude-sonnet-5-5", 20.5),
+            ("google", "gemini-4-argon", 9)], since))
+
+    def credit(self, state=None):
+        return self.pool(state or dashboard.refresh(self.env),
+                         "Anthropic credit")
+
+    def test_the_providers_models_are_summed_and_others_left_out(self):
+        self.stats(120.5)
+        pool = self.credit()
+        self.assertAlmostEqual(pool["used_usd"], 120.5)
+        self.assertAlmostEqual(pool["used_pct"], 120.5 / 195 * 100)
+        self.assertEqual(pool["status"], "ok")
+        self.assertEqual(pool["resets"], "2026-11-07T00:00:00Z")
+        self.assertEqual(pool["window_start"], "2026-10-07T00:00:00Z")
+        self.assertEqual(pool["read_at"], NOW_ISO)
+        self.assertIn("session/stats", pool["source"])
+
+    def test_near_the_ceiling_and_over_it(self):
+        self.stats(186)
+        self.assertEqual(self.credit()["status"], "near")
+        self.now = "2026-10-23T12:00:01Z"
+        self.stats(195)
+        self.assertEqual(self.credit()["status"], "exhausted")
+
+    def test_a_standing_stop_pauses_the_pool_and_still_shows_the_spend(self):
+        self.write(self.pools_path, pool_toml(
+            credit(paused_until="2026-11-07T00:00:00Z")))
+        self.stats(50)
+        pool = self.credit()
+        self.assertEqual(pool["status"], "paused")
+        self.assertAlmostEqual(pool["used_usd"], 50)
+        self.assertIn("2026-11-07", pool["note"])
+
+    def test_a_stop_in_the_past_no_longer_pauses(self):
+        self.write(self.pools_path, pool_toml(
+            credit(paused_until="2026-10-20T00:00:00Z")))
+        self.stats(50)
+        self.assertEqual(self.credit()["status"], "ok")
+
+    def test_the_reset_passing_ends_the_period(self):
+        self.now = "2026-11-08T00:00:00Z"
+        self.stats(50)
+        self.assertEqual(self.credit()["status"], "reset passed")
+
+    def test_the_recorded_stop_anchors_the_spend(self):
+        # The stats begin at 2026-10-22T02:52Z and a session's cost is for
+        # its whole life, so the stats cannot be cut at the stop; the spend is
+        # the recorded figure plus what grew after the first reading past it.
+        self.write(self.pools_path, pool_toml(credit(
+            stop_usd=188.29, stop_at="2026-10-22T08:30:00Z",
+            paused_until="2026-11-07T00:00:00Z")))
+        self.stats(294.77)
+        first = self.credit()
+        self.assertAlmostEqual(first["used_usd"], 188.29)
+        self.now = "2026-10-23T14:00:00Z"
+        self.stats(300.77)
+        second = self.credit()
+        self.assertAlmostEqual(second["used_usd"], 194.29)
+
+    def test_the_note_says_how_the_stats_reconcile_with_the_stop(self):
+        self.write(self.pools_path, pool_toml(credit(
+            stop_usd=188.29, stop_at="2026-10-22T08:30:00Z")))
+        self.stats(294.77)
+        note = self.credit()["note"]
+        self.assertIn("188.29", note)
+        self.assertIn("recorded", note)
+        self.assertIn("294.77", note)
+        self.assertIn("2026-10-22T02:52:25Z", note)
+
+    def test_readings_are_kept_once_each_in_the_history(self):
+        self.stats(100)
+        self.credit()
+        self.credit()
+        with open(os.path.join(self.dash, "credit_history.json"),
+                  encoding="utf-8") as f:
+            history = json.load(f)
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["provider"], "anthropic")
+        self.assertAlmostEqual(history[0]["cost"], 100)
+        self.assertEqual(history[0]["when"], NOW_ISO)
+        self.assertEqual(history[0]["from"], "2026-10-22T02:52:25Z")
+
+    def test_a_new_period_counts_from_the_last_reading_before_it(self):
+        pool = credit(period_start="2026-11-07T00:00:00Z",
+                      period_end="2026-12-07T00:00:00Z")
+        readings = [
+            {"when": "2026-11-01T00:00:00Z", "cost": 250.0,
+             "from": "2026-10-22T02:52:25Z"},
+            {"when": "2026-11-06T23:00:00Z", "cost": 280.0,
+             "from": "2026-10-22T02:52:25Z"},
+            {"when": "2026-11-09T00:00:00Z", "cost": 291.5,
+             "from": "2026-10-22T02:52:25Z"}]
+        spend, _ = dashboard.credit_spend(readings, pool)
+        self.assertAlmostEqual(spend, 11.5)
+
+    def test_a_window_that_began_inside_the_period_counts_from_zero(self):
+        readings = [{"when": "2026-10-23T00:00:00Z", "cost": 40.0,
+                     "from": "2026-10-22T02:52:25Z"}]
+        spend, _ = dashboard.credit_spend(readings, credit())
+        self.assertAlmostEqual(spend, 40.0)
+
+    def test_an_older_window_counts_from_its_first_reading_in_the_period(
+            self):
+        readings = [{"when": "2026-11-09T00:00:00Z", "cost": 300.0,
+                     "from": "2026-10-22T02:52:25Z"},
+                    {"when": "2026-11-10T00:00:00Z", "cost": 310.0,
+                     "from": "2026-10-22T02:52:25Z"}]
+        pool = credit(period_start="2026-11-07T00:00:00Z",
+                      period_end="2026-12-07T00:00:00Z")
+        spend, note = dashboard.credit_spend(readings, pool)
+        self.assertAlmostEqual(spend, 10.0)
+        self.assertIn("2026-11-09", note)
+
+    def test_a_restarted_stats_window_adds_to_the_spend_before_it(self):
+        old = "2026-10-10T00:00:00Z"
+        new = "2026-10-20T00:00:00Z"
+        readings = [
+            {"when": "2026-10-12T00:00:00Z", "cost": 60.0, "from": old},
+            {"when": "2026-10-19T00:00:00Z", "cost": 100.0, "from": old},
+            {"when": "2026-10-21T00:00:00Z", "cost": 5.0, "from": new}]
+        spend, _ = dashboard.credit_spend(readings, credit())
+        self.assertAlmostEqual(spend, 105.0)
+
+    def test_history_before_the_baseline_is_dropped(self):
+        old = [{"provider": "anthropic", "when": "2026-09-01T00:00:00Z",
+                "cost": 10.0, "from": "2026-08-01T00:00:00Z"},
+               {"provider": "anthropic", "when": "2026-10-01T00:00:00Z",
+                "cost": 20.0, "from": "2026-08-01T00:00:00Z"},
+               {"provider": "anthropic", "when": "2026-10-10T00:00:00Z",
+                "cost": 30.0, "from": "2026-08-01T00:00:00Z"}]
+        self.write(os.path.join(self.dash, "credit_history.json"),
+                   json.dumps(old))
+        self.stats(50)
+        self.credit()
+        with open(os.path.join(self.dash, "credit_history.json"),
+                  encoding="utf-8") as f:
+            whens = [r["when"] for r in json.load(f)]
+        # The newest reading at or before the period start is the baseline of
+        # the old window, whose newest reading (10-10) also counts: the stats
+        # restarted since (the new reading is of another window).
+        self.assertEqual(whens, ["2026-10-01T00:00:00Z",
+                                 "2026-10-10T00:00:00Z", NOW_ISO])
+
+    def history(self):
+        with open(os.path.join(self.dash, "credit_history.json"),
+                  encoding="utf-8") as f:
+            return [(r["when"], r["cost"]) for r in json.load(f)]
+
+    def test_the_history_does_not_grow_with_each_refresh(self):
+        for minute in range(1, 6):
+            self.now = "2026-10-23T12:%02d:00Z" % minute
+            self.stats(100 + minute)
+            self.credit()
+        # The window began inside the period, so only the newest reading is
+        # needed.
+        self.assertEqual(self.history(), [("2026-10-23T12:05:00Z", 105.0)])
+
+    def test_an_anchored_history_keeps_the_first_reading_past_the_stop(self):
+        self.write(self.pools_path, pool_toml(credit(
+            stop_usd=188.29, stop_at="2026-10-22T08:30:00Z")))
+        for minute in range(1, 6):
+            self.now = "2026-10-23T12:%02d:00Z" % minute
+            self.stats(100 + minute)
+            self.credit()
+        self.assertEqual(self.history(), [("2026-10-23T12:01:00Z", 101.0),
+                                          ("2026-10-23T12:05:00Z", 105.0)])
+        self.assertAlmostEqual(self.credit()["used_usd"], 188.29 + 4)
+
+    def test_each_windows_newest_reading_is_kept(self):
+        old = "2026-10-10T00:00:00Z"
+        self.write(os.path.join(self.dash, "credit_history.json"), json.dumps([
+            {"provider": "anthropic", "when": "2026-10-12T00:00:00Z",
+             "cost": 60.0, "from": old},
+            {"provider": "anthropic", "when": "2026-10-19T00:00:00Z",
+             "cost": 100.0, "from": old}]))
+        self.stats(5, since="2026-10-20T00:00:00Z")
+        self.assertAlmostEqual(self.credit()["used_usd"], 105.0)
+        self.assertEqual(self.history(), [("2026-10-19T00:00:00Z", 100.0),
+                                          (NOW_ISO, 5.0)])
+
+    def test_failing_stats_leave_the_pool_unread_and_say_why(self):
+        self.runner.on(STATS_CMD, "", returncode=1, stderr="no service")
+        state = dashboard.refresh(self.env)
+        self.assertEqual(self.credit(state)["status"], "no reading")
+        self.assertTrue(any("no service" in e for e in state["errors"]),
+                        state["errors"])
+
+    def test_stats_without_the_expected_shape_are_reported(self):
+        self.runner.on(STATS_CMD, '{"data": {"models": []}}')
+        state = dashboard.refresh(self.env)
+        self.assertEqual(self.credit(state)["status"], "no reading")
+        self.assertTrue(any(e.startswith("pools:") for e in state["errors"]),
+                        state["errors"])
+
+    def test_the_stats_are_asked_for_once_however_many_credit_pools(self):
+        self.write(self.pools_path, pool_toml(
+            credit(), credit(name="Google credit", provider="google")))
+        self.stats(10)
+        dashboard.refresh(self.env)
+        asked = [c for c in self.runner.calls if "session/stats" in c[-1]]
+        self.assertEqual(len(asked), 1)
+
+    def test_no_key_is_passed_or_read(self):
+        self.stats(10)
+        dashboard.refresh(self.env)
+        for call in self.runner.calls:
+            self.assertNotIn("-H", call)
+            self.assertNotIn("--header", call)
+
+
+class LoadCreditPoolsTest(Fixture):
+
+    def load(self, **extra):
+        self.write(self.pools_path, pool_toml(credit(**extra)))
+        return dashboard.load_pools(self.pools_path)
+
+    def test_a_credit_pool_loads(self):
+        self.assertEqual(self.load()["pools"][0]["ceiling_usd"], 195)
+
+    def test_a_credit_pool_needs_its_provider_ceiling_and_period(self):
+        for key in ("provider", "ceiling_usd", "period_start", "period_end"):
+            pool = credit()
+            del pool[key]
+            self.write(self.pools_path, pool_toml(pool))
+            with self.assertRaises(ValueError, msg=key):
+                dashboard.load_pools(self.pools_path)
+
+    def test_only_a_credit_pool_reads_opencode_cost(self):
+        self.write(self.pools_path, pool_toml(credit(kind="monthly")))
+        with self.assertRaises(ValueError) as caught:
+            dashboard.load_pools(self.pools_path)
+        # A config written for the first slice says kind = "monthly".
+        self.assertIn('kind = "credit"', str(caught.exception))
+
+    def test_a_stop_needs_both_its_figure_and_its_time(self):
+        for extra in (dict(stop_usd=188.29), dict(stop_at="2026-10-22T08:30Z")):
+            self.write(self.pools_path, pool_toml(credit(**extra)))
+            with self.assertRaises(ValueError):
+                dashboard.load_pools(self.pools_path)
+
+    def test_a_stop_outside_the_period_is_refused(self):
+        self.write(self.pools_path, pool_toml(credit(
+            stop_usd=1, stop_at="2026-09-01T00:00:00Z")))
+        with self.assertRaises(ValueError):
+            dashboard.load_pools(self.pools_path)
+
+    def test_times_must_be_times_and_the_period_must_run_forward(self):
+        for extra in (dict(period_start="soon"),
+                      dict(paused_until="later"),
+                      dict(period_end="2026-10-01T00:00:00Z")):
+            self.write(self.pools_path, pool_toml(credit(**extra)))
+            with self.assertRaises(ValueError, msg=extra):
+                dashboard.load_pools(self.pools_path)
+
+    def test_the_example_config_has_the_paid_credit(self):
+        config = dashboard.load_pools(
+            os.path.join(TESTDATA, "pools.example.toml"))
+        pools = {p["name"]: p for p in config["pools"]}
+        self.assertEqual(pools["Anthropic credit"]["kind"], "credit")
+
+    def test_servers_default_to_the_three_and_the_config_overrides(self):
+        self.assertEqual(self.load()["servers"],
+                         ["yubaba", "totoro", "nvidia"])
+        self.write(self.pools_path, 'servers = ["a"]\n' + pool_toml(credit()))
+        self.assertEqual(dashboard.load_pools(self.pools_path)["servers"],
+                         ["a"])
+
+
+class ServersTest(Fixture):
+
+    def servers(self, *sessions, state=None):
+        self.opencode_sessions(*sessions)
+        state = dashboard.refresh(self.env)
+        return {s["name"]: s for s in state["servers"]}
+
+    def test_an_open_recent_session_makes_its_server_busy(self):
+        got = self.servers(
+            session("yubaba", 2 * HOUR, 60),
+            session("yubaba", 600, 30))
+        yubaba = got["yubaba"]
+        self.assertTrue(yubaba["busy"])
+        self.assertEqual(yubaba["sessions_in_flight"], 2)
+        self.assertEqual(yubaba["since"], iso(2 * HOUR))
+        self.assertEqual(yubaba["read_at"], NOW_ISO)
+
+    def test_a_server_whose_sessions_all_ended_is_idle_since_the_last(self):
+        got = self.servers(
+            session("totoro", HOUR, 600, outcome="succeeded"),
+            session("totoro", 2 * HOUR, 3 * HOUR, outcome="failed"))
+        totoro = got["totoro"]
+        self.assertFalse(totoro["busy"])
+        self.assertEqual(totoro["since"], iso(600))
+        self.assertEqual(totoro["sessions_in_flight"], 0)
+
+    def test_an_open_session_silent_for_long_is_not_busy_but_is_counted(self):
+        got = self.servers(session("nvidia", 5 * HOUR, 2 * HOUR))
+        nvidia = got["nvidia"]
+        self.assertFalse(nvidia["busy"])
+        self.assertEqual(nvidia["stale_open"], 1)
+
+    def test_a_server_the_page_never_mentions_is_idle_since_unknown(self):
+        got = self.servers(session("yubaba", HOUR, 60))
+        self.assertFalse(got["totoro"]["busy"])
+        self.assertIsNone(got["totoro"]["since"])
+
+    def test_other_providers_do_not_count(self):
+        got = self.servers(session("opencode", HOUR, 60))
+        self.assertFalse(got["yubaba"]["busy"])
+
+    def test_subagent_sessions_count_as_the_servers_work(self):
+        got = self.servers(session("yubaba", HOUR, 60, parent="ses_p"))
+        self.assertTrue(got["yubaba"]["busy"])
+
+    def test_the_configured_servers_are_the_ones_listed(self):
+        self.write(self.pools_path, 'servers = ["yubaba"]\n' + pool_toml(
+            weekly()))
+        got = self.servers(session("yubaba", HOUR, 60))
+        self.assertEqual(list(got), ["yubaba"])
+
+    def test_when_the_sessions_cannot_be_read_the_section_is_stale(self):
+        self.opencode_sessions(session("yubaba", HOUR, 60))
+        dashboard.refresh(self.env)
+        self.runner.on(("opencode", "api", "get", "/api/session"), "",
+                       returncode=1, stderr="down")
+        state = dashboard.refresh(self.env)
+        self.assertIn("servers", state["stale"])
+        self.assertTrue(any(e.startswith("servers:") for e in state["errors"]),
+                        state["errors"])
+        self.assertTrue(state["servers"][0]["busy"])
+
+    def test_the_session_list_still_serves_the_lanes(self):
+        self.opencode_sessions(
+            session("yubaba", HOUR, 60, parent="ses_p",
+                    location={"directory": "/tmp"}, agent="dcfs-mechanical"))
+        state = dashboard.refresh(self.env)
+        self.assertEqual(state["opencode"][0]["agent"], "dcfs-mechanical")
+
+
+class LedgerTest(Fixture):
+
+    def ledger(self, *rows):
+        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        return dashboard.refresh(self.env)["ledger"]
+
+    def kinds(self, ledger):
+        return [(a["id"], a["kind"]) for a in ledger["anomalies"]]
+
+    def test_a_requested_model_that_differs_from_the_one_that_ran_is_flagged(
+            self):
+        ledger = self.ledger(dict(
+            id="4ca65706", dispatched="2026-10-23T09:20:59Z",
+            step="26.46-style", model="claude-sonnet-5-5",
+            notes="foreman mode=read-only; cost_usd=2.6459; requested=haiku"))
+        self.assertEqual(self.kinds(ledger), [("4ca65706", "model")])
+        text = ledger["anomalies"][0]["text"]
+        self.assertIn("haiku", text)
+        self.assertIn("claude-sonnet-5-5", text)
+        self.assertEqual(ledger["anomalies"][0]["step"], "26.46-style")
+
+    def test_a_request_the_model_matches_is_not_flagged(self):
+        ledger = self.ledger(
+            dict(id="a", model="claude-haiku-5-5",
+                 notes="foreman; requested=haiku"),
+            dict(id="b", model="claude-haiku-5-5",
+                 notes="foreman; requested=anthropic/claude-haiku-5-5#low"),
+            dict(id="c", model="yubaba/qwen3.8-27b#medium",
+                 notes="foreman; requested=yubaba/qwen3.8-27b#medium"),
+            dict(id="d", model="claude-opus-5-5", notes="no request noted"))
+        self.assertEqual(ledger["anomalies"], [])
+        self.assertEqual(ledger["rows"], 4)
+
+    def test_a_running_row_older_than_a_day_is_flagged(self):
+        ledger = self.ledger(
+            dict(id="old", dispatched="2026-10-22T11:59:59Z",
+                 verdict="running"),
+            dict(id="date", dispatched="2026-10-20", verdict="running"),
+            dict(id="new", dispatched=iso(HOUR), verdict="running"),
+            dict(id="done", dispatched="2026-10-01", verdict="merged"))
+        self.assertEqual(self.kinds(ledger),
+                         [("old", "stale"), ("date", "stale")])
+
+    def test_one_row_can_have_both_anomalies(self):
+        ledger = self.ledger(dict(
+            id="x", dispatched="2026-10-01T00:00:00Z", model="opus",
+            verdict="running", notes="requested=haiku"))
+        self.assertEqual(self.kinds(ledger),
+                         [("x", "model"), ("x", "stale")])
+
+    def test_a_missing_ledger_is_an_error_not_an_empty_section(self):
+        state = dashboard.refresh(self.env)
+        self.assertTrue(any(e.startswith("ledger:") for e in state["errors"]),
+                        state["errors"])
+        self.assertIn("ledger", state["stale"])
+
+    def test_a_header_that_changed_is_refused(self):
+        self.plan_file("dispatch-ledger.tsv", "id\tstep\n1\t2\n")
+        state = dashboard.refresh(self.env)
+        self.assertIn("ledger", state["stale"])
+
+    def test_the_recorded_ledger_rows_of_the_haiku_incident(self):
+        # Rows 4ca65706 and 824bc413 of 2026-10-23, as foreman wrote them.
+        text = read_fixture("dispatch_ledger_excerpt.tsv")
+        self.plan_file("dispatch-ledger.tsv", text)
+        ledger = dashboard.refresh(self.env)["ledger"]
+        self.assertEqual(sorted(a["id"] for a in ledger["anomalies"]
+                                if a["kind"] == "model"),
+                         ["4ca65706", "824bc413"])
+
+
+class ChainsTest(Fixture):
+
+    CHAINS = (
+        '[providers]\nyubaba = "local"\n'
+        '[dcfs-mechanical]\nmodels = ["anthropic/claude-haiku-5-5#low",'
+        ' "yubaba/qwen3.8-27b#medium"]\n'
+        '[dcfs-reviewer]\nmodels = ["opencode-go/claude-haiku-5-5#high",'
+        ' "google/gemini-4-argon#high"]\n'
+        '[clerk]\nmodels = ["yubaba/qwen3.8-27b#low"]\n')
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.chains_path, self.CHAINS)
+        self.write(self.pools_path, pool_toml(
+            credit(paused_until="2026-11-07T00:00:00Z"),
+            dict(name="OpenCode Go", kind="monthly",
+                 meter="availability_mark", mark="opencode-go")))
+
+    def chains(self):
+        state = dashboard.refresh(self.env)
+        return {c["role"]: c for c in state["chains"]}
+
+    def test_a_chain_that_leads_with_a_paused_pool_warns(self):
+        mechanical = self.chains()["dcfs-mechanical"]
+        self.assertEqual(mechanical["first"],
+                         "anthropic/claude-haiku-5-5#low")
+        self.assertIn("Anthropic credit", mechanical["warning"])
+        self.assertIn("paused", mechanical["warning"])
+        self.assertEqual(mechanical["first_available"],
+                         "yubaba/qwen3.8-27b#medium")
+
+    def test_a_chain_that_leads_with_a_marked_model_warns(self):
+        self.write(self.avail, json.dumps({"marks": {"opencode-go": {
+            "reason": "Go usage limit exceeded",
+            "until": "2026-10-24T00:00:00Z"}}}))
+        reviewer = self.chains()["dcfs-reviewer"]
+        self.assertIn("opencode-go", reviewer["warning"])
+        self.assertIn("exhausted", reviewer["warning"])
+        self.assertEqual(reviewer["first_available"],
+                         "google/gemini-4-argon#high")
+
+    def test_a_healthy_chain_has_no_warning(self):
+        clerk = self.chains()["clerk"]
+        self.assertEqual(clerk["warning"], "")
+        self.assertEqual(clerk["first_available"], "yubaba/qwen3.8-27b#low")
+
+    def test_a_chain_with_nothing_available_says_so(self):
+        self.write(self.avail, json.dumps({"marks": {
+            "yubaba": {"reason": "down", "until": None}}}))
+        clerk = self.chains()["clerk"]
+        self.assertIsNone(clerk["first_available"])
+        self.assertIn("every model", clerk["warning"])
+
+    def test_roles_without_a_chain_are_not_listed(self):
+        self.assertNotIn("dcfs-protocol", self.chains())
+
+    def test_a_missing_chain_file_is_an_error(self):
+        os.unlink(self.chains_path)
+        state = dashboard.refresh(self.env)
+        self.assertIn("chains", state["stale"])
+        self.assertTrue(any(e.startswith("chains:") for e in state["errors"]),
+                        state["errors"])
+
+    def test_a_broken_chain_file_is_an_error(self):
+        self.write(self.chains_path, "[nonsense]\nmodels = []\n")
+        state = dashboard.refresh(self.env)
+        self.assertIn("chains", state["stale"])
+
+
+class FitTest(Fixture):
+
+    def setUp(self):
+        super().setUp()
+        self.plan_file("review-findings.tsv", FINDINGS_HEADER)
+
+    def fit(self):
+        return dashboard.refresh(self.env)["fit"]
+
+    def by_model(self, fit):
+        return {m["model"]: m for m in fit["models"]}
+
+    def test_reviewer_fields_name_a_model_family_or_none(self):
+        names = {
+            "dcfs-style-reviewer/claude-haiku-5-5/high": "haiku",
+            "dcfs-style-reviewer/sonnet/high": "sonnet",
+            "Sonnet (fresh)": "sonnet",
+            "Opus": "opus",
+            "dcfs-reviewer/claude-opus-5-5/default": "opus",
+            "Argon/gemini-4-argon/high": "argon",
+            "gemini-3.8-flash-medium": "gemini-flash",
+            "Gemini/gemini-3.8-flash-high": "gemini-flash",
+            "dcfs-reviewer": "(model not recorded)",
+            "orchestrator": "(model not recorded)",
+        }
+        for field, want in names.items():
+            self.assertEqual(dashboard.reviewer_model(field), want, field)
+
+    def test_outcomes_are_open_fixed_rejected_or_decided(self):
+        kinds = {
+            "": "open", "open": "open", "open, known limit": "open",
+            "fixed/merged": "fixed", "fixed in a later round": "fixed",
+            "fixed, merged 02035898": "fixed", "merged 1234abcd": "fixed",
+            "answered; fixed/merged abc": "fixed",
+            "rejected 2026-10-19": "rejected",
+            "dropped by orchestrator": "rejected",
+            "not done: not found": "rejected",
+            "preference note; not changed": "rejected",
+            "moot: step cancelled 2026-10-18": "rejected",
+            "not fixed": "decided", "to be fixed later": "decided",
+            "deferred, not merged": "decided",
+            "commit message corrected at merge (1234abcd)": "fixed",
+            "decided: option A": "decided", "ruling": "decided",
+            "deferred to 25.68b": "decided",
+            "russ ruled 2026-10-19: lower-case": "decided",
+        }
+        for outcome, want in kinds.items():
+            self.assertEqual(dashboard.outcome_kind(outcome), want, outcome)
+
+    def test_findings_are_counted_per_reviewer_model(self):
+        self.plan_file("review-findings.tsv", FINDINGS_HEADER + "".join([
+            finding("1.1", "Sonnet", "should", "fixed/merged"),
+            finding("1.1", "Sonnet", "should", "rejected"),
+            finding("1.1", "Sonnet", "nit", ""),
+            finding("1.2", "dcfs-style-reviewer/claude-haiku-5-5/high",
+                    "blocker", "fixed in a later round"),
+            finding("1.2", "Opus", "none", ""),
+            finding("1.3", "Opus", "should", "decided"),
+        ]))
+        fit = self.fit()
+        sonnet = self.by_model(fit)["sonnet"]
+        self.assertEqual(sonnet["raised"], {"should": 2, "nit": 1})
+        self.assertEqual(sonnet["total"], 3)
+        self.assertEqual((sonnet["fixed"], sonnet["rejected"],
+                          sonnet["open"], sonnet["decided"]), (1, 1, 1, 0))
+        haiku = self.by_model(fit)["haiku"]
+        self.assertEqual((haiku["raised"], haiku["fixed"]),
+                         ({"blocker": 1}, 1))
+        opus = self.by_model(fit)["opus"]
+        self.assertEqual((opus["total"], opus["decided"]), (1, 1))
+
+    def test_models_are_listed_by_findings_raised(self):
+        self.plan_file("review-findings.tsv", FINDINGS_HEADER + "".join([
+            finding("1.1", "Opus", "should", "fixed"),
+            finding("1.1", "Sonnet", "should", "fixed"),
+            finding("1.1", "Sonnet", "nit", "fixed")]))
+        self.assertEqual([m["model"] for m in self.fit()["models"]],
+                         ["sonnet", "opus"])
+
+    def test_the_trial_scores_are_read_when_present_and_the_draft_is_marked(
+            self):
+        self.write(os.path.join(
+            self.main_repo, "docs", "plan", "notes", "model-trial-2026-10-21",
+            "t1-scores.md"),
+            "# T1\n\n## Summary\n\ntext\n\n"
+            "| model | recall |\n|---|---|\n| Opus | 6/6 |\n| Haiku | 4/6 |\n\n"
+            "## Per model\n\n| x | y |\n|---|---|\n| no | no |\n")
+        self.write(self.trial_draft,
+                   "# Draft\n\n## Per-model totals\n\n"
+                   "| model | all |\n|---|---|\n| haiku-5.5 | 36/5/2 |\n")
+        trials = self.fit()["trials"]
+        self.assertEqual([t["draft"] for t in trials], [False, True])
+        self.assertEqual(trials[0]["header"], ["model", "recall"])
+        self.assertEqual(trials[0]["rows"], [["Opus", "6/6"],
+                                             ["Haiku", "4/6"]])
+        self.assertIn("t1-scores.md", trials[0]["source"])
+        self.assertEqual(trials[1]["rows"], [["haiku-5.5", "36/5/2"]])
+        self.assertIn("dec-scores-draft.md", trials[1]["source"])
+
+    def test_a_trial_file_under_home_is_shown_with_a_tilde(self):
+        env = self.env
+        env.environ = {"HOME": self.root}
+        self.write(self.trial_draft,
+                   "# Draft\n\n## Per-model totals\n\n| a |\n|---|\n| b |\n")
+        trials = dashboard.refresh(env)["fit"]["trials"]
+        self.assertEqual(trials[0]["source"], "~/dec-scores-draft.md")
+
+    def test_absent_trial_files_are_just_absent(self):
+        self.assertEqual(self.fit()["trials"], [])
+
+    def test_a_trial_file_without_its_table_is_noted_not_guessed(self):
+        self.write(self.trial_draft, "# Draft\n\nnothing here\n")
+        fit = self.fit()
+        self.assertEqual(fit["trials"], [])
+        self.assertTrue(any("dec-scores-draft.md" in n for n in fit["notes"]),
+                        fit["notes"])
+
+    def test_the_sources_are_named(self):
+        sources = self.fit()["sources"]
+        self.assertIn("docs/plan/review-findings.tsv", sources)
+
+
+class CostTest(Fixture):
+
+    def tokens(self, run, sessions):
+        self.write(os.path.join(self.runs, run, "tokens.json"), json.dumps({
+            "sessions": sessions,
+            "total": {"cost_usd": sum(s.get("cost_usd") or 0
+                                      for s in sessions)}}))
+
+    def cost(self, *rows):
+        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        return dashboard.refresh(self.env)["cost"]
+
+    def groups(self, cost):
+        return {(g["model"], g["role"]): g for g in cost["groups"]}
+
+    def test_a_merged_steps_cost_and_rounds_are_listed(self):
+        self.tokens("25.93", [
+            dict(role="single", model="claude-sonnet-5-5", cost_usd=2.5),
+            dict(role="review", model="claude-haiku-5-5", cost_usd=0.5)])
+        cost = self.cost(
+            dict(id="a", step="25.93", agent="claude-cli",
+                 model="claude-sonnet-5-5", rounds=2, verdict="merged",
+                 notes="foreman mode=single; cost_usd=2.5"))
+        self.assertEqual(len(cost["steps"]), 1)
+        step = cost["steps"][0]
+        self.assertEqual(step["step"], "25.93")
+        self.assertEqual(step["rounds"], 2)
+        self.assertAlmostEqual(step["cost_usd"], 3.0)
+
+    def test_steps_that_did_not_merge_are_left_out(self):
+        self.tokens("25.94", [dict(role="single", model="m", cost_usd=9)])
+        cost = self.cost(dict(id="a", step="25.94", rounds=1,
+                              verdict="in review"))
+        self.assertEqual(cost["steps"], [])
+        self.assertEqual(cost["groups"], [])
+
+    def test_runs_of_a_step_with_suffixes_belong_to_the_step(self):
+        self.tokens("25.93-review-r2", [
+            dict(role="review", model="claude-opus-5-5", cost_usd=1.0)])
+        self.tokens("25.93", [
+            dict(role="single", model="claude-opus-5-5", cost_usd=2.0)])
+        cost = self.cost(dict(id="a", step="25.93", verdict="merged"))
+        self.assertAlmostEqual(cost["steps"][0]["cost_usd"], 3.0)
+
+    def test_the_cost_is_grouped_by_model_and_role(self):
+        self.tokens("25.1", [
+            dict(role="single", model="claude-sonnet-5-5", cost_usd=2.0),
+            dict(role="review", model="claude-haiku-5-5", cost_usd=1.0)])
+        self.tokens("25.2", [
+            dict(role="single", model="claude-sonnet-5-5", cost_usd=4.0)])
+        cost = self.cost(
+            dict(id="a", step="25.1", rounds=1, verdict="merged"),
+            dict(id="b", step="25.2", rounds=3, verdict="merged"))
+        groups = self.groups(cost)
+        sonnet = groups[("claude-sonnet-5-5", "single")]
+        self.assertEqual(sonnet["steps"], 2)
+        self.assertAlmostEqual(sonnet["cost_usd"], 6.0)
+        self.assertAlmostEqual(sonnet["cost_per_step"], 3.0)
+        self.assertAlmostEqual(sonnet["rounds_per_step"], 2.0)
+        haiku = groups[("claude-haiku-5-5", "review")]
+        self.assertEqual(haiku["steps"], 1)
+        self.assertAlmostEqual(haiku["rounds_per_step"], 1.0)
+
+    def test_ledger_rows_without_a_run_add_tokens_and_no_cost(self):
+        cost = self.cost(dict(
+            id="a", step="12.25", agent="dcfs-implementer",
+            model="anthropic/claude-sonnet-5-5#medium", tokens=1000,
+            rounds=2, verdict="merged"))
+        group = self.groups(cost)[("claude-sonnet-5-5", "dcfs-implementer")]
+        self.assertIsNone(group["cost_usd"])
+        self.assertEqual(group["tokens"], 1000)
+        self.assertEqual(group["steps"], 1)
+        self.assertIsNone(cost["steps"][0]["cost_usd"])
+
+    def test_a_foremans_ledger_row_is_not_counted_twice(self):
+        self.tokens("25.93", [
+            dict(role="single", model="claude-sonnet-5-5", cost_usd=2.5)])
+        cost = self.cost(dict(
+            id="a", step="25.93", agent="claude-cli",
+            model="claude-sonnet-5-5", tokens=5, rounds=1, verdict="merged",
+            notes="foreman mode=single; cost_usd=2.5"))
+        self.assertEqual([g["role"] for g in cost["groups"]], ["single"])
+        self.assertAlmostEqual(cost["steps"][0]["cost_usd"], 2.5)
+
+    def test_unknown_session_costs_are_not_summed_as_zero(self):
+        self.tokens("25.93", [dict(role="single", model="m", cost_usd=None)])
+        cost = self.cost(dict(id="a", step="25.93", verdict="merged"))
+        self.assertIsNone(cost["steps"][0]["cost_usd"])
+
+    def test_the_newest_merged_steps_are_shown(self):
+        rows = [dict(id=str(n), step="30.%d" % n, verdict="merged")
+                for n in range(20)]
+        cost = self.cost(*rows)
+        self.assertEqual(len(cost["steps"]), dashboard.COST_STEPS_SHOWN)
+        self.assertEqual(cost["steps"][0]["step"], "30.19")
+
+    def test_merged_steps_are_ordered_by_their_place_in_the_ledger(self):
+        # 25.1 has two rows and merged on its second (its index within its
+        # own rows is 1); 25.2 merged later in the ledger, on its only row.
+        cost = self.cost(
+            dict(id="a", step="25.1", verdict="useful"),
+            dict(id="b", step="25.1", verdict="merged"),
+            dict(id="c", step="25.2", verdict="merged"))
+        self.assertEqual([st["step"] for st in cost["steps"]],
+                         ["25.2", "25.1"])
+
+    def test_a_later_row_of_an_older_step_makes_it_the_newest(self):
+        cost = self.cost(
+            dict(id="a", step="25.1", verdict="merged"),
+            dict(id="b", step="25.2", verdict="merged"),
+            dict(id="c", step="25.1", verdict="merged"))
+        self.assertEqual([st["step"] for st in cost["steps"]],
+                         ["25.1", "25.2"])
+
+    def test_names_that_are_not_steps_are_not_merged_steps(self):
+        cost = self.cost(
+            dict(id="a", step="-", verdict="merged"),
+            dict(id="b", step="clerk", verdict="merged"),
+            dict(id="c", step="25.1", verdict="merged"))
+        self.assertEqual([st["step"] for st in cost["steps"]], ["25.1"])
+
+    def test_rounds_nobody_recorded_are_unknown_not_zero(self):
+        cost = self.cost(
+            dict(id="a", step="25.1", model="m", agent="r", rounds="",
+                 verdict="merged"),
+            dict(id="b", step="25.2", model="m", agent="r", rounds="0",
+                 verdict="merged"))
+        steps = {st["step"]: st for st in cost["steps"]}
+        self.assertIsNone(steps["25.1"]["rounds"])
+        self.assertEqual(steps["25.2"]["rounds"], 0)
+        group = self.groups(cost)[("m", "r")]
+        self.assertEqual(group["rounds_per_step"], 0.0)
+
+    def test_a_group_with_no_recorded_rounds_has_no_average(self):
+        cost = self.cost(dict(id="a", step="25.1", model="m", agent="r",
+                              verdict="merged"))
+        self.assertIsNone(self.groups(cost)[("m", "r")]["rounds_per_step"])
+
+    def test_the_sources_are_named(self):
+        cost = self.cost()
+        self.assertIn("docs/plan/dispatch-ledger.tsv", cost["sources"])
+        self.assertTrue(any("foreman-runs" in s for s in cost["sources"]))
+
+
 def sample_state():
     return {
         "generated": NOW_ISO,
         "errors": ["lanes: boom"],
         "stale": ["lanes"],
-        "pending": ["servers", "paid credit"],
         "pools": [
             {"name": "Claude week", "kind": "weekly", "status": "under",
              "used_pct": 40, "resets": "2026-10-30T08:00:00Z",
              "window_start": "2026-10-23T08:00:00Z", "read_at": iso(600),
              "projected": 80.0, "spare": 15.0, "need_per_day": 8.0,
              "target": 95, "note": "", "source": "foreman 25.93"},
+            {"name": "Anthropic credit", "kind": "credit",
+             "status": "paused", "used_pct": 96.6, "used_usd": 188.29,
+             "ceiling_usd": 195, "unit": "$",
+             "resets": "2026-11-07T00:00:00Z",
+             "window_start": "2026-10-07T00:00:00Z", "read_at": iso(300),
+             "projected": None, "provider": "anthropic",
+             "note": "$188.29 recorded at the stop", "source": "stats"},
             {"name": "OpenCode free tier", "kind": "daily",
              "status": "spent", "used_pct": None,
              "resets": "2026-10-24T00:00:00Z", "window_start": None,
@@ -1175,7 +2043,8 @@ def sample_state():
             {"run": "1", "workflow": "ci", "commit": "abcd1234",
              "result": "success", "trigger": "push",
              "started": "2026-10-23T10:00:00Z"}]},
-        "findings": {"open": 3, "by_severity": {"should": 2, "nit": 1}},
+        "findings": {"open": 3, "by_severity": {"should": 2, "nit": 1},
+                     "by_step": {"25.35": {"should": 2}, "25.36": {"nit": 1}}},
         "working": [
             {"lane": "lane-3", "step": "25.94a",
              "heading": "25.94 Mission Control (russ)", "state": "working",
@@ -1197,6 +2066,59 @@ def sample_state():
             {"id": "M0", "name": "Gates", "done": 12, "total": 40,
              "gate": "diff coverage runs", "entries": []}],
             "notes": ["counted by comma-separated entry"]},
+        "servers": [
+            {"name": "yubaba", "busy": True, "since": iso(2 * HOUR),
+             "sessions_in_flight": 2, "stale_open": 0, "read_at": NOW_ISO},
+            {"name": "totoro", "busy": False, "since": iso(3 * HOUR),
+             "sessions_in_flight": 0, "stale_open": 1, "read_at": NOW_ISO},
+            {"name": "nvidia", "busy": False, "since": None,
+             "sessions_in_flight": 0, "stale_open": 0, "read_at": NOW_ISO}],
+        "ledger": {"rows": 380, "anomalies": [
+            {"id": "4ca65706", "step": "26.46-style", "kind": "model",
+             "text": "asked for haiku, ran claude-sonnet-5-5"},
+            {"id": "ses_old", "step": "12.25", "kind": "stale",
+             "text": "running since 2026-10-20"}]},
+        "chains": [
+            {"role": "dcfs-mechanical",
+             "first": "anthropic/claude-haiku-5-5#low",
+             "first_available": "yubaba/qwen3.8-27b#medium",
+             "warning": "leads with anthropic/claude-haiku-5-5#low, whose "
+             "pool Anthropic credit is paused"},
+            {"role": "clerk", "first": "yubaba/qwen3.8-27b#low",
+             "first_available": "yubaba/qwen3.8-27b#low", "warning": ""}],
+        "fit": {
+            "sources": ["docs/plan/review-findings.tsv"],
+            "notes": [],
+            "models": [
+                {"model": "sonnet", "raised": {"should": 4, "nit": 6},
+                 "total": 10, "fixed": 7, "rejected": 1, "decided": 1,
+                 "open": 1},
+                {"model": "haiku", "raised": {"blocker": 1, "nit": 2},
+                 "total": 3, "fixed": 2, "rejected": 0, "decided": 0,
+                 "open": 1}],
+            "trials": [
+                {"title": "T1 scores", "source":
+                 "docs/plan/notes/model-trial-2026-10-21/t1-scores.md",
+                 "draft": False, "header": ["model", "recall"],
+                 "rows": [["Opus", "6/6"], ["Haiku <5.5>", "4/6"]]},
+                {"title": "Decomposed trial", "source":
+                 "~/.cache/dcfs-trial/dec-scores-draft.md",
+                 "draft": True, "header": ["model", "all"],
+                 "rows": [["haiku-5.5", "36/5/2"]]}]},
+        "cost": {
+            "sources": ["docs/plan/dispatch-ledger.tsv",
+                        "~/.cache/dcfs/foreman-runs/*/tokens.json"],
+            "steps": [{"step": "25.93", "rounds": 2, "cost_usd": 3.0,
+                       "models": ["claude-sonnet-5-5/single"]},
+                      {"step": "12.25", "rounds": 1, "cost_usd": None,
+                       "models": ["claude-sonnet-5-5/dcfs-implementer"]}],
+            "groups": [{"model": "claude-sonnet-5-5", "role": "single",
+                        "steps": 1, "cost_usd": 2.5, "cost_per_step": 2.5,
+                        "rounds_per_step": 2.0, "tokens": None},
+                       {"model": "claude-sonnet-5-5",
+                        "role": "dcfs-implementer", "steps": 1,
+                        "cost_usd": None, "cost_per_step": None,
+                        "rounds_per_step": 1.0, "tokens": 1000}]},
     }
 
 
@@ -1281,8 +2203,51 @@ class RenderTest(unittest.TestCase):
         self.assertIn("queue statuses are free text", text)
         self.assertIn("counted by comma-separated entry", text)
 
-    def test_not_yet_collected_panels_are_named(self):
-        self.assertIn("servers, paid credit", self.text())
+    def test_the_new_ops_panels_are_in_the_text_view(self):
+        text = self.text()
+        for panel in ("Servers", "Paid credit", "Ledger", "Chains"):
+            self.assertIn(panel, text)
+        self.assertIn("yubaba", text)
+        self.assertRegex(text, r"yubaba\s+busy.*2 in flight")
+        self.assertRegex(text, r"totoro\s+idle")
+        self.assertIn("$188.29", text)
+        self.assertIn("asked for haiku, ran claude-sonnet-5-5", text)
+        self.assertIn("Anthropic credit is paused", text)
+        self.assertIn("380 rows", text)
+
+    def test_findings_are_shown_by_step_and_severity(self):
+        text = self.text()
+        self.assertRegex(text, r"25\.35\s+should 2")
+        self.assertRegex(text, r"25\.36\s+nit 1")
+
+    def test_the_credit_is_in_its_own_panel_not_among_the_pools(self):
+        text = self.text()
+        pools = text[text.index("Pools on track"):text.index("Paid credit")]
+        self.assertNotIn("Anthropic credit", pools)
+
+    def test_the_fit_panel_names_its_sources_and_marks_the_draft(self):
+        text = self.text()
+        self.assertIn("Which model is fit for what", text)
+        self.assertIn("docs/plan/review-findings.tsv", text)
+        self.assertRegex(text, r"sonnet\s+10\b")
+        self.assertIn("(draft)", text)
+        self.assertIn("dec-scores-draft.md", text)
+
+    def test_the_cost_panel_names_its_sources(self):
+        text = self.text()
+        self.assertIn("Cost per merged step", text)
+        self.assertIn("docs/plan/dispatch-ledger.tsv", text)
+        self.assertRegex(text, r"25\.93\s+2 rounds\s+\$3\.00")
+        self.assertRegex(text, r"12\.25\s+1 round\s+cost unknown")
+
+    def test_unknown_rounds_are_not_shown_as_zero(self):
+        state = sample_state()
+        state["cost"]["steps"][1]["rounds"] = None
+        state["cost"]["groups"][1]["rounds_per_step"] = None
+        text = self.text(state)
+        self.assertRegex(text, r"12\.25\s+rounds unknown\s+cost unknown")
+        self.assertNotIn("None", text)
+        self.assertNotIn("None", dashboard.render_html(state, UTC))
 
     def test_times_are_in_the_given_zone(self):
         pacific = datetime.timezone(datetime.timedelta(hours=-7), "PDT")
@@ -1296,6 +2261,142 @@ class RenderTest(unittest.TestCase):
             UTC)
         self.assertIn("OPS", text)
         self.assertIn("PRODUCT", text)
+
+
+class RenderHtmlTest(unittest.TestCase):
+
+    def html(self, state=None):
+        return dashboard.render_html(state or sample_state(), UTC)
+
+    def test_the_page_matches_the_golden_file(self):
+        self.assertEqual(self.html(), read_fixture("dashboard_golden.html"))
+
+    def test_the_page_is_one_self_contained_file(self):
+        page = self.html()
+        self.assertTrue(page.startswith("<!DOCTYPE html>"))
+        for forbidden in ("http://", "https://", "<link", "<img", "@import",
+                          "url(", "src=", "fetch(", "XMLHttpRequest"):
+            self.assertNotIn(forbidden, page)
+        self.assertEqual(page.count("<style>"), 1)
+
+    def test_nothing_on_the_page_refreshes_itself(self):
+        page = self.html()
+        self.assertNotIn("http-equiv", page)
+        for timer in ("setInterval", "setTimeout", "requestAnimationFrame"):
+            self.assertNotIn(timer, page)
+
+    def test_the_only_script_computes_reading_ages_on_load(self):
+        page = self.html()
+        self.assertEqual(page.count("<script>"), 1)
+        script = page[page.index("<script>"):page.index("</script>")]
+        self.assertIn("data-read", script)
+        self.assertIn("Date", script)
+
+    def test_ops_and_product_are_two_sections_with_an_anchor_switch(self):
+        page = self.html()
+        self.assertIn('<section id="ops">', page)
+        self.assertIn('<section id="product">', page)
+        self.assertIn('href="#ops"', page)
+        self.assertIn('href="#product"', page)
+        self.assertLess(page.index('id="ops"'), page.index('id="product"'))
+
+    def test_every_pool_has_a_status_class_and_a_label(self):
+        state = sample_state()
+        statuses = ["on track", "under", "over", "cannot finish",
+                    "exhausted", "paused"]
+        state["pools"] = [
+            {"name": "pool %d" % n, "kind": "weekly", "status": status,
+             "used_pct": 50, "resets": "2026-10-30T08:00:00Z",
+             "window_start": "2026-10-23T08:00:00Z", "read_at": iso(60),
+             "note": "", "source": "x"}
+            for n, status in enumerate(statuses)]
+        page = self.html(state)
+        for status in statuses:
+            css = status.replace(" ", "-")
+            self.assertIn('class="chip status-%s"' % css, page)
+            self.assertIn(">%s<" % status, page)
+
+    def test_a_bar_shows_used_against_time_elapsed(self):
+        page = self.html()
+        # Claude week: 40% used, 4 of the window's 168 hours gone.
+        self.assertIn('class="used" style="width:40%"', page)
+        self.assertIn('class="elapsed" style="left:2.4%"', page)
+
+    def test_bars_clamp_to_the_track(self):
+        state = sample_state()
+        state["pools"][0]["used_pct"] = 140
+        state["pools"][0]["window_start"] = "2026-10-25T00:00:00Z"
+        page = self.html(state)
+        self.assertNotIn("width:140", page)
+        self.assertIn('class="used" style="width:100%"', page)
+        self.assertIn('class="elapsed" style="left:0.0%"', page)
+
+    def test_a_pool_with_no_window_has_no_elapsed_mark(self):
+        state = sample_state()
+        state["pools"] = [state["pools"][2]]
+        self.assertNotIn('class="elapsed"', self.html(state))
+
+    def test_text_from_the_state_is_escaped(self):
+        state = sample_state()
+        state["waiting"][0]["text"] = "<script>alert(1)</script> & more"
+        page = self.html(state)
+        self.assertNotIn("<script>alert(1)", page)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &amp; more", page)
+        self.assertIn("Haiku &lt;5.5&gt;", page)
+
+    def test_reading_ages_have_a_server_rendered_fallback(self):
+        page = self.html()
+        self.assertIn('data-read="%s">read 10 min ago' % iso(600), page)
+
+    def test_every_panel_is_on_the_page(self):
+        page = self.html()
+        for panel in ("Pools on track", "Waiting on russ", "Lanes", "Foremen",
+                      "Servers", "Paid credit", "Merged and CI", "Findings",
+                      "Ledger anomalies", "Chains",
+                      "Which model is fit for what", "Cost per merged step",
+                      "Being worked on", "Next", "Landed in the last 7 days",
+                      "Milestones"):
+            self.assertIn(panel, page)
+
+    def test_the_two_added_panels_name_their_source_files(self):
+        page = self.html()
+        self.assertIn("docs/plan/review-findings.tsv", page)
+        self.assertIn("docs/plan/notes/model-trial-2026-10-21/t1-scores.md",
+                      page)
+        self.assertIn("~/.cache/dcfs-trial/dec-scores-draft.md", page)
+        self.assertIn("docs/plan/dispatch-ledger.tsv", page)
+        self.assertIn("~/.cache/dcfs/foreman-runs/*/tokens.json", page)
+
+    def test_the_draft_trial_is_marked_draft(self):
+        self.assertIn("draft", self.html())
+        self.assertRegex(self.html(), r"Decomposed trial.*draft")
+
+    def test_stale_sections_errors_and_notes_show(self):
+        page = self.html()
+        self.assertIn("lanes: boom", page)
+        self.assertIn("stale", page)
+        self.assertIn("queue statuses are free text", page)
+
+    def test_an_empty_state_still_renders_both_sections(self):
+        page = dashboard.render_html(
+            {"generated": NOW_ISO, "errors": [], "stale": [], "pools": []},
+            UTC)
+        self.assertIn('id="ops"', page)
+        self.assertIn('id="product"', page)
+
+    def test_times_are_in_the_given_zone(self):
+        pacific = datetime.timezone(datetime.timedelta(hours=-7), "PDT")
+        self.assertIn("PDT", dashboard.render_html(sample_state(), pacific))
+
+    def test_the_credit_shows_dollars_against_the_ceiling(self):
+        page = self.html()
+        self.assertIn("$188.29", page)
+        self.assertIn("$195", page)
+
+    def test_servers_show_busy_or_idle_and_for_how_long(self):
+        page = self.html()
+        self.assertRegex(page, r"yubaba.*busy.*2 in flight")
+        self.assertRegex(page, r"totoro.*idle")
 
 
 class MainTest(Fixture):
@@ -1326,6 +2427,30 @@ class MainTest(Fixture):
         code, out, err = self.run_main("refresh")
         self.assertEqual(code, 0)
         self.assertIn("pools:", err)
+
+    def test_refresh_also_writes_the_page(self):
+        self.run_main("refresh")
+        with open(os.path.join(self.dash, "index.html"),
+                  encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn('<section id="ops">', page)
+        self.assertIn(NOW_ISO, page)
+
+    def test_a_kept_section_in_an_older_shape_does_not_kill_the_refresh(self):
+        # The OpenCode sessions cannot be read, so `servers` is kept as an
+        # earlier slice wrote it.
+        self.write(os.path.join(self.dash, "state.json"), json.dumps({
+            "servers": [{"name": "yubaba"}]}))
+        code, _, err = self.run_main("refresh")
+        self.assertEqual(code, 0)
+        self.assertIn("index.html", err)
+        self.assertEqual(self.state()["generated"], NOW_ISO)
+
+    def test_a_page_that_cannot_be_written_fails_the_refresh(self):
+        os.makedirs(os.path.join(self.dash, "index.html"))
+        code, _, err = self.run_main("refresh")
+        self.assertEqual(code, 1)
+        self.assertIn("index.html", err)
 
     def test_refresh_takes_the_lock_of_dashboard_lanes(self):
         self.run_main("refresh")

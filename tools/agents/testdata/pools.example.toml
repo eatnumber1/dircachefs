@@ -10,12 +10,12 @@
 #   kind     weekly (spend it fully before the reset), monthly (the same over
 #            a longer window, with the caps below), session (a short window
 #            that only caps), daily (a free allowance that resets at UTC
-#            midnight).
+#            midnight), credit (paid dollars to stay under; see below).
 #   meter    claude_usage and agy read the usage panels (the newest reading
 #            of a foreman run or of dashboard_lanes.py quota, or a live one
 #            with `refresh --read-meters`); availability_mark reads
-#            ~/.cache/dcfs/model_availability.json; opencode_cost and server
-#            are read by slice 25.94b and show as unmetered until then.
+#            ~/.cache/dcfs/model_availability.json; opencode_cost (kind
+#            credit only) reads OpenCode's per-model cost.
 #   reading  the row of the usage panel (usage meters only).
 #   mark     the key in model_availability.json (availability_mark only).
 #   target   the percent to have spent by the reset (default 95).
@@ -25,6 +25,10 @@
 #            week, as a percent of the whole window's allowance.
 
 lane_roots = ["~/Sources/dircachefs/lanes", "~/Sources/dircachefs-lanes"]
+
+# servers: the OpenCode providers whose sessions show whether a local or free
+# server is busy (default: yubaba, totoro, nvidia).
+servers = ["yubaba", "totoro", "nvidia"]
 
 [[pool]]
 name = "Claude session"
@@ -88,7 +92,22 @@ window_days = 30
 cap_5h = 20
 cap_week = 50
 
+# A credit has a provider (OpenCode's providerID), a ceiling in dollars to
+# stay under, and the period it covers (period_end is when it is topped up).
+# OpenCode's stats count from the first session it holds, not from the
+# period's start, so the dashboard keeps its own readings and counts growth
+# since the period began. When the spend up to some moment was recorded by
+# hand, stop_usd and stop_at (inside the period) anchor it: the spend is that
+# figure plus the growth after the first reading past stop_at. paused_until
+# says the credit is not to be used until then, whatever it has spent.
 [[pool]]
 name = "Anthropic credit"
-kind = "monthly"
+kind = "credit"
 meter = "opencode_cost"
+provider = "anthropic"
+ceiling_usd = 195
+period_start = "2026-10-07T00:00:00Z"
+period_end = "2026-11-07T00:00:00Z"
+stop_usd = 188.29
+stop_at = "2026-10-22T08:30:00Z"
+paused_until = "2026-11-07T00:00:00Z"

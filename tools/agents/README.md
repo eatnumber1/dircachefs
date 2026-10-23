@@ -311,10 +311,10 @@ It runs directly with `python3 -I`, no Bazel needed; the tests are
 
 ## dashboard
 
-Mission Control, the second dashboard (step 25.94, slice A: the data and the
-terminal view). It replaces the claude.ai artifact for the OpenCode setup,
-which has no hooks to upload from. Two views, **Ops** and **Product**, are
-collected into one state file and printed as text. `dashboard_lanes.py` and
+Mission Control, the second dashboard (step 25.94). It replaces the claude.ai
+artifact for the OpenCode setup, which has no hooks to upload from. Two views,
+**Ops** and **Product**, are collected into one state file, printed as text and
+written as one static page. `dashboard_lanes.py` and
 its upload code stay as they are; `dashboard.py` imports its meter parsers,
 `lane_branch` and file helpers.
 
@@ -323,9 +323,10 @@ python3 -I tools/agents/dashboard.py refresh [--read-meters]
 python3 -I tools/agents/dashboard.py show
 ```
 
-- `refresh` collects every section, writes `state.json` in the dashboard
-  directory (`$DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard/`) under
-  the same lock as `dashboard_lanes.py`, and prints one line on stderr per
+- `refresh` collects every section, writes `state.json` and `index.html` in
+  the dashboard directory (`$DCFS_DASHBOARD_DIR`, default
+  `~/.cache/dcfs-dashboard/`) under the same lock as `dashboard_lanes.py`, and
+  prints one line on stderr per
   problem. It exits 0 with a partial state. A collector that fails keeps the
   previous value of its section, names it in `stale` and adds one line to
   `errors`; nothing is retried. It reads files, `/proc` and a few commands
@@ -338,9 +339,25 @@ python3 -I tools/agents/dashboard.py show
   modification time, shown as "read N min ago".
 - `show` prints the state: no collecting, so it is instant and works on a
   state another session wrote.
+- `foreman.py` runs `dashboard.py refresh` once when each run ends (flag
+  `--dashboard-cmd`); a failing refresh is reported on stderr and never
+  changes the run's exit code. The orchestrator and russ run it by hand too.
 
-**Ops**: pools on track, waiting on russ, lanes, foremen, merged and CI,
-findings.
+**The page**, `~/.cache/dcfs-dashboard/index.html`, is one self-contained
+file made with `string.Template`: inline CSS, no network fetch, no
+`<meta refresh>`, no timer. Bookmark it as a `file://` URL and reload it. Ops
+and Product are two sections behind the `Ops` and `Product` links at the top
+(a `#product` anchor, in CSS only). Each pool is a chip (a shape and the
+status in words: on track, under, over, cannot finish, exhausted, paused, ...)
+over a bar: the coloured part is what is used, the black tick is how much of
+the window's time has gone, so a bar ahead of its tick is running fast. The
+page's one script rewrites each "read N min ago" once, when the page loads,
+so an old page does not claim to be fresh. The panels added by 25.94b name
+their source files under their titles.
+
+**Ops**: pools on track, waiting on russ, lanes, foremen, servers, paid
+credit, merged and CI, findings, ledger anomalies, chains, which model is fit
+for what, cost per merged step.
 
 - **Pools** come from `~/.config/dcfs/pools.toml` (or `$DCFS_POOLS`); the
   repository names no account. `testdata/pools.example.toml` documents the
@@ -363,12 +380,71 @@ findings.
   main with no worker is `awaiting review or merge` and appears under waiting
   on russ. A lane whose clone lacks main's latest commit cannot say how far
   ahead it is: it shows `unknown` and `ahead ?` until it fetches. OpenCode
-  sessions are listed, not counted as busy: the API has no running flag, and
-  25.94b reads the servers' busy state.
+  sessions are listed, not counted as busy.
 - **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were
   active in the last day: `running` (a live process), `done` (`summary.md`)
   or `dead` (neither), with cost and the Claude week before and after.
 - **Waiting on russ** lists the open rows of `docs/plan/questions.tsv`.
+- **Servers** (`yubaba`, `totoro`, `nvidia`, or the `servers` list of the
+  config) are the OpenCode providers of the newest page of `/api/session`,
+  which is sorted by last update. A server is `busy` while a session of its
+  provider has no `outcome` and was updated within 15 minutes, for as long as
+  the oldest such session has run; otherwise `idle` since the newest update
+  (or "no session on the newest page"). An open session silent for longer is
+  counted apart, not as busy.
+- **Paid credit** is a `credit` pool (`meter = "opencode_cost"`): the dollars
+  of one provider's models in OpenCode's session stats
+  (`opencode api get /api/experimental/session/stats`) against a ceiling,
+  over a period from
+  `period_start` to `period_end`. The status is `ok`, `near` (within $10 of
+  the ceiling), `exhausted`, `paused` (a mark, or `paused_until` in the
+  future, whatever has been spent) or `reset passed`. The stats are not a
+  billing period: their `range` starts at the first session OpenCode holds
+  (2026-10-22T02:52Z on russ's machine) and never resets, and a session's cost
+  covers its whole life, so the stats cannot be cut at a date. The dashboard
+  keeps its own readings (`credit_history.json`, the provider's total at each
+  refresh and the window it counted from) and the period's spend is a
+  difference of two of them: against the last reading at or before the period
+  start, so a new period starts from zero; against zero for a window that
+  began inside the period; against its first reading when neither exists,
+  and the note says the spend before it is not counted. A window that restarts
+  adds to the spend before it. A spend recorded by hand (`stop_usd` at
+  `stop_at`, russ's $188.29 at 2026-10-22 about 01:30 PDT) anchors the period:
+  the spend is that figure plus the growth after the first reading past the
+  stop. On 2026-10-23 the stats showed $294.77 for `anthropic` since
+  2026-10-22T02:52Z, $106 above the recorded stop: the recorded figure covers
+  the whole period (the stats cannot see before 02:52Z), and the long-lived
+  orchestrator session kept billing after the stop, so the two are not
+  comparable and the note says that instead of picking one. The stats are
+  asked for once per refresh, with no key. A `pools.toml` written for the
+  first slice must change: the credit is `kind = "credit"` with the keys
+  above (it was `kind = "monthly"` with this meter), and `meter = "server"`
+  is gone (the servers have their own panel and `servers` list); `load_pools`
+  refuses the old forms, which makes the pools section stale.
+- **Findings** counts the open rows of `docs/plan/review-findings.tsv`: an
+  empty outcome, or one that begins with the word `open`; by severity, and by
+  step and severity. Rows with severity `none` are clean reviews.
+- **Ledger anomalies** are rows of `docs/plan/dispatch-ledger.tsv` whose
+  `requested=` in the notes does not match the model that ran (foreman
+  records both: `haiku` asked, `claude-sonnet-5-5` ran), and `running` rows
+  dispatched more than a day ago.
+- **Chains** lists, per role of `~/.config/dcfs/model_chains.toml`, the lead
+  model and the first usable one, with a warning when the lead is marked
+  exhausted in `model_availability.json` or its provider's pool (a pool's
+  `provider`, or its `mark`) is `paused` or `exhausted`.
+- **Which model is fit for what**: per reviewer model (the reviewer column
+  read as a family: haiku, sonnet, opus, argon, gemini-flash; a column that
+  names only a role is "(model not recorded)"), the findings raised by
+  severity and how many were fixed, rejected, decided or are still open (the
+  outcome is free text; its leading words decide), then the trial's score
+  tables: `docs/plan/notes/model-trial-2026-10-21/t1-scores.md` and, when
+  present, `~/.cache/dcfs-trial/dec-scores-draft.md`, marked draft.
+- **Cost per merged step**: for each step with a `merged` ledger row, its
+  review rounds and its cost, then the same grouped by model and role. Cost
+  is known only for foreman runs (`~/.cache/dcfs/foreman-runs/*/tokens.json`,
+  the run named for its step); a subagent's ledger row has tokens and shows
+  "cost unknown". A foreman run's own ledger row repeats its `tokens.json` and
+  is not counted twice.
 
 **Product**: what is being worked on, what is next, what landed, milestones.
 The README's shape makes some of it approximate, and the panels say so.
@@ -394,11 +470,11 @@ The README's shape makes some of it approximate, and the panels say so.
 `approval`, `review` or `denial`), `text`, `provisional`, `status`
 (`open` shows under waiting on russ), tab-separated, one row per question.
 
-Servers, paid credit, ledger anomalies and chain warnings are not collected
-yet (25.94b); `show` says so. The tests are `//tools/agents:dashboard_test`,
-over fixtures with an injected clock, command runner and fake `/proc`, and
-`//tools/agents:dashboard_docs_test`, which parses the real README and
-`questions.tsv`.
+The tests are `//tools/agents:dashboard_test`, over fixtures with an injected
+clock, command runner and fake `/proc` (the page is compared with
+`testdata/dashboard_golden.html`), and `//tools/agents:dashboard_docs_test`,
+which parses the real README, `questions.tsv`, `review-findings.tsv` and
+`dispatch-ledger.tsv`.
 
 ## foreman
 
@@ -550,7 +626,8 @@ CLI is how it is spent.
   spends the Gemini pool. Both backends' sessions are in `tokens.json`; claude
   reviews have `requested_model` and cost like any claude session.
 - Flags: `--effort LEVEL` (low, medium, high, xhigh, max; claude only),
-  `--claude-bin PATH`, `--claude-usage-cmd CMD`.
+  `--claude-bin PATH`, `--claude-usage-cmd CMD`. `--dashboard-cmd CMD`
+  (either backend) is the command that gets `refresh` when the run ends.
 - The session is `claude -p` with `--input-format stream-json`,
   `--output-format stream-json`, `--verbose`, `--model M` and `--effort E`
   (if given), in the lane, with the prompt as one `{"type":"user",...}`

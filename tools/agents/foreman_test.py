@@ -19,6 +19,27 @@ import foreman
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
 
+FAKE_DASHBOARD_SCRIPT = """#!/bin/sh
+echo "$@" >> "$0.log"
+if [ -f "$0.fail" ]; then
+    echo "dashboard: refresh: boom" >&2
+    exit 1
+fi
+"""
+
+
+def write_fake_dashboard(root, fail=False):
+    """A stand-in for dashboard.py that logs its arguments; returns its path."""
+    path = os.path.join(root, "fake_dashboard.sh")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(FAKE_DASHBOARD_SCRIPT)
+    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+    if fail:
+        with open(path + ".fail", "w", encoding="utf-8"):
+            pass
+    return path
+
+
 FAKE_AGY_SCRIPT = """#!/usr/bin/env python3
 import json
 import os
@@ -867,6 +888,7 @@ class ForemanTest(unittest.TestCase):
                 "25.97", self.lane, "--single", "--parent", "25.49",
                 "--min-weekly-pct", "90", "--out", self.out_dir,
                 "--agy-bin", self.fake_agy_path, "br", self.prompt_file,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
             ])
         self.assertEqual(ret, 2)
         self.assertIn("--min-weekly-pct 90", stderr.getvalue())
@@ -952,9 +974,65 @@ class ForemanTest(unittest.TestCase):
                 "25.96", self.lane, self.prompt_file, "--single", "--read-only",
                 "--out", self.out_dir, "--agy-bin", self.fake_agy_path,
                 "--git-bin", os.path.join(self.root, "no-such-git"),
+                "--dashboard-cmd", write_fake_dashboard(self.root),
             ])
         self.assertEqual(ret, 0)
         self.assertTrue(os.path.exists(os.path.join(self.out_dir, "report.md")))
+
+    def _main_read_only(self, dashboard_cmd, agy_bin=None, **flags):
+        argv = [
+            "25.96", self.lane, self.prompt_file, "--single", "--read-only",
+            "--out", self.out_dir,
+            "--agy-bin", agy_bin or self.fake_agy_path,
+            "--git-bin", os.path.join(self.root, "no-such-git"),
+            "--dashboard-cmd", dashboard_cmd,
+        ]
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ, {
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard}), \
+                contextlib.redirect_stderr(stderr):
+            return foreman.main(argv), stderr.getvalue()
+
+    def test_a_finished_run_refreshes_the_dashboard(self):
+        fake = write_fake_dashboard(self.root)
+        ret, _ = self._main_read_only(fake)
+        self.assertEqual(ret, 0)
+        with open(fake + ".log", encoding="utf-8") as f:
+            self.assertEqual(f.read().split(), ["refresh"])
+
+    def test_a_failed_run_still_refreshes_the_dashboard(self):
+        fake = write_fake_dashboard(self.root)
+        ret, _ = self._main_read_only(
+            fake, agy_bin=os.path.join(self.root, "no-such-agy"))
+        self.assertNotEqual(ret, 0)
+        with open(fake + ".log", encoding="utf-8") as f:
+            self.assertEqual(f.read().split(), ["refresh"])
+
+    def test_a_failing_refresh_is_reported_and_does_not_fail_the_run(self):
+        ret, err = self._main_read_only(
+            write_fake_dashboard(self.root, fail=True))
+        self.assertEqual(ret, 0)
+        self.assertIn("foreman: dashboard refresh: exit 1", err)
+        self.assertIn("boom", err)
+
+    def test_a_missing_dashboard_command_is_reported_and_does_not_fail(self):
+        ret, err = self._main_read_only(os.path.join(self.root, "nope"))
+        self.assertEqual(ret, 0)
+        self.assertIn("foreman: dashboard refresh:", err)
+        self.assertIn("nope", err)
+
+    def test_the_dashboard_command_takes_arguments(self):
+        fake = write_fake_dashboard(self.root)
+        ret, _ = self._main_read_only(fake + " --read-meters")
+        self.assertEqual(ret, 0)
+        with open(fake + ".log", encoding="utf-8") as f:
+            self.assertEqual(f.read().split(), ["--read-meters", "refresh"])
+
+    def test_default_dashboard_command_runs_dashboard_py_in_agents_dir(self):
+        self.assertEqual(
+            foreman.default_dashboard_cmd("/a"),
+            [sys.executable, "-I", "/a/dashboard.py"])
 
     def test_default_mode_has_no_plan_flag_on_the_worker(self):
         log_file = os.path.join(self.root, "agy_args.log")
@@ -1690,6 +1768,7 @@ class ClaudeBackendTest(unittest.TestCase):
             "--model", "haiku", "--effort", "low", "--min-weekly-pct", "90",
             "--out", self.out_dir, "--claude-bin", self.fake_claude,
             "--claude-usage-cmd", self.fake_usage,
+            "--dashboard-cmd", write_fake_dashboard(self.root),
         ])
         self.assertEqual(ret, 2)  # 60% left, under 90.
 
@@ -2551,6 +2630,7 @@ class ClaudeBackendTest(unittest.TestCase):
                 "--review-model", "haiku", "--compact-above", "50",
                 "--out", self.out_dir, "--claude-bin", self.fake_claude,
                 "--claude-usage-cmd", self.fake_usage, "--no-history-check",
+                "--dashboard-cmd", write_fake_dashboard(self.root),
             ])
         self.assertEqual(ret, 0)
         self.assertEqual(self._tokens()["sessions"][1]["role"], "review")

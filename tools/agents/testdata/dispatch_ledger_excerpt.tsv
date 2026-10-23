@@ -1,0 +1,3 @@
+id	dispatched	step	task_class	agent	model	effort	tokens	duration_s	rounds	blockers	shoulds	nits	escapes	verdict	notes	input_tokens	output_tokens	cache_read_tokens	cache_creation_tokens
+4ca65706	2026-10-23T09:20:59Z	26.46-style		claude-cli	claude-sonnet-5-5	high	7776359	567	0						foreman mode=read-only; parent=26.46; worker=67946; cost_usd=2.6459; requested=haiku	72	67874	7401713	306700
+824bc413	2026-10-23T09:29:20Z	25.93-review		claude-cli	claude-sonnet-5-5	high	2299021	4	0						foreman mode=read-only; parent=25.93; worker=25445; cost_usd=0.9478; requested=haiku	46	25399	2153991	119585
