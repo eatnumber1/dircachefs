@@ -1204,9 +1204,9 @@ now a good fixture (`FrameFalse`, `RecordArgument`, `vars` in `Good`). The
 review then added bad fixtures for `FALSE` and `/\` in value positions, `<-`
 replacements, properties used only by dead definitions, names shared across
 an `INSTANCE`, and each fail-closed path (an action argument, a label, an
-applied parameter, no `[A]_v`, per-module constants and overrides). Not done: trace validation's configurations (`Trace.cfg` and the
-others) are not in the query, so their own properties are not checked for
-orphans.
+applied parameter, no `[A]_v`, per-module constants and overrides). Not
+done: trace validation's configurations (`Trace.cfg` and the others) are not
+in the query, so their own properties are not checked for orphans.
 
 **Split into reviewed slices (backlog order, russ, 2026-10-19: "Yes I approve
 proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
