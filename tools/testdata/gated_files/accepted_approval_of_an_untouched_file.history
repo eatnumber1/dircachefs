@@ -1,0 +1,11 @@
+# A line for a file the range does not touch is harmless.
+expect: accepted
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.15: code
+file: dcfs/x.cc
+message: 25.15: code
+message:
+message: Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: "ok")

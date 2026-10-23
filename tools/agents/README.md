@@ -1010,6 +1010,61 @@ each) and the reasons for a rejection. Exit code 0 is accepted and 3 rejected.
 Any other code means no verdict: 2 when the check could not be made or the
 usage is wrong, and 1 for a flag Abseil does not know.
 
+## gated_files_tool
+
+Checks a range of commits for changes to the files only russ may change (plan
+step 25.62, `docs/plan/process.md` 4c, `rule-russ-gated-files`). It lives in
+`//tools` (C++, `tools/gated_files.h`) and is listed here because the
+orchestrator runs it at merge, beside `test_first_tool`:
+
+```bash
+bazel run //tools:gated_files_tool -- --first=REV --last=REV [--workspace=DIR]
+```
+
+- `--first=REV`: the first commit of the range, included. `--last=REV`: the
+  last. Run it over the whole branch (`--first` is the branch's first commit),
+  since an approval may be in a later commit than the change. `--workspace=DIR`:
+  the checkout; default `$BUILD_WORKSPACE_DIRECTORY`, which `bazel run` sets.
+  The work tree may be dirty: the tool only reads commits.
+- The gated files are the lines of `tools/gated_files.txt` (`path | rule`, `#`
+  comments), read at `--last`, and the list itself, which is gated whatever it
+  lists. A list that is missing there or has a line without a rule, or a path
+  twice, is no verdict.
+- A file counts as changed when any commit of the range (the first included;
+  a merge commit against each parent) adds, modifies or deletes it. A rename
+  is a deletion and an addition.
+- The approval is a line in the message of any commit of the range, starting at
+  the first column:
+
+  ```
+  Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: "ok")
+  ```
+
+  the path, then `(russ, `, a date `YYYY-MM-DD`, `: "`, his words and `")` at
+  the end of the line; one line per file; the words are not empty and may hold
+  quotes and parentheses. A line that starts with `Russ-approved: ` and is not
+  of this form (another approver, no quote, a bad date, extra text) is
+  reported whole as malformed and refuses the range, so a typo is not skipped.
+  A line for a file the range does not change is ignored.
+- The tool cannot tell his words from invented ones. The orchestrator asks russ
+  and copies what he wrote; it never writes the line before he answers, and
+  workers and subagents never write one (`rule-russ-gated-files`).
+
+The report (stdout) is what the merge record quotes: `ACCEPTED` or `REFUSED`,
+the range, one `approved:` line per gated file the range changes (the quoted
+words and the commit that carries them) and one `refused:` line per reason
+(each file without a line, naming the commit that changed it; each malformed
+line). Exit code 0 is accepted and 3 refused. Any other code means no verdict:
+2 when the check could not be made or the usage is wrong (not an ancestor, a
+bad revision, an unreadable list), and 1 for a flag Abseil does not know.
+
+The tests are `//tools:gated_files_test`: the unit tests over a scripted git,
+and its self-check, the histories in `tools/testdata/gated_files/` (one
+`.history` file each: `expect: refused` or `accepted`, the commits with their
+files and messages, the list, optionally `range:`), which the tool must refuse
+(a change without a line, a line for another file, a malformed line, a line
+outside the range, an edit of the list, a deletion) or accept.
+
 ## model_chain
 
 Model chains (plan step 25.85): for each role, an ordered list of

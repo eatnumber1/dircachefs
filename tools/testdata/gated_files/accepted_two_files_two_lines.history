@@ -1,0 +1,15 @@
+# Each gated file needs its own line.
+expect: accepted
+reason: approved: tools/approved_binaries.txt
+reason: approved: dcfs/coverage_baseline.txt
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.14: both lists
+file: tools/approved_binaries.txt
+file: dcfs/coverage_baseline.txt
+message: 25.14: both lists
+message:
+message: Russ-approved: tools/approved_binaries.txt (russ, 2026-10-21: "ok, add it")
+message: Russ-approved: dcfs/coverage_baseline.txt (russ, 2026-10-11: "ok")

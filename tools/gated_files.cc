@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: MIT
+#include "tools/gated_files.h"
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/status.h"
+#include "tools/test_first.h"
+
+namespace dcfs::gated_files {
+namespace {
+
+using ::dcfs::test_first::CommandResult;
+using ::dcfs::test_first::CommandRunner;
+
+constexpr std::string_view kKeyword = "Russ-approved: ";
+constexpr std::string_view kApprover = " (russ, ";
+constexpr std::string_view kDateAndQuote = ": \"";
+constexpr std::string_view kClosing = "\")";
+constexpr std::string_view kListRule = "the list of gated files";
+
+// `YYYY-MM-DD` with a month of 01 to 12 and a day of 01 to 31.
+bool IsDate(std::string_view text) {
+  if (text.size() != 10 || text[4] != '-' || text[7] != '-') return false;
+  const std::string_view year = text.substr(0, 4);
+  const std::string_view month = text.substr(5, 2);
+  const std::string_view day = text.substr(8, 2);
+  const auto digits = [](std::string_view s) {
+    return absl::c_all_of(s, [](char c) {
+      return absl::ascii_isdigit(static_cast<unsigned char>(c));
+    });
+  };
+  return digits(year) && digits(month) && digits(day) && month >= "01" &&
+         month <= "12" && day >= "01" && day <= "31";
+}
+
+// The approval a line holds, or none when the line is not of the form.
+std::optional<Approval> ParseApproval(std::string_view line) {
+  absl::ConsumePrefix(&line, kKeyword);
+  const size_t approver = line.find(kApprover);
+  if (approver == std::string_view::npos || approver == 0) return std::nullopt;
+  Approval approval = {.path = std::string(line.substr(0, approver))};
+  if (absl::StrContains(approval.path, ' ')) return std::nullopt;
+  line.remove_prefix(approver + kApprover.size());
+  if (line.size() < 10 || !IsDate(line.substr(0, 10))) return std::nullopt;
+  approval.date = std::string(line.substr(0, 10));
+  line.remove_prefix(10);
+  if (!absl::ConsumePrefix(&line, kDateAndQuote) ||
+      !absl::ConsumeSuffix(&line, kClosing) ||
+      absl::StripAsciiWhitespace(line).empty()) {
+    return std::nullopt;
+  }
+  approval.quote = std::string(line);
+  return approval;
+}
+
+// The output of `argv` without its trailing whitespace; a non-zero exit code
+// is an error.
+absl::StatusOr<std::string> Capture(CommandRunner &runner,
+                                    std::vector<std::string> argv) {
+  ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
+  if (result.exit_code != 0) {
+    return InternalErrorBuilder()
+           << "`" << absl::StrJoin(argv, " ") << "` exit " << result.exit_code
+           << ": " << result.output;
+  }
+  return std::string(absl::StripTrailingAsciiWhitespace(result.output));
+}
+
+// The commits of the range, the first one first.
+absl::StatusOr<std::vector<std::string>> RangeCommits(CommandRunner &runner,
+                                                      const Report &report) {
+  ASSIGN_OR_RETURN(std::string listing,
+                   Capture(runner, {"git", "rev-list", "--reverse", report.last,
+                                    "--not", report.first}));
+  std::vector<std::string> commits = {report.first};
+  for (std::string_view id : absl::StrSplit(listing, '\n', absl::SkipEmpty())) {
+    commits.emplace_back(id);
+  }
+  return commits;
+}
+
+// The gated files: the list's, and the list itself.
+absl::StatusOr<std::vector<GatedFile>> ReadList(CommandRunner &runner,
+                                                const std::string &last) {
+  const std::vector<std::string> argv = {"git", "show",
+                                         absl::StrCat(last, ":", kGatedList)};
+  ASSIGN_OR_RETURN(CommandResult shown, runner.Run(argv));
+  if (shown.exit_code != 0) {
+    return FailedPreconditionErrorBuilder()
+           << kGatedList << " cannot be read at " << last << ": "
+           << shown.output;
+  }
+  ASSIGN_OR_RETURN(std::vector<GatedFile> files, ParseGatedList(shown.output));
+  if (!absl::c_any_of(files, [](const GatedFile &file) {
+        return file.path == kGatedList;
+      })) {
+    files.push_back({.path = kGatedList, .rule = std::string(kListRule)});
+  }
+  return files;
+}
+
+std::string_view Short(std::string_view commit) { return commit.substr(0, 12); }
+
+bool IsTouched(const std::vector<Touch> &touched, std::string_view path) {
+  return absl::c_any_of(touched,
+                        [&](const Touch &touch) { return touch.path == path; });
+}
+
+// Adds what `commit` changes among the gated files to `report.touched` and
+// the approvals its message carries to `approvals`.
+absl::Status ReadCommit(
+    CommandRunner &runner, const std::string &commit,
+    const std::vector<GatedFile> &gated, Report &report,
+    std::vector<std::pair<std::string, Approval>> &approvals) {
+  ASSIGN_OR_RETURN(
+      std::string files,
+      Capture(runner, {"git", "diff-tree", "--no-commit-id", "--name-only",
+                       "-r", "--no-renames", "--root", "-m", commit}));
+  for (std::string_view path : absl::StrSplit(files, '\n', absl::SkipEmpty())) {
+    if (absl::c_any_of(
+            gated, [&](const GatedFile &file) { return file.path == path; }) &&
+        !IsTouched(report.touched, path)) {
+      report.touched.push_back({.path = std::string(path), .commit = commit});
+    }
+  }
+  ASSIGN_OR_RETURN(
+      std::string message,
+      Capture(runner, {"git", "log", "-n", "1", "--format=%B", commit}));
+  Approvals read = ReadApprovals(message);
+  for (Approval &approval : read.found) {
+    approvals.emplace_back(commit, std::move(approval));
+  }
+  for (const std::string &line : read.malformed) {
+    report.reasons.push_back(
+        absl::StrCat("malformed approval line in ", Short(commit), ": ", line,
+                     " (the form is: ", kKeyword,
+                     "PATH (russ, YYYY-MM-DD: \"HIS WORDS\"))"));
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<GatedFile>> ParseGatedList(std::string_view text) {
+  std::vector<GatedFile> files;
+  int number = 0;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    ++number;
+    line = absl::StripAsciiWhitespace(line);
+    if (line.empty() || line.starts_with('#')) continue;
+    const size_t bar = line.find(" | ");
+    GatedFile file;
+    if (bar != std::string_view::npos) {
+      file.path = std::string(absl::StripAsciiWhitespace(line.substr(0, bar)));
+      file.rule = std::string(absl::StripAsciiWhitespace(line.substr(bar + 3)));
+    }
+    if (file.path.empty() || file.rule.empty()) {
+      return InvalidArgumentErrorBuilder()
+             << kGatedList << " line " << number << ": " << line
+             << " (the form is: path | the rule that gates it)";
+    }
+    if (absl::c_any_of(files, [&](const GatedFile &seen) {
+          return seen.path == file.path;
+        })) {
+      return InvalidArgumentErrorBuilder() << kGatedList << " line " << number
+                                           << ": " << file.path << " twice";
+    }
+    files.push_back(std::move(file));
+  }
+  return files;
+}
+
+Approvals ReadApprovals(std::string_view message) {
+  Approvals approvals;
+  for (std::string_view line : absl::StrSplit(message, '\n')) {
+    line = absl::StripSuffix(line, "\r");
+    if (!line.starts_with(kKeyword)) continue;
+    if (std::optional<Approval> approval = ParseApproval(line)) {
+      approvals.found.push_back(*std::move(approval));
+    } else {
+      approvals.malformed.emplace_back(line);
+    }
+  }
+  return approvals;
+}
+
+absl::StatusOr<Report> CheckRange(CommandRunner &runner,
+                                  const Options &options) {
+  Report report;
+  ASSIGN_OR_RETURN(report.first,
+                   Capture(runner, {"git", "rev-parse", "--verify",
+                                    absl::StrCat(options.first, "^{commit}")}));
+  ASSIGN_OR_RETURN(report.last,
+                   Capture(runner, {"git", "rev-parse", "--verify",
+                                    absl::StrCat(options.last, "^{commit}")}));
+  const std::vector<std::string> ancestor_argv = {
+      "git", "merge-base", "--is-ancestor", report.first, report.last};
+  ASSIGN_OR_RETURN(CommandResult ancestry, runner.Run(ancestor_argv));
+  if (ancestry.exit_code != 0) {
+    return InvalidArgumentErrorBuilder()
+           << options.first << " is not an ancestor of " << options.last;
+  }
+  ASSIGN_OR_RETURN(std::vector<GatedFile> gated, ReadList(runner, report.last));
+  ASSIGN_OR_RETURN(std::vector<std::string> commits,
+                   RangeCommits(runner, report));
+
+  std::vector<std::pair<std::string, Approval>> approvals;
+  for (const std::string &commit : commits) {
+    RETURN_IF_ERROR(ReadCommit(runner, commit, gated, report, approvals));
+  }
+  for (Touch &touch : report.touched) {
+    const auto approved = absl::c_find_if(approvals, [&](const auto &entry) {
+      return entry.second.path == touch.path;
+    });
+    if (approved != approvals.end()) {
+      touch.approved_in = approved->first;
+      touch.approval = approved->second;
+      continue;
+    }
+    const auto rule = absl::c_find_if(
+        gated, [&](const GatedFile &file) { return file.path == touch.path; });
+    report.reasons.push_back(absl::StrCat(
+        touch.path, " is changed in ", Short(touch.commit),
+        " and no commit of the range approves it; only russ may change it (",
+        rule->rule, "): ask him, then put his words in a commit message as ",
+        kKeyword, touch.path, " (russ, YYYY-MM-DD: \"HIS WORDS\")"));
+  }
+  return report;
+}
+
+std::string FormatReport(const Report &report) {
+  std::string text = absl::StrCat(
+      "gated-files: ", report.Accepted() ? "ACCEPTED" : "REFUSED",
+      "\nrange: ", Short(report.first), "..", Short(report.last), "\n");
+  if (report.touched.empty()) {
+    absl::StrAppend(&text, "no gated file is changed\n");
+  }
+  for (const Touch &touch : report.touched) {
+    if (touch.approved_in.empty()) continue;
+    absl::StrAppend(&text, "approved: ", touch.path, " (russ, ",
+                    touch.approval.date, ": \"", touch.approval.quote,
+                    "\") in ", Short(touch.approved_in), "\n");
+  }
+  for (const std::string &reason : report.reasons) {
+    absl::StrAppend(&text, "refused: ", reason, "\n");
+  }
+  return text;
+}
+
+}  // namespace dcfs::gated_files

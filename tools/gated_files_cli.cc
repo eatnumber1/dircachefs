@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MIT
+#include "tools/gated_files_cli.h"
+
+#include <string>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/syscalls.h"
+#include "tools/gated_files.h"
+#include "tools/test_first.h"
+
+namespace dcfs::gated_files {
+
+ToolResult RunTool(const ToolArgs &args, test_first::CommandRunner &runner) {
+  if (args.first.empty() || args.last.empty()) {
+    return {.exit_code = 2, .err = kUsage};
+  }
+  if (!args.workspace.empty()) {
+    if (absl::Status moved = syscalls::chdir(args.workspace); !moved.ok()) {
+      return {.exit_code = 2,
+              .err = absl::StrCat("gated_files_tool: ", args.workspace, ": ",
+                                  moved.ToString(), "\n")};
+    }
+  }
+  absl::StatusOr<Report> report =
+      CheckRange(runner, {.first = args.first, .last = args.last});
+  if (!report.ok()) {
+    return {.exit_code = 2,
+            .err = absl::StrCat(
+                "gated_files_tool: ", report.status().ToString(), "\n")};
+  }
+  return {.exit_code = report->Accepted() ? 0 : 3,
+          .out = FormatReport(*report)};
+}
+
+}  // namespace dcfs::gated_files

@@ -1,0 +1,13 @@
+# The macro list changes, with russ's words in the commit that changes it.
+expect: accepted
+reason: approved: tools/approved_macros.txt (russ, 2026-10-19: "ok")
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.12: allow FOO
+file: tools/approved_macros.txt
+message: 25.12: allow FOO
+message:
+message: Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: "ok")
+message: Co-Authored-By: Someone <someone@example.com>

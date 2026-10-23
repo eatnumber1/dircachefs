@@ -1,0 +1,19 @@
+# The approving commit is the base, outside the range: it does not count.
+expect: refused
+reason: tools/approved_macros.txt
+range: 2..3
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.7: an earlier step
+file: dcfs/y.cc
+message: 25.7: an earlier step
+message:
+message: Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: "ok")
+commit: 25.8: tests
+file: dcfs/z_test.cc
+message: 25.8: tests
+commit: 25.8: allow QUX
+file: tools/approved_macros.txt
+message: 25.8: allow QUX

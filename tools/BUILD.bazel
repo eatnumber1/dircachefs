@@ -1091,6 +1091,81 @@ qemu_cc_test(
     ],
 )
 
+# ---- Step 25.62: the check of the russ-gated files ----------------------
+
+# The check of a range of commits (gated_files.h) against tools/gated_files.txt.
+cc_library(
+    name = "gated_files",
+    srcs = ["gated_files.cc"],
+    hdrs = ["gated_files.h"],
+    deps = [
+        ":test_first",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the command does with its flags' values (tools/gated_files_cli.h).
+cc_library(
+    name = "gated_files_cli",
+    srcs = ["gated_files_cli.cc"],
+    hdrs = ["gated_files_cli.h"],
+    deps = [
+        ":gated_files",
+        ":test_first",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The merge gate for the files only russ may change (plan step 25.62), from a
+# lane:  bazel run //tools:gated_files_tool -- --first=REV --last=REV
+cc_binary(
+    name = "gated_files_tool",
+    srcs = ["gated_files_main.cc"],
+    deps = [
+        ":gated_files_cli",
+        ":process_runner",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The check and its command over a scripted git, and its self-check: the
+# histories in testdata/gated_files/ that it must refuse or accept.
+qemu_cc_test(
+    name = "gated_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gated_files_test.cc"],
+    data = glob(["testdata/gated_files/*.history"]),
+    deps = [
+        ":gated_files",
+        ":gated_files_cli",
+        ":test_first",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
 
 # ---- Step 25.32: Abseil Tip of the Week citations -----------------------

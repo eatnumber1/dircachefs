@@ -1,0 +1,8 @@
+# The branch empties the list of gated files and edits one: the list is gated
+# whatever it says, so the edit of the list itself is refused.
+expect: refused
+reason: tools/gated_files.txt
+list: tools/approved_macros.txt | rule-macros-discouraged
+commit: 25.9: stop gating the macros
+file: tools/gated_files.txt
+message: 25.9: stop gating the macros

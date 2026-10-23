@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+// Checks a range of commits for changes to the files only russ may change
+// (tools/gated_files.h):
+//
+//   bazel run //tools:gated_files_tool -- --first=REV --last=REV
+//       [--workspace=DIR]
+//
+// Run it from the lane that holds the branch. It prints the report the merge
+// record quotes; the exit code is 0 for an accepted range and 3 for a refused
+// one. 2 (usage, or the check could not be made) and 1 (a flag Abseil does
+// not know) mean there is no verdict.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
+#include "absl/flags/usage.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/strip.h"
+#include "tools/gated_files_cli.h"
+#include "tools/process_runner.h"
+
+// NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
+// are looked up by name from other translation units
+// (absl::FindCommandLineFlag).
+ABSL_FLAG(std::string, first, "", "The range's first commit (included).");
+ABSL_FLAG(std::string, last, "", "The range's last commit.");
+ABSL_FLAG(std::string, workspace, "",
+          "The checkout to work in (default: $BUILD_WORKSPACE_DIRECTORY, "
+          "which `bazel run` sets, else the current directory).");
+// NOLINTEND(misc-use-internal-linkage)
+
+namespace {
+
+// The value of `name` in the environment `envp` (main's third argument), or "".
+std::string Env(char **envp, std::string_view name) {
+  for (; *envp != nullptr; ++envp) {
+    std::string_view entry = *envp;
+    if (absl::ConsumePrefix(&entry, name) && absl::ConsumePrefix(&entry, "=")) {
+      return std::string(entry);
+    }
+  }
+  return "";
+}
+
+}  // namespace
+
+// The standard library throws only on allocation failure, which this tool does
+// not handle (no catch: style 1.2).
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
+int main(int argc, char **argv, char **envp) {
+  absl::SetProgramUsageMessage(dcfs::gated_files::kUsage);
+  const std::vector<char *> rest = absl::ParseCommandLine(argc, argv);
+  if (rest.size() > 1) {
+    absl::FPrintF(stderr, "%s", dcfs::gated_files::kUsage);
+    return 2;
+  }
+  dcfs::gated_files::ToolArgs args = {
+      .first = absl::GetFlag(FLAGS_first),
+      .last = absl::GetFlag(FLAGS_last),
+      .workspace = absl::GetFlag(FLAGS_workspace)};
+  if (args.workspace.empty()) {
+    args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
+  }
+  dcfs::test_first::ProcessRunner runner(Env(envp, "PATH"));
+  const dcfs::gated_files::ToolResult result =
+      dcfs::gated_files::RunTool(args, runner);
+  absl::PrintF("%s", result.out);
+  absl::FPrintF(stderr, "%s", result.err);
+  return result.exit_code;
+}

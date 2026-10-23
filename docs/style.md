@@ -392,8 +392,10 @@ use it as design guidance rather than firm rules."
   audience, and a generally useful macro stands on its own (as `CONCAT` does)
   rather than hiding in one user's header (russ, 2026-10-19: "Agreed"). The
   approved macros are `tools/approved_macros.txt`, one name per line with the
-  date and who approved it, and it changes only by such a ruling (a merge gate
-  for such files is queued separately). The approval is enforced by a scan:
+  date and who approved it, and it changes only by such a ruling (the merge
+  gate `//tools:gated_files_tool` refuses a branch that changes it without his
+  words, `rule-russ-gated-files` in `docs/plan/process.md`). The approval is
+  enforced by a scan:
   `//tools:approved_macros_test` reads every C++ source of `dcfs/`, `bench/`,
   `test/qemu/` and `tools/` (not the matchers' deliberately bad fixtures) and
   fails on a macro that is neither on the list nor a header guard (`#ifndef N`

@@ -1,0 +1,14 @@
+# A new macro lands in the allowlist and nobody asked russ.
+expect: refused
+reason: tools/approved_macros.txt
+reason: no commit of the range approves it
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.1: add the code
+file: dcfs/x.cc
+message: 25.1: add the code
+commit: 25.1: allow FOO
+file: tools/approved_macros.txt
+message: 25.1: allow FOO

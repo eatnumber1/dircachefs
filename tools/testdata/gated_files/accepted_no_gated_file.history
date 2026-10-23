@@ -1,0 +1,13 @@
+# An ordinary slice touches no gated file.
+expect: accepted
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.11: tests
+file: dcfs/x_test.cc
+message: 25.11: tests
+commit: 25.11: code
+file: dcfs/x.cc
+file: tools/approved_macros.txt.orig
+message: 25.11: code

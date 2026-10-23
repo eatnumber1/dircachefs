@@ -1,0 +1,10 @@
+# A deletion touches the file as much as an edit does (git lists it too).
+expect: refused
+reason: dcfs/coverage_baseline.txt
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.10: drop the baseline
+file: dcfs/coverage_baseline.txt
+message: 25.10: drop the baseline

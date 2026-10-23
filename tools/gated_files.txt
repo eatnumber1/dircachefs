@@ -1,0 +1,13 @@
+# Files that change only by russ's ruling (docs/plan/process.md,
+# rule-russ-gated-files). //tools:gated_files_tool refuses a range of commits
+# that changes one unless a commit message of the range carries
+# `Russ-approved: PATH (russ, YYYY-MM-DD: "HIS WORDS")` for it. FORMAT:
+# path | the rule that says only russ may change it.
+#
+# List a file only when its own text or a ratified rule says so. This file is
+# gated whatever it lists, so a branch cannot take a file off the list.
+tools/approved_macros.txt | docs/style.md 1.2, rule-macros-discouraged: a new macro needs russ's approval
+dcfs/coverage_baseline.txt | docs/style.md 2, rule-never-lower-coverage: it only ever rises (russ, 2026-10-11)
+tools/approved_binaries.txt | docs/style.md 3, rule-no-binary-blobs: no binary blobs without russ's permission (russ, 2026-10-21)
+tools/repo_shape_absl_macros.txt | its header: the list only grows if russ rules a case in
+tools/gated_files.txt | rule-russ-gated-files: the list of gated files

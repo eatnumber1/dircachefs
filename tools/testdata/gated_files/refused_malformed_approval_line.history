@@ -1,0 +1,13 @@
+# The line has no quoted words: it is refused, not skipped.
+expect: refused
+reason: malformed
+reason: Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: ok)
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.5: allow BAR
+file: tools/approved_macros.txt
+message: 25.5: allow BAR
+message:
+message: Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: ok)

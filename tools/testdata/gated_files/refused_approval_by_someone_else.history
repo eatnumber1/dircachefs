@@ -1,0 +1,12 @@
+# Only russ's words count: the tool refuses a line that names another approver.
+expect: refused
+reason: malformed
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.6: allow BAZ
+file: tools/approved_macros.txt
+message: 25.6: allow BAZ
+message:
+message: Russ-approved: tools/approved_macros.txt (the agent, 2026-10-19: "ok")

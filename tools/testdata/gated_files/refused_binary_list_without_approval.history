@@ -1,0 +1,11 @@
+# A binary blob is listed as approved by the author alone.
+expect: refused
+reason: tools/approved_binaries.txt
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/gated_files.txt | rule-russ-gated-files
+commit: 25.3: add a blob
+file: tools/approved_binaries.txt
+file: third_party/blob.bin
+message: 25.3: add a blob
