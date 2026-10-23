@@ -1741,6 +1741,21 @@ necessary, but if you think one is necessary, come to me."
   russ, YYYY-MM-DD: ...") and in `docs/plan/log.md`. The same holds for a
   loop proposed by a reviewer or an agent: the agent stops and reports, it
   does not add one.
+- <a id="rule-no-statistics-on-the-knowable"></a>
+  **No statistical methods on things which can be known definitively**
+  (russ, 2026-10-23). The rules above hold because what a loop retries
+  around is knowable: the kernel's behaviour is in its source, SQLite's in its
+  documentation and code, so the event to wait on can be found and the loop
+  replaced. Where a system documents nothing and publishes no source (a
+  hosted service's undocumented quota, such as OpenCode Go's usage caps),
+  its behaviour can only be learned from observation, and a statistical
+  method (probing until refused, then exponential backoff) is the right
+  tool, not a defect. russ, 2026-10-23: "Because Go does not document its
+  behavior, and we don't have its source, we're forced to use statistical
+  methods instead." Before using one, check that the behaviour really is
+  unknowable (no documentation, no source, no authoritative model); say
+  so at the loop with its source; keep it out of dcfs itself, whose
+  dependencies are all knowable.
 - **Contention between our own threads is a mutex or unbounded optimistic
   retry, never a bounded one.** russ, 2026-10-10: "We'll either use mutexes
   or infinitely retry (e.g. optimistic locking with rollback). As a general

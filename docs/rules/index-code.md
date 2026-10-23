@@ -60,6 +60,10 @@ indexes to read for which task.
   ruling, 2026-10-16). [style 1.11](/docs/style.md#rule-timers-host-tools)
 - No retry loops (russ, 2026-10-10: "if you think one is necessary, come to
   me"). [style 1.12](/docs/style.md#rule-no-retry-loops)
+- No statistical methods on things which can be known definitively; a
+  system with no documentation or source may be probed and backed off
+  (russ, 2026-10-23).
+  [style 1.12](/docs/style.md#rule-no-statistics-on-the-knowable)
 - Every branch names its reachable cause (russ, 2026-10-10).
   [style 1.10a](/docs/style.md#rule-reachable-cause)
 - One way to do each thing (russ, 2026-10-10).
