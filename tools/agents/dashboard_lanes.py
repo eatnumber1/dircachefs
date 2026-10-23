@@ -17,6 +17,7 @@ this directory for the hook configuration.
     dashboard_lanes.py show            print the lanes file
     dashboard_lanes.py quota           read usage meters and update quota/budget
     dashboard_lanes.py ci              read the last CI runs into ci.json
+    dashboard_lanes.py plan            regenerate plan.json from docs/plan
     dashboard_lanes.py lane-state ...  set or clear lane state override
     dashboard_lanes.py ledger add ...  append row for unhooked agent job
     dashboard_lanes.py ledger set ...  fill outcome fields at merge time
@@ -32,8 +33,8 @@ lanes.uploaded.json, lane_states.json, lane_states.uploaded.json,
 sloc.json, sloc.head, sloc.uploaded.sha256, quota.json,
 quota.uploaded.sha256, quota.read_at, quota.log, budget.json,
 budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
-plan.json, plan.uploaded.sha256, clerk_queue.md, clerk_queue.dispatched,
-mechanize.nudged,
+plan.json, plan.head, plan.uploaded.sha256, clerk_queue.md,
+clerk_queue.dispatched, mechanize.nudged,
 and an optional config.json with "model" and
 "effort" for the orchestrator row. Dispatch ledger is kept in
 docs/plan/dispatch-ledger.tsv under the main repository checkout.
@@ -670,9 +671,9 @@ def week_reading_ok(budget, reading, env):
     return False
 
 
-def quota(env):
-    runner = getattr(env, "runner", None) or subprocess.run
-    claude_out = run_meter(
+def read_claude_meter(env, runner):
+    """The text of Claude's /usage panel; None if it could not be read."""
+    return run_meter(
         ["python3", "-I", "tools/agents/claude_usage.py"],
         runner,
         env,
@@ -682,7 +683,11 @@ def quota(env):
         stderr=subprocess.PIPE,
         text=True,
     )
-    agy_out = run_meter(
+
+
+def read_agy_meter(env, runner):
+    """The text of agy's /usage; None if it could not be read."""
+    return run_meter(
         ["agy", "-p", "/usage"],
         runner,
         env,
@@ -691,6 +696,12 @@ def quota(env):
         stderr=subprocess.PIPE,
         text=True,
     )
+
+
+def quota(env):
+    runner = getattr(env, "runner", None) or subprocess.run
+    claude_out = read_claude_meter(env, runner)
+    agy_out = read_agy_meter(env, runner)
 
     existing = load_json(env.path("quota.json"), [])
     by_pool = {r["pool"]: r for r in existing if "pool" in r}
@@ -752,6 +763,147 @@ def quota(env):
         )
 
     read_ci(env)
+    return ""
+
+
+# The plan is prose: a status is whatever words a heading or table row uses,
+# and no structured model of it exists, so the census reads those words. Each
+# class is a regex over lower-case text; classify_state says how they combine.
+STATE_WORDS = {
+    "dropped": re.compile(r"\b(?:dropped|withdrawn|superseded)\b"),
+    "parked": re.compile(r"\bparked\b"),
+    "in_progress": re.compile(r"\b(?:in progress|started|dispatched)\b"),
+    "done": re.compile(r"\b(?:done|merged)\b"),
+    "queued": re.compile(r"\b(?:queued|backlog)\b"),
+}
+STEP_ID = r"\d+\.\d+[a-z]?"
+# A `## N.M title` heading (also `## N.M-N.K`); `###` sub-sections are no step.
+STEP_HEADING = re.compile(r"^## (%s(?:-%s)?)\s+(.*)$" % (STEP_ID, STEP_ID))
+PHASE_ROW = re.compile(r"^\| (\d+) \| \[([^\]]*)\]\([^)]*\) \| (.*) \|$")
+# A commit hash, or a range of two: 7 to 40 hex digits (checked below to have
+# a digit and a letter, so that a number is not taken for one).
+HASH_RANGE = re.compile(
+    r"\b[0-9a-f]{7,40}\b(?:\.\.\b[0-9a-f]{7,40}\b)?")
+# The log's merge line: a step, up to three plain words, "merged". A longer
+# gap is a sentence about several steps ("25.47 slices a and b merged").
+LOG_MERGED = re.compile(
+    r"\b(%s)\b(?: [\w`'/-]+){0,3} merged\b(.*)" % STEP_ID)
+
+
+def classify_state(text):
+    """The census state named by the status words in text.
+
+    Partly done is in progress: done and queued words together mean slices.
+    """
+    # "not started" says queued, and must not match "started".
+    text = text.lower().replace("not started", "queued")
+    found = {name for name, word in STATE_WORDS.items()
+             if word.search(text)}
+    for name in ("dropped", "parked"):
+        if name in found:
+            return name
+    if "done" in found and found & {"queued", "in_progress"}:
+        return "in_progress"
+    for name in ("in_progress", "done", "queued"):
+        if name in found:
+            return name
+    return "open"
+
+
+def first_hash(text):
+    for match in HASH_RANGE.finditer(text):
+        digits = match.group(0).replace(".", "")
+        if re.search(r"\d", digits) and re.search(r"[a-f]", digits):
+            return match.group(0)
+    return None
+
+
+def log_merges(text):
+    """{step: hash or None} of each step's last merge line in log.md."""
+    merges = {}
+    for line in text.splitlines():
+        match = LOG_MERGED.search(line)
+        if match:
+            merges[match.group(1)] = first_hash(match.group(2))
+    return merges
+
+
+def plan_census(plan_dir):
+    """The census rows of docs/plan: README phases, then phase file steps."""
+    readme = read_text(os.path.join(plan_dir, "README.md"))
+    merges = log_merges(read_text(os.path.join(plan_dir, "log.md")))
+    phases = {}
+    for number, line in enumerate(readme.splitlines(), 1):
+        match = PHASE_ROW.match(line)
+        if match:
+            # Only the words before the first parenthesis are the phase's
+            # own status; the rest recounts its steps.
+            lead = match.group(3).partition(" (")[0]
+            phases[int(match.group(1))] = [{
+                "step": match.group(1),
+                "phase": int(match.group(1)),
+                "title": match.group(2),
+                "state": classify_state(lead),
+                "evidence": (first_hash(lead)
+                             or "docs/plan/README.md:%d" % number),
+            }]
+    seen = set()
+    phases_dir = os.path.join(plan_dir, "phases")
+    for name in sorted(os.listdir(phases_dir)):
+        if not name.endswith(".md"):
+            continue
+        text = read_text(os.path.join(phases_dir, name))
+        for number, line in enumerate(text.splitlines(), 1):
+            match = STEP_HEADING.match(line)
+            if not match or match.group(1) in seen:
+                continue
+            step, rest = match.group(1), match.group(2)
+            seen.add(step)
+            title, _, status = rest.partition(" (")
+            state = classify_state(status)
+            if step in merges and state in ("open", "queued"):
+                state = "done"
+            phase = int(step.split(".")[0])
+            phases.setdefault(phase, []).append({
+                "step": step,
+                "phase": phase,
+                "title": title.strip(),
+                "state": state,
+                "evidence": (first_hash(status) or merges.get(step)
+                             or "docs/plan/phases/%s:%d" % (name, number)),
+            })
+    return [row for phase in sorted(phases) for row in phases[phase]]
+
+
+def regenerate_plan(env, force=False):
+    """Writes plan.json from docs/plan if main moved since the last census.
+
+    A checkout with no docs/plan/phases has no plan to count: nothing is
+    written, so a plan.json made some other way stays.
+    """
+    if not os.path.isdir(os.path.join(env.main_repo, "docs", "plan",
+                                      "phases")):
+        return
+    head = git_rev_parse(env, "HEAD")
+    head_path = env.path("plan.head")
+    recorded = read_text(head_path).strip() if os.path.exists(
+        head_path) else None
+    if not force and head is not None and head == recorded:
+        return
+    try:
+        rows = plan_census(os.path.join(env.main_repo, "docs", "plan"))
+    except OSError as e:
+        # The rest of the Stop hook (the meter reads) does not wait on it.
+        env.stderr.write("dashboard_lanes: plan census: %s\n" % e)
+        return
+    write_atomic(env.path("plan.json"), json.dumps(rows, indent=2) + "\n")
+    if head is not None:
+        write_atomic(head_path, head + "\n")
+
+
+def plan(env):
+    """Regenerates plan.json from docs/plan, whether or not main moved."""
+    regenerate_plan(env, force=True)
     return ""
 
 
@@ -1842,6 +1994,7 @@ def stop(env, event):
 
     regenerate(env)
     regenerate_sloc(env)
+    regenerate_plan(env)
 
     # The hourly meter reading is an approved timer exception, since the
     # meters cannot signal: "I approve this exception *because* I'm
@@ -1934,7 +2087,7 @@ def lock(env):
 HOOKS = {"post-agent": post_agent, "post-message": post_message,
          "subagent-stop": subagent_stop, "stop": stop}
 # The others are run by hand and read no stdin.
-MANUAL = {"show": show, "quota": quota, "ci": read_ci}
+MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan}
 
 
 # A table dispatch, not argparse: a hook must exit 0 with one line on

@@ -101,14 +101,14 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   `finished.json`, the most recent 50, so `post-message` can resume it),
   regenerates, prints nothing.
 - `stop` (the main session's Stop): regenerates lanes and, when main's HEAD
-  differs from the last recorded HEAD, regenerates `sloc.json`; launches the
-  detached `quota` reader at most once per hour; launches the detached `ci`
-  reader once when `origin/main` differs from `ci.read_sha` or `ci.json` has a
-  run that is `in_progress` or `queued` (recording `origin/main` in
-  `ci.read_sha`). It never blocks, since a block forces an extra turn (30 or
-  more on 2026-10-18). It prints nothing for dataset news (the PostToolUse
-  reminder tells the orchestrator on its next tool call). For a clerk ask
-  (below) and for a chore done by hand a second time it prints a
+  differs from the last recorded HEAD, regenerates `sloc.json` and
+  `plan.json`; launches the detached `quota` reader at most once per hour;
+  launches the detached `ci` reader once when `origin/main` differs from
+  `ci.read_sha` or `ci.json` has a run that is `in_progress` or `queued`
+  (recording `origin/main` in `ci.read_sha`). It never blocks, since a block
+  forces an extra turn (30 or more on 2026-10-18). It prints nothing for dataset
+  news (the PostToolUse reminder tells the orchestrator on its next tool call).
+  For a clerk ask (below) and for a chore done by hand a second time it prints a
   `systemMessage`, which the user sees and which forces no turn; it prints
   nothing when `stop_hook_active` is true or the caller is a subagent. The
   chore nudge, `second manual <class> today: mechanize it`, is printed once
@@ -146,6 +146,27 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
 - `show`: prints the table.
 - `quota`: runs the usage meters (claude_usage.py and agy /usage), writes
   `quota.json`, appends Claude week to `budget.json`, and refreshes `ci.json`.
+- `plan`: regenerates `plan.json`, the plan census, from `docs/plan` in the
+  main checkout, whether or not main moved (`stop` does it when main's HEAD
+  differs from `plan.head`). A row is
+  `{"step", "phase", "title", "state", "evidence"}`: one for each phase in the
+  README's phase table, then one for each `## N.M` heading of
+  `docs/plan/phases/*.md` (a step's first heading counts; `###` sub-sections
+  are no step). The plan is prose, so the state is read from its status words:
+  for a step, the heading's parenthesis; for a
+  phase, the words before the first parenthesis of its table row. `dropped` and
+  `parked` win; `done` or `merged` together with `queued`, `started` or
+  `in progress` is `in_progress` (slices); else `in_progress`, `done` and
+  `queued` in that order (`not started` counts as queued), and `open` when no
+  word is found. `log.md` marks an `open` or `queued` step `done` when it has a
+  line of the step, up to three words, then "merged"; a longer gap is a
+  sentence about several steps and counts for none. The evidence is the first
+  commit hash or `A..B` range in the status words (seven to forty hex digits
+  with a digit and a letter, so that a number is no hash), else the hash on the
+  step's last merge line of `log.md`, else `file:line` of the heading or table
+  row. A missing `README.md`, `log.md` or phase file is reported on stderr and
+  leaves `plan.json` as it was; a checkout with no `docs/plan/phases` writes
+  nothing.
 - `ci`: runs `gh run list --limit 12` in the main checkout and writes
   `ci.json`: a list of `{"run", "workflow", "commit", "result", "trigger",
   "started"}` (`commit` the first 8 hex digits of `headSha`; `result` the
@@ -304,9 +325,9 @@ State is in `$DCFS_DASHBOARD_DIR` (default `~/.cache/dcfs-dashboard/`):
 `sloc.json`, `sloc.head`, `sloc.uploaded.sha256`, `quota.json`,
 `quota.uploaded.sha256`, `quota.read_at`, `quota.log`, `budget.json`,
 `budget.uploaded.sha256`, `ci.json`, `ci.uploaded.sha256`, `ci.read_sha`,
-`ci.log`, `clerk_queue.md`, `clerk_queue.dispatched`, `mechanize.nudged`,
-and an optional
-config.json (`{"model": ..., "effort": ...}`) for the orchestrator row.
+`ci.log`, `plan.json`, `plan.head`, `plan.uploaded.sha256`, `clerk_queue.md`,
+`clerk_queue.dispatched`, `mechanize.nudged`, and an optional config.json
+(`{"model": ..., "effort": ...}`) for the orchestrator row.
 A malformed input or an unreadable state file prints one line to stderr and
 exits 0, because a failing hook can wedge the session.
 
@@ -324,6 +345,88 @@ orchestrator):
 
 It runs directly with `python3 -I`, no Bazel needed; the tests are
 `//tools/agents:dashboard_lanes_test`.
+
+## merge_lane
+
+Merges a lane's branch into the main checkout (`docs/plan/process.md`, "Merge",
+after the rebase and the tests, which stay in the lane):
+
+```
+bazel run //tools/agents:merge_lane -- --lane N --branch BRANCH
+```
+
+It runs in the main checkout (`DCFS_MAIN_REPO`, default
+`~/Sources/dircachefs`) and reads the lane clone at `lanes/lane-N` in it. It
+refuses, naming why on stderr and exiting 1, when:
+
+- the main checkout is not on `main`, or has uncommitted changes to tracked
+  files;
+- the lane does not exist, or `BRANCH` adds nothing to main;
+- `BRANCH` is not a fast-forward of main. It never cherry-picks: rebase the
+  branch on main in the lane, so that every commit keeps its hash, which the
+  `.git-blame-ignore-revs` entries need;
+- `.github/ci/commit_subjects.sh` fails over the new commits (checked before
+  main moves);
+- `python3 -I tools/repo_shape.py` fails on the merged tree: main is put back
+  where it was with `git reset --keep`, which refuses rather than lose a
+  change, and the tree was clean.
+
+On success it prints the old and new tip and the commit count, and clears the
+lane's state in the dashboard (`lane-state lane-N clear`, under the dashboard
+lock). It never pushes, never squashes and never runs `test_first_tool`: those
+stay with the orchestrator, in the lane. The tests are
+`//tools/agents:merge_lane_test`, over fake repositories
+(`testonly/lane_fixture.py`) with stand-ins for the two checks.
+
+## setup_lane
+
+Sets a lane up for an agent:
+
+```
+bazel run //tools/agents:setup_lane -- --lane N --branch BRANCH
+```
+
+It fetches `main` from the main checkout (`DCFS_MAIN_REPO`) into
+`lanes/lane-N`, runs `git checkout -B BRANCH FETCH_HEAD` and prints the branch
+and main's tip. It refuses, changing nothing and exiting 1, when:
+
+- the lane has no `user.bazelrc` (gitignored, so it survives the checkout:
+  copy it from the main checkout);
+- the lane has uncommitted or untracked files (ignored files do not count);
+- something is working in the lane. That is an agent the dashboard recorded on
+  it (`running.json`, which `post-agent` and `subagent-stop` keep), or a
+  process whose working directory is inside the lane, read from `/proc`. The
+  tool's own process and its ancestors (a `bazel run` started from the lane)
+  and the lane's Bazel server, a process titled `bazel(...)` that AGENTS.md
+  says stays running, do not count. Two dispatchers used one lane on
+  2026-10-23; each would now have been refused by the other's agent or shell.
+
+A process that is working in the lane but has another working directory, or an
+agent launched without a hook, is not seen. The tests are
+`//tools/agents:setup_lane_test`.
+
+## quota_reading
+
+One reading of the two weekly meters, printed together:
+
+```
+bazel run //tools/agents:quota_reading
+```
+
+For each pool of `dashboard_lanes.POOL_ORDER` it prints
+`POOL: N% used, resets TIME` or `POOL: unreadable`: Claude's session and week
+(`claude_usage.py`) and agy's pools (`agy -p /usage`; process.md names `/usage`
+the one to use, and `/quota` printed the same pools). A meter that fails, or a
+panel that lacks a pool, marks that pool unreadable; it never guesses, never
+carries over an earlier reading and never reads a partial panel as 0%. The
+reason is on stderr. Exit status 1 if any pool is unreadable, else 0. It
+writes no dashboard file: `dashboard_lanes.py quota` records readings, with
+the same readers (`read_claude_meter`, `read_agy_meter`) and the same
+parsers. The partial-capture fix the plan queued for that command (a reading
+that does not parse is skipped, never recorded as 0) is in
+`parse_claude_usage`, tested by
+`test_parse_claude_usage_partial_panel_has_no_week_row`. The tests are
+`//tools/agents:quota_reading_test`.
 
 ## bash_guard
 

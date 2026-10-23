@@ -2413,6 +2413,162 @@ class ChoreClassTest(Fixture):
         self.assertEqual(self.recorded_class("rename a thing"), "mechanical")
 
 
+PHASE_FILE = """# Phase 4 - Pinned host tools
+
+## 4.15 Licence correctness for everything we use (russ, 2026-10-16)
+
+### 4.15 as built (a sub-section, not a step)
+
+## 25.48 Foreman single mode (russ, 2026-10-19; done, fa037f4a..1565b72d)
+
+## 25.47 Procedures as skills (russ, 2026-10-18; queued, not started)
+
+## 25.83 test_first judges Starlark (S1 done 2026-10-22; S2 and S3 queued)
+
+## 25.3 CI triage of run 38030966315 (merged 2026-10-10, 010ba9a)
+
+## 7.3 Warnings (parked late)
+
+## 7.4 Lint (dropped, superseded by 7.5)
+
+## 12.6-12.10 Ideas borrowed from prior art (queued)
+
+## 4.15 Licence correctness again (done)
+"""
+README = """# Plan
+
+| # | Phase | Status |
+|---|-------|--------|
+| 3 | [Drop the kernel patch](phases/03-x.md) | done 2026-10-05, c904672 (patch removed) |
+| 4 | [Pinned host tools](phases/04-x.md) | in progress (4.15 parked) |
+"""
+
+
+class PlanCensusTest(Fixture):
+
+    def census(self, phase=PHASE_FILE, log="", readme=README):
+        plan = os.path.join(self.main_repo, "docs", "plan")
+        os.makedirs(os.path.join(plan, "phases"), exist_ok=True)
+        self.write(os.path.join(plan, "phases", "04-x.md"), phase)
+        self.write(os.path.join(plan, "README.md"), readme)
+        self.write(os.path.join(plan, "log.md"), log)
+        out, err = io.StringIO(), io.StringIO()
+        dashboard_lanes.main(
+            ["plan"], stdin=io.StringIO(""), stdout=out, stderr=err,
+            env=self.env)
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+        with open(self.env.path("plan.json"), encoding="utf-8") as f:
+            return {r["step"]: r for r in json.load(f)}
+
+    def test_a_phase_row_comes_from_the_readme_table(self):
+        rows = self.census()
+
+        self.assertEqual(rows["3"], {
+            "step": "3", "phase": 3, "title": "Drop the kernel patch",
+            "state": "done", "evidence": "c904672"})
+        self.assertEqual(rows["4"]["state"], "in_progress")
+        self.assertEqual(rows["4"]["evidence"], "docs/plan/README.md:6")
+
+    def test_a_phase_state_ignores_what_its_parenthesis_says_of_steps(self):
+        rows = self.census()
+
+        self.assertEqual(rows["4"]["state"], "in_progress")
+
+    def test_a_step_row_has_step_phase_title_state_and_evidence(self):
+        rows = self.census()
+
+        self.assertEqual(rows["25.48"], {
+            "step": "25.48", "phase": 25, "title": "Foreman single mode",
+            "state": "done", "evidence": "fa037f4a..1565b72d"})
+
+    def test_a_step_with_no_status_is_open_and_cites_its_heading(self):
+        rows = self.census()
+
+        self.assertEqual(rows["4.15"]["state"], "open")
+        self.assertEqual(rows["4.15"]["evidence"],
+                         "docs/plan/phases/04-x.md:3")
+
+    def test_the_first_heading_of_a_step_wins_and_subsections_are_no_step(
+            self):
+        rows = self.census()
+
+        self.assertEqual(rows["4.15"]["title"],
+                         "Licence correctness for everything we use")
+
+    def test_states_follow_the_headings_status_words(self):
+        rows = self.census()
+
+        self.assertEqual(
+            {step: rows[step]["state"] for step in
+             ("25.47", "25.83", "25.3", "7.3", "7.4", "12.6-12.10")},
+            {"25.47": "queued", "25.83": "in_progress", "25.3": "done",
+             "7.3": "parked", "7.4": "dropped", "12.6-12.10": "queued"})
+
+    def test_a_number_is_not_a_hash(self):
+        rows = self.census()
+
+        self.assertEqual(rows["25.3"]["evidence"], "010ba9a")
+
+    def test_the_log_marks_a_queued_step_merged_with_its_hash(self):
+        rows = self.census(log=(
+            "- 2026-10-20: 25.47 skills merged 0123abc4 on main\n"))
+
+        self.assertEqual(rows["25.47"]["state"], "done")
+        self.assertEqual(rows["25.47"]["evidence"], "0123abc4")
+
+    def test_the_latest_log_line_wins(self):
+        rows = self.census(log=(
+            "- 25.47 merged 1111aaa1\n- 25.47 merged 2222bbb2\n"))
+
+        self.assertEqual(rows["25.47"]["evidence"], "2222bbb2")
+
+    def test_a_merged_slice_does_not_finish_its_step(self):
+        rows = self.census(log=(
+            "- 25.47a merged 0123abc4\n"
+            "- 25.47 slices a and b merged 4567def8\n"))
+
+        self.assertEqual(rows["25.47"]["state"], "queued")
+
+    def test_the_log_does_not_reopen_a_step_the_heading_calls_done(self):
+        rows = self.census(log="- 25.48 queued again\n")
+
+        self.assertEqual(rows["25.48"]["state"], "done")
+
+    def test_stop_regenerates_the_census_when_main_moves(self):
+        self.commit_file("docs/plan/README.md", README)
+        self.commit_file("docs/plan/log.md", "")
+        self.commit_file("docs/plan/phases/04-x.md", PHASE_FILE)
+        self.run_hook("stop", {"stop_hook_active": False})
+        self.assertIn("25.47", self.plan_steps())
+
+        self.write(self.env.path("plan.json"), "[]\n")
+        self.run_hook("stop", {"stop_hook_active": False})
+        self.assertEqual(self.plan_steps(), set())
+
+        self.commit_file("docs/plan/phases/05-y.md", "## 5.1 Next (queued)\n")
+        self.run_hook("stop", {"stop_hook_active": False})
+        self.assertIn("5.1", self.plan_steps())
+
+    def plan_steps(self):
+        with open(self.env.path("plan.json"), encoding="utf-8") as f:
+            return {r["step"] for r in json.load(f)}
+
+    def test_a_plan_with_no_readme_is_reported_and_stop_goes_on(self):
+        self.commit_file("docs/plan/phases/04-x.md", PHASE_FILE)
+
+        _, err = self.run_hook("stop", {"stop_hook_active": False})
+
+        self.assertIn("plan census", err)
+        self.assertIn("README.md", err)
+        self.assertFalse(os.path.exists(self.env.path("plan.json")))
+        self.assertTrue(os.path.exists(self.env.path("sloc.json")))
+
+    def test_a_checkout_with_no_plan_gets_no_plan_file(self):
+        self.run_hook("stop", {"stop_hook_active": False})
+
+        self.assertFalse(os.path.exists(self.env.path("plan.json")))
+
+
 if __name__ == "__main__":
     unittest.main()
 

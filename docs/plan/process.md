@@ -308,7 +308,10 @@ process (its waves and file ownership table) is in `history.md`.
    refusal blocks the merge until russ has answered. Then, in
    `~/Sources/dircachefs`: `git fetch
    ~/Sources/dircachefs/lanes/lane-K step-N.M` and `git merge --ff-only
-   FETCH_HEAD`. Update the status table and `log.md` and commit them.
+   FETCH_HEAD`; or `merge_lane` (`tools/agents/README.md`), which also runs
+   the subject gate and `tools/repo_shape.py`, clears the lane's dashboard
+   state and refuses a branch that is not a fast-forward. Update the status
+   table and `log.md` and commit them.
    Then a Haiku subagent refreshes russ's private dashboard, "dcfs Mission
    Control" (https://claude.ai/artifact/EVypNNcogbNcxzRjBYp8rK). The
    uploads (asset publish, `ArtifactData` update with `if_version`, then
@@ -326,11 +329,10 @@ process (its waves and file ownership table) is in `history.md`.
    quota readings
    from "Quota management" below; `gh run list --limit 12`; and
    `~/.cache/dcfs-dashboard/plan.json`, every plan step, its phase, title,
-   state and evidence. plan.json is maintained by hand until 25.47 item 7
-   adds its generator (`dashboard_lanes.py`, from `phases/*.md` and
-   `log.md`); until then the dashboard's plan census is stale from
-   2026-10-17,
-   upload each as an asset and point its dataset at the new file with a
+   state and evidence. `dashboard_lanes.py` regenerates plan.json from
+   `phases/*.md`, the README's phase table and `log.md` when main moves
+   (`tools/agents/README.md`, `plan`), so nobody maintains it by hand.
+   Upload each as an asset and point its dataset at the new file with a
    fresh `updated` time, all datasets in one batch write. At most one
    refresh per turn, at its end, covering every change in it; old
    uploads are not deleted one by one (each refresh's calls re-read the

@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: MIT
+"""Tests for quota_reading, run against fake meters (no claude, no agy)."""
+
+import io
+import os
+import subprocess
+import tempfile
+import unittest
+
+import dashboard_lanes
+import quota_reading
+
+CLAUDE_PANEL = (
+    "Currentsession\n"
+    "1%used\n"
+    "Resets10:40pm(America/Los_Angeles)\n"
+    "Currentweek(allmodels)\n"
+    "57%used\n"
+    "ResetsOct23,1am(America/Los_Angeles)\n"
+)
+AGY_PANEL = (
+    "Gemini Models\tWeekly Limit Remaining\t42%\t2026-10-24T03:07:32Z\n"
+    "Gemini Models\tFive Hour Limit Remaining\t56%\t2026-10-18T03:38:16Z\n"
+    "Claude and GPT models\tWeekly Limit Remaining\t44%\t"
+    "2026-10-24T19:55:29Z\n"
+    "Claude and GPT models\tFive Hour Limit Remaining\t0%\t"
+    "2026-10-18T02:20:58Z\n"
+    "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t28%\t2026-10-24T03:46:13Z\n"
+)
+
+
+class MeterFixture(unittest.TestCase):
+    """Fake meters behind the Env's runner; each is its text or a failure."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dashboard = os.path.join(tmp.name, "dashboard")
+        self.env = dashboard_lanes.Env.from_environ({
+            "HOME": tmp.name,
+            "DCFS_DASHBOARD_DIR": self.dashboard,
+        })
+        self.env.now = lambda: "2026-10-17T15:00:00Z"
+        self.env.stderr = io.StringIO()
+        self.claude = CLAUDE_PANEL
+        self.agy = AGY_PANEL
+        self.env.runner = self.runner
+
+    def runner(self, cmd, **kwargs):
+        """The meter named by cmd: its text, or the failure it is set to."""
+        text = self.claude if cmd[0] == "python3" else self.agy
+        if isinstance(text, Exception):
+            raise text
+        return subprocess.CompletedProcess(cmd, 0, stdout=text, stderr="")
+
+
+class QuotaReadingTest(MeterFixture):
+
+    def read(self):
+        lines, complete = quota_reading.read_quota(self.env)
+        return "\n".join(lines), complete
+
+    def test_prints_both_meters_together(self):
+        text, complete = self.read()
+
+        self.assertTrue(complete)
+        self.assertIn("Claude week: 57% used, resets 2026-10-23T08:00:00Z",
+                      text)
+        self.assertIn(
+            "Gemini week: 58% used, resets 2026-10-24T03:07:32Z", text)
+        self.assertNotIn("unreadable", text)
+
+    def test_marks_claude_unreadable_when_its_meter_fails(self):
+        self.claude = subprocess.TimeoutExpired(["claude_usage"], 90)
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("Claude week: unreadable", text)
+        self.assertIn("Claude session: unreadable", text)
+        self.assertIn("Gemini week: 58% used", text)
+
+    def test_a_panel_without_the_week_is_unreadable_not_zero(self):
+        self.claude = "Currentweek(allmodels)\nRefreshing...\n"
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("Claude week: unreadable", text)
+        self.assertNotIn("Claude week: 0%", text)
+
+    def test_marks_agy_unreadable_when_it_is_not_installed(self):
+        self.agy = FileNotFoundError("agy")
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("Gemini week: unreadable", text)
+        self.assertIn("Claude week: 57% used", text)
+
+    def test_marks_only_the_agy_pools_missing_from_its_panel(self):
+        self.agy = "".join(AGY_PANEL.splitlines(keepends=True)[:4])
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("Gemini 4 Argon week: unreadable", text)
+        self.assertIn("agy Claude/GPT week: 56% used", text)
+
+    def test_reads_only_and_writes_no_dashboard_file(self):
+        self.read()
+
+        self.assertFalse(os.path.exists(self.dashboard))
+
+
+class MainTest(MeterFixture):
+
+    def run_main(self):
+        out = io.StringIO()
+        status = quota_reading.main([], env=self.env, stdout=out)
+        return status, out.getvalue()
+
+    def test_exits_0_when_every_meter_was_read(self):
+        status, out = self.run_main()
+
+        self.assertEqual(status, 0)
+        self.assertIn("Claude week: 57% used", out)
+
+    def test_exits_1_when_a_meter_was_not(self):
+        self.agy = FileNotFoundError("agy")
+
+        status, out = self.run_main()
+
+        self.assertEqual(status, 1)
+        self.assertIn("Gemini week: unreadable", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

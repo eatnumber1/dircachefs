@@ -250,3 +250,103 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":bash_guard_lib"],
 )
+
+# Fake main checkout and lane clone for the lane script tests.
+py_library(
+    name = "lane_fixture",
+    testonly = True,
+    srcs = ["testonly/lane_fixture.py"],
+    imports = ["testonly"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lanes_lib"],
+)
+
+# Merges a lane's branch into the main checkout, fast-forward only. See
+# README.md in this directory.
+py_library(
+    name = "merge_lane_lib",
+    srcs = ["merge_lane.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lanes_lib"],
+)
+
+py_binary(
+    name = "merge_lane",
+    srcs = ["merge_lane.py"],
+    main = "merge_lane.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":merge_lane_lib"],
+)
+
+py_test(
+    name = "merge_lane_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["merge_lane_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":lane_fixture",
+        ":merge_lane_lib",
+    ],
+)
+
+# Sets up a lane for an agent: main fetched, the step branch checked out.
+# See README.md in this directory.
+py_library(
+    name = "setup_lane_lib",
+    srcs = ["setup_lane.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_lanes_lib",
+        ":merge_lane_lib",
+    ],
+)
+
+py_binary(
+    name = "setup_lane",
+    srcs = ["setup_lane.py"],
+    main = "setup_lane.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":setup_lane_lib"],
+)
+
+py_test(
+    name = "setup_lane_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["setup_lane_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":lane_fixture",
+        ":setup_lane_lib",
+    ],
+)
+
+# One reading of Claude's and agy's usage meters, printed together. See
+# README.md in this directory.
+py_library(
+    name = "quota_reading_lib",
+    srcs = ["quota_reading.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lanes_lib"],
+)
+
+py_binary(
+    name = "quota_reading",
+    srcs = ["quota_reading.py"],
+    main = "quota_reading.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":quota_reading_lib"],
+)
+
+py_test(
+    name = "quota_reading_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["quota_reading_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":quota_reading_lib"],
+)
