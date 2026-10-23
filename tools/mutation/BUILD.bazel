@@ -125,6 +125,7 @@ py_test(
 # fake bazel of mutate_tla_test runs the same TLC on mutated copies).
 tlc_test(
     name = "tiny_test",
+    resources = "small",
     size = "small",
     timeout = "short",
     config = "testdata/tiny.cfg",

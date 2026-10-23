@@ -34,13 +34,14 @@ export TMPDIR="$TEST_TMPDIR/tmp"
 module="$(basename "$spec" .tla)"
 log="$work/tlc.log"
 status=0
-# -workers: the test's `workers` attribute (auto: as many workers as
-# cores). -cleanup: drop state files of earlier runs. -metadir: keep state
-# files out of the inputs' directory. TLC's output goes to stdout as it is
-# produced (so test.log has it even if Bazel kills the test at its timeout)
-# and to $log, which the checks below read; pipefail makes the pipeline's
-# status TLC's own, as tee does not fail.
-"$java" -XX:+UseParallelGC -Xss4m \
+# -workers: the test's resource class (tlc.bzl); the GC threads equal the
+# workers and -Xmx is the class's heap limit. -cleanup: drop state files of
+# earlier runs. -metadir: keep state files out of the inputs' directory.
+# TLC's output goes to stdout as it is produced (so test.log has it even if
+# Bazel kills the test at its timeout) and to $log, which the checks below
+# read; pipefail makes the pipeline's status TLC's own, as tee does not fail.
+"$java" -XX:+UseParallelGC -XX:ParallelGCThreads=@@WORKERS@@ \
+  -Xmx@@XMX@@ -Xss4m \
   -Djava.io.tmpdir="$TEST_TMPDIR/tmp" -jar "$jar" \
   -workers @@WORKERS@@ -cleanup -metadir "$work/states" \
   -config "$(basename "$config")" @@TLC_ARGS@@ "$module" \

@@ -16,7 +16,65 @@ violation, or no violation at all.
 load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
+# Resource classes (step 12.25), as (workers, -Xmx, memory in MB for Bazel).
+# TLC's -workers and the JVM's -XX:ParallelGCThreads are both `workers`, and
+# the `cpu:N` tag is the same N. The numbers are the low-load measurement,
+# docs/plan/notes/tlc-scaling-lowload-2026-10-18.md ("Conclusions": CPU per
+# state rises with workers, -Xmx from 512m to 4g never slowed TLC) and
+# docs/plan/notes/time-analysis-2026-10-18.md section 4.1 (RSS at -Xmx512m,
+# 1g and 1536m; lane-5's 2660 MB run of large_test and nolock_test). The
+# memory tags are step 12.25's (plan phase 12), each above the measured RSS:
+# at 1g 0.58 to 1.05 GB (time-analysis 4.1), 0.49 GB (liveness, 2 workers,
+# 488 MB) and 1.17 GB (MC_interrupt, 2 workers; both tlc-scaling-lowload
+# note); at 512m 0.37 to 0.67 GB. The tags'
+# forms are Bazel 9.2's: "cpu:N" (test encyclopedia, "Other resources") and
+# "resources:<name>:<amount>"
+# (ExecutionRequirements.RESOURCES; memory in MB). Each target's class is
+# in formal/BUILD.bazel and formal/tlc_classes.bzl.
+#   small:   under 100 k distinct states; 1 worker.
+#   default: 100 k states and up, not in largest; 2 workers.
+#   largest: large_test and nolock_test (6 M to 10 M states), and a target
+#            whose 2-worker estimate exceeds 70 % of its timeout; 4 workers,
+#            as many as a CI runner has vCPUs. The estimate is the best
+#            observed time at 8 workers times 1.8: 2 workers take 1.8 times
+#            the 8-worker time (MC_interrupt, 91.3 s against 51.3 s,
+#            tlc-scaling-lowload note). small_test (1.87 M states) is one:
+#            "long" is 900 s and its best time was 355 s (lane-3's test.xml),
+#            so 355 x 1.8 = 639 s, 71 % of 900 s.
+TLC_CLASSES = {
+    "small": (1, "512m", 700),
+    "default": (2, "1g", 1300),
+    "largest": (4, "3g", 3500),
+}
+
+def tlc_tags(resources, workers):
+    """Returns the tags Bazel schedules a tlc_test by.
+
+    Args:
+      resources: the class, a key of TLC_CLASSES; any other value gives no
+        tags (the rule fails analysis on it).
+      workers: None, or the number that overrides the class's workers.
+
+    Returns:
+      The `cpu:N` and `resources:memory:N` tags.
+    """
+    if resources not in TLC_CLASSES:
+        return []
+    class_workers, _, memory_mb = TLC_CLASSES[resources]
+    return [
+        "cpu:%d" % (workers or class_workers),
+        "resources:memory:%d" % memory_mb,
+    ]
+
 def _tlc_test_impl(ctx):
+    if ctx.attr.resources not in TLC_CLASSES:
+        fail("tlc_test %s: resources must be one of %s, got %r" % (
+            ctx.label.name,
+            sorted(TLC_CLASSES.keys()),
+            ctx.attr.resources,
+        ))
+    class_workers, xmx, _ = TLC_CLASSES[ctx.attr.resources]
+    workers = ctx.attr.workers or class_workers
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     srcs = ctx.files.srcs
@@ -32,7 +90,8 @@ def _tlc_test_impl(ctx):
             "@@SRCS@@": " ".join([f.short_path for f in srcs]),
             "@@EXPECT@@": ctx.attr.expect_violation,
             "@@TLC_ARGS@@": " ".join(ctx.attr.tlc_args),
-            "@@WORKERS@@": ctx.attr.workers,
+            "@@WORKERS@@": str(workers),
+            "@@XMX@@": xmx,
             "@@COVERAGE@@": ctx.file.coverage.short_path if ctx.file.coverage else "",
         },
     )
@@ -79,12 +138,17 @@ _tlc_test = rule(
                   "then fails if an action the report lists with a count " +
                   "above 0 is taken by no step, or is missing, in this run.",
         ),
-        "workers": attr.string(
-            default = "auto",
-            doc = "TLC's -workers: \"auto\" (one per core, the default) " +
-                  "or a number. A VIEW that merges only equivalent states " +
-                  "gives the same distinct-state count whatever the " +
-                  "number (step 23.8b).",
+        "resources": attr.string(
+            mandatory = True,
+            doc = "The resource class, a key of TLC_CLASSES: sets TLC's " +
+                  "-workers, the JVM's -XX:ParallelGCThreads and -Xmx. " +
+                  "Any other value fails analysis.",
+        ),
+        "workers": attr.int(
+            doc = "0 (the default): the class's workers. Otherwise TLC's " +
+                  "-workers and the JVM's -XX:ParallelGCThreads. A VIEW " +
+                  "that merges only equivalent states gives the same " +
+                  "distinct-state count whatever the number (step 23.8b).",
         ),
         "_jar": attr.label(
             default = "@tla2tools//file",
@@ -101,8 +165,19 @@ _tlc_test = rule(
     },
 )
 
-def tlc_test(name, **kwargs):
+def tlc_test(name, resources, workers = None, tags = [], **kwargs):
     """Runs TLC on `spec` with `config`; see _tlc_test.
+
+    Args:
+      name: the target name.
+      resources: a key of TLC_CLASSES (required, so that a target cannot
+        run without declaring what it needs): sets the workers, -Xmx and
+        the `cpu:N` and `resources:memory:N` tags Bazel schedules by. An
+        unknown class fails the build when the target is analyzed.
+      workers: overrides the class's workers (and the `cpu:N` tag) where
+        the number of workers is what an experiment varies (step 23.8b).
+      tags: more tags.
+      **kwargs: the rest of _tlc_test's and the test rules' attributes.
 
     The result does not depend on the build configuration, so the test is
     left out of the sanitizer and coverage builds (HOST_ONLY_COMPATIBLE,
@@ -111,6 +186,9 @@ def tlc_test(name, **kwargs):
     _tlc_test(
         name = name,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
+        resources = resources,
+        workers = workers or 0,
+        tags = tags + tlc_tags(resources, workers),
         **kwargs
     )
 

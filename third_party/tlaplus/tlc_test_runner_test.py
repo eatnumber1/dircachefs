@@ -36,11 +36,12 @@ class RunnerTest(unittest.TestCase):
             os.killpg(self.proc.pid, signal.SIGKILL)
             self.proc.wait()
 
-    def start(self, fake_java, expect=""):
+    def start(self, fake_java, expect="", workers="1", xmx="512m"):
         """Starts the runner with `fake_java` (a bash body) as its java.
 
         `expect` is the template's @@EXPECT@@: the violation the run must
-        report, empty for none.
+        report, empty for none. `workers` and `xmx` are @@WORKERS@@ and
+        @@XMX@@.
         """
         root = self.tmp.name
         for name in ("tlc.jar", "m.tla", "m.cfg"):
@@ -56,7 +57,8 @@ class RunnerTest(unittest.TestCase):
                 "@@JAVA@@": "java", "@@JAR@@": "tlc.jar",
                 "@@SPEC@@": "m.tla", "@@CONFIG@@": "m.cfg",
                 "@@SRCS@@": "", "@@EXPECT@@": expect, "@@TLC_ARGS@@": "",
-                "@@WORKERS@@": "1", "@@COVERAGE@@": ""}.items():
+                "@@WORKERS@@": workers, "@@XMX@@": xmx,
+                "@@COVERAGE@@": ""}.items():
             text = text.replace(key, value)
         script = os.path.join(root, "runner.sh")
         with open(script, "w", encoding="utf-8") as f:
@@ -118,6 +120,20 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertIn("tlc_test: TLC exited with status 12", out)
         self.assertIn("tlc_test: PASS: found the expected violation", out)
+
+    def test_class_resources_reach_the_jvm_and_tlc(self):
+        # The class's workers, the GC threads equal to them and the heap
+        # limit are TLC's and the JVM's command-line arguments.
+        self.start("echo \"ARGS: $*\"\n"
+                   "echo 'Model checking completed. No error has been "
+                   "found.'\n", workers="2", xmx="1g")
+        status, out = self.finish()
+        self.assertEqual(status, 0, out)
+        args = next(line for line in out.splitlines()
+                    if line.startswith("ARGS: ")).split()
+        self.assertIn("-Xmx1g", args)
+        self.assertIn("-XX:ParallelGCThreads=2", args)
+        self.assertEqual(args[args.index("-workers") + 1], "2")
 
     def test_other_exit_status_fails(self):
         self.start("echo 'Invariant Inv is violated.'\nexit 75\n",

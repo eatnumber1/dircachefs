@@ -15,6 +15,11 @@ What is here:
   With `coverage` (a committed report of `ACTION COUNT` lines) and
   `tlc_args = ["-coverage", "1"]`, it also fails if an action the report
   shows taken is taken by no step in this run (step 12.12a).
+  Every `tlc_test` names a resource class (`resources = "small"`,
+  `"default"` or `"largest"`; `TLC_CLASSES` in `tlc.bzl`) that fixes
+  TLC's `-workers`, the JVM's `-XX:ParallelGCThreads` and `-Xmx`, and the
+  `cpu:N` and `resources:memory:N` tags Bazel schedules by; a missing or
+  unknown class fails the build (step 12.25).
 - `tlc_test_runner.sh.tpl`: the test script `tlc_test` fills in.
 - `overrides/tlc2/overrides/TLCOverrides.java` and the `tlc_overrides_jar`
   rule (in `tlc.bzl`; target `:tlc_overrides`): the registry of Java

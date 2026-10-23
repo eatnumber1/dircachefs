@@ -305,6 +305,17 @@ std::vector<std::string> Violations(const std::vector<FileRule> &before,
   return BuildRuleViolations(Read(before), Read(after), "dcfs");
 }
 
+// A statement with no `name` (exports_files, package, a macro call that sets
+// none) is listed by buildozer under the package's label alone, and is no rule.
+TEST(ReadBuildFileTest, AStatementWithoutANameIsNotARule) {
+  ScriptedRunner runner = HappyRunner();
+  runner.answers[ListingLine("dcfs")] =
+      Exit(0, "exports_files //dcfs 8 8 []\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules,
+                       ReadBuildFile(runner, "buildozer", "dcfs"));
+  EXPECT_THAT(rules, IsEmpty());
+}
+
 TEST(IsTestFileTest, RecognisesTests) {
   EXPECT_TRUE(IsTestFile("dcfs/foo_test.cc"));
   EXPECT_TRUE(IsTestFile("tools/foo_test.py"));

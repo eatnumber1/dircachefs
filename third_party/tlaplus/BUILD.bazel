@@ -3,6 +3,7 @@
 # (MODULE.bazel); tlc.bzl defines tlc_test.
 
 load("@rules_python//python:py_test.bzl", "py_test")
+load(":testonly/tlc_classes_test.bzl", "tlc_classes_test")
 
 exports_files(["tlc_test_runner.sh.tpl"])
 
@@ -16,6 +17,11 @@ py_test(
     args = ["$(location tlc_test_runner.sh.tpl)"],
     data = ["tlc_test_runner.sh.tpl"],
 )
+
+# The resource classes' tags, workers and heap limit, and an unknown class
+# failing.
+
+tlc_classes_test(name = "tlc_classes_test")
 
 # Phase 12.2: trace validation (formal/Trace.tla) reads traces with the
 # CommunityModules' Json module (@tla_community_modules). TLC loads the

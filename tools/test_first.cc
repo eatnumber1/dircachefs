@@ -278,13 +278,14 @@ struct ListedRule {
 };
 
 // A line of `print kind label startline endline attrs`: `cc_test //p:t 4 12
-// [name srcs]`. A label has no space, and the attributes are the last word.
+// [name srcs]`. A label has no space, and the attributes are the last word. A
+// statement with no `name` (exports_files, package) has the package's label
+// alone, `exports_files //p 8 8 []`.
 absl::StatusOr<ListedRule> ParseListedRule(std::string_view line) {
   const std::vector<std::string_view> words =
       absl::StrSplit(line, absl::MaxSplits(' ', 4));
   ListedRule rule;
   if (words.size() != 5 || !words[1].starts_with("//") ||
-      !absl::StrContains(words[1], ':') ||
       !absl::SimpleAtoi(words[2], &rule.startline) ||
       !absl::SimpleAtoi(words[3], &rule.endline) ||
       !words[4].starts_with('[') || !words[4].ends_with(']')) {
@@ -296,6 +297,21 @@ absl::StatusOr<ListedRule> ParseListedRule(std::string_view line) {
       words[4].substr(1, words[4].size() - 2), ' ', absl::SkipEmpty());
   rule.attributes.assign(names.begin(), names.end());
   return rule;
+}
+
+// The statements of a listing that are rules: one with no `name`
+// (exports_files, package) has no `:name` in its label and nothing to compare
+// before and after.
+absl::StatusOr<std::vector<ListedRule>> ListedRules(std::string_view listing) {
+  std::vector<ListedRule> rules;
+  for (std::string_view line :
+       absl::StrSplit(listing, '\n', absl::SkipEmpty())) {
+    ASSIGN_OR_RETURN(ListedRule listed, ParseListedRule(line));
+    if (absl::StrContains(listed.label, ':')) {
+      rules.push_back(std::move(listed));
+    }
+  }
+  return rules;
 }
 
 // `buildozer print <what> <label>`: the value of an attribute as buildozer
@@ -1166,10 +1182,9 @@ absl::StatusOr<std::vector<BuildRule>> ReadBuildFile(
       std::string listing,
       Capture(runner, {buildozer, "print kind label startline endline attrs",
                        absl::StrCat("//", package, ":*")}));
+  ASSIGN_OR_RETURN(std::vector<ListedRule> listed_rules, ListedRules(listing));
   std::vector<BuildRule> rules;
-  for (std::string_view line :
-       absl::StrSplit(listing, '\n', absl::SkipEmpty())) {
-    ASSIGN_OR_RETURN(ListedRule listed, ParseListedRule(line));
+  for (const ListedRule &listed : listed_rules) {
     const auto sets = [&](std::string_view attribute) {
       return absl::c_linear_search(listed.attributes, attribute);
     };

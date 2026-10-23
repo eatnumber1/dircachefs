@@ -154,27 +154,23 @@ configs to tiers: `--config=fast` runs `small`, `--config=presubmit` runs
 `small` and `medium` (`.bazelrc:68-69`), and plain `bazel test //...` runs
 everything not tagged `manual`.
 
-For local full runs, use `bazel test --local_test_jobs=2 //...` until 12.25
-lands. TLC tests do not declare their resources yet, so Bazel oversubscribes
-them: on 2026-10-21 seven of them timed out (12.25 in
-`docs/plan/phases/12-formal-model-and-trace-validation.md`).
-
-`bazel query 'tests(//...)'` finds 663 test targets:
+`bazel query 'tests(//...)'` finds 728 test targets:
 
 | Tier | Targets | Examples |
 |---|---:|---|
-| small | 347 | unit tests; ext4 variant of most e2e tests; 102 TLC runs, all of them self-checks (premises, known bugs, limitations, interruption-point reachability, litmus programs) and none of the main protocol configurations; all 61 hand-written trace-log tests (50 logs) |
-| medium | 156 | xfs and btrfs variants; the forged-request trace harness; 80 TLC configurations |
-| large | 64 | `nfs_test`, systemd guest, 22 TLC configurations, the four guest trace tests, `cancel_test` |
+| small | 403 | unit tests; ext4 variant of most e2e tests; 112 TLC runs, all of them self-checks (premises, known bugs, limitations, interruption-point reachability, litmus programs) and none of the main protocol configurations; all 61 hand-written trace-log tests (50 logs) |
+| medium | 166 | xfs and btrfs variants; the forged-request trace harness; 85 TLC configurations |
+| large | 63 | `nfs_test`, systemd guest, 22 TLC configurations, the four guest trace tests, `cancel_test` |
 | enormous | 96 | pjdfstest (3 filesystems, shards), xfstests shards (see below) |
 
-By kind: 327 `sh_test` (the QEMU macros expand to these), 204 TLC runs (203
+By kind: 345 `sh_test` (the QEMU macros expand to these), 219 TLC runs (213
 under `//formal`), 77 trace-validation tests (61 log tests over 50 hand-written
-logs, 16 guest or harness runs), 48 Python tests (the gates' self-checks and
-tools), 7 warning-flag compile and link tests. By location: 70 under `//dcfs`,
-264 under `//test/qemu`, 264 under `//formal`, 46 under `//tools`, 15 under
-`//third_party`, 4 under `//man`. Of the 663, 91 are tagged `manual` and run
-only when named (below). The `kvm` and `e2e` tags mark the 307 targets that boot
+logs, 16 guest or harness runs), 55 Python tests (the gates' self-checks and
+tools), 7 warning-flag compile and link tests, 25 Starlark analysis tests
+(the macros' refusals and the TLC resource classes). By location: 76 under
+`//dcfs`, 289 under `//test/qemu`, 274 under `//formal`, 57 under `//tools`,
+28 under `//third_party`, 4 under `//man`. Of the 728, 96 are tagged `manual`
+and run only when named (below). The `e2e` tag marks the 243 targets that boot
 a guest.
 
 | Where | What runs | Source |
@@ -192,7 +188,7 @@ a guest.
 | CI `osv` | dependency vulnerability scan | `ci.yml:994` |
 | Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>`; six runners; a report of findings, not a gate | `ci.yml:1161` |
 | Weekly mutation | about 340 C++ mutants over six shards and 90 TLA+ mutants over three | `.github/workflows/mutation.yml` |
-| By name only | the 91 `manual` targets: 24 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, `stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`, 14 TLC bisections of the state-merging `VIEW`, and the three weekly ones above (`kernel_facts`, `fault_ace_mixed_long`, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
+| By name only | the 96 `manual` targets: 24 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, `stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`, 14 TLC bisections of the state-merging `VIEW`, and the three weekly ones above (`kernel_facts`, `fault_ace_mixed_long`, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
 
 CI runs only on pushes to main and on pull requests (`ci.yml:69-73`); steps
 merge locally first, after the orchestrator has run the tier russ expects for
@@ -425,8 +421,8 @@ protocol to an ideal filesystem specification (step 12.16) is **not** built.
 ### Configurations and state counts
 
 There are 52 top-level configurations under `formal/`, 103 known-bug
-configurations, 20 limitation configurations, and 204 TLC test targets (203
-under `//formal`): 102 small, 80 medium, 22 large tier. State counts are TLC's
+configurations, 20 limitation configurations, and 219 TLC test targets (213
+under `//formal`): 112 small, 85 medium, 22 large tier. State counts are TLC's
 distinct states, as recorded in the README's tables from a full run of
 `bazel test //formal/...` on 2026-10-18 at load 19 ("all 250 tests passed",
 which includes the trace-log tests). Only the main table is from that run:
@@ -1201,11 +1197,11 @@ to emulation, 2-9x slower and some jobs skip). Plain `bazel` from the
 checkout.
 
 ```bash
-# Test counts by tier (663 total at the time of writing)
+# Test counts by tier (728 total at the time of writing)
 for s in small medium large enormous; do
   bazel query "attr(size, $s, tests(//...))" | wc -l; done
-bazel query 'attr(tags, manual, tests(//...))' | wc -l          # 91
-bazel query 'kind(_tlc_test, //...)' | wc -l                     # 204
+bazel query 'attr(tags, manual, tests(//...))' | wc -l          # 96
+bazel query 'kind(_tlc_test, //...)' | wc -l                     # 219
 bazel query 'kind("_tla_trace.*", //...)' | wc -l                # 77
 
 # The developer tiers
