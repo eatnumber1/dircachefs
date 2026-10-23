@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: MIT
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+
+# The diff-coverage check (docs/coverage.md, "Diff coverage").
+# Every line and branch a change adds or touches has a hit in the coverage
+# report, or is listed in docs/coverage.md with its reason.
+py_library(
+    name = "diff_coverage_lib",
+    srcs = ["diff_coverage_check.py"],
+    imports = ["."],
+    deps = ["//tools:coverage_diff_lib"],
+)
+
+# The check is a test whose two inputs are label flags, defaulting to an
+# empty file (an empty diff changes nothing, so `bazel test //tools/...`
+# passes); CI points them at the report and diff it made
+# (tools/agents/README.md, "diff_coverage_check", has the command). Both are
+# declared inputs, so the verdict is a function of the report, the diff and
+# docs/coverage.md, and a rerun on the same three comes from the cache.
+py_test(
+    name = "diff_coverage_check",
+    size = "small",
+    timeout = "short",
+    srcs = ["diff_coverage_check_main.py"],
+    args = [
+        "--lcov=$(rootpath :lcov)",
+        "--diff=$(rootpath :diff)",
+        "--exemptions=$(rootpath //:docs/coverage.md)",
+    ],
+    data = [
+        ":diff",
+        ":lcov",
+        "//:docs/coverage.md",
+    ],
+    main = "diff_coverage_check_main.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":diff_coverage_lib"],
+)
+
+label_flag(
+    name = "lcov",
+    build_setting_default = ":no_lcov",
+)
+
+label_flag(
+    name = "diff",
+    build_setting_default = ":no_diff",
+)
+
+filegroup(
+    name = "no_lcov",
+    srcs = ["testdata/empty.diff"],
+)
+
+filegroup(
+    name = "no_diff",
+    srcs = ["testdata/empty.diff"],
+)
+
+# The files a merge or a CI job writes (gitignored); a missing one makes the
+# check fail to build instead of passing on nothing.
+filegroup(
+    name = "input_lcov",
+    srcs = glob(
+        ["input/coverage.lcov"],
+        allow_empty = True,
+    ),
+)
+
+filegroup(
+    name = "input_diff",
+    srcs = glob(
+        ["input/changes.diff"],
+        allow_empty = True,
+    ),
+)
+
+# The self-check of the diff-coverage check. The fixtures are an
+# lcov file and diffs: an uncovered new branch and line must be refused, a
+# covered and a listed one accepted. The real docs/coverage.md must parse.
+py_test(
+    name = "diff_coverage_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["diff_coverage_test.py"],
+    data = glob(["testdata/*"]) + ["//:docs/coverage.md"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":diff_coverage_lib"],
+)

@@ -1,0 +1,7 @@
+diff --git a/dcfs/widget.cc b/dcfs/widget.cc
+index 1111111..2222222 100644
+--- a/dcfs/widget.cc
++++ b/dcfs/widget.cc
+@@ -11 +11 @@ int Widget::Run() {
+-  return 0;
++  return 1;

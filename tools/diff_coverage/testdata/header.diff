@@ -1,0 +1,6 @@
+diff --git a/dcfs/widget.h b/dcfs/widget.h
+index 1111111..2222222 100644
+--- a/dcfs/widget.h
++++ b/dcfs/widget.h
+@@ -5,0 +5 @@ class Widget {
++  int Inline() { return 1; }

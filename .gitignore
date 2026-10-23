@@ -17,3 +17,5 @@ __pycache__/
 /*.local.md
 # Lane clones for agents (docs/plan/process.md).
 /lanes/
+# The diff-coverage check's inputs (tools/diff_coverage/BUILD.bazel).
+/tools/diff_coverage/input/

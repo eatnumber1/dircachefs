@@ -1,0 +1,6 @@
+diff --git a/tools/check.cc b/tools/check.cc
+index 1111111..2222222 100644
+--- a/tools/check.cc
++++ b/tools/check.cc
+@@ -1,0 +2 @@
++int Check() { return 1; }

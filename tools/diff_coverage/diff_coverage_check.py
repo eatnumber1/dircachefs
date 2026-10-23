@@ -1,0 +1,272 @@
+# SPDX-License-Identifier: MIT
+"""Fails when a changed line or branch has no hit (step 25.39a).
+
+  diff_coverage_check.py --lcov L --diff D --exemptions docs/coverage.md
+      [--prefix P]...
+
+AGENTS.md: new code arrives fully covered. The coverage gate compares only
+the total with the baseline, so a new uncovered branch passes while the total
+stays above it. This check reads Bazel's combined lcov (`bazel coverage`:
+DA and BRDA records, as tools/coverage_gate.sh reads it) and the changed
+lines of a commit range (`git diff -U0 FIRST^ LAST`), and names every added
+or touched line with no hit, and every branch of such a line that was never
+taken, unless docs/coverage.md lists it with a reason.
+
+A line with no DA record is not executable (a comment, a declaration) and is
+not checked. Only .cc and .h files under a --prefix (default dcfs/, bench/
+and tools/) are checked. A dcfs/ .cc that is not a test and has no record in
+the report at all (no instrumented binary links it, so none of its lines ran)
+is named as a whole.
+
+The listing is the table under the heading `## Exempt changed lines` of the
+exemptions file: one row per exemption, `| File | Text of the line | Reason
+|`. A changed line is listed when the row's file is the changed file and the
+row's text is a substring of the line. A file with no record is listed by the
+text `(no coverage record)`. In a cell, `\\|` is a pipe and a pair of backticks
+around the text is dropped.
+
+Prints one line per finding and a summary; exits 0 when there is none, 1 when
+there is, 2 when an input cannot be read.
+"""
+
+import argparse
+import re
+import sys
+
+import coverage_diff
+
+DEFAULT_PREFIXES = ("dcfs/", "bench/", "tools/")
+CODE_SUFFIXES = (".cc", ".h")
+RECORD_REQUIRED_PREFIX = "dcfs/"
+NO_RECORD = "(no coverage record)"
+SECTION = "Exempt changed lines"
+
+HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+SEPARATOR_CELL = re.compile(r"^:?-+:?$")
+
+
+def changed_lines(diff_text):
+    """Returns {file: [(line number, text)]} of the added lines of a diff.
+
+    The lines of the new side of every hunk that the diff adds or modifies; a
+    deletion adds none. Reads `git diff -U0` and, by the hunks' counts, also
+    a diff with context.
+    """
+    changed = {}
+    name = None
+    old_left = new_left = new_no = 0
+    for raw in diff_text.splitlines():
+        if old_left > 0 or new_left > 0:
+            if raw.startswith("+") and new_left > 0:
+                if name is not None:
+                    changed.setdefault(name, []).append((new_no, raw[1:]))
+                new_no += 1
+                new_left -= 1
+            elif raw.startswith("-") and old_left > 0:
+                old_left -= 1
+            elif raw.startswith(" ") and old_left > 0 and new_left > 0:
+                old_left -= 1
+                new_left -= 1
+                new_no += 1
+            continue
+        if raw.startswith("+++ "):
+            name = new_name(raw[4:])
+            continue
+        hunk = HUNK.match(raw)
+        if hunk:
+            old_left = 1 if hunk.group(1) is None else int(hunk.group(1))
+            new_no = int(hunk.group(2))
+            new_left = 1 if hunk.group(3) is None else int(hunk.group(3))
+    return changed
+
+
+def new_name(field):
+    """The path of a `+++ ` header: None for /dev/null, else without `b/`."""
+    field = field.split("\t")[0]
+    if field == "/dev/null":
+        return None
+    if field.startswith('"'):
+        raise ValueError("quoted file name in the diff (run git with "
+                         "-c core.quotepath=off and no odd characters): " +
+                         field)
+    return field[2:] if field.startswith("b/") else field
+
+
+def cells(row):
+    """The cells of a Markdown table row; `\\|` is a pipe inside a cell."""
+    row = row.strip()
+    if not row.endswith("|") or row.endswith("\\|"):
+        raise ValueError("a table row must end with |")
+    parts = re.split(r"(?<!\\)\|", row[1:-1])
+    result = []
+    for part in parts:
+        part = part.strip()
+        if len(part) >= 2 and part.startswith("`") and part.endswith("`"):
+            part = part[1:-1]
+        result.append(part.replace("\\|", "|"))
+    return result
+
+
+def is_separator(line):
+    try:
+        return line.startswith("|") and all(
+            SEPARATOR_CELL.match(c) for c in cells(line))
+    except ValueError:
+        return False
+
+
+def load_exemptions(text):
+    """Returns [(file, text of the line, reason)] of the exemption table.
+
+    Raises ValueError, naming the line, when the section is missing or a row
+    lacks a file, a text or a reason.
+    """
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip() == "## " + SECTION:
+            start = i
+            break
+    if start is None:
+        raise ValueError('no "## %s" section' % SECTION)
+    exemptions = []
+    for i in range(start + 1, len(lines)):
+        line = lines[i]
+        if line.startswith("#"):
+            break
+        if not line.startswith("|"):
+            continue
+        try:
+            row = cells(line)
+        except ValueError as e:
+            raise ValueError("line %d: %s" % (i + 1, e)) from None
+        if is_separator(line):
+            continue
+        if i + 1 < len(lines) and is_separator(lines[i + 1]):
+            continue  # the header row
+        if len(row) != 3 or not all(row):
+            raise ValueError("line %d: a row needs a file, the text of the "
+                             "line and a reason" % (i + 1))
+        exemptions.append(tuple(row))
+    return exemptions
+
+
+def checked(name, prefixes):
+    return name.startswith(prefixes) and name.endswith(CODE_SUFFIXES)
+
+
+def record_required(name, report_empty):
+    if name.endswith("_test.cc") or "/testonly/" in name:
+        return False
+    return name.endswith(".cc") and (
+        name.startswith(RECORD_REQUIRED_PREFIX) or report_empty)
+
+
+def branch_order(key):
+    return tuple(int(x) if x.isdigit() else -1 for x in key[2:]) + key[2:]
+
+
+def findings(changed, coverage, prefixes=DEFAULT_PREFIXES):
+    """Returns ([(file, line or None, what, text)], changed lines checked).
+
+    `what` is "line has no hit", "branch B.N was never taken" or "no
+    coverage record"; `text` is the line's text, or NO_RECORD.
+    """
+    found = []
+    checked_lines = 0
+    for name in sorted(changed):
+        if not checked(name, prefixes):
+            continue
+        record = coverage.get(name)
+        if record is None:
+            if record_required(name, not coverage):
+                found.append((name, None, "no coverage record", NO_RECORD))
+            continue
+        for number, text in changed[name]:
+            checked_lines += 1
+            if record.get(("line", number)) == 0:
+                found.append((name, number, "line has no hit", text))
+            branches = sorted((k for k in record
+                               if k[0] == "branch" and k[1] == number),
+                              key=branch_order)
+            for key in branches:
+                if record[key] == 0:
+                    found.append((name, number, "branch %s.%s was never taken"
+                                  % (key[2], key[3]), text))
+    return found, checked_lines
+
+
+def split_listed(found, exemptions):
+    """Returns (unlisted findings, {(file, line): reason} of the listed)."""
+    unlisted = []
+    listed = {}
+    for item in found:
+        name, number, _, text = item
+        reason = next((r for f, t, r in exemptions
+                       if f == name and t in text), None)
+        if reason is None:
+            unlisted.append(item)
+        else:
+            listed[(name, number)] = reason
+    return unlisted, listed
+
+
+def where(name, number):
+    return name if number is None else "%s:%d" % (name, number)
+
+
+def read(path):
+    with open(path, "r", errors="replace") as f:
+        return f.read()
+
+
+def parsed(path, parse):
+    """Returns parse(the text of path); raises ValueError naming the path."""
+    try:
+        return parse(read(path))
+    except (OSError, ValueError) as e:
+        reason = getattr(e, "strerror", None) or e
+        raise ValueError("%s: %s" % (path, reason)) from None
+
+
+def main(argv, out=sys.stdout):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--lcov", required=True)
+    parser.add_argument("--diff", required=True)
+    parser.add_argument("--exemptions", required=True)
+    parser.add_argument("--prefix", action="append", default=[],
+                        help="check files under this path (repeatable)")
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    prefixes = tuple(args.prefix) or DEFAULT_PREFIXES
+
+    try:
+        coverage = parsed(args.lcov, coverage_diff.parse)
+        changed = parsed(args.diff, changed_lines)
+        exemptions = parsed(args.exemptions, load_exemptions)
+    except ValueError as e:
+        print("diff_coverage: %s" % e, file=out)
+        return 2
+
+    found, checked_lines = findings(changed, coverage, prefixes)
+    unlisted, listed = split_listed(found, exemptions)
+    for (name, number), reason in sorted(
+            listed.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
+        print("%s: listed in docs/coverage.md: %s" % (where(name, number),
+                                                      reason), file=out)
+    for name, number, what, text in unlisted:
+        print("%s: %s: %s" % (where(name, number), what, text), file=out)
+    if not unlisted:
+        print("diff_coverage: ok: %d changed lines checked, none uncovered" %
+              checked_lines, file=out)
+        return 0
+    lines = sum(1 for f in unlisted if f[2] == "line has no hit")
+    files = sum(1 for f in unlisted if f[1] is None)
+    print("diff_coverage: FAIL: %d uncovered (lines %d, branches %d, files "
+          "%d) among %d changed lines; cover them, or list each in "
+          "docs/coverage.md under \"%s\" with its reason" %
+          (len(unlisted), lines, len(unlisted) - lines - files, files,
+           checked_lines, SECTION), file=out)
+    return 1

@@ -222,6 +222,23 @@ process (its waves and file ownership table) is in `history.md`.
       cannot fail at its first commit; its report instead shows the test
       failing against a deliberate, uncommitted break of the code (a
       recorded mutation), and test_first_tool is not run on it.
+   4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
+      arrives fully covered). The coverage gate compares only the total with
+      the baseline, so a new uncovered branch passes it. The CI job
+      `coverage` runs the Bazel test
+      `//tools/diff_coverage:diff_coverage_check` over the diff of each push
+      (`tools/agents/README.md`, "diff_coverage_check"): every line and
+      branch the push adds or touches has a hit in that job's report, or is
+      listed in `docs/coverage.md` under "Exempt changed lines" with its
+      reason. A failure names each file, line and branch.
+      Proposed, for russ to decide (not yet a merge rule): the orchestrator
+      also runs the check at merge, once per step branch at its tip, on a
+      report made at that tip, and a failure goes back to the implementer
+      as a fix round. The report is the expensive input: one
+      `bazel coverage --config=presubmit` is about 37 minutes with warm
+      externals (`ci.yml`, the `coverage` job's comment), so it would not
+      run per slice; the check itself takes seconds and is cached on its
+      three inputs.
    4b. <a id="rule-review-continuity"></a>
       (russ, 2026-10-19: "Agreed, but let's write this down into the
       documentation on how reviews work so you don't forget.")

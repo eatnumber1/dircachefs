@@ -12,6 +12,7 @@ exports_files([
     ".github/ci/prepare.sh",
     ".github/ci/shard.sh",  # //tools:shard_test (7.4b)
     ".github/ci/test.sh",  # //tools:test_sh_test (17.1)
+    "docs/coverage.md",  # //tools/diff_coverage:diff_coverage_test (25.39a)
     "MODULE.bazel",
     "MODULE.bazel.lock",
     "osv-scanner.toml",

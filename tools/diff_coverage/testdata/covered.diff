@@ -1,0 +1,11 @@
+diff --git a/dcfs/widget.cc b/dcfs/widget.cc
+index 1111111..2222222 100644
+--- a/dcfs/widget.cc
++++ b/dcfs/widget.cc
+@@ -10 +10 @@ int Widget::Run() {
+-  int x = 1;
++  int x = 2;
+@@ -13,0 +14,3 @@ int Widget::Run() {
++  // a comment line has no hit and no branch
++  if (x > 1) {
++  }

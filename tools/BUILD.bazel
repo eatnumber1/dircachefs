@@ -637,6 +637,7 @@ py_library(
     name = "coverage_diff_lib",
     srcs = ["coverage_diff.py"],
     imports = ["."],
+    visibility = ["//tools/diff_coverage:__pkg__"],  # the lcov parser (25.39a)
 )
 
 py_binary(

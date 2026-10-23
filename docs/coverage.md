@@ -38,6 +38,39 @@ under `bazel coverage`).
   twice" entry cannot occur; the parent-leg branch of `child == 0` may read 0
   although it ran.
 
+## Diff coverage
+
+The coverage gate compares only the total with the baseline, so a new
+uncovered branch can pass while the total stays above it. The diff-coverage
+check (`//tools/diff_coverage:diff_coverage_check`, step 25.39a) holds the
+rule of `AGENTS.md`, "new code arrives fully covered", line by line: every
+added or touched line and every branch of one has a hit in the combined lcov
+report, or is listed below with its reason. It fails naming each line
+(`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each new `dcfs/`
+`.cc` that no instrumented binary links.
+
+It checks `.cc` and `.h` files under `dcfs/`, `bench/` and `tools/`. A line
+with no DA record in the report (a comment, a declaration) is not executable
+and is not checked. The report is the one `bazel coverage --config=presubmit`
+writes, so a line that only a large test reaches counts as uncovered: list it
+below, or cover it in a small or medium test. The commands, inputs and cost
+are in `docs/testing.md` ("Coverage") and `docs/plan/process.md` (4a).
+
+## Exempt changed lines
+
+One row per exemption: the file, a substring of the line's text (the line as
+the change wrote it) and the reason. A changed line is listed when the file is
+the changed file and the text occurs in the line; it then needs no hit, and no
+branch of it needs one. Write a `|` in a cell as `\|`; the backticks around the
+text are dropped. A new `dcfs/` `.cc` file that no instrumented binary links
+is listed by the text `(no coverage record)`. A row without a reason is an
+error, and so is a table that is missing. The rows of "Gaps that cannot be
+covered" above are prose: when a change touches one of those lines, add its
+row here.
+
+| File | Text of the line | Reason |
+|---|---|---|
+
 ## Known coverage artifacts
 
 Numbers in the report that are not counts of what ran.

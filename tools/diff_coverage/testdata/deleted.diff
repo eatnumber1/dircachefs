@@ -1,0 +1,14 @@
+diff --git a/dcfs/widget.cc b/dcfs/widget.cc
+index 1111111..2222222 100644
+--- a/dcfs/widget.cc
++++ b/dcfs/widget.cc
+@@ -11 +10,0 @@ int Widget::Run() {
+-  return 0;
+diff --git a/dcfs/gone.cc b/dcfs/gone.cc
+deleted file mode 100644
+index 3333333..0000000
+--- a/dcfs/gone.cc
++++ /dev/null
+@@ -1,2 +0,0 @@
+-int Gone() {
+-}

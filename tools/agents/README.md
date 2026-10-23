@@ -1039,6 +1039,60 @@ each) and the reasons for a rejection. Exit code 0 is accepted and 3 rejected.
 Any other code means no verdict: 2 when the check could not be made or the
 usage is wrong, and 1 for a flag Abseil does not know.
 
+## diff_coverage_check
+
+Checks that every line and branch a range of commits adds or touches is covered
+by a test, or listed in `docs/coverage.md` with its reason (plan step 25.39a;
+AGENTS.md: new code arrives fully covered). The coverage gate checks only that
+the total does not fall below the baseline. It is a Bazel test in
+`//tools/diff_coverage` (Python, reusing the lcov parser of
+`tools/coverage_diff.py`) and is listed here because the orchestrator runs it
+at merge, beside `test_first_tool`:
+
+```bash
+cd ~/Sources/dircachefs/lanes/lane-N
+git -c core.quotepath=off diff -U0 FIRST^ LAST >| tools/diff_coverage/input/changes.diff
+cp ci-coverage/coverage.lcov tools/diff_coverage/input/coverage.lcov
+bazel test //tools/diff_coverage:diff_coverage_check \
+    --//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov \
+    --//tools/diff_coverage:diff=//tools/diff_coverage:input_diff \
+    --test_output=errors
+```
+
+- `FIRST` and `LAST` are the slice's (or the step branch's) first and last
+  commits; `FIRST^` is the base, so the first commit's tests are in the diff.
+  `tools/diff_coverage/input/` is gitignored; create it with `mkdir -p`.
+- The lcov is Bazel's combined report as `.github/ci/coverage.sh` publishes it
+  (`ci-coverage/coverage.lcov`: `SF`, `DA` and `BRDA` records of `dcfs/`,
+  `bench/` and `tools/`), made at `LAST`: the line numbers of the diff are the
+  line numbers of the report. Take it from the CI run of the pushed commit
+  (artifact `coverage-lcov`) or make it by running
+  `.github/ci/coverage.sh --config=presubmit`, about 37 minutes warm.
+- Why it stays hermetic: the test reads no git state and no clock. Its inputs
+  are two label flags, each a declared file (`lcov`, `diff`; by default an empty
+  file, so `bazel test //tools/...` passes on an empty diff) and
+  `docs/coverage.md`; the commits appear only as the diff file's content, so
+  Bazel's cache key is the hash of the report, the diff and the exemptions.
+  The `input_lcov` and `input_diff` filegroups are empty when the files are
+  missing, and the build then fails instead of passing on nothing.
+- What it names: `dcfs/a.cc:12: branch 0.1 was never taken: <line text>` for a
+  branch of a changed line, `dcfs/a.cc:11: line has no hit: <text>` for a
+  changed line, and `dcfs/b.cc: no coverage record` for a new non-test
+  `dcfs/` `.cc` that no instrumented binary links. A changed line with no DA
+  record is not executable and is not checked; a line the change did not touch
+  is not named however uncovered. Checked: `.cc` and `.h` files under `dcfs/`,
+  `bench/` and `tools/`. Exit 0 when nothing is uncovered, 1 when something is,
+  2 when an input cannot be read (a table row without a reason, a missing
+  section, a file name git quoted).
+- Exemptions are the table under `## Exempt changed lines` in
+  `docs/coverage.md`: file, a substring of the line's text, a reason.
+- Self-check: `//tools/diff_coverage:diff_coverage_test` (an lcov file and
+  diffs: an uncovered new branch, line and block refused; a covered change, a
+  listed line, a deletion and an untouched uncovered line accepted).
+- CI: the `coverage` job runs it on the report it just made, over
+  `github.event.before..HEAD` (pushes) or the pull request's base and the
+  merge commit.
+
 ## gated_files_tool
 
 Checks a range of commits for changes to the files only russ may change (plan

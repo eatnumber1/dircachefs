@@ -331,6 +331,8 @@ jobs:
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # the diff-coverage step below diffs against the base
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
       - name: Restore the repository cache
@@ -371,6 +373,26 @@ jobs:
             bazel-
       - name: Test
         run: ./.github/ci/coverage.sh --config=presubmit
+      # Step 25.39a: every line and branch this push or pull request adds or
+      # touches has a hit in the report just made, or is listed in
+      # docs/coverage.md (tools/diff_coverage/BUILD.bazel). The diff is of the
+      # base and the checked-out commit, the one the report measured.
+      - name: Diff coverage (step 25.39a)
+        if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' }}
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo "::notice::no base commit (a manual run or a new branch): nothing to check"
+            exit 0
+          fi
+          mkdir -p tools/diff_coverage/input
+          git -c core.quotepath=off diff -U0 --no-color --no-ext-diff "$BASE" HEAD >tools/diff_coverage/input/changes.diff
+          cp ci-coverage/coverage.lcov tools/diff_coverage/input/coverage.lcov
+          bazel test //tools/diff_coverage:diff_coverage_check \
+            --//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov \
+            --//tools/diff_coverage:diff=//tools/diff_coverage:input_diff \
+            --test_output=errors
       - name: Badge (coverage, step 26.28)
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() && hashFiles('ci-coverage/gate.txt') != '' }}

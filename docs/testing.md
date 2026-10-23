@@ -179,14 +179,14 @@ a guest.
 | CI `subjects` | commit subject format on the pushed range | `.github/ci/commit_subjects.sh` |
 | CI `fast` | small tier | `ci.yml:126` |
 | CI `presubmit` | small and medium; needs `fast` | `ci.yml:223` |
-| CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate | `ci.yml:314` |
-| CI `reproducible` | two builds in two output bases, byte-identical | `ci.yml:426` |
-| CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | `ci.yml:495` |
-| CI `full` | large and enormous, three shards (`test.sh --sizes=large,enormous --shard=I/3`) | `ci.yml:591` |
-| CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (test.sh:66-76); it would run under TCG but takes hours | `ci.yml:710` |
-| CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:796`, `:895` |
-| CI `osv` | dependency vulnerability scan | `ci.yml:994` |
-| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>`; six runners; a report of findings, not a gate | `ci.yml:1161` |
+| CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | `ci.yml:314` |
+| CI `reproducible` | two builds in two output bases, byte-identical | `ci.yml:448` |
+| CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | `ci.yml:517` |
+| CI `full` | large and enormous, three shards (`test.sh --sizes=large,enormous --shard=I/3`) | `ci.yml:613` |
+| CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (test.sh:66-76); it would run under TCG but takes hours | `ci.yml:732` |
+| CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:818`, `:917` |
+| CI `osv` | dependency vulnerability scan | `ci.yml:1016` |
+| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>`; six runners; a report of findings, not a gate | `ci.yml:1183` |
 | Weekly mutation | about 340 C++ mutants over six shards and 90 TLA+ mutants over three | `.github/workflows/mutation.yml` |
 | By name only | the 96 `manual` targets: 24 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, `stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`, 14 TLC bisections of the state-merging `VIEW`, and the three weekly ones above (`kernel_facts`, `fault_ace_mixed_long`, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
 
@@ -713,7 +713,7 @@ of the backing file (`fs/fuse/passthrough.c:170`, `fs/backing-file.c:34-57`),
 made through the mount, a passthrough write raises `IN_MODIFY` on both, a
 backing change raises no event on the mount. Each runs the same steps natively
 and through dcfs and compares. The tests are `manual` and run only in the weekly
-`noisy` job (`ci.yml:1281`, with `DCFS_NOISY=1`), where a test failure exits 0
+`noisy` job (`ci.yml:1303`, with `DCFS_NOISY=1`), where a test failure exits 0
 as a finding (`.github/ci/noisy.sh`). The Alpine kernel is fetched fresh on each
 run (`ci.yml` header), so a kernel change surfaces at best as a weekly report,
 not as a red push. `tools/kernel_bugs/` holds two standalone reproducers of
@@ -805,7 +805,7 @@ lookup in a directory populates it.
 `--config=asan` (AddressSanitizer, `-O1`) and `--config=ubsan` (undefined
 behaviour with `-fsanitize=vptr` and `-fno-sanitize-recover=all`) are defined in
 `.bazelrc`, and each runs the whole suite, every tier, in three shards in its
-own CI job (`ci.yml:796`, `:895`); the weekly `noisy` job also runs three ASan
+own CI job (`ci.yml:818`, `:917`); the weekly `noisy` job also runs three ASan
 shards, but only of the small and medium tiers (three runs each). Both
 sanitizers have a self-check that the sanitized build reports and dies
 (`//dcfs:asan_runtime_test`, `//dcfs:ubsan_runtime_test`; the vptr check once
@@ -846,6 +846,18 @@ of one commit were compared to measure the determinism the quiet kernel buys
 (`tools/coverage_diff.py`,
 `docs/plan/notes/coverage-determinism-2026-10-08.md`); no CI job runs that
 comparison.
+
+**Diff coverage** (step 25.39a, `//tools/diff_coverage:diff_coverage_check`,
+CI job `coverage`): the total can stay above the baseline while a change adds
+an uncovered branch, so the check reads the same combined lcov and the diff
+of the pushed range, and fails naming each added or touched line and branch
+with no hit that `docs/coverage.md` does not list with a reason ("Exempt
+changed lines"). It is a Bazel test over declared inputs (the report, the
+diff, the exemptions), so its verdict is cached; the report costs a
+`bazel coverage` run (about 37 minutes warm), the check seconds. The commands
+and the merge procedure are in `tools/agents/README.md`
+("diff_coverage_check") and `docs/plan/process.md` (4a2). It is self-checked
+by `//tools/diff_coverage:diff_coverage_test`.
 
 **What the number covers.** The report is taken from the small and medium
 tiers only (`--config=presubmit`); the large and enormous tests and the
