@@ -1,0 +1,28 @@
+## Context Usage
+
+**Model:** claude-sonnet-5-5  
+**Tokens:** 25.5k / 1m (3%)
+
+### Estimated usage by category
+
+| Category | Tokens | Percentage |
+|----------|--------|------------|
+| System prompt | 2.5k | 0.2% |
+| System tools | 2.7k | 0.3% |
+| MCP server instructions | 717 | 0.1% |
+| MCP tools (deferred) | 2.1k | 0.2% |
+| System tools (deferred) | 13.5k | 1.3% |
+| Custom agents | 445 | 0.0% |
+| Memory files | 5k | 0.5% |
+| Skills | 5.5k | 0.5% |
+| Messages | 8.7k | 0.9% |
+| Free space | 941.5k | 94.1% |
+| Autocompact buffer | 33k | 3.3% |
+
+### MCP Tools
+
+| Tool | Server | Tokens |
+|------|--------|--------|
+| mcp__claude_ai_Claude_Docs__batch | claude_ai_Claude_Docs | 165 |
+| mcp__claude_ai_Claude_Docs__create | claude_ai_Claude_Docs | 256 |
+| mcp__claude_ai_Claude_Docs__delete | claude_ai_Claude_Docs | 343 

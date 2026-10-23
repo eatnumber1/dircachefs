@@ -13,11 +13,11 @@ description: >-
 
 Foreman has two modes. **Orchestrator mode** (today's default) runs a
 worker plus review/fix rounds and leaves a merge-ready branch: a whole step
-on Gemini. **Single mode** (`--single`: one worker session, no review
-round; add `--read-only` for plan mode, no git and a saved `report.md`) is
-for bounded chunks.
-Foreman holds the session past agy's 30-minute print timeout, which is why
-every agy job goes through it.
+on Gemini, or on a Claude model (the claude session is the worker and the
+fix rounds continue it). **Single mode** (`--single`: one worker session, no
+review round; add `--read-only` for plan mode, no git and a saved
+`report.md`) is for bounded chunks. Foreman holds the session past agy's
+30-minute print timeout, which is why every agy job goes through it.
 
 **Backends.** Foreman drives agy (Gemini) by default and the Claude Code CLI
 (`claude`) when asked: `--backend claude`, or just a Claude model name
@@ -26,18 +26,30 @@ the effort. Pick claude when the work needs a Claude model's judgement and
 the maintainer has a Claude subscription to spend that API access does not
 reach (the CLI is the only way to spend it); pick agy for labour a Gemini
 model does well, which is the default. The claude backend needs claude CLI
-2.1.259 or later and runs `--single` jobs only (no review rounds),
-read-only in plan mode, write jobs with `acceptEdits` and a fixed tool
-allowlist, never `--dangerously-skip-permissions`. A turn that ends without
-`JOB-COMPLETE` fails the run (foreman closes stdin so the CLI exits), and
-calls the CLI refused are listed in `summary.md` and on stderr: read them,
-a job that "succeeded" may not have done what you asked. Its quota guard
-reads the subscription's all-models weekly meter
+2.1.259 or later and runs read-only jobs in plan mode and write jobs
+with `acceptEdits` and a fixed tool allowlist, never
+`--dangerously-skip-permissions`. A turn that ends without `JOB-COMPLETE`
+fails the run (foreman ends the session so the CLI exits), and calls the CLI
+refused are listed in `summary.md` and on stderr: read them, a job that
+"succeeded" may not have done what you asked.
+
+**Claude in orchestrator mode.** Omit `--single` with a Claude model for a
+whole step on the subscription. Reviews stay on agy unless you pass
+`--review-backend claude`: a one-shot plan-mode `claude -p` on
+`--review-model` (default haiku), run from the main checkout, which claude
+trusts. Use that when the Gemini pool is empty. `--compact-above PERCENT`
+(off by default) checks the worker session's context with `/context` after
+the worker and before each fix round and sends `/compact` when it is over
+that percent of the window; the readings are in `tokens.json` and
+`summary.md`. Each backend that ran gets its own ledger row.
+
+The claude quota guard reads the subscription's all-models weekly meter
 (`tools/agents/claude_usage.py`, which needs a `claude` login, and costs no
 model call) and refuses, exit 2, when the percent left is under
-`--min-weekly-pct`; the same flag and default as for Gemini. Whose quota to
-spend, and how fast, is the maintainer's policy, kept outside the repository
-in the maintainer's local notes (`*.local.md`).
+`--min-weekly-pct`; the same flag and default as for Gemini, whose meter is
+also read when agy runs any session of the job. Whose quota to spend, and
+how fast, is the maintainer's policy, kept outside the repository in the
+maintainer's local notes (`*.local.md`).
 
 What may be delegated, who may delegate and why are in
 [process](/docs/plan/process.md#rule-delegate-down); routing is
@@ -83,7 +95,7 @@ delegate and say so in your report.
    The first is a write chunk; the second a survey (no branch; `WORKDIR` is
    only the working directory). `OUT_DIR` is where the results go: put it
    under your scratchpad. Omit `--single` for a whole step with review
-   rounds.
+   rounds (`--review-backend claude` for Claude reviews).
 5. **Read the result.** Under `--out`: `worker.out` (the worker's text); in
    read-only mode also `report.md` (that text minus the `JOB-COMPLETE`
    line); `review*.out`, `summary.md` (with a token table), `tokens.json`

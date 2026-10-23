@@ -3775,3 +3775,30 @@ loads through a one-line CLAUDE.local.md and OpenCode through its
 instructions list.
 
 Owner: not yet assigned.
+
+## 25.93 foreman: claude orchestrator mode, compaction (russ, 2026-10-22)
+
+russ, 2026-10-22: "Let's get foreman-claude in orchestrator mode built as
+soon as quota frees up." foreman runs a claude session as the worker with
+fix rounds that continue it, reviews on agy or on a one-shot plan-mode
+claude (`--review-backend`), the quota guard and ledger rows for both
+backends, and `/context` and `/compact` at the pause points
+(`--compact-above`).
+
+As built (2026-10-23): a claude review defaults to `haiku` (russ,
+2026-10-23: "--review-model (default haiku)"). foreman takes the diff
+itself, since plan mode with no permission prompts refuses a reviewer's
+Bash call without a word, and sends the review prompt on stdin, so no
+argument-size limit applies and the diff is never cut: `claude -p` with
+no prompt argument reads stdin (headless docs, "Pipe data through
+Claude"), which the CLI caps at 10 MB and fails past. The 64 KiB diff
+limit of the first build was a guess at half of the kernel's
+MAX_ARG_STRLEN and made the step's own 102 KB diff unreviewable, so it
+is gone. The review fails, never NONE, on untracked files, on nothing to
+review, on a nonzero exit and on a permission denial. Not done, from the
+round-2 style review: the ledger-row grouping in `run_foreman`'s
+`finish` (a refactor of its own); dropping the `after-worker`
+`/context` check, and giving agy reviews the embedded diff, wait for
+russ.
+
+Owner: not yet assigned.

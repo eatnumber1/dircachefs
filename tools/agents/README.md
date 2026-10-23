@@ -311,12 +311,12 @@ It runs directly with `python3 -I`, no Bazel needed; the tests are
 
 ## foreman
 
-Drives a queued development step end to end on Gemini (or, for single runs,
-Claude) in a lane, running worker
-and review/fix rounds, and leaving a merge-ready branch plus `summary.md`
-(orchestrator mode, the default). `--single` runs one worker session only, for a
-bounded chunk; `--read-only` with it runs a survey in plan mode and saves a
-report (below). Both hold the session open past agy's 30-minute print timeout.
+Drives a queued development step end to end on Gemini or Claude in a lane,
+running worker and review/fix rounds, and leaving a merge-ready branch plus
+`summary.md` (orchestrator mode, the default). `--single` runs one worker
+session only, for a bounded chunk; `--read-only` with it runs a survey in
+plan mode and saves a report (below). Both hold the session open past
+agy's 30-minute print timeout.
 
 How to use it as an agent (when, quota, prompt, ledger, report) is the
 `dcfs-foreman` skill, `.claude/skills/dcfs-foreman/SKILL.md`.
@@ -326,7 +326,12 @@ Usage:
 ```bash
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE [--model M] [--review-model M] [--out DIR] \
     [--parent S] [--min-weekly-pct N]
+python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --model sonnet [--effort E] \
+    [--review-backend claude] [--review-model M] [--compact-above PERCENT] [--min-weekly-pct N]
 ```
+
+The second form is orchestrator mode on a Claude model ("Claude backend",
+below).
 
 Or via Bazel:
 
@@ -356,11 +361,19 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 - `PROMPT_FILE` (required): path to the worker's initial prompt file.
 - `--model M`: model for worker and fix sessions (default:
   `gemini-3.8-flash-medium`).
-- `--review-model M`: model for review sessions (default: same as `--model`).
+- `--review-model M`: model for review sessions (default: same as `--model`
+  when both are agy's; `gemini-3.8-flash-medium` for agy reviews of a claude
+  worker; `haiku` with `--review-backend claude`).
+- `--review-backend {agy,claude}` (default `agy`): which CLI runs the review
+  rounds. With `claude`, a review is a one-shot `claude -p` in plan mode
+  ("Claude backend", below). Refused with `--single`.
+- `--compact-above PERCENT` (1 to 100; off by default): claude worker in
+  orchestrator mode only (refused otherwise). See "Compaction", below.
 - `--single`: one worker session, no review or fix rounds. The branch is set up
   as in orchestrator mode. `tokens.json` records the session with role
   `single`; the ledger row says `mode=single` and `rounds=0`; `summary.md` has
-  no "last review" section. With `--single`, `--review-model` is refused.
+  no "last review" section. With `--single`, `--review-model` and
+  `--review-backend` are refused.
 - `--read-only` (requires `--single`; refused without it): agy plan mode, and
   no git at all: nothing is fetched or checked out and `DIR` (the second
   argument) is only the working directory. There is no `BRANCH` argument, so
@@ -393,8 +406,54 @@ Why: a Claude subscription cannot be spent through the API; the `claude`
 CLI is how it is spent.
 
 - Needs claude CLI 2.1.259 or later (`--permission-prompts`).
-- Single and read-only runs only (`--backend claude` without `--single` is
-  refused): there are no review or fix rounds.
+- Orchestrator mode (no `--single`) works: the claude session is the worker,
+  and each fix round is another user message to the same session, with the
+  findings and without the task (the session has it). The session stays open
+  across the review rounds, and its stdin is closed at the end. A turn that
+  ends without `JOB-COMPLETE` fails the run with
+  `claude ended a turn without JOB-COMPLETE`, and one with `is_error` with
+  `claude result SUBTYPE: TEXT`. Each turn's events are in its own `.jsonl`
+  (`worker`, `fix1`, `fix2`). `total_cost_usd` is a running total of the
+  whole session, so a turn's `cost_usd` in `tokens.json` is the difference
+  from the turn before; a compaction's cost lands in the next turn's.
+  `duration_s` is each turn file's last `duration_ms`, whose scope in a
+  held-open session the SDK reference does not give. The 25.87 probe's one
+  measurement, a `/compact`, has a `result` `duration_ms` of 8695 against its
+  `compact_boundary`'s 8654 (both events are
+  `tools/agents/testdata/claude_compact_events.jsonl`), so for a command it
+  is the command's own time;
+  whether a model turn's is the turn's or the call so far is still open. A turn
+  ends at its `result`, so a background task still running then is not waited
+  for: the `JOB-COMPLETE` instruction tells the worker to wait for them. An
+  interrupt (Ctrl-C) kills the CLI and propagates; no `summary.md`,
+  `tokens.json` or ledger row is written for that run.
+- Claude reviews (`--review-backend claude`): one `claude -p` with `--model`,
+  `--permission-mode plan`, `--permission-prompts none`,
+  `--output-format json` and `--add-dir LANE`, run in the main repository
+  (`$DCFS_MAIN_REPO`, the directory claude trusts; a lane is its own repository
+  root and is not trusted). The review prompt is on stdin: `claude -p` with no
+  prompt argument reads it from there (the headless docs, "Pipe data through
+  Claude", https://code.claude.com/docs/en/headless), so no kernel limit on
+  one argument applies and the diff is never cut. Plan mode with no permission
+  prompts refuses a Bash call without a word, so a reviewer asked to run git
+  could answer `NONE` having seen nothing; foreman runs git itself and puts
+  the output in the prompt. The prompt is the instructions, then the task, then
+  the diff last, between a `----- BEGIN DIFF DIGEST -----` line and a
+  `----- END DIFF DIGEST -----` line, DIGEST being a digest of the diff that
+  its lines cannot know, so no line of the worker's diff can close the block or
+  come after the instructions. The diff is `git -C LANE diff BASE HEAD` and
+  `git -C LANE diff HEAD` (staged and unstaged changes to tracked files), both
+  in full. The review fails, never `NONE`, when git fails, when the lane has
+  untracked files (a diff has no content for them; the message names them,
+  so `git add` or remove them), when the worker changed nothing (no commit
+  since `BASE`, no uncommitted change), when the CLI exits nonzero whatever the
+  JSON says, and on any `permission_denials` in the result. The CLI caps piped
+  stdin at 10 MB and exits nonzero past it, which fails the review the same
+  way; foreman has no size limit of its own. The JSON object's `result` is the
+  review text (`review<round>.out`; the object is `review<round>.json`), `NONE`
+  ends the loop, and `is_error` or an empty `result` fails the run. It never
+  spends the Gemini pool. Both backends' sessions are in `tokens.json`; claude
+  reviews have `requested_model` and cost like any claude session.
 - Flags: `--effort LEVEL` (low, medium, high, xhigh, max; claude only),
   `--claude-bin PATH`, `--claude-usage-cmd CMD`.
 - The session is `claude -p` with `--input-format stream-json`,
@@ -430,17 +489,23 @@ CLI is how it is spent.
   at the end. A `permission_denied` system event (best-effort, with
   `tool_name` and `message` but no `tool_input`) only prints a live stderr
   line. The run still ends as its text says, so read the list.
-- Quota: before starting, foreman runs `claude_usage.py` and reads the
-  "Current week (all models)" percent used. The meter runs in
+- Quota: before starting, when any session is claude's (the worker, or
+  reviews with `--review-backend claude`), foreman runs `claude_usage.py`
+  and reads the "Current week (all models)" percent used. The meter runs in
   `$DCFS_MAIN_REPO` (default `~/Sources/dircachefs`), which claude must
   trust; accept its trust dialog once in an interactive `claude` there. (A
   lane is a full clone and so its own repository root, which claude does not
   trust: the pty meter would stop at the trust dialog.) It refuses (exit 2,
   nothing changed) when 100 minus the percent used is under
   `--min-weekly-pct` (default 1) or the panel cannot be read; the message
-  names `$DCFS_MAIN_REPO`. 0 skips the meter. The panel is saved to
-  `usage.before` and `usage.after`. The meter is the account's figure as the
-  local `claude` reports it; the `claude_usage.py` caveats apply.
+  names `$DCFS_MAIN_REPO`. 0 skips the meter. When any session is agy's (an
+  agy worker, or the default agy reviews of a claude worker), the Gemini
+  meter (`agy -p /usage`) is read and checked against the same
+  `--min-weekly-pct` too, and either meter can refuse the run; a claude
+  worker with Claude reviews never reads the Gemini meter. The panels are
+  saved to `usage.before` and `usage.after`, Claude's first. The meter is
+  the account's figure as the local `claude` reports it; the
+  `claude_usage.py` caveats apply.
 - Usage, from the Agent SDK's cost tracking page
   (https://code.claude.com/docs/en/agent-sdk/cost-tracking): in streaming
   input mode each turn's `result` has its own `usage` (that turn's main loop
@@ -459,11 +524,51 @@ CLI is how it is spent.
   (from distinct assistant message ids; a message's `output_tokens` is a
   placeholder): output, thinking, total and cost are `null` in `tokens.json`,
   `unknown` in the tables and notes, and empty in the ledger columns, never
-  0. The ledger row has `agent=claude-cli`, the answering model, `effort`,
-  `tokens` including cache reads and cache creation, a
-  `cache_creation_tokens` column, and in `notes`, after the sessions,
-  `cost_usd=` and `requested=` (the `--model` value). `summary.md` adds a
-  cost line.
+  0. A run with both backends adds one ledger row per backend (the
+  worker's first, with the `rounds`; the other has `rounds=0`) over that
+  backend's sessions, so a claude worker with claude reviews on another
+  model is one row, with the worker's model. The claude row has
+  `agent=claude-cli`, the answering model, `effort`, `tokens` including cache
+  reads and cache creation, a `cache_creation_tokens` column, and in
+  `notes`, after the sessions, `cost_usd=` and `requested=` (the `--model`
+  value), and `review_model=` (the `--review-model` values, comma-joined)
+  when claude reviews ran on a model other than the worker's.
+  `summary.md` adds a cost line.
+
+### Compaction
+
+`--compact-above PERCENT` (claude worker, orchestrator mode; off by default)
+keeps the worker session's context from growing across fix rounds. At two
+pause points, after the worker's turn and before each fix round, foreman
+sends `/context` as a user message and parses the `**Tokens:**` line of the
+answer, such as `25.5k / 1m (3%)` (used and window; the CLI's estimate).
+When used is over PERCENT of the window it sends `/compact` and records the
+`compact_boundary` event's `pre_tokens` and `post_tokens`.
+
+- Why a percent of the window: `/context` reports the window of the model
+  that answered (200k or 1m), so one number fits every `--model`. There is
+  no default: how full a session should get before a fix round is not
+  measured yet, and the readings below are for choosing it.
+- Both commands work as user messages in `claude -p` stream-json mode
+  (probe 25.87). Each answers with a fresh `system/init`, a synthetic
+  assistant turn and a `result` with `local_command` (`context` or
+  `compact`); `/compact` also emits `status` `compacting`, `compact_boundary`,
+  a summary `user` turn and a `Compacted` stdout line. These events go to
+  `pause<N>.jsonl` and are not sessions: `tokens.json` counts sessions from
+  `worker`, `fix<N>` and `review<N>` only, and the requested model is the
+  first `init`.
+- `tokens.json` has a `context` list, one entry per pause point: `at`
+  (`after-worker`, `before-fix1`), `used_tokens`, `window_tokens`,
+  `compacted`, and `pre_tokens`/`post_tokens` when it compacted. `summary.md`
+  has the same as a "context" table.
+- An answer foreman cannot read, or a `/compact` that fails (an `is_error`
+  result, or no `compact_boundary`), is recorded as `error`, reported on
+  stderr, and the run goes on with the context as it was. A CLI that dies
+  while answering fails the run (`claude exited during /context (code N)`).
+- A compaction's cost is in the running `total_cost_usd`, so it lands in the
+  cost of the next turn; its tokens are not in any `usage` (the result of a
+  local command has zeros).
+- agy has no compaction here; its probe is separate.
 
 ### Execution and protocol
 
@@ -471,7 +576,8 @@ CLI is how it is spent.
    repository (`$DCFS_MAIN_REPO` or `~/Sources/dircachefs`), and records `base`.
    With `--read-only` it skips this step: no git command runs.
 2. Measures quota before the run via `agy -p /usage` filtering for Gemini
-   models.
+   models (and, for claude sessions, `claude_usage.py`; see "Claude
+   backend").
 3. Runs the worker session in `stream-json` mode:
    - Starts `agy` with `--input-format stream-json --output-format stream-json`
      and `-p=`.
@@ -492,6 +598,8 @@ CLI is how it is spent.
    - If review outputs `NONE`, the step is clean and the loop breaks.
    - Otherwise, runs a fix round in `stream-json` mode with the review
      findings, saving events to `fix<round>.jsonl` and text to `fix<round>.out`.
+     On the claude backend the fix round is a new turn of the worker's own
+     session, not a new process.
 5. Measures quota after the run, and writes `summary.md` reporting the branch,
    base commit, commits made, uncommitted changes, last review, quota delta
    and a token table (role, model, the five counts).
