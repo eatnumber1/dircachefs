@@ -3,7 +3,6 @@
 
 #include <fcntl.h>
 #include <signal.h>
-#include <sys/file.h>
 // WIFEXITED, WEXITSTATUS, WIFSIGNALED and WTERMSIG: misc-include-cleaner
 // attributes the POSIX macros to this C header (docs/style.md, "A POSIX
 // macro").
@@ -15,6 +14,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,13 +31,13 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_backing.h"
 #include "dcfs/version.h"
 #include "sqlite3.h"
@@ -274,18 +274,19 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
                                         shown, ": ", opened.status()));
     return report;
   }
-  // The daemon's own lock (dcfs/main.cc): held while one runs. Reported, never
-  // waited for; held here until a rebuild is done.
-  if (absl::Status locked = syscalls::flock(**opened, LOCK_EX | LOCK_NB);
-      !locked.ok()) {
+  // The instance lock (dcfs/instance_lock.h): held while a daemon runs.
+  // Reported, never waited for; held here until a rebuild is done.
+  absl::StatusOr<std::optional<InstanceLock>> instance_lock =
+      InstanceLock::TryAcquire(*std::move(opened));
+  if (!instance_lock.ok() || !instance_lock->has_value()) {
     report.status = kFsckOperational;
     report.lines.push_back(
-        StatusToErrno(locked) == EWOULDBLOCK
+        instance_lock.ok()
             ? absl::StrCat("the cache database ", shown,
                            " is in use by a running dcfs: unmount the "
                            "filesystem before checking it")
             : absl::StrCat("cannot lock the cache database ", shown, ": ",
-                           locked));
+                           instance_lock.status()));
     return report;
   }
 

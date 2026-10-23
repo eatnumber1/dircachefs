@@ -188,7 +188,8 @@ use it as design guidance rather than firm rules."
 - <a id="rule-mechanize-rules"></a>
   **Mechanize every rule you can** (russ, 2026-10-09, asked whether the three
   syscall-wrapper libraries `syscalls.h`, `syscalls_backing.h` (with a golden
-  dependents test) and `syscalls_process.h` were worth the extra headers:
+  dependents test) and `syscalls_process.h` were worth the extra headers
+  (a fourth, `syscalls_flock.h`, since step 26.46):
   "Keep it. Mechanical invariant enforcement is more valuable."; russ,
   2026-10-17: "Remember to mechanize all of the style rules you can."). A
   rule that a Bazel target, a golden list, a clang-tidy check, a clang-query
@@ -225,10 +226,10 @@ use it as design guidance rather than firm rules."
     `tools/style_matchers/function_names.query` does: a function whose
     name starts with a lower-case letter or an underscore is reported
     unless it is in namespace `dcfs::syscalls` in one of
-    `dcfs/syscalls{,_backing,_process}.{h,cc}`, a link-time fake the linker
-    names (`__wrap_x`, `__real_x`), an `extern "C"` declaration without a
-    body, an override, or an accessor. Lower-case
-    accessors and mutators are permitted, as Google's guide allows (russ,
+    `dcfs/syscalls{,_backing,_process,_flock}.{h,cc}`, a link-time fake the
+    linker names (`__wrap_x`, `__real_x`), an `extern "C"` declaration
+    without a body, an override, or an accessor. Lower-case accessors and
+    mutators are permitted, as Google's guide allows (russ,
     2026-10-19: "Google's style guide stands. Lowerecase getters and
     setters are permitted."); the matcher recognizes them mechanically: a
     non-static member function with no parameter that does not return void (a
@@ -720,14 +721,17 @@ layout is from `man 2 getdents`), not a wrapper. The process-control wrappers
 (`fork`, `execv`, `waitpid`, `kill`, `dup2`, `_exit`) are in
 `dcfs/syscalls_process.h`, a separate library for `bench/` and the
 `mount.dcfs` wrapper's daemon fork, the umount helper and fsck.dcfs,
-the only one `tools/banned_symbols.txt` lets reference `execv`. Why three
-libraries: `syscalls_backing.h` is its own target so that
+the only one `tools/banned_symbols.txt` lets reference `execv`. `flock` is
+alone in `dcfs/syscalls_flock.h` (step 26.46). Why four libraries:
+`syscalls_backing.h` is its own target so that
 `//tools:syscalls_backing_users_test`'s golden list enforces, in the build
 graph, that every backing-reaching syscall is made in `backing.cc`, which
 keeps the fault sweep and the trace recorder complete, since both hook
-`backing.cc`; `syscalls.h` is the process-local set anyone may call; and
+`backing.cc`; `syscalls.h` is the process-local set anyone may call;
 `syscalls_process.h` exists so that `bench/` and the tools get wrappers
-without dcfs's libraries.
+without dcfs's libraries; and `syscalls_flock.h` is its own target so that
+`//tools:flock_users_test`'s golden list keeps every flock in production
+code to `//dcfs:instance_lock` and the umount helper's lock files (1.8).
 
 <a id="rule-pidfds-over-pids"></a>
 **Prefer pidfds over plain pids** (russ, 2026-10-18). A child or daemon is
@@ -755,18 +759,18 @@ fd is for signalling only: wait on a `clone3` or `pidfd_open` fd.
 **No raw syscalls anywhere** (russ, 2026-10-07: a firm rule). Syscalls go
 through `dcfs/syscalls.h` and `dcfs/syscalls_backing.h`, where the failure
 is handled and converted into a `Status`: no call of a libc syscall wrapper
-outside `dcfs/syscalls.cc`, `dcfs/syscalls_backing.cc` and
-`dcfs/syscalls_process.cc` (after step 25.41, outside `RealSyscalls`'s
-library, with no exceptions), in production code, tests, `dcfs/testonly/`,
-`bench/`, any C++ in `tools/` and any C++ under `test/qemu/` (orchestrator
-ruling, 2026-10-18, from the 17.6 style review); and no `std::filesystem` or
-file stream (`std::ifstream`, `std::ofstream`, `std::fstream`), which open and
-walk files
-behind the wrappers (`dcfs/testonly/files.h` has `ReadFileToString`,
-`ListDirectory`, `ListTree`, `RemoveAll` and `FileSize` over them). A test
-calls the `syscalls::` wrappers and checks them with
-`ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or `.IgnoreError()` where failure is
-irrelevant; a missing wrapper is added to `syscalls.h`, not worked around.
+outside `dcfs/syscalls.cc`, `dcfs/syscalls_backing.cc`,
+`dcfs/syscalls_process.cc` and `dcfs/syscalls_flock.cc` (after step 25.41,
+outside `RealSyscalls`'s library, with no exceptions), in production code,
+tests, `dcfs/testonly/`, `bench/`, any C++ in `tools/` and any C++ under
+`test/qemu/` (orchestrator ruling, 2026-10-18, from the 17.6 style review);
+and no `std::filesystem` or file stream (`std::ifstream`, `std::ofstream`,
+`std::fstream`), which open and walk files behind the wrappers
+(`dcfs/testonly/files.h` has `ReadFileToString`, `ListDirectory`, `ListTree`,
+`RemoveAll` and `FileSize` over them). A test calls the `syscalls::`
+wrappers and checks them with `ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or
+`.IgnoreError()` where failure is irrelevant; a missing wrapper is added to
+`syscalls.h`, not worked around.
 The `-Wl,--wrap` fakes of a `*_test.cc` define `__wrap_name` and call
 `__real_name`, which are not calls of the libc name. Two exceptions, not
 scanned: `tools/fhtest.c` is a copy of fuse-generation-qemu's
@@ -1416,24 +1420,36 @@ each.
   `ioctl`); plus startup in `main.cc` (`openat` of `--source`, `fstat`).
   Process-local syscalls (resource limits, credentials, `/proc` reads, the
   cache database file, mount tables) may call the `syscalls::` wrappers
-  directly from any file; `syscalls.h`'s by-path `open`, `mkdir`, `unlink`
-  and `stat` are for dcfs's own files off the backing filesystem (the
-  daemon's lock file in `/run/dcfs`, the fusectl directory) and never take
-  a backing name. The build graph enforces the split: the
-  backing-reaching wrappers are `//dcfs:syscalls_backing`
+  directly from any file; `syscalls.h`'s by-path `open`, `mkdir`, `unlink`,
+  `stat`, `symlink` and `readlink` are for dcfs's own files off the backing
+  filesystem (the daemon's lock file and links in `/run/dcfs`, the fusectl
+  directory) and never take a backing name. The build graph enforces the
+  split: the backing-reaching wrappers are `//dcfs:syscalls_backing`
   (`syscalls_backing.h`), the process-local ones `//dcfs:syscalls` (`syscalls.h`), and
   `//tools:syscalls_backing_users_test` compares the targets that depend on
   the former with `dcfs/syscalls_backing_users.txt` (a new dependent is a
   reviewed edit; `dir_cache_fs` and `metadata_cache` are not on the list).
-  That is why the wrappers are three libraries (section 1.5): the split
-  makes the invariant a property of the build graph, which keeps the fault
-  sweep and the trace recorder, both hooked at `backing.cc`, complete.
+  That is why the backing wrappers are a library of their own (section
+  1.5): the split makes the invariant a property of the build graph, which
+  keeps the fault sweep and the trace recorder, both hooked at `backing.cc`,
+  complete.
   `mounts_below` is on it for its two `/proc/self/mountinfo` reads (`openat`,
   `read`: procfs, no backing disk). The mount.dcfs wrapper's modules are on
   it too: `absolute_paths`, `remount` and `startup_channel` read procfs and a
   socket.
-  Only the three wrapper files call libc
+  Only the four wrapper files call libc
   directly. `cache::` is pure SQLite: it never sees a descriptor.
+- <a id="rule-flock-gate"></a>
+  **A cache database is locked only through `InstanceLock`** (orchestrator
+  ruling, 2026-10-21, from the 26.46 reviews, under russ's "add a single
+  source of truth for the lock"). `dcfs/instance_lock.h` is the one
+  definition of what a new instance needs from the one before it: the daemon
+  and fsck.dcfs take the lock through it, and the umount helper waits for it
+  through it, so the helper cannot wait on anything but what the next start
+  checks. `flock(2)`'s wrapper is its own target, `//dcfs:syscalls_flock`, and
+  `//tools:flock_users_test` compares its direct dependents with
+  `dcfs/flock_users.txt`: in production code `instance_lock` and the umount
+  helper's lock files; a new dependent is a reviewed edit.
 - <a id="rule-no-txn-across-syscall"></a>
   **No transaction spans a backing syscall.** Backing I/O first, then one
   short synchronous transaction (`ctx.db.Transaction(...)`); no statement
@@ -1722,11 +1738,10 @@ necessary, but if you think one is necessary, come to me."
   2026-10-17): moved to `docs/design.md`, "Behave like the backing, only
   faster".
 - **Not retry loops:** restarting a syscall the kernel asked to restart
-  (`EINTR` when the caller has not cancelled: `umount_helper.cc`'s blocking
-  lock); the kernel's own revalidation retry of a failed open; an
-  application retrying a request dcfs answered `EAGAIN` (that is the client's
-  choice); a test that repeats an operation because repetition is its
-  subject.
+  (`EINTR` when the caller has not cancelled); the kernel's own revalidation
+  retry of a failed open; an application retrying a request dcfs answered
+  `EAGAIN` (that is the client's choice); a test that repeats an operation
+  because repetition is its subject.
 - **Existing loops** are listed in `docs/plan/notes/retry-loops-2026-10-10.md`
   for russ's ruling; the list only shrinks.
 

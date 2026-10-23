@@ -52,8 +52,9 @@ inline constexpr std::string_view kUmountFuseHelperName = "umount.fuse";
 bool IsUmountHelperName(std::string_view name);
 
 // `umount.fuse.dcfs TARGET [OPTIONS]`, as umount(8) runs it (-V alone prints
-// the version). Every option except the ones below goes on to the `umount -i`
-// the helper runs, unread (-n, -f, -r, -v, -c, -t type, ...).
+// the version). Every option goes on to the `umount -i` the helper runs; the
+// ones below change what the helper does as well, the rest (-n, -f, -r, -c,
+// -t type, ...) it does not read.
 struct UmountArgs {
   std::string target;
   bool lazy = false;  // -l, --lazy: detach now, do not wait for the daemon
@@ -62,6 +63,10 @@ struct UmountArgs {
   // (which does the setns), not waited for.
   bool other_namespace = false;
   bool version = false;  // -V
+  // -v, --verbose: the helper says what it does on its standard error (it is
+  // forwarded as well). util-linux passes -v to a umount.<type> helper under
+  // `umount -v` (libmount/src/context_umount.c, exec_helper, v2.41).
+  bool verbose = false;
   // The options in the order given, with their arguments, for `umount -i`.
   std::vector<std::string> forwarded;
 };
@@ -94,6 +99,16 @@ std::optional<std::string> MountDeviceOfFuseDcfs(std::string_view mountinfo,
 inline constexpr std::string_view kDaemonLockDir = "/run/dcfs";
 std::string DaemonLockPath(std::string_view device,
                            std::string_view dir = kDaemonLockDir);
+
+// Where that daemon says which cache database it holds, for the umount helper
+// to wait on: a symbolic link to it, <dir>/<major>_<minor>.cache.
+std::string DaemonCacheLinkPath(std::string_view device,
+                                std::string_view dir = kDaemonLockDir);
+
+// Where it says which process it is: a symbolic link to "PID START",
+// <dir>/<major>_<minor>.owner (dcfs/umount_helper.h, DaemonOwner).
+std::string DaemonOwnerLinkPath(std::string_view device,
+                                std::string_view dir = kDaemonLockDir);
 
 // `mount.dcfs SOURCE MOUNTPOINT [-sfnv] [-N ns] [-o OPTIONS]`, as mount(8)
 // runs it (-V alone prints the version).

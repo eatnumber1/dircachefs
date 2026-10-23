@@ -496,6 +496,27 @@ TEST(ParseUmountArgsTest, LazyAndNamespaceChangeWhatTheHelperDoes) {
       IsOkAndHolds(Field(&UmountArgs::forwarded, ElementsAre("--force"))));
 }
 
+// -v, which util-linux passes to a umount.<type> helper under `umount -v`
+// (libmount's exec_helper), makes the helper say what it does; it also goes
+// on to the inner umount.
+TEST(ParseUmountArgsTest, VerboseIsTheHelpersAndTheInnerUmounts) {
+  EXPECT_THAT(ParseUmountArgs(Strings{"/data"}),
+              IsOkAndHolds(Field(&UmountArgs::verbose, false)));
+  EXPECT_THAT(
+      ParseUmountArgs(Strings{"/data", "-v"}),
+      IsOkAndHolds(AllOf(Field(&UmountArgs::verbose, true),
+                         Field(&UmountArgs::forwarded, ElementsAre("-v")))));
+  EXPECT_THAT(ParseUmountArgs(Strings{"-nv", "/data"}),
+              IsOkAndHolds(Field(&UmountArgs::verbose, true)));
+  EXPECT_THAT(ParseUmountArgs(Strings{"--verbose", "/data"}),
+              IsOkAndHolds(AllOf(
+                  Field(&UmountArgs::verbose, true),
+                  Field(&UmountArgs::forwarded, ElementsAre("--verbose")))));
+  // The argument of -t is not a bundle of options.
+  EXPECT_THAT(ParseUmountArgs(Strings{"-t", "fuse.vdcfs", "/data"}),
+              IsOkAndHolds(Field(&UmountArgs::verbose, false)));
+}
+
 TEST(ParseUmountArgsTest, VersionNeedsNoTarget) {
   EXPECT_THAT(ParseUmountArgs(Strings{"-V"}),
               IsOkAndHolds(Field(&UmountArgs::version, true)));
@@ -535,6 +556,16 @@ TEST(MountDeviceOfFuseDcfsTest, TheDeviceOfTheTopmostDcfsMountAtThePath) {
 TEST(DaemonLockPathTest, OneFilePerFuseDevice) {
   EXPECT_EQ(DaemonLockPath("0:35"), "/run/dcfs/0_35.lock");
   EXPECT_EQ(DaemonLockPath("0:35", "/tmp/x"), "/tmp/x/0_35.lock");
+}
+
+TEST(DaemonCacheLinkPathTest, OneLinkPerFuseDevice) {
+  EXPECT_EQ(DaemonCacheLinkPath("0:35"), "/run/dcfs/0_35.cache");
+  EXPECT_EQ(DaemonCacheLinkPath("0:35", "/tmp/x"), "/tmp/x/0_35.cache");
+}
+
+TEST(DaemonOwnerLinkPathTest, OneLinkPerFuseDevice) {
+  EXPECT_EQ(DaemonOwnerLinkPath("0:35"), "/run/dcfs/0_35.owner");
+  EXPECT_EQ(DaemonOwnerLinkPath("0:35", "/tmp/x"), "/tmp/x/0_35.owner");
 }
 
 }  // namespace

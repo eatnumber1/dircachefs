@@ -158,8 +158,11 @@ closing its cache database. The unmount helper makes "unmounted" mean
 depend on: dcfs's binary installed under the helper's name runs
 `umount -i` (same flags, same messages, same exit status) and, for a dcfs
 mount whose last mount that unmount removed, then waits, with no timeout,
-until the daemon has exited. For a mount that is not dcfs's it does nothing
-more.
+until the daemon has let go of its cache database, the lock the next start
+takes (also for a killed daemon). For a mount that is not dcfs's it does
+nothing more. Like `umount(8)`, it writes nothing on success; `umount -v`
+makes it say, with the prefix `umount.fuse.dcfs:`, which mount it unmounts,
+which cache database it waits on and which pid holds it.
 
 `umount(8)` looks for `umount.<type>`, and which type it uses depends on how
 it found the mount. When the mount is looked up in `/proc/self/mountinfo`
@@ -515,8 +518,9 @@ can boot without, and `noauto` to one that should not mount at boot.
 **Without systemd**, `mount -a` (from the init scripts, or by hand) mounts
 the lines in file order, so put parents before the children mounted inside
 them. Restart one instance with `umount /data/sub && mount /data/sub`
-(`umount` returns when the daemon has exited, if `umount.fuse` is installed;
-`umount -c /data/sub` always does, see [Building](#building)); unmount a tree with `umount -R /data`.
+(`umount` returns when the daemon has let go of its cache database, if
+`umount.fuse` is installed; `umount -c /data/sub` always does, see
+[Building](#building)); unmount a tree with `umount -R /data`.
 
 **With systemd**, `systemd-fstab-generator` turns each line into a mount
 unit at boot and at `systemctl daemon-reload`; `systemd-escape -p
@@ -531,7 +535,8 @@ database on another filesystem, need `x-systemd.requires-mounts-for=` on the
 line (for example `x-systemd.requires-mounts-for=/var/lib/dcfs`).
 Restart one instance with `systemctl restart data-sub.mount`: systemd calls
 a mount unit stopped when `umount` returns, and `umount.fuse.dcfs` returns when
-the daemon has exited, so the start finds the cache database free.
+the daemon has let go of its cache database, whether it shut down or was
+killed, so the start finds the cache database free.
 
 A mount that fails prints its message on the standard error of whatever ran
 `mount` (the journal, under systemd) and exits with a status from the list
@@ -1230,7 +1235,10 @@ recovery protocol, concurrency, and the test strategy.
   where `fusectl` (`/sys/fs/fuse/connections`) is not mounted do not wait
   either. A wait that is expected and does not end (a daemon stuck in the
   kernel on a dead backing disk) ends with Ctrl-C, or when systemd's stop
-  timeout kills the helper; there is no timeout of dcfs's own.
+  timeout kills the helper; there is no timeout of dcfs's own. A helper in
+  another pid namespace than the daemon (a container's `umount` of a mount
+  the host's daemon serves) cannot tell whether the daemon holds the lock
+  and does not wait.
   Without `fusectl`, then, a mount of the same cache database started right
   after an unmount can find the earlier daemon still finishing and fail with
   "cache database ... is in use by another dcfs process"; run the mount again
@@ -1246,10 +1254,10 @@ recovery protocol, concurrency, and the test strategy.
   finishes starting when the earlier daemon exits; `kill` it, or `umount -l`
   the mount point, to cancel). If the new mount point covers something the
   earlier daemon needs to finish (another instance's cache directory, or
-  `/run/dcfs`, where its lock file is), the two wait for each other: the new
-  daemon for the old one's exit, the old one for a path the unserved mount
-  hides. Ctrl-C, or systemd's start timeout, breaks it. Keep cache databases
-  and `/run/dcfs` out from under dcfs mount points.
+  `/run/dcfs`, where its lock file and cache link are), the two wait for each
+  other: the new daemon for the old one's exit, the old one for a path the
+  unserved mount hides. Ctrl-C, or systemd's start timeout, breaks it. Keep
+  cache databases and `/run/dcfs` out from under dcfs mount points.
 - **File names are bytes, but only the logs show them escaped.** dcfs
   treats names, symlink targets and xattr names as unmodified bytes (any
   byte but NUL, and `/` in a name; no normalization, no case folding, no

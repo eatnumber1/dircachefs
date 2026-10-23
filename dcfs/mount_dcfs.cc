@@ -112,6 +112,7 @@ absl::StatusOr<UmountArgs> ParseUmountArgs(std::span<const std::string> args) {
       // by `=` or as the next word).
       std::string_view name = std::string_view(arg).substr(0, arg.find('='));
       if (name == "--lazy") parsed.lazy = true;
+      if (name == "--verbose") parsed.verbose = true;
       if (name == "--namespace") parsed.other_namespace = true;
       parsed.forwarded.push_back(arg);
       if (!absl::StrContains(arg, '=') &&
@@ -130,6 +131,7 @@ absl::StatusOr<UmountArgs> ParseUmountArgs(std::span<const std::string> args) {
       const char flag = arg[j];
       if (flag == 'V') parsed.version = true;
       if (flag == 'l') parsed.lazy = true;
+      if (flag == 'v') parsed.verbose = true;
       if (flag == 'N') parsed.other_namespace = true;
       if (flag == 't' || flag == 'N' || flag == 'O') {
         if (j + 1 == arg.size()) {
@@ -429,9 +431,27 @@ std::optional<std::string> MountDeviceOfFuseDcfs(std::string_view mountinfo,
   return entry->device;
 }
 
-std::string DaemonLockPath(std::string_view device, std::string_view dir) {
+namespace {
+
+// <dir>/<major>_<minor><suffix>: a file of the daemon of the mount on `device`.
+std::string DaemonFilePath(std::string_view device, std::string_view dir,
+                           std::string_view suffix) {
   return absl::StrCat(dir, "/", absl::StrReplaceAll(device, {{":", "_"}}),
-                      ".lock");
+                      suffix);
+}
+
+}  // namespace
+
+std::string DaemonLockPath(std::string_view device, std::string_view dir) {
+  return DaemonFilePath(device, dir, ".lock");
+}
+
+std::string DaemonCacheLinkPath(std::string_view device, std::string_view dir) {
+  return DaemonFilePath(device, dir, ".cache");
+}
+
+std::string DaemonOwnerLinkPath(std::string_view device, std::string_view dir) {
+  return DaemonFilePath(device, dir, ".owner");
 }
 
 std::optional<unsigned long> RemountFlags(std::string_view mountinfo,

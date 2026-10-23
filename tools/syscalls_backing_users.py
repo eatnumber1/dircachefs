@@ -27,12 +27,16 @@ def labels(text):
     return sorted(found)
 
 
-def compare(graph_text, golden_text):
-    """"" when the dependents equal the golden, else a diff and MESSAGE."""
+def compare(graph_text, golden_text,
+            golden_name="dcfs/syscalls_backing_users.txt", message=MESSAGE):
+    """"" when the dependents equal the golden, else a diff and `message`.
+
+    `golden_name` and `message` are those of another golden of a target's
+    dependents (tools/flock_users_test.py's).
+    """
     graph, golden = labels(graph_text), labels(golden_text)
     if graph == golden:
         return ""
     diff = "\n".join(difflib.unified_diff(
-        golden, graph, "dcfs/syscalls_backing_users.txt", "the build graph",
-        lineterm="", n=0))
-    return diff + "\n" + MESSAGE
+        golden, graph, golden_name, "the build graph", lineterm="", n=0))
+    return diff + "\n" + message

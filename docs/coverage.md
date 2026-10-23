@@ -12,13 +12,15 @@ Lines that no test reaches, and why none can (step 15.6b; measured as the
 union of `//test/qemu:mount_dcfs_test` and the two unit tests of the helper
 under `bazel coverage`).
 
-- **`dcfs/umount_helper.cc`, `BlockingLock`'s `EINTR` handling** (the retry
-  with `retry_signals`, and the error for a signal when it is off): it needs a
-  signal to land while the process is blocked in `flock(2)`. A test can know
-  the process has not yet reached the call, or that it has returned, but there
-  is no event for "blocked in it": the only way to land the signal there is a
-  delay, and the project does not wait on timers (`docs/style.md`, "No
-  timers").
+- **`dcfs/umount_helper.cc`, `HoldDaemonLock`'s blocking `flock(2)` failing
+  with `EINTR`** (a shutdown signal while the daemon waits for an earlier
+  daemon of its device number): it needs a signal to land while the process is
+  blocked in `flock(2)`. A test can know the process has not yet reached the
+  call, or that it has returned, but there is no event for "blocked in it":
+  the only way to land the signal there is a delay, and the project does not
+  wait on timers (`docs/style.md`, "No timers"). (The umount helper's own
+  wait has no `EINTR` loop: it installs no handler, so the kernel restarts
+  the call.)
 - **`HoldDaemonLock`, a `flock` failure other than `EWOULDBLOCK`, and an
   `fstatat` failure other than `ENOENT` on the lock's path** (a lock the
   kernel refuses, a path that changes under the daemon): the first needs

@@ -628,7 +628,6 @@ else
 	fi
 	slow_writes 0
 
-	# A crashed daemon: nothing to wait for, and the dead mount unmounts.
 	wrapper -o "dcfs.cache_db=$CACHE/slow3.db" /tmp/slow_raw "$MNT"
 	only_one_daemon
 	CRASH_DEV=$(mount_device "$MNT")

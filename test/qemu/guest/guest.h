@@ -76,6 +76,19 @@ class DcfsMount {
   // status must be 0. An error if the daemon is already gone.
   absl::Status Unmount();
 
+  // SIGKILLs the daemon and returns at once: it is not waited for, so what
+  // notices the death (the umount helper's lock, the next start) can be
+  // observed while the daemon is still exiting. Crash() or Reap() finishes the
+  // job.
+  absl::Status Kill() const;
+
+  // Waits for the daemon to exit (after Kill()) and reaps it, leaving the mount
+  // as it is: for a test that unmounts the dead mount itself. Its wait status.
+  absl::StatusOr<int> Reap();
+
+  // The daemon's pid, or an error once it has been reaped.
+  absl::StatusOr<pid_t> Running() const;
+
   // SIGKILLs the daemon, waits for it and detaches the dead mount (`umount
   // -l`): the daemon dies at an arbitrary point of whatever it was doing. An
   // error if the daemon is already gone.
@@ -89,7 +102,6 @@ class DcfsMount {
 
   static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Spawn(
       MountSpec spec);
-  absl::StatusOr<pid_t> Running() const;
   // The error for a daemon that ended as `wait_status` says `when`, with its
   // log.
   absl::Status DaemonEnded(int wait_status, std::string_view when) const;

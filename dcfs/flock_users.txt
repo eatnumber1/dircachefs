@@ -1,0 +1,16 @@
+# The direct dependents of //dcfs:syscalls_flock (tools/flock_users_test.py).
+# A new line is a deliberate, reviewed edit: a cache database is locked only
+# through //dcfs:instance_lock (dcfs/instance_lock.h, step 26.46), so that the
+# umount helper cannot wait on anything but what the next start checks.
+
+# the instance lock of a cache database, the one definition (the daemon, fsck.dcfs and the umount helper's wait go through it)
+//dcfs:instance_lock
+
+# the umount helper's lock files in /run/dcfs, under which the daemon makes its links (never a cache database)
+//dcfs:umount_helper
+
+# tests: the wrapper itself, the lock files, and kernel_facts_test's flock facts (the kernel's, not dcfs's)
+//dcfs:syscalls_tcg_test_bin
+//dcfs:syscalls_test_bin
+//dcfs:umount_helper_test_bin
+//test/qemu:kernel_facts_lib

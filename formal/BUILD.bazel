@@ -779,7 +779,7 @@ tlc_test(
 # The instance model (instance.tla; README.md, "The instance model", step
 # 12.30): a killed daemon's locks released one at a time, in any order, the
 # files in /run/dcfs, and what the umount helper waits for, in step 26.46's
-# design (queued). Each run takes seconds.
+# design. Each run takes seconds.
 # TODO(12.25): each target below needs `resources = "small"` once tlc_test
 # requires it.
 #
@@ -818,34 +818,32 @@ tlc_test(
     srcs = ["instance.tla"],
 )
 
-# Gaps in step 26.46's design (queued) that the model finds: a killed
-# daemon's link leads the helper to a daemon of the same database at another
-# mount point, and the review's candidate (a pidfd of the lock's holder) does
-# not close it. When the design is fixed and the model updated, the test
-# fails: move the configuration into the real model then.
+# Step 26.46 before its owner check (BugStaleLink): a killed daemon's link
+# leads the helper to a daemon of the same database at another mount point;
+# the review's candidate (a pidfd of the lock's holder) does not close it.
 tlc_test(
-    name = "finding_instance_stale_link_test",
+    name = "known_bug_instance_stale_link_test",
     size = "small",
     timeout = "short",
-    config = "findings/instance_stale_link.cfg",
+    config = "known_bugs/instance_stale_link.cfg",
     expect_violation = "Invariant WaitsOnlyOnOwn is violated",
-    spec = "findings/instance_stale_link.tla",
+    spec = "known_bugs/instance_stale_link.tla",
     srcs = ["instance.tla"],
 )
 
 tlc_test(
-    name = "finding_instance_stale_link_holder_pid_test",
+    name = "known_bug_instance_stale_link_holder_pid_test",
     size = "small",
     timeout = "short",
-    config = "findings/instance_stale_link_holder_pid.cfg",
+    config = "known_bugs/instance_stale_link_holder_pid.cfg",
     expect_violation = "Invariant WaitsOnlyOnOwn is violated",
-    spec = "findings/instance_stale_link_holder_pid.tla",
+    spec = "known_bugs/instance_stale_link_holder_pid.tla",
     srcs = ["instance.tla"],
 )
 
 # Step 26.46's design: every property, with a daemon of a second database
-# (3,194 distinct states); with a daemon of the same database started by
-# hand too, the properties such a daemon does not break by design (43,804).
+# (5,228 distinct states); with a daemon of the same database started by
+# hand too, the properties such a daemon does not break by design (72,544).
 tlc_test(
     name = "instance_test",
     size = "small",

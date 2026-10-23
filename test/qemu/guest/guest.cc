@@ -300,11 +300,21 @@ absl::Status DcfsMount::Unmount() {
   return absl::OkStatus();
 }
 
-absl::Status DcfsMount::Crash() {
+absl::Status DcfsMount::Kill() const {
   ASSIGN_OR_RETURN(pid_t pid, Running());
-  RETURN_IF_ERROR(syscalls::kill(pid, SIGKILL));
-  RETURN_IF_ERROR(Wait(pid).status());
+  return syscalls::kill(pid, SIGKILL);
+}
+
+absl::StatusOr<int> DcfsMount::Reap() {
+  ASSIGN_OR_RETURN(pid_t pid, Running());
+  ASSIGN_OR_RETURN(int wait_status, Wait(pid));
   pid_.reset();
+  return wait_status;
+}
+
+absl::Status DcfsMount::Crash() {
+  RETURN_IF_ERROR(Kill());
+  RETURN_IF_ERROR(Reap().status());
   return testonly::RunCommand({"/bin/umount", "-l", spec_.mountpoint});
 }
 

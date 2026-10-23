@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 
@@ -51,6 +50,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_ops.h"
+#include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -378,32 +378,23 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     }
   }
 
-  // One daemon per cache database (audit-crash F7): every write-through
-  // mutation's three phases, and the in-memory state that goes with them
-  // (writable opens, fill guards), assume this process is the only writer;
-  // SQLite would serialize two daemons' transactions but not their
-  // protocols. An exclusive flock(2) on the database file itself, held for
-  // the life of the process (the kernel drops it when the process dies,
-  // however it dies), makes a second daemon refuse to start. It does not
-  // interfere with SQLite's own locking, which uses fcntl(2) locks.
+  // One daemon per cache database: the instance lock (dcfs/instance_lock.h),
+  // which the umount helper waits for.
   //
   // OpenHardenedCacheFile (see its own comment) both creates it 0600 (not
   // 0644: see the directory comment above) and refuses a hostile existing
   // one (a symlink, or a file some other user owns).
-  FileDescriptor db_lock;
-  {
-    ASSIGN_OR_RETURN(db_lock, OpenHardenedCacheFile(cache_db, /*create=*/true,
-                                                    backing_root));
-    if (absl::Status locked = syscalls::flock(*db_lock, LOCK_EX | LOCK_NB);
-        !locked.ok()) {
-      if (StatusToErrno(locked) == EWOULDBLOCK) {
-        return FailedPreconditionErrorBuilder()
-               << "Cache database " << cache_db
-               << " is in use by another dcfs process; two daemons cannot "
-                  "share one cache database";
-      }
-      return absl::StatusBuilder(locked) << "dcfs.cache_db=" << cache_db;
-    }
+  ASSIGN_OR_RETURN(
+      FileDescriptor cache_file,
+      OpenHardenedCacheFile(cache_db, /*create=*/true, backing_root));
+  ASSIGN_OR_RETURN(std::optional<InstanceLock> instance_lock,
+                   InstanceLock::TryAcquire(std::move(cache_file)),
+                   _ << "dcfs.cache_db=" << cache_db);
+  if (!instance_lock.has_value()) {
+    return FailedPreconditionErrorBuilder()
+           << "Cache database " << cache_db
+           << " is in use by another dcfs process; two daemons cannot "
+              "share one cache database";
   }
 
   // SQLite gives a -wal/-shm file it creates itself the main database
@@ -557,11 +548,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     return InternalErrorBuilder()
            << "fuse_session_mount(" << mountpoint << ") failed";
   }
-  // The lock the umount helper waits on, held until this process exits
+  // The link through which the umount helper finds the cache database whose
+  // lock it waits on, and the lock file it is made under
   // (dcfs/umount_helper.h).
   absl::StatusOr<DaemonLock> daemon_lock = [&]() -> absl::StatusOr<DaemonLock> {
     ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
-    return HoldDaemonLock(mountinfo, *canonical);
+    return HoldDaemonLock(mountinfo, *canonical, cache_db);
   }();
   if (!daemon_lock.ok()) {
     fuse_session_unmount(session);
@@ -602,14 +594,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   if (!close_status.ok()) {
     LOG(ERROR) << "closing cache database: " << close_status;
   }
-  // The cache database's own lock first, then the helper's lock file: a daemon
-  // that starts on a fresh file the moment this one is gone must not find the
-  // database still locked. The helper's lock stays held until the process
-  // exits.
-  if (absl::Status unlocked = db_lock.Close(); !unlocked.ok()) {
-    LOG(ERROR) << "closing the cache database's lock: " << unlocked;
+  // The files in /run/dcfs first, then the instance lock: the umount helper
+  // returns, and the next daemon can start, once that lock is gone. The lock
+  // file's lock stays held until the process exits.
+  RemoveDaemonFiles(*daemon_lock);
+  if (absl::Status unlocked = std::move(*instance_lock).Release();
+      !unlocked.ok()) {
+    LOG(ERROR) << "letting go of the instance lock: " << unlocked;
   }
-  RemoveDaemonLockFile(*daemon_lock);
 
   return DaemonOutcome(served, last_error.has_value() ? last_error->text : "");
 }
@@ -755,9 +747,16 @@ int UmountHelperMain(int argc, char *argv[]) {
   absl::StatusOr<UmountArgs> args = ParseUmountArgs(words);
   if (!args.ok()) {
     LOG(ERROR) << args.status()
-               << "; usage: umount.fuse.dcfs MOUNTPOINT [OPTIONS]";
+               << "; usage: umount.fuse.dcfs MOUNTPOINT [-v] [OPTIONS] (-v: "
+                  "say what it unmounts and waits for)";
     return 1;
   }
+  // Silent on success, as umount(8) is: WARNING and above, as the daemon's
+  // default. -v shows its INFO lines too, which start with the program's name
+  // as umount(8)'s do, so without Abseil's prefix.
+  absl::SetStderrThreshold(args->verbose ? absl::LogSeverityAtLeast::kInfo
+                                         : absl::LogSeverityAtLeast::kWarning);
+  if (args->verbose) absl::EnableLogPrefix(false);
   if (args->version) {
     std::cout << "umount.fuse.dcfs (dcfs " << kVersion << ")" << '\n';
     return 0;

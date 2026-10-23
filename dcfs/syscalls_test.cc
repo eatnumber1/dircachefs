@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
+#include <linux/limits.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <sched.h>
@@ -42,6 +43,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls_backing.h"
+#include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
@@ -759,6 +761,23 @@ TEST(SyscallsWrapperTest, PidfdOfAChildPollsReadableWhenItExits) {
   EXPECT_EQ(StatusToErrno(syscalls::pidfd_open(-1).status()), EINVAL);
 }
 
+// The copy is of the same open file: a byte written through the original is
+// read through the copy. A descriptor the process does not have is EBADF.
+TEST(SyscallsWrapperTest, PidfdGetfdCopiesADescriptorOfThisProcess) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[mine, other] = pair;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor self,
+                       syscalls::pidfd_open(syscalls::getpid()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
+                       syscalls::pidfd_getfd(*self, *other));
+  ASSERT_THAT(syscalls::send(*mine, "x", 1, MSG_NOSIGNAL), IsOk());
+  char byte = 0;
+  EXPECT_THAT(syscalls::read_own(*copy, &byte, 1), IsOkAndHolds(1u));
+  EXPECT_EQ(byte, 'x');
+  EXPECT_EQ(StatusToErrno(syscalls::pidfd_getfd(*self, -1).status()), EBADF);
+}
+
 // In a child: the ids stay changed for the rest of the process's life.
 TEST(SyscallsCredentialsTest, SetresidsDropRootForGoodAndFailWithEperm) {
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
@@ -814,6 +833,24 @@ TEST_F(SyscallsTest, OwnFilesByPath) {
   ASSERT_THAT(syscalls::open(file, O_RDWR | O_CREAT, 0600), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(file));
   EXPECT_TRUE(S_ISREG(st.st_mode));
+  std::string link = dir + "/l";
+  ASSERT_THAT(syscalls::symlink(file, link), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat through_link, syscalls::stat(link));
+  EXPECT_EQ(through_link.st_ino, st.st_ino);
+  EXPECT_EQ(StatusToErrno(syscalls::symlink(file, link)), EEXIST);
+  EXPECT_THAT(syscalls::readlink(link), IsOkAndHolds(file));
+  // A target with a space, and of the longest length a link holds.
+  std::string text_link = dir + "/t";
+  std::string text = "1234 5678";
+  ASSERT_THAT(syscalls::symlink(text, text_link), IsOk());
+  EXPECT_THAT(syscalls::readlink(text_link), IsOkAndHolds(text));
+  EXPECT_THAT(syscalls::unlink(text_link), IsOk());
+  std::string longest(PATH_MAX - 1, 'x');
+  ASSERT_THAT(syscalls::symlink(longest, text_link), IsOk());
+  EXPECT_THAT(syscalls::readlink(text_link), IsOkAndHolds(longest));
+  EXPECT_THAT(syscalls::unlink(text_link), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::readlink(file).status()), EINVAL);
+  EXPECT_THAT(syscalls::unlink(link), IsOk());
   EXPECT_THAT(syscalls::unlink(file), IsOk());
   EXPECT_EQ(StatusToErrno(syscalls::unlink(file)), ENOENT);
   EXPECT_EQ(StatusToErrno(syscalls::stat(file).status()), ENOENT);

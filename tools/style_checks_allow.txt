@@ -266,7 +266,7 @@ dcfs/syscalls_backing.h|ioctl|google-runtime-int|1
 dcfs/syscalls_backing.h|<file scope>|readability-identifier-naming|1
 dcfs/syscalls_process.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process_test.cc|<file scope>|modernize-deprecated-headers|1
-dcfs/syscalls_process_test.cc|TEST|misc-include-cleaner|5
+dcfs/syscalls_process_test.cc|TEST|misc-include-cleaner|1
 dcfs/syscalls_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
@@ -332,9 +332,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::WriteLine|readability-make-member
 dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration-parameter-name|1
 dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
-dcfs/umount_helper.cc|HoldDaemonLock|readability-function-cognitive-complexity|1
-dcfs/umount_helper.cc|UmountAndWait|misc-include-cleaner|2
-dcfs/umount_helper.cc|UmountAndWait|readability-function-cognitive-complexity|1
 dcfs/umount_helper_test.cc|ExpectWaitsForTheHolder|misc-include-cleaner|2
 dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
 tools/banned_symbols_fixture.cc|main|concurrency-mt-unsafe|1

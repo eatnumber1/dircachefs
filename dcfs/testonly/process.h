@@ -2,10 +2,14 @@
 #ifndef DCFS_TESTONLY_PROCESS_H_
 #define DCFS_TESTONLY_PROCESS_H_
 
+#include <sys/types.h>
+
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 
 namespace dcfs::testonly {
 
@@ -19,6 +23,11 @@ std::string DescribeWaitStatus(int wait_status);
 // command and how it ended (DescribeWaitStatus; "exited with status 127" if
 // the program could not be executed). Its output goes to this process's.
 absl::Status RunCommand(const std::vector<std::string> &argv);
+
+// The descriptors process `pid` has open on the file at `path`, lowest first:
+// the entries of /proc/<pid>/fd that stat(2) follows to the same inode.
+absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,
+                                               std::string_view path);
 
 }  // namespace dcfs::testonly
 

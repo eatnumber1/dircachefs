@@ -168,3 +168,6 @@ getgid
 getegid
 getcwd
 close_range
+pidfd_open
+pidfd_getfd
+waitid

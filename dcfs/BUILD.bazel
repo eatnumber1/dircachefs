@@ -37,6 +37,7 @@ MAIN_DEPS = [
     ":startup_channel",
     ":umount_helper",
     ":fsck",
+    ":instance_lock",
     ":status",
     ":syscalls",
     ":syscalls_backing",
@@ -286,12 +287,30 @@ cc_library(
       ":escape",
       ":ret_check",
       ":status",
+      "@absl//absl/container:fixed_array",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
         "@absl//absl/time",
+    ],
+)
+
+# flock(2) (syscalls_flock.h), apart from syscalls.h so that who takes a flock
+# is a golden of the build graph: dcfs/flock_users.txt, checked by
+# //tools:flock_users_test (step 26.46).
+cc_library(
+    name = "syscalls_flock",
+    # //test/qemu: kernel_facts_lib takes a flock to pin what the helper
+    # relies on.
+    visibility = ["//test/qemu:__pkg__"],
+    hdrs = ["syscalls_flock.h"],
+    srcs = ["syscalls_flock.cc"],
+    deps = [
+        ":status",
+        "@absl//absl/status",
+        "@absl//absl/strings",
     ],
 )
 
@@ -437,6 +456,7 @@ SYSCALLS_TEST_DEPS = [
       ":status",
       ":syscalls",
       ":syscalls_backing",
+      ":syscalls_flock",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:capabilities",
@@ -530,13 +550,16 @@ cc_library(
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
+    # //test/qemu: kernel_facts_test pins the start time a zombie keeps.
+    visibility = ["//test/qemu:__pkg__"],
     hdrs = ["proc_file.h"],
     srcs = ["proc_file.cc"],
     deps = [
+      ":status",
       ":syscalls",
-      ":syscalls_backing",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
     ],
 )
 
@@ -546,10 +569,12 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["proc_file_test.cc"],
     deps = [
+      ":backing_door",
       ":proc_file",
       ":status",
       ":syscalls",
       ":syscalls_backing",
+      ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status:status_matchers",
       "@absl//absl/strings",
@@ -802,6 +827,8 @@ cc_library(
 # the option split, exit statuses, the startup report, mountinfo questions.
 cc_library(
     name = "mount_dcfs",
+    # //test/qemu: crashed_daemon_test names the daemon's files in /run/dcfs.
+    visibility = ["//test/qemu:__pkg__"],
     srcs = ["mount_dcfs.cc"],
     hdrs = ["mount_dcfs.h"],
     deps = [
@@ -869,18 +896,62 @@ cc_library(
     ],
 )
 
-# Step 15.6b: umount.fuse.dcfs, and the lock the daemon holds for it to wait on.
+# Step 26.46: the instance lock of a cache database, the one definition of what
+# a new instance needs from the one before it (the daemon and fsck.dcfs take
+# it, the umount helper waits for it).
+cc_library(
+    name = "instance_lock",
+    # //test/qemu: crashed_daemon_test asks whether a new instance could start,
+    # and kernel_facts_lib holds the lock as an instance does.
+    visibility = ["//test/qemu:__pkg__"],
+    srcs = ["instance_lock.cc"],
+    hdrs = ["instance_lock.h"],
+    deps = [
+        ":proc_file",
+        ":status",
+        ":syscalls",
+        ":syscalls_flock",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "instance_lock_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["instance_lock_test.cc"],
+    deps = [
+        ":instance_lock",
+        ":status",
+        ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Step 15.6b: umount.fuse.dcfs, and the lock file and links the daemon makes for
+# it to find what to wait on.
 cc_library(
     name = "umount_helper",
     srcs = ["umount_helper.cc"],
     hdrs = ["umount_helper.h"],
     deps = [
       ":escape",
+      ":instance_lock",
       ":mount_dcfs",
       ":proc_file",
       ":status",
       ":syscalls",
+      ":syscalls_flock",
       ":syscalls_process",
+      "@absl//absl/cleanup",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -896,6 +967,7 @@ cc_library(
     hdrs = ["fsck.h"],
     deps = [
       ":escape",
+      ":instance_lock",
       ":migrate",
       ":mount_dcfs",
       ":sql_statements",
@@ -972,6 +1044,7 @@ qemu_cc_test(
     ],
     deps = [
       ":fsck",
+      ":instance_lock",
       ":migrate",
       ":sqlite",
       ":status",
@@ -998,20 +1071,32 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["umount_helper_test.cc"],
+    linkopts = [
+      # Closes the instance lock's descriptor and fails procfs's stat at will.
+      "-Wl,--wrap=stat64",
+      # Records whether a cache link is in place when an owner link is made.
+      "-Wl,--wrap=symlink",
+    ],
     deps = [
       ":backing_door",
+      ":proc_file",
       ":status",
       ":syscalls",
       ":syscalls_backing",
+      ":syscalls_flock",
       ":syscalls_process",
       ":umount_helper",
+      "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/base:log_severity",
+      "@absl//absl/base:nullability",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
       "@absl//absl/log:log_sink_registry",
       "@absl//absl/status",
+      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
 )
@@ -2238,35 +2323,58 @@ qemu_cc_test(
 # //tools:syscalls_backing_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list
 # (syscalls_backing_users.txt), so the layering rule of docs/style.md 1.8 is
-# enforced by the build graph. (A genquery's scope takes labels only, so the
-# universe is every test of the packages, the daemon variants and the
-# benchmark library (not its binary: google_benchmark pulls a download):
-# anything that links the wrappers is under one of them.)
+# enforced by the build graph. A genquery's scope takes labels only, so the
+# universe is suites and targets (USERS_UNIVERSE).
 test_suite(name = "every_test")
+
+# Who links a library, for the goldens below: its direct dependents in the
+# transitive closure of every test of dcfs's packages and of the guest tests
+# (//test/qemu:every_test; the manual kernel_facts tests through their
+# library), the daemon variants and the benchmark library.
+USERS_UNIVERSE = [
+    "//dcfs:every_test",
+    "//dcfs:main",
+    "//dcfs:main_static",
+    "//dcfs:main_static_traced",
+    "//bench:bench_lib",
+    "//dcfs/testonly:every_test",
+    "//test/qemu:every_test",
+    "//test/qemu:kernel_facts_lib",
+]
+
+USERS_QUERY = (
+    "rdeps(set(" + " ".join(USERS_UNIVERSE) + "), {target}, 1) - {target}"
+)
 
 genquery(
     name = "syscalls_backing_users",
-    expression = "rdeps(set(//dcfs:every_test //dcfs/testonly:every_test //dcfs:main //dcfs:main_static //dcfs:main_static_traced //bench:bench_lib //test/qemu:guest //test/qemu:guest_test_bin //test/qemu:kernel_facts_lib //test/qemu:removed_test_lib), //dcfs:syscalls_backing, 1) - //dcfs:syscalls_backing",
+    expression = USERS_QUERY.format(target = "//dcfs:syscalls_backing"),
     opts = [
         "--output=label",
         "--noimplicit_deps",
     ],
-    scope = [
-        ":every_test",
-        ":main",
-        ":main_static",
-        ":main_static_traced",
-        "//bench:bench_lib",
-        "//dcfs/testonly:every_test",
-        "//test/qemu:guest",
-        "//test/qemu:guest_test_bin",
-        "//test/qemu:kernel_facts_lib",
-        "//test/qemu:removed_test_lib",
-    ],
+    scope = USERS_UNIVERSE,
     visibility = ["//tools:__pkg__"],
 )
 
 exports_files(["syscalls_backing_users.txt"])
+
+# The direct dependents of //dcfs:syscalls_flock, for //tools:flock_users_test
+# (step 26.46): who takes a flock is a golden list (flock_users.txt), so a cache
+# database is locked only through //dcfs:instance_lock. The same universe as
+# :syscalls_backing_users.
+genquery(
+    name = "flock_users",
+    expression = USERS_QUERY.format(target = "//dcfs:syscalls_flock"),
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = USERS_UNIVERSE,
+    visibility = ["//tools:__pkg__"],
+)
+
+exports_files(["flock_users.txt"])
 
 # Our code builds with every warning an error (.bazelrc): a compile of one of
 # our libraries, a link of the production binary and a link of a QEMU test

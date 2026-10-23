@@ -112,10 +112,9 @@ absl::StatusOr<std::string> realpath(std::string_view path);
 // clock_gettime(2).
 absl::StatusOr<struct timespec> clock_gettime(clockid_t clock);
 
-// getrlimit(2), setrlimit(2), flock(2).
+// getrlimit(2), setrlimit(2). flock(2) is syscalls_flock.h's.
 absl::StatusOr<struct rlimit> getrlimit(int resource);
 absl::Status setrlimit(int resource, const struct rlimit &limit);
-absl::Status flock(int fd, int operation);
 // poll(2) of one descriptor: its revents (0 if `timeout_ms` passed).
 absl::StatusOr<short> poll(int fd, short events, int timeout_ms);
 
@@ -128,6 +127,12 @@ absl::StatusOr<int> poll(std::span<struct pollfd> fds, absl::Duration timeout);
 // pidfd_open(2) of `pid` (no flags): a descriptor that polls readable once the
 // process has exited.
 absl::StatusOr<FileDescriptor> pidfd_open(pid_t pid);
+
+// pidfd_getfd(2) (no flags): a copy, in this process, of descriptor
+// `targetfd` of the process `pidfd` refers to. The copy shares the open file
+// description, so a flock(2) taken through the original is held as long as
+// the copy is open.
+absl::StatusOr<FileDescriptor> pidfd_getfd(int pidfd, int targetfd);
 
 // setresuid(2)/setresgid(2) for the whole process, as glibc does. A process
 // that has given up root cannot take it back (EPERM).
@@ -153,9 +158,10 @@ absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> socketpair(
 // never SIGPIPE, if `flags` has MSG_NOSIGNAL.
 absl::StatusOr<size_t> send(int fd, const void *buf, size_t count, int flags);
 
-// read(2) of a descriptor that is dcfs's own (a child's pipe, a socket), not a
-// file of the backing filesystem: it passes no backing door
-// (backing_door.h), so it differs from syscalls_backing.h's read in name only.
+// read(2) of a descriptor that is dcfs's own (a child's pipe, a socket, a
+// procfs file), not a file of the backing filesystem: it passes no backing
+// door (backing_door.h), so it differs from syscalls_backing.h's read in name
+// only.
 // The bytes read; 0 at the end.
 absl::StatusOr<size_t> read_own(int fd, void *buf, size_t count);
 
@@ -166,17 +172,24 @@ void syslog(int priority, std::string_view message);
 
 // --- dcfs's own files off the backing filesystem ----------------------------
 //
-// The daemon's lock file in /run/dcfs (umount_helper.h), by path. They do not
-// pass the backing door (backing_door.h), so a daemon whose door is poisoned
-// still releases its lock. Never for a name on the backing filesystem: those
-// are syscalls_backing.h's *at calls, at the door.
+// The daemon's lock file and cache link in /run/dcfs (umount_helper.h), by
+// path. They do not pass the backing door (backing_door.h), so a daemon whose
+// door is poisoned still releases its lock. Never for a name on the backing
+// filesystem: those are syscalls_backing.h's *at calls, at the door.
 
-// open(2), O_CLOEXEC added; mkdir(2); unlink(2); stat(2).
+// open(2), O_CLOEXEC added; mkdir(2); unlink(2); stat(2); symlink(2), which
+// makes `linkpath` a symbolic link whose target is `target`; readlink(2),
+// which returns the whole target of a link made by symlink(2), as dcfs's are
+// (such a target is less than PATH_MAX bytes: the kernel copies it with
+// getname, which fails with ENAMETOOLONG at PATH_MAX, Linux v7.3-rc7,
+// fs/namei.c:172-173 and the symlink syscall at fs/namei.c:5871-5875).
 absl::StatusOr<FileDescriptor> open(std::string_view path, int flags,
                                     mode_t mode = 0);
 absl::Status mkdir(std::string_view path, mode_t mode);
 absl::Status unlink(std::string_view path);
 absl::StatusOr<struct stat> stat(std::string_view path);
+absl::Status symlink(std::string_view target, std::string_view linkpath);
+absl::StatusOr<std::string> readlink(std::string_view path);
 
 // chmod(2), rename(2), rmdir(2) and statfs(2), by path.
 absl::Status chmod(std::string_view path, mode_t mode);

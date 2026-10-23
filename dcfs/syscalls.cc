@@ -3,10 +3,10 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/limits.h>
 #include <linux/prctl.h>
 #include <poll.h>
 #include <sched.h>
-#include <sys/file.h>
 #include <sys/fsuid.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
@@ -35,6 +35,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -247,13 +248,6 @@ absl::Status setrlimit(int resource, const struct rlimit &limit) {
   return absl::OkStatus();
 }
 
-absl::Status flock(int fd, int operation) {
-  if (::flock(fd, operation) == -1) {
-    return ErrnoToStatus(errno, absl::StrCat("flock(", fd, ")"));
-  }
-  return absl::OkStatus();
-}
-
 absl::StatusOr<short> poll(int fd, short events, int timeout_ms) {
   struct pollfd pfd = {.fd = fd, .events = events, .revents = 0};
   const int n = ::poll(&pfd, 1, timeout_ms);
@@ -282,6 +276,15 @@ absl::StatusOr<FileDescriptor> pidfd_open(pid_t pid) {
   int fd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
   if (fd == -1) {
     return ErrnoToStatus(errno, absl::StrCat("pidfd_open(", pid, ")"));
+  }
+  return FileDescriptor(fd);
+}
+
+absl::StatusOr<FileDescriptor> pidfd_getfd(int pidfd, int targetfd) {
+  int fd = static_cast<int>(::syscall(SYS_pidfd_getfd, pidfd, targetfd, 0));
+  if (fd == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("pidfd_getfd(", pidfd, ", ", targetfd, ")"));
   }
   return FileDescriptor(fd);
 }
@@ -393,6 +396,28 @@ absl::StatusOr<struct stat> stat(std::string_view path) {
     return ErrnoToStatus(errno, absl::StrCat("stat(", EscapeBytes(path), ")"));
   }
   return buf;
+}
+
+absl::Status symlink(std::string_view target, std::string_view linkpath) {
+  std::string target_str(target);
+  std::string linkpath_str(linkpath);
+  if (::symlink(target_str.c_str(), linkpath_str.c_str()) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("symlink(", EscapeBytes(target),
+                                             ", ", EscapeBytes(linkpath), ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::string> readlink(std::string_view path) {
+  std::string path_str(path);
+  // The size of a target symlink(2) can make (syscalls.h).
+  absl::FixedArray<char> target(PATH_MAX);
+  ssize_t n = ::readlink(path_str.c_str(), target.data(), target.size());
+  if (n == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("readlink(", EscapeBytes(path), ")"));
+  }
+  return std::string(target.data(), static_cast<size_t>(n));
 }
 
 absl::Status chmod(std::string_view path, mode_t mode) {

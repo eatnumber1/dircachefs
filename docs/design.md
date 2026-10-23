@@ -2991,22 +2991,141 @@ target, more than one, or an option missing its argument), as a child, so the
 unmount, its messages and its exit status are umount(8)'s; then, for a dcfs
 mount whose superblock that unmount ended, it waits for the daemon.
 
-How it finds the daemon: **a lock, not a pid.** After `fuse_session_mount` the
-daemon takes an exclusive `flock` on `/run/dcfs/<major>_<minor>.lock`, named by
-the device number of its FUSE mount (it finds its own line in
-`/proc/self/mountinfo` by the canonical mount point, resolved before the mount
-exists: afterwards a path lookup would ask the daemon, which is not serving
-yet), never closes the descriptor, and removes the file as the last thing it
-does, after closing the cache database and its lock. The helper opens the file
-before the unmount (so it waits for this daemon, never for a later one that gets
-the same device number: the file it holds is gone from the directory) and,
-after `umount` succeeded, takes a shared lock: a blocking `flock`, granted when
-the daemon exits. The kernel drops the lock however the process dies, so a
-daemon that crashed (or was killed) leaves nothing to wait for and the helper
-returns at once; there is no pid that could be reused; the wait is one system
-call that a signal ends (Ctrl-C, or systemd killing the helper). No timer, no
-poll (docs/style.md, "No timers"). A pidfd would need a pid, and a pid file is
-stale after a crash.
+What it waits for: **the cache database's instance lock** (orchestrator,
+2026-10-21, under russ's ruling that CI must catch the old race without timers
+or load; step 26.46). The daemon holds an exclusive `flock` on its cache
+database file from startup until it has shut down, and the next daemon's start
+tries the same lock and refuses if it is held (fsck.dcfs takes it too). One
+type, `InstanceLock` (`dcfs/instance_lock.h`), is that lock for every side:
+the daemon and fsck take it through `TryAcquire`, the helper waits for it
+through `Probe` and `Await`. So "the helper returned" and "the next start finds
+the cache free" are one event, by construction. The flock wrapper is a target
+of its own, `//dcfs:syscalls_flock`, whose direct dependents are a golden list
+(`dcfs/flock_users.txt`, `//tools:flock_users_test`): in production code only
+`instance_lock` and the helper's lock files in `/run/dcfs` take a flock. The
+kernel drops the lock however the process dies; the wait is one system call
+that only a fatal signal ends (Ctrl-C, or systemd killing the helper: it
+installs no handler, and the kernel restarts the call after a signal that has
+none). No timer, no poll (docs/style.md, "No timers").
+
+Why not another lock of the daemon's: a killed process's files are released
+one at a time (Linux v7.3-rc7: `close_files`, `fs/file.c:474-500`, queues each
+last `fput` as task work, `__fput_deferred`, `fs/file_table.c:563-574`, and
+`task_work_run`, `kernel/task_work.c:231-236`, runs them newest first with a
+`cond_resched()` after each), so a lock on another file can be free while the
+database is still locked, for as long as the host does not schedule the dying
+daemon (measured 2026-10-21 with the helper's own lock file: 1 cycle in 20 at
+77% host CPU pressure, none in 1400 idle). `crashed_daemon_test` makes that
+moment last instead of waiting for a loaded host: before the kill it copies the
+daemon's descriptors of its database with `pidfd_getfd(2)`, which keep the
+flock after the daemon has exited (`kernel_facts_test`, `FlockFactsTest`); the
+helper, run with `-v`, must say it is waiting, and only then are the copies
+closed. The choice, after surveying how the problem is solved elsewhere:
+
+- **One lock: wait on what the next start checks** (chosen). A waiter that waits
+  on the lock the next user takes needs no knowledge of the kernel's order of
+  release. The owner check below narrows the wait to the daemon, with one
+  margin: `/proc/locks` names the lock's taker, so a forked child that inherited
+  the descriptor is waited for if the helper checks before the daemon is reaped
+  (a zombie keeps its start time), and not after, when the next start refuses
+  the database as in use. SQLite locks the database file itself
+  (https://www.sqlite.org/lockingv3.html); LMDB keeps a lock file beside the
+  database that every user opens (`lmdb.h`, `MDB_NOSUBDIR`: "the database lock
+  file is the path with '-lock' appended"). Either way the next user checks the
+  lock a waiter would wait on.
+- **Only a pidfd of the daemon**, readable once the process has exited, which
+  is after all its files are released (`kernel_facts_test`, `PidfdFactsTest`).
+  Not alone: the pid would come from a file the daemon writes, and a killed
+  daemon may have been reaped and its pid reused before the helper looks; a
+  start time compared after the pid is read removes that, which is how the
+  owner check below names the daemon. Waiting on the pidfd after that check
+  would be as sound as waiting on the lock; the lock is what the next start
+  checks.
+- **Order the descriptors** (the database's lock on the highest one).
+  Rejected: it relies on the kernel's order of release, which nothing promises.
+
+How the helper finds the database and the daemon: **two links named by the
+device.** After `fuse_session_mount` the daemon takes an exclusive `flock` on
+`/run/dcfs/<major>_<minor>.lock`, named by the device number of its FUSE mount
+(it finds its own line in `/proc/self/mountinfo` by the canonical mount point,
+resolved before the mount exists: afterwards a path lookup would ask the
+daemon, which is not serving yet), never closes the descriptor, and under that
+lock makes two symbolic links: `<major>_<minor>.owner`, to "PID START" (its pid
+and its start time in clock ticks after boot, proc(5) `/proc/<pid>/stat` field
+22), and `<major>_<minor>.cache`, to its cache database (one `symlink(2)` each,
+so a link is whole or absent; ones a killed daemon of the device number left
+are replaced, its cache link removed before the owner link is made, so that a
+helper that reads the new owner never finds the old database beside it). As it
+shuts down it removes the cache link, the owner link and
+the lock file, and then lets go of the instance lock. Before the unmount, while
+the mount, and so the device number, is this daemon's, the helper reads the
+owner link and opens the database through the cache link. An unmount while the
+daemon is still starting, before it has made the links, does not wait, as an
+unmount before it took the lock file did not.
+
+**Only on its own mount's daemon** (the owner check; 12.30's model and the
+review of 26.46 found the gap it closes). A killed daemon's links outlive it.
+If another daemon of the same database, started by hand at another mount point,
+takes the instance lock before the dead mount is unmounted, the helper of that
+unmount opens the database through the stale link and would wait for that
+daemon, which the unmount did not stop. So after the unmount the helper takes
+`Probe`'s shared lock; if the lock is held, it reads the holder's pid from
+`/proc/locks` (flock locks are not visible to `F_GETLK`, which reports POSIX
+locks only: `fcntl_getlk`, `fs/locks.c:2437`, through `posix_test_lock`,
+`fs/locks.c:1011-1027`) and waits only if that pid is the owner's and the
+process with it, read after, started when the owner did (`OwnerHolds`).
+`/proc/locks` names the taker in the pid namespace of the `/proc` mount read
+(`proc_pid_ns`, `fs/locks.c:2926`): in the initial pid namespace it goes on
+naming the taker's pid after the pid is freed (`locks_translate_pid`,
+`fs/locks.c:2391-2392`), hence the start time; in any other a freed pid shows
+as 0 (`fs/locks.c:2394-2397`). A zombie keeps its start time until it is
+reaped. `/proc/locks` names a
+file by its superblock's device, which is its mount's in `mountinfo`, not by
+`stat(2)`'s `st_dev`, which btrfs makes its subvolume's: the helper finds the
+device through the descriptor's `mnt_id` (`LockDevice`; `kernel_facts_test`
+runs on btrfs too). The argument: if the
+owner is seen holding the lock after the helper opened the link, the owner held
+it from before any other daemon could take it until then, so any later holder
+began its `TryAcquire` during the unmount, which the helper may wait for. If the
+holder is not the owner, the owner has let go and the helper returns, after one
+more `Probe`: the owner may have let go between the first and the read of
+`/proc/locks`, and the helper then says the lock is free, not another process's.
+A removal of stale links at startup was rejected: it is safe only if atomic with
+the start's `TryAcquire`, and `flock(2)` and `unlink(2)` are two calls, so a
+helper's open can land between them (`formal/instance.tla`, step 12.30).
+
+The price of waiting on the database rather than on the daemon's exit, and its
+limits:
+
+- A daemon of the same cache database started while the unmount is in progress
+  (not after it; systemd starts a mount only once its stop has finished) can
+  take the lock between the old daemon's release and the helper's turn, and the
+  helper then waits for that one too.
+- The helper's own shared lock (from `Probe` or `Await`) is held until it
+  exits: in that moment a start of a daemon or fsck.dcfs on the same database
+  is refused as "in use".
+- A cache database renamed or replaced while its daemon runs is unsupported:
+  the link names the path, and the helper waits on whatever file is there.
+- A daemon and a helper in different pid namespaces: `/proc/locks` translates
+  pids into the pid namespace of the `/proc` mount the helper reads, the owner
+  link holds the daemon's own, so they do not match and the helper does not
+  wait.
+
+**`-v`.** umount(8) passes `-v` to a `umount.<type>` helper under `umount -v`
+(util-linux v2.41, `libmount/src/context_umount.c`, `exec_helper`). With it the
+helper's log threshold is INFO and Abseil's prefix is off, so it says, in lines
+that start with `umount.fuse.dcfs:` beside umount(8)'s own, which mount it
+unmounts and on which device, where its FUSE connection is, which cache
+database it waits on and which pid holds it, and that the database is free.
+Without `-v` the threshold is WARNING, as the daemon's: a healthy unmount writes
+nothing, as umount(8) does (`crashed_daemon_test`), which xfstests' golden
+output needs too. `-v` also goes on to the inner `umount -i`.
+
+**A cache database under the mount being unmounted** (README advises against
+it, but nothing refuses it): held open across the unmount it would keep the
+mount busy, so if the database the link leads to is on the mount's own device,
+the helper closes it, does not wait, and logs a WARNING. A link that cannot be
+followed for another reason than its absence is a WARNING too, and no wait.
 
 **Which lock key** (decision for step 15.6b round 2). The device number can be
 reused: anonymous device numbers are freed during the unmount, so a mount made
@@ -3497,7 +3616,8 @@ database. "Zero sectors" below means the backing device's read counter in
 | Test | What it proves |
 |---|---|
 | `boot_test` | The guest environment works: dcfs and helpers are present, disks mount. |
-| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro` and `dcfs.ro`, unknown `dcfs.` options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `dcfs.foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE refused; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon returns at once, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
+| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro` and `dcfs.ro`, unknown `dcfs.` options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `dcfs.foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE refused; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon's mount unmounts and mounts again, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
+| `crashed_daemon_test` | The umount helper with real daemons (step 26.46): for a SIGKILLed daemon it returns only once the cache database is free (the moment of a dying daemon with one lock released and the database's still held, made to last with `pidfd_getfd(2)` copies of its descriptors: deterministic, idle or loaded); a healthy unmount writes nothing without `-v`; `-v` says what it does in lines with no log prefix; it does not wait for another daemon of the same database that took it after a kill; a cache database under the mount being unmounted does not keep the mount busy. |
 | `readonly_test` | Read-only operations are served from the cache with backing inode numbers; a warm metadata pass reads zero sectors, also after a restart; startup refuses a mount below `SOURCE`, and a boundary that appears at runtime is refused rather than cached (a stub). |
 | `boundary_test` | A mount (every filesystem) and a btrfs subvolume appearing below the source are stub directories: listed, a directory with the boundary root's mode and owner and an inode number at or above 2^63 (`d_ino` agrees), `ENOTSUP` for everything inside (logged once per stub), `EXDEV` for renaming the stub, nothing reaching either side; the same inode numbers after a restart. |
 | `passthrough_test` | File contents go through passthrough: reads match, move the backing read counter, and cost the daemon almost no CPU for 64 MiB; opens do not leak descriptors; all of it survives a restart. |

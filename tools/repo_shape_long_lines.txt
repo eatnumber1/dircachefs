@@ -10,7 +10,7 @@
 .claude/agents/dcfs-reviewer.md 1
 .claude/agents/dcfs-style-reviewer.md 1
 .claude/skills/dcfs-dashboard-upload/SKILL.md 3
-dcfs/BUILD.bazel 10
+dcfs/BUILD.bazel 9
 docs/design.md 18
 docs/licenses.md 2
 docs/maintainability.md 2

@@ -939,21 +939,22 @@ new finding goes the same way.
   `Rename` resolves again if one did (`R1` in the model). `MC_nolock.cfg`
   includes rename (the finding's configuration).
 
-Open, in `instance.tla` (step 12.30), against step 26.46's design (queued):
+In `instance.tla` (step 12.30), against step 26.46's design:
 
-- `instance_stale_link` (`finding_instance_stale_link_test`, found by the
-  26.46 Opus review and by the model): a killed daemon leaves its link
-  `/run/dcfs/<major>_<minor>.cache`. If a daemon of the same database
-  starts at another mount point before the dead mount is unmounted, the
-  helper opens the database through the stale link and waits on the new
-  daemon, which the unmount did not stop, so the unit's stop hangs until
-  that daemon exits (`WaitsOnlyOnOwn`). No removal of stale links at
-  startup closes it: the start's flock(2) and its unlink(2) are two system
-  calls, and a helper's open can always land between them. The helper must
-  wait on something only the daemon of its mount holds.
-  `instance_stale_link_holder_pid` (`finding_instance_stale_link_holder_pid_test`)
-  shows that the review's candidate, a pidfd of the lock's holder, does not
-  either: the holder is the new daemon.
+- `instance_stale_link` (found by the 26.46 Opus review and by the model):
+  a killed daemon leaves its link `/run/dcfs/<major>_<minor>.cache`. If a
+  daemon of the same database starts at another mount point before the
+  dead mount is unmounted, the helper opened the database through the
+  stale link and waited on the new daemon, which the unmount did not stop,
+  so the unit's stop hung until that daemon exited (`WaitsOnlyOnOwn`). No
+  removal of stale links at startup closes it: the start's flock(2) and
+  its unlink(2) are two system calls, and a helper's open can always land
+  between them. `instance_stale_link_holder_pid` showed that the review's
+  candidate, a pidfd of the lock's holder, did not either: the holder is
+  the new daemon. Fixed in step 26.46: the daemon names itself in an owner
+  link (its pid and start time), and the helper waits only while that
+  process holds the lock (`Probe`, then `Identify`). Both are now known
+  bugs (`BugStaleLink`).
 
 ## Trace validation
 
@@ -2952,37 +2953,38 @@ pressure the next start refused it as in use
 release is a step of its own, in any order, since nothing promises the
 kernel's.
 
-The model is of step 26.46's design (queued): names it gives that are not
-yet in the tree are marked "planned" at first use. It has two cache
-databases, two device numbers and four daemons: `A` (database a), serving at
-the start, whose mount the helper unmounts; `B` (a), started by hand at
-another mount point at any moment (`HandStart`; or fsck.dcfs, which takes
-the same lock); `R` (a), the start systemd makes once the helper has
-returned; and `C` (b), a daemon of the second database at any moment
-(`SecondDatabase`). A mount takes a device number no mounted mount has, so
-numbers are reused once their mount is unmounted.
+The model is of step 26.46's design. It has two cache databases, two device
+numbers and four daemons: `A` (database a), serving at the start, whose
+mount the helper unmounts; `B` (a), started by hand at another mount point
+at any moment (`HandStart`; or fsck.dcfs, which takes the same lock); `R`
+(a), the start systemd makes once the helper has returned; and `C` (b), a
+daemon of the second database at any moment (`SecondDatabase`). A mount
+takes a device number no mounted mount has, so numbers are reused once their
+mount is unmounted.
 
 | Variable | Meaning | In dcfs |
 |---|---|---|
 | `pc` | each daemon's step: `"none"`, `"refused"`, `"locked"`, `"mounted"`, `"serving"`, `"stop_lockfile"`, `"stop_release"` (a clean shutdown's later steps), `"exiting"` (killed, crashed or shut down) | `RunDaemon` |
-| `held` | which of `"cache"`, `"lockfile"`, `"fuse"` each daemon's process still holds | the instance lock (26.46's `InstanceLock`, planned; today the flock in `RunDaemon`), the flock on `/run/dcfs/<major>_<minor>.lock` (`HoldDaemonLock`), `/dev/fuse` |
+| `held` | which of `"cache"`, `"lockfile"`, `"fuse"` each daemon's process still holds | the instance lock (`InstanceLock`), the flock on `/run/dcfs/<major>_<minor>.lock` (`HoldDaemonLock`), `/dev/fuse` |
 | `lfLinked` | each daemon's lock file is still at its path | |
 | `dev`, `mounted` | each daemon's device number, and whether its mount is still mounted | |
-| `link` | the database each device number's `/run/dcfs/<major>_<minor>.cache` names | 26.46's link, planned |
-| `hpc` | the helper: `"idle"`, `"opened"`, `"unmounted"`, `"waiting"`, `"returned"` | `umount.fuse.dcfs` (`UmountAndWait`) |
-| `hdb`, `hHolder`, `hBefore` | the database it opened through the link; under `CandidateHolderPid` the process it waits on; the daemons that had begun starting when it opened (a ghost, for `WaitsOnlyOnOwn`) | 26.46's `OpenDaemonCache`, planned |
+| `link` | the database each device number's `/run/dcfs/<major>_<minor>.cache` names; the owner link beside it, which names the daemon that made it, is not a variable: `Identify` asks whether `A` holds the lock | `HoldDaemonLock` |
+| `hpc` | the helper: `"idle"`, `"opened"`, `"unmounted"`, `"probing"`, `"identifying"`, `"waiting"`, `"returned"` | `umount.fuse.dcfs` (`UmountAndWait`) |
+| `hdb`, `hHolder`, `hBefore` | the database it opened through the link; under `CandidateHolderPid` the process it waits on; the daemons that had begun starting when it opened (a ghost, for `WaitsOnlyOnOwn`) | `CacheToWaitFor` |
 
 | Action | What it does | dcfs |
 |---|---|---|
-| `Start(i)` | `B` and `C` at any moment, `R` once the helper has returned: takes its database's instance lock, or is refused if a process holds it | 26.46's `InstanceLock::TryAcquire`, planned ("Cache database ... is in use by another dcfs process"); `dcfs.tla`'s `Restart` when it succeeds |
+| `Start(i)` | `B` and `C` at any moment, `R` once the helper has returned: takes its database's instance lock, or is refused if a process holds it | `InstanceLock::TryAcquire` ("Cache database ... is in use by another dcfs process"); `dcfs.tla`'s `Restart` when it succeeds |
 | `Mount(i)` | mounts on a device number no mounted mount has | `fuse_session_mount` |
 | `MakeLink(i)` | takes its device's lock file once no daemon of the number holds the one at the path, and under it makes the link, replacing one a killed daemon left | `HoldDaemonLock` |
 | `Crash(i)` | a kill or a crash (not `R`), also during a clean shutdown: from here the kernel lets go of what is left | SIGKILL, or any fatal signal |
-| `StopUnlinkLink(i)`, `StopUnlinkLockFile(i)`, `StopRelease(i)` | once the unmount has ended the session, three system calls: the link's unlink, the lock file's, the instance lock's release. Before them `fuse_session_unmount` and `fuse_session_destroy` closed `/dev/fuse`, folded into the first step: `"fuse"` affects nothing here. The lock file's flock stays until the exit | 26.46's `RemoveDaemonFiles` and `InstanceLock::Release`, planned |
+| `StopUnlinkLink(i)`, `StopUnlinkLockFile(i)`, `StopRelease(i)` | once the unmount has ended the session, three system calls: the link's unlink, the lock file's, the instance lock's release. Before them `fuse_session_unmount` and `fuse_session_destroy` closed `/dev/fuse`, folded into the first step: `"fuse"` affects nothing here. The lock file's flock stays until the exit | `RemoveDaemonFiles` and `InstanceLock::Release` |
 | `Release(i, r)` | the exiting process's kernel lets go of one resource, in any order | the task work of its `fput` |
-| `HelperOpens` | the helper opens the database through the link of `A`'s device number | 26.46's `OpenDaemonCache`, planned |
-| `HelperUnmounts` | `umount -i`; then it waits unless it found no link | `UmountAndWait` |
-| `HelperReturns` | its flock is granted once no process holds what it waits on: the instance lock (`BugHelperWaitsOnLockFile`: `A`'s lock file; `CandidateHolderPid`: the holder's exit); it returns | 26.46's `InstanceLock::Await`, planned |
+| `HelperOpens` | the helper opens the database through the link of `A`'s device number | `CacheToWaitFor` |
+| `HelperUnmounts` | `umount -i`; then it probes the lock unless it found no link (`BugStaleLink`, `BugHelperWaitsOnLockFile`: it waits; `CandidateHolderPid`: it waits on a holder, if any) | `UmountAndWait` |
+| `Probe` | a shared flock that does not wait: free, it returns; held, it asks who holds it | `InstanceLock::Probe` |
+| `Identify` | waits if `A` holds the lock, returns if another process does or none: a later holder started after `A` was seen holding it, so after the link was opened | `OwnerHolds` |
+| `HelperReturns` | its flock is granted once no process holds what it waits on: the instance lock (`BugHelperWaitsOnLockFile`: `A`'s lock file; `CandidateHolderPid`: the holder's exit); it returns | `InstanceLock::Await` |
 
 The helper's own shared lock is gone before umount(8)'s parent sees it exit
 (`do_exit` in `kernel/exit.c` runs `exit_files` and its task work before
@@ -3009,16 +3011,17 @@ is for, that `A` has let go.
 
 | Configuration | Test (tier) | Bounds | States | Time |
 |---|---|---|---|---|
-| `MC_instance.cfg` | `instance_test` (small) | `C`, no `B`; every property | 3,194 | 2 s (2026-10-22) |
-| `MC_instance_hand.cfg` | `instance_hand_test` (small) | `B` and `C`; `OneHolder`, `OwnerReleased`, `LinkedToOwn` | 43,804 | 4 s |
+| `MC_instance.cfg` | `instance_test` (small) | `C`, no `B`; every property | 5,228 | 3 s (2026-10-23) |
+| `MC_instance_hand.cfg` | `instance_hand_test` (small) | `B` and `C`; `OneHolder`, `OwnerReleased`, `WaitsOnlyOnOwn`, `LinkedToOwn` | 72,544 | 3 s |
 
 What is left out, each outside the guarantee:
 
 - An unmount while the daemon is still starting, before it made its link,
   does not wait (`docs/design.md`, "The wrapper (`mount.dcfs`)"), unless a
   killed daemon of the same device number left its link: then the helper
-  waits on the database that link names, as in the
-  [finding](#findings) `instance_stale_link`.
+  opens the database that link names, and returns, since the process
+  holding it, if any, is not the owner the links name (the
+  [finding](#findings) `instance_stale_link`).
   `mount(8)` returns only once the daemon answered FUSE_INIT, after it made
   its link (`dcfs/startup_channel.h`), and systemd stops a unit only once its
   start has finished, so `A` starts out serving. No helper unmounts `B`'s,
@@ -3043,6 +3046,8 @@ tests):
 |---|---|---|---|
 | `instance_helper_waits_on_lock_file` | before step 26.46: the helper waited on the daemon's lock file; no `B` or `C`, so the kill is the only cause | `HelperReturnedMeansFree` | `A` is killed and the kernel lets go of its lock file first; the helper opens it, unmounts and returns while `A` still holds the instance lock |
 | `instance_helper_opens_after_unmount` | not the code: the helper opens the link after the unmount | `HelperReturnedMeansFree` | the helper unmounts; `A` removes its link as it shuts down; the helper finds none and returns while `A` still holds the instance lock |
+| `instance_stale_link` | step 26.46 before its owner check: the helper waits on the database the link names, whoever holds it | `WaitsOnlyOnOwn` | `A` is killed and the kernel lets go of its instance lock; `B` starts and takes it; the helper opens the database through the link `A` left, unmounts and waits on `B`, which began before the unmount |
+| `instance_stale_link_holder_pid` | the 26.46 review's candidate (`CandidateHolderPid`): the helper waits on a pidfd of the lock's holder | `WaitsOnlyOnOwn` | as `instance_stale_link`: the holder is `B` |
 | `instance_no_lock_file_guard` | not the code: a start makes its link without waiting for the lock file of an exiting daemon of its device number | `LinkedToOwn` | `C` takes its lock; the helper unmounts `A`, freeing d1; `C` mounts on d1 and makes its link before `A` has shut down; `A`'s shutdown removes d1's link, which is `C`'s |
 
 The premises, each a property alone on `instance_helper_waits_on_lock_file`
@@ -3054,12 +3059,11 @@ The premises, each a property alone on `instance_helper_waits_on_lock_file`
 | `premise_restart_succeeds_test` | `known_bugs/premise_restart_succeeds.cfg` | `RestartSucceeds` | one step further, `R` is refused |
 | `premise_restart_happens_test` | `known_bugs/premise_restart_happens.cfg` | `RestartHappens` (under `FairSpec`) | `R` is refused, so it never serves |
 
-`WaitsOnlyOnOwn` is violated only by the open
-[finding](#findings) `instance_stale_link`, and by its candidate fix
-`instance_stale_link_holder_pid`. `OneHolder` holds by construction (`Start`
-takes a lock only when no process holds it) and is stated for what it
-documents. The helper's no-link branch (`hdb = None`) is reached only under
-`BugHelperOpensAfterUnmount`: opened before the unmount, `A`'s link is
+`WaitsOnlyOnOwn` is violated only by the known bugs `instance_stale_link`
+and `instance_stale_link_holder_pid`. `OneHolder` holds by construction
+(`Start` takes a lock only when no process holds it) and is stated for what
+it documents. The helper's no-link branch (`hdb = None`) is reached only
+under `BugHelperOpensAfterUnmount`: opened before the unmount, `A`'s link is
 there.
 
 ```sh
@@ -3067,8 +3071,8 @@ bazel test //formal:instance_test //formal:instance_hand_test \
            //formal:known_bug_instance_helper_waits_on_lock_file_test \
            //formal:known_bug_instance_helper_opens_after_unmount_test \
            //formal:known_bug_instance_no_lock_file_guard_test \
-           //formal:finding_instance_stale_link_test \
-           //formal:finding_instance_stale_link_holder_pid_test \
+           //formal:known_bug_instance_stale_link_test \
+           //formal:known_bug_instance_stale_link_holder_pid_test \
            //formal:premise_owner_released_test \
            //formal:premise_restart_succeeds_test \
            //formal:premise_restart_happens_test

@@ -3,7 +3,9 @@
 
 #include <fcntl.h>
 #include <signal.h>
-#include <sys/types.h>
+// include-cleaner looks for the W* macros in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <stdlib.h>
 
 #include <cerrno>
 #include <cstdlib>
@@ -15,6 +17,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_backing.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -23,6 +26,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 
 TEST(SyscallsProcessTest, ForkWaitpidReportsTheChildsExitStatus) {
   absl::StatusOr<pid_t> pid = syscalls::fork();
@@ -81,6 +85,25 @@ TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
   // The target now reads like /dev/null: end of file at once.
   EXPECT_THAT(syscalls::read(**b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
   EXPECT_FALSE(syscalls::dup2(-1, **b).ok());
+}
+
+// A child stopped on SIGSTOP has not exited: WNOHANG reports nothing (si_pid
+// 0). Once it is killed, WNOWAIT reports the exit and leaves it to waitpid.
+TEST(SyscallsProcessTest, WaitidReportsAnExitWithoutReapingIt) {
+  absl::StatusOr<pid_t> pid = syscalls::fork();
+  ASSERT_THAT(pid, IsOk());
+  if (*pid == 0) {
+    syscalls::kill(syscalls::getpid(), SIGSTOP).IgnoreError();
+    syscalls::_exit(0);
+  }
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(*pid, &status, WUNTRACED), IsOk());
+  EXPECT_THAT(syscalls::waitid(*pid, WEXITED | WNOHANG | WNOWAIT),
+              IsOkAndHolds(0));
+  ASSERT_THAT(syscalls::kill(*pid, SIGKILL), IsOk());
+  EXPECT_THAT(syscalls::waitid(*pid, WEXITED | WNOWAIT), IsOkAndHolds(*pid));
+  EXPECT_THAT(syscalls::waitpid(*pid, &status, 0), IsOkAndHolds(*pid));
+  EXPECT_EQ(StatusToErrno(syscalls::waitid(*pid, WEXITED).status()), ECHILD);
 }
 
 TEST(SyscallsProcessTest, WaitpidOfNoChildIsEchild) {

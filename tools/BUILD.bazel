@@ -294,6 +294,28 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# ---- Step 26.46: who may take a flock ------------------------------------
+
+# //dcfs:flock_users (the direct dependents of //dcfs:syscalls_flock) against
+# dcfs/flock_users.txt: a cache database is locked only through
+# //dcfs:instance_lock.
+py_test(
+    name = "flock_users_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flock_users_test.py"],
+    args = [
+        "graph=$(location //dcfs:flock_users)",
+        "golden=$(location //dcfs:flock_users.txt)",
+    ],
+    data = [
+        "//dcfs:flock_users",
+        "//dcfs:flock_users.txt",
+    ],
+    deps = [":syscalls_backing_users_lib"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # ---- Step 26.13: repository-shape tests ---------------------------------
 
 py_library(

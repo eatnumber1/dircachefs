@@ -22,6 +22,10 @@ namespace dcfs::syscalls {
 absl::StatusOr<pid_t> fork();
 absl::Status execv(std::string_view path, std::span<const std::string> argv);
 absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options);
+// waitid(2) of the child `pid`: the pid it reports (its si_pid), 0 when
+// WNOHANG found nothing to report. WNOWAIT leaves the child to be waited for
+// again.
+absl::StatusOr<pid_t> waitid(pid_t pid, int options);
 absl::Status kill(pid_t pid, int sig);
 absl::Status dup2(int oldfd, int newfd);
 absl::Status pause();  // returns (EINTR) once a signal handler ran

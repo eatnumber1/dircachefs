@@ -2,29 +2,38 @@
 #include "dcfs/umount_helper.h"
 
 #include <fcntl.h>
+// include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdlib.h>
 #include <sys/file.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 
 #include <cerrno>
 #include <cstddef>
-#include <cstdlib>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/instance_lock.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
 
 namespace dcfs {
@@ -37,6 +46,9 @@ constexpr char kUmountProgram[] = "/bin/umount";
 // fusectl, where the kernel keeps a directory per FUSE connection, named by the
 // connection's device number (the minor, for an anonymous device).
 constexpr std::string_view kFuseConnections = "/sys/fs/fuse/connections";
+// The helper's lines start with its name, as umount(8)'s start with "umount:"
+// (under -v, with Abseil's own prefix turned off: dcfs/main.cc).
+constexpr std::string_view kSelf = kUmountFuseDcfsHelperName;
 
 // Makes `dir` (the one level: /run is the system's) if it is not there.
 absl::Status MakeLockDir(std::string_view dir) {
@@ -48,45 +60,64 @@ absl::Status MakeLockDir(std::string_view dir) {
 }
 
 // The file `fd` is open on, for syscalls::stat: a stat by descriptor is a
-// backing call (syscalls_backing.h), and the lock file and the fusectl
-// directory are no backing files. procfs reaches an unlinked file too.
+// backing call (syscalls_backing.h), and the lock file, the cache database and
+// the fusectl directory are no backing files. procfs reaches an unlinked file
+// too.
 std::string ProcFdPath(int fd) { return absl::StrCat("/proc/self/fd/", fd); }
 
 bool SameFile(const struct stat &a, const struct stat &b) {
   return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
-// Takes `fd`'s lock, `operation` (LOCK_EX or LOCK_SH), blocking until it is
-// granted. `retry_signals`: the helper retries a signal that was not fatal; the
-// daemon's own handlers are those of a shutdown request, which ends the wait.
-absl::Status BlockingLock(int fd, int operation, bool retry_signals,
-                          std::string_view what) {
-  while (true) {
-    absl::Status locked = syscalls::flock(fd, operation);
-    if (locked.ok()) return locked;
-    if (StatusToErrno(locked) == EINTR && retry_signals) continue;
-    return absl::StatusBuilder(locked) << what;
+// Removes the `what` link a killed daemon of this device number left at
+// `link`, if there is one (HoldDaemonLock).
+absl::Status RemoveStaleLink(std::string_view link, std::string_view what) {
+  if (absl::Status removed = syscalls::unlink(link);
+      !removed.ok() && StatusToErrno(removed) != ENOENT) {
+    return absl::StatusBuilder(removed) << "replacing the " << what;
+  }
+  return absl::OkStatus();
+}
+
+// Removes one of the daemon's files in the lock directory. One that someone
+// else removed already is no failure; any other failure is a warning.
+void RemoveDaemonFile(std::string_view path) {
+  if (absl::Status removed = syscalls::unlink(path);
+      !removed.ok() && StatusToErrno(removed) != ENOENT) {
+    LOG(WARNING) << removed;
   }
 }
 
-}  // namespace
-
-absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint) {
-  return syscalls::realpath(mountpoint);
+// Makes the owner link (DaemonOwnerLinkPath) say that this process made the
+// links of its device number, replacing one a killed daemon left.
+absl::Status LinkOwner(std::string_view owner_link) {
+  pid_t pid = syscalls::getpid();
+  ASSIGN_OR_RETURN(uint64_t start_time, ProcessStartTime(pid));
+  RETURN_IF_ERROR(RemoveStaleLink(owner_link, "owner link"));
+  return syscalls::symlink(absl::StrCat(pid, " ", start_time), owner_link);
 }
 
-absl::StatusOr<DaemonLock> HoldDaemonLock(std::string_view mountinfo,
-                                          std::string_view mountpoint,
-                                          std::string_view dir) {
-  std::optional<std::string> device =
-      MountDeviceOfFuseDcfs(mountinfo, mountpoint);
-  if (!device.has_value()) {
-    return InternalErrorBuilder()
-           << "The FUSE mount of " << EscapeBytes(mountpoint)
-           << " is not in /proc/self/mountinfo";
-  }
-  RETURN_IF_ERROR(MakeLockDir(dir));
-  DaemonLock lock{.path = DaemonLockPath(*device, dir)};
+// Makes the links of `lock`, replacing a killed daemon's. Its cache link goes
+// first, then the owner link is made, then the cache link: a helper that finds
+// the cache link finds its owner, and one that finds this owner never finds
+// the killed daemon's database beside it.
+absl::Status MakeLinks(const DaemonLock &lock, std::string_view cache_db) {
+  RETURN_IF_ERROR(RemoveStaleLink(lock.cache_link, "cache link"));
+  RETURN_IF_ERROR(LinkOwner(lock.owner_link));
+  return syscalls::symlink(cache_db, lock.cache_link);
+}
+
+void SayFree(std::string_view target, std::string_view cache_name) {
+  LOG(INFO) << kSelf << ": " << EscapeBytes(target) << ": the cache database "
+            << cache_name << " is free; returning";
+}
+
+// Takes the lock on the lock file `lock.path` of the mount on `device`, and
+// returns the descriptor that holds it. Waits for an earlier daemon of the
+// device number that is still shutting down (docs/design.md, "Which lock
+// key").
+absl::StatusOr<FileDescriptor> TakeLockFile(const DaemonLock &lock,
+                                            std::string_view device) {
   bool announced = false;
   while (true) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
@@ -97,78 +128,90 @@ absl::StatusOr<DaemonLock> HoldDaemonLock(std::string_view mountinfo,
         return absl::StatusBuilder(locked) << "locking " << lock.path;
       }
       if (!announced) {
-        LOG(INFO) << "The daemon of an earlier mount (device " << *device
+        LOG(INFO) << "The daemon of an earlier mount (device " << device
                   << ") is still shutting down (" << lock.path
                   << " is locked); waiting for it to exit";
         announced = true;
       }
-      RETURN_IF_ERROR(BlockingLock(*fd, LOCK_EX, /*retry_signals=*/false,
-                                   "waiting for the lock " + lock.path));
+      // A signal ends the wait (EINTR): the daemon's handlers are those of a
+      // shutdown request.
+      RETURN_IF_ERROR(syscalls::flock(*fd, LOCK_EX))
+          << "waiting for the lock " << lock.path;
     }
     // The holder removes the file before it exits: the file this lock is on
     // may no longer be the one at the path.
     ASSIGN_OR_RETURN(struct stat held, syscalls::stat(ProcFdPath(*fd)));
     absl::StatusOr<struct stat> named = syscalls::stat(lock.path);
-    if (named.ok() && SameFile(held, *named)) {
-      // Never closed: the kernel releases the lock when this process exits.
-      (void)std::move(fd).Release();
-      return lock;
-    }
+    if (named.ok() && SameFile(held, *named)) return fd;
     if (!named.ok() && StatusToErrno(named.status()) != ENOENT) {
       return absl::StatusBuilder(named.status()) << lock.path;
     }
   }
 }
 
-void RemoveDaemonLockFile(const DaemonLock &lock) {
-  if (absl::Status removed = syscalls::unlink(lock.path);
-      !removed.ok() && StatusToErrno(removed) != ENOENT) {
-    LOG(WARNING) << removed;
-  }
-}
+// What the helper waits on for a mount, opened before the unmount.
+struct WaitTarget {
+  FileDescriptor connection;  // its fusectl directory, O_PATH
+  FileDescriptor cache;       // its daemon's cache database
+  std::string cache_name;     // for the operator
+  DaemonOwner owner;          // the daemon that made the links
+};
 
-absl::Status UmountAndWait(const UmountArgs &args) {
-  // Whether, and for whom, to wait: a dcfs mount, not lazily unmounted, in
-  // this namespace. The lock file and the fusectl directory are opened before
-  // the unmount (the daemon removes the one, the kernel the other, as the
-  // mount ends), and the lock file is the daemon of this mount, never one a
-  // later mount with the same device number starts.
-  std::optional<FileDescriptor> lock;
-  std::optional<FileDescriptor> connection;
-  if (!args.lazy && !args.other_namespace) {
-    if (absl::StatusOr<std::string> mountinfo = ReadMountinfo();
-        mountinfo.ok()) {
-      std::optional<MountEntry> entry =
-          TopmostMountEntry(*mountinfo, args.target);
-      if (!entry.has_value()) {
-        // Not as given (a symbolic link, a relative path): its canonical form.
-        // Only when nothing is mounted at the path as it stands: resolving the
-        // path of another filesystem's mount point can ask a server that is
-        // not answering.
-        if (absl::StatusOr<std::string> canonical =
-                syscalls::realpath(args.target);
-            canonical.ok()) {
-          entry = TopmostMountEntry(*mountinfo, *canonical);
-        }
-      }
-      if (entry.has_value() && entry->fstype == "fuse.dcfs") {
-        if (absl::StatusOr<FileDescriptor> opened =
-                syscalls::open(DaemonLockPath(entry->device), O_RDWR);
-            opened.ok()) {
-          lock = *std::move(opened);
-        }
-        size_t colon = entry->device.find(':');
-        if (absl::StatusOr<FileDescriptor> opened =
-                syscalls::open(absl::StrCat(kFuseConnections, "/",
-                                            entry->device.substr(colon + 1)),
-                               O_PATH | O_DIRECTORY);
-            opened.ok()) {
-          connection = *std::move(opened);
-        }
-      }
+// What to wait on for the unmount of `target`: nullopt if it is not a dcfs
+// mount, or if nothing can tell when its daemon is done (each case is logged:
+// at INFO, which -v shows, when it is how things are; at WARNING when
+// something is wrong).
+std::optional<WaitTarget> WhatToWaitFor(std::string_view target) {
+  absl::StatusOr<std::string> mountinfo = ReadMountinfo();
+  if (!mountinfo.ok()) {
+    // No procfs (a chroot without /proc).
+    LOG(INFO) << kSelf << ": " << mountinfo.status() << "; not waiting";
+    return std::nullopt;
+  }
+  std::optional<MountEntry> entry = TopmostMountEntry(*mountinfo, target);
+  if (!entry.has_value()) {
+    // Not as given (a symbolic link, a relative path): its canonical form.
+    // Only when nothing is mounted at the path as it stands: resolving the
+    // path of another filesystem's mount point can ask a server that is not
+    // answering.
+    if (absl::StatusOr<std::string> canonical = syscalls::realpath(target);
+        canonical.ok()) {
+      entry = TopmostMountEntry(*mountinfo, *canonical);
     }
   }
+  // Not dcfs's: umount.fuse runs for every FUSE mount, and has nothing to say.
+  if (!entry.has_value() || entry->fstype != "fuse.dcfs") return std::nullopt;
+  LOG(INFO) << kSelf << ": unmounting " << EscapeBytes(target)
+            << ", dcfs on device " << entry->device;
+  std::string connection_path = absl::StrCat(
+      kFuseConnections, "/", entry->device.substr(entry->device.find(':') + 1));
+  absl::StatusOr<FileDescriptor> connection =
+      syscalls::open(connection_path, O_PATH | O_DIRECTORY);
+  if (!connection.ok()) {
+    LOG(INFO) << kSelf << ": " << EscapeBytes(target)
+              << ": no FUSE connection at " << connection_path << " ("
+              << connection.status()
+              << "; is fusectl mounted?): not waiting for its daemon";
+    return std::nullopt;
+  }
+  LOG(INFO) << kSelf << ": " << EscapeBytes(target)
+            << ": its FUSE connection is " << connection_path;
+  // The owner link first, then the cache link: HoldDaemonLock's order never
+  // pairs a new owner with a killed daemon's database.
+  std::optional<DaemonOwner> owner = OwnerToWaitFor(entry->device);
+  if (!owner.has_value()) return std::nullopt;
+  std::optional<FileDescriptor> cache = CacheToWaitFor(entry->device);
+  if (!cache.has_value()) return std::nullopt;
+  std::string cache_name = CacheName(**cache);
+  return WaitTarget{.connection = *std::move(connection),
+                    .cache = *std::move(cache),
+                    .cache_name = std::move(cache_name),
+                    .owner = *owner};
+}
 
+// `umount -i` with the options given: OK if it exits 0, else its status in
+// the payload (ExitStatusFor), with no message: umount printed it.
+absl::Status RunUmount(const UmountArgs &args) {
   std::vector<std::string> command = {"umount", "-i"};
   command.insert(command.end(), args.forwarded.begin(), args.forwarded.end());
   command.push_back(args.target);
@@ -177,31 +220,215 @@ absl::Status UmountAndWait(const UmountArgs &args) {
     syscalls::execv(kUmountProgram, command).IgnoreError();
     syscalls::_exit(127);
   }
+  // No EINTR: the helper installs no signal handler, so a signal either ends
+  // the process or the kernel restarts the call.
   int wait_status = 0;
-  while (true) {
-    absl::StatusOr<pid_t> reaped = syscalls::waitpid(child, &wait_status, 0);
-    if (reaped.ok()) break;
-    if (StatusToErrno(reaped.status()) != EINTR) {
-      return absl::StatusBuilder(reaped.status())
-             << "while waiting for " << kUmountProgram;
-    }
+  RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status())
+      << "while waiting for " << kUmountProgram;
+  if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0) {
+    return absl::OkStatus();
   }
-  if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
-    // umount said why on the user's terminal.
-    return NativeMountError(
-        WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, "");
-  }
-  if (!lock.has_value() || !connection.has_value()) return absl::OkStatus();
+  return NativeMountError(
+      WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, "");
+}
+
+// After the unmount of `target`: waits until its daemon has let go of the
+// instance lock, if the unmount ended the mount's superblock.
+absl::Status WaitForTheDaemon(std::string_view target, const WaitTarget &wait) {
   // Did this unmount end the superblock? Its fusectl directory is gone (no
   // links) if so: a bind mount, an rbind, a copy in another namespace or `-r`
   // on a busy mount leave it, and the daemon serving it.
-  ASSIGN_OR_RETURN(struct stat dir, syscalls::stat(ProcFdPath(**connection)));
-  if (dir.st_nlink != 0) return absl::OkStatus();
-  // Blocks until the daemon exits (its exclusive lock goes with it). A signal
-  // ends the wait: Ctrl-C, or systemd killing the helper; one that is not
-  // fatal is retried.
-  return BlockingLock(**lock, LOCK_SH, /*retry_signals=*/true,
-                      "waiting for the daemon");
+  ASSIGN_OR_RETURN(struct stat dir,
+                   syscalls::stat(ProcFdPath(*wait.connection)));
+  if (dir.st_nlink != 0) {
+    LOG(INFO) << kSelf << ": " << EscapeBytes(target)
+              << " is still mounted elsewhere (a bind mount, another mount "
+                 "namespace, or -r on a busy mount): its daemon still serves "
+                 "it; not waiting";
+    return absl::OkStatus();
+  }
+  return WaitWhileOwnerHolds(target, *wait.cache, wait.cache_name, wait.owner);
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint) {
+  return syscalls::realpath(mountpoint);
+}
+
+absl::StatusOr<DaemonLock> HoldDaemonLock(std::string_view mountinfo,
+                                          std::string_view mountpoint,
+                                          std::string_view cache_db,
+                                          std::string_view dir) {
+  std::optional<std::string> device =
+      MountDeviceOfFuseDcfs(mountinfo, mountpoint);
+  if (!device.has_value()) {
+    return InternalErrorBuilder()
+           << "The FUSE mount of " << EscapeBytes(mountpoint)
+           << " is not in /proc/self/mountinfo";
+  }
+  RETURN_IF_ERROR(MakeLockDir(dir));
+  DaemonLock lock{.path = DaemonLockPath(*device, dir),
+                  .owner_link = DaemonOwnerLinkPath(*device, dir),
+                  .cache_link = DaemonCacheLinkPath(*device, dir)};
+  ASSIGN_OR_RETURN(FileDescriptor fd, TakeLockFile(lock, *device));
+  // Removed while still held, as a shutdown does: a daemon waiting for this
+  // lock then takes it on the file at the path, and none finds a lock file
+  // nobody uses. `fd` closes after it.
+  absl::Cleanup remove_files = [&lock] { RemoveDaemonFiles(lock); };
+  RETURN_IF_ERROR(MakeLinks(lock, cache_db));
+  std::move(remove_files).Cancel();
+  // Never closed: the kernel releases the lock when this process exits.
+  (void)std::move(fd).Release();
+  return lock;
+}
+
+void RemoveDaemonFiles(const DaemonLock &lock) {
+  // The reverse of HoldDaemonLock's order: the cache link, then its owner.
+  RemoveDaemonFile(lock.cache_link);
+  RemoveDaemonFile(lock.owner_link);
+  RemoveDaemonFile(lock.path);
+}
+
+absl::StatusOr<DaemonOwner> ReadDaemonOwner(std::string_view device,
+                                            std::string_view dir) {
+  std::string link = DaemonOwnerLinkPath(device, dir);
+  ASSIGN_OR_RETURN(std::string text, syscalls::readlink(link));
+  std::vector<std::string_view> fields = absl::StrSplit(text, ' ');
+  DaemonOwner owner;
+  if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &owner.pid) ||
+      !absl::SimpleAtoi(fields[1], &owner.start_time)) {
+    // Not one LinkOwner made: someone else put it there.
+    return InternalErrorBuilder()
+           << link << " does not say \"PID START\": " << EscapeBytes(text);
+  }
+  return owner;
+}
+
+std::optional<DaemonOwner> OwnerToWaitFor(std::string_view device,
+                                          std::string_view dir) {
+  absl::StatusOr<DaemonOwner> owner = ReadDaemonOwner(device, dir);
+  if (owner.ok()) return *owner;
+  if (StatusToErrno(owner.status()) == ENOENT) {
+    LOG(INFO) << kSelf << ": no daemon has said it serves the mount on device "
+              << device
+              << " (its daemon has shut down, or is still "
+                 "starting): not waiting";
+  } else {
+    LOG(WARNING) << kSelf << ": cannot tell which daemon serves the mount on "
+                 << "device " << device << ": " << owner.status()
+                 << "; not waiting for its daemon";
+  }
+  return std::nullopt;
+}
+
+std::string CacheName(int cache_file) {
+  absl::StatusOr<std::string> name = syscalls::realpath(ProcFdPath(cache_file));
+  if (name.ok()) return EscapeBytes(*name);
+  return absl::StrCat("of its daemon (not named: ", name.status().ToString(),
+                      ")");
+}
+
+absl::StatusOr<bool> OwnerHolds(int cache_file, const DaemonOwner &owner) {
+  ASSIGN_OR_RETURN(std::optional<pid_t> holder,
+                   InstanceLock::Holder(cache_file));
+  if (!holder.has_value() || *holder != owner.pid) return false;
+  // Read after /proc/locks named the pid: if the process with it now started
+  // when the owner did, it is the owner, which was alive, and so held the pid,
+  // from before any other process could have taken the lock until now.
+  absl::StatusOr<uint64_t> start_time = ProcessStartTime(*holder);
+  if (!start_time.ok()) {
+    // ENOENT: the holder has exited and been reaped since: it has let go.
+    if (StatusToErrno(start_time.status()) == ENOENT) return false;
+    return start_time.status();
+  }
+  return *start_time == owner.start_time;
+}
+
+absl::Status WaitWhileOwnerHolds(std::string_view target, int cache_file,
+                                 std::string_view cache_name,
+                                 const DaemonOwner &owner) {
+  // The shared lock Probe or Await takes goes with `cache_file` as the helper
+  // exits, before umount(8) sees it exit and anything can start the next
+  // daemon.
+  ASSIGN_OR_RETURN(InstanceLock::State state, InstanceLock::Probe(cache_file));
+  if (state == InstanceLock::State::kFree) {
+    SayFree(target, cache_name);
+    return absl::OkStatus();
+  }
+  // Only on this mount's daemon: a database it has let go of may already be
+  // another daemon's (one a person started at another mount point after a
+  // kill), and the link its killed daemon left still leads to it. Once the
+  // owner was seen holding it, after the link was opened, any later holder
+  // started after that: a start during the unmount (formal/instance.tla).
+  ASSIGN_OR_RETURN(bool owner_holds, OwnerHolds(cache_file, owner));
+  if (!owner_holds) {
+    // Not the owner's also if the owner let go after the Probe: probed again,
+    // a lock that is free is said to be free, not another's.
+    ASSIGN_OR_RETURN(state, InstanceLock::Probe(cache_file));
+    if (state == InstanceLock::State::kFree) {
+      SayFree(target, cache_name);
+      return absl::OkStatus();
+    }
+    LOG(INFO) << kSelf << ": " << EscapeBytes(target) << ": its daemon (pid "
+              << owner.pid << ") has let go of the cache database "
+              << cache_name << ", which another process holds; returning";
+    return absl::OkStatus();
+  }
+  LOG(INFO) << kSelf << ": " << EscapeBytes(target)
+            << ": waiting for the cache database " << cache_name
+            << ", held by its daemon, pid " << owner.pid;
+  // Ctrl-C, or systemd killing the helper, ends the wait.
+  RETURN_IF_ERROR(InstanceLock::Await(cache_file))
+      << "waiting for the daemon of " << EscapeBytes(target)
+      << " to let go of its cache database";
+  SayFree(target, cache_name);
+  return absl::OkStatus();
+}
+
+std::optional<FileDescriptor> CacheToWaitFor(std::string_view device,
+                                             std::string_view dir) {
+  std::string link = DaemonCacheLinkPath(device, dir);
+  absl::StatusOr<FileDescriptor> opened = syscalls::open(link, O_RDONLY);
+  if (!opened.ok()) {
+    if (StatusToErrno(opened.status()) == ENOENT) {
+      LOG(INFO) << kSelf << ": " << link
+                << " leads to no file (its daemon has shut down, or is still "
+                   "starting): not waiting";
+    } else {
+      LOG(WARNING) << kSelf << ": cannot open the cache database through "
+                   << link << ": " << opened.status()
+                   << "; not waiting for its daemon";
+    }
+    return std::nullopt;
+  }
+  absl::StatusOr<struct stat> st = syscalls::stat(ProcFdPath(**opened));
+  if (!st.ok()) {
+    // WhatToWaitFor read mountinfo, so procfs was there: it has gone from the
+    // namespace since.
+    LOG(WARNING) << kSelf << ": " << st.status()
+                 << "; not waiting for the daemon of device " << device;
+    return std::nullopt;
+  }
+  if (absl::StrCat(major(st->st_dev), ":", minor(st->st_dev)) == device) {
+    LOG(WARNING) << kSelf << ": the cache database " << link
+                 << " leads to is on the mount being unmounted: held open, it "
+                    "would keep the mount busy; not waiting for its daemon";
+    return std::nullopt;
+  }
+  return *std::move(opened);
+}
+
+absl::Status UmountAndWait(const UmountArgs &args) {
+  // Whether, and for what, to wait: a dcfs mount, not lazily unmounted, in
+  // this namespace. What to wait on is opened before the unmount (the daemon
+  // removes its link to the cache database, the kernel the fusectl directory,
+  // as the mount ends).
+  std::optional<WaitTarget> wait;
+  if (!args.lazy && !args.other_namespace) wait = WhatToWaitFor(args.target);
+  RETURN_IF_ERROR(RunUmount(args));
+  if (!wait.has_value()) return absl::OkStatus();
+  return WaitForTheDaemon(args.target, *wait);
 }
 
 }  // namespace dcfs

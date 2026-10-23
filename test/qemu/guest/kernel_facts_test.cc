@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// What the kernel and dcfs do for O_DIRECT and inotify, and the kernel's rules
+// What the kernel and dcfs do for O_DIRECT and inotify, the kernel's rules
 // for setuid, setgid, file capabilities and the user namespace that dcfs
-// relies on, pinned.
+// relies on, and what becomes of a killed process's files and flocks, pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -30,11 +30,19 @@
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
 #include <sched.h>
+// include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <signal.h>
+#include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
+#include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
-#include <sys/types.h>
+#include <sys/wait.h>
+// <signal.h> brings <unistd.h> (bits/sigstksz.h), which is then where
+// include-cleaner finds ssize_t and gid_t, not <sys/types.h>.
+#include <unistd.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -62,13 +70,18 @@
 #include "absl/strings/str_split.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/fd.h"
+#include "dcfs/instance_lock.h"
+#include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_backing.h"
+#include "dcfs/syscalls_flock.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -919,6 +932,165 @@ TEST(ProcFactsTest, AStatusFileIsAnyonesButANamespaceLinkNeedsPtrace) {
   EXPECT_EQ(ResultWithout(CAP_SYS_PTRACE,
                           [&] { return syscalls::stat(ns).status(); }),
             "EACCES");
+}
+
+// ---------------------------------------------------------------------------
+// flock(2), pidfds and the files of a killed process
+//
+// The umount helper waits on the cache database's own lock, not on another
+// lock of the daemon's (dcfs/umount_helper.h), because a killed process's
+// files are released one at a time, newest first: close_files drops them in
+// descriptor order (fs/file.c:474-500), each last fput queues the release as
+// task work (fs/file_table.c:563-574, __fput_deferred), task_work_add pushes it
+// on the head of the task's list (kernel/task_work.c:73-77) and task_work_run
+// runs the list from the head, with cond_resched() after each release
+// (kernel/task_work.c:231-236). That order is the cause of the helper's wait on
+// this lock, pinned below as such; nothing relies on it. What
+// crashed_daemon_test relies on:
+// - a flock belongs to the open file description (fs/locks.c:484-490,
+//   flock_make_lock: the lock's file and owner are the struct file), and is
+//   removed only when that file is released (fs/file_table.c:504, __fput's
+//   locks_remove_file), so a copy of the descriptor in another process, made
+//   with pidfd_getfd(2), keeps it held after the process that took it exits;
+// - a pidfd polls readable once the process has exited, which is after its
+//   files are released: do_exit runs exit_files and then exit_task_work, which
+//   runs the queued releases, before exit_notify (kernel/exit.c:981, 986, 998),
+//   which notifies the pidfd (kernel/signal.c:2258, do_notify_pidfd from
+//   do_notify_parent; fs/pidfs.c:306-326, pidfd_poll).
+// ---------------------------------------------------------------------------
+
+// A stopped child that has opened files and taken an exclusive flock on each.
+struct Holder {
+  pid_t pid;
+  FileDescriptor pidfd;
+  std::vector<int> fds;  // the child's descriptors of the files, in order
+};
+
+// Starts a child that opens `paths` read-only in order, locks each and stops
+// itself; returns once it has stopped (waitpid's WUNTRACED: the event, no
+// timer). SIGKILL ends it.
+absl::StatusOr<Holder> StartHolder(const std::vector<std::string> &paths) {
+  ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+  if (pid == 0) {
+    for (const std::string &path : paths) {
+      absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
+      if (!fd.ok() || !syscalls::flock(**fd, LOCK_EX).ok()) syscalls::_exit(1);
+      // Left open: the child stops holding it.
+      (void)std::move(*fd).Release();
+    }
+    syscalls::kill(syscalls::getpid(), SIGSTOP).IgnoreError();
+    syscalls::_exit(0);
+  }
+  Holder holder{.pid = pid};
+  ASSIGN_OR_RETURN(holder.pidfd, syscalls::pidfd_open(pid));
+  int wait_status = 0;
+  RETURN_IF_ERROR(syscalls::waitpid(pid, &wait_status, WUNTRACED).status());
+  if (!WIFSTOPPED(wait_status)) {
+    return InternalErrorBuilder() << "The holder ended instead of stopping: "
+                                  << testonly::DescribeWaitStatus(wait_status);
+  }
+  for (const std::string &path : paths) {
+    ASSIGN_OR_RETURN(std::vector<int> fds, testonly::DescriptorsOn(pid, path));
+    if (fds.size() != 1) {
+      return InternalErrorBuilder()
+             << "The holder has " << fds.size() << " descriptors on " << path;
+    }
+    holder.fds.push_back(fds[0]);
+  }
+  return holder;
+}
+
+// An exclusive flock of `path` that does not wait, given up at once.
+absl::Status TryLock(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
+  return syscalls::flock(*fd, LOCK_EX | LOCK_NB);
+}
+
+TEST(FlockFactsTest, ACopyOfTheDescriptorKeepsTheLockAfterItsTakerExits) {
+  std::string path = Path(Native(), "flock_copy");
+  ASSERT_THAT(WriteFile(path), IsOk());
+  ASSERT_OK_AND_ASSIGN(Holder holder, StartHolder({path}));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
+                       syscalls::pidfd_getfd(*holder.pidfd, holder.fds[0]));
+  ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
+  ASSERT_THAT(syscalls::waitpid(holder.pid, nullptr, 0), IsOk());
+  EXPECT_EQ(Result(TryLock(path)), "EAGAIN");
+  ASSERT_THAT(syscalls::close(std::move(copy)), IsOk());
+  EXPECT_EQ(Result(TryLock(path)), "ok");
+}
+
+// What the umount helper's owner check relies on (dcfs/umount_helper.h,
+// OwnerHolds): /proc/locks names the process that took a flock
+// (lock_get_status, fs/locks.c:2921-2985) while any copy of its descriptor
+// holds it; in the initial pid namespace it goes on naming that pid after the
+// process is reaped and the pid is free for reuse (locks_translate_pid,
+// fs/locks.c:2374-2391), so the pid alone does not tell the taker from a later
+// process; the start time does, and a zombie keeps it until it is reaped
+// (proc_pid_stat, fs/proc/array.c:585). F_GETLK would not do: it reports POSIX
+// locks only (fcntl_getlk, fs/locks.c:2437, through posix_test_lock, which
+// walks ctx->flc_posix, fs/locks.c:1011-1027).
+TEST(FlockFactsTest, ProcLocksNamesTheTakerAndAZombieKeepsItsStartTime) {
+  std::string path = Path(Native(), "flock_taker");
+  ASSERT_THAT(WriteFile(path), IsOk());
+  ASSERT_OK_AND_ASSIGN(Holder holder, StartHolder({path}));
+  ASSERT_OK_AND_ASSIGN(struct stat file, syscalls::stat(path));
+  // The device /proc/locks names is the mount's (LockDevice), which on btrfs
+  // is not stat(2)'s st_dev: this test runs on ext4, xfs and btrfs.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opened, syscalls::open(path, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(dev_t dev, LockDevice(*opened));
+  auto taker = [&]() -> absl::StatusOr<std::optional<pid_t>> {
+    ASSIGN_OR_RETURN(std::string locks,
+                     testonly::ReadFileToString("/proc/locks"));
+    return FlockHolder(locks, dev, file.st_ino);
+  };
+  EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
+  ASSERT_OK_AND_ASSIGN(uint64_t started, ProcessStartTime(holder.pid));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
+                       syscalls::pidfd_getfd(*holder.pidfd, holder.fds[0]));
+  ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
+  ASSERT_THAT(syscalls::poll(*holder.pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  // A zombie: the copy holds the lock, still in the taker's name.
+  EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
+  EXPECT_THAT(ProcessStartTime(holder.pid), IsOkAndHolds(started));
+  ASSERT_THAT(syscalls::waitpid(holder.pid, nullptr, 0), IsOk());
+  // Reaped: the pid is free, and /proc/locks names it all the same.
+  EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
+  EXPECT_EQ(StatusToErrno(ProcessStartTime(holder.pid).status()), ENOENT);
+}
+
+TEST(PidfdFactsTest, APidfdIsReadableOnlyOnceTheFilesAreReleased) {
+  std::string path = Path(Native(), "pidfd_files");
+  ASSERT_THAT(WriteFile(path), IsOk());
+  ASSERT_OK_AND_ASSIGN(Holder holder, StartHolder({path}));
+  ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
+  ASSERT_THAT(syscalls::poll(*holder.pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  // Before the reap: readable already means released.
+  EXPECT_EQ(Result(TryLock(path)), "ok");
+  ASSERT_THAT(syscalls::waitpid(holder.pid, nullptr, 0), IsOk());
+}
+
+// The cause of the helper's wait on the cache lock, not something dcfs relies
+// on: a failure here means the kernel changed its order, and needs no change to
+// dcfs. inotify queues a file's close event as the file is released
+// (fs/file_table.c:498, fsnotify_close in __fput), so the order of the events
+// is the order of the releases.
+TEST(ExitFactsTest, AKilledProcessReleasesItsFilesNewestFirst) {
+  std::string dir = Path(Native(), "release_order");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  ASSERT_THAT(WriteFile(Path(dir, "older")), IsOk());
+  ASSERT_THAT(WriteFile(Path(dir, "newer")), IsOk());
+  ASSERT_OK_AND_ASSIGN(Holder holder,
+                       StartHolder({Path(dir, "older"), Path(dir, "newer")}));
+  ASSERT_LT(holder.fds[0], holder.fds[1]);
+  ASSERT_OK_AND_ASSIGN(Notifier notifier, Notifier::Create());
+  ASSERT_THAT(notifier.Watch(dir, IN_CLOSE_NOWRITE), IsOk());
+  ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
+  ASSERT_THAT(syscalls::waitpid(holder.pid, nullptr, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<Notifier::Event> events, notifier.Drain());
+  std::vector<std::string> released;
+  released.reserve(events.size());
+  for (const Notifier::Event &e : events) released.push_back(e.name);
+  EXPECT_THAT(released, ElementsAre("newer", "older"));
 }
 
 // The mount, and the check that the guest never ran short of memory: the

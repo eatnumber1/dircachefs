@@ -2,58 +2,44 @@
 #ifndef DCFS_UMOUNT_HELPER_H_
 #define DCFS_UMOUNT_HELPER_H_
 
-// umount.fuse.dcfs and umount.fuse (plan step 15.6b; decision russ,
-// 2026-10-09). A dcfs daemon outlives the unmount of its mount: the kernel
-// aborts a plain FUSE connection and does not wait for the daemon (it sends
-// FUSE_DESTROY and waits only for `fuseblk` and virtiofs mounts), which then
-// syncs the backing filesystem and closes its cache database. umount(8)
-// returns, systemd calls the unit stopped, and the next start finds the cache
-// database in use. So the unmount of a dcfs mount is this helper, which
-// unmounts and then waits, with no timeout, for the daemon: "unmounted" means
-// "stopped".
-//
-// Which names umount(8) runs is in dcfs/mount_dcfs.h
-// (kUmountFuseDcfsHelperName, kUmountFuseHelperName). The helper runs `umount
-// -i` (no helper: no recursion) as a child with the options it was given, so
-// the unmount, its messages and its status are umount(8)'s whatever the mount,
-// and waits only for a dcfs daemon.
-//
-// How the helper finds the daemon: the daemon holds an exclusive flock(2) on a
-// lock file named by the device number of its FUSE mount
-// (/run/dcfs/<major>_<minor>.lock, DaemonLockPath) from the moment it has
-// mounted until it exits, and the helper takes a shared lock on the same
-// file, which it gets when the daemon is gone. A lock, not a pid: the kernel
-// releases it when the process dies however it dies (a crashed daemon: the
-// helper returns at once), there is no pid to be reused, and the wait is a
-// blocking system call that a signal ends (Ctrl-C, or systemd killing the
-// helper) -- no timer, no polling.
-//
-// Whether to wait at all: only when this unmount ended the mount's
-// superblock. A bind mount of it (`mount --bind /data/sub /srv/x`), an rbind,
-// a copy in another mount namespace (a container's volume, an `unshare -m`
-// shell) or `umount -r` on a busy mount leave the superblock, and so the
-// daemon, alive: waiting for it would wait for something this unmount did not
-// do. The kernel says it in fusectl: /sys/fs/fuse/connections/<minor> exists
-// while the connection does, and fuse_ctl_remove_conn removes it inside
-// fuse_conn_destroy, which runs as the unmount's task work, before umount(2)
-// returns to the helper. The helper opens that directory (O_PATH) before the
-// unmount and waits only if fstat shows it gone (st_nlink 0). fusectl is one
-// global view (it is not per namespace). Without fusectl mounted
-// (`mount -t fusectl fusectl /sys/fs/fuse/connections`; systemd does it) the
-// helper cannot tell and does not wait.
+// umount.fuse.dcfs and umount.fuse (step 15.6b; docs/design.md, "Unmount"):
+// the unmount of a dcfs mount, which runs `umount -i` and then, if that ended
+// the mount's superblock, waits with no timeout until the daemon that served
+// it has let go of its cache database's instance lock (dcfs/instance_lock.h),
+// the lock the next daemon's start takes: "unmounted" means "the next start
+// finds the cache free", also for a killed daemon. The daemon says which
+// database, and which process it is, with two symbolic links named by the
+// device number of its mount, made under a lock file of the same name; the
+// helper waits only while that process holds the lock. Silent on success, as
+// umount(8) is; -v says, at INFO, what it does and waits for.
 
+#include <sys/types.h>
+
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
 
 namespace dcfs {
 
-// The daemon's lock: where it is, for RemoveDaemonLockFile.
+// The daemon's lock file and its links: where they are, for RemoveDaemonFiles.
 struct DaemonLock {
   std::string path;
+  std::string owner_link;
+  std::string cache_link;
+};
+
+// The daemon that made a mount's links: its pid and its start time
+// (ProcessStartTime), which tell it from a later process with the pid. A pid
+// and not a pidfd: the owner link is a symbolic link, which holds text.
+struct DaemonOwner {
+  pid_t pid = 0;
+  uint64_t start_time = 0;
 };
 
 // The daemon's side. `mountpoint` as /proc/self/mountinfo will name it
@@ -63,40 +49,74 @@ absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint);
 
 // After the FUSE mount of `mountpoint` exists (and before the loop serves it),
 // takes the lock for its device, named by mountinfo's line for it, in `dir`
-// (created, one level, if it is not there).
-//
-// A lock that is held is an earlier daemon of a mount with this device number
-// that is still shutting down: anonymous device numbers are freed during the
-// unmount and given out again lowest first, so `systemctl restart a.mount
-// b.mount` can start a's new daemon on the device b's old daemon still serves
-// the exit of. Waiting is right and needs no timer: a live mount holds its
-// device number, so the holder is exiting. The wait is a blocking flock (logged
-// at INFO when there is one), cancelled by a signal (Cancelled). The daemon
-// before it removed the file as it shut down, so after the wait the file this
-// lock is on may no longer be the one at the path (and the next daemon would
-// lock another): compared with fstat and fstatat, and taken again until they
-// are the same. The descriptor is never closed: the kernel releases the lock
-// when the process exits, which is the event the helper waits for. Chosen over
-// keying the lock by the 64-bit unique mount id (statx STATX_MNT_ID_UNIQUE,
-// never reused): the daemon cannot statx its own mount before it serves it,
-// and getting the id from mountinfo's old one needs listmount and statmount.
+// (created, one level, if it is not there), and makes the links there: the
+// owner link, to "PID START" of this process, and the cache link, to
+// `cache_db`, the database whose instance lock this daemon holds (absolute:
+// the helper resolves it from its own working directory). One symlink(2)
+// makes each; links a killed daemon of the device number left are replaced.
+// If one cannot be made, the links and the lock file are removed and the lock
+// released before the error returns. A held lock is an earlier daemon of the
+// device number still shutting down: the daemon waits for it (a signal ends
+// the wait: Cancelled); docs/design.md, "Which lock key", says why and how the
+// file at the path is compared after. The descriptor is never closed.
 absl::StatusOr<DaemonLock> HoldDaemonLock(
     std::string_view mountinfo, std::string_view mountpoint,
-    std::string_view dir = kDaemonLockDir);
+    std::string_view cache_db, std::string_view dir = kDaemonLockDir);
 
-// What the daemon does with the lock file when it has shut down, while it
-// still holds the lock (and after it let go of the cache database's own lock,
-// so that a daemon that starts on the fresh file does not find that one held):
-// removes it, so that a helper that opened it before the unmount waits for this
-// daemon only, never for a later one that reuses the device number.
-void RemoveDaemonLockFile(const DaemonLock &lock);
+// What the daemon does when it has shut down, while it still holds both the
+// lock file's lock and the instance lock (dcfs/main.cc lets go of that one
+// last): removes the links and the lock file, so that nothing of it is left in
+// `dir` when the helper's wait ends. A failure is logged at WARNING: the
+// daemon goes on shutting down.
+void RemoveDaemonFiles(const DaemonLock &lock);
+
+// The helper's side: the daemon that made the links of the mount on `device`
+// ("major:minor") in `dir`. ENOENT if there is none.
+absl::StatusOr<DaemonOwner> ReadDaemonOwner(
+    std::string_view device, std::string_view dir = kDaemonLockDir);
+
+// The helper's side: the daemon that made the links of the mount on `device`
+// in `dir`, for the helper to wait on. nullopt, not waited on: no owner link
+// (INFO: the daemon has shut down or is still starting); a link that cannot be
+// read, or that does not say "PID START", which the daemon did not make
+// (WARNING).
+std::optional<DaemonOwner> OwnerToWaitFor(
+    std::string_view device, std::string_view dir = kDaemonLockDir);
+
+// The database open at `cache_file`, as the operator is told it: its path, or
+// "of its daemon" and why procfs could not give the path.
+std::string CacheName(int cache_file);
+
+// Whether `owner` holds the instance lock of `cache_file` now: /proc/locks
+// names its pid as the holder, and the process with that pid started when the
+// owner did. A killed daemon's links outlive it, and the database they lead to
+// may be another daemon's by the time its mount is unmounted: the helper waits
+// only while this is true.
+absl::StatusOr<bool> OwnerHolds(int cache_file, const DaemonOwner &owner);
+
+// The helper's side, once the unmount of `target` has ended its superblock:
+// waits, with no timeout, until `owner` has let go of the instance lock of
+// `cache_file` (the database `cache_name`, as the operator is told it). Returns
+// at once if the lock is free or another process holds it. Says at INFO which.
+absl::Status WaitWhileOwnerHolds(std::string_view target, int cache_file,
+                                 std::string_view cache_name,
+                                 const DaemonOwner &owner);
+
+// The helper's side: the cache database of the daemon of the mount on `device`
+// ("major:minor"), opened read-only through its link in `dir`. nullopt, not
+// waited on: no file through the link (INFO: the daemon has shut down or is
+// still starting); a link that cannot be followed (WARNING); a database on
+// `device` itself, under the mount being unmounted, which held open would keep
+// the mount busy (WARNING).
+std::optional<FileDescriptor> CacheToWaitFor(
+    std::string_view device, std::string_view dir = kDaemonLockDir);
 
 // The helper: runs `umount -i` for `args.target` with the options given and,
 // if the target is a dcfs mount, the unmount was not lazy or in another mount
-// namespace, and it ended the superblock (see above), waits for the daemon
-// that served it to exit. A lazy unmount detaches the mount at once, as umount
-// -l promises, and the daemon exits when the last user of the mount lets go:
-// the helper does not wait for that (it may be never, for a busy mount).
+// namespace, and it ended the superblock (fusectl says so), waits until the
+// daemon that served it has let go of its instance lock. A lazy unmount
+// detaches the mount at once, as umount -l promises; the daemon exits when
+// the last user of the mount lets go, which the helper does not wait for.
 //
 // Returns umount(8)'s exit status in the status's payload when it failed
 // (ExitStatusFor), with no message: umount printed it.

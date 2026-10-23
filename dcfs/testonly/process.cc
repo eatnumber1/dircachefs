@@ -2,19 +2,25 @@
 #include "dcfs/testonly/process.h"
 
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFEXITED here
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/files.h"
 
 namespace dcfs::testonly {
 
@@ -40,6 +46,25 @@ absl::Status RunCommand(const std::vector<std::string> &argv) {
   }
   return InternalErrorBuilder() << "`" << absl::StrJoin(argv, " ") << "` "
                                 << DescribeWaitStatus(wait_status);
+}
+
+absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,
+                                               std::string_view path) {
+  ASSIGN_OR_RETURN(struct stat file, syscalls::stat(path));
+  std::string fds = absl::StrCat("/proc/", pid, "/fd");
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(fds));
+  std::vector<int> found;
+  for (const std::string &name : names) {
+    int fd = -1;
+    RET_CHECK(absl::SimpleAtoi(name, &fd)) << fds << " has the entry " << name;
+    ASSIGN_OR_RETURN(struct stat st,
+                     syscalls::stat(absl::StrCat(fds, "/", name)));
+    if (st.st_dev == file.st_dev && st.st_ino == file.st_ino) {
+      found.push_back(fd);
+    }
+  }
+  absl::c_sort(found);
+  return found;
 }
 
 }  // namespace dcfs::testonly

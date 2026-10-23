@@ -42,6 +42,10 @@ indexes to read for which task.
   syscall, named for its manpage.
   [style 1.5](/docs/style.md#rule-no-raw-syscalls),
   [style 1.5](/docs/style.md#rule-syscall-wrappers)
+- A cache database is locked only through `InstanceLock`; flock(2)'s users are
+  a golden list (orchestrator ruling, 2026-10-21, under russ's "add a single
+  source of truth for the lock").
+  [style 1.8](/docs/style.md#rule-flock-gate)
 - Prefer pidfds over plain pids (russ, 2026-10-18).
   [style 1.5](/docs/style.md#rule-pidfds-over-pids)
 - Syscall fault injection stays link-time (russ, 2026-10-16: "I agree. Revert

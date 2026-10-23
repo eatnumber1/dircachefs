@@ -6,13 +6,14 @@
 #include "dcfs/fsck.h"
 
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/types.h>
 
 #include <cerrno>
 #include <cstdlib>
 #include <ctime>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/base/log_severity.h"
@@ -27,10 +28,10 @@
 #include "absl/strings/str_join.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
+#include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -275,10 +276,12 @@ TEST(CheckCacheDatabaseTest, AFailedIntegrityCheckIsReportedThenRebuilt) {
 
 TEST(CheckCacheDatabaseTest, ADatabaseADaemonHoldsIsReportedNotWaitedFor) {
   const std::string path = MakeCache("fsck_held.db");
-  // The daemon's lock: an exclusive flock on the file (dcfs/main.cc).
-  ASSERT_OK_AND_ASSIGN(FileDescriptor holder,
+  // The daemon's instance lock (dcfs/instance_lock.h).
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
                        syscalls::openat(AT_FDCWD, path, O_RDWR));
-  ASSERT_THAT(syscalls::flock(*holder, LOCK_EX | LOCK_NB), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::optional<InstanceLock> holder,
+                       InstanceLock::TryAcquire(std::move(opened)));
+  ASSERT_TRUE(holder.has_value());
   for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
     CacheReport report = CheckCacheDatabase(path, mode);
     EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
