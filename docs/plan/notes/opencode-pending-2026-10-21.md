@@ -164,6 +164,14 @@ from this session has landed in the plan, the log and the ledger.
     commands that report and compact context, then compact foremen at
     pause points (Yubaba's survey:
     `docs/plan/notes/compaction-survey-2026-10-22.md`, on its way).
+  - Order at the Max reset (2026-10-23 01:05): (1) the two compaction
+    probes; (2) build foreman's claude backend in orchestrator mode (russ,
+    2026-10-22: "Let's get foreman-claude in orchestrator mode built as
+    soon as quota frees up"), as a `--single --backend claude` write job on
+    Sonnet in a free lane, from Yubaba's proposal
+    `docs/plan/notes/foreman-prompts-2026-10-23/foreman-claude-orchestrator.md`,
+    the worker running its own reviews; (3) 26.46's fix round and its
+    re-reviews; (4) 25.83 S2. Prompt drafts: same directory.
   - Google (Argon) is metered from russ's pocket: only as-needed reviews
     of in-flight work, and none at all after the running 26.46 review
     until russ has checked the bill (russ, 2026-10-22).
