@@ -205,6 +205,31 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertIn("tools/repo_shape_attributions.txt: cannot read",
                       problems[0])
 
+    def skill(self, text):
+        write(self.root, ".claude/skills/x/SKILL.md", text)
+        return repo_shape.skill_links(self.root)
+
+    def test_a_skill_link_to_a_dead_anchor_is_reported(self):
+        problems = self.skill("[a](/docs/style.md#rule-gone)\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(".claude/skills/x/SKILL.md: links to "
+                      "/docs/style.md#rule-gone, which has no such anchor",
+                      problems[0])
+
+    def test_a_skill_link_to_a_missing_file_is_reported(self):
+        problems = self.skill("[a](/docs/gone.md#rule-x) [b](gone.md)\n")
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("links to /docs/gone.md#rule-x, which is not a file",
+                      problems[0])
+
+    def test_skill_links_that_resolve_are_not_reported(self):
+        write(self.root, ".claude/skills/x/other.md",
+              '<a id="rule-here"></a>\n')
+        self.assertEqual([], self.skill(
+            "[a](/docs/style.md#rule-test-first) [b](other.md#rule-here) "
+            "[c](#top) [d](https://example.com/x#y) [e](/docs/plan/)\n"
+            '<a id="top"></a>\n'))
+
     def test_a_marker_used_twice_in_a_file_is_reported(self):
         write(self.root, "CLAUDE.md",
               '- <a id="rule-x"></a>One.\n- <a id="rule-x"></a>Two.\n')
@@ -1116,6 +1141,8 @@ MUTATIONS = {
         root, "docs/design.md", '<a id="rule-orphan"></a>\n'),
     "agent_file_attributions": lambda root: write(
         root, ".claude/agents/dcfs-x.md", "(russ, 2026-10-16: x)\n"),
+    "skill_links": lambda root: write(
+        root, ".claude/skills/x/SKILL.md", "[a](/docs/style.md#rule-gone)\n"),
     "spdx_licenses": lambda root: write(root, "dcfs/nospdx.cc"),
     "long_lines": lambda root: write(root, "docs/long.md", "word " * 17 + "\n"),
     "split_code_spans": lambda root: write(

@@ -39,6 +39,8 @@ Each function takes the root of a source tree and returns a list of problems
 - agent_file_attributions: .claude/agents/*.md, .claude/skills/**/*.md and
   CLAUDE.md restate no rule with a "russ, 20NN-" attribution beyond the
   role-only ones counted in tools/repo_shape_attributions.txt.
+- skill_links: every link in .claude/skills/**/*.md names a file of the tree,
+  and an #anchor into a Markdown file names an `<a id>` in it.
 - long_lines: no line over 80 columns in *.md, *.py, *.sh, *.bzl,
   BUILD.bazel or .bazelrc (not third_party/; C++ is clang-format's), except
   fenced code and table rows in Markdown, link definitions, a line made long
@@ -916,6 +918,53 @@ def agent_file_attributions(root):
     return problems
 
 
+SKILL_LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
+
+
+def skill_links(root):
+    """A skill points to rules and files; every link must resolve.
+
+    Each inline link in .claude/skills/**/*.md names a file or directory of
+    the tree (a leading "/" is the tree's root, otherwise the skill's own
+    directory), and a "#anchor" into a Markdown file names an
+    `<a id="anchor">` in it. External links are not followed.
+    """
+    problems = []
+    skills = os.path.join(root, ".claude", "skills")
+    for directory, _, names in sorted(os.walk(skills)):
+        for name in sorted(names):
+            if not name.endswith(".md"):
+                continue
+            path = os.path.relpath(os.path.join(directory, name), root)
+            for link in SKILL_LINK_RE.findall(read(root, path)):
+                if re.match(r"[a-z][a-z0-9+.-]*:", link):
+                    continue
+                target, _, anchor = link.partition("#")
+                if not target:
+                    full = os.path.join(root, path)
+                elif target.startswith("/"):
+                    full = os.path.join(root, target.lstrip("/"))
+                else:
+                    full = os.path.join(directory, target)
+                if not os.path.exists(full):
+                    problems.append(problem(
+                        path,
+                        "links to %s, which is not a file" % link,
+                        "fix the link, or remove it",
+                        RULES_HOMED_ONCE_ANCHOR))
+                elif anchor and os.path.isfile(full) and (
+                        full.endswith(".md")):
+                    with open(full, encoding="utf-8") as f:
+                        marked = ('id="%s"' % anchor) in f.read()
+                    if not marked:
+                        problems.append(problem(
+                            path,
+                            "links to %s, which has no such anchor" % link,
+                            "fix the link, or remove it",
+                            RULES_HOMED_ONCE_ANCHOR))
+    return problems
+
+
 LONG_LINES_LIST = ("tools", "repo_shape_long_lines.txt")
 SPLIT_SPANS_LIST = ("tools", "repo_shape_split_spans.txt")
 MAX_COLUMNS = 80
@@ -1512,8 +1561,8 @@ CHECKS = (
     no_new_guest_shell, fixed_arrays, absl_prefixed_status_macros,
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,
-    agent_file_attributions, spdx_licenses, long_lines, split_code_spans,
-    scan_covers_cxx, approved_binaries, carried_copies,
+    agent_file_attributions, skill_links, spdx_licenses, long_lines,
+    split_code_spans, scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs)
 
 
