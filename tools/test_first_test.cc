@@ -328,6 +328,19 @@ TEST(IsTestFileTest, RecognisesStarlarkTestsAndNothingElseStarlark) {
   EXPECT_FALSE(IsTestFile("tools/warnings/flags_test.bzl.orig"));
 }
 
+// The clang-query and clang-tidy fixtures: every .cc under
+// tools/style_matchers/ is input of the style checks' own tests.
+TEST(IsTestFileTest, RecognisesMatcherAndTidyFixtures) {
+  EXPECT_TRUE(IsTestFile("tools/style_matchers/banned_std_bad.cc"));
+  EXPECT_TRUE(IsTestFile("tools/style_matchers/banned_std_good.cc"));
+  EXPECT_TRUE(IsTestFile("tools/style_matchers/tidy_bad.cc"));
+  EXPECT_TRUE(IsTestFile("tools/style_matchers/tidy_good.cc"));
+  EXPECT_FALSE(IsTestFile("tools/style_matchers/banned_std.query"));
+  EXPECT_FALSE(IsTestFile("tools/style_matchers/00_functions.query"));
+  EXPECT_FALSE(IsTestFile("dcfs/banned_std_bad.cc"));
+  EXPECT_FALSE(IsTestFile("tools/style_matchers_other/x_bad.cc"));
+}
+
 TEST(IsTestFileTest, RefusesCode) {
   EXPECT_FALSE(IsTestFile("dcfs/foo.cc"));
   EXPECT_FALSE(IsTestFile("dcfs/foo.h"));
@@ -1006,6 +1019,62 @@ TEST(CheckTest, ABuildFileNewAtTheFirstCommitHasNothingToCompareWith) {
   EXPECT_TRUE(report.Accepted());
 }
 
+// The query for what depends on `label` (the new filegroup) and is neither a
+// test nor testonly.
+std::string NonTestUsersQuery(std::string_view label) {
+  return QueryLine(absl::StrCat("rdeps(//..., ", label, ", 1) - ", label,
+                                " - tests(//...) - attr(testonly, 1, //...)"));
+}
+
+const FileRule kFixtureFilegroup = {.kind = "filegroup",
+                                    .name = "fixtures",
+                                    .srcs_expression = "glob([\"*.cc\"])"};
+
+TEST(BuildRuleViolationsTest, ANewFilegroupUsedOnlyByTestsIsAllowed) {
+  const BuildRule used_by_tests = {
+      .kind = "filegroup",
+      .name = "fixtures",
+      .non_test_users = std::vector<std::string>()};
+  const BuildRule used_by_code = {.kind = "filegroup", .name = "fixtures"};
+  EXPECT_THAT(BuildRuleViolations({}, {{used_by_tests}}, "dcfs"), IsEmpty());
+  EXPECT_THAT(BuildRuleViolations({}, {{used_by_code}}, "dcfs"),
+              ElementsAre(HasSubstr("//dcfs:fixtures (filegroup) is new")));
+}
+
+TEST(CheckTest, ATestsFirstCommitMayAddAFilegroupOnlyTestsUse) {
+  ScriptedRunner runner = HappyRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {{.kind = "sh_test", .name = "foo_test"}, kFixtureFilegroup});
+  runner.answers[NonTestUsersQuery("//dcfs:fixtures")] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_THAT(runner.Checkouts().back(), "git checkout -q step-x");
+}
+
+TEST(CheckTest, ANewFilegroupAProductionRuleUsesIsRefused) {
+  ScriptedRunner runner = HappyRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {{.kind = "sh_test", .name = "foo_test"}, kFixtureFilegroup});
+  runner.answers[NonTestUsersQuery("//dcfs:fixtures")] =
+      Exit(0, "//dcfs:lib\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.reasons, ElementsAre(AllOf(HasSubstr("//dcfs:fixtures"),
+                                                HasSubstr("//dcfs:lib"))));
+}
+
+TEST(CheckTest, ATestonlyFilegroupNeedsNoQueryOfItsUsers) {
+  ScriptedRunner runner = HappyRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {{.kind = "filegroup", .name = "fixtures", .testonly = "1"}});
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_THAT(runner.calls,
+              Not(Contains(HasSubstr("attr(testonly, 1, //...)"))));
+}
+
 TEST(CheckTest, BuildozerReadsTheTreeOfEachCommitAndRunsNoEditingCommand) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_OK_AND_ASSIGN(Report report,
@@ -1053,6 +1122,27 @@ TEST(CheckTest, ADeletedTestFileIsNotQueried) {
   for (const std::string &call : runner.calls) {
     EXPECT_THAT(call, Not(HasSubstr("old_test.cc")));
   }
+}
+
+TEST(CheckTest, ACommitThatOnlyChangesAMatcherFixtureIsTestsOnly) {
+  ScriptedRunner runner = HappyRunner();
+  runner.answers[DiffTree()] =
+      Exit(0, "M\ttools/style_matchers/banned_std_bad.cc\n");
+  runner.answers[absl::StrCat("git cat-file -e ", kFirstSha,
+                              ":tools/style_matchers/BUILD.bazel")] =
+      Exit(0, "");
+  runner
+      .answers[QueryLine("tests(//...) ^ rdeps(//..., "
+                         "set(//tools/style_matchers:banned_std_bad.cc))")] =
+      Exit(0, "//tools:style_matchers_test\n");
+  runner.test_results[kFirstSha] =
+      Exit(3, "//tools:style_matchers_test            FAILED in 9s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//tools:style_matchers_test            PASSED in 9s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_THAT(report.targets, ElementsAre("//tools:style_matchers_test"));
 }
 
 TEST(CheckTest, ACommitThatOnlyDeletesTestsIsRejected) {

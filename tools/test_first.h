@@ -31,8 +31,9 @@ class CommandRunner {
       std::span<const std::string> argv) = 0;
 };
 
-// Whether a first commit may change `path`: a test, its data or its Bazel
-// target. The one list of what counts is in test_first.cc.
+// Whether a first commit may change `path`: a test, its data, its fixture (the
+// clang-query and clang-tidy fixtures of tools/style_matchers/ included) or its
+// Bazel target. The one list of what counts is in test_first.cc.
 bool IsTestFile(std::string_view path);
 
 // The failing tests named in the output of `bazel test --test_output=errors`:
@@ -59,6 +60,10 @@ struct BuildRule {
   // other attribute as `name = value` lines.
   std::optional<std::vector<std::string>> srcs;
   std::string other_attributes;
+  // For a new filegroup that is not testonly: what depends on it and is
+  // neither a test nor testonly, as `Check` asks Bazel; unset when not asked.
+  // A new filegroup only tests use (none) may be added by a tests-only commit.
+  std::optional<std::vector<std::string>> non_test_users;
 };
 
 // The rules of the BUILD file of `package` ("" for the root's) in the tree
@@ -71,8 +76,9 @@ absl::StatusOr<std::vector<BuildRule>> ReadBuildFile(
 // Why the build file's rules before and after a commit may not change in a
 // tests-only commit: a rule that is new, changed or removed and is neither a
 // *_test, a test_suite nor testonly, and any rule whose visibility changed. A
-// filegroup may gain or lose test files in its srcs. `package` qualifies the
-// rule names in the reasons.
+// filegroup may gain or lose test files in its srcs, and a new one whose
+// `non_test_users` is empty is test data. `package` qualifies the rule names in
+// the reasons.
 std::vector<std::string> BuildRuleViolations(std::span<const BuildRule> before,
                                              std::span<const BuildRule> after,
                                              std::string_view package = "");

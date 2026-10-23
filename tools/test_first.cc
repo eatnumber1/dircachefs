@@ -49,6 +49,12 @@ constexpr std::array<std::string_view, 2> kTestDirectories = {"testdata",
 // the TLA+ configurations of known bugs and limitations.
 constexpr std::array<std::string_view, 3> kTestTrees = {
     "test/", "formal/known_bugs/", "formal/limitations/"};
+// The fixtures of the clang-query matchers and of clang-tidy
+// (tools/style_matchers/BUILD.bazel globs every .cc there as input of the style
+// checks' tests): `*_bad.cc`, `*_good.cc` and `tidy_*.cc`. The `.query` files
+// beside them are the matchers themselves, not tests.
+constexpr std::string_view kFixtureTree = "tools/style_matchers/";
+constexpr std::string_view kFixtureSuffix = ".cc";
 // A new test needs its Bazel target, so the build files are allowed; the
 // reviewer reads that diff (docs/plan/process.md, rule-reviewed-slices).
 constexpr std::string_view kBuildFile = "BUILD.bazel";
@@ -386,6 +392,13 @@ std::vector<std::string> TouchedTargets(std::span<const BuildRule> before,
                                         std::span<const BuildRule> after,
                                         const std::vector<Hunk> &hunks);
 
+// Asks Bazel what uses each filegroup of `after` that is new against `before`
+// and not testonly, and records the users that are neither tests nor testonly
+// in its `non_test_users`. Defined with the queries below.
+absl::Status ReadFilegroupUsers(CommandRunner &runner, std::string_view package,
+                                std::span<const BuildRule> before,
+                                std::span<BuildRule> after);
+
 // What the build files of the packages that changed say in the first commit.
 struct BuildChanges {
   std::vector<std::string> reasons;  // a rule that may not change there
@@ -411,6 +424,8 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
   ASSIGN_OR_RETURN(auto before,
                    RulesAtParent(runner, options, first, packages));
   for (const std::string &package : packages) {
+    RETURN_IF_ERROR(
+        ReadFilegroupUsers(runner, package, before[package], after[package]));
     absl::c_move(BuildRuleViolations(before[package], after[package], package),
                  std::back_inserter(changes.reasons));
     if (!want_touched) continue;
@@ -530,6 +545,30 @@ absl::StatusOr<QueryResult> RunQuery(CommandRunner &runner,
     }
   }
   return found;
+}
+
+absl::Status ReadFilegroupUsers(CommandRunner &runner, std::string_view package,
+                                std::span<const BuildRule> before,
+                                std::span<BuildRule> after) {
+  for (BuildRule &rule : after) {
+    const bool is_new = !absl::c_any_of(
+        before, [&](const BuildRule &old) { return old.name == rule.name; });
+    if (rule.kind != kFilegroup || rule.testonly || !is_new) continue;
+    const std::string label = absl::StrCat("//", package, ":", rule.name);
+    // One level of rdeps is what depends on the filegroup; the tests (a
+    // test_suite expands to its members) and testonly targets are removed.
+    const std::string expression =
+        absl::StrCat("rdeps(//..., ", label, ", 1) - ", label,
+                     " - tests(//...) - attr(testonly, 1, //...)");
+    ASSIGN_OR_RETURN(
+        QueryResult users,
+        RunQuery(runner,
+                 {"bazel", "query", "--keep_going", "--output=label",
+                  "--color=no", "--curses=no", expression},
+                 std::vector<std::string>{std::string(package)}));
+    rule.non_test_users = std::move(users.targets);
+  }
+  return absl::OkStatus();
 }
 
 // The test targets that own `labels` (those that read them) and every test of
@@ -992,10 +1031,19 @@ std::string RuleViolation(const std::string &label, const BuildRule *was,
       OnlyTestFileEntriesDiffer(*was, *is, package)) {
     return "";
   }
+  const bool test_data = was == nullptr && rule.kind == kFilegroup &&
+                         rule.non_test_users.has_value() &&
+                         rule.non_test_users->empty();
+  if (test_data) return "";
   if (!IsTestRule(rule)) {
-    return absl::StrCat(label, " (", rule.kind, ") is ",
-                        ChangeOf(was != nullptr, is != nullptr),
-                        " and is neither a test nor testonly");
+    std::string reason = absl::StrCat(label, " (", rule.kind, ") is ",
+                                      ChangeOf(was != nullptr, is != nullptr),
+                                      " and is neither a test nor testonly");
+    if (rule.non_test_users.has_value() && !rule.non_test_users->empty()) {
+      absl::StrAppend(&reason, ", and ",
+                      absl::StrJoin(*rule.non_test_users, ", "), " uses it");
+    }
+    return reason;
   }
   if (in_both && !IsTestRule(*was)) {
     return absl::StrCat(label, " (", rule.kind,
@@ -1087,6 +1135,7 @@ std::vector<std::string> TouchedTargets(std::span<const BuildRule> before,
 
 bool IsTestFile(std::string_view path) {
   return IsBuildFile(path) || IsTestSource(path) || IsStarlarkTest(path) ||
+         (path.starts_with(kFixtureTree) && path.ends_with(kFixtureSuffix)) ||
          absl::c_any_of(kTestDirectories,
                         [&](std::string_view directory) {
                           return HasDirectory(path, directory);
