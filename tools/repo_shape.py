@@ -30,7 +30,7 @@ Each function takes the root of a source tree and returns a list of problems
   for code, or a ForTest / _for_test name (docs/style.md, "No test-only
   things in production code", step 25.7);
 - rule_index: every ratified rule is in exactly one rule index. A rule in
-  AGENTS.md, docs/style.md, docs/design.md,
+  AGENTS.md, docs/style.md, docs/design.md, docs/licenses.md,
   docs/plan/process.md, CLAUDE.md, OPENCODE.md or
   docs/plan/orchestrator.md is marked by an anchor
   `<a id="rule-NAME"></a>`; exactly one docs/rules/index-*.md
@@ -74,12 +74,10 @@ def read(root, *parts):
         return f.read()
 
 
-def problem(path, what, fix, anchor=None):
+def problem(path, what, fix, anchor):
     """One error message: what is wrong, one imperative fix, and the anchor
-    of the rule it enforces (step 25.68). A check that enforces no named
-    rule passes no anchor."""
-    text = "%s: %s; fix: %s" % (path, what, fix)
-    return text if anchor is None else text + "; see " + anchor
+    of the rule it enforces (steps 25.68 and 25.68b)."""
+    return "%s: %s; fix: %s; see %s" % (path, what, fix, anchor)
 
 
 def guest_scripts(root):
@@ -130,7 +128,8 @@ def guest_scripts_used(root):
             "is used by no test in test/qemu/BUILD.bazel (a guest_script, or "
             "a library another guest script sources)",
             "make it a guest_script of a test, source it from a guest "
-            "script, or delete it"))
+            "script, or delete it",
+            "docs/style.md#rule-guest-scripts-used"))
     return problems
 
 
@@ -266,7 +265,8 @@ def disabled_checks_listed(root):
         problem("README.md",
                 "DISABLED_%s (test/qemu/guest) is not named in the "
                 "Limitations section" % name,
-                "name DISABLED_%s in the Limitations section" % name)
+                "name DISABLED_%s in the Limitations section" % name,
+                "docs/style.md#rule-disabled-checks-listed")
         for name in disabled_check_names(root)
         if name not in section
     ]
@@ -439,6 +439,9 @@ def known_fixed_arrays(root):
     return known
 
 
+FIXED_ARRAYS_ANCHOR = "docs/style.md#rule-fixed-arrays"
+
+
 def fixed_arrays(root):
     known = known_fixed_arrays(root)
     problems = []
@@ -456,7 +459,8 @@ def fixed_arrays(root):
                 "size is known when it is made)" % (count, allowed),
                 "make it an absl::FixedArray, then set the file's count in "
                 "%s to the buffers left, or take the entry off" %
-                FIXED_ARRAYS_LIST_PATH))
+                FIXED_ARRAYS_LIST_PATH,
+                FIXED_ARRAYS_ANCHOR))
     for path, (count, _) in known.items():
         if actual.get(path, 0) != count:
             problems.append(problem(
@@ -464,7 +468,8 @@ def fixed_arrays(root):
                 "lists %d buffer(s) for %s, which has %d (the list only "
                 "shrinks)" % (count, path, actual.get(path, 0)),
                 "set the count for %s to %d, or take the entry off" %
-                (path, actual.get(path, 0))))
+                (path, actual.get(path, 0)),
+                FIXED_ARRAYS_ANCHOR))
     return problems
 
 
@@ -501,7 +506,8 @@ def project_prefix(root):
                     "an identifier begins with `Dcfs` (a name says what "
                     "distinguishes the thing and never repeats the namespace)",
                     "rename it without the Dcfs prefix; a project-name word "
-                    "goes in a comment"))
+                    "goes in a comment",
+                    "docs/style.md#rule-name-never-repeats-namespace"))
     return problems
 
 
@@ -625,6 +631,9 @@ def table_rows(root, parts):
     return rows
 
 
+SPDX_ANCHOR = "docs/licenses.md#rule-spdx-licenses"
+
+
 def spdx_licenses(root, tracked=None):
     """Every file we wrote has an SPDX header whose licence is allowed, and
     a licence other than MIT is listed in tools/third_party_files.txt with
@@ -645,7 +654,8 @@ def spdx_licenses(root, tracked=None):
                 path,
                 "has no SPDX-License-Identifier on line 1 (line 2 after a "
                 "shebang)",
-                "add the header, as docs/licenses.md (step 7.8) says"))
+                "add the header, as docs/licenses.md (step 7.8) says",
+                SPDX_ANCHOR))
             continue
         if licence not in allowed:
             problems.append(problem(
@@ -653,7 +663,8 @@ def spdx_licenses(root, tracked=None):
                 "is under %s, which tools/licenses_allowed.txt does not "
                 "allow" % licence,
                 "list the licence in tools/licenses_allowed.txt, or change "
-                "the header"))
+                "the header",
+                SPDX_ANCHOR))
             continue
         if licence == "MIT":
             continue
@@ -662,7 +673,8 @@ def spdx_licenses(root, tracked=None):
                 path,
                 "is %s but is not listed in tools/third_party_files.txt" %
                 licence,
-                "add a row for it to tools/third_party_files.txt"))
+                "add a row for it to tools/third_party_files.txt",
+                SPDX_ANCHOR))
             continue
         listed_licence, role = listed[path]
         if listed_licence != licence:
@@ -671,19 +683,22 @@ def spdx_licenses(root, tracked=None):
                 "is %s, listed as %s in tools/third_party_files.txt" %
                 (licence, listed_licence),
                 "make its row in tools/third_party_files.txt say %s" %
-                licence))
+                licence,
+                SPDX_ANCHOR))
         elif licence.startswith(COPYLEFT) and role != "test-only":
             problems.append(problem(
                 path,
                 "is %s and must have role test-only in "
                 "tools/third_party_files.txt" % licence,
-                "set its role to test-only in tools/third_party_files.txt"))
+                "set its role to test-only in tools/third_party_files.txt",
+                SPDX_ANCHOR))
     return problems
 
 
 RULE_FILES = ("AGENTS.md", "docs/style.md", "docs/design.md",
-              "docs/plan/process.md", "CLAUDE.md", "OPENCODE.md",
-              "docs/plan/orchestrator.md")
+              "docs/licenses.md", "docs/plan/process.md", "CLAUDE.md",
+              "OPENCODE.md", "docs/plan/orchestrator.md")
+RULE_INDEX_ANCHOR = "AGENTS.md#rule-rule-index"
 RULE_MARKER = re.compile(r'<a id="rule-([a-z0-9-]+)"></a>')
 RULE_INDEX_LINK = re.compile(r"\]\(/?(docs/rules/index-[a-z0-9-]+\.md)\)")
 RULE_LINK = re.compile(r"\]\(([^)#\s]+)#rule-([a-z0-9-]+)\)")
@@ -701,7 +716,8 @@ def rule_index(root):
                         "marks rule %s twice (lines %d and %d)" %
                         (name, marked[(path, name)], number),
                         "keep one marker for the rule (a marker is unique in "
-                        "its file)"))
+                        "its file)",
+                        RULE_INDEX_ANCHOR))
                 marked[(path, name)] = number
     indexes = rule_indexes(root)
     in_indexes = {}
@@ -712,14 +728,16 @@ def rule_index(root):
                     index,
                     "links to %s#rule-%s with a relative path" %
                     (target, name),
-                    "use the repo-absolute /path of the file"))
+                    "use the repo-absolute /path of the file",
+                    RULE_INDEX_ANCHOR))
                 continue
             path = target[1:]
             if (path, name) not in marked:
                 problems.append(problem(
                     index,
                     "links to %s#rule-%s, which no file marks" % (path, name),
-                    "fix the link, or remove the entry"))
+                    "fix the link, or remove the entry",
+                    RULE_INDEX_ANCHOR))
                 continue
             in_indexes.setdefault((path, name), set()).add(index)
     for (path, name), number in sorted(marked.items()):
@@ -729,20 +747,23 @@ def rule_index(root):
                 path,
                 "marks rule %s (line %d), which no docs/rules/index-*.md "
                 "links to" % (name, number),
-                "add a line for it to the index it belongs to"))
+                "add a line for it to the index it belongs to",
+                RULE_INDEX_ANCHOR))
         elif len(found) > 1:
             problems.append(problem(
                 path,
                 "rule %s is in %d indexes (%s)" %
                 (name, len(found), ", ".join(sorted(found))),
-                "keep it in one index: delete the other lines"))
+                "keep it in one index: delete the other lines",
+                RULE_INDEX_ANCHOR))
     linked_indexes = set(RULE_INDEX_LINK.findall(read(root, "AGENTS.md")))
     for index in indexes:
         if index not in linked_indexes:
             problems.append(problem(
                 index,
                 "is not linked from AGENTS.md",
-                "add it to the table of what to read"))
+                "add it to the table of what to read",
+                RULE_INDEX_ANCHOR))
     return problems
 
 
@@ -756,6 +777,7 @@ def rule_indexes(root):
 
 ATTRIBUTIONS_LIST = ("tools", "repo_shape_attributions.txt")
 ATTRIBUTIONS_LIST_PATH = "/".join(ATTRIBUTIONS_LIST)
+RULES_HOMED_ONCE_ANCHOR = "AGENTS.md#rule-rules-homed-once"
 ATTRIBUTION_RE = re.compile(r"russ\s*[,(]\s*20\d\d-")
 
 
@@ -780,7 +802,8 @@ def agent_file_attributions(root):
             problems.append(problem(
                 ATTRIBUTIONS_LIST_PATH,
                 "cannot read %r" % line,
-                "write 'path count | reason'"))
+                "write 'path count | reason'",
+                RULES_HOMED_ONCE_ANCHOR))
             continue
         known[fields[0]] = int(fields[1])
     paths = ["CLAUDE.md"]
@@ -799,7 +822,8 @@ def agent_file_attributions(root):
         problems.append(problem(
             ATTRIBUTIONS_LIST_PATH,
             "lists %s, which is gone (the list only shrinks)" % path,
-            "take that line off"))
+            "take that line off",
+            RULES_HOMED_ONCE_ANCHOR))
     for path in paths:
         count = len(ATTRIBUTION_RE.findall(read(root, path)))
         if count > known.get(path, 0):
@@ -808,14 +832,16 @@ def agent_file_attributions(root):
                 "has %d 'russ, 20NN-' attribution(s), %d known" %
                 (count, known.get(path, 0)),
                 "move the rule to docs/style.md, docs/design.md or "
-                "docs/plan/process.md with a marker, and point to it here"))
+                "docs/plan/process.md with a marker, and point to it here",
+                RULES_HOMED_ONCE_ANCHOR))
         elif count < known.get(path, 0):
             problems.append(problem(
                 ATTRIBUTIONS_LIST_PATH,
                 "lists %d for %s, which has %d (the list only shrinks)" %
                 (known[path], path, count),
                 "set the count for %s to %d, or take the entry off" %
-                (path, count)))
+                (path, count),
+                RULES_HOMED_ONCE_ANCHOR))
     return problems
 
 

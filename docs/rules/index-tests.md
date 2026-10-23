@@ -16,6 +16,11 @@ the date where there is one and a link to the section that holds its reasoning.
 - No new shell for guest tests (from step 25.34): a new guest test is a
   `qemu_cc_test`, and a new guest script is thin glue (orchestrator ruling,
   2026-10-18). [style 4](/docs/style.md#rule-new-guest-script-thin-glue)
+- Every guest script is used by a test, is a named helper or is sourced by
+  another guest script (step 26.13), and every disabled guest check is named
+  in README.md's Limitations (step 26.13).
+  [style 4](/docs/style.md#rule-guest-scripts-used),
+  [style 4](/docs/style.md#rule-disabled-checks-listed)
 - Fakes, not mocks; test-only code lives in `*_test.cc` or `testonly/`, and
   syscall fault injection uses link-time `--wrap` fakes.
   [style 2](/docs/style.md#rule-fakes-not-mocks)

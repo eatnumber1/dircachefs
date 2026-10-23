@@ -45,6 +45,7 @@ that holds its reasoning. `AGENTS.md` says which indexes to read for which task.
   [no function pointers (russ, 2026-10-11)](/docs/style.md#rule-no-function-pointers),
   [Abseil time types (russ, 2026-10-17)](/docs/style.md#rule-absl-time),
   [container algorithms (russ, 2026-10-10)](/docs/style.md#rule-absl-container-algorithms),
+  [`absl::FixedArray`, not `std::vector`, for a buffer sized once (russ, 2026-10-10)](/docs/style.md#rule-fixed-arrays),
   [composition over inheritance (russ, 2026-10-18)](/docs/style.md#rule-composition-over-inheritance),
   [`[[nodiscard]]` (russ, 2026-10-10)](/docs/style.md#rule-nodiscard),
   [ownership](/docs/style.md#rule-ownership),
@@ -56,6 +57,9 @@ that holds its reasoning. `AGENTS.md` says which indexes to read for which task.
   inside `dcfs` (russ, 2026-10-10).
   [style 1.3](/docs/style.md#rule-flat-namespaces),
   [style 1.3](/docs/style.md#rule-unqualified-dcfs-names)
+- A name says what distinguishes the thing and never repeats the namespace: no
+  identifier in `dcfs/` begins with `Dcfs` (step 25.14).
+  [style 1.3](/docs/style.md#rule-name-never-repeats-namespace)
 - Express invariants in the type system, not in comments (russ, 2026-10-17:
   "It's easy to ignore a comment. The compiler enforces types.").
   [style 1.4](/docs/style.md#rule-types-over-comments),
@@ -98,6 +102,9 @@ that holds its reasoning. `AGENTS.md` says which indexes to read for which task.
   2026-10-21: "no binary blobs in the repository without my permission");
   each is listed in `tools/approved_binaries.txt`.
   [style 3](/docs/style.md#rule-no-binary-blobs)
+- Every file we wrote has an SPDX header (step 7.8) naming an allowed licence;
+  a non-MIT one is listed in `tools/third_party_files.txt`.
+  [licenses](/docs/licenses.md#rule-spdx-licenses)
 - Unmodified third-party code we carry copies of is exempt from our rules; if
   we modify it, all of it matches our rules, with TDD (russ, 2026-10-19:
   "However, if we need to modify the code at all, it must all be changed to

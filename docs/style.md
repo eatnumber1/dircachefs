@@ -513,7 +513,8 @@ use it as design guidance rather than firm rules."
   `end()` (or `std::begin`/`std::end`) of one variable or member, in
   `dcfs/`, `bench/` and `tools/`; the sites that existed are in the
   shrinking `tools/style_checks_allow.txt`.
-- **`absl::FixedArray`, not `std::vector`, for a buffer whose size is known
+- <a id="rule-fixed-arrays"></a>
+  **`absl::FixedArray`, not `std::vector`, for a buffer whose size is known
   when it is made** (russ, 2026-10-10). A `std::vector<T> v(n)` that is
   never pushed to or resized says the wrong thing: it advertises growth
   that never happens and pays for it (a heap allocation even for a few
@@ -627,6 +628,7 @@ regardless, so the qualifier never did anything there. Mechanically:
 `tools/repo_shape.py`, which guessed the namespace from brace depth; today
 0 sites).
 
+<a id="rule-name-never-repeats-namespace"></a>
 **A name says what distinguishes the thing from its siblings, and never
 repeats the namespace.** The function now called `ProducedErrnoToStatus`
 was `DcfsErrnoToStatus` until 25.14. It exists beside `ErrnoToStatus`
@@ -1928,7 +1930,9 @@ necessary, but if you think one is necessary, come to me."
 ## 3. Bazel
 
 - <a id="rule-bazel-style"></a>
-  Bazel's BUILD style guide, as buildifier enforces it (1.1).
+  Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and
+  .bazelrc lines are wrapped at 80 columns (repo_shape long_lines; buildifier
+  does not wrap them).
 - <a id="rule-everything-through-bazel"></a>
   **Everything goes through Bazel.** Every build step, tool, image and test
   is a Bazel target with declared inputs; nothing is built or run by a
@@ -2011,10 +2015,10 @@ add more than it checks; russ's preference between Python and C++ there
 is still C++ where a tool grows past a page.
 
 
-Google's shell guide applies: bash, 2-space indent (no tabs), 80 columns,
-`[[ ]]`, `local`, `lower_snake` functions, `UPPER_SNAKE` constants, a file
-header comment, `$(...)`, quoted expansions, and a `main` function in a
-script that defines any other function. shfmt enforces the layout:
+Google's shell guide applies: bash, 2-space indent (no tabs), `[[ ]]`,
+`local`, `lower_snake` functions, `UPPER_SNAKE` constants, a file header
+comment, `$(...)`, quoted expansions, and a `main` function in a script that
+defines any other function. shfmt enforces the layout:
 `shfmt -i 2 -ci -bn` (2 spaces, indented `case` alternatives, a pipe or
 `&&` that wraps starts the next line, as the guide's pipeline and `case`
 sections show; check the flags against the guide's examples when 7.6 pins
@@ -2028,12 +2032,14 @@ spaces."). A tab-indented file is converted, in one commit, by
   (our narrowing; the guide only says to use `set` flags sparingly). 8 do
   today (`.github/ci/*`, `formal/trace_validate.sh`,
   `third_party/alpine/tools_test.sh`, `third_party/alpine/busybox_test.sh`).
+  Lines are wrapped at 80 columns.
 - <a id="rule-guest-scripts-busybox-sh"></a>
   **One documented deviation: scripts that run inside the busybox guest**
   (`test/qemu/guest/*`, `guest/init`) are POSIX `sh` (`#!/bin/sh`: no
   `[[`, arrays, `local` or `function`; `[ ]`, `$(...)`), because the guest
-  has no bash. They still follow the guide's layout, naming and quoting.
-  Revisit when the Alpine work (phase 24) can put bash in the guest.
+  has no bash. They still follow the guide's layout, naming and quoting, and
+  wrap lines at 80 columns. Revisit when the Alpine work (phase 24) can put
+  bash in the guest.
 - **Guest test scripts do not use `set -e`**: a failed check is a `TEST ...
   FAIL` line and the script goes on. They set `FAILED=0`, source `lib.sh`,
   `trap cleanup EXIT` (dumping the daemon log when something failed) and
@@ -2066,6 +2072,22 @@ spaces."). A tab-indented file is converted, in one commit, by
   functions and ends by running one C++ binary. Until 25.34's helpers land,
   that binary may go in the shared initramfs; afterwards it moves to its own
   `qemu_cc_test`.
+- <a id="rule-guest-scripts-used"></a>
+  **Every guest script is used** (step 26.13, commit 218891b8): each
+  `test/qemu/guest/*.sh` is the `guest_script` of a test in
+  `test/qemu/BUILD.bazel` (a `%s` template counts), is sourced by another
+  guest script (a helper library), or is one of the named helpers in the
+  exception list of `tools/repo_shape.py`'s docstring (`lib.sh`,
+  `pjdfstest_lib.sh`, `init`, `systemd_install.sh`, `systemd_run.sh`). A
+  script that no test runs checks nothing and rots; `//tools:repo_shape_test`
+  refuses it.
+- <a id="rule-disabled-checks-listed"></a>
+  **A disabled guest check is a documented limitation** (step 26.13, commit
+  218891b8): every `disabled NAME ...` check of the guest scripts is named
+  as `DISABLED_NAME` in the Limitations section of `README.md`, so a gap
+  that a user can meet is never only in a test script.
+  `//tools:repo_shape_test` refuses a disabled check that README.md does not
+  name.
 
 <a id="rule-python-style"></a>
 ## 5. Python

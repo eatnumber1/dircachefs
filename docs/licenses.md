@@ -416,12 +416,14 @@ text) was planned in 7.8 and is not built.
 
 ## Our own tree
 
+<a id="rule-spdx-licenses"></a>
 `LICENSE` is MIT with no other grant. The SPDX gate covers `.cc .h .c .py .sh
 .bzl .bazel .tla .java .tpl .sql .yml .yaml`, `BUILD`, `BUILD.bazel`,
 `MODULE.bazel`, `.bazelrc`, `.clang-format`, `.clang-tidy` and
 `test/qemu/guest/init`, minus fixtures and test data (`tools/repo_shape.py`,
-`SPDX_*`). Every covered file has a header; every non-MIT header is listed in
-`tools/third_party_files.txt` with a provenance.
+`SPDX_*`). Every covered file has an SPDX header (step 7.8) on line 1 (line 2
+after a shebang), naming a licence in `tools/licenses_allowed.txt`; every
+non-MIT header is listed in `tools/third_party_files.txt` with a provenance.
 
 Outside the gate and without headers, by design: Markdown, `*.txt` lists,
 `*.cfg` model configurations, `*.query` matchers, fixture and testdata

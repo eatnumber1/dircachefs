@@ -81,6 +81,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Plan notes live in the repository; commit to `main` at sensible points (russ,
   2026-10-05). [AGENTS.md](/AGENTS.md#rule-repo-is-the-notebook),
   [AGENTS.md](/AGENTS.md#rule-commit-to-main)
+- Every ratified rule has one line in one topic index, with russ's words, the
+  date and a link to its reasoning (russ, 2026-10-18: "make AGENTS.md the
+  complete index"); a rule is homed once, and agent files restate none.
+  [AGENTS.md](/AGENTS.md#rule-rule-index),
+  [AGENTS.md](/AGENTS.md#rule-rules-homed-once)
 - Agents may set timers for themselves (russ, 2026-10-17: "The timer ban only
   applies inside our codebase. Not to agents themselves.").
   [process](/docs/plan/process.md#rule-agent-timers)

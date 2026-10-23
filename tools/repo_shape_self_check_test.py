@@ -67,6 +67,7 @@ def good_tree(root):
           '# Style\n\n<a id="rule-no-timers"></a>\n### 1.11 No timers\n\n'
           '- <a id="rule-test-first"></a>**Test first.**\n')
     write(root, "docs/design.md", "# Design\n")
+    write(root, "docs/licenses.md", "# Licences\n")
     write(root, "docs/plan/process.md", "# Process\n")
     write(root, "docs/plan/orchestrator.md", "# Orchestrator\n")
     write(root, "CLAUDE.md", "# Claude\n")
@@ -373,7 +374,8 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("dcfs/y.h:2:", problems[0])
         self.assertIn("rename it without the Dcfs prefix", problems[0])
-        self.assertNotIn("#rule-", problems[0])
+        self.assertIn(
+            "docs/style.md#rule-name-never-repeats-namespace", problems[0])
 
     def test_a_dcfs_word_in_a_comment_or_a_string_is_not_reported(self):
         write(self.root, "dcfs/z.cc",
@@ -834,13 +836,7 @@ class ApprovedBinariesTest(unittest.TestCase):
 
 
 # Every check's messages state the problem, give one fix line and name the
-# anchor of the rule they enforce (step 25.68). A check in UNRULED has no rule
-# marker yet: its messages give a fix and no anchor. The set shrinks to empty
-# as 25.68b adds the anchors.
-UNRULED = frozenset({
-    "guest_scripts_used", "disabled_checks_listed", "fixed_arrays",
-    "rule_index", "agent_file_attributions", "spdx_licenses",
-    "project_prefix"})
+# anchor of the rule they enforce (steps 25.68 and 25.68b).
 # Checks that take git's list of tracked files as a keyword.
 TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans"})
 EOL_TRACKED = frozenset({"approved_binaries"})
@@ -918,11 +914,8 @@ class ErrorMessageTest(unittest.TestCase):
                 self.assertTrue(problems, name)
                 for problem in problems:
                     self.assertIn("; fix: ", problem)
-                    if name in UNRULED:
-                        self.assertNotIn("#rule-", problem)
-                        continue
                     match = re.search(
-                        r"; see (docs/[\w./-]+\.md)#(rule-[a-z0-9-]+)$",
+                        r"; see ([\w./-]+\.md)#(rule-[a-z0-9-]+)$",
                         problem)
                     self.assertIsNotNone(match, problem)
                     text = repo_shape.read(REAL["root"], match.group(1))
@@ -946,13 +939,26 @@ class ErrorMessageTest(unittest.TestCase):
     def test_every_anchor_literal_in_repo_shape_names_a_marker(self):
         with open(repo_shape.__file__, encoding="utf-8") as f:
             source = f.read()
-        anchors = set(re.findall(r"docs/[\w./-]+\.md#rule-[a-z0-9-]+", source))
+        anchors = set(re.findall(r"[\w./-]+\.md#rule-[a-z0-9-]+", source))
         self.assertTrue(anchors)
         for anchor in sorted(anchors):
             path, _, rule = anchor.partition("#")
             with self.subTest(anchor=anchor):
                 text = repo_shape.read(REAL["root"], path)
                 self.assertIn('<a id="%s"></a>' % rule, text)
+
+    def test_every_problem_call_passes_a_rule_anchor(self):
+        with open(repo_shape.__file__, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        calls = [node for node in ast.walk(tree)
+                 if isinstance(node, ast.Call) and
+                 isinstance(node.func, ast.Name) and
+                 node.func.id == "problem"]
+        self.assertTrue(calls)
+        for call in calls:
+            with self.subTest(line=call.lineno):
+                self.assertEqual([], call.keywords)
+                self.assertEqual(4, len(call.args))
 
     def test_every_problem_call_passes_a_non_empty_fix(self):
         with open(repo_shape.__file__, encoding="utf-8") as f:

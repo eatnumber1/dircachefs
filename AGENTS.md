@@ -4,17 +4,24 @@ Rules for anyone changing this repository, human or agent. `README.md`
 explains what dcfs is; `docs/design.md` explains how it works; the plan
 is `docs/plan/README.md` (one file per phase in `docs/plan/phases/`).
 Rules marked "(from phase N)" take effect when that plan phase lands.
- Every ratified rule has one line, with russ's words, the date and a link to its
+<a id="rule-rule-index"></a>
+Every ratified rule has one line, with russ's words, the date and a link to its
 reasoning, in one of the topic indexes under `docs/rules/` (russ, 2026-10-18:
 "make AGENTS.md the complete index", then "multiple 'roles'": AGENTS.md says
 which index to read in which case). This file holds only what every task needs.
 `tools/repo_shape.py` fails when a rule marked in `AGENTS.md`,
-`docs/style.md`, `docs/design.md`, `docs/plan/process.md`, `CLAUDE.md`,
-`OPENCODE.md` or `docs/plan/orchestrator.md` is in no index, or an index
-links to a marker that is gone. To add a rule: write it and its reasoning
+`docs/style.md`, `docs/design.md`, `docs/licenses.md`, `docs/plan/process.md`,
+`CLAUDE.md`, `OPENCODE.md` or `docs/plan/orchestrator.md` is in no index, or an
+index links to a marker that is gone. To add a rule: write it and its reasoning
 where it belongs, put an anchor `<a id="rule-NAME"></a>` on it, and add a
-line to the one index it belongs to. `.claude/agents/*.md` name the
-indexes each role always reads and restate no rule.
+line to the one index it belongs to.
+
+<a id="rule-rules-homed-once"></a>
+A rule is homed once. `.claude/agents/*.md` name the indexes each role always
+reads and restate no rule; they, `.claude/skills/**/*.md` and `CLAUDE.md` carry
+no "russ, 20NN-" attribution beyond the role-only ones counted in
+`tools/repo_shape_attributions.txt`: move the rule to its home with a marker
+and point to it.
 
 ## Always
 
