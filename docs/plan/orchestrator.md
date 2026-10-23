@@ -157,10 +157,12 @@ defines my particular chain.").
 Rules for every chain:
 
 - <a id="rule-chain-free-local-fit"></a>
-  Free and local models come first only in roles the trial or a shadow
-  comparison found them fit for (see "Small, free and rate-limited models").
-  This is the orchestrator's reading of russ's wish to use free models
-  whenever there is quota, pending russ.
+  russ's ruling, 2026-10-22: "first prioritize fit-for-purpose, then
+  prioritize cost". The cost order is (1) free third-party models, (2)
+  yubaba, (3) subscription credits (claude max, agy), (4) paid credits
+  (opencode claude, opencode gemini, etc). The free models share one daily
+  cap, so it is "better spent on models I can't run on my machine (like
+  DeepSeek)" (russ, 2026-10-22).
 - <a id="rule-chain-never-down"></a>
   Fall back to the same tier or a higher one, never silently down: `pick`
   says on stderr which entries it skipped and why.
