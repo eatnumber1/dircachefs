@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -54,6 +56,13 @@ constexpr std::string_view kBuildFile = "BUILD.bazel";
 
 bool IsBuildFile(std::string_view path) {
   return path.substr(path.rfind('/') + 1) == kBuildFile;
+}
+
+// The package directory of a BUILD file path ("" for the root's).
+std::string PackageOfBuildFile(std::string_view path) {
+  return std::string(path.substr(0, path.size() > kBuildFile.size()
+                                        ? path.size() - kBuildFile.size() - 1
+                                        : 0));
 }
 
 bool IsStarlarkTest(std::string_view path) {
@@ -382,15 +391,80 @@ struct QueryResult {
   bool partial = false;  // some package did not load
 };
 
+// The package an error line (after "ERROR: ") says did not load: by name
+// ("error loading package 'p'", "no such package 'p'"), or by the BUILD file
+// the error is in ("p/BUILD.bazel:9:1: ..."), which Bazel gives as an absolute
+// path, so that directory is absolute too. Bazel has no structured form of this
+// for `query`, so the error lines are all there is to read.
+std::optional<std::string> PackageOfError(std::string_view line) {
+  constexpr std::array<std::string_view, 2> kByName = {
+      "error loading package '", "no such package '"};
+  for (const std::string_view marker : kByName) {
+    const size_t at = line.find(marker);
+    if (at == std::string_view::npos) continue;
+    const std::string_view rest = line.substr(at + marker.size());
+    const size_t end = rest.find('\'');
+    if (end == std::string_view::npos) continue;
+    return std::string(absl::StripPrefix(rest.substr(0, end), "//"));
+  }
+  const std::string_view location = line.substr(0, line.find(':'));
+  if (!IsBuildFile(location)) return std::nullopt;
+  return PackageOfBuildFile(location);
+}
+
+// The packages the error lines of `output` say did not load.
+std::vector<std::string> UnloadedPackages(std::string_view output) {
+  std::vector<std::string> packages;
+  for (const std::string &error : ErrorLines(output)) {
+    std::optional<std::string> package = PackageOfError(
+        std::string_view(error).substr(std::string_view("ERROR: ").size()));
+    if (package.has_value()) packages.push_back(*std::move(package));
+  }
+  return packages;
+}
+
+// Whether the output of a query that exited 3 names packages that did not load,
+// and the slice touches all of them. A BUILD file named by its absolute path is
+// in the package under the workspace root, which `bazel info` gives (only asked
+// when there is one); outside the workspace it is no touched package.
+absl::StatusOr<bool> OnlyTouchedPackagesFailed(
+    CommandRunner &runner, std::string_view output,
+    std::span<const std::string> touched) {
+  std::vector<std::string> unloaded = UnloadedPackages(output);
+  if (unloaded.empty() || touched.empty()) return false;
+  if (absl::c_any_of(unloaded, [](const std::string &package) {
+        return package.starts_with('/');
+      })) {
+    ASSIGN_OR_RETURN(std::string workspace,
+                     Capture(runner, {"bazel", "info", "workspace"}));
+    for (std::string &package : unloaded) {
+      if (package == workspace) {
+        package.clear();
+      } else if (package.starts_with(absl::StrCat(workspace, "/"))) {
+        package.erase(0, workspace.size() + 1);
+      }
+    }
+  }
+  return absl::c_all_of(unloaded, [&](const std::string &package) {
+    return absl::c_linear_search(touched, package);
+  });
+}
+
 // Runs `bazel query`; the output is the answer when it exits 0, and also when
-// it exits 3 (Bazel answered from the packages that did load) if
-// `allow_partial`. A package that fails to load is otherwise no verdict.
+// it exits 3 (Bazel answered from the packages that did load) if every package
+// that failed to load is one of `touched`, the packages the slice itself
+// changes: a rule of those may need what a later commit adds. A package the
+// slice does not touch failing to load is no verdict, as is any exit 3 when
+// `touched` is empty.
 absl::StatusOr<QueryResult> RunQuery(CommandRunner &runner,
                                      const std::vector<std::string> &argv,
-                                     bool allow_partial) {
+                                     std::span<const std::string> touched) {
   ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
-  const bool answered =
-      result.exit_code == 0 || (allow_partial && result.exit_code == 3);
+  bool answered = result.exit_code == 0;
+  if (result.exit_code == 3) {
+    ASSIGN_OR_RETURN(answered,
+                     OnlyTouchedPackagesFailed(runner, result.output, touched));
+  }
   if (!answered) {
     return InternalErrorBuilder()
            << "`" << absl::StrJoin(argv, " ") << "` exit " << result.exit_code
@@ -413,7 +487,7 @@ absl::StatusOr<QueryResult> RunQuery(CommandRunner &runner,
 absl::StatusOr<QueryResult> Query(CommandRunner &runner,
                                   const std::vector<std::string> &labels,
                                   const std::vector<std::string> &packages,
-                                  bool allow_partial) {
+                                  std::span<const std::string> touched) {
   std::vector<std::string> parts;
   parts.reserve(2);
   if (!labels.empty()) {
@@ -437,7 +511,7 @@ absl::StatusOr<QueryResult> Query(CommandRunner &runner,
   return RunQuery(runner,
                   {"bazel", "query", "--keep_going", "--output=label",
                    "--color=no", "--curses=no", expression},
-                  allow_partial);
+                  touched);
 }
 
 // The packages whose BUILD files load `files`, directly or through other .bzl
@@ -452,7 +526,7 @@ absl::StatusOr<QueryResult> LoadingPackages(
                {"bazel", "query", "--keep_going", "--universe_scope=//...",
                 "--output=label", "--color=no", "--curses=no",
                 absl::StrCat("rbuildfiles(", absl::StrJoin(files, ","), ")")},
-               false));
+               {}));
   QueryResult found;
   for (const std::string &label : labels.targets) {
     // Only this repository's BUILD.bazel files can load its .bzl files.
@@ -470,6 +544,20 @@ absl::StatusOr<QueryResult> LoadingPackages(
   return found;
 }
 
+// The packages the first commit changes a test file or a BUILD file of; a
+// Starlark test file adds none, as a Starlark slice tolerates no package that
+// fails to load.
+std::vector<std::string> TouchedPackages(const Changes &changes) {
+  absl::btree_set<std::string> packages(changes.build_packages.begin(),
+                                        changes.build_packages.end());
+  for (const std::string &label : changes.labels) {
+    // Labels are built by `LabelOf` as "//package:name".
+    const size_t colon = label.find(':');
+    packages.insert(label.substr(2, colon - 2));
+  }
+  return {packages.begin(), packages.end()};
+}
+
 // The owners of the test files. For a `*_test.bzl`, every test of every
 // package that loads it: no target reads a .bzl file, so they cannot be
 // narrowed to the tests that use what it defines, and which of them the slice
@@ -483,17 +571,20 @@ absl::StatusOr<Owners> FindOwners(CommandRunner &runner,
                      LoadingPackages(runner, changes.starlark_files));
     owners.loading = std::move(loading.targets);
   }
-  // A package that does not load at the first commit is tolerated only for the
-  // other test files, whose owners are then looked for at the last commit.
+  // A package the slice touches that does not load at the first commit is
+  // tolerated only for the other test files, whose owners are then looked for
+  // at the last commit.
+  const std::vector<std::string> touched =
+      starlark ? std::vector<std::string>() : TouchedPackages(changes);
   ASSIGN_OR_RETURN(QueryResult all,
-                   Query(runner, changes.labels, owners.loading, !starlark));
+                   Query(runner, changes.labels, owners.loading, touched));
   owners.all = std::move(all.targets);
   owners.partial = all.partial;
   if (!starlark && changes.source_labels.size() == changes.labels.size()) {
     owners.own = owners.all;
   } else if (!changes.source_labels.empty()) {
     ASSIGN_OR_RETURN(QueryResult own,
-                     Query(runner, changes.source_labels, {}, !starlark));
+                     Query(runner, changes.source_labels, {}, touched));
     owners.own = std::move(own.targets);
     owners.partial = owners.partial || own.partial;
   }
@@ -604,8 +695,9 @@ absl::Status RunStages(CommandRunner &runner, const Options &options,
   if (!report.reasons.empty()) return absl::OkStatus();
   ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, changes));
   if (owners.partial) {
-    // A rule of the first commit does not load (it needs what the code adds):
-    // the tests are found at the last commit and fail to build at the first.
+    // A rule of a package the slice touches does not load at the first commit
+    // (it needs what the code adds): the tests are found at the last commit
+    // and fail to build at the first.
     RETURN_IF_ERROR(Detach(runner, report.last));
     ASSIGN_OR_RETURN(owners, FindOwners(runner, changes));
     RETURN_IF_ERROR(Detach(runner, report.first));
@@ -653,10 +745,7 @@ absl::Status AddChange(CommandRunner &runner, const Change &change,
     changes.starlark_files.push_back(change.path);
     changes.files.push_back(change.path);
   } else if (IsBuildFile(change.path)) {
-    changes.build_packages.push_back(std::string(
-        change.path.substr(0, change.path.size() > kBuildFile.size()
-                                  ? change.path.size() - kBuildFile.size() - 1
-                                  : 0)));
+    changes.build_packages.push_back(PackageOfBuildFile(change.path));
   } else {
     ASSIGN_OR_RETURN(std::string label,
                      LabelOf(runner, report.first, change.path));

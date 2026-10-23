@@ -403,6 +403,101 @@ TEST(CheckTest, AQueryThatCannotLoadAPackageAtTheFirstCommitIsABuildFailure) {
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
 }
 
+TEST(CheckTest, AQueryThatCannotLoadAPackageTheSliceDoesNotTouchIsNoVerdict) {
+  // //other does not load, and the slice touches only //dcfs: the answer from
+  // the packages that did load says nothing about the slice.
+  ScriptedRunner runner = HappyRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
+      Exit(3, "ERROR: error loading package 'other'\n//dcfs:foo_test\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+  EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
+}
+
+TEST(CheckTest, AFailingPackageIsNotATouchedOneByItsPrefix) {
+  // dcfs_extra shares a prefix with the touched dcfs, a/dcfs a last directory,
+  // and /elsewhere/dcfs is outside the workspace; none of them is it.
+  for (const char *failing :
+       {"ERROR: /ws/dcfs_extra/BUILD.bazel:1:1: no such target '//x:y'\n",
+        "ERROR: /ws/a/dcfs/BUILD.bazel:1:1: no such target '//x:y'\n",
+        "ERROR: /elsewhere/dcfs/BUILD.bazel:1:1: no such target '//x:y'\n",
+        "ERROR: error loading package 'a/dcfs'\n"}) {
+    ScriptedRunner runner = HappyRunner();
+    runner.answers["bazel info workspace"] = Exit(0, "/ws\n");
+    runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
+        Exit(3, failing);
+    EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+                StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")))
+        << failing;
+  }
+}
+
+TEST(CheckTest, AWorkspaceThatCannotBeFoundLeavesTheQueryNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.answers["bazel info workspace"] = Exit(1, "no workspace");
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
+      Exit(3, "ERROR: /ws/dcfs/BUILD.bazel:1:1: no such target '//x:y'\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("workspace")));
+  EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
+}
+
+TEST(CheckTest, AQueryThatExitsThreeNamingNoPackageIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
+      Exit(3, "ERROR: something else went wrong\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+}
+
+TEST(CheckTest, AQueryThatCannotLoadATouchedPackageNamedByItsPathIsPartial) {
+  // Bazel names a BUILD file by its absolute path, and a package the slice
+  // touches by name; the targets are found at the last commit.
+  for (const char *failing :
+       {"ERROR: /ws/dcfs/BUILD.bazel:9:1: no such target '//dcfs:foo'\n",
+        "ERROR: error loading package 'dcfs': Unable to load package\n",
+        "ERROR: no such package 'dcfs': BUILD file not found\n"}) {
+    ScriptedRunner runner = HappyRunner();
+    runner.answers["bazel info workspace"] = Exit(0, "/ws\n");
+    runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
+        Exit(3, failing);
+    runner
+        .query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kSourceQuery))] =
+        Exit(3, failing);
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         Check(runner, {.first = "FIRST", .last = "LAST"}));
+    EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test")) << failing;
+  }
+}
+
+TEST(CheckTest, AnUnterminatedPackageNameIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
+      Exit(3, "ERROR: error loading package 'dcfs\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+}
+
+TEST(CheckTest, ARootBuildFileNamedByItsPathIsThePackageRoot) {
+  // The slice touches the root package, which an absolute path names as the
+  // workspace itself.
+  ScriptedRunner runner = HappyRunner();
+  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                             "--no-renames --root ") +
+                 kFirstSha] = Exit(0, "A\tx_test.py\n");
+  runner.answers[std::string("git cat-file -e ") + kFirstSha + ":BUILD.bazel"] =
+      Exit(0, "");
+  runner.answers["bazel info workspace"] = Exit(0, "/ws\n");
+  const std::string root_query =
+      QueryLine("tests(//...) ^ rdeps(//..., set(//:x_test.py))");
+  runner.answers[root_query] = Exit(0, "//:x_test\n");
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", root_query)] =
+      Exit(3, "ERROR: /ws/BUILD.bazel:1:1: no such target '//:lib'\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.targets, ElementsAre("//:x_test"));
+}
+
 TEST(CheckTest, ATargetThatPassesWhileAnotherFailsIsReportedNotRejected) {
   // //dcfs:data_test only reads the changed test data; its own sources did not
   // change, so it may pass at the first commit.
@@ -1233,6 +1328,18 @@ TEST(CheckTest, ATestsQueryThatDoesNotLoadEverythingIsNoVerdictForStarlark) {
   EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest,
+     AStarlarkQueryNamingAnAbsolutePathIsNoVerdictWithoutAskingBazel) {
+  // A Starlark slice tolerates no package, so the workspace is not looked up.
+  ScriptedRunner runner = BzlRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|",
+                                    QueryLine("tests(//dcfs:all)"))] =
+      Exit(3, "ERROR: /ws/dcfs/BUILD.bazel:9:1: no such target '//dcfs:foo'\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+  EXPECT_THAT(runner.calls, Not(Contains("bazel info workspace")));
 }
 
 TEST(CheckErrorsTest, RbuildfilesThatFailsOutright) {
