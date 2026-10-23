@@ -466,7 +466,7 @@ def run_batch(rule, sites, model, limit, workspace, ledger, model_runner,
     A timeout, a failed model command or a rejected answer skips the site.
     A site that has no function, or is in a function an applied edit just
     changed, is recorded and not tried (it does not count toward `limit`)."""
-    os.makedirs(os.path.dirname(ledger), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(ledger)), exist_ok=True)
     rows = []
     edited = set()
     tried = 0

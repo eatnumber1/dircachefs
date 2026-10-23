@@ -1053,7 +1053,6 @@ py_library(
     name = "approved_macros_lib",
     srcs = ["approved_macros.py"],
     imports = ["."],
-    visibility = ["//tools/agents:__pkg__"],  # style_checks_lib's import
 )
 
 py_binary(
