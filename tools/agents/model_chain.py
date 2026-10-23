@@ -42,15 +42,24 @@ EXIT_NOTHING_MARKED = 4
 MODEL_SPEC = re.compile(r"^[A-Za-z0-9_.-]+/[^\s#]+(#[A-Za-z0-9_-]+)?$")
 PROVIDER_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 HOUR = datetime.timedelta(hours=1)
+# OpenCode caps its own retry delay at 15 minutes (the `o_` constant in the
+# 2.1.2 binary, survey docs/plan/notes/25.90-survey-2026-10-22.md); a longer
+# Retry-After still marks the model only that long, and a new failure
+# re-marks it.
+MAX_RETRY_AFTER_MS = 15 * 60 * 1000
 
 ErrorPattern = collections.namedtuple(
-    "ErrorPattern", ["regex", "scope", "until", "reason", "source"]
+    "ErrorPattern",
+    ["regex", "scope", "until", "reason", "source", "uses_retry_after"],
+    defaults=(False,),
 )
 ErrorClass = collections.namedtuple("ErrorClass", ["scope", "until", "reason"])
 
 # One table of the error messages that mean "this model or provider cannot be
 # used now". `until` is "midnight" (next UTC midnight), "cleared" (until the
-# user clears it) or a timedelta. The first matching row wins.
+# user clears it) or a timedelta. `uses_retry_after` lets the provider's own
+# wait, when the error carries one, replace a timedelta. The first matching
+# row wins.
 ERROR_PATTERNS = (
     ErrorPattern(
         re.compile(r"free usage limit reached", re.I),
@@ -84,7 +93,8 @@ ERROR_PATTERNS = (
         # faults too while the account is fine, so a long mark could hide a
         # working provider. A key that really is bad fails again after the
         # hour and is re-marked (the orchestrator's ruling on the 25.85
-        # review, 2026-10-22; russ's own words are not recorded).
+        # review, 2026-10-22). The error has no Retry-After to read: the
+        # key is not rate limited.
         'OpenCode "Invalid API Key": '
         "https://github.com/anomalyco/opencode/issues/20993",
     ),
@@ -99,11 +109,18 @@ ERROR_PATTERNS = (
         "model",
         HOUR,
         "rate limited (HTTP 429)",
-        # No provider documents a retry window we rely on, so one hour is a
-        # guess: the model is tried again after it, and a new failure
-        # re-marks it. A bare "429" (a line number, a count) does not match.
+        # With no wait in the error the hour is a guess: the model is tried
+        # again after it, and a new failure re-marks it; Anthropic's
+        # spend-cap 429 never carries Retry-After, so it ends up here. A
+        # wait OpenCode passes on (retryAfterMs, from a Retry-After or
+        # retry-after-ms header) is used instead, capped at MAX_RETRY_AFTER_MS
+        # (russ, 2026-10-22: "although if there's a way to query the credit
+        # reset time, do that instead."). A bare "429" (a line number, a
+        # count) does not match.
         "HTTP 429; agy's 429 RESOURCE_EXHAUSTED (tools/agents/README.md, "
-        'foreman "Known issue")',
+        'foreman "Known issue"); retryAfterMs: '
+        "docs/plan/notes/25.90-survey-2026-10-22.md",
+        True,
     ),
 )
 
@@ -408,14 +425,22 @@ def describe_mark(key, mark):
     return f"{key} {when} ({mark['reason']})"
 
 
-def classify_error(text, now):
-    """Returns an ErrorClass for an availability error message, else None."""
+def classify_error(text, now, retry_after_ms=None):
+    """Returns an ErrorClass for an availability error message, else None.
+
+    `retry_after_ms` is OpenCode's retryAfterMs, if the error had one. A row
+    that uses it marks until now plus that wait, capped; a zero or negative
+    wait is not a reset time, so the row's own time stands.
+    """
     for pattern in ERROR_PATTERNS:
         if pattern.regex.search(text):
             if pattern.until == "midnight":
                 until = next_utc_midnight(now)
             elif pattern.until == "cleared":
                 until = None
+            elif pattern.uses_retry_after and (retry_after_ms or 0) > 0:
+                wait_ms = min(retry_after_ms, MAX_RETRY_AFTER_MS)
+                until = now + datetime.timedelta(milliseconds=wait_ms)
             else:
                 until = now + pattern.until
             return ErrorClass(pattern.scope, until, pattern.reason)
@@ -500,7 +525,7 @@ def cmd_clear(args, avail, out):
 
 
 def cmd_from_error(args, chains, avail, now, out):
-    found = classify_error(args.text, now)
+    found = classify_error(args.text, now, args.retry_after_ms)
     if found is None:
         out.write("not an availability error\n")
         return EXIT_NOTHING_MARKED
@@ -547,6 +572,11 @@ def build_parser():
         "from-error", help="classify an error message, optionally mark"
     )
     from_error.add_argument("--model", help="the model that failed: mark it")
+    from_error.add_argument(
+        "--retry-after-ms",
+        type=int,
+        help="the error's retryAfterMs, if it has one: marks a 429 that long",
+    )
     from_error.add_argument("text")
     return parser
 

@@ -936,16 +936,21 @@ Commands:
 - `clear TARGET`: removes the mark.
 - `show`: every role's chain with `available` or `exhausted` and the mark
   (key, time, reason), and the provider kind.
-- `from-error [--model MODEL] TEXT`: classifies an OpenCode or provider error
-  message by the table `ERROR_PATTERNS` in the source (each row says where its
-  text comes from): the free usage cap (provider, to the next UTC midnight),
-  "Credit balance is too low" (provider, until cleared), "Invalid API Key"
-  (provider, one hour: OpenCode prints it for client faults too) and HTTP 429
-  or `RESOURCE_EXHAUSTED` (the model, one hour, a guess). Without `--model` it
-  only prints what it would mark, "would exhaust ... (pass --model to
-  mark)", and exits 0. With `--model` it marks the model or its provider.
-  Exit 4 with `not an availability error` for any other text (a bare `429` in
-  a line number does not count), and exit 4 for a `local` provider, which
-  queues instead of running out.
+- `from-error [--model MODEL] [--retry-after-ms N] TEXT`: classifies an
+  OpenCode or provider error message by the table `ERROR_PATTERNS` in the
+  source (each row says where its text comes from): the free usage cap
+  (provider, to the next UTC midnight), "Credit balance is too low"
+  (provider, until cleared), "Invalid API Key" (provider, one hour: OpenCode
+  prints it for client faults too) and HTTP 429 or `RESOURCE_EXHAUSTED` (the
+  model, one hour, a guess unless the error has a reset time). `N` is the
+  `retryAfterMs` of OpenCode's structured error, present when the provider
+  sent `Retry-After` or `retry-after-ms`; only the 429 row reads it: a
+  positive `N` marks the model for `N` milliseconds, at most 15 minutes, and
+  zero, negative or absent keeps the hour (the spend-cap 429 never carries
+  one). Without `--model` it only prints what it would mark, "would exhaust
+  ... (pass --model to mark)", and exits 0. With `--model` it marks the model
+  or its provider. Exit 4 with `not an availability error` for any other text
+  (a bare `429` in a line number does not count), and exit 4 for a `local`
+  provider, which queues instead of running out.
 
 The tests are `//tools/agents:model_chain_test`.

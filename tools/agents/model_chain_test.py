@@ -490,6 +490,66 @@ class ModelChainTest(unittest.TestCase):
                     got = model_chain.format_time(found.until)
                 self.assertEqual(got, until)
 
+    def test_from_error_429_uses_the_reset_time(self):
+        code, out, _ = self.run_tool(
+            "from-error",
+            "--model",
+            "pa/mid#medium",
+            "--retry-after-ms",
+            "90000",
+            "HTTP 429",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out,
+            "exhausted pa/mid#medium until 2026-10-21T12:01:30Z: "
+            "rate limited (HTTP 429)\n",
+        )
+        self.assertEqual(self.pick("dcfs-implementer")[1], "pb/large#medium\n")
+
+    def test_from_error_429_reset_time_is_capped(self):
+        # OpenCode caps its own retry delay at 15 minutes.
+        for ms in ("900000", "900001", "86400000", str(10**30)):
+            with self.subTest(ms=ms):
+                found = model_chain.classify_error("HTTP 429", NOW, int(ms))
+                self.assertEqual(
+                    model_chain.format_time(found.until), "2026-10-21T12:15:00Z"
+                )
+
+    def test_from_error_429_insane_reset_time_keeps_the_hour(self):
+        for ms in (0, -1, -900000):
+            with self.subTest(ms=ms):
+                code, out, _ = self.run_tool(
+                    "from-error",
+                    "--model",
+                    "pa/mid#medium",
+                    f"--retry-after-ms={ms}",
+                    "HTTP 429",
+                )
+                self.assertEqual(code, 0)
+                self.assertIn("until 2026-10-21T13:00:00Z", out)
+
+    def test_from_error_spend_cap_429_keeps_the_hour(self):
+        # Anthropic's spend-cap 429 carries no Retry-After, so OpenCode
+        # passes no retryAfterMs.
+        found = model_chain.classify_error(
+            "HTTP 429: enforced_spend_limit_reached", NOW
+        )
+        self.assertEqual(
+            model_chain.format_time(found.until), "2026-10-21T13:00:00Z"
+        )
+
+    def test_the_reset_time_changes_only_the_429_row(self):
+        for text, until in (
+            ("Free usage limit reached", "2026-10-22T00:00:00Z"),
+            ("Invalid API Key", "2026-10-21T13:00:00Z"),
+        ):
+            with self.subTest(text=text):
+                found = model_chain.classify_error(text, NOW, 60000)
+                self.assertEqual(model_chain.format_time(found.until), until)
+        found = model_chain.classify_error("Credit balance is too low", NOW, 1)
+        self.assertIsNone(found.until)
+
     def test_a_bare_number_is_not_a_rate_limit(self):
         for text in (
             "syntax error at line 3",
