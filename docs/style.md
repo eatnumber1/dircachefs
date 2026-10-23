@@ -1755,7 +1755,12 @@ necessary, but if you think one is necessary, come to me."
   methods instead." Before using one, check that the behaviour really is
   unknowable (no documentation, no source, no authoritative model); say
   so at the loop with its source; keep it out of dcfs itself, whose
-  dependencies are all knowable.
+  dependencies are all knowable. And where the answer can be determined
+  definitively ahead of time, do that instead (russ, 2026-10-23): get the
+  authoritative model first (a usage API or meter to query before a run,
+  the source or documentation to read, a probe of a fixed fact recorded
+  once, as the kernel-facts tests do) and act on it, rather than finding
+  the limit by hitting it.
 - **Contention between our own threads is a mutex or unbounded optimistic
   retry, never a bounded one.** russ, 2026-10-10: "We'll either use mutexes
   or infinitely retry (e.g. optimistic locking with rollback). As a general
