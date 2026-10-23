@@ -309,6 +309,97 @@ orchestrator):
 It runs directly with `python3 -I`, no Bazel needed; the tests are
 `//tools/agents:dashboard_lanes_test`.
 
+## dashboard
+
+Mission Control, the second dashboard (step 25.94, slice A: the data and the
+terminal view). It replaces the claude.ai artifact for the OpenCode setup,
+which has no hooks to upload from. Two views, **Ops** and **Product**, are
+collected into one state file and printed as text. `dashboard_lanes.py` and
+its upload code stay as they are; `dashboard.py` imports its meter parsers,
+`lane_branch` and file helpers.
+
+```bash
+python3 -I tools/agents/dashboard.py refresh [--read-meters]
+python3 -I tools/agents/dashboard.py show
+```
+
+- `refresh` collects every section, writes `state.json` in the dashboard
+  directory (`$DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard/`) under
+  the same lock as `dashboard_lanes.py`, and prints one line on stderr per
+  problem. It exits 0 with a partial state. A collector that fails keeps the
+  previous value of its section, names it in `stale` and adds one line to
+  `errors`; nothing is retried. It reads files, `/proc` and a few commands
+  (`git`, `opencode api get /api/session`) once. It starts no process that
+  outlives it.
+- `refresh --read-meters` also runs `claude_usage.py` (90 s deadline) and
+  `agy -p /usage` (120 s) in the foreground. Without it the pools use the
+  newest reading already on disk: the panels foreman records around each run
+  (`usage.before`, `usage.after`) and `quota.json`, by the file's
+  modification time, shown as "read N min ago".
+- `show` prints the state: no collecting, so it is instant and works on a
+  state another session wrote.
+
+**Ops**: pools on track, waiting on russ, lanes, foremen, merged and CI,
+findings.
+
+- **Pools** come from `~/.config/dcfs/pools.toml` (or `$DCFS_POOLS`); the
+  repository names no account. `testdata/pools.example.toml` documents the
+  keys. A `weekly` or `monthly` pool is judged by pace: `under` (it will end
+  more than 10 points short of its target, 95 by default), `over` (it will
+  run dry before the reset, with when), `on track`, `cannot finish` (a plan
+  with `cap_week` and `cap_5h` cannot spend the rest in the time left),
+  `exhausted`, `reset passed` (the reading predates the reset) or
+  `no window`. The pace is the slope of the pool's own readings over the last
+  day (`pools_history.json`), else its mean over the window. A weekly reading
+  lower than an earlier one in its window is refused as a misread meter and
+  the last good one stands. `session` pools (five-hour windows) are
+  `available` or `exhausted`; `daily` pools are `spent` while their mark in
+  `~/.cache/dcfs/model_availability.json` stands, else `unused`.
+- **Lanes** are read from every root in `lane_roots` (both the old
+  `dircachefs-lanes` and the new `dircachefs/lanes`): branch, commits ahead
+  of `main`, dirty, and the workers on it: `foreman.py` processes by their
+  command lines in `/proc`, `agy` processes by their working directory, and
+  OpenCode subagent sessions whose directory is the lane. A lane ahead of
+  main with no worker is `awaiting review or merge` and appears under waiting
+  on russ. A lane whose clone lacks main's latest commit cannot say how far
+  ahead it is: it shows `unknown` and `ahead ?` until it fetches. OpenCode
+  sessions are listed, not counted as busy: the API has no running flag, and
+  25.94b reads the servers' busy state.
+- **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were
+  active in the last day: `running` (a live process), `done` (`summary.md`)
+  or `dead` (neither), with cost and the Claude week before and after.
+- **Waiting on russ** lists the open rows of `docs/plan/questions.tsv`.
+
+**Product**: what is being worked on, what is next, what landed, milestones.
+The README's shape makes some of it approximate, and the panels say so.
+
+- **Being worked on**: each lane with a step and its heading in
+  `docs/plan/phases/*.md` (`25.94a` falls back to `25.94`; none found shows
+  `(no plan heading)`).
+- **Next**: the open entries of the first unfinished milestone, then the
+  numbered queue items that are not done. A queue item's state is read from
+  its words (`Queued.`, `Not started.`, `done` early in the text, a final
+  `Done` sentence); many items have none and are listed `unmarked`.
+- **Landed in the last 7 days**: first-parent commits of `main`, grouped by
+  the step in the subject, newest steps first, three commits each. Commits
+  with no step (`plan:`, `style:`) are counted on one line, not listed: most
+  of main's history is `plan:` commits made directly on it.
+- **Milestones**: for each row of the README's milestone table, the entries
+  of the Steps cell marked done against all entries. An entry is one
+  top-level comma-separated item; it is done when its parentheses say
+  `done`; a range or an "and" group counts once; `merged` without `done`
+  counts as open.
+
+`docs/plan/questions.tsv` has the header `id`, `date`, `kind` (`question`,
+`approval`, `review` or `denial`), `text`, `provisional`, `status`
+(`open` shows under waiting on russ), tab-separated, one row per question.
+
+Servers, paid credit, ledger anomalies and chain warnings are not collected
+yet (25.94b); `show` says so. The tests are `//tools/agents:dashboard_test`,
+over fixtures with an injected clock, command runner and fake `/proc`, and
+`//tools/agents:dashboard_docs_test`, which parses the real README and
+`questions.tsv`.
+
 ## foreman
 
 Drives a queued development step end to end on Gemini or Claude in a lane,

@@ -1,0 +1,6 @@
+Currentsession
+0%used
+Resets1:20am(America/Los_Angeles)
+Currentweek(allmodels)
+0%used
+ResetsOct30,1am(America/Los_Angeles)

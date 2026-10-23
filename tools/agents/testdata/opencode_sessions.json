@@ -1,0 +1,38 @@
+{
+  "data": [
+    {
+      "id": "ses_e97eea8c",
+      "parentID": "ses_e9e6b7d1",
+      "projectID": "prj_1",
+      "agent": "dcfs-mechanical",
+      "model": {"id": "qwen3.8-27b", "providerID": "yubaba", "variant": "medium"},
+      "cost": 0,
+      "tokens": {"input": 1200, "output": 300, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+      "time": {"created": 1792753200000, "updated": 1792756500000},
+      "title": "Yubaba queue 5",
+      "location": {"directory": "@LANE3@"}
+    },
+    {
+      "id": "ses_e7a1c3d2",
+      "projectID": "prj_1",
+      "model": {"id": "deepseek-v4.1-flash", "providerID": "nvidia", "variant": "default"},
+      "cost": 0,
+      "tokens": {"input": 10, "output": 20, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+      "time": {"created": 1792753000000, "updated": 1792756400000},
+      "location": {"directory": "/tmp/opencode/dec-empty"}
+    },
+    {
+      "id": "ses_e5b2f4a6",
+      "parentID": "ses_e9e6b7d1",
+      "projectID": "prj_1",
+      "agent": "dcfs-style-reviewer",
+      "model": {"id": "claude-haiku-5-5", "providerID": "anthropic", "variant": "high"},
+      "cost": 0.42,
+      "tokens": {"input": 5000, "output": 900, "reasoning": 100, "cache": {"read": 4000, "write": 0}},
+      "time": {"created": 1792745000000, "updated": 1792749600000},
+      "title": "style review of 25.93",
+      "location": {"directory": "@LANE1@"}
+    }
+  ],
+  "cursor": {"previous": "eyJhIjoxfQ", "next": "eyJhIjoyfQ"}
+}

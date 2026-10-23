@@ -3802,3 +3802,28 @@ round-2 style review: the ledger-row grouping in `run_foreman`'s
 russ.
 
 Owner: not yet assigned.
+
+## 25.94 Mission Control, second design (russ, 2026-10-23)
+
+russ, 2026-10-23: "Since moving away from Claude Code I don't have the
+dashboard anymore. Can you make me a replacement? Maybe take a second
+thought through its entire design"; and: "I'd like to see 'ops' stuff like
+credit spend, what lanes are busy, etc., but also a 'product' view like
+what's being worked on, what's upcoming, what landed recently, how far we
+are from various milestones". The design, with the orchestrator's rulings
+of 2026-10-23 appended, is
+`docs/plan/notes/dashboard-design-2026-10-23.md`.
+
+Two views, Ops and Product, on one static page and in `dashboard.py show`,
+read from `~/.cache/dcfs-dashboard/state.json`, which `dashboard.py refresh`
+writes. The old upload skill and the upload code in `dashboard_lanes.py`
+stay; the OpenCode idle plugin is skipped. `docs/plan/questions.tsv` holds
+the questions waiting on russ.
+
+- 25.94a (slice A): the data side and the terminal view for both views:
+  `tools/agents/dashboard.py`, its tests and fixtures, `pools.example.toml`,
+  `questions.tsv`.
+- 25.94b (slice B): the HTML page, the OpenCode-cost pools, the servers'
+  busy state, ledger anomalies, chain warnings, foreman calling `refresh`.
+
+Owner: dcfs-implementer (slice A: Claude through foreman).

@@ -1,0 +1,94 @@
+# Example pool configuration for tools/agents/dashboard.py. Copy it to
+# ~/.config/dcfs/pools.toml (or point $DCFS_POOLS at it) and edit it; the
+# repository names no account.
+#
+# lane_roots: the directories that hold lane-N checkouts. "~" is the home
+# directory.
+#
+# Each [[pool]] has:
+#   name     what the dashboard shows.
+#   kind     weekly (spend it fully before the reset), monthly (the same over
+#            a longer window, with the caps below), session (a short window
+#            that only caps), daily (a free allowance that resets at UTC
+#            midnight).
+#   meter    claude_usage and agy read the usage panels (the newest reading
+#            of a foreman run or of dashboard_lanes.py quota, or a live one
+#            with `refresh --read-meters`); availability_mark reads
+#            ~/.cache/dcfs/model_availability.json; opencode_cost and server
+#            are read by slice 25.94b and show as unmetered until then.
+#   reading  the row of the usage panel (usage meters only).
+#   mark     the key in model_availability.json (availability_mark only).
+#   target   the percent to have spent by the reset (default 95).
+#   window_days, cap_5h, cap_week
+#            the length of the window (weekly 7, monthly 30) and, for a
+#            capped plan, the most it lets you spend in 5 hours and in a
+#            week, as a percent of the whole window's allowance.
+
+lane_roots = ["~/Sources/dircachefs/lanes", "~/Sources/dircachefs-lanes"]
+
+[[pool]]
+name = "Claude session"
+kind = "session"
+meter = "claude_usage"
+reading = "Claude session"
+
+[[pool]]
+name = "Claude week"
+kind = "weekly"
+meter = "claude_usage"
+reading = "Claude week"
+target = 95
+
+[[pool]]
+name = "Gemini week"
+kind = "weekly"
+meter = "agy"
+reading = "Gemini week"
+target = 95
+
+[[pool]]
+name = "Gemini five-hour"
+kind = "session"
+meter = "agy"
+reading = "Gemini five-hour"
+
+[[pool]]
+name = "agy Claude/GPT week"
+kind = "weekly"
+meter = "agy"
+reading = "agy Claude/GPT week"
+target = 95
+
+[[pool]]
+name = "agy Claude/GPT five-hour"
+kind = "session"
+meter = "agy"
+reading = "agy Claude/GPT five-hour"
+
+[[pool]]
+name = "Gemini 4 Argon week"
+kind = "weekly"
+meter = "agy"
+reading = "Gemini 4 Argon week"
+target = 95
+
+[[pool]]
+name = "OpenCode free tier"
+kind = "daily"
+meter = "availability_mark"
+mark = "opencode"
+
+[[pool]]
+name = "OpenCode Go"
+kind = "monthly"
+meter = "availability_mark"
+mark = "opencode-go"
+target = 95
+window_days = 30
+cap_5h = 20
+cap_week = 50
+
+[[pool]]
+name = "Anthropic credit"
+kind = "monthly"
+meter = "opencode_cost"

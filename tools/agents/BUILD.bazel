@@ -173,3 +173,50 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":model_chain_lib"],
 )
+
+# Mission Control, the second dashboard (step 25.94): the Ops and Product
+# views, collected into state.json and printed as text. See README.md in this
+# directory. dashboard_test runs the collectors, the state file and the text
+# view over fixtures; dashboard_docs_test parses the real plan files, which
+# Bazel cannot declare as inputs, so it is `external` (never cached), like
+# //tools:repo_shape_test.
+py_library(
+    name = "dashboard_lib",
+    srcs = ["dashboard.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_lanes_lib",
+        ":review_findings_lib",
+    ],
+)
+
+py_binary(
+    name = "dashboard",
+    srcs = ["dashboard.py"],
+    main = "dashboard.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lib"],
+)
+
+py_test(
+    name = "dashboard_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["dashboard_test.py"],
+    data = glob(["testdata/*"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lib"],
+)
+
+py_test(
+    name = "dashboard_docs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["dashboard_docs_test.py"],
+    args = ["anchor=$(location //:MODULE.bazel)"],
+    data = ["//:MODULE.bazel"],
+    tags = ["external"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lib"],
+)
