@@ -666,6 +666,17 @@ class RunBatchTest(SiteEditTest):
         self.batch([self.site(14)], FakeModel(["x"]))
         self.assertEqual(len(self.ledger_rows()), 2)
 
+    def test_a_ledger_named_without_a_directory_is_made_in_the_cwd(self):
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(os.path.dirname(self.workspace))
+        self.ledger = "l.jsonl"
+        self.batch([self.site(14)], FakeModel(["x"]))
+        self.assertEqual(len(self.ledger_rows()), 1)
+        self.assertTrue(
+            os.path.exists(os.path.join(os.path.dirname(self.workspace),
+                                        "l.jsonl")))
+
     def test_the_ledger_directory_is_made(self):
         self.ledger = os.path.join(
             os.path.dirname(self.ledger), "deeper", "site-edit", "l.jsonl")
