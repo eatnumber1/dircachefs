@@ -1661,7 +1661,7 @@ ORACLE_PREMISES = {
     ]
 ]
 
-# Step 12.27a: every TLC run above (spec, configuration and modules), for
+# Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not
 # in it. These three stay last: the suite lists the runs, and

@@ -57,6 +57,18 @@ Each function takes the root of a source tree and returns a list of problems
   tools/ and test/qemu/, and every `.c`, `.cc` and `.h` file under
   third_party/, has a row (russ, 2026-10-19; step 25.63).
   The unmodified copies are exempt from the other checks that read files.
+- step_numbers_in_comments: no `step N.M` in a comment (not a Python
+  docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
+  ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
+  shrinks (step 25.45, docs/style.md 1.9);
+- long_comment_blocks: no run of comment lines over 10 lines directly above
+  code in those files, except the known ones counted per file in
+  tools/repo_shape_comment_blocks.txt, a list that only shrinks (step 25.45);
+- first_person_in_docs: no I, we, our or us in docs/style.md and the other
+  Markdown files directly under docs/ (the reference docs; not docs/plan/ nor
+  docs/rules/), outside code, fences and double quotes, except the known
+  lines counted per file in tools/repo_shape_first_person.txt, a list that
+  only shrinks (step 25.45).
 
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check
 in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
@@ -65,10 +77,12 @@ any (step 25.51). Commit subjects are checked by
 """
 
 import hashlib
+import io
 import os
 import re
 import subprocess
 import sys
+import tokenize
 
 NOT_TESTS = frozenset({
     "lib.sh", "pjdfstest_lib.sh", "init", "systemd_install.sh",
@@ -1061,6 +1075,212 @@ def split_code_spans(root, tracked=None):
                           lambda path: "docs/style.md#rule-markdown-style")
 
 
+STEP_NUMBERS_LIST = ("tools", "repo_shape_step_numbers.txt")
+COMMENT_BLOCKS_LIST = ("tools", "repo_shape_comment_blocks.txt")
+FIRST_PERSON_LIST = ("tools", "repo_shape_first_person.txt")
+STEP_NUMBER_RE = re.compile(r"\b[Ss]teps?\s+\d+\.\d+[a-z]?\b")
+MAX_COMMENT_BLOCK = 10
+# A comment that lists kernel citations (path:line) may run longer, when most
+# of its lines hold one (docs/style.md 1.9).
+MAX_CITATION_BLOCK = 20
+CITATION_RE = re.compile(r"[\w./-]+\.[a-z]+:\d+")
+# `I` and `we`, `our` and `us` as whole words; not I/O, I-node or us-ascii.
+FIRST_PERSON_RE = re.compile(r"\b(?:I|[Ww]e|[Oo]ur|[Uu]s)\b(?![/-])")
+CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
+QUOTE_RE = re.compile(r'"[^"]*"')
+BLOCK_START_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s|^#|^\|")
+REFERENCE_DOC_RE = re.compile(r"docs/[^/]+\.md$")
+
+
+def comment_source(path):
+    """The files whose comments the comment rules read: C and C++, Python,
+    shell, Starlark and BUILD files (a third_party/ file we carried
+    unmodified is exempt through carried_copies.txt, in comment_files)."""
+    return (path.endswith((".c", ".cc", ".h", ".py", ".sh", ".bzl")) or
+            os.path.basename(path) in ("BUILD", "BUILD.bazel"))
+
+
+def blanked(match):
+    return re.sub(r"[^\n]", " ", match.group(0))
+
+
+def cxx_comment_lines(text):
+    """[(line number, comment text, the line holds nothing else)] for each
+    line a `//` or `/* */` comment touches. A regex, not a clang matcher:
+    comments are text that no stock LLVM matcher exposes. One pass, so a //
+    inside a string is not a comment (like code_only, a raw string with a
+    quote in it is not understood)."""
+    comments = {}
+    for match in COMMENT_OR_STRING_RE.finditer(text):
+        if match.group(0)[0] in "\"'":
+            continue
+        first = text.count("\n", 0, match.start()) + 1
+        for offset, piece in enumerate(match.group(0).split("\n")):
+            comments[first + offset] = piece
+    bare = COMMENT_OR_STRING_RE.sub(
+        lambda m: m.group(0) if m.group(0)[0] in "\"'" else blanked(m),
+        text).split("\n")
+    return [(number, piece, not bare[number - 1].strip())
+            for number, piece in sorted(comments.items())]
+
+
+def python_comment_lines(text):
+    """The same for Python, Starlark and BUILD files, from the tokenizer (a
+    docstring is a string, not a comment)."""
+    lines = text.split("\n")
+    return [(token.start[0], token.string,
+             not lines[token.start[0] - 1][:token.start[1]].strip())
+            for token in tokenize.generate_tokens(io.StringIO(text).readline)
+            if token.type == tokenize.COMMENT]
+
+
+def shell_comment_lines(text):
+    """The same for shell: a `#` that begins a word outside quotes (so not
+    $# or ${#x}). A heredoc's text is read as code. A scan, not a parser:
+    no shell parser we run exposes comments."""
+    found = []
+    quote = None
+    for number, line in enumerate(text.split("\n"), 1):
+        pos = 0
+        while pos < len(line):
+            char = line[pos]
+            if char == "\\" and quote != "'":
+                pos += 2
+                continue
+            if quote:
+                quote = None if char == quote else quote
+            elif char in "'\"":
+                quote = char
+            elif char == "#" and (pos == 0 or line[pos - 1] in " \t;&|("):
+                found.append((number, line[pos:], not line[:pos].strip()))
+                break
+            pos += 1
+    return found
+
+
+def comment_lines(path, text):
+    if path.endswith((".c", ".cc", ".h")):
+        return cxx_comment_lines(text)
+    if path.endswith(".sh"):
+        return shell_comment_lines(text)
+    return python_comment_lines(text)
+
+
+def comment_files(root, tracked):
+    exempt = unmodified_copies(root)
+    return sorted(p for p in tracked_files(root, tracked)
+                  if comment_source(p) and p not in exempt)
+
+
+def step_numbers_in_comments(root, tracked=None):
+    """No plan-step number (`step 23.2`) in a comment of C, C++, Python,
+    shell, Starlark or BUILD code, except the known ones counted per file in
+    tools/repo_shape_step_numbers.txt (a list that only shrinks). A Python
+    docstring is a string, not a comment."""
+    actual = {}
+    for path in comment_files(root, tracked):
+        count = sum(1 for _, piece, _ in comment_lines(path, read(root, path))
+                    if STEP_NUMBER_RE.search(piece))
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, STEP_NUMBERS_LIST),
+        "tools/repo_shape_step_numbers.txt",
+        "comment line(s) naming a plan step",
+        "delete the step number from the comment; the commit names the step",
+        lambda path: "docs/style.md#rule-no-step-numbers-in-comments")
+
+
+def long_block_count(path, text):
+    """How many runs of comment-only lines over MAX_COMMENT_BLOCK lines are
+    directly followed by a line of code (a header comment, or one a blank
+    line detaches, is not above a declaration). A line-1 shebang and an
+    SPDX-License-Identifier line do not count, and a run of which most lines
+    cite `path:line` may run to MAX_CITATION_BLOCK lines."""
+    comments = {number: piece
+                for number, piece, alone in comment_lines(path, text) if alone}
+    lines = text.split("\n")
+    count = 0
+    number = 1
+    while number <= len(lines):
+        if number not in comments:
+            number += 1
+            continue
+        end = number
+        while end + 1 in comments:
+            end += 1
+        counted = [comments[n] for n in range(number, end + 1)
+                   if not (n == 1 and comments[n].startswith("#!")) and
+                   "SPDX-License-Identifier" not in comments[n]]
+        limit = MAX_COMMENT_BLOCK
+        if sum(1 for c in counted if CITATION_RE.search(c)) * 2 > len(counted):
+            limit = MAX_CITATION_BLOCK
+        if len(counted) > limit and end < len(lines) and lines[end].strip():
+            count += 1
+        number = end + 1
+    return count
+
+
+def long_comment_blocks(root, tracked=None):
+    """No comment block of more than ten lines directly above code, except
+    the known ones counted per file in tools/repo_shape_comment_blocks.txt (a
+    list that only shrinks)."""
+    actual = {}
+    for path in comment_files(root, tracked):
+        count = long_block_count(path, read(root, path))
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, COMMENT_BLOCKS_LIST),
+        "tools/repo_shape_comment_blocks.txt",
+        "comment block(s) over %d lines above code" % MAX_COMMENT_BLOCK,
+        "cut the comment to the non-obvious why and move the longer "
+        "reasoning to docs/design.md",
+        lambda path: "docs/style.md#rule-comments-length")
+
+
+def first_person_lines(text):
+    """The numbers of the lines of Markdown prose that say I, we, our or us
+    outside code, fences and double quotes (which are russ's words)."""
+    found = []
+    block = []
+
+    def flush():
+        masked = QUOTE_RE.sub(blanked, CODE_SPAN_RE.sub(
+            blanked, "\n".join(line for _, line in block))).split("\n")
+        found.extend(number for (number, _), line in zip(block, masked)
+                     if FIRST_PERSON_RE.search(line))
+        block.clear()
+
+    for number, line, prose in unfenced_lines(text, True):
+        if not prose or not line.strip() or BLOCK_START_RE.match(line):
+            flush()
+        if prose and line.strip():
+            block.append((number, line))
+    flush()
+    return found
+
+
+def first_person_in_docs(root, tracked=None):
+    """No first person (I, we, our, us) in docs/style.md and the reference
+    docs, the Markdown files directly under docs/ (not docs/plan/, which is
+    the plan and its log, nor docs/rules/, the indexes of russ's words),
+    except the known lines counted per file in
+    tools/repo_shape_first_person.txt (a list that only shrinks)."""
+    actual = {}
+    for path in sorted(p for p in tracked_files(root, tracked)
+                       if REFERENCE_DOC_RE.fullmatch(p)):
+        count = len(first_person_lines(read(root, path)))
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, FIRST_PERSON_LIST),
+        "tools/repo_shape_first_person.txt",
+        "line(s) in the first person",
+        "rewrite the sentence without I, we, our or us",
+        lambda path: "docs/style.md#rule-no-first-person-in-reference-docs")
+
+
 SCAN_DIRS = ("dcfs", "tools", "bench", "test/qemu")
 SCAN_GROUP = "all_cxx_sources"
 
@@ -1293,7 +1513,8 @@ CHECKS = (
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,
     agent_file_attributions, spdx_licenses, long_lines, split_code_spans,
-    scan_covers_cxx, approved_binaries, carried_copies)
+    scan_covers_cxx, approved_binaries, carried_copies,
+    step_numbers_in_comments, long_comment_blocks, first_person_in_docs)
 
 
 def all_problems(root):

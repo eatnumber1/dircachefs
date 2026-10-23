@@ -608,6 +608,215 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
 
 
+class CommentRulesTest(unittest.TestCase):
+    """The comment rules of docs/style.md 1.9 and the first-person rule for
+    the reference docs (plan step 25.45, item 4)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self, check, list_name, files, allow=""):
+        write(self.root, "tools/" + list_name, "# known\n" + allow)
+        for path, text in files.items():
+            write(self.root, path, text)
+        return check(self.root, tracked=sorted(files))
+
+    def step_problems(self, files, allow=""):
+        return self.problems(repo_shape.step_numbers_in_comments,
+                             "repo_shape_step_numbers.txt", files, allow)
+
+    def test_a_step_number_in_a_comment_is_reported_in_every_language(self):
+        comments = {
+            "dcfs/a.cc": "// Added for step 23.2.\n",
+            "dcfs/a.h": "/* Step 12.24b: why. */\n",
+            "tools/a.c": "/* step 3.1 */\n",
+            "third_party/p/BUILD.bazel": "# step 3.1\n",
+            "tools/a.py": "x = 1  # steps 7.8 and 7.9\n",
+            "tools/a.sh": "echo hi  # plan step 25.45\n",
+            "tools/a.bzl": "# step 3.1\n",
+            "tools/BUILD.bazel": "# step 3.1\n",
+            "formal/BUILD": "# step 3.1\n",
+        }
+        for path, text in comments.items():
+            with self.subTest(path=path):
+                problems = self.step_problems({path: text})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn(
+                    "%s: has 1 comment line(s) naming a plan step, 0 known"
+                    % path, problems[0])
+
+    def test_each_comment_line_of_a_block_comment_counts(self):
+        problems = self.step_problems({
+            "dcfs/a.cc": "/* One\n * step 1.2\n * and step 3.4 */\n"})
+        self.assertIn("has 2 comment line(s) naming a plan step, 0 known",
+                      problems[0])
+
+    def test_a_step_number_outside_a_comment_is_not_reported(self):
+        self.assertEqual([], self.step_problems({
+            "dcfs/a.cc": 'const char *k = "step 23.2 // not a comment";\n'
+                         "int step = 1.2;\n",
+            "tools/a.py": '"""Module docstring, step 25.45."""\n'
+                          'X = "# step 1.2"\n',
+            "tools/a.sh": 'echo "# step 1.2" $# \n',
+            "docs/a.md": "Step 4.5 is a prose reference.\n",
+        }))
+
+    def test_other_numbers_in_comments_are_not_plan_steps(self):
+        self.assertEqual([], self.step_problems({
+            "dcfs/a.cc": "// Linux 6.12 step 3 of the protocol, at 1.5x.\n"
+                         "// Phase 9 and the 3.2 release.\n"}))
+
+    def test_an_unmodified_carried_copy_is_exempt_from_step_numbers(self):
+        write(self.root, "tools/carried_copies.txt",
+              "tools/up.c | unmodified | x | y | " + "0" * 64 + "\n")
+        self.assertEqual([], self.step_problems({
+            "tools/up.c": "/* step 1.2 */\n"}))
+
+    def test_a_listed_step_number_is_accepted_and_a_stale_one_is_not(self):
+        files = {"dcfs/a.cc": "// step 1.2\n// step 1.3\n"}
+        self.assertEqual([], self.step_problems(files, "dcfs/a.cc 2\n"))
+        problems = self.step_problems(files, "dcfs/a.cc 1\n")
+        self.assertIn("has 2 comment line(s) naming a plan step, 1 known",
+                      problems[0])
+        problems = self.step_problems({"dcfs/a.cc": "// step 1.2\n"},
+                                      "dcfs/a.cc 2\n")
+        self.assertIn("lists 2 for dcfs/a.cc, which has 1", problems[0])
+
+    def block_problems(self, files, allow=""):
+        return self.problems(repo_shape.long_comment_blocks,
+                             "repo_shape_comment_blocks.txt", files, allow)
+
+    def test_a_comment_over_ten_lines_above_code_is_reported(self):
+        files = {
+            "dcfs/a.cc": "// c\n" * 11 + "int x;\n",
+            "dcfs/a.h": "/*\n" + " * c\n" * 10 + " */\nint x;\n",
+            "tools/a.py": "# c\n" * 11 + "def f():\n    pass\n",
+            "tools/a.sh": "# c\n" * 11 + "set -eu\n",
+            "tools/BUILD.bazel": "# c\n" * 11 + "py_test(name = 'a')\n",
+            "tools/a.c": "/*\n" + " * c\n" * 10 + " */\nint x;\n",
+        }
+        for path, text in files.items():
+            with self.subTest(path=path):
+                problems = self.block_problems({path: text})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn(
+                    "%s: has 1 comment block(s) over 10 lines above code, "
+                    "0 known" % path, problems[0])
+
+    def test_ten_lines_a_detached_block_and_split_blocks_pass(self):
+        self.assertEqual([], self.block_problems({
+            "dcfs/ten.cc": "// c\n" * 10 + "int x;\n",
+            "dcfs/detached.cc": "// c\n" * 25 + "\nint x;\n",
+            "dcfs/eof.cc": "int x;\n" + "// c\n" * 25,
+            "dcfs/split.cc": "// c\n" * 6 + "int x;\n" + "// c\n" * 6 +
+                             "int y;\n",
+            "dcfs/trailing.cc": "int a;  // c\n" * 12 + "int x;\n",
+            "docs/a.md": "<!-- c -->\n" * 12,
+        }))
+
+    def test_a_shebang_and_an_spdx_line_do_not_count_toward_the_ten(self):
+        self.assertEqual([], self.block_problems({
+            "tools/a.sh": "#!/bin/sh\n# SPDX-License-Identifier: MIT\n" +
+                          "# c\n" * 9 + "set -eu\n",
+            "tools/a.py": "# SPDX-License-Identifier: MIT\n" + "# c\n" * 10 +
+                          "X = 1\n",
+        }))
+        problems = self.block_problems({
+            "tools/b.sh": "#!/bin/sh\n# SPDX-License-Identifier: MIT\n" +
+                          "# c\n" * 11 + "set -eu\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_list_of_kernel_citations_may_run_to_twenty_lines(self):
+        cited = "// fs/ext4/namei.c:%d\n"
+        twenty = "".join(cited % n for n in range(20))
+        self.assertEqual([], self.block_problems({
+            "dcfs/a.cc": twenty + "int x;\n",
+            "dcfs/mixed.cc": "// Linux v7.3-rc4\n" +
+                             "".join(cited % n for n in range(12)) +
+                             "// why\n" * 4 + "int x;\n",
+        }))
+        problems = self.block_problems({
+            "dcfs/a.cc": twenty + "// fs/ext4/namei.c:99\nint x;\n"})
+        self.assertEqual(1, len(problems), problems)
+        problems = self.block_problems({
+            "dcfs/b.cc": "// c\n" * 20 + "int x;\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_longer_block_counts_once_and_two_blocks_count_twice(self):
+        problems = self.block_problems({
+            "dcfs/a.cc": "// c\n" * 30 + "int x;\n"})
+        self.assertIn("has 1 comment block(s)", problems[0])
+        problems = self.block_problems({
+            "dcfs/a.cc": ("// c\n" * 11 + "int x;\n") * 2})
+        self.assertIn("has 2 comment block(s)", problems[0])
+
+    def test_a_listed_block_is_accepted_and_a_stale_one_is_not(self):
+        files = {"dcfs/a.cc": "// c\n" * 11 + "int x;\n"}
+        self.assertEqual([], self.block_problems(files, "dcfs/a.cc 1\n"))
+        problems = self.block_problems({"dcfs/a.cc": "int x;\n"},
+                                       "dcfs/a.cc 1\n")
+        self.assertIn("lists 1 for dcfs/a.cc, which has 0", problems[0])
+
+    def person_problems(self, files, allow=""):
+        return self.problems(repo_shape.first_person_in_docs,
+                             "repo_shape_first_person.txt", files, allow)
+
+    def test_first_person_in_the_style_guide_and_reference_docs_is_reported(
+            self):
+        for word in ("I", "we", "We", "our", "Our", "us", "we'll", "I've"):
+            with self.subTest(word=word):
+                problems = self.person_problems({
+                    "docs/style.md": "Then %s add the flag.\n" % word})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn(
+                    "docs/style.md: has 1 line(s) in the first person, 0 "
+                    "known", problems[0])
+        problems = self.person_problems({
+            "docs/design.md": "A.\n\nWe do.\nOur way.\n"})
+        self.assertIn("docs/design.md: has 2 line(s)", problems[0])
+
+    def test_only_the_reference_docs_are_held_to_the_first_person_rule(self):
+        self.assertEqual([], self.person_problems({
+            "README.md": "We built it.\n",
+            "docs/plan/phases/a.md": "We built it.\n",
+            "docs/rules/index-code.md": "We built it.\n",
+            "docs/notes/a.md": "We built it.\n",
+            "test/qemu/README.md": "We built it.\n",
+            "dcfs/a.cc": "// We built it.\n",
+        }))
+
+    def test_quotes_code_fences_and_other_words_are_not_first_person(self):
+        text = ("russ, 2026-10-18: \"we adopt it, and I like it\".\n"
+                "russ: \"a quote that runs\nover two lines, as we said\" ok.\n"
+                "Use `we` and `our` here.\n\n"
+                "```\nwe our us I\n```\n\n"
+                "I/O, the US, a bus, focus, trust, versus, Houston.\n"
+                "The pronoun-free sentence stands.\n")
+        self.assertEqual([], self.person_problems({"docs/style.md": text}))
+
+    def test_an_odd_quote_does_not_hide_the_next_paragraph(self):
+        problems = self.person_problems({
+            "docs/style.md": "A 5\" screw.\n\nWe fix it.\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_listed_first_person_line_is_accepted_and_a_stale_one_is_not(
+            self):
+        files = {"docs/style.md": "We do.\n"}
+        self.assertEqual([], self.person_problems(files, "docs/style.md 1\n"))
+        problems = self.person_problems({"docs/style.md": "They do.\n"},
+                                        "docs/style.md 1\n")
+        self.assertIn("lists 1 for docs/style.md, which has 0", problems[0])
+
+
+# The shrink-only lists of the comment rules.
+NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
+             "repo_shape_first_person.txt")
+
+
 class RepoShapeCliTest(unittest.TestCase):
     """`python3 -I tools/repo_shape.py` runs every check the test does,
     including the ones that read git's tracked files (step 25.51)."""
@@ -618,6 +827,8 @@ class RepoShapeCliTest(unittest.TestCase):
         good_tree(self.root)
         write(self.root, "tools/repo_shape_long_lines.txt", "# known\n")
         write(self.root, "tools/repo_shape_split_spans.txt", "# known\n")
+        for name in NEW_LISTS:
+            write(self.root, "tools/" + name, "# known\n")
         write(self.root, "tools/licenses_allowed.txt", "MIT\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/approved_binaries.txt", "# none\n")
@@ -677,6 +888,39 @@ class RepoShapeCliTest(unittest.TestCase):
             "docs/a.md: has 1 split code span(s), 0 known (the list "
             "tools/repo_shape_split_spans.txt does not grow); fix: join each "
             "code span onto one line; see docs/style.md#rule-markdown-style"]),
+                         (code, out.splitlines()))
+
+    def test_a_new_step_number_in_a_comment_fails(self):
+        write(self.root, "dcfs/a.cc",
+              "// SPDX-License-Identifier: MIT\n// Added for step 23.2.\n")
+        code, out = self.run_cli()
+        self.assertEqual((1, [
+            "dcfs/a.cc: has 1 comment line(s) naming a plan step, 0 known "
+            "(the list tools/repo_shape_step_numbers.txt does not grow); fix: "
+            "delete the step number from the comment; the commit names the "
+            "step; see docs/style.md#rule-no-step-numbers-in-comments"]),
+                         (code, out.splitlines()))
+
+    def test_a_new_long_comment_block_fails(self):
+        write(self.root, "dcfs/a.cc", "// SPDX-License-Identifier: MIT\n\n" +
+              "// c\n" * 11 + "int x;\n")
+        code, out = self.run_cli()
+        self.assertEqual((1, [
+            "dcfs/a.cc: has 1 comment block(s) over 10 lines above code, 0 "
+            "known (the list tools/repo_shape_comment_blocks.txt does not "
+            "grow); fix: cut the comment to the non-obvious why and move the "
+            "longer reasoning to docs/design.md; "
+            "see docs/style.md#rule-comments-length"]),
+                         (code, out.splitlines()))
+
+    def test_a_new_first_person_line_in_a_reference_doc_fails(self):
+        write(self.root, "docs/design.md", "We do it.\n")
+        code, out = self.run_cli()
+        self.assertEqual((1, [
+            "docs/design.md: has 1 line(s) in the first person, 0 known (the "
+            "list tools/repo_shape_first_person.txt does not grow); fix: "
+            "rewrite the sentence without I, we, our or us; "
+            "see docs/style.md#rule-no-first-person-in-reference-docs"]),
                          (code, out.splitlines()))
 
 
@@ -841,7 +1085,8 @@ class ApprovedBinariesTest(unittest.TestCase):
 # anchor of the rule they enforce (steps 25.68 and 25.68b).
 # Checks that take git's list of tracked files as a keyword.
 TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
-                     "carried_copies"})
+                     "carried_copies", "step_numbers_in_comments",
+                     "long_comment_blocks", "first_person_in_docs"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -875,6 +1120,12 @@ MUTATIONS = {
     "long_lines": lambda root: write(root, "docs/long.md", "word " * 17 + "\n"),
     "split_code_spans": lambda root: write(
         root, "docs/split.md", "a `b\nc` d\n"),
+    "step_numbers_in_comments": lambda root: write(
+        root, "dcfs/step.cc", "// Added for step 23.2.\n"),
+    "long_comment_blocks": lambda root: write(
+        root, "dcfs/block.cc", "// c\n" * 11 + "int x;\n"),
+    "first_person_in_docs": lambda root: write(
+        root, "docs/style.md", "We do it.\n"),
     "approved_binaries": lambda root: write(root, "blob/x.bin"),
     "carried_copies": lambda root: write(root, "tools/unlisted.c"),
     "scan_covers_cxx": lambda root: (
@@ -1043,6 +1294,8 @@ class ErrorMessageTest(unittest.TestCase):
                 write(root, "tools/third_party_files.txt", "# known\n")
                 write(root, "tools/repo_shape_long_lines.txt", "# known\n")
                 write(root, "tools/repo_shape_split_spans.txt", "# known\n")
+                for list_name in NEW_LISTS:
+                    write(root, "tools/" + list_name, "# known\n")
                 write(root, "tools/approved_binaries.txt", "# known\n")
                 write(root, "tools/carried_copies.txt", "# known\n")
                 MUTATIONS[name](root)

@@ -228,8 +228,8 @@ py_test(
     deps = [":dashboard_lib"],
 )
 
-# PreToolUse hook on Bash that refuses the commands our process rules forbid
-# (step 25.67). See README.md in this directory.
+# PreToolUse hook on Bash that refuses the commands our process rules forbid.
+# See README.md in this directory.
 py_library(
     name = "bash_guard_lib",
     srcs = ["bash_guard.py"],

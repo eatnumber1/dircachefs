@@ -69,7 +69,7 @@ class ConstantsCheckTest(unittest.TestCase):
             {("constants", "ConstantsUnassigned.tla", 2, "B")})
 
     def test_constant_of_an_extended_module_is_found(self):
-        # Step 22.5's configurations lacked LongNames, which dcfs.tla
+        # Configurations once lacked LongNames, which dcfs.tla
         # declares and MC.tla extends (CI run 39138000104).
         self.assertEqual(
             findings(pair("bad", "ConstantsExtended",

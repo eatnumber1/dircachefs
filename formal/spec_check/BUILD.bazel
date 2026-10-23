@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Mechanical checks of the TLA+ model (plan step 12.27, items 1 to 3): see
+# Mechanical checks of the TLA+ model: see
 # spec_check.py. Each runs on the host (no root, no kernel), over SANY's and
 # TLC's own reading of the model (//third_party/tlaplus:sany_dump).
 

@@ -1,0 +1,13 @@
+# Reference docs with lines in the first person (I, we, our, us outside
+# code and double quotes; docs/style.md,
+# rule-no-first-person-in-reference-docs; plan step 25.45).
+# tools/repo_shape.py:
+# a file may have no more than its count here, and the count must equal
+# the file's (the list only shrinks). FORMAT: path count
+
+docs/coverage.md 1
+docs/design.md 3
+docs/licenses.md 8
+docs/maintainability.md 7
+docs/style.md 20
+docs/testing.md 2

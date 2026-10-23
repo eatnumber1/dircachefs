@@ -40,7 +40,7 @@ tlc_overrides_jar(
     visibility = ["//visibility:public"],
 )
 
-# Step 12.27a: what SANY and TLC's configuration reader make of a module and
+# What SANY and TLC's configuration reader make of a module and
 # its .cfg files, as one XML document, for //formal/spec_check (README.md).
 tla_java_tool(
     name = "sany_dump",

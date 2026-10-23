@@ -1,0 +1,16 @@
+# docs/style.md 1.2 (rule-locals-non-const), russ, 2026-10-11: "no const on
+# local scalars (unless needed). Our default is non-const." A local variable
+# of value type (not a reference, not a pointer) is written without `const`;
+# `const` on a local says something, and the reader should find what (a
+# reference or pointer to data owned elsewhere, a value shared between threads,
+# a `constexpr` constant, a value whose immutability a later line relies on).
+# Matches a const-qualified local VarDecl of non-reference, non-pointer type
+# (looking through typedefs and `auto`). Not reported: `constexpr`, `static`
+# (static storage, not local), a function parameter, and the `gtest_` variables
+# that gtest's macros declare, which no one writes. The rule's examples (`int
+# n`, `struct rlimit limit`, `std::string path`) are all value types, so the
+# matcher is not limited to scalars. A template is reported where it is
+# defined, not once per instantiation. A `const` that a later line relies on
+# is a deliberate const local; how it is marked is open (style.md 1.1 says the
+# allowlist never gains a line), so until that is settled it stays in the list.
+match varDecl(hasLocalStorage(), unless(parmVarDecl()), unless(isImplicit()), unless(isConstexpr()), unless(matchesName("(^|::)gtest_")), unless(hasAncestor(functionDecl(isTemplateInstantiation()))), hasType(isConstQualified()), unless(hasType(isAnyPointer())), unless(hasType(hasCanonicalType(referenceType()))), isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu/guest)/")).bind("const_local_value")

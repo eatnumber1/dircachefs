@@ -65,6 +65,7 @@ MATCHER_RULES = (
     "banned_std",
     "capturing_mutating_lambda",
     "check_in_production",
+    "const_local_value",
     "dcfs_qualified_inside_dcfs",
     "function_names",
     "happy_path_nested",

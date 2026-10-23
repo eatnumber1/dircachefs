@@ -437,9 +437,10 @@ use it as design guidance rather than firm rules."
   correctness` stays denied in `.clang-tidy` for the same reason: it
   wants the opposite default. Mechanically: a clang-query matcher
   `const_local_value` (a const-qualified local of non-reference,
-  non-pointer type, excluding `constexpr` and `static`) under 25.21's
-  aspect, with today's sites allowlisted and shrinking (25.20; about 88
-  in production).
+  non-pointer type, excluding `constexpr`, `static`, parameters and
+  the `gtest_` variables gtest's macros declare) under 25.21's
+  aspect, with today's sites allowlisted and shrinking (25.20; 706
+  sites in 270 allowlist lines when 25.45 switched it on, tests included).
 - <a id="rule-flags-in-main-only"></a>
   **Flags are defined only in a program's main file** (TotW #103 "Flags Are
   Globals"; russ, 2026-10-11, on `IsDcfsFlagFile` claiming every file
@@ -1527,8 +1528,8 @@ the obvious what or how." Apply the core principles:
   Why a particular caller calls it is written at that caller (russ,
   2026-10-17: "You stated exactly the reason why.").
 - <a id="rule-comments-name-source"></a>
-  **Code added for a reason names its source**: the plan step (`step 23.2`,
-  `dir_cache_fs.cc:532`), the audit finding (`audit-tristate F1`,
+  **Code added for a reason names its source**: the code that needs it
+  (`dir_cache_fs.cc:532`), the audit finding (`audit-tristate F1`,
   `context.h:37`), the conformance case ("found via pjdfstest's chmod/02.t:
   a name one byte past NAME_MAX got ENOENT ... instead of ENAMETOOLONG",
   `backing.cc:1185`), the model step (`// Model: UnlinkPhase1's ENOENT
@@ -1549,6 +1550,24 @@ the obvious what or how." Apply the core principles:
   20 lines, and a file whose citations all share one kernel version may state
   that version once in its header (orchestrator ruling, 2026-10-18, from the
   17.6 style review).
+  `tools/repo_shape.py` refuses a comment block of more than ten lines
+  directly above code (more than 20 when most of its lines hold a
+  `path:line` citation; a line-1 `#!` line and an `SPDX-License-Identifier`
+  line do not count), except the blocks counted in
+  `tools/repo_shape_comment_blocks.txt`, a list that only shrinks. It reads
+  the comments of `.c`, `.cc`, `.h`, `.py`, `.sh` and `.bzl` files and BUILD
+  files; a `.tla` comment is not scanned.
+- <a id="rule-no-step-numbers-in-comments"></a>
+  **No plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,
+  `.bzl` and BUILD files): "step 23.2" is a ledger reference that goes stale and
+  tells the reader nothing about the code; the commit that introduced the
+  line names the step, and the comment says the non-obvious why. A Python
+  docstring is a string, not a comment, and is not checked.
+  `tools/repo_shape.py` refuses a new one, except those counted in
+  `tools/repo_shape_step_numbers.txt`, a list that only shrinks. Source: plan
+  step 25.45 item 4, from the 2026-10-18 analysis of the review-findings
+  ledger (the entry's words, not russ's); it replaces the plan step this
+  section once listed as a source.
 - `/* */` only for argument names (`/*is_dir=*/false`) and in `tools/*.c`.
 - <a id="rule-sync-point-terms"></a>**Sync-point terms** (russ, 2026-10-18,
   "Sorry, what? fsync _is_ a sync point, just not a syncfs point."). `FSYNC`
@@ -1951,10 +1970,11 @@ necessary, but if you think one is necessary, come to me."
   `_btrfs`. Load rules explicitly (`dcfs/BUILD.bazel:1-3`). `testonly = 1`
   on test-only libraries.
 - Comment a target when its name and attributes do not say why it exists
-  (about 64 of 149 targets have a comment; 25 name a plan step). Always
+  (about 64 of 149 targets have a comment). Always
   comment a non-obvious flag (`copts = ["-O2"]`, `dcfs/BUILD.bazel:119-121`),
   a `-Wl,--wrap`, and a list shared by several targets (`MAIN_DEPS`). An
-  obvious `cc_library` needs none; a plan-step reference helps.
+  obvious `cc_library` needs none; a comment names no plan step
+  ([1.9](#rule-no-step-numbers-in-comments)).
 - Dependency lists: one per line, sorted (`:local`, `//`, `@`), elements
   indented 4 spaces (buildifier, enforced by `//tools:format_test`).
 - <a id="rule-third-party-by-bazel"></a>
@@ -2182,6 +2202,17 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   ("(russ, 2026-10-06)"). Headings are sentence case; a list item stating
   a rule may open with it in bold (`docs/design.md`, "Architecture and
   layering").
+- <a id="rule-no-first-person-in-reference-docs"></a>
+  **No first person in this guide and the reference docs.** A rule or a
+  description says what the code, the tool or the repository does ("dcfs
+  runs as root", "a function returns a Status"), not what "we" or "I" do or
+  "our" tree has. The reference docs are the Markdown files directly under
+  `docs/`; the plan, log and notes under `docs/plan/` and the indexes under
+  `docs/rules/` are not. Words inside double quotes (russ's, quoted) and
+  inside code are exempt. `tools/repo_shape.py` refuses a new line in the first
+  person, except those counted in `tools/repo_shape_first_person.txt`, a list
+  that only shrinks. Source: plan step 25.45 item 4, 2026-10-18 (the entry's
+  words, not russ's).
 - <a id="rule-markdown-style"></a>
   **Markdown follows Google's docguide**: ATX headings (`#`), one H1 per
   file, `-` bullets, 80-column wrap (tables, links and code excepted), no

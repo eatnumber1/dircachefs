@@ -64,13 +64,13 @@ constexpr int kGoodConstant = 1;
 constexpr int kGlobal = 1;
 const int kGlobalConst = 2;
 
-// Automatic variables, const or constexpr, are lower_case or kName.
+// Automatic constants are lower_case or kName (a plain const local is
+// const_local_value's to report).
 [[maybe_unused]] int Automatics() {
   constexpr int local_constexpr = 1;
-  const int local_const = 2;
-  const int kLocalConst = 3;
+  constexpr int kLocalConstexpr = 3;
   static const int kStaticLocal = 4;
-  return local_constexpr + local_const + kLocalConst + kStaticLocal;
+  return local_constexpr + kLocalConstexpr + kStaticLocal;
 }
 
 // NOLINTNEXTLINE(modernize-use-using): a typedef exercises TypedefCase

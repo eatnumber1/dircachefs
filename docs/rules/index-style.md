@@ -91,6 +91,12 @@ that holds its reasoning. `AGENTS.md` says which indexes to read for which task.
   [style 1.9](/docs/style.md#rule-comments-name-source)
 - Comment length (orchestrator ruling, 2026-10-18).
   [style 1.9](/docs/style.md#rule-comments-length)
+- No plan-step number in a code comment (plan step 25.45 item 4,
+  2026-10-18; the entry's words, not russ's).
+  [style 1.9](/docs/style.md#rule-no-step-numbers-in-comments)
+- No first person in the style guide and the reference docs (plan step 25.45
+  item 4, 2026-10-18; the entry's words, not russ's).
+  [style 7](/docs/style.md#rule-no-first-person-in-reference-docs)
 - Sync-point terms (russ, 2026-10-18: "fsync _is_ a sync point, just not a
   syncfs point."). [style 1.9](/docs/style.md#rule-sync-point-terms)
 - Bazel files follow buildifier's BUILD style; everything goes through Bazel;
