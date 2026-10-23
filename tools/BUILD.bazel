@@ -917,6 +917,7 @@ qemu_cc_test(
         ":test_first",
         "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",

@@ -32,6 +32,7 @@ using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::SizeIs;
 
 constexpr char kBuildozer[] = "/test/data/buildozer";
 
@@ -175,6 +176,39 @@ TEST_F(BuildozerTest, AFileWithNoRuleHasNoRules) {
   Write("dcfs", "# Nothing here.\nEXTRA = 1\n");
   ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
   EXPECT_THAT(rules, IsEmpty());
+}
+
+// A statement ends at its own `)`, so a line after it in a block (the layout
+// that once made the check take it for part of the rule) is outside it. The
+// statements of a `for` block are not listed at all, and those of an `if` block
+// are listed but cannot be printed: no verdict, never a wrong extent.
+TEST_F(BuildozerTest, AStatementInsideAForBlockIsNotListed) {
+  Write("dcfs",
+        "for name in [\"x\"]:\n"
+        "    foo_test(\n"
+        "        name = name,\n"
+        "    )\n"
+        "    extra = \"b\"\n"
+        "\n"
+        "bar_test(\n"
+        "    name = \"bar\",\n"
+        ")\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
+  ASSERT_THAT(rules, SizeIs(1));
+  EXPECT_EQ(rules[0].name, "bar");
+  EXPECT_EQ(rules[0].startline, 7);
+  EXPECT_EQ(rules[0].endline, 9);
+}
+
+TEST_F(BuildozerTest, AStatementInsideAnIfBlockCannotBePrinted) {
+  Write("dcfs",
+        "if True:\n"
+        "    foo_test(\n"
+        "        name = \"x\",\n"
+        "    )\n"
+        "    extra = \"b\"\n");
+  EXPECT_THAT(Read("dcfs"),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 2")));
 }
 
 TEST_F(BuildozerTest, AFileThatDoesNotParseIsAnError) {

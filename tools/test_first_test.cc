@@ -37,6 +37,7 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
 using ::testing::StartsWith;
+using ::testing::UnorderedElementsAre;
 
 constexpr char kFirstSha[] = "1111111111111111111111111111111111111111";
 constexpr char kLastSha[] = "2222222222222222222222222222222222222222";
@@ -1579,6 +1580,54 @@ TEST(CheckTest, ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused) {
               ElementsAre(HasSubstr("//dcfs:foo_b_test passed at the first")));
 }
 
+TEST(CheckTest, AnOwnTargetThatTimedOutIsRefusedWhileAnotherOneFailed) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[QueryLine("tests(//dcfs:all)")] =
+      Exit(0, "//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n");
+  ScriptDcfsRules(
+      runner, {OldTest()},
+      {OldTest(),
+       FooAnalysisTest(),
+       {.kind = "foo_test", .name = "foo_b_test", .line = 30, .lines = 5}});
+  ScriptDcfsHunks(runner, {Hunk(20, 15)});
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_b_test              TIMEOUT in 60.0s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:foo_b_test did not fail at the "
+                                    "first commit")));
+}
+
+TEST(CheckTest, OwnTargetsThatFailedToBuildOrWereNotRunAreRefusedByName) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[QueryLine("tests(//dcfs:all)")] = Exit(
+      0, "//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n//dcfs:foo_c_test\n");
+  ScriptDcfsRules(
+      runner, {OldTest()},
+      {OldTest(),
+       FooAnalysisTest(),
+       {.kind = "foo_test", .name = "foo_b_test", .line = 30, .lines = 5},
+       {.kind = "foo_test", .name = "foo_c_test", .line = 40, .lines = 5}});
+  ScriptDcfsHunks(runner, {Hunk(20, 25)});
+  runner.test_results[kFirstSha] =
+      Exit(3,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_b_test              FAILED TO BUILD\n"
+           "//dcfs:foo_c_test              NO STATUS\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(
+      report.reasons,
+      UnorderedElementsAre(
+          HasSubstr("//dcfs:foo_b_test did not fail at the first commit"),
+          HasSubstr("//dcfs:foo_c_test did not fail at the first commit")));
+}
+
 TEST(CheckTest, ATimeoutDoesNotCreditATest) {
   ScriptedRunner runner = BzlRunner();
   runner.test_results[kFirstSha] =
@@ -1768,6 +1817,62 @@ TEST(CheckTest, AChangedLineInsideTheStatementCreditsIt) {
   // The guard of the cases above: a code line of the statement itself.
   ScriptedRunner runner = GenRunner();
   ScriptDcfsHunks(runner, {Hunk(13, {"    arg3 = 2,"})});
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+// A hunk that removes and adds these lines, from line `first` of the new file.
+std::string ReplacedHunk(int first,
+                         std::initializer_list<std::string_view> gone,
+                         std::initializer_list<std::string_view> added) {
+  std::string text = absl::StrCat("@@ -", first, ",", gone.size(), " +", first,
+                                  ",", added.size(), " @@\n");
+  for (std::string_view line : gone) absl::StrAppend(&text, "-", line, "\n");
+  for (std::string_view line : added) absl::StrAppend(&text, "+", line, "\n");
+  return text;
+}
+
+TEST(CheckTest, ALineAfterARulesCloseInsideABlockDoesNotCreditTheRule) {
+  // foo_analysis_test is called in a `for` block, lines 2 to 4 (where
+  // buildozer says the statement ends: at its `)`), and the slice adds line 5,
+  // `    extra = "b"`, in the block. The rule changed through its .bzl alone.
+  ScriptedRunner runner = BzlRunner();
+  FileRule before = FooAnalysisTest();
+  FileRule after = FooAnalysisTest();
+  before.comment = "# before\n";
+  after.comment = "# after\n";
+  before.line = after.line = 2;
+  before.lines = after.lines = 3;
+  ScriptDcfsRules(runner, {OldTest(), before}, {OldTest(), after});
+  ScriptDcfsHunks(runner, {Hunk(5, {"    extra = \"b\""})});
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest,
+     ACommentChangedNextToACodeLineOutsideTheStatementDoesNotCreditIt) {
+  // One hunk replaces a comment and adds a code line. The comment is the last
+  // line of the statement (lines 10 to 14 as the listing has them) and the
+  // code line is below it: the only code of the hunk is outside the statement.
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {ReplacedHunk(14, {"    # old"},
+                                        {"    # new", "    extra = \"b\""})});
+  ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, AHunkOfACommentAndACodeLineInsideTheStatementCreditsIt) {
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {ReplacedHunk(12, {"    # old"},
+                                        {"    # new", "    arg3 = 2,"})});
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ACodeLineReplacedByACommentInsideTheStatementCreditsIt) {
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner,
+                  {ReplacedHunk(12, {"    arg3 = 1,"}, {"    # arg3 gone"})});
   ASSERT_OK_AND_ASSIGN(Report report,
                        Check(runner, {.first = "FIRST", .last = "LAST"}));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);

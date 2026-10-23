@@ -3734,7 +3734,7 @@ dashboard's path.
 Done 2026-10-22 (52df5841). `lanes/` inside the checkout: path, ignores,
 docs.
 
-## 25.89 test_first's two known limits (25.83 S1b; queued)
+## 25.89 test_first's two known limits (25.83 S1b; done 2026-10-23)
 
 25.83 S1's two known limits, queued as its follow-up slice after
 2026-11-07 (pending note, 2026-10-22): an indented non-rule line after a
@@ -3742,7 +3742,24 @@ rule's closing `)` inside a top-level `for` or `if` block is taken as
 part of that rule, and a hunk that mixes a comment change with a code
 change counts as code.
 
-Owner: not yet assigned.
+Done 2026-10-23. Limit 1 was gone already: 25.83 S3 reads a statement's
+lines from `buildozer print startline endline`, which ends a statement at
+its own `)`, so `StatementEnd` (and the layout guess) no longer exists.
+Real buildozer lists no statement of a `for` block and cannot print one
+of an `if` block (no verdict), so the over-credit has no way in. Pinned
+by a scripted `Check` test with the survey's block (the hunk on the line
+after the `)` credits nothing) and by two `test_first_buildozer_test`
+cases against the pinned binary. Limit 2: `Hunk` keeps the new-file line
+of each added line of code (and `first` for each removed one) instead of
+one flag, and `Touches` asks whether one of them lies in the statement;
+real buildozer extents begin and end on code lines, so a mixed hunk
+reaches it only if a statement ends on a comment, which the test scripts.
+Two DeepSeek findings on 25.83 S1 closed with it: a Starlark slice's own
+target that timed out, failed to build, had no status or was not run is
+now refused by name (it was neither credited nor refused), and
+`test_first_test` lists `@absl//absl/algorithm:container`.
+
+Owner: foreman's worker, 2026-10-23.
 
 ## 25.90 model_chain from-error reads the reset time (25.85 follow-up; queued)
 

@@ -964,23 +964,24 @@ What it does:
    - (a) A target is the slice's own only if its own BUILD statement changed:
      in a package that loads the `.bzl` and whose BUILD file the first commit
      changed, a statement that a hunk of `git diff -U0` lies in and that made a
-     rule new or different from the parent's text. The rules and their
-     statements' first lines are the output of
-     `bazel query //pkg:all --output=build` (each rule's first comment names
-     the line). A statement ends where the BUILD text at the first commit says,
-     by buildifier's layout: before the next line that starts at column 0 and
-     is not a closing `)`, or before the next rule's statement, not counting
-     the blank lines before that. A hunk counts only if it adds or removes a
-     line of code inside a statement, so a comment, a blank line, an
-     assignment or a deletion between two rules (outside any statement), an
-     edit after the last rule, and a comment inside a statement credit none.
-     Two known limits, queued as a follow-up slice: an indented non-rule line
-     after a rule's closing `)` inside a top-level `for` or `if` block (no
-     BUILD file in this repository has one) is taken as part of that rule, and
-     a hunk that mixes a comment change with a code change counts as code. All
-     the rules of a touched statement are the slice's. A rule whose text
-     changed only through a macro's `.bzl`, with no such hunk in its statement,
-     is not.
+     rule new or different from the parent's text. The rules, and the lines
+     each statement fills (its call line to its closing `)`), are what the
+     pinned buildozer prints for the BUILD file at each commit
+     (`print kind label startline endline attrs`): it reads the file as syntax,
+     so indentation and the lines after a statement never lengthen it. A hunk
+     counts only if it adds or removes a line of code inside a statement,
+     judged line by line (a hunk that changes a comment there and adds code
+     elsewhere does not count), so a comment, a blank line, an assignment or a
+     deletion between two rules (outside any statement), an edit after the
+     last rule, and a comment inside a statement credit none. A removed line
+     of code counts where the hunk's added lines stand, or, for a pure
+     deletion, between the lines on both sides of it. A statement inside a
+     top-level `for` block is not listed by buildozer, so it is credited
+     nothing; one inside an `if` block is listed but cannot be printed, which
+     is no verdict (no BUILD file in this repository has either). All the
+     rules of a touched statement are the slice's. A rule whose text changed
+     only through a macro's `.bzl`, with no such hunk in its statement, is
+     not.
    - (b) It must fail with a test failure: the summary line `FAILED in`. A
      target that failed to build, timed out or has no status is not credited.
      If none of the slice's targets fails the slice is refused with "no test
@@ -988,7 +989,8 @@ What it does:
      that loads the file does not count.
    - (c) Every one of the slice's targets must fail: one that passes at the
      first commit refuses the slice, named in the reason, even when another
-     fails.
+     fails; so does one that timed out, failed to build, has no status or was
+     not run ("did not fail at the first commit").
    - H1 credits a target, not a case; a case added to a target whose BUILD
      statement is unchanged is not seen.
 4. A build failure at the first commit counts as failing and is labelled

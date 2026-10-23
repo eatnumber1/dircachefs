@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "tools/test_first.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <iterator>
@@ -367,9 +366,11 @@ RulesAtParent(CommandRunner &runner, const Options &options,
 struct Hunk {
   int first = 0;  // the first line it covers in the new file; for a deletion,
                   // the line before the deleted ones
-  int last = 0;   // the last line it covers in the new file
   bool deletion = false;  // lines were removed and none added
-  bool code = false;      // a line added or removed is not blank or a comment
+  // The lines that are code (not blank, not a comment), in the new file: each
+  // added one, and `first` for each removed one. Removed lines have no line of
+  // their own; those of a replacement stand where its added lines do.
+  std::vector<int> code;
 };
 
 // The hunks of `git diff -U0`.
@@ -686,6 +687,24 @@ std::vector<std::string> SliceTargets(const Changes &changes,
   return targets;
 }
 
+// A reason for each of the slice's targets that timed out, failed to build,
+// had no status or was not run at the first commit (one that passed is refused
+// by its own reason): every target of the slice must fail there, not only one.
+void RefuseTargetsThatDidNotFail(const std::vector<std::string> &targets,
+                                 const Stage &stage, Report &report) {
+  for (const std::string &target : targets) {
+    if (absl::c_linear_search(stage.failed, target) ||
+        absl::c_linear_search(stage.passed, target)) {
+      continue;
+    }
+    report.reasons.push_back(absl::StrCat(
+        target,
+        " did not fail at the first commit, though the slice adds or changes "
+        "it (it timed out, failed to build, had no status or was not run; it "
+        "must fail there)"));
+  }
+}
+
 // What the first stage says against the slice.
 void JudgeFirst(const Changes &changes, const Owners &owners,
                 const BuildChanges &build, Report &report) {
@@ -722,6 +741,8 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
                      " passed at the first commit, though the slice adds or "
                      "changes it (it must fail there)"));
   }
+  RefuseTargetsThatDidNotFail(SliceTargets(changes, owners, build), stage,
+                              report);
   // H1 credits a target, not a case, and only one whose tests ran and failed.
   if (!absl::c_any_of(stage.failed, [&](const std::string &label) {
         return AddedByTheSlice(label, owners, build);
@@ -993,39 +1014,56 @@ bool IsCodeLine(std::string_view text) {
 // its documented unified format (git-diff(1), "Generating patch text with
 // -p"), `@@ -12,3 +14,5 @@` then the `-` and `+` lines, which is read here.
 // The new file's side is a first line and a count (one when omitted).
+std::optional<Hunk> ParseHunkHeader(std::string_view line) {
+  const size_t plus = line.find(" +");
+  if (plus == std::string_view::npos) return std::nullopt;
+  line.remove_prefix(plus + 2);
+  line = line.substr(0, line.find(' '));
+  const std::vector<std::string_view> numbers = absl::StrSplit(line, ',');
+  Hunk hunk;
+  int count = 1;
+  if (!absl::SimpleAtoi(numbers[0], &hunk.first) ||
+      (numbers.size() > 1 && !absl::SimpleAtoi(numbers[1], &count))) {
+    return std::nullopt;
+  }
+  hunk.deletion = count == 0;
+  return hunk;
+}
+
+// Records a `+` or `-` line of a hunk; `added` counts the `+` lines before it.
+void ReadHunkLine(std::string_view line, Hunk &hunk, int &added) {
+  const bool plus = line.starts_with("+");
+  if (!plus && !line.starts_with("-")) return;
+  if (IsCodeLine(line.substr(1))) hunk.code.push_back(hunk.first + added);
+  if (plus) ++added;
+}
+
 std::vector<Hunk> ParseHunks(std::string_view diff) {
   std::vector<Hunk> hunks;
+  int added = 0;  // the lines the hunk being read has added so far
   for (std::string_view line : absl::StrSplit(diff, '\n')) {
     if (absl::ConsumePrefix(&line, "@@ ")) {
-      const size_t plus = line.find(" +");
-      if (plus == std::string_view::npos) continue;
-      line.remove_prefix(plus + 2);
-      line = line.substr(0, line.find(' '));
-      const std::vector<std::string_view> numbers = absl::StrSplit(line, ',');
-      Hunk hunk;
-      int count = 1;
-      if (!absl::SimpleAtoi(numbers[0], &hunk.first) ||
-          (numbers.size() > 1 && !absl::SimpleAtoi(numbers[1], &count))) {
-        continue;
+      if (std::optional<Hunk> hunk = ParseHunkHeader(line)) {
+        hunks.push_back(*hunk);
+        added = 0;
       }
-      hunk.deletion = count == 0;
-      hunk.last = hunk.first + std::max(count, 1) - 1;
-      hunks.push_back(hunk);
-    } else if (!hunks.empty() &&
-               (line.starts_with("+") || line.starts_with("-"))) {
-      hunks.back().code = hunks.back().code || IsCodeLine(line.substr(1));
+    } else if (!hunks.empty()) {
+      ReadHunkLine(line, hunks.back(), added);
     }
   }
   return hunks;
 }
 
-// Whether a hunk with code lies in the lines `first` to `last`. A deletion
-// lies in them if lines on both sides of it do.
+// Whether a line of code of a hunk lies in the lines `first` to `last`: a hunk
+// that changes a comment there and code elsewhere does not touch them. A
+// deletion lies in them if lines on both sides of it do.
 bool Touches(const std::vector<Hunk> &hunks, int first, int last) {
   return absl::c_any_of(hunks, [&](const Hunk &hunk) {
-    if (!hunk.code) return false;
-    if (hunk.deletion) return hunk.first >= first && hunk.first < last;
-    return hunk.first <= last && hunk.last >= first;
+    if (hunk.deletion) {
+      return !hunk.code.empty() && hunk.first >= first && hunk.first < last;
+    }
+    return absl::c_any_of(
+        hunk.code, [&](int line) { return line >= first && line <= last; });
   });
 }
 
