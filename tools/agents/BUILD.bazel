@@ -350,3 +350,14 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":quota_reading_lib"],
 )
+
+# Tests of the one-site edit driver (step 25.97). The clang-tidy,
+# clang-query, git, Bazel and model commands are fakes.
+py_test(
+    name = "site_edit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["site_edit_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":site_edit_lib"],
+)
