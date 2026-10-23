@@ -50,7 +50,13 @@ Each function takes the root of a source tree and returns a list of problems
   2026-10-21, step 25.86);
 - split_code_spans: no Markdown backtick code span runs over a line break
   (it renders with a space), except those counted in
-  tools/repo_shape_split_spans.txt, a list that only shrinks.
+  tools/repo_shape_split_spans.txt, a list that only shrinks;
+- carried_copies: every row of tools/carried_copies.txt names a tracked file,
+  a known status and, for a carried copy, its upstream, pin and sha256; an
+  `unmodified` copy hashes to its recorded sha256; every `.c` file under
+  tools/ and test/qemu/, and every `.c`, `.cc` and `.h` file under
+  third_party/, has a row (russ, 2026-10-19; step 25.63).
+  The unmodified copies are exempt from the other checks that read files.
 
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check
 in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
@@ -58,6 +64,7 @@ any (step 25.51). Commit subjects are checked by
 .github/ci/commit_subjects.sh, not here.
 """
 
+import hashlib
 import os
 import re
 import subprocess
@@ -634,11 +641,59 @@ def table_rows(root, parts):
 SPDX_ANCHOR = "docs/licenses.md#rule-spdx-licenses"
 
 
+# The manifest of carried third-party copies, tools/carried_copies.txt (step
+# 25.63). One row per carried copy, one per `.c` file of ours under tools/
+# or test/qemu/, and one per `.c`, `.cc` or `.h` file under third_party/:
+#
+#     path | status | upstream | pin | sha256
+#
+# - `unmodified`: a byte-for-byte copy of `upstream` at `pin`, whose hash is
+#   `sha256`. Every check skips it (docs/style.md, rule-carried-third-party);
+#   the `carried_copies` check holds it to the hash.
+# - `modified`: a copy we changed. `sha256` is the upstream file's. It is
+#   ours: every check applies to it.
+# - `ours`: a file we wrote (upstream, pin and sha256 are `-`), listed so
+#   that a copy cannot hide among the unlisted files. A `.cc` or `.h` file
+#   under tools/ or test/qemu/ needs no row: unlisted, it is ours.
+#
+# The checks that walk files ask `unmodified_copies` which to skip. They live
+# here, not in a module of their own, because `python3 -I tools/repo_shape.py`
+# has no sibling modules on its path.
+CARRIED_MANIFEST = ("tools", "carried_copies.txt")
+CARRIED_UNMODIFIED = "unmodified"
+CARRIED_MODIFIED = "modified"
+CARRIED_OURS = "ours"
+CARRIED_STATUSES = (CARRIED_UNMODIFIED, CARRIED_MODIFIED, CARRIED_OURS)
+# The trees whose sources must each have a row, and the extensions that
+# need one in each.
+CARRIED_INVENTORIED = {
+    "tools/": (".c",),
+    "test/qemu/": (".c",),
+    "third_party/": (".c", ".cc", ".h"),
+}
+
+
+def carried_rows(root):
+    """The manifest's rows, each the list of its fields; [] if there is no
+    manifest (`carried_copies` reports that)."""
+    if not os.path.exists(os.path.join(root, *CARRIED_MANIFEST)):
+        return []
+    return table_rows(root, CARRIED_MANIFEST)
+
+
+def unmodified_copies(root):
+    """The paths of the unmodified copies: exempt from every check."""
+    return frozenset(row[0] for row in carried_rows(root)
+                     if len(row) > 1 and row[1] == CARRIED_UNMODIFIED)
+
+
 def spdx_licenses(root, tracked=None):
     """Every file we wrote has an SPDX header whose licence is allowed, and
     a licence other than MIT is listed in tools/third_party_files.txt with
-    the same licence; a GPL or LGPL one only with role test-only. `tracked`
-    is git's list (`git ls-files`) unless given."""
+    the same licence; a GPL or LGPL one only with role test-only. The
+    unmodified copies of tools/carried_copies.txt carry their upstream's
+    header, if any, and are skipped. `tracked` is git's list (`git ls-files`)
+    unless given."""
     if tracked is None:
         tracked = subprocess.run(
             ["git", "ls-files"], cwd=root, capture_output=True, text=True,
@@ -646,8 +701,10 @@ def spdx_licenses(root, tracked=None):
     allowed = {row[0] for row in table_rows(root, SPDX_ALLOWED_LIST)}
     listed = {row[0]: (row[1], row[2])
               for row in table_rows(root, THIRD_PARTY_LIST)}
+    carried = unmodified_copies(root)
     problems = []
-    for path in sorted(p for p in tracked if spdx_wanted(p)):
+    for path in sorted(p for p in tracked
+                       if spdx_wanted(p) and p not in carried):
         licence = spdx_header(read(root, path))
         if licence is None:
             problems.append(problem(
@@ -1138,6 +1195,94 @@ def approved_binaries(root, tracked=None):
     return problems
 
 
+CARRIED_ANCHOR = "docs/style.md#rule-carried-third-party"
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+MANIFEST_PATH = "/".join(CARRIED_MANIFEST)
+
+
+def sha256_of(root, path):
+    with open(os.path.join(root, path), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def carried_row_problems(root, row, tracked):
+    """The problems of one manifest row."""
+    if len(row) != 5:
+        return [problem(
+            MANIFEST_PATH,
+            "has the row %r, which is not path | status | upstream | pin | "
+            "sha256" % " | ".join(row),
+            "write all five fields of the row", CARRIED_ANCHOR)]
+    path, status, upstream, pin, sha256 = row
+    if status not in CARRIED_STATUSES:
+        return [problem(
+            path,
+            "has status %r in %s, not one of %s" %
+            (status, MANIFEST_PATH, ", ".join(CARRIED_STATUSES)),
+            "set the status of its row", CARRIED_ANCHOR)]
+    if path not in tracked:
+        return [problem(
+            path,
+            "is listed in %s but is not a tracked file" % MANIFEST_PATH,
+            "remove its row from %s" % MANIFEST_PATH, CARRIED_ANCHOR)]
+    if status == CARRIED_OURS:
+        return []
+    for name, value in (("upstream", upstream), ("pin", pin)):
+        if value in ("", "-"):
+            return [problem(
+                path,
+                "is a carried copy and its row in %s has no %s" %
+                (MANIFEST_PATH, name),
+                "write the %s of the copy in its row" % name,
+                CARRIED_ANCHOR)]
+    if not SHA256_RE.fullmatch(sha256):
+        return [problem(
+            path,
+            "has %r for the upstream sha256 in %s" % (sha256, MANIFEST_PATH),
+            "write the 64 hex digits of the upstream file's sha256",
+            CARRIED_ANCHOR)]
+    actual = sha256_of(root, path)
+    if status == CARRIED_UNMODIFIED and actual != sha256:
+        return [problem(
+            path,
+            "is listed unmodified but its sha256 is %s, not the upstream's %s"
+            % (actual, sha256),
+            "restore the upstream bytes, or mark the row modified and make "
+            "the file match every rule of ours", CARRIED_ANCHOR)]
+    return []
+
+
+def carried_copies(root, tracked=None):
+    """The rows of tools/carried_copies.txt are well formed and the
+    unmodified copies match their upstream hash; every `.c` file under tools/
+    and test/qemu/ and every `.c`, `.cc` and `.h` file under third_party/ has
+    a row (step 25.63). `tracked` is git's list unless given."""
+    if not os.path.exists(os.path.join(root, *CARRIED_MANIFEST)):
+        return [problem(
+            MANIFEST_PATH, "is missing",
+            "create it with a row for every carried third-party copy and "
+            "every .c file of ours", CARRIED_ANCHOR)]
+    tracked = frozenset(tracked_files(root, tracked))
+    manifest = carried_rows(root)
+    problems = []
+    seen = set()
+    for row in manifest:
+        if row[0] in seen:
+            problems.append(problem(
+                row[0], "has two rows in %s" % MANIFEST_PATH,
+                "remove one", CARRIED_ANCHOR))
+        seen.add(row[0])
+        problems.extend(carried_row_problems(root, row, tracked))
+    for path in sorted(tracked - seen):
+        if any(path.startswith(tree) and path.endswith(extensions)
+               for tree, extensions in CARRIED_INVENTORIED.items()):
+            problems.append(problem(
+                path,
+                "is a C or C++ source file with no row in %s" % MANIFEST_PATH,
+                "add a row: unmodified, modified or ours", CARRIED_ANCHOR))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -1148,7 +1293,7 @@ CHECKS = (
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,
     agent_file_attributions, spdx_licenses, long_lines, split_code_spans,
-    scan_covers_cxx, approved_binaries)
+    scan_covers_cxx, approved_binaries, carried_copies)
 
 
 def all_problems(root):

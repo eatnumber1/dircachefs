@@ -353,8 +353,9 @@ is not a trend of one quantity: checks were also added and fixed in between.
   unmodified Google style (russ, 2026-10-11).
 - `bazel run //tools:format` rewrites files with the pinned clang-format.
   `//tools:format_test` (size `small`) runs it in `--dry-run -Werror` mode
-  over every tracked `.c`, `.cc` and `.h` file except third-party code and the
-  known-bad fixtures, so it runs in CI's `fast` job. Its self-check formats a
+  over every tracked `.c`, `.cc` and `.h` file except the unmodified
+  third-party copies of `tools/carried_copies.txt` and the known-bad fixtures,
+  so it runs in CI's `fast` job. Its self-check formats a
   committed unformatted file (`tools/format_bad_fixture.cc`) and expects
   failure.
 - A mechanical reformat commit uses the `style:` subject prefix and is listed

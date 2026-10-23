@@ -1,0 +1,29 @@
+# Third-party code we carry copies of, and the C sources of ours
+# (docs/style.md, rule-carried-third-party; plan step 25.63; the check is
+# tools/repo_shape.py carried_copies). Format:
+#
+#     path | status | upstream | pin | sha256
+#
+# unmodified: a byte-for-byte copy of the upstream file at the pin; sha256 is
+#   the file's. Every check skips it, and carried_copies fails when its hash
+#   differs. To change it, change its status to modified in the same commit,
+#   and the whole file then matches our rules, with a test first.
+# modified: a copy we changed. sha256 is the upstream file's, not the copy's.
+#   It is ours: every check applies to it.
+# ours: a source we wrote (upstream, pin and sha256 are `-`). Every `.c` file
+#   under tools/ and test/qemu/, and every `.c`, `.cc` and `.h` file under
+#   third_party/, is listed here, so that a copy cannot hide among the
+#   unlisted files. A `.cc` or `.h` file under tools/ or test/qemu/ needs no
+#   row: unlisted, it is ours and gets every check.
+tools/fhtest.c | unmodified | guest/fhtest.c of fuse-generation-qemu (russ's repository, not published) | commit 3cea1b1041b5184ab6288f08019512c9c98d045a | 368e56676933e3b6deb585eddddd20b43ec670781704948e91d548f11ffe4825
+third_party/e2fsprogs/mke2fs.conf | modified | misc/mke2fs.conf.in of https://github.com/tytso/e2fsprogs | tag v1.47.4 (ece89fac4603e400155b7bbf6326284f8511bca9) | c998d64f9b58c2235186f8ee75ba602d1fdb2991d94695fd687ab0e8096b6727
+third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java | modified | modules/tlc2/overrides/TLCOverrides.java of https://github.com/tlaplus/CommunityModules | tag 202610040242 (78b98ae9939d2fe7a6615e9a4b21dd6c23ef8ff3) | ad99573c77b60084da24066006fe35c7c8ed670604987d02695326dec7505bee
+test/qemu/crash_states.c | ours | - | - | -
+test/qemu/dynamic_fixture.c | ours | - | - | -
+third_party/xfstests/shim/glibc_strerror.c | ours | - | - | -
+third_party/xfstests/shim/xfs/xfs.h | ours | - | - | -
+third_party/xfstests/shim/xfs/xqm.h | ours | - | - | -
+tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | ours | - | - | -
+tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | ours | - | - | -
+tools/testutil.c | ours | - | - | -
+tools/waitexit.c | ours | - | - | -

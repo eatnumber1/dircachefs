@@ -17,91 +17,91 @@
 #define DCFS_XFSTESTS_SHIM_XFS_H
 
 #include <getopt.h>
+#include <linux/fs.h>
 #include <stdint.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <time.h>
-#include <linux/fs.h>
 
 struct xfs_fsop_geom {
-	uint32_t blocksize;
-	uint32_t rtextsize;
-	uint32_t agblocks;
-	uint32_t agcount;
-	uint32_t logblocks;
-	uint32_t sectsize;
-	uint32_t inodesize;
-	uint32_t imaxpct;
-	uint64_t datablocks;
-	uint64_t rtblocks;
-	uint64_t rtextents;
-	uint64_t logstart;
-	unsigned char uuid[16];
-	uint32_t sunit;
-	uint32_t swidth;
-	int32_t version;
-	uint32_t flags;
-	uint32_t logsectsize;
-	uint32_t rtsectsize;
-	uint32_t dirblocksize;
+  uint32_t blocksize;
+  uint32_t rtextsize;
+  uint32_t agblocks;
+  uint32_t agcount;
+  uint32_t logblocks;
+  uint32_t sectsize;
+  uint32_t inodesize;
+  uint32_t imaxpct;
+  uint64_t datablocks;
+  uint64_t rtblocks;
+  uint64_t rtextents;
+  uint64_t logstart;
+  unsigned char uuid[16];
+  uint32_t sunit;
+  uint32_t swidth;
+  int32_t version;
+  uint32_t flags;
+  uint32_t logsectsize;
+  uint32_t rtsectsize;
+  uint32_t dirblocksize;
 };
 
 typedef struct xfs_error_injection {
-	int32_t fd;
-	int32_t errtag;
+  int32_t fd;
+  int32_t errtag;
 } xfs_error_injection_t;
 
 struct xfs_bstat {
-	uint64_t bs_ino;
-	uint16_t bs_mode;
-	uint16_t bs_nlink;
-	uint32_t bs_uid;
-	uint32_t bs_gid;
-	uint32_t bs_rdev;
-	int32_t bs_blksize;
-	int64_t bs_size;
-	struct {
-		int32_t tv_sec;
-		int32_t tv_nsec;
-	} bs_atime, bs_mtime, bs_ctime;
-	int64_t bs_blocks;
-	uint32_t bs_xflags;
-	int32_t bs_extsize;
-	int32_t bs_extents;
-	uint32_t bs_gen;
-	uint16_t bs_projid_lo;
-	uint16_t bs_forkoff;
-	uint16_t bs_projid_hi;
-	unsigned char bs_pad[6];
-	uint32_t bs_cowextsize;
-	uint32_t bs_dmevmask;
-	uint16_t bs_dmstate;
-	uint16_t bs_aextents;
+  uint64_t bs_ino;
+  uint16_t bs_mode;
+  uint16_t bs_nlink;
+  uint32_t bs_uid;
+  uint32_t bs_gid;
+  uint32_t bs_rdev;
+  int32_t bs_blksize;
+  int64_t bs_size;
+  struct {
+    int32_t tv_sec;
+    int32_t tv_nsec;
+  } bs_atime, bs_mtime, bs_ctime;
+  int64_t bs_blocks;
+  uint32_t bs_xflags;
+  int32_t bs_extsize;
+  int32_t bs_extents;
+  uint32_t bs_gen;
+  uint16_t bs_projid_lo;
+  uint16_t bs_forkoff;
+  uint16_t bs_projid_hi;
+  unsigned char bs_pad[6];
+  uint32_t bs_cowextsize;
+  uint32_t bs_dmevmask;
+  uint16_t bs_dmstate;
+  uint16_t bs_aextents;
 };
 
 struct xfs_fsop_bulkreq {
-	__u64 *lastip;
-	int32_t icount;
-	void *ubuffer;
-	int32_t *ocount;
+  __u64 *lastip;
+  int32_t icount;
+  void *ubuffer;
+  int32_t *ocount;
 };
 
 struct xfs_flock64 {
-	int16_t l_type;
-	int16_t l_whence;
-	int64_t l_start;
-	int64_t l_len;
-	int32_t l_sysid;
-	uint32_t l_pid;
-	int32_t l_pad[4];
+  int16_t l_type;
+  int16_t l_whence;
+  int64_t l_start;
+  int64_t l_len;
+  int32_t l_sysid;
+  uint32_t l_pid;
+  int32_t l_pad[4];
 };
 
 typedef struct xfs_flock64 xfs_flock64_t;
 
 struct dioattr {
-	uint32_t d_mem;
-	uint32_t d_miniosz;
-	uint32_t d_maxiosz;
+  uint32_t d_mem;
+  uint32_t d_miniosz;
+  uint32_t d_maxiosz;
 };
 
 #define XFS_IOC_FSGEOMETRY _IOR('X', 124, struct xfs_fsop_geom)
@@ -119,10 +119,9 @@ struct dioattr {
 #define XFS_XFLAG_REALTIME FS_XFLAG_REALTIME
 #define XFS_XFLAG_EXTSIZE FS_XFLAG_EXTSIZE
 
-static inline int xfsctl(const char *path, int fd, int cmd, void *arg)
-{
-	(void)path;
-	return ioctl(fd, (unsigned long)cmd, arg);
+static inline int xfsctl(const char *path, int fd, int cmd, void *arg) {
+  (void)path;
+  return ioctl(fd, (unsigned long)cmd, arg);
 }
 
 #endif

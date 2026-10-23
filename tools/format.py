@@ -4,9 +4,10 @@
 `bazel run //tools:format` rewrites the files in place (clang-format -i);
 `bazel run //tools:format -- --check` changes nothing and exits 1 when a
 file would change (clang-format --dry-run -Werror). The file list is the
-tracked C and C++ files of the workspace (`git ls-files`) minus third-party
-code and the known-bad fixtures, so the run and //tools:format_test see the
-same files.
+tracked C and C++ files of the workspace (`git ls-files`) minus the
+unmodified third-party copies of tools/carried_copies.txt (a modified copy is
+ours and is formatted) and the known-bad fixtures, so the run and
+//tools:format_test see the same files.
 """
 
 import argparse
@@ -14,6 +15,8 @@ import os
 import re
 import subprocess
 import sys
+
+import repo_shape
 
 # A known-bad fixture for //tools:format_test's self-check: not formatted on
 # purpose, so it is never part of the list.
@@ -27,7 +30,7 @@ def wanted(path):
     """Whether the formatter owns the tracked file at `path`."""
     if not path.endswith((".c", ".cc", ".h")):
         return False
-    if path.startswith("third_party/") or path == FIXTURE:
+    if path == FIXTURE:
         return False
     if path.startswith("tools/mutation/fixture"):
         return False
@@ -42,7 +45,9 @@ def tracked_files(root):
     out = subprocess.run(
         ["git", "ls-files", "--", "*.c", "*.cc", "*.h"],
         cwd=root, capture_output=True, text=True, check=True).stdout
-    return [path for path in out.splitlines() if wanted(path)]
+    carried = repo_shape.unmodified_copies(root)
+    return [path for path in out.splitlines()
+            if wanted(path) and path not in carried]
 
 
 def check(clang_format, style, root, files):

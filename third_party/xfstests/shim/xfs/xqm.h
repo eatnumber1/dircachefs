@@ -12,7 +12,8 @@
 #include <linux/dqblk_xfs.h>
 #include <sys/quota.h>
 
-/* Newer kernel headers name the flags FS_QUOTA_*; xfsprogs still says XFS_QUOTA_*. */
+/* Newer kernel headers name the flags FS_QUOTA_*; xfsprogs still says
+ * XFS_QUOTA_*. */
 #ifndef XFS_QUOTA_UDQ_ACCT
 #define XFS_QUOTA_UDQ_ACCT FS_QUOTA_UDQ_ACCT
 #define XFS_QUOTA_UDQ_ENFD FS_QUOTA_UDQ_ENFD

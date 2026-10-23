@@ -84,6 +84,7 @@ py_library(
     srcs = ["format.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":repo_shape_lib"],
 )
 
 py_binary(

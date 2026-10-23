@@ -5,8 +5,8 @@
  * match glibc's error messages ("Operation not supported", "Too many levels
  * of symbolic links", ...), and the guest's tools (xfs_io, bash, GNU
  * coreutils, from Alpine) are linked against musl, whose messages differ for
- * a dozen errors. This library answers strerror(), strerror_r() and perror() with
- * glibc's text for those errors and passes every other error on to musl's
+ * a dozen errors. This library answers strerror(), strerror_r() and perror()
+ * with glibc's text for those errors and passes every other error on to musl's
  * own function, so that a test sees what it would on a glibc system.
  *
  * It needs only dlsym(), write() and __errno_location() of the C library: it
@@ -20,11 +20,11 @@
 
 #include <stddef.h>
 
-extern void* dlsym(void* handle, const char* name);
-extern int* __errno_location(void);
-extern long write(int fd, const void* buf, unsigned long len);
+extern void *dlsym(void *handle, const char *name);
+extern int *__errno_location(void);
+extern long write(int fd, const void *buf, unsigned long len);
 
-#define RTLD_NEXT ((void*)-1)
+#define RTLD_NEXT ((void *)-1)
 
 #define EXDEV 18
 #define ENOMEM 12
@@ -38,7 +38,7 @@ extern long write(int fd, const void* buf, unsigned long len);
 #define EOPNOTSUPP 95
 #define EDQUOT 122
 
-static const char* glibc_text(int e) {
+static const char *glibc_text(int e) {
   switch (e) {
     case ENOMEM:
       return "Cannot allocate memory";
@@ -67,23 +67,23 @@ static const char* glibc_text(int e) {
   }
 }
 
-static void* next(const char* name) { return dlsym(RTLD_NEXT, name); }
+static void *next(const char *name) { return dlsym(RTLD_NEXT, name); }
 
-char* strerror(int e) {
-  const char* text = glibc_text(e);
-  if (text != NULL) return (char*)text;
-  char* (*original)(int) = (char* (*)(int))next("strerror");
+char *strerror(int e) {
+  const char *text = glibc_text(e);
+  if (text != NULL) return (char *)text;
+  char *(*original)(int) = (char *(*)(int))next("strerror");
   return original(e);
 }
 
-char* strerror_l(int e, void* locale) {
-  const char* text = glibc_text(e);
-  if (text != NULL) return (char*)text;
-  char* (*original)(int, void*) = (char* (*)(int, void*))next("strerror_l");
+char *strerror_l(int e, void *locale) {
+  const char *text = glibc_text(e);
+  if (text != NULL) return (char *)text;
+  char *(*original)(int, void *) = (char *(*)(int, void *))next("strerror_l");
   return original(e, locale);
 }
 
-static int copy_text(const char* text, char* buf, size_t len) {
+static int copy_text(const char *text, char *buf, size_t len) {
   size_t i = 0;
   if (len == 0) return 34; /* ERANGE */
   while (text[i] != '\0' && i + 1 < len) {
@@ -94,20 +94,22 @@ static int copy_text(const char* text, char* buf, size_t len) {
   return text[i] == '\0' ? 0 : 34;
 }
 
-int strerror_r(int e, char* buf, size_t len) {
-  const char* text = glibc_text(e);
+int strerror_r(int e, char *buf, size_t len) {
+  const char *text = glibc_text(e);
   if (text != NULL) return copy_text(text, buf, len);
-  int (*original)(int, char*, size_t) = (int (*)(int, char*, size_t))next("strerror_r");
+  int (*original)(int, char *, size_t) =
+      (int (*)(int, char *, size_t))next("strerror_r");
   return original(e, buf, len);
 }
 
-int __xpg_strerror_r(int e, char* buf, size_t len) {
+int __xpg_strerror_r(int e, char *buf, size_t len) {
   return strerror_r(e, buf, len);
 }
 
-/* perror() names the text itself, and musl's own perror() would print musl's. */
-void perror(const char* prefix) {
-  const char* text = strerror(*__errno_location());
+/* perror() names the text itself, and musl's own perror() would print musl's.
+ */
+void perror(const char *prefix) {
+  const char *text = strerror(*__errno_location());
   char line[512];
   size_t n = 0;
   if (prefix != NULL && prefix[0] != '\0') {
@@ -115,7 +117,8 @@ void perror(const char* prefix) {
     line[n++] = ':';
     line[n++] = ' ';
   }
-  for (size_t i = 0; text[i] != '\0' && n < sizeof(line) - 1; i++) line[n++] = text[i];
+  for (size_t i = 0; text[i] != '\0' && n < sizeof(line) - 1; i++)
+    line[n++] = text[i];
   line[n++] = '\n';
   write(2, line, n);
 }

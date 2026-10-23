@@ -9,6 +9,7 @@ that the anchors and fixes written in repo_shape.py itself are well formed.
 """
 
 import ast
+import hashlib
 import os
 import re
 import subprocess
@@ -620,6 +621,7 @@ class RepoShapeCliTest(unittest.TestCase):
         write(self.root, "tools/licenses_allowed.txt", "MIT\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/approved_binaries.txt", "# none\n")
+        write(self.root, "tools/carried_copies.txt", "# none\n")
         for path in sorted(self.files()):
             if repo_shape.spdx_wanted(path):
                 with open(os.path.join(self.root, path), "r+") as f:
@@ -838,7 +840,8 @@ class ApprovedBinariesTest(unittest.TestCase):
 # Every check's messages state the problem, give one fix line and name the
 # anchor of the rule they enforce (steps 25.68 and 25.68b).
 # Checks that take git's list of tracked files as a keyword.
-TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans"})
+TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
+                     "carried_copies"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -873,10 +876,148 @@ MUTATIONS = {
     "split_code_spans": lambda root: write(
         root, "docs/split.md", "a `b\nc` d\n"),
     "approved_binaries": lambda root: write(root, "blob/x.bin"),
+    "carried_copies": lambda root: write(root, "tools/unlisted.c"),
     "scan_covers_cxx": lambda root: (
         write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
         write(root, "dcfs/q.cc")),
 }
+
+HASH = hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()
+
+
+class CarriedCopiesTest(unittest.TestCase):
+    """Step 25.63: tools/carried_copies.txt, docs/style.md
+    rule-carried-third-party."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def inventory(self, rows, files, tracked=None):
+        """repo_shape.carried_copies over a fixture tree: `rows` are the
+        manifest's data rows, `files` the tracked files and their text."""
+        write(self.root, "tools/carried_copies.txt",
+              "# path | status | upstream | pin | sha256\n" +
+              "".join(row + "\n" for row in rows))
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.carried_copies(
+            self.root, tracked=sorted(files) if tracked is None else tracked)
+
+    def unmodified_row(self, path="tools/up.c", sha256=HASH):
+        return ("%s | unmodified | example/up.c of github.com/x/y | "
+                "commit 0123abc | %s" % (path, sha256))
+
+    def test_a_listed_unmodified_copy_with_its_hash_passes(self):
+        self.assertEqual([], self.inventory(
+            [self.unmodified_row()],
+            {"tools/up.c": "int main(void) { return 0; }\n"}))
+
+    def test_an_unmodified_copy_with_one_changed_byte_fails_the_hash_check(
+            self):
+        problems = self.inventory(
+            [self.unmodified_row()],
+            {"tools/up.c": "int main(void) { return 1; }\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/up.c: is listed unmodified but its sha256 is ",
+                      problems[0])
+        self.assertIn("rule-carried-third-party", problems[0])
+
+    def test_a_modified_copy_is_not_held_to_a_hash(self):
+        self.assertEqual([], self.inventory(
+            ["tools/up.c | modified | example/up.c of github.com/x/y | "
+             "commit 0123abc | " + HASH],
+            {"tools/up.c": "int main(void) { return 1; }\n"}))
+
+    def test_a_c_file_without_a_row_is_reported(self):
+        problems = self.inventory([], {"tools/new.c": "int x;\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/new.c: is a C or C++ source file with no "
+                      "row in tools/carried_copies.txt", problems[0])
+
+    def test_cxx_and_headers_under_tools_and_test_qemu_need_no_row(self):
+        self.assertEqual([], self.inventory([], {
+            "tools/new.cc": "int x;\n", "tools/new.h": "int x;\n",
+            "test/qemu/guest/new.cc": "int x;\n",
+            "test/qemu/guest/new.h": "int x;\n"}))
+
+    def test_a_cxx_source_or_header_under_third_party_needs_a_row(self):
+        problems = self.inventory(
+            [], {"third_party/x/new.cc": "int x;\n",
+                 "third_party/x/new.h": "int x;\n"})
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("third_party/x/new.cc: is a C or C++ source file",
+                      problems[0])
+        self.assertIn("third_party/x/new.h: is a C or C++ source file",
+                      problems[1])
+
+    def test_a_c_file_under_test_qemu_without_a_row_is_reported(self):
+        problems = self.inventory([], {"test/qemu/new.c": "int x;\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("test/qemu/new.c: is a C or C++ source file",
+                      problems[0])
+
+    def test_a_c_file_of_ours_is_listed_as_ours(self):
+        self.assertEqual([], self.inventory(
+            ["tools/ours.c | ours | - | - | -"], {"tools/ours.c": "int x;\n"}))
+
+    def test_c_files_outside_the_inventoried_trees_are_not_asked_for(self):
+        self.assertEqual([], self.inventory(
+            [], {"dcfs/x.c": "int x;\n", "docs/x.c": "int x;\n"}))
+
+    def test_a_row_for_a_file_that_is_gone_is_reported(self):
+        problems = self.inventory([self.unmodified_row()], {})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/up.c: is listed in tools/carried_copies.txt but "
+                      "is not a tracked file", problems[0])
+
+    def test_a_row_with_an_unknown_status_is_reported(self):
+        problems = self.inventory(
+            ["tools/up.c | vendored | x | y | " + HASH],
+            {"tools/up.c": "int x;\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("status 'vendored'", problems[0])
+
+    def test_a_carried_row_without_its_upstream_fields_is_reported(self):
+        for row in ("tools/up.c | unmodified | - | commit 0123abc | " + HASH,
+                    "tools/up.c | unmodified | x | - | " + HASH,
+                    "tools/up.c | modified | x | y | not-a-hash"):
+            with self.subTest(row=row):
+                problems = self.inventory(
+                    [row], {"tools/up.c": "int main(void) { return 0; }\n"})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("tools/up.c: ", problems[0])
+
+    def test_a_missing_manifest_is_reported(self):
+        problems = repo_shape.carried_copies(self.root, tracked=[])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/carried_copies.txt: is missing", problems[0])
+
+    def spdx_problems(self, rows, files):
+        write(self.root, "tools/licenses_allowed.txt", "MIT | ours\n")
+        write(self.root, "tools/third_party_files.txt", "# none\n")
+        write(self.root, "tools/carried_copies.txt",
+              "".join(row + "\n" for row in rows))
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.spdx_licenses(self.root, tracked=sorted(files))
+
+    def test_an_unmodified_copy_is_exempt_from_the_spdx_check(self):
+        self.assertEqual([], self.spdx_problems(
+            [self.unmodified_row()],
+            {"tools/up.c": "int main(void) { return 0; }\n"}))
+
+    def test_a_modified_copy_gets_the_spdx_check(self):
+        problems = self.spdx_problems(
+            ["tools/up.c | modified | x | y | " + HASH],
+            {"tools/up.c": "int main(void) { return 1; }\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/up.c: has no SPDX-License-Identifier",
+                      problems[0])
+
 
 REAL = {}  # the workspace, from the anchor= argument (as repo_shape_test)
 
@@ -903,6 +1044,7 @@ class ErrorMessageTest(unittest.TestCase):
                 write(root, "tools/repo_shape_long_lines.txt", "# known\n")
                 write(root, "tools/repo_shape_split_spans.txt", "# known\n")
                 write(root, "tools/approved_binaries.txt", "# known\n")
+                write(root, "tools/carried_copies.txt", "# known\n")
                 MUTATIONS[name](root)
                 if name in TRACKED:
                     problems = check(root, tracked=sorted(files(root)))
