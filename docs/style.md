@@ -1763,7 +1763,11 @@ necessary, but if you think one is necessary, come to me."
   change over time or across paths, objects or calls (a kernel's
   behaviour for a given call, recorded once as the kernel-facts tests
   do); settle it once and act on it, eliding calls it says will fail,
-  which matters most when each call is slow. A fact that varies (a
+  which matters most when each call is slow. A fact assumed fixed is only
+  as durable as its test (russ, 2026-10-23: "if you think that X cannot
+  change in the kernel, that's a kernel fact that needs a test"): pin it
+  with a test that fails when it stops holding, a kernel fact in
+  `kernel_facts_test`, a library's in that library's tests here. A fact that varies (a
   quota, a capability that differs between submounts) is not cached, but
   an authoritative reading just before acting (a usage meter, a query)
   still beats finding the limit by hitting it.
