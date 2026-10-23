@@ -340,7 +340,6 @@ class SitesTest(SiteEditTest):
         self.assertIn("dcfs/foo.cc:7", problems[0])
 
 
-
 class PromptTest(SiteEditTest):
 
     def test_prompt_holds_the_rule_the_site_and_the_function(self):
