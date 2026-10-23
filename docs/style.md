@@ -97,7 +97,9 @@ use it as design guidance rather than firm rules."
   the comment directly above (russ, 2026-10-17: it is an apology for
   breaking the guide, and it stays at the site). A bare `NOLINT`, a wildcard
   and a check name with no reason fail `//tools:style_checks_test`. The
-  allowlist is legacy backlog only: it shrinks and never gains a line.
+  allowlist is legacy backlog only: it shrinks and never gains a line. The edit
+  loop's scoped run of the same checks is
+  [`rule-quiet-output`](/docs/plan/process.md#rule-quiet-output).
 - <a id="rule-authoritative-model"></a>
   **A tool or check works from the authoritative model of its input** (russ,
   2026-10-19: "If you want to come up with fewer rules that are more broad,

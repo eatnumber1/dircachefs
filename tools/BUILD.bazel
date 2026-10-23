@@ -792,6 +792,54 @@ py_test(
     deps = [":style_checks_lib"],
 )
 
+py_library(
+    name = "style_check_lib",
+    srcs = ["style_check.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":style_checks_lib"],
+)
+
+# `bazel run //tools:style_check -- <files or targets>`: clang-tidy and the
+# clang-query matchers on the named translation units only, through the same
+# aspect, allowlist and .clang-tidy as :style_checks_test, so a file that
+# passes here passes the repo-wide test. See style_check.py.
+py_binary(
+    name = "style_check",
+    srcs = ["style_check.py"],
+    main = "style_check.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":style_checks_lib"],
+)
+
+# The scoped style check (tools/style_check.py) against canned outputs, a
+# scripted `bazel query`, and the real outputs of the matchers' fixtures.
+py_test(
+    name = "style_check_test",
+    size = "small",
+    srcs = ["style_check_test.py"],
+    args = [
+        "allowlist=$(rootpath style_checks_allow.txt)",
+        "tidy_config=$(rootpath //:.clang-tidy)",
+        "$(rootpaths //tools/style_matchers:fixture_sources)",
+        "$(rootpaths //tools/style_matchers:matcher_findings)",
+        "$(rootpaths //tools/style_matchers:tidy_findings)",
+    ],
+    data = [
+        "style_checks_allow.txt",
+        "//:.clang-tidy",
+        "//tools/style_matchers:fixture_sources",
+        "//tools/style_matchers:matcher_findings",
+        "//tools/style_matchers:tidy_findings",
+    ],
+    main = "style_check_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":style_check_lib",
+        ":style_checks_lib",
+    ],
+)
+
 # The approved macros (docs/style.md 1.2, rule-macros-discouraged): the list
 # and the two .clang-tidy regexes made from it.
 # The C++ sources of tools/ itself (the matchers' fixtures, which hold

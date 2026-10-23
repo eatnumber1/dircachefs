@@ -33,11 +33,13 @@ sloc.json, sloc.head, sloc.uploaded.sha256, quota.json,
 quota.uploaded.sha256, quota.read_at, quota.log, budget.json,
 budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
 plan.json, plan.uploaded.sha256, clerk_queue.md, clerk_queue.dispatched,
+mechanize.nudged,
 and an optional config.json with "model" and
 "effort" for the orchestrator row. Dispatch ledger is kept in
 docs/plan/dispatch-ledger.tsv under the main repository checkout.
 """
 
+import collections
 import dataclasses
 import datetime
 import fcntl
@@ -102,7 +104,23 @@ TASK_CLASSES = {
     "dcfs-style-reviewer": "style-review",
 }
 
+# A chore class and the file in the main checkout that mechanizes it (a skill
+# or a script), under the name its plan entry gives. The Stop hook nudges for
+# a class only while its file is missing, so a skill that lands, or is
+# deleted, changes the nudge with no edit here. A class absent from the map
+# (implementation, review, and upload, which has its skill) is not a chore
+# without a mechanism. Rows of these classes are recorded by hand, with
+# `ledger add task_class=<class>`, except the clerk's: see task_class_of.
+CHORE_MECHANISMS = {
+    "clerk": ".claude/skills/dcfs-clerk-batch/SKILL.md",
+    "merge": "tools/agents/merge_lane.py",
+    "lane-setup": "tools/agents/setup_lane.py",
+    "quota": "tools/agents/quota_reading.py",
+}
+NUDGED_FILE = "mechanize.nudged"
+
 CLERK_BATCH = 5
+CLERK_BRIEF_HEAD = "Bookkeeping clerk batch (orchestrator's queue):"
 CLERK_MARKER = "clerk_queue.dispatched"
 CLERK_CLOSING = (
     "Edit exactly the files named; commit on main in ~/Sources/dircachefs as "
@@ -1194,6 +1212,46 @@ def resolve_step(env, prompt, description):
     return description
 
 
+def task_class_of(subagent_type, prompt):
+    """The ledger's task class: the agent type's, except that a
+    dcfs-mechanical dispatch of a chore with a class of its own (the clerk
+    batch brief, the dashboard upload skill) is of that class."""
+    if subagent_type == "dcfs-mechanical":
+        if prompt.startswith(CLERK_BRIEF_HEAD):
+            return "clerk"
+        if UPLOAD_SKILL in prompt:
+            return "upload"
+    return TASK_CLASSES.get(subagent_type, "")
+
+
+def mechanize_nudges(env):
+    """The nudges for chores done by hand a second time today, each once.
+
+    A chore class (CHORE_MECHANISMS) with two or more ledger rows
+    dispatched today (UTC) and no file for its mechanism in the main checkout
+    gets one line a day; mechanize.nudged remembers the day and class.
+    """
+    today = env.current_time()[:10]
+    seen = collections.Counter(
+        row["task_class"] for row in read_ledger(env.ledger_path())
+        if row["dispatched"][:10] == today)
+    path = env.path(NUDGED_FILE)
+    nudged = read_text(path).splitlines() if os.path.exists(path) else []
+    lines = []
+    for task_class, mechanism in CHORE_MECHANISMS.items():
+        key = "%s %s" % (today, task_class)
+        if (seen[task_class] < 2 or key in nudged
+                or os.path.exists(os.path.join(env.main_repo, mechanism))):
+            continue
+        nudged.append(key)
+        lines.append("second manual %s today: mechanize it" % task_class)
+    if lines:
+        # Older days never match again: keep only today's.
+        write_atomic(path, "".join(
+            k + "\n" for k in nudged if k.startswith(today)))
+    return lines
+
+
 def record_ledger_dispatch(env, event):
     tool_input = event.get("tool_input", {})
     response = event.get("tool_response", {})
@@ -1208,7 +1266,7 @@ def record_ledger_dispatch(env, event):
     effort = tool_input.get("effort") or front.get("effort", "")
     step = resolve_step(env, tool_input.get("prompt", ""),
                         tool_input.get("description", ""))
-    task_class = TASK_CLASSES.get(subagent_type, "")
+    task_class = task_class_of(subagent_type, tool_input.get("prompt", ""))
 
     tokens, duration = "", ""
     if response.get("status") != "async_launched":
@@ -1655,7 +1713,7 @@ def clerk_drain(env):
     items = clerk_items(env)
     if not items:
         return ""
-    lines = ["Bookkeeping clerk batch (orchestrator's queue):"]
+    lines = [CLERK_BRIEF_HEAD]
     lines += ["%d. %s" % (n, item) for n, item in enumerate(items, 1)]
     lines.append(CLERK_CLOSING)
     os.remove(env.path("clerk_queue.md"))
@@ -1776,9 +1834,9 @@ def launch_reader(env, command):
 
 
 def stop(env, event):
-    # A subagent's stop is not the session's. stop_hook_active means the
-    # session is already continuing after our block: blocking again would
-    # loop.
+    # A subagent's stop is not the session's, and stop_hook_active means the
+    # session is already continuing (another hook blocked it): stay quiet,
+    # so that no message is added to it.
     if "agent_id" in event or event.get("stop_hook_active"):
         return ""
 
@@ -1811,11 +1869,12 @@ def stop(env, event):
         launch_reader(env, "ci")
 
     # Dashboard news is not announced here: the PostToolUse reminder tells
-    # the orchestrator on its next tool call, and a block forces a turn.
-    clerk = clerk_ask(env)
-    if clerk:
-        return json.dumps({"decision": "block", "reason": clerk})
-    return ""
+    # the orchestrator on its next tool call. Nothing here blocks, since a
+    # block forces an extra turn (30 or more on 2026-10-18); the clerk ask
+    # and the nudges are a systemMessage, which the user sees.
+    nags = [clerk_ask(env)] + mechanize_nudges(env)
+    text = " ".join(nag for nag in nags if nag)
+    return json.dumps({"systemMessage": text}) if text else ""
 
 
 def mark_uploaded(env, names):

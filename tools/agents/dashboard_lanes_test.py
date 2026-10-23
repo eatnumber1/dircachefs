@@ -2174,14 +2174,14 @@ class ClerkQueueTest(Fixture):
             self.assertEqual(out, "")
             self.assertEqual(len(err.splitlines()), 1)
 
-    def test_stop_asks_when_queue_is_non_empty_and_no_agent_runs(self):
+    def test_stop_nags_when_queue_is_non_empty_and_no_agent_runs(self):
         self.settle()
         self.clerk("add", "one")
-        decision = json.loads(self.run_hook(
+        nag = json.loads(self.run_hook(
             "stop", {"stop_hook_active": False})[0])
-        self.assertEqual(decision["decision"], "block")
+        self.assertNotIn("decision", nag)
         self.assertEqual(
-            decision["reason"],
+            nag["systemMessage"],
             "Clerk queue has 1 items: run `dashboard_lanes.py clerk-queue "
             "drain` and dispatch one dcfs-mechanical clerk (effort low) with "
             "its output.")
@@ -2193,16 +2193,17 @@ class ClerkQueueTest(Fixture):
         self.add_items(4)
         self.assertEqual(self.stop(), "")
 
-    def test_stop_asks_at_five_items_with_an_agent_running(self):
+    def test_stop_nags_at_five_items_with_an_agent_running(self):
         self.settle()
         self.launch(prompt="none")
         self.mark(*dashboard_lanes.DATASETS)
         self.add_items(5)
-        reason = json.loads(self.run_hook(
-            "stop", {"stop_hook_active": False})[0])["reason"]
-        self.assertTrue(reason.startswith("Clerk queue has 5 items: "), reason)
+        message = json.loads(self.run_hook(
+            "stop", {"stop_hook_active": False})[0])["systemMessage"]
+        self.assertTrue(
+            message.startswith("Clerk queue has 5 items: "), message)
 
-    def test_stop_hook_active_prevents_a_second_block(self):
+    def test_stop_hook_active_stays_quiet(self):
         self.settle()
         self.clerk("add", "one")
         self.assertEqual(self.run_hook(
@@ -2224,14 +2225,22 @@ class ClerkQueueTest(Fixture):
         out, _ = self.launch(agent_id="a9", prompt="none")
         self.assertEqual(out, "")
 
-    def test_stop_block_names_only_the_clerk_ask(self):
+    def test_stop_never_blocks_for_the_clerk_queue(self):
+        self.settle()
+        self.add_items(7)
+        out = self.run_hook("stop", {"stop_hook_active": False})[0]
+        self.assertNotIn("decision", json.loads(out))
+        self.assertNotIn("reason", json.loads(out))
+
+    def test_stop_nag_names_only_the_clerk_ask(self):
         self.settle()
         self.clerk("add", "one")
         self.run_cmd_lane_state()
-        reason = json.loads(self.run_hook(
-            "stop", {"stop_hook_active": False})[0])["reason"]
-        self.assertNotIn("lanes.json", reason)
-        self.assertTrue(reason.startswith("Clerk queue has 1 items: "), reason)
+        message = json.loads(self.run_hook(
+            "stop", {"stop_hook_active": False})[0])["systemMessage"]
+        self.assertNotIn("lanes.json", message)
+        self.assertTrue(
+            message.startswith("Clerk queue has 1 items: "), message)
 
     def run_cmd_lane_state(self):
         dashboard_lanes.main(
@@ -2268,6 +2277,140 @@ class ClerkQueueTest(Fixture):
         self.launch(subagent_type="dcfs-mechanical", prompt="none")
         self.assertEqual(
             self.run_hook("subagent-stop", {"agent_id": "a1"}), ("", ""))
+
+
+NOW = "2026-10-23T09:00:00Z"
+CLERK_SKILL = ".claude/skills/dcfs-clerk-batch/SKILL.md"
+
+
+class MechanizeNudgeTest(Fixture):
+    """The Stop hook's nudge on a chore done by hand a second time a day."""
+
+    def setUp(self):
+        super().setUp()
+        self.env.now = NOW
+        self.write(os.path.join(self.agents, "dcfs-mechanical.md"),
+                   "---\nname: dcfs-mechanical\nmodel: haiku\neffort: low\n"
+                   "---\nbody\n")
+
+    def ledger(self, *task_classes, day="2026-10-23"):
+        path = self.env.ledger_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        rows = dashboard_lanes.read_ledger(path)
+        for task_class in task_classes:
+            row = {col: "" for col in dashboard_lanes.LEDGER_COLUMNS}
+            row.update({"id": "r%d" % len(rows),
+                        "dispatched": day + "T08:00:00Z",
+                        "task_class": task_class})
+            rows.append(row)
+        dashboard_lanes.write_ledger(path, rows)
+
+    def stop(self):
+        return self.run_hook("stop", {"stop_hook_active": False})[0]
+
+    def message(self):
+        out = self.stop()
+        return json.loads(out)["systemMessage"] if out else ""
+
+    def test_second_clerk_run_in_a_day_without_a_skill_nudges(self):
+        self.ledger("clerk", "clerk")
+        self.assertEqual(self.message(),
+                         "second manual clerk today: mechanize it")
+
+    def test_one_run_is_quiet(self):
+        self.ledger("clerk")
+        self.assertEqual(self.stop(), "")
+
+    def test_runs_on_different_days_are_quiet(self):
+        self.ledger("clerk", day="2026-10-22")
+        self.ledger("clerk")
+        self.assertEqual(self.stop(), "")
+
+    def test_the_nudge_comes_once_a_day(self):
+        self.ledger("clerk", "clerk", "clerk")
+        self.assertNotEqual(self.stop(), "")
+        self.assertEqual(self.run_hook(
+            "stop", {"stop_hook_active": False})[0], "")
+
+    def test_the_nudge_comes_again_the_next_day(self):
+        self.ledger("clerk", "clerk")
+        self.assertNotEqual(self.stop(), "")
+        self.env.now = "2026-10-24T09:00:00Z"
+        self.ledger("clerk", "clerk", day="2026-10-24")
+        self.assertNotEqual(self.run_hook(
+            "stop", {"stop_hook_active": False})[0], "")
+
+    def test_a_skill_for_the_class_silences_it(self):
+        self.commit_file(CLERK_SKILL, "---\nname: dcfs-clerk-batch\n---\n")
+        self.ledger("clerk", "clerk")
+        self.assertEqual(self.stop(), "")
+
+    def test_a_class_that_is_judgement_work_is_not_a_chore(self):
+        self.ledger("implementation", "implementation", "review", "review")
+        self.assertEqual(self.stop(), "")
+
+    def test_the_upload_class_has_its_skill_and_is_no_chore(self):
+        self.ledger("upload", "upload")
+        self.assertEqual(self.stop(), "")
+
+    def test_each_chore_without_a_mechanism_nudges_by_its_class(self):
+        for task_class in ("merge", "lane-setup", "quota"):
+            with self.subTest(task_class=task_class):
+                self.ledger(task_class, task_class)
+        out = json.loads(self.stop())["systemMessage"]
+        self.assertEqual(
+            "second manual merge today: mechanize it second manual "
+            "lane-setup today: mechanize it second manual quota today: "
+            "mechanize it", out)
+
+    def test_a_script_for_a_class_silences_it(self):
+        self.commit_file("tools/agents/merge_lane.py", "# merge\n")
+        self.ledger("merge", "merge")
+        self.assertEqual(self.stop(), "")
+
+    def test_the_nudge_rides_with_the_clerk_ask(self):
+        self.ledger("clerk", "clerk")
+        dashboard_lanes.main(
+            ["clerk-queue", "add", "one"], stdin=io.StringIO(""),
+            stdout=io.StringIO(), stderr=io.StringIO(), env=self.env)
+        message = json.loads(self.run_hook(
+            "stop", {"stop_hook_active": False})[0])["systemMessage"]
+        self.assertTrue(message.startswith("Clerk queue has 1 items: "))
+        self.assertTrue(
+            message.endswith("second manual clerk today: mechanize it"))
+
+    def test_a_subagent_stop_does_not_nudge(self):
+        self.ledger("clerk", "clerk")
+        self.assertEqual(self.run_hook(
+            "stop", {"agent_id": "a1"})[0], "")
+
+
+class ChoreClassTest(Fixture):
+
+    def setUp(self):
+        super().setUp()
+        self.write(os.path.join(self.agents, "dcfs-mechanical.md"),
+                   "---\nname: dcfs-mechanical\nmodel: haiku\neffort: low\n"
+                   "---\nbody\n")
+
+    def recorded_class(self, prompt):
+        self.launch(subagent_type="dcfs-mechanical", prompt=prompt)
+        rows = dashboard_lanes.read_ledger(self.env.ledger_path())
+        return rows[-1]["task_class"]
+
+    def test_a_drained_clerk_brief_is_the_clerk_class(self):
+        self.assertEqual(
+            self.recorded_class(
+                "Bookkeeping clerk batch (orchestrator's queue):\n1. x\n"),
+            "clerk")
+
+    def test_the_upload_skill_is_the_upload_class(self):
+        self.assertEqual(
+            self.recorded_class("Use the dcfs-dashboard-upload skill"),
+            "upload")
+
+    def test_any_other_mechanical_dispatch_stays_mechanical(self):
+        self.assertEqual(self.recorded_class("rename a thing"), "mechanical")
 
 
 if __name__ == "__main__":

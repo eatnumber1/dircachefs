@@ -232,8 +232,11 @@ def format_line(key, count):
     return "%s|%s|%s|%d" % (key[0], key[1], key[2], count)
 
 
-def compare(counts, allowed):
-    """Problems: a key with more findings than allowed, and a stale line."""
+def compare(counts, allowed, stale_suffixes=("",)):
+    """Problems: a key with more findings than allowed, and a stale line.
+
+    Only a line of a file that ends with one of `stale_suffixes` can be
+    stale; the empty suffix is every file."""
     problems = []
     for key, count in sorted(counts.items()):
         known = allowed.get(key, 0)
@@ -243,7 +246,7 @@ def compare(counts, allowed):
                 "tools/style_checks_allow.txt" % (format_line(key, count),
                                                    known))
     for key, known in sorted(allowed.items()):
-        if counts.get(key, 0) < known:
+        if counts.get(key, 0) < known and key[0].endswith(stale_suffixes):
             problems.append(
                 "stale: %s now has %d: lower or delete the line (the list "
                 "only shrinks)" % (format_line(key, known), counts.get(key, 0)))
@@ -433,6 +436,29 @@ def tidy_denials(text):
                 ".clang-tidy denies %s with no `#   %s: reason` line"
                 % (check, check))
     return problems
+
+
+def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources):
+    """Problems of the files in `scope` (a set of workspace paths) alone.
+
+    The same checks as `run`, with the same allowlist and configuration, over
+    the outputs for some translation units: what `run` says about those
+    files, which is what tools/style_check.py promises. Left out, because a
+    subset of the outputs cannot answer them: the stale allowances of
+    tools/approved_macros.txt, and the allowlist lines of other files. A line
+    of a header in the scope is never stale: repo-wide, its findings come from
+    the translation units of every target that includes it, and these are
+    only some of them. `sources` is {path: text}; only the scope's are read."""
+    findings, functions, failures = read_outputs(output_paths)
+    counts = keyed([f for f in findings if f.file in scope], functions)
+    enforced, _ = split_report_only(counts)
+    allowed = {key: count
+               for key, count in parse_allowlist(allowlist_text).items()
+               if key[0] in scope}
+    return (failures + tidy_denials(tidy_config_text) +
+            suppression_problems({path: text for path, text in sources.items()
+                                  if path in scope}) +
+            compare(enforced, allowed, stale_suffixes=(".cc",)))
 
 
 def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text):

@@ -566,6 +566,13 @@ What every agent that works a step does, wherever its brief is silent:
     affected targets); the full `//...` and the coverage run are CI's unless
     the brief asks. The README test-tier rows describe the tiers, not this loop
     ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).
+  - The edit loop checks style with
+    `bazel run //tools:style_check -- <changed files or targets>` (clang-tidy
+    and the matchers on those translation units, with the allowlist and
+    configuration of the repo-wide test; a file that passes it passes
+    `//tools:style_checks_test`). The repo-wide style test runs once before
+    reporting, not after each edit: uncached it cost 8 to 10 minutes, and the
+    17.2e final round ran it about 12 times in its edit loop.
   - Read a test log or a CI log with `grep` or `tail` on the failing target,
     never `cat` a whole `test.log`, the `bazel-testlogs` tree or a `gh run log`
     (`gh run view --log-failed | grep ...`).

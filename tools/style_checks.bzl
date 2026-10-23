@@ -125,6 +125,7 @@ def _aspect_impl(target, ctx):
     for m in ctx.files._matchers:
         script += ["-f", m.path]
     outputs = []
+    groups = {}
     for source in srcs + headers:
         flags_of_source = ["-x", "c++-header"] + flags if source.extension == "h" else flags
         stem = "_style/%s/%s" % (ctx.label.name, source.short_path)
@@ -150,6 +151,7 @@ def _aspect_impl(target, ctx):
             progress_message = "clang-query %s" % source.short_path,
         )
         outputs.append(query)
+        tu_outputs = [query]
         # The flags, one per line, for tools/style_fix.py: the same list the
         # two actions above take, so a fix runs under the build's own flags.
         flags_file = ctx.actions.declare_file(stem + ".flags.txt")
@@ -162,6 +164,7 @@ def _aspect_impl(target, ctx):
                 ctx, source, flags_of_source, inputs, tools, tidy,
                 ["--config-file", ctx.file._tidy_config], "StyleTidy", "clang-tidy")
             outputs.append(tidy)
+            tu_outputs.append(tidy)
 
             # 25.64: macro-usage alone with nothing allowed, so
             # style_checks.py can tell which allowances of
@@ -171,9 +174,14 @@ def _aspect_impl(target, ctx):
                 ctx, source, flags_of_source, inputs, tools, macros,
                 ["--config", _MACRO_USAGE_CONFIG], "StyleMacros", "macro-usage")
             outputs.append(macros)
-    return [StyleInfo(outputs = depset(outputs))]
 
-_aspect = aspect(
+        # One output group per translation unit, for tools/style_check.py:
+        # `--output_groups=style_tu@<path>` runs this file's two tools and
+        # nothing else of the target.
+        groups["style_tu@" + source.short_path] = depset(tu_outputs)
+    return [StyleInfo(outputs = depset(outputs)), OutputGroupInfo(**groups)]
+
+style_aspect = aspect(
     implementation = _aspect_impl,
     attrs = {
         "tidy": attr.string(values = ["yes", "no"]),
@@ -217,7 +225,7 @@ style_findings = rule(
     implementation = _findings_impl,
     attrs = {
         "targets": attr.label_list(
-            aspects = [_aspect],
+            aspects = [style_aspect],
             mandatory = True,
             providers = [CcInfo],
         ),

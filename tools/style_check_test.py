@@ -1,0 +1,308 @@
+# SPDX-License-Identifier: MIT
+"""The scoped style check (`bazel run //tools:style_check -- FILE...`).
+
+Three groups of tests: the verdict over canned tool outputs
+(style_checks.run_scoped), the choice of targets, translation units and
+scope for the files and targets named on the command line (style_check.plan,
+with a scripted `bazel query`), and the verdict over the real clang-tidy and
+clang-query outputs of the matchers' known-bad and known-good fixtures.
+
+Arguments: allowlist=PATH tidy_config=PATH, then the output files of
+//tools/style_matchers:matcher_findings and :tidy_findings and the fixtures.
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+
+import style_check
+import style_checks
+
+ARGS = {"outputs": [], "sources": []}
+
+TIDY_A = (
+    "dcfs/a.cc:12:3: error: do not use 'else' after 'return' "
+    "[readability-else-after-return,-warnings-as-errors]\n"
+    "dcfs/other.cc:3:1: error: another file [misc-a,-warnings-as-errors]\n")
+
+QUERY_A = """\
+Match #1:
+
+./dcfs/a.cc:10:1:{10:1-20:2}: note: "function" binds here
+   10 |  absl::Status Backing::Open(const Path &p) {
+      |  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+"""
+
+ALLOWLIST = """\
+# comment
+dcfs/a.cc|Backing::Open|readability-else-after-return|1
+dcfs/other.cc|Elsewhere|misc-a|1
+dcfs/a.h|Inline|misc-b|1
+"""
+
+CONFIG = "Checks: '-*,misc-a'\nHeaderFilterRegex: x\n"
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+class ScopedVerdictTest(unittest.TestCase):
+
+    def verdict(self, scope, tidy=TIDY_A, query=QUERY_A, allowlist=ALLOWLIST,
+                sources=None):
+        with tempfile.TemporaryDirectory() as root:
+            paths = []
+            for name, text in (("a.cc.tidy.txt", tidy),
+                               ("a.cc.query.txt", query)):
+                path = os.path.join(root, name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                paths.append(path)
+            return style_checks.run_scoped(paths, scope, allowlist, CONFIG,
+                                           sources or {})
+
+    def test_a_finding_the_allowlist_does_not_list_is_refused(self):
+        problems = self.verdict({"dcfs/a.cc"}, allowlist="")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("new: dcfs/a.cc|Backing::Open|"
+                      "readability-else-after-return|1", problems[0])
+
+    def test_a_listed_finding_passes(self):
+        self.assertEqual([], self.verdict({"dcfs/a.cc"}))
+
+    def test_a_finding_in_a_file_outside_the_scope_is_not_judged(self):
+        self.assertEqual(
+            [], self.verdict(
+                {"dcfs/a.cc"},
+                allowlist="dcfs/a.cc|Backing::Open|"
+                          "readability-else-after-return|1\n"))
+
+    def test_a_listed_finding_that_is_gone_is_stale(self):
+        problems = self.verdict({"dcfs/a.cc"}, tidy="")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("stale: dcfs/a.cc|Backing::Open|", problems[0])
+
+    def test_allowlist_lines_of_files_outside_the_scope_are_not_stale(self):
+        self.assertEqual(
+            [], self.verdict({"dcfs/a.cc"}, tidy=TIDY_A.splitlines()[0]))
+
+    def test_a_header_in_the_scope_is_never_stale(self):
+        # Its findings may come from the translation units of other targets.
+        self.assertEqual([], self.verdict({"dcfs/a.h"}, tidy=""))
+
+    def test_a_matcher_finding_is_refused(self):
+        query = QUERY_A + """
+Match #2:
+
+./dcfs/a.cc:14:5:{14:5-14:30}: note: "banned_std" binds here
+   14 |    std::function<void()> f;
+      |    ^~~~~~~~~~~~~~~~~~~~~~~
+"""
+        problems = self.verdict({"dcfs/a.cc"}, query=query)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("new: dcfs/a.cc|Backing::Open|banned_std|1", problems[0])
+
+    def test_a_report_only_rule_never_fails(self):
+        query = QUERY_A + """
+Match #2:
+
+./dcfs/a.cc:14:5:{14:5-14:30}: note: "status_dropped" binds here
+   14 |    Foo();
+      |    ^~~~~
+"""
+        self.assertEqual([], self.verdict({"dcfs/a.cc"}, query=query))
+
+    def test_a_file_the_tools_could_not_parse_is_refused(self):
+        problems = self.verdict(
+            {"dcfs/a.cc"},
+            tidy="dcfs/a.cc:1:10: fatal error: 'x.h' file not found\n")
+        self.assertTrue(any("file not found" in p for p in problems),
+                        problems)
+
+    def test_a_bare_nolint_in_the_scope_is_refused(self):
+        sources = {"dcfs/a.cc": "int x;  // NOLINT\n",
+                   "dcfs/other.cc": "int y;  // NOLINT\n"}
+        problems = self.verdict({"dcfs/a.cc"}, sources=sources)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.cc:1", problems[0])
+
+    def test_the_tidy_config_denials_are_checked(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "a.cc.tidy.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("")
+            problems = style_checks.run_scoped(
+                [path], {"dcfs/a.cc"}, "", "Checks: '-*,-misc-a'\nOther: 1\n",
+                {})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("denies misc-a", problems[0])
+
+
+class FakeQuery:
+    """A scripted `bazel query`: expression -> labels, in order."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.asked = []
+
+    def __call__(self, expression):
+        self.asked.append(expression)
+        return self.answers.get(expression, [])
+
+
+OWNER = 'kind("cc_(library|binary|test) rule", same_pkg_direct_rdeps(%s))'
+KIND = 'kind("cc_(library|binary|test) rule", %s)'
+SRCS = "labels(srcs, %s)"
+HDRS = "labels(hdrs, %s)"
+
+
+class PlanTest(unittest.TestCase):
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        os.makedirs(os.path.join(self.root, "dcfs", "sub"))
+        for path in ("BUILD.bazel", "dcfs/BUILD.bazel", "dcfs/a.cc",
+                     "dcfs/a.h", "dcfs/b.cc", "dcfs/hdr.h", "dcfs/sub/c.cc",
+                     "dcfs/sub/BUILD.bazel", "README.md"):
+            open(os.path.join(self.root, path), "w").close()
+        self.query = FakeQuery({
+            OWNER % "//dcfs:a.cc": ["//dcfs:a"],
+            OWNER % "//dcfs:a.h": ["//dcfs:a"],
+            OWNER % "//dcfs:b.cc": ["//dcfs:a"],
+            OWNER % "//dcfs:hdr.h": ["//dcfs:hdr"],
+            OWNER % "//dcfs/sub:c.cc": ["//dcfs/sub:c", "//dcfs/sub:c_variant"],
+            KIND % "//dcfs:a": ["//dcfs:a"],
+            SRCS % "//dcfs:a": ["//dcfs:a.cc", "//dcfs:b.cc", "@absl//x:y.cc"],
+            HDRS % "//dcfs:a": ["//dcfs:a.h"],
+            HDRS % "//dcfs:hdr": ["//dcfs:hdr.h"],
+            SRCS % "//dcfs/sub:c": ["//dcfs/sub:c.cc"],
+        })
+
+    def plan(self, *args):
+        return style_check.plan(list(args), self.root, self.query)
+
+    def test_a_source_file_runs_its_own_translation_unit_only(self):
+        plan = self.plan("dcfs/a.cc")
+        self.assertEqual(["//dcfs:a"], plan.targets)
+        self.assertEqual(["style_tu@dcfs/a.cc"], plan.groups)
+        self.assertEqual({"dcfs/a.cc"}, plan.scope)
+        self.assertEqual([style_check.Unit("//dcfs:a", "dcfs/a.cc")],
+                         plan.units)
+
+    def test_a_header_runs_the_translation_units_of_its_target(self):
+        plan = self.plan("dcfs/a.h")
+        self.assertEqual(["style_tu@dcfs/a.cc", "style_tu@dcfs/b.cc"],
+                         plan.groups)
+        self.assertEqual({"dcfs/a.h"}, plan.scope)
+
+    def test_the_header_of_a_header_only_target_is_its_own_unit(self):
+        plan = self.plan("dcfs/hdr.h")
+        self.assertEqual(["style_tu@dcfs/hdr.h"], plan.groups)
+        self.assertEqual({"dcfs/hdr.h"}, plan.scope)
+
+    def test_a_target_runs_every_unit_and_judges_every_file(self):
+        plan = self.plan("//dcfs:a")
+        self.assertEqual(["//dcfs:a"], plan.targets)
+        self.assertEqual(["style_tu@dcfs/a.cc", "style_tu@dcfs/b.cc"],
+                         plan.groups)
+        self.assertEqual({"dcfs/a.cc", "dcfs/a.h", "dcfs/b.cc"}, plan.scope)
+
+    def test_a_file_in_a_subpackage_uses_that_package(self):
+        plan = self.plan("dcfs/sub/c.cc")
+        self.assertEqual(["//dcfs/sub:c"], plan.targets)
+
+    def test_files_and_targets_are_merged_without_repeats(self):
+        plan = self.plan("dcfs/a.cc", "//dcfs:a", "dcfs/b.cc")
+        self.assertEqual(["//dcfs:a"], plan.targets)
+        self.assertEqual(["style_tu@dcfs/a.cc", "style_tu@dcfs/b.cc"],
+                         plan.groups)
+        self.assertEqual({"dcfs/a.cc", "dcfs/a.h", "dcfs/b.cc"}, plan.scope)
+
+    def test_a_file_no_cc_target_uses_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "README.md.*no C"):
+            self.plan("README.md")
+
+    def test_a_file_that_does_not_exist_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "dcfs/nope.cc.*not a file"):
+            self.plan("dcfs/nope.cc")
+
+    def test_a_label_that_is_no_cc_target_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "//dcfs:data.*no C"):
+            self.plan("//dcfs:data")
+
+    def test_no_argument_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "usage"):
+            self.plan()
+
+    def test_the_build_command_applies_the_aspect_to_the_targets(self):
+        self.assertEqual(
+            ["bazel", "build",
+             "--aspects=//tools:style_checks.bzl%style_aspect",
+             "--aspects_parameters=tidy=yes",
+             "--output_groups=style_tu@dcfs/a.cc,style_tu@dcfs/b.cc",
+             "//dcfs:a"],
+            style_check.build_command(self.plan("dcfs/a.h", "dcfs/b.cc")))
+
+    def test_the_outputs_are_where_the_aspect_declares_them(self):
+        units = [style_check.Unit("//dcfs:a", "dcfs/a.cc"),
+                 style_check.Unit("//:root", "root.cc")]
+        self.assertEqual(
+            ["/b/dcfs/_style/a/dcfs/a.cc.tidy.txt",
+             "/b/dcfs/_style/a/dcfs/a.cc.query.txt",
+             "/b/_style/root/root.cc.tidy.txt",
+             "/b/_style/root/root.cc.query.txt"],
+            style_check.output_paths("/b", units))
+
+
+class FixtureTest(unittest.TestCase):
+    """The tools' real outputs for the matchers' known-bad and good files."""
+
+    def verdict(self, fixture):
+        path = "tools/style_matchers/" + fixture
+        sources = {style_checks.normalize(p): read(p)
+                   for p in ARGS["sources"]
+                   if style_checks.normalize(p) == path}
+        return style_checks.run_scoped(
+            ARGS["outputs"], {path}, read(ARGS["allowlist"]),
+            read(ARGS["tidy_config"]), sources)
+
+    def test_the_known_bad_tidy_file_is_refused(self):
+        problems = self.verdict("tidy_bad.cc")
+        self.assertTrue(any("readability-else-after-return" in p
+                            for p in problems), problems)
+
+    def test_the_known_good_tidy_file_passes(self):
+        self.assertEqual([], self.verdict("tidy_good.cc"))
+
+    def test_the_known_bad_matcher_file_is_refused(self):
+        problems = self.verdict("banned_std_bad.cc")
+        self.assertTrue(any("|banned_std|" in p for p in problems), problems)
+
+    def test_the_known_good_matcher_file_passes(self):
+        self.assertEqual([], self.verdict("banned_std_good.cc"))
+
+
+def main():
+    rest = [sys.argv[0]]
+    for arg in sys.argv[1:]:
+        key, sep, value = arg.partition("=")
+        if sep and key in ("allowlist", "tidy_config"):
+            ARGS[key] = value
+        elif arg.endswith((".tidy.txt", ".query.txt")):
+            ARGS["outputs"].append(arg)
+        elif arg.endswith((".flags.txt", ".macros.txt")):
+            continue
+        elif arg.endswith(".cc"):
+            ARGS["sources"].append(arg)
+        else:
+            rest.append(arg)
+    unittest.main(argv=rest)
+
+
+if __name__ == "__main__":
+    main()

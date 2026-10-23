@@ -10,9 +10,11 @@ file at the workspace root, `external` keeps Bazel from caching the verdict.
 
 import os
 import sys
+import tempfile
 import unittest
 
 import dashboard
+import dashboard_lanes
 
 REAL = {}
 
@@ -81,6 +83,39 @@ class RealFindingsAndLedgerTest(unittest.TestCase):
         for column in ("id", "dispatched", "step", "agent", "model", "rounds",
                        "verdict", "notes", "tokens"):
             self.assertIn(column, rows[0])
+
+
+class RealChoreMechanismsTest(unittest.TestCase):
+    """The Stop hook's nudge, run against the real tree."""
+
+    def nudges(self, task_class):
+        with tempfile.TemporaryDirectory() as dash:
+            env = dashboard_lanes.Env(
+                dashboard_dir=dash, lanes_root="", agents_dir="",
+                proc_root="", main_repo=REAL["root"],
+                now="2026-10-23T09:00:00Z")
+            row = {col: "" for col in dashboard_lanes.LEDGER_COLUMNS}
+            row.update({"dispatched": "2026-10-23T08:00:00Z",
+                        "task_class": task_class})
+            ledger = os.path.join(dash, "ledger.tsv")
+            dashboard_lanes.write_ledger(ledger, [row, row])
+            env.ledger_path = lambda: ledger
+            return dashboard_lanes.mechanize_nudges(env)
+
+    def test_a_mechanism_is_a_skill_or_a_script_of_the_tools(self):
+        for task_class, path in dashboard_lanes.CHORE_MECHANISMS.items():
+            with self.subTest(task_class=task_class):
+                self.assertRegex(
+                    path, r"^(\.claude/skills/[a-z-]+/SKILL\.md|"
+                          r"tools/agents/[a-z_]+\.py)$")
+
+    def test_a_chore_nudges_exactly_while_its_mechanism_is_missing(self):
+        for task_class, path in dashboard_lanes.CHORE_MECHANISMS.items():
+            with self.subTest(task_class=task_class):
+                missing = not os.path.exists(os.path.join(REAL["root"], path))
+                self.assertEqual(
+                    ["second manual %s today: mechanize it" % task_class]
+                    if missing else [], self.nudges(task_class))
 
 
 def main():

@@ -105,10 +105,23 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   detached `quota` reader at most once per hour; launches the detached `ci`
   reader once when `origin/main` differs from `ci.read_sha` or `ci.json` has a
   run that is `in_progress` or `queued` (recording `origin/main` in
-  `ci.read_sha`). It prints nothing for dataset news (the PostToolUse
-  reminder tells the orchestrator on its next tool call; a Stop block forces
-  an extra turn) and blocks only for a clerk ask (below), unless
-  `stop_hook_active` is true (no loops) or the caller is a subagent.
+  `ci.read_sha`). It never blocks, since a block forces an extra turn (30 or
+  more on 2026-10-18). It prints nothing for dataset news (the PostToolUse
+  reminder tells the orchestrator on its next tool call). For a clerk ask
+  (below) and for a chore done by hand a second time it prints a
+  `systemMessage`, which the user sees and which forces no turn; it prints
+  nothing when `stop_hook_active` is true or the caller is a subagent. The
+  chore nudge, `second manual <class> today: mechanize it`, is printed once
+  a day for a class in `CHORE_MECHANISMS` (`clerk`, `merge`, `lane-setup`,
+  `quota`) with two or more ledger rows dispatched that day (UTC) while the
+  file that mechanizes the class (a skill under `.claude/skills/` or a script
+  under `tools/agents/`, named as its plan entry names it) is missing from
+  the main checkout. The map and the files are the whole answer to "has a
+  script or skill": a skill that lands, or is deleted, changes the nudge with
+  no edit to the hook. Classes not in the map (`implementation`, `review`,
+  `upload`, ...) never nudge. Only the clerk's rows get their class from the
+  hook; record a hand-run chore with `ledger add task_class=<class>`. To
+  cover a new chore, add it to the map.
   `post-agent` treats a `dcfs-mechanical` agent whose prompt names the
   `dcfs-dashboard-upload` skill as laneless, even if the prompt names a lane
   path, so an upload does not mark
@@ -163,9 +176,9 @@ The clerk rule: `stop` asks for a clerk when the queue is non-empty and either
 no agent is running or the queue holds 5 items (`CLERK_BATCH`), and the ask
 names the count and the drain command. It does not ask while
 `clerk_queue.dispatched` exists; a `dcfs-mechanical` agent stopping (the
-SubagentStop hook) removes that marker. `stop` blocks with the ask (the
-`stop_hook_active` guard stops a second block); `post-agent` and
-`post-message` add it to their `additionalContext` at 5 items only.
+SubagentStop hook) removes that marker. `stop` nags with the ask (a
+`systemMessage`, never a block); `post-agent` and `post-message` add it to
+their `additionalContext` at 5 items only.
 
 The table has an orchestrator row and one row per `lane-N` under
 `~/Sources/dircachefs/lanes/`. A lane with recorded agents shows the step
@@ -213,6 +226,8 @@ id	dispatched	step	task_class	agent	model	effort	tokens	duration_s	rounds	blocke
     `mechanical`, `dcfs-implementer` -> `implementation`, `dcfs-investigator` ->
     `investigation`, `dcfs-protocol` -> `protocol`, `dcfs-reviewer` ->
     `review`, `dcfs-style-reviewer` -> `style-review`), overridable later.
+    A `dcfs-mechanical` dispatch whose prompt is a drained clerk brief is
+    `clerk`, and one naming the `dcfs-dashboard-upload` skill is `upload`.
   - `agent`: agent type name (or `agy` for orchestrator-added jobs).
   - `model`: resolved model name.
   - `effort`: resolved effort level.
@@ -289,7 +304,8 @@ State is in `$DCFS_DASHBOARD_DIR` (default `~/.cache/dcfs-dashboard/`):
 `sloc.json`, `sloc.head`, `sloc.uploaded.sha256`, `quota.json`,
 `quota.uploaded.sha256`, `quota.read_at`, `quota.log`, `budget.json`,
 `budget.uploaded.sha256`, `ci.json`, `ci.uploaded.sha256`, `ci.read_sha`,
-`ci.log`, `clerk_queue.md`, `clerk_queue.dispatched`, and an optional
+`ci.log`, `clerk_queue.md`, `clerk_queue.dispatched`, `mechanize.nudged`,
+and an optional
 config.json (`{"model": ..., "effort": ...}`) for the orchestrator row.
 A malformed input or an unreadable state file prints one line to stderr and
 exits 0, because a failing hook can wedge the session.
