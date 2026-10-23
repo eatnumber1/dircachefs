@@ -1153,6 +1153,17 @@ def result(**fields):
     emit(event)
 
 
+def rate_limit(five_hour, seven_day, status="allowed"):
+    # The shape of the recorded events (testdata/claude_session_excerpt.jsonl).
+    emit({"type": "rate_limit_event", "rate_limit_info": {
+        "status": status, "resetsAt": 1792790400,
+        "rateLimitType": "five_hour",
+        "unifiedWindows": {
+            "five_hour": {"utilization": five_hour, "resetsAt": 1792790400},
+            "seven_day": {"utilization": seven_day, "resetsAt": 1793347200}},
+    }, "uuid": "u", "session_id": "s"})
+
+
 def log_to(env_name, entry):
     path = os.environ.get(env_name)
     if path:
@@ -1364,6 +1375,8 @@ if mode == "denials":
           "decision_reason_type": "mode",
           "decision_reason": "acceptEdits does not allow this",
           "message": "Permission to use Bash was denied"})
+rate_limit(0.01, 0.03)
+rate_limit(0.02, 0.04)
 assistant([text("Work is done.\\nJOB-COMPLETE\\n")])
 extra = {}
 if mode == "denials":
@@ -1623,6 +1636,69 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(usage.counts["total_tokens"], 6)
         self.assertEqual(usage.cache_creation_tokens, 15410)
         self.assertAlmostEqual(usage.cost_usd, 0.0625699)
+
+    def test_recorded_rate_limit_event_is_the_reading(self):
+        usage = foreman.parse_claude_stream_usage(
+            os.path.join(TESTDATA, "claude_session_excerpt.jsonl")
+        )
+        self.assertEqual(usage.rate_limit, {
+            "status": "allowed_warning",
+            "windows": {
+                "five_hour": {"utilization": 0, "resets_at": 1792655400},
+                "seven_day": {"utilization": 0.99, "resets_at": 1792742400},
+            },
+        })
+
+    def test_the_last_event_of_each_window_is_the_reading(self):
+        def event(info):
+            return {"type": "rate_limit_event", "rate_limit_info": info}
+
+        usage = foreman.usage_from_claude_events([
+            event({"status": "allowed", "unifiedWindows": {
+                "five_hour": {"utilization": 0.1, "resetsAt": 10},
+                "seven_day": {"utilization": 0.2, "resetsAt": 20}}}),
+            # The documented fields, with no unifiedWindows: rateLimitType
+            # names the window the event is about.
+            event({"status": "allowed_warning", "rateLimitType": "seven_day",
+                   "utilization": 0.3, "resetsAt": 21}),
+        ])
+        self.assertEqual(usage.rate_limit, {
+            "status": "allowed_warning",
+            "windows": {
+                "five_hour": {"utilization": 0.1, "resets_at": 10},
+                "seven_day": {"utilization": 0.3, "resets_at": 21},
+            },
+        })
+
+    def test_a_session_with_no_rate_limit_event_has_no_reading(self):
+        usage = foreman.usage_from_claude_events([
+            {"type": "system", "subtype": "init", "model": "haiku"}])
+        self.assertIsNone(usage.rate_limit)
+        record = []
+        foreman.add_session(record, "single", "worker", "haiku", usage)
+        self.assertNotIn("rate_limit", record[0])
+
+    def test_a_run_records_the_last_reading_of_the_session(self):
+        self.assertEqual(self._run(clock=lambda: 1792700000), 0)
+        self.assertEqual(self._tokens()["sessions"][0]["rate_limit"], {
+            "read_at": "2026-10-22T20:13:20Z",
+            "status": "allowed",
+            "windows": {
+                "five_hour": {"utilization": 0.02, "resets_at": 1792790400},
+                "seven_day": {"utilization": 0.04, "resets_at": 1793347200},
+            },
+        })
+
+    def test_the_summary_shows_the_reading(self):
+        self.assertEqual(self._run(clock=lambda: 1792700000), 0)
+        summary = self._out("summary.md")
+        self.assertIn("## rate limit", summary)
+        self.assertIn(
+            "- worker: five_hour 2.0% resets 2026-10-23T21:20:00Z; "
+            "seven_day 4.0% resets 2026-10-30T08:00:00Z; allowed; "
+            "read 2026-10-22T20:13:20Z",
+            summary,
+        )
 
     def test_error_result_fails_the_run(self):
         ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "error_result"})

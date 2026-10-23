@@ -84,6 +84,13 @@ def weekly(name="Claude week", **extra):
                 reading=name, target=95, **extra)
 
 
+def rate_limit(age, five, seven):
+    """A session's rate_limit record, as foreman writes it to tokens.json."""
+    return {"read_at": iso(age), "status": "allowed", "windows": {
+        "five_hour": {"utilization": five, "resets_at": 1792790400},
+        "seven_day": {"utilization": seven, "resets_at": 1793347200}}}
+
+
 def credit(**extra):
     """The paid credit: a ceiling over one period, read from the stats."""
     pool = dict(name="Anthropic credit", kind="credit", meter="opencode_cost",
@@ -445,6 +452,59 @@ class CollectPoolsTest(Fixture):
         self.assertEqual(pool["read_at"], iso(HOUR))
         self.assertIn("a/usage.after", pool["source"])
         self.assertEqual(pool["resets"], "2026-10-30T08:00:00Z")
+
+    def foreman_events(self, run, *readings):
+        """A run's tokens.json: one claude session per (age, five, seven)."""
+        sessions = []
+        for n, (age, five, seven) in enumerate(readings, 1):
+            sessions.append({"role": "fix", "name": "fix%d" % n,
+                             "rate_limit": rate_limit(age, five, seven)})
+        sessions.insert(0, {"role": "review", "name": "review1"})
+        return self.write(os.path.join(self.runs, run, "tokens.json"),
+                          json.dumps({"sessions": sessions}), age=0)
+
+    def test_a_newer_rate_limit_event_beats_the_panel(self):
+        self.write(os.path.join(self.runs, "a", "usage.after"),
+                   claude_panel(1, 1), age=3 * HOUR)
+        self.foreman_events("a", (HOUR, 0.02, 0.05))
+        pool = self.pool(dashboard.refresh(self.env), "Claude week")
+        self.assertEqual(pool["used_pct"], 5)
+        self.assertEqual(pool["read_at"], iso(HOUR))
+        self.assertEqual(pool["resets"], "2026-10-30T08:00:00Z")
+        self.assertIn("a/tokens.json", pool["source"])
+        self.assertIn("rate_limit_event", pool["source"])
+
+    def test_a_newer_panel_beats_a_rate_limit_event(self):
+        self.write(os.path.join(self.runs, "a", "usage.after"),
+                   claude_panel(1, 7), age=HOUR)
+        self.foreman_events("a", (3 * HOUR, 0.02, 0.05))
+        pool = self.pool(dashboard.refresh(self.env), "Claude week")
+        self.assertEqual(pool["used_pct"], 7)
+        self.assertIn("usage.after", pool["source"])
+
+    def test_the_newest_session_of_the_runs_gives_the_reading(self):
+        self.foreman_events("a", (3 * HOUR, 0.02, 0.05), (HOUR, 0.02, 0.06))
+        self.foreman_events("b", (2 * HOUR, 0.02, 0.055))
+        pool = self.pool(dashboard.refresh(self.env), "Claude week")
+        self.assertEqual(pool["used_pct"], 6)
+        self.assertEqual(pool["read_at"], iso(HOUR))
+
+    def test_the_five_hour_window_is_the_session_pool(self):
+        self.write(self.pools_path, pool_toml(
+            dict(name="Claude session", kind="session",
+                 meter="claude_usage", reading="Claude session")))
+        self.foreman_events("a", (HOUR, 0.16, 0.05))
+        pool = self.pool(dashboard.refresh(self.env), "Claude session")
+        self.assertEqual(pool["used_pct"], 16)
+        self.assertEqual(pool["resets"], "2026-10-23T21:20:00Z")
+
+    def test_a_run_without_a_reading_is_ignored(self):
+        self.write(os.path.join(self.runs, "a", "usage.after"),
+                   claude_panel(1, 2), age=HOUR)
+        self.write(os.path.join(self.runs, "a", "tokens.json"),
+                   json.dumps({"sessions": [{"role": "review"}]}))
+        pool = self.pool(dashboard.refresh(self.env), "Claude week")
+        self.assertEqual(pool["used_pct"], 2)
 
     def test_the_dashboards_own_quota_file_serves_when_nothing_is_newer(self):
         self.write(os.path.join(self.dash, "quota.json"), json.dumps([
