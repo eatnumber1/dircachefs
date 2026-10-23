@@ -86,6 +86,12 @@ and point to it.
   downloaded fakeroot source tree in the main checkout (2026-10-05). A Bazel
   command run from the main checkout starts a server there and builds the
   wrong tree (2026-10-06).
+- <a id="rule-read-the-docs"></a>
+  Read the docs before using a new thing: a tool, a CLI flag, an API, a
+  service or a library you have not used here before (russ, 2026-10-23:
+  "let's make it standing practice to 'read the docs' before starting to
+  use a new thing"). Cite what you read where you use it, and learn by
+  trying only what the docs leave open.
 - <a id="rule-commit-to-main"></a>
   Commit to `main` at sensible points without asking (russ, 2026-10-05);
   subagents commit on their step branches. Never push.

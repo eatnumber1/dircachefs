@@ -180,3 +180,5 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   2026-10-21, which russ accepted when he asked for the tool ("with fallback
   logic in case we run out of credits?").
   [orchestrator](/docs/plan/orchestrator.md#rule-chain-non-deciding)
+- Read the docs before using a new thing (russ, 2026-10-23).
+  [AGENTS.md](/AGENTS.md#rule-read-the-docs)
