@@ -4,6 +4,7 @@
 #include "tools/test_first.h"
 
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,10 +19,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_replace.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -50,14 +49,6 @@ constexpr char kQuery[] =
 // The same for the test sources among them (not the test data).
 constexpr char kSourceQuery[] =
     "tests(//...) ^ rdeps(//..., set(//dcfs:foo_test.cc))";
-
-// The query of a package's rules as BUILD text, which the check reads at the
-// parent and at the first commit.
-std::string BuildQueryLine(std::string_view package) {
-  return absl::StrCat(
-      "bazel query --keep_going --output=build --color=no --curses=no //",
-      package, ":all");
-}
 
 std::string QueryLine(std::string_view expression) {
   return absl::StrCat(
@@ -128,6 +119,12 @@ class ScriptedRunner : public CommandRunner {
   std::string head = "step-x";
 };
 
+// The listing buildozer gives for the BUILD file of a package.
+std::string ListingLine(std::string_view package) {
+  return absl::StrCat("buildozer print kind label startline endline attrs //",
+                      package, ":*");
+}
+
 // The answers for a clean tree on branch step-x, a slice whose first commit
 // adds dcfs/foo_test.cc and dcfs/testdata/case.txt, and the test target
 // //dcfs:foo_test; the tests fail at the first commit and pass at the last.
@@ -153,7 +150,7 @@ ScriptedRunner HappyRunner() {
       Exit(0, absl::StrCat(kFirstSha, " ", kParentSha, "\n"));
   r.answers[absl::StrCat("git cat-file -e ", kParentSha, ":dcfs/BUILD.bazel")] =
       Exit(0, "");
-  r.answers[BuildQueryLine("dcfs")] = Exit(0, "");
+  r.answers[ListingLine("dcfs")] = Exit(0, "");
   r.answers[QueryLine(kQuery)] = Exit(0, "//dcfs:foo_test\n");
   r.answers[QueryLine(kSourceQuery)] = Exit(0, "//dcfs:foo_test\n");
   r.test_results[kFirstSha] =
@@ -165,6 +162,146 @@ ScriptedRunner HappyRunner() {
   r.test_results[kLastSha] = Exit(
       0, "//dcfs:foo_test                                      PASSED in 9s\n");
   return r;
+}
+
+// An attribute of a rule that the check does not read by name: as it is
+// written in the BUILD file and as buildozer prints it.
+struct Attribute {
+  Attribute(std::string name, std::string text, std::string printed)
+      : name(std::move(name)),
+        text(std::move(text)),
+        printed(std::move(printed)) {}
+
+  std::string name;
+  std::string text;
+  std::string printed;
+};
+
+// A rule of a BUILD file, with the answers buildozer's print commands give for
+// it (a BUILD file is read as the statements it holds, not as Bazel loads it).
+struct FileRule {
+  std::string kind;
+  std::string name;
+  std::optional<std::vector<std::string>> srcs;
+  std::string srcs_expression;  // srcs that are no list: a glob
+  std::optional<std::vector<std::string>> visibility;
+  std::string testonly;  // as printed ("True", "1"); empty: not set
+  std::vector<Attribute> others;
+  std::string comment;  // the lines above the statement
+  int line = 10;        // where the statement starts
+  int lines = 0;        // how many lines it fills; 0: those of its text
+};
+
+std::string Printed(const std::vector<std::string> &list) {
+  return absl::StrCat("[", absl::StrJoin(list, " "), "]");
+}
+
+// The statement as buildifier lays it out.
+std::string TextOf(const FileRule &rule) {
+  std::string text = absl::StrCat(rule.comment, rule.kind, "(\n    name = \"",
+                                  rule.name, "\",\n");
+  const auto list = [&](std::string_view attribute,
+                        const std::vector<std::string> &entries) {
+    if (entries.size() == 1) {
+      absl::StrAppend(&text, "    ", attribute, " = [\"", entries[0], "\"],\n");
+      return;
+    }
+    absl::StrAppend(&text, "    ", attribute, " = [\n");
+    for (const std::string &entry : entries) {
+      absl::StrAppend(&text, "        \"", entry, "\",\n");
+    }
+    absl::StrAppend(&text, "    ],\n");
+  };
+  if (rule.srcs.has_value()) list("srcs", *rule.srcs);
+  if (!rule.srcs_expression.empty()) {
+    absl::StrAppend(&text, "    srcs = ", rule.srcs_expression, ",\n");
+  }
+  if (!rule.testonly.empty()) {
+    absl::StrAppend(&text, "    testonly = ", rule.testonly, ",\n");
+  }
+  if (rule.visibility.has_value()) list("visibility", *rule.visibility);
+  for (const Attribute &other : rule.others) {
+    absl::StrAppend(&text, "    ", other.name, " = ", other.text, ",\n");
+  }
+  return absl::StrCat(text, ")\n");
+}
+
+// What `buildozer print <what> <label>` says about the rule, for each `what`
+// the rule has: its name and its text, and the attributes it sets.
+std::vector<std::pair<std::string, std::string>> PrintsOf(
+    const FileRule &rule) {
+  std::vector<std::pair<std::string, std::string>> prints = {
+      {"name", rule.name}, {"rule", TextOf(rule)}};
+  if (rule.srcs.has_value()) prints.emplace_back("srcs", Printed(*rule.srcs));
+  if (!rule.srcs_expression.empty()) {
+    prints.emplace_back("srcs", rule.srcs_expression);
+  }
+  if (!rule.testonly.empty()) prints.emplace_back("testonly", rule.testonly);
+  if (rule.visibility.has_value()) {
+    prints.emplace_back("visibility", Printed(*rule.visibility));
+  }
+  for (const Attribute &other : rule.others) {
+    prints.emplace_back(other.name, other.printed);
+  }
+  return prints;
+}
+
+// The line of `print kind label startline endline attrs` for the rule.
+std::string ListingEntry(
+    const FileRule &rule, std::string_view package,
+    const std::vector<std::pair<std::string, std::string>> &prints) {
+  std::vector<std::string> attributes;
+  for (const auto &[what, output] : prints) {
+    if (what != "rule") attributes.push_back(what);
+  }
+  const int lines =
+      rule.lines > 0 ? rule.lines
+                     : static_cast<int>(absl::c_count(TextOf(rule), '\n')) -
+                           static_cast<int>(absl::c_count(rule.comment, '\n'));
+  return absl::StrCat(rule.kind, " //", package, ":", rule.name, " ", rule.line,
+                      " ", rule.line + lines - 1, " ", Printed(attributes),
+                      "\n");
+}
+
+// Scripts what `buildozer print` says about the BUILD file of `package`: one
+// line per rule, then each rule's own prints. While `sha` is checked out; at
+// every commit when it is empty.
+void ScriptBuildFile(ScriptedRunner &runner, std::string_view sha,
+                     std::string_view package,
+                     const std::vector<FileRule> &rules) {
+  const auto script = [&](const std::string &command, std::string output) {
+    if (sha.empty()) {
+      runner.answers[command] = Exit(0, std::move(output));
+    } else {
+      runner.query_at_head[absl::StrCat(sha, "|", command)] =
+          Exit(0, std::move(output));
+    }
+  };
+  std::string listing;
+  for (const FileRule &rule : rules) {
+    const auto prints = PrintsOf(rule);
+    for (const auto &[what, output] : prints) {
+      script(absl::StrCat("buildozer print ", what, " //", package, ":",
+                          rule.name),
+             output);
+    }
+    absl::StrAppend(&listing, ListingEntry(rule, package, prints));
+  }
+  script(ListingLine(package), listing);
+}
+
+// The rules of the BUILD file `rules` describe, as the check reads them.
+std::vector<BuildRule> Read(const std::vector<FileRule> &rules,
+                            std::string_view package = "dcfs") {
+  ScriptedRunner runner;
+  ScriptBuildFile(runner, "", package, rules);
+  return ReadBuildFile(runner, "buildozer", package).value();
+}
+
+// What the check refuses in a commit that turns the first file into the second.
+std::vector<std::string> Violations(const std::vector<FileRule> &before,
+                                    const std::vector<FileRule> &after) {
+  return BuildRuleViolations(Read(before), Read(after), "dcfs");
 }
 
 TEST(IsTestFileTest, RecognisesTests) {
@@ -635,186 +772,221 @@ TEST(CheckErrorsTest, RestoringFailsAfterBazelBroke) {
                              HasSubstr("restoring step-x failed"))));
 }
 
-// One rule as `bazel query --output=build` prints it.
-std::string BuildRule(std::string_view kind, std::string_view name,
-                      std::string_view extra = "", int line = 10) {
-  return absl::StrCat("# /w/dcfs/BUILD.bazel:", line, ":1\n", kind, "(\n",
-                      "  name = \"", name, "\",\n", extra, ")\n", "# Rule ",
-                      name, " instantiated at (most recent call):\n",
-                      "#   /w/dcfs/BUILD.bazel:", line, ":1 in <toplevel>\n");
-}
-
 TEST(BuildRuleViolationsTest, NewTestsAndTheirTestonlyPartsAreAllowed) {
-  const std::string after = absl::StrCat(
-      BuildRule("sh_test", "foo_test"),
-      BuildRule("cc_binary", "foo_test_bin", "  testonly = True,\n"),
-      "# /w/dcfs/BUILD.bazel:30:1\ngenrule(\n  name = \"foo_test_cpio\",\n"
-      "  generator_name = \"foo_test\",\n)\n");
-  EXPECT_THAT(BuildRuleViolations("", after), IsEmpty());
+  EXPECT_THAT(
+      Violations(
+          {},
+          {{.kind = "sh_test", .name = "foo_test"},
+           {.kind = "cc_binary", .name = "foo_test_bin", .testonly = "True"},
+           {.kind = "qemu_cc_test", .name = "bar"}}),
+      IsEmpty());
 }
 
 TEST(BuildRuleViolationsTest, AChangedTestSuiteIsAllowed) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("test_suite", "every_test", "  tests = [],\n"),
-                  BuildRule("test_suite", "every_test",
-                            "  tests = [\":foo_test\"],\n")),
-              IsEmpty());
+  EXPECT_THAT(
+      Violations({{.kind = "test_suite",
+                   .name = "every_test",
+                   .others = {{"tests", "[]", "[]"}}}},
+                 {{.kind = "test_suite",
+                   .name = "every_test",
+                   .others = {{"tests", "[\":foo_test\"]", "[:foo_test]"}}}}),
+      IsEmpty());
 }
 
 TEST(BuildRuleViolationsTest, ANewLibraryThatIsNotTestonlyIsRefused) {
-  EXPECT_THAT(BuildRuleViolations("", BuildRule("cc_library", "helper")),
-              ElementsAre(HasSubstr("helper")));
+  EXPECT_THAT(Violations({}, {{.kind = "cc_library", .name = "helper"}}),
+              ElementsAre(HasSubstr("//dcfs:helper (cc_library) is new")));
 }
 
 TEST(BuildRuleViolationsTest, ANewTestonlyLibraryIsAllowed) {
-  EXPECT_THAT(BuildRuleViolations(
-                  "", BuildRule("cc_library", "helper", "  testonly = 1,\n")),
+  EXPECT_THAT(
+      Violations({},
+                 {{.kind = "cc_library", .name = "helper", .testonly = "1"}}),
+      IsEmpty());
+}
+
+TEST(BuildRuleViolationsTest, ACallOfAMacroIsARuleOfTheMacrosKind) {
+  // Buildozer sees the statement, not the rules the macro makes: one named
+  // *_test is a test, any other is as the macro's kind says.
+  EXPECT_THAT(Violations({}, {{.kind = "my_macro", .name = "m"}}),
+              ElementsAre(HasSubstr("//dcfs:m (my_macro)")));
+  EXPECT_THAT(Violations({}, {{.kind = "qemu_cc_test", .name = "m"}}),
               IsEmpty());
 }
 
 TEST(BuildRuleViolationsTest, ChangingAProductionRuleIsRefused) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("cc_library", "lib", "  deps = [],\n"),
-                  BuildRule("cc_library", "lib", "  deps = [\"x\"],\n")),
-              ElementsAre(HasSubstr("lib")));
+  EXPECT_THAT(Violations({{.kind = "cc_library",
+                           .name = "lib",
+                           .others = {{"deps", "[]", "[]"}}}},
+                         {{.kind = "cc_library",
+                           .name = "lib",
+                           .others = {{"deps", "[\"x\"]", "[x]"}}}}),
+              ElementsAre(HasSubstr("//dcfs:lib (cc_library) is changed")));
+}
+
+TEST(BuildRuleViolationsTest, AChangedCommentOfAProductionRuleIsAChange) {
+  // buildozer's text of a statement has the comments above it: the model is
+  // the file's, and the check does not tell a comment from code in it.
+  EXPECT_THAT(
+      Violations(
+          {{.kind = "cc_library", .name = "lib"}},
+          {{.kind = "cc_library", .name = "lib", .comment = "# A note.\n"}}),
+      ElementsAre(HasSubstr("//dcfs:lib")));
 }
 
 TEST(BuildRuleViolationsTest, ChangingVisibilityIsRefusedEvenOnATestRule) {
   EXPECT_THAT(
-      BuildRuleViolations(
-          BuildRule("sh_test", "t", "  visibility = [\"//a:__pkg__\"],\n"),
-          BuildRule("sh_test", "t", "  visibility = [\"//b:__pkg__\"],\n")),
-      ElementsAre(HasSubstr("visibility")));
+      Violations(
+          {{.kind = "sh_test", .name = "t", .visibility = {{"//a:__pkg__"}}}},
+          {{.kind = "sh_test", .name = "t", .visibility = {{"//b:__pkg__"}}}}),
+      ElementsAre(HasSubstr("t changes visibility")));
 }
 
 TEST(BuildRuleViolationsTest, AddingASourceToATestIsAllowed) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("sh_test", "t", "  srcs = [\"a\"],\n"),
-                  BuildRule("sh_test", "t", "  srcs = [\"a\", \"b\"],\n")),
+  EXPECT_THAT(
+      Violations({{.kind = "sh_test", .name = "t", .srcs = {{"a"}}}},
+                 {{.kind = "sh_test", .name = "t", .srcs = {{"a", "b"}}}}),
+      IsEmpty());
+}
+
+TEST(BuildRuleViolationsTest, ATestFileAddedToAFilegroupsSrcsIsAllowed) {
+  EXPECT_THAT(
+      Violations({{.kind = "filegroup", .name = "sources", .srcs = {{"a.cc"}}}},
+                 {{.kind = "filegroup",
+                   .name = "sources",
+                   .srcs = {{"a.cc", "b_test.cc"}}}}),
+      IsEmpty());
+  EXPECT_THAT(Violations({{.kind = "filegroup",
+                           .name = "sources",
+                           .srcs = {{"//dcfs:a.cc", "//dcfs:b_test.cc"}}}},
+                         {{.kind = "filegroup",
+                           .name = "sources",
+                           .srcs = {{"//dcfs:a.cc"}}}}),
               IsEmpty());
-}
-
-// A srcs list, as `bazel query --output=build` prints it: on one line.
-std::string Srcs(std::initializer_list<std::string_view> labels) {
-  std::vector<std::string> quoted;
-  for (std::string_view label : labels) {
-    quoted.push_back(absl::StrCat("\"", label, "\""));
-  }
-  return absl::StrCat("  srcs = [", absl::StrJoin(quoted, ", "), "],\n");
-}
-
-TEST(BuildRuleViolationsTest, ATestFileAddedToAnyRulesSrcsIsAllowed) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("filegroup", "sources", Srcs({"//dcfs:a.cc"})),
-                  BuildRule("filegroup", "sources",
-                            Srcs({"//dcfs:a.cc", "//dcfs:b_test.cc"}))),
-              IsEmpty());
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("filegroup", "sources",
-                            Srcs({"//dcfs:a.cc", "//dcfs:b_test.cc"})),
-                  BuildRule("filegroup", "sources", Srcs({"//dcfs:a.cc"}))),
-              IsEmpty());
-}
-
-// A real query prints a glob's labels on one line.
-TEST(BuildRuleViolationsTest, TestFilesInAnInlineSrcsListAreAllowed) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("filegroup", "sources",
-                            "  srcs = [\"//dcfs:a.cc\", \"//dcfs:a.h\"],\n"),
-                  BuildRule("filegroup", "sources",
-                            "  srcs = [\"//dcfs:a.cc\", \"//dcfs:a.h\", "
-                            "\"//dcfs:b_test.cc\"],\n")),
-              IsEmpty());
-}
-
-TEST(BuildRuleViolationsTest, ACodeFileInAnInlineSrcsListIsRefused) {
-  EXPECT_THAT(
-      BuildRuleViolations(
-          BuildRule("filegroup", "sources", "  srcs = [\"//dcfs:a.cc\"],\n"),
-          BuildRule("filegroup", "sources",
-                    "  srcs = [\"//dcfs:a.cc\", \"//dcfs:b.cc\"],\n")),
-      ElementsAre(HasSubstr("sources")));
-}
-
-TEST(BuildRuleViolationsTest, ACodeFileAddedToAProductionRulesSrcsIsRefused) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("filegroup", "sources", Srcs({"//dcfs:a.cc"})),
-                  BuildRule("filegroup", "sources",
-                            Srcs({"//dcfs:a.cc", "//dcfs:b.cc"}))),
-              ElementsAre(HasSubstr("sources")));
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("filegroup", "sources", Srcs({"//dcfs:a.cc"})),
-                  BuildRule("filegroup", "sources",
-                            Srcs({"//dcfs:a.cc", "//dcfs:b_test.cc"}) +
-                                "  visibility = [\"//x:__pkg__\"],\n")),
-              ElementsAre(HasSubstr("sources")));
-}
-
-TEST(BuildRuleViolationsTest, WideningVisibilityToATestonlyPackageIsRefused) {
-  EXPECT_THAT(
-      BuildRuleViolations(BuildRule("filegroup", "sources",
-                                    "  visibility = [\"//tools:__pkg__\"],\n"),
-                          BuildRule("filegroup", "sources",
-                                    "  visibility = [\"//tools:__pkg__\", "
-                                    "\"//dcfs/testonly:__pkg__\"],\n")),
-      ElementsAre(HasSubstr("changes visibility")));
-}
-
-TEST(BuildRuleViolationsTest, ATestonlyDepAddedToAProductionRuleIsRefused) {
-  EXPECT_THAT(
-      BuildRuleViolations(BuildRule("filegroup", "sources", "  deps = [],\n"),
-                          BuildRule("filegroup", "sources",
-                                    "  deps = [\"//dcfs/testonly:x\"],\n")),
-      ElementsAre(HasSubstr("sources")));
-}
-
-TEST(BuildRuleViolationsTest, AKindChangeWithATestSrcIsRefused) {
-  EXPECT_THAT(
-      BuildRuleViolations(BuildRule("cc_library", "lib", Srcs({"//dcfs:a.cc"})),
-                          BuildRule("cc_binary", "lib",
-                                    Srcs({"//dcfs:a.cc", "//dcfs:b_test.cc"}))),
-      ElementsAre(HasSubstr("lib")));
-}
-
-TEST(BuildRuleViolationsTest, ACodeFileSwappedForATestFileIsRefused) {
-  EXPECT_THAT(
-      BuildRuleViolations(
-          BuildRule("filegroup", "sources", Srcs({"//dcfs:a.cc"})),
-          BuildRule("filegroup", "sources", Srcs({"//dcfs:a_test.cc"}))),
-      ElementsAre(HasSubstr("sources")));
 }
 
 TEST(BuildRuleViolationsTest, ATestFileAddedToAnEmptySrcsIsAllowed) {
   EXPECT_THAT(
-      BuildRuleViolations(
-          BuildRule("filegroup", "sources", "  srcs = [],\n"),
-          BuildRule("filegroup", "sources", Srcs({"//dcfs:a_test.cc"}))),
+      Violations(
+          {{.kind = "filegroup", .name = "sources", .srcs = {{}}}},
+          {{.kind = "filegroup", .name = "sources", .srcs = {{"a_test.cc"}}}}),
       IsEmpty());
 }
 
+TEST(BuildRuleViolationsTest, ATestFileOfAnotherPackageInSrcsIsAllowed) {
+  EXPECT_THAT(
+      Violations({{.kind = "filegroup", .name = "sources", .srcs = {{"a.cc"}}}},
+                 {{.kind = "filegroup",
+                   .name = "sources",
+                   .srcs = {{"a.cc", "//tools:testdata/case.txt"}}}}),
+      IsEmpty());
+}
+
+TEST(BuildRuleViolationsTest, ACodeFileAddedToAFilegroupsSrcsIsRefused) {
+  EXPECT_THAT(
+      Violations({{.kind = "filegroup", .name = "sources", .srcs = {{"a.cc"}}}},
+                 {{.kind = "filegroup",
+                   .name = "sources",
+                   .srcs = {{"a.cc", "b.cc"}}}}),
+      ElementsAre(HasSubstr("sources")));
+  EXPECT_THAT(
+      Violations({{.kind = "filegroup", .name = "sources", .srcs = {{"a.cc"}}}},
+                 {{.kind = "filegroup",
+                   .name = "sources",
+                   .srcs = {{"a.cc", "b_test.cc"}},
+                   .visibility = {{"//x:__pkg__"}}}}),
+      ElementsAre(HasSubstr("sources changes")));  // visibility, not srcs
+}
+
+TEST(BuildRuleViolationsTest, ACodeFileSwappedForATestFileIsRefused) {
+  EXPECT_THAT(
+      Violations(
+          {{.kind = "filegroup", .name = "sources", .srcs = {{"a.cc"}}}},
+          {{.kind = "filegroup", .name = "sources", .srcs = {{"a_test.cc"}}}}),
+      ElementsAre(HasSubstr("sources")));
+}
+
+TEST(BuildRuleViolationsTest, WideningVisibilityToATestonlyPackageIsRefused) {
+  EXPECT_THAT(
+      Violations(
+          {{.kind = "filegroup",
+            .name = "sources",
+            .visibility = {{"//tools:__pkg__"}}}},
+          {{.kind = "filegroup",
+            .name = "sources",
+            .visibility = {{"//tools:__pkg__", "//dcfs/testonly:__pkg__"}}}}),
+      ElementsAre(HasSubstr("changes visibility")));
+}
+
+TEST(BuildRuleViolationsTest, ATestonlyDepAddedToAFilegroupIsRefused) {
+  EXPECT_THAT(Violations({{.kind = "filegroup",
+                           .name = "sources",
+                           .srcs = {{"a.cc"}},
+                           .others = {{"deps", "[]", "[]"}}}},
+                         {{.kind = "filegroup",
+                           .name = "sources",
+                           .srcs = {{"a.cc"}},
+                           .others = {{"deps", "[\"//dcfs/testonly:x\"]",
+                                       "[//dcfs/testonly:x]"}}}}),
+              ElementsAre(HasSubstr("sources")));
+}
+
+TEST(BuildRuleViolationsTest, ASrcsThatIsNoListChangingIsRefused) {
+  EXPECT_THAT(Violations({{.kind = "filegroup",
+                           .name = "sources",
+                           .srcs_expression = "glob([\"*.cc\"])"}},
+                         {{.kind = "filegroup",
+                           .name = "sources",
+                           .srcs_expression = "glob([\"*.h\"])"}}),
+              ElementsAre(HasSubstr("sources")));
+}
+
+TEST(BuildRuleViolationsTest, AKindChangeWithATestSrcIsRefused) {
+  EXPECT_THAT(
+      Violations({{.kind = "cc_library", .name = "lib", .srcs = {{"a.cc"}}}},
+                 {{.kind = "cc_binary",
+                   .name = "lib",
+                   .srcs = {{"a.cc", "b_test.cc"}}}}),
+      ElementsAre(HasSubstr("lib")));
+}
+
 TEST(BuildRuleViolationsTest, ATestFileAddedToAProductionLibraryIsRefused) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("cc_library", "lib", Srcs({"//dcfs:a.cc"})),
-                  BuildRule("cc_library", "lib",
-                            Srcs({"//dcfs:a.cc", "//dcfs/testonly:x.cc"}))),
-              ElementsAre(HasSubstr("lib")));
+  EXPECT_THAT(
+      Violations({{.kind = "cc_library", .name = "lib", .srcs = {{"a.cc"}}}},
+                 {{.kind = "cc_library",
+                   .name = "lib",
+                   .srcs = {{"a.cc", "//dcfs/testonly:x.cc"}}}}),
+      ElementsAre(HasSubstr("lib")));
 }
 
 TEST(BuildRuleViolationsTest, MovedRulesAreNotChangedRules) {
-  EXPECT_THAT(BuildRuleViolations(BuildRule("cc_library", "lib", "", 10),
-                                  BuildRule("cc_library", "lib", "", 25)),
+  EXPECT_THAT(Violations({{.kind = "cc_library", .name = "lib", .line = 10}},
+                         {{.kind = "cc_library", .name = "lib", .line = 25}}),
               IsEmpty());
 }
 
 TEST(BuildRuleViolationsTest, RemovingAProductionRuleIsRefused) {
-  EXPECT_THAT(BuildRuleViolations(BuildRule("cc_library", "lib"), ""),
-              ElementsAre(HasSubstr("lib")));
+  EXPECT_THAT(Violations({{.kind = "cc_library", .name = "lib"}}, {}),
+              ElementsAre(HasSubstr("//dcfs:lib (cc_library) is removed")));
+}
+
+TEST(BuildRuleViolationsTest, ARuleBecomingTestonlyWasProductionBefore) {
+  EXPECT_THAT(
+      Violations({{.kind = "cc_library", .name = "lib"}},
+                 {{.kind = "cc_library", .name = "lib", .testonly = "True"}}),
+      ElementsAre(HasSubstr("lib")));
+}
+
+TEST(BuildRuleViolationsTest, TheRootPackageQualifiesNoName) {
+  EXPECT_THAT(BuildRuleViolations(
+                  {}, Read({{.kind = "cc_library", .name = "helper"}}, ""), ""),
+              ElementsAre(HasSubstr("helper (cc_library)")));
 }
 
 TEST(CheckTest, RejectsABuildFileThatAddsAProductionLibrary) {
   ScriptedRunner runner = HappyRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", BuildQueryLine("dcfs"))] =
-      Exit(0, BuildRule("cc_library", "helper"));
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {{.kind = "cc_library", .name = "helper"}});
   ASSERT_OK_AND_ASSIGN(Report report,
                        Check(runner, {.first = "FIRST", .last = "LAST"}));
   EXPECT_FALSE(report.Accepted());
@@ -826,70 +998,37 @@ TEST(CheckTest, ABuildFileNewAtTheFirstCommitHasNothingToCompareWith) {
   ScriptedRunner runner = HappyRunner();
   runner.answers[absl::StrCat("git cat-file -e ", kParentSha,
                               ":dcfs/BUILD.bazel")] = Exit(128, "");
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", BuildQueryLine("dcfs"))] =
-      Exit(0, BuildRule("sh_test", "foo_test"));
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {{.kind = "sh_test", .name = "foo_test"}});
   ASSERT_OK_AND_ASSIGN(Report report,
                        Check(runner, {.first = "FIRST", .last = "LAST"}));
   EXPECT_TRUE(report.Accepted());
 }
 
-// A real `bazel query --output=build` of a library with a multi-element
-// visibility, a macro's test binary and its generated rule.
-std::string RealBuildQuery() {
-  absl::StatusOr<std::string> text =
-      testonly::ReadFileToString("/test/data/testdata/build_query.txt");
-  return text.ok() ? *text : std::string();
+TEST(CheckTest, BuildozerReadsTheTreeOfEachCommitAndRunsNoEditingCommand) {
+  ScriptedRunner runner = HappyRunner();
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_EQ(absl::c_count(runner.calls, ListingLine("dcfs")), 2);
+  for (const std::string &call : runner.calls) {
+    if (!call.starts_with("buildozer ")) continue;
+    EXPECT_THAT(call, StartsWith("buildozer print "));
+  }
 }
 
-TEST(RealBuildQueryTest, TheFileIsThere) {
-  EXPECT_THAT(RealBuildQuery(), HasSubstr("name = \"status\""));
-}
-
-TEST(RealBuildQueryTest, ComparedWithItselfNothingChanged) {
-  EXPECT_THAT(BuildRuleViolations(RealBuildQuery(), RealBuildQuery()),
-              IsEmpty());
-}
-
-TEST(RealBuildQueryTest, GeneratorLocationsMoveWithTheLineNumbers) {
-  const std::string moved = absl::StrReplaceAll(
-      RealBuildQuery(), {{"BUILD.bazel:811:13", "BUILD.bazel:900:1"},
-                         {"BUILD.bazel:196:11", "BUILD.bazel:20:1"}});
-  ASSERT_NE(moved, RealBuildQuery());
-  EXPECT_THAT(BuildRuleViolations(RealBuildQuery(), moved), IsEmpty());
-}
-
-TEST(RealBuildQueryTest, OnlyTheProductionLibraryIsAViolation) {
-  EXPECT_THAT(BuildRuleViolations("", RealBuildQuery(), "dcfs"),
-              ElementsAre(HasSubstr("//dcfs:status")));
-}
-
-TEST(RealBuildQueryTest, ATestBinaryGainingOrChangingVisibilityIsRefused) {
-  const std::string with_visibility = absl::StrReplaceAll(
-      RealBuildQuery(), {{"testonly = True,\n  features",
-                          "testonly = True,\n  visibility = [\"//a:__pkg__\", "
-                          "\"//b:__pkg__\"],\n  features"}});
-  const std::string changed = absl::StrReplaceAll(
-      with_visibility, {{"\"//b:__pkg__\"", "\"//c:__pkg__\""}});
-  EXPECT_THAT(BuildRuleViolations(with_visibility, changed),
-              ElementsAre(HasSubstr("test_first_test_bin changes visibility")));
-}
-
-TEST(BuildRuleViolationsTest, AVisibilityListOverSeveralLinesIsReadToItsEnd) {
-  const std::string before = BuildRule(
-      "sh_test", "t",
-      "  visibility = [\n    \"//a:__pkg__\",\n    \"//b:__pkg__\",\n  ],\n");
-  const std::string after = BuildRule(
-      "sh_test", "t",
-      "  visibility = [\n    \"//a:__pkg__\",\n    \"//c:__pkg__\",\n  ],\n");
-  EXPECT_THAT(BuildRuleViolations(before, after),
-              ElementsAre(HasSubstr("t changes visibility")));
-}
-
-TEST(BuildRuleViolationsTest, ARuleBecomingTestonlyWasProductionBefore) {
-  EXPECT_THAT(BuildRuleViolations(
-                  BuildRule("cc_library", "lib"),
-                  BuildRule("cc_library", "lib", "  testonly = True,\n")),
-              ElementsAre(HasSubstr("lib")));
+TEST(CheckTest, TheCallersBuildozerIsTheOneRun) {
+  ScriptedRunner runner = HappyRunner();
+  runner.answers
+      ["/pinned/buildozer print kind label startline endline attrs "
+       "//dcfs:*"] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST",
+                                      .last = "LAST",
+                                      .buildozer = "/pinned/buildozer"}));
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(runner.calls, Contains(StartsWith("/pinned/buildozer print ")));
+  EXPECT_THAT(runner.calls, Not(Contains(StartsWith("buildozer "))));
 }
 
 TEST(CheckTest, RejectsACommitThatOnlyChangesABuildFile) {
@@ -1012,12 +1151,11 @@ std::string RbuildfilesLine(std::string_view paths) {
 }
 
 // The rules of dcfs/BUILD.bazel at the parent and at the first commit.
-void ScriptDcfsRules(ScriptedRunner &runner, std::string parent,
-                     std::string first) {
-  runner.query_at_head[absl::StrCat(kParentSha, "|", BuildQueryLine("dcfs"))] =
-      Exit(0, std::move(parent));
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", BuildQueryLine("dcfs"))] =
-      Exit(0, std::move(first));
+void ScriptDcfsRules(ScriptedRunner &runner,
+                     const std::vector<FileRule> &parent,
+                     const std::vector<FileRule> &first) {
+  ScriptBuildFile(runner, kParentSha, "dcfs", parent);
+  ScriptBuildFile(runner, kFirstSha, "dcfs", first);
 }
 
 // The `@@` line of a hunk of `git diff -U0` that adds `count` lines from line
@@ -1045,36 +1183,6 @@ std::string DeletedHunk(int after,
   return text;
 }
 
-// A call of `kind` that fills exactly `lines` lines (at least three).
-std::string Call(std::string_view kind, std::string_view name, int lines) {
-  std::string text = absl::StrCat(kind, "(\n    name = \"", name, "\",\n");
-  for (int i = 3; i < lines; ++i) {
-    absl::StrAppend(&text, "    arg", i, " = 1,\n");
-  }
-  return absl::StrCat(text, ")");
-}
-
-// A BUILD file whose blocks start at the given lines, with blank lines
-// between them.
-std::string BuildLines(
-    std::initializer_list<std::pair<int, std::string>> blocks) {
-  std::string text;
-  int line = 1;
-  for (const auto &[at, block] : blocks) {
-    for (; line < at; ++line) text += "\n";
-    absl::StrAppend(&text, block, "\n");
-    line += 1 + static_cast<int>(absl::c_count(block, '\n'));
-  }
-  return text;
-}
-
-// The text of dcfs/BUILD.bazel in the first commit (`git show`), which says
-// where each statement ends.
-void ScriptDcfsBuildText(ScriptedRunner &runner, std::string text) {
-  runner.answers[absl::StrCat("git show ", kFirstSha, ":dcfs/BUILD.bazel")] =
-      Exit(0, std::move(text));
-}
-
 // What `git diff-tree -p -U0` prints for dcfs/BUILD.bazel in the first commit:
 // the hunks, which say which lines of the file the commit touched.
 void ScriptDcfsHunks(ScriptedRunner &runner,
@@ -1085,6 +1193,14 @@ void ScriptDcfsHunks(ScriptedRunner &runner,
       Exit(0, absl::StrCat("diff --git a/dcfs/BUILD.bazel b/dcfs/BUILD.bazel\n"
                            "--- a/dcfs/BUILD.bazel\n+++ b/dcfs/BUILD.bazel\n",
                            absl::StrJoin(hunks, "")));
+}
+
+// The package's old_test (line 10), and the test the slice adds: lines 20
+// to 24.
+FileRule OldTest() { return {.kind = "sh_test", .name = "old_test"}; }
+FileRule FooAnalysisTest() {
+  return {
+      .kind = "foo_test", .name = "foo_analysis_test", .line = 20, .lines = 5};
 }
 
 // A slice that adds the Starlark test file dcfs/foo_test.bzl and calls its
@@ -1100,14 +1216,8 @@ ScriptedRunner BzlRunner() {
       Exit(0, "//dcfs:BUILD.bazel\n");
   r.answers[QueryLine("tests(//dcfs:all)")] =
       Exit(0, "//dcfs:foo_analysis_test\n//dcfs:old_test\n");
-  ScriptDcfsRules(
-      r, BuildRule("sh_test", "old_test"),
-      absl::StrCat(BuildRule("sh_test", "old_test"),
-                   BuildRule("foo_test", "foo_analysis_test", "", 20)));
+  ScriptDcfsRules(r, {OldTest()}, {OldTest(), FooAnalysisTest()});
   ScriptDcfsHunks(r, {Hunk(20, 5)});
-  ScriptDcfsBuildText(
-      r, BuildLines({{10, Call("sh_test", "old_test", 3)},
-                     {20, Call("foo_test", "foo_analysis_test", 5)}}));
   r.test_results[kFirstSha] =
       Exit(3,
            "//dcfs:foo_analysis_test       FAILED in 1s\n"
@@ -1255,15 +1365,12 @@ TEST(CheckTest, ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited) {
   ScriptedRunner runner = BzlRunner();
   runner.answers[QueryLine("tests(//dcfs:all)")] =
       Exit(0, "//dcfs:foo\n//dcfs:foo_bar\n//dcfs:bar_foo\n");
-  ScriptDcfsRules(runner, BuildRule("sh_test", "foo"),
-                  absl::StrCat(BuildRule("sh_test", "foo", "", 10),
-                               BuildRule("foo_test", "foo_bar", "", 20),
-                               BuildRule("foo_test", "bar_foo", "", 30)));
+  ScriptDcfsRules(
+      runner, {{.kind = "sh_test", .name = "foo"}},
+      {{.kind = "sh_test", .name = "foo"},
+       {.kind = "foo_test", .name = "foo_bar", .line = 20, .lines = 5},
+       {.kind = "foo_test", .name = "bar_foo", .line = 30, .lines = 5}});
   ScriptDcfsHunks(runner, {Hunk(20, 15)});
-  ScriptDcfsBuildText(runner,
-                      BuildLines({{10, Call("sh_test", "foo", 5)},
-                                  {20, Call("foo_test", "foo_bar", 5)},
-                                  {30, Call("foo_test", "bar_foo", 5)}}));
   runner.test_results[kFirstSha] =
       Exit(3,
            "//dcfs:foo                     FAILED in 1s\n"
@@ -1276,38 +1383,97 @@ TEST(CheckTest, ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited) {
               Contains(HasSubstr("no test the slice adds fails at the first")));
 }
 
-TEST(CheckTest, AllTheRulesOfAChangedStatementAreAddedByIt) {
-  // The statement at line 10 makes x (a testonly binary) and x_inner, a test
-  // whose own text does not change when the statement's arguments do.
-  const std::string generated = "  generator_name = \"x\",\n";
+TEST(CheckTest, ATestAMacroMakesIsCreditedOnlyUnderTheStatementsName) {
+  // buildozer sees the statement `x` and not the rules the macro makes, so a
+  // test the macro names x_inner is no target the slice's statements add by
+  // name: the known limit of the syntax-level model (25.83, S3).
   ScriptedRunner runner = BzlRunner();
   runner.answers[QueryLine("tests(//dcfs:all)")] = Exit(0, "//dcfs:x_inner\n");
-  ScriptDcfsRules(
-      runner,
-      absl::StrCat(BuildRule("sh_binary", "x", generated + "  testonly = 1,\n"),
-                   BuildRule("sh_test", "x_inner", generated)),
-      absl::StrCat(
-          BuildRule("sh_binary", "x",
-                    generated + "  testonly = 1,\n  args = [\"a\"],\n"),
-          BuildRule("sh_test", "x_inner", generated)));
+  ScriptDcfsRules(runner, {{.kind = "x_test", .name = "x", .lines = 5}},
+                  {{.kind = "x_test",
+                    .name = "x",
+                    .others = {{"args", "[\"a\"]", "[a]"}},
+                    .lines = 6}});
   ScriptDcfsHunks(runner, {Hunk(12, 1)});
-  ScriptDcfsBuildText(runner, BuildLines({{10, Call("x", "x", 5)}}));
   runner.test_results[kFirstSha] =
       Exit(3, "//dcfs:x_inner                 FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
                        Check(runner, {.first = "FIRST", .last = "LAST"}));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
 }
 
-TEST(CheckTest, ABuildFileThatCannotBeReadAtTheFirstCommitIsNoVerdict) {
-  // The package does not load (the test file needs what the code adds): the
-  // rules of its BUILD file are unknown, so there is nothing to credit.
+TEST(CheckTest, ABuildFileOfAPackageThatDoesNotLoadIsReviewedAtTheFirstCommit) {
+  // The package does not load (the test file needs what the code adds), so
+  // Bazel shows none of its rules and every query of it fails; buildozer reads
+  // the statements of the file, and the production library the commit adds is
+  // judged, without asking Bazel.
   ScriptedRunner runner = BzlRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", BuildQueryLine("dcfs"))] =
+  runner.query_at_head[absl::StrCat(kFirstSha, "|",
+                                    RbuildfilesLine("dcfs/foo_test.bzl"))] =
       Exit(3, "ERROR: error loading package 'dcfs'\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
+  ScriptDcfsRules(
+      runner, {OldTest()},
+      {OldTest(), {.kind = "cc_library", .name = "helper"}, FooAnalysisTest()});
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("//dcfs:helper")));
+  EXPECT_THAT(runner.calls, Not(Contains(StartsWith("bazel"))));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, ATestRuleOfAPackageThatDoesNotLoadIsAllowedAtTheFirstCommit) {
+  // The tests are then found at the last commit, where the package loads.
+  ScriptedRunner runner = HappyRunner();
+  for (const std::string &query :
+       {std::string(kQuery), std::string(kSourceQuery)}) {
+    runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(query))] =
+        Exit(3, "ERROR: error loading package 'dcfs'\n");
+  }
+  ScriptDcfsRules(runner, {OldTest()},
+                  {OldTest(), {.kind = "cc_test", .name = "foo_test"}});
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
+}
+
+TEST(CheckErrorsTest, ABuildFileThatBuildozerCannotParseIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", ListingLine("dcfs"))] =
+      Exit(2, "dcfs/BUILD.bazel:3:1: syntax error\n");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 2")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckErrorsTest, ALineOfBuildozerThatCannotBeReadIsNoVerdict) {
+  for (const char *listing :
+       {"cc_test //dcfs:t 4\n", "cc_test dcfs:t 4 12 [name]\n",
+        "cc_test //dcfs:t four 12 [name]\n", "cc_test //dcfs:t 4 12 name\n"}) {
+    ScriptedRunner runner = HappyRunner();
+    runner.query_at_head[absl::StrCat(kFirstSha, "|", ListingLine("dcfs"))] =
+        Exit(0, listing);
+    EXPECT_THAT(
+        Check(runner, {.first = "FIRST", .last = "LAST"}),
+        StatusIs(absl::StatusCode::kInternal, HasSubstr("unreadable line")))
+        << listing;
+  }
+}
+
+TEST(CheckErrorsTest, AnAttributeBuildozerCannotPrintIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", ListingLine("dcfs"))] =
+      Exit(0, "cc_test //dcfs:t 4 12 [name testonly]\n");
+  runner.query_at_head[absl::StrCat(kFirstSha,
+                                    "|buildozer print rule //dcfs:t")] =
+      Exit(0, "cc_test(name = \"t\")\n");
+  runner.query_at_head[absl::StrCat(
+      kFirstSha, "|buildozer print testonly //dcfs:t")] = Exit(2, "boom");
+  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 2")));
 }
 
 TEST(CheckTest, AnRbuildfilesThatDoesNotLoadEverythingIsNoVerdict) {
@@ -1351,17 +1517,14 @@ TEST(CheckErrorsTest, RbuildfilesThatFailsOutright) {
 }
 
 TEST(CheckTest, ATestThatOnlyMovedWithTheLinesAboveItIsNotCredited) {
-  // The rule's location is a comment in the query's output and shifts with
-  // every line added above it; the rule is the same.
+  // The statement moves with every line added above it; it is the same.
   ScriptedRunner runner = BzlRunner();
-  ScriptDcfsRules(
-      runner, BuildRule("sh_test", "old_test", "", 10),
-      absl::StrCat(BuildRule("foo_test", "foo_analysis_test", "", 10),
-                   BuildRule("sh_test", "old_test", "", 20)));
+  FileRule added = FooAnalysisTest();
+  added.line = 10;
+  FileRule moved = OldTest();
+  moved.line = 20;
+  ScriptDcfsRules(runner, {OldTest()}, {added, moved});
   ScriptDcfsHunks(runner, {Hunk(10, 5)});
-  ScriptDcfsBuildText(
-      runner, BuildLines({{10, Call("foo_test", "foo_analysis_test", 5)},
-                          {20, Call("sh_test", "old_test", 5)}}));
   runner.test_results[kFirstSha] =
       Exit(3,
            "//dcfs:foo_analysis_test       PASSED in 1s\n"
@@ -1373,21 +1536,17 @@ TEST(CheckTest, ATestThatOnlyMovedWithTheLinesAboveItIsNotCredited) {
               Contains(HasSubstr("no test the slice adds fails at the first")));
 }
 
-TEST(CheckTest, AMacroFileEditThatChangesARulesTextDoesNotCreditIt) {
-  // The slice adds unrelated_test (line 30) to the BUILD file and edits a .bzl
-  // that old_test (line 10) is made by: old_test's text changed, its statement
-  // did not.
+TEST(CheckTest, AStatementTheSliceLeftAloneIsNotCredited) {
+  // The slice adds unrelated_test (line 30) and edits a .bzl that old_test
+  // (line 10) is made by; a .bzl edit does not change old_test's statement.
   ScriptedRunner runner = BzlRunner();
   runner.answers[QueryLine("tests(//dcfs:all)")] =
       Exit(0, "//dcfs:old_test\n//dcfs:unrelated_test\n");
   ScriptDcfsRules(
-      runner, BuildRule("sh_test", "old_test", "  args = [],\n", 10),
-      absl::StrCat(BuildRule("sh_test", "old_test", "  args = [\"x\"],\n", 10),
-                   BuildRule("sh_test", "unrelated_test", "", 30)));
+      runner, {OldTest()},
+      {OldTest(),
+       {.kind = "sh_test", .name = "unrelated_test", .line = 30, .lines = 5}});
   ScriptDcfsHunks(runner, {Hunk(30, 5)});
-  ScriptDcfsBuildText(runner,
-                      BuildLines({{10, Call("sh_test", "old_test", 5)},
-                                  {30, Call("sh_test", "unrelated_test", 5)}}));
   runner.test_results[kFirstSha] =
       Exit(3,
            "//dcfs:old_test                FAILED in 1s\n"
@@ -1404,15 +1563,11 @@ TEST(CheckTest, ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused) {
   runner.answers[QueryLine("tests(//dcfs:all)")] =
       Exit(0, "//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n");
   ScriptDcfsRules(
-      runner, BuildRule("sh_test", "old_test", "", 10),
-      absl::StrCat(BuildRule("sh_test", "old_test", "", 10),
-                   BuildRule("foo_test", "foo_analysis_test", "", 20),
-                   BuildRule("foo_test", "foo_b_test", "", 30)));
+      runner, {OldTest()},
+      {OldTest(),
+       FooAnalysisTest(),
+       {.kind = "foo_test", .name = "foo_b_test", .line = 30, .lines = 5}});
   ScriptDcfsHunks(runner, {Hunk(20, 15)});
-  ScriptDcfsBuildText(
-      runner, BuildLines({{10, Call("sh_test", "old_test", 3)},
-                          {20, Call("foo_test", "foo_analysis_test", 5)},
-                          {30, Call("foo_test", "foo_b_test", 5)}}));
   runner.test_results[kFirstSha] =
       Exit(3,
            "//dcfs:foo_analysis_test       FAILED in 1s\n"
@@ -1517,17 +1672,22 @@ TEST(CheckTest, AnUnexpectedLabelFromRbuildfilesIsNoVerdict) {
   }
 }
 
-// ---- A statement ends where the BUILD text says -------------------------
+// ---- A statement ends where buildozer says -----------------------------
 //
-// The statement at lines 10 to 14 makes old_gen, a test whose text changes
-// through a .bzl edit (the slice edits none of its lines) and which fails at
-// the first commit; the slice's hunks lie elsewhere.
+// The statement at lines 10 to 14 is old_gen, a test that fails at the first
+// commit. Its text changed (the comment above it, line 9), but no hunk the
+// tests below script lies on its lines, so the slice did not edit it.
+FileRule OldGen(std::string_view comment) {
+  return {.kind = "sh_test",
+          .name = "old_gen",
+          .comment = std::string(comment),
+          .lines = 5};
+}
+
 ScriptedRunner GenRunner() {
   ScriptedRunner r = BzlRunner();
   r.answers[QueryLine("tests(//dcfs:all)")] = Exit(0, "//dcfs:old_gen\n");
-  ScriptDcfsRules(r, BuildRule("sh_test", "old_gen", "  args = [],\n", 10),
-                  BuildRule("sh_test", "old_gen", "  args = [\"x\"],\n", 10));
-  ScriptDcfsBuildText(r, BuildLines({{10, Call("old_gen", "old_gen", 5)}}));
+  ScriptDcfsRules(r, {OldGen("# old\n")}, {OldGen("# new\n")});
   r.test_results[kFirstSha] =
       Exit(3, "//dcfs:old_gen                 FAILED in 1s\n");
   r.test_results[kLastSha] =
@@ -1545,11 +1705,13 @@ void ExpectNothingIsAdded(ScriptedRunner &runner) {
 
 // The first commit adds a testonly binary at `line`, after the statement.
 void AddBinary(ScriptedRunner &r, int line) {
-  ScriptDcfsRules(
-      r, BuildRule("sh_test", "old_gen", "  args = [],\n", 10),
-      absl::StrCat(
-          BuildRule("sh_test", "old_gen", "  args = [\"x\"],\n", 10),
-          BuildRule("sh_binary", "helper", "  testonly = 1,\n", line)));
+  ScriptDcfsRules(r, {OldGen("# old\n")},
+                  {OldGen("# new\n"),
+                   {.kind = "sh_binary",
+                    .name = "helper",
+                    .testonly = "1",
+                    .line = line,
+                    .lines = 4}});
 }
 
 TEST(CheckTest, ACommentBetweenRulesDoesNotCreditTheRuleAbove) {
@@ -1558,10 +1720,6 @@ TEST(CheckTest, ACommentBetweenRulesDoesNotCreditTheRuleAbove) {
   ScriptDcfsHunks(
       runner, {Hunk(15, {"# a helper", "sh_binary(", "    name = \"helper\",",
                          "    testonly = 1,", ")"})});
-  ScriptDcfsBuildText(runner,
-                      BuildLines({{10, Call("old_gen", "old_gen", 5)},
-                                  {15, "# a helper"},
-                                  {16, Call("sh_binary", "helper", 4)}}));
   ExpectNothingIsAdded(runner);
 }
 
@@ -1571,10 +1729,6 @@ TEST(CheckTest, AnAssignmentBetweenRulesDoesNotCreditTheRuleAbove) {
   ScriptDcfsHunks(
       runner, {Hunk(15, {"EXTRA = [\"a\"]", "", "sh_binary(",
                          "    name = \"helper\",", "    testonly = 1,", ")"})});
-  ScriptDcfsBuildText(runner,
-                      BuildLines({{10, Call("old_gen", "old_gen", 5)},
-                                  {15, "EXTRA = [\"a\"]"},
-                                  {17, Call("sh_binary", "helper", 4)}}));
   ExpectNothingIsAdded(runner);
 }
 
@@ -1587,8 +1741,6 @@ TEST(CheckTest, ADeletionBetweenRulesDoesNotCreditTheRuleAbove) {
 TEST(CheckTest, AnEditAfterTheLastRuleDoesNotCreditIt) {
   ScriptedRunner runner = GenRunner();
   ScriptDcfsHunks(runner, {Hunk(16, {"EXTRA = 1"})});
-  ScriptDcfsBuildText(runner, BuildLines({{10, Call("old_gen", "old_gen", 5)},
-                                          {16, "EXTRA = 1"}}));
   ExpectNothingIsAdded(runner);
 }
 
@@ -1601,10 +1753,15 @@ TEST(CheckTest, ABlankLineBetweenRulesDoesNotCreditTheRuleAbove) {
 TEST(CheckTest, ACommentInsideTheStatementDoesNotCreditIt) {
   ScriptedRunner runner = GenRunner();
   ScriptDcfsHunks(runner, {Hunk(12, {"    # a note"})});
-  ScriptDcfsBuildText(runner, BuildLines({{10,
-                                           "old_gen(\n    name = \"old_gen\",\n"
-                                           "    # a note\n    arg3 = 1,\n)"}}));
   ExpectNothingIsAdded(runner);
+}
+
+TEST(CheckTest, ADeletionInsideTheStatementCreditsIt) {
+  ScriptedRunner runner = GenRunner();
+  ScriptDcfsHunks(runner, {DeletedHunk(12, {"    arg3 = 1,"})});
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
 }
 
 TEST(CheckTest, AChangedLineInsideTheStatementCreditsIt) {

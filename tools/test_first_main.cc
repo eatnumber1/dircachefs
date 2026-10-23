@@ -2,7 +2,7 @@
 // Checks a slice of a step branch for test-first evidence (tools/test_first.h):
 //
 //   bazel run //tools:test_first_tool -- --first=REV --last=REV
-//       [--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR]
+//       [--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]
 //
 // Run it from the lane that holds the branch (the work tree must be clean).
 // It prints the report the merge record quotes; the exit code is 0 for an
@@ -33,6 +33,10 @@ ABSL_FLAG(std::vector<std::string>, bazel_flag, {},
 ABSL_FLAG(std::string, workspace, "",
           "The checkout to work in (default: $BUILD_WORKSPACE_DIRECTORY, "
           "which `bazel run` sets, else the current directory).");
+ABSL_FLAG(std::string, buildozer, "buildozer",
+          "The buildozer program that reads the BUILD files the first commit "
+          "changes: a name searched on PATH, or a path (`bazel run` passes the "
+          "pinned one, //third_party/buildozer).");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -64,7 +68,8 @@ int main(int argc, char **argv, char **envp) {
       .first = absl::GetFlag(FLAGS_first),
       .last = absl::GetFlag(FLAGS_last),
       .bazel_flags = absl::GetFlag(FLAGS_bazel_flag),
-      .workspace = absl::GetFlag(FLAGS_workspace)};
+      .workspace = absl::GetFlag(FLAGS_workspace),
+      .buildozer = absl::GetFlag(FLAGS_buildozer)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
   }

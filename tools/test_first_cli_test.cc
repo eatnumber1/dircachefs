@@ -3,6 +3,8 @@
 // codes, usage, --workspace and the text it prints, over a scripted runner.
 #include "tools/test_first_cli.h"
 
+#include <fcntl.h>
+
 #include <optional>
 #include <span>
 #include <string>
@@ -12,10 +14,14 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_first.h"
@@ -146,6 +152,69 @@ TEST(RunToolTest, AWorkspaceThatCannotBeEnteredExitsTwoWithoutRunning) {
   const ToolResult result = RunTool(args, runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("/nonexistent-workspace"));
+  EXPECT_THAT(runner.calls, IsEmpty());
+}
+
+// A first commit that changes a BUILD file too, so that buildozer is run.
+std::string WithBuildFile() {
+  return "A\tdcfs/x_test.cc\nM\tdcfs/BUILD.bazel\n";
+}
+
+TEST(RunToolTest, BuildozerIsRunByNameFromPathUnlessGivenAPath) {
+  SliceRunner runner;
+  runner.touched = WithBuildFile();
+  EXPECT_EQ(RunTool(Slice(), runner).exit_code, 0);
+  EXPECT_THAT(runner.calls,
+              testing::Contains(testing::StartsWith("buildozer print ")));
+}
+
+// The command started in one directory (where `bazel run` leaves it) with the
+// workspace in another.
+class BuildozerPathTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(started_in_,
+                         syscalls::mkdtemp("/tmp/started-in.XXXXXX"));
+    ASSERT_OK_AND_ASSIGN(workspace_,
+                         syscalls::mkdtemp("/tmp/workspace.XXXXXX"));
+  }
+
+  void TearDown() override {
+    EXPECT_THAT(syscalls::chdir("/"), IsOk());
+    testonly::RemoveAll(started_in_);
+    testonly::RemoveAll(workspace_);
+  }
+
+  std::string started_in_;
+  std::string workspace_;
+};
+
+TEST_F(BuildozerPathTest, IsAbsoluteBeforeTheWorkspaceIsEntered) {
+  // `bazel run` gives the runfiles path, relative to where the command starts.
+  ASSERT_OK_AND_ASSIGN(std::string real, syscalls::realpath(started_in_));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      syscalls::openat(AT_FDCWD, absl::StrCat(started_in_, "/bz"),
+                       O_CREAT | O_WRONLY, 0755));
+  ASSERT_THAT(syscalls::chdir(started_in_), IsOk());
+  SliceRunner runner;
+  runner.touched = WithBuildFile();
+  ToolArgs args = Slice();
+  args.workspace = workspace_;
+  args.buildozer = "./bz";
+  EXPECT_EQ(RunTool(args, runner).exit_code, 0);
+  EXPECT_THAT(
+      runner.calls,
+      testing::Contains(testing::StartsWith(absl::StrCat(real, "/bz print "))));
+}
+
+TEST(RunToolTest, ABuildozerPathThatDoesNotExistExitsTwoWithoutRunning) {
+  SliceRunner runner;
+  ToolArgs args = Slice();
+  args.buildozer = "/nonexistent-buildozer";
+  const ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("/nonexistent-buildozer"));
   EXPECT_THAT(runner.calls, IsEmpty());
 }
 

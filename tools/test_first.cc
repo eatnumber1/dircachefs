@@ -53,6 +53,8 @@ constexpr std::array<std::string_view, 3> kTestTrees = {
 // A new test needs its Bazel target, so the build files are allowed; the
 // reviewer reads that diff (docs/plan/process.md, rule-reviewed-slices).
 constexpr std::string_view kBuildFile = "BUILD.bazel";
+// The one kind of rule whose srcs may change alone, by test files.
+constexpr std::string_view kFilegroup = "filegroup";
 
 bool IsBuildFile(std::string_view path) {
   return path.substr(path.rfind('/') + 1) == kBuildFile;
@@ -257,13 +259,60 @@ absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
                .errors = ErrorLines(result.output)};
 }
 
-// The rules of `bazel query //package:all --output=build` at the commit
-// checked out.
-absl::StatusOr<std::string> QueryBuild(CommandRunner &runner,
-                                       const std::string &package) {
-  return Capture(
-      runner, {"bazel", "query", "--keep_going", "--output=build", "--color=no",
-               "--curses=no", absl::StrCat("//", package, ":all")});
+// What buildozer says about the statements of a BUILD file, which it reads as
+// syntax: it does not evaluate the file, so a package that Bazel cannot load is
+// read like any other (a macro call is one rule, of the macro's kind, and
+// there are no generated rules). `print` only reads; the tool runs no command
+// that edits a file.
+struct ListedRule {
+  std::string kind;
+  std::string label;
+  int startline = 0;
+  int endline = 0;
+  std::vector<std::string> attributes;  // the names the statement sets
+};
+
+// A line of `print kind label startline endline attrs`: `cc_test //p:t 4 12
+// [name srcs]`. A label has no space, and the attributes are the last word.
+absl::StatusOr<ListedRule> ParseListedRule(std::string_view line) {
+  const std::vector<std::string_view> words =
+      absl::StrSplit(line, absl::MaxSplits(' ', 4));
+  ListedRule rule;
+  if (words.size() != 5 || !words[1].starts_with("//") ||
+      !absl::StrContains(words[1], ':') ||
+      !absl::SimpleAtoi(words[2], &rule.startline) ||
+      !absl::SimpleAtoi(words[3], &rule.endline) ||
+      !words[4].starts_with('[') || !words[4].ends_with(']')) {
+    return InternalErrorBuilder() << "unreadable line of buildozer: " << line;
+  }
+  rule.kind = std::string(words[0]);
+  rule.label = std::string(words[1]);
+  const std::vector<std::string_view> names = absl::StrSplit(
+      words[4].substr(1, words[4].size() - 2), ' ', absl::SkipEmpty());
+  rule.attributes.assign(names.begin(), names.end());
+  return rule;
+}
+
+// `buildozer print <what> <label>`: the value of an attribute as buildozer
+// prints it (a list as `[a b]`), or the statement's text with `rule`. Only
+// attributes the statement sets are asked for: buildozer reports a missing one
+// as a warning on standard error, which the runner would mix into the value.
+absl::StatusOr<std::string> Print(CommandRunner &runner,
+                                  const std::string &buildozer,
+                                  std::string_view what,
+                                  const std::string &label) {
+  return Capture(runner, {buildozer, absl::StrCat("print ", what), label});
+}
+
+// The entries of a list buildozer printed as `[a b]`; none for any other
+// value (an expression such as a `glob`).
+std::optional<std::vector<std::string>> PrintedList(std::string_view value) {
+  if (!absl::ConsumePrefix(&value, "[") || !absl::ConsumeSuffix(&value, "]")) {
+    return std::nullopt;
+  }
+  const std::vector<std::string_view> entries =
+      absl::StrSplit(value, ' ', absl::SkipEmpty());
+  return std::vector<std::string>(entries.begin(), entries.end());
 }
 
 // The first commit's parent, or empty for a root commit.
@@ -290,12 +339,13 @@ absl::StatusOr<bool> HasBuildFile(CommandRunner &runner,
   return found.exit_code == 0;
 }
 
-// The rules of the packages that had a build file at the parent, queried there.
+// The rules of the packages that had a build file at the parent, read there.
 // The commit checked out is `first` again on return.
-absl::StatusOr<absl::flat_hash_map<std::string, std::string>> RulesAtParent(
-    CommandRunner &runner, const std::string &first,
-    const std::vector<std::string> &packages) {
-  absl::flat_hash_map<std::string, std::string> before;
+absl::StatusOr<absl::flat_hash_map<std::string, std::vector<BuildRule>>>
+RulesAtParent(CommandRunner &runner, const Options &options,
+              const std::string &first,
+              const std::vector<std::string> &packages) {
+  absl::flat_hash_map<std::string, std::vector<BuildRule>> before;
   ASSIGN_OR_RETURN(std::string parent, ParentOf(runner, first));
   if (parent.empty()) return before;
   std::vector<std::string> existing;
@@ -306,7 +356,8 @@ absl::StatusOr<absl::flat_hash_map<std::string, std::string>> RulesAtParent(
   if (existing.empty()) return before;
   RETURN_IF_ERROR(Detach(runner, parent));
   for (const std::string &package : existing) {
-    ASSIGN_OR_RETURN(before[package], QueryBuild(runner, package));
+    ASSIGN_OR_RETURN(before[package],
+                     ReadBuildFile(runner, options.buildozer, package));
   }
   RETURN_IF_ERROR(Detach(runner, first));
   return before;
@@ -325,14 +376,13 @@ struct Hunk {
 std::vector<Hunk> ParseHunks(std::string_view diff);
 
 // The targets of a package that the first commit adds or changes, by name: the
-// rules of every statement (macro call) that a hunk of the BUILD file touches
-// and that made a rule new or different from the parent's. Rules whose text
-// changed only through a .bzl a statement loads are not touched: the ruling is
-// "BUILD statements add or change" (25.83 round 3, H1). `build_text` is the
-// BUILD file at the first commit. Defined with the rule reader below.
-std::vector<std::string> TouchedTargets(std::string_view before,
-                                        std::string_view after,
-                                        std::string_view build_text,
+// statements (rules and macro calls) that a hunk of the BUILD file touches and
+// that are new or different from the parent's. A statement whose text did not
+// change is not touched, though a .bzl it loads did: the ruling is "BUILD
+// statements add or change" (25.83 round 3, H1). Defined with the rule logic
+// below.
+std::vector<std::string> TouchedTargets(std::span<const BuildRule> before,
+                                        std::span<const BuildRule> after,
                                         const std::vector<Hunk> &hunks);
 
 // What the build files of the packages that changed say in the first commit.
@@ -344,18 +394,21 @@ struct BuildChanges {
 
 // What the build files of `packages` say in the first commit against its
 // parent: a reason for each rule that may not change in a tests-only commit,
-// and the targets they add or change. A package that does not load at the
-// first commit is an error (no verdict): its rules are unknown.
+// and the targets they add or change. The files are read as syntax, so a
+// package that does not load at the first commit is reviewed like any other;
+// one that does not parse is an error (no verdict).
 // The commit checked out is the first commit, and is again on return.
 absl::StatusOr<BuildChanges> BuildFileViolations(
-    CommandRunner &runner, const std::string &first,
+    CommandRunner &runner, const Options &options, const std::string &first,
     const std::vector<std::string> &packages, bool want_touched) {
   BuildChanges changes;
-  absl::flat_hash_map<std::string, std::string> after;
+  absl::flat_hash_map<std::string, std::vector<BuildRule>> after;
   for (const std::string &package : packages) {
-    ASSIGN_OR_RETURN(after[package], QueryBuild(runner, package));
+    ASSIGN_OR_RETURN(after[package],
+                     ReadBuildFile(runner, options.buildozer, package));
   }
-  ASSIGN_OR_RETURN(auto before, RulesAtParent(runner, first, packages));
+  ASSIGN_OR_RETURN(auto before,
+                   RulesAtParent(runner, options, first, packages));
   for (const std::string &package : packages) {
     absl::c_move(BuildRuleViolations(before[package], after[package], package),
                  std::back_inserter(changes.reasons));
@@ -368,11 +421,8 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
         std::string diff,
         Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
                          "--no-renames", "--root", first, "--", path}));
-    ASSIGN_OR_RETURN(
-        std::string text,
-        Capture(runner, {"git", "show", absl::StrCat(first, ":", path)}));
-    for (std::string &name : TouchedTargets(before[package], after[package],
-                                            text, ParseHunks(diff))) {
+    for (std::string &name :
+         TouchedTargets(before[package], after[package], ParseHunks(diff))) {
       changes.touched[package].insert(std::move(name));
     }
   }
@@ -689,7 +739,7 @@ absl::Status RunStages(CommandRunner &runner, const Options &options,
   RETURN_IF_ERROR(Detach(runner, report.first));
   ASSIGN_OR_RETURN(
       BuildChanges build,
-      BuildFileViolations(runner, report.first, changes.build_packages,
+      BuildFileViolations(runner, options, report.first, changes.build_packages,
                           !changes.starlark_files.empty()));
   report.reasons = std::move(build.reasons);
   if (!report.reasons.empty()) return absl::OkStatus();
@@ -859,169 +909,47 @@ std::string_view BazelName(std::string_view line) {
   return failed ? words[0] : std::string_view();
 }
 
-struct Rule {
-  std::string kind;
-  std::string generator;
-  std::string visibility;
-  std::string body;  // without comments, which carry line numbers
-  bool testonly = false;
-  int line = 0;  // where its statement starts in the BUILD file; 0 if unknown
-};
-
-// The value of `  attribute = value,` in a rule's line, or empty.
-std::string_view AttributeValue(std::string_view line,
-                                std::string_view attribute) {
-  line = absl::StripAsciiWhitespace(line);
-  if (!absl::ConsumePrefix(&line, attribute)) return {};
-  if (!absl::ConsumePrefix(&line, " = ")) return {};
-  absl::ConsumeSuffix(&line, ",");
-  return line;
-}
-
-std::string Unquoted(std::string_view value) {
-  return std::string(absl::StripPrefix(absl::StripSuffix(value, "\""), "\""));
-}
-
-// Reads a rule line by line from `bazel query --output=build`.
-class RuleReader {
- public:
-  void Line(std::string_view line) {
-    line = absl::StripAsciiWhitespace(line);
-    // The location of the macro call shifts with every line added above it.
-    if (line.starts_with("generator_location = ")) return;
-    absl::StrAppend(&rule_.body, line, "\n");
-    if (collecting_visibility_) {
-      absl::StrAppend(&rule_.visibility, "\n", line);
-      collecting_visibility_ = !line.starts_with("]");
-      return;
-    }
-    if (std::string_view n = AttributeValue(line, "name"); !n.empty()) {
-      name_ = Unquoted(n);
-    }
-    if (std::string_view g = AttributeValue(line, "generator_name");
-        !g.empty()) {
-      rule_.generator = Unquoted(g);
-    }
-    if (std::string_view v = AttributeValue(line, "testonly"); !v.empty()) {
-      rule_.testonly = v == "True" || v == "1";
-    }
-    if (std::string_view v = AttributeValue(line, "visibility"); !v.empty()) {
-      rule_.visibility = std::string(line);
-      collecting_visibility_ = v == "[";
-    }
-  }
-
-  void Begin(std::string_view kind, int line) {
-    rule_ = Rule{.kind = std::string(kind), .line = line};
-    name_.clear();
-    collecting_visibility_ = false;
-  }
-  const std::string &name() const { return name_; }
-  const Rule &rule() const { return rule_; }
-
- private:
-  Rule rule_;
-  std::string name_;
-  bool collecting_visibility_ = false;
-};
-
-// The line of the BUILD file in a rule's first comment of `bazel query
-// --output=build`, "# /abs/pkg/BUILD.bazel:12:5": the statement (a macro call,
-// for a generated rule) that made it; 0 for any other comment. Text, because
-// the location is not an attribute: only `generator_location` is, for a macro's
-// rules and not for a direct call. `--output=location` prints the same
-// location, but would cost another query per package for what the output
-// compared here already holds (rule-authoritative-model: the model is
-// Bazel's, read from its own output, not re-derived from the BUILD file).
-int StatementLine(std::string_view comment) {
-  if (!absl::ConsumePrefix(&comment, "# /") ||
-      absl::StrContains(comment, ' ')) {
-    return 0;
-  }
-  const std::vector<std::string_view> parts = absl::StrSplit(comment, ':');
-  int line = 0;
-  if (parts.size() < 3 || !parts[parts.size() - 3].ends_with(kBuildFile) ||
-      !absl::SimpleAtoi(parts[parts.size() - 2], &line)) {
-    return 0;
-  }
-  return line;
-}
-
-absl::btree_map<std::string, Rule> ParseRules(std::string_view output) {
-  absl::btree_map<std::string, Rule> rules;
-  RuleReader reader;
-  bool inside = false;
-  int statement_line = 0;
-  for (std::string_view line : absl::StrSplit(output, '\n')) {
-    line = absl::StripTrailingAsciiWhitespace(line);
-    if (line.starts_with("#")) {
-      if (const int at = StatementLine(line); at > 0) statement_line = at;
-      continue;
-    }
-    if (line.empty()) continue;
-    if (!inside) {
-      inside = absl::ConsumeSuffix(&line, "(");
-      if (inside) reader.Begin(line, std::exchange(statement_line, 0));
-    } else if (line == ")") {
-      rules[reader.name()] = reader.rule();
-      inside = false;
-    } else {
-      reader.Line(line);
-    }
-  }
-  return rules;
+// The rules by name; the last of two with one name is the one kept.
+absl::btree_map<std::string_view, const BuildRule *> ByName(
+    std::span<const BuildRule> rules) {
+  absl::btree_map<std::string_view, const BuildRule *> by_name;
+  for (const BuildRule &rule : rules) by_name[rule.name] = &rule;
+  return by_name;
 }
 
 // Whether a rule may change in a tests-only commit: a test, a test_suite (it
-// lists tests), testonly, or generated by a test (the files a test macro
-// makes).
-bool IsTestRule(const Rule &rule,
-                const absl::btree_map<std::string, Rule> &known) {
-  if (rule.kind.ends_with("_test") || rule.kind == "test_suite" ||
-      rule.testonly) {
-    return true;
-  }
-  const auto generator = known.find(rule.generator);
-  return generator != known.end() && generator->second.kind.ends_with("_test");
+// lists tests) or testonly. A macro call is a rule of the macro's kind, so the
+// files a test macro makes are covered by its name.
+bool IsTestRule(const BuildRule &rule) {
+  return rule.kind.ends_with("_test") || rule.kind == "test_suite" ||
+         rule.testonly;
 }
 
-// The lines of a rule body, with the srcs list on one line (`srcs = ["a",
-// "b"],`) made into its opening line and one `srcs:"entry",` line per entry.
-std::vector<std::string> BodyEntries(std::string_view body) {
-  std::vector<std::string> entries;
-  for (std::string_view line : absl::StrSplit(body, '\n')) {
-    constexpr std::string_view kOpen = "srcs = [";
-    if (!line.starts_with(kOpen) || !line.ends_with("],")) {
-      entries.emplace_back(line);
-      continue;
-    }
-    entries.emplace_back(kOpen);
-    const std::string_view list =
-        line.substr(kOpen.size(), line.size() - kOpen.size() - 2);
-    if (list.empty()) continue;
-    for (std::string_view entry : absl::StrSplit(list, ", ")) {
-      entries.push_back(absl::StrCat("srcs:", entry, ","));
-    }
+// The repository path of a srcs entry of the package: `//p:f.cc` and `f.cc`
+// (or `:f.cc`) in package p are both p/f.cc.
+std::string SrcPath(std::string_view entry, std::string_view package) {
+  if (absl::ConsumePrefix(&entry, "//")) {
+    return absl::StrReplaceAll(entry, {{":", "/"}});
   }
-  return entries;
+  absl::ConsumePrefix(&entry, ":");
+  return package.empty() ? std::string(entry)
+                         : absl::StrCat(package, "/", entry);
 }
 
-// Whether two rule bodies differ only in srcs entries that are test files (a
-// glob of sources gains or loses a test file with the commit that adds or
-// removes it).
-bool OnlyTestFileEntriesDiffer(std::string_view before,
-                               std::string_view after) {
+// Whether two filegroups differ only in srcs entries that are test files (a
+// list of sources gains or loses a test file with the commit that adds or
+// removes it). Both srcs are plain lists and every other attribute is the same.
+bool OnlyTestFileEntriesDiffer(const BuildRule &was, const BuildRule &is,
+                               std::string_view package) {
+  if (!was.srcs.has_value() || !is.srcs.has_value() ||
+      was.other_attributes != is.other_attributes) {
+    return false;
+  }
   absl::btree_map<std::string_view, int> changes;
-  const std::vector<std::string> old_entries = BodyEntries(before);
-  const std::vector<std::string> new_entries = BodyEntries(after);
-  for (const std::string &line : old_entries) --changes[line];
-  for (const std::string &line : new_entries) ++changes[line];
-  return absl::c_all_of(changes, [](const auto &change) {
-    if (change.second == 0) return true;
-    std::string_view entry = absl::StripSuffix(change.first, ",");
-    return absl::ConsumePrefix(&entry, "srcs:") && entry.starts_with("\"") &&
-           IsTestFile(absl::StrReplaceAll(
-               absl::StripPrefix(Unquoted(entry), "//"), {{":", "/"}}));
+  for (const std::string &entry : *was.srcs) --changes[entry];
+  for (const std::string &entry : *is.srcs) ++changes[entry];
+  return absl::c_all_of(changes, [&](const auto &change) {
+    return change.second == 0 || IsTestFile(SrcPath(change.first, package));
   });
 }
 
@@ -1032,25 +960,23 @@ std::string_view ChangeOf(bool was, bool is) {
 
 // Why a changed rule is not allowed in a tests-only commit, or empty: `was`
 // and `is` are the rule before and after (null when it is new or removed).
-std::string RuleViolation(const std::string &label, const Rule *was,
-                          const Rule *is,
-                          const absl::btree_map<std::string, Rule> &old_rules,
-                          const absl::btree_map<std::string, Rule> &known) {
-  const Rule &rule = is != nullptr ? *is : *was;
+std::string RuleViolation(const std::string &label, const BuildRule *was,
+                          const BuildRule *is, std::string_view package) {
+  const BuildRule &rule = is != nullptr ? *is : *was;
   const bool in_both = was != nullptr && is != nullptr;
   if (in_both && was->visibility != is->visibility) {
     return absl::StrCat(label, " changes visibility");
   }
-  if (in_both && is->kind == "filegroup" && was->kind == is->kind &&
-      OnlyTestFileEntriesDiffer(was->body, is->body)) {
+  if (in_both && is->kind == kFilegroup && was->kind == is->kind &&
+      OnlyTestFileEntriesDiffer(*was, *is, package)) {
     return "";
   }
-  if (!IsTestRule(rule, known)) {
+  if (!IsTestRule(rule)) {
     return absl::StrCat(label, " (", rule.kind, ") is ",
                         ChangeOf(was != nullptr, is != nullptr),
                         " and is neither a test nor testonly");
   }
-  if (in_both && !IsTestRule(*was, old_rules)) {
+  if (in_both && !IsTestRule(*was)) {
     return absl::StrCat(label, " (", rule.kind,
                         ") was neither a test nor testonly before");
   }
@@ -1093,34 +1019,6 @@ std::vector<Hunk> ParseHunks(std::string_view diff) {
   return hunks;
 }
 
-// The last line of the statement that starts at `start`. Bazel does not say
-// where a statement ends and its syntax tree is not exposed, so the BUILD text
-// is read, by buildifier's layout (the repository's BUILD files are formatted
-// by it): a statement's lines are indented or are a closing `)`, so it ends
-// before the next line that starts at column 0 with anything else (a comment,
-// an assignment, the next call), or before the next statement's start in
-// `starts`, and does not include the blank lines before that.
-int StatementEnd(const std::vector<std::string_view> &lines,
-                 const absl::btree_set<int> &starts, int start) {
-  const auto next = starts.upper_bound(start);
-  const int limit =
-      next == starts.end() ? static_cast<int>(lines.size()) : *next - 1;
-  int last = start;
-  for (int at = start + 1; at <= limit; ++at) {
-    const std::string_view text = lines[at - 1];
-    if (text.empty() ||
-        absl::ascii_isspace(static_cast<unsigned char>(text[0]))) {
-      // Blank lines and indented ones: the latter belong to the statement.
-      if (!absl::StripAsciiWhitespace(text).empty()) last = at;
-    } else if (text[0] == ')') {
-      last = at;
-    } else {
-      break;
-    }
-  }
-  return last;
-}
-
 // Whether a hunk with code lies in the lines `first` to `last`. A deletion
 // lies in them if lines on both sides of it do.
 bool Touches(const std::vector<Hunk> &hunks, int first, int last) {
@@ -1131,29 +1029,18 @@ bool Touches(const std::vector<Hunk> &hunks, int first, int last) {
   });
 }
 
-std::vector<std::string> TouchedTargets(std::string_view before,
-                                        std::string_view after,
-                                        std::string_view build_text,
+std::vector<std::string> TouchedTargets(std::span<const BuildRule> before,
+                                        std::span<const BuildRule> after,
                                         const std::vector<Hunk> &hunks) {
-  const absl::btree_map<std::string, Rule> old_rules = ParseRules(before);
-  const absl::btree_map<std::string, Rule> new_rules = ParseRules(after);
-  const std::vector<std::string_view> lines = absl::StrSplit(build_text, '\n');
-  absl::btree_set<int> starts;
-  for (const auto &entry : new_rules) {
-    if (entry.second.line > 0) starts.insert(entry.second.line);
-  }
-  absl::flat_hash_set<int> changed;
-  for (const auto &[name, rule] : new_rules) {
-    const auto was = old_rules.find(name);
-    const bool same = was != old_rules.end() && was->second.body == rule.body;
-    if (rule.line > 0 && !same &&
-        Touches(hunks, rule.line, StatementEnd(lines, starts, rule.line))) {
-      changed.insert(rule.line);
-    }
-  }
+  absl::flat_hash_map<std::string_view, const BuildRule *> was;
+  for (const BuildRule &rule : before) was[rule.name] = &rule;
   std::vector<std::string> touched;
-  for (const auto &[name, rule] : new_rules) {
-    if (changed.contains(rule.line)) touched.push_back(name);
+  for (const BuildRule &rule : after) {
+    const auto old = was.find(rule.name);
+    const bool same = old != was.end() && old->second->text == rule.text;
+    if (!same && Touches(hunks, rule.startline, rule.endline)) {
+      touched.push_back(rule.name);
+    }
   }
   return touched;
 }
@@ -1185,24 +1072,77 @@ std::vector<std::string> ParseFailures(std::string_view output) {
   return names;
 }
 
-std::vector<std::string> BuildRuleViolations(std::string_view before,
-                                             std::string_view after,
+absl::StatusOr<std::vector<BuildRule>> ReadBuildFile(
+    CommandRunner &runner, const std::string &buildozer,
+    std::string_view package) {
+  ASSIGN_OR_RETURN(
+      std::string listing,
+      Capture(runner, {buildozer, "print kind label startline endline attrs",
+                       absl::StrCat("//", package, ":*")}));
+  std::vector<BuildRule> rules;
+  for (std::string_view line :
+       absl::StrSplit(listing, '\n', absl::SkipEmpty())) {
+    ASSIGN_OR_RETURN(ListedRule listed, ParseListedRule(line));
+    const auto sets = [&](std::string_view attribute) {
+      return absl::c_linear_search(listed.attributes, attribute);
+    };
+    BuildRule &rule = rules.emplace_back();
+    rule.kind = listed.kind;
+    rule.name = listed.label.substr(listed.label.find(':') + 1);
+    rule.startline = listed.startline;
+    rule.endline = listed.endline;
+    ASSIGN_OR_RETURN(rule.text, Print(runner, buildozer, "rule", listed.label));
+    if (sets("visibility")) {
+      ASSIGN_OR_RETURN(rule.visibility,
+                       Print(runner, buildozer, "visibility", listed.label));
+    }
+    if (sets("testonly")) {
+      ASSIGN_OR_RETURN(std::string testonly,
+                       Print(runner, buildozer, "testonly", listed.label));
+      rule.testonly = testonly == "True" || testonly == "1";
+    }
+    if (listed.kind != kFilegroup) continue;
+    // The one kind whose srcs may change alone (RuleViolation): the rest of
+    // its attributes are read one by one, to tell that nothing else changed
+    // whatever the layout of the srcs list.
+    for (const std::string &attribute : listed.attributes) {
+      ASSIGN_OR_RETURN(std::string value,
+                       Print(runner, buildozer, attribute, listed.label));
+      if (attribute == "srcs") {
+        rule.srcs = PrintedList(value);
+      } else {
+        absl::StrAppend(&rule.other_attributes, attribute, " = ", value, "\n");
+      }
+    }
+  }
+  return rules;
+}
+
+std::vector<std::string> BuildRuleViolations(std::span<const BuildRule> before,
+                                             std::span<const BuildRule> after,
                                              std::string_view package) {
-  const absl::btree_map<std::string, Rule> old_rules = ParseRules(before);
-  const absl::btree_map<std::string, Rule> new_rules = ParseRules(after);
-  absl::btree_map<std::string, Rule> known = old_rules;
-  for (const auto &[name, rule] : new_rules) known[name] = rule;
+  const absl::btree_map<std::string_view, const BuildRule *> old_rules =
+      ByName(before);
+  const absl::btree_map<std::string_view, const BuildRule *> new_rules =
+      ByName(after);
+  absl::btree_set<std::string_view> names;
+  for (const auto &[name, rule] : old_rules) names.insert(name);
+  for (const auto &[name, rule] : new_rules) names.insert(name);
   std::vector<std::string> violations;
-  for (const auto &[name, rule] : known) {
+  for (const std::string_view name : names) {
     const auto was = old_rules.find(name);
     const auto is = new_rules.find(name);
-    const bool in_both = was != old_rules.end() && is != new_rules.end();
-    if (in_both && was->second.body == is->second.body) continue;
-    const std::string label =
-        package.empty() ? name : absl::StrCat("//", package, ":", name);
-    if (std::string violation = RuleViolation(
-            label, was != old_rules.end() ? &was->second : nullptr,
-            is != new_rules.end() ? &is->second : nullptr, old_rules, known);
+    const BuildRule *old_rule = was != old_rules.end() ? was->second : nullptr;
+    const BuildRule *new_rule = is != new_rules.end() ? is->second : nullptr;
+    if (old_rule != nullptr && new_rule != nullptr &&
+        old_rule->text == new_rule->text) {
+      continue;
+    }
+    const std::string label = package.empty()
+                                  ? std::string(name)
+                                  : absl::StrCat("//", package, ":", name);
+    if (std::string violation =
+            RuleViolation(label, old_rule, new_rule, package);
         !violation.empty()) {
       violations.push_back(std::move(violation));
     }

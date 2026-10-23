@@ -16,6 +16,9 @@ struct ToolArgs {
   std::string last;
   std::vector<std::string> bazel_flags;
   std::string workspace;  // the directory to work in; empty: the current one
+  // The buildozer program: a name searched on PATH, or a path, which is taken
+  // relative to the directory the command was started in (not `workspace`).
+  std::string buildozer = "buildozer";
 };
 
 // What the command writes and returns.
@@ -27,7 +30,7 @@ struct ToolResult {
 
 inline constexpr char kUsage[] =
     "usage: test_first_tool --first=REV --last=REV "
-    "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR]\n";
+    "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n";
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner);
 

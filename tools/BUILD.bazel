@@ -913,12 +913,10 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["test_first_test.cc"],
-    data = ["testdata/build_query.txt"],
     deps = [
         ":test_first",
         "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
@@ -929,7 +927,30 @@ qemu_cc_test(
     ],
 )
 
-# Runs git and Bazel as child processes for the test-first check.
+# How the check reads a BUILD file, against the pinned buildozer itself.
+qemu_cc_test(
+    name = "test_first_buildozer_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_first_buildozer_test.cc"],
+    data = ["//third_party/buildozer:buildozer"],
+    deps = [
+        ":process_runner",
+        ":test_first",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_backing",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Runs git, Bazel and buildozer as child processes for the test-first check.
 cc_library(
     name = "process_runner",
     srcs = ["process_runner.cc"],
@@ -950,6 +971,10 @@ cc_library(
 cc_binary(
     name = "test_first_tool",
     srcs = ["test_first_main.cc"],
+    # The pinned buildozer reads the BUILD files of the first commit (a
+    # relative path: the tool makes it absolute before it changes directory).
+    args = ["--buildozer=$(rootpath //third_party/buildozer)"],
+    data = ["//third_party/buildozer"],
     deps = [
         ":process_runner",
         ":test_first_cli",
@@ -1006,7 +1031,9 @@ qemu_cc_test(
         ":test_first_cli",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "//dcfs:syscalls_backing",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
