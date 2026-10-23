@@ -335,6 +335,23 @@ process (its waves and file ownership table) is in `history.md`.
   `bazel shutdown` first when switching.
 - <a id="rule-no-pipe-bazel"></a>
   Never pipe Bazel through `tail`/`head` in an `&&` chain.
+  `tools/agents/bash_guard.py` refuses `bazel ... | tail`, `| head` and
+  `| grep` when an `&&` follows the pipe; `set -o pipefail` first, or a
+  separate command, is allowed. The pipe makes the pager's status the
+  pipeline's, so `bazel test ... | tail -1 && git commit` commits when the
+  tests fail (the 17.2e final round's Bazel log had about 35 such pipes).
+- <a id="rule-no-bazel-run-fast"></a>
+  Never `bazel run --config=fast`: `fast` is defined only for `test`
+  (`test:fast` in `.bazelrc`), so `bazel run` fails with an undefined config.
+  To hand the flag to a tool, put it after `--`
+  (`bazel run //tools:test_first_tool -- --bazel_flag=--config=fast`).
+  Source: plan step 25.67, which russ approved on 2026-10-20 ("Yes I agree.
+  Also adopt the other ideas ..."); `tools/agents/bash_guard.py` enforces it.
+- <a id="rule-no-reset-hard-dirty"></a>
+  Never run `git reset --hard` on a tree with uncommitted changes to tracked
+  files: it discards them with no way back. Commit or `git stash` first (a
+  clean tree is fine). Source: plan step 25.67 (russ approved 2026-10-20);
+  `tools/agents/bash_guard.py` refuses it when `git status` shows changes.
 - Until Phase 6 lands: `bazel test //...` runs everything, about 30
   minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each

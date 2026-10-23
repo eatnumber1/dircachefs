@@ -227,3 +227,26 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":dashboard_lib"],
 )
+
+# PreToolUse hook on Bash that refuses the commands our process rules forbid
+# (step 25.67). See README.md in this directory.
+py_library(
+    name = "bash_guard_lib",
+    srcs = ["bash_guard.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# `external` keeps Bazel from caching the verdict: the test reads the rule
+# files and .claude/settings.json of the workspace, like dashboard_docs_test.
+py_test(
+    name = "bash_guard_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bash_guard_test.py"],
+    args = ["anchor=$(location //:MODULE.bazel)"],
+    data = ["//:MODULE.bazel"],
+    tags = ["external"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":bash_guard_lib"],
+)

@@ -309,6 +309,35 @@ orchestrator):
 It runs directly with `python3 -I`, no Bazel needed; the tests are
 `//tools/agents:dashboard_lanes_test`.
 
+## bash_guard
+
+A PreToolUse hook on Bash (step 25.67, with 25.45 item 6) that refuses the
+commands five process rules forbid, before they run. Claude Code passes the
+tool call as JSON on stdin (`tool_name`, `tool_input.command`, `cwd`, which
+follows the shell's `cd`, and `agent_id` inside a subagent); a refusal is exit
+code 2 with the reasons on stderr, which Claude Code shows the agent; anything
+else exits 0, a malformed input too, since a failing hook can wedge the
+session. Each message names the rule's anchor and gives the one-line fix.
+
+| Refused | Rule |
+|---|---|
+| `pkill -f` / `pgrep -f` whose pattern matches the command text (the shell's own command line) | [`rule-no-pkill-self`](/AGENTS.md#rule-no-pkill-self) |
+| a `bazel` command in the main checkout, run by a lane agent (a session whose project directory is a lane, or any subagent) | [`rule-cd-into-lane`](/AGENTS.md#rule-cd-into-lane) |
+| `bazel run` with `--config=fast` before `--` | [`rule-no-bazel-run-fast`](/docs/plan/process.md#rule-no-bazel-run-fast) |
+| `git reset --hard` where `git status` shows changes to tracked files, unless an earlier `git commit`, `stash` or the like in the command may clean the tree | [`rule-no-reset-hard-dirty`](/docs/plan/process.md#rule-no-reset-hard-dirty) |
+| `bazel ... \| tail`, `\| head` or `\| grep` when an `&&` follows it, unless `set -o pipefail` came first | [`rule-no-pipe-bazel`](/docs/plan/process.md#rule-no-pipe-bazel) |
+
+It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
+here-document, a `cd` into a variable, an invalid regex); it does not look
+inside `bash -c` strings. Polling loops and Docker without `sg docker` are not
+refused (russ, 2026-10-20). Registered in the checked-in `.claude/settings.json`:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/bash_guard.py", "timeout": 10}]}]}}
+```
+
+Tests: `//tools/agents:bash_guard_test`.
+
 ## dashboard
 
 Mission Control, the second dashboard (step 25.94). It replaces the claude.ai

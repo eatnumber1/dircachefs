@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Refuse the Bash commands our process rules forbid (plan step 25.67).
+
+Claude Code runs this tool as a PreToolUse hook on Bash: it reads the hook's
+JSON on stdin and, for a command that breaks one of the rules below, exits 2
+with the reasons on stderr, which Claude Code shows to the agent instead of
+running the command. Anything else exits 0 and the call proceeds. See
+README.md in this directory for the hook configuration.
+
+    rule-no-pkill-self        pkill/pgrep -f whose pattern matches the shell
+    rule-cd-into-lane         a Bazel command in the main checkout, run by a
+                              lane agent
+    rule-no-bazel-run-fast    bazel run --config=fast
+    rule-no-reset-hard-dirty  git reset --hard on a tree with changes
+    rule-no-pipe-bazel        bazel piped into tail, head or grep in an &&
+                              chain without pipefail
+
+The command is split with shlex into simple commands and operators. It is a
+guard against a known mistake, not a shell parser: it refuses only what a rule
+names and allows whatever it cannot parse (an unbalanced quote, a here-document,
+a `cd` into a variable, an invalid regex).
+"""
+
+import dataclasses
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+# Where each rule's anchor lives, relative to the repository root.
+RULE_HOME = {
+    "rule-no-pkill-self": "AGENTS.md",
+    "rule-cd-into-lane": "AGENTS.md",
+    "rule-no-bazel-run-fast": "docs/plan/process.md",
+    "rule-no-reset-hard-dirty": "docs/plan/process.md",
+    "rule-no-pipe-bazel": "docs/plan/process.md",
+}
+
+OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
+PIPES = {"|", "|&"}
+ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+# Words that run the next word as the command.
+WRAPPERS = {"time", "command", "exec", "nohup", "env", "sudo", "!"}
+BAZELS = {"bazel", "bazelisk"}
+PAGERS = {"tail", "head", "grep"}
+# Subcommands that leave tracked files clean for a later `git reset --hard`;
+# `add`, `merge`, `pull` and the like leave the changes in the tree.
+GIT_CLEANERS = {"checkout", "commit", "reset", "restore", "stash", "switch"}
+# Options of pgrep and pkill that take a value (procps-ng).
+PGREP_SHORT_WITH_VALUE = set("dFgGPstuUrON")
+PGREP_LONG_WITH_VALUE = {
+    "--euid", "--uid", "--group", "--pgroup", "--parent", "--session",
+    "--terminal", "--pidfile", "--delimiter", "--runstates", "--older",
+    "--signal", "--nslist", "--ns", "--cgroup",
+}
+
+
+@dataclasses.dataclass
+class Refusal:
+    rule: str
+    message: str
+
+
+@dataclasses.dataclass
+class Simple:
+    """One simple command and the operator that precedes it."""
+    words: list
+    op_before: str
+
+
+def refuse(rule, what, fix):
+    return Refusal(
+        rule, "bash_guard: refused (%s#%s): %s Fix: %s" %
+        (RULE_HOME[rule], rule, what, fix))
+
+
+# shlex strips quotes, so a quoted `|` would look like a pipe. Operator
+# characters in a quoted span or after a backslash are swapped for private-use
+# characters before splitting; parse() swaps them back in each word.
+OPERATOR_CHARS = ";&|()<>\n"
+MASKED = {c: chr(0xE000 + i) for i, c in enumerate(OPERATOR_CHARS)}
+UNMASK = str.maketrans({m: c for c, m in MASKED.items()})
+
+
+def mask_quoted_operators(command):
+    out = []
+    quote = ""
+    escaped = False
+    for c in command:
+        if escaped:
+            escaped = False
+            if c == "\n" and not quote:
+                out.pop()  # a line continuation joins the lines
+            else:
+                out.append(MASKED.get(c, c))
+        elif c == "\\" and quote != "'":
+            escaped = True
+            out.append(c)
+        elif quote:
+            quote = "" if c == quote else quote
+            out.append(MASKED.get(c, c))
+        else:
+            if c in "'\"":
+                quote = c
+            out.append(c)
+    return "".join(out)
+
+
+def tokenize(command):
+    """Returns the tokens of the command, or None if it cannot be parsed."""
+    lex = shlex.shlex(mask_quoted_operators(command), posix=True,
+                      punctuation_chars=OPERATOR_CHARS)
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    try:
+        return list(lex)
+    except ValueError:
+        return None
+
+
+def split_operator_runs(tokens):
+    """Splits a run of operator characters, such as `&&\\n`, into operators."""
+    for token in tokens:
+        if set(token) <= set(";&|()\n"):
+            yield from re.findall(r"&&|\|\||\|&|;;|[;&|()\n]", token)
+        else:
+            yield token
+
+
+def parse(command):
+    """Returns the simple commands of the command, or None to allow it."""
+    tokens = tokenize(command)
+    if tokens is None or "<<" in tokens or "<<-" in tokens:
+        return None
+    simples = []
+    words = []
+    pending = ""
+    skip_target = False
+    for token in split_operator_runs(tokens):
+        if skip_target:
+            skip_target = False
+        elif token in OPERATORS:
+            if words:
+                simples.append(Simple(words, pending))
+                words = []
+                pending = ";" if token in ("\n", "(", ")") else token
+            elif token not in ("\n", "(", ")"):
+                pending = token
+        elif set(token) <= set("&|<>") and ("<" in token or ">" in token):
+            skip_target = True
+        else:
+            words.append(token.translate(UNMASK))
+    if words:
+        simples.append(Simple(words, pending))
+    return simples
+
+
+def command_index(words):
+    """Returns the index of the word that names the command, or None."""
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if ENV_ASSIGNMENT.match(word) or word in WRAPPERS or (
+                i > 0 and word.startswith("-") and words[0] in WRAPPERS):
+            i += 1
+        else:
+            return i
+    return None
+
+
+def name_of(simple):
+    i = command_index(simple.words)
+    return None if i is None else os.path.basename(simple.words[i])
+
+
+def args_of(simple):
+    return simple.words[command_index(simple.words) + 1:]
+
+
+def resolve_cd(simple, cwd, home):
+    """Returns the directory after a `cd`, or None if it cannot be known."""
+    args = [a for a in args_of(simple) if a != "--"]
+    target = args[0] if args else "~"
+    if target == "~" or target.startswith("~/"):
+        target = home + target[1:]
+    elif target.startswith("$HOME"):
+        target = home + target[len("$HOME"):]
+    if re.search(r"[$`*?]", target) or target.startswith("-"):
+        return None
+    if not os.path.isabs(target):
+        if cwd is None:
+            return None
+        target = os.path.join(cwd, target)
+    return os.path.normpath(target)
+
+
+def in_main_checkout(cwd, main):
+    return cwd == main or (cwd.startswith(main + "/") and
+                           not cwd.startswith(main + "/lanes/"))
+
+
+def lane_of_project(project_dir):
+    """Returns (main checkout, lane directory or None) for the session."""
+    index = project_dir.find("/lanes/lane-")
+    if index < 0:
+        return os.path.normpath(project_dir), None
+    return project_dir[:index], os.path.normpath(project_dir)
+
+
+def check_pgrep(simple, command):
+    """rule-no-pkill-self: a -f pattern that matches the shell's own line.
+
+    The shell that runs the command has the whole command in its command
+    line, so a pattern that matches the command text kills (or reports) that
+    shell.
+    """
+    full = ignore_case = exact = False
+    positional = []
+    args = args_of(simple)
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--":
+            positional += args[i:]
+            break
+        if arg.startswith("--"):
+            name = arg.split("=", 1)[0]
+            full |= name == "--full"
+            ignore_case |= name == "--ignore-case"
+            exact |= name == "--exact"
+            if name in PGREP_LONG_WITH_VALUE and "=" not in arg:
+                i += 1
+        elif arg.startswith("-") and len(arg) > 1:
+            for j, letter in enumerate(arg[1:], 1):
+                if letter in PGREP_SHORT_WITH_VALUE:
+                    if j == len(arg) - 1:
+                        i += 1
+                    break
+                full |= letter == "f"
+                ignore_case |= letter == "i"
+                exact |= letter == "x"
+        else:
+            positional.append(arg)
+    if not full or exact or not positional:
+        return None
+    try:
+        matched = re.search(positional[0], command,
+                            re.IGNORECASE if ignore_case else 0)
+    except re.error:
+        return None
+    if not matched:
+        return None
+    name = name_of(simple)
+    return refuse(
+        "rule-no-pkill-self",
+        "`%s -f %s` matches your own command line, so it matches (and "
+        "`pkill` kills) your own shell." % (name, positional[0]),
+        "anchor the pattern, as in `pgrep -f '^bazel\\(name\\)'`, or kill by "
+        "PID.")
+
+
+def bazel_command(simple):
+    """Returns (command, arguments before `--`) of a bazel command line."""
+    rest = args_of(simple)
+    while rest and rest[0].startswith("-"):
+        rest = rest[1:]
+    if not rest:
+        return None, []
+    args = rest[1:]
+    if "--" in args:
+        args = args[:args.index("--")]
+    return rest[0], args
+
+
+def check_bazel_run_fast(simple):
+    command, args = bazel_command(simple)
+    fast = "--config=fast" in args or any(
+        a == "--config" and b == "fast" for a, b in zip(args, args[1:]))
+    if command != "run" or not fast:
+        return None
+    return refuse(
+        "rule-no-bazel-run-fast",
+        "`bazel run --config=fast` fails: `fast` is a test-only config "
+        "(`test:fast` in .bazelrc), so `run` does not know it.",
+        "drop `--config=fast` from `bazel run`; to pass it to a tool, put it "
+        "after `--`, as in `--bazel_flag=--config=fast`.")
+
+
+def check_main_checkout(cwd, main, lane):
+    where = lane or "~/Sources/dircachefs/lanes/lane-N"
+    return refuse(
+        "rule-cd-into-lane",
+        "a Bazel command in the main checkout (%s) starts or uses russ's "
+        "server there and builds the wrong tree." % cwd,
+        "`cd %s && bazel ...` (a `cd` into your lane in every command)." %
+        where)
+
+
+def git_parts(simple, cwd):
+    """Returns (subcommand, arguments, directory) of a git command line."""
+    args = args_of(simple)
+    directory = cwd
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] == "-C" and i + 1 < len(args):
+            path = args[i + 1]
+            if os.path.isabs(path):
+                directory = os.path.normpath(path)
+            elif directory is not None:
+                directory = os.path.normpath(os.path.join(directory, path))
+            i += 1
+        elif args[i] == "-c":
+            i += 1
+        i += 1
+    if i >= len(args):
+        return None, [], directory
+    return args[i], args[i + 1:], directory
+
+
+def check_reset_hard(simple, cwd, earlier, tree_is_dirty):
+    subcommand, args, directory = git_parts(simple, cwd)
+    if subcommand != "reset" or "--hard" not in args or directory is None:
+        return None
+    for before in earlier:
+        if name_of(before) == "git" and git_parts(before, cwd)[0] in (
+                GIT_CLEANERS):
+            return None
+    if not tree_is_dirty(directory):
+        return None
+    return refuse(
+        "rule-no-reset-hard-dirty",
+        "`git reset --hard` in %s would discard uncommitted changes." %
+        directory,
+        "commit them or `git stash` first (then `git reset --hard` is "
+        "allowed).")
+
+
+def pipefail_after_set(words, pipefail):
+    """Whether pipefail is on after a `set` command (`set -o`, `set +o`)."""
+    for before, word in zip(words, words[1:]):
+        if word == "pipefail" and before[:1] in "-+" and before[-1:] == "o":
+            pipefail = before[0] == "-"
+    return pipefail
+
+
+def and_follows(following):
+    """Whether an `&&` joins the first command after the pipeline's chain."""
+    for simple in following:
+        if simple.op_before in (";", "&"):
+            return False
+        if simple.op_before == "&&":
+            return True
+    return False
+
+
+def check_pipe_bazel(pipeline, following, pipefail_before):
+    bazel = [s for s in pipeline[:-1] if name_of(s) in BAZELS]
+    pager = [s for s in pipeline[1:] if name_of(s) in PAGERS]
+    if not bazel or not pager or pipefail_before:
+        return None
+    if not and_follows(following):
+        return None
+    return refuse(
+        "rule-no-pipe-bazel",
+        "`bazel ... | %s` in an `&&` chain hides Bazel's exit status behind "
+        "the pager's, so `&& git commit` runs when the tests fail." %
+        name_of(pager[0]),
+        "drop the pipe (lanes run `--config=agent`), redirect to a file and "
+        "read it in a separate command, or `set -o pipefail` first.")
+
+
+def decide(hook, project_dir, home, tree_is_dirty):
+    """Returns the Refusals for a PreToolUse hook input (empty to allow)."""
+    if hook.get("tool_name") != "Bash":
+        return []
+    tool_input = hook.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input,
+                                                      dict) else None
+    if not isinstance(command, str):
+        return []
+    simples = parse(command)
+    if simples is None:
+        return []
+
+    cwd = hook.get("cwd") if isinstance(hook.get("cwd"), str) else None
+    main = lane = None
+    lane_agent = False
+    if project_dir:
+        main, lane = lane_of_project(project_dir)
+        lane_agent = lane is not None or bool(hook.get("agent_id"))
+
+    refusals = []
+    pipeline = []
+    pipefail = pipefail_before = False
+    for index, simple in enumerate(simples):
+        name = name_of(simple)
+        if simple.op_before in PIPES:
+            pipeline.append(simple)
+        else:
+            if len(pipeline) > 1:
+                refusals.append(check_pipe_bazel(pipeline, simples[index:],
+                                                 pipefail_before))
+            pipeline = [simple]
+            pipefail_before = pipefail
+        if name == "set":
+            pipefail = pipefail_after_set(simple.words, pipefail)
+        if name == "cd":
+            cwd = resolve_cd(simple, cwd, home)
+        elif name in ("pkill", "pgrep"):
+            refusals.append(check_pgrep(simple, command))
+        elif name in BAZELS:
+            refusals.append(check_bazel_run_fast(simple))
+            if lane_agent and cwd is not None and in_main_checkout(cwd, main):
+                refusals.append(check_main_checkout(cwd, main, lane))
+        elif name == "git":
+            refusals.append(
+                check_reset_hard(simple, cwd, simples[:index],
+                                 tree_is_dirty))
+    if len(pipeline) > 1:
+        refusals.append(check_pipe_bazel(pipeline, [], pipefail_before))
+    return [r for r in refusals if r]
+
+
+def git_tree_is_dirty(path):
+    """Whether `git reset --hard` in path would discard tracked changes."""
+    try:
+        done = subprocess.run(
+            ["git", "--no-optional-locks", "-C", path, "status",
+             "--porcelain", "--untracked-files=no"],
+            capture_output=True, text=True, check=False)
+    except OSError:
+        return False
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
+def main(stdin, stderr, environ):
+    try:
+        hook = json.load(stdin)
+    except ValueError:
+        hook = None
+    if not isinstance(hook, dict):
+        stderr.write("bash_guard: unreadable hook input, allowing\n")
+        return 0
+    refusals = decide(hook, environ.get("CLAUDE_PROJECT_DIR"),
+                      environ.get("HOME", ""), git_tree_is_dirty)
+    for refusal in refusals:
+        stderr.write(refusal.message + "\n")
+    return 2 if refusals else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.stdin, sys.stderr, os.environ))

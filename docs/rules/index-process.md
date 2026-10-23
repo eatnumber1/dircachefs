@@ -51,10 +51,18 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   grep, a subagent returns a summary (russ, 2026-10-18: "In general both pieces
   of advice are to keep bazel & test output out of the context window.").
   [process](/docs/plan/process.md#rule-quiet-output)
-- Run Bazel with `/dev/kvm`, never pipe it through `tail` or `head` in an `&&`
-  chain, and shut down servers you started in temporary worktrees.
+- Run Bazel with `/dev/kvm`, never pipe it through `tail`, `head` or `grep` in
+  an `&&` chain, and shut down servers you started in temporary worktrees.
   [process](/docs/plan/process.md#rule-bazel-kvm),
   [process](/docs/plan/process.md#rule-no-pipe-bazel)
+- Never `bazel run --config=fast` (a test-only config) and never
+  `git reset --hard` on a tree with uncommitted changes (plan step 25.67, russ
+  approved 2026-10-20: "Yes I agree. Also adopt the other ideas ..."); a
+  PreToolUse hook on Bash, `tools/agents/bash_guard.py`, refuses these,
+  `pkill -f` and `pgrep -f` of your own command line, Bazel in the main
+  checkout from a lane agent, and the `&&` pipe above.
+  [process](/docs/plan/process.md#rule-no-bazel-run-fast),
+  [process](/docs/plan/process.md#rule-no-reset-hard-dirty)
 - Sanitizer runs do not block a step (russ, 2026-10-06).
   [process](/docs/plan/process.md#rule-sanitizers-do-not-block)
 - Run the style checks on your own diff before you report (russ, 2026-10-10:
