@@ -761,3 +761,15 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-21	25.83	3	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/test_first.cc:1543-1552, 346-359, 377-380	test trees admit production code through filegroup srcs	no	fixed in a later round
 2026-10-21	25.83	3	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	docs/style.md rule-authoritative-model	tools/test_first.cc:393-660	hand-built parser re-derives the model (authoritative-model rule)	no	fixed in a later round
 2026-10-21	25.83	3	dcfs-style-reviewer/claude-haiku-5-5/high	nit	correctness	-	tools/test_first.cc:800-801, 796-797	unbound name is kNative; unbound py_test or testonly passes text review	no	fixed in a later round
+2026-10-22	25.91	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	docs/plan/orchestrator.md:46	loads-list describes old instructions (*.local.md, CLAUDE.md)	could	fixed, merged 02035898
+2026-10-22	25.91	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	.opencode/agents/dcfs-*.md:17-23	subagents pointed at orchestrator-only file	no	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	CLAUDE.md:5	"subagents read neither *.local.md" false with AGENTS.local.md	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	.claude/agents/dcfs-{mechanical,implementer,investigator,protocol}.md:10	cites CLAUDE.md "Working on russ's machine"	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	single home	AGENTS.md rule index	docs/rules/index-process.md:14	"never with worktree isolation" links a rule that does not say it	no	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	single home	AGENTS.md rule index	docs/rules/index-process.md:4, AGENTS.md:96	Docker rule has no index line	no	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	docs/style.md:2041	zsh caveats point to CLAUDE.md	could	fixed, merged 02035898
+2026-10-22	25.91	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	tools/agents/model_chain.py:8	stale OPENCODE.md pointer	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	docs/plan/process.md:710	Docker rule location	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	AGENTS.md (Run Bazel bullet)	"Running Bazel" heading absent	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	AGENTS.local.md.draft:3	"outside the repository" is wrong	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	commit-hygiene	-	c2f0d979 body	silent coverage and zsh removals	no	fixed, merged 02035898
