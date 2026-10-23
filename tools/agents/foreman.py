@@ -24,6 +24,7 @@ every claude session and the Gemini meter for agy ones, each against
 
 import argparse
 import dataclasses
+import datetime
 import hashlib
 import json
 import os
@@ -102,6 +103,9 @@ class SessionUsage:
     cache_creation_tokens: int | None = 0
     cost_usd: float | None = 0.0
     permission_denials: list = dataclasses.field(default_factory=list)
+    # The last rate_limit_event reading, {"status", "windows"}; None when the
+    # stream had none (see rate_limit_reading).
+    rate_limit: dict | None = None
 
 
 def parse_stream_usage(jsonl_path):
@@ -164,6 +168,49 @@ def parse_claude_stream_usage(jsonl_path):
             except json.JSONDecodeError:
                 continue
     return usage_from_claude_events(events)
+
+
+def rate_limit_reading(events):
+    """The last rate_limit_event reading of a Claude stream, or None.
+
+    Source: the Agent SDK reference (SDKRateLimitEvent,
+    https://code.claude.com/docs/en/agent-sdk/typescript) lists an event's
+    rate_limit_info as status, resetsAt, utilization and the credits fields,
+    each optional, and says nothing of units. The recorded streams
+    (testdata/claude_session_excerpt.jsonl, and the 238 events of 44 runs
+    under ~/.cache/dcfs/foreman-runs on 2026-10-23) show more: a
+    rateLimitType, and unifiedWindows, the five_hour and seven_day windows
+    with a utilization and a resetsAt each. utilization is a fraction of
+    the window (run 25.97's panels said 3% then 5% for the week while the
+    seven_day events said 0.04 then 0.05), and resetsAt is epoch seconds
+    (1793347200 is 2026-10-30T08:00:00Z, the "Oct 30, 1am" Pacific reset the
+    panel gave). The unifiedWindows are not in the reference, so an event
+    without them gives the one window rateLimitType names.
+
+    Each window keeps its last value over the stream, so an event about one
+    window does not hide the other.
+    """
+    status = None
+    windows = {}
+    for data in events:
+        if data.get("type") != "rate_limit_event":
+            continue
+        info = data.get("rate_limit_info") or {}
+        status = info.get("status") or status
+        if "unifiedWindows" in info:
+            reported = info["unifiedWindows"]
+        elif "utilization" in info and info.get("rateLimitType"):
+            reported = {info["rateLimitType"]: info}
+        else:
+            # An event that is about no window with a utilization (a
+            # credits_required rejection, say) has no reading to keep.
+            reported = {}
+        for kind, window in reported.items():
+            windows[kind] = {"utilization": window["utilization"],
+                             "resets_at": window["resetsAt"]}
+    if not windows:
+        return None
+    return {"status": status, "windows": windows}
 
 
 def usage_from_claude_events(events):
@@ -230,6 +277,7 @@ def usage_from_claude_events(events):
                             and block.get("name") in CLAUDE_SUBAGENT_TOOLS):
                         usage.subagent_calls += 1
     usage.permission_denials = [describe_denial(d) for d in denials.values()]
+    usage.rate_limit = rate_limit_reading(events)
     sources = [r.get("usage") or {} for r in results]
     if results:
         last = results[-1]
@@ -289,6 +337,8 @@ def add_session(sessions, role, name, model, usage):
         record["cost_usd"] = usage.cost_usd
         if usage.permission_denials:
             record["permission_denials"] = usage.permission_denials
+        if usage.rate_limit:
+            record["rate_limit"] = usage.rate_limit
     sessions.append(record)
 
 
@@ -374,6 +424,31 @@ def context_table(context):
             f"{shown(c.get('window_tokens'))} | {result} |"
         )
     return "\n".join(lines)
+
+
+def utc_iso(epoch_seconds):
+    """Returns epoch seconds as 2026-10-30T08:00:00Z."""
+    when = datetime.datetime.fromtimestamp(epoch_seconds, datetime.timezone.utc)
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def rate_limit_lines(tokens):
+    """Returns one line per session that has a rate_limit reading."""
+    lines = []
+    for s in tokens["sessions"]:
+        reading = s.get("rate_limit")
+        if not reading:
+            continue
+        windows = "; ".join(
+            f"{kind} {w['utilization'] * 100:.1f}% "
+            f"resets {utc_iso(w['resets_at'])}"
+            for kind, w in reading["windows"].items()
+        )
+        lines.append(
+            f"- {s['name']}: {windows}; {reading['status']}; "
+            f"read {reading['read_at']}"
+        )
+    return lines
 
 
 def record_ledger_row(
@@ -1519,6 +1594,11 @@ def generate_summary(
         lines.extend(["", "## tokens", tokens_table(tokens)])
         if tokens.get("context"):
             lines.extend(["", "## context", context_table(tokens["context"])])
+        readings = rate_limit_lines(tokens)
+        if readings:
+            lines.extend(["", "## rate limit (last rate_limit_event of each "
+                          "claude session)"])
+            lines.extend(readings)
         denials = [
             d for s in tokens["sessions"]
             for d in s.get("permission_denials", [])
@@ -1752,6 +1832,10 @@ def run_foreman(
                     environ=environ,
                 )
             usage = parse_claude_stream_usage(jsonl)
+            if usage.rate_limit:
+                # The events carry no time of their own; the turn has just
+                # ended, so now is when the last one was read.
+                usage.rate_limit["read_at"] = utc_iso(clock())
             if usage.cost_usd is not None:
                 total_cost = usage.cost_usd
                 usage.cost_usd = total_cost - cost_so_far

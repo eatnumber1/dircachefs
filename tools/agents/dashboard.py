@@ -448,6 +448,7 @@ def meter_candidates(env, state):
                     found.append((read, "foreman %s/%s" % (run_name, name),
                                   parse_panels(env, lanes.read_text(path),
                                                read)))
+    found.extend(rate_limit_candidates(env))
     quota = env.path("quota.json")
     if os.path.isfile(quota):
         found.append((mtime_of(quota), "quota.json",
@@ -468,6 +469,42 @@ def meter_candidates(env, state):
             except CollectorError as e:
                 state["errors"].append("pools: %s" % e)
     return sorted(found, key=lambda c: c[0])
+
+
+# The windows of a rate_limit_event, by the pool whose panel row they replace
+# (foreman.rate_limit_reading says where the names come from).
+RATE_LIMIT_POOLS = {"five_hour": "Claude session", "seven_day": "Claude week"}
+
+
+def rate_limit_candidates(env):
+    """(read time, source, rows) for the rate_limit_event of each session.
+
+    Foreman records the last rate_limit_event of every claude session in the
+    run's tokens.json, with when it read it. Claude Code's own figure of the
+    plan's use, a fraction of each window, is the authoritative reading;
+    the panel is the fallback when no such session is newer.
+    """
+    found = []
+    if not os.path.isdir(env.foreman_runs):
+        return found
+    for run_name in sorted(os.listdir(env.foreman_runs)):
+        path = os.path.join(env.foreman_runs, run_name, "tokens.json")
+        if not os.path.isfile(path):
+            continue
+        for session in lanes.load_json(path, {}).get("sessions", []):
+            reading = session.get("rate_limit")
+            if not reading:
+                continue
+            rows = [{"pool": RATE_LIMIT_POOLS[kind],
+                     "used_pct": round(window["utilization"] * 100, 1),
+                     "resets": fmt(datetime.datetime.fromtimestamp(
+                         window["resets_at"], UTC))}
+                    for kind, window in reading["windows"].items()
+                    if kind in RATE_LIMIT_POOLS]
+            found.append((parse_time(reading["read_at"]),
+                          "foreman %s/tokens.json rate_limit_event (%s)"
+                          % (run_name, session["name"]), rows))
+    return found
 
 
 def parse_panels(env, text, read):

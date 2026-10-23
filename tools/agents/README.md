@@ -483,8 +483,10 @@ python3 -I tools/agents/dashboard.py show
 - `refresh --read-meters` also runs `claude_usage.py` (90 s deadline) and
   `agy -p /usage` (120 s) in the foreground. Without it the pools use the
   newest reading already on disk: the panels foreman records around each run
-  (`usage.before`, `usage.after`) and `quota.json`, by the file's
-  modification time, shown as "read N min ago".
+  (`usage.before`, `usage.after`), `quota.json` and, for the Claude pools,
+  the `rate_limit` readings in foreman's `tokens.json` (below), by the
+  file's modification time (a `rate_limit` by its own `read_at`), shown as
+  "read N min ago".
 - `show` prints the state: no collecting, so it is instant and works on a
   state another session wrote.
 - `foreman.py` runs `dashboard.py refresh` once when each run ends (flag
@@ -507,6 +509,14 @@ their source files under their titles.
 credit, merged and CI, findings, ledger anomalies, chains, which model is fit
 for what, cost per merged step.
 
+- **Claude pools** (`Claude week`, `Claude session`) take the newest of the
+  panel readings above and the `rate_limit` of every claude session foreman
+  has run: its `seven_day` window is the week and its `five_hour` window the
+  session. Claude Code states these figures itself in the stream, so a
+  `rate_limit` newer than the panel wins and the panel (`claude_usage.py`,
+  scraped from a pty) is the fallback; the row's `source` says which. A
+  `rate_limit` utilization is a fraction of the window, shown as a percent
+  with one decimal, and its reset is epoch seconds.
 - **Pools** come from `~/.config/dcfs/pools.toml` (or `$DCFS_POOLS`); the
   repository names no account. `testdata/pools.example.toml` documents the
   keys. A `weekly` or `monthly` pool is judged by pace: `under` (it will end
@@ -841,9 +851,30 @@ CLI is how it is spent.
   at the end. A `permission_denied` system event (best-effort, with
   `tool_name` and `message` but no `tool_input`) only prints a live stderr
   line. The run still ends as its text says, so read the list.
+- Rate limit: Claude Code states the plan's use in the stream, as
+  `rate_limit_event`s (the SDK reference, SDKRateLimitEvent,
+  https://code.claude.com/docs/en/agent-sdk/typescript: `status`, and
+  optional `resetsAt` and `utilization`). The reference does not give the
+  units or the `unifiedWindows` that the recorded events carry (every one of
+  238 events in 44 runs has `five_hour` and `seven_day` there, each with a
+  `utilization` and a `resetsAt`), so those come from the recordings
+  (`testdata/claude_session_excerpt.jsonl`): `utilization` is a fraction of
+  the window (run 25.97's panels said 3% then 5% for the week where its
+  `seven_day` events said 0.04 then 0.05) and `resetsAt` is epoch seconds.
+  Each streaming claude session's last reading of each window goes in its
+  `tokens.json` record as `rate_limit` (`status`, `windows`: kind to
+  `utilization` and `resets_at`, and `read_at`, foreman's clock when the
+  turn ended, since the events carry no time) and in `summary.md` under
+  `## rate limit`. A session with no event has none, and a one-shot claude
+  review (`--output-format json`) emits no events. The dashboard's Claude
+  pools use the newest of these and the panel readings.
 - Quota: before starting, when any session is claude's (the worker, or
   reviews with `--review-backend claude`), foreman runs `claude_usage.py`
-  and reads the "Current week (all models)" percent used. The meter runs in
+  and reads the "Current week (all models)" percent used. The pty panel
+  stays for this check because no `rate_limit_event` can be had before a
+  run: in the recorded streams the first one follows the first assistant
+  message, so it comes only with a request, which the check exists to
+  avoid spending. The meter runs in
   `$DCFS_MAIN_REPO` (default `~/Sources/dircachefs`), which claude must
   trust; accept its trust dialog once in an interactive `claude` there. (A
   lane is a full clone and so its own repository root, which claude does not

@@ -13,7 +13,9 @@
 #            midnight), credit (paid dollars to stay under; see below).
 #   meter    claude_usage and agy read the usage panels (the newest reading
 #            of a foreman run or of dashboard_lanes.py quota, or a live one
-#            with `refresh --read-meters`); availability_mark reads
+#            with `refresh --read-meters`; the Claude rows also take the
+#            rate_limit_event of a foreman run's claude session when it is
+#            newer); availability_mark reads
 #            ~/.cache/dcfs/model_availability.json; opencode_cost (kind
 #            credit only) reads OpenCode's per-model cost.
 #   reading  the row of the usage panel (usage meters only).

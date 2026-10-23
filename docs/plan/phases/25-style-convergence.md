@@ -4016,3 +4016,32 @@ a nullable libc string becomes `std::optional<std::string_view>` (mount(2)'s
 `source` and `fstype`), an output byte buffer becomes `std::span<char>`
 (`Readlinkat`, `Flistxattr`, `Listxattr` and their kin in `syscalls.h`).
 Fit: a mechanical batch with a precise spec (agy, Gemini Flash).
+
+## 25.98 meters from authoritative sources (russ, 2026-10-23)
+
+russ, 2026-10-23: "settle fixed facts ahead of time, read varying facts at
+the moment of use, and probe only what has no authoritative source", and
+"read the docs before using a new thing" (`docs/style.md` 1.12,
+`AGENTS.md` rule-read-the-docs). Two meters were guessed from something
+near the fact; each has a source that states it.
+
+1. Max's weekly use comes from the stream. The claude CLI's stream-json
+   output emits `rate_limit_event`s (SDK reference, SDKRateLimitEvent,
+   https://code.claude.com/docs/en/agent-sdk/typescript). foreman records
+   the last reading of each window of each claude session as `rate_limit`
+   in `tokens.json` and under `## rate limit` in `summary.md`, and the
+   dashboard's Claude pools take the newest of those and the pty panel.
+   `claude_usage.py` stays as the fallback and for the pre-run quota check,
+   since no event exists before a request. The reference gives neither the
+   units nor `unifiedWindows`; both come from the recorded streams (a
+   fraction of the window; epoch seconds), as `tools/agents/README.md`
+   says. Done.
+2. The local servers' state from llama.cpp: the servers panel reads each
+   server's `/props` and `/slots` (base URL and key file from `[[server]]`
+   tables in `pools.toml`, the key sent as a bearer header and never
+   printed) instead of guessing from OpenCode sessions; NVIDIA stays the
+   OpenCode-session heuristic. Not started: the worker could not read
+   llama.cpp's server documentation (the web fetch was denied), and the
+   endpoints are not to be used before it has been read.
+
+Owner: dcfs-implementer (Claude through foreman).
