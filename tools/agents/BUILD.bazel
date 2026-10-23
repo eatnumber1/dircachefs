@@ -351,8 +351,29 @@ py_test(
     deps = [":quota_reading_lib"],
 )
 
-# Tests of the one-site edit driver (step 25.97). The clang-tidy,
-# clang-query, git, Bazel and model commands are fakes.
+# Feeds one-site mechanical edits to a small local model (step 25.97). It
+# reads clang-tidy's report and the clang-query function ranges through the
+# style aspect's helpers. See README.md in this directory.
+py_library(
+    name = "site_edit_lib",
+    srcs = ["site_edit.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//tools:style_checks_lib",
+        "//tools:style_fix_lib",
+    ],
+)
+
+py_binary(
+    name = "site_edit",
+    srcs = ["site_edit.py"],
+    main = "site_edit.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":site_edit_lib"],
+)
+
+# The clang-tidy, clang-query, git, Bazel and model commands are fakes.
 py_test(
     name = "site_edit_test",
     size = "small",

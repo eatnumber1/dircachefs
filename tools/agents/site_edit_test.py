@@ -101,8 +101,10 @@ FOO_TIDY = "".join(
 
 FOO_QUERY = "".join(
     [
-        query_match(1, "./dcfs/foo.h", 2, 2, "inline int Width() { return 80; }"),
-        query_match(2, "./dcfs/foo.cc", 5, 12, "std::string Foo::Pack() const {"),
+        query_match(
+            1, "./dcfs/foo.h", 2, 2, "inline int Width() { return 80; }"),
+        query_match(
+            2, "./dcfs/foo.cc", 5, 12, "std::string Foo::Pack() const {"),
         query_match(3, "./dcfs/foo.cc", 14, 14, "int Bar() { return 16; }"),
     ]
 )
@@ -286,8 +288,8 @@ class SitesTest(SiteEditTest):
         argv, cwd = [
             c for c in self.run_tool.calls
             if os.path.basename(c[0][0]) == "clang-tidy"][0]
-        config = json.loads(
-            [a for a in argv if a.startswith("--config=")][0][len("--config="):])
+        option = [a for a in argv if a.startswith("--config=")][0]
+        config = json.loads(option[len("--config="):])
         self.assertEqual(config["Checks"], "-*," + CHECK)
         self.assertEqual(
             config["CheckOptions"][CHECK + ".IgnoredIntegerValues"], "0;1;2")
@@ -423,13 +425,18 @@ class ApplyTest(SiteEditTest):
         self.assertIn("kSerializedSize", self.read("dcfs/foo.cc"))
 
     def test_an_empty_context_line_may_have_lost_its_space(self):
+        text = "int F() {\n  int a = 1;\n\n  return a + 24;\n}\n"
+        self.write("dcfs/blank.cc", text)
+        site = dict(
+            self.site(14), file="dcfs/blank.cc", line=4, column=14,
+            literal="24", function="F", first_line=1, last_line=5, text=text)
         diff = (
-            "--- a/dcfs/foo.cc\n+++ b/dcfs/foo.cc\n@@ -12,5 +12,5 @@\n"
-            " }\n\n-int Bar() { return 16; }\n"
-            "+int Bar() { constexpr int kBar = 16; return kBar; }\n\n")
-        site_edit.apply_answer(self.site(14), diff, self.workspace)
-        self.assertIn("kBar", self.read("dcfs/foo.cc"))
-        self.assertEqual(self.read("dcfs/foo.h"), FOO_H)
+            "--- a/dcfs/blank.cc\n+++ b/dcfs/blank.cc\n@@ -2,3 +2,3 @@\n"
+            "   int a = 1;\n\n-  return a + 24;\n+  return a + kN;\n\n")
+        site_edit.apply_answer(site, diff, self.workspace)
+        self.assertEqual(
+            self.read("dcfs/blank.cc"),
+            "int F() {\n  int a = 1;\n\n  return a + kN;\n}\n")
 
     def test_a_site_in_a_header_edits_the_header(self):
         diff = (
@@ -538,32 +545,17 @@ class ApplyTest(SiteEditTest):
             "#pragma once\ninline int Width() { return kWidth; }")
 
 
-def edit_for(site_line_literal, replacement):
-    """A model that answers with a one-line diff of the given site."""
-
-    def answer(prompt):
-        lines = [l for l in prompt.splitlines() if site_line_literal in l]
-        old = lines[0]
-        return (
-            "--- a/dcfs/foo.cc\n+++ b/dcfs/foo.cc\n@@ -1 +1 @@\n-%s\n+%s\n"
-            % (old, old.replace(site_line_literal, replacement)))
-
-    return answer
-
-
 class RunBatchTest(SiteEditTest):
 
     def test_applies_and_records_each_site(self):
         sites = [s for s in self.sites() if s["literal"] in ("16", "80")]
         model = FakeModel([
-            edit_for("return 16", "return kBar"),
-            edit_for("return 80", "return kWidth"),
-        ])
-        # Header sites are edited in dcfs/foo.h, so answer for it.
-        model.answers[1] = (
+            "--- a/dcfs/foo.cc\n+++ b/dcfs/foo.cc\n@@ -1 +1 @@\n"
+            "-int Bar() { return 16; }\n+int Bar() { return kBar; }\n",
             "--- a/dcfs/foo.h\n+++ b/dcfs/foo.h\n@@ -2 +2 @@\n"
             "-inline int Width() { return 80; }\n"
-            "+inline int Width() { return kWidth; }\n")
+            "+inline int Width() { return kWidth; }\n",
+        ])
         rows = self.batch(sites, model)
         self.assertEqual([r["outcome"] for r in rows], ["applied", "applied"])
         self.assertIn("return kBar", self.read("dcfs/foo.cc"))
@@ -583,15 +575,16 @@ class RunBatchTest(SiteEditTest):
         self.assertEqual(call.timeout, 600)
 
     def test_a_rejection_is_recorded_and_the_next_site_runs(self):
+        # The last site of the file goes first.
         model = FakeModel([
-            "I cannot do that.",
             "--- a/dcfs/foo.cc\n+++ b/dcfs/foo.cc\n@@ -1 +1 @@\n"
             "-int Bar() { return 16; }\n+int Bar() { return kBar; }\n",
+            "I cannot do that.",
         ])
         rows = self.batch([self.site(7), self.site(14)], model)
         self.assertEqual(
-            [r["outcome"] for r in rows], ["rejected", "applied"])
-        self.assertIn("not a unified diff", rows[0]["reason"])
+            [r["outcome"] for r in rows], ["applied", "rejected"])
+        self.assertIn("not a unified diff", rows[1]["reason"])
         self.assertEqual(self.read("dcfs/foo.cc").count("kBar"), 1)
 
     def test_a_timeout_is_recorded_and_skipped(self):
@@ -624,7 +617,7 @@ class RunBatchTest(SiteEditTest):
         self.batch(self.sites(), model)
         lines = [
             r["line"] for r in self.ledger_rows() if r["file"] == "dcfs/foo.cc"]
-        self.assertEqual(lines, [14, 9, 8, 7])
+        self.assertEqual(lines, [16, 14, 9, 8, 7])
 
     def test_a_site_without_a_function_is_skipped_and_not_counted(self):
         model = FakeModel(["x"])
@@ -682,6 +675,12 @@ class RunBatchTest(SiteEditTest):
 
 
 class RunModelTest(unittest.TestCase):
+
+    def test_a_command_that_cannot_start_is_a_failure(self):
+        outcome = site_edit.run_model(
+            ["/nonexistent/opencode"], os.getcwd(), 600)
+        self.assertEqual(outcome.returncode, 127)
+        self.assertIn("/nonexistent/opencode", outcome.stderr)
 
     def test_returns_what_the_command_printed(self):
         outcome = site_edit.run_model(
@@ -802,7 +801,9 @@ class CliTest(CliCase):
         self.assertEqual(code, 0, err)
         self.assertIn("return kBar", self.read("dcfs/foo.cc"))
         self.assertIn("applied 1", out)
-        self.assertEqual(self.ledger_rows()[0]["outcome"], "applied")
+        self.assertEqual(
+            [r["outcome"] for r in self.ledger_rows()],
+            ["no-function", "applied"])
         self.assertEqual(self.model.calls[0].timeout, 600)
 
     def test_the_default_ledger_is_under_the_cache_directory(self):

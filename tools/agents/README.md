@@ -1361,3 +1361,94 @@ Commands:
   provider, which queues instead of running out.
 
 The tests are `//tools/agents:model_chain_test`.
+
+## site_edit
+
+Feeds one-site mechanical edits to a small local model (plan step 25.97). The
+trial of 2026-10-21 found the Qwen 3.5 9B on totoro as good as the strongest
+models on a one-site edit (an include block byte-identical to its key, an API
+rewrite token-equal) and unreliable on open-ended prompts. It is free and slow,
+so it does a batch one site at a time; the build and the tests are the check
+(`verify`), and a stronger model looks over the batch.
+
+```bash
+python3 -I tools/agents/site_edit.py [--workspace DIR] [--execroot DIR] COMMAND
+```
+
+A site is one finding of a rule. The only rule today is `magic-numbers`
+(step 25.72): the findings of `cppcoreguidelines-avoid-magic-numbers` with
+`IgnoredIntegerValues` 0;1;2, one literal each.
+
+- `sites [--rule R] PATH...` prints one JSON line per site: `rule`, `file`,
+  `line`, `column`, `literal`, `function` (its name), `first_line`,
+  `last_line` and `text` (the function's lines). A PATH is a `.cc` file, a
+  header, or a directory (the `.cc` files `git ls-files` lists under it). The
+  sites are read from the pinned clang-tidy's report, run with the build's own
+  flags (the style aspect's `.flags.txt`, as `tools/style_fix.py` does), and
+  each function is the range of the `function` matcher of
+  `tools/style_matchers/00_functions.query`, which clang-query prints. Nothing
+  here parses C++ or matches code with a regular expression. A literal the
+  source does not hold at the reported column, a file clang cannot parse
+  completely and a `.cc` file with no flags file are problems: each is named
+  on stderr, the other sites are still printed, and the exit code is 1. A
+  header is scanned through the `.cc` files that include it (a site seen from
+  several is listed once); name a header-only header to scan it alone. A site
+  outside any function (a member initializer, a file-scope array) has
+  `function` null and no text.
+- `prompt SITE` prints the closed-book prompt for one site: the rule text, the
+  site, the function and the exact answer format, a unified diff of that
+  function only. SITE is a file holding one line of `sites` (`-` is stdin).
+- `apply SITE ANSWER` validates the model's answer and applies it, or prints
+  `rejected: REASON` and exits 1 with nothing changed. It writes only the
+  site's file and only the lines of the site's function. The answer must be a
+  one-file unified diff (a code fence around it is allowed, prose is not)
+  whose path is the site's file; the function must still be what `sites`
+  listed; every hunk must match the function's own lines, in order (the
+  numbers in a hunk header are not trusted, only used to pick between two
+  equal places, since a small model miscounts); the result must differ from the
+  function; and the site's own line must be one of the lines the diff removes.
+  Whether the result compiles is `verify`'s business.
+- `run --model M --limit N [--rule R] [--ledger FILE] PATH...` lists the
+  sites, then for each one runs
+  `opencode run --agent closed-book --model M PROMPT` from `/tmp/opencode/cli`
+  (the directory of the closed-book agent definition), applies the answer and
+  appends a row to the ledger. It stops after N sites have been tried. Within
+  a file it goes from the last site up, so an edit never moves a site still to
+  do; after an applied edit, the other sites of that function are recorded as
+  `deferred` (their text is stale: run again) and a site outside any function
+  is recorded as `no-function`; neither counts toward N. A timeout, a failed
+  command or a rejected answer skips the site: nothing is retried. Prints one
+  line of counts per outcome.
+- `verify [--base REV] [--config NAME]` runs
+  `bazel test --config=NAME //pkg:all` for the package of every C++ file
+  changed since REV (default `HEAD`, so the batch is the uncommitted edits;
+  default config `fast`) and exits with Bazel's status. It exits 2 when no
+  C++ file changed. The orchestrator runs it, with access to `/dev/kvm`, after
+  a batch.
+
+The ledger is `~/.cache/dcfs/site-edit/RULE.jsonl`, appended to, one JSON
+object per site: `time` (UTC), `rule`, `model`, `file`, `line`, `column`,
+`literal`, `function`, `outcome` (`applied`, `rejected`, `timeout`,
+`model-failed`, `no-function`, `deferred`), `reason` and, for a site the model
+was asked about, `seconds`. A site that was rejected is still a finding, so
+the next `run` lists it again.
+
+The per-site limit is 10 minutes (`SITE_TIMEOUT_SECONDS`). It is a host-tool
+timeout in the sense of `docs/style.md` 1.11: the model server cannot signal
+that it is stuck, and it loops on prompts it finds open-ended, so the limit
+bounds one site. The command and its process group are killed and the site is
+skipped.
+
+Before the first `sites` of a checkout, the execution root must hold the
+external repositories the flags point at (abseil and the rest, as
+`external/abseil-cpp+`). Bazel fills it only for actions it executes locally,
+so a sandboxed or cached build leaves it bare and clang-tidy reports a missing
+include. A build that executes the style actions without the sandbox fills it
+(the changed environment forces the actions to run):
+
+```bash
+bazel build --spawn_strategy=local --action_env=SITE_EDIT=1 //bench:style_findings
+```
+
+The tests are `//tools/agents:site_edit_test`. They use fakes for clang-tidy,
+clang-query, git, Bazel and the model; no live model or clang-tidy runs there.

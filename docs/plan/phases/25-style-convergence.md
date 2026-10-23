@@ -3945,3 +3945,34 @@ and read-only runs never check. Documented in `tools/agents/README.md` and
 the `dcfs-foreman` skill; the unit tests use a fake for both commands.
 
 Owner: dcfs-implementer (Claude through foreman).
+
+## 25.97 site_edit: one-site edits on a small model (orchestrator, 2026-10-23)
+
+A driver that feeds one-site mechanical edits to a small local model. The
+orchestrator, 2026-10-23: russ's local server totoro (Qwen 3.5 9B) scored like
+the strongest models on one-site mechanical edits in the trial (include blocks
+byte-identical to the key, API rewrites token-equal) but loops on open-ended
+prompts. It is free and slow, so it should do mechanical batches one site at a
+time, with the build and the tests as the check and a stronger model looking
+over the batch. It serves 25.72 (magic numbers) first.
+
+`tools/agents/site_edit.py`, documented in `tools/agents/README.md`:
+
+- `sites` lists the sites of a rule from clang-tidy's report (25.72:
+  `cppcoreguidelines-avoid-magic-numbers`, `IgnoredIntegerValues` 0;1;2), with
+  the enclosing function from clang-query's `function` matcher; no regex over
+  C++.
+- `prompt SITE` prints a closed-book prompt; `apply SITE ANSWER` validates a
+  unified diff of that function only and applies it, or rejects it with a
+  reason and changes nothing.
+- `run --model M --limit N` loops over sites with
+  `opencode run --agent closed-book` from `/tmp/opencode/cli`, 10 minutes per
+  site (a host-tool timeout, 1.11), and records each outcome in a JSONL ledger
+  under `~/.cache/dcfs/site-edit/`; a timeout or a rejection skips the site.
+- `verify` builds and tests the packages of the changed files; the
+  orchestrator runs it.
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* `//tools/agents:site_edit_test`, with fakes for clang-tidy output and
+the model (fails first: the library does not exist).

@@ -888,6 +888,9 @@ py_library(
     name = "style_checks_lib",
     srcs = ["style_checks.py"],
     imports = ["."],
+    # tools/agents/site_edit.py reads clang-tidy's report with parse_tidy and
+    # clang-query's function ranges with parse_query.
+    visibility = ["//tools/agents:__pkg__"],
     deps = [":approved_macros_lib"],
 )
 
@@ -1050,6 +1053,7 @@ py_library(
     name = "approved_macros_lib",
     srcs = ["approved_macros.py"],
     imports = ["."],
+    visibility = ["//tools/agents:__pkg__"],  # style_checks_lib's import
 )
 
 py_binary(
@@ -1103,6 +1107,8 @@ py_library(
     srcs = ["style_fix.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    # tools/agents/site_edit.py finds a file's flags with flags_file.
+    visibility = ["//tools/agents:__pkg__"],
 )
 
 # `bazel run //tools:style_fix -- --check=<clang-tidy check> <files>`: one
