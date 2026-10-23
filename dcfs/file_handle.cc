@@ -18,11 +18,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 
 namespace dcfs {
 namespace {
@@ -48,7 +48,7 @@ absl::StatusOr<RawHandle> NameToHandle(int dirfd, std::string_view pathname,
 
   int mount_id = 0;
   RETURN_IF_ERROR(
-      syscalls::name_to_handle_at(dirfd, pathname, *handle, mount_id, flags));
+      backing::NameToHandleAt(dirfd, pathname, *handle, mount_id, flags));
 
   RawHandle raw;
   raw.handle_type = handle->handle_type;
@@ -139,10 +139,10 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(int dirfd,
   unsigned int want_mnt_id = STATX_MNT_ID_UNIQUE | STATX_MNT_ID;
   ASSIGN_OR_RETURN(
       struct statx entry_stx,
-      syscalls::statx(dirfd, name, AT_SYMLINK_NOFOLLOW | AT_STATX_DONT_SYNC,
-                      STATX_TYPE | want_mnt_id));
+      backing::Statx(dirfd, name, AT_SYMLINK_NOFOLLOW | AT_STATX_DONT_SYNC,
+                     STATX_TYPE | want_mnt_id));
   ASSIGN_OR_RETURN(struct statx dir_stx,
-                   syscalls::statx(dirfd, "", AT_EMPTY_PATH, want_mnt_id));
+                   backing::Statx(dirfd, "", AT_EMPTY_PATH, want_mnt_id));
 
   std::optional<uint64_t> entry_mnt_id = MountIdFromStatx(entry_stx);
   std::optional<uint64_t> dir_mnt_id = MountIdFromStatx(dir_stx);
@@ -156,7 +156,7 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(int dirfd,
     // being followed.
     ASSIGN_OR_RETURN(
         FileDescriptor entry_fd,
-        syscalls::openat(dirfd, name, O_PATH | O_DIRECTORY | O_NOFOLLOW));
+        backing::Openat(dirfd, name, O_PATH | O_DIRECTORY | O_NOFOLLOW));
     ASSIGN_OR_RETURN(device, GetDeviceId(*entry_fd));
   } else {
     // Same filesystem as dirfd (or the kernel didn't report a mount id at
@@ -183,7 +183,7 @@ absl::StatusOr<FileDescriptor> FileHandle::Open(const MountFds &mounts,
   // f_handle is a zero-length array: the copy runs into the buffer past it.
   absl::c_copy(bytes, static_cast<uint8_t *>(handle->f_handle));
 
-  return syscalls::open_by_handle_at(mount_fd, *handle, flags);
+  return backing::OpenByHandleAt(mount_fd, *handle, flags);
 }
 
 }  // namespace dcfs

@@ -14,9 +14,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -93,13 +93,12 @@ class BuildozerTest : public ::testing::Test {
   void Write(std::string_view package, std::string_view text) {
     const std::string directory =
         package.empty() ? workspace_ : absl::StrCat(workspace_, "/", package);
-    syscalls::mkdirat(AT_FDCWD, directory, 0755).IgnoreError();
+    backing::Mkdirat(AT_FDCWD, directory, 0755).IgnoreError();
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        syscalls::openat(AT_FDCWD, absl::StrCat(directory, "/BUILD.bazel"),
-                         O_CREAT | O_TRUNC | O_WRONLY, 0644));
-    ASSERT_THAT(syscalls::write(*fd, text.data(), text.size()).status(),
-                IsOk());
+        backing::Openat(AT_FDCWD, absl::StrCat(directory, "/BUILD.bazel"),
+                        O_CREAT | O_TRUNC | O_WRONLY, 0644));
+    ASSERT_THAT(backing::Write(*fd, text.data(), text.size()).status(), IsOk());
   }
 
   static absl::StatusOr<std::vector<BuildRule>> Read(std::string_view package) {

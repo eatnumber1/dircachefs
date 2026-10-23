@@ -24,11 +24,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/startup_channel.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -53,7 +53,7 @@ class ErrorLinesTo : public absl::LogSink {
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() < absl::LogSeverity::kError) return;
     const std::string line = absl::StrCat(entry.text_message(), "\n");
-    syscalls::write(fd_, line.data(), line.size()).status().IgnoreError();
+    backing::Write(fd_, line.data(), line.size()).status().IgnoreError();
   }
 
  private:
@@ -90,7 +90,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   std::string text;
   char buf[512];
   while (true) {
-    absl::StatusOr<size_t> n = syscalls::read(*read_end, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = backing::Read(*read_end, buf, sizeof(buf));
     if (!n.ok() || *n == 0) break;
     text.append(buf, *n);
   }

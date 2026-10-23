@@ -269,29 +269,29 @@ py_test(
 
 # ---- Step 26.7: who may depend on the backing-reaching syscalls ---------
 
-# //dcfs:syscalls_backing_users (the direct dependents of
-# //dcfs:syscalls_backing) against dcfs/syscalls_backing_users.txt: the
+# //dcfs:backing_syscalls_users (the direct dependents of
+# //dcfs:backing_syscalls) against dcfs/backing_syscalls_users.txt: the
 # layering rule of docs/style.md 1.8 as a golden of the build graph.
 py_library(
-    name = "syscalls_backing_users_lib",
-    srcs = ["syscalls_backing_users.py"],
+    name = "backing_syscalls_users_lib",
+    srcs = ["backing_syscalls_users.py"],
     imports = ["."],
 )
 
 py_test(
-    name = "syscalls_backing_users_test",
+    name = "backing_syscalls_users_test",
     size = "small",
     timeout = "short",
-    srcs = ["syscalls_backing_users_test.py"],
+    srcs = ["backing_syscalls_users_test.py"],
     args = [
-        "graph=$(location //dcfs:syscalls_backing_users)",
-        "golden=$(location //dcfs:syscalls_backing_users.txt)",
+        "graph=$(location //dcfs:backing_syscalls_users)",
+        "golden=$(location //dcfs:backing_syscalls_users.txt)",
     ],
     data = [
-        "//dcfs:syscalls_backing_users",
-        "//dcfs:syscalls_backing_users.txt",
+        "//dcfs:backing_syscalls_users",
+        "//dcfs:backing_syscalls_users.txt",
     ],
-    deps = [":syscalls_backing_users_lib"],
+    deps = [":backing_syscalls_users_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -313,7 +313,7 @@ py_test(
         "//dcfs:flock_users",
         "//dcfs:flock_users.txt",
     ],
-    deps = [":syscalls_backing_users_lib"],
+    deps = [":backing_syscalls_users_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -737,15 +737,18 @@ py_library(
 # tools/, with the build's own flags (style_checks.bzl runs the pinned
 # LLVM's tools as Bazel actions, cached per file). Fails on a finding that
 # tools/style_checks_allow.txt does not list, and on a listed one that is gone
-# (the list only shrinks). Report-only rules are printed, never failed. The
-# test itself only reads the outputs, so it is cheap; building them is the
-# cost, once per changed file and its headers.
+# (the list only shrinks); the sites of thin_syscall_twin have a list of their
+# own, tools/thin_syscall_twin_sites.txt. Report-only rules are printed, never
+# failed. The test itself only reads the outputs, so it is cheap; building them
+# is the cost, once per changed file and its headers.
 py_test(
     name = "style_checks_test",
     size = "small",
     srcs = ["style_checks_test.py"],
     args = [
         "allowlist=$(rootpath style_checks_allow.txt)",
+        "thin_allowlist=$(rootpath thin_syscall_twin_sites.txt)",
+        "$(rootpaths //tools/style_matchers:matchers)",
         "macros=$(rootpath approved_macros.txt)",
         "tidy_config=$(rootpath //:.clang-tidy)",
         "$(rootpaths //dcfs:style_findings)",
@@ -757,7 +760,9 @@ py_test(
     data = [
         "approved_macros.txt",
         "style_checks_allow.txt",
+        "thin_syscall_twin_sites.txt",
         "//:.clang-tidy",
+        "//tools/style_matchers:matchers",
         "//bench:style_findings",
         "//dcfs:style_findings",
         "//dcfs/testonly:style_findings",
@@ -989,7 +994,7 @@ qemu_cc_test(
         ":process_runner",
         ":test_first",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
@@ -1061,7 +1066,7 @@ qemu_cc_test(
         ":process_runner",
         ":test_first",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -1082,7 +1087,7 @@ qemu_cc_test(
         ":test_first_cli",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/status",
@@ -1129,7 +1134,7 @@ qemu_cc_test(
         ":test_first",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

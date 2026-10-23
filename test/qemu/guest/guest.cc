@@ -43,12 +43,12 @@
 #include "absl/strings/substitute.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
@@ -66,7 +66,7 @@ absl::StatusOr<int> Wait(pid_t pid) {
 
 absl::Status WriteFully(int fd, std::string_view data) {
   while (!data.empty()) {
-    ASSIGN_OR_RETURN(size_t n, syscalls::write(fd, data.data(), data.size()));
+    ASSIGN_OR_RETURN(size_t n, backing::Write(fd, data.data(), data.size()));
     data.remove_prefix(n);
   }
   return absl::OkStatus();
@@ -103,7 +103,7 @@ absl::StatusOr<MountWait> WaitForMount(int mounts, int pidfd,
                                        std::string_view mountpoint) {
   std::string needle = absl::StrCat(" ", mountpoint, " ");
   for (;;) {
-    RETURN_IF_ERROR(syscalls::lseek(mounts, 0, SEEK_SET).status());
+    RETURN_IF_ERROR(backing::Lseek(mounts, 0, SEEK_SET).status());
     ASSIGN_OR_RETURN(std::string table, testonly::ReadAll(mounts));
     if (absl::StrContains(table, needle)) return MountWait::kMounted;
     struct pollfd fds[2] = {{.fd = mounts, .events = POLLPRI | POLLERR},
@@ -342,7 +342,7 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
   lines.reserve(paths.size());
   for (const std::string &path : paths) {
     ASSIGN_OR_RETURN(struct stat st,
-                     syscalls::fstatat(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW));
+                     backing::Fstatat(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW));
     std::string line = absl::Substitute(
         "./$0 $1 $2 $3 $4",
         EscapeBytes(absl::StripPrefix(path, absl::StrCat(dir, "/"))),

@@ -31,10 +31,10 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -88,7 +88,7 @@ vfs_cap_data FileCapability() {
 
 absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
-  return syscalls::setxattr(
+  return backing::Setxattr(
       path, "security.capability",
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
                                sizeof(capability)),
@@ -103,7 +103,7 @@ std::string ModeAndCapability(std::string_view path) {
   vfs_cap_data want = FileCapability();
   vfs_cap_data got{};
   absl::StatusOr<size_t> n =
-      syscalls::getxattr(path, "security.capability", &got, sizeof(got));
+      backing::Getxattr(path, "security.capability", &got, sizeof(got));
   std::string capability;
   if (!n.ok()) {
     capability = Outcome(n.status());
@@ -119,7 +119,7 @@ std::string ModeAndCapability(std::string_view path) {
 absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
                       mode_t mode) {
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(syscalls::fchownat(AT_FDCWD, path, uid, gid, 0));
+  RETURN_IF_ERROR(backing::Fchownat(AT_FDCWD, path, uid, gid, 0));
   return syscalls::chmod(path, mode);
 }
 
@@ -127,13 +127,13 @@ absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
 absl::Status Append(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_WRONLY | O_APPEND));
-  return syscalls::write(*fd, "x\n", 2).status();
+  return backing::Write(*fd, "x\n", 2).status();
 }
 
 // chown(path, -1, -1).
 absl::Status ChownNothing(std::string_view path) {
-  return syscalls::fchownat(AT_FDCWD, path, static_cast<uid_t>(-1),
-                            static_cast<gid_t>(-1), 0);
+  return backing::Fchownat(AT_FDCWD, path, static_cast<uid_t>(-1),
+                           static_cast<gid_t>(-1), 0);
 }
 
 // What DcfsMount::Start of `spec` says: its error, or "mounted" (and then it
@@ -161,21 +161,21 @@ absl::StatusOr<MountSpec> SpareMount(std::string_view name) {
 // namespace's map must be written (user_namespaces(7)).
 absl::Status WriteProc(std::string_view path, std::string_view text) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
-  return syscalls::write(*fd, text.data(), text.size()).status();
+  return backing::Write(*fd, text.data(), text.size()).status();
 }
 
 // Reads a pid from `socket`, maps that process's user namespace (uid 0 alone,
 // and the gids of `gid_map`), and tells it so with one byte.
 absl::Status MapUserNamespace(int socket, std::string_view gid_map) {
   pid_t pid = 0;
-  ASSIGN_OR_RETURN(size_t n, syscalls::read(socket, &pid, sizeof(pid)));
+  ASSIGN_OR_RETURN(size_t n, backing::Read(socket, &pid, sizeof(pid)));
   if (n != sizeof(pid)) {
     return InternalErrorBuilder()
            << "The child sent no pid (" << n << " bytes)";
   }
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), "0 0 1"));
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
-  return syscalls::write(socket, "m", 1).status();
+  return backing::Write(socket, "m", 1).status();
 }
 
 // What `fn` returns, run in a child that is the root of a user namespace of
@@ -195,9 +195,9 @@ absl::StatusOr<std::string> InUserNamespace(
       InChild([&]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
         pid_t pid = syscalls::getpid();
-        RETURN_IF_ERROR(syscalls::write(*there, &pid, sizeof(pid)).status());
+        RETURN_IF_ERROR(backing::Write(*there, &pid, sizeof(pid)).status());
         char ack = 0;
-        ASSIGN_OR_RETURN(size_t n, syscalls::read(*there, &ack, 1));
+        ASSIGN_OR_RETURN(size_t n, backing::Read(*there, &ack, 1));
         if (n != 1) {
           return InternalErrorBuilder() << "The user namespace was not mapped";
         }
@@ -255,7 +255,7 @@ TEST(CallerCapabilitiesTest, ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, SpareMount("noptrace"));
   std::string grp = Path(spec.source, "grp");
   ASSERT_THAT(Mkdir(grp), IsOk());
-  ASSERT_THAT(syscalls::fchownat(AT_FDCWD, grp, 0, 2000, 0), IsOk());
+  ASSERT_THAT(backing::Fchownat(AT_FDCWD, grp, 0, 2000, 0), IsOk());
   ASSERT_THAT(syscalls::chmod(grp, 0770), IsOk());
   std::string native = Path(Native(), "noptrace-capwrite");
   ASSERT_THAT(MakeFile(native, 0, 2000, 04666), IsOk());
@@ -335,7 +335,7 @@ TEST(CallerCapabilitiesTest, ANamespacedCapFsetidHolderLosesSetgidThroughDcfs) {
             for (std::string_view dir : {std::string_view(Native()), kMnt}) {
               absl::StrAppend(
                   &done,
-                  Outcome(syscalls::truncate(Path(dir, "userns-truncate"), 4)),
+                  Outcome(backing::Truncate(Path(dir, "userns-truncate"), 4)),
                   " ", Outcome(Append(Path(dir, "userns-write"))), " ");
             }
             return done;

@@ -7,11 +7,12 @@ configuration of clang-tidy must report the marked lines of tidy_bad.cc and
 nothing in tidy_good.cc; and every matcher file names the style section it
 enforces. See style_checks.py (fixture_problems, matcher_file_problems).
 
-Arguments: the matcher files (*.query), the fixtures (*.cc) and the output
+Arguments: the matcher files (*.query), the fixtures (*.cc), the output
 files of //tools/style_matchers:matcher_findings and :tidy_findings.
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -37,6 +38,26 @@ class StyleMatchersTest(unittest.TestCase):
         problems = style_checks.fixture_problems(findings, sources)
         if problems:
             self.fail("\n" + "\n".join(problems))
+
+    def test_the_door_matchers_read_the_door_layer_files(self):
+        """The file regex of backing_door_guard.query and that of
+        door_twin_call.query must match the real door files, whatever
+        directory prefix the compiler shows, and not a look-alike."""
+        for name in ("backing_door_guard", "door_twin_call"):
+            query = read(next(path for path in ARGS["queries"]
+                              if path.endswith(name + ".query")))
+            regex = re.search(r'isExpansionInFileMatching\("([^"]*backing_syscalls'
+                              r'[^"]*)"\)', query)
+            self.assertTrue(regex, name + ".query has no door-layer file regex")
+            for path in ("dcfs/backing_syscalls.cc", "dcfs/backing_syscalls.h",
+                         "./dcfs/backing_syscalls.cc",
+                         "/x/execroot/_main/dcfs/backing_syscalls.cc"):
+                self.assertTrue(re.search(regex.group(1), path),
+                                "%s misses %s" % (name, path))
+            for path in ("dcfs/backing.cc", "dcfs/backing_syscalls_test.cc",
+                         "dcfs/syscalls.cc"):
+                self.assertFalse(re.search(regex.group(1), path),
+                                 "%s matches %s" % (name, path))
 
     def test_every_matcher_has_a_file_naming_its_style_section(self):
         texts = {

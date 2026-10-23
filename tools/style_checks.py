@@ -28,6 +28,12 @@ none. A finding outside every function is keyed `<file scope>`.
 Rules listed in REPORT_ONLY are preferences or waiting for another step: they
 are counted and printed, never failed.
 
+The matcher `thin_syscall_twin` (25.57) has an allowlist of its own,
+tools/thin_syscall_twin_sites.txt, in the same format: its sites are the calls
+of a thin `syscalls::` function that has a door-guarded `backing::` twin, made
+on dcfs's own descriptors. It only shrinks, and the style allowlist cannot
+hold its keys.
+
 Every `NOLINT`, `NOLINTNEXTLINE` and `NOLINTBEGIN` in our sources names its
 check(s) in parentheses and carries a reason (25.30, `suppression_problems`):
 a deliberate exception is an apology at the site, never a bare suppression.
@@ -50,13 +56,19 @@ import approved_macros
 OURS = re.compile(r"^(dcfs|tools|bench|test/qemu/guest)/")
 FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
+THIN_TWIN_RULE = "thin_syscall_twin"
+DOOR_CALL_RULE = "door_twin_call"
+THIN_TWIN_FIX = ("call the backing:: twin; a site on dcfs's own descriptors "
+                 "is a deliberate edit of")
+STYLE_ALLOWLIST = "tools/style_checks_allow.txt"
+THIN_TWIN_ALLOWLIST = "tools/thin_syscall_twin_sites.txt"
 
 # Matcher rules that are reported and not enforced: a preference
 # (status_uninitialized, docs/style.md 1.6a), waiting for a step
 # (pointer_without_nullability, 25.16), or where false positives are
 # legitimate answers such as predicates (status_dropped, docs/style.md 1.6).
 REPORT_ONLY = frozenset({"status_uninitialized", "pointer_without_nullability",
-                         "status_dropped"})
+                         "status_dropped", "door_twin_call"})
 
 # The matchers (tools/style_matchers/<rule>.query), each with a known-bad and
 # a known-good fixture.
@@ -67,6 +79,7 @@ MATCHER_RULES = (
     "check_in_production",
     "const_local_value",
     "dcfs_qualified_inside_dcfs",
+    "door_twin_call",
     "function_names",
     "happy_path_nested",
     "iterator_pair_algorithm",
@@ -74,6 +87,7 @@ MATCHER_RULES = (
     "status_message",
     "status_dropped",
     "status_uninitialized",
+    "thin_syscall_twin",
 )
 
 TIDY_RE = re.compile(
@@ -150,9 +164,14 @@ def parse_query(text):
         # A matcher also binds the nodes it names inside itself (a range, a
         # captured variable); only the rule's own binding is a finding.
         if rule in MATCHER_RULES:
+            # door_twin_call is read by its source line (the call itself).
+            text = ""
+            if rule == DOOR_CALL_RULE and number + 1 < len(lines):
+                source = SOURCE_RE.match(lines[number + 1])
+                text = source.group("text") if source else ""
             findings.append(
                 Finding(path, int(match.group("line")),
-                        int(match.group("col")), rule, ""))
+                        int(match.group("col")), rule, text))
     return findings, functions, failures
 
 
@@ -232,25 +251,34 @@ def format_line(key, count):
     return "%s|%s|%s|%d" % (key[0], key[1], key[2], count)
 
 
-def compare(counts, allowed, stale_suffixes=("",)):
+def compare(counts, allowed, listname=STYLE_ALLOWLIST,
+            fix="fix it; do not add it to", stale_suffixes=("",)):
     """Problems: a key with more findings than allowed, and a stale line.
 
-    Only a line of a file that ends with one of `stale_suffixes` can be
-    stale; the empty suffix is every file."""
+    `listname` is the allowlist in the messages and `fix` what the writer of a
+    new finding does instead of adding a line to it. Only a line of a file
+    that ends with one of `stale_suffixes` can be stale; the empty suffix is
+    every file."""
     problems = []
     for key, count in sorted(counts.items()):
         known = allowed.get(key, 0)
         if count > known:
-            problems.append(
-                "new: %s (%d known) -- fix it; do not add it to "
-                "tools/style_checks_allow.txt" % (format_line(key, count),
-                                                   known))
+            problems.append("new: %s (%d known) -- %s %s" %
+                            (format_line(key, count), known, fix, listname))
     for key, known in sorted(allowed.items()):
         if counts.get(key, 0) < known and key[0].endswith(stale_suffixes):
             problems.append(
-                "stale: %s now has %d: lower or delete the line (the list "
-                "only shrinks)" % (format_line(key, known), counts.get(key, 0)))
+                "stale: %s now has %d: lower or delete the line in %s (the "
+                "list only shrinks)" % (format_line(key, known),
+                                        counts.get(key, 0), listname))
     return problems
+
+
+def split_thin_twin(counts):
+    """(the counts of every other rule, those of thin_syscall_twin)."""
+    rest = {k: v for k, v in counts.items() if k[2] != THIN_TWIN_RULE}
+    thin = {k: v for k, v in counts.items() if k[2] == THIN_TWIN_RULE}
+    return rest, thin
 
 
 def split_report_only(counts):
@@ -261,7 +289,8 @@ def split_report_only(counts):
 
 HIT_RE = re.compile(r"//\s*HIT(?:\s+([a-z][a-z0-9_-]*))?\s*$")
 FIXTURE_RE = re.compile(
-    r"^(?:.*/)?(?P<rule>[a-z_]+?)(?P<kind>_bad|_good|_exempt_test|_exempt)?\.cc$")
+    r"^(?:.*/)?(?P<rule>[a-z_]+?)(?:_layer)?"
+    r"(?P<kind>_bad|_good|_exempt_test|_exempt)?\.cc$")
 
 
 def fixture_problems(findings, sources):
@@ -328,6 +357,37 @@ def matcher_file_problems(query_texts):
     problems += ["tools/style_matchers/%s.query is missing" % rule
                  for rule in MATCHER_RULES if rule not in query_texts]
     return problems
+
+
+THIN_CALL_RE = re.compile(r"\bsyscalls::(\w+)")
+
+
+def door_called_names(findings):
+    """The thin `dcfs::syscalls` names the door functions call: those of the
+    door_twin_call matcher's reports (the calls made inside a dcfs::backing
+    function of backing_syscalls.{h,cc}), read from the call's source line."""
+    names = set()
+    for f in findings:
+        if f.rule == DOOR_CALL_RULE:
+            match = THIN_CALL_RE.search(f.message)
+            if match:
+                names.add(match.group(1))
+    return names
+
+
+def twin_list_problems(query_text, called):
+    """Problems with the names thin_syscall_twin.query lists against the thin
+    functions the door functions call (25.57): each is listed, and the list
+    names no other. `called` is door_called_names of the compiler's findings,
+    so a door function is found whatever its declaration looks like."""
+    listed = set(re.findall(r'"::dcfs::syscalls::(\w+)"', query_text))
+    if not listed or not called:
+        return ["thin_syscall_twin.query lists no thin function, or "
+                "door_twin_call reports no call in backing_syscalls.{h,cc}"]
+    return (["thin_syscall_twin.query does not list syscalls::%s, which a "
+             "backing:: function calls" % n for n in sorted(called - listed)] +
+            ["thin_syscall_twin.query lists syscalls::%s, which no backing:: "
+             "function calls" % n for n in sorted(listed - called)])
 
 
 SUPPRESSION_RE = re.compile(r"\bNOLINT(?:NEXTLINE|BEGIN)?\b(?P<rest>[^\n]*)")
@@ -438,7 +498,8 @@ def tidy_denials(text):
     return problems
 
 
-def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources):
+def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
+               thin_allowlist_text):
     """Problems of the files in `scope` (a set of workspace paths) alone.
 
     The same checks as `run`, with the same allowlist and configuration, over
@@ -448,22 +509,35 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources):
     tools/approved_macros.txt, and the allowlist lines of other files. A line
     of a header in the scope is never stale: repo-wide, its findings come from
     the translation units of every target that includes it, and these are
-    only some of them. `sources` is {path: text}; only the scope's are read."""
+    only some of them. `sources` is {path: text}; only the scope's are read.
+    The sites of thin_syscall_twin are compared with `thin_allowlist_text`,
+    as `run` does, lines of files in the scope only."""
     findings, functions, failures = read_outputs(output_paths)
     counts = keyed([f for f in findings if f.file in scope], functions)
     enforced, _ = split_report_only(counts)
+    enforced, thin = split_thin_twin(enforced)
     allowed = {key: count
                for key, count in parse_allowlist(allowlist_text).items()
                if key[0] in scope}
+    thin_allowed = {
+        key: count
+        for key, count in parse_allowlist(thin_allowlist_text).items()
+        if key[0] in scope}
     return (failures + tidy_denials(tidy_config_text) +
             suppression_problems({path: text for path, text in sources.items()
                                   if path in scope}) +
-            compare(enforced, allowed, stale_suffixes=(".cc",)))
+            compare(enforced, allowed, stale_suffixes=(".cc",)) +
+            compare(thin, thin_allowed, THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX,
+                    stale_suffixes=(".cc",)))
 
 
-def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text):
+def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
+        thin_allowlist_text, twin_query_text=None):
     """(problems, report lines). `sources` is {path: text} of our C++;
-    `macros_text` is tools/approved_macros.txt (25.64)."""
+    `macros_text` is tools/approved_macros.txt (25.64);
+    `thin_allowlist_text` is tools/thin_syscall_twin_sites.txt (25.57);
+    `twin_query_text`, if given, is thin_syscall_twin.query, whose list of
+    names is checked against the door functions' calls."""
     reported = set()
     for path in output_paths:
         if path.endswith(".macros.txt"):
@@ -473,9 +547,15 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text):
     findings, functions, failures = read_outputs(output_paths)
     counts = keyed(findings, functions)
     enforced, report = split_report_only(counts)
+    enforced, thin = split_thin_twin(enforced)
     problems = (failures + tidy_denials(tidy_config_text) +
                 suppression_problems(sources) +
-                compare(enforced, parse_allowlist(allowlist_text)))
+                compare(enforced, parse_allowlist(allowlist_text)) +
+                compare(thin, parse_allowlist(thin_allowlist_text),
+                        THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX))
+    if twin_query_text is not None:
+        problems += twin_list_problems(twin_query_text,
+                                       door_called_names(findings))
     problems += approved_macros.stale_allowances(
         approved_macros.parse(macros_text), reported)
     per_rule = collections.Counter()

@@ -16,10 +16,10 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -194,8 +194,8 @@ TEST_F(BuildozerPathTest, IsAbsoluteBeforeTheWorkspaceIsEntered) {
   ASSERT_OK_AND_ASSIGN(std::string real, syscalls::realpath(started_in_));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      syscalls::openat(AT_FDCWD, absl::StrCat(started_in_, "/bz"),
-                       O_CREAT | O_WRONLY, 0755));
+      backing::Openat(AT_FDCWD, absl::StrCat(started_in_, "/bz"),
+                      O_CREAT | O_WRONLY, 0755));
   ASSERT_THAT(syscalls::chdir(started_in_), IsOk());
   SliceRunner runner;
   runner.touched = WithBuildFile();

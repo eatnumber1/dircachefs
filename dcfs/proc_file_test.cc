@@ -14,10 +14,10 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_door.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -46,7 +46,7 @@ TEST(ProcFileTest, AFileLongerThanTheBufferIsReadWhole) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        syscalls::open(path, O_WRONLY | O_CREAT, 0600));
   ASSERT_OK_AND_ASSIGN(size_t written,
-                       syscalls::write(*fd, contents.data(), contents.size()));
+                       backing::Write(*fd, contents.data(), contents.size()));
   ASSERT_EQ(written, contents.size());
   EXPECT_THAT(ReadProcFile(path), IsOkAndHolds(contents));
 }

@@ -23,7 +23,7 @@ cc_library(
     ],
     deps = [
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
         "@absl//absl/status",
@@ -48,7 +48,7 @@ cc_binary(
     deps = [
         ":bench_lib",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

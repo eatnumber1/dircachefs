@@ -47,6 +47,7 @@
 #include "absl/time/time.h"
 #include "absl/types/source_location.h"
 #include "dcfs/backing_door.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
@@ -60,7 +61,6 @@
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs::backing {
@@ -110,9 +110,8 @@ absl::StatusOr<std::string> ReadLinkAt(int dirfd, std::string_view path) {
   size_t bufsize = 256;
   while (true) {
     result.resize(bufsize);
-    ASSIGN_OR_RETURN(
-        size_t nbytes,
-        syscalls::readlinkat(dirfd, path, result.data(), result.size()));
+    ASSIGN_OR_RETURN(size_t nbytes,
+                     Readlinkat(dirfd, path, result.data(), result.size()));
     if (nbytes < bufsize) {
       result.resize(nbytes);
       return result;
@@ -129,7 +128,7 @@ absl::StatusOr<std::string> ReadLinkAt(int dirfd, std::string_view path) {
 // refers to.
 absl::StatusOr<uint32_t> GetInodeGeneration(int fd) {
   uint32_t generation = 0;
-  RETURN_IF_ERROR(syscalls::ioctl(fd, FS_IOC_GETVERSION, &generation).status());
+  RETURN_IF_ERROR(Ioctl(fd, FS_IOC_GETVERSION, &generation).status());
   return generation;
 }
 
@@ -162,11 +161,10 @@ absl::StatusOr<std::vector<std::string>> ListXattrOPath(int fd) {
   // The list can grow between sizing and reading it; ERANGE then means
   // "size again", which a few retries make overwhelmingly likely to settle.
   for (int attempt = 0; attempt < 4; ++attempt) {
-    ASSIGN_OR_RETURN(size_t size, syscalls::listxattr(path, nullptr, 0));
+    ASSIGN_OR_RETURN(size_t size, Listxattr(path, nullptr, 0));
     if (size == 0) return std::vector<std::string>();
     absl::FixedArray<char> buf(size);
-    absl::StatusOr<size_t> nbytes =
-        syscalls::listxattr(path, buf.data(), buf.size());
+    absl::StatusOr<size_t> nbytes = Listxattr(path, buf.data(), buf.size());
     if (!nbytes.ok()) {
       if (ErrnoOf(nbytes.status()) == ERANGE) continue;
       return nbytes.status();
@@ -180,11 +178,11 @@ absl::StatusOr<std::vector<std::string>> ListXattrOPath(int fd) {
 absl::StatusOr<std::string> GetXattrOPath(int fd, std::string_view name) {
   const std::string path = ProcFdPath(fd);
   for (int attempt = 0; attempt < 4; ++attempt) {
-    ASSIGN_OR_RETURN(size_t size, syscalls::getxattr(path, name, nullptr, 0));
+    ASSIGN_OR_RETURN(size_t size, Getxattr(path, name, nullptr, 0));
     if (size == 0) return std::string();
     absl::FixedArray<char> value(size);
     absl::StatusOr<size_t> nbytes =
-        syscalls::getxattr(path, name, value.data(), value.size());
+        Getxattr(path, name, value.data(), value.size());
     if (!nbytes.ok()) {
       if (ErrnoOf(nbytes.status()) == ERANGE) continue;
       return nbytes.status();
@@ -198,11 +196,11 @@ absl::StatusOr<std::string> GetXattrOPath(int fd, std::string_view name) {
 
 absl::Status SetXattrOPath(int fd, std::string_view name,
                            std::span<const uint8_t> value, int flags) {
-  return syscalls::setxattr(ProcFdPath(fd), name, value, flags);
+  return Setxattr(ProcFdPath(fd), name, value, flags);
 }
 
 absl::Status RemoveXattrOPath(int fd, std::string_view name) {
-  return syscalls::removexattr(ProcFdPath(fd), name);
+  return Removexattr(ProcFdPath(fd), name);
 }
 
 // fchmodat(AT_FDCWD, "/proc/self/fd/<fd>", mode, 0) -- as the xattr calls
@@ -215,7 +213,7 @@ absl::Status RemoveXattrOPath(int fd, std::string_view name) {
 // chmoding the target, but callers reject that case explicitly before ever
 // reaching this function.
 absl::Status FchmodOPath(int fd, mode_t mode) {
-  return syscalls::fchmodat(AT_FDCWD, ProcFdPath(fd), mode, 0);
+  return Fchmodat(AT_FDCWD, ProcFdPath(fd), mode, 0);
 }
 
 // utimensat(AT_FDCWD, "/proc/self/fd/<fd>", times, 0) -- as FchmodOPath,
@@ -224,7 +222,7 @@ absl::Status FchmodOPath(int fd, mode_t mode) {
 // target's), matching the magic link's usual "resolves to exactly the
 // object the fd refers to, without following further" behavior.
 absl::Status FutimensOPath(int fd, const struct timespec times[2]) {
-  return syscalls::utimensat(AT_FDCWD, ProcFdPath(fd), times, 0);
+  return Utimensat(AT_FDCWD, ProcFdPath(fd), times, 0);
 }
 
 // --- Taking on the caller's identity -----------------------------------------
@@ -379,7 +377,7 @@ absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags) {
   ASSIGN_OR_RETURN(DeviceId source, GetSourceDeviceId(ctx.db));
   ASSIGN_OR_RETURN(int mount_fd, ctx.mounts.Get(source));
   BackingCall(ctx, "openat");
-  return syscalls::openat(mount_fd, ".", flags);
+  return Openat(mount_fd, ".", flags);
 }
 
 // Forgets `id` after the backing layer found it gone. Already being gone
@@ -491,9 +489,8 @@ absl::StatusOr<std::vector<std::string>> ReadDirNames(Context &ctx,
     RETURN_IF_ERROR(
         CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
     BackingCall(ctx, "getdents64");
-    ASSIGN_OR_RETURN(ssize_t nbytes,
-                     syscalls::getdents64(dir_fd, buf.data(),
-                                          buf.size() * sizeof(uint64_t)));
+    ASSIGN_OR_RETURN(ssize_t nbytes, Getdents64(dir_fd, buf.data(),
+                                                buf.size() * sizeof(uint64_t)));
     if (nbytes == 0) return names;
     const char *base = reinterpret_cast<const char *>(buf.data());
     for (ssize_t offset = 0; offset < nbytes;) {
@@ -606,7 +603,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
   // Everything below reads through this one fd, so all of it describes the
   // same object even if `name` is replaced meanwhile.
   absl::StatusOr<FileDescriptor> child =
-      syscalls::openat(dir_fd, name, O_PATH | O_NOFOLLOW);
+      Openat(dir_fd, name, O_PATH | O_NOFOLLOW);
   if (!child.ok()) {
     if (ErrnoOf(child.status()) == ENOENT) {
       VLOG(1) << "child " << EscapeBytes(name)
@@ -616,8 +613,8 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     }
     return child.status();
   }
-  ASSIGN_OR_RETURN(struct statx stx, syscalls::statx(**child, "", AT_EMPTY_PATH,
-                                                     kAttrMask | kMountIdMask));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   Statx(**child, "", AT_EMPTY_PATH, kAttrMask | kMountIdMask));
 
   if (IsBoundary(dir_stx, stx)) {
     refused = stx;
@@ -641,13 +638,12 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, int source_fd) {
   // No database access below: one check covers every call.
   BackingCall(ctx, "GetDeviceId, fstatfs, statx, ReadGeneration");
   ASSIGN_OR_RETURN(probe.identity.device_id, GetDeviceId(source_fd));
-  ASSIGN_OR_RETURN(struct statfs sfs, syscalls::fstatfs(source_fd));
+  ASSIGN_OR_RETURN(struct statfs sfs, Fstatfs(source_fd));
   probe.identity.fstype = static_cast<int64_t>(sfs.f_type);
   // ext4, xfs and btrfs report their exact byte limit (255; Linux v7.3-rc7
   // fs/ext4/super.c:7021, fs/xfs/xfs_super.c:982, fs/btrfs/super.c:1815).
   probe.name_max = static_cast<size_t>(sfs.f_namelen);
-  ASSIGN_OR_RETURN(probe.stx,
-                   syscalls::statx(source_fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(probe.stx, Statx(source_fd, "", AT_EMPTY_PATH, kAttrMask));
   if (!S_ISDIR(probe.stx.stx_mode)) {
     return ErrnoToStatus(ENOTDIR, "The source is not a directory");
   }
@@ -686,7 +682,7 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ctx.events->RootRecorded(ctx);
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, "fstatvfs");
-  ASSIGN_OR_RETURN(struct statvfs vfs, syscalls::fstatvfs(*source_fd));
+  ASSIGN_OR_RETURN(struct statvfs vfs, Fstatvfs(*source_fd));
   ctx.atime = (vfs.f_flag & ST_NOATIME)    ? AtimePolicy::kNever
               : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
@@ -809,8 +805,7 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
     Context &ctx, cache::FillSnapshot snapshot, InodeId id,
     const cache::CachedAttr &attr, FileDescriptor fd) {
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   syscalls::statx(*fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(struct statx stx, Statx(*fd, "", AT_EMPTY_PATH, kAttrMask));
   bool same = stx.stx_ino == attr.backing_ino;
   uint64_t gen = 0;
   if (same && attr.backing_gen != 0) {
@@ -1002,7 +997,7 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, "statx");
-  return syscalls::statx(*fd, "", AT_EMPTY_PATH, kAttrMask);
+  return Statx(*fd, "", AT_EMPTY_PATH, kAttrMask);
 }
 
 absl::Status RefreshAttrs(Context &ctx, InodeId id, struct statx *fetched) {
@@ -1027,8 +1022,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id, int fd,
   return scope.Finish([&]() -> absl::Status {
     const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
     BackingCall(ctx, "statx");
-    ASSIGN_OR_RETURN(struct statx stx,
-                     syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask));
+    ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
     // Model: as in RefreshAttrs.
     ctx.events->AttrsStatted(ctx, id);
     if (fetched != nullptr) *fetched = stx;
@@ -1050,8 +1044,7 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, int fd,
     // the --v=1 line, the INFO line about the first access after an idle
     // period, which stand for disk accesses).
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
-    absl::StatusOr<struct statx> stx =
-        syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask);
+    absl::StatusOr<struct statx> stx = Statx(fd, "", AT_EMPTY_PATH, kAttrMask);
     if (!stx.ok()) {
       // What the reads since the last record gave is unknown now: so are
       // the attributes, and the row stays dirty (atime only) so that a
@@ -1116,8 +1109,8 @@ absl::StatusOr<std::string> ReadFile(int fd, size_t size, off_t offset) {
   absl::FixedArray<char> buf(size);
   size_t total = 0;
   while (total < size) {
-    ASSIGN_OR_RETURN(size_t n, syscalls::pread(fd, buf.data() + total,
-                                               size - total, offset + total));
+    ASSIGN_OR_RETURN(
+        size_t n, Pread(fd, buf.data() + total, size - total, offset + total));
     if (n == 0) break;  // EOF short of `size`.
     total += n;
   }
@@ -1129,9 +1122,8 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller, int fd,
   return AsCallerKeepingCapFsetid(caller, [&]() -> absl::StatusOr<size_t> {
     size_t total = 0;
     while (total < buf.size()) {
-      ASSIGN_OR_RETURN(
-          size_t n, syscalls::pwrite(fd, buf.data() + total, buf.size() - total,
-                                     offset + total));
+      ASSIGN_OR_RETURN(size_t n, Pwrite(fd, buf.data() + total,
+                                        buf.size() - total, offset + total));
       if (n == 0) break;  // Should not happen for a regular file.
       total += n;
     }
@@ -1142,15 +1134,14 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller, int fd,
 absl::Status FallocateFd(const Credentials &caller, int fd, int mode,
                          off_t offset, off_t length) {
   return AsCallerKeepingCapFsetid(
-      caller, [&] { return syscalls::fallocate(fd, mode, offset, length); });
+      caller, [&] { return Fallocate(fd, mode, offset, length); });
 }
 
 absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller, int fd_in,
                                        off_t off_in, int fd_out, off_t off_out,
                                        size_t len, unsigned int flags) {
   return AsCallerKeepingCapFsetid(caller, [&] {
-    return syscalls::copy_file_range(fd_in, off_in, fd_out, off_out, len,
-                                     flags);
+    return CopyFileRange(fd_in, off_in, fd_out, off_out, len, flags);
   });
 }
 
@@ -1161,13 +1152,12 @@ absl::StatusOr<std::string> IoctlFd(int fd, unsigned int cmd,
   // that much, whatever sizes the request claims.
   absl::FixedArray<char> buf(std::max<size_t>({in.size(), out_size, 64}));
   absl::c_copy(in, buf.begin());
-  RETURN_IF_ERROR(
-      syscalls::ioctl(fd, static_cast<int>(cmd), buf.data()).status());
+  RETURN_IF_ERROR(Ioctl(fd, static_cast<int>(cmd), buf.data()).status());
   return std::string(buf.data(), out_size);
 }
 
 absl::Status FsyncFd(int fd, bool datasync) {
-  return datasync ? syscalls::fdatasync(fd) : syscalls::fsync(fd);
+  return datasync ? Fdatasync(fd) : Fsync(fd);
 }
 
 absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync) {
@@ -1268,7 +1258,7 @@ absl::Status ApplyXattrOpOn(int opath_fd, std::optional<int> open_fd,
                             ApplyOpath apply_opath,
                             XattrReadBack *read_back = nullptr) {
   ASSIGN_OR_RETURN(struct statx stx,
-                   syscalls::statx(opath_fd, "", AT_EMPTY_PATH, STATX_MODE));
+                   Statx(opath_fd, "", AT_EMPTY_PATH, STATX_MODE));
   mode_t type = stx.stx_mode & S_IFMT;
   if (S_ISREG(type) || S_ISDIR(type)) {
     if (open_fd.has_value()) {
@@ -1302,9 +1292,8 @@ auto SetXattrOps(const Credentials &caller, std::string_view name,
                  std::span<const uint8_t> value, int flags) {
   return std::make_pair(
       [&caller, name, value, flags](int fd) {
-        return AsCaller(caller, [&] {
-          return syscalls::fsetxattr(fd, name, value, flags);
-        });
+        return AsCaller(caller,
+                        [&] { return Fsetxattr(fd, name, value, flags); });
       },
       [&caller, name, value, flags](int fd) {
         return AsCaller(caller,
@@ -1315,8 +1304,7 @@ auto SetXattrOps(const Credentials &caller, std::string_view name,
 auto RemoveXattrOps(const Credentials &caller, std::string_view name) {
   return std::make_pair(
       [&caller, name](int fd) {
-        return AsCaller(caller,
-                        [&] { return syscalls::fremovexattr(fd, name); });
+        return AsCaller(caller, [&] { return Fremovexattr(fd, name); });
       },
       [&caller, name](int fd) {
         return AsCaller(caller, [&] { return RemoveXattrOPath(fd, name); });
@@ -1365,7 +1353,7 @@ absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(cache::CachedAttr attr, cache::GetAttr(ctx, id));
   ASSIGN_OR_RETURN(int mount_fd, ctx.mounts.Get(attr.device));
   BackingCall(ctx, "fstatvfs");
-  return syscalls::fstatvfs(mount_fd);
+  return Fstatvfs(mount_fd);
 }
 
 namespace {
@@ -1466,7 +1454,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   ctx.events->PopulateStarted(ctx, dir);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
-                   syscalls::statx(*dir_fd, "", AT_EMPTY_PATH, kMountIdMask));
+                   Statx(*dir_fd, "", AT_EMPTY_PATH, kMountIdMask));
   ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, dir));
   ASSIGN_OR_RETURN(std::vector<std::string> names, ReadDirNames(ctx, *dir_fd));
 
@@ -1699,9 +1687,9 @@ absl::StatusOr<InodeId> ParentOf(
   // No database access until the GetAttr below.
   BackingCall(ctx, "openat, statx");
   ASSIGN_OR_RETURN(FileDescriptor up_fd,
-                   syscalls::openat(*dir_fd, "..", O_PATH | O_DIRECTORY));
+                   Openat(*dir_fd, "..", O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct statx stx,
-                   syscalls::statx(*up_fd, "", AT_EMPTY_PATH, kAttrMask));
+                   Statx(*up_fd, "", AT_EMPTY_PATH, kAttrMask));
   RETURN_IF_ERROR(
       RefuseReservedIno(stx, absl::StrCat("the parent of directory ", dir)));
   // Submounts are refused, so ".." is on `dir`'s filesystem; `dir` is not
@@ -1760,7 +1748,7 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
-                   syscalls::statx(*dir_fd, "", AT_EMPTY_PATH, kMountIdMask));
+                   Statx(*dir_fd, "", AT_EMPTY_PATH, kMountIdMask));
   ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, parent));
   std::optional<struct statx> refused;
   BackingCall(ctx, "ProbeChild");
@@ -1818,7 +1806,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
   // moment ago).
   BackingCall(ctx, "openat, statx");
   absl::StatusOr<FileDescriptor> child_fd =
-      syscalls::openat(parent_fd, name, O_PATH | O_NOFOLLOW);
+      Openat(parent_fd, name, O_PATH | O_NOFOLLOW);
   if (!child_fd.ok()) {
     if (ErrnoOf(child_fd.status()) == ENOENT) {
       // Model: CreateProbe finding nothing.
@@ -1827,9 +1815,8 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
     }
     return child_fd.status();
   }
-  ASSIGN_OR_RETURN(
-      struct statx stx,
-      syscalls::statx(**child_fd, "", AT_EMPTY_PATH, kAttrMask | kMountIdMask));
+  ASSIGN_OR_RETURN(struct statx stx, Statx(**child_fd, "", AT_EMPTY_PATH,
+                                           kAttrMask | kMountIdMask));
   // The statx saw the object: from here on a failure is one to record an
   // object that exists (step 11.5b).
   if (probed != nullptr) *probed = true;
@@ -1906,31 +1893,27 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
 absl::Status MkdirAt(Context &ctx, const Credentials &caller, int parent_fd,
                      std::string_view name, mode_t mode) {
   BackingCall(ctx, "mkdirat");
-  return AsCaller(caller,
-                  [&] { return syscalls::mkdirat(parent_fd, name, mode); });
+  return AsCaller(caller, [&] { return Mkdirat(parent_fd, name, mode); });
 }
 
 absl::Status MknodAt(Context &ctx, const Credentials &caller, int parent_fd,
                      std::string_view name, mode_t mode, dev_t rdev) {
   BackingCall(ctx, "mknodat");
-  return AsCaller(
-      caller, [&] { return syscalls::mknodat(parent_fd, name, mode, rdev); });
+  return AsCaller(caller, [&] { return Mknodat(parent_fd, name, mode, rdev); });
 }
 
 absl::Status SymlinkAt(Context &ctx, const Credentials &caller, int parent_fd,
                        std::string_view name, std::string_view target) {
   BackingCall(ctx, "symlinkat");
-  return AsCaller(caller,
-                  [&] { return syscalls::symlinkat(target, parent_fd, name); });
+  return AsCaller(caller, [&] { return Symlinkat(target, parent_fd, name); });
 }
 
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         int parent_fd, std::string_view name,
                                         int flags, mode_t mode) {
   BackingCall(ctx, "openat O_CREAT");
-  return AsCaller(caller, [&] {
-    return syscalls::openat(parent_fd, name, flags | O_CREAT, mode);
-  });
+  return AsCaller(
+      caller, [&] { return Openat(parent_fd, name, flags | O_CREAT, mode); });
 }
 
 absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
@@ -1939,16 +1922,14 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
                                          mode_t mode) {
   BackingCall(ctx, "openat O_TMPFILE");
   return AsCaller(caller, [&] {
-    return syscalls::openat(parent_fd, ".",
-                            O_TMPFILE | O_RDWR | (flags & O_EXCL), mode);
+    return Openat(parent_fd, ".", O_TMPFILE | O_RDWR | (flags & O_EXCL), mode);
   });
 }
 
 absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent, int fd) {
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
   ASSIGN_OR_RETURN(cache::CachedAttr parent_attr, cache::GetAttr(ctx, parent));
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record,
@@ -1978,7 +1959,7 @@ absl::Status LinkFd(Context &ctx, int fd, InodeId newparent,
   ASSIGN_OR_RETURN(FileDescriptor newparent_fd,
                    OpenNode(ctx, newparent, O_RDONLY | O_DIRECTORY));
   BackingCall(ctx, "linkat");
-  return syscalls::linkat(fd, "", *newparent_fd, newname, AT_EMPTY_PATH);
+  return Linkat(fd, "", *newparent_fd, newname, AT_EMPTY_PATH);
 }
 
 absl::Status LinkAt(Context &ctx, InodeId src, InodeId newparent,
@@ -1988,7 +1969,7 @@ absl::Status LinkAt(Context &ctx, InodeId src, InodeId newparent,
   ASSIGN_OR_RETURN(FileDescriptor newparent_fd,
                    OpenNode(ctx, newparent, O_RDONLY | O_DIRECTORY));
   BackingCall(ctx, "linkat");
-  return syscalls::linkat(*src_fd, "", *newparent_fd, newname, AT_EMPTY_PATH);
+  return Linkat(*src_fd, "", *newparent_fd, newname, AT_EMPTY_PATH);
 }
 
 absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
@@ -1997,8 +1978,7 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
                                             int fd, InodeId newparent,
                                             std::string_view newname) {
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
   ASSIGN_OR_RETURN(cache::CachedAttr parent_attr,
                    cache::GetAttr(ctx, newparent));
   BackingCall(ctx, "ProbeObject");
@@ -2039,8 +2019,7 @@ absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
   BackingCall(ctx, "unlinkat");
-  return AsCaller(caller,
-                  [&] { return syscalls::unlinkat(*parent_fd, name, flags); });
+  return AsCaller(caller, [&] { return Unlinkat(*parent_fd, name, flags); });
 }
 
 absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
@@ -2052,7 +2031,7 @@ absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
                    OpenNode(ctx, newparent, O_RDONLY | O_DIRECTORY));
   BackingCall(ctx, "renameat2");
   return AsCaller(caller, [&] {
-    return syscalls::renameat2(*parent_fd, name, *newparent_fd, newname, flags);
+    return Renameat2(*parent_fd, name, *newparent_fd, newname, flags);
   });
 }
 
@@ -2072,12 +2051,12 @@ absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id) {
   }
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx,
-                   syscalls::statx(**fd, "", AT_EMPTY_PATH, STATX_NLINK));
+                   Statx(**fd, "", AT_EMPTY_PATH, STATX_NLINK));
   return static_cast<uint64_t>(stx.stx_nlink);
 }
 
 absl::StatusOr<struct statx> StatFd(int fd) {
-  return syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask);
+  return Statx(fd, "", AT_EMPTY_PATH, kAttrMask);
 }
 
 absl::StatusOr<std::optional<std::string>> ReadXattrFd(int fd,
@@ -2095,7 +2074,7 @@ absl::StatusOr<std::string> ReadSymlinkFd(int fd) { return ReadLinkAt(fd, ""); }
 absl::StatusOr<FileDescriptor> ReopenFd(int fd, int flags) {
   // Opens /proc/self/fd/<fd> with the given flags (| O_CLOEXEC). This is
   // needed because xattr/ioctl syscalls reject O_PATH fds.
-  return syscalls::openat(AT_FDCWD, ProcFdPath(fd), flags);
+  return Openat(AT_FDCWD, ProcFdPath(fd), flags);
 }
 
 absl::StatusOr<std::vector<gid_t>> GetGroups() {
@@ -2187,7 +2166,7 @@ namespace {
 // finds it writable (step 11.5b).
 absl::Status StillWritable(Context &ctx, int fd) {
   BackingCall(ctx, "fstatvfs");
-  ASSIGN_OR_RETURN(struct statvfs vfs, syscalls::fstatvfs(fd));
+  ASSIGN_OR_RETURN(struct statvfs vfs, Fstatvfs(fd));
   if ((vfs.f_flag & ST_RDONLY) == 0) {
     ctx.source_read_only_at_start = false;
     return absl::OkStatus();
@@ -2218,7 +2197,7 @@ absl::Status SyncBacking(Context &ctx) {
     ctx.events->SyncfsStarting(ctx);
     for (int fd : ctx.mounts.Fds()) {
       BackingCall(ctx, "syncfs");
-      RETURN_IF_ERROR(syscalls::syncfs(fd));
+      RETURN_IF_ERROR(Syncfs(fd));
       RETURN_IF_ERROR(StillWritable(ctx, fd));
     }
     ctx.events->SyncfsDone(ctx);
@@ -2425,7 +2404,7 @@ absl::Status ApplyMode(int opath_fd, mode_t type, mode_t mode) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
         ReopenFd(opath_fd, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
-    return syscalls::fchmod(*fd, mode);
+    return Fchmod(*fd, mode);
   }
   return FchmodOPath(opath_fd, mode);
 }
@@ -2456,8 +2435,7 @@ absl::Status ApplySize(const Credentials &caller, int opath_fd, mode_t type,
                          "truncate on a non-regular, non-directory file");
   }
   ASSIGN_OR_RETURN(FileDescriptor fd, ReopenFd(opath_fd, O_WRONLY | O_CLOEXEC));
-  return AsCallerKeepingCapFsetid(
-      caller, [&] { return syscalls::ftruncate(*fd, size); });
+  return AsCallerKeepingCapFsetid(caller, [&] { return Ftruncate(*fd, size); });
 }
 
 // FUSE_SET_ATTR_ATIME/MTIME(_NOW): the regular/dir-vs-other-types split as
@@ -2469,7 +2447,7 @@ absl::Status ApplyTimes(const Credentials &caller, int opath_fd, mode_t type,
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
         ReopenFd(opath_fd, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
-    return AsCaller(caller, [&] { return syscalls::futimens(*fd, times); });
+    return AsCaller(caller, [&] { return Futimens(*fd, times); });
   }
   return AsCaller(caller, [&] { return FutimensOPath(opath_fd, times); });
 }
@@ -2490,8 +2468,8 @@ absl::Status SetAttrFd(const Credentials &caller, int fd,
   // Every call below works on any descriptor, O_PATH or not: the reopens go
   // through /proc/self/fd, fchownat and the *OPath helpers take an empty
   // path.
-  ASSIGN_OR_RETURN(struct statx stx, syscalls::statx(fd, "", AT_EMPTY_PATH,
-                                                     STATX_MODE | STATX_GID));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   Statx(fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_GID));
   mode_t type = stx.stx_mode & S_IFMT;
 
   if (to_set & FUSE_SET_ATTR_SIZE) {
@@ -2504,9 +2482,8 @@ absl::Status SetAttrFd(const Credentials &caller, int fd,
     gid_t gid =
         (to_set & FUSE_SET_ATTR_GID) ? attr.st_gid : static_cast<gid_t>(-1);
     // fchownat works on an O_PATH fd via AT_EMPTY_PATH with an empty path.
-    RETURN_IF_ERROR(AsCaller(caller, [&] {
-      return syscalls::fchownat(fd, "", uid, gid, AT_EMPTY_PATH);
-    }));
+    RETURN_IF_ERROR(AsCaller(
+        caller, [&] { return Fchownat(fd, "", uid, gid, AT_EMPTY_PATH); }));
   }
 
   // Setuid and setgid cleared where a write by the caller, without
@@ -2544,8 +2521,8 @@ absl::Status SetAttrFd(const Credentials &caller, int fd,
   // comment).
   if (SetsNothing(to_set)) {
     RETURN_IF_ERROR(AsCaller(caller, [&] {
-      return syscalls::fchownat(fd, "", static_cast<uid_t>(-1),
-                                static_cast<gid_t>(-1), AT_EMPTY_PATH);
+      return Fchownat(fd, "", static_cast<uid_t>(-1), static_cast<gid_t>(-1),
+                      AT_EMPTY_PATH);
     }));
   }
   return absl::OkStatus();

@@ -15,11 +15,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/fork_split.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_process.h"
 
 namespace dcfs {
@@ -53,7 +53,7 @@ absl::Status DetachDaemon() {
   RETURN_IF_ERROR(syscalls::setsid().status());
   RETURN_IF_ERROR(syscalls::chdir("/"));
   ASSIGN_OR_RETURN(FileDescriptor null,
-                   syscalls::openat(AT_FDCWD, "/dev/null", O_RDWR));
+                   backing::Openat(AT_FDCWD, "/dev/null", O_RDWR));
   for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
     RETURN_IF_ERROR(syscalls::dup2(*null, fd));
   }

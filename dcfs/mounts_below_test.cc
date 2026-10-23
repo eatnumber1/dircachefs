@@ -14,9 +14,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -36,13 +36,13 @@ class MountsBelowTest : public ::testing::Test {
     ASSERT_NE(tmpdir, nullptr);
     std::string templ = absl::StrCat(tmpdir, "/mounts_below_XXXXXX");
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
-    ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, Path("plain"), 0755), IsOk());
-    ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, Path("mnt"), 0755), IsOk());
+    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("plain"), 0755), IsOk());
+    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("mnt"), 0755), IsOk());
   }
 
   void TearDown() override {
     if (mounted_) {
-      syscalls::umount2(Path("mnt"), MNT_DETACH).IgnoreError();
+      backing::Umount2(Path("mnt"), MNT_DETACH).IgnoreError();
     }
   }
 
@@ -59,7 +59,7 @@ TEST_F(MountsBelowTest, NothingBelowAPlainDirectory) {
 }
 
 TEST_F(MountsBelowTest, ReportsATmpfsMountedBelowTheSource) {
-  ASSERT_THAT(syscalls::mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
   EXPECT_THAT(MountsBelow(source_),
@@ -72,10 +72,10 @@ TEST_F(MountsBelowTest, ReportsATmpfsMountedBelowTheSource) {
 // refuse this configuration.
 TEST_F(MountsBelowTest, AMountOnTheSourceItselfIsNotReported) {
   ASSERT_THAT(
-      syscalls::mount(source_.c_str(), source_, nullptr, MS_BIND, nullptr),
+      backing::Mount(source_.c_str(), source_, nullptr, MS_BIND, nullptr),
       IsOk());
   auto result = MountsBelow(source_);
-  EXPECT_THAT(syscalls::umount2(source_, MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::Umount2(source_, MNT_DETACH), IsOk());
   EXPECT_THAT(result, IsOkAndHolds(IsEmpty()));
 }
 
@@ -160,11 +160,11 @@ TEST(MountPointsBelowTest, EmptyInputHasNothingBelow) {
 // --- The real mountinfo ------------------------------------------------
 
 TEST_F(MountsBelowTest, NestedMountsAreAllReported) {
-  ASSERT_THAT(syscalls::mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, Path("mnt/inner"), 0755), IsOk());
-  ASSERT_THAT(syscalls::mount("tmpfs", Path("mnt/inner"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("mnt/inner"), 0755), IsOk());
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt/inner"), "tmpfs", 0, nullptr),
               IsOk());
   EXPECT_THAT(MountsBelow(source_), IsOkAndHolds(UnorderedElementsAre(
                                         Path("mnt"), Path("mnt/inner"))));
@@ -175,17 +175,16 @@ TEST_F(MountsBelowTest, NestedMountsAreAllReported) {
 // name.
 TEST_F(MountsBelowTest, AMountPointWithSpecialCharactersIsReportedByName) {
   const std::string name = "sp ace\ttab\nnl\\bs";
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, Path(name), 0755), IsOk());
-  ASSERT_THAT(syscalls::mount("tmpfs", Path(name), "tmpfs", 0, nullptr),
-              IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path(name), 0755), IsOk());
+  ASSERT_THAT(backing::Mount("tmpfs", Path(name), "tmpfs", 0, nullptr), IsOk());
   auto result = MountsBelow(source_);
-  EXPECT_THAT(syscalls::umount2(Path(name), MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::Umount2(Path(name), MNT_DETACH), IsOk());
   EXPECT_THAT(result, IsOkAndHolds(UnorderedElementsAre(Path(name))));
 }
 
 // A path that is not canonical (a "..", a symlink) names the same source.
 TEST_F(MountsBelowTest, ThePathIsCanonicalizedFirst) {
-  ASSERT_THAT(syscalls::mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
   EXPECT_THAT(MountsBelow(Path("plain/..")),
@@ -200,7 +199,7 @@ TEST_F(MountsBelowTest, ASourceThatDoesNotExistIsAnError) {
 // With "/" as the source, every other mount is below it, and "/" itself is
 // not.
 TEST_F(MountsBelowTest, TheRootSourceSeesTheGuestsMounts) {
-  ASSERT_THAT(syscalls::mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
   absl::StatusOr<std::vector<std::string>> below = MountsBelow("/");
@@ -239,21 +238,21 @@ TEST(ForcedReadOnlyInTest, AnythingElseIsNot) {
 // A tmpfs whose superblock is remounted read-only under a read-write bind
 // of it: what an error-forced read-only filesystem looks like.
 TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
-  ASSERT_THAT(syscalls::mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
-  ASSERT_THAT(syscalls::mount(Path("mnt").c_str(), Path("plain"), nullptr,
-                              MS_BIND, nullptr),
+  ASSERT_THAT(backing::Mount(Path("mnt").c_str(), Path("plain"), nullptr,
+                             MS_BIND, nullptr),
               IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor bind,
-      syscalls::openat(AT_FDCWD, Path("plain"), O_RDONLY | O_DIRECTORY));
+      backing::Openat(AT_FDCWD, Path("plain"), O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(ForcedReadOnly(*bind), IsOkAndHolds(false));
-  ASSERT_THAT(syscalls::mount("tmpfs", Path("mnt"), "tmpfs",
-                              MS_REMOUNT | MS_RDONLY, nullptr),
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs",
+                             MS_REMOUNT | MS_RDONLY, nullptr),
               IsOk());
   absl::StatusOr<bool> forced = ForcedReadOnly(*bind);
-  EXPECT_THAT(syscalls::umount2(Path("plain"), MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
   EXPECT_THAT(forced, IsOkAndHolds(true));
 }
 

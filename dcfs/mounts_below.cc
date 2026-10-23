@@ -28,10 +28,10 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 
 namespace dcfs {
 namespace {
@@ -139,7 +139,7 @@ bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id) {
 
 absl::StatusOr<bool> ForcedReadOnly(int fd) {
   ASSIGN_OR_RETURN(struct statx stx,
-                   syscalls::statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID));
+                   backing::Statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID));
   if ((stx.stx_mask & STATX_MNT_ID) == 0) return false;
   ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
   return ForcedReadOnlyIn(contents, stx.stx_mnt_id);

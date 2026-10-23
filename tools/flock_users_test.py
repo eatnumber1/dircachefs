@@ -13,7 +13,7 @@ must each fail, with the diff and the sentence.
 import sys
 import unittest
 
-import syscalls_backing_users
+import backing_syscalls_users
 
 GOLDEN = "dcfs/flock_users.txt"
 MESSAGE = ("a target that depends on //dcfs:syscalls_flock is a deliberate "
@@ -29,7 +29,7 @@ def read(key):
 
 
 def compare(graph_text, golden_text):
-    return syscalls_backing_users.compare(graph_text, golden_text, GOLDEN,
+    return backing_syscalls_users.compare(graph_text, golden_text, GOLDEN,
                                           MESSAGE)
 
 
@@ -40,7 +40,7 @@ class FlockUsersTest(unittest.TestCase):
 
     def test_the_daemon_and_fsck_are_not_allowed(self):
         # They take the instance lock through //dcfs:instance_lock.
-        golden = syscalls_backing_users.labels(read("golden"))
+        golden = backing_syscalls_users.labels(read("golden"))
         self.assertNotIn("//dcfs:main", golden)
         self.assertNotIn("//dcfs:fsck", golden)
 
@@ -50,7 +50,7 @@ class FlockUsersTest(unittest.TestCase):
         self.assertIn("deliberate edit of dcfs/flock_users.txt", problem)
 
     def test_a_golden_missing_a_line_fails(self):
-        names = syscalls_backing_users.labels(read("golden"))
+        names = backing_syscalls_users.labels(read("golden"))
         self.assertTrue(names)
         problem = compare(read("graph"), "\n".join(names[1:]) + "\n")
         self.assertIn("+" + names[0], problem)

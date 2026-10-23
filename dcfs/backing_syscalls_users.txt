@@ -1,4 +1,4 @@
-# The direct dependents of //dcfs:syscalls_backing (tools/syscalls_backing_users.py).
+# The direct dependents of //dcfs:backing_syscalls (tools/backing_syscalls_users.py).
 # A new line is a deliberate, reviewed edit: docs/style.md 1.8.
 
 # backing and its lower layers (file_handle: name_to_handle_at/statx/openat/open_by_handle_at; device_id: fstatfs/ioctl/openat)
@@ -44,6 +44,7 @@
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:trace_recorder_test_bin
 //dcfs:backing_fault_test_bin
+//dcfs:backing_syscalls_test_bin
 //dcfs:backing_test_bin
 //dcfs:device_id_fault_test_bin
 //dcfs:device_id_test_bin

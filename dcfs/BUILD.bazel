@@ -40,7 +40,7 @@ MAIN_DEPS = [
     ":instance_lock",
     ":status",
     ":syscalls",
-    ":syscalls_backing",
+    ":backing_syscalls",
     ":syslog_sink",
     "@absl//absl/base:log_severity",
     "@absl//absl/cleanup",
@@ -132,7 +132,7 @@ qemu_cc_test(
       ":sqlite",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -156,7 +156,7 @@ qemu_cc_test(
     deps = [
       ":sqlite",
       ":status",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -264,8 +264,9 @@ qemu_cc_test(
     ],
 )
 
-# The process-local wrappers (syscalls.h) and the FileDescriptor type: nothing
-# here can reach the backing filesystem, so any target may depend on it.
+# The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
+# backing fd, file handle or name are called only by :backing_syscalls (the
+# thin_syscall_twin check), so any target may depend on this one.
 cc_library(
     name = "syscalls",
     visibility = [
@@ -293,7 +294,8 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
-        "@absl//absl/time",
+      "@absl//absl/strings:str_format",
+      "@absl//absl/time",
     ],
 )
 
@@ -385,7 +387,7 @@ qemu_cc_test(
     deps = [
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       ":syscalls_process",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -406,14 +408,15 @@ cc_library(
     ],
 )
 
-# The backing-reaching wrappers (syscalls_backing.h): anything given a backing
-# fd, file handle or name. Visible to this package, testonly and bench; which
-# targets of those may depend on it is //tools:syscalls_backing_users_test's
-# golden (dcfs/syscalls_backing_users.txt), docs/style.md 1.8.
+# The door-guarded backing syscalls (backing_syscalls.h): anything given a
+# backing fd, file handle or name, each passing the backing door before its thin
+# syscalls.h call. Visible to this package, testonly and bench; which targets of
+# those may depend on it is //tools:backing_syscalls_users_test's golden
+# (dcfs/backing_syscalls_users.txt), docs/style.md 1.8.
 cc_library(
-    name = "syscalls_backing",
-    srcs = ["syscalls_backing.cc"],
-    hdrs = ["syscalls_backing.h"],
+    name = "backing_syscalls",
+    srcs = ["backing_syscalls.cc"],
+    hdrs = ["backing_syscalls.h"],
     visibility = [
       "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
@@ -422,14 +425,10 @@ cc_library(
     ],
     deps = [
       ":backing_door",
-      ":escape",
-      ":status",
       ":syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
     ],
 )
 
@@ -441,7 +440,7 @@ qemu_cc_test(
     deps = [
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:check",
       "@absl//absl/log:scoped_mock_log",
@@ -452,17 +451,15 @@ qemu_cc_test(
 )
 
 SYSCALLS_TEST_DEPS = [
-      ":backing_door",
+      ":backing_syscalls",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
       ":syscalls_flock",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:capabilities",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:fixed_array",
-      "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/time",
@@ -476,6 +473,27 @@ qemu_cc_test(
     srcs = ["syscalls_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # name_to_handle_at/FS_IOC_GETVERSION/xattrs need a real filesystem
     deps = SYSCALLS_TEST_DEPS,
+)
+
+# The door walk (docs/style.md 1.6b): every backing:: function refuses once the
+# door is poisoned, and answers a failed syscall with its errno.
+qemu_cc_test(
+    name = "backing_syscalls_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["backing_syscalls_test.cc"],
+    deps = [
+      ":backing_door",
+      ":backing_syscalls",
+      ":status",
+      ":syscalls_process",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "@absl//absl/container:fixed_array",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.44: the same tests under forced TCG, with the TCG checks linked in:
@@ -511,7 +529,7 @@ qemu_cc_test(
       ":credentials",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -573,7 +591,7 @@ qemu_cc_test(
       ":proc_file",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status:status_matchers",
@@ -656,7 +674,7 @@ qemu_cc_test(
       ":fuse_request",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:thread_without_cap_fsetid",
       "@absl//absl/functional:any_invocable",
@@ -711,7 +729,7 @@ cc_library(
     deps = [
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/status:status_builder",
       "@absl//absl/status",
@@ -742,7 +760,7 @@ qemu_cc_test(
       ":device_id",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/hash",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -768,7 +786,7 @@ qemu_cc_test(
     deps = [
       ":device_id",
       ":status",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -802,7 +820,7 @@ qemu_cc_test(
       ":device_id",
       ":mount_fds",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/log:check",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -867,7 +885,7 @@ cc_library(
       ":mount_dcfs",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       ":syscalls_process",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -889,7 +907,7 @@ cc_library(
       ":proc_file",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -975,7 +993,7 @@ cc_library(
       ":status",
       ":subprocess",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       ":version",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -1008,7 +1026,7 @@ qemu_cc_test(
       ":mount_dcfs",
       ":startup_channel",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -1049,7 +1067,7 @@ qemu_cc_test(
       ":sqlite",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/base:log_severity",
@@ -1082,7 +1100,7 @@ qemu_cc_test(
       ":proc_file",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       ":syscalls_flock",
       ":syscalls_process",
       ":umount_helper",
@@ -1126,7 +1144,7 @@ qemu_cc_test(
       ":session_loop",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
@@ -1148,7 +1166,7 @@ qemu_cc_test(
       ":mount_dcfs",
       ":startup_channel",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       ":syscalls_process",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log:log_entry",
@@ -1184,7 +1202,7 @@ qemu_cc_test(
       ":absolute_paths",
       ":mount_dcfs",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -1230,7 +1248,7 @@ cc_library(
       ":mount_fds",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:fixed_array",
       "@absl//absl/status",
@@ -1254,7 +1272,7 @@ qemu_cc_test(
       ":mount_fds",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/hash",
       "@absl//absl/status",
@@ -1325,7 +1343,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":sqlite",
     ":status",
     ":syscalls",
-    ":syscalls_backing",
+    ":backing_syscalls",
     "//dcfs/testonly:assert_ok_and_assign",
     "//dcfs/testonly:capabilities",
     "//dcfs/testonly:thread_without_cap_fsetid",
@@ -1782,7 +1800,7 @@ cc_library(
       ":proc_file",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -1798,7 +1816,7 @@ qemu_cc_test(
     deps = [
       ":mounts_below",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -2118,7 +2136,7 @@ cc_library(
       ":ret_check",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
       "@absl//absl/container:fixed_array",
@@ -2156,7 +2174,7 @@ qemu_cc_test(
       ":sqlite",
       ":status",
       ":syscalls",
-      ":syscalls_backing",
+      ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/algorithm:container",
@@ -2319,11 +2337,13 @@ qemu_cc_test(
     ],
 )
 
-# The direct dependents of //dcfs:syscalls_backing, for
-# //tools:syscalls_backing_users_test (step 26.7): which targets may reach the
+# The direct dependents of //dcfs:backing_syscalls, for
+# //tools:backing_syscalls_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list
-# (syscalls_backing_users.txt), so the layering rule of docs/style.md 1.8 is
-# enforced by the build graph. A genquery's scope takes labels only, so the
+# (backing_syscalls_users.txt). The thin layer, :syscalls, holds the same calls
+# without a door and is open to every target, so the thin_syscall_twin check
+# (docs/style.md 1.6b) enforces the layering of docs/style.md 1.8 with this
+# golden. A genquery's scope takes labels only, so the
 # universe is suites and targets (USERS_UNIVERSE).
 test_suite(name = "every_test")
 
@@ -2347,8 +2367,8 @@ USERS_QUERY = (
 )
 
 genquery(
-    name = "syscalls_backing_users",
-    expression = USERS_QUERY.format(target = "//dcfs:syscalls_backing"),
+    name = "backing_syscalls_users",
+    expression = USERS_QUERY.format(target = "//dcfs:backing_syscalls"),
     opts = [
         "--output=label",
         "--noimplicit_deps",
@@ -2357,12 +2377,15 @@ genquery(
     visibility = ["//tools:__pkg__"],
 )
 
-exports_files(["syscalls_backing_users.txt"])
+exports_files([
+    "backing_syscalls.h",
+    "backing_syscalls_users.txt",
+])
 
 # The direct dependents of //dcfs:syscalls_flock, for //tools:flock_users_test
 # (step 26.46): who takes a flock is a golden list (flock_users.txt), so a cache
 # database is locked only through //dcfs:instance_lock. The same universe as
-# :syscalls_backing_users.
+# :backing_syscalls_users.
 genquery(
     name = "flock_users",
     expression = USERS_QUERY.format(target = "//dcfs:syscalls_flock"),

@@ -12,10 +12,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -56,17 +56,17 @@ esac
 absl::Status WriteExecutable(const std::string &path, std::string_view text) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      syscalls::openat(AT_FDCWD, path, O_CREAT | O_TRUNC | O_WRONLY, 0755));
-  RETURN_IF_ERROR(syscalls::write(*fd, text.data(), text.size()).status());
-  return syscalls::fchmod(*fd, 0755);
+      backing::Openat(AT_FDCWD, path, O_CREAT | O_TRUNC | O_WRONLY, 0755));
+  RETURN_IF_ERROR(backing::Write(*fd, text.data(), text.size()).status());
+  return backing::Fchmod(*fd, 0755);
 }
 
 class MainTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // The directories may be there from an earlier test of this run.
-    syscalls::mkdirat(AT_FDCWD, kFakeBin, 0755).IgnoreError();
-    syscalls::mkdirat(AT_FDCWD, kWorkspace, 0755).IgnoreError();
+    backing::Mkdirat(AT_FDCWD, kFakeBin, 0755).IgnoreError();
+    backing::Mkdirat(AT_FDCWD, kWorkspace, 0755).IgnoreError();
     syscalls::unlink(kCalls).IgnoreError();
     ASSERT_THAT(WriteExecutable(absl::StrCat(kFakeBin, "/git"), kFakeGit),
                 IsOk());
@@ -92,7 +92,7 @@ class MainTest : public ::testing::Test {
 
   static absl::StatusOr<std::string> ReadFile(const std::string &path) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     syscalls::openat(AT_FDCWD, path, O_RDONLY));
+                     backing::Openat(AT_FDCWD, path, O_RDONLY));
     return ReadAll(*fd);
   }
 };
@@ -131,7 +131,7 @@ TEST_F(MainTest, TheWorkspaceDefaultsToBuildWorkspaceDirectory) {
 }
 
 TEST_F(MainTest, TheWorkspaceFlagBeatsTheEnvironment) {
-  syscalls::mkdirat(AT_FDCWD, "/tmp/other", 0755).IgnoreError();
+  backing::Mkdirat(AT_FDCWD, "/tmp/other", 0755).IgnoreError();
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B",
                                                    "--workspace=/tmp/other"}));
   EXPECT_EQ(result.exit_code, 3) << result.output;

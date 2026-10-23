@@ -12,9 +12,9 @@
 #include "absl/log/check.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status_matchers.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -46,7 +46,7 @@ int OpenTmpdir() {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
   CHECK(tmpdir != nullptr);
   absl::StatusOr<FileDescriptor> fd =
-      syscalls::openat(AT_FDCWD, tmpdir, O_PATH | O_DIRECTORY);
+      backing::Openat(AT_FDCWD, tmpdir, O_PATH | O_DIRECTORY);
   CHECK_OK(fd);
   return std::move(*fd).Release();
 }

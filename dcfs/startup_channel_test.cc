@@ -9,9 +9,9 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -26,7 +26,7 @@ std::string ReadAll(int fd) {
   std::string bytes;
   char buf[256];
   while (true) {
-    absl::StatusOr<size_t> n = syscalls::read(fd, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = backing::Read(fd, buf, sizeof(buf));
     if (!n.ok() || *n == 0) return bytes;
     bytes.append(buf, *n);
   }

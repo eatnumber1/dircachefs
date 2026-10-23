@@ -17,9 +17,9 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
 
@@ -59,7 +59,7 @@ bool DcfsProcess::Start(const std::string &dcfs, const std::string &src,
   if (!forked.ok()) return false;
   pid_ = *forked;
   if (pid_ == 0) {
-    absl::StatusOr<dcfs::FileDescriptor> log = dcfs::syscalls::openat(
+    absl::StatusOr<dcfs::FileDescriptor> log = dcfs::backing::Openat(
         AT_FDCWD, "/tmp/dcfs-bench.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (log.ok()) {
       dcfs::syscalls::dup2(**log, 1).IgnoreError();
@@ -93,7 +93,7 @@ void DcfsProcess::Stop() {
   dcfs::syscalls::waitpid(pid_, &status, 0).IgnoreError();
   pid_ = -1;
   if (IsMounted(mnt_)) {
-    dcfs::syscalls::umount2(mnt_, MNT_DETACH).IgnoreError();
+    dcfs::backing::Umount2(mnt_, MNT_DETACH).IgnoreError();
   }
 }
 
@@ -103,7 +103,7 @@ void DcfsProcess::Crash() {
   int status;
   dcfs::syscalls::waitpid(pid_, &status, 0).IgnoreError();
   pid_ = -1;
-  dcfs::syscalls::umount2(mnt_, MNT_DETACH).IgnoreError();
+  dcfs::backing::Umount2(mnt_, MNT_DETACH).IgnoreError();
 }
 
 uint64_t RssBytes(pid_t pid) {
@@ -121,10 +121,10 @@ uint64_t RssBytes(pid_t pid) {
 void DropCaches(int what) {
   dcfs::syscalls::sync();
   absl::StatusOr<dcfs::FileDescriptor> fd =
-      dcfs::syscalls::openat(AT_FDCWD, "/proc/sys/vm/drop_caches", O_WRONLY);
+      dcfs::backing::Openat(AT_FDCWD, "/proc/sys/vm/drop_caches", O_WRONLY);
   if (!fd.ok()) return;
   char c = static_cast<char>('0' + what);
-  if (absl::StatusOr<size_t> n = dcfs::syscalls::write(**fd, &c, 1);
+  if (absl::StatusOr<size_t> n = dcfs::backing::Write(**fd, &c, 1);
       !n.ok() || *n != 1) {
     fprintf(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",
             n.ok() ? *n : size_t{0}, n.status().ToString().c_str());

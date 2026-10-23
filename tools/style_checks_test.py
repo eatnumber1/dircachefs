@@ -8,9 +8,11 @@ listed one that is gone (the list only shrinks), and on a NOLINT with no named
 check or no reason (25.30). The report of every rule, report-only ones
 included, is printed. See style_checks.py.
 
-Arguments: allowlist=PATH tidy_config=PATH macros=PATH (the approved
-macros: an allowance macro-usage no longer reports fails, 25.64),
-then the output files.
+Arguments: allowlist=PATH thin_allowlist=PATH (the sites of
+thin_syscall_twin, 25.57) tidy_config=PATH macros=PATH (the approved
+macros: an allowance macro-usage no longer reports fails, 25.64), the matcher
+files (*.query; thin_syscall_twin.query's list of names is checked against the
+door functions), then the output files.
 """
 
 import sys
@@ -26,6 +28,10 @@ class StyleChecksTest(unittest.TestCase):
     def test_no_new_finding_and_no_stale_allowlist_line(self):
         with open(ARGS["allowlist"], encoding="utf-8") as f:
             allowlist = f.read()
+        with open(ARGS["thin_allowlist"], encoding="utf-8") as f:
+            thin_allowlist = f.read()
+        with open(ARGS["twin_query"], encoding="utf-8") as f:
+            twin_query = f.read()
         with open(ARGS["tidy_config"], encoding="utf-8") as f:
             tidy_config = f.read()
         with open(ARGS["macros"], encoding="utf-8") as f:
@@ -35,7 +41,8 @@ class StyleChecksTest(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 sources[style_checks.normalize(path)] = f.read()
         problems, report = style_checks.run(ARGS["outputs"], allowlist,
-                                            tidy_config, sources, macros)
+                                            tidy_config, sources, macros,
+                                            thin_allowlist, twin_query)
         print("\n".join(report))
         if problems:
             self.fail("\n" + "\n".join(problems))
@@ -45,10 +52,15 @@ def main():
     rest = [sys.argv[0]]
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
-        if sep and key in ("allowlist", "tidy_config", "macros"):
+        if sep and key in ("allowlist", "thin_allowlist", "tidy_config",
+                           "macros"):
             ARGS[key] = value
         elif arg.endswith((".tidy.txt", ".query.txt", ".macros.txt")):
             ARGS["outputs"].append(arg)
+        elif arg.endswith("thin_syscall_twin.query"):
+            ARGS["twin_query"] = arg
+        elif arg.endswith(".query"):
+            continue
         elif arg.endswith((".cc", ".h")):
             ARGS["sources"].append(arg)
         elif arg.endswith(".flags.txt"):

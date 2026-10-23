@@ -3123,6 +3123,17 @@ Placed in M0 before 25.41 (`README.md`, Queue item 2f). Owner: not yet
 assigned (dcfs-implementer; dcfs-protocol reviews the door's enforcement).
 Dependencies: 25.53 merged; 25.41 follows it.
 
+As built (25.57a, items 1, 2, 3 and 5, 2026-10-23): the door functions are
+a separate library, `//dcfs:backing_syscalls` (`dcfs/backing_syscalls.h`),
+in namespace `dcfs::backing` beside `backing::ReadFile`, not in `backing.h`:
+`//dcfs:backing` depends on `file_handle` and `device_id`, which call the
+door functions, so `backing.h` would make a cycle. The `thin_syscall_twin`
+check refuses a thin `syscalls::` call that has a `backing::` twin outside
+the two layers; its shrink-only list `tools/thin_syscall_twin_sites.txt`
+names the calls on dcfs's own descriptors. `startup_channel`'s `ReadReport`
+moved from the door read to the thin `syscalls::read` on purpose (a pipe is
+dcfs's own descriptor; a 25.55 site). Item 4's renames remain.
+
 *Test:* the retargeted guard query fails on a `backing::` function without
 the door guard; the poisoned-door test refuses every `backing::` function;
 the new check fails on a backing-layer call of a thin function with a twin and

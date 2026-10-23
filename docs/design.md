@@ -350,11 +350,14 @@ Rules that keep the layering honest:
   syscalls (resource limits, credentials, `/proc` reads, the cache
   database file, mount tables) may call the `syscalls::` wrappers from any
   file. The point is that the io_uring rewrite replaces one module.
-  The build graph enforces the split: the backing-reaching wrappers are
-  `//dcfs:syscalls_backing`, the process-local ones `//dcfs:syscalls`, and
-  the targets that depend on the former are a golden
-  (`dcfs/syscalls_backing_users.txt`, checked by
-  `//tools:syscalls_backing_users_test`).
+  Two checks enforce the split: the door-guarded backing functions are
+  `//dcfs:backing_syscalls` (`dcfs::backing`, CamelCase), and the targets that
+  depend on it are a golden (`dcfs/backing_syscalls_users.txt`, checked by
+  `//tools:backing_syscalls_users_test`); the thin layer `//dcfs:syscalls`
+  is open to every target, so the `thin_syscall_twin` check
+  (`docs/style.md` 1.6b) refuses a call of a thin function that has a
+  `backing::` twin outside the two layers, bar a short, shrinking list of
+  sites on dcfs's own descriptors.
 - **`cache::` is pure SQLite.** It never sees a file descriptor. Each write
   function is one transaction, which nests as a savepoint inside a
   caller's transaction.
@@ -2544,7 +2547,7 @@ and nfsd take:
 - afterwards, back to root, each of the three even if another failed. A
   restore that fails (`setgroups` can fail with `ENOMEM`) poisons the
   backing filesystem's door (`dcfs/backing_door.h`, style 1.6b): every
-  wrapper of `syscalls_backing.h` passes it before its syscall and refuses
+  function of `backing_syscalls.h` passes it before its syscall and refuses
   with `EIO` from then on, so nothing reaches the backing filesystem as the
   wrong user whatever a caller does with a `Status`; `SessionLoop` serves no
   further request and returns the refusal, and the daemon shuts down in

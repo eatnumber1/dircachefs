@@ -164,6 +164,161 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual({report_key: 4}, report)
 
 
+THIN_QUERY = """\
+Match #1:
+
+./dcfs/a.cc:10:1:{10:1-20:2}: note: "function" binds here
+   10 |  absl::StatusOr<size_t> ReadPipe(int fd) {
+      |  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Match #2:
+
+./dcfs/a.cc:14:5:{14:5-14:30}: note: "thin_syscall_twin" binds here
+   14 |    syscalls::read(fd, buf, 16);
+      |    ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+"""
+
+THIN_KEY = ("dcfs/a.cc", "ReadPipe", "thin_syscall_twin")
+
+
+class ThinSyscallTwinTest(unittest.TestCase):
+    """A call of a thin syscalls:: function that has a backing:: twin (25.57):
+    its sites are compared with tools/thin_syscall_twin_sites.txt, a list of
+    its own that only shrinks, and never with tools/style_checks_allow.txt."""
+
+    def run_with(self, allowlist, thin_allowlist):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.cc.query.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(THIN_QUERY)
+            problems, report = style_checks.run(
+                [path], allowlist, "Checks: 'misc-a'\nWarningsAsErrors: '*'\n",
+                {}, "", thin_allowlist)
+        return problems, report
+
+    def test_the_rule_is_a_matcher_and_its_counts_are_split_off(self):
+        self.assertIn("thin_syscall_twin", style_checks.MATCHER_RULES)
+        other = ("dcfs/a.cc", "F", "banned_std")
+        rest, thin = style_checks.split_thin_twin({THIN_KEY: 1, other: 2})
+        self.assertEqual({other: 2}, rest)
+        self.assertEqual({THIN_KEY: 1}, thin)
+
+    def test_a_listed_site_passes(self):
+        problems, report = self.run_with(
+            "", "dcfs/a.cc|ReadPipe|thin_syscall_twin|1\n")
+        self.assertEqual([], problems)
+        self.assertTrue([r for r in report if "thin_syscall_twin" in r])
+
+    def test_an_unlisted_site_fails_and_names_its_own_list(self):
+        problems, _ = self.run_with("", "")
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith(
+            "new: dcfs/a.cc|ReadPipe|thin_syscall_twin|1"), problems)
+        self.assertIn("tools/thin_syscall_twin_sites.txt", problems[0])
+        self.assertNotIn("tools/style_checks_allow.txt", problems[0])
+
+    def test_a_site_listed_only_in_the_style_allowlist_still_fails(self):
+        problems, _ = self.run_with(
+            "dcfs/a.cc|ReadPipe|thin_syscall_twin|1\n", "")
+        self.assertTrue([p for p in problems if p.startswith("new: ")],
+                        problems)
+
+    def test_a_site_that_is_gone_is_stale(self):
+        problems, _ = self.run_with(
+            "", "dcfs/a.cc|ReadPipe|thin_syscall_twin|1\n"
+            "dcfs/b.cc|Gone|thin_syscall_twin|1\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith(
+            "stale: dcfs/b.cc|Gone|thin_syscall_twin|1"), problems)
+        self.assertIn("tools/thin_syscall_twin_sites.txt", problems[0])
+
+
+DOOR_QUERY = """\
+Match #1:
+
+./dcfs/backing_syscalls.cc:20:3:{20:3-20:30}: note: "door_twin_call" binds here
+   20 |   return syscalls::read(fd, buf, count);
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Match #2:
+
+./dcfs/backing_syscalls.h:30:10:{30:10-31:40}: note: "door_twin_call" binds here
+   30 |   return syscalls::name_to_handle_at(dirfd,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+"""
+
+
+class TwinListTest(unittest.TestCase):
+    """thin_syscall_twin.query names the thin twin of every door-guarded
+    function and nothing else (25.57). The door functions are found by the
+    door_twin_call matcher, which reports each syscalls:: call made inside a
+    dcfs::backing function, so a function declared with `inline`, with
+    another return type or over several lines is found too."""
+
+    QUERY = ('match callExpr(callee(functionDecl(hasAnyName('
+             '"::dcfs::syscalls::read", "::dcfs::syscalls::name_to_handle_at"'
+             '))))\n')
+
+    def called(self, text=DOOR_QUERY):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.cc.query.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            findings, _, _ = style_checks.read_outputs([path])
+        return style_checks.door_called_names(findings)
+
+    def test_the_names_come_from_the_calls_of_the_door_matcher(self):
+        self.assertIn("door_twin_call", style_checks.MATCHER_RULES)
+        self.assertIn("door_twin_call", style_checks.REPORT_ONLY)
+        self.assertEqual({"read", "name_to_handle_at"}, self.called())
+
+    def test_a_complete_list_has_no_problem(self):
+        self.assertEqual(
+            [], style_checks.twin_list_problems(self.QUERY, self.called()))
+
+    def test_a_door_function_the_header_regex_missed_is_a_problem(self):
+        # inline absl::Status Fdatasync(int fd) { ... }: a column-0
+        # regex over the header never saw it; its call is in the matcher's
+        # output, so its twin must be in the list.
+        text = DOOR_QUERY + """
+Match #3:
+
+./dcfs/backing_syscalls.cc:40:10:{40:10-40:36}: note: "door_twin_call" binds here
+   40 |   return syscalls::fdatasync(fd);
+      |          ^~~~~~~~~~~~~~~~~~~~
+"""
+        problems = style_checks.twin_list_problems(self.QUERY,
+                                                   self.called(text))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("syscalls::fdatasync", problems[0])
+
+    def test_a_listed_name_no_door_function_calls_is_a_problem(self):
+        query = self.QUERY.replace("::read", "::pread")
+        problems = style_checks.twin_list_problems(query, self.called())
+        self.assertEqual(2, len(problems), problems)
+        self.assertTrue([p for p in problems if "syscalls::pread" in p])
+        self.assertTrue([p for p in problems if "syscalls::read" in p])
+
+    def test_an_empty_list_or_no_door_call_is_a_problem(self):
+        self.assertEqual(
+            1, len(style_checks.twin_list_problems("", self.called())))
+        self.assertEqual(
+            1, len(style_checks.twin_list_problems(self.QUERY, set())))
+
+    def test_run_checks_the_list_when_given_the_query(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.cc.query.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(DOOR_QUERY)
+            config = "Checks: 'misc-a'\nWarningsAsErrors: '*'\n"
+            problems, _ = style_checks.run([path], "", config, {}, "", "",
+                                           self.QUERY)
+            self.assertEqual([], problems)
+            problems, _ = style_checks.run([path], "", config, {}, "", "",
+                                           self.QUERY.replace("::read", "::x"))
+            self.assertEqual(2, len(problems), problems)
+
+
 class ConfigTest(unittest.TestCase):
 
     def test_a_denied_check_needs_its_reason(self):
@@ -288,7 +443,7 @@ class FixtureTest(unittest.TestCase):
     def test_run_reports_suppression_problems(self):
         problems, _ = style_checks.run(
             [], "", "Checks: 'misc-a'\nWarningsAsErrors: '*'\n",
-            {"dcfs/b.cc": "int a;  // NOLINT\n"}, "")
+            {"dcfs/b.cc": "int a;  // NOLINT\n"}, "", "")
         self.assertEqual(1, len([p for p in problems if "NOLINT" in p]))
 
     def test_run_reports_a_stale_allowance_and_reads_macros_apart(self):
@@ -303,7 +458,7 @@ class FixtureTest(unittest.TestCase):
                     f.write(text)
             problems, report = style_checks.run(
                 [macros, tidy], "dcfs/a.cc|a.cc|readability-else-after-return"
-                "|1\ndcfs/a.h|<file scope>|misc-a|1\n", "", {}, listed)
+                "|1\ndcfs/a.h|<file scope>|misc-a|1\n", "", {}, listed, "")
         stale = [p for p in problems if "stale" in p and "allowance" in p]
         self.assertEqual(1, len(stale), problems)
         self.assertIn("STALE", stale[0])

@@ -15,8 +15,8 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls_backing.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -106,7 +106,7 @@ TEST(DeviceIdTest, FstypeNameUnknown) {
 // Opens `path` O_PATH and returns the DeviceId GetDeviceId() computes for
 // it, or the failing status (including from open() itself).
 absl::StatusOr<DeviceId> GetDeviceIdForPath(const char *path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::openat(AT_FDCWD, path, O_PATH));
+  ASSIGN_OR_RETURN(FileDescriptor fd, backing::Openat(AT_FDCWD, path, O_PATH));
   return GetDeviceId(*fd);
 }
 
@@ -158,8 +158,8 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   ASSERT_NE(tmpdir, nullptr)
       << "TEST_TMPDIR must be set when running under bazel test";
   std::string mnt = std::string(tmpdir) + "/btrfs_mnt";
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, mnt, 0755), IsOk());
-  ASSERT_THAT(syscalls::mount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, mnt, 0755), IsOk());
+  ASSERT_THAT(backing::Mount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
 
   absl::StatusOr<DeviceId> id = GetDeviceIdForPath(mnt.c_str());
   ASSERT_THAT(id, IsOk()) << id.status();
@@ -174,7 +174,7 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   ASSERT_THAT(id2, IsOk());
   EXPECT_EQ(*id, *id2);
 
-  EXPECT_THAT(syscalls::umount2(mnt, 0), IsOk());
+  EXPECT_THAT(backing::Umount2(mnt, 0), IsOk());
 }
 
 // Asserts the *current* pre-FS_IOC_GETFSUUID-support OpenZFS behavior.

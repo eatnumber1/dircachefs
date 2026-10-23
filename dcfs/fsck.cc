@@ -29,6 +29,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/instance_lock.h"
@@ -38,7 +39,6 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/version.h"
 #include "sqlite3.h"
 
@@ -262,7 +262,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   CacheReport report;
   const std::string shown = EscapeBytes(path);
   absl::StatusOr<FileDescriptor> opened =
-      syscalls::openat(AT_FDCWD, path, O_RDWR | O_NOFOLLOW);
+      backing::Openat(AT_FDCWD, path, O_RDWR | O_NOFOLLOW);
   if (!opened.ok()) {
     if (StatusToErrno(opened.status()) == ENOENT) {
       report.lines.push_back(absl::StrCat("no cache database at ", shown,
@@ -320,7 +320,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   // anything.
   for (const char *suffix : {"", "-wal", "-shm"}) {
     absl::Status removed =
-        syscalls::unlinkat(AT_FDCWD, absl::StrCat(path, suffix), 0);
+        backing::Unlinkat(AT_FDCWD, absl::StrCat(path, suffix), 0);
     if (!removed.ok() && StatusToErrno(removed) != ENOENT) {
       report.status = kFsckOperational;
       report.lines.push_back(absl::StrCat("cannot delete the corrupt cache ",

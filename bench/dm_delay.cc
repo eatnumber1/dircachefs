@@ -20,19 +20,19 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "bench/process.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/files.h"
 
 namespace dcfs_bench {
 namespace {
 
 using dcfs::FileDescriptor;
-namespace syscalls = dcfs::syscalls;
+namespace backing = dcfs::backing;
 
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
-      syscalls::openat(AT_FDCWD, "/dev/mapper/control", O_RDWR);
+      backing::Openat(AT_FDCWD, "/dev/mapper/control", O_RDWR);
   if (fd.ok()) return fd;
   // devtmpfs makes the node for the misc device on its own; this is the
   // fallback for a guest where it did not.
@@ -47,11 +47,11 @@ absl::StatusOr<FileDescriptor> OpenControl() {
     unsigned minor = 0;
     if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &minor)) continue;
     if (fields[1] == "device-mapper") {
-      syscalls::mkdirat(AT_FDCWD, "/dev/mapper", 0755).IgnoreError();
-      absl::Status made = syscalls::mknodat(AT_FDCWD, "/dev/mapper/control",
-                                            S_IFCHR | 0600, makedev(10, minor));
+      backing::Mkdirat(AT_FDCWD, "/dev/mapper", 0755).IgnoreError();
+      absl::Status made = backing::Mknodat(AT_FDCWD, "/dev/mapper/control",
+                                           S_IFCHR | 0600, makedev(10, minor));
       if (!made.ok()) return made;
-      return syscalls::openat(AT_FDCWD, "/dev/mapper/control", O_RDWR);
+      return backing::Openat(AT_FDCWD, "/dev/mapper/control", O_RDWR);
     }
   }
   return fd.status();
@@ -67,7 +67,7 @@ void Init(dm_ioctl *io, size_t size, const std::string &name) {
   snprintf(io->name, sizeof io->name, "%s", name.c_str());
 }
 
-bool Exists(const char *path) { return syscalls::fstatat(AT_FDCWD, path).ok(); }
+bool Exists(const char *path) { return backing::Fstatat(AT_FDCWD, path).ok(); }
 
 // Reports a failed step on stderr; true when `rc` is ok.
 template <typename T>
@@ -85,9 +85,9 @@ std::string CreateDelayDevice(const std::string &name,
   uint64_t bytes = 0;
   {
     absl::StatusOr<FileDescriptor> dev =
-        syscalls::openat(AT_FDCWD, device, O_RDONLY);
+        backing::Openat(AT_FDCWD, device, O_RDONLY);
     if (!Check(dev, ("open " + device).c_str())) return "";
-    if (!Check(syscalls::ioctl(**dev, BLKGETSIZE64, &bytes),
+    if (!Check(backing::Ioctl(**dev, BLKGETSIZE64, &bytes),
                ("BLKGETSIZE64 " + device).c_str())) {
       return "";
     }
@@ -100,7 +100,7 @@ std::string CreateDelayDevice(const std::string &name,
   auto *io = reinterpret_cast<dm_ioctl *>(buf.data());
 
   Init(io, buf.size(), name);
-  if (!Check(syscalls::ioctl(control, DM_DEV_CREATE, io), "DM_DEV_CREATE")) {
+  if (!Check(backing::Ioctl(control, DM_DEV_CREATE, io), "DM_DEV_CREATE")) {
     return "";
   }
   const uint64_t dev = io->dev;
@@ -117,13 +117,13 @@ std::string CreateDelayDevice(const std::string &name,
   size_t used = sizeof(dm_target_spec) + static_cast<size_t>(n) + 1;
   used = (used + 7) & ~static_cast<size_t>(7);
   spec->next = static_cast<uint32_t>(used);
-  if (!Check(syscalls::ioctl(control, DM_TABLE_LOAD, io), "DM_TABLE_LOAD")) {
+  if (!Check(backing::Ioctl(control, DM_TABLE_LOAD, io), "DM_TABLE_LOAD")) {
     return "";
   }
 
   Init(io, buf.size(), name);
   // flags 0: resume
-  if (!Check(syscalls::ioctl(control, DM_DEV_SUSPEND, io),
+  if (!Check(backing::Ioctl(control, DM_DEV_SUSPEND, io),
              "DM_DEV_SUSPEND (resume)")) {
     return "";
   }
@@ -133,7 +133,7 @@ std::string CreateDelayDevice(const std::string &name,
   snprintf(node, sizeof node, "/dev/dm-%u", minor(dev));
   for (int i = 0; i < 100 && !Exists(node); ++i) SleepMicros(50000);
   if (!Exists(node)) {
-    syscalls::mknodat(AT_FDCWD, node, S_IFBLK | 0600, dev).IgnoreError();
+    backing::Mknodat(AT_FDCWD, node, S_IFBLK | 0600, dev).IgnoreError();
   }
   return node;
 }

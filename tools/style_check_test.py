@@ -52,7 +52,7 @@ def read(path):
 class ScopedVerdictTest(unittest.TestCase):
 
     def verdict(self, scope, tidy=TIDY_A, query=QUERY_A, allowlist=ALLOWLIST,
-                sources=None):
+                sources=None, thin_allowlist=""):
         with tempfile.TemporaryDirectory() as root:
             paths = []
             for name, text in (("a.cc.tidy.txt", tidy),
@@ -62,7 +62,7 @@ class ScopedVerdictTest(unittest.TestCase):
                     f.write(text)
                 paths.append(path)
             return style_checks.run_scoped(paths, scope, allowlist, CONFIG,
-                                           sources or {})
+                                           sources or {}, thin_allowlist)
 
     def test_a_finding_the_allowlist_does_not_list_is_refused(self):
         problems = self.verdict({"dcfs/a.cc"}, allowlist="")
@@ -105,6 +105,48 @@ Match #2:
         self.assertEqual(1, len(problems), problems)
         self.assertIn("new: dcfs/a.cc|Backing::Open|banned_std|1", problems[0])
 
+    THIN_QUERY = QUERY_A + """
+Match #2:
+
+./dcfs/a.cc:14:5:{14:5-14:30}: note: "thin_syscall_twin" binds here
+   14 |    syscalls::read(fd, buf, 16);
+      |    ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+"""
+    THIN_LINE = "dcfs/a.cc|Backing::Open|thin_syscall_twin|1\n"
+
+    def test_a_thin_twin_finding_in_the_scope_is_refused_by_its_own_list(self):
+        problems = self.verdict({"dcfs/a.cc"}, query=self.THIN_QUERY)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("new: dcfs/a.cc|Backing::Open|thin_syscall_twin|1",
+                      problems[0])
+        self.assertIn("tools/thin_syscall_twin_sites.txt", problems[0])
+
+    def test_a_listed_thin_twin_site_passes(self):
+        self.assertEqual([], self.verdict({"dcfs/a.cc"}, query=self.THIN_QUERY,
+                                          thin_allowlist=self.THIN_LINE))
+
+    def test_a_thin_twin_site_in_the_style_allowlist_is_still_refused(self):
+        problems = self.verdict({"dcfs/a.cc"}, query=self.THIN_QUERY,
+                                allowlist=ALLOWLIST + self.THIN_LINE)
+        self.assertTrue([p for p in problems if p.startswith("new: ")],
+                        problems)
+
+    def test_a_thin_twin_site_outside_the_scope_is_not_judged(self):
+        self.assertEqual([], self.verdict(
+            {"dcfs/other.cc"}, tidy="", allowlist="", query=self.THIN_QUERY))
+
+    def test_a_thin_twin_site_that_is_gone_is_stale_in_its_list(self):
+        problems = self.verdict({"dcfs/a.cc"}, thin_allowlist=self.THIN_LINE)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("stale: " + self.THIN_LINE[:-3]),
+                        problems)
+        self.assertIn("tools/thin_syscall_twin_sites.txt", problems[0])
+
+    def test_thin_twin_lines_of_other_files_are_not_stale(self):
+        self.assertEqual([], self.verdict(
+            {"dcfs/a.cc"},
+            thin_allowlist="dcfs/other.cc|Elsewhere|thin_syscall_twin|1\n"))
+
     def test_a_report_only_rule_never_fails(self):
         query = QUERY_A + """
 Match #2:
@@ -136,7 +178,7 @@ Match #2:
                 f.write("")
             problems = style_checks.run_scoped(
                 [path], {"dcfs/a.cc"}, "", "Checks: '-*,-misc-a'\nOther: 1\n",
-                {})
+                {}, "")
         self.assertEqual(1, len(problems), problems)
         self.assertIn("denies misc-a", problems[0])
 
@@ -269,7 +311,7 @@ class FixtureTest(unittest.TestCase):
                    if style_checks.normalize(p) == path}
         return style_checks.run_scoped(
             ARGS["outputs"], {path}, read(ARGS["allowlist"]),
-            read(ARGS["tidy_config"]), sources)
+            read(ARGS["tidy_config"]), sources, "")
 
     def test_the_known_bad_tidy_file_is_refused(self):
         problems = self.verdict("tidy_bad.cc")

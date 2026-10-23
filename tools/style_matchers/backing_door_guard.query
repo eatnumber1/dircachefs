@@ -1,8 +1,10 @@
-# docs/style.md 1.6b: every backing syscall wrapper passes the backing door
+# docs/style.md 1.6b: every backing syscall passes the backing door
 # (dcfs/backing_door.h) before its syscall, so a poisoned door refuses them
-# all: a function defined in dcfs::syscalls in syscalls_backing.cc or .h (or
-# this rule's fixtures) whose body has no statement calling dcfs::BackingDoor
-# is reported. The check is that the guard is a statement of the body, not
-# that it comes first; the wrapper walk (SyscallsBackingTest) shows each
-# refuses before its syscall.
-match functionDecl(isDefinition(), hasDeclContext(namespaceDecl(hasName("::dcfs::syscalls"))), isExpansionInFileMatching("(^|/)(dcfs/syscalls_backing[.](cc|h)|tools/style_matchers/backing_door_guard_(bad|good)[.]cc)$"), unless(hasBody(compoundStmt(hasAnySubstatement(hasDescendant(callExpr(callee(functionDecl(hasName("::dcfs::BackingDoor")))))))))).bind("backing_door_guard")
+# all. The door-guarded functions are those of dcfs::backing in
+# dcfs/backing_syscalls.{h,cc} (or this rule's fixtures), CamelCase, each the
+# door and then the thin dcfs::syscalls call of the same name. A function there
+# whose body has no statement calling dcfs::BackingDoor is reported. The check
+# is that the guard is a statement of the body, not that it comes first; the
+# walk of BackingSyscallsTest.EveryWrapperRefusesOnceTheDoorIsPoisoned shows
+# each refuses before its syscall.
+match functionDecl(isDefinition(), hasDeclContext(namespaceDecl(hasName("::dcfs::backing"))), isExpansionInFileMatching("(^|/)(dcfs/backing_syscalls[.](cc|h)|tools/style_matchers/backing_door_guard_(bad|good)[.]cc)$"), unless(hasBody(compoundStmt(hasAnySubstatement(hasDescendant(callExpr(callee(functionDecl(hasName("::dcfs::BackingDoor")))))))))).bind("backing_door_guard")

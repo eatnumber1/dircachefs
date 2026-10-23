@@ -17,9 +17,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -88,7 +88,7 @@ class MakeDurableTest : public ::testing::Test {
   // The WAL's inode: what each recorded descriptor is compared against.
   ino_t WalInode() const {
     absl::StatusOr<struct stat> st =
-        syscalls::fstatat(AT_FDCWD, absl::StrCat(path_, "-wal"));
+        backing::Fstatat(AT_FDCWD, absl::StrCat(path_, "-wal"));
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
@@ -97,7 +97,7 @@ class MakeDurableTest : public ::testing::Test {
   static std::vector<ino_t> FsyncedInodes() {
     std::vector<ino_t> inodes;
     for (int fd : Fsyncs()) {
-      absl::StatusOr<struct stat> st = syscalls::fstat(fd);
+      absl::StatusOr<struct stat> st = backing::Fstat(fd);
       EXPECT_THAT(st, IsOk()) << fd;
       inodes.push_back(st.ok() ? st->st_ino : 0);
     }

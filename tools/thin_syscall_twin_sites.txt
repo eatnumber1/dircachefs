@@ -1,0 +1,17 @@
+# The calls of a thin dcfs::syscalls function that has a door-guarded
+# dcfs::backing twin (dcfs/backing_syscalls.h), made on dcfs's own descriptors,
+# which are not the backing filesystem's: a pipe, a socket, a procfs file.
+# Everything else goes through the twin, which passes the backing door
+# (docs/style.md 1.6b, the thin_syscall_twin check). Same format as
+# tools/style_checks_allow.txt:
+#
+#     path|function|thin_syscall_twin|count
+#
+# The list only shrinks: a new site is fixed (call the backing:: twin), never
+# added here, and a line whose site is gone must be deleted.
+dcfs/proc_file.cc|ReadProcFile|thin_syscall_twin|1
+dcfs/startup_channel.cc|ReadReport|thin_syscall_twin|1
+dcfs/subprocess.cc|ReadAll|thin_syscall_twin|1
+# syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
+dcfs/syscalls_test.cc|TEST|thin_syscall_twin|4
+test/qemu/guest/crashed_daemon_test.cc|ReadUntil|thin_syscall_twin|1

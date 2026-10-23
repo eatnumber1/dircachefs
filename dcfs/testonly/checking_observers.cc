@@ -9,8 +9,8 @@
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
@@ -21,7 +21,7 @@ Observers &CheckingObservers() {
   static Observers *observers = [] {
     // No console (outside a guest): the abort on stderr is all there is.
     absl::StatusOr<FileDescriptor> console =
-        syscalls::openat(AT_FDCWD, "/dev/console", O_WRONLY | O_NOCTTY);
+        backing::Openat(AT_FDCWD, "/dev/console", O_WRONLY | O_NOCTTY);
     // The marker //test/qemu:invariant_checks_on_test looks for in the log
     // of a daemon in the fast tier's guest (the gate's self-check).
     LOG(WARNING) << "invariant checks: on (the testonly checking build; "
@@ -31,7 +31,7 @@ Observers &CheckingObservers() {
     int counters_fd = -1;
     if (const char *path = std::getenv("DCFS_COUNTERS_FILE");
         path != nullptr && *path != '\0') {
-      absl::StatusOr<FileDescriptor> opened = syscalls::openat(
+      absl::StatusOr<FileDescriptor> opened = backing::Openat(
           AT_FDCWD, path, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY, 0644);
       CHECK_OK(opened) << "opening the counters file " << path;
       counters_fd = std::move(*opened).Release();  // for the process's life

@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
 #include "dcfs/fixed_string.h"
@@ -26,7 +27,6 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "sqlite3.h"
 
@@ -315,7 +315,7 @@ void InvariantChecker::Fail(const absl::Status &violation) {
         // A newline first: the console may be part way through a line.
         absl::StrCat("\nDCFS-INVARIANT-VIOLATION ", what, "\n");
     // Best effort: the abort below says it all again on stderr.
-    (void)syscalls::write(console_fd_, line.data(), line.size());
+    (void)backing::Write(console_fd_, line.data(), line.size());
   }
   if (recording_) {
     violations_.push_back(what);

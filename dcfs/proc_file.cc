@@ -30,7 +30,7 @@ absl::StatusOr<std::string> ReadProcFile(std::string_view path) {
   std::string contents;
   char buf[65536];
   while (true) {
-    ASSIGN_OR_RETURN(size_t n, syscalls::read_own(*fd, buf, sizeof(buf)));
+    ASSIGN_OR_RETURN(size_t n, syscalls::read(*fd, buf, sizeof(buf)));
     if (n == 0) return contents;
     contents.append(buf, n);
   }

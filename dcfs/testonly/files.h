@@ -15,8 +15,9 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls_backing.h"
+#include "dcfs/syscalls.h"
 
 namespace dcfs::testonly {
 
@@ -26,7 +27,7 @@ inline absl::StatusOr<std::string> ReadAll(int fd) {
   std::string contents;
   char buf[4096];
   while (true) {
-    ASSIGN_OR_RETURN(size_t n, syscalls::read(fd, buf, sizeof(buf)));
+    ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf, sizeof(buf)));
     if (n == 0) return contents;
     contents.append(buf, n);
   }
@@ -36,7 +37,7 @@ inline absl::StatusOr<std::string> ReadAll(int fd) {
 // wrappers (for /proc files and small test files).
 inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::openat(AT_FDCWD, path, O_RDONLY));
+                   backing::Openat(AT_FDCWD, path, O_RDONLY));
   return ReadAll(*fd);
 }
 
@@ -45,12 +46,12 @@ inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
 inline absl::StatusOr<std::vector<std::string>> ListDirectory(
     std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
-                   syscalls::openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY));
+                   backing::Openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY));
   std::vector<std::string> names;
   std::vector<char> buf(32768);
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n,
-                     syscalls::getdents64(*dir, buf.data(), buf.size()));
+                     backing::Getdents64(*dir, buf.data(), buf.size()));
     if (n == 0) break;
     for (ssize_t pos = 0; pos < n;) {
       const auto *entry =
@@ -74,7 +75,7 @@ inline absl::StatusOr<std::vector<std::string>> ListTree(
     const std::string child = std::string(path) + "/" + name;
     all.push_back(child);
     ASSIGN_OR_RETURN(struct stat st,
-                     syscalls::fstatat(AT_FDCWD, child, AT_SYMLINK_NOFOLLOW));
+                     backing::Fstatat(AT_FDCWD, child, AT_SYMLINK_NOFOLLOW));
     if (S_ISDIR(st.st_mode)) {
       ASSIGN_OR_RETURN(std::vector<std::string> below, ListTree(child));
       all.insert(all.end(), below.begin(), below.end());
@@ -89,18 +90,18 @@ inline void RemoveAll(std::string_view path) {
   if (tree.ok()) {
     for (auto &it : std::views::reverse(*tree)) {
       absl::StatusOr<struct stat> st =
-          syscalls::fstatat(AT_FDCWD, it, AT_SYMLINK_NOFOLLOW);
+          backing::Fstatat(AT_FDCWD, it, AT_SYMLINK_NOFOLLOW);
       const int flags = st.ok() && S_ISDIR(st->st_mode) ? AT_REMOVEDIR : 0;
-      syscalls::unlinkat(AT_FDCWD, it, flags).IgnoreError();
+      backing::Unlinkat(AT_FDCWD, it, flags).IgnoreError();
     }
   }
-  syscalls::unlinkat(AT_FDCWD, path, AT_REMOVEDIR).IgnoreError();
-  syscalls::unlinkat(AT_FDCWD, path, 0).IgnoreError();
+  backing::Unlinkat(AT_FDCWD, path, AT_REMOVEDIR).IgnoreError();
+  backing::Unlinkat(AT_FDCWD, path, 0).IgnoreError();
 }
 
 // The size in bytes of the file at `path`.
 inline absl::StatusOr<off_t> FileSize(std::string_view path) {
-  ASSIGN_OR_RETURN(struct stat st, syscalls::fstatat(AT_FDCWD, path));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstatat(AT_FDCWD, path));
   return st.st_size;
 }
 

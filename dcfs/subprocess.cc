@@ -26,7 +26,7 @@ absl::StatusOr<std::string> ReadAll(int fd) {
   std::string text;
   char buffer[4096];
   while (true) {
-    ASSIGN_OR_RETURN(size_t n, syscalls::read_own(fd, buffer, sizeof(buffer)));
+    ASSIGN_OR_RETURN(size_t n, syscalls::read(fd, buffer, sizeof(buffer)));
     if (n == 0) return text;
     text.append(buffer, n);
   }

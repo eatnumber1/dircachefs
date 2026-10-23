@@ -57,7 +57,7 @@ absl::Status InstanceLock::Await(int cache_file) {
 }
 
 absl::StatusOr<std::optional<pid_t>> InstanceLock::Holder(int cache_file) {
-  // By procfs: a stat by descriptor is a backing call (syscalls_backing.h),
+  // By procfs: a stat by descriptor is a backing call (backing_syscalls.h),
   // and the cache database is no backing file.
   ASSIGN_OR_RETURN(struct stat st,
                    syscalls::stat(absl::StrCat("/proc/self/fd/", cache_file)));

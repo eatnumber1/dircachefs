@@ -34,11 +34,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_door.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -127,13 +127,13 @@ TEST(CanonicalMountpointTest, ResolvesWhatIsThere) {
 absl::StatusOr<std::string> MakeCache(const std::string &name) {
   std::string path = LockDir(name);
   RETURN_IF_ERROR(
-      syscalls::openat(AT_FDCWD, path, O_RDWR | O_CREAT, 0600).status());
+      backing::Openat(AT_FDCWD, path, O_RDWR | O_CREAT, 0600).status());
   return path;
 }
 
 // The inode of the file at `path`.
 absl::StatusOr<ino_t> InodeAt(const std::string &path) {
-  ASSIGN_OR_RETURN(struct stat st, syscalls::fstatat(AT_FDCWD, path));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstatat(AT_FDCWD, path));
   return st.st_ino;
 }
 
@@ -143,7 +143,7 @@ absl::StatusOr<ino_t> InodeTheHelperWaitsOn(int minor, const std::string &dir) {
   std::optional<FileDescriptor> cache =
       CacheToWaitFor(absl::StrCat("0:", minor), dir);
   if (!cache.has_value()) return absl::NotFoundError("nothing to wait on");
-  ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(**cache));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(**cache));
   return st.st_ino;
 }
 
@@ -153,7 +153,7 @@ TEST(HoldDaemonLockTest, TakesTheLockOfItsDeviceInTheDirectory) {
   absl::StatusOr<DaemonLock> lock = HoldDaemonLock(Info(91), "/m", cache, dir);
   ASSERT_THAT(lock, IsOk());
   EXPECT_EQ(lock->path, absl::StrCat(dir, "/0_91.lock"));
-  EXPECT_THAT(syscalls::fstatat(AT_FDCWD, lock->path), IsOk());
+  EXPECT_THAT(backing::Fstatat(AT_FDCWD, lock->path), IsOk());
 }
 
 // The helper waits on the daemon's cache database, found through the link the
@@ -207,7 +207,7 @@ TEST(HoldDaemonLockTest, ALinkThatCannotBeMadeIsAnError) {
   EXPECT_THAT(HoldDaemonLock(Info(98), "/m", cache, dir),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("replacing the cache link")));
-  EXPECT_THAT(syscalls::fstatat(AT_FDCWD, DaemonLockPath("0:98", dir)),
+  EXPECT_THAT(backing::Fstatat(AT_FDCWD, DaemonLockPath("0:98", dir)),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(ReadDaemonOwner("0:98", dir),
               StatusIs(absl::StatusCode::kNotFound));
@@ -215,7 +215,7 @@ TEST(HoldDaemonLockTest, ALinkThatCannotBeMadeIsAnError) {
       HoldDaemonLock(Info(99), "/m",
                      absl::StrCat("/", std::string(PATH_MAX, 'c')), dir),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("symlink(")));
-  EXPECT_THAT(syscalls::fstatat(AT_FDCWD, DaemonLockPath("0:99", dir)),
+  EXPECT_THAT(backing::Fstatat(AT_FDCWD, DaemonLockPath("0:99", dir)),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -246,7 +246,7 @@ TEST(CacheToWaitForTest, ACacheOnTheMountsOwnDeviceIsAWarning) {
   std::string dir = LockDir("own_device");
   ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("own_device.db"));
-  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::fstatat(AT_FDCWD, cache));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstatat(AT_FDCWD, cache));
   std::string device = absl::StrCat(major(st.st_dev), ":", minor(st.st_dev));
   ASSERT_THAT(syscalls::symlink(cache, DaemonCacheLinkPath(device, dir)),
               IsOk());
@@ -297,7 +297,7 @@ TEST(HoldDaemonLockTest, ADirectoryThatCannotBeMadeOrUsedIsAnError) {
   // A file where the directory should be: the lock file cannot be opened in it.
   std::string file = LockDir("hold_is_a_file");
   absl::StatusOr<FileDescriptor> made =
-      syscalls::openat(AT_FDCWD, file, O_RDWR | O_CREAT, 0600);
+      backing::Openat(AT_FDCWD, file, O_RDWR | O_CREAT, 0600);
   ASSERT_THAT(made, IsOk());
   EXPECT_THAT(HoldDaemonLock(Info(93), "/m", cache, file),
               testing::Not(IsOk()));
@@ -313,7 +313,7 @@ TEST(RemoveDaemonFilesTest, RemovesTheLinkAndTheLockFile) {
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(ReadDaemonOwner("0:89", dir),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(syscalls::fstatat(AT_FDCWD, lock->path),
+  EXPECT_THAT(backing::Fstatat(AT_FDCWD, lock->path),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -480,9 +480,9 @@ TEST(RemoveDaemonFilesTest, APoisonedBackingDoorDoesNotStopIt) {
   int wait_status = -1;
   ASSERT_THAT(syscalls::waitpid(*child, &wait_status, 0), IsOk());
   EXPECT_EQ(wait_status, 0);
-  EXPECT_THAT(syscalls::fstatat(AT_FDCWD, absl::StrCat(dir, "/0_95.lock")),
+  EXPECT_THAT(backing::Fstatat(AT_FDCWD, absl::StrCat(dir, "/0_95.lock")),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(syscalls::fstatat(AT_FDCWD, absl::StrCat(dir, "/0_95.cache")),
+  EXPECT_THAT(backing::Fstatat(AT_FDCWD, absl::StrCat(dir, "/0_95.cache")),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -496,16 +496,16 @@ pid_t ForkHolder(const std::string &dir, int minor, bool unlink_it,
   if (*child != 0) return *child;
   std::string path = DaemonLockPath(absl::StrCat("0:", minor), dir);
   absl::StatusOr<FileDescriptor> fd =
-      syscalls::openat(AT_FDCWD, path, O_RDWR | O_CREAT, 0600);
+      backing::Openat(AT_FDCWD, path, O_RDWR | O_CREAT, 0600);
   char byte = 'x';
   if (!fd.ok() || !syscalls::flock(**fd, LOCK_EX).ok()) {
-    (void)syscalls::write(to_parent, &byte, 1);
+    (void)backing::Write(to_parent, &byte, 1);
     syscalls::_exit(1);
   }
   byte = 'h';
-  (void)syscalls::write(to_parent, &byte, 1);
-  (void)syscalls::read(from_parent, &byte, 1);
-  if (unlink_it) (void)syscalls::unlinkat(AT_FDCWD, path, 0);
+  (void)backing::Write(to_parent, &byte, 1);
+  (void)backing::Read(from_parent, &byte, 1);
+  if (unlink_it) (void)backing::Unlinkat(AT_FDCWD, path, 0);
   syscalls::_exit(0);
 }
 
@@ -520,7 +520,7 @@ class WaitingSink : public absl::LogSink {
   explicit WaitingSink(int fd) : fd_(fd) {}
   void Send(const absl::LogEntry &entry) override {
     if (absl::StrContains(entry.text_message(), "waiting for it to exit")) {
-      (void)syscalls::write(fd_, "w", 1);
+      (void)backing::Write(fd_, "w", 1);
     }
   }
 
@@ -532,7 +532,7 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
   std::string dir = LockDir(absl::StrCat("wait", minor));
   ASSERT_OK_AND_ASSIGN(std::string cache,
                        MakeCache(absl::StrCat("wait", minor, ".db")));
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir, 0700), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir, 0700), IsOk());
   auto holder_pipe = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   auto waiter_pipe = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   ASSERT_THAT(holder_pipe, IsOk());
@@ -544,7 +544,7 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
       ForkHolder(dir, minor, holder_unlinks, *holder_child, *holder_child);
   ASSERT_GT(holder, 0);
   char byte = 0;
-  ASSERT_THAT(syscalls::read(*holder_parent, &byte, 1), IsOk());
+  ASSERT_THAT(backing::Read(*holder_parent, &byte, 1), IsOk());
   ASSERT_EQ(byte, 'h');
   absl::StatusOr<pid_t> waiter = syscalls::fork();
   ASSERT_THAT(waiter, IsOk());
@@ -555,21 +555,21 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
         HoldDaemonLock(Info(minor), "/m", cache, dir);
     // The file it holds is the one at the path, whatever the holder did.
     char answer =
-        lock.ok() && syscalls::fstatat(AT_FDCWD, lock->path).ok() ? 'k' : 'e';
-    (void)syscalls::write(*waiter_child, &answer, 1);
+        lock.ok() && backing::Fstatat(AT_FDCWD, lock->path).ok() ? 'k' : 'e';
+    (void)backing::Write(*waiter_child, &answer, 1);
     syscalls::_exit(0);
   }
   // The holder lets go only once the waiter has said it is waiting (it
   // would otherwise pass if the holder exited first, without the wait), and
   // exiting is what lets the waiter have the lock.
-  ASSERT_THAT(syscalls::read(*waiter_parent, &byte, 1), IsOk());
+  ASSERT_THAT(backing::Read(*waiter_parent, &byte, 1), IsOk());
   ASSERT_EQ(byte, 'w');
   byte = 'r';
-  ASSERT_THAT(syscalls::write(*holder_parent, &byte, 1), IsOk());
+  ASSERT_THAT(backing::Write(*holder_parent, &byte, 1), IsOk());
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(holder, &status, 0), IsOk());
   ASSERT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-  ASSERT_THAT(syscalls::read(*waiter_parent, &byte, 1), IsOk());
+  ASSERT_THAT(backing::Read(*waiter_parent, &byte, 1), IsOk());
   EXPECT_EQ(byte, 'k');
   ASSERT_THAT(syscalls::waitpid(*waiter, &status, 0), IsOk());
 }

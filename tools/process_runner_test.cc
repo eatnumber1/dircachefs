@@ -12,9 +12,9 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -91,10 +91,10 @@ class ResolveTest : public ::testing::Test {
 
   // Makes `dir_/name` a file with `mode`.
   void MakeFile(const std::string &name, mode_t mode) {
-    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         syscalls::openat(AT_FDCWD, dir_ + "/" + name,
-                                          O_CREAT | O_WRONLY, mode));
-    ASSERT_THAT(syscalls::fchmod(*fd, mode), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        backing::Openat(AT_FDCWD, dir_ + "/" + name, O_CREAT | O_WRONLY, mode));
+    ASSERT_THAT(backing::Fchmod(*fd, mode), IsOk());
   }
 
   std::string dir_;
@@ -114,8 +114,8 @@ TEST_F(ResolveTest, ANameWithASlashIsReturnedAsGiven) {
 }
 
 TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir_ + "/a", 0755), IsOk());
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir_ + "/b", 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a", 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/b", 0755), IsOk());
   MakeFile("a/prog", 0644);
   MakeFile("b/prog", 0755);
   ASSERT_OK_AND_ASSIGN(std::string found,
@@ -124,9 +124,9 @@ TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
 }
 
 TEST_F(ResolveTest, ADirectoryOfThatNameIsSkipped) {
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir_ + "/a", 0755), IsOk());
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir_ + "/a/prog", 0755), IsOk());
-  ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir_ + "/b", 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a", 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a/prog", 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/b", 0755), IsOk());
   MakeFile("b/prog", 0755);
   ASSERT_OK_AND_ASSIGN(std::string found,
                        Resolve("prog", dir_ + "/a:" + dir_ + "/b"));

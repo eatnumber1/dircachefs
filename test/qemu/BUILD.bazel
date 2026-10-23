@@ -240,7 +240,7 @@ qemu_cc_test(
     ],
     deps = [
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -857,7 +857,7 @@ cc_library(
         "//dcfs:proc_status",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls_flock",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -2264,7 +2264,7 @@ cc_library(
         "//dcfs:ret_check",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
@@ -2299,7 +2299,7 @@ qemu_cc_test(
         ":guest",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -2329,7 +2329,7 @@ qemu_cc_test(
         ":guest",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/base:no_destructor",
         "@absl//absl/functional:function_ref",
@@ -2391,7 +2391,7 @@ cc_library(
         ":guest",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/base:no_destructor",
@@ -2459,7 +2459,7 @@ qemu_cc_test(
         ":guest",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:syscalls_backing",
+        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/status:status_macros",
@@ -2493,7 +2493,7 @@ filegroup(
 )
 
 # Every test of the package that is not manual, for the genqueries of
-# //dcfs:syscalls_backing_users and //dcfs:flock_users (a genquery's scope
+# //dcfs:backing_syscalls_users and //dcfs:flock_users (a genquery's scope
 # takes labels only): a guest test that links a gated library is in their
 # goldens without a list to keep (step 26.46).
 test_suite(

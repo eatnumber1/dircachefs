@@ -90,6 +90,7 @@ dcfs/backing.cc|XattrOf|misc-redundant-expression|1
 dcfs/backing_fault_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/backing_fault_test.cc|TEST_F|const_local_value|3
 dcfs/backing_fault_test.cc|__wrap_listxattr|const_local_value|1
+dcfs/backing_syscalls_test.cc|TEST|const_local_value|1
 dcfs/backing_test.cc|AddFakeMount|const_local_value|1
 dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
 dcfs/backing_test.cc|SetUp|concurrency-mt-unsafe|1
@@ -405,42 +406,41 @@ dcfs/subprocess_test.cc|RunSh|const_local_value|1
 dcfs/subprocess_test.cc|TEST|const_local_value|3
 dcfs/syscalls.cc|chdir|const_local_value|1
 dcfs/syscalls.cc|clock_gettime|misc-include-cleaner|2
+dcfs/syscalls.cc|fchmodat|const_local_value|1
+dcfs/syscalls.cc|getxattr|const_local_value|2
+dcfs/syscalls.cc|listxattr|const_local_value|1
 dcfs/syscalls.cc|mkdtemp|misc-include-cleaner|1
 dcfs/syscalls.cc|mkstemp|const_local_value|1
 dcfs/syscalls.cc|mkstemp|misc-include-cleaner|1
+dcfs/syscalls.cc|mount|const_local_value|1
+dcfs/syscalls.cc|mount|google-runtime-int|1
 dcfs/syscalls.cc|nanosleep|misc-include-cleaner|1
 dcfs/syscalls.cc|poll|const_local_value|2
 dcfs/syscalls.cc|poll|google-runtime-int|3
-dcfs/syscalls.cc|read_own|const_local_value|1
+dcfs/syscalls.cc|read|const_local_value|1
 dcfs/syscalls.cc|realpath|const_local_value|1
 dcfs/syscalls.cc|realpath|misc-include-cleaner|1
+dcfs/syscalls.cc|removexattr|const_local_value|2
+dcfs/syscalls.cc|renameat2|misc-include-cleaner|1
 dcfs/syscalls.cc|send|const_local_value|1
 dcfs/syscalls.cc|setfsgid|modernize-use-integer-sign-comparison|1
 dcfs/syscalls.cc|setfsuid|modernize-use-integer-sign-comparison|1
 dcfs/syscalls.cc|setsid|const_local_value|1
+dcfs/syscalls.cc|setxattr|const_local_value|2
 dcfs/syscalls.cc|syslog|const_local_value|1
-dcfs/syscalls.h|<file scope>|google-runtime-int|2
-dcfs/syscalls_backing.cc|fchmodat|const_local_value|1
-dcfs/syscalls_backing.cc|getxattr|const_local_value|2
-dcfs/syscalls_backing.cc|listxattr|const_local_value|1
-dcfs/syscalls_backing.cc|mount|const_local_value|1
-dcfs/syscalls_backing.cc|mount|google-runtime-int|1
-dcfs/syscalls_backing.cc|removexattr|const_local_value|2
-dcfs/syscalls_backing.cc|renameat2|misc-include-cleaner|1
-dcfs/syscalls_backing.cc|setxattr|const_local_value|2
-dcfs/syscalls_backing.cc|umount2|const_local_value|1
-dcfs/syscalls_backing.cc|utimensat|const_local_value|1
-dcfs/syscalls_backing.h|<file scope>|google-runtime-int|3
+dcfs/syscalls.cc|umount2|const_local_value|1
+dcfs/syscalls.cc|utimensat|const_local_value|1
+dcfs/syscalls.h|<file scope>|google-runtime-int|4
 # linux_dirent64: the kernel's name for the getdents64 record, restated here.
-dcfs/syscalls_backing.h|<file scope>|readability-identifier-naming|1
-dcfs/syscalls_backing.h|ioctl|google-runtime-int|1
+dcfs/syscalls.h|<file scope>|readability-identifier-naming|1
+dcfs/syscalls.h|ioctl|google-runtime-int|1
 dcfs/syscalls_process.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process.cc|execv|const_local_value|1
 dcfs/syscalls_process_test.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process_test.cc|TEST|const_local_value|2
 dcfs/syscalls_process_test.cc|TEST|misc-include-cleaner|1
 dcfs/syscalls_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/syscalls_test.cc|TEST|const_local_value|4
+dcfs/syscalls_test.cc|TEST|const_local_value|3
 dcfs/syscalls_test.cc|TEST_F|const_local_value|26
 dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1

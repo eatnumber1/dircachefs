@@ -129,7 +129,7 @@ absl::StatusOr<std::string> ReadUntil(int fd, std::string_view line) {
   std::string said;
   char buf[256];
   while (!absl::StrContains(said, line)) {
-    ASSIGN_OR_RETURN(size_t n, syscalls::read_own(fd, buf, sizeof(buf)));
+    ASSIGN_OR_RETURN(size_t n, syscalls::read(fd, buf, sizeof(buf)));
     if (n == 0) break;
     said.append(buf, n);
   }

@@ -26,10 +26,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing_door.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "fuse_kernel.h"
@@ -121,7 +121,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   io.read = FakeRead;
   io.writev = FakeWritev;
   absl::StatusOr<FileDescriptor> dummy =
-      syscalls::openat(AT_FDCWD, "/dev/null", O_RDWR);
+      backing::Openat(AT_FDCWD, "/dev/null", O_RDWR);
   EXPECT_THAT(dummy, absl_testing::IsOk());
   EXPECT_EQ(
       fuse_session_custom_io(se, &io, sizeof(io), std::move(*dummy).Release()),

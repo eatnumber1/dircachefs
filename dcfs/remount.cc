@@ -7,12 +7,12 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 
 namespace dcfs {
 
@@ -26,7 +26,7 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
            << "Cannot remount " << EscapeBytes(canonical)
            << ": it is not a dcfs mount";
   }
-  return syscalls::mount(nullptr, canonical, nullptr, *flags, nullptr);
+  return backing::Mount(nullptr, canonical, nullptr, *flags, nullptr);
 }
 
 }  // namespace dcfs

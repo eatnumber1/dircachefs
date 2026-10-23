@@ -27,10 +27,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -99,7 +99,7 @@ ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
   if (!st.grown && value == nullptr && size == 0 && path != nullptr &&
       st.getxattr_path == path && name != nullptr && st.getxattr_name == name) {
     st.grown = true;
-    EXPECT_THAT(dcfs::syscalls::setxattr(
+    EXPECT_THAT(dcfs::backing::Setxattr(
                     path, name,
                     std::span<const uint8_t>(
                         reinterpret_cast<const uint8_t *>(st.grow_value.data()),
@@ -119,7 +119,7 @@ ssize_t __wrap_listxattr(const char *path, char *list, size_t size) {
     st.grown = true;
     const std::string value = "v";
     EXPECT_THAT(
-        dcfs::syscalls::setxattr(
+        dcfs::backing::Setxattr(
             path, st.grow_new_name,
             std::span<const uint8_t>(
                 reinterpret_cast<const uint8_t *>(value.data()), value.size()),
@@ -167,9 +167,9 @@ class BackingFaultTest : public ::testing::Test {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
     ASSERT_OK_AND_ASSIGN(
-        tmpdir_fd_, syscalls::openat(AT_FDCWD, tmpdir, O_PATH | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(file_fd_, syscalls::openat(*tmpdir_fd_, "test_file",
-                                                    O_CREAT | O_RDWR, 0600));
+        tmpdir_fd_, backing::Openat(AT_FDCWD, tmpdir, O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(file_fd_, backing::Openat(*tmpdir_fd_, "test_file",
+                                                   O_CREAT | O_RDWR, 0600));
   }
 
   void TearDown() override { GetFaultState() = FaultState(); }
@@ -179,7 +179,7 @@ class BackingFaultTest : public ::testing::Test {
   }
 
   absl::Status SetXattr(std::string_view name, std::string_view value) {
-    return syscalls::fsetxattr(
+    return backing::Fsetxattr(
         *file_fd_, name,
         std::span<const uint8_t>(
             reinterpret_cast<const uint8_t *>(value.data()), value.size()),
@@ -258,7 +258,7 @@ TEST_F(BackingFaultTest, AFallocateFailsWhereCapgetFails) {
                            *file_fd_, 0, 0, 4096);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(fallocated), EACCES) << fallocated;
-  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::fstat(*file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(*file_fd_));
   EXPECT_EQ(st.st_size, 0);
 }
 

@@ -19,9 +19,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -149,7 +149,7 @@ TEST(SnapshotTest, OneLinePerEntryWithTheContentsOfFiles) {
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_THAT(syscalls::mkdir(absl::StrCat(dir, "/d"), 0700), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(dir, "/d/f"), "abc"), IsOk());
-  ASSERT_THAT(syscalls::symlinkat("d/f", AT_FDCWD, absl::StrCat(dir, "/l")),
+  ASSERT_THAT(backing::Symlinkat("d/f", AT_FDCWD, absl::StrCat(dir, "/l")),
               IsOk());
   EXPECT_THAT(Snapshot(dir),
               IsOkAndHolds(ElementsAre("./d d 4096 700 2",

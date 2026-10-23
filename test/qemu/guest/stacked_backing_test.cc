@@ -20,10 +20,10 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -56,7 +56,7 @@ absl::StatusOr<std::string> Overlay(std::string_view root,
       absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work,
                    ",index=on,nfs_export=on");
   RETURN_IF_ERROR(
-      syscalls::mount("overlay", merged, "overlay", 0, options.c_str()));
+      backing::Mount("overlay", merged, "overlay", 0, options.c_str()));
   return merged;
 }
 
@@ -70,22 +70,22 @@ absl::StatusOr<std::string> Exercise(const std::string &dir) {
                    syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, 0644));
   absl::StrAppend(&out, "write=",
                   ErrnoToErrorName(StatusToErrno(
-                      syscalls::pwrite(*fd, "hello world", 11, 0).status())));
+                      backing::Pwrite(*fd, "hello world", 11, 0).status())));
   absl::StrAppend(
       &out, " fallocate=",
-      ErrnoToErrorName(StatusToErrno(syscalls::fallocate(*fd, 0, 0, 8192))));
+      ErrnoToErrorName(StatusToErrno(backing::Fallocate(*fd, 0, 0, 8192))));
   absl::StrAppend(&out, " punch=",
-                  ErrnoToErrorName(StatusToErrno(syscalls::fallocate(
+                  ErrnoToErrorName(StatusToErrno(backing::Fallocate(
                       *fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 1, 3))));
   absl::StrAppend(&out, " append=",
                   ErrnoToErrorName(StatusToErrno(
-                      syscalls::pwrite(*fd, "tail", 4, 8190).status())));
-  ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(*fd));
+                      backing::Pwrite(*fd, "tail", 4, 8190).status())));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(*fd));
   absl::StrAppendFormat(&out, " size=%d", st.st_size);
-  RETURN_IF_ERROR(syscalls::ftruncate(*fd, 9000));
-  ASSIGN_OR_RETURN(st, syscalls::fstat(*fd));
+  RETURN_IF_ERROR(backing::Ftruncate(*fd, 9000));
+  ASSIGN_OR_RETURN(st, backing::Fstat(*fd));
   absl::StrAppendFormat(&out, " truncated=%d", st.st_size);
-  RETURN_IF_ERROR(syscalls::fsync(*fd));
+  RETURN_IF_ERROR(backing::Fsync(*fd));
   fd = FileDescriptor();
   ASSIGN_OR_RETURN(std::string contents, testonly::ReadFileToString(path));
   absl::StrAppendFormat(

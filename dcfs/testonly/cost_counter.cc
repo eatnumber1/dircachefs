@@ -6,9 +6,9 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/invariant_checker.h"
 
 namespace dcfs::testonly {
@@ -48,7 +48,7 @@ void CostCounter::Write() const {
   if (fd_ < 0) return;
   const std::string text = Text();
   // Best effort: a reader sees the last complete write.
-  (void)syscalls::pwrite(fd_, text.data(), text.size(), 0);
+  (void)backing::Pwrite(fd_, text.data(), text.size(), 0);
 }
 
 std::string CostCounter::Text() const {

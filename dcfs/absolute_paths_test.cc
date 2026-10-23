@@ -5,9 +5,9 @@
 #include <string>
 
 #include "absl/status/status_matchers.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "fcntl.h"
 #include "gmock/gmock.h"
@@ -25,7 +25,7 @@ class AbsolutePathsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(
         dir_, syscalls::mkdtemp(std::string(std::getenv("TEST_TMPDIR")) +
                                 "/paths.XXXXXX"));
-    ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir_ + "/rel", 0700), IsOk());
+    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/rel", 0700), IsOk());
     ASSERT_THAT(syscalls::chdir(dir_), IsOk());
     ASSERT_OK_AND_ASSIGN(real_, syscalls::realpath(dir_));
   }

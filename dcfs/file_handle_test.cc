@@ -18,11 +18,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -212,18 +212,18 @@ class FileHandleTest : public ::testing::Test {
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
     dir_path_ = absl::StrCat(tmpdir, "/", info->name());
-    ASSERT_THAT(syscalls::mkdirat(AT_FDCWD, dir_path_, 0755), IsOk());
+    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_path_, 0755), IsOk());
 
     ASSERT_OK_AND_ASSIGN(
-        dir_, syscalls::openat(AT_FDCWD, dir_path_, O_PATH | O_DIRECTORY));
+        dir_, backing::Openat(AT_FDCWD, dir_path_, O_PATH | O_DIRECTORY));
     dir_fd_ = *dir_;
 
-    ASSERT_OK_AND_ASSIGN(file_, syscalls::openat(dir_fd_, "regular_file",
-                                                 O_CREAT | O_RDWR, 0600));
+    ASSERT_OK_AND_ASSIGN(file_, backing::Openat(dir_fd_, "regular_file",
+                                                O_CREAT | O_RDWR, 0600));
     file_fd_ = *file_;
 
-    ASSERT_THAT(syscalls::mkdirat(dir_fd_, "a_dir", 0755), IsOk());
-    ASSERT_THAT(syscalls::symlinkat("regular_file", dir_fd_, "a_symlink"),
+    ASSERT_THAT(backing::Mkdirat(dir_fd_, "a_dir", 0755), IsOk());
+    ASSERT_THAT(backing::Symlinkat("regular_file", dir_fd_, "a_symlink"),
                 IsOk());
   }
 
@@ -250,9 +250,8 @@ TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnRegularFile) {
 }
 
 TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnDirectory) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor subdir,
-      syscalls::openat(dir_fd_, "a_dir", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor subdir,
+                       backing::Openat(dir_fd_, "a_dir", O_PATH | O_DIRECTORY));
   const int subdir_fd = *subdir;
 
   absl::StatusOr<FileHandle> from_fd = FileHandle::FromFd(subdir_fd);
@@ -299,7 +298,7 @@ TEST_F(FileHandleTest, FromDirEntryMissingNameFails) {
 // device really does differ from the root filesystem's.
 TEST(FileHandleValueTest, FromDirEntryAcrossMountBoundaryDoesNotCrash) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       syscalls::openat(AT_FDCWD, "/", O_PATH | O_DIRECTORY));
+                       backing::Openat(AT_FDCWD, "/", O_PATH | O_DIRECTORY));
   const int root_fd = *root;
 
   absl::StatusOr<FileHandle> fh = FileHandle::FromDirEntry(root_fd, "proc");
@@ -333,9 +332,8 @@ TEST_F(FileHandleTest, HardLinkYieldsEqualHandle) {
     GTEST_SKIP() << original.status();
   }
 
-  ASSERT_THAT(
-      syscalls::linkat(dir_fd_, "regular_file", dir_fd_, "hard_link", 0),
-      IsOk());
+  ASSERT_THAT(backing::Linkat(dir_fd_, "regular_file", dir_fd_, "hard_link", 0),
+              IsOk());
   absl::StatusOr<FileHandle> linked =
       FileHandle::FromDirEntry(dir_fd_, "hard_link");
   ASSERT_THAT(linked, IsOk());
@@ -351,7 +349,7 @@ TEST_F(FileHandleTest, DifferentFileYieldsDifferentHandle) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor other_file,
-      syscalls::openat(dir_fd_, "other_file", O_CREAT | O_RDWR, 0600));
+      backing::Openat(dir_fd_, "other_file", O_CREAT | O_RDWR, 0600));
   absl::StatusOr<FileHandle> other = FileHandle::FromFd(*other_file);
   ASSERT_THAT(other, IsOk());
   EXPECT_NE(*original, *other);
@@ -369,15 +367,15 @@ TEST_F(FileHandleTest, OpenReopensFileViaMountFds) {
   // class).
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      syscalls::openat(AT_FDCWD, dir_path_, O_RDONLY | O_DIRECTORY));
+      backing::Openat(AT_FDCWD, dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   ASSERT_THAT(mounts.Insert(fh->device, std::move(mount_fd)), IsOk());
 
   absl::StatusOr<FileDescriptor> opened = fh->Open(mounts, O_RDONLY);
   ASSERT_THAT(opened, IsOk());
 
-  ASSERT_OK_AND_ASSIGN(struct stat original_st, syscalls::fstat(file_fd_));
-  ASSERT_OK_AND_ASSIGN(struct stat opened_st, syscalls::fstat(**opened));
+  ASSERT_OK_AND_ASSIGN(struct stat original_st, backing::Fstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat opened_st, backing::Fstat(**opened));
   EXPECT_EQ(original_st.st_ino, opened_st.st_ino);
 }
 
@@ -404,7 +402,7 @@ TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      syscalls::openat(AT_FDCWD, dir_path_, O_RDONLY | O_DIRECTORY));
+      backing::Openat(AT_FDCWD, dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   ASSERT_THAT(mounts.Insert(fh->device, std::move(mount_fd)), IsOk());
 

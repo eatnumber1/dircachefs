@@ -1,0 +1,8 @@
+# docs/style.md 1.6b: the thin dcfs::syscalls functions that the door-guarded
+# functions of dcfs::backing (dcfs/backing_syscalls.{h,cc}) call. Each call
+# made inside a dcfs::backing function of those files is reported, whatever
+# the function's attributes, return type or layout, and not as a failure: the
+# calls are the list of thin names that thin_syscall_twin.query must hold
+# (tools/style_checks.py, twin_list_problems), derived from the compiler's AST
+# so that a door function cannot be missed by a text pattern. Report only.
+match callExpr(callee(functionDecl(hasDeclContext(namespaceDecl(hasName("::dcfs::syscalls"))))), hasAncestor(functionDecl(hasDeclContext(namespaceDecl(hasName("::dcfs::backing"))))), isExpansionInFileMatching("(^|/)(dcfs/backing_syscalls[.](cc|h)|tools/style_matchers/door_twin_call_(bad|good)[.]cc)$")).bind("door_twin_call")

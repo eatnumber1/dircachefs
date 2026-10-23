@@ -11,9 +11,9 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 
 namespace dcfs_bench {
 
@@ -41,7 +41,7 @@ bool MkdirP(int rootfd, const std::string &rel) {
     if (next == std::string::npos) next = rel.size();
     cur = rel.substr(0, next);
     if (!cur.empty()) {
-      absl::Status made = dcfs::syscalls::mkdirat(rootfd, cur, 0755);
+      absl::Status made = dcfs::backing::Mkdirat(rootfd, cur, 0755);
       if (!made.ok() && dcfs::StatusToErrno(made) != EEXIST) {
         fprintf(stderr, "mkdir %s: %s\n", cur.c_str(), made.ToString().c_str());
         return false;
@@ -54,7 +54,7 @@ bool MkdirP(int rootfd, const std::string &rel) {
 
 bool WriteFile(int rootfd, const std::string &rel) {
   absl::StatusOr<dcfs::FileDescriptor> fd =
-      dcfs::syscalls::openat(rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+      dcfs::backing::Openat(rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (!fd.ok()) {
     fprintf(stderr, "create %s: %s\n", rel.c_str(),
             fd.status().ToString().c_str());
@@ -62,7 +62,7 @@ bool WriteFile(int rootfd, const std::string &rel) {
   }
   char data[kFileBytes];
   memset(data, 'x', sizeof data);
-  absl::StatusOr<size_t> n = dcfs::syscalls::write(**fd, data, sizeof data);
+  absl::StatusOr<size_t> n = dcfs::backing::Write(**fd, data, sizeof data);
   const bool ok = n.ok() && *n == sizeof data;
   if (!ok) {
     fprintf(stderr, "write %s: wrote %zu of %zu bytes: %s\n", rel.c_str(),
@@ -76,7 +76,7 @@ bool WriteFile(int rootfd, const std::string &rel) {
 
 bool MakeTree(const std::string &root, uint64_t entries, uint64_t big) {
   absl::StatusOr<dcfs::FileDescriptor> root_fd =
-      dcfs::syscalls::openat(AT_FDCWD, root, O_RDONLY | O_DIRECTORY);
+      dcfs::backing::Openat(AT_FDCWD, root, O_RDONLY | O_DIRECTORY);
   if (!root_fd.ok()) {
     fprintf(stderr, "open %s: %s\n", root.c_str(),
             root_fd.status().ToString().c_str());

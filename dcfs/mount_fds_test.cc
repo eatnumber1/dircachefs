@@ -10,9 +10,9 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls_backing.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -33,7 +33,7 @@ DeviceId MakeId(uint8_t seed, uint64_t subvol_id = 0) {
 // Any valid, harmless fd works: MountFds never dereferences it.
 FileDescriptor OpenPlaceholderFd() {
   absl::StatusOr<FileDescriptor> opened =
-      syscalls::openat(AT_FDCWD, "/", O_PATH);
+      backing::Openat(AT_FDCWD, "/", O_PATH);
   CHECK_OK(opened);
   return *std::move(opened);
 }

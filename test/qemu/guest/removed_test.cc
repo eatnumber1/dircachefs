@@ -32,10 +32,10 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -98,7 +98,7 @@ std::span<const uint8_t> Bytes(std::string_view text) {
 std::string ProcFd(int fd) { return absl::StrCat("/proc/self/fd/", fd); }
 
 absl::Status Rmdir(const std::string &path) {
-  return syscalls::unlinkat(AT_FDCWD, path, AT_REMOVEDIR);
+  return backing::Unlinkat(AT_FDCWD, path, AT_REMOVEDIR);
 }
 
 absl::Status RemoveCwd(const std::string &dir) {
@@ -108,7 +108,7 @@ absl::Status RemoveCwd(const std::string &dir) {
 
 std::string ReadBack(int fd) {
   char buf[64];
-  absl::StatusOr<size_t> n = syscalls::pread(fd, buf, sizeof(buf), 0);
+  absl::StatusOr<size_t> n = backing::Pread(fd, buf, sizeof(buf), 0);
   if (!n.ok()) return absl::StrCat(" read=", ErrText(n.status()));
   return absl::StrCat(" read=", std::string_view(buf, *n));
 }
@@ -117,7 +117,7 @@ absl::StatusOr<std::string> OpathUnlinkStat(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_PATH | O_NOFOLLOW));
   RETURN_IF_ERROR(syscalls::unlink(path));
-  absl::StatusOr<struct stat> st = syscalls::fstat(*fd);
+  absl::StatusOr<struct stat> st = backing::Fstat(*fd);
   if (!st.ok()) return ErrText(st.status());
   return absl::StrFormat("nlink=%d size=%d", st->st_nlink, st->st_size);
 }
@@ -133,7 +133,7 @@ absl::StatusOr<std::string> RemovedCwd(const std::string &dir) {
     return absl::StrCat(out, " open=", ErrText(fd.status()), " getdents=-");
   }
   char buf[4096];
-  absl::StatusOr<ssize_t> n = syscalls::getdents64(**fd, buf, sizeof(buf));
+  absl::StatusOr<ssize_t> n = backing::Getdents64(**fd, buf, sizeof(buf));
   return absl::StrCat(
       out, " open=ok getdents=", n.ok() ? "ok" : ErrText(n.status()));
 }
@@ -148,27 +148,27 @@ absl::StatusOr<std::string> UnlinkedMutate(const std::string &path) {
   char buf[64];
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, 0644));
-  RETURN_IF_ERROR(syscalls::write(*fd, "hello", 5).status());
+  RETURN_IF_ERROR(backing::Write(*fd, "hello", 5).status());
   RETURN_IF_ERROR(syscalls::unlink(path));
   std::array<struct timespec, 2> times = MutateTimes();
   std::string out = "fd";
-  absl::StrAppend(&out, Step("truncate", syscalls::ftruncate(*fd, 3)));
-  absl::StrAppend(&out, Step("chmod", syscalls::fchmod(*fd, 0600)));
-  absl::StrAppend(&out, Step("chown", syscalls::fchownat(*fd, "", 1000, 1000,
-                                                         AT_EMPTY_PATH)));
-  absl::StrAppend(&out, Step("utimens", syscalls::futimens(*fd, times.data())));
-  absl::StrAppend(&out, Step("setxattr", syscalls::fsetxattr(*fd, "user.dcfs",
-                                                             Bytes("v1"), 0)));
-  absl::StrAppend(&out, StepGetxattr(syscalls::fgetxattr(*fd, "user.dcfs", buf,
-                                                         sizeof(buf)),
-                                     std::string_view(buf, sizeof(buf))));
+  absl::StrAppend(&out, Step("truncate", backing::Ftruncate(*fd, 3)));
+  absl::StrAppend(&out, Step("chmod", backing::Fchmod(*fd, 0600)));
+  absl::StrAppend(&out, Step("chown", backing::Fchownat(*fd, "", 1000, 1000,
+                                                        AT_EMPTY_PATH)));
+  absl::StrAppend(&out, Step("utimens", backing::Futimens(*fd, times.data())));
+  absl::StrAppend(&out, Step("setxattr", backing::Fsetxattr(*fd, "user.dcfs",
+                                                            Bytes("v1"), 0)));
   absl::StrAppend(
-      &out, Step("removexattr", syscalls::fremovexattr(*fd, "user.dcfs")));
-  absl::StrAppend(&out, StepGetxattr(syscalls::fgetxattr(*fd, "user.dcfs", buf,
-                                                         sizeof(buf)),
-                                     std::string_view(buf, sizeof(buf))));
-  absl::StrAppend(&out, Step("fsync", syscalls::fsync(*fd)));
-  absl::StrAppend(&out, StatText(syscalls::fstat(*fd), /*with_times=*/true));
+      &out, StepGetxattr(backing::Fgetxattr(*fd, "user.dcfs", buf, sizeof(buf)),
+                         std::string_view(buf, sizeof(buf))));
+  absl::StrAppend(&out,
+                  Step("removexattr", backing::Fremovexattr(*fd, "user.dcfs")));
+  absl::StrAppend(
+      &out, StepGetxattr(backing::Fgetxattr(*fd, "user.dcfs", buf, sizeof(buf)),
+                         std::string_view(buf, sizeof(buf))));
+  absl::StrAppend(&out, Step("fsync", backing::Fsync(*fd)));
+  absl::StrAppend(&out, StatText(backing::Fstat(*fd), /*with_times=*/true));
   absl::StatusOr<FileDescriptor> again = syscalls::open(ProcFd(*fd), O_RDONLY);
   absl::StrAppend(&out, Step("reopen", again.status()));
   if (again.ok()) absl::StrAppend(&out, ReadBack(**again));
@@ -176,10 +176,9 @@ absl::StatusOr<std::string> UnlinkedMutate(const std::string &path) {
 }
 
 void AppendMutateWrite(int fd, std::string &out) {
-  absl::StrAppend(&out,
-                  Step("write", syscalls::pwrite(fd, "J", 1, 0).status()));
+  absl::StrAppend(&out, Step("write", backing::Pwrite(fd, "J", 1, 0).status()));
   absl::StrAppend(&out, ReadBack(fd));
-  absl::StrAppend(&out, Step("fsync", syscalls::fsync(fd)));
+  absl::StrAppend(&out, Step("fsync", backing::Fsync(fd)));
 }
 
 absl::StatusOr<std::string> OpathUnlinkedMutate(const std::string &path) {
@@ -187,7 +186,7 @@ absl::StatusOr<std::string> OpathUnlinkedMutate(const std::string &path) {
   {
     ASSIGN_OR_RETURN(FileDescriptor file,
                      syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, 0644));
-    RETURN_IF_ERROR(syscalls::write(*file, "hello", 5).status());
+    RETURN_IF_ERROR(backing::Write(*file, "hello", 5).status());
   }
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_PATH | O_NOFOLLOW));
@@ -195,25 +194,25 @@ absl::StatusOr<std::string> OpathUnlinkedMutate(const std::string &path) {
   std::string proc = ProcFd(*fd);
   std::array<struct timespec, 2> times = MutateTimes();
   std::string out = "opath";
-  absl::StrAppend(&out, Step("truncate", syscalls::truncate(proc, 4)));
+  absl::StrAppend(&out, Step("truncate", backing::Truncate(proc, 4)));
   absl::StrAppend(&out,
-                  Step("chmod", syscalls::fchmodat(AT_FDCWD, proc, 0640, 0)));
+                  Step("chmod", backing::Fchmodat(AT_FDCWD, proc, 0640, 0)));
   absl::StrAppend(
-      &out, Step("chown", syscalls::fchownat(AT_FDCWD, proc, 1000, 1000, 0)));
-  absl::StrAppend(&out, Step("utimens", syscalls::utimensat(AT_FDCWD, proc,
-                                                            times.data(), 0)));
-  absl::StrAppend(&out, Step("setxattr", syscalls::setxattr(proc, "user.dcfs",
-                                                            Bytes("v2"), 0)));
-  absl::StrAppend(&out, StepGetxattr(syscalls::getxattr(proc, "user.dcfs", buf,
-                                                        sizeof(buf)),
-                                     std::string_view(buf, sizeof(buf))));
+      &out, Step("chown", backing::Fchownat(AT_FDCWD, proc, 1000, 1000, 0)));
+  absl::StrAppend(&out, Step("utimens", backing::Utimensat(AT_FDCWD, proc,
+                                                           times.data(), 0)));
+  absl::StrAppend(&out, Step("setxattr", backing::Setxattr(proc, "user.dcfs",
+                                                           Bytes("v2"), 0)));
   absl::StrAppend(
-      &out, Step("removexattr", syscalls::removexattr(proc, "user.dcfs")));
+      &out, StepGetxattr(backing::Getxattr(proc, "user.dcfs", buf, sizeof(buf)),
+                         std::string_view(buf, sizeof(buf))));
+  absl::StrAppend(&out,
+                  Step("removexattr", backing::Removexattr(proc, "user.dcfs")));
   absl::StatusOr<FileDescriptor> again = syscalls::open(proc, O_RDWR);
   absl::StrAppend(&out, Step("reopen", again.status()));
   if (again.ok()) AppendMutateWrite(**again, out);
   // The write after utimensat set mtime to now: no times.
-  absl::StrAppend(&out, StatText(syscalls::fstat(*fd), /*with_times=*/false));
+  absl::StrAppend(&out, StatText(backing::Fstat(*fd), /*with_times=*/false));
   return out;
 }
 
@@ -223,18 +222,18 @@ absl::StatusOr<std::string> RemovedCwdMutate(const std::string &dir) {
   std::array<struct timespec, 2> times = MutateTimes();
   std::string out = "cwd";
   absl::StrAppend(&out,
-                  Step("chmod", syscalls::fchmodat(AT_FDCWD, ".", 0700, 0)));
+                  Step("chmod", backing::Fchmodat(AT_FDCWD, ".", 0700, 0)));
   absl::StrAppend(
-      &out, Step("chown", syscalls::fchownat(AT_FDCWD, ".", 1000, 1000, 0)));
-  absl::StrAppend(&out, Step("utimens", syscalls::utimensat(AT_FDCWD, ".",
-                                                            times.data(), 0)));
-  absl::StrAppend(&out, Step("setxattr", syscalls::setxattr(".", "user.dcfs",
-                                                            Bytes("v3"), 0)));
+      &out, Step("chown", backing::Fchownat(AT_FDCWD, ".", 1000, 1000, 0)));
+  absl::StrAppend(&out, Step("utimens", backing::Utimensat(AT_FDCWD, ".",
+                                                           times.data(), 0)));
+  absl::StrAppend(&out, Step("setxattr", backing::Setxattr(".", "user.dcfs",
+                                                           Bytes("v3"), 0)));
   absl::StrAppend(
-      &out, StepGetxattr(syscalls::getxattr(".", "user.dcfs", buf, sizeof(buf)),
+      &out, StepGetxattr(backing::Getxattr(".", "user.dcfs", buf, sizeof(buf)),
                          std::string_view(buf, sizeof(buf))));
   absl::StrAppend(&out,
-                  Step("removexattr", syscalls::removexattr(".", "user.dcfs")));
+                  Step("removexattr", backing::Removexattr(".", "user.dcfs")));
   absl::StrAppend(&out, StatText(syscalls::stat("."), /*with_times=*/true));
   return out;
 }
@@ -242,11 +241,11 @@ absl::StatusOr<std::string> RemovedCwdMutate(const std::string &dir) {
 absl::StatusOr<std::string> RemovedLink(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_PATH | O_NOFOLLOW));
-  ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(*fd));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(*fd));
   RETURN_IF_ERROR(S_ISDIR(st.st_mode) ? Rmdir(path) : syscalls::unlink(path));
   absl::Status link =
-      syscalls::linkat(AT_FDCWD, ProcFd(*fd), AT_FDCWD,
-                       absl::StrCat(path, ".back"), AT_SYMLINK_FOLLOW);
+      backing::Linkat(AT_FDCWD, ProcFd(*fd), AT_FDCWD,
+                      absl::StrCat(path, ".back"), AT_SYMLINK_FOLLOW);
   return link.ok() ? "link=ok" : absl::StrCat("link=", ErrText(link));
 }
 
@@ -257,8 +256,8 @@ absl::StatusOr<std::string> TmpfileLink(const std::string &dir,
   ASSIGN_OR_RETURN(FileDescriptor opath, syscalls::open(ProcFd(*file), O_PATH));
   RETURN_IF_ERROR(file.Close());
   std::string path = absl::StrCat(dir, "/", name);
-  absl::Status link = syscalls::linkat(AT_FDCWD, ProcFd(*opath), AT_FDCWD, path,
-                                       AT_SYMLINK_FOLLOW);
+  absl::Status link = backing::Linkat(AT_FDCWD, ProcFd(*opath), AT_FDCWD, path,
+                                      AT_SYMLINK_FOLLOW);
   if (!link.ok()) return absl::StrCat("link=", ErrText(link));
   absl::StatusOr<struct stat> st = syscalls::stat(path);
   if (!st.ok()) return absl::StrCat("link=ok stat=", ErrText(st.status()));
@@ -268,7 +267,7 @@ absl::StatusOr<std::string> TmpfileLink(const std::string &dir,
 absl::Status DropCaches() {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open("/proc/sys/vm/drop_caches", O_WRONLY));
-  return syscalls::write(*fd, "2", 1).status();
+  return backing::Write(*fd, "2", 1).status();
 }
 
 struct References {
@@ -509,10 +508,10 @@ TEST_F(RemovedTest, TheKernelNeverForgetsMoreLookupsThanDcfsCounted) {
   ASSERT_THAT(Mkdir(Mnt("tree/a/b")), IsOk());
   ASSERT_THAT(WriteFile(Mnt("tree/a/f1")), IsOk());
   ASSERT_THAT(WriteFile(Mnt("tree/a/b/f2")), IsOk());
-  ASSERT_THAT(syscalls::linkat(AT_FDCWD, Mnt("tree/a/f1"), AT_FDCWD,
-                               Mnt("tree/a/b/f1link"), 0),
+  ASSERT_THAT(backing::Linkat(AT_FDCWD, Mnt("tree/a/f1"), AT_FDCWD,
+                              Mnt("tree/a/b/f1link"), 0),
               IsOk());
-  ASSERT_THAT(syscalls::symlinkat("f1", AT_FDCWD, Mnt("tree/a/sym")), IsOk());
+  ASSERT_THAT(backing::Symlinkat("f1", AT_FDCWD, Mnt("tree/a/sym")), IsOk());
   ASSERT_THAT(Snapshot(kMnt), IsOk());
   ASSERT_THAT(DropCaches(), IsOk());
   ASSERT_THAT(Snapshot(kMnt), IsOk());

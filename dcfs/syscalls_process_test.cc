@@ -15,10 +15,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -75,15 +75,15 @@ TEST(SyscallsProcessTest, ExecvRunsTheProgramWithTheGivenArguments) {
 
 TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
   absl::StatusOr<FileDescriptor> a =
-      syscalls::openat(AT_FDCWD, "/dev/null", O_RDONLY);
+      backing::Openat(AT_FDCWD, "/dev/null", O_RDONLY);
   absl::StatusOr<FileDescriptor> b =
-      syscalls::openat(AT_FDCWD, "/dev/zero", O_RDONLY);
+      backing::Openat(AT_FDCWD, "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
   ASSERT_THAT(syscalls::dup2(**a, **b), IsOk());
   char c = 'x';
   // The target now reads like /dev/null: end of file at once.
-  EXPECT_THAT(syscalls::read(**b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
+  EXPECT_THAT(backing::Read(**b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
   EXPECT_FALSE(syscalls::dup2(-1, **b).ok());
 }
 

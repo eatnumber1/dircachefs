@@ -290,7 +290,9 @@ with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 | `dcfs_qualified_inside_dcfs` | no `dcfs::` qualifier inside `namespace dcfs` (1.3); replaced a regex that guessed the namespace | enforced; zero sites |
 | `check_in_production` | no `CHECK`, `LOG(FATAL)`, `assert`, `abort`, `exit` and similar outside tests (1.6b) | enforced; zero sites (25.9 removed all 23) |
 | `status_message` | never `absl::Status::message()`, which drops the code and errno payload (1.6, 1.7) | enforced |
-| `backing_door_guard` | every backing syscall wrapper has a statement calling `BackingDoor` in its body (not that it comes before the syscall; `SyscallsBackingTest` shows the order), so a poisoned door refuses them all (1.6b) | enforced |
+| `backing_door_guard` | every `backing::` function has a statement calling `BackingDoor` in its body (not that it comes before the syscall; `BackingSyscallsTest` shows the order), so a poisoned door refuses them all (1.6b) | enforced |
+| `thin_syscall_twin` | a thin `syscalls::` function that has a `backing::` twin is called only by its twin (inside a `dcfs::backing` function of `backing_syscalls.{h,cc}`); the sites on dcfs's own descriptors are `tools/thin_syscall_twin_sites.txt`, a shrink-only list (1.6b) | enforced |
+| `door_twin_call` | the thin functions the `backing::` functions call, found from the AST; `style_checks_test` checks them against the names of `thin_syscall_twin.query` (1.6b) | report only |
 | `capturing_mutating_lambda` | a lambda that mutates a by-reference capture hides state change from its caller (1.12) | enforced; 91 backlog findings |
 | `happy_path_nested` | an `if (x.ok()) { ...three or more statements }` holds the rest of the function (1.6a) | enforced; heuristic; 1 backlog finding |
 | `pointer_without_nullability` | every pointer parameter, member or return says whether it may be null (1.2) | **report-only**; 455 findings; waits for step 25.16 |
@@ -433,7 +435,7 @@ Other repository-level checks, each a `small` Bazel test with a self-check:
 | Tips of the Week numbers | `//tools:totw_citations_test` | every `TotW #N` cited in `style.md`, `abseil-utilities.md`, `design.md` and C++ is a published tip, checked against a pinned index (`//third_party/abseil_tips`, step 25.32) |
 | Banned symbols | `//tools:banned_symbols_test` | section 6 |
 | Raw syscalls | `//tools:raw_syscalls_test` | section 8 |
-| Backing users | `//tools:syscalls_backing_users_test` | section 8 |
+| Backing users | `//tools:backing_syscalls_users_test` | section 8 |
 | Shipped dependencies | `//tools:shipped_deps_test` | section 9 |
 
 ## 6. Banned symbols in the shipped binary
@@ -528,8 +530,8 @@ can prove which code reaches the backing filesystem:
 
 | Library | Header (lines) | Contains |
 |---|---|---|
-| `//dcfs:syscalls` | `syscalls.h` (169) | process-local and by-path calls |
-| `//dcfs:syscalls_backing` | `syscalls_backing.h` (162) | calls that can reach the backing filesystem; each calls `BackingDoor` first |
+| `//dcfs:syscalls` | `syscalls.h` | the thin layer: process-local and by-path calls, and the calls that can reach the backing filesystem, which only their `backing::` twins call (25.57) |
+| `//dcfs:backing_syscalls` | `backing_syscalls.h` | the `backing::` twins of the calls that can reach the backing filesystem; each calls `BackingDoor` first |
 | `//dcfs:syscalls_process` | `syscalls_process.h` (32) | process control |
 
 How the rules about it are held:
@@ -544,13 +546,17 @@ How the rules about it are held:
   (the header comment says so). `tools/fhtest.c` and `tools/testutil.c` (C
   programs for the guest) are out of scope. Step 25.1c (done, commit 752c573).
 - **Only the backing layer reaches the backing filesystem.**
-  `//dcfs:syscalls_backing_users` is a `genquery` of the direct dependents of
-  `//dcfs:syscalls_backing`, compared with the golden
-  `dcfs/syscalls_backing_users.txt` by `//tools:syscalls_backing_users_test`.
+  `//dcfs:backing_syscalls_users` is a `genquery` of the direct dependents of
+  `//dcfs:backing_syscalls`, compared with the golden
+  `dcfs/backing_syscalls_users.txt` by `//tools:backing_syscalls_users_test`.
   A new dependent needs a deliberate, reviewed edit to the golden, with a
-  comment saying which syscalls it uses. This is the build-graph form of the
-  invariant in `docs/style.md` 1.8: every syscall that can reach the backing
-  is made in `backing.cc` or a layer below it, plus startup and fsck.
+  comment saying which syscalls it uses. The thin layer `//dcfs:syscalls`
+  holds the same calls without a door and any target may depend on it, so the
+  `thin_syscall_twin` check (a clang-query matcher with a shrink-only list of
+  sites, `tools/thin_syscall_twin_sites.txt`) refuses a call of a thin
+  function that has a `backing::` twin outside the two layers. Together they
+  are the invariant in `docs/style.md` 1.8: every syscall that can reach the
+  backing is made in `backing.cc` or a layer below it, plus startup and fsck.
 - **The wrapper's return type records whether a call can fail.** A wrapper
   returns `Status`/`StatusOr` unless the manpage says the call cannot fail.
   Because `Status` is must-use, a dropped result of a fallible call does not
@@ -558,8 +564,8 @@ How the rules about it are held:
   construction" (style 1.5, 1.6a).
 - **Wrappers are thin.** Names are the manpage names; no composition, retry
   or policy. Helpers built on them live in `backing.cc`. This is review; the
-  `backing_door_guard` matcher checks only that each backing wrapper calls
-  the door.
+  `backing_door_guard` matcher checks only that each `backing::` function
+  calls the door.
 - **Fault injection is link-time.** The 49-site fault sweep and the unit
   tests use `-Wl,--wrap` fakes (`docs/design.md`, "Syscall fault injection
   stays link-time"). A wrap needs a comment at the BUILD rule (style 3).
@@ -929,7 +935,7 @@ bazel run //tools:format
 # Repo-shape rules, banned symbols, raw syscalls, backing users, Tips numbers.
 bazel test --config=fast //tools:repo_shape_test \
   //tools:repo_shape_self_check_test //tools:banned_symbols_test \
-  //tools:raw_syscalls_test //tools:syscalls_backing_users_test \
+  //tools:raw_syscalls_test //tools:backing_syscalls_users_test \
   //tools:totw_citations_test
 
 # Warning flags, in our code and in external repositories.
@@ -1078,7 +1084,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 23 | No retry loops | `capturing_mutating_lambda`, SQLite busy-handler ban; the loops listed in section 14 remain | V, P (25.10) |
 | 24 | No paths after startup; no subprocesses or plugins | banned symbols | E |
 | 25 | Every syscall through `syscalls::` | `//tools:raw_syscalls_test` | E |
-| 26 | Only the backing layer reaches the backing filesystem | `//tools:syscalls_backing_users_test`, `backing_door_guard` | E |
+| 26 | Only the backing layer reaches the backing filesystem | `//tools:backing_syscalls_users_test`, `backing_door_guard`, `thin_syscall_twin` | E |
 | 27 | Wrappers are thin and named for their manpage | review | V |
 | 28 | No test-only comments, names or friends in production | repo_shape rules 6, 7 | E |
 | 29 | Test code only in `*_test.cc` or `testonly/` | `testonly = 1` and build graph; review | V |

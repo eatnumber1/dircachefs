@@ -60,7 +60,7 @@ absl::Status MakeLockDir(std::string_view dir) {
 }
 
 // The file `fd` is open on, for syscalls::stat: a stat by descriptor is a
-// backing call (syscalls_backing.h), and the lock file, the cache database and
+// backing call (backing_syscalls.h), and the lock file, the cache database and
 // the fusectl directory are no backing files. procfs reaches an unlinked file
 // too.
 std::string ProcFdPath(int fd) { return absl::StrCat("/proc/self/fd/", fd); }

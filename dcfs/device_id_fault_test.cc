@@ -28,10 +28,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -121,8 +121,7 @@ class DeviceIdFaultTest : public ::testing::Test {
 
   // The DeviceId GetDeviceId() computes for an O_PATH descriptor on `path`.
   static absl::StatusOr<DeviceId> IdOf(const char *path) {
-    absl::StatusOr<FileDescriptor> fd =
-        syscalls::openat(AT_FDCWD, path, O_PATH);
+    absl::StatusOr<FileDescriptor> fd = backing::Openat(AT_FDCWD, path, O_PATH);
     if (!fd.ok()) return fd.status();
     return GetDeviceId(**fd);
   }
@@ -209,7 +208,7 @@ TEST_F(DeviceIdFaultTest, AnObjectThatCannotBeReopenedReportsTheReopenError) {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
   ASSERT_NE(tmpdir, nullptr);
   std::string sock = std::string(tmpdir) + "/sock";
-  ASSERT_THAT(syscalls::mknodat(AT_FDCWD, sock, S_IFSOCK | 0600, 0), IsOk());
+  ASSERT_THAT(backing::Mknodat(AT_FDCWD, sock, S_IFSOCK | 0600, 0), IsOk());
   absl::StatusOr<DeviceId> id = IdOf(sock.c_str());
   ASSERT_FALSE(id.ok());
   EXPECT_EQ(StatusToErrno(id.status()), ENXIO);

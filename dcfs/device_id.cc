@@ -22,9 +22,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_backing.h"
 
 namespace dcfs {
 
@@ -110,7 +110,7 @@ namespace {
 
 // Returns the statfs(2) f_type of the filesystem containing `fd`.
 absl::StatusOr<int64_t> GetFsType(int fd) {
-  ASSIGN_OR_RETURN(struct statfs sf, syscalls::fstatfs(fd));
+  ASSIGN_OR_RETURN(struct statfs sf, backing::Fstatfs(fd));
   return static_cast<int64_t>(sf.f_type);
 }
 
@@ -122,15 +122,15 @@ absl::StatusOr<int64_t> GetFsType(int fd) {
 // extra open()+close() only on the O_PATH path; a directly-usable fd is
 // unaffected.
 absl::Status IoctlAllowingOPath(int fd, unsigned long request, void *arg) {
-  absl::StatusOr<int> rc = syscalls::ioctl(fd, request, arg);
+  absl::StatusOr<int> rc = backing::Ioctl(fd, request, arg);
   if (rc.ok()) return absl::OkStatus();
   if (StatusToErrno(rc.status()) != EBADF) return rc.status();
 
   std::string proc_path = absl::StrCat("/proc/self/fd/", fd);
   ASSIGN_OR_RETURN(
       FileDescriptor reopened,
-      syscalls::openat(AT_FDCWD, proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
-  return syscalls::ioctl(*reopened, request, arg).status();
+      backing::Openat(AT_FDCWD, proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
+  return backing::Ioctl(*reopened, request, arg).status();
 }
 
 }  // namespace

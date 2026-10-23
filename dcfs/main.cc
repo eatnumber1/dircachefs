@@ -43,6 +43,7 @@
 #include "absl/time/time.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
@@ -67,7 +68,6 @@
 #include "dcfs/startup_channel.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/syslog_sink.h"
 #include "dcfs/umount_helper.h"
 #include "dcfs/version.h"
@@ -102,9 +102,9 @@ absl::Status UsageError(std::string_view message) {
 // paths.
 absl::StatusOr<std::string> ReadProcValue(const char *path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::openat(AT_FDCWD, path, O_RDONLY));
+                   backing::Openat(AT_FDCWD, path, O_RDONLY));
   absl::FixedArray<char> buf(64);
-  ASSIGN_OR_RETURN(size_t n, syscalls::pread(*fd, buf.data(), buf.size(), 0));
+  ASSIGN_OR_RETURN(size_t n, backing::Pread(*fd, buf.data(), buf.size(), 0));
   return std::string(
       absl::StripAsciiWhitespace(std::string_view(buf.data(), n)));
 }
@@ -184,7 +184,7 @@ absl::StatusOr<FileDescriptor> OpenHardenedCacheFile(
   int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW;
   if (create) flags |= O_CREAT;
   absl::StatusOr<FileDescriptor> opened =
-      syscalls::openat(AT_FDCWD, path, flags, 0600);
+      backing::Openat(AT_FDCWD, path, flags, 0600);
   if (!opened.ok()) {
     const int err = StatusToErrno(opened.status());
     if (!create && err == ENOENT) {
@@ -199,13 +199,13 @@ absl::StatusOr<FileDescriptor> OpenHardenedCacheFile(
     return opened.status();
   }
   FileDescriptor result = *std::move(opened);
-  ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(*result));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(*result));
   if (!S_ISREG(st.st_mode)) {
     return FailedPreconditionErrorBuilder() << path << " is not a regular file";
   }
   RETURN_IF_ERROR(CheckNoMoreAccessThanRoot(path, st, backing_root));
   if ((st.st_mode & 07777) != 0600) {
-    RETURN_IF_ERROR(syscalls::fchmod(*result, 0600));
+    RETURN_IF_ERROR(backing::Fchmod(*result, 0600));
     LOG(WARNING) << path << " was mode "
                  << absl::StrFormat("0%o", st.st_mode & 07777)
                  << "; tightened to 0600 (it holds cache data as sensitive "
@@ -342,11 +342,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // SOURCE itself (a supported configuration) safe.
   ASSIGN_OR_RETURN(
       FileDescriptor source_fd,
-      syscalls::openat(AT_FDCWD, args.source, O_RDONLY | O_DIRECTORY),
+      backing::Openat(AT_FDCWD, args.source, O_RDONLY | O_DIRECTORY),
       _ << "SOURCE " << args.source);
   RETURN_IF_ERROR(RefuseMountsBelow(args.source));
   RETURN_IF_ERROR(RefuseIfForcedReadOnly(*source_fd, args.source));
-  ASSIGN_OR_RETURN(struct stat backing_root, syscalls::fstat(*source_fd));
+  ASSIGN_OR_RETURN(struct stat backing_root, backing::Fstat(*source_fd));
 
   // The cache database holds metadata as sensitive as the backing tree's --
   // every cached name, attribute, xattr and symlink target, including those
@@ -360,13 +360,13 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     size_t slash = cache_db.find_last_of('/');
     if (slash != std::string::npos) {
       std::string parent = slash == 0 ? "/" : cache_db.substr(0, slash);
-      absl::StatusOr<struct stat> st = syscalls::fstatat(AT_FDCWD, parent);
+      absl::StatusOr<struct stat> st = backing::Fstatat(AT_FDCWD, parent);
       if (!st.ok()) {
         if (StatusToErrno(st.status()) != ENOENT) {
           return absl::StatusBuilder(st.status())
                  << "cache database directory " << parent;
         }
-        RETURN_IF_ERROR(syscalls::mkdirat(AT_FDCWD, parent, 0700))
+        RETURN_IF_ERROR(backing::Mkdirat(AT_FDCWD, parent, 0700))
             << "creating cache database directory " << parent;
       } else if ((st->st_mode & (S_IRWXG | S_IRWXO)) != 0) {
         LOG(WARNING) << "cache database directory " << parent
@@ -672,7 +672,7 @@ int MountHelperMain(int argc, char *argv[]) {
     // A mount point that is not a directory (a file mount point is refused,
     // decision 9).
     absl::StatusOr<struct stat> st =
-        syscalls::fstatat(AT_FDCWD, args->mountpoint);
+        backing::Fstatat(AT_FDCWD, args->mountpoint);
     if (!st.ok()) {
       checked = absl::StatusBuilder(st.status())
                 << "MOUNTPOINT " << args->mountpoint;

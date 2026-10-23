@@ -51,12 +51,12 @@
 #include "absl/strings/str_join.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_backing.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/thread_without_cap_fsetid.h"
 #include "fuse_kernel.h"
@@ -179,7 +179,7 @@ void RunGetattr(FakeChannel &channel) {
   // below, never through this fd); /dev/null is a harmless real fd to
   // satisfy that check. fuse_session_destroy() closes it.
   absl::StatusOr<FileDescriptor> dummy =
-      syscalls::openat(AT_FDCWD, "/dev/null", O_RDWR);
+      backing::Openat(AT_FDCWD, "/dev/null", O_RDWR);
   ASSERT_THAT(dummy, IsOk());
   const int dummy_fd = std::move(*dummy).Release();  // the session owns it
   ASSERT_EQ(fuse_session_custom_io(se, &io, sizeof(io), dummy_fd), 0);
