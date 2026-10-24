@@ -448,3 +448,5 @@ a93d484f97107d865	2026-10-24T10:12:36Z	Dashboard: add the Go meter pools (F46)	m
 c85b5318	2026-10-24T10:27:27Z	25.118		claude-cli	claude-sonnet-5-5	high	830006	60	1						foreman mode=orchestrator; parent=25.118; worker=3750; review1=0; cost_usd=0.4114; requested=sonnet; failed	26	3724	751508	74748
 4ac28f78	2026-10-24T10:28:47Z	routing-survey		agy	gemini-4-argon	high	2134106	600	0						foreman mode=read-only; parent=25.117; worker=365003	334294	30709	1769103	
 aeb1dc10cef1ce2b0	2026-10-24T10:51:05Z	Fact-check the routing survey (F52)	mechanical	dcfs-mechanical	haiku	low	957807	184								26	214	842688	114879
+767dc1d8	2026-10-24T11:12:20Z	routing-note		agy	gemini-3.8-flash	high	19718156	1023	0						foreman mode=single; parent=25.117; worker=543532	461997	81535	19174624	
+d032d77e	2026-10-24T11:15:27Z	perf-spike		agy	gemini-3.8-flash	high	19379525	931	0						foreman mode=single; parent=25.111; worker=506583	436354	70229	18872942	

@@ -42,10 +42,11 @@ Active processes competing for the 8 CPU cores included:
 - Clang-tidy: `external/+llvm_distribution+dcfs_llvm/bin/clang-tidy` running in
   sandboxes (e.g. PID 649612 on `dcfs/fd.cc`).
 - QEMU VMs: `bazel test //test/qemu:fault_shutdown_test_ext4` (PID 565146).
-- Python AST / clone checkers: `tools/clones/_ast_clones_stage2_bootstrap.py
-  --jobs=4` (PIDs 638788, 638789).
-- LLVM toolchain extraction: `python3 -I .../extract.py llvm llvm.tar.xz
-  LLVM-22.1.8-Linux-X64 .` (PIDs 605226 at 29.7% CPU, 576670 at 14.0% CPU).
+- Python AST / clone checkers:
+  `tools/clones/_ast_clones_stage2_bootstrap.py --jobs=4` (PIDs 638788, 638789).
+- LLVM toolchain extraction:
+  `python3 -I .../extract.py llvm llvm.tar.xz LLVM-22.1.8-Linux-X64 .` (PIDs
+  605226 at 29.7% CPU, 576670 at 14.0% CPU).
 - Alpine package unpacking: `python3 .../apk.py unpack ...` (PID 649381).
 - Embeddings benchmark: `tools/embeddings/_benchmark_stage2_bootstrap.py`
   (PID 583766 at 84% CPU for 18m33s).
@@ -116,8 +117,9 @@ Total orchestrator idle latency across merged steps: **18.57 hours**
   before the step was abandoned.
 - **Step 25.110**: `test_first_tool` initially failed (exit 3) in `history1.out`
   because commit `2a2e1d78` touched `tools/agents/opencode_go.py` along with
-  test files (`rejected: the first commit touches tools/agents/opencode_go.py,
-  which is not a test file`). This required a fix round (`fix1`, 201s) and a
+  test files (
+  `rejected: the first commit touches tools/agents/opencode_go.py, which is not a test file`
+  ). This required a fix round ( `fix1` , 201s) and a
   second history check (`history2.out`, 255s) to pass (`af1a6b39`).
 
 ### 2.3 Bazel analysis and fetch time in fresh clones
@@ -187,10 +189,10 @@ unpack `llvm.tar.xz` (11.6 GB compressed archive, 2.1 GB extracted):
   (`docs/plan/notes/handoff-2026-10-24.md:3-9`).
 - **Permission denials by `bash_guard`**:
   Workers attempting to inspect running Bazel processes were repeatedly denied:
-  - `25.73b.log:1`: denied `cd ~/Sources/dircachefs/lanes/lane-7 && tail -c 600
-    /tmp/sc1.log; pgrep -fa 'bazel'`
-  - `25.104/summary.md:58`: denied `pid=$(pgrep -f '^bazel\(lane-25' ... pgrep
-    -af 'bazel')`
+  - `25.73b.log:1` : denied
+    `cd ~/Sources/dircachefs/lanes/lane-7 && tail -c 600 /tmp/sc1.log; pgrep -fa 'bazel'`
+  - `25.104/summary.md:58` : denied
+    `pid=$(pgrep -f '^bazel\(lane-25' ... pgrep -af 'bazel')`
   - `25.98.log:3`: denied `pgrep -af '^bazel|bazel.*test'`
   - `25.10b.log:1`: denied `sed 's/\x1b\[[0-9;]*m//g' bazel-testlogs/...`
 - **Tool permission denials on WebFetch / WebSearch**:
@@ -372,8 +374,8 @@ slower. Step 25.73b worker spent **14,561 s (4.04 hours)** because
 - **Problem**: Workers checking Bazel progress were denied by `bash_guard`
   because commands contained `pgrep` (25.73b, 25.104, 25.98).
 - **Concrete fix**:
-  1. Whitelist safe read-only process inspection commands (e.g. `pgrep -f
-     '^bazel\(name\)'`) in `tools/agents/bash_guard.py`.
+  1. Whitelist safe read-only process inspection commands (e.g.
+    `pgrep -f '^bazel\(name\)'` ) in `tools/agents/bash_guard.py` .
   2. Update worker prompts with the exact sanctioned command to check Bazel
      status.
 - **Expected gain**:
