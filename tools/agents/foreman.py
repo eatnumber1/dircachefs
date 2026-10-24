@@ -108,7 +108,19 @@ FORBIDDEN_PROVIDERS = {
 # in tools/agents/README.md, "OpenCode backend". `execute` (a JavaScript
 # runtime that fetched a web page in a probe) and `task` are denied with the
 # web tools, as the claude backend did not allow them.
-OPENCODE_DENIED = ("webfetch", "websearch", "task", "execute", "question")
+# `skill` and `todowrite` are denied too: left at `ask`, SkillTool wraps the
+# rejection as `Unable to load skill ID` (see opencode_denials), and neither
+# is a tool a foreman job needs.
+OPENCODE_DENIED = ("webfetch", "websearch", "task", "execute", "question",
+                   "skill", "todowrite")
+# The environment variables that name more config for opencode to load; a run
+# gets none of them, and OPENCODE_DISABLE_PROJECT_CONFIG=1
+# ("Disable project configuration and project instruction files",
+# https://opencode.ai/docs/cli/, environment variables). The inline
+# OPENCODE_CONFIG_CONTENT is the only config left (the docs' precedence list
+# at https://opencode.ai/docs/config/ puts it after the global, custom and
+# project files, so its keys win; "Configuration files are merged together").
+OPENCODE_CONFIG_ENV = ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR")
 OPENCODE_READ_TOOLS = ("read", "grep", "glob", "list")
 
 # The history checks of a step branch (25.95), run in the lane. Their names are
@@ -461,7 +473,13 @@ def opencode_config(read_only):
     else:
         permission.update(
             external_directory="deny", edit="allow", bash="allow")
-    return json.dumps({"permission": permission})
+    # "You can disable providers that are loaded automatically through the
+    # `disabled_providers` option" (https://opencode.ai/docs/config/), so a
+    # call opencode makes by itself, as titling a session, cannot reach a
+    # refused provider. The 2026-10-24 schema marks the key `deprecated`
+    # (https://opencode.ai/config.json) but the docs still describe it.
+    return json.dumps({"permission": permission,
+                       "disabled_providers": sorted(FORBIDDEN_PROVIDERS)})
 
 
 def opencode_command(opencode_bin, model, session=None):
@@ -496,7 +514,9 @@ def opencode_denials(events):
         error = state.get("error")
         if state.get("status") != "error" or not isinstance(error, str):
             continue
-        if (error.startswith("Permission denied")
+        # SkillTool's rejection is `Unable to load skill ID` (the 2.1.2
+        # binary); skill is denied, so any failed load is a refused call.
+        if (error.startswith(("Permission denied", "Unable to load skill"))
                 or "cannot ask the user for permission" in error):
             denials.append(describe_denial({
                 "tool_name": part.get("tool"),
@@ -1390,8 +1410,9 @@ def run_opencode(
     nonzero exit fails it; the error is then handed to model_chain.py
     from-error, whatever the model.
     """
-    env = dict(environ)
+    env = {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}
     env["OPENCODE_CONFIG_CONTENT"] = opencode_config(read_only)
+    env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
     err_path = os.path.splitext(out_jsonl_path)[0] + ".err"
     with open(err_path, "w", encoding="utf-8") as err_f:
         proc = subprocess.Popen(

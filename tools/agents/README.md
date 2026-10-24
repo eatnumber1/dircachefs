@@ -1131,7 +1131,16 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   (as the claude backend's lane); a read-only run reads anywhere, as the
   go-feeder's `ro-review` agent does, and has `edit` and `bash` denied.
   `webfetch`, `websearch`, `task`, `execute` (a JavaScript runtime that
-  fetched a web page in a probe) and `question` are denied in both.
+  fetched a web page in a probe), `question`, `skill` and `todowrite` are
+  denied in both. The config also sets `disabled_providers` to the
+  refused providers, so a call opencode makes itself (titling a session)
+  cannot reach one; the run's environment has `OPENCODE_CONFIG` and
+  `OPENCODE_CONFIG_DIR` removed and `OPENCODE_DISABLE_PROJECT_CONFIG=1`, so
+  no file changes the permissions or the providers (the docs,
+  https://opencode.ai/docs/config/ and https://opencode.ai/docs/cli/).
+  `--title` is not passed: the docs say only that it sets the session
+  title (a prompt-derived one when empty), not that no titling model runs,
+  and `disabled_providers` is what bounds that call.
   A key set to `deny` takes the tool away from the model; a call that is
   rejected or denied by a pattern comes back as a `tool_use` event whose
   state is `error`, and those are the refused calls: listed in

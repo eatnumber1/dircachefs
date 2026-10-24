@@ -3194,7 +3194,10 @@ if args[:2] == ["session", "export"]:
 
 prompt = sys.stdin.read()
 config = os.environ.get("OPENCODE_CONFIG_CONTENT", "")
-log({"args": args, "cwd": os.getcwd(), "config": config, "stdin": prompt})
+log({"args": args, "cwd": os.getcwd(), "config": config, "stdin": prompt,
+     "env": {k: os.environ.get(k) for k in (
+         "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
+         "OPENCODE_DISABLE_PROJECT_CONFIG")}})
 if args[0] != "run" or "--auto" in args or "--model" not in args:
     sys.stderr.write("fake_opencode: bad arguments\\n")
     sys.exit(9)
@@ -3457,6 +3460,47 @@ class OpencodeBackendTest(unittest.TestCase):
             self.assertEqual(perm[tool], "allow", tool)
         for tool in ("edit", "bash", "execute", "task", "webfetch"):
             self.assertEqual(perm[tool], "deny", tool)
+
+    def test_the_refused_providers_are_disabled_in_the_config(self):
+        # https://opencode.ai/docs/config/: "You can disable providers that
+        # are loaded automatically through the `disabled_providers` option."
+        for read_only in (False, True):
+            config = json.loads(foreman.opencode_config(read_only))
+            self.assertEqual(
+                sorted(config["disabled_providers"]),
+                ["anthropic", "cloudflare-ai-gateway",
+                 "cloudflare-workers-ai", "google"])
+
+    def test_skills_and_todos_are_denied_not_asked(self):
+        for read_only in (False, True):
+            perm = json.loads(foreman.opencode_config(read_only))[
+                "permission"]
+            self.assertEqual(perm["skill"], "deny")
+            self.assertEqual(perm["todowrite"], "deny")
+
+    def test_a_run_gets_no_other_config_to_read(self):
+        # https://opencode.ai/docs/cli/ (environment variables):
+        # OPENCODE_DISABLE_PROJECT_CONFIG "Disable project configuration and
+        # project instruction files"; OPENCODE_CONFIG and OPENCODE_CONFIG_DIR
+        # name a config file and directory, which load before the inline
+        # config but could still set a provider or a model.
+        env = {"OPENCODE_CONFIG": "/evil/opencode.json",
+               "OPENCODE_CONFIG_DIR": "/evil"}
+        self.assertEqual(self._run(env=env), 0)
+        got = self._runs()[0]["env"]
+        self.assertIsNone(got["OPENCODE_CONFIG"])
+        self.assertIsNone(got["OPENCODE_CONFIG_DIR"])
+        self.assertEqual(got["OPENCODE_DISABLE_PROJECT_CONFIG"], "1")
+
+    def test_a_refused_skill_load_is_a_listed_denial(self):
+        # SkillTool wraps its failure as `Unable to load skill ID` (the 2.1.2
+        # binary: o6 = message `Unable to load skill ${id}`, error: cause).
+        event = {"type": "tool_use", "part": {
+            "tool": "skill", "state": {
+                "status": "error", "input": {"id": "x"},
+                "error": "Unable to load skill x"}}}
+        self.assertEqual(foreman.opencode_denials([event]),
+                         ['skill {"id": "x"}'])
 
     def test_paid_api_providers_are_refused_by_name(self):
         for model in ("anthropic/claude-haiku-5-5", "google/gemini-3.8-flash",
