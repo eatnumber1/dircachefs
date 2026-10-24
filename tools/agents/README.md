@@ -1819,6 +1819,67 @@ python3 -I tools/agents/opencode_go.py [--db PATH]
   on a temporary SQLite file with OpenCode's `credential` schema; the HTTP call
   is injected, so nothing in Bazel reaches the network.
 
+## citation_screen
+
+Totoro screens cited lines against their comments (plan step 25.106). 25.45's
+checker shows that a cited kernel line exists, not that it says what the
+comment claims; this tool pairs each comment's claim with the cited lines and
+asks the small local model (Qwen 3.5 9B on totoro, `OPENCODE.local.md`,
+"Totoro") one closed question per pair. What it found, and whether it is worth
+running on the tree, is `docs/plan/notes/citation-screen-2026-10-24.md`.
+
+```bash
+python3 -I tools/agents/citation_screen.py COMMAND ...
+```
+
+- `pairs` lists the pairs as JSON lines and, on stderr, how many it made and
+  how many citations it skipped, by reason. Its arguments are `--repo DIR`
+  (the checkout), `--kernel-tree DIR`, `--kernel-version V`, `--man-dir DIR`,
+  `--output FILE` and the files or directories to scan. A comment is a `//`
+  block in C/C++ or a `#` block in Python, shell and Bazel files. It cites a
+  kernel line as `path:LINE` or `path:FIRST-LAST` with a version tag such as
+  `v7.3-rc7` in the same block (the nearest tag counts; a tie goes to the
+  later one), a repository line as the same with a top-level directory of this
+  repository, and a man page as `name(2) NOTES` or as `name(2)` followed by
+  `section "Heading"`. The claim is the sentence that holds the citation and
+  the one before it. `--kernel-tree` is a git tree (any tag it has is served,
+  with `git show TAG:path`) or a plain source tree of `--kernel-version`.
+  Skipped, and counted: a kernel path with no version, a tag the tree lacks, a
+  file or line the source lacks, a man page or section that is not installed,
+  and no kernel tree given.
+- `screen` takes the arguments of `pairs` and also `--model` (default
+  `totoro/qwen3.5-9b`), `--confirm-model` (default: the first line of
+  `python3 -I tools/agents/model_chain.py pick dcfs-reviewer`) and `--output`
+  (required; one result per line, written as each is made; `--resume` skips
+  what the file holds and adds to it). Each prompt is closed-book and gets the
+  claim and the numbered cited lines (3 before and 8 after, at most 40), and
+  ends with `/no_think`, Qwen's switch for its thinking. The answer is two
+  lines: `supports`, `does not` or `cannot tell`, then a reason. The parse is
+  strict: anything else, a timeout or an error is `cannot tell`.
+  `--transport http` (the default) calls totoro's llama.cpp endpoint (the URL
+  and key file are the `totoro` provider of `~/.config/opencode/opencode.json`)
+  with a limit of 300 tokens and `enable_thinking` off. `--transport opencode`
+  runs `opencode run --format json --agent closed-book` from
+  `/tmp/opencode/cli` (`OPENCODE.local.md`, "CLI runs"), which sets no token
+  limit, and on a timeout interrupts the session. Both have a 10-minute limit.
+  The confirming model is always called through opencode. Every answer but
+  `supports` goes to the confirming model, which answers `confirmed` (the lines
+  do not support the claim) or `rejected`; a model error there is
+  `unavailable`, and anything else `unclear`.
+- `--labels FILE` replaces the paths with labelled citations (JSON lines of
+  the pair's fields without the lines, plus `label` `right` or `wrong` and
+  `label_source`), which `screen` fetches and runs.
+- `seed FILE --shift N --swap M --output OUT` makes wrong labelled citations
+  from the right ones of FILE: the first N with their lines moved 137 (up
+  when the line is past 137), the next M with the claim of the next one.
+- `score RESULTS` prints, for labelled results, the hits, misses and false
+  alarms of the screen (every answer but `supports` counts as flagged) and of
+  the confirmed answers.
+
+The tests (`//tools/agents:citation_screen_test`) run on fixtures and fake
+models; model calls do not run in Bazel. A run that is cut short leaves its
+finished results in the output file.
+
 ## site_edit
 
 Feeds one-site mechanical edits to a small local model (plan steps 25.97 and

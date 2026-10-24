@@ -237,6 +237,33 @@ py_test(
     ],
 )
 
+# Totoro screens the lines a comment cites against what the comment claims.
+# The tests run on fixtures; model calls do not run in Bazel. See README.md in
+# this directory.
+py_library(
+    name = "citation_screen_lib",
+    srcs = ["citation_screen.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "citation_screen",
+    srcs = ["citation_screen.py"],
+    main = "citation_screen.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":citation_screen_lib"],
+)
+
+py_test(
+    name = "citation_screen_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["citation_screen_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":citation_screen_lib"],
+)
+
 # Mission Control, the second dashboard (step 25.94): the Ops and Product
 # views, collected into state.json and printed as text. See README.md in this
 # directory. dashboard_test runs the collectors, the state file and the text
