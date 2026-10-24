@@ -351,7 +351,7 @@ py_test(
     deps = [":quota_reading_lib"],
 )
 
-# Feeds one-site mechanical edits to a small local model (step 25.97). It
+# Feeds one-site mechanical edits to a small local model. It
 # reads clang-tidy's report and the clang-query function ranges through the
 # style aspect's helpers. See README.md in this directory.
 py_library(

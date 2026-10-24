@@ -50,7 +50,7 @@ OPENCODE_DIR = "/tmp/opencode/cli"
 AGENT = "closed-book"
 
 # One site's wall-clock limit for the model: the orchestrator's dispatch of
-# 2026-10-23 (plan step 25.97, 10 minutes). A host-tool timeout, docs/style.md
+# 2026-10-23 (10 minutes). A host-tool timeout, docs/style.md
 # 1.11: the model server cannot signal that it is stuck, and it loops on
 # prompts it finds open-ended. The limit bounds one site; the site is then
 # skipped, never retried.
@@ -95,7 +95,7 @@ RULES = {
     "magic-numbers": Rule(
         name="magic-numbers",
         check=_MAGIC_CHECK,
-        # Plan step 25.72: IgnoredIntegerValues 0;1;2 (russ, 2026-10-20).
+        # IgnoredIntegerValues 0;1;2 (russ, 2026-10-20).
         # The header filter is the one the style aspect's macro-usage run
         # uses (tools/style_checks.bzl): findings in our headers count.
         config=json.dumps({
