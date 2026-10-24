@@ -8,6 +8,7 @@ does. Nothing reads the real home directory, runs git against the real
 checkouts or calls a model.
 """
 
+import dataclasses
 import datetime
 import io
 import json
@@ -15,6 +16,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import dashboard
 
@@ -66,9 +68,12 @@ class Runner:
             cmd, 127, "", "no rule for %s" % " ".join(cmd))
 
 
-def pool_toml(*pools, lane_roots=()):
-    """TOML text for the given pools, each a dict of keys."""
-    lines = []
+def pool_toml(*pools, lane_roots=(), tools=None):
+    """TOML text for the given pools, each a dict of keys.
+
+    `tools` is the top-level tool paths, {"opencode": "/path"}.
+    """
+    lines = ["%s = %s" % (k, json.dumps(v)) for k, v in (tools or {}).items()]
     if lane_roots:
         lines.append("lane_roots = [%s]" % ", ".join(
             json.dumps(r) for r in lane_roots))
@@ -1786,6 +1791,146 @@ class ServersTest(Fixture):
                     location={"directory": "/tmp"}, agent="dcfs-mechanical"))
         state = dashboard.refresh(self.env)
         self.assertEqual(state["opencode"][0]["agent"], "dcfs-mechanical")
+
+
+def missing_tool(name):
+    """What subprocess raises when `name` is on no directory of PATH."""
+    return FileNotFoundError(2, "No such file or directory", name)
+
+
+class RaisingRunner(Runner):
+    """A Runner for which the given programs do not exist."""
+
+    def __init__(self, *absent):
+        super().__init__()
+        self.absent = absent
+
+    def __call__(self, cmd, **kwargs):
+        if cmd[0] in self.absent:
+            self.calls.append(list(cmd))
+            raise missing_tool(cmd[0])
+        return super().__call__(cmd, **kwargs)
+
+
+class ToolsTest(Fixture):
+    """The external tools are found by configured path, else on PATH."""
+
+    def configure(self, tools, *pools):
+        self.write(self.pools_path, pool_toml(
+            *(pools or (weekly(),)), tools=tools,
+            lane_roots=[self.new_lanes, self.old_lanes]))
+
+    def fake_tool(self, name, script):
+        path = os.path.join(self.root, "bin", name)
+        self.write(path, "#!/bin/sh\n" + script)
+        os.chmod(path, 0o755)
+        return path
+
+    def test_load_pools_reads_the_tool_paths_and_expands_home(self):
+        self.configure({"opencode": "~/bin/opencode", "agy": "/opt/agy"})
+        got = dashboard.load_pools(self.pools_path, "/home/u")["tools"]
+        self.assertEqual(got, {"opencode": "/home/u/bin/opencode",
+                               "agy": "/opt/agy"})
+
+    def test_a_pools_file_without_tool_keys_has_none(self):
+        self.assertEqual(
+            dashboard.load_pools(self.pools_path)["tools"], {})
+
+    def test_a_tool_path_that_is_not_a_string_is_refused(self):
+        self.write(self.pools_path, "opencode = 3\n")
+        with self.assertRaisesRegex(ValueError, "opencode"):
+            dashboard.load_pools(self.pools_path)
+
+    def test_a_configured_path_is_what_runs(self):
+        self.configure({"opencode": "/opt/oc/opencode"})
+        self.runner.on(("/opt/oc/opencode", "api", "get", "/api/session"),
+                       json.dumps({"data": []}))
+        state = dashboard.refresh(self.env)
+        self.assertNotIn("opencode", state["stale"])
+        self.assertIn(["/opt/oc/opencode", "api", "get", "/api/session"],
+                      self.runner.calls)
+        self.assertFalse([c for c in self.runner.calls
+                          if c[0] == "opencode"], self.runner.calls)
+
+    def test_an_unconfigured_tool_is_looked_up_by_name(self):
+        self.opencode_sessions()
+        dashboard.refresh(self.env)
+        self.assertIn(["opencode", "api", "get", "/api/session"],
+                      self.runner.calls)
+
+    def test_the_configured_git_and_agy_are_what_runs(self):
+        self.configure({"git": "/opt/git", "agy": "/opt/agy"})
+        self.runner.on(("/opt/agy", "-p", "/usage"),
+                       read_fixture("agy_usage.txt"))
+        dashboard.refresh(self.env, read_meters=True)
+        self.assertIn(["/opt/agy", "-p", "/usage"], self.runner.calls)
+        self.assertTrue([c for c in self.runner.calls if c[0] == "/opt/git"])
+        self.assertFalse([c for c in self.runner.calls
+                          if c[0] in ("git", "agy")], self.runner.calls)
+
+    def test_the_usage_reader_is_told_where_claude_is(self):
+        self.configure({"claude": "/opt/claude"})
+        dashboard.refresh(self.env, read_meters=True)
+        reads = [c for c in self.runner.calls
+                 if "tools/agents/claude_usage.py" in c]
+        self.assertEqual(reads, [[
+            "python3", "-I", "tools/agents/claude_usage.py",
+            "--claude", "/opt/claude"]])
+
+    def test_a_missing_tool_is_named_once_with_the_fix(self):
+        self.runner = RaisingRunner("opencode")
+        self.configure({}, weekly(), credit())
+        state = dashboard.refresh(self.env)
+        named = [e for e in state["errors"] if "opencode" in e]
+        self.assertEqual(len(named), 1, state["errors"])
+        self.assertIn('looked up as "opencode"', named[0])
+        self.assertIn('set `opencode = "/path"` in pools.toml, or put it on '
+                      'PATH', named[0])
+        self.assertNotIn("Errno", named[0])
+        self.assertIn("opencode", state["stale"])
+        self.assertIn("servers", state["stale"])
+
+    def test_a_configured_path_that_is_missing_says_what_it_tried(self):
+        self.runner = RaisingRunner("/opt/oc/opencode")
+        self.configure({"opencode": "/opt/oc/opencode"})
+        state = dashboard.refresh(self.env)
+        named = [e for e in state["errors"] if "opencode" in e]
+        self.assertEqual(len(named), 1, state["errors"])
+        self.assertIn('looked up as "/opt/oc/opencode"', named[0])
+
+    def test_a_missing_tool_is_reported_again_by_the_next_refresh(self):
+        self.runner = RaisingRunner("opencode")
+        dashboard.refresh(self.env)
+        state = dashboard.refresh(self.env)
+        self.assertEqual(len([e for e in state["errors"]
+                              if "opencode" in e]), 1, state["errors"])
+
+    def test_refresh_under_a_services_minimal_path_finds_the_tools(self):
+        sessions = json.dumps({"data": []})
+        opencode = self.fake_tool("opencode", """case "$3" in
+/api/session) echo '%s' ;;
+*) echo '%s' ;;
+esac
+""" % (sessions, stats([("anthropic", "m", 1.5)])))
+        env_for_git = {"PATH": "/usr/bin:/bin", "HOME": self.root,
+                       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
+                       "GIT_COMMITTER_NAME": "t",
+                       "GIT_COMMITTER_EMAIL": "t@x",
+                       "GIT_CONFIG_GLOBAL": "/dev/null",
+                       "GIT_CONFIG_SYSTEM": "/dev/null"}
+        for args in (["init", "-q", "-b", "main"],
+                     ["commit", "-q", "--allow-empty", "-m", "25.1: x"],
+                     ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+            subprocess.run(["git", *args], cwd=self.main_repo, check=True,
+                           env=env_for_git)
+        self.configure({"opencode": opencode}, weekly(), credit())
+        env = dataclasses.replace(self.env, runner=None)
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            state = dashboard.refresh(env)
+        self.assertEqual(state["errors"], [])
+        self.assertEqual(state["stale"], [])
+        self.assertIn("opencode api get", self.pool(
+            state, "Anthropic credit")["source"])
 
 
 class LedgerTest(Fixture):
