@@ -1374,6 +1374,10 @@ if mode in ("background_running", "background_done"):
     assistant([text("Waiting for the Bazel run.\\n")])
     result()
     sys.stdin.read()
+    # Once stdin closes the CLI finishes its background work, and says so,
+    # before it exits.
+    emit({"type": "system", "subtype": "background_tasks_changed",
+          "tasks": []})
     sys.exit(0)
 if mode == "split_blocks":
     assistant([text("Work is done.")])

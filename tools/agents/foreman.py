@@ -72,6 +72,18 @@ COMPLETION_INSTRUCTION = (
     "back, print the line JOB-COMPLETE as the last thing you say."
 )
 
+# A claude turn ends at its result, when the model stops calling tools, and a
+# background task still running then is not waited for: foreman ends the job.
+# Three workers were cut off that way on 2026-10-23, each waiting for a Bazel
+# run it had started in the background.
+CLAUDE_FOREGROUND_INSTRUCTION = (
+    "\n\nRun long commands, such as Bazel, in the foreground and wait for "
+    "them to finish. A background task ends your turn, and foreman then "
+    "stops the job. If a command's tool timeout moves it to the background, "
+    "wait for its process in the foreground (for example "
+    "`timeout 590 tail --pid=PID -f /dev/null`) before you go on."
+)
+
 # thinking_tokens is part of output_tokens, not an addition to it.
 COUNT_KEYS = (
     "input_tokens",
@@ -823,11 +835,17 @@ class ClaudeSession:
 
         Returns (success: bool, error_message: str | None).
         """
-        self.send(prompt + COMPLETION_INSTRUCTION)
+        self.send(prompt + CLAUDE_FOREGROUND_INSTRUCTION
+                  + COMPLETION_INSTRUCTION)
         saw_job_complete = False
         error_result = None
         ended = False
         accumulated_response = ""
+        # The descriptions of the background tasks running, as the last
+        # background_tasks_changed event listed them (an empty list once
+        # none is), and that list at the first result without JOB-COMPLETE.
+        background = []
+        left_running = None
         with open(out_jsonl_path, "w", encoding="utf-8") as jsonl_f, open(
             out_txt_path, "w", encoding="utf-8"
         ) as txt_f:
@@ -852,6 +870,10 @@ class ClaudeSession:
                         if final:
                             close_stdin(self.proc)
                 elif (kind == "system"
+                      and data.get("subtype") == "background_tasks_changed"):
+                    background = [t.get("description") or t.get("task_id")
+                                  for t in data.get("tasks") or []]
+                elif (kind == "system"
                       and data.get("subtype") == "permission_denied"):
                     # Best-effort and without tool_input: a live line only.
                     # The record is the results' permission_denials.
@@ -866,6 +888,10 @@ class ClaudeSession:
                             f"claude result {data.get('subtype', 'error')}: "
                             f"{data.get('result') or 'is_error set'}"
                         )
+                    if not saw_job_complete and left_running is None:
+                        # What was running when the turn ended: with final
+                        # the CLI goes on to finish it, and says so.
+                        left_running = background
                     if final:
                         if data.get("is_error") or not saw_job_complete:
                             close_stdin(self.proc)
@@ -879,6 +905,12 @@ class ClaudeSession:
             self.proc.wait()
         if error_result:
             return False, error_result
+        if left_running and not saw_job_complete:
+            return False, (
+                "claude ended a turn without JOB-COMPLETE while a background "
+                f"task was still running ({'; '.join(left_running)}): a "
+                "background task ends the turn; run long commands in the "
+                "foreground")
         if ended and not saw_job_complete:
             return False, "claude ended a turn without JOB-COMPLETE"
         if not saw_job_complete:

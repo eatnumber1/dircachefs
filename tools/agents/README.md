@@ -796,8 +796,26 @@ CLI is how it is spent.
   `tools/agents/testdata/claude_compact_events.jsonl`), so for a command it
   is the command's own time;
   whether a model turn's is the turn's or the call so far is still open. A turn
-  ends at its `result`, so a background task still running then is not waited
-  for: the `JOB-COMPLETE` instruction tells the worker to wait for them. An
+  ends at its `result`, when the model stops calling tools, so a background
+  task still running then is not waited for. Each claude message therefore
+  carries, before the `JOB-COMPLETE` instruction, one more
+  (`CLAUDE_FOREGROUND_INSTRUCTION`): run long commands such as Bazel in the
+  foreground and wait for them, and wait in the foreground for a command its
+  tool timeout moved to the background. Three workers were cut off on
+  2026-10-23, each waiting for a Bazel run it had started in the background.
+  The stream says what is running: a `system` event `background_tasks_changed`
+  lists the session's running background tasks (`task_id`, `run_id`,
+  `task_type`, `description`) each time the set changes, an empty list once
+  none runs, beside `task_started`, `task_updated` and `task_notification`.
+  The SDK reference could not be read when this was written (the web fetch was
+  denied), so the shape is from recorded streams (25.101's `worker.jsonl`,
+  and 69 empty lists across the runs under `~/.cache/dcfs/foreman-runs`) and
+  the CLI's own help text ("the task_id from task_started or
+  background_tasks_changed"). A turn that ends without `JOB-COMPLETE` while
+  the last such list, at the turn's first `result`, is not empty fails with
+  "claude ended a turn without JOB-COMPLETE while a background task was still
+  running (DESCRIPTIONS): a background task ends the turn; run long commands
+  in the foreground", in `summary.md` like any failure. An
   interrupt (Ctrl-C) kills the CLI and propagates; no `summary.md`,
   `tokens.json` or ledger row is written for that run.
 - Claude reviews (`--review-backend claude`): one `claude -p` with `--model`,

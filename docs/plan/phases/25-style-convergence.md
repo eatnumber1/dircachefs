@@ -4154,3 +4154,28 @@ at the caller's fsuid) leaves a cache the next start opens, recovering
 that dirty set. Same for `setfsgid(0)`. If a test fails, the fix is part
 of this step, tests first; never a weaker test. Fit: dcfs-protocol
 (crash and failure handling).
+
+## 25.102 foreman: long commands in the foreground (orchestrator, 2026-10-23)
+
+On 2026-10-23 three claude workers under foreman (25.98, 25.100 and 25.101)
+started Bazel in the background and waited for its notification. A claude
+turn ends at its `result`, when the model stops calling tools, so each turn
+ended there, foreman stopped the run, and `summary.md` said only "claude
+ended a turn without JOB-COMPLETE"; a sub-orchestrator finished the three
+steps by hand.
+
+1. Every claude message foreman sends carries
+   `CLAUDE_FOREGROUND_INSTRUCTION` before the `JOB-COMPLETE` instruction: run
+   long commands such as Bazel in the foreground and wait for them, and wait
+   in the foreground for one the tool's timeout moved to the background.
+2. `ClaudeSession.turn` keeps the last `background_tasks_changed` list of
+   the stream. A turn that ends without `JOB-COMPLETE` while that list, at
+   the turn's first `result`, still names a task fails with that cause and
+   the tasks' descriptions, which `summary.md` reports under `## error`.
+
+The event's shape is from the recorded streams and the CLI's help text: the
+SDK reference could not be read (the web fetch was denied). Tests:
+`//tools/agents:foreman_test`, with the fake CLI emitting events in the
+recorded shape (fails first: no instruction, and the generic failure).
+
+Owner: the orchestrator.
