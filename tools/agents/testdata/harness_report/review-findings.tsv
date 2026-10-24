@@ -1,0 +1,6 @@
+date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcome
+2026-10-12	step-1	1	dcfs-reviewer	should	correctness	rule-1	foo.cc:10	Summary 1	checked	fixed
+2026-10-13	step-1	1	dcfs-reviewer	nit	style-other	rule-2	foo.cc:20	Summary 2	no	fixed
+2026-10-19	step-2	1	dcfs-reviewer	blocker	test-gap	rule-3	bar.cc:30	Summary 3	could	fixed
+2026-10-20	step-2	2	dcfs-reviewer	none	clean-review	-	bar.cc	clean review	no	fixed
+bad-finding-line	only-two-fields

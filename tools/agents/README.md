@@ -1152,6 +1152,35 @@ severity | category | rule | file | summary | mechanizable | outcome
 
 The tests are `//tools/agents:review_findings_test`.
 
+## harness_report
+
+Generates a Markdown report of harness measurements from
+`docs/plan/review-findings.tsv` and `docs/plan/dispatch-ledger.tsv`:
+- First-review acceptance rate and review rounds per step (by agent type,
+  by model, by brief shape and by slice size).
+- Findings by category over time (per ISO week) and the share of findings
+  with `mechanizable = checked`.
+- Tokens per merged line (ledger tokens / squashed commit numstat).
+- Data quality section counting malformed rows and missing fields.
+
+Usage:
+
+```bash
+python3 -I tools/agents/harness_report.py [--root DIR] [--out FILE]
+```
+
+Or via Bazel:
+
+```bash
+bazel run //tools/agents:harness_report -- [--out FILE]
+```
+
+The repository root comes from `$BUILD_WORKSPACE_DIRECTORY`, else
+`$DCFS_MAIN_REPO`, else the current directory's git root, with `--root DIR`
+to override.
+
+The tests are `//tools/agents:harness_report_test`.
+
 ## test_first_tool
 
 Checks one slice of a step branch for test-first evidence (plan step 25.52).

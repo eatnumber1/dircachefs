@@ -153,6 +153,36 @@ py_test(
     deps = [":review_findings_lib"],
 )
 
+# Harness measurement report tool.
+# See README.md in this directory.
+py_library(
+    name = "harness_report_lib",
+    srcs = ["harness_report.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_lib",
+    ],
+)
+
+py_binary(
+    name = "harness_report",
+    srcs = ["harness_report.py"],
+    main = "harness_report.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":harness_report_lib"],
+)
+
+py_test(
+    name = "harness_report_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["harness_report_test.py"],
+    data = glob(["testdata/**"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":harness_report_lib"],
+)
+
 # Model chains per agent role and their availability (step 25.85).
 # See README.md in this directory.
 py_library(

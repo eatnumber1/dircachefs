@@ -1119,7 +1119,7 @@ def collect_ci(env, state):
     return {"read_at": fmt(mtime_of(path)), "runs": lanes.load_json(path, [])}
 
 
-def parse_tsv(text, name, required):
+def parse_tsv(text, name, required, on_bad_row=None):
     """The rows of a tab-separated ledger, each a dict by its header."""
     lines = text.split("\n")
     header = lines[0].split("\t")
@@ -1132,23 +1132,28 @@ def parse_tsv(text, name, required):
             continue
         fields = line.split("\t")
         if len(fields) != len(header):
+            if on_bad_row is not None:
+                on_bad_row(name, lineno, line, len(fields), len(header))
+                continue
             raise ValueError("%s line %d: %d fields, want %d"
                              % (name, lineno, len(fields), len(header)))
         rows.append(dict(zip(header, fields)))
     return rows
 
 
-def parse_findings(text):
+def parse_findings(text, on_bad_row=None):
     if text.split("\n", 1)[0] + "\n" != review_findings.TSV_HEADER:
         raise ValueError("review-findings.tsv: unexpected header")
     return parse_tsv(text, "review-findings.tsv",
-                     review_findings.TSV_HEADER.split())
+                     review_findings.TSV_HEADER.split(),
+                     on_bad_row=on_bad_row)
 
 
-def parse_ledger(text):
+def parse_ledger(text, on_bad_row=None):
     return parse_tsv(text, "dispatch-ledger.tsv", [
         "id", "dispatched", "step", "agent", "model", "rounds", "verdict",
-        "notes", "tokens"])
+        "notes", "tokens"],
+        on_bad_row=on_bad_row)
 
 
 def outcome_kind(outcome):
