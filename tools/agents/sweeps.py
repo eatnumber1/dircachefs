@@ -32,6 +32,7 @@ import collections
 import dataclasses
 import datetime
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -138,6 +139,9 @@ class Config:
 class RealHost:
     """The edges the tests replace: commands and the process table."""
 
+    def __init__(self, env):
+        self.env = env
+
     def run(self, argv, cwd=None):
         done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
                               check=False)
@@ -145,7 +149,12 @@ class RealHost:
 
     def processes(self):
         found = []
+        # Not this process or its ancestors: a sweep started by `bazel run`
+        # from the main checkout is not a client that keeps a server alive.
+        ignored = setup_lane.self_and_ancestors(self.env)
         for pid in filter(str.isdigit, os.listdir("/proc")):
+            if int(pid) in ignored:
+                continue
             base = os.path.join("/proc", pid)
             try:
                 with open(os.path.join(base, "comm"), encoding="utf-8") as f:
@@ -458,30 +467,79 @@ def plan_clones(config, host, plan, now):
                                                   main_sha))
 
 
+def workspace_of(config, path):
+    """The workspace a path belongs to: its lane, else the main checkout.
+
+    The lanes sit inside the main checkout, which is a workspace too: a
+    process in a lane belongs to the lane, whether or not the lane has a
+    server. None for a path in neither.
+    """
+    lanes = os.path.realpath(config.lanes_root)
+    real = os.path.realpath(path)
+    if inside(real, lanes):
+        relative = os.path.relpath(real, lanes)
+        return os.path.join(lanes, relative.split(os.sep)[0])
+    if inside(real, config.repo):
+        return os.path.realpath(config.repo)
+    return None
+
+
+def workspaces_named(config, argv):
+    """The workspaces an argument vector names by absolute path."""
+    found = set()
+    for arg in argv:
+        for named in re.findall(r"/[^\s:=,'\"]+", arg):
+            found.add(workspace_of(config, named))
+    return found
+
+
+def workspace_holders(config, host, server):
+    """(clients, others, recorded): who uses the workspace of a server.
+
+    A Bazel client of it; any other process with its cwd in the workspace or
+    its argv naming it (a foreman between sessions has its cwd in the main
+    checkout and the lane in its argv); the agents running.json records on it.
+    """
+    workspace = workspace_of(config, server.cwd)
+    clients, others = [], []
+    for p in host.processes():
+        if p.pid == server.pid or is_bazel_server(p):
+            continue
+        if workspace_of(config, p.cwd) == workspace:
+            (clients if p.comm == "bazel" else others).append(p)
+        elif workspace in workspaces_named(config, p.argv):
+            others.append(p)
+    recorded = []
+    if workspace and workspace != os.path.realpath(config.repo):
+        recorded = setup_lane.recorded_agents(config.env, workspace)
+    return clients, others, recorded
+
+
+def shutdown_server(config, host, server):
+    """Re-checks the workspace, then runs `bazel shutdown` in it."""
+    if not any(p.pid == server.pid for p in host.processes()):
+        return ""  # it stopped by itself
+    clients, others, recorded = workspace_holders(config, host, server)
+    if clients or others or recorded:
+        return "Bazel server %d: workspace in use now" % server.pid
+    return failure(host.run(["bazel", "shutdown"], cwd=server.cwd)[0],
+                   "bazel shutdown")
+
+
 def plan_bazel(config, host, plan):
-    processes = host.processes()
-    servers = list(filter(is_bazel_server, processes))
-    for server in servers:
+    for server in filter(is_bazel_server, host.processes()):
         if not inside(server.cwd, config.repo):
             continue  # not ours to stop
-        # The lanes sit inside the main checkout, which is a workspace too: a
-        # process belongs to the deepest workspace that holds it.
-        deeper = [s.cwd for s in servers
-                  if s.cwd != server.cwd and inside(s.cwd, server.cwd)]
-        others = [p for p in processes if p.pid != server.pid
-                  and inside(p.cwd, server.cwd)
-                  and not any(inside(p.cwd, d) for d in deeper)]
-        if any(p.comm == "bazel" for p in others):
+        clients, others, recorded = workspace_holders(config, host, server)
+        if clients:
             plan.leave(server.cwd, "Bazel server %d: a client is running" %
-                       server.pid)
-        elif others:
+                       server.pid, True)
+        elif others or recorded:
             plan.leave(server.cwd, "Bazel server %d: workspace in use" %
-                       server.pid)
+                       server.pid, True)
         else:
             plan.act("bazel shutdown in %s (idle, no client)" % server.cwd,
-                     lambda w=server.cwd: failure(
-                         host.run(["bazel", "shutdown"], cwd=w)[0],
-                         "bazel shutdown"))
+                     lambda s=server: shutdown_server(config, host, s))
 
 
 def plan_report_only(config, plan, now):
@@ -634,7 +692,7 @@ def parse_args(argv):
 def main(argv):
     args = parse_args(argv)
     config = Config.from_home(os.path.expanduser("~"))
-    run_set(config, RealHost(), args.which, args.dry_run, sys.stdout)
+    run_set(config, RealHost(config.env), args.which, args.dry_run, sys.stdout)
     return 0
 
 

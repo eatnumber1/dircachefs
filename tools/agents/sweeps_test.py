@@ -9,6 +9,7 @@ import subprocess
 import time
 import unittest
 
+import dashboard_lanes
 import lane_fixture
 import sweeps
 
@@ -643,7 +644,66 @@ class SweepsTest(lane_fixture.LaneFixture):
 
         self.sweep("daily")
 
-        self.assertEqual(len(self.host.commands("shutdown")), 1)
+        self.assertEqual(self.host.commands("shutdown"),
+                         [(["bazel", "shutdown"], self.lane)])
+
+    def test_a_process_that_is_no_client_keeps_the_server_of_its_workspace(self):
+        self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"]),
+                                proc(21, "bash", self.lane + "/tools")]
+
+        self.sweep("daily")
+
+        self.assertEqual(self.host.commands("shutdown"), [])
+        self.assertIn("workspace in use", self.summary("daily"))
+
+    def test_a_process_naming_a_lane_keeps_that_lanes_server(self):
+        # A foreman between two sessions: its cwd is the main checkout.
+        self.host.processes_ = [
+            proc(20, "java", self.lane, ["bazel(lane-3)"]),
+            proc(21, "python3", self.main,
+                 ["python3", "foreman.py", "1.1", self.lane, "prompt.md"])]
+
+        self.sweep("daily")
+
+        self.assertEqual(self.host.commands("shutdown"), [])
+
+    def test_a_process_naming_a_lane_does_not_keep_the_main_servers(self):
+        self.host.processes_ = [
+            proc(20, "java", self.main, ["bazel(dircachefs)"]),
+            proc(21, "python3", self.home,
+                 ["python3", "foreman.py", "1.1", self.lane, "--out=" + self.lane])]
+
+        self.sweep("daily")
+
+        self.assertEqual(self.host.commands("shutdown"),
+                         [(["bazel", "shutdown"], self.main)])
+
+    def test_an_agent_recorded_on_a_lane_keeps_that_lanes_server(self):
+        self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"])]
+        self.record_agent()
+
+        self.sweep("daily")
+
+        self.assertEqual(self.host.commands("shutdown"), [])
+
+    def test_a_lane_process_belongs_to_the_lane_even_without_its_server(self):
+        self.host.processes_ = [
+            proc(20, "java", self.main, ["bazel(dircachefs)"]),
+            proc(21, "claude", self.lane + "/tools")]
+
+        self.sweep("daily")
+
+        self.assertEqual(self.host.commands("shutdown"),
+                         [(["bazel", "shutdown"], self.main)])
+
+    def test_a_client_that_started_after_the_plan_keeps_the_server(self):
+        self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"])]
+        plan = self.plan()
+        self.host.processes_.append(proc(22, "bazel", self.lane, ["bazel", "build"]))
+
+        self.run_actions(plan)
+
+        self.assertEqual(self.host.commands("shutdown"), [])
 
     def test_a_lane_client_does_not_keep_the_main_checkouts_server(self):
         self.host.processes_ = [
@@ -697,6 +757,21 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn(self.scratch, text)
         self.assertTrue(os.path.isdir(old))
         self.assertTrue(os.path.exists(os.path.join(self.scratch, "note.md")))
+
+
+class RealHostTest(unittest.TestCase):
+
+    def test_the_process_table_leaves_out_this_process_and_its_ancestors(self):
+        env = dashboard_lanes.Env.from_environ({"HOME": "/"})
+        child = subprocess.Popen(["cat"], stdin=subprocess.PIPE)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.stdin.close)
+
+        pids = [p.pid for p in sweeps.RealHost(env).processes()]
+
+        self.assertIn(child.pid, pids)
+        self.assertNotIn(os.getpid(), pids)
+        self.assertNotIn(os.getppid(), pids)
 
 
 class MainTest(unittest.TestCase):
