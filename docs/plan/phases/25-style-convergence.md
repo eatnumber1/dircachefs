@@ -4564,9 +4564,14 @@ recommendations for missing triggers."
    shape (six fields, unique ids, a known trigger form or free text).
 2. The dashboard shows the fired rows first, by owner.
 3. When a row owned by `orchestrator` fires and was not fired before, the
-   existing refresh timer wakes the orchestrator's session once
-   (`opencode run --session`, as the cron wakeups do; the session id in
-   `OPENCODE.local.md`), naming the rows: no wakeup when nothing fired.
+   existing refresh timer wakes the orchestrator once, naming the rows: no
+   wakeup when nothing fired. The wakeup is
+   `~/.config/dcfs/wake-orchestrator.sh "MESSAGE"` (25.123's
+   `wake_orchestrator.py`, which reads which orchestrator is current from
+   its switch file), never `opencode run --session` directly, so the target
+   stays in that one place and switching the orchestrator between Claude
+   Code and OpenCode (F38) changes only the switch file (the main
+   orchestrator, 2026-10-24).
 4. A foreman's merge commit names the follow-up rows it satisfies, and
    foremen close them in the same change.
 Read the rules on timers and retry loops first and say in the step how
@@ -4799,3 +4804,25 @@ page and a repository line past the end of its file each fail, and a note
 whose citations hold passes; `//tools:repo_shape_self_check_test`: a note
 with no fact-check line, or one by the same family, fails; model_chain
 accepts the two new roles (each fails first).
+
+## 25.126 foreman wakes the orchestrator when a run ends (foreman-2, 2026-10-24)
+
+Follow-up F44. 25.110's foreman finished at 01:41 on 2026-10-24 and sat an
+hour unnoticed: the OpenCode orchestrator that started it was gone, and the
+Claude Code session that inherited it got no notice. At every exit, success
+or failure (a refusal before the run, a failed run, a finished one), foreman
+calls `~/.config/dcfs/wake-orchestrator.sh` as the sweeps do (25.69), with
+the message `STEP finished: VERDICT; summary PATH`. A run's end is then
+noticed whichever session started it. The command is a flag with that
+default, so the tests inject a fake and the target stays in the one script
+(F38); a missing script is
+reported on stderr and does not change foreman's exit status. An interrupt
+(Ctrl-C) wakes nobody, since whoever pressed it knows. The wake is
+documented in `tools/agents/README.md`, "foreman".
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* `//tools/agents:foreman_test` with a fake wake command: a finished
+run, a failed run and a quota refusal each call it once with the step, the
+verdict and the summary path; a missing wake script leaves the exit status
+as it was (each fails first).
