@@ -4459,3 +4459,37 @@ checklists' questions and the rule files are docs and change no behaviour; the
 questions' wording is checked by review, their shape by `checklists`.
 
 Owner: dcfs-implementer (Claude Sonnet 5.5).
+
+## 25.97c site_edit: the deciding model edits (russ, 2026-10-24; queued)
+
+russ, 2026-10-24, on 25.97b's split (a stronger model decides each site,
+totoro applies): the decision fully specifies the edit, so totoro saves
+no tokens and adds a way to break the build; and "Agents have tools for
+editing files." One agent per file, from the chain fit for it, gets the
+file's sites (`site_edit.py sites`), decides each name and cited source,
+and edits the file itself; the usual checks follow (build, the file's
+tests in QEMU, the allow-list rows removed, a style review by a second
+model before merge). Remove `decide`, `run` and the answer format from
+`site_edit.py` and its README; keep `sites`. Measure first, on three
+files, the decider's tokens and findings per site against per file, and
+batch by what wins. Then 25.72's burn-down of the magic numbers listed in
+`tools/style_checks_allow.txt` runs this way, a file per merge.
+
+## 25.106 Totoro screens citations against comments (russ, 2026-10-24)
+
+russ, 2026-10-24, asked for small but useful work for totoro (the local
+9B model: fit for closed, single questions, not for open prompts). Many
+comments cite a source (a kernel file and line at a pinned version, a man
+page, a spec section); 25.45's checker shows the cited line exists, not
+that it says what the comment claims. A script pairs each comment's claim
+with the cited lines; totoro answers `supports`, `does not` or
+`cannot tell`, one citation per prompt, closed-book; every answer other than
+`supports` goes to a stronger model (the reviewer chain) to confirm, and
+confirmed ones become findings for a fix step. Measure before use: score
+the screen on known cases (citations already found wrong or right in
+`docs/plan/review-findings.tsv`, and seeded mismatches) for findings
+caught and false alarms; it runs on the tree only if the numbers are
+recorded in the step and judged worth it. Later candidates, same shape,
+if this one earns its keep: tests whose assertions do not check what their
+name says (test-gap is the largest finding category), and comments that
+say what instead of why.
