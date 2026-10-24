@@ -58,6 +58,12 @@ Each function takes the root of a source tree and returns a list of problems
   role-only ones counted in tools/repo_shape_attributions.txt.
 - skill_links: every link in .claude/skills/**/*.md names a file of the tree,
   and an #anchor into a Markdown file names an `<a id>` in it.
+- agent_rule_indexes: every docs/rules/ file that AGENTS.md,
+  .claude/agents/*.md, .opencode/agents/*.md or .claude/skills/**/*.md names
+  is a file of the tree; a reviewer role (.claude/agents/*reviewer.md) names
+  a generated docs/rules/reviewer-*.md; AGENTS.md names the authors' guide
+  and every generated reviewer index, so each reader has its index (step
+  25.61);
 - long_lines: no line over 80 columns in *.md, *.py, *.sh, *.bzl,
   BUILD.bazel or .bazelrc (not third_party/; C++ is clang-format's), except
   fenced code and table rows in Markdown, link definitions, a line made long
@@ -1181,6 +1187,71 @@ def skill_links(root):
     return problems
 
 
+RULES_PATH_RE = re.compile(r"docs/rules/[a-z0-9_-]+(?:/[a-z0-9_-]+)*\.md")
+READER_DIRS = (".claude/agents", ".opencode/agents", ".claude/skills")
+
+
+def agent_rule_indexes(root):
+    """Each reader is pointed at an index that exists, and at its own.
+
+    The agent files, the skills and AGENTS.md name rule files and generated
+    indexes under docs/rules/ in links and code spans; every such path is a
+    file of the tree. A reviewer role (.claude/agents/*reviewer.md) names at
+    least one generated reviewer index, docs/rules/reviewer-<audience>.md,
+    and AGENTS.md names the authors' guide and every generated reviewer
+    index, so that a new audience is read by someone. A path with a
+    placeholder (`<audience>`, `NAME`) is not a path.
+    """
+    paths = ["AGENTS.md"] if os.path.isfile(
+        os.path.join(root, "AGENTS.md")) else []
+    for reader_dir in READER_DIRS:
+        for directory, _, names in sorted(
+                os.walk(os.path.join(root, reader_dir))):
+            paths += [
+                os.path.relpath(os.path.join(directory, name), root)
+                for name in sorted(names) if name.endswith(".md")
+            ]
+    problems = []
+    named = {}
+    for path in paths:
+        named[path] = set(RULES_PATH_RE.findall(read(root, path)))
+        for target in sorted(named[path]):
+            if not os.path.isfile(os.path.join(root, target)):
+                problems.append(problem(
+                    path,
+                    "names %s, which is not a file" % target,
+                    "name an index that exists (the generated ones are "
+                    "written by `%s`), or remove it" %
+                    rules_gen.WRITE_COMMAND,
+                    RULE_INDEX_ANCHOR))
+        stem = os.path.basename(path)[:-len(".md")]
+        if path.startswith(".claude/agents/") and stem.endswith("reviewer") \
+                and not any(rules_gen.REVIEWER_RE.match(target)
+                            for target in named[path]):
+            problems.append(problem(
+                path,
+                "is a reviewer role and names no docs/rules/reviewer-*.md",
+                "name the generated reviewer index of its audience, or "
+                "propose an audience tag for it in tools/rules_gen.py",
+                RULE_INDEX_ANCHOR))
+    rules_dir = os.path.join(root, "docs", "rules")
+    generated = sorted(
+        "docs/rules/" + name
+        for name in (os.listdir(rules_dir) if os.path.isdir(rules_dir)
+                     else [])
+        if rules_gen.REVIEWER_RE.match("docs/rules/" + name) or
+        "docs/rules/" + name == rules_gen.AUTHORS_GUIDE)
+    for target in generated:
+        if "AGENTS.md" in named and target not in named["AGENTS.md"]:
+            problems.append(problem(
+                "AGENTS.md",
+                "does not name %s" % target,
+                "add it to the table of what to read, for the readers it "
+                "serves",
+                RULE_INDEX_ANCHOR))
+    return problems
+
+
 LONG_LINES_LIST = ("tools", "repo_shape_long_lines.txt")
 SPLIT_SPANS_LIST = ("tools", "repo_shape_split_spans.txt")
 MAX_COLUMNS = 80
@@ -1794,11 +1865,11 @@ CHECKS = (
     no_new_guest_shell, fixed_arrays, absl_prefixed_status_macros,
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,
-    agent_file_attributions, skill_links, spdx_licenses, long_lines,
-    split_code_spans, scan_covers_cxx, approved_binaries, carried_copies,
-    step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
-    rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
-    stub_audience, stub_source_anchor)
+    agent_file_attributions, skill_links, agent_rule_indexes, spdx_licenses,
+    long_lines, split_code_spans, scan_covers_cxx, approved_binaries,
+    carried_copies, step_numbers_in_comments, long_comment_blocks,
+    first_person_in_docs, rule_front_matter, rule_mechanized,
+    rule_in_no_index, rule_indexes_stale, stub_audience, stub_source_anchor)
 
 
 def all_problems(root):

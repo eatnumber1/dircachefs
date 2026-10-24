@@ -103,20 +103,32 @@ and point to it.
 
 ## Read before you start
 
-Read the indexes for your kind of task.
+Read the indexes for your kind of task. Authors read the
+[authors' guide](docs/rules/authors-guide.md), generated from the rule files
+(every rule, by section; `docs/style.md` is the same text on one page). Each
+kind of reviewer reads the generated index of its audience,
+`docs/rules/reviewer-<audience>.md`, which lists only the rules no check
+enforces ([the checked ones](docs/rules/mechanized.md) are in a table). The
+topic indexes below it are kept by hand and hold the rules of `docs/design.md`,
+`docs/plan/process.md`, `docs/plan/orchestrator.md` and `AGENTS.md`, which are
+not yet rule files. For a section of Google's guides that a rule file links,
+`bazel run //tools:google_stubs -- <guide>#<anchor>` prints the pinned text.
 
 | Your task | Read |
 |---|---|
-| A change under `dcfs/`, `bench/` or `tools/` | [code](docs/rules/index-code.md), [style](docs/rules/index-style.md), [tests](docs/rules/index-tests.md) |
-| Writing, changing or running a test | [tests](docs/rules/index-tests.md), [style](docs/rules/index-style.md) |
-| The write-through protocol, identity, recovery, cancellation or `formal/` | [protocol](docs/rules/index-protocol.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
-| Docs, Bazel files, shell, Python or a commit message | [style](docs/rules/index-style.md) |
+| A change under `dcfs/`, `bench/` or `tools/` | [authors' guide](docs/rules/authors-guide.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
+| Writing, changing or running a test | [authors' guide](docs/rules/authors-guide.md), [tests](docs/rules/index-tests.md) |
+| The write-through protocol, identity, recovery, cancellation or `formal/` | [authors' guide](docs/rules/authors-guide.md), [protocol](docs/rules/index-protocol.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
+| Docs, Bazel files, shell, Python or a commit message | [authors' guide](docs/rules/authors-guide.md) |
 | Running commands on russ's machine (kvm, `bazel shutdown`, polling loops, `pkill -f`, zsh noclobber, `cd` into the lane, Docker is production) | [process](docs/rules/index-process.md) |
 | Dispatching, reviewing, merging, plan or bookkeeping work | [process](docs/rules/index-process.md) |
-| A style review (`dcfs-style-reviewer`) | [style](docs/rules/index-style.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
-| A review by `dcfs-reviewer` | all five |
+| A style review (`dcfs-style-reviewer`) | [style review](docs/rules/reviewer-style-review.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
+| A review by `dcfs-reviewer` | [correctness](docs/rules/reviewer-correctness.md), [protocol review](docs/rules/reviewer-protocol.md), and the hand-kept [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md), [protocol](docs/rules/index-protocol.md) and [process](docs/rules/index-process.md) |
+| A fact check of a doc, a comment or a citation (a cheaper model) | [fact check](docs/rules/reviewer-fact-check.md) |
 
-The indexes: [code](docs/rules/index-code.md),
+The hand-kept indexes: [code](docs/rules/index-code.md),
 [style](docs/rules/index-style.md), [tests](docs/rules/index-tests.md),
 [protocol](docs/rules/index-protocol.md),
-[process](docs/rules/index-process.md).
+[process](docs/rules/index-process.md). `index-style.md` repeats the
+authors' guide line by line, plus the one rule of `docs/licenses.md`, which
+`tools/repo_shape.py` checks; nobody reads it for a task.

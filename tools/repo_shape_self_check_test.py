@@ -107,6 +107,13 @@ def add_rules(root, **fields):
     write(root, "docs/rules/index-style.md",
           "- Timers. [style 1.11](/docs/rules/style/no-timers.md)\n")
     write_generated(root)
+    generated = sorted(path for path in rules_gen.generate(root)
+                       if rules_gen.REVIEWER_RE.search(path) or
+                       path == rules_gen.AUTHORS_GUIDE)
+    write(root, "AGENTS.md",
+          "# Rules\n\n| Task | Read |\n|---|---|\n"
+          "| Style | [style](docs/rules/index-style.md) |\n" +
+          "".join("| Guide | [guide](%s) |\n" % path for path in generated))
 
 
 def stub_file(name, source, audience="[author, style-review]", order=10):
@@ -258,6 +265,59 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(3, len(problems), problems)
         self.assertIn("tools/repo_shape_attributions.txt: cannot read",
                       problems[0])
+
+    def test_an_agent_file_naming_a_missing_index_is_reported(self):
+        write(self.root, ".claude/agents/dcfs-x.md",
+              "Read `docs/rules/index-gone.md` first.\n")
+        problems = repo_shape.agent_rule_indexes(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(".claude/agents/dcfs-x.md: names "
+                      "docs/rules/index-gone.md, which is not a file",
+                      problems[0])
+        self.assertIn("; fix: ", problems[0])
+
+    def test_an_opencode_agent_a_skill_and_agents_md_are_read_too(self):
+        write(self.root, ".opencode/agents/dcfs-x.md",
+              "[a](/docs/rules/reviewer-gone.md)\n")
+        write(self.root, ".claude/skills/x/SKILL.md",
+              "`docs/rules/style/gone.md`\n")
+        write(self.root, "AGENTS.md", "[a](docs/rules/authors-gone.md)\n")
+        problems = repo_shape.agent_rule_indexes(self.root)
+        self.assertEqual(3, len(problems), problems)
+
+    def test_a_placeholder_path_is_not_a_missing_index(self):
+        write(self.root, ".claude/agents/dcfs-x.md",
+              "`docs/rules/reviewer-<audience>.md` and "
+              "`docs/rules/style/NAME.md`.\n")
+        self.assertEqual([], repo_shape.agent_rule_indexes(self.root))
+
+    def test_a_reviewer_role_naming_no_reviewer_index_is_reported(self):
+        write(self.root, "docs/rules/index-style.md", "")
+        write(self.root, ".claude/agents/dcfs-y-reviewer.md",
+              "Read `docs/rules/index-style.md`.\n")
+        problems = repo_shape.agent_rule_indexes(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(".claude/agents/dcfs-y-reviewer.md: is a reviewer "
+                      "role and names no docs/rules/reviewer-*.md",
+                      problems[0])
+
+    def test_a_reviewer_role_naming_its_index_is_not_reported(self):
+        write(self.root, "docs/rules/reviewer-style-review.md", "")
+        write(self.root, "AGENTS.md",
+              "[a](docs/rules/reviewer-style-review.md)\n")
+        write(self.root, ".claude/agents/dcfs-y-reviewer.md",
+              "Read `docs/rules/reviewer-style-review.md`.\n")
+        self.assertEqual([], repo_shape.agent_rule_indexes(self.root))
+
+    def test_a_generated_index_agents_md_does_not_name_is_reported(self):
+        write(self.root, "docs/rules/authors-guide.md", "")
+        write(self.root, "docs/rules/reviewer-protocol.md", "")
+        write(self.root, "AGENTS.md",
+              "[a](docs/rules/authors-guide.md)\n")
+        problems = repo_shape.agent_rule_indexes(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("AGENTS.md: does not name "
+                      "docs/rules/reviewer-protocol.md", problems[0])
 
     def skill(self, text):
         write(self.root, ".claude/skills/x/SKILL.md", text)
@@ -1389,6 +1449,8 @@ MUTATIONS = {
         root, ".claude/agents/dcfs-x.md", "(russ, 2026-10-16: x)\n"),
     "skill_links": lambda root: write(
         root, ".claude/skills/x/SKILL.md", "[a](/docs/style.md#rule-gone)\n"),
+    "agent_rule_indexes": lambda root: write(
+        root, ".claude/agents/dcfs-x.md", "`docs/rules/index-gone.md`\n"),
     "spdx_licenses": lambda root: write(root, "dcfs/nospdx.cc"),
     "long_lines": lambda root: write(root, "docs/long.md", "word " * 17 + "\n"),
     "split_code_spans": lambda root: write(

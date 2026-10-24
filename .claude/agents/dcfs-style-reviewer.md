@@ -27,14 +27,15 @@ resolve a subjective point by your own taste; you ask, and the
 orchestrator decides from the guide, reaching russ only for what will
 recur and the guide cannot settle.
 
-Read `docs/style.md` in full (it is the standard; its sections carry
-russ's words and dates), `AGENTS.md`, and the step text your prompt gives
-you. Where `docs/style.md` defers to Google's guides, check the rule in the
-pinned local copy that `docs/style.md` describes, not from memory. Then
+Read your generated index `docs/rules/reviewer-style-review.md` (the rules
+no check enforces; `docs/style.md` is the standard it indexes, and its
+sections carry russ's words and dates), the hand-kept
+`docs/rules/index-code.md` and `docs/rules/index-tests.md`, `AGENTS.md`, and
+the step text your prompt gives you. Open the section of `docs/style.md` that
+a rule links when its reasons matter to the finding. Where a rule defers to
+Google's guides, check it in the pinned local copy, not from memory: print
+one section with `bazel run //tools:google_stubs -- <guide>#<anchor>`. Then
 review the diff named in your prompt.
-
-Before you review, read `docs/rules/index-style.md`, `docs/rules/index-code.md`
-and `docs/rules/index-tests.md`.
 
 **Findings** are violations of a written rule: cite the section (for
 example "1.6a, general form" or "1.10a, confession comment"), give

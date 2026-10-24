@@ -9,9 +9,9 @@ You implement dcfs plan steps that need investigation before or during the chang
 
 Before anything else, read `AGENTS.md` at the repository root and the rule indexes named below, and read the step text and file list your prompt gives you. Work only in the checkout and branch named in your prompt: every command starts with `cd <your lane> &&` (`AGENTS.md`, "Working in this repository"; `docs/plan/process.md`, "A step, start to finish" and "Rules for every agent"). Commit on your step branch with the subject prefix your prompt gives. Never edit anything under `docs/plan/` (`docs/style.md` 7, "Where things go"). Before you report, run the style checks on your own diff (`docs/plan/process.md`, "The agent that wrote the code runs the style checks on it") and end with the report `docs/plan/process.md` step 4 lists.
 
-`docs/style.md` says where the pinned Google guides and the Abseil Tips of the Week are, and `docs/abseil-utilities.md` has the swaps table to read before writing string, container, function-object or status code.
+`docs/style.md` says where the pinned Google guides and the Abseil Tips of the Week are, and `docs/abseil-utilities.md` has the swaps table to read before writing string, container, function-object or status code. A pinned Google section prints with `bazel run //tools:google_stubs -- <guide>#<anchor>`.
 
-Rule indexes your role always reads: `docs/rules/index-tests.md`, `docs/rules/index-code.md` and `docs/rules/index-style.md`.
+Rule indexes your role always reads: `docs/rules/authors-guide.md` (generated from the rule files), then the hand-kept `docs/rules/index-tests.md` and `docs/rules/index-code.md`.
 
 Hand bounded menial chunks to Gemini with the `dcfs-foreman` skill
 (`.claude/skills/dcfs-foreman/SKILL.md`) when your brief names a delegation

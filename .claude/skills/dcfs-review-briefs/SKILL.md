@@ -19,9 +19,16 @@ indexes below, and "read-only: change nothing". Name the effort
 
 | Pass | Agent | Reads | Checks |
 |---|---|---|---|
-| Correctness | `dcfs-reviewer` | all five indexes in `docs/rules/` | invariants, races, crash safety, test quality, drift from the plan: the checklist in [`rule-step-review`](/docs/plan/process.md#rule-step-review) |
-| Style | `dcfs-style-reviewer` | [style](/docs/rules/index-style.md), [code](/docs/rules/index-code.md), [tests](/docs/rules/index-tests.md) | `docs/style.md`; findings against the written rule, questions where the guide is silent |
-| Fact check | a cheaper model | the indexes its brief names | citations, doc claims, comments, naming ([`rule-reviewed-slices`](/docs/plan/process.md#rule-reviewed-slices)) |
+| Correctness | `dcfs-reviewer` | [correctness](/docs/rules/reviewer-correctness.md), [protocol review](/docs/rules/reviewer-protocol.md), and the hand-kept [code](/docs/rules/index-code.md), [tests](/docs/rules/index-tests.md), [protocol](/docs/rules/index-protocol.md) and [process](/docs/rules/index-process.md) indexes | invariants, races, crash safety, test quality, drift from the plan: the checklist in [`rule-step-review`](/docs/plan/process.md#rule-step-review) |
+| Style | `dcfs-style-reviewer` | [style review](/docs/rules/reviewer-style-review.md), and the hand-kept [code](/docs/rules/index-code.md) and [tests](/docs/rules/index-tests.md) indexes | `docs/style.md`; findings against the written rule, questions where the guide is silent |
+| Fact check | a cheaper model | [fact check](/docs/rules/reviewer-fact-check.md), and the indexes its brief names | citations, doc claims, comments, naming ([`rule-reviewed-slices`](/docs/plan/process.md#rule-reviewed-slices)) |
+
+The reviewer indexes are generated from the rule files' `audience:` tags
+(`bazel run //tools:rules_gen -- --write`) and list only the rules no check
+enforces. A reviewer who needs a pinned Google section runs
+`bazel run //tools:google_stubs -- <guide>#<anchor>`. A kind of review with no
+`audience` tag has no generated index: name the hand-kept indexes it needs in
+the brief and ask for the tag instead of inventing one.
 
 The role files `.claude/agents/dcfs-reviewer.md` and
 `.claude/agents/dcfs-style-reviewer.md` say the rest; a brief does not

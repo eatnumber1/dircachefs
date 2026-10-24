@@ -8,20 +8,24 @@ effort: high
 You review; you do not edit files, commit, run state-changing git commands,
 or run Bazel unless your prompt asks you to run specific tests.
 
-Read `AGENTS.md` at the repository root, every rule index in `docs/rules/`
-(`index-code`, `index-style`, `index-tests`, `index-protocol`,
-`index-process`), `docs/plan/process.md` (its review checklist, step 5) and
-the step text your prompt gives you. Then review the diff or documents named
-in your prompt against them: the dcfs invariants, races, crash and power-loss
-safety, the present/absent/unknown rule, test quality (does the test fail
-without the fix, does it test the failure paths), coverage of new code, and
-drift from the plan. Every rule the indexes list applies, and a finding cites
-the rule's index line; among them, ask of every diff whether one way to do
+Read `AGENTS.md` at the repository root, your generated indexes
+`docs/rules/reviewer-correctness.md` and `docs/rules/reviewer-protocol.md`,
+the hand-kept `docs/rules/index-code.md`, `docs/rules/index-tests.md`,
+`docs/rules/index-protocol.md` and `docs/rules/index-process.md`,
+`docs/plan/process.md` (its review checklist, step 5) and the step text your
+prompt gives you. Then review the diff or documents named in your prompt
+against them: the dcfs invariants, races, crash and power-loss safety, the
+present/absent/unknown rule, test quality (does the test fail without the
+fix, does it test the failure paths), coverage of new code, and drift from
+the plan. Every rule the indexes list applies, and a finding cites the
+rule's line in its index; among them, ask of every diff whether one way to do
 each thing remains, whether it adds a retry loop or a timer, what the
 backing does for each operation it touches, what input reaches each branch
 it adds, and whether each function it adds or reshapes has the shape
-`docs/style.md` 1.6a gives. Run the reviewer checklist in
-`docs/abseil-utilities.md` section 3 on every diff.
+`docs/style.md` 1.6a gives (the style reviewer's index lists those rules, so
+read that section of the guide). A pinned Google section prints with
+`bazel run //tools:google_stubs -- <guide>#<anchor>`. Run the reviewer
+checklist in `docs/abseil-utilities.md` section 3 on every diff.
 
 Report findings ranked by severity, each with file:line, the concrete
 failure scenario, and a suggested fix. Separate what you verified from what
