@@ -990,9 +990,7 @@ def count_ahead(env, lane, lane_path):
         return int(git(env, env.main_repo, "rev-list", "--count",
                        "main.." + ref)), None
     except CollectorError as e:
-        return None, str(e) or "git failed"
-    except ValueError as e:
-        return None, "git printed no count: %s" % e
+        return None, str(e)
 
 
 def lane_dirty(env, lane_path):

@@ -885,7 +885,6 @@ class CollectLanesTest(Fixture):
 
     def lane_setup(self):
         self.boot_time(NOW - datetime.timedelta(days=3))
-        self.runner.on(("rev-parse", "main"), "0873c3ef\n")
         lane1 = self.make_lane(self.old_lanes, 1, "step-25.9b",
                                dot_git_file=True)
         lane2 = self.make_lane(self.old_lanes, 2, "main", dot_git_file=True)
@@ -1056,7 +1055,6 @@ class CollectForemenTest(Fixture):
         self.boot_time(NOW - datetime.timedelta(days=1))
         lane = self.make_lane(self.new_lanes, 5, "step-25.94a")
         self.git_answers(lane)
-        self.runner.on(("rev-parse", "main"), "0873c3ef\n")
         live = os.path.join(self.runs, "25.94a")
         self.write(os.path.join(live, "worker.jsonl"), "{}", age=60)
         self.make_process(10, ["python3", "-I", "foreman.py", "25.94", lane,
@@ -1144,7 +1142,6 @@ class CollectWaitingTest(Fixture):
                    QuestionsTest.HEADER
                    + "q1\t2026-10-22\tquestion\tShip the page?\tyes\topen\n"
                    + "q2\t2026-10-21\tapproval\tBlob\t\tapproved\n")
-        self.runner.on(("rev-parse", "main"), "0873c3ef\n")
         lane = self.make_lane(self.new_lanes, 3, "step-25.94a")
         self.git_answers(lane, ahead="2\n")
         waiting = dashboard.refresh(self.env)["waiting"]
@@ -1385,7 +1382,6 @@ class PlanHeadingsTest(Fixture):
         self.assertEqual(dashboard.heading_for("25.95", headings), "")
 
     def test_working_lists_each_lane_step_with_its_heading(self):
-        self.runner.on(("rev-parse", "main"), "0873c3ef\n")
         lane3 = self.make_lane(self.new_lanes, 3, "step-25.94a")
         lane4 = self.make_lane(self.new_lanes, 4, "step-26.46-r3")
         lane5 = self.make_lane(self.new_lanes, 5, "step-99.9")
@@ -1522,7 +1518,6 @@ class CollectTitlesTest(Fixture):
         return os.path.join(root, "docs", "plan", "phases")
 
     def test_titles_come_from_main_and_the_lanes_own_plan(self):
-        self.runner.on(("rev-parse", "main"), "0873c3ef\n")
         lane3 = self.make_lane(self.new_lanes, 3, "step-25.101")
         self.git_answers(lane3, ahead="1\n")
         self.write(os.path.join(self.phases(self.main_repo), "25.md"),
@@ -3965,6 +3960,13 @@ class RenderHtmlTest(unittest.TestCase):
         page = self.html()
         self.assertRegex(page, r"yubaba.*busy.*2 in flight")
         self.assertRegex(page, r"totoro.*idle")
+
+    def test_a_lane_that_cannot_count_shows_the_reason_on_the_page(self):
+        state = sample_state()
+        state["lanes"][1].update(branch="step-1.1", ahead=None,
+                                 state="unknown",
+                                 ahead_error="not a git repository")
+        self.assertIn("ahead ? (not a git repository)", self.html(state))
 
 
 class MainTest(Fixture):

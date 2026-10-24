@@ -641,8 +641,10 @@ for what, cost per merged step.
   OpenCode subagent sessions whose directory is the lane. A lane ahead of
   main with no worker is `awaiting merge (orchestrator)`: the orchestrator
   merges it, russ reviews nothing (2026-10-23), so it shows here and not under
-  waiting on russ. A lane whose clone lacks main's latest commit cannot say
-  how far ahead it is: it shows `unknown` and `ahead ?` until it fetches.
+  waiting on russ. A lane whose clone lacks main's latest commit is counted
+  anyway: its HEAD is fetched into `refs/dashboard/lanes/<lane>` of the main
+  repository. Only when that fetch or the count fails does the lane show
+  `unknown` and `ahead ? (<reason>)`.
   OpenCode
   sessions are listed, not counted as busy.
 - **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were
