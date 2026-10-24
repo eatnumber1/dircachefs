@@ -456,7 +456,22 @@ def forbidden_answer_error(export, asked):
             f"spends (asked for {asked})")
 
 
-def opencode_config(read_only):
+def opencode_env(environ, config=None):
+    """Returns the environment of an opencode call: environ with the other
+    config sources taken out (OPENCODE_CONFIG_ENV), project config disabled
+    and, for a run, config as OPENCODE_CONFIG_CONTENT.
+
+    One helper builds it for every call (`run` and `session export`), so no
+    call reads a config file that could change a provider or a permission.
+    """
+    env = {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}
+    if config is not None:
+        env["OPENCODE_CONFIG_CONTENT"] = config
+    env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+    return env
+
+
+def opencode_config(read_only, model):
     """Returns OPENCODE_CONFIG_CONTENT: the fixed permissions of a run.
 
     See OPENCODE_DENIED for the source of the rules. A write run may edit and
@@ -473,12 +488,17 @@ def opencode_config(read_only):
     else:
         permission.update(
             external_directory="deny", edit="allow", bash="allow")
-    # "You can disable providers that are loaded automatically through the
-    # `disabled_providers` option" (https://opencode.ai/docs/config/), so a
-    # call opencode makes by itself, as titling a session, cannot reach a
-    # refused provider. The 2026-10-24 schema marks the key `deprecated`
-    # (https://opencode.ai/config.json) but the docs still describe it.
+    # A call opencode makes by itself, as titling a session, must not reach a
+    # refused provider (https://opencode.ai/docs/config/): small_model is "a
+    # separate model for lightweight tasks like title generation", here the
+    # run's own, which passed the gate (no variant); enabled_providers is "an
+    # allowlist of providers", the run's alone; disabled_providers disables
+    # the refused ones. The schema marks all three deprecated with no
+    # replacement, so all three stand, and the answer is checked again.
+    name = model.split("#", 1)[0]
     return json.dumps({"permission": permission,
+                       "small_model": name,
+                       "enabled_providers": [provider_of(name).lower()],
                        "disabled_providers": sorted(FORBIDDEN_PROVIDERS)})
 
 
@@ -1411,7 +1431,8 @@ def read_opencode_export(opencode_bin, session, lane, environ=os.environ):
     try:
         res = subprocess.run(
             [opencode_bin, "session", "export", "--standalone", session],
-            cwd=lane, env=environ, capture_output=True, text=True)
+            cwd=lane, env=opencode_env(environ), capture_output=True,
+            text=True)
         if res.returncode != 0:
             print(f"foreman: opencode session export: exit {res.returncode}: "
                   f"{res.stderr.strip()}", file=sys.stderr)
@@ -1449,9 +1470,7 @@ def run_opencode(
     nonzero exit fails it; the error is then handed to model_chain.py
     from-error, whatever the model.
     """
-    env = {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}
-    env["OPENCODE_CONFIG_CONTENT"] = opencode_config(read_only)
-    env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+    env = opencode_env(environ, opencode_config(read_only, model))
     err_path = os.path.splitext(out_jsonl_path)[0] + ".err"
     with open(err_path, "w", encoding="utf-8") as err_f:
         proc = subprocess.Popen(

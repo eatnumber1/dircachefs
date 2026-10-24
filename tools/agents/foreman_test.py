@@ -3168,7 +3168,9 @@ def emit(event):
 
 
 if args[:2] == ["session", "export"]:
-    log({"export": args})
+    log({"export": args, "env": {k: os.environ.get(k) for k in (
+        "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
+        "OPENCODE_DISABLE_PROJECT_CONFIG")}})
     if mode == "export_fails":
         sys.stderr.write("session not found\\n")
         sys.exit(1)
@@ -3445,7 +3447,7 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(resumed[-2:], ["--session", "ses_1"])
 
     def test_write_permissions_are_a_fixed_allowlist(self):
-        perm = json.loads(foreman.opencode_config(read_only=False))[
+        perm = json.loads(foreman.opencode_config(False, GO_HAIKU))[
             "permission"]
         # Anything not named is asked, and a non-interactive run rejects it.
         self.assertEqual(perm["*"], "ask")
@@ -3456,7 +3458,7 @@ class OpencodeBackendTest(unittest.TestCase):
             self.assertEqual(perm[tool], "deny", tool)
 
     def test_read_only_permissions_cannot_edit_or_run_commands(self):
-        perm = json.loads(foreman.opencode_config(read_only=True))[
+        perm = json.loads(foreman.opencode_config(True, GO_HAIKU))[
             "permission"]
         self.assertEqual(perm["*"], "ask")
         for tool in ("read", "grep", "glob", "external_directory"):
@@ -3468,15 +3470,52 @@ class OpencodeBackendTest(unittest.TestCase):
         # https://opencode.ai/docs/config/: "You can disable providers that
         # are loaded automatically through the `disabled_providers` option."
         for read_only in (False, True):
-            config = json.loads(foreman.opencode_config(read_only))
+            config = json.loads(foreman.opencode_config(read_only, GO_HAIKU))
             self.assertEqual(
                 sorted(config["disabled_providers"]),
                 ["anthropic", "cloudflare-ai-gateway",
                  "cloudflare-workers-ai", "google"])
 
+    def test_the_titling_model_is_the_runs_own_and_its_provider_alone(self):
+        # https://opencode.ai/docs/config/: "The `small_model` option
+        # configures a separate model for lightweight tasks like title
+        # generation", else opencode picks a cheaper model of its providers;
+        # "You can specify an allowlist of providers through the
+        # `enabled_providers` option. When set, only the specified providers
+        # will be enabled and all others will be ignored." The schema
+        # (https://opencode.ai/config.json) marks both deprecated and names
+        # no replacement, so they stand beside disabled_providers.
+        for model, small in ((GO_HAIKU, GO_HAIKU),
+                             ("opencode-go/kimi-k2.7-code#high",
+                              "opencode-go/kimi-k2.7-code")):
+            config = json.loads(foreman.opencode_config(False, model))
+            self.assertEqual(config["small_model"], small)
+            self.assertEqual(config["enabled_providers"], ["opencode-go"])
+            self.assertIn("anthropic", config["disabled_providers"])
+
+    def test_a_run_gives_opencode_the_config_naming_its_model(self):
+        self.assertEqual(self._run(), 0)
+        config = json.loads(self._runs()[0]["config"])
+        self.assertEqual(config["small_model"], GO_HAIKU)
+
+    def test_an_export_gets_the_same_clean_environment(self):
+        environ = {"OPENCODE_CONFIG": "/evil/opencode.json",
+                   "OPENCODE_CONFIG_DIR": "/evil",
+                   "FAKE_OPENCODE_LOG": self.log_file,
+                   "FAKE_OPENCODE_STATE": os.path.join(self.root, "s.state")}
+        with open(environ["FAKE_OPENCODE_STATE"], "w") as f:
+            json.dump({"sessions": {"ses_1": []}, "reviews": 0}, f)
+        with contextlib.redirect_stderr(io.StringIO()):
+            foreman.read_opencode_export(
+                self.fake_opencode, "ses_1", self.lane, environ)
+        got = [c for c in self._calls() if "export" in c][0]["env"]
+        self.assertIsNone(got["OPENCODE_CONFIG"])
+        self.assertIsNone(got["OPENCODE_CONFIG_DIR"])
+        self.assertEqual(got["OPENCODE_DISABLE_PROJECT_CONFIG"], "1")
+
     def test_skills_and_todos_are_denied_not_asked(self):
         for read_only in (False, True):
-            perm = json.loads(foreman.opencode_config(read_only))[
+            perm = json.loads(foreman.opencode_config(read_only, GO_HAIKU))[
                 "permission"]
             self.assertEqual(perm["skill"], "deny")
             self.assertEqual(perm["todowrite"], "deny")
