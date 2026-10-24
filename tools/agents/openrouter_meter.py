@@ -27,7 +27,12 @@ import urllib.parse
 import urllib.request
 
 API = 'https://openrouter.ai/api/v1/'
-# Same hung-request bound as the other harness meters (opencode_go.py).
+# A remote HTTP server that stops answering sends no event. As documented by
+# urllib.request.urlopen's timeout parameter, this bounds each blocking socket
+# operation, not the whole request:
+# https://docs.python.org/3/library/urllib.request.html#urllib.request.urlopen
+# Keep the other harness meters' 15 seconds (opencode_go.py); a timeout fails
+# the meter read, so paid work is refused.
 TIMEOUT_S = 15
 # russ, 2026-10-24: "Sounds good" to the OpenRouter guardrails plan;
 # these are dollars, not quotas.
