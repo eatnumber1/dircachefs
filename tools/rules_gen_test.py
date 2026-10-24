@@ -227,7 +227,8 @@ class ProblemTest(unittest.TestCase):
         attr = [r for r in rules if r.name == "attr"][0]
         self.assertEqual("[[nodiscard]]", rules_gen.title(attr))
         index = rules_gen.generate(self.root)["docs/rules/authors-guide.md"]
-        self.assertIn("[[[nodiscard]]](/docs/rules/style/attr.md)", index)
+        self.assertIn("[\\[\\[nodiscard\\]\\]](/docs/rules/style/attr.md)",
+                      index)
 
     def test_a_title_that_is_not_a_string_is_reported(self):
         fields, _ = rules_gen.parse_front_matter(rule_text("odd"))
@@ -274,6 +275,131 @@ class ProblemTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("docs/rules/style/_sections.md: is missing",
                       problems[0])
+
+
+def stub_text(name, source="cpp#Naming", order=10,
+              audience="[author, style-review]", strength="rule",
+              extra=""):
+    return (
+        "---\nid: rule-%s\nkind: law\nsource: %s\nmechanized: none\n"
+        "audience: %s\nstrength: %s\nsection: cpp\norder: %d\n"
+        "title: %s\n%s---\n\nA title and a link.\n" %
+        (name, source, audience, strength, order, name.capitalize(), extra))
+
+
+def stub_fixture(root):
+    fixture(root)
+    write(root, "docs/rules/google/_sections.md",
+          "# Google\n\n## Google C++ Style Guide\n\n"
+          "<!-- rules: cpp -->\n")
+    write(root, "docs/rules/google/cpp-naming.md",
+          stub_text("cpp-naming", order=20))
+    write(root, "docs/rules/google/cpp-comments.md",
+          stub_text("cpp-comments", source="cpp#Comments", order=10,
+                    audience="[style-review]", strength="guidance"))
+
+
+class StubTest(unittest.TestCase):
+    """A stub rule file: a `source:` key in place of a guide-page layout."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        stub_fixture(self.root)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self):
+        return rules_gen.read_rules(self.root)[1]
+
+    def test_stubs_are_rules_that_need_no_layout(self):
+        rules, problems = rules_gen.read_rules(self.root)
+        self.assertEqual([], problems)
+        self.assertEqual(6, len(rules))
+
+    def test_a_topic_without_a_guide_page_writes_no_page(self):
+        out = rules_gen.generate(self.root)
+        self.assertEqual(
+            {"docs/style.md", "docs/rules/authors-guide.md",
+             "docs/rules/mechanized.md", "docs/rules/reviewer-correctness.md",
+             "docs/rules/reviewer-style-review.md"}, set(out))
+
+    def test_a_reviewer_index_lists_the_stubs_of_its_audience(self):
+        index = rules_gen.generate(self.root)[
+            "docs/rules/reviewer-style-review.md"]
+        self.assertIn("## Google C++ Style Guide\n", index)
+        self.assertLess(index.index("[Cpp-comments]"),
+                        index.index("[Cpp-naming]"))
+
+    def test_a_guidance_stub_says_so_in_the_index(self):
+        index = rules_gen.generate(self.root)["docs/rules/authors-guide.md"]
+        self.assertIn("[Cpp-naming](/docs/rules/google/cpp-naming.md)\n",
+                      index)
+        reviewer = rules_gen.generate(self.root)[
+            "docs/rules/reviewer-style-review.md"]
+        self.assertIn("(/docs/rules/google/cpp-comments.md) (guidance)",
+                      reviewer)
+
+    def test_brackets_in_a_title_are_escaped_in_every_index_link(self):
+        write(self.root, "docs/rules/google/cpp-naming.md",
+              stub_text("cpp-naming", audience="[author, correctness]",
+                        order=20)
+              .replace("title: Cpp-naming", "title: Test, [ ... ], and [[x]]"))
+        write(self.root, "docs/rules/style/gamma.md",
+              rule_text("gamma", order=40, mechanized="//tools:g_test",
+                        title="Gamma [b]"))
+        out = rules_gen.generate(self.root)
+        escaped = "[Test, \\[ ... \\], and \\[\\[x\\]\\]]" \
+            "(/docs/rules/google/cpp-naming.md)"
+        self.assertIn(escaped, out["docs/rules/authors-guide.md"])
+        self.assertIn(escaped, out["docs/rules/reviewer-correctness.md"])
+        self.assertIn("| [Gamma \\[b\\]](/docs/rules/style/gamma.md) |",
+                      out["docs/rules/mechanized.md"])
+
+    def test_a_stub_is_not_in_the_table_of_checked_rules(self):
+        self.assertNotIn("cpp-naming",
+                         rules_gen.generate(self.root)[
+                             "docs/rules/mechanized.md"])
+
+    def test_a_stub_with_no_audience_is_in_no_index(self):
+        write(self.root, "docs/rules/google/cpp-naming.md",
+              stub_text("cpp-naming", audience="[]", order=30))
+        self.assertEqual([], self.problems())
+        for text in rules_gen.generate(self.root).values():
+            self.assertNotIn("cpp-naming", text)
+
+    def test_a_rule_with_no_audience_is_still_reported(self):
+        write(self.root, "docs/rules/style/alpha.md",
+              rule_text("alpha", audience="[]"))
+        self.assertTrue(any("audience is empty" in p
+                            for p in self.problems()), self.problems())
+
+    def test_a_stub_that_is_not_law_is_reported(self):
+        write(self.root, "docs/rules/google/cpp-naming.md",
+              stub_text("cpp-naming").replace("kind: law", "kind: local"))
+        self.assertTrue(any("kind local" in p for p in self.problems()),
+                        self.problems())
+
+    def test_a_stub_with_a_layout_is_reported(self):
+        write(self.root, "docs/rules/google/cpp-naming.md",
+              stub_text("cpp-naming", extra="layout: block\n"))
+        self.assertTrue(any("unknown key layout" in p
+                            for p in self.problems()), self.problems())
+
+    def test_a_source_that_is_not_guide_and_anchor_is_reported(self):
+        for source in ("Naming", "cpp#", "#Naming", "cpp#a b"):
+            with self.subTest(source=source):
+                write(self.root, "docs/rules/google/cpp-naming.md",
+                      stub_text("cpp-naming", source=source))
+                self.assertTrue(any("source" in p for p in self.problems()),
+                                self.problems())
+
+    def test_a_stub_section_with_no_slot_is_reported(self):
+        write(self.root, "docs/rules/google/cpp-naming.md",
+              stub_text("cpp-naming").replace("section: cpp", "section: go"))
+        self.assertTrue(any("section go has no" in p
+                            for p in self.problems()), self.problems())
 
 
 class CommandLineTest(unittest.TestCase):

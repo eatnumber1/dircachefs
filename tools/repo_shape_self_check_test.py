@@ -12,6 +12,7 @@ import ast
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,32 @@ def add_rules(root, **fields):
           rule_file("no-timers", **fields))
     write(root, "docs/rules/index-style.md",
           "- Timers. [style 1.11](/docs/rules/style/no-timers.md)\n")
+    write_generated(root)
+
+
+def stub_file(name, source, audience="[author, style-review]", order=10):
+    return ("---\nid: rule-%s\nkind: law\nsource: %s\nmechanized: none\n"
+            "audience: %s\nstrength: rule\nsection: cpp\norder: %d\n"
+            "title: %s\n---\n\nA title and a link.\n" %
+            (name, source, audience, order, name))
+
+
+def add_stubs(root, stubs, sections=("Naming",)):
+    """Stub rule files {name: (source, audience)}, the pinned archive with
+    `sections` as the C++ guide's h2 ids, and the generated files."""
+    add_rules(root)
+    write(root, "docs/rules/google/_sections.md",
+          "# Google\n\n## Google C++ Style Guide\n\n<!-- rules: cpp -->\n")
+    for order, (name, (source, audience)) in enumerate(stubs.items()):
+        write(root, "docs/rules/google/%s.md" % name,
+              stub_file(name, source, audience, order))
+    write(root, "outbase/external/+http_archive+google_styleguide/"
+          "cppguide.html",
+          "".join('<h2 id="%s">%s</h2>' % (s, s) for s in sections))
+    os.makedirs(os.path.join(root, "outbase/execroot/_main"), exist_ok=True)
+    if not os.path.islink(os.path.join(root, "bazel-w")):
+        os.symlink(os.path.join(root, "outbase/execroot/_main"),
+                   os.path.join(root, "bazel-w"))
     write_generated(root)
 
 
@@ -1387,6 +1414,10 @@ MUTATIONS = {
     "rule_indexes_stale": lambda root: (
         add_rules(root),
         write(root, "docs/rules/mechanized.md", "edited by hand\n")),
+    "stub_audience": lambda root: add_stubs(
+        root, {"cpp-naming": ("cpp#Naming", "[]")}),
+    "stub_source_anchor": lambda root: add_stubs(
+        root, {"cpp-gone": ("cpp#Gone", "[author]")}),
 }
 
 HASH = hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()
@@ -1524,6 +1555,77 @@ class CarriedCopiesTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("tools/up.c: has no SPDX-License-Identifier",
                       problems[0])
+
+
+class GoogleStubsTest(unittest.TestCase):
+    """The stub rule files of docs/rules/google/ and the pinned Google
+    guides they point into."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        good_tree(self.root)
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming",
+                                             "[author, style-review]")})
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def only(self, problems, *texts):
+        self.assertEqual(1, len(problems), problems)
+        for text in texts:
+            self.assertIn(text, problems[0])
+        self.assertIn("; fix: ", problems[0])
+        self.assertTrue(problems[0].endswith(
+            "; see " + repo_shape.GOOGLE_LAW_ANCHOR), problems[0])
+
+    def test_a_good_tree_with_stubs_has_no_rule_file_problems(self):
+        for check in (repo_shape.rule_front_matter,
+                      repo_shape.rule_mechanized,
+                      repo_shape.rule_in_no_index,
+                      repo_shape.rule_indexes_stale,
+                      repo_shape.stub_audience,
+                      repo_shape.stub_source_anchor, repo_shape.rule_index):
+            with self.subTest(check=check.__name__):
+                self.assertEqual([], check(self.root))
+
+    def test_a_stub_needs_no_line_in_a_topic_index(self):
+        index = repo_shape.read(self.root, "docs/rules/index-style.md")
+        self.assertNotIn("cpp-naming", index)
+        self.assertEqual([], repo_shape.rule_in_no_index(self.root))
+
+    def test_a_stub_without_an_audience_is_reported(self):
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[]")})
+        self.only(repo_shape.stub_audience(self.root),
+                  "docs/rules/google/cpp-naming.md: is a stub with no "
+                  "audience", "docs/rules/google/audience.tsv")
+
+    def test_a_source_missing_from_the_pinned_copy_is_reported(self):
+        add_stubs(self.root, {"cpp-gone": ("cpp#Gone", "[author]")})
+        self.only(repo_shape.stub_source_anchor(self.root),
+                  "docs/rules/google/cpp-gone.md: source cpp#Gone is not a "
+                  "section of the pinned copy",
+                  "bazel run //tools:google_stubs -- --write")
+
+    def test_a_source_in_a_guide_that_is_not_pinned_is_reported(self):
+        add_stubs(self.root, {"cpp-naming": ("go#Naming", "[author]")})
+        self.only(repo_shape.stub_source_anchor(self.root),
+                  "source go#Naming is not a section of the pinned copy")
+
+    def test_an_unfetched_pinned_copy_is_reported_once(self):
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
+                              "cpp-other": ("cpp#Other", "[author]")})
+        shutil.rmtree(os.path.join(self.root, "outbase/external"))
+        self.only(repo_shape.stub_source_anchor(self.root),
+                  "the pinned Google guides are not fetched",
+                  "bazel build //third_party/google_styleguide:guides")
+
+    def test_a_tree_without_stubs_needs_no_pinned_copy(self):
+        with tempfile.TemporaryDirectory() as root:
+            good_tree(root)
+            add_rules(root)
+            self.assertEqual([], repo_shape.stub_source_anchor(root))
+            self.assertEqual([], repo_shape.stub_audience(root))
 
 
 REAL = {}  # the workspace, from the anchor= argument (as repo_shape_test)

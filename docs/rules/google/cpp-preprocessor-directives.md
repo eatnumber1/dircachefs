@@ -1,0 +1,21 @@
+---
+id: rule-cpp-preprocessor-directives
+kind: law
+source: cpp#Preprocessor_Directives
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: cpp
+order: 105
+title: Preprocessor Directives
+---
+
+Google C++ Style Guide, [Preprocessor Directives][guide].
+
+[guide]: https://google.github.io/styleguide/cppguide.html#Preprocessor_Directives
+
+Read the pinned copy with:
+
+```
+bazel run //tools:google_section -- cpp#Preprocessor_Directives
+```

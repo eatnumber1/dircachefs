@@ -47,6 +47,12 @@ Each function takes the root of a source tree and returns a list of problems
 - rule_indexes_stale: the files tools/rules_gen.py generates (the style guide
   page, the authors' guide, the reviewer indexes and the table of checked
   rules) are what it writes now from the rule files;
+- stub_audience: every stub rule file under docs/rules/google/ (a rule file
+  with a `source:` into a pinned Google guide) has an audience; a re-pin
+  that adds sections writes stubs with none, until the one reviewed table,
+  docs/rules/google/audience.tsv, lists them (tools/google_stubs.py);
+- stub_source_anchor: the `source: <guide>#<anchor>` of every stub names a
+  section of the pinned copy of the guide (tools/pinned_guides.py);
 - agent_file_attributions: .claude/agents/*.md, .claude/skills/**/*.md and
   CLAUDE.md restate no rule with a "russ, 20NN-" attribution beyond the
   role-only ones counted in tools/repo_shape_attributions.txt.
@@ -100,6 +106,7 @@ import tokenize
 # The generator is a sibling file; `python3 -I` does not put this directory
 # on the path.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import pinned_guides  # noqa: E402
 import rules_gen  # noqa: E402
 
 NOT_TESTS = frozenset({
@@ -966,10 +973,18 @@ def rule_mechanized(root):
     return problems
 
 
+def stubs(root):
+    """The stub rule files: those with a `source:` into a pinned guide."""
+    return [rule for rule in rules_gen.read_rules(root)[0]
+            if "source" in rule.fields]
+
+
 def rule_in_no_index(root):
     """Every rule file is linked from a topic index (docs/rules/index-*.md).
-    The generated guides link every rule, so they prove nothing here."""
-    linked = set()
+    The generated guides link every rule, so they prove nothing here. A stub
+    is the exception: it is in the generated reviewer indexes of its
+    audience, and Google's guides as a whole are law."""
+    linked = {rule.path for rule in stubs(root)}
     for index in rule_indexes(root):
         linked.update(path for _, path in
                       RULE_FILE_LINK.findall(read(root, index)))
@@ -980,6 +995,52 @@ def rule_in_no_index(root):
                 RULE_INDEX_ANCHOR)
         for path in rule_files(root) if path not in linked
     ]
+
+
+GOOGLE_LAW_ANCHOR = "docs/rules/style/google-is-law.md"
+STUBS_COMMAND = "bazel run //tools:google_stubs -- --write"
+
+
+def stub_audience(root):
+    """Every stub has an audience."""
+    return [
+        problem(rule.path, "is a stub with no audience",
+                "add a row for %s to docs/rules/google/audience.tsv and run "
+                "`%s`" % (rule.fields["source"], STUBS_COMMAND),
+                GOOGLE_LAW_ANCHOR)
+        for rule in stubs(root) if not rule.fields["audience"]
+    ]
+
+
+def stub_source_anchor(root):
+    """Every stub's source is a section of the pinned copy of its guide."""
+    found = stubs(root)
+    if not found:
+        return []
+    pinned = pinned_guides.find_pinned(root)
+    if pinned is None:
+        return [problem(
+            "docs/rules/google", "the pinned Google guides are not fetched",
+            "run `bazel build //third_party/google_styleguide:guides`",
+            GOOGLE_LAW_ANCHOR)]
+    anchors = {}
+    problems = []
+    for rule in found:
+        guide, _, anchor = rule.fields["source"].partition("#")
+        if guide not in anchors:
+            try:
+                anchors[guide] = {s.anchor for s in
+                                  pinned_guides.sections(pinned, guide)}
+            except (KeyError, OSError):
+                anchors[guide] = set()
+        if anchor not in anchors[guide]:
+            problems.append(problem(
+                rule.path,
+                "source %s is not a section of the pinned copy" %
+                rule.fields["source"],
+                "run `%s` after the re-pin, or delete the stub" %
+                STUBS_COMMAND, GOOGLE_LAW_ANCHOR))
+    return problems
 
 
 def rule_indexes_stale(root):
@@ -1736,7 +1797,8 @@ CHECKS = (
     agent_file_attributions, skill_links, spdx_licenses, long_lines,
     split_code_spans, scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
-    rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale)
+    rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
+    stub_audience, stub_source_anchor)
 
 
 def all_problems(root):

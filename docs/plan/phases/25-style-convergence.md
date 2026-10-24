@@ -3085,6 +3085,21 @@ keep their rules in place):
   `GUIDES` entry and a section template each, and turns the five topic
   indexes into generated ones.
 
+As built (25.61b, slice 2, 2026-10-23): `//tools:google_stubs` writes one stub
+per section of the pinned Google C++ (113), Python (75) and Shell (44) guides
+under `docs/rules/google/` (232 files, a title and the pinned link, no copied
+text; `kind: law`, `source:` the section's anchor), and `google_stubs --check`
+with `google_stubs_current_test` keeps them current. The extractor prints one
+pinned section: `bazel run //tools:google_stubs -- <guide>#<anchor>`. repo_shape
+refuses a `source:` anchor missing from the pinned copy and a stub with no
+audience. The audience table `docs/rules/google/audience.tsv` is a draft for
+russ to skim (219 sections `author, style-review`, 83 of them also
+`correctness`, 13 background sections `author` with `strength: guidance`). Left
+out: the Markdown guide (no section anchors) and the Abseil Tips of the Week
+(Apache-2.0 per the pin's README; they need their own reader and 83 audience
+rows). Upstream's Python anchor `s3.17-main` names "3.16.5 Mathematical
+Notation"; the stub keeps the anchor and a title-derived name.
+
 ## 25.62 Files that change only by russ's ruling (russ, 2026-10-19; queued)
 
 russ approved 2026-10-19: "ok", to the orchestrator's proposal, after he

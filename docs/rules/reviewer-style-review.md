@@ -6,6 +6,286 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
+## Google C++ Style Guide
+
+- [Header Files](/docs/rules/google/cpp-header-files.md)
+- [Self-contained Headers](/docs/rules/google/cpp-self-contained-headers.md)
+- [The #define Guard](/docs/rules/google/cpp-the-define-guard.md)
+- [Include What You Use](/docs/rules/google/cpp-include-what-you-use.md)
+- [Forward Declarations](/docs/rules/google/cpp-forward-declarations.md)
+- [Defining Functions in Header
+  Files](/docs/rules/google/cpp-defining-functions-in-header-files.md)
+- [Names and Order of
+  Includes](/docs/rules/google/cpp-names-and-order-of-includes.md)
+- [Scoping](/docs/rules/google/cpp-scoping.md)
+- [Namespaces](/docs/rules/google/cpp-namespaces.md)
+- [Internal Linkage](/docs/rules/google/cpp-internal-linkage.md)
+- [Nonmember, Static Member, and Global
+  Functions](/docs/rules/google/cpp-nonmember-static-member-and-global-functions.md)
+- [Local Variables](/docs/rules/google/cpp-local-variables.md)
+- [Static and Global
+  Variables](/docs/rules/google/cpp-static-and-global-variables.md)
+- [thread_local Variables](/docs/rules/google/cpp-thread-local.md)
+- [Classes](/docs/rules/google/cpp-classes.md)
+- [Doing Work in
+  Constructors](/docs/rules/google/cpp-doing-work-in-constructors.md)
+- [Implicit Conversions](/docs/rules/google/cpp-implicit-conversions.md)
+- [Copyable and Movable Types](/docs/rules/google/cpp-copyable-movable-types.md)
+- [Structs vs. Classes](/docs/rules/google/cpp-structs-vs-classes.md)
+- [Structs vs. Pairs and Tuples](/docs/rules/google/cpp-structs-vs-tuples.md)
+- [Inheritance](/docs/rules/google/cpp-inheritance.md)
+- [Operator Overloading](/docs/rules/google/cpp-operator-overloading.md)
+- [Access Control](/docs/rules/google/cpp-access-control.md)
+- [Declaration Order](/docs/rules/google/cpp-declaration-order.md)
+- [Functions](/docs/rules/google/cpp-functions.md)
+- [Inputs and Outputs](/docs/rules/google/cpp-inputs-and-outputs.md)
+- [Write Short Functions](/docs/rules/google/cpp-write-short-functions.md)
+- [Function Overloading](/docs/rules/google/cpp-function-overloading.md)
+- [Default Arguments](/docs/rules/google/cpp-default-arguments.md)
+- [Trailing Return Type Syntax](/docs/rules/google/cpp-trailing-return.md)
+- [Other C++ Features](/docs/rules/google/cpp-other-c-features.md)
+- [Ownership and Smart
+  Pointers](/docs/rules/google/cpp-ownership-and-smart-pointers.md)
+- [Rvalue References](/docs/rules/google/cpp-rvalue-references.md)
+- [Friends](/docs/rules/google/cpp-friends.md)
+- [Exceptions](/docs/rules/google/cpp-exceptions.md)
+- [noexcept](/docs/rules/google/cpp-noexcept.md)
+- [Run-Time Type Information
+  (RTTI)](/docs/rules/google/cpp-run-time-type-information-rtti.md)
+- [Casting](/docs/rules/google/cpp-casting.md)
+- [Streams](/docs/rules/google/cpp-streams.md)
+- [Preincrement and
+  Predecrement](/docs/rules/google/cpp-preincrement-and-predecrement.md)
+- [Use of const](/docs/rules/google/cpp-use-of-const.md)
+- [Use of constexpr, constinit, and
+  consteval](/docs/rules/google/cpp-use-of-constexpr.md)
+- [Integer Types](/docs/rules/google/cpp-integer-types.md)
+- [Floating-Point Types](/docs/rules/google/cpp-floating-point-types.md)
+- [Architecture Portability](/docs/rules/google/cpp-architecture-portability.md)
+- [Preprocessor Macros](/docs/rules/google/cpp-preprocessor-macros.md)
+- [0 and nullptr/NULL](/docs/rules/google/cpp-0-and-nullptr-null.md)
+- [sizeof](/docs/rules/google/cpp-sizeof.md)
+- [Type Deduction (including auto)](/docs/rules/google/cpp-type-deduction.md)
+- [Class Template Argument Deduction](/docs/rules/google/cpp-ctad.md)
+- [Designated Initializers](/docs/rules/google/cpp-designated-initializers.md)
+- [Lambda Expressions](/docs/rules/google/cpp-lambda-expressions.md)
+- [Template Metaprogramming](/docs/rules/google/cpp-template-metaprogramming.md)
+- [Concepts and Constraints](/docs/rules/google/cpp-concepts.md)
+- [C++20 modules](/docs/rules/google/cpp-modules.md)
+- [Coroutines](/docs/rules/google/cpp-coroutines.md)
+- [Disallowed standard library
+  features](/docs/rules/google/cpp-disallowed-stdlib.md)
+- [Third-party Libraries](/docs/rules/google/cpp-third-party-libraries.md)
+- [Nonstandard Extensions](/docs/rules/google/cpp-nonstandard-extensions.md)
+- [Aliases](/docs/rules/google/cpp-aliases.md)
+- [Switch Statements](/docs/rules/google/cpp-switch-statements.md)
+- [Inclusive Language](/docs/rules/google/cpp-inclusive-language.md)
+- [Naming](/docs/rules/google/cpp-naming.md)
+- [Choosing Names](/docs/rules/google/cpp-general-naming-rules.md)
+- [File Names](/docs/rules/google/cpp-file-names.md)
+- [Type Names](/docs/rules/google/cpp-type-names.md)
+- [Concept Names](/docs/rules/google/cpp-concept-names.md)
+- [Variable Names](/docs/rules/google/cpp-variable-names.md)
+- [Constant Names](/docs/rules/google/cpp-constant-names.md)
+- [Function Names](/docs/rules/google/cpp-function-names.md)
+- [Namespace Names](/docs/rules/google/cpp-namespace-names.md)
+- [Enumerator Names](/docs/rules/google/cpp-enumerator-names.md)
+- [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md)
+- [Macro Names](/docs/rules/google/cpp-macro-names.md)
+- [Aliases](/docs/rules/google/cpp-naming-aliases.md)
+- [Exceptions to Naming
+  Rules](/docs/rules/google/cpp-exceptions-to-naming-rules.md)
+- [Comments](/docs/rules/google/cpp-comments.md)
+- [Comment Style](/docs/rules/google/cpp-comment-style.md)
+- [File Comments](/docs/rules/google/cpp-file-comments.md)
+- [Struct and Class Comments](/docs/rules/google/cpp-class-comments.md)
+- [Function Comments](/docs/rules/google/cpp-function-comments.md)
+- [Variable Comments](/docs/rules/google/cpp-variable-comments.md)
+- [Implementation Comments](/docs/rules/google/cpp-implementation-comments.md)
+- [Punctuation, Spelling, and
+  Grammar](/docs/rules/google/cpp-punctuation-spelling-and-grammar.md)
+- [TODO Comments](/docs/rules/google/cpp-todo-comments.md)
+- [Formatting](/docs/rules/google/cpp-formatting.md)
+- [Line Length](/docs/rules/google/cpp-line-length.md)
+- [Non-ASCII Characters](/docs/rules/google/cpp-non-ascii-characters.md)
+- [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md)
+- [Function Declarations and
+  Definitions](/docs/rules/google/cpp-function-declarations-and-definitions.md)
+- [Lambda Expressions](/docs/rules/google/cpp-formatting-lambda-expressions.md)
+- [Floating-point Literals](/docs/rules/google/cpp-floating-literals.md)
+- [Function Calls](/docs/rules/google/cpp-function-calls.md)
+- [Braced Initializer List
+  Format](/docs/rules/google/cpp-braced-initializer-list-format.md)
+- [Looping and Branching
+  Statements](/docs/rules/google/cpp-formatting-looping-branching.md)
+- [Pointer and Reference Expressions and
+  Types](/docs/rules/google/cpp-pointer-and-reference-expressions.md)
+- [Boolean Expressions](/docs/rules/google/cpp-boolean-expressions.md)
+- [Return Values](/docs/rules/google/cpp-return-values.md)
+- [Variable and Array
+  Initialization](/docs/rules/google/cpp-variable-and-array-initialization.md)
+- [Preprocessor Directives](/docs/rules/google/cpp-preprocessor-directives.md)
+- [Class Format](/docs/rules/google/cpp-class-format.md)
+- [Constructor Initializer
+  Lists](/docs/rules/google/cpp-constructor-initializer-lists.md)
+- [Namespace Formatting](/docs/rules/google/cpp-namespace-formatting.md)
+- [Horizontal Whitespace](/docs/rules/google/cpp-horizontal-whitespace.md)
+- [Vertical Whitespace](/docs/rules/google/cpp-vertical-whitespace.md)
+
+## Google Python Style Guide
+
+- [2 Python Language
+  Rules](/docs/rules/google/python-2-python-language-rules.md)
+- [2.1 Lint](/docs/rules/google/python-2-1-lint.md)
+- [2.2 Imports](/docs/rules/google/python-2-2-imports.md)
+- [2.2.4.1 Exemptions](/docs/rules/google/python-2-2-4-1-exemptions.md)
+- [2.3 Packages](/docs/rules/google/python-2-3-packages.md)
+- [2.4 Exceptions](/docs/rules/google/python-2-4-exceptions.md)
+- [2.5 Mutable Global
+  State](/docs/rules/google/python-2-5-mutable-global-state.md)
+- [2.6 Nested/Local/Inner Classes and
+  Functions](/docs/rules/google/python-2-6-nested-local-inner-classes-and-functions.md)
+- [2.7 Comprehensions & Generator
+  Expressions](/docs/rules/google/python-2-7-comprehensions-generator-expressions.md)
+- [2.8 Default Iterators and
+  Operators](/docs/rules/google/python-2-8-default-iterators-and-operators.md)
+- [2.9 Generators](/docs/rules/google/python-2-9-generators.md)
+- [2.10 Lambda Functions](/docs/rules/google/python-2-10-lambda-functions.md)
+- [2.11 Conditional
+  Expressions](/docs/rules/google/python-2-11-conditional-expressions.md)
+- [2.12 Default Argument
+  Values](/docs/rules/google/python-2-12-default-argument-values.md)
+- [2.13 Properties](/docs/rules/google/python-2-13-properties.md)
+- [2.14 True/False
+  Evaluations](/docs/rules/google/python-2-14-true-false-evaluations.md)
+- [2.16 Lexical Scoping](/docs/rules/google/python-2-16-lexical-scoping.md)
+- [2.17 Function and Method
+  Decorators](/docs/rules/google/python-2-17-function-and-method-decorators.md)
+- [2.18 Threading](/docs/rules/google/python-2-18-threading.md)
+- [2.19 Power Features](/docs/rules/google/python-2-19-power-features.md)
+- [2.20 Modern Python: from __future__
+  imports](/docs/rules/google/python-2-20-modern-python-from-future-imports.md)
+- [2.21 Type Annotated
+  Code](/docs/rules/google/python-2-21-type-annotated-code.md)
+- [3 Python Style Rules](/docs/rules/google/python-3-python-style-rules.md)
+- [3.1 Semicolons](/docs/rules/google/python-3-1-semicolons.md)
+- [3.2 Line length](/docs/rules/google/python-3-2-line-length.md)
+- [3.3 Parentheses](/docs/rules/google/python-3-3-parentheses.md)
+- [3.4 Indentation](/docs/rules/google/python-3-4-indentation.md)
+- [3.4.1 Trailing commas in sequences of
+  items?](/docs/rules/google/python-3-4-1-trailing-commas-in-sequences-of-items.md)
+- [3.5 Blank Lines](/docs/rules/google/python-3-5-blank-lines.md)
+- [3.6 Whitespace](/docs/rules/google/python-3-6-whitespace.md)
+- [3.7 Shebang Line](/docs/rules/google/python-3-7-shebang-line.md)
+- [3.8 Comments and
+  Docstrings](/docs/rules/google/python-3-8-comments-and-docstrings.md)
+- [3.8.1 Docstrings](/docs/rules/google/python-3-8-1-docstrings.md)
+- [3.8.2 Modules](/docs/rules/google/python-3-8-2-modules.md)
+- [3.8.2.1 Test modules](/docs/rules/google/python-3-8-2-1-test-modules.md)
+- [3.8.3 Functions and
+  Methods](/docs/rules/google/python-3-8-3-functions-and-methods.md)
+- [3.8.3.1 Overridden
+  Methods](/docs/rules/google/python-3-8-3-1-overridden-methods.md)
+- [3.8.4 Classes](/docs/rules/google/python-3-8-4-classes.md)
+- [3.8.5 Block and Inline
+  Comments](/docs/rules/google/python-3-8-5-block-and-inline-comments.md)
+- [3.8.6 Punctuation, Spelling, and
+  Grammar](/docs/rules/google/python-3-8-6-punctuation-spelling-and-grammar.md)
+- [3.10 Strings](/docs/rules/google/python-3-10-strings.md)
+- [3.10.1 Logging](/docs/rules/google/python-3-10-1-logging.md)
+- [3.10.2 Error Messages](/docs/rules/google/python-3-10-2-error-messages.md)
+- [3.11 Files, Sockets, and similar Stateful
+  Resources](/docs/rules/google/python-3-11-files-sockets-and-similar-stateful-resources.md)
+- [3.12 TODO Comments](/docs/rules/google/python-3-12-todo-comments.md)
+- [3.13 Imports
+  formatting](/docs/rules/google/python-3-13-imports-formatting.md)
+- [3.14 Statements](/docs/rules/google/python-3-14-statements.md)
+- [3.15 Getters and
+  Setters](/docs/rules/google/python-3-15-getters-and-setters.md)
+- [3.16 Naming](/docs/rules/google/python-3-16-naming.md)
+- [3.16.1 Names to Avoid](/docs/rules/google/python-3-16-1-names-to-avoid.md)
+- [3.16.2 Naming
+  Conventions](/docs/rules/google/python-3-16-2-naming-conventions.md)
+- [3.16.2.1 Exemptions](/docs/rules/google/python-3-16-2-1-exemptions.md)
+- [3.16.3 File Naming](/docs/rules/google/python-3-16-3-file-naming.md)
+- [3.16.4 Guidelines derived from Guido's
+  Recommendations](/docs/rules/google/python-3-16-4-guidelines-derived-from-guido-s-recommendations.md)
+- [3.16.5 Mathematical
+  Notation](/docs/rules/google/python-3-16-5-mathematical-notation.md)
+- [3.17 Main](/docs/rules/google/python-3-17-main.md)
+- [3.18 Function length](/docs/rules/google/python-3-18-function-length.md)
+- [3.19 Type Annotations](/docs/rules/google/python-3-19-type-annotations.md)
+- [3.19.1 General Rules](/docs/rules/google/python-3-19-1-general-rules.md)
+- [3.19.2 Line Breaking](/docs/rules/google/python-3-19-2-line-breaking.md)
+- [3.19.3 Forward
+  Declarations](/docs/rules/google/python-3-19-3-forward-declarations.md)
+- [3.19.4 Default Values](/docs/rules/google/python-3-19-4-default-values.md)
+- [3.19.5 NoneType](/docs/rules/google/python-3-19-5-nonetype.md)
+- [3.19.6 Type Aliases](/docs/rules/google/python-3-19-6-type-aliases.md)
+- [3.19.7 Ignoring Types](/docs/rules/google/python-3-19-7-ignoring-types.md)
+- [3.19.8 Typing
+  Variables](/docs/rules/google/python-3-19-8-typing-variables.md)
+- [3.19.9 Tuples vs Lists](/docs/rules/google/python-3-19-9-tuples-vs-lists.md)
+- [3.19.10 Type variables](/docs/rules/google/python-3-19-10-type-variables.md)
+- [3.19.11 String types](/docs/rules/google/python-3-19-11-string-types.md)
+- [3.19.12 Imports For
+  Typing](/docs/rules/google/python-3-19-12-imports-for-typing.md)
+- [3.19.13 Conditional
+  Imports](/docs/rules/google/python-3-19-13-conditional-imports.md)
+- [3.19.14 Circular
+  Dependencies](/docs/rules/google/python-3-19-14-circular-dependencies.md)
+- [3.19.15 Generics](/docs/rules/google/python-3-19-15-generics.md)
+
+## Google Shell Style Guide
+
+- [Which Shell to Use](/docs/rules/google/shell-which-shell-to-use.md)
+- [When to use Shell](/docs/rules/google/shell-when-to-use-shell.md)
+- [Shell Files and Interpreter
+  Invocation](/docs/rules/google/shell-shell-files-and-interpreter-invocation.md)
+- [File Extensions](/docs/rules/google/shell-file-extensions.md)
+- [SUID/SGID](/docs/rules/google/shell-suid-sgid.md)
+- [Environment](/docs/rules/google/shell-environment.md)
+- [STDOUT vs STDERR](/docs/rules/google/shell-stdout-vs-stderr.md)
+- [Comments](/docs/rules/google/shell-comments.md)
+- [File Header](/docs/rules/google/shell-file-header.md)
+- [Function Comments](/docs/rules/google/shell-function-comments.md)
+- [Implementation Comments](/docs/rules/google/shell-implementation-comments.md)
+- [TODO Comments](/docs/rules/google/shell-todo-comments.md)
+- [Formatting](/docs/rules/google/shell-formatting.md)
+- [Indentation](/docs/rules/google/shell-indentation.md)
+- [Line Length and Long
+  Strings](/docs/rules/google/shell-line-length-and-long-strings.md)
+- [Pipelines](/docs/rules/google/shell-pipelines.md)
+- [Control Flow](/docs/rules/google/shell-control-flow.md)
+- [Case statement](/docs/rules/google/shell-case-statement.md)
+- [Variable expansion](/docs/rules/google/shell-variable-expansion.md)
+- [Quoting](/docs/rules/google/shell-quoting.md)
+- [Features and Bugs](/docs/rules/google/shell-features-and-bugs.md)
+- [ShellCheck](/docs/rules/google/shell-shellcheck.md)
+- [Command Substitution](/docs/rules/google/shell-command-substitution.md)
+- [Test, \[ ... \], and \[\[ ... \]\]](/docs/rules/google/shell-test-and.md)
+- [Testing Strings](/docs/rules/google/shell-testing-strings.md)
+- [Wildcard Expansion of
+  Filenames](/docs/rules/google/shell-wildcard-expansion-of-filenames.md)
+- [Eval](/docs/rules/google/shell-eval.md)
+- [Arrays](/docs/rules/google/shell-arrays.md)
+- [Pipes to While](/docs/rules/google/shell-pipes-to-while.md)
+- [Arithmetic](/docs/rules/google/shell-arithmetic.md)
+- [Aliases](/docs/rules/google/shell-aliases.md)
+- [Naming Conventions](/docs/rules/google/shell-naming-conventions.md)
+- [Function Names](/docs/rules/google/shell-function-names.md)
+- [Variable Names](/docs/rules/google/shell-variable-names.md)
+- [Constants, Environment Variables, and readonly
+  Variables](/docs/rules/google/shell-constants-environment-variables-and-readonly-variables.md)
+- [Source Filenames](/docs/rules/google/shell-source-filenames.md)
+- [Use Local Variables](/docs/rules/google/shell-use-local-variables.md)
+- [Function Location](/docs/rules/google/shell-function-location.md)
+- [main](/docs/rules/google/shell-main.md)
+- [Calling Commands](/docs/rules/google/shell-calling-commands.md)
+- [Checking Return Values](/docs/rules/google/shell-checking-return-values.md)
+- [Builtin Commands vs. External
+  Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
+
 ## dcfs style guide
 
 - [Google's rulings are law](/docs/rules/style/google-is-law.md)
@@ -59,7 +339,7 @@ the guide. A rule a check enforces is in
 - [Module layout](/docs/rules/style/module-layout.md)
 - [ASCII only](/docs/rules/style/ascii-only.md)
 - [No exceptions](/docs/rules/style/no-exceptions.md)
-- [Where [[nodiscard]] goes](/docs/rules/style/nodiscard.md)
+- [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md)
 - [Integer types](/docs/rules/style/integer-types.md)
 - [Ownership](/docs/rules/style/ownership.md)
 - [TODO names what it waits for](/docs/rules/style/todo-topic.md)

@@ -6,6 +6,117 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
+## Google C++ Style Guide
+
+- [Forward Declarations](/docs/rules/google/cpp-forward-declarations.md)
+- [Namespaces](/docs/rules/google/cpp-namespaces.md)
+- [Local Variables](/docs/rules/google/cpp-local-variables.md)
+- [Static and Global
+  Variables](/docs/rules/google/cpp-static-and-global-variables.md)
+- [thread_local Variables](/docs/rules/google/cpp-thread-local.md)
+- [Doing Work in
+  Constructors](/docs/rules/google/cpp-doing-work-in-constructors.md)
+- [Implicit Conversions](/docs/rules/google/cpp-implicit-conversions.md)
+- [Copyable and Movable Types](/docs/rules/google/cpp-copyable-movable-types.md)
+- [Inheritance](/docs/rules/google/cpp-inheritance.md)
+- [Operator Overloading](/docs/rules/google/cpp-operator-overloading.md)
+- [Inputs and Outputs](/docs/rules/google/cpp-inputs-and-outputs.md)
+- [Function Overloading](/docs/rules/google/cpp-function-overloading.md)
+- [Default Arguments](/docs/rules/google/cpp-default-arguments.md)
+- [Ownership and Smart
+  Pointers](/docs/rules/google/cpp-ownership-and-smart-pointers.md)
+- [Rvalue References](/docs/rules/google/cpp-rvalue-references.md)
+- [Friends](/docs/rules/google/cpp-friends.md)
+- [Exceptions](/docs/rules/google/cpp-exceptions.md)
+- [noexcept](/docs/rules/google/cpp-noexcept.md)
+- [Run-Time Type Information
+  (RTTI)](/docs/rules/google/cpp-run-time-type-information-rtti.md)
+- [Casting](/docs/rules/google/cpp-casting.md)
+- [Streams](/docs/rules/google/cpp-streams.md)
+- [Use of const](/docs/rules/google/cpp-use-of-const.md)
+- [Use of constexpr, constinit, and
+  consteval](/docs/rules/google/cpp-use-of-constexpr.md)
+- [Integer Types](/docs/rules/google/cpp-integer-types.md)
+- [Floating-Point Types](/docs/rules/google/cpp-floating-point-types.md)
+- [Architecture Portability](/docs/rules/google/cpp-architecture-portability.md)
+- [Preprocessor Macros](/docs/rules/google/cpp-preprocessor-macros.md)
+- [0 and nullptr/NULL](/docs/rules/google/cpp-0-and-nullptr-null.md)
+- [sizeof](/docs/rules/google/cpp-sizeof.md)
+- [Type Deduction (including auto)](/docs/rules/google/cpp-type-deduction.md)
+- [Class Template Argument Deduction](/docs/rules/google/cpp-ctad.md)
+- [Designated Initializers](/docs/rules/google/cpp-designated-initializers.md)
+- [Lambda Expressions](/docs/rules/google/cpp-lambda-expressions.md)
+- [Template Metaprogramming](/docs/rules/google/cpp-template-metaprogramming.md)
+- [Concepts and Constraints](/docs/rules/google/cpp-concepts.md)
+- [C++20 modules](/docs/rules/google/cpp-modules.md)
+- [Coroutines](/docs/rules/google/cpp-coroutines.md)
+- [Disallowed standard library
+  features](/docs/rules/google/cpp-disallowed-stdlib.md)
+- [Third-party Libraries](/docs/rules/google/cpp-third-party-libraries.md)
+- [Nonstandard Extensions](/docs/rules/google/cpp-nonstandard-extensions.md)
+- [Switch Statements](/docs/rules/google/cpp-switch-statements.md)
+
+## Google Python Style Guide
+
+- [2.1 Lint](/docs/rules/google/python-2-1-lint.md)
+- [2.2 Imports](/docs/rules/google/python-2-2-imports.md)
+- [2.2.4.1 Exemptions](/docs/rules/google/python-2-2-4-1-exemptions.md)
+- [2.3 Packages](/docs/rules/google/python-2-3-packages.md)
+- [2.4 Exceptions](/docs/rules/google/python-2-4-exceptions.md)
+- [2.5 Mutable Global
+  State](/docs/rules/google/python-2-5-mutable-global-state.md)
+- [2.6 Nested/Local/Inner Classes and
+  Functions](/docs/rules/google/python-2-6-nested-local-inner-classes-and-functions.md)
+- [2.7 Comprehensions & Generator
+  Expressions](/docs/rules/google/python-2-7-comprehensions-generator-expressions.md)
+- [2.8 Default Iterators and
+  Operators](/docs/rules/google/python-2-8-default-iterators-and-operators.md)
+- [2.9 Generators](/docs/rules/google/python-2-9-generators.md)
+- [2.10 Lambda Functions](/docs/rules/google/python-2-10-lambda-functions.md)
+- [2.11 Conditional
+  Expressions](/docs/rules/google/python-2-11-conditional-expressions.md)
+- [2.12 Default Argument
+  Values](/docs/rules/google/python-2-12-default-argument-values.md)
+- [2.13 Properties](/docs/rules/google/python-2-13-properties.md)
+- [2.14 True/False
+  Evaluations](/docs/rules/google/python-2-14-true-false-evaluations.md)
+- [2.16 Lexical Scoping](/docs/rules/google/python-2-16-lexical-scoping.md)
+- [2.17 Function and Method
+  Decorators](/docs/rules/google/python-2-17-function-and-method-decorators.md)
+- [2.18 Threading](/docs/rules/google/python-2-18-threading.md)
+- [2.19 Power Features](/docs/rules/google/python-2-19-power-features.md)
+- [2.20 Modern Python: from __future__
+  imports](/docs/rules/google/python-2-20-modern-python-from-future-imports.md)
+- [2.21 Type Annotated
+  Code](/docs/rules/google/python-2-21-type-annotated-code.md)
+- [3.11 Files, Sockets, and similar Stateful
+  Resources](/docs/rules/google/python-3-11-files-sockets-and-similar-stateful-resources.md)
+- [3.14 Statements](/docs/rules/google/python-3-14-statements.md)
+- [3.15 Getters and
+  Setters](/docs/rules/google/python-3-15-getters-and-setters.md)
+
+## Google Shell Style Guide
+
+- [Which Shell to Use](/docs/rules/google/shell-which-shell-to-use.md)
+- [When to use Shell](/docs/rules/google/shell-when-to-use-shell.md)
+- [SUID/SGID](/docs/rules/google/shell-suid-sgid.md)
+- [STDOUT vs STDERR](/docs/rules/google/shell-stdout-vs-stderr.md)
+- [ShellCheck](/docs/rules/google/shell-shellcheck.md)
+- [Command Substitution](/docs/rules/google/shell-command-substitution.md)
+- [Test, \[ ... \], and \[\[ ... \]\]](/docs/rules/google/shell-test-and.md)
+- [Testing Strings](/docs/rules/google/shell-testing-strings.md)
+- [Wildcard Expansion of
+  Filenames](/docs/rules/google/shell-wildcard-expansion-of-filenames.md)
+- [Eval](/docs/rules/google/shell-eval.md)
+- [Arrays](/docs/rules/google/shell-arrays.md)
+- [Pipes to While](/docs/rules/google/shell-pipes-to-while.md)
+- [Arithmetic](/docs/rules/google/shell-arithmetic.md)
+- [Aliases](/docs/rules/google/shell-aliases.md)
+- [Use Local Variables](/docs/rules/google/shell-use-local-variables.md)
+- [Checking Return Values](/docs/rules/google/shell-checking-return-values.md)
+- [Builtin Commands vs. External
+  Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

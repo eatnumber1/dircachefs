@@ -338,7 +338,10 @@ py_library(
     name = "repo_shape_lib",
     srcs = ["repo_shape.py"],
     imports = ["."],
-    deps = [":rules_gen_lib"],
+    deps = [
+        ":pinned_guides_lib",
+        ":rules_gen_lib",
+    ],
 )
 
 # Every check in repo_shape.CHECKS is clean over the real source tree (the
@@ -351,7 +354,12 @@ py_test(
     size = "small",
     srcs = ["repo_shape_test.py"],
     args = ["anchor=$(location //:MODULE.bazel)"],
-    data = ["//:MODULE.bazel"],
+    data = [
+        "//:MODULE.bazel",
+        "@google_styleguide//:cppguide.html",
+        "@google_styleguide//:pyguide.md",
+        "@google_styleguide//:shellguide.md",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     tags = ["external"],
     deps = [":repo_shape_lib"],
@@ -370,6 +378,130 @@ py_test(
     deps = [":repo_shape_lib"],
     tags = ["external"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The pinned Google style guides (third_party/google_styleguide) read by
+# section: the sections of each guide, the text of one, and where Bazel
+# fetched the archive.
+py_library(
+    name = "pinned_guides_lib",
+    srcs = ["pinned_guides.py"],
+    imports = ["."],
+)
+
+# A stand-in for the pinned archive, for the tests of the reader and the
+# generator.
+py_library(
+    name = "pinned_guides_fixture",
+    testonly = True,
+    srcs = ["testonly/pinned_guides_fixture.py"],
+    imports = ["testonly"],
+)
+
+py_library(
+    name = "google_section_lib",
+    srcs = ["google_section.py"],
+    imports = ["."],
+    deps = [":pinned_guides_lib"],
+)
+
+# `bazel run //tools:google_section -- cpp#Header_Files` prints one section
+# of the pinned Google guide as Markdown, for a reviewer who has no network.
+py_binary(
+    name = "google_section",
+    srcs = ["google_section.py"],
+    args = [
+        "--pinned-file=$(rootpath @google_styleguide//:cppguide.html)",
+        "--pandoc=$(rootpath @pandoc//:bin/pandoc)",
+    ],
+    data = [
+        "@google_styleguide//:cppguide.html",
+        "@google_styleguide//:pyguide.md",
+        "@google_styleguide//:shellguide.md",
+        "@pandoc//:bin/pandoc",
+    ],
+    main = "google_section.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":pinned_guides_lib"],
+)
+
+py_library(
+    name = "google_stubs_lib",
+    srcs = ["google_stubs.py"],
+    imports = ["."],
+    deps = [
+        ":pinned_guides_lib",
+        ":rules_gen_lib",
+    ],
+)
+
+# `bazel run //tools:google_stubs -- --write` writes one stub rule file per
+# section of the pinned Google guides under docs/rules/google/.
+py_binary(
+    name = "google_stubs",
+    srcs = ["google_stubs.py"],
+    args = ["--pinned-file=$(rootpath @google_styleguide//:cppguide.html)"],
+    data = [
+        "@google_styleguide//:cppguide.html",
+        "@google_styleguide//:pyguide.md",
+        "@google_styleguide//:shellguide.md",
+    ],
+    main = "google_stubs.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":pinned_guides_lib",
+        ":rules_gen_lib",
+    ],
+)
+
+py_test(
+    name = "pinned_guides_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pinned_guides_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":google_section_lib",
+        ":pinned_guides_fixture",
+        ":pinned_guides_lib",
+    ],
+)
+
+py_test(
+    name = "google_stubs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["google_stubs_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":google_stubs_lib",
+        ":pinned_guides_fixture",
+        ":repo_shape_lib",
+        ":rules_gen_lib",
+    ],
+)
+
+# The stubs under docs/rules/google/ are what `google_stubs --write` makes of
+# the pinned guides: no section is missing a stub and no stub is stale. It
+# reads the workspace like repo_shape_test does, so it is `external`.
+py_test(
+    name = "google_stubs_current_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["google_stubs_current_test.py"],
+    args = [
+        "anchor=$(location //:MODULE.bazel)",
+        "pinned=$(rootpath @google_styleguide//:cppguide.html)",
+    ],
+    data = [
+        "//:MODULE.bazel",
+        "@google_styleguide//:cppguide.html",
+        "@google_styleguide//:pyguide.md",
+        "@google_styleguide//:shellguide.md",
+    ],
+    tags = ["external"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":google_stubs_lib"],
 )
 
 # Self-check of the rule-file generator (docs/rules/<topic>/*.md and the
