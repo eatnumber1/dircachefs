@@ -887,3 +887,9 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.70	1	deepseek-shadow	nit	style-other		tools/agents/harness_report.py:40	git is run two ways in one file (subprocess.check_output at :40, subprocess.run at :67)	no	open
 2026-10-24	25.70	1	deepseek-shadow	nit	comment-accuracy		tools/agents/harness_report.py:139	the comment "Count empty rounds and tokens across all parsed ledger rows." narrates the code under it	no	open
 2026-10-24	25.70	1	deepseek-shadow	nit	style-other	Google Python 3.19	tools/agents/harness_report.py:27	claimed no signature has type annotations: declined, no tools/agents Python file annotates its signatures and no rule asks for it	no	declined
+2026-10-24	25.101	1	deepseek-shadow	nit	comment-accuracy	docs/style.md spelling	tools/agents/dashboard_test.py:842	the test name misspells "russ" as "russs"	no	open
+2026-10-24	25.101	1	deepseek-shadow	should	style-other	rule-ascii-only	tools/agents/dashboard_test.py:1171	a literal U+2026 ellipsis is written into the test source (also :1180); the rule is ASCII only	could	open
+2026-10-24	25.101	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.6a	tools/agents/dashboard.py:1559	cut_title's docstring says it ends in "..." while ELLIPSIS (:1538) is U+2026	no	open
+2026-10-24	25.101	1	deepseek-shadow	nit	comment-accuracy	rule-numbers-cite-their-source	tools/agents/dashboard.py:81	MAX_RANGE = 50 has no comment saying what the bound protects against	no	open
+2026-10-24	25.101	1	deepseek-shadow	nit	style-other	docs/style.md one way to do each thing	tools/agents/dashboard.py:86	TITLE_WIDTH = 60 repeats TITLE_CHARS = 60 (:85)	no	open
+2026-10-24	25.101	1	deepseek-shadow	nit	comment-accuracy		tools/agents/dashboard.py:2447	h_steps has no docstring while its sibling h_step does	no	open
