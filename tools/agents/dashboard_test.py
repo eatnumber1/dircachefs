@@ -1905,6 +1905,21 @@ class ToolsTest(Fixture):
         self.assertEqual(len([e for e in state["errors"]
                               if "opencode" in e]), 1, state["errors"])
 
+    def test_a_tool_whose_interpreter_is_missing_is_not_called_missing(self):
+        # exec reports ENOENT for the program when its #! interpreter is
+        # missing; the program was found, so setting its path is no fix.
+        opencode = self.fake_tool("opencode", "")
+        self.write(opencode, "#!/nonexistent/interpreter\n")
+        self.configure({"opencode": opencode})
+        env = dataclasses.replace(self.env, runner=None)
+        state = dashboard.refresh(env)
+        self.assertIn("opencode", state["stale"])
+        self.assertFalse([e for e in state["errors"]
+                          if e.startswith("tools:")], state["errors"])
+        self.assertTrue([e for e in state["errors"]
+                         if e.startswith("opencode:") and opencode in e],
+                        state["errors"])
+
     def test_refresh_under_a_services_minimal_path_finds_the_tools(self):
         sessions = json.dumps({"data": []})
         opencode = self.fake_tool("opencode", """case "$3" in
