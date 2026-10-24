@@ -1,9 +1,9 @@
 # Harness Engineering Survey and dcfs Comparative Analysis (Step 25.71)
 
-Run 2026-10-23 on Gemini Flash (gemini-3.8-flash-high) through `foreman --single
---read-only` after the Gemini pool reset; the Thursday run never produced
-output. Sources were opened by the model; the orchestrator did not re-check each
-citation.
+Run 2026-10-23 on Gemini Flash (gemini-3.8-flash-high) through
+`foreman --single --read-only` after the Gemini pool reset; the Thursday run
+never produced output. Sources were opened by the model; the orchestrator did
+not re-check each citation.
 
 ## 1. Practice Comparison Table
 
@@ -25,46 +25,105 @@ citation.
 ## 2. Top Five Recommendations to Cut Escaped Defects and Cost
 
 1. **Mechanized Mutation / Test-Validity Gate on New Tests**
-   - *Why*: In `docs/plan/review-findings.tsv`, `test-gap` is the leading code defect category (69 findings; e.g. `removed_test.cc:262-265` `InodeOf` dropped stat status; `bf-26.36` escaped 3 vacuous tests in `dispatch-ledger.tsv`).
-   - *Implied dcfs change*: Extend `tools/test_first.cc` or add a fast matcher (`tools:test_assert_check`) that validates that every test added in slice commit 1 performs non-trivial assertions on return statuses, or fails when a targeted mutation is injected.
+   - *Why*: In `docs/plan/review-findings.tsv`, `test-gap` is the leading
+     code defect category (69 findings; e.g. `removed_test.cc:262-265`
+     `InodeOf` dropped stat status; `bf-26.36` escaped 3 vacuous tests in
+     `dispatch-ledger.tsv`).
+   - *Implied dcfs change*: Extend `tools/test_first.cc` or add a fast
+     matcher (`tools:test_assert_check`) that validates that every test added
+     in slice commit 1 performs non-trivial assertions on return statuses, or
+     fails when a targeted mutation is injected.
 
 2. **Mandatory Context Compaction for Multi-Round Implementers**
-   - *Why*: `docs/plan/dispatch-ledger.tsv` shows long protocol steps consuming excessive tokens (`bf-25.28b`: 955k tokens; `bf-17.2e`: 576k tokens), with implementers reaching 450k tokens re-sending context every turn (`docs/plan/process.md:705-707`).
-   - *Implied dcfs change*: Enable `--compact-above 50` by default in `tools/agents/foreman.py:873-900` for all multi-round Claude sessions, and insert automatic context compaction summaries before reviewer fix rounds.
+   - *Why*: `docs/plan/dispatch-ledger.tsv` shows long protocol steps
+     consuming excessive tokens (`bf-25.28b`: 955k tokens; `bf-17.2e`: 576k
+     tokens), with implementers reaching 450k tokens re-sending context every
+     turn (`docs/plan/process.md:705-707`).
+   - *Implied dcfs change*: Enable `--compact-above 50` by default in
+     `tools/agents/foreman.py:873-900` for all multi-round Claude sessions,
+     and insert automatic context compaction summaries before reviewer fix
+     rounds.
 
-3. **Structured Machine-Readable Sub-Slice Task Manifests (`feature_list.json`)**
-   - *Why*: Anthropic's long-running harness shows that structured JSON feature lists prevent premature declarations of victory and lost task state across shifts.
-   - *Implied dcfs change*: In `docs/plan/process.md:168-182` (`rule-reviewed-slices`), require the implementer's first slice commit to generate `.slice_tasks.json` containing granular checkboxes. `merge_lane` or `test_first_tool` mechanically checks that all items evaluate to complete before merge.
+3. **Structured Machine-Readable Sub-Slice Task Manifests
+   (`feature_list.json`)**
+   - *Why*: Anthropic's long-running harness shows that structured JSON
+     feature lists prevent premature declarations of victory and lost task
+     state across shifts.
+   - *Implied dcfs change*: In `docs/plan/process.md:168-182`
+     (`rule-reviewed-slices`), require the implementer's first slice commit to
+     generate `.slice_tasks.json` containing granular checkboxes. `merge_lane`
+     or `test_first_tool` mechanically checks that all items evaluate to
+     complete before merge.
 
 4. **Mechanize the Top "Could"-Class Review Findings**
-   - *Why*: `docs/plan/review-findings.tsv` contains 229 findings marked `could` mechanize (status handling, naming, formatting, header guards). Reviewers spend high-value tokens catching repetitive violations (`process.md:650-653`).
-   - *Implied dcfs change*: Prioritize phase step 25.39/25.47 to convert the top 5 repetitive findings into `tools/style_matchers/` rules or clang-tidy checks. Author agents run these locally (`process.md:466-474`), eliminating reviewer cycles.
+   - *Why*: `docs/plan/review-findings.tsv` contains 229 findings marked
+     `could` mechanize (status handling, naming, formatting, header guards).
+     Reviewers spend high-value tokens catching repetitive violations
+     (`process.md:650-653`).
+   - *Implied dcfs change*: Prioritize phase step 25.39/25.47 to convert the
+     top 5 repetitive findings into `tools/style_matchers/` rules or
+     clang-tidy checks. Author agents run these locally
+     (`process.md:466-474`), eliminating reviewer cycles.
 
 5. **Single-Turn "Agentless" Pipeline for Mechanical Bugfixes & Chores**
-   - *Why*: Agentless demonstrated that rigid single-turn execution (localize -> patch -> verify) reduces cost by 3-10x compared to open-ended agent dialogues.
-   - *Implied dcfs change*: For localized bugfixes and mechanical chores, introduce a `foreman.py --agentless` mode: takes the issue description and file list, prompts for a unified patch in a single turn, and tests it immediately without multi-turn interactive conversation.
+   - *Why*: Agentless demonstrated that rigid single-turn execution
+     (localize -> patch -> verify) reduces cost by 3-10x compared to
+     open-ended agent dialogues.
+   - *Implied dcfs change*: For localized bugfixes and mechanical chores,
+     introduce a `foreman.py --agentless` mode: takes the issue description
+     and file list, prompts for a unified patch in a single turn, and tests it
+     immediately without multi-turn interactive conversation.
 
 ---
 
 ## 3. Where dcfs Already Goes Further Than the Literature
 
 1. **Mechanical Git-Enforced Test-First Gate (`tools/test_first.cc`)**:
-   - Literature evaluates test pass rates after patch generation. dcfs mechanically verifies the git commit sequence: commit 1 must modify *only* test targets and must fail on the pre-change codebase; commit N must make them pass.
+   - Literature evaluates test pass rates after patch generation. dcfs
+     mechanically verifies the git commit sequence: commit 1 must modify
+     *only* test targets and must fail on the pre-change codebase; commit N
+     must make them pass.
 2. **Orchestrated Multi-Model Economy & Dual-Quota Budgeting**:
-   - Literature predominantly treats agents as homogeneous models. dcfs runs a heterogeneous pipeline (Opus for protocol/identity, Sonnet for implementation, Haiku for clerk batches, Gemini Flash/Argon for sweeps) while dynamically tracking weekly subscription quotas (`process.md:938-955`).
+   - Literature predominantly treats agents as homogeneous models. dcfs runs
+     a heterogeneous pipeline (Opus for protocol/identity, Sonnet for
+     implementation, Haiku for clerk batches, Gemini Flash/Argon for sweeps)
+     while dynamically tracking weekly subscription quotas
+     (`process.md:938-955`).
 3. **Deterministic PreToolUse Shell Guardrails (`bash_guard.py`)**:
-   - Industry harnesses either provide unrestricted bash or restrict agents to rigid CLI wrappers (SWE-agent). dcfs permits native shell commands while intercepting known hazardous patterns (`pkill` self, wrong-directory bazel, un-pipefailed pipes) via shlex AST analysis before execution.
+   - Industry harnesses either provide unrestricted bash or restrict agents
+     to rigid CLI wrappers (SWE-agent). dcfs permits native shell commands
+     while intercepting known hazardous patterns (`pkill` self,
+     wrong-directory bazel, un-pipefailed pipes) via shlex AST analysis
+     before execution.
 4. **Persistent Physical Lanes with Warm Bazel Output Daemons**:
-   - Academic harnesses spin up ephemeral, cold Docker containers per attempt. dcfs uses long-lived physical lane checkouts (`lanes/lane-1..8`) with dedicated warm Bazel servers and KVM-backed QEMU guest kernel test execution.
-5. **Cryptographic Merge Verification of Maintainer-Gated Files (`gated_files_tool`)**:
-   - Literature lacks governance controls for sensitive project assets. dcfs enforces that files like `coverage_baseline.txt` cannot merge without parsing verbatim quoted maintainer approvals from git history (`process.md:256-296`).
+   - Academic harnesses spin up ephemeral, cold Docker containers per
+     attempt. dcfs uses long-lived physical lane checkouts
+     (`lanes/lane-1..8`) with dedicated warm Bazel servers and KVM-backed
+     QEMU guest kernel test execution.
+5. **Cryptographic Merge Verification of Maintainer-Gated Files
+   (`gated_files_tool`)**:
+   - Literature lacks governance controls for sensitive project assets. dcfs
+     enforces that files like `coverage_baseline.txt` cannot merge without
+     parsing verbatim quoted maintainer approvals from git history
+     (`process.md:256-296`).
 
 ---
 
 ## 4. Unknowns and Unverified Claims
 
-1. *CodeMonkeys / Parallel Sampling on Systems Code*: CodeMonkeys was benchmarked on Python repositories; whether test-based voting functions reliably on low-level C++ filesystems with QEMU kernel timing dependencies is unverified.
-2. *Agentless Localization in Large C++ Monorepos*: Agentless relies on Python AST parsing and BM25 search; its accuracy on C++ codebases with extensive Bazel target graphs has not been benchmarked.
-3. *Quantitative Defect Escape Rates in Anthropic's Long-Running Harness*: Anthropic's blog demonstrates qualitative project completion for web apps using `feature_list.json`, but does not provide defect escape metrics compared against slice-by-slice code reviews.
-4. *Optimal Context Compaction Threshold*: While `foreman.py` implements `--compact-above PERCENT`, the optimal threshold balancing context loss against token savings for C++ systems tasks has not been empirically measured.
+1. *CodeMonkeys / Parallel Sampling on Systems Code*: CodeMonkeys was
+   benchmarked on Python repositories; whether test-based voting functions
+   reliably on low-level C++ filesystems with QEMU kernel timing dependencies
+   is unverified.
+2. *Agentless Localization in Large C++ Monorepos*: Agentless relies on
+   Python AST parsing and BM25 search; its accuracy on C++ codebases with
+   extensive Bazel target graphs has not been benchmarked.
+3. *Quantitative Defect Escape Rates in Anthropic's Long-Running Harness*:
+   Anthropic's blog demonstrates qualitative project completion for web apps
+   using `feature_list.json`, but does not provide defect escape metrics
+   compared against slice-by-slice code reviews.
+4. *Optimal Context Compaction Threshold*: While `foreman.py` implements
+   `--compact-above PERCENT`, the optimal threshold balancing context loss
+   against token savings for C++ systems tasks has not been empirically
+   measured.
 
