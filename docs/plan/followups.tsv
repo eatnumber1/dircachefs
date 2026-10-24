@@ -32,4 +32,5 @@ F30	2026-10-24	foreman-2	next in its queue	25.97c (the deciding model edits; sit
 F31	2026-10-24	foreman-2	after 25.97c	25.106 (totoro screens cited lines against their comments; measured first)	open
 F32	2026-10-24	foreman-2	next in its queue	25.108 (long foreman sessions compact), then 25.107 (survivors answered before merge)	open
 F33	2026-10-24	foreman-2	next in its queue	25.109 (follow-up triggers fire on their own); until it lands the orchestrator checks triggers by hand at the start of each turn	open
-F34	2026-10-24	foreman-2	next in its queue	25.110 (read the Go meter in dashboard.py and model_chain.py)	open
+F34	2026-10-24	orchestrator	merged:25.110	25.110 (read the Go meter) runs now as foreman 25.110 in lanes/lane-1 (russ: prioritize); the orchestrator merges it by the merge procedure	open: running
+F35	2026-10-24	orchestrator	merged:25.110	pace Go against its meter as Max and agy are paced: foreman reads the Go windows before each run (a --min-pct floor like --min-weekly-pct), the go-feeder spends the week evenly up to its reset instead of running until refused, and the exponential backoff becomes the fallback for when the meter cannot be read (russ, 2026-10-24); queue it as a plan step with an owner	open
