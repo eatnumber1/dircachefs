@@ -182,3 +182,23 @@ opencode's session record).
 - The two coder models spend 74-81K input tokens per prompt, against 4-14K for
   the others: they keep attempting the tools the closed-book agent denies,
   each attempt resending the context. Part of their low scores is that.
+
+## Baselines and the OpenRouter free errors, 2026-10-24
+
+Yubaba's Qwen3.8-27B (`yubaba/qwen3.8-27b#medium`), run alone on its slot
+with the metrics runner: t1 21/1/1, t2 9/4/1, T4b 7 of 7 rows, 7 of 7
+mechanism and bound, the `other:` line right, 0 false positives. Per prompt
+55 s, 9.6K input and 1.55K output tokens (mostly reasoning); the T4b run took
+404 s, 330K in, 12K out. It passes all three screens.
+
+Totoro's Qwen3.5-9B baseline with the metrics runner is running at the time of
+writing (see `feeder-1-state-2026-10-24.md`): 7 of its first 16 prompts
+answered, 9 timed out at the 600 s limit; the answered ones took 366 s on
+average, with 33K input and 1.4K output tokens.
+
+The `:free` OpenRouter models that returned "Provider returned error"
+(`gemma-4-31b-it`, `nemotron-3-super-120b-a12b`, `gemma-4-26b-a4b-it`,
+`xing4.0-29b-a4b`) are not an account setting: the response body is a 429 with
+`limit_source: upstream_provider_shared_pool` ("temporarily rate-limited
+upstream; add your own key"). `xing4.0-29b-a4b:free` answered one test prompt
+and then got that 429 on its first screen prompt. They stay unscored.
