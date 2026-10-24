@@ -525,14 +525,18 @@ for what, cost per merged step.
   of `main`, dirty, and the workers on it: `foreman.py` processes by their
   command lines in `/proc`, `agy` processes by their working directory, and
   OpenCode subagent sessions whose directory is the lane. A lane ahead of
-  main with no worker is `awaiting review or merge` and appears under waiting
-  on russ. A lane whose clone lacks main's latest commit cannot say how far
-  ahead it is: it shows `unknown` and `ahead ?` until it fetches. OpenCode
+  main with no worker is `awaiting merge (orchestrator)`: the orchestrator
+  merges it, russ reviews nothing (2026-10-23), so it shows here and not under
+  waiting on russ. A lane whose clone lacks main's latest commit cannot say
+  how far ahead it is: it shows `unknown` and `ahead ?` until it fetches.
+  OpenCode
   sessions are listed, not counted as busy.
 - **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were
   active in the last day: `running` (a live process), `done` (`summary.md`)
   or `dead` (neither), with cost and the Claude week before and after.
-- **Waiting on russ** lists the open rows of `docs/plan/questions.tsv`.
+- **Waiting on russ** lists only what needs russ: the open rows of
+  `docs/plan/questions.tsv` (questions, approvals, permission denials, money
+  and account matters). Nothing else is derived into it.
 - **Servers** (`yubaba`, `totoro`, `nvidia`, or the `servers` list of the
   config) are the OpenCode providers of the newest page of `/api/session`,
   which is sorted by last update. A server is `busy` while a session of its
@@ -623,6 +627,19 @@ The README's shape makes some of it approximate, and the panels say so.
   the step in the subject, newest steps first, three commits each. Commits
   with no step (`plan:`, `style:`) are counted on one line, not listed: most
   of main's history is `plan:` commits made directly on it.
+- **Step names** (russ, 2026-10-23: "The item numbers (like 25.63) on the
+  dashboard's product view mean nothing to me"). Everywhere a step number
+  appears (Next, Landed, Being worked on, Lanes, Foremen, cost per step) it
+  is shown with its title: the `## N.M` heading of the phase files (the
+  lanes' own copies too, since a step's entry is written on its branch)
+  without its trailing parenthesis of attribution and status, cut at a word
+  to about 60 characters with an ellipsis. A slice (`25.83 S2`, `25.73a`)
+  takes its parent's title and keeps its own name; a step with no heading
+  shows `(no plan entry)`. A Next entry that is a range (`25.72 to 25.74`,
+  `25.27a to d`) or a group (`25.10a/b/c`, `25.48 and 25.49`) lists each
+  member with its title; the parentheses after the numbers are dropped from
+  the list. On the page the full heading is the hover title. The headings
+  are the `titles` section of `state.json`.
 - **Milestones**: for each row of the README's milestone table, the entries
   of the Steps cell marked done against all entries. An entry is one
   top-level comma-separated item; it is done when its parentheses say

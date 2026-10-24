@@ -3976,3 +3976,25 @@ Owner: dcfs-implementer (Claude through foreman).
 
 *Test:* `//tools/agents:site_edit_test`, with fakes for clang-tidy output and
 the model (fails first: the library does not exist).
+
+## 25.101 the dashboard names its steps (russ, 2026-10-23)
+
+russ, 2026-10-23: "The item numbers (like 25.63) on the dashboard's
+product view mean nothing to me. I need a key or something that tells me
+what they are." And "waiting on russ" listed branches that only the
+orchestrator merges: russ reviews nothing by rule (he asked the
+orchestrator to approve its own work, 2026-10-23).
+
+1. Everywhere a step number appears (Next, the milestone lists, Landed,
+   Being worked on, the Ops lanes and foremen, cost per step) the text
+   view and the page show it with its title: the plan heading without the
+   trailing parenthesis, cut at a word to about 60 characters with an
+   ellipsis. A slice uses its parent's title plus the slice; a range or a
+   group lists each member; a step with no heading shows
+   `(no plan entry)`. On the page the full heading is the hover title.
+2. Waiting on russ lists only the open rows of `questions.tsv` (which
+   hold the permission denials and the money or account matters). A
+   branch ahead of main with no worker shows under Lanes as
+   `awaiting merge (orchestrator)`.
+
+Owner: dcfs-implementer.

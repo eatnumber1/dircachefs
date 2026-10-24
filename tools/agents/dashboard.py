@@ -78,10 +78,13 @@ FINDINGS_STEPS_SHOWN = 10
 TRIAL_ROWS_SHOWN = 8
 # What fits a terminal screen beside the other panels.
 NEXT_SHOWN = 8
+MAX_RANGE = 50
 LANDED_STEPS_SHOWN = 12
 LANDED_COMMITS_SHOWN = 3
 OPENCODE_PER_LANE = 3
 TITLE_CHARS = 60
+TITLE_WIDTH = 60
+AWAITING_MERGE = "awaiting merge (orchestrator)"
 # Bounds a wedged OpenCode service: a request cannot say it is stuck (1.11).
 OPENCODE_TIMEOUT = 30
 
@@ -902,7 +905,7 @@ def collect_lanes(env, state):
         elif branch and branch != "main" and row["ahead"] is None:
             row["state"] = "unknown"
         elif branch and branch != "main" and row["ahead"] > 0:
-            row["state"] = "awaiting review or merge"
+            row["state"] = AWAITING_MERGE
         rows.append(row)
     return rows
 
@@ -987,6 +990,11 @@ def parse_questions(text):
 
 
 def collect_waiting(env, state):
+    """What needs russ: the open rows of questions.tsv, nothing else.
+
+    A branch ahead of main with no worker is the orchestrator's to merge
+    (russ reviews nothing by rule, 2026-10-23): it shows under Lanes.
+    """
     waiting = []
     try:
         questions = parse_questions(read_plan_file(env, "questions.tsv"))
@@ -999,13 +1007,6 @@ def collect_waiting(env, state):
                 "kind": q["kind"], "id": q["id"], "text": q["text"],
                 "provisional": q["provisional"], "since": q["date"],
                 "where": "docs/plan/questions.tsv"})
-    for lane in state.get("lanes", []):
-        if lane["state"] == "awaiting review or merge":
-            waiting.append({
-                "kind": "review", "id": lane["lane"], "since": "",
-                "text": "%s is %d commits ahead of main"
-                % (lane["branch"], lane["ahead"]),
-                "provisional": "", "where": lane["path"]})
     return waiting
 
 
@@ -1533,6 +1534,94 @@ def heading_for(step, headings):
         headings.get(step_id[:-1]) if step_id[-1].isalpha() else "") or ""
 
 
+NO_ENTRY = "(no plan entry)"
+ELLIPSIS = "\u2026"
+LEADING_ID = re.compile(r"^\d+\.\d+[a-z]?\s*")
+# A step as the dashboard names one: 25.63, 25.73a, 25.27-0, 25.83 S2.
+STEP_REF = re.compile(r"(\d+)\.(\d+)([a-z]?)(-(?!\d+\.)\w+)?( S\d+)?")
+
+
+def heading_title(heading):
+    """The heading without its number and its trailing (attribution, status)."""
+    text = LEADING_ID.sub("", heading).strip()
+    if text.endswith(")"):
+        depth = 0
+        for i in range(len(text) - 1, -1, -1):
+            if text[i] == ")":
+                depth += 1
+            elif text[i] == "(":
+                depth -= 1
+                if depth == 0:
+                    return text[:i].rstrip() or text
+    return text
+
+
+def cut_title(text, width=TITLE_WIDTH):
+    """`text` in at most `width` characters: cut at a word, ending in ..."""
+    if len(text) <= width:
+        return text
+    room = width - 1
+    if text[room] == " ":
+        head = text[:room]
+    else:
+        head = text[:room].rpartition(" ")[0] or text[:room]
+    return head.rstrip(" ,;:-") + ELLIPSIS
+
+
+def step_label(titles, ref):
+    """(label, full heading) of a step: "25.73a Lane setup", the heading.
+
+    A slice (25.73a, 25.83 S2) takes its parent's title and keeps its own
+    name. What is not a step (main, detached) comes back as it is.
+    """
+    if not STEP_REF.fullmatch(ref):
+        return ref, ""
+    heading = heading_for(ref, titles)
+    if not heading:
+        return "%s %s" % (ref, NO_ENTRY), ""
+    return "%s %s" % (ref, cut_title(heading_title(heading))), heading
+
+
+def entry_steps(text):
+    """The steps a milestone or queue entry names before its parenthesis.
+
+    A range ("25.72 to 25.74", "25.27a to d") and a group ("25.10a/b/c",
+    "25.48 and 25.49") name each of their members.
+    """
+    head = text.split("(", 1)[0]
+    found = []
+    for match in STEP_REF.finditer(head):
+        phase, number, letter, dash, space = match.groups()
+        rest = head[match.end():]
+        refs = [match.group(0)]
+        if not (dash or space):
+            base = "%s.%s" % (phase, number)
+            if letter:
+                group = re.match(r"((?:/[a-z])+)(?!\w)", rest)
+                span = re.match(r" to ([a-z])\b", rest)
+                if group:
+                    refs += [base + c for c in group.group(1).split("/")[1:]]
+                elif span and span.group(1) > letter:
+                    refs = [base + chr(c) for c in range(
+                        ord(letter), ord(span.group(1)) + 1)]
+            else:
+                span = re.match(r" to (\d+)\.(\d+)\b", rest)
+                if span and span.group(1) == phase:
+                    last = int(span.group(2))
+                    if 0 <= last - int(number) < MAX_RANGE:
+                        refs = ["%s.%d" % (phase, n)
+                                for n in range(int(number), last + 1)]
+        found += [r for r in refs if r not in found]
+    return found
+
+
+def queue_steps(text):
+    """The steps a queue item leads with; none when it starts with prose."""
+    if not STEP_REF.match(text):
+        return []
+    return entry_steps(text.split(":", 1)[0])
+
+
 def split_top_level(text, separator):
     parts = []
     depth = 0
@@ -1670,6 +1759,19 @@ def collect_next(env, state):
     }
 
 
+def collect_titles(env, state):
+    """{step id: plan heading} from main's plan and the lanes' own plans.
+
+    A step's entry is written on its own branch, so the lane's copy counts.
+    """
+    titles = plan_headings(env.plan_path("phases"))
+    for lane in state.get("lanes", []):
+        if lane["state"] != "idle":
+            titles.update(plan_headings(os.path.join(
+                lane["path"], "docs", "plan", "phases")))
+    return titles
+
+
 def collect_working(env, state):
     main_headings = plan_headings(env.plan_path("phases"))
     working = []
@@ -1746,6 +1848,7 @@ COLLECTORS = [
     ("cost", collect_cost,
      {"sources": [], "steps": [], "groups": [], "week": NO_WEEK,
       "notes": []}),
+    ("titles", collect_titles, {}),
     ("working", collect_working, []),
     ("landed", collect_landed,
      {"since": None, "groups": [], "bookkeeping": {}}),
@@ -1863,11 +1966,16 @@ def pool_lines(state, now, tz, credit=False):
     return lines or ["  (none)"]
 
 
+def step_text(state, ref):
+    """A step's number and title, for the text view."""
+    return step_label(state.get("titles", {}), ref)[0]
+
+
 def lane_lines(state, now):
     lines = []
     for lane in state.get("lanes", []):
-        bits = ["%-7s %-22s %-24s" % (lane["lane"], lane["step"],
-                                      lane["state"])]
+        bits = ["%-7s %-29s %s" % (lane["lane"], lane["state"],
+                                   step_text(state, lane["step"]))]
         if lane.get("ahead"):
             bits.append("+%d" % lane["ahead"])
         elif lane.get("ahead") is None and lane["state"] != "idle":
@@ -1908,7 +2016,7 @@ def foreman_lines(state, now):
     for r in state.get("foremen", []):
         bits = ["%-18s %-8s" % (r["run"], r["state"])]
         if r.get("step"):
-            bits.append("step %s" % r["step"])
+            bits.append("step %s" % step_text(state, r["step"]))
         if r.get("cost_usd") is not None:
             bits.append("$%.2f" % r["cost_usd"])
         if r.get("duration_s") is not None:
@@ -2081,8 +2189,8 @@ def cost_lines(state):
     week = cost.get("week", NO_WEEK)
     lines = ["  from " + ", ".join(cost["sources"])]
     for st in cost["steps"]:
-        lines.append("  %-8s %s  %s  %s  %s" % (
-            st["step"], rounds_text(st["rounds"]), money(st["cost_usd"]),
+        lines.append("  %s  %s  %s  %s  %s" % (
+            step_text(state, st["step"]), rounds_text(st["rounds"]), money(st["cost_usd"]),
             week_text(st), ", ".join(st["models"])))
     lines.append("  " + week_per_step_text(week))
     lines += ["  " + week_window_text(w) for w in week["windows"]]
@@ -2115,8 +2223,7 @@ def merged_lines(state, now):
 def product_lines(state, tz):
     out = ["Being worked on" + stale_mark(state, "working")]
     for w in state.get("working", []):
-        out.append("  %-7s %-10s %s" % (w["lane"], w["step"],
-                                        w["heading"] or "(no plan heading)"))
+        out.append("  %-7s %s" % (w["lane"], step_text(state, w["step"])))
         out.append("      %s%s" % (
             w["state"], ", " + ", ".join(w["workers"]) if w["workers"]
             else ""))
@@ -2126,17 +2233,23 @@ def product_lines(state, tz):
     out += ["", "Next" + stale_mark(state, "next")]
     if upcoming.get("milestone"):
         out.append("  Milestone %s still has:" % upcoming["milestone"])
-        out += ["    - %s" % e[:100] for e in upcoming.get("entries", [])]
+        for entry in upcoming.get("entries", []):
+            steps = entry_steps(entry)
+            out += ["    - %s" % step_text(state, ref) for ref in steps
+                    ] or ["    - %s" % entry[:100]]
     out.append("  Queue (README order, not done):")
-    out += ["    %-6s [%s] %s" % (q["id"], q["state"], q["text"][:90])
-            for q in upcoming.get("queue", [])]
+    for q in upcoming.get("queue", []):
+        steps = queue_steps(q["text"])
+        shown = "; ".join(step_text(state, ref) for ref in steps
+                          ) or q["text"][:90]
+        out.append("    %-6s [%s] %s" % (q["id"], q["state"], shown))
     out += ["  note: %s" % n for n in upcoming.get("notes", [])]
     landed = state.get("landed", {})
     out += ["", "Landed in the last 7 days" + stale_mark(state, "landed")]
     groups = landed.get("groups", [])
     for g in groups[:LANDED_STEPS_SHOWN]:
         out.append("  %s  %d commit%s, newest %s" % (
-            g["step"], len(g["commits"]),
+            step_text(state, g["step"]), len(g["commits"]),
             "" if len(g["commits"]) == 1 else "s",
             local(g["newest"], tz)))
         out += ["      %s %s" % (c["hash"], c["subject"][:90])
@@ -2323,6 +2436,18 @@ def h_table(header, rows, numeric=()):
     return "<table>\n<tr>%s</tr>\n%s</table>" % (head, body)
 
 
+def h_step(state, ref):
+    """A step's number and title; its full plan heading is the hover title."""
+    label, heading = step_label(state.get("titles", {}), ref)
+    if not heading:
+        return esc(label)
+    return '<span title="%s">%s</span>' % (esc(heading), esc(label))
+
+
+def h_steps(state, refs, separator):
+    return separator.join(h_step(state, ref) for ref in refs)
+
+
 def h_empty(text="nothing"):
     return '<p class="muted">(%s)</p>' % esc(text)
 
@@ -2433,7 +2558,7 @@ def h_lanes(state, now):
         if lane.get("dirty"):
             counts.append("dirty")
         workers = "<br>".join(h_worker(w, now) for w in lane.get("workers", []))
-        rows.append([esc(lane["lane"]), esc(lane["step"]),
+        rows.append([esc(lane["lane"]), h_step(state, lane["step"]),
                      esc(lane["state"]), esc(" ".join(counts)), workers])
     return h_panel("Lanes", state, "lanes",
                    h_table(["lane", "step", "state", "", "workers"], rows)
@@ -2451,7 +2576,7 @@ def h_foremen(state, now):
         duration_text = ("%.0f min" % (r["duration_s"] / 60)
                          if r.get("duration_s") is not None else "")
         rows.append([
-            esc(r["run"]), esc(r["state"]), esc(r.get("step", "")),
+            esc(r["run"]), esc(r["state"]), h_step(state, r.get("step", "")),
             esc(money(r["cost_usd"]) if r.get("cost_usd") is not None
                 else ""),
             duration_text, week,
@@ -2563,7 +2688,7 @@ def week_rate_text(window):
 def h_cost(state):
     cost = state.get("cost", {"sources": [], "steps": [], "groups": []})
     week = cost.get("week", NO_WEEK)
-    steps = [[esc(st["step"]),
+    steps = [[h_step(state, st["step"]),
               "" if st["rounds"] is None else str(st["rounds"]),
               esc(money(st["cost_usd"])),
               "%.1f" % st["week_pct"] if st["week_pct"] is not None
@@ -2595,13 +2720,12 @@ def h_cost(state):
 
 
 def h_working(state):
-    rows = [[esc(w["lane"]), esc(w["step"]),
-             esc(w["heading"] or "(no plan heading)"),
+    rows = [[esc(w["lane"]), h_step(state, w["step"]),
              esc(w["state"] + (", " + ", ".join(w["workers"])
                                if w["workers"] else ""))]
             for w in state.get("working", [])]
     return h_panel("Being worked on", state, "working",
-                   h_table(["lane", "step", "plan heading", ""], rows)
+                   h_table(["lane", "step", ""], rows)
                    if rows else h_empty("no lane has work"))
 
 
@@ -2611,9 +2735,12 @@ def h_next(state):
     if upcoming.get("milestone"):
         body += "<p>Milestone %s still has:</p><ul>%s</ul>" % (
             esc(upcoming["milestone"]), "".join(
-                "<li>%s</li>" % esc(e[:100])
+                '<li title="%s">%s</li>' % (esc(e), h_steps(
+                    state, entry_steps(e), "<br>") or esc(e[:100]))
                 for e in upcoming.get("entries", [])))
-    queue = [[esc(q["id"]), esc(q["state"]), esc(q["text"][:90])]
+    queue = [[esc(q["id"]), esc(q["state"]),
+              h_steps(state, queue_steps(q["text"]), "<br>")
+              or esc(q["text"][:90])]
              for q in upcoming.get("queue", [])]
     body += "<p>Queue (README order, not done):</p>" + (
         h_table(["id", "state", ""], queue) if queue else h_empty())
@@ -2632,7 +2759,7 @@ def h_landed(state, tz):
         if len(g["commits"]) > LANDED_COMMITS_SHOWN:
             commits += "<br>(+%d more)" % (len(g["commits"])
                                            - LANDED_COMMITS_SHOWN)
-        rows.append([esc(g["step"]), str(len(g["commits"])),
+        rows.append([h_step(state, g["step"]), str(len(g["commits"])),
                      esc(local(g["newest"], tz)), commits])
     body = (h_table(["step", "commits", "newest", ""], rows, numeric={1})
             if rows else h_empty("no step landed"))
