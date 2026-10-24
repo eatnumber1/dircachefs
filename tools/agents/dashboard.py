@@ -974,14 +974,31 @@ def lane_checkouts(roots):
     return sorted(found)
 
 
-def count_ahead(env, lane_path, main_sha):
-    if main_sha is None:
-        return None
+# Where the dashboard keeps a copy of each lane's HEAD in the main
+# repository, so that nothing is fetched into a lane (agents use its
+# FETCH_HEAD).
+LANE_REF_PREFIX = "refs/dashboard/lanes/"
+
+
+def count_ahead(env, lane, lane_path):
+    """(commits on the lane's HEAD not on main, None) or (None, reason).
+
+    A lane is its own repository and lacks main's newest commit until its
+    agent fetches it, so the lane's HEAD is fetched into the main
+    repository and counted there.
+    """
+    ref = LANE_REF_PREFIX + lane
     try:
-        return int(git(env, lane_path, "rev-list", "--count",
-                       main_sha + "..HEAD"))
-    except (CollectorError, ValueError):
-        return None
+        # --no-write-fetch-head: main's FETCH_HEAD is its agents' too
+        # (git-fetch(1)).
+        git(env, env.main_repo, "fetch", "--quiet", "--no-tags",
+            "--no-write-fetch-head", lane_path, "+HEAD:" + ref)
+        return int(git(env, env.main_repo, "rev-list", "--count",
+                       "main.." + ref)), None
+    except CollectorError as e:
+        return None, str(e) or "git failed"
+    except ValueError as e:
+        return None, "git printed no count: %s" % e
 
 
 def lane_dirty(env, lane_path):
@@ -1026,10 +1043,6 @@ def lane_workers(env, lane_path, foremen, agy, sessions):
 
 
 def collect_lanes(env, state):
-    try:
-        main_sha = git(env, env.main_repo, "rev-parse", "main").strip()
-    except CollectorError:
-        main_sha = None
     foremen = scan_foremen(env)
     agy = lanes.agy_processes(env)
     sessions = state.get("opencode", [])
@@ -1037,7 +1050,8 @@ def collect_lanes(env, state):
     for _, _, root, name in lane_checkouts(lane_roots(env)):
         path = os.path.join(root, name)
         row = {"lane": name, "path": path, "root": root, "branch": "",
-               "step": "", "ahead": None, "dirty": None, "state": "idle",
+               "step": "", "ahead": None, "ahead_error": None,
+               "dirty": None, "state": "idle",
                "workers": []}
         try:
             branch = lanes.lane_branch(path)
@@ -1046,7 +1060,7 @@ def collect_lanes(env, state):
             continue
         row["branch"] = branch or ""
         row["step"] = lanes.step_of(branch) if branch else "detached"
-        row["ahead"] = count_ahead(env, path, main_sha)
+        row["ahead"], row["ahead_error"] = count_ahead(env, name, path)
         row["dirty"] = lane_dirty(env, path)
         row["workers"] = lane_workers(env, path, foremen, agy, sessions)
         busy = any(w["kind"] in ("foreman", "agy") for w in row["workers"])
@@ -2130,6 +2144,11 @@ def step_text(state, ref):
     return step_label(state.get("titles", {}), ref)[0]
 
 
+def ahead_unknown(lane):
+    reason = lane.get("ahead_error")
+    return "ahead ? (%s)" % reason if reason else "ahead ?"
+
+
 def lane_lines(state, now):
     lines = []
     for lane in state.get("lanes", []):
@@ -2138,8 +2157,7 @@ def lane_lines(state, now):
         if lane.get("ahead"):
             bits.append("+%d" % lane["ahead"])
         elif lane.get("ahead") is None and lane["state"] != "idle":
-            # The clone lacks main's tip, so git cannot count the commits.
-            bits.append("ahead ?")
+            bits.append(ahead_unknown(lane))
         if lane.get("dirty"):
             bits.append("dirty")
         lines.append("  " + " ".join(bits))
@@ -2713,7 +2731,7 @@ def h_lanes(state, now):
         if lane.get("ahead"):
             counts.append("+%d" % lane["ahead"])
         elif lane.get("ahead") is None and lane["state"] != "idle":
-            counts.append("ahead ?")
+            counts.append(ahead_unknown(lane))
         if lane.get("dirty"):
             counts.append("dirty")
         workers = "<br>".join(h_worker(w, now) for w in lane.get("workers", []))

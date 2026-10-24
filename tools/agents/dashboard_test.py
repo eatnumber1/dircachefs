@@ -238,7 +238,12 @@ class Fixture(unittest.TestCase):
         return lane
 
     def git_answers(self, lane, ahead="0", status=""):
-        self.runner.on(("-C", lane, "rev-list", "--count"), ahead)
+        # A lane's HEAD is fetched into the main repository's private
+        # namespace, and the commits are counted there.
+        ref = "refs/dashboard/lanes/" + os.path.basename(lane)
+        self.runner.on(("-C", self.main_repo, "fetch", lane), "")
+        self.runner.on(("-C", self.main_repo, "rev-list", "--count",
+                        "main.." + ref), ahead)
         self.runner.on(("-C", lane, "status", "--porcelain"), status)
 
     def make_process(self, pid, argv, cwd=None, started_ticks=None):
@@ -1002,9 +1007,38 @@ class CollectLanesTest(Fixture):
         self.assertEqual(rows["lane-4"]["state"], "idle")
         self.assertFalse(rows["lane-4"]["dirty"])
 
+    def test_a_lane_lacking_mains_commit_still_counts_its_commits(self):
+        _, _, lane3, _ = self.lane_setup()
+        self.git_answers(lane3, ahead="2\n")
+        # The lane's own repository has no main..HEAD to count.
+        self.runner.on(("-C", lane3, "rev-list", "--count"), "",
+                       returncode=128, stderr="bad object 0873c3ef")
+        rows = {r["lane"]: r for r in dashboard.refresh(self.env)["lanes"]}
+        self.assertEqual(rows["lane-3"]["ahead"], 2)
+        self.assertEqual(rows["lane-3"]["state"],
+                         "awaiting merge (orchestrator)")
+
+    def test_counting_never_fetches_into_a_lane(self):
+        self.lane_setup()
+        dashboard.refresh(self.env)
+        fetches = [c for c in self.runner.calls if "fetch" in c]
+        self.assertTrue(fetches)
+        for call in fetches:
+            self.assertEqual(call[:3], ["git", "-C", self.main_repo])
+
+    def test_a_count_that_fails_says_why(self):
+        _, _, lane3, _ = self.lane_setup()
+        self.runner.on(("-C", self.main_repo, "fetch", lane3), "",
+                       returncode=128, stderr="not a git repository")
+        rows = {r["lane"]: r for r in dashboard.refresh(self.env)["lanes"]}
+        self.assertIsNone(rows["lane-3"]["ahead"])
+        self.assertIn("not a git repository", rows["lane-3"]["ahead_error"])
+        self.assertEqual(rows["lane-3"]["state"], "unknown")
+        self.assertIsNone(rows["lane-4"]["ahead_error"])
+
     def test_a_failing_git_leaves_ahead_and_dirty_unknown(self):
         _, _, lane3, _ = self.lane_setup()
-        self.runner.on(("-C", lane3, "rev-list", "--count"), "",
+        self.runner.on(("-C", self.main_repo, "rev-list", "--count"), "",
                        returncode=128, stderr="bad object")
         self.runner.on(("-C", lane3, "status", "--porcelain"), "",
                        returncode=128, stderr="not a repo")
@@ -2980,6 +3014,14 @@ class RenderTest(unittest.TestCase):
         state["lanes"][1].update(branch="step-1.1", ahead=None,
                                  state="unknown")
         self.assertRegex(self.text(state), r"lane-4 .*unknown.*ahead \?")
+
+    def test_a_lane_that_cannot_count_shows_the_reason(self):
+        state = sample_state()
+        state["lanes"][1].update(branch="step-1.1", ahead=None,
+                                 state="unknown",
+                                 ahead_error="not a git repository")
+        self.assertRegex(self.text(state),
+                         r"lane-4 .*ahead \? \(not a git repository\)")
 
     def test_reading_ages_are_shown(self):
         self.assertIn("read 10 min ago", self.text())
