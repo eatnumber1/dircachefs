@@ -76,10 +76,12 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"
@@ -115,6 +117,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
@@ -503,22 +506,35 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
 }
 }  // extern "C"
 
-// Step 25.9b: the credential switch's setgroups, dcfs::syscalls::setgroups
-// wrapped at link time (DIR_CACHE_FS_TEST_WRAPS; the mangled name is
-// libc++'s std::span).
+// The credential switch's setgroups, dcfs::syscalls::setgroups wrapped at
+// link time (DIR_CACHE_FS_TEST_WRAPS; the mangled name is libc++'s
+// std::span), and its setfsuid and setfsgid.
 namespace dcfs {
 namespace {
 
 // The `fail_at`-th call from when it was set, counted from 1, fails with
-// `err`; 0 fails none.
-struct SetgroupsFault {
+// `err`; 0 fails none. A failed call does not reach the kernel: the thread
+// keeps the credentials it had, as after a setgroups that failed or a
+// setfsuid or setfsgid that did not take (syscalls.cc reads the id back and
+// fails with EPERM).
+struct CredentialFault {
   int fail_at = 0;
   int err = 0;
   int calls = 0;
 };
 
-SetgroupsFault &Setgroups() {
-  static auto *fault = new SetgroupsFault();
+CredentialFault &Setgroups() {
+  static absl::NoDestructor<CredentialFault> fault;
+  return *fault;
+}
+
+CredentialFault &Setfsuid() {
+  static absl::NoDestructor<CredentialFault> fault;
+  return *fault;
+}
+
+CredentialFault &Setfsgid() {
+  static absl::NoDestructor<CredentialFault> fault;
   return *fault;
 }
 
@@ -535,9 +551,33 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) asm(
     "__wrap__ZN4dcfs8syscalls9setgroupsENSt3__"
     "14spanIKjLm18446744073709551615EEE");
 absl::Status WrapSetgroups(std::span<const gid_t> groups) {
-  SetgroupsFault &fault = Setgroups();
+  CredentialFault &fault = Setgroups();
   if (++fault.calls != fault.fail_at) return RealSetgroups(groups);
   return ErrnoToStatus(fault.err, "setgroups");
+}
+
+// dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled (as
+// BUILD.bazel's SETFSUID and SETFSGID).
+absl::Status RealSetfsuid(uid_t uid) asm("__real__ZN4dcfs8syscalls8setfsuidEj");
+// External linkage is the point, as WrapSetgroups's.
+// NOLINTNEXTLINE(misc-use-internal-linkage)
+absl::Status WrapSetfsuid(uid_t uid) asm("__wrap__ZN4dcfs8syscalls8setfsuidEj");
+absl::Status WrapSetfsuid(uid_t uid) {
+  CredentialFault &fault = Setfsuid();
+  if (++fault.calls != fault.fail_at) return RealSetfsuid(uid);
+  return ProducedErrnoToStatus(
+      fault.err, absl::StrCat("setfsuid(", uid, ") did not take"));
+}
+
+absl::Status RealSetfsgid(gid_t gid) asm("__real__ZN4dcfs8syscalls8setfsgidEj");
+// External linkage is the point, as WrapSetgroups's.
+// NOLINTNEXTLINE(misc-use-internal-linkage)
+absl::Status WrapSetfsgid(gid_t gid) asm("__wrap__ZN4dcfs8syscalls8setfsgidEj");
+absl::Status WrapSetfsgid(gid_t gid) {
+  CredentialFault &fault = Setfsgid();
+  if (++fault.calls != fault.fail_at) return RealSetfsgid(gid);
+  return ProducedErrnoToStatus(
+      fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
 }
 
 }  // namespace dcfs
@@ -616,10 +656,9 @@ class DirCacheFSTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
   }
 
-  // Starts the filesystem over the source tree built so far: a fresh
-  // cache (a database file beside the source tree, in WAL mode as main.cc
-  // has it), a DirCacheFS, and a libfuse session that has seen FUSE_INIT.
-  void Start() {
+  // Opens the cache database at DbPath() as db_, with the invariant checks
+  // on: through its observers, and through NoTransactionAt's backstop.
+  void OpenCache() {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = DbPath()}.Open());
     // Every request (and backing syscall) checks the invariants
@@ -629,6 +668,13 @@ class DirCacheFSTest : public ::testing::Test {
         std::vector<ProtocolEvents *>{checker_.get(), &counter_});
     Observe(ctx_, observers_.get());
     HarnessDb() = db_.Get();
+  }
+
+  // Starts the filesystem over the source tree built so far: a fresh
+  // cache (a database file beside the source tree, in WAL mode as main.cc
+  // has it), a DirCacheFS, and a libfuse session that has seen FUSE_INIT.
+  void Start() {
+    ASSERT_NO_FATAL_FAILURE(OpenCache());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor owned,
         backing::Openat(AT_FDCWD, source_, O_RDONLY | O_DIRECTORY));
@@ -820,17 +866,10 @@ class DirCacheFSTest : public ::testing::Test {
     (*arm_probe)();
   }
 
-  // Processes one request and returns its reply (requests processed by a
-  // hook meanwhile get their own).
-  Reply Send(uint32_t opcode, uint64_t nodeid, std::string_view body,
-             uid_t uid = 0, gid_t gid = 0) {
-    return SendOn(se_, opcode, nodeid, body, uid, gid);
-  }
-  // Send, to another session (NewSession's).
-  Reply SendOn(struct fuse_session *se, uint32_t opcode, uint64_t nodeid,
-               std::string_view body, uid_t uid = 0, gid_t gid = 0) {
-    const uint64_t unique = next_unique_++;
-    std::string buf;
+  // A request message as the kernel would send it, from `uid` and `gid`.
+  std::string RequestMessage(uint64_t unique, uint32_t opcode, uint64_t nodeid,
+                             std::string_view body, uid_t uid, gid_t gid) {
+    std::string msg;
     struct fuse_in_header hdr = {};
     hdr.len = static_cast<uint32_t>(sizeof(hdr) + body.size());
     hdr.opcode = opcode;
@@ -846,8 +885,22 @@ class DirCacheFSTest : public ::testing::Test {
     // for the whole process, so whichever test first mutated after the
     // window lapsed saw an unrelated WARNING (step 26.14d).
     hdr.pid = static_cast<uint32_t>(request_pid_.value_or(syscalls::getpid()));
-    AppendBytes(buf, hdr);
-    buf.append(body);
+    AppendBytes(msg, hdr);
+    msg.append(body);
+    return msg;
+  }
+
+  // Processes one request and returns its reply (requests processed by a
+  // hook meanwhile get their own).
+  Reply Send(uint32_t opcode, uint64_t nodeid, std::string_view body,
+             uid_t uid = 0, gid_t gid = 0) {
+    return SendOn(se_, opcode, nodeid, body, uid, gid);
+  }
+  // Send, to another session (NewSession's).
+  Reply SendOn(struct fuse_session *se, uint32_t opcode, uint64_t nodeid,
+               std::string_view body, uid_t uid = 0, gid_t gid = 0) {
+    const uint64_t unique = next_unique_++;
+    std::string buf = RequestMessage(unique, opcode, nodeid, body, uid, gid);
     ProcessInMemory(se, buf);
     auto it = replies_.find(unique);
     EXPECT_NE(it, replies_.end()) << "no reply to request " << unique;
@@ -1440,19 +1493,14 @@ class DirCacheFSTest : public ::testing::Test {
     replies_.erase(it);
     return reply;
   }
-  // Queues a request message for "the kernel" to hand out; its unique.
-  uint64_t QueueRequest(uint32_t opcode, uint64_t nodeid,
-                        std::string_view body) {
-    std::string msg;
-    struct fuse_in_header hdr = {};
-    hdr.len = static_cast<uint32_t>(sizeof(hdr) + body.size());
-    hdr.opcode = opcode;
-    hdr.unique = next_unique_++;
-    hdr.nodeid = nodeid;
-    AppendBytes(msg, hdr);
-    msg.append(body);
-    kernel_reads_.push_back(std::move(msg));
-    return hdr.unique;
+  // Queues a request message for "the kernel" to hand out, from `uid` and
+  // `gid`; its unique.
+  uint64_t QueueRequest(uint32_t opcode, uint64_t nodeid, std::string_view body,
+                        uid_t uid = 0, gid_t gid = 0) {
+    uint64_t unique = next_unique_++;
+    kernel_reads_.push_back(
+        RequestMessage(unique, opcode, nodeid, body, uid, gid));
+    return unique;
   }
   bool KernelReadsEmpty() const { return kernel_reads_.empty(); }
   // Queues the FUSE_INTERRUPT the kernel sends for request `unique` (its
@@ -7578,44 +7626,138 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   EXPECT_EQ(st.st_uid, 1000u);
 }
 
-// Step 25.9b: a switch's restore that cannot put root's groups back
-// (setgroups ENOMEM: the kernel could not allocate the list) poisons the
-// backing door. The request that did it fails with the door's EIO, what its
-// mutation made unknown stays unknown and dirty, and SessionLoop serves
-// nothing more: it returns the refusal, which the daemon's outcome
-// (DaemonOutcome, RunDaemon's end) keeps as a failure, so the daemon exits
-// non-zero. The shutdown's final sync fails at the door, so the
-// clean-shutdown flag stays unset and the next start recovers. Its own
-// target (dir_cache_fs_poisoned_test), since the door stays poisoned for the
-// rest of the process.
-class PoisonedBackingTest : public DirCacheFSTest {};
+// A switch's restore that cannot put root's credentials back poisons the
+// backing door: the request fails with the door's EIO, its mutation's parent
+// stays dirty, SessionLoop serves nothing more and returns the refusal (the
+// daemon exits non-zero), and the final sync fails at the door, so the
+// clean-shutdown flag stays unset. The cache's close, at the caller's fsuid
+// after a failed setfsuid(0), leaves a cache the next start recovers. The
+// daemon runs in a forked child (the door stays poisoned for the rest of a
+// process's life), the next start in the test's process; its own target
+// (dir_cache_fs_poisoned_test).
+class PoisonedBackingTest : public DirCacheFSTest {
+ protected:
+  // The caller of the request whose restore fails: not root.
+  static constexpr uid_t kCallerUid = 1000;
+  static constexpr gid_t kCallerGid = 1000;
 
-TEST_F(PoisonedBackingTest, RestoreFailurePoisonsTheDoorAndEndsTheLoop) {
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("pub"), 0777), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId pub, Id("pub"));
-  ASSERT_THAT(List(pub, false), IsOk());
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  struct fuse_getattr_in getattr_in = {};
-  std::string getattr_body;
-  AppendBytes(getattr_body, getattr_in);
-  uint64_t mkdir = QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"));
-  QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
-  SessionLoop loop(se_);
+  // The filesystem ids a failed restore leaves the thread at.
+  struct LeftAt {
+    uid_t fsuid = 0;
+    gid_t fsgid = 0;
+  };
 
-  // The mkdirat's switch is the first setgroups, its restore the second.
-  Setgroups() = {.fail_at = 2, .err = ENOMEM};
-  absl::Status served = loop.Run();
-  EXPECT_EQ(KernelReadsLeft(), 1u) << "a request was served after poisoning";
-  EXPECT_EQ(TakeReply(mkdir).error, -EIO);
-  EXPECT_THAT(BackingDoor(), Not(IsOk()));
-  EXPECT_EQ(served, BackingDoor());
-  EXPECT_THAT(DaemonOutcome(served, ""), Not(IsOk()));
-  EXPECT_EQ(Cached(pub, "d").first, LookupResult::Kind::kUnknown);
-  EXPECT_THAT(Dirty(), Contains(pub));
+  // Runs the daemon in a forked child, because a poisoned door stays
+  // poisoned for the rest of its process. The child serves a MKDIR by
+  // kCallerUid and kCallerGid, and `fail_restore` arms the failure of that
+  // MKDIR's restore. The child then shuts down as RunDaemon does, through
+  // the cache's close. Its thread must end at the ids `left`. Then this
+  // process plays the next start over the same cache.
+  void RunPoisonedThenRestart(absl::FunctionRef<void()> fail_restore,
+                              LeftAt left) {
+    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("pub"), 0777), IsOk());
+    ASSERT_THAT(backing::Fchmodat(AT_FDCWD, Path("pub"), 0777, 0), IsOk());
+    ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+    if (child == 0) {
+      RunPoisoned(fail_restore, left);
+      syscalls::_exit(HasFailure() ? 1 : 0);
+    }
+    int wait_status = -1;
+    ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
+    // 0: exited with status 0, every check passed (the child reports any
+    // other).
+    ASSERT_EQ(wait_status, 0);
+    // The cache's close unlinks the WAL. TEST_TMPDIR is the root of the
+    // guest's ext4 disk, root's and 0755, so at the caller's fsuid the
+    // unlink is refused and the WAL stays.
+    bool wal_stays = left.fsuid != 0;
+    EXPECT_THAT(
+        backing::Fstatat(AT_FDCWD, absl::StrCat(DbPath(), "-wal")).status(),
+        StatusIs(wal_stays ? absl::StatusCode::kOk
+                           : absl::StatusCode::kNotFound));
 
-  EXPECT_THAT(backing::FinishRun(ctx_), Not(IsOk()));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+    RestartOverTheDeadCache();
+  }
+
+ private:
+  void RunPoisoned(absl::FunctionRef<void()> fail_restore, LeftAt left) {
+    Start();
+    ASSERT_OK_AND_ASSIGN(InodeId pub, Id("pub"));
+    ASSERT_THAT(List(pub, false), IsOk());
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+    struct fuse_getattr_in getattr_in = {};
+    std::string getattr_body;
+    AppendBytes(getattr_body, getattr_in);
+    uint64_t mkdir =
+        QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"), kCallerUid, kCallerGid);
+    QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
+    SessionLoop loop(se_);
+    // So that the dirty mark the restart finds is the MKDIR's.
+    ASSERT_THAT(Dirty(), Not(Contains(pub)));
+
+    fail_restore();
+    absl::Status served = loop.Run();
+    EXPECT_EQ(KernelReadsLeft(), 1u) << "a request was served after poisoning";
+    EXPECT_EQ(TakeReply(mkdir).error, -EIO);
+    EXPECT_THAT(BackingDoor(), Not(IsOk()));
+    EXPECT_EQ(served, BackingDoor());
+    EXPECT_THAT(DaemonOutcome(served, ""), Not(IsOk()));
+    EXPECT_EQ(Cached(pub, "d").first, LookupResult::Kind::kUnknown);
+    EXPECT_THAT(Dirty(), Contains(pub));
+    EXPECT_EQ(syscalls::fsuid(), left.fsuid);
+    EXPECT_EQ(syscalls::fsgid(), left.fsgid);
+
+    // RunDaemon's shutdown: the session, the final sync, the cache's close.
+    fuse_session_destroy(se_);
+    se_ = nullptr;
+    fs_.reset();
+    // Fails, and at the door: equality alone would pass with both OK.
+    EXPECT_THAT(backing::FinishRun(ctx_),
+                AllOf(Not(IsOk()), ::testing::Eq(BackingDoor())));
+    EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+    Observe(ctx_, &NoProtocolEvents());
+    // As TearDown: the backstop never reads a closed connection.
+    HarnessDb() = nullptr;
+    EXPECT_THAT(db_.Close(), IsOk());
+  }
+
+  // This process as the next start over the cache the child closed.
+  void RestartOverTheDeadCache() {
+    // The dirty mark was committed: the dead daemon's database has it.
+    ASSERT_NO_FATAL_FAILURE(OpenCache());
+    ASSERT_OK_AND_ASSIGN(LookupResult pub,
+                         cache::Lookup(ctx_, kRootInode, "pub"));
+    ASSERT_EQ(pub.kind, LookupResult::Kind::kFound);
+    EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+    EXPECT_THAT(Dirty(), Contains(pub.id));
+    EXPECT_THAT(cache::ChildrenComplete(ctx_, pub.id), IsOkAndHolds(true));
+
+    // The next start recovers it: pub's listing is to be read again.
+    ASSERT_THAT(Restart("boot"), IsOk());
+    EXPECT_THAT(cache::ChildrenComplete(ctx_, pub.id), IsOkAndHolds(false));
+  }
+};
+
+// setgroups ENOMEM: the kernel could not allocate the list. The mkdirat's
+// switch is the first setgroups, its restore the second.
+TEST_F(PoisonedBackingTest, FailedSetgroupsRestorePoisonsTheDoor) {
+  RunPoisonedThenRestart([] { Setgroups() = {.fail_at = 2, .err = ENOMEM}; },
+                         {});
+}
+
+// setfsuid(0) does not take; the thread stays at the caller's fsuid, without
+// the filesystem capabilities, for the rest of the run. The mkdirat's switch
+// is the first setfsuid, its restore the second.
+TEST_F(PoisonedBackingTest, FailedSetfsuidRestorePoisonsTheDoor) {
+  RunPoisonedThenRestart([] { Setfsuid() = {.fail_at = 2, .err = EPERM}; },
+                         {.fsuid = kCallerUid});
+}
+
+// setfsgid(0) does not take; the thread stays at the caller's fsgid. The
+// mkdirat's switch is the first setfsgid, its restore the second.
+TEST_F(PoisonedBackingTest, FailedSetfsgidRestorePoisonsTheDoor) {
+  RunPoisonedThenRestart([] { Setfsgid() = {.fail_at = 2, .err = EPERM}; },
+                         {.fsgid = kCallerGid});
 }
 
 // A RELEASE says whether the open it ends could write (the lifetime model's

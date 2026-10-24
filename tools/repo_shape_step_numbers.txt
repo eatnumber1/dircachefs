@@ -15,7 +15,7 @@
 .github/ci/profile.sh 1
 .github/ci/shard.sh 1
 .github/ci/test.sh 6
-dcfs/BUILD.bazel 42
+dcfs/BUILD.bazel 40
 dcfs/asan_runtime_test.cc 1
 dcfs/backing.cc 15
 dcfs/backing.h 10
@@ -25,7 +25,7 @@ dcfs/device_id.cc 1
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 22
 dcfs/dir_cache_fs.h 13
-dcfs/dir_cache_fs_test.cc 50
+dcfs/dir_cache_fs_test.cc 48
 dcfs/fork_split.h 1
 dcfs/fsck.h 1
 dcfs/fsck_test.cc 1

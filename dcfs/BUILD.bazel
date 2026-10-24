@@ -1345,6 +1345,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":sqlite",
     ":status",
     ":syscalls",
+    ":syscalls_process",
     ":backing_syscalls",
     "//dcfs/testonly:assert_ok_and_assign",
     "//dcfs/testonly:capabilities",
@@ -1357,9 +1358,11 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:trace_recorder",
     "@absl//absl/algorithm:container",
     "@absl//absl/base:log_severity",
+    "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
     "@absl//absl/container:flat_hash_set",
     "@absl//absl/functional:any_invocable",
+    "@absl//absl/functional:function_ref",
     "@absl//absl/log",
     "@absl//absl/log:check",
     "@absl//absl/log:globals",
@@ -1383,6 +1386,10 @@ DIR_CACHE_FS_TEST_DEPS = [
 # dcfs::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.
 SETGROUPS = "_ZN4dcfs8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE"
 
+# dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled.
+SETFSUID = "_ZN4dcfs8syscalls8setfsuidEj"
+SETFSGID = "_ZN4dcfs8syscalls8setfsgidEj"
+
 DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=name_to_handle_at",
     "-Wl,--wrap=open_by_handle_at",
@@ -1393,8 +1400,11 @@ DIR_CACHE_FS_TEST_WRAPS = [
     # Step 8.2c: the harness's fake kernel passthrough.
     "-Wl,--wrap=fuse_passthrough_open",
     "-Wl,--wrap=fuse_passthrough_close",
-    # Step 25.9b: the credential switch's setgroups (SetgroupsFault).
+    # The credential switch's setgroups, setfsuid and setfsgid
+    # (CredentialFault).
     "-Wl,--wrap=" + SETGROUPS,
+    "-Wl,--wrap=" + SETFSUID,
+    "-Wl,--wrap=" + SETFSGID,
 ] + [
     # Step 26.2: the backstop under the invariant checks' hooks (see
     # NoTransactionAt in dir_cache_fs_test.cc).
@@ -1453,9 +1463,11 @@ qemu_cc_test(
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
-# Step 25.9b: a credential switch that cannot be undone poisons the backing
-# door (PoisonedBackingTest in dir_cache_fs_test.cc), which stays poisoned for
-# the rest of the process: a guest of its own.
+# A credential switch that cannot be undone poisons the backing door
+# (PoisonedBackingTest in dir_cache_fs_test.cc), which stays poisoned for the
+# rest of the process. The tests poison it only in a forked child; the target
+# is separate so that a regression that poisons the door in the test's own
+# process fails only this target.
 qemu_cc_test(
     name = "dir_cache_fs_poisoned_test",
     size = "small",
