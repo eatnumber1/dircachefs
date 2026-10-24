@@ -2548,8 +2548,10 @@ reports `?` without a positive measured mean. This is balance runway, not
 the separate daily allowance. Overlap makes the estimate conservative.
 Normal refreshes use the latest foreman `openrouter.json` snapshot or the
 last dashboard reading, labelled with its read time. `refresh --read-meters`
-requests a new reading; a failed reading shows no balance rather than an
-old balance as current.
+requests a new reading; a failed dashboard read shows no balance rather
+than an old balance as current. A failed final job read keeps the initial
+balance snapshot with its original read time, while ledger cost stays
+unknown. Balance-less job snapshots from earlier runs are ignored.
 
 Tests inject requests and temporary credential stores; Bazel never calls
 OpenRouter. `testdata/openrouter_key.json` is the one live `/key` response

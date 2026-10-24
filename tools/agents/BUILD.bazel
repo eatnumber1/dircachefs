@@ -218,8 +218,7 @@ py_test(
     deps = [":opencode_go_lib"],
 )
 
-# The ChatGPT Plus usage reader. Its test runs on a recorded response and a
-# temporary database; nothing in Bazel reaches the network.
+# OpenRouter's provider-side balance and pricing, also used by foreman.
 py_library(
     name = "openrouter_meter_lib",
     srcs = ["openrouter_meter.py"],
@@ -234,6 +233,8 @@ py_binary(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# The ChatGPT Plus usage reader. Its test runs on a recorded response and a
+# temporary database; nothing in Bazel reaches the network.
 py_library(
     name = "codex_meter_lib",
     srcs = ["codex_meter.py"],

@@ -162,6 +162,7 @@ class Env(lanes.Env):
     # Returns the opencode_go.GoStatus or raises GoMeterError; None reads the
     # console with the credential under the home directory.
     go_meter: object = None
+    # Returns the balance/spend dict; None uses credentials under HOME.
     openrouter_meter: object = None
     # The wake script, and the file of the follow-ups it was already run for;
     # an empty script wakes no one (followups.wake_new).
@@ -799,7 +800,9 @@ def collect_openrouter(env, state):
         for run in sorted(os.listdir(env.foreman_runs)):
             snapshot = lanes.load_json(os.path.join(
                 env.foreman_runs, run, 'openrouter.json'), {})
-            if snapshot.get('read_at', '') >= section.get('read_at', ''):
+            if (snapshot.get('balance') is not None
+                    and snapshot.get('read_at', '')
+                    >= section.get('read_at', '')):
                 section = snapshot
     if env.read_meters or env.openrouter_meter is not None:
         read = env.openrouter_meter or (lambda: openrouter_meter.read_status(

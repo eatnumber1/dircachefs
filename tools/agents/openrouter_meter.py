@@ -29,7 +29,8 @@ import urllib.request
 API = 'https://openrouter.ai/api/v1/'
 # Same hung-request bound as the other harness meters (opencode_go.py).
 TIMEOUT_S = 15
-# russ's accepted 25.129 policy, 2026-10-24; these are dollars, not quotas.
+# russ, 2026-10-24: "Sounds good" to the OpenRouter guardrails plan;
+# these are dollars, not quotas.
 BALANCE_FLOOR = 10
 DAILY_CAP = 5
 OUTPUT_CAP = 2 / 1_000_000
