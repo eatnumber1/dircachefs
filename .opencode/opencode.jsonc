@@ -12,4 +12,17 @@
     "OPENCODE.md",
     "AGENTS.local.md",
   ],
+  // Jobs may read Bazel's output tree (test logs under bazel-testlogs
+  // resolve there) and nothing else outside the project; edits there stay
+  // denied (russ, 2026-10-24: "you have my permission to do this
+  // permissions change"). Syntax: https://opencode.ai/docs/permissions/
+  // (external_directory, "~" expansion; the last matching rule wins).
+  "permission": {
+    "external_directory": {
+      "~/.cache/bazel/**": "allow",
+    },
+    "edit": {
+      "~/.cache/bazel/**": "deny",
+    },
+  },
 }
