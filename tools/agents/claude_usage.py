@@ -8,7 +8,7 @@ local sessions only, not from the account.
 
 The checkout claude runs in must already be trusted by claude, so that no
 trust dialog appears; the default is the current directory. Run it from the
-repository root, with a logged-in `claude` on PATH:
+repository root, with a logged-in `claude` on PATH (or named by `--claude`):
 
     timeout 90 python3 -I tools/agents/claude_usage.py
 
@@ -21,6 +21,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import signal
 import sys
 import time
@@ -103,16 +104,31 @@ def parse_args(argv):
             "that no trust dialog appears (default: the current directory)"
         ),
     )
+    parser.add_argument(
+        "--claude",
+        default="claude",
+        help=(
+            "the claude program, a path or a name looked up on PATH; a timer "
+            "or a service has a minimal PATH (default: claude)"
+        ),
+    )
     return parser.parse_args(argv)
 
 
 def main(argv):
     args = parse_args(argv)
+    # The child's exec failure would only show as a panel that never
+    # appears, after the whole deadline.
+    if shutil.which(args.claude) is None:
+        sys.stderr.write(
+            'claude_usage: claude not found (looked up as "%s")\n' % args.claude
+        )
+        return 1
     start = time.time()
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(args.cwd)
-        os.execvp("claude", ["claude"])
+        os.execvp(args.claude, ["claude"])
     buf = b""
     try:
         # Wait for the input prompt, up to 20 s.

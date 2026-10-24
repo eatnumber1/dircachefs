@@ -32,6 +32,12 @@ lane_roots = ["~/Sources/dircachefs/lanes", "~/Sources/dircachefs-lanes"]
 # server is busy (default: yubaba, totoro, nvidia).
 servers = ["yubaba", "totoro", "nvidia"]
 
+# opencode, claude, agy, git, python3: the path of each program the dashboard
+# runs ("~" is the home directory). One not given is looked up on PATH. A
+# systemd timer or service runs with a minimal PATH, so give the path of any
+# program installed outside it, for example:
+# opencode = "~/.local/bin/opencode"
+
 [[pool]]
 name = "Claude session"
 kind = "session"

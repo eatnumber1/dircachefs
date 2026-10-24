@@ -107,6 +107,30 @@ class CollectorError(Exception):
 COLLECT_ERRORS = (CollectorError, model_chain.ChainError, OSError, ValueError,
                   KeyError, TypeError, AttributeError)
 
+# The programs the dashboard runs. pools.toml may give each one's path; one
+# it does not name is looked up on PATH, and a systemd user service's PATH is
+# the user instance's (environment.d(5)), not the login shell's.
+TOOLS = ("opencode", "claude", "agy", "git", "python3")
+
+
+class MissingTool(CollectorError):
+    """A program the dashboard runs was not found.
+
+    Every command of the tool fails the same way, so refresh names it once
+    (`Env.missing`) instead of in each section that ran it.
+    """
+
+    def __init__(self, name, program):
+        super().__init__(
+            '%s not found (looked up as "%s"); fix: set `%s = "/path"` in '
+            "pools.toml, or put it on PATH" % (name, program, name))
+
+
+def add_error(state, prefix, e):
+    """Adds "prefix: e" to the errors; a missing tool is refresh's to name."""
+    if not isinstance(e, MissingTool):
+        state["errors"].append("%s: %s" % (prefix, e))
+
 
 @dataclasses.dataclass
 class Env(lanes.Env):
@@ -117,6 +141,10 @@ class Env(lanes.Env):
     chains: str = ""
     trial_draft: str = ""
     read_meters: bool = False
+    # {tool: path} from pools.toml (TOOLS).
+    tools: dict = dataclasses.field(default_factory=dict)
+    # {tool: message} of the tools not found in this refresh.
+    missing: dict = dataclasses.field(default_factory=dict)
 
     @classmethod
     def from_environ(cls, environ):
@@ -161,10 +189,29 @@ def mtime_of(path):
 
 
 def run(env, cmd, **kwargs):
-    """The stdout of cmd; a failure becomes a CollectorError."""
+    """The stdout of cmd; a failure becomes a CollectorError.
+
+    cmd[0] is a tool's name, run from the path pools.toml gives it if any.
+    """
+    name = cmd[0]
+    program = env.tools.get(name, name)
+    runner = env.runner or subprocess.run
+
+    def run_program(argv, **run_kwargs):
+        try:
+            return runner(argv, **run_kwargs)
+        except FileNotFoundError as e:
+            # subprocess names the program when it is not found, and the
+            # directory when a `cwd` is missing, which is another failure.
+            if e.filename != program:
+                raise
+            missing = MissingTool(name, program)
+            env.missing[name] = str(missing)
+            raise missing from e
+
     err = io.StringIO()
     out = lanes.run_meter(
-        cmd, env.runner or subprocess.run,
+        [program, *cmd[1:]], run_program,
         dataclasses.replace(env, stderr=err),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kwargs)
     if out is None:
@@ -233,9 +280,16 @@ def load_pools(path, home=None):
     if (not isinstance(servers, list)
             or not all(isinstance(n, str) and n for n in servers)):
         raise ValueError("servers must be a list of provider names")
+    tools = {}
+    for name in TOOLS:
+        if name not in raw:
+            continue
+        if not isinstance(raw[name], str) or not raw[name]:
+            raise ValueError("%s must be the path of the program" % name)
+        tools[name] = expand_home(raw[name], home)
     return {"lane_roots": [expand_home(r, home)
                            for r in raw.get("lane_roots", [])],
-            "pools": pools, "servers": servers}
+            "pools": pools, "servers": servers, "tools": tools}
 
 
 def check_time(pool, key):
@@ -274,7 +328,8 @@ def env_home(env):
 
 
 def config_or_defaults(env):
-    """{"lane_roots", "servers"} of the config; the defaults if it is unusable.
+    """{"lane_roots", "servers", "tools"} of the config; the defaults if it is
+    unusable.
 
     A broken config is reported by the pools collector, and must not also
     hide the lanes and the servers.
@@ -282,9 +337,9 @@ def config_or_defaults(env):
     try:
         config = load_pools(env.pools_path, env_home(env))
     except (OSError, ValueError):
-        return {"lane_roots": env.lane_roots, "servers": SERVERS}
+        return {"lane_roots": env.lane_roots, "servers": SERVERS, "tools": {}}
     return {"lane_roots": config["lane_roots"] or env.lane_roots,
-            "servers": config["servers"]}
+            "servers": config["servers"], "tools": config["tools"]}
 
 
 def lane_roots(env):
@@ -457,9 +512,11 @@ def meter_candidates(env, state):
         now = now_of(env)
         # The deadlines are dashboard_lanes.quota's: the meters cannot say
         # they are stuck, and agy has timed out at 120 s (style 1.11).
+        usage_cmd = ["python3", "-I", "tools/agents/claude_usage.py"]
+        if "claude" in env.tools:
+            usage_cmd += ["--claude", env.tools["claude"]]
         for source, cmd, kwargs in (
-                ("live claude_usage",
-                 ["python3", "-I", "tools/agents/claude_usage.py"],
+                ("live claude_usage", usage_cmd,
                  {"cwd": env.main_repo, "timeout": 90}),
                 ("live agy", ["agy", "-p", "/usage"], {"timeout": 120})):
             try:
@@ -467,7 +524,7 @@ def meter_candidates(env, state):
                               parse_panels(env, run(env, cmd, **kwargs),
                                            now)))
             except CollectorError as e:
-                state["errors"].append("pools: %s" % e)
+                add_error(state, "pools", e)
     return sorted(found, key=lambda c: c[0])
 
 
@@ -632,7 +689,7 @@ def credit_reading(env, state, pool, cache, now):
         try:
             cache["stats"] = read_stats(env)
         except COLLECT_ERRORS as e:
-            state["errors"].append("pools: credit stats: %s" % e)
+            add_error(state, "pools: credit stats", e)
             cache["stats"] = None
     if cache["stats"] is None:
         return None
@@ -1899,9 +1956,12 @@ def refresh(env, read_meters=False):
     """Collects every section, writes state.json and returns the state.
 
     A collector that fails keeps the section's previous value, named in
-    `stale`, and adds one line to `errors`; nothing is retried.
+    `stale`, and adds one line to `errors`; nothing is retried. A tool that
+    was not found is one line, however many sections ran it.
     """
-    env = dataclasses.replace(env, read_meters=read_meters)
+    env = dataclasses.replace(env, read_meters=read_meters,
+                              tools=config_or_defaults(env)["tools"],
+                              missing={})
     state = {"generated": env.current_time(), "errors": [], "stale": []}
     try:
         previous = lanes.load_json(env.path("state.json"), {})
@@ -1913,9 +1973,10 @@ def refresh(env, read_meters=False):
         try:
             state[name] = collector(env, state)
         except COLLECT_ERRORS as e:
-            state["errors"].append("%s: %s" % (name, e))
+            add_error(state, name, e)
             state["stale"].append(name)
             state[name] = previous.get(name, copy.deepcopy(empty))
+    state["errors"] += ["tools: %s" % m for m in env.missing.values()]
     lanes.write_atomic(env.path("state.json"),
                        json.dumps(state, indent=2) + "\n")
     return state

@@ -524,7 +524,19 @@ for what, cost per merged step.
   run dry before the reset, with when), `on track`, `cannot finish` (a plan
   with `cap_week` and `cap_5h` cannot spend the rest in the time left),
   `exhausted`, `reset passed` (the reading predates the reset) or
-  `no window`. The pace is the slope of the pool's own readings over the last
+  `no window`. The config's top-level `opencode`, `claude`, `agy`, `git` and
+  `python3` keys give the path of each program the dashboard runs; one not
+  given is looked up on PATH. A systemd user service or timer gets the user
+  instance's environment, built from the `environment.d` files
+  (environment.d(5)), not from a login shell's profile: on russ's machine its
+  PATH (`systemctl --user show-environment`, 2026-10-23) lacks
+  `~/.npm-packages/bin`, and his timer failed every `opencode` call with "No
+  such file or directory". So a program installed outside that PATH needs its
+  path here. A program that is not
+  found is one `tools:` error naming what it was looked up as and the fix,
+  however many sections ran it, and those sections are stale.
+  `claude_usage.py` takes the `claude` path as `--claude`.
+  The pace is the slope of the pool's own readings over the last
   day (`pools_history.json`), else its mean over the window. A weekly reading
   lower than an earlier one in its window is refused as a misread meter and
   the last good one stands. `session` pools (five-hour windows) are

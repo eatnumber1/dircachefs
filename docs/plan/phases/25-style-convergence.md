@@ -4045,3 +4045,25 @@ near the fact; each has a source that states it.
    endpoints are not to be used before it has been read.
 
 Owner: dcfs-implementer (Claude through foreman).
+
+## 25.100 the dashboard finds its tools without PATH (russ, 2026-10-23)
+
+russ runs `dashboard.py refresh` from a systemd user timer, whose PATH
+(the user instance's, from `environment.d`) lacks `~/.npm-packages/bin`, so
+every `opencode` call failed with "No such file or directory" and the
+sessions, credit and servers panels showed errors. Shells and foreman runs
+have `opencode` on PATH, so no test saw it.
+
+`pools.toml` gains optional top-level keys `opencode`, `claude`, `agy`,
+`git` and `python3`, each a program's path; a program not named is looked up
+on PATH as before. A program that is not found is one `tools:` error, naming
+what it was looked up as and the fix (`set opencode = "/path"` in
+`pools.toml`, or put it on PATH), however many sections ran it.
+`claude_usage.py` takes `--claude PATH` and names a claude it cannot find
+before it forks, instead of timing out on a panel that never draws. Tests:
+`//tools/agents:dashboard_test` (`ToolsTest`, including a refresh under
+`PATH=/usr/bin:/bin` with the fake `opencode` given by path) and
+`//tools/agents:claude_usage_test`.
+
+Owner: dcfs-implementer (Claude through foreman); finished by the
+orchestrator after the worker's turn ended.
