@@ -4125,15 +4125,32 @@ Open, from the review (2026-10-23):
 Owner: dcfs-implementer (Claude through foreman); finished by the
 orchestrator after the worker's turn ended.
 
-## 25.104 The cache survives a poisoned shutdown (russ, 2026-10-23; withdrawn)
+## 25.104 A setfsuid restore failure: tested (russ, 2026-10-23; queued)
 
-Queued after russ asked whether a failed restore of root's credentials
-should poison the cache's database too (it should not: the poisoned
-shutdown keeps the dirty set for recovery). Withdrawn the same day: step
-25.9b already tests it (`PoisonedBackingTest` in `dcfs/dir_cache_fs_test.cc`:
-the mutation's directory stays unknown and dirty, `FinishRun` fails at the
-door, the clean-shutdown flag stays unset). The state the entry wanted to
-test, a thread left at a nonzero fsuid, is not reachable: `RestoreRoot`
-calls `setfsuid(0)` first, and only `setgroups` reports a failure, so a
-poisoned thread is uid 0 with the wrong groups, and the cache's files stay
-reachable. The orchestrator queued it without reading the existing tests.
+russ, 2026-10-23, asked whether a failed restore of root's credentials
+should poison the cache's database too. No: the poisoned shutdown relies
+on the database to keep the dirty set for the next start's recovery
+(docs/design.md, "Caller credentials"), and the cache's files (the
+database, `-wal`, `-shm`; `temp_store=MEMORY`) are opened as root at
+startup, and the filesystem uid is checked only at path lookup, creation
+and removal. Step 25.9b tests the poisoned shutdown, but only through a
+failed `setgroups` (`PoisonedBackingTest` in `dcfs/dir_cache_fs_test.cc`),
+after which the thread is back at fsuid 0. 25.15 made
+`syscalls::setfsuid`/`setfsgid` read back and fail with `EPERM`, and
+`RestoreRoot` poisons on that, but "the wrappers' EPERM branch has no
+test" (25.15): a restore that leaves the thread at the caller's fsuid is
+untested. (A first version of this entry was withdrawn on the false claim
+that `setfsuid` reports no failure; russ: "We determined that setfsuid
+_can_ fail though.")
+
+Tests first, in QEMU: a fault seam for `syscalls::setfsuid` and
+`setfsgid` like 25.9b's `SetgroupsFault` (an `--wrap` link of the mangled
+name); with the restore's `setfsuid(0)` failing, the request fails with
+`EIO`, the door is poisoned, the loop serves nothing more, the mutation's
+parent stays dirty, the dirty mark is committed, `FinishRun` fails at the
+door and the clean-shutdown flag stays unset; the cache's close (SQLite's
+unlink of `-wal` and `-shm`, a path operation that may fail with `EACCES`
+at the caller's fsuid) leaves a cache the next start opens, recovering
+that dirty set. Same for `setfsgid(0)`. If a test fails, the fix is part
+of this step, tests first; never a weaker test. Fit: dcfs-protocol
+(crash and failure handling).
