@@ -438,3 +438,6 @@ cb11fb46	2026-10-24T08:03:34Z	25.104		claude-cli	claude-opus-5-5	high	13799550	7
 172d5028	2026-10-24T08:14:10Z	25.72e		claude-cli	claude-haiku-5-5	high	48278032	6328	2						foreman mode=orchestrator; parent=25.72; worker=177694; review1=2419; fix1=27999; review2=4569; fix2=38327; cost_usd=3.681; requested=haiku	404	250604	47486949	540075
 2d8d75fc	2026-10-24T08:41:22Z	25.110		claude-cli	claude-sonnet-5-5	high	8476064	687	2						foreman mode=orchestrator; worker=57619; fix1=10721; cost_usd=2.2472; requested=sonnet	118	68222	8222097	185627
 1cf328ea	2026-10-24T08:41:23Z	25.110		agy	gemini-3.8-flash	medium	6963624	748	0						foreman mode=orchestrator; review1=244707; review2=258345	449777	53275	6460572	
+35c1ac8c	2026-10-24T08:49:36Z	25.27-emb		agy	gemini-4-argon	high	6559653	1006	0						foreman mode=read-only; parent=25.27; worker=364326	315662	48664	6195327	
+4af75744	2026-10-24T09:30:28Z	25.27-emb-check		agy	gemini-3.8-flash	high	18234285	1120	0						foreman mode=read-only; parent=25.27; worker=569625	466822	102803	17664660	
+a654db0cded47a89a	2026-10-24T09:32:56Z	Land the corrected embeddings survey	mechanical	dcfs-mechanical	haiku	low	1667776	259								52	382	1577949	89393
