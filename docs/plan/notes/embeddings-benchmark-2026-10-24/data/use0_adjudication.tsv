@@ -1,0 +1,102 @@
+id_a	id_b	label	note
+# Hand labels for use 0 (step 25.27-exp). ids are file:start-line:name as in
+# results/use0.md. dup: the same logic written twice, with at least a few
+# statements, that one function could replace; pattern: the same idiom with
+# different content, where factoring would remove little; trivial: a one-line
+# helper repeated; no: not a clone (an extractor artifact). Only 'dup' and the
+# ground truth count as correct. Labelled by the benchmark's author (an LLM),
+# 2026-10-24, from the first 700 characters of each body.
+bench/dm_delay.cc:99:Exists	dcfs/fsck_test.cc:191:Exists	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/asan_runtime_test.cc:12:Escape	dcfs/ubsan_runtime_test.cc:15:Escape	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/backing_test.cc:165:Path	dcfs/dir_cache_fs_test.cc:752:Path	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/backing_test.cc:165:Path	dcfs/mounts_below_test.cc:49:Path	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs.cc:1169:DirCacheFS::Mknod	dcfs/dir_cache_fs.cc:1185:DirCacheFS::Mkdir	dup	same body, only the operation name differs; one helper could serve all three
+dcfs/dir_cache_fs.cc:1169:DirCacheFS::Mknod	dcfs/dir_cache_fs.cc:1324:DirCacheFS::Symlink	dup	same body, only the operation name differs; one helper could serve all three
+dcfs/dir_cache_fs.cc:1185:DirCacheFS::Mkdir	dcfs/dir_cache_fs.cc:1324:DirCacheFS::Symlink	dup	same body, only the operation name differs; one helper could serve all three
+dcfs/dir_cache_fs_test.cc:145:void	dcfs/dir_cache_fs_test.cc:151:void	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:145:void	dcfs/dir_cache_fs_test.cc:157:void	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:145:void	dcfs/dir_cache_fs_test.cc:184:void	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:151:void	dcfs/dir_cache_fs_test.cc:157:void	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:151:void	dcfs/dir_cache_fs_test.cc:184:void	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:157:void	dcfs/dir_cache_fs_test.cc:184:void	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:567:AppendBytes	dcfs/fuse_request_channel_test.cc:153:AppendBytes	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:567:AppendBytes	dcfs/session_loop_test.cc:83:Append	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:752:Path	dcfs/mounts_below_test.cc:49:Path	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/dir_cache_fs_test.cc:897:Open	dcfs/dir_cache_fs_test.cc:1119:CopyFileRange	pattern	same serialize-and-send idiom, different request struct
+dcfs/dir_cache_fs_test.cc:919:Create	dcfs/dir_cache_fs_test.cc:1091:Tmpfile	dup	identical but for the name argument
+dcfs/dir_cache_fs_test.cc:1015:if	dcfs/dir_cache_fs_test.cc:1191:if	no	extractor artifact: a lambda or block inside a function was taken for a function
+dcfs/dir_cache_fs_test.cc:1150:Write	dcfs/dir_cache_fs_test.cc:1165:Ioctl	pattern	same serialize-and-send idiom, different request struct
+dcfs/dir_cache_fs_test.cc:1494:QueueInit	dcfs/dir_cache_fs_test.cc:1512:QueueInterrupt	pattern	same serialize-and-send idiom, different request struct
+dcfs/dir_cache_fs_test.cc:4701:Send	dcfs/fuse_request_channel_test.cc:277:Send	no	extractor artifact: a lambda or block inside a function was taken for a function
+dcfs/fuse_request.cc:33:AppendDirEntries	dcfs/fuse_request.cc:51:AppendDirEntriesPlus	dup	same loop/body over FuseDirEntry vs FuseDirEntryPlus
+dcfs/fuse_request.cc:320:FuseRequest::ReplyDirs	dcfs/fuse_request.cc:328:FuseRequest::ReplyDirsPlus	dup	same loop/body over FuseDirEntry vs FuseDirEntryPlus
+dcfs/fuse_request_channel_test.cc:153:AppendBytes	dcfs/session_loop_test.cc:83:Append	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/fuse_request_channel_test.cc:260:Send	dcfs/fuse_request_test.cc:143:Send	no	extractor artifact: a lambda or block inside a function was taken for a function
+dcfs/metadata_cache.cc:53:Blob	dcfs/migrate.cc:31:AsBlob	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/metadata_cache.cc:53:Blob	dcfs/migrate_test.cc:36:Blob	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/metadata_cache.cc:241:GetStub	dcfs/metadata_cache.cc:398:Readlink	pattern	same query-and-read idiom, different column handling
+dcfs/metadata_cache.cc:375:ChildrenComplete	dcfs/metadata_cache.cc:385:IsDirComplete	dup	same body, different SQL constant
+dcfs/metadata_cache.cc:375:ChildrenComplete	dcfs/metadata_cache.cc:414:XattrsComplete	pattern	same query-and-read idiom, different column handling
+dcfs/metadata_cache.cc:375:ChildrenComplete	dcfs/metadata_cache.cc:868:DirEpoch	pattern	same query-and-read idiom, different column handling
+dcfs/metadata_cache.cc:375:ChildrenComplete	dcfs/metadata_cache.cc:1532:CountDirty	pattern	same query-and-read idiom, different column handling
+dcfs/metadata_cache.cc:385:IsDirComplete	dcfs/metadata_cache.cc:414:XattrsComplete	pattern	same query-and-read idiom, different column handling
+dcfs/metadata_cache.cc:385:IsDirComplete	dcfs/metadata_cache.cc:868:DirEpoch	pattern	same query-and-read idiom, different column handling
+dcfs/metadata_cache.cc:414:XattrsComplete	dcfs/metadata_cache.cc:1532:CountDirty	pattern	same query-and-read idiom, different column handling
+dcfs/metadata_cache.cc:1256:FillAttr	dcfs/metadata_cache.cc:1268:FillXattrs	dup	same transaction scaffold, one call differs
+dcfs/metadata_cache.cc:1256:FillAttr	dcfs/metadata_cache.cc:1298:FillSymlink	dup	same transaction scaffold, one call differs
+dcfs/metadata_cache.cc:1268:FillXattrs	dcfs/metadata_cache.cc:1298:FillSymlink	dup	same transaction scaffold, one call differs
+dcfs/metadata_cache_test.cc:47:TestDeviceId	dcfs/migrate_test.cc:40:TestDeviceId	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/metadata_cache_test.cc:93:CountRows	dcfs/migrate_test.cc:55:CountRows	dup	identical helper copied into two test files
+dcfs/migrate.cc:31:AsBlob	dcfs/migrate_test.cc:36:Blob	trivial	identical or near-identical one-liner; not worth factoring
+dcfs/syscalls.cc:80:setfsuid	dcfs/syscalls.cc:92:setfsgid	dup	setfsuid and setfsgid: same body, uid/gid swapped
+dcfs/syscalls.cc:406:symlink	dcfs/syscalls.cc:436:rename	pattern	syscall-wrapper boilerplate, different syscall
+dcfs/testonly/invariant_checker.cc:69:HasDirtyRow	dcfs/testonly/invariant_checker.cc:84:HasMutationRow	dup	same body, different SQL string
+dcfs/testonly/trace_recorder.cc:753:TraceRecorder::GetattrEnd	dcfs/testonly/trace_recorder.cc:772:TraceRecorder::LookupEnd	dup	same scaffold for the *End hooks, only the frame kind differs
+dcfs/testonly/trace_recorder.cc:753:TraceRecorder::GetattrEnd	dcfs/testonly/trace_recorder.cc:840:TraceRecorder::RefreshEnd	dup	same scaffold for the *End hooks, only the frame kind differs
+dcfs/testonly/trace_recorder.cc:753:TraceRecorder::GetattrEnd	dcfs/testonly/trace_recorder.cc:856:TraceRecorder::SyncEnd	dup	same scaffold for the *End hooks, only the frame kind differs
+dcfs/testonly/trace_recorder.cc:772:TraceRecorder::LookupEnd	dcfs/testonly/trace_recorder.cc:840:TraceRecorder::RefreshEnd	dup	same scaffold for the *End hooks, only the frame kind differs
+dcfs/testonly/trace_recorder.cc:772:TraceRecorder::LookupEnd	dcfs/testonly/trace_recorder.cc:856:TraceRecorder::SyncEnd	dup	same scaffold for the *End hooks, only the frame kind differs
+dcfs/testonly/trace_recorder.cc:840:TraceRecorder::RefreshEnd	dcfs/testonly/trace_recorder.cc:856:TraceRecorder::SyncEnd	dup	same scaffold for the *End hooks, only the frame kind differs
+dcfs/testonly/trace_recorder.cc:964:TraceRecorder::ResolveCommitted	dcfs/testonly/trace_recorder.cc:1104:TraceRecorder::PopulateCommitted	pattern	same scaffold, different event
+dcfs/backing.cc:1014:RefreshAttrs	dcfs/backing.cc:1046:FillHeldAttrs	dup	same events::Scope scaffold and body, only the call differs
+dcfs/backing.cc:1028:RefreshAttrsFromFd	dcfs/backing.cc:1046:FillHeldAttrs	dup	same events::Scope scaffold and body, only the call differs
+dcfs/backing.cc:1181:FsyncDir	dcfs/backing.cc:2134:FsyncDirFd	pattern	same idiom with different content; factoring would remove little
+dcfs/backing.cc:1817:RecordNewChild	dcfs/backing.cc:1955:RecordTmpfile	pattern	same idiom with different content; factoring would remove little
+dcfs/backing_test.cc:92:OtherDevice	dcfs/metadata_cache_test.cc:47:TestDeviceId	trivial	near-identical one-line helper
+dcfs/backing_test.cc:92:OtherDevice	dcfs/migrate_test.cc:40:TestDeviceId	trivial	near-identical one-line helper
+dcfs/dir_cache_fs.cc:1104:DirCacheFS::Forget	dcfs/dir_cache_fs.cc:1121:DirCacheFS::ForgetMulti	pattern	same idiom with different content; factoring would remove little
+dcfs/dir_cache_fs_test.cc:1310:List	dcfs/dir_cache_fs_test.cc:3261:ListAll	pattern	same idiom with different content; factoring would remove little
+dcfs/dir_cache_fs_test.cc:2949:OpenAndRelease	dcfs/dir_cache_fs_test.cc:9265:OpenRelease	pattern	same idiom with different content; factoring would remove little
+dcfs/fsck_test.cc:195:TestRoot	dcfs/migrate_test.cc:46:TestRoot	dup	the same RootIdentity helper written in two test files
+dcfs/fsck_test.cc:504:Send	dcfs/main.cc:296:Send	no	extractor artifact or unrelated test bodies
+dcfs/fuse_request.cc:79:FuseRequest::ReplyEntryParam	dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:87:FuseRequest::ReplyEntry	dcfs/fuse_request.cc:101:FuseRequest::ReplyNegativeEntry	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:108:FuseRequest::ReplyAttr	dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:108:FuseRequest::ReplyAttr	dcfs/fuse_request.cc:154:FuseRequest::ReplyIoctl	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:108:FuseRequest::ReplyAttr	dcfs/fuse_request.cc:304:FuseRequest::ReplyBuf	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	dcfs/fuse_request.cc:129:FuseRequest::ReplyOpen	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	dcfs/fuse_request.cc:137:FuseRequest::ReplyCreate	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	dcfs/fuse_request.cc:146:FuseRequest::ReplyWrite	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	dcfs/fuse_request.cc:271:FuseRequest::ReplyErrno	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	dcfs/fuse_request.cc:312:FuseRequest::ReplyXattrSize	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request.cc:118:FuseRequest::ReplyReadlink	dcfs/fuse_request.cc:336:FuseRequest::ReplyStatfs	pattern	same idiom with different content; factoring would remove little
+dcfs/fuse_request_channel_test.cc:260:Send	dcfs/main.cc:296:Send	no	extractor artifact or unrelated test bodies
+dcfs/fuse_request_test.cc:143:Send	dcfs/main.cc:296:Send	no	extractor artifact or unrelated test bodies
+dcfs/metadata_cache.cc:100:RequireInode	dcfs/metadata_cache.cc:1480:IsDirty	pattern	same idiom with different content; factoring would remove little
+dcfs/metadata_cache.cc:100:RequireInode	dcfs/metadata_cache.cc:1485:HasMutationMark	pattern	same idiom with different content; factoring would remove little
+dcfs/metadata_cache.cc:780:SetNegative	dcfs/metadata_cache.cc:907:MarkUnknown	pattern	same idiom with different content; factoring would remove little
+dcfs/metadata_cache.cc:838:UnlinkDentry	dcfs/metadata_cache.cc:907:MarkUnknown	pattern	same idiom with different content; factoring would remove little
+dcfs/metadata_cache.cc:999:SetSymlink	dcfs/metadata_cache.cc:1067:MarkXattrsUnknown	pattern	same idiom with different content; factoring would remove little
+dcfs/metadata_cache.cc:1359:BeginCreate	dcfs/metadata_cache.cc:1369:BeginRemove	pattern	same idiom with different content; factoring would remove little
+dcfs/protocol_events.h:113:AbslStringify	dcfs/testonly/invariant_checker.cc:172:OpName	dup	the Op enum-to-name switch written twice
+dcfs/ret_check_test.cc:18:CheckTrue	dcfs/ret_check_test.cc:55:CheckOkPropagatesFailure	no	extractor artifact or unrelated test bodies
+dcfs/ret_check_test.cc:18:CheckTrue	dcfs/ret_check_test.cc:60:CheckOkPasses	no	extractor artifact or unrelated test bodies
+dcfs/ret_check_test.cc:23:CheckFalse	dcfs/ret_check_test.cc:55:CheckOkPropagatesFailure	no	extractor artifact or unrelated test bodies
+dcfs/ret_check_test.cc:23:CheckFalse	dcfs/ret_check_test.cc:60:CheckOkPasses	no	extractor artifact or unrelated test bodies
+dcfs/ret_check_test.cc:55:CheckOkPropagatesFailure	dcfs/ret_check_test.cc:60:CheckOkPasses	no	extractor artifact or unrelated test bodies
+dcfs/status.cc:21:ProducedErrnoToStatus	dcfs/status.cc:48:MarkProducedByDcfs	pattern	same idiom with different content; factoring would remove little
+dcfs/syscalls.cc:388:unlink	dcfs/syscalls.cc:701:unlinkat	pattern	same idiom with different content; factoring would remove little
+dcfs/testonly/invariant_checker.cc:355:InvariantChecker::CheckRequestEnd	dcfs/testonly/invariant_checker.cc:431:InvariantChecker::CheckDestroyed	pattern	same idiom with different content; factoring would remove little
+dcfs/testonly/invariant_checker.cc:696:InvariantChecker::CheckDentry	dcfs/testonly/invariant_checker.cc:731:InvariantChecker::CheckStub	pattern	same idiom with different content; factoring would remove little
+dcfs/testonly/observers.h:158:NameResolved	dcfs/testonly/observers.h:164:Reresolve	pattern	same idiom with different content; factoring would remove little
+dcfs/testonly/trace_recorder.cc:1903:TraceRecorder::RowJson	dcfs/testonly/trace_recorder.cc:2033:TraceRecorder::HasRow	pattern	same idiom with different content; factoring would remove little

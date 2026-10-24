@@ -256,6 +256,17 @@ python.toolchain(
 # move to a new Alpine release.
 use_repo(python, "python_3_12_x86_64-unknown-linux-gnu")
 
+# The pip package of tools/embeddings (numpy, which its
+# deterministic baselines import), from its hashed lock. Change it with
+# `bazel run //tools/embeddings:requirements.update`.
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "embeddings_pip",
+    python_version = "3.12",
+    requirements_lock = "//tools/embeddings:requirements_lock.txt",
+)
+use_repo(pip, "embeddings_pip")
+
 alpine_index = use_repo_rule("//third_party/alpine:alpine.bzl", "alpine_index")
 
 alpine_package = use_repo_rule("//third_party/alpine:alpine.bzl", "alpine_package")

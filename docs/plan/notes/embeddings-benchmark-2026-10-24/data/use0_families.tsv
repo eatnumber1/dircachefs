@@ -1,0 +1,29 @@
+family	file	function
+# Known duplicate families of dcfs/ and bench/ C++ (step 25.27-exp use 0).
+# Sources: ~/.cache/dcfs/foreman-runs/25.27-emb/report.md section 3 "Use 0"
+# (families 1-6, line numbers match this tree) and
+# docs/plan/notes/gemini-sweep-2026-10-17.md section 5 (5.1 reads to EOF,
+# 5.3 DecodeAttr/GetStub, 5.4 getdents, 5.5 mount id, 5.6 ErrnoOf).
+# Left out: 5.2 UmountAndWait/RunProgram (UmountAndWait no longer forks: it
+# calls RunUmount), 5.7 normalize_stat (shell, not C++), and ReadFileToString
+# and ReadMountinfo (they call ReadAll / ReadProcFile).
+read-to-eof	dcfs/subprocess.cc	ReadAll
+read-to-eof	dcfs/testonly/files.h	ReadAll
+read-to-eof	dcfs/startup_channel.cc	ReadReport
+read-to-eof	dcfs/proc_file.cc	ReadProcFile
+read-to-eof	dcfs/startup_channel_test.cc	ReadAll
+wait-status	dcfs/startup_channel.cc	DescribeWaitStatus
+wait-status	dcfs/testonly/process.cc	DescribeWaitStatus
+stat-columns	dcfs/metadata_cache.cc	DecodeAttr
+stat-columns	dcfs/metadata_cache.cc	GetStub
+mount-id	dcfs/file_handle.cc	MountIdFromStatx
+mount-id	dcfs/backing.cc	MountId
+getdents	dcfs/backing.cc	ReadDirNames
+getdents	dcfs/testonly/files.h	ListDirectory
+fork-exec-wait	dcfs/subprocess.cc	RunProgram
+fork-exec-wait	dcfs/testonly/process.cc	RunCommand
+fork-exec-wait	bench/process.cc	DcfsProcess::Start
+errno-of	dcfs/backing.cc	ErrnoOf
+errno-of	dcfs/backing_test.cc	ErrnoOf
+errno-of	dcfs/dir_cache_fs_test.cc	ErrnoOf
+errno-of	dcfs/testonly/trace_recorder.cc	ErrnoOf

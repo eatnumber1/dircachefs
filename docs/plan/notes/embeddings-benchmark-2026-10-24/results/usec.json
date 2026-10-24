@@ -1,0 +1,113 @@
+{
+ "items": 36,
+ "methods": {
+  "IDF n-gram overlap": {
+   "share_100": {
+    "caught": 66,
+    "false_in_top": 0,
+    "flagged": 6801,
+    "restating_in_top": 0,
+    "threshold": 0.04653707891702652,
+    "unlabelled_in_top": 0
+   },
+   "share_90": {
+    "caught": 60,
+    "false_in_top": 22,
+    "flagged": 777,
+    "restating_in_top": 8,
+    "threshold": 0.09361967444419861,
+    "unlabelled_in_top": 0
+   },
+   "top1": 27,
+   "top10": 36,
+   "top5": 36
+  },
+  "bge-small-en-v1.5": {
+   "share_100": {
+    "caught": 66,
+    "false_in_top": 0,
+    "flagged": 24041,
+    "restating_in_top": 0,
+    "threshold": 0.546221137046814,
+    "unlabelled_in_top": 0
+   },
+   "share_90": {
+    "caught": 60,
+    "false_in_top": 18,
+    "flagged": 3136,
+    "restating_in_top": 12,
+    "threshold": 0.6753634810447693,
+    "unlabelled_in_top": 0
+   },
+   "top1": 26,
+   "top10": 36,
+   "top5": 34
+  },
+  "granite-embedding-30m-english": {
+   "share_100": {
+    "caught": 66,
+    "false_in_top": 0,
+    "flagged": 13728,
+    "restating_in_top": 0,
+    "threshold": 0.5990312099456787,
+    "unlabelled_in_top": 0
+   },
+   "share_90": {
+    "caught": 60,
+    "false_in_top": 24,
+    "flagged": 1100,
+    "restating_in_top": 6,
+    "threshold": 0.7074994444847107,
+    "unlabelled_in_top": 0
+   },
+   "top1": 26,
+   "top10": 36,
+   "top5": 36
+  },
+  "unixcoder-base": {
+   "share_100": {
+    "caught": 66,
+    "false_in_top": 0,
+    "flagged": 18272,
+    "restating_in_top": 0,
+    "threshold": 0.22636005282402039,
+    "unlabelled_in_top": 0
+   },
+   "share_90": {
+    "caught": 60,
+    "false_in_top": 21,
+    "flagged": 7008,
+    "restating_in_top": 9,
+    "threshold": 0.3286914825439453,
+    "unlabelled_in_top": 0
+   },
+   "top1": 27,
+   "top10": 35,
+   "top5": 35
+  }
+ },
+ "population": 104,
+ "timing": {
+  "bge-small-en-v1.5": {
+   "max_tokens": 512,
+   "n": 932,
+   "seconds": 1077.1,
+   "threads": 8,
+   "truncated": 21
+  },
+  "granite-embedding-30m-english": {
+   "max_tokens": 512,
+   "n": 932,
+   "seconds": 281.7,
+   "threads": 4,
+   "truncated": 19
+  },
+  "unixcoder-base": {
+   "max_tokens": 512,
+   "n": 932,
+   "seconds": 2059.7,
+   "threads": 8,
+   "truncated": 18
+  }
+ }
+}

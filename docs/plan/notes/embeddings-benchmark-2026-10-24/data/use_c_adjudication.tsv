@@ -1,0 +1,70 @@
+unit	rule	label	note
+# Hand labels for use c (step 25.27-exp). unit = first 8 hex digits of the
+# SHA-1 of the unit's text with Markdown links removed (use_c.py unit_id).
+# restates: the unit says what the rule says, so it should link the rule;
+# no: it names or points to the rule, or is a procedure that uses it, or
+# only shares the topic. Labelled by the benchmark's author (an LLM), 2026-10-24.
+c2c57047	process/agent-report	restates	lists what a report ends with
+2f3b12ef	process/track-review-findings	no	names, points to or uses the rule; not a restatement
+571994db	process/orchestrator-context	no	names, points to or uses the rule; not a restatement
+27e98572	style/reach-for-abseil	restates	repeats the swaps-table instruction
+09ebf111	process/review-continuity	no	names, points to or uses the rule; not a restatement
+7fcd157f	process/track-review-findings	no	names, points to or uses the rule; not a restatement
+e7477eee	style/reach-for-abseil	no	names, points to or uses the rule; not a restatement
+2c4382c0	process/style-review-decides	no	names, points to or uses the rule; not a restatement
+764af839	process/style-review-decides	restates	quotes the rule's own russ words
+c62e0b80	agents/end-of-work-checklists	no	names, points to or uses the rule; not a restatement
+164aec89	process/stop-on-denial	restates	says stop and do not work around a denial
+85a7f8b8	process/foreground-commands	no	names, points to or uses the rule; not a restatement
+f517c175	process/agent-report	no	names, points to or uses the rule; not a restatement
+c62e0b80	process/dispatch-prompt	no	names, points to or uses the rule; not a restatement
+4ffe2c7d	process/delegate-down	no	names, points to or uses the rule; not a restatement
+c07ea62a	style/commit-subject	no	names, points to or uses the rule; not a restatement
+f596ad69	process/merge-procedure	no	names, points to or uses the rule; not a restatement
+9c8fdb7b	process/clerk-batches	no	names, points to or uses the rule; not a restatement
+674c05d3	style/no-retry-loops	restates	restates 'no timers or retry loops'
+27e98572	style/precedence-abseil-tips	no	names, points to or uses the rule; not a restatement
+c2c57047	process/report-design-decisions	no	names, points to or uses the rule; not a restatement
+25b33066	process/track-review-findings	no	names, points to or uses the rule; not a restatement
+d2cb46a0	process/questions-and-rulings	no	names, points to or uses the rule; not a restatement
+4ffe2c7d	process/agy-invocation	no	names, points to or uses the rule; not a restatement
+ae015eae	agents/rules-homed-once	no	names, points to or uses the rule; not a restatement
+4396a387	agents/rules-homed-once	no	names, points to or uses the rule; not a restatement
+c134f413	agents/rules-homed-once	no	names, points to or uses the rule; not a restatement
+c134f413	agents/rule-index	no	names, points to or uses the rule; not a restatement
+85a7f8b8	style/everything-through-bazel	no	names, points to or uses the rule; not a restatement
+85a7f8b8	process/no-bazel-run-fast	no	names, points to or uses the rule; not a restatement
+6bd6258f	process/reviewed-slices	no	names, points to or uses the rule; not a restatement
+994fca08	process/reviewed-slices	no	names, points to or uses the rule; not a restatement
+994fca08	process/step-review	no	names, points to or uses the rule; not a restatement
+42c15739	process/quiet-output	no	names, points to or uses the rule; not a restatement
+ae015eae	agents/rule-index	no	names, points to or uses the rule; not a restatement
+4396a387	agents/rule-index	no	names, points to or uses the rule; not a restatement
+1d1053c9	process/delegate-down	no	names, points to or uses the rule; not a restatement
+88082254	process/agy-invocation	no	names, points to or uses the rule; not a restatement
+5f02b3e4	agents/rules-homed-once	no	names, points to or uses the rule; not a restatement
+5a51fcda	process/questions-and-rulings	no	names, points to or uses the rule; not a restatement
+956b5339	agents/rule-index	no	names, points to or uses the rule; not a restatement
+88082254	process/dont-start-unfinishable	restates	restates 'size a job to the remaining pool'
+c4507e2c	process/step-review	restates	repeats the rule and its russ attribution
+c3e6c589	process/delegate-down	restates	restates 'delegate menial chunks to Gemini, report Delegated:'
+591870ea	agents/rule-index	no	names, points to or uses the rule; not a restatement
+a5df2ccf	style/structural-style-checks	no	names, points to or uses the rule; not a restatement
+a5df2ccf	agents/rule-index	no	names, points to or uses the rule; not a restatement
+a5df2ccf	process/step-review	no	names, points to or uses the rule; not a restatement
+245caf95	process/delegate-down	no	names, points to or uses the rule; not a restatement
+591870ea	process/style-review-decides	no	names, points to or uses the rule; not a restatement
+764af839	process/principle-settles-question	no	names, points to or uses the rule; not a restatement
+c4507e2c	process/style-review-decides	no	names, points to or uses the rule; not a restatement
+a5df2ccf	process/style-review-decides	no	names, points to or uses the rule; not a restatement
+2c4382c0	process/track-review-findings	no	names, points to or uses the rule; not a restatement
+764af839	process/track-review-findings	no	names, points to or uses the rule; not a restatement
+88082254	process/live-quota-readings	restates	gives the rule's own quota commands
+591870ea	style/structural-style-checks	no	names, points to or uses the rule; not a restatement
+2c4382c0	process/agent-runs-style-checks	no	names, points to or uses the rule; not a restatement
+1d1053c9	process/readonly-jobs-off-claude	no	names, points to or uses the rule; not a restatement
+591870ea	style/precedence-abseil-tips	no	names, points to or uses the rule; not a restatement
+152c417e	process/live-quota-readings	no	names, points to or uses the rule; not a restatement
+08364c28	process/dispatch-prompt	no	names, points to or uses the rule; not a restatement
+152c417e	process/readonly-jobs-off-claude	no	names, points to or uses the rule; not a restatement
+1d1053c9	process/agy-write-jobs	no	names, points to or uses the rule; not a restatement

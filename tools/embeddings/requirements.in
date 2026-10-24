@@ -1,0 +1,4 @@
+# The Python dependencies of tools/embeddings.
+# requirements_lock.txt is generated from this file with hashes:
+#   bazel run //tools/embeddings:requirements.update
+numpy

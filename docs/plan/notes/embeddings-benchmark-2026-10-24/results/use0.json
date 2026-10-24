@@ -1,0 +1,50 @@
+{
+ "counts": {
+  "candidates": 1367,
+  "extracted": 2513,
+  "files": 167,
+  "gtest": 859,
+  "short": 287
+ },
+ "tables": {
+  "bge-small-en-v1.5": {
+   "adjudicated": 3,
+   "strict": 3,
+   "unlabelled": 0
+  },
+  "granite-embedding-30m-english": {
+   "adjudicated": 3,
+   "strict": 3,
+   "unlabelled": 0
+  },
+  "unixcoder-base": {
+   "adjudicated": 3,
+   "strict": 3,
+   "unlabelled": 0
+  }
+ },
+ "timing": {
+  "bge-small-en-v1.5": {
+   "max_tokens": 512,
+   "n": 1367,
+   "seconds": 1150.4,
+   "threads": 8,
+   "truncated": 68
+  },
+  "granite-embedding-30m-english": {
+   "max_tokens": 512,
+   "n": 1367,
+   "seconds": 696.9,
+   "threads": 8,
+   "truncated": 48
+  },
+  "unixcoder-base": {
+   "max_tokens": 512,
+   "n": 1367,
+   "seconds": 1159.8,
+   "threads": 8,
+   "truncated": 44
+  }
+ },
+ "truth_pairs": 23
+}

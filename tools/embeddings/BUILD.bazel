@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+load("@rules_python//python:pip.bzl", "compile_pip_requirements")
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+
+# The hashed lock of the deterministic tools' pip dependencies (numpy).
+compile_pip_requirements(
+    name = "requirements",
+    src = "requirements.in",
+    requirements_txt = "requirements_lock.txt",
+)
+
+py_library(
+    name = "lib",
+    srcs = [
+        "baselines.py",
+        "common.py",
+        "cpp_funcs.py",
+        "derive_queries.py",
+        "rules.py",
+    ],
+    imports = ["."],
+    deps = ["@embeddings_pip//numpy"],
+)
+
+py_test(
+    name = "analysis_test",
+    size = "small",
+    srcs = ["analysis_test.py"],
+    deps = [":lib"],
+)
+
+py_test(
+    name = "baselines_test",
+    size = "small",
+    srcs = ["baselines_test.py"],
+    deps = [":lib"],
+)
+
+py_test(
+    name = "cpp_funcs_test",
+    size = "small",
+    srcs = ["cpp_funcs_test.py"],
+    deps = [":lib"],
+)
+
+# Writes data/use_a_rows.tsv and data/use_a_queries.jsonl beside the note
+# from docs/plan/review-findings.tsv and git history. Needs `git` on PATH, so
+# the tests do not depend on it; the two files are committed.
+py_binary(
+    name = "derive_queries",
+    srcs = ["derive_queries.py"],
+    deps = [":lib"],
+)
