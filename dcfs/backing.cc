@@ -161,44 +161,54 @@ std::vector<std::string> SplitXattrList(std::string_view buf) {
   return result;
 }
 
-absl::StatusOr<std::vector<std::string>> ListXattrOPath(
-    const FileDescriptor &fd) {
+// One listxattr(2) on the object `fd` refers to, into a buffer of `size` bytes
+// (0: only the length of the list). The list is not a snapshot: names added
+// between two calls make a read sized by the first ERANGE (listxattr(2)), and
+// the program asks again; dcfs asks again for no one (docs/style.md 1.12).
+absl::StatusOr<XattrBytes> ListXattrOPath(const FileDescriptor &fd,
+                                          size_t size) {
   const std::string path = ProcFdPath(fd);
-  // The list can grow between sizing and reading it; ERANGE then means
-  // "size again", which a few retries make overwhelmingly likely to settle.
-  for (int attempt = 0; attempt < 4; ++attempt) {
-    ASSIGN_OR_RETURN(size_t size, Listxattr(path, nullptr, 0));
-    if (size == 0) return std::vector<std::string>();
-    absl::FixedArray<char> buf(size);
-    absl::StatusOr<size_t> nbytes = Listxattr(path, buf.data(), buf.size());
-    if (!nbytes.ok()) {
-      if (ErrnoOf(nbytes.status()) == ERANGE) continue;
-      return nbytes.status();
-    }
-    return SplitXattrList(std::string_view(buf.data(), *nbytes));
+  if (size == 0) {
+    ASSIGN_OR_RETURN(size_t length, Listxattr(path, nullptr, 0));
+    return XattrBytes{.length = length};
   }
-  return ProducedErrnoToStatus(
-      ERANGE, absl::StrCat("listxattr(", path, "): kept growing"));
+  absl::FixedArray<char> buf(size);
+  ASSIGN_OR_RETURN(size_t length, Listxattr(path, buf.data(), buf.size()));
+  return XattrBytes{.length = length, .bytes = std::string(buf.data(), length)};
 }
 
-absl::StatusOr<std::string> GetXattrOPath(const FileDescriptor &fd,
-                                          std::string_view name) {
+// As ListXattrOPath, for the value of xattr `name` (getxattr(2)).
+absl::StatusOr<XattrBytes> GetXattrOPath(const FileDescriptor &fd,
+                                         std::string_view name, size_t size) {
   const std::string path = ProcFdPath(fd);
-  for (int attempt = 0; attempt < 4; ++attempt) {
-    ASSIGN_OR_RETURN(size_t size, Getxattr(path, name, nullptr, 0));
-    if (size == 0) return std::string();
-    absl::FixedArray<char> value(size);
-    absl::StatusOr<size_t> nbytes =
-        Getxattr(path, name, value.data(), value.size());
-    if (!nbytes.ok()) {
-      if (ErrnoOf(nbytes.status()) == ERANGE) continue;
-      return nbytes.status();
-    }
-    return std::string(value.data(), *nbytes);
+  if (size == 0) {
+    ASSIGN_OR_RETURN(size_t length, Getxattr(path, name, nullptr, 0));
+    return XattrBytes{.length = length};
   }
-  return ProducedErrnoToStatus(
-      ERANGE, absl::StrCat("getxattr(", path, ", ", EscapeBytes(name),
-                           "): kept growing"));
+  absl::FixedArray<char> buf(size);
+  ASSIGN_OR_RETURN(size_t length, Getxattr(path, name, buf.data(), buf.size()));
+  return XattrBytes{.length = length, .bytes = std::string(buf.data(), length)};
+}
+
+// The names of all of `fd`'s xattrs, where dcfs itself needs them whole (to
+// record them): sized once and read once. A list that grew in between is
+// ERANGE, as for any program (listxattr(2)), and is the caller's to answer
+// for: a client's request is never asked this (it offers its own size).
+absl::StatusOr<std::vector<std::string>> ListXattrNamesWhole(
+    const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(XattrBytes sized, ListXattrOPath(fd, 0));
+  if (sized.length == 0) return std::vector<std::string>();
+  ASSIGN_OR_RETURN(XattrBytes list, ListXattrOPath(fd, sized.length));
+  return SplitXattrList(list.bytes);
+}
+
+// As ListXattrNamesWhole, for one value.
+absl::StatusOr<std::string> GetXattrWhole(const FileDescriptor &fd,
+                                          std::string_view name) {
+  ASSIGN_OR_RETURN(XattrBytes sized, GetXattrOPath(fd, name, 0));
+  if (sized.length == 0) return std::string();
+  ASSIGN_OR_RETURN(XattrBytes value, GetXattrOPath(fd, name, sized.length));
+  return std::move(value.bytes);
 }
 
 absl::Status SetXattrOPath(const FileDescriptor &fd, std::string_view name,
@@ -461,18 +471,20 @@ std::string FormatTime(int64_t sec, uint32_t nsec) {
 // All xattrs of the object `fd` (any fd, including O_PATH on a symlink or
 // device) refers to. Reads through /proc/self/fd rather than reopening the
 // object, so it works for every file type, never blocks on a FIFO or
-// touches a device, and needs no read permission on the object.
+// touches a device, and needs no read permission on the object. Each list and
+// value is sized once and read once (ListXattrNamesWhole): ERANGE if one grew
+// in between.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
     const FileDescriptor &fd) {
   std::vector<std::pair<std::string, std::string>> xattrs;
-  absl::StatusOr<std::vector<std::string>> names = ListXattrOPath(fd);
+  absl::StatusOr<std::vector<std::string>> names = ListXattrNamesWhole(fd);
   if (!names.ok()) {
     int err = ErrnoOf(names.status());
     if (err == ENOTSUP || err == EOPNOTSUPP) return xattrs;
     return names.status();
   }
   for (std::string &name : *names) {
-    absl::StatusOr<std::string> value = GetXattrOPath(fd, name);
+    absl::StatusOr<std::string> value = GetXattrWhole(fd, name);
     if (!value.ok()) {
       // Removed between listing and reading it: it no longer exists.
       if (ErrnoOf(value.status()) == ENODATA) continue;
@@ -518,8 +530,18 @@ struct ChildRecord {
   struct statx stx{};
   uint64_t backing_gen = 0;
   std::optional<std::string> symlink_target;
-  std::vector<std::pair<std::string, std::string>> xattrs;
+  // Nullopt: not read whole (see ProbeObject).
+  std::optional<std::vector<std::pair<std::string, std::string>>> xattrs;
 };
+
+// Records the xattrs a probe read, or forgets what `id` has where it could
+// not read them whole, so that no stale set stays complete.
+absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
+  if (record.xattrs.has_value()) {
+    return cache::ReplaceXattrs(ctx, id, *record.xattrs);
+  }
+  return cache::MarkXattrsUnknown(ctx, id);
+}
 
 // Backing inode numbers at or above 2^63 are reserved (step 23.5): the
 // boundary stubs' nodeids are there (cache::kFirstStubNodeid), and from
@@ -558,7 +580,17 @@ absl::StatusOr<ChildRecord> ProbeObject(const FileDescriptor &fd,
   if (S_ISLNK(stx.stx_mode)) {
     ASSIGN_OR_RETURN(record.symlink_target, ReadLinkAt(fd, stx.stx_size));
   }
-  ASSIGN_OR_RETURN(record.xattrs, XattrsOf(fd));
+  // A value or the list grew while it was read (ERANGE, as for any program
+  // that sizes before it reads): a lookup, listing, create or link does not
+  // answer that on the backing, so the xattrs stay unknown and a client's own
+  // request reads them (RecordXattrs).
+  absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
+      XattrsOf(fd);
+  if (xattrs.ok()) {
+    record.xattrs = *std::move(xattrs);
+  } else if (ErrnoOf(xattrs.status()) != ERANGE) {
+    return xattrs.status();
+  }
   return record;
 }
 
@@ -1213,17 +1245,22 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
 
 namespace {
 
-// Xattr `name` of the object `fd` (any fd, including O_PATH) refers to:
-// its value, or nullopt if it does not exist (ENODATA; or ENOTSUP/
-// EOPNOTSUPP, a filesystem without xattrs, as XattrsOf).
+// Whether `status` says the object has no such xattr: ENODATA, or
+// ENOTSUP/EOPNOTSUPP, a filesystem without xattrs (as XattrsOf).
+bool IsNoSuchXattr(const absl::Status &status) {
+  // ENOTSUP is EOPNOTSUPP on Linux.
+  int err = ErrnoOf(status);
+  return err == ENODATA || err == ENOTSUP;
+}
+
+// Xattr `name` of the object `fd` (any fd, including O_PATH) refers to, read
+// whole (sized once, read once: GetXattrWhole): its value, or nullopt if it
+// does not exist.
 absl::StatusOr<std::optional<std::string>> XattrOf(const FileDescriptor &fd,
                                                    std::string_view name) {
-  absl::StatusOr<std::string> value = GetXattrOPath(fd, name);
+  absl::StatusOr<std::string> value = GetXattrWhole(fd, name);
   if (!value.ok()) {
-    int err = ErrnoOf(value.status());
-    if (err == ENODATA || err == ENOTSUP || err == EOPNOTSUPP) {
-      return std::nullopt;
-    }
+    if (IsNoSuchXattr(value.status())) return std::nullopt;
     return value.status();
   }
   return *std::move(value);
@@ -1253,6 +1290,57 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
             << " read concurrently with a mutation of it";
   }
   return value;
+}
+
+absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
+    Context &ctx, InodeId id, std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd) {
+  std::optional<FileDescriptor> opened;
+  if (!open_fd.has_value()) {
+    ASSIGN_OR_RETURN(opened, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
+  }
+  BackingCall(ctx, "XattrOf");
+  return ReadXattrFdSized(open_fd.has_value() ? *open_fd : *opened, name, size);
+}
+
+absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
+    Context &ctx, InodeId id, std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd) {
+  absl::StatusOr<std::optional<std::string>> value =
+      RefreshXattr(ctx, id, name, open_fd);
+  if (value.ok()) {
+    if (!value->has_value()) return std::nullopt;
+    return XattrBytes{.length = (*value)->size(), .bytes = **std::move(value)};
+  }
+  if (ErrnoOf(value.status()) != ERANGE) return value.status();
+  return ReadXattrSized(ctx, id, name, size, open_fd);
+}
+
+absl::StatusOr<XattrBytes> ResolveXattrListForClient(Context &ctx, InodeId id,
+                                                     size_t size) {
+  absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
+      RefreshXattrs(ctx, id);
+  if (!xattrs.ok()) {
+    if (ErrnoOf(xattrs.status()) != ERANGE) return xattrs.status();
+    return ListXattrsSized(ctx, id, size);
+  }
+  std::vector<std::string> names;
+  for (auto &[name, value] : *xattrs) names.push_back(std::move(name));
+  absl::c_sort(names);
+  XattrBytes list;
+  for (const std::string &name : names) {
+    list.bytes.append(name);
+    list.bytes.push_back('\0');
+  }
+  list.length = list.bytes.size();
+  return list;
+}
+
+absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx, InodeId id,
+                                           size_t size) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
+  BackingCall(ctx, "XattrsOf");
+  return ListXattrsFdSized(fd, size);
 }
 
 namespace {
@@ -1450,7 +1538,7 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, cache::FillSnapshot snapshot,
     if (child.symlink_target.has_value()) {
       RETURN_IF_ERROR(cache::SetSymlink(ctx, row.id, *child.symlink_target));
     }
-    RETURN_IF_ERROR(cache::ReplaceXattrs(ctx, row.id, child.xattrs));
+    RETURN_IF_ERROR(RecordXattrs(ctx, row.id, child));
   }
   return row.id;
 }
@@ -1879,7 +1967,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
       if (record.symlink_target.has_value()) {
         RETURN_IF_ERROR(cache::SetSymlink(ctx, row.id, *record.symlink_target));
       }
-      RETURN_IF_ERROR(cache::ReplaceXattrs(ctx, row.id, record.xattrs));
+      RETURN_IF_ERROR(RecordXattrs(ctx, row.id, record));
     }
     // The new row is dirty too: if a power loss keeps this transaction but
     // the backing filesystem loses the create, recovery must not serve its
@@ -1967,7 +2055,7 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent,
         cache::UpsertResult row,
         cache::UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
     if (cache::CanFill(ctx, snapshot, row.id)) {
-      RETURN_IF_ERROR(cache::ReplaceXattrs(ctx, row.id, record.xattrs));
+      RETURN_IF_ERROR(RecordXattrs(ctx, row.id, record));
     }
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the file must not serve its attributes.
@@ -2015,7 +2103,7 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(cache::ReinstateInode(ctx, id, fuse_gen, record.handle,
                                           record.stx, record.backing_gen));
-    RETURN_IF_ERROR(cache::ReplaceXattrs(ctx, id, record.xattrs));
+    RETURN_IF_ERROR(RecordXattrs(ctx, id, record));
     if (mutation.Owns(newparent)) {
       RETURN_IF_ERROR(cache::LinkDentry(ctx, newparent, newname, id));
     }
@@ -2087,14 +2175,26 @@ absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {
   return Statx(*fd, "", AT_EMPTY_PATH, kAttrMask);
 }
 
-absl::StatusOr<std::optional<std::string>> ReadXattrFd(const FileDescriptor &fd,
-                                                       std::string_view name) {
-  return XattrOf(fd, name);
+absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
+    const FileDescriptor &fd, std::string_view name, size_t size) {
+  absl::StatusOr<XattrBytes> read = GetXattrOPath(fd, name, size);
+  if (!read.ok()) {
+    if (IsNoSuchXattr(read.status())) return std::nullopt;
+    return read.status();
+  }
+  return *std::move(read);
 }
 
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrsFd(
-    const FileDescriptor &fd) {
-  return XattrsOf(fd);
+absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
+                                             size_t size) {
+  absl::StatusOr<XattrBytes> read = ListXattrOPath(fd, size);
+  if (!read.ok()) {
+    // A filesystem without xattrs has no names (as XattrsOf).
+    int err = ErrnoOf(read.status());
+    if (err == ENOTSUP || err == EOPNOTSUPP) return XattrBytes();
+    return read.status();
+  }
+  return *std::move(read);
 }
 
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {
@@ -2109,16 +2209,14 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
 }
 
 absl::StatusOr<std::vector<gid_t>> GetGroups() {
-  while (true) {
-    ASSIGN_OR_RETURN(int n, syscalls::getgroups(0, nullptr));
-    absl::FixedArray<gid_t> groups(n);
-    absl::StatusOr<int> got = syscalls::getgroups(n, groups.data());
-    // The list grew in between (another thread cannot change ours, but be
-    // exact anyway): ask again.
-    if (!got.ok() && ErrnoOf(got.status()) == EINVAL) continue;
-    RETURN_IF_ERROR(got.status());
-    return std::vector<gid_t>(groups.begin(), groups.begin() + *got);
-  }
+  // Counted once and read once: getgroups(2) fails with EINVAL if the list
+  // has grown past the buffer, which another thread cannot make happen (the
+  // list is per thread), so a fake is the only way to reach it and it is
+  // reported as it is.
+  ASSIGN_OR_RETURN(int n, syscalls::getgroups(0, nullptr));
+  absl::FixedArray<gid_t> groups(n);
+  ASSIGN_OR_RETURN(int got, syscalls::getgroups(n, groups.data()));
+  return std::vector<gid_t>(groups.begin(), groups.begin() + got);
 }
 
 absl::Status RequireCapFsetid(std::string_view program) {

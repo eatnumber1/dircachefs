@@ -1753,7 +1753,14 @@ contents bypass the cache.
   unknown, as described in [the schema](#the-schema). `getxattr` of an
   unknown name resolves just that name with one backing `getxattr`;
   `listxattr` needs the whole set known and refreshes it with one
-  `listxattr` plus a `getxattr` per name otherwise.
+  `listxattr` plus a `getxattr` per name otherwise. A refresh sizes each
+  value and the list once and reads it once, and answers the client from
+  the cache with the client's size (size 0 gives the size, a size too small
+  gives `ERANGE`, as natively). If the backing changed between the sizing
+  and the read of a refresh, the read is `ERANGE`: nothing is recorded, the
+  name or the set stays unknown, and the client's own request is passed
+  through to the backing once with its size, whose answer (`ERANGE`
+  included) the client gets; there is no retry.
 - **Setxattr and removexattr** mark only their own name unknown in phase 1
   (and the attributes, since ctime changes). After a successful
   `setxattr`, phase 3 reads the value back through the same object and

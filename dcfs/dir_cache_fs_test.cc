@@ -79,6 +79,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
@@ -187,6 +188,29 @@ bool &StatvfsReadOnly() {
 absl::AnyInvocable<void()> &StatxHook() {
   static auto *hook = new absl::AnyInvocable<void()>();
   return *hook;
+}
+
+// The hooks the next getxattr and listxattr that ask only for the size
+// (value or list null, size 0) run after the real call, once: a writer that
+// changes the xattr between a sizing and the read that follows it.
+absl::AnyInvocable<void()> &GetxattrSizedHook() {
+  static auto *hook = new absl::AnyInvocable<void()>();
+  return *hook;
+}
+absl::AnyInvocable<void()> &ListxattrSizedHook() {
+  static auto *hook = new absl::AnyInvocable<void()>();
+  return *hook;
+}
+
+// The `size` argument of every getxattr and listxattr call made, in order:
+// 0 is a sizing, anything else a read into a buffer of that many bytes.
+struct XattrCalls {
+  std::vector<size_t> getxattr;
+  std::vector<size_t> listxattr;
+};
+XattrCalls &Calls() {
+  static auto *calls = new XattrCalls();
+  return *calls;
 }
 
 // A fake kernel passthrough (the harness's session has no FUSE device, so
@@ -465,9 +489,34 @@ DCFS_BACKSTOP(int, fsetxattr,
               (int d, const char *n, const void *v, size_t s, int f),
               (d, n, v, s, f))
 DCFS_BACKSTOP(int, fremovexattr, (int d, const char *n), (d, n))
-DCFS_BACKSTOP(ssize_t, getxattr,
-              (const char *p, const char *n, void *v, size_t s), (p, n, v, s))
-DCFS_BACKSTOP(ssize_t, listxattr, (const char *p, char *l, size_t s), (p, l, s))
+// getxattr and listxattr also record their sizes and run the sizing hooks
+// (see dcfs::GetxattrSizedHook).
+ssize_t __real_getxattr(const char *p, const char *n, void *v, size_t s);
+ssize_t __wrap_getxattr(const char *p, const char *n, void *v, size_t s) {
+  dcfs::NoTransactionAt("getxattr");
+  if (dcfs::FailInjected("getxattr")) return -1;
+  dcfs::Calls().getxattr.push_back(s);
+  ssize_t ret = __real_getxattr(p, n, v, s);
+  if (v == nullptr && s == 0) {
+    absl::AnyInvocable<void()> hook =
+        std::exchange(dcfs::GetxattrSizedHook(), {});
+    if (hook) hook();
+  }
+  return ret;
+}
+ssize_t __real_listxattr(const char *p, char *l, size_t s);
+ssize_t __wrap_listxattr(const char *p, char *l, size_t s) {
+  dcfs::NoTransactionAt("listxattr");
+  if (dcfs::FailInjected("listxattr")) return -1;
+  dcfs::Calls().listxattr.push_back(s);
+  ssize_t ret = __real_listxattr(p, l, s);
+  if (l == nullptr && s == 0) {
+    absl::AnyInvocable<void()> hook =
+        std::exchange(dcfs::ListxattrSizedHook(), {});
+    if (hook) hook();
+  }
+  return ret;
+}
 DCFS_BACKSTOP(int, setxattr,
               (const char *p, const char *n, const void *v, size_t s, int f),
               (p, n, v, s, f))
@@ -746,6 +795,9 @@ class DirCacheFSTest : public ::testing::Test {
     FakeInodeNumbers().clear();
     StatxFailure() = 0;
     StatxHook() = {};
+    GetxattrSizedHook() = {};
+    ListxattrSizedHook() = {};
+    Calls() = XattrCalls();
     Passthrough() = FakePassthrough();
     for (const std::string &mount : mounts_below_) {
       backing::Umount2(mount, MNT_DETACH).IgnoreError();
@@ -1269,14 +1321,37 @@ class DirCacheFSTest : public ::testing::Test {
     return Send(FUSE_SETXATTR, static_cast<uint64_t>(id), body);
   }
 
-  // A GETXATTR of `name` asking for its size (size 0).
-  Reply Getxattr(InodeId id, std::string_view name) {
+  // A GETXATTR of `name` offering a buffer of `size` bytes (0: asking for
+  // the value's size).
+  Reply Getxattr(InodeId id, std::string_view name, uint32_t size = 0) {
     struct fuse_getxattr_in in = {};
+    in.size = size;
     std::string body;
     AppendBytes(body, in);
     body.append(name);
     body.push_back('\0');
     return Send(FUSE_GETXATTR, static_cast<uint64_t>(id), body);
+  }
+
+  // A LISTXATTR offering a buffer of `size` bytes (0: asking for the list's
+  // size).
+  Reply Listxattr(InodeId id, uint32_t size = 0) {
+    struct fuse_getxattr_in in = {};
+    in.size = size;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_LISTXATTR, static_cast<uint64_t>(id), body);
+  }
+
+  // The size a GETXATTR or LISTXATTR of size 0 answered.
+  static size_t XattrSizeIn(const Reply &reply) {
+    struct fuse_getxattr_out out{};
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(reply.payload.size(), sizeof(out));
+    if (reply.payload.size() == sizeof(out)) {
+      std::memcpy(&out, reply.payload.data(), sizeof(out));
+    }
+    return out.size;
   }
 
   // A SETATTR of `id`'s mode (as chmod(2) sends it).
@@ -8017,6 +8092,222 @@ TEST_F(DirCacheFSTest, SetxattrRecordsWhatTheBackingFilesystemStored) {
   EXPECT_THAT(Dirty(), Contains(f));  // Until a sync point covers it.
 }
 
+// A getxattr of a value the cache does not know reads it whole (one sizing,
+// one read), records it, and answers the client from the cache with the size
+// the client offered: the length for size 0, ERANGE for room too small, as
+// natively. A second request does not reach the backing.
+TEST_F(DirCacheFSTest, GetxattrOfAnUnknownValueFillsTheCacheAndAnswersFromIt) {
+  WriteFile(Path("f"));
+  uint8_t v[] = {'v', 'w'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", v, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+
+  Calls() = XattrCalls();
+  EXPECT_EQ(Getxattr(f, "user.k", 1).error, -ERANGE);
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 2u));
+  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+              IsOkAndHolds(::testing::Optional(std::string("vw"))));
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 2u);
+  EXPECT_EQ(Getxattr(f, "user.k", 2).payload, "vw");
+  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
+}
+
+// A refresh that races a writer (the value grew between its sizing and its
+// read: ERANGE) leaves the name unknown and passes the client's own request
+// through to the backing once, with the client's size; the answer is the
+// backing's, as the same two calls on the backing itself give.
+TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesPassesTheClientThrough) {
+  WriteFile(Path("f"));
+  WriteFile(Path("native"));
+  uint8_t small[] = {'v'};
+  uint8_t grown[] = {'v', 'v'};
+  for (const char *file : {"f", "native"}) {
+    ASSERT_THAT(backing::Setxattr(Path(file), "user.k", small, 0), IsOk());
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  EXPECT_EQ(Getxattr(f, "user.k", 1).error, -ERANGE);
+  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
+  // The refresh's sizing and read, then the client's request once.
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, 1u));
+  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+
+  // The backing alone, the same sequence.
+  std::string native = Path("native");
+  ASSERT_THAT(backing::Getxattr(native, "user.k", nullptr, 0),
+              IsOkAndHolds(1u));
+  ASSERT_THAT(backing::Setxattr(native, "user.k", grown, 0), IsOk());
+  char buf[1];
+  EXPECT_EQ(StatusToErrno(backing::Getxattr(native, "user.k", buf, 1).status()),
+            ERANGE);
+}
+
+// A listxattr of a set the cache does not know reads it whole, records it,
+// and answers from the cache with the client's size; a second request does
+// not reach the backing.
+TEST_F(DirCacheFSTest, ListxattrOfAnUnknownSetFillsTheCacheAndAnswersFromIt) {
+  WriteFile(Path("f"));
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.a", v, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+
+  Calls() = XattrCalls();
+  std::string_view names("user.a\0", sizeof("user.a"));
+  EXPECT_EQ(Listxattr(f, 3).error, -ERANGE);
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, names.size()));
+  EXPECT_THAT(cache::ListXattrs(ctx_, f),
+              IsOkAndHolds(::testing::Optional(ElementsAre("user.a"))));
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), names.size());
+  Reply list = Listxattr(f, names.size());
+  EXPECT_EQ(list.error, 0);
+  EXPECT_EQ(list.payload, names);
+  EXPECT_THAT(Calls().listxattr, ::testing::IsEmpty());
+  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
+}
+
+// As above, for the list: a name added between the refresh's sizing and its
+// read is ERANGE to the refresh, which leaves the set unknown and passes the
+// client's request through once, with its size.
+TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesPassesTheClientThrough) {
+  WriteFile(Path("f"));
+  WriteFile(Path("native"));
+  uint8_t v[] = {'v'};
+  for (const char *file : {"f", "native"}) {
+    ASSERT_THAT(backing::Setxattr(Path(file), "user.a", v, 0), IsOk());
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ListxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.b", v, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  size_t size = sizeof("user.a");
+  EXPECT_EQ(Listxattr(f, size).error, -ERANGE);
+  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
+  // The refresh's sizing and read, then the client's request once.
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, size, size));
+  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
+  EXPECT_THAT(cache::ListXattrs(ctx_, f),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+
+  // The backing alone, the same sequence.
+  std::string native = Path("native");
+  ASSERT_THAT(backing::Listxattr(native, nullptr, 0), IsOkAndHolds(size));
+  ASSERT_THAT(backing::Setxattr(native, "user.b", v, 0), IsOk());
+  absl::FixedArray<char> buf(size);
+  EXPECT_EQ(
+      StatusToErrno(backing::Listxattr(native, buf.data(), size).status()),
+      ERANGE);
+}
+
+// A removed object's xattrs are read through its descriptor with the
+// client's size too, one call each.
+TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
+  WriteFile(Path("f"));
+  uint8_t v[] = {'v', 'w'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", v, 0), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 2u);
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u));
+  EXPECT_EQ(Getxattr(f, "user.k", 1).error, -ERANGE);
+  EXPECT_EQ(Getxattr(f, "user.k", 2).payload, "vw");
+  EXPECT_EQ(Getxattr(f, "user.absent", 2).error, -ENODATA);
+
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), 7u);
+  EXPECT_EQ(Listxattr(f, 6).error, -ERANGE);
+  EXPECT_EQ(Listxattr(f, 7).payload, std::string_view("user.k\0", 7));
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, 6u, 7u));
+  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
+}
+
+// A lookup reads the new object's xattrs whole to record them. A writer that
+// grows a value between its sizing and its read makes that read ERANGE, which
+// a lookup does not answer on the backing: the lookup succeeds and the
+// object's xattrs stay unknown, for a client's own request to resolve.
+TEST_F(DirCacheFSTest, ALookupWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
+  WriteFile(Path("f"));
+  uint8_t small[] = {'v'};
+  uint8_t grown[] = {'v', 'v'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", small, 0), IsOk());
+  Start();
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
+  };
+  Calls() = XattrCalls();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  EXPECT_EQ(lookup.error, 0);
+  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
+  // One sizing and one read, the last of them ERANGE: no second sizing.
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u));
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(cache::ListXattrs(ctx_, f),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 2u);
+}
+
+// As above, for the list: a name added between the sizing and the read.
+TEST_F(DirCacheFSTest, ALookupWhoseListGrowsWhileItIsReadLeavesXattrsUnknown) {
+  WriteFile(Path("f"));
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.a", v, 0), IsOk());
+  Start();
+  ListxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.b", v, 0), IsOk());
+  };
+  Calls() = XattrCalls();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  EXPECT_EQ(lookup.error, 0);
+  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, 7u));
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(cache::ListXattrs(ctx_, f),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), 14u);
+}
+
+// A setxattr reads the value back to record what the backing stored. A
+// writer that grows it between the read-back's sizing and its read makes the
+// read-back ERANGE; the setxattr itself succeeded, so it is answered OK and
+// the name stays unknown, as for any read-back that fails.
+TEST_F(DirCacheFSTest, SetxattrWhoseReadBackGrowsLeavesTheNameUnknown) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  uint8_t grown[] = {'v', 'v', 'v'};
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
+  };
+  EXPECT_EQ(Setxattr(f, "user.k", "v").error, 0);
+  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
+  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 3u);
+}
+
 // The backstop under the hooks: a backing syscall made where no hook was
 // called (here backing::StatFd, a descriptor-only helper whose callers
 // call the hook) while a transaction is open still aborts, at the wrapped
@@ -9426,13 +9717,6 @@ class FaultIteration : public DirCacheFSTest {
     std::string body;
     AppendBytes(body, in);
     return Send(FUSE_SETATTR, static_cast<uint64_t>(id), body);
-  }
-
-  Reply Listxattr(InodeId id) {
-    struct fuse_getxattr_in in = {};
-    std::string body;
-    AppendBytes(body, in);
-    return Send(FUSE_LISTXATTR, static_cast<uint64_t>(id), body);
   }
 
   Reply Releasedir(InodeId id) {

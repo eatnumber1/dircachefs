@@ -80,9 +80,11 @@ using cache::InodeId;
 using cache::kRootInode;
 using cache::LookupResult;
 using ::testing::_;
+using ::testing::AllOf;
 using ::testing::AnyNumber;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::Optional;
@@ -575,21 +577,45 @@ TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
               IsOk());
 }
 
-// ReadXattrsFd goes through /proc/self/fd, so an O_PATH descriptor on a
-// symlink reads the symlink's own xattrs, not its target's.
-TEST_F(BackingTest, ReadXattrsFdReadsTheObjectNotTheSymlinkTarget) {
+// ListXattrsFdSized goes through /proc/self/fd, so an O_PATH descriptor on a
+// symlink lists the symlink's own xattrs, not its target's.
+TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
   if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                        Openat(AT_FDCWD, Path("file"), O_PATH));
-  ASSERT_OK_AND_ASSIGN(auto file_xattrs, ReadXattrsFd(file));
-  EXPECT_THAT(file_xattrs,
-              ::testing::Contains(std::make_pair(std::string("user.test"),
-                                                 std::string("value"))));
+  EXPECT_THAT(ListXattrsFdSized(file, 64),
+              IsOkAndHolds(AllOf(
+                  Field(&XattrBytes::length, 10u),
+                  Field(&XattrBytes::bytes, std::string("user.test\0", 10)))));
+  EXPECT_THAT(
+      ReadXattrFdSized(file, "user.test", 5),
+      IsOkAndHolds(Optional(AllOf(Field(&XattrBytes::length, 5u),
+                                  Field(&XattrBytes::bytes, "value")))));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor link,
                        Openat(AT_FDCWD, Path("link"), O_PATH | O_NOFOLLOW));
-  ASSERT_OK_AND_ASSIGN(auto link_xattrs, ReadXattrsFd(link));
-  EXPECT_THAT(link_xattrs, ::testing::IsEmpty());
+  EXPECT_THAT(ListXattrsFdSized(link, 64),
+              IsOkAndHolds(Field(&XattrBytes::length, 0u)));
+  EXPECT_THAT(ReadXattrFdSized(link, "user.test", 5),
+              IsOkAndHolds(std::nullopt));
+}
+
+// A size of 0 asks for the length alone, room too small is ERANGE, and a name
+// the object lacks is nullopt (getxattr(2), listxattr(2)).
+TEST_F(BackingTest, XattrsAreReadIntoTheRoomOffered) {
+  if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       Openat(AT_FDCWD, Path("file"), O_PATH));
+  EXPECT_THAT(ReadXattrFdSized(file, "user.test", 0),
+              IsOkAndHolds(Optional(AllOf(Field(&XattrBytes::length, 5u),
+                                          Field(&XattrBytes::bytes, "")))));
+  EXPECT_EQ(ErrnoOf(ReadXattrFdSized(file, "user.test", 4).status()), ERANGE);
+  EXPECT_THAT(ReadXattrFdSized(file, "user.absent", 5),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ListXattrsFdSized(file, 0),
+              IsOkAndHolds(AllOf(Field(&XattrBytes::length, 10u),
+                                 Field(&XattrBytes::bytes, ""))));
+  EXPECT_EQ(ErrnoOf(ListXattrsFdSized(file, 9).status()), ERANGE);
 }
 
 TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {

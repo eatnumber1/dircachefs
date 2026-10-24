@@ -241,17 +241,40 @@ absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync);
 // The target of symlink `id`, read from the backing filesystem.
 absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id);
 
+// What a getxattr(2) or listxattr(2) answered: the length of the value or of
+// the list, and its bytes unless the call only asked for the length (size 0).
+// The list is the names, NUL-terminated, back to back, in the backing
+// filesystem's order.
+struct XattrBytes {
+  size_t length = 0;
+  std::string bytes;
+
+  bool operator==(const XattrBytes &) const = default;
+};
+
 // All extended attributes of `id` as (name, value), read from the backing
-// filesystem; empty if the filesystem does not support xattrs.
+// filesystem; empty if the filesystem does not support xattrs. The list and
+// each value are sized once and read once: ERANGE if one grew in between
+// (getxattr(2), listxattr(2)), which the callers answer for.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &ctx, InodeId id);
 
 // Refreshes `id`'s cached xattr set from the backing filesystem (ReadXattrs
-// followed by cache::ReplaceXattrs, as a fill: see cache::CanFill). Called
-// when the cached set is unknown (ListXattrs returned nullopt). Returns
-// what it read, for the caller to answer from.
+// followed by cache::FillXattrs, as a fill: see cache::CanFill). Called when
+// the cached set is unknown (ListXattrs returned nullopt). Returns what it
+// read, for the caller to answer from; ERANGE if the backing changed between
+// its sizing and its read, which records nothing and leaves the set unknown.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
     Context &ctx, InodeId id);
+
+// The names of `id`'s xattrs for a client's listxattr(2) that offers a buffer
+// of `size` bytes (0: only the length), from one call on the backing
+// filesystem with that size: what DirCacheFS asks when RefreshXattrs got
+// ERANGE. A list longer than `size` is ERANGE, as it is natively
+// (listxattr(2): the program asks again, with a bigger buffer); no retry
+// here. Empty on a filesystem without xattrs. Records nothing.
+absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx, InodeId id,
+                                           size_t size);
 
 // Reads xattr `name` of `id` from the backing filesystem and records it in
 // the cache as present or absent (cache::SetXattr/RemoveXattr), resolving
@@ -260,9 +283,38 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
 // on `id`, O_PATH included), else through an O_PATH OpenNode. Used when
 // the cached state of `name` is unknown, and by phase 3 of the mutations
 // that change `name` as a side effect (DirCacheFS's side-effect xattrs).
+// The value is read whole, sized once and read once: ERANGE if it grew in
+// between, which the callers log, leaving `name` unknown.
 absl::StatusOr<std::optional<std::string>> RefreshXattr(
     Context &ctx, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
+
+// Xattr `name` of `id` for a client's getxattr(2) that offers a buffer of
+// `size` bytes (0: only the length), from one call on the backing filesystem
+// with that size: what DirCacheFS asks when RefreshXattr got ERANGE. Nullopt
+// if it does not exist, as RefreshXattr. A value longer than `size` is
+// ERANGE, as it is natively; no retry here. Records nothing.
+absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
+    Context &ctx, InodeId id, std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
+
+// Xattr `name` of `id` for a client's getxattr(2) that offers `size` bytes,
+// the cache not knowing it: RefreshXattr (sized once, read once, recorded),
+// answered with the whole value; if that gets ERANGE (the value changed
+// between its sizing and its read) nothing is recorded and the client's own
+// request goes to the backing once, as ReadXattrSized. Nullopt if it does not
+// exist. The caller checks the value against `size`.
+absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
+    Context &ctx, InodeId id, std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
+
+// The names of `id`'s xattrs for a client's listxattr(2) that offers `size`
+// bytes, the cache not knowing the set: RefreshXattrs, answered with the
+// whole list in ListXattrs' (sorted) order, whether or not the cache could
+// record it; if that gets ERANGE, ListXattrsSized (nothing is recorded). The
+// caller checks the list against `size`.
+absl::StatusOr<XattrBytes> ResolveXattrListForClient(Context &ctx, InodeId id,
+                                                     size_t size);
 
 // What the backing filesystem stores under an xattr's name right after a
 // successful setxattr, read back through the same object: its value,
@@ -283,7 +335,7 @@ using XattrReadBack = absl::StatusOr<std::optional<std::string>>;
 // other special file -- which cannot be safely reopened for a real fd, and
 // which fsetxattr/fremovexattr reject as an O_PATH fd regardless -- goes
 // through SetXattrOPath/RemoveXattrOPath instead, following the magic
-// link the same way ReadXattrs's XattrsOf already does for reads. The
+// link the same way the reads of xattrs do. The
 // kernel itself rejects a "user." xattr on a symlink or special file with
 // EPERM; that happens inside the real syscall here and needs no special
 // casing.
@@ -533,12 +585,13 @@ absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id);
 
 // statx of `fd` (the attributes RefreshAttrs would record).
 absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd);
-// Xattr `name` of `fd`'s object, nullopt if absent (as RefreshXattr reads
-// it), and all of its xattrs (as ReadXattrs).
-absl::StatusOr<std::optional<std::string>> ReadXattrFd(const FileDescriptor &fd,
-                                                       std::string_view name);
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrsFd(
-    const FileDescriptor &fd);
+// Xattr `name` of `fd`'s object, and the names of its xattrs, for a client's
+// getxattr(2) or listxattr(2) that offers `size` bytes (as ReadXattrSized and
+// ListXattrsSized): nullopt if `name` is absent.
+absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
+    const FileDescriptor &fd, std::string_view name, size_t size);
+absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
+                                             size_t size);
 // The target of the symlink `fd` refers to.
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);
 
@@ -560,7 +613,8 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync);
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 
-// The calling thread's supplementary groups (getgroups(2), sized first).
+// The calling thread's supplementary groups (getgroups(2): counted, then
+// read, once each; EINVAL if the list grew in between).
 absl::StatusOr<std::vector<gid_t>> GetGroups();
 
 // OK if `program` may keep CAP_FSETID for a caller (WriteFile, FallocateFd,

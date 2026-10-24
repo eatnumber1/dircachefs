@@ -22,7 +22,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -2670,6 +2669,30 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
   return req.ReplyErrno(0);
 }
 
+namespace {
+
+// The reply to a getxattr(2) or listxattr(2) that offered `size` bytes, for
+// an answer of `length` bytes: its length (size 0), ERANGE if it does not fit
+// (a cached answer: the backing was not asked, so the room is checked here),
+// or the bytes.
+absl::Status ReplyXattr(FuseRequest &req, size_t size, size_t length,
+                        std::string_view bytes) {
+  if (size == 0) return req.ReplyXattrSize(length);
+  if (size < length) return req.ReplyErrno(ERANGE);
+  return req.ReplyBuf(bytes);
+}
+
+}  // namespace
+
+// A cached value answers; one the cache does not know is read whole (sized
+// once, read once), recorded, and answered from the cache's copy with the
+// size the client offered (the length for size 0, ERANGE for room too small,
+// as natively). If the value changed between that sizing and read (ERANGE),
+// nothing is recorded and the client's own request goes to the backing once,
+// with its size: a race is ERANGE to the client as the same two calls on the
+// backing are (getxattr(2): "there is a possibility that the attribute value
+// may change between the two calls"), and the program asks again. A removed
+// object has no cache: its descriptor answers the request once.
 absl::Status DirCacheFS::Getxattr(FuseRequest &req, fuse_ino_t ino,
                                   std::string_view name, size_t size) {
   InodeId id = static_cast<InodeId>(ino);
@@ -2681,35 +2704,37 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, fuse_ino_t ino,
   // A stub has no xattrs (the kernel asks for its ACLs when checking
   // permissions on it: none, so its mode decides).
   if (cache::IsStub(id)) return req.ReplyErrno(ENODATA);
-  absl::StatusOr<std::optional<std::string>> value;
+  std::optional<backing::XattrBytes> read;
   if (auto it = removed_.find(id); it != removed_.end()) {
     // Read through the held descriptor (the kernel asks for the ACLs of a
     // removed directory, say, when checking an open of it).
-    BackingCall("ReadXattrFd");
-    ASSIGN_OR_RETURN(std::optional<std::string> fresh,
-                     backing::ReadXattrFd(it->second.fd, name));
-    if (!fresh.has_value()) return req.ReplyErrno(ENODATA);
-    value = std::move(fresh);
+    BackingCall("ReadXattrFdSized");
+    ASSIGN_OR_RETURN(read,
+                     backing::ReadXattrFdSized(it->second.fd, name, size));
   } else {
-    value = cache::GetXattr(ctx_, id, name);
+    absl::StatusOr<std::optional<std::string>> value =
+        cache::GetXattr(ctx_, id, name);
+    if (!value.ok()) {
+      if (absl::IsNotFound(value.status())) return req.ReplyErrno(ENODATA);
+      return value.status();
+    }
+    if (value->has_value()) {
+      return ReplyXattr(req, size, (*value)->size(), **value);
+    }
+    // Unknown: resolve just this name (a sizing and a read), record it and
+    // answer from what was read; a refresh that raced is the backing's own
+    // answer to the client's request.
+    ASSIGN_OR_RETURN(read, backing::ResolveXattrForClient(ctx_, id, name, size,
+                                                          OpenFdOf(id)));
   }
-  if (!value.ok()) {
-    if (absl::IsNotFound(value.status())) return req.ReplyErrno(ENODATA);
-    return value.status();
-  }
-  if (!value->has_value()) {
-    // Unknown: resolve just this name (one getxattr), and answer from what
-    // was read rather than from a re-read of the cache.
-    ASSIGN_OR_RETURN(std::optional<std::string> fresh,
-                     backing::RefreshXattr(ctx_, id, name, OpenFdOf(id)));
-    if (!fresh.has_value()) return req.ReplyErrno(ENODATA);
-    value = std::move(fresh);
-  }
-  if (size == 0) return req.ReplyXattrSize((*value)->size());
-  if (size < (*value)->size()) return req.ReplyErrno(ERANGE);
-  return req.ReplyBuf(**value);
+  if (!read.has_value()) return req.ReplyErrno(ENODATA);
+  return ReplyXattr(req, size, read->length, read->bytes);
 }
 
+// As Getxattr: the cached names answer; an unknown set is refreshed (one
+// listxattr sizing and read, and a getxattr sizing and read per name) and
+// answered from what was read; a refresh that raced passes the client's own
+// request through once.
 absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
                                    size_t size) {
   InodeId id = static_cast<InodeId>(ino);
@@ -2722,32 +2747,24 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
   if (cache::IsStub(id)) {
     names.emplace();  // None (see Getxattr).
   } else if (auto it = removed_.find(id); it != removed_.end()) {
-    BackingCall("ReadXattrsFd");
-    ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
-                     backing::ReadXattrsFd(it->second.fd));
-    names.emplace();
-    for (auto &[name, value] : xattrs) names->push_back(std::move(name));
-    absl::c_sort(*names);
+    BackingCall("ListXattrsFdSized");
+    ASSIGN_OR_RETURN(backing::XattrBytes read,
+                     backing::ListXattrsFdSized(it->second.fd, size));
+    return ReplyXattr(req, size, read.length, read.bytes);
   } else {
     ASSIGN_OR_RETURN(names, cache::ListXattrs(ctx_, id));
   }
   if (!names.has_value()) {
-    // Answered from what the refresh read, whether or not the cache could
-    // record it (see cache::CanFill), in ListXattrs' (sorted) order.
-    ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
-                     backing::RefreshXattrs(ctx_, id));
-    names.emplace();
-    for (auto &[name, value] : xattrs) names->push_back(std::move(name));
-    absl::c_sort(*names);
+    ASSIGN_OR_RETURN(backing::XattrBytes read,
+                     backing::ResolveXattrListForClient(ctx_, id, size));
+    return ReplyXattr(req, size, read.length, read.bytes);
   }
   std::string buf;
   for (const std::string &name : *names) {
     buf.append(name);
     buf.push_back('\0');
   }
-  if (size == 0) return req.ReplyXattrSize(buf.size());
-  if (size < buf.size()) return req.ReplyErrno(ERANGE);
-  return req.ReplyBuf(buf);
+  return ReplyXattr(req, size, buf.size(), buf);
 }
 
 absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,

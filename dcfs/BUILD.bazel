@@ -508,10 +508,11 @@ qemu_cc_test(
     deps = SYSCALLS_TEST_DEPS + ["//test/qemu:tcg_boot_lib"],
 )
 
-# Fault-injection test for the retry loops in backing.cc (xattr size races),
-# the symlink target buffer (see backing_fault_test.cc) and a failing capget:
-# link-time --wrap fakes for getxattr/listxattr/readlinkat/statx/capget, in a
-# target of its own so the wrapping cannot affect any other test.
+# Fault-injection test for the xattr size races and the group list's growth
+# in backing.cc, the symlink target buffer (see backing_fault_test.cc) and a
+# failing capget: link-time --wrap fakes for getxattr/listxattr/getgroups/
+# readlinkat/statx/capget, in a target of its own so the wrapping cannot affect
+# any other test.
 qemu_cc_test(
     name = "backing_fault_test",
     size = "small",
@@ -521,6 +522,7 @@ qemu_cc_test(
     linkopts = [
       "-Wl,--wrap=getxattr",
       "-Wl,--wrap=listxattr",
+      "-Wl,--wrap=getgroups",
       "-Wl,--wrap=readlinkat",
       "-Wl,--wrap=statx",
       "-Wl,--wrap=capget",
@@ -532,6 +534,7 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
+      "@absl//absl/container:fixed_array",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -1302,7 +1305,6 @@ cc_library(
       ":ret_check",
       ":status",
       ":syscalls",
-      "@absl//absl/algorithm:container",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/functional:function_ref",
@@ -1360,6 +1362,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/base:log_severity",
     "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
+    "@absl//absl/container:fixed_array",
     "@absl//absl/container:flat_hash_set",
     "@absl//absl/functional:any_invocable",
     "@absl//absl/functional:function_ref",

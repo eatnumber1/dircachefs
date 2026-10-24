@@ -43,12 +43,10 @@ dcfs/backing.cc|FillAttrs|const_local_value|1
 dcfs/backing.cc|FillHeldAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillHeldAttrs|const_local_value|3
 dcfs/backing.cc|GetXattrOPath|const_local_value|1
-dcfs/backing.cc|GetXattrOPath|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|InitRoot|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|IoctlFd|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
-dcfs/backing.cc|ListXattrOPath|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|1
 dcfs/backing.cc|OpenNode|const_local_value|1
@@ -90,9 +88,8 @@ dcfs/backing.cc|VerifyBackingIdentity|google-runtime-int|1
 dcfs/backing.cc|VerifyBackingIdentity|misc-include-cleaner|1
 dcfs/backing.cc|VerifyBackingIdentity|misc-use-internal-linkage|1
 dcfs/backing.cc|VerifyBackingIdentity|modernize-use-integer-sign-comparison|1
-dcfs/backing.cc|XattrOf|misc-redundant-expression|1
 dcfs/backing_fault_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/backing_fault_test.cc|TEST_F|const_local_value|3
+dcfs/backing_fault_test.cc|TEST_F|const_local_value|1
 dcfs/backing_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/backing_fault_test.cc|__wrap_listxattr|const_local_value|1
 dcfs/backing_syscalls_test.cc|CallEveryBackingWrapper|cppcoreguidelines-avoid-magic-numbers|5
@@ -144,7 +141,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Fsync|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Fsyncdir|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Getattr|misc-unused-parameters|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Getxattr|bugprone-unchecked-optional-access|3
 dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|misc-unused-parameters|1
