@@ -1767,6 +1767,71 @@ The tests are `//tools/agents:cost_model_test` (`PlanPoolTest`, `PicksTest`,
 text view,
 `//tools/agents:dashboard_test`.
 
+### reserve
+
+What a perishable weekly pool keeps for deciding reviews until its reset, and
+what is free to spend (`cost_reserve.py`, run by `cost_model.py`; plan step
+25.128):
+
+```bash
+python3 -I tools/agents/cost_model.py reserve POOL [--days N] [--state FILE] \
+    [--json]
+```
+
+A pool that resets unspent is lost, so it is spent fully and in bursts: the
+target line of `plan` is not the target. What must never happen is running out
+of what only that pool can do. The deciding reviewer is of another family than
+the author, so code Claude wrote needs Kimi or DeepSeek on the Go plan; on
+2026-10-24 the Go week went from 6% to 100% in under eight hours, Go was out
+for about 30 hours and the merges blocked or fell back to a Claude pool that
+was over pace. The pool therefore keeps a reserve:
+
+```text
+reserve = min(queue steps, merge rate x days to reset) x points per review
+free    = remaining - reserve
+```
+
+The merge rate and the queue are `price`'s. The points per deciding review are
+the mean of the pool's review jobs of the last `--days` (`cost_data.recent_jobs`
+converts each to a share of the week as `data` does; a read-only foreman run
+started with `--deciding-review` records that in its ledger note and counts as
+a review, any other as a survey). With fewer than three measured, the output
+says so (`review.why`) and uses a default, cited at `cost_reserve.py`: 7.2
+points for the Go week, from the two kimi-k3 reviews of 2026-10-24. A pool with
+no default and fewer than three measurements keeps no reserve, and says so.
+The reserve is at most 100, the pool.
+
+The Go week is read from the Go meter now, with the five-hour window
+(`opencode_go.py`), not from the dashboard's last refresh; the other pools are
+read from `state.json`. The result has `remaining_pct`, `reserve_pct`,
+`free_pct`, `resets`, `expected_merges`, the `review` and `job` figures, `state`
+and `why`; the text prints the same.
+
+The **state**, and the exit status a script can test:
+
+| exit | `state` | meaning |
+|---|---|---|
+| 0 | `open` | any job may spend: something is free |
+| 10 | `reviews only` | nothing is free; only a deciding review may spend |
+| 11 | `closed` | nothing may spend: the pool is used up, its five-hour window is at 95% or more, or it could not be read as current |
+
+Any other status is no verdict: 2 is a usage error or an unreadable meter
+(`opencode_go.py`), and the script should treat it as 11. go-feeder's
+`~/.cache/dcfs/go-feeder/drive.sh` is outside the repository and is not
+changed here; it can ask before each request:
+
+```bash
+python3 -I tools/agents/cost_model.py reserve 'OpenCode Go week' >/dev/null
+case $? in 0) ;; 10) [[ $kind == review ]] || exit 10 ;; *) exit 10 ;; esac
+```
+
+(`10` is what drive.sh already exits on a usage limit.) The gate foreman
+applies is the same function (`cost_reserve.gate`): a job that is not a deciding
+review is refused when `remaining - cost` would fall below the reserve, a
+deciding review only when the state is `closed`.
+
+The tests are `//tools/agents:cost_reserve_test`.
+
 ## test_first_tool
 
 Checks one slice of a step branch for test-first evidence (plan step 25.52).

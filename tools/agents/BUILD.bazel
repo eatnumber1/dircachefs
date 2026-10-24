@@ -574,11 +574,14 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":cost_data_lib",
+        ":cost_reserve_lib",
         ":dashboard_base_lib",
         ":dashboard_lib",
         ":harness_report_lib",
         ":model_chain_lib",
+        ":opencode_go_lib",
         ":pool_price_lib",
+        ":quota_share_lib",
     ],
 )
 
@@ -609,6 +612,40 @@ py_test(
         ":pick_cost_lib",
         ":pool_price_lib",
         ":quota_share_lib",
+    ],
+)
+
+# What a perishable pool keeps for deciding reviews until its reset, and the
+# gate that follows from it. Plain values in, so foreman and the dashboard
+# share it; cost_model.py finds the inputs. See README.md in this directory,
+# "cost_model reserve".
+py_library(
+    name = "cost_reserve_lib",
+    srcs = ["cost_reserve.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_base_lib",
+        ":pool_price_lib",
+        ":quota_share_lib",
+    ],
+)
+
+py_test(
+    name = "cost_reserve_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cost_reserve_test.py"],
+    data = glob([
+        "testdata/cost_model/**",
+        "testdata/pool_price/**",
+    ]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cost_data_lib",
+        ":cost_model_lib",
+        ":cost_reserve_lib",
+        ":opencode_go_lib",
     ],
 )
 

@@ -62,6 +62,10 @@ FOREMAN_NOTE = re.compile(r"^foreman mode=([\w-]+)")
 # worker=10100; review1=5000; fix1=2000.
 WORKER_NOTE = re.compile(r"; worker=")
 REVIEW_NOTE = re.compile(r"; review\d+=")
+# foreman.py --deciding-review records this in the run's note: a read-only
+# run that decides a merge is a review, where any other read-only run is a
+# survey.
+DECIDING_NOTE = re.compile(r"(?:^|; )deciding-review\b")
 # foreman.CLAUDE_LEDGER_AGENT: the agent column of a Claude session's row.
 CLAUDE_AGENT = "claude-cli"
 # agy names the effort in the model it reports (gemini-3.8-flash-high,
@@ -238,6 +242,23 @@ def row_job(row, role, model=None):
         rounds=base.as_int(row.get("rounds", "")))
 
 
+def foreman_role(mode, notes):
+    """The role of a foreman row whose sessions name none, by the mode and
+    the notes.
+
+    A read-only run that says deciding-review is a review. An orchestrator
+    run writes a row for its claude sessions and one for its agy sessions
+    (foreman.finish); a row that names reviews and no worker is the
+    reviewers' alone.
+    """
+    if DECIDING_NOTE.search(notes):
+        return "review"
+    if (mode == "orchestrator" and REVIEW_NOTE.search(notes)
+            and not WORKER_NOTE.search(notes)):
+        return "review"
+    return MODE_ROLES.get(mode, "unclassified")
+
+
 def session_jobs(row, mode, run, notes):
     """The jobs of a foreman row's sessions, or None if the run does not
     account for the row.
@@ -261,8 +282,8 @@ def session_jobs(row, mode, run, notes):
         return None
     jobs = []
     for session, counted in zip(sessions, tokens):
-        role = SESSION_ROLES.get(session["role"]) or MODE_ROLES.get(
-            mode, "unclassified")
+        role = SESSION_ROLES.get(session["role"]) or foreman_role(
+            mode, row.get("notes", ""))
         jobs.append(Job(
             when=row["dispatched"], step=base.ledger_step(row), role=role,
             model=canonical(session["model"]), agent=row["agent"],
@@ -271,20 +292,6 @@ def session_jobs(row, mode, run, notes):
             rounds=(base.as_int(row.get("rounds", ""))
                     if role == "worker" else None)))
     return jobs
-
-
-def mode_role(mode, notes):
-    """The role of a foreman row that no run splits into sessions, by the
-    mode and the sessions its notes name.
-
-    An orchestrator run writes a row for its claude sessions and one for its
-    agy sessions (foreman.finish); a row that names reviews and no worker is
-    the reviewers' alone.
-    """
-    if (mode == "orchestrator" and REVIEW_NOTE.search(notes)
-            and not WORKER_NOTE.search(notes)):
-        return "review"
-    return MODE_ROLES.get(mode, "unclassified")
 
 
 def jobs_of(ledger, runs, notes):
@@ -297,7 +304,8 @@ def jobs_of(ledger, runs, notes):
         mode = found.group(1)
         run = runs.get(row["step"])
         split = None if run is None else session_jobs(row, mode, run, notes)
-        jobs.extend(split or [row_job(row, mode_role(mode, row["notes"]))])
+        jobs.extend(split or [row_job(row, foreman_role(
+            mode, row.get("notes", "")))])
     return jobs
 
 
@@ -314,6 +322,17 @@ def convert_jobs(jobs, readings):
             job.pct = quota_share.job_pct(
                 job.tokens["total"], job.when, resets, windows)
     return rates
+
+
+def recent_jobs(ledger, runs, readings, now, days, notes):
+    """The jobs dispatched in the `days` before `now`, each with its pct of
+    its pool's week (the week is shared among every row, whatever the window
+    asked for)."""
+    jobs = jobs_of(ledger, runs, notes)
+    convert_jobs(jobs, readings)
+    since = (now - datetime.timedelta(days=days)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+    return [j for j in jobs if in_window(j.when, since, None)]
 
 
 def in_window(when, since, until):

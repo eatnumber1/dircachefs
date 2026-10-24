@@ -4,11 +4,15 @@
     cost_model.py data [--since T] [--until T] [--json]
     cost_model.py price [--days N] [--state FILE] [--json]
     cost_model.py plan [--days N] [--state FILE] [--json]
+    cost_model.py reserve POOL [--days N] [--state FILE] [--json]
 
 `data` is the cost per role and model (cost_data.build), `price` what one more
 unit of use costs in each pool now (pool_price.py) and `plan` each weekly pool
 against its target line with its forecast and price to the reset and each
-role's pick (cost_data.plan; the dashboard charts it). The JSON is the input
+role's pick (cost_data.plan; the dashboard charts it). `reserve` is what a
+weekly pool keeps for deciding reviews until its reset and what is free to
+spend (cost_reserve.py); its exit status is 0 where any job may spend, 10
+where only deciding reviews may and 11 where nothing may. The JSON is the input
 of the model chain's cost-aware pick; the text is the table. This module
 finds the inputs: the ledger, the plan's files, foreman's runs, the meters
 (dashboard.week_readings), the commits on main and the dashboard's state.
@@ -25,11 +29,14 @@ import sys
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cost_data  # noqa: E402
+import cost_reserve  # noqa: E402
 import dashboard  # noqa: E402
 import dashboard_base as base  # noqa: E402
 import harness_report  # noqa: E402
 import model_chain  # noqa: E402
+import opencode_go  # noqa: E402
 import pool_price  # noqa: E402
+import quota_share  # noqa: E402
 
 EXIT_USAGE = 2
 
@@ -67,14 +74,20 @@ def build_parser():
     plan_command = sub.add_parser(
         "plan", help="each weekly pool against its target line, its "
         "forecast and price to the reset, and each role's pick")
-    for command in (price, plan_command):
+    reserve = sub.add_parser(
+        "reserve", help="what a weekly pool keeps for deciding reviews until "
+        "its reset, and what is free to spend; exits 0 (any job may spend), "
+        "10 (only deciding reviews) or 11 (nothing)")
+    reserve.add_argument("pool", help="a weekly pool, such as 'OpenCode Go "
+                         "week' (read from the Go meter, not the state)")
+    for command in (price, plan_command, reserve):
         command.add_argument(
             "--days", type=float, default=pool_price.DEFAULT_WINDOW_DAYS,
             help="the days before now that measure the merge rate and the "
             "draw per merged step (default: %(default)g)")
         command.add_argument("--state", help="the dashboard's state.json "
                              "(default: in $DCFS_DASHBOARD_DIR)")
-    for command in (data, price, plan_command):
+    for command in (data, price, plan_command, reserve):
         command.add_argument("--root", help="repository root (default: as "
                              "harness_report.py)")
         command.add_argument("--json", action="store_true",
@@ -117,19 +130,23 @@ def collect(root, environ, err, since, until):
         until, notes)
 
 
+def readme_of(root):
+    """(path, text) of the plan's README; text is None if it cannot be read."""
+    path = os.path.join(root, "docs", "plan", "README.md")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+    except OSError:
+        return path, None
+
+
 def demand_of(env, root, now, days):
     """(cost_data.demand over the repository at `root`, the readings it was
     made from)."""
     ledger, _, runs, readings, notes = read_inputs(env, root, findings=False)
-    path = os.path.join(root, "docs", "plan", "README.md")
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            text = f.read()
-    except OSError:
-        text = None
     return cost_data.demand(ledger, runs, readings,
                             merged_steps(root, ledger), now, days,
-                            (path, text), notes), readings
+                            readme_of(root), notes), readings
 
 
 def state_pools(path):
@@ -166,12 +183,64 @@ def run_plan(args, env, root, now, environ, err):
                           avail, notes, role_costs)
 
 
+def go_week_row(read_meter):
+    """(the Go week as a pool row, its five-hour window) from the meter.
+
+    The meter varies, so it is read now and not taken from the dashboard's
+    last refresh (docs/style.md, "No statistical methods on things which can
+    be known definitively").
+    """
+    try:
+        status = read_meter()
+    except opencode_go.GoMeterError as e:
+        raise UsageError("cannot read the Go meter: %s" % e) from e
+    week = status.windows["week"]
+    five = status.windows["fiveHour"]
+    row = {"name": quota_share.GO_WEEK, "kind": "weekly",
+           "used_pct": week.percent, "resets": base.fmt(week.resets)}
+    return row, {"pct": five.percent,
+                 "resets": five.resets and base.fmt(five.resets)}
+
+
+def run_reserve(args, env, root, now, environ, err, read_meter):
+    """The result of `reserve`: the pool's reserve and gate at `now`."""
+    if args.pool not in quota_share.POOLS:
+        raise UsageError("%r is not one of the weekly pools: %s" % (
+            args.pool, ", ".join(quota_share.POOLS)))
+    five = None
+    if args.pool == quota_share.GO_WEEK:
+        pool, five = go_week_row(read_meter)
+    else:
+        pools = state_pools(args.state or env.path("state.json"))
+        pool = next((p for p in pools if p["name"] == args.pool), None)
+        if pool is None:
+            raise UsageError("the state has no pool %r" % args.pool)
+    plan_env = env_for(root, environ, err)
+    ledger, _, runs, readings, notes = read_inputs(
+        plan_env, root, findings=False)
+    queue, rate, _, notes, _ = cost_data.demand(
+        ledger, runs, readings, merged_steps(root, ledger), now, args.days,
+        readme_of(root), notes)
+    jobs = cost_data.recent_jobs(ledger, runs, readings, now, args.days,
+                                 notes)
+    entry = cost_reserve.reserve(
+        pool, now, queue, rate, cost_reserve.review_points(jobs, args.pool),
+        cost_reserve.job_points(jobs, args.pool), five)
+    entry["notes"] += notes
+    return entry
+
+
 class UsageError(Exception):
     """A usage or input problem, ready to print."""
 
 
-def main(argv, stdout=None, stderr=None, environ=None, clock=None):
-    """Runs the tool; returns the exit code."""
+def main(argv, stdout=None, stderr=None, environ=None, clock=None,
+         go_meter=None):
+    """Runs the tool; returns the exit code.
+
+    `go_meter` returns an opencode_go.GoStatus or raises GoMeterError; by
+    default it reads the console, with the credential under $HOME.
+    """
     out = stdout or sys.stdout
     err = stderr or sys.stderr
     environ = os.environ if environ is None else environ
@@ -181,8 +250,18 @@ def main(argv, stdout=None, stderr=None, environ=None, clock=None):
     except SystemExit as e:
         return e.code
     root = harness_report.find_repo_root(args.root, environ)
+    code = 0
     try:
-        if args.command in ("price", "plan"):
+        if args.command == "reserve":
+            if args.days <= 0:
+                raise UsageError("--days: must be positive")
+            read_meter = go_meter or (lambda: opencode_go.read_status(
+                opencode_go.db_path(environ.get("HOME", "/"))))
+            result = run_reserve(args, dashboard.Env.from_environ(environ),
+                                 root, clock(), environ, err, read_meter)
+            text = cost_reserve.render_text(result)
+            code = cost_reserve.exit_status(result)
+        elif args.command in ("price", "plan"):
             if args.days <= 0:
                 raise UsageError("--days: must be positive")
             env = dashboard.Env.from_environ(environ)
@@ -207,7 +286,7 @@ def main(argv, stdout=None, stderr=None, environ=None, clock=None):
         err.write("cost_model: %s\n" % e)
         return EXIT_USAGE
     out.write(json.dumps(result, indent=2) + "\n" if args.json else text)
-    return 0
+    return code
 
 
 if __name__ == "__main__":
