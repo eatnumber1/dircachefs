@@ -995,3 +995,21 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.97c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/style/python-modules.md	tools/agents/site_edit.py:1	module docstring lost its plan step	no	fixed 64dee561
 2026-10-24	25.97c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/python-modules.md	tools/agents/site_edit_test.py:2	test module docstring lost its plan step	no	fixed 64dee561
 2026-10-24	25.97c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:4	ragged docstring paragraph	no	fixed 64dee561
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/google/python-2-4-exceptions.md	tools/agents/setup_lane.py:89	try body wrapped read_proc as well as the readlink	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/style/one-way-to-do-each-thing.md	tools/agents/dashboard.py:998	STEP duplicated base.STEP_ID and matched a bare phase number	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/reachable-cause.md	tools/agents/setup_lane.py:33	ESRCH had no named cause	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-length.md	tools/agents/dashboard.py:1012	squash_merged docstring 17 lines	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/python-tests-inject-environment.md	tools/agents/setup_lane_test.py:122	os.readlink patched; test name	no	fixed 5664dccb (patch kept with its reason)
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-gap	docs/rules/style/reachable-cause.md	tools/agents/setup_lane.py:48	read_proc narrowing untested	could	fixed 5664dccb
+2026-10-24	25.130	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-length.md	tools/agents/setup_lane_test.py:176	changelog-shaped comment "narrowed from OSError"	no	open
+2026-10-24	25.130	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-gap	docs/rules/style/reachable-cause.md	tools/agents/setup_lane.py:38	ProcessLookupError in GONE has no test	could	open
+2026-10-24	25.127	1	foreman-review/claude-haiku/default	nit	comment-accuracy	docs/rules/style/comments-name-source.md	tools/agents/foreman.py:1085	follow-up ids F38, F44 in docstrings	no	fixed b6107241
+2026-10-24	25.127	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	naming		tools/agents/foreman.py:2899	module-level finish shares a name with run_foreman's nested finish	no	open
+2026-10-24	25.127	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs		tools/agents/README.md:921	a crash writes no summary either	no	open
+2026-10-24	25.127	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/foreman.py:2449	summary.md path rebuilt	no	open
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/python-tests-inject-environment.md	tools/agents/foreman_test.py:1269	order test patched injectable commands	no	fixed dc0c6836
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-explain-why.md	tools/agents/README.md:931	wake log claim false for a missing script; name collision	no	fixed dc0c6836
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-explain-why.md	tools/agents/foreman.py:2413	outcome docstring garbled	no	fixed dc0c6836
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/python-tests-inject-environment.md	tools/agents/foreman_test.py:81	question: main takes environ vs setUpModule HOME	no	decided: main takes environ (dc0c6836)
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/foreman.py:2387	question: out-dict vs return value for the verdict	no	decided: out-dict stays
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	correctness		tools/agents/foreman.py:main	an uncaught exception ended foreman without a wake	no	fixed dc0c6836
