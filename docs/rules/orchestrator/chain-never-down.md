@@ -15,3 +15,8 @@ index_text: Model chains: fall back to the same tier or higher, never silently d
 
 Fall back to the same tier or a higher one, never silently down: `pick`
 says on stderr which entries it skipped and why.
+
+A provider going offline (marked exhausted, or russ taking a machine down)
+moves its work to the chain's next entry; it never stops the work
+(russ, 2026-10-23, after Yubaba's jobs were killed instead: "If I decide
+to take Yubaba offline, you should fall back.").

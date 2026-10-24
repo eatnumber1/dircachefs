@@ -170,6 +170,11 @@ Rules for every chain:
   DeepSeek)" (russ, 2026-10-22).
 - Fall back to the same tier or a higher one, never silently down: `pick`
   says on stderr which entries it skipped and why.
+
+  A provider going offline (marked exhausted, or russ taking a machine down)
+  moves its work to the chain's next entry; it never stops the work
+  (russ, 2026-10-23, after Yubaba's jobs were killed instead: "If I decide
+  to take Yubaba offline, you should fall back.").
 - When a role's whole chain is exhausted, stop and report; never substitute a
   weaker model.
 - A model may be listed as `non_deciding`: an extra reviewer whose findings
