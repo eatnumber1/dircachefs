@@ -739,11 +739,12 @@ def spdx_licenses(root, tracked=None):
     a licence other than MIT is listed in tools/third_party_files.txt with
     the same licence; a GPL or LGPL one only with role test-only. The
     unmodified copies of tools/carried_copies.txt carry their upstream's
-    header, if any, and are skipped. `tracked` is git's list (`git ls-files`)
-    unless given."""
+    header, if any, and are skipped. `tracked` is git's list (`git ls-files
+    -co --exclude-standard`) unless given."""
     if tracked is None:
         tracked = subprocess.run(
-            ["git", "ls-files"], cwd=root, capture_output=True, text=True,
+            ["git", "ls-files", "-co", "--exclude-standard"], cwd=root,
+            capture_output=True, text=True,
             check=True).stdout.splitlines()
     allowed = {row[0] for row in table_rows(root, SPDX_ALLOWED_LIST)}
     listed = {row[0]: (row[1], row[2])
@@ -1263,7 +1264,8 @@ def tracked_files(root, tracked):
     if tracked is not None:
         return tracked
     return subprocess.run(
-        ["git", "ls-files"], cwd=root, capture_output=True, text=True,
+        ["git", "ls-files", "-co", "--exclude-standard"], cwd=root,
+        capture_output=True, text=True,
         check=True).stdout.splitlines()
 
 
@@ -1711,7 +1713,7 @@ def approved_binaries(root, tracked=None):
     tools/approved_binaries.txt (path | approver and date | reason), and
     every listed path is still tracked and still binary (docs/style.md,
     "no binary blobs", step 25.86). `tracked` is the entries of
-    `git ls-files -z --eol` unless given.
+    `git ls-files -z --eol -co --exclude-standard` unless given.
 
     The model is git's own (rule-authoritative-model): `--eol` shows
     `<eolinfo>`, "the file content identification used by Git"
@@ -1722,13 +1724,16 @@ def approved_binaries(root, tracked=None):
     `i/none` and a symlink or submodule `i/`, so neither counts."""
     if tracked is None:
         tracked = subprocess.run(
-            ["git", "ls-files", "-z", "--eol"], cwd=root,
-            capture_output=True, text=True,
+            ["git", "ls-files", "-z", "--eol", "-co", "--exclude-standard"],
+            cwd=root, capture_output=True, text=True,
             check=True).stdout.split("\0")
     binaries = set()
     for entry in tracked:
         info, _, path = entry.partition("\t")
-        if info.split(" ", 1)[0] == "i/-text":
+        cols = info.split()
+        if not cols or not path:
+            continue
+        if cols[0] == "i/-text" or (len(cols) > 1 and cols[1] == "w/-text"):
             binaries.add(path)
     rows = table_rows(root, APPROVED_BINARIES_LIST)
     listed = {row[0] for row in rows}

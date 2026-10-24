@@ -1040,13 +1040,19 @@ class RepoShapeCliTest(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def run_cli(self):
+    def init_git(self):
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+
+    def run_shape(self):
         done = subprocess.run(
             [sys.executable, "-I", repo_shape.__file__, self.root],
             capture_output=True, text=True, check=False)
         return done.returncode, done.stdout
+
+    def run_cli(self):
+        self.init_git()
+        return self.run_shape()
 
     def test_a_good_tree_exits_zero(self):
         code, out = self.run_cli()
@@ -1126,6 +1132,56 @@ class RepoShapeCliTest(unittest.TestCase):
             "rewrite the sentence without I, we, our or us; "
             "see docs/rules/style/no-first-person-in-reference-docs.md"]),
                          (code, out.splitlines()))
+
+    def test_an_untracked_file_that_breaks_a_rule_fails(self):
+        self.init_git()
+        write(self.root, "docs/untracked.md", "word " * 17 + "\n")
+        code, out = self.run_shape()
+        self.assertEqual((1, [
+            "docs/untracked.md: has 1 line(s) over 80 columns, 0 known (the "
+            "list tools/repo_shape_long_lines.txt does not grow); fix: "
+            "wrap the long lines to 80 columns; see "
+            "docs/rules/style/markdown-style.md"]),
+                         (code, out.splitlines()))
+
+    def test_an_ignored_file_is_skipped(self):
+        write(self.root, ".gitignore", "ignored.md\n*.ignored\n")
+        self.init_git()
+        write(self.root, "docs/ignored.md", "word " * 17 + "\n")
+        write(self.root, "docs/other.ignored", "word " * 17 + "\n")
+        self.assertEqual((0, ""), self.run_shape())
+
+    def test_an_untracked_file_without_spdx_fails(self):
+        self.init_git()
+        write(self.root, "dcfs/untracked.cc", "void f() {}\n")
+        code, out = self.run_shape()
+        self.assertEqual((1, [
+            "dcfs/untracked.cc: has no SPDX-License-Identifier on line 1 "
+            "(line 2 after a shebang); fix: add the header, as "
+            "docs/licenses.md (step 7.8) says; see "
+            "docs/rules/licenses/spdx-licenses.md"]),
+                         (code, out.splitlines()))
+
+    def test_an_untracked_binary_file_fails(self):
+        self.init_git()
+        with open(os.path.join(self.root, "untracked.bin"), "wb") as f:
+            f.write(b"\x00\x01\x02")
+        code, out = self.run_shape()
+        self.assertEqual((1, [
+            "untracked.bin: is a binary file (git: i/-text) and is not "
+            "listed in tools/approved_binaries.txt; fix: remove it and add "
+            "the artifact as a pinned Bazel external (sha256-checked, or "
+            "signature-checked for an Alpine package), or ask russ to approve "
+            "it and list it in tools/approved_binaries.txt; see "
+            "docs/rules/style/no-binary-blobs.md"]),
+                         (code, out.splitlines()))
+
+    def test_an_ignored_binary_file_is_skipped(self):
+        write(self.root, ".gitignore", "*.bin\n")
+        self.init_git()
+        with open(os.path.join(self.root, "untracked.bin"), "wb") as f:
+            f.write(b"\x00\x01\x02")
+        self.assertEqual((0, ""), self.run_shape())
 
 
 GROUP = ('filegroup(name = "all_cxx_sources", srcs = glob(%s))\n')

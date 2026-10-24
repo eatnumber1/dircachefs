@@ -1201,6 +1201,10 @@ or unmodelled and the planned step that would address it, if there is one.
 - Coverage of the planned dependency-injection step (25.41) and the shell-to-C++
   port of guest tests (plan M2) are open; until they land, many guest tests
   are shell scripts of the older style.
+- `bazel test //tools:repo_shape_test` sees only what Bazel's sandbox sees;
+  untracked files in the workspace are not part of the sandbox's inputs. The
+  check that sees untracked files is `python3 -I tools/repo_shape.py` run from
+  the checkout.
 
 ## How to check these claims yourself
 
