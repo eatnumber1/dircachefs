@@ -363,6 +363,7 @@ the guide. A rule a check enforces is in
 - [Enums are enum class](/docs/rules/style/enum-class.md)
 - [Express invariants in types, not
   comments](/docs/rules/style/types-over-comments.md)
+- [Parse, don't validate](/docs/rules/style/parse-dont-validate.md)
 
 ## 1.5 `syscalls.h`
 

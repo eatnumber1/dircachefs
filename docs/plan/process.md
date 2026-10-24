@@ -680,6 +680,29 @@ timers: a self-scheduled wakeup at a quota reset or a check-back on a long
 job is fine (russ, 2026-10-17: "The timer ban only applies inside our
 codebase. Not to agents themselves.").
 
+## Host installs (russ, 2026-10-24)
+
+The repository is hermetic. Its tooling takes every dependency through Bazel,
+Python packages included (`rules_python` `pip.parse` from a hashed lock), so
+no repository command needs software the build did not fetch. russ,
+2026-10-24: "the repository needs to be hermetic (sans bazel dependencies).
+So if you need pip, it comes in via bazel".
+
+A one-off run, outside the build, may use software already on the host. russ,
+2026-10-24: "one-off runs of something is ok to use the host. But don't
+install new software without talking to me".
+
+A one-off may also install software fully self-contained under
+`~/.cache/dcfs` (a venv, an unpacked binary). russ, 2026-10-24: "fully
+self-contained software installation in ~/.cache/dcfs for one-offs is
+allowed". The install is deleted when the one-off ends, and the agent's report
+says it was deleted. russ, 2026-10-24: "... but make sure to clean it up after
+the one-off!"
+
+Any other new host software needs russ's OK first: a system `pip install`, an
+`apt` package, anything under `~/.local`, a global binary. Stop and ask
+russ; do not work around a refusal (`rule-stop-on-denial`).
+
 ## Questions for russ, and rulings (russ, 2026-10-17)
 
 russ: "you can make rulings on cases that are very obvious, and also you

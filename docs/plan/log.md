@@ -5060,3 +5060,12 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   nits not itemised), 25.45b round 1 (style review, 3 should; 5 nits
   and 5 questions not itemised) and 25.74 round 1 (Argon, clean);
   outcomes stay open because the handoffs name no fix commits.
+- 2026-10-24, clerk batch 64: new rule `rule-no-host-installs` (process,
+  russ's three statements of 2026-10-24) and `rule-parse-dont-validate`
+  (style 1.4); steps 25.111 to 25.116 queued at the head of M0 (25.111 and
+  25.112 from the cloud session "dircachefs credit spend optimization"; 25.115
+  after 25.27a); amendments to 25.27 (25.27a-IR LLVM IR similarity), 25.73
+  (assertion-free matchers) and 12.29 (part 2 widened, fuzzing skipped). Not
+  applied: the batch's item 1 (25.71 moved to Fri 2026-10-23). The survey has
+  already run (2026-10-23, note `notes/harness-survey-2026-10-22.md`), so the
+  deferral is stale; left for russ to rule.

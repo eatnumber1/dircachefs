@@ -107,6 +107,21 @@ M0, gates (about a week, lane T; nothing here needs a feature):
    agree. Add virtio-scsi."): done 2026-10-19 (37c2990a..9957121c; CI
    coverage green). 5.19 (`run-qemu.sh` `[:` error, orchestrator's proposal)
    is done in phase 5 (c5162181, 2026-10-19).
+0a. 25.111 quota percent per merged step, scored weekly (cloud session
+    "dircachefs credit spend optimization", clerk batch 64, 2026-10-24):
+    extends 25.70's `harness_report.py`; after 25.70. Owner not yet
+    assigned. Queued.
+0b. 25.112 foreman has a worker commit and hand the rest to a fresh slice
+    past a ledger-cited threshold (same cloud session, clerk batch 64,
+    2026-10-24). Queued.
+0c. 25.113 standard-library hardening in test builds, not production
+    (russ, 2026-10-24: "Also agreed to add standard-library hardening in test
+    builds"). Queued.
+0d. 25.114 lifetime annotations and dangling checks (russ, 2026-10-24: "also
+    adding lifetime annotations"). Queued.
+0e. 25.116 parse, don't validate: inventory the input boundaries, then convert
+    them in slices of about 800 lines (russ, 2026-10-24: "I like your fourth
+    measure of parse, don't validate. Let's get that one in too."). Queued.
 1. 25.48 foreman single mode: cheaper labour from the first day; no
    prerequisite. Done 2026-10-19 (fa037f4a..1565b72d).
 2. 25.49 items 2-4: done 2026-10-19 (1887e3ea..fe4f9953): subagents
@@ -203,8 +218,10 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     First after the Claude reset of Fri 2026-10-23, after 25.63 and 25.64.
     Owner not yet assigned. Queued.
 11. (Now right after 25.58, 25.63 and 25.64, russ 2026-10-19.) 25.27-0
-    prior art, then 25.27a AST engine, 25.27b constants, 25.27c
-    parallel types, 25.27d per-diff advisory (C++ only): reinvention leaves
+    prior art, then 25.27a AST engine, 25.27a-IR LLVM IR similarity (clerk
+    batch 64, russ 2026-10-24: "Agreed to LLVM IR similarity"), 25.27b
+    constants, 25.27c parallel types, 25.27d per-diff advisory (C++ only):
+    reinvention leaves
     review; 25.48 done 2026-10-19; Gemini pool reset 2026-10-23 20:07 PDT,
     25.32b done.
 11a. 12.13c TLA+ mutator on SANY (russ approved 2026-10-20: "Yes"; clerk
@@ -218,7 +235,9 @@ M0, gates (about a week, lane T; nothing here needs a feature):
 11b1. 12.29 bounded provers: a spike on Apalache (typecheck, inductive
     invariant, speed against TLC) and ESBMC or CBMC on small C++ functions
     (russ, 2026-10-21: "Yes, agreed"; clerk batch 60). Survey first; output a
-    note in `docs/plan/notes/`. After 12.13b. Owner dcfs-investigator.
+    note in `docs/plan/notes/`. Part 2 widened 2026-10-24 (clerk batch 64):
+    bounded model checking or bounded exhaustive tests per function; fuzzing
+    skipped for now. After 12.13b. Owner dcfs-investigator.
     Queued.
 11c. 12.28 TLC output streams to `test.log` (orchestrator's proposal,
     2026-10-20, clerk batch 55; a CI runner hang, see the phase file): tee
@@ -242,7 +261,9 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     russ approved 2026-10-20). Queued.
 11g. 25.72 to 25.74 (clerk batch 58, russ 2026-10-20): 25.72 magic-number
     constants with a source comment, 25.73 the clang-tidy check inventory,
-    25.74 `ReadLinkAt` without the `PATH_MAX*4` cap. Queued.
+    25.74 `ReadLinkAt` without the `PATH_MAX*4` cap. 25.73 also gets a
+    clang-query matcher for googletest tests with no assertion (clerk
+    batch 64, 2026-10-24). Queued.
 11h. 25.77 first, then 25.75, 25.76 and 25.78, after 25.72 to 25.74 (clerk
     batch 58, M0 tooling, russ 2026-10-20: "OK to doing 1-3"). Queued.
 11i. 25.79 kernel analysis tools spike, after 25.75 to 25.78 (russ
@@ -250,6 +271,10 @@ M0, gates (about a week, lane T; nothing here needs a feature):
     rebase measurement; part 3, whole-system deterministic simulation
     including the kernel, added 2026-10-21 in clerk batch 60). Owner
     dcfs-investigator, time-boxed. Queued.
+11j. 25.115 catalogue of helpers, generated from the headers with the clang
+    AST, with `search` before write and a token-budgeted selection for briefs
+    (russ, 2026-10-24: "let's generate a catalogue of helpers"; clerk batch
+    64). After 25.27a; measured with 25.111. Queued.
 12. 12.25 moved to item 2h (clerk batch 60, 2026-10-21).
 12a. 25.82 `repo_shape` checks untracked files as well as the index (clerk
     batch 61, 2026-10-21): a new file that breaks a rule fails before commit,

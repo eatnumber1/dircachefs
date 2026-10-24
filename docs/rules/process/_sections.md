@@ -152,6 +152,10 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
 
 <!-- rules: agent-timers -->
 
+## Host installs (russ, 2026-10-24)
+
+<!-- rules: no-host-installs -->
+
 ## Questions for russ, and rulings (russ, 2026-10-17)
 
 <!-- rules: questions-and-rulings -->

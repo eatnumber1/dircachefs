@@ -86,6 +86,11 @@ the whole guide on one page.
   "It's easy to ignore a comment. The compiler enforces types.").
   [style 1.4](/docs/rules/style/types-over-comments.md),
   [style 1.4](/docs/rules/style/enum-class.md)
+- Parse, don't validate: raw input becomes a typed value at the boundary,
+  through a factory that returns StatusOr, so the code inside never sees
+  unchecked data (russ, 2026-10-24: "I like your fourth measure of parse, don't
+  validate. Let's get that one in too.").
+  [style 1.4](/docs/rules/style/parse-dont-validate.md)
 - Errors are `absl::Status`/`StatusOr` only, built with `StatusBuilder` and
   propagated with the short macros.
   [style 1.6](/docs/rules/style/error-handling-one-page.md),

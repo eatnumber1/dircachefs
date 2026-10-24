@@ -188,6 +188,14 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   verdict, and before you dispatch, merge or end a turn (russ, 2026-10-23, "I
   like the idea of checklists that are done at the end of work").
   [AGENTS.md](/docs/rules/agents/end-of-work-checklists.md)
+- Repository tooling is hermetic: every dependency, Python packages included,
+  comes in through Bazel. One-off runs may use software already on the host, or
+  software installed fully self-contained under ~/.cache/dcfs and deleted when
+  the one-off ends; any other new host software needs russ's OK first (russ,
+  2026-10-24: "the repository needs to be hermetic (sans bazel dependencies). So
+  if you need pip, it comes in via bazel"; "one-off runs of something is ok to
+  use the host. But don't install new software without talking to me").
+  [process](/docs/rules/process/no-host-installs.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

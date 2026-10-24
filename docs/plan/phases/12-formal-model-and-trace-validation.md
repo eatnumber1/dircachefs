@@ -438,6 +438,19 @@ prove no integer overflow, no undefined behaviour, and that the `RET_CHECK`
 failure path is unreachable where the code says it is? Can they run as a
 Bazel test?
 
+Part 2 widened (russ, 2026-10-24: "Skip fuzzing for now, and widen 12.29
+part 2 ... If not, then we explore KLEE in 25.79. Furthermore, I like your
+fourth measure of parse, don't validate. Let's get that one in too."; clerk
+batch 64). If ESBMC or CBMC handles our parsers and flag translation, adopt
+bounded model checking as the required check for pure input-handling
+functions: a Bazel test per function, proving no overflow, no undefined
+behaviour and no failing `RET_CHECK` up to a stated bound. Where a domain is
+small enough to enumerate (every defined open flag combination, mode bits,
+short byte strings), use bounded exhaustive googletest tests instead. If BMC
+does not handle them, 25.79 explores KLEE for this job. Fuzzing is skipped for
+now (russ avoided it for its nondeterminism); a corpus-replay-only CI would
+keep it deterministic if it is ever wanted. The parser rule is 25.116.
+
 Dependencies: 12.13b.
 
 ## 12.3 done (2026-10-07, 2c3d79c)

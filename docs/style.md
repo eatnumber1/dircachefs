@@ -672,6 +672,15 @@ into types immediately. Evidence: the `DcfsMount` `pid_ = 0` bug
 (`kill(0, SIGKILL)`) found by the 25.34 review. russ, 2026-10-17: "I agree
 with your style language" (the numeric part: "Yes").
 
+Raw input becomes a typed value at the boundary. Input from outside the
+program (FUSE request fields, `statx` results, SQL rows, paths and names,
+flags, environment and command-line values) is converted once, by a
+constructor or factory that rejects bad input and returns `absl::StatusOr<T>`.
+The code inside the boundary takes only the typed value, so it never sees
+unchecked data. This is `rule-types-over-comments` applied to inputs. russ,
+2026-10-24: "I like your fourth measure of parse, don't validate. Let's get
+that one in too."
+
 ### 1.5 `syscalls.h`
 
 One thin wrapper per documented Linux syscall or libc call, named for its

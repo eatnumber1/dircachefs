@@ -1022,6 +1022,15 @@ in 1.3, pasted into six more test files through 12.2b, moved verbatim into
   three most similar existing ones, shown to the author and the fact-check
   reviewer. Advisory, not a gate.
 
+Amendment (russ, 2026-10-24: "Agreed to LLVM IR similarity, and
+assertion-free matchers."; clerk batch 64). A second deterministic engine
+after the AST engine (25.27a), named 25.27a-IR, LLVM IR similarity: compile
+each function to optimized LLVM IR with the pinned clang and compare.
+MergeFunctions-style identical-IR detection, plus the IR similarity analysis
+behind the IROutliner, finds the same logic written differently. Embeddings
+become an advisory last pass after both engines (F40 and F41 measure it).
+Survey first (`rule-survey-and-name-mechanism`).
+
 Owner: Gemini via foreman for 25.27-0; not assigned for a-d (the orchestrator
 chooses). Dependencies: 25.48 for 25.27-0. Not before the reset.
 Reassigned (russ, 2026-10-17: "Sure"): to Gemini through agy, in lane-8
@@ -3486,6 +3495,13 @@ Owner: not yet assigned. Dependencies: none stated at queue time.
 *Test:* the table lists every check in the pinned binary, each with either
 enabled or a reason; a check missing from the table fails the step.
 
+Amendment (russ, 2026-10-24: "Agreed to LLVM IR similarity, and
+assertion-free matchers."; clerk batch 64): also include a clang-query matcher
+that flags any googletest `TEST`, `TEST_F` or `TEST_P` with no `EXPECT_*` or
+`ASSERT_*` (or project assertion macro) in its body. *Test:* fixtures: a test
+with no assertion is flagged; a test with an `EXPECT_EQ`, and one with a
+project assertion macro, is not (each fails first).
+
 ## 25.74 `ReadLinkAt` without the `PATH_MAX*4` cap (russ, 2026-10-20; queued)
 
 Fix `dcfs/backing.cc` `ReadLinkAt` (about lines 106 to 126). Drop the doubling
@@ -4569,3 +4585,111 @@ shape from a recorded response (no token in it). Never print or log the
 token. *Test:* a recorded response at 100% of the week makes `pick` skip
 Go with its reset time; below, it picks Go (each fails first). Fit:
 dcfs-implementer (tools).
+
+## 25.111 Quota percent per merged step (cloud session, 2026-10-24)
+
+From the cloud session "dircachefs credit spend optimization", working for
+russ on his goal of more merged steps per percent of weekly quota (clerk
+batch 64).
+
+Extend `tools/agents/harness_report.py` (25.70; today it reports tokens per
+merged line) with the percent of each pool's weekly quota spent per merged
+step: Claude Max, agy (Gemini) and Go. The inputs are the ledger
+(`dashboard_lanes.py ledger by-parent`) and the quota readings. Chart it
+weekly on the dashboard,
+so that changes to briefs and slicing can be scored before and after.
+Generated, not hand-written.
+
+Owner: not yet assigned. Dependencies: 25.70. *Test:* test first. A fixture
+ledger and fixture quota readings give a known percent per merged step; the
+report does not compute it before the change (fails first).
+
+## 25.112 Slices stay small mechanically (cloud session, 2026-10-24)
+
+From the same cloud session (clerk batch 64). Slices stay small by
+mechanism, not by discipline: foreman watches a worker's context size and
+elapsed time. Past a threshold, it has the worker commit what builds and
+starts the rest as a new slice in a fresh agent with a short brief. The
+thresholds come from the ledger, the shape of 17.2e and 22.5: one agent
+growing to hundreds of thousands of tokens, and 25.80b, which ran 6 hours
+with 85 uncommitted files. Each threshold cites its source
+(`rule-numbers-cite-their-source`).
+
+Owner: not yet assigned. Dependencies: none stated at queue time. *Test:*
+test first. A fixture worker below the threshold keeps running; one above it
+is stopped at a commit and resumed as a new slice (each fails first).
+
+## 25.113 Standard-library hardening in test builds (russ, 2026-10-24)
+
+russ, 2026-10-24: "Also agreed to add standard-library hardening in test
+builds" (clerk batch 64). Enable the pinned standard library's assertion mode
+for every test configuration, not production: libstdc++ `_GLIBCXX_ASSERTIONS`,
+or libc++ hardening, whichever we link. Fix what it finds, test first. Show
+one deliberately out-of-range access failing under the test configuration.
+
+Owner: not yet assigned. Dependencies: none stated at queue time. *Test:* a
+deliberately out-of-range access in a test fails in the test configuration,
+and the report shows it failing before the fixes.
+
+## 25.114 Lifetime annotations (russ, 2026-10-24)
+
+russ, 2026-10-24: "also adding lifetime annotations" (clerk batch 64).
+`[[clang::lifetimebound]]` on functions returning views (`std::span`,
+`std::string_view`, references into members), clang's dangling warnings as
+errors, and clang-tidy `bugprone-dangling-handle` configured for our view
+types. A matcher or check that a function returning a view of a parameter or
+member carries the annotation, with fixtures.
+
+Owner: not yet assigned. Dependencies: none stated at queue time. *Test:* a
+fixture function returning a view of a parameter without the annotation is
+reported; with it, it is not (each fails first).
+
+## 25.115 Catalogue of helpers, so agents reuse code (russ, 2026-10-24)
+
+russ, 2026-10-24: "let's generate a catalogue of helpers. I guess the
+embedding can help to do the selection of helpers to put in a coding agent's
+context? Remember we're trying to save on tokens too!" (clerk batch 64).
+
+(a) Generate it deterministically from the headers with the clang AST
+(`rule-authoritative-model`): each public function, type and macro of
+`dcfs/`, `dcfs/testonly/` and `tools/`, with its signature, the first
+sentence of its comment, and its header and Bazel target. It is a Bazel
+target, and a test fails if the checked-in copy, if any, is stale.
+(b) Search before write: a command such as
+`bazel run //tools:helpers -- search "TEXT"` that agents run on demand,
+cheaper in tokens than putting the
+catalogue in every brief. The author brief and the coder checklist require a
+search before adding any new helper.
+(c) Selection for briefs, kept small for tokens: deterministic first, the
+helpers in the Bazel deps (`bazel query`) of the targets the step touches;
+then, if F40 shows embeddings win on prose-to-code retrieval, rank those by
+similarity to the step text and inject only the top few within a token
+budget.
+(d) Measure it with 25.111: tokens per dispatch and duplicate or
+reinvented-helper findings, before and after.
+
+Owner: not yet assigned. Dependencies: 25.27a for (a) and (b); 25.111 for
+(d); F40 for (c). *Test:* a fixture header's function appears in the
+catalogue with its signature and target, and a stale checked-in copy fails
+the test (each fails first).
+
+## 25.116 Parse, don't validate (russ, 2026-10-24)
+
+russ, 2026-10-24: "I like your fourth measure of parse, don't validate. Let's
+get that one in too" (clerk batch 64). The rule is
+`docs/rules/style/parse-dont-validate.md` (style 1.4), written by this batch:
+raw input (FUSE request fields, `statx` results, SQL rows, paths and names,
+flags, environment and command-line values) becomes a typed value at the
+boundary, through a constructor or factory that rejects bad input
+(`absl::StatusOr`), so the code inside never sees unchecked data.
+
+1. Inventory the boundaries first: every place raw input enters, in a table
+   in `docs/plan/notes/`.
+2. Convert them in slices of about 800 lines, test first: a test that passes
+   bad raw input to the boundary and expects the rejection fails on the
+   current code.
+3. Add a mechanical check where one is possible, for example raw struct
+   fields from the FUSE layer not read outside the boundary module, via a
+   clang-query matcher.
+
+Owner: not yet assigned. Dependencies: none stated at queue time.

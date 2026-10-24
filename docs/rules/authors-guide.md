@@ -459,6 +459,10 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Timers](/docs/rules/process/agent-timers.md)
 
+## Host installs (russ, 2026-10-24)
+
+- [Host installs](/docs/rules/process/no-host-installs.md)
+
 ## Using Gemini through `agy` (2026-10-16)
 
 - [Delegate down](/docs/rules/process/delegate-down.md)
@@ -542,6 +546,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Enums are enum class](/docs/rules/style/enum-class.md)
 - [Express invariants in types, not
   comments](/docs/rules/style/types-over-comments.md)
+- [Parse, don't validate](/docs/rules/style/parse-dont-validate.md)
 
 ## 1.5 `syscalls.h`
 
