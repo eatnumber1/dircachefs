@@ -434,7 +434,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                  << absl::FormatDuration(ctx.dirty.atime_expiry);
   }
 
-  ASSIGN_OR_RETURN(RootIdentity root, backing::ProbeRoot(ctx, *source_fd));
+  ASSIGN_OR_RETURN(RootIdentity root, backing::ProbeRoot(ctx, source_fd));
   RETURN_IF_ERROR(Migrate(db, root));
   // backing::InitRoot() also refuses a cache database built for a different
   // filesystem, but can't be given the cache database's path or an actionable

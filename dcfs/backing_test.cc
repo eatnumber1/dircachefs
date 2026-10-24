@@ -151,7 +151,7 @@ class BackingTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
                          Openat(AT_FDCWD, source_, O_RDONLY | O_DIRECTORY));
     const int source_fd = *owned;
-    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source_fd));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
     ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
     source_fd_ = source_fd;  // Now owned by mounts_.
@@ -466,17 +466,17 @@ TEST_F(BackingTest, ReadGeneration) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor link,
                        Openat(AT_FDCWD, Path("link"), O_PATH | O_NOFOLLOW));
 
-  EXPECT_THAT(ReadGeneration(*link, S_IFLNK), IsOkAndHolds(0u));
-  EXPECT_THAT(ReadGeneration(*file, S_IFIFO), IsOkAndHolds(0u));
+  EXPECT_THAT(ReadGeneration(link, S_IFLNK), IsOkAndHolds(0u));
+  EXPECT_THAT(ReadGeneration(file, S_IFIFO), IsOkAndHolds(0u));
 
   ASSERT_OK_AND_ASSIGN(struct statfs sfs, Fstatfs(*file));
   if (sfs.f_type != EXT4_SUPER_MAGIC) {
     GTEST_SKIP() << "generations are only known to be nonzero on ext4";
   }
-  ASSERT_OK_AND_ASSIGN(uint64_t gen, ReadGeneration(*file, S_IFREG));
+  ASSERT_OK_AND_ASSIGN(uint64_t gen, ReadGeneration(file, S_IFREG));
   EXPECT_NE(gen, 0u);
   // Stable across calls, which is what identity checks rely on.
-  EXPECT_THAT(ReadGeneration(*file, S_IFREG), IsOkAndHolds(gen));
+  EXPECT_THAT(ReadGeneration(file, S_IFREG), IsOkAndHolds(gen));
 }
 
 // Regression test: tmpfs doesn't implement FS_IOC_GETVERSION (ENOTTY), and
@@ -492,7 +492,7 @@ TEST_F(BackingTest, ReadGenerationOnTmpfsFileIsZero) {
   ASSERT_OK_AND_ASSIGN(struct statfs sfs, Fstatfs(*file));
   ASSERT_EQ(sfs.f_type, TMPFS_MAGIC) << "/tmp is not tmpfs in this guest";
 
-  EXPECT_THAT(ReadGeneration(*file, S_IFREG), IsOkAndHolds(0u));
+  EXPECT_THAT(ReadGeneration(file, S_IFREG), IsOkAndHolds(0u));
   EXPECT_THAT(Unlinkat(AT_FDCWD, path, 0), IsOk());
 }
 
@@ -551,7 +551,7 @@ TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        Openat(AT_FDCWD, Path("file"), O_PATH));
 
-  ASSERT_OK_AND_ASSIGN(FileDescriptor reopened, ReopenFd(*path, O_RDWR));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reopened, ReopenFd(path, O_RDWR));
   ASSERT_OK_AND_ASSIGN(struct stat original, Fstat(*path));
   ASSERT_OK_AND_ASSIGN(struct stat now, Fstat(*reopened));
   EXPECT_EQ(original.st_ino, now.st_ino);
@@ -575,14 +575,14 @@ TEST_F(BackingTest, ReadXattrsFdReadsTheObjectNotTheSymlinkTarget) {
   if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                        Openat(AT_FDCWD, Path("file"), O_PATH));
-  ASSERT_OK_AND_ASSIGN(auto file_xattrs, ReadXattrsFd(*file));
+  ASSERT_OK_AND_ASSIGN(auto file_xattrs, ReadXattrsFd(file));
   EXPECT_THAT(file_xattrs,
               ::testing::Contains(std::make_pair(std::string("user.test"),
                                                  std::string("value"))));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor link,
                        Openat(AT_FDCWD, Path("link"), O_PATH | O_NOFOLLOW));
-  ASSERT_OK_AND_ASSIGN(auto link_xattrs, ReadXattrsFd(*link));
+  ASSERT_OK_AND_ASSIGN(auto link_xattrs, ReadXattrsFd(link));
   EXPECT_THAT(link_xattrs, ::testing::IsEmpty());
 }
 
@@ -591,7 +591,7 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {
   ASSERT_THAT(Symlinkat(long_target, AT_FDCWD, Path("long_link")), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor link, Openat(AT_FDCWD, Path("long_link"),
                                                    O_PATH | O_NOFOLLOW));
-  EXPECT_THAT(ReadSymlinkFd(*link), IsOkAndHolds(long_target));
+  EXPECT_THAT(ReadSymlinkFd(link), IsOkAndHolds(long_target));
 }
 
 // A magic link reports size 0 (procfs's /proc/self sets no i_size), so the
@@ -599,9 +599,9 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {
 TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor link,
                        Openat(AT_FDCWD, "/proc/self", O_PATH | O_NOFOLLOW));
-  ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(*link));
+  ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(link));
   ASSERT_EQ(stx.stx_size, 0u);
-  EXPECT_THAT(ReadSymlinkFd(*link),
+  EXPECT_THAT(ReadSymlinkFd(link),
               IsOkAndHolds(std::to_string(syscalls::getpid())));
 }
 
@@ -662,14 +662,15 @@ TEST_F(BackingTest, InitRootTwiceKeepsTheFirstMountFd) {
 // no fsync, so fsync(2) on one fails with EINVAL (the reopen, as a
 // directory, succeeds).
 TEST_F(BackingTest, FsyncDirFdReportsTheFsyncsFailure) {
-  EXPECT_THAT(FsyncDirFd(source_fd_, false), IsOk());
-  EXPECT_THAT(FsyncDirFd(source_fd_, true), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, syscalls::dup(source_fd_));
+  EXPECT_THAT(FsyncDirFd(source, false), IsOk());
+  EXPECT_THAT(FsyncDirFd(source, true), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor proc,
                        Openat(AT_FDCWD, "/proc", O_PATH | O_DIRECTORY));
-  absl::Status failed = FsyncDirFd(*proc, false);
+  absl::Status failed = FsyncDirFd(proc, false);
   EXPECT_THAT(failed, Not(IsOk()));
   EXPECT_EQ(ErrnoOf(failed), EINVAL) << failed;
-  EXPECT_EQ(ErrnoOf(FsyncDirFd(*proc, true)), EINVAL);
+  EXPECT_EQ(ErrnoOf(FsyncDirFd(proc, true)), EINVAL);
 }
 
 // --- Crash safety of writable opens (step 4.6) -------------------------------
@@ -680,9 +681,8 @@ TEST_F(BackingTest, RefreshAttrsFromFdMarksValid) {
   WriteFile(Path("file"), "longer contents");
   ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
                        Openat(AT_FDCWD, Path("file"), O_RDONLY));
-  const int fd = *owned;
 
-  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, fd), IsOk());
+  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, owned), IsOk());
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, file));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 15);
@@ -694,12 +694,11 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
   ctx_.open_for_write = &open_for_write;
   ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
                        Openat(AT_FDCWD, Path("file"), O_RDONLY));
-  const int fd = *owned;
   WriteFile(Path("file"), "longer contents");
 
   // Every way of recording fresh attributes stores them (so they can be
   // served) but leaves them unknown while the file is open for writing.
-  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, fd), IsOk());
+  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, owned), IsOk());
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, file));
   EXPECT_FALSE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 15);
@@ -712,7 +711,7 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
 
   // Once the last writable open is gone, they are recorded as current.
   open_for_write.clear();
-  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, fd), IsOk());
+  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, owned), IsOk());
   EXPECT_THAT(cache::GetAttr(ctx_, file),
               IsOkAndHolds(testing::Field(&cache::CachedAttr::valid, true)));
   ctx_.open_for_write = nullptr;
@@ -725,10 +724,9 @@ TEST_F(BackingTest, AttrsWithNoLinksLeftStayUnknown) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
                        Openat(AT_FDCWD, Path("file"), O_RDONLY));
-  const int fd = *owned;
   ASSERT_THAT(Unlinkat(AT_FDCWD, Path("file"), 0), IsOk());
 
-  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, fd), IsOk());
+  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, owned), IsOk());
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, file));
   EXPECT_FALSE(attr.valid);
   EXPECT_EQ(attr.st.st_nlink, 0u);
@@ -944,10 +942,10 @@ TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   ASSERT_THAT(parent, IsOk());
   const Credentials root{.uid = 0, .gid = 0, .groups = {}};
-  ASSERT_THAT(MkdirAt(ctx_, root, **parent, "new", 0755), IsOk());
+  ASSERT_THAT(MkdirAt(ctx_, root, *parent, "new", 0755), IsOk());
   ASSERT_OK_AND_ASSIGN(
       NewChild child,
-      RecordNewChild(ctx_, mutation, kRootInode, **parent, "new"));
+      RecordNewChild(ctx_, mutation, kRootInode, *parent, "new"));
   mutation.End();
   EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "new"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
@@ -1314,10 +1312,10 @@ TEST_F(BackingTest, CreateFamilyRunsAsTheCaller) {
   FileDescriptor parent = MakeParent(Path("pub"), 0777, 0);
   const Credentials alice{.uid = 1000, .gid = 1000, .groups = {1000}};
 
-  ASSERT_THAT(MkdirAt(ctx_, alice, *parent, "d", 0755), IsOk());
-  ASSERT_THAT(MknodAt(ctx_, alice, *parent, "p", S_IFIFO | 0644, 0), IsOk());
-  ASSERT_THAT(SymlinkAt(ctx_, alice, *parent, "l", "d"), IsOk());
-  ASSERT_THAT(CreateAt(ctx_, alice, *parent, "f", O_WRONLY, 0644), IsOk());
+  ASSERT_THAT(MkdirAt(ctx_, alice, parent, "d", 0755), IsOk());
+  ASSERT_THAT(MknodAt(ctx_, alice, parent, "p", S_IFIFO | 0644, 0), IsOk());
+  ASSERT_THAT(SymlinkAt(ctx_, alice, parent, "l", "d"), IsOk());
+  ASSERT_THAT(CreateAt(ctx_, alice, parent, "f", O_WRONLY, 0644), IsOk());
   for (const char *name : {"d", "p", "l", "f"}) {
     struct statx stx = StatPath(Path(absl::StrCat("pub/", name)));
     EXPECT_EQ(stx.stx_uid, 1000u) << name;
@@ -1332,14 +1330,14 @@ TEST_F(BackingTest, CallerGetsNoFilesystemCapabilities) {
   // CAP_DAC_OVERRIDE while fsuid is not 0).
   FileDescriptor parent = MakeParent(Path("rootonly"), 0755, 0);
   const Credentials alice{.uid = 1000, .gid = 1000, .groups = {}};
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, alice, *parent, "d", 0755)), EACCES);
+  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, alice, parent, "d", 0755)), EACCES);
   EXPECT_EQ(
-      ErrnoOf(CreateAt(ctx_, alice, *parent, "f", O_WRONLY, 0644).status()),
+      ErrnoOf(CreateAt(ctx_, alice, parent, "f", O_WRONLY, 0644).status()),
       EACCES);
   ExpectRootAgain(groups);
   // ... and root is root again: the same mkdir now succeeds.
   const Credentials root{.uid = 0, .gid = 0, .groups = {}};
-  EXPECT_THAT(MkdirAt(ctx_, root, *parent, "d", 0755), IsOk());
+  EXPECT_THAT(MkdirAt(ctx_, root, parent, "d", 0755), IsOk());
 }
 
 TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
@@ -1347,15 +1345,15 @@ TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
   FileDescriptor parent = MakeParent(Path("grp"), 0770, 2000);
   const Credentials member{.uid = 1000, .gid = 1000, .groups = {1000, 2000}};
   const Credentials outsider{.uid = 1000, .gid = 1000, .groups = {1000}};
-  EXPECT_THAT(MkdirAt(ctx_, member, *parent, "in", 0755), IsOk());
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, outsider, *parent, "out", 0755)), EACCES);
+  EXPECT_THAT(MkdirAt(ctx_, member, parent, "in", 0755), IsOk());
+  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, outsider, parent, "out", 0755)), EACCES);
   ExpectRootAgain(groups);
 }
 
 TEST_F(BackingTest, SetgidParentGroupIsInherited) {
   FileDescriptor parent = MakeParent(Path("sgid"), 02777, 2000);
   const Credentials alice{.uid = 1000, .gid = 1000, .groups = {1000}};
-  ASSERT_THAT(MkdirAt(ctx_, alice, *parent, "d", 0755), IsOk());
+  ASSERT_THAT(MkdirAt(ctx_, alice, parent, "d", 0755), IsOk());
   struct statx stx = StatPath(Path("sgid/d"));
   EXPECT_EQ(stx.stx_uid, 1000u);
   EXPECT_EQ(stx.stx_gid, 2000u);
@@ -1372,9 +1370,9 @@ TEST_F(BackingTest, CallerIdentityThatDoesNotTakeIsRefused) {
       .uid = static_cast<uid_t>(-1), .gid = 1000, .groups = {}};
   const Credentials bad_gid{
       .uid = 1000, .gid = static_cast<gid_t>(-1), .groups = {}};
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, bad_uid, *parent, "d", 0755)), EINVAL);
+  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, bad_uid, parent, "d", 0755)), EINVAL);
   ExpectRootAgain(groups);
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, bad_gid, *parent, "d", 0755)), EINVAL);
+  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, bad_gid, parent, "d", 0755)), EINVAL);
   ExpectRootAgain(groups);
   EXPECT_FALSE(Fstatat(AT_FDCWD, Path("pub/d")).ok());
 }
@@ -1396,7 +1394,7 @@ TEST_F(BackingTest, UnlinkAndRenameHonorTheStickyBit) {
   FileDescriptor sticky = MakeParent(Path("sticky"), 01777, 0);
   const Credentials alice{.uid = 1000, .gid = 1000, .groups = {}};
   const Credentials bob{.uid = 1001, .gid = 1001, .groups = {}};
-  ASSERT_THAT(CreateAt(ctx_, bob, *sticky, "bf", O_WRONLY, 0644), IsOk());
+  ASSERT_THAT(CreateAt(ctx_, bob, sticky, "bf", O_WRONLY, 0644), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("sticky"));
 
   BackingCallNames calls;

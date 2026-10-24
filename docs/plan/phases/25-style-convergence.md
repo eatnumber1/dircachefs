@@ -3650,6 +3650,16 @@ it, so the passkey is the same one.
 Owner: dcfs-implementer for the type and matcher; Haiku for the mechanical
 slices. Dependencies: 25.57; 25.41 follows it.
 
+As built (25.80a, part (a) for `dcfs/backing.cc`, 2026-10-23): borrowed
+descriptors are `const FileDescriptor &` (optional ones
+`absl::optional_ref<const FileDescriptor>`), owned ones by value, and new
+ones are returned as `FileDescriptor`. `DirFd` (25.38 item 2) moves to
+part (b): no door takes one yet, so it lands with the door signatures.
+Raw ints remain at the doors (`backing_syscalls.h`), `FileHandle::FromFd`
+and `FromDirEntry`, `GetDeviceId`, the `ProcFdPath` format, and the
+`MountFds` ints that `StillWritable` takes: part (b)'s inventory, with
+the `int` borrows outside `backing.cc` that `rule-ownership` lists.
+
 ## 25.81 A test lives next to the code it tests (russ, 2026-10-21; queued, M0)
 
 russ, 2026-10-21: "The rule should be that foo_test lives next to foo."

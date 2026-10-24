@@ -228,7 +228,7 @@ TEST_F(BackingFaultTest, XattrValueRetriesOnErangeFromReadNotQuery) {
   st.getxattr_name = "user.dcfs_erange";
   st.grow_value = grown_value;
 
-  auto xattrs = backing::ReadXattrsFd(*file_fd_);
+  auto xattrs = backing::ReadXattrsFd(file_fd_);
   ASSERT_THAT(xattrs, IsOk());
   EXPECT_THAT(*xattrs, Contains(Pair("user.dcfs_erange", grown_value)));
 }
@@ -244,7 +244,7 @@ TEST_F(BackingFaultTest, XattrListRetriesOnErangeFromReadNotQuery) {
   st.listxattr_path = ProcPath();
   st.grow_new_name = "user.dcfs_list_b";
 
-  auto xattrs = backing::ReadXattrsFd(*file_fd_);
+  auto xattrs = backing::ReadXattrsFd(file_fd_);
   ASSERT_THAT(xattrs, IsOk());
   EXPECT_THAT(*xattrs, Contains(Pair("user.dcfs_list_a", value)));
   EXPECT_THAT(*xattrs, Contains(Pair("user.dcfs_list_b", value)));
@@ -267,7 +267,7 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
   st.fake_target = target;
   st.fake_statx_size = target.size();
 
-  EXPECT_THAT(backing::ReadSymlinkFd(*link), IsOkAndHolds(target));
+  EXPECT_THAT(backing::ReadSymlinkFd(link), IsOkAndHolds(target));
 }
 
 // readlinkat(2) filling the buffer sized from the symlink's size plus one
@@ -282,7 +282,7 @@ TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
   st.fake_link_fd = *link;
   st.fake_target = "abcdefgh";
 
-  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(*link);
+  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(link);
   EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
 }
 
@@ -298,7 +298,7 @@ TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
   st.fake_target = std::string(PATH_MAX, 'a');
   st.fake_statx_size = 0;
 
-  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(*link);
+  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(link);
   EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
   EXPECT_THAT(target.status(),
               StatusIs(::testing::_,
@@ -314,7 +314,7 @@ TEST_F(BackingFaultTest, AFallocateFailsWhereCapgetFails) {
   GetFaultState().capget_errno = EACCES;
   absl::Status fallocated =
       backing::FallocateFd(Credentials{.uid = 1000, .gid = 1000, .groups = {}},
-                           *file_fd_, 0, 0, 4096);
+                           file_fd_, 0, 0, 4096);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(fallocated), EACCES) << fallocated;
   ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(*file_fd_));

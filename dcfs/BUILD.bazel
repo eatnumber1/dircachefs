@@ -1314,8 +1314,9 @@ cc_library(
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
       "@absl//absl/time",
-      "@libfuse//:libfuse",
+      "@absl//absl/types:optional_ref",
       "@absl//absl/types:source_location",
+      "@libfuse//:libfuse",
     ],
 )
 
@@ -2151,8 +2152,9 @@ cc_library(
       "@absl//absl/strings",
       "@absl//absl/strings:str_format",
       "@absl//absl/time",
-      "@libfuse//:libfuse",
+      "@absl//absl/types:optional_ref",
       "@absl//absl/types:source_location",
+      "@libfuse//:libfuse",
     ],
 )
 

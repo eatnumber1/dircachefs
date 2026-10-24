@@ -58,7 +58,8 @@ the whole guide on one page.
   [`absl::FixedArray`, not `std::vector`, for a buffer sized once (russ, 2026-10-10)](/docs/rules/style/fixed-arrays.md),
   [composition over inheritance (russ, 2026-10-18)](/docs/rules/style/composition-over-inheritance.md),
   [`[[nodiscard]]` (russ, 2026-10-10)](/docs/rules/style/nodiscard.md),
-  [ownership](/docs/rules/style/ownership.md),
+  [ownership: a descriptor is a `FileDescriptor`; a raw `int` only at the
+  libc doors (russ, 2026-10-20)](/docs/rules/style/ownership.md),
   [module layout](/docs/rules/style/module-layout.md),
   [ASCII only](/docs/rules/style/ascii-only.md),
   [no exceptions](/docs/rules/style/no-exceptions.md),

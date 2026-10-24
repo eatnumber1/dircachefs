@@ -98,7 +98,7 @@ dcfs/backing_test.cc|SetUp|const_local_value|1
 dcfs/backing_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/backing_test.cc|TEST|const_local_value|1
 dcfs/backing_test.cc|TEST_F|bugprone-unchecked-optional-access|2
-dcfs/backing_test.cc|TEST_F|const_local_value|22
+dcfs/backing_test.cc|TEST_F|const_local_value|19
 dcfs/backing_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/device_id.cc|GetDeviceId|modernize-use-integer-sign-comparison|1
 dcfs/device_id.cc|IoctlAllowingOPath|google-runtime-int|1
@@ -109,7 +109,7 @@ dcfs/device_id_test.cc|TEST|concurrency-mt-unsafe|3
 dcfs/dir_cache_fs.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Access|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Access|readability-convert-member-functions-to-static|1
-dcfs/dir_cache_fs.cc|DirCacheFS::CopyFileRange|const_local_value|3
+dcfs/dir_cache_fs.cc|DirCacheFS::CopyFileRange|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::CopyFileRange|misc-unused-parameters|2
 dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|bugprone-implicit-widening-of-multiplication-result|2
 dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|const_local_value|1
@@ -128,7 +128,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|2
-dcfs/dir_cache_fs.cc|DirCacheFS::LinkRemoved|const_local_value|2
+dcfs/dir_cache_fs.cc|DirCacheFS::LinkRemoved|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|capturing_mutating_lambda|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|const_local_value|3
 dcfs/dir_cache_fs.cc|DirCacheFS::LogPhase3Failure|readability-convert-member-functions-to-static|1
@@ -205,7 +205,7 @@ dcfs/dir_cache_fs_test.cc|SetAtime|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SetTimes|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SetTimes|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|Start|const_local_value|2
+dcfs/dir_cache_fs_test.cc|Start|const_local_value|1
 dcfs/dir_cache_fs_test.cc|Start|misc-include-cleaner|4
 dcfs/dir_cache_fs_test.cc|Start|misc-redundant-expression|1
 dcfs/dir_cache_fs_test.cc|StartTrace|cert-err33-c|1

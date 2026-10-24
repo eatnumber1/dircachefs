@@ -35,6 +35,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
@@ -343,7 +344,7 @@ absl::Status DirCacheFS::Destroy() {
   // through a mapping after unmount is not (README "Limitations").
   for (const auto &[id, backing_file] : backing_files_) {
     if (backing_file.writable_refs > 0) continue;
-    RecordHeldAttrs(id, *backing_file.fd, "Destroy");
+    RecordHeldAttrs(id, backing_file.fd, "Destroy");
     open_files_held_.erase(id);
   }
   // The kernel has let go of every nodeid (it sends no FORGETs at
@@ -398,7 +399,7 @@ absl::StatusOr<cache::CachedAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
   auto it = removed_.find(id);
   if (it == removed_.end()) return RequireAttr(id);
   BackingCall("StatFd");
-  ASSIGN_OR_RETURN(struct statx stx, backing::StatFd(*it->second.fd));
+  ASSIGN_OR_RETURN(struct statx stx, backing::StatFd(it->second.fd));
   cache::CachedAttr attr = cache::WithStatx(it->second.row, stx);
   attr.valid = true;
   return attr;
@@ -516,7 +517,8 @@ absl::Status DirCacheFS::RefreshAttrsOf(InodeId id, struct statx *fetched) {
   // Always the case for an inode open for writing (its attributes stay
   // unknown while the kernel may be writing to it): the fd is already open,
   // so this is one statx that touches no disk, not a reopen by handle.
-  if (std::optional<int> fd = OpenFdOf(id); fd.has_value()) {
+  if (absl::optional_ref<const FileDescriptor> fd = OpenFdOf(id);
+      fd.has_value()) {
     return backing::RefreshAttrsFromFd(ctx_, id, *fd, fetched);
   }
   return backing::RefreshAttrs(ctx_, id, fetched);
@@ -580,7 +582,8 @@ absl::StatusOr<cache::CachedAttr> DirCacheFS::FreshAttr(
     // Not while open for writing: then the row is kept unknown and the
     // refresh below reads the same descriptor. Not for a removed object,
     // which has no row (RequireAttrOrRemoved answered it).
-    if (std::optional<int> held = reply ? OpenFdOf(id) : std::nullopt;
+    if (absl::optional_ref<const FileDescriptor> held =
+            reply ? OpenFdOf(id) : std::nullopt;
         held.has_value() && !open_for_write_.contains(id) &&
         !removed_.contains(id)) {
       RETURN_IF_ERROR(stop_if_interrupted());
@@ -630,8 +633,8 @@ void DirCacheFS::NoteXattrRemoved(InodeId id, std::string_view name) {
 }
 
 void DirCacheFS::ResolveSideEffectXattrs(
-    InodeId id, std::span<const std::string_view> names, std::optional<int> fd,
-    std::string_view op) {
+    InodeId id, std::span<const std::string_view> names,
+    absl::optional_ref<const FileDescriptor> fd, std::string_view op) {
   for (std::string_view name : names) {
     absl::Status status = backing::RefreshXattr(ctx_, id, name, fd).status();
     // NotFound: the row is gone (invalidated meanwhile); nothing to record.
@@ -712,7 +715,7 @@ void DirCacheFS::FinishSyncPoint() {
 
 absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
     InodeId parent, std::string_view name,
-    absl::FunctionRef<absl::Status(int parent_fd)> do_create,
+    absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
     bool open_for_write) {
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
@@ -744,7 +747,7 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    backing::OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status created = do_create(*parent_fd);
+  absl::Status created = do_create(parent_fd);
   // Model: CreateSyscall.
   ctx_.events->MutationSyscall(ctx_, created);
   if (!created.ok()) {
@@ -763,7 +766,7 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
   // lookup finds the object).
   bool probed = false;
   absl::StatusOr<backing::NewChild> child = backing::RecordNewChild(
-      ctx_, mutation, parent, *parent_fd, name, open_for_write, &probed);
+      ctx_, mutation, parent, parent_fd, name, open_for_write, &probed);
   mutation.End();
   if (!child.ok()) {
     // The probe's own failure (ENOENT: the name is gone again; EIO: the
@@ -784,7 +787,7 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
   // already open on it, so this is a free-standing statx, not a reopen.
   // From here on, failures are logged, not replied (audit-races F7).
   LogPhase3Failure("create",
-                   backing::RefreshAttrsFromFd(ctx_, parent, *parent_fd));
+                   backing::RefreshAttrsFromFd(ctx_, parent, parent_fd));
   return child;
 }
 
@@ -853,7 +856,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
     // is nothing to mark unknown or record, and a crash loses nothing that
     // could be stale (the record is in memory only).
     BackingCall("SetAttrFd");
-    RETURN_IF_ERROR(backing::SetAttrFd(caller, *it->second.fd, *attr, to_set));
+    RETURN_IF_ERROR(backing::SetAttrFd(caller, it->second.fd, *attr, to_set));
     ASSIGN_OR_RETURN(cache::CachedAttr fresh, RequireAttrOrRemoved(id));
     return req.ReplyAttr(fresh.st, AttrTimeoutFor(id));
   }
@@ -1034,7 +1037,7 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
       // The held descriptor is the object itself (it pins it: no recycled
       // inode number to check for), and the statx touches no disk.
       BackingCall("StatFd");
-      absl::StatusOr<struct statx> stx = backing::StatFd(**held);
+      absl::StatusOr<struct statx> stx = backing::StatFd(*held);
       if (stx.ok()) {
         fresh = *stx;
       } else {
@@ -1089,7 +1092,7 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
   for (const Changed &c : changed) {
     if (!c.fresh) continue;
     if (absl::Status refreshed =
-            backing::RefreshAttrsFromFd(ctx_, c.id, **c.held);
+            backing::RefreshAttrsFromFd(ctx_, c.id, *c.held);
         !refreshed.ok() && !absl::IsNotFound(refreshed)) {
       LOG(ERROR) << "could not record the reconciled attributes of "
                  << "written inode " << c.id
@@ -1140,8 +1143,7 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, fuse_ino_t ino) {
   if (cache::IsStub(id)) return RefuseStub(req, id, "readlink");
   if (auto it = removed_.find(id); it != removed_.end()) {
     BackingCall("ReadSymlinkFd");
-    ASSIGN_OR_RETURN(std::string target,
-                     backing::ReadSymlinkFd(*it->second.fd));
+    ASSIGN_OR_RETURN(std::string target, backing::ReadSymlinkFd(it->second.fd));
     return req.ReplyReadlink(target);
   }
   absl::StatusOr<std::string> target = cache::Readlink(ctx_, id);
@@ -1170,7 +1172,8 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, fuse_ino_t parent_ino,
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "mknod");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
   ASSIGN_OR_RETURN(
-      backing::NewChild child, CreateChild(parent, name, [&](int parent_fd) {
+      backing::NewChild child,
+      CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
         return backing::MknodAt(ctx_, caller, parent_fd, name, mode, rdev);
       }));
   // The object exists: a refresh that fails falls back to the row's last
@@ -1185,7 +1188,8 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "mkdir");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
   ASSIGN_OR_RETURN(
-      backing::NewChild child, CreateChild(parent, name, [&](int parent_fd) {
+      backing::NewChild child,
+      CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
         return backing::MkdirAt(ctx_, caller, parent_fd, name, mode);
       }));
   // The object exists: a refresh that fails falls back to the row's last
@@ -1323,7 +1327,8 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "symlink");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
   ASSIGN_OR_RETURN(
-      backing::NewChild child, CreateChild(parent, name, [&](int parent_fd) {
+      backing::NewChild child,
+      CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
         return backing::SymlinkAt(ctx_, caller, parent_fd, name, link);
       }));
   // The object exists: a refresh that fails falls back to the row's last
@@ -1558,16 +1563,17 @@ absl::Status DirCacheFS::SettleUnlinkedFile(
   // reliable way to stat the object (the kernel and NFS clients may keep
   // using the nodeid, and passthrough keeps the backing file alive); Release
   // retires the row when the last open closes with nlink 0.
-  if (std::optional<int> fd = OpenFdOf(id); fd.has_value()) {
+  if (absl::optional_ref<const FileDescriptor> fd = OpenFdOf(id);
+      fd.has_value()) {
     return backing::RefreshAttrsFromFd(ctx_, id, *fd);
   }
   if (held.has_value()) {
     // The descriptor held across the unlink still reaches the object
     // whether or not links remain.
     BackingCall("StatFd");
-    ASSIGN_OR_RETURN(struct statx stx, backing::StatFd(**held));
+    ASSIGN_OR_RETURN(struct statx stx, backing::StatFd(*held));
     if (stx.stx_nlink == 0) return RetireRemoved(id, std::move(held));
-    return backing::RefreshAttrsFromFd(ctx_, id, **held);
+    return backing::RefreshAttrsFromFd(ctx_, id, *held);
   }
   ASSIGN_OR_RETURN(std::optional<uint64_t> nlink,
                    backing::BackingNlink(ctx_, id));
@@ -1586,7 +1592,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   RETURN_IF_ERROR(RequireAttr(newparent).status());
   auto removed = removed_.find(src);
   RET_CHECK(removed != removed_.end()) << "LinkRemoved of inode " << src;
-  const int fd = *removed->second.fd;
+  const FileDescriptor &fd = removed->second.fd;
   // Phase 1 as for a create of `newname` (BeginCreate: the name and
   // newparent's attributes unknown, newparent dirty): if the link happens,
   // the name holds an object the cache has no row for.
@@ -1719,7 +1725,7 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   auto open_node = [&](int flags) -> absl::StatusOr<FileDescriptor> {
     if (removed != removed_.end()) {
       BackingCall("ReopenFd");
-      return backing::ReopenFd(*removed->second.fd, flags);
+      return backing::ReopenFd(removed->second.fd, flags);
     }
     return backing::OpenNode(ctx_, id, flags);
   };
@@ -1841,7 +1847,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     // this refuses as may_open() would: EPERM.
     BackingCall("IoctlFd");
     absl::StatusOr<std::string> got =
-        backing::IoctlFd(*shared_file.fd, FS_IOC_GETFLAGS, "", sizeof(int));
+        backing::IoctlFd(shared_file.fd, FS_IOC_GETFLAGS, "", sizeof(int));
     if (got.ok()) {
       int flags = 0;
       std::memcpy(&flags, got->data(), std::min(got->size(), sizeof(flags)));
@@ -1866,7 +1872,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
         (fi.flags & (O_ACCMODE | O_APPEND)) | O_CLOEXEC | O_NOCTTY | O_NONBLOCK;
     BackingCall("ReopenFd");
     absl::StatusOr<FileDescriptor> allowed =
-        backing::ReopenFd(*shared_file.fd, check_flags);
+        backing::ReopenFd(shared_file.fd, check_flags);
     if (!allowed.ok()) {
       if (!shared) {
         if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
@@ -1940,7 +1946,7 @@ absl::Status DirCacheFS::Read(FuseRequest &req, fuse_ino_t ino, size_t size,
       << "Read on inode " << it->second.ino << " with no BackingFile";
   BackingCall("ReadFile");
   ASSIGN_OR_RETURN(std::string buf,
-                   backing::ReadFile(*backing_it->second.fd, size, off));
+                   backing::ReadFile(backing_it->second.fd, size, off));
   return req.ReplyBuf(buf);
 }
 
@@ -1992,7 +1998,8 @@ absl::Status DirCacheFS::Write(FuseRequest &req, fuse_ino_t ino,
   return req.ReplyWrite(n);
 }
 
-void DirCacheFS::RecordWrittenAttrs(InodeId id, int fd, std::string_view op) {
+void DirCacheFS::RecordWrittenAttrs(InodeId id, const FileDescriptor &fd,
+                                    std::string_view op) {
   // A removed object has no row to record into (see Setattr).
   if (removed_.contains(id)) return;
   absl::Status status = backing::RefreshAttrsFromFd(ctx_, id, fd);
@@ -2012,8 +2019,8 @@ void DirCacheFS::RecordWrittenAttrs(InodeId id, int fd, std::string_view op) {
   }
 }
 
-void DirCacheFS::RecordHeldAttrs(InodeId id, int fd, std::string_view op,
-                                 struct statx *fetched) {
+void DirCacheFS::RecordHeldAttrs(InodeId id, const FileDescriptor &fd,
+                                 std::string_view op, struct statx *fetched) {
   if (fetched != nullptr) fetched->stx_mask = 0;
   if (removed_.contains(id)) return;
   absl::Status status = backing::FillHeldAttrs(ctx_, id, fd, fetched);
@@ -2059,7 +2066,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, fuse_ino_t ino,
     auto backing_it = backing_files_.find(id);
     RET_CHECK(backing_it != backing_files_.end())
         << "Flush on inode " << id << " with no BackingFile";
-    RecordHeldAttrs(id, *backing_it->second.fd, "Flush");
+    RecordHeldAttrs(id, backing_it->second.fd, "Flush");
   } else {
     // The passthrough (or fallback Write()) writes this open may have made
     // are invisible to the cache until now; record their effect on
@@ -2074,7 +2081,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, fuse_ino_t ino,
     auto backing_it = backing_files_.find(id);
     RET_CHECK(backing_it != backing_files_.end())
         << "Flush on inode " << id << " with no BackingFile";
-    RecordWrittenAttrs(id, *backing_it->second.fd, "Flush");
+    RecordWrittenAttrs(id, backing_it->second.fd, "Flush");
   }
   return req.ReplyErrno(0);
 }
@@ -2120,10 +2127,10 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
     // only cost a statement. The reads of a remaining read-only open are
     // recorded by its own release.
     open_files_held_.erase(id);
-    RecordWrittenAttrs(id, *backing_file.fd, "Release");
+    RecordWrittenAttrs(id, backing_file.fd, "Release");
     open_files_held_.insert(id);
     if (!removed_.contains(id)) {
-      ResolveSideEffectXattrs(id, kXattrsChangedByWrite, *backing_file.fd,
+      ResolveSideEffectXattrs(id, kXattrsChangedByWrite, backing_file.fd,
                               "Release");
     }
     // No writer is left to write through it (review L-a); a readers'
@@ -2137,7 +2144,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
   // open.
   struct statx released{};
   if (!writable) {
-    RecordHeldAttrs(id, *backing_file.fd, "Release", &released);
+    RecordHeldAttrs(id, backing_file.fd, "Release", &released);
   }
   if (backing_file.refs > 0) {
     // The revalidation model's ReleaseF (formal/reval.tla).
@@ -2163,7 +2170,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
   } else if (attr.ok() && !attr->valid) {
     struct statx stx{};
     absl::Status refreshed =
-        backing::RefreshAttrsFromFd(ctx_, id, *backing_file.fd, &stx);
+        backing::RefreshAttrsFromFd(ctx_, id, backing_file.fd, &stx);
     if (refreshed.ok()) {
       delete_row = stx.stx_nlink == 0;
     } else {
@@ -2214,7 +2221,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
     } else {
       BackingCall("ReopenFd");
       absl::StatusOr<FileDescriptor> path_fd =
-          backing::ReopenFd(*backing_file.fd, O_PATH | O_CLOEXEC);
+          backing::ReopenFd(backing_file.fd, O_PATH | O_CLOEXEC);
       if (path_fd.ok()) {
         written->second = *std::move(path_fd);
         ++held_fds_;
@@ -2250,7 +2257,7 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, fuse_ino_t ino, int datasync,
   auto backing_it = backing_files_.find(id);
   RET_CHECK(backing_it != backing_files_.end())
       << "Fsync on inode " << id << " with no BackingFile";
-  int fd = *backing_it->second.fd;
+  const FileDescriptor &fd = backing_it->second.fd;
   if (it->second.writable) {
     // As Flush(): pick up this open's writes before syncing them out. A
     // failure is only logged, so it can never skip the sync itself.
@@ -2562,7 +2569,7 @@ absl::Status DirCacheFS::Fsyncdir(FuseRequest &req, fuse_ino_t ino,
   if (auto it = removed_.find(id); it != removed_.end()) {
     // A removed directory (step 23.2): through its record's descriptor.
     BackingCall("FsyncDirFd");
-    RETURN_IF_ERROR(backing::FsyncDirFd(*it->second.fd, datasync != 0));
+    RETURN_IF_ERROR(backing::FsyncDirFd(it->second.fd, datasync != 0));
     RETURN_IF_ERROR(MakeCacheDurable());
     return req.ReplyErrno(0);
   }
@@ -2601,7 +2608,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
     ASSIGN_OR_RETURN(Credentials caller, req.Caller());
     BackingCall("SetXattrFd");
     RETURN_IF_ERROR(
-        backing::SetXattrFd(caller, *it->second.fd, name, value, flags));
+        backing::SetXattrFd(caller, it->second.fd, name, value, flags));
     return req.ReplyErrno(0);
   }
   // Missing row -> ESTALE; see RequireAttr().
@@ -2680,7 +2687,7 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, fuse_ino_t ino,
     // removed directory, say, when checking an open of it).
     BackingCall("ReadXattrFd");
     ASSIGN_OR_RETURN(std::optional<std::string> fresh,
-                     backing::ReadXattrFd(*it->second.fd, name));
+                     backing::ReadXattrFd(it->second.fd, name));
     if (!fresh.has_value()) return req.ReplyErrno(ENODATA);
     value = std::move(fresh);
   } else {
@@ -2717,7 +2724,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
   } else if (auto it = removed_.find(id); it != removed_.end()) {
     BackingCall("ReadXattrsFd");
     ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
-                     backing::ReadXattrsFd(*it->second.fd));
+                     backing::ReadXattrsFd(it->second.fd));
     names.emplace();
     for (auto &[name, value] : xattrs) names->push_back(std::move(name));
     absl::c_sort(*names);
@@ -2751,7 +2758,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
     // A removed object (step 23.2; see Setattr): through its descriptor.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller());
     BackingCall("RemoveXattrFd");
-    RETURN_IF_ERROR(backing::RemoveXattrFd(caller, *it->second.fd, name));
+    RETURN_IF_ERROR(backing::RemoveXattrFd(caller, it->second.fd, name));
     NoteXattrRemoved(id, name);
     return req.ReplyErrno(0);
   }
@@ -2845,7 +2852,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   ASSIGN_OR_RETURN(backing::NewChild child,
                    CreateChild(
                        parent, name,
-                       [&](int parent_fd) -> absl::Status {
+                       [&](const FileDescriptor &parent_fd) -> absl::Status {
                          return backing::CreateAt(ctx_, caller, parent_fd, name,
                                                   fi.flags, mode)
                              .status();
@@ -2909,7 +2916,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, fuse_ino_t ino, int mode,
   RET_CHECK(backing_it != backing_files_.end())
       << "Fallocate on inode " << id << " with no BackingFile";
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
-  int fd = backing_it->second.WriteFd();
+  const FileDescriptor &fd = backing_it->second.WriteFd();
 
   // Phase 1 (none for a removed object, which has no row: see Setattr).
   const bool removed = removed_.contains(id);
@@ -2967,7 +2974,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
             out_backing != backing_files_.end())
       << "CopyFileRange on an inode with no BackingFile";
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
-  const int out_fd = out_backing->second.WriteFd();
+  const FileDescriptor &out_fd = out_backing->second.WriteFd();
 
   // Phase 1, as a fallback Write: the destination's attributes and the
   // xattrs a write removes (none for a removed object, which has no row:
@@ -2995,7 +3002,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
   // itself for EOPNOTSUPP and EXDEV.
   BackingCall("CopyFileRangeFd");
   absl::StatusOr<size_t> copied =
-      backing::CopyFileRangeFd(caller, *in_backing->second.fd, off_in, out_fd,
+      backing::CopyFileRangeFd(caller, in_backing->second.fd, off_in, out_fd,
                                off_out, len, static_cast<unsigned int>(flags));
   if (mutation.has_value()) mutation->End();
   if (removed) {
@@ -3056,24 +3063,24 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   // forwarded (the kernel checked the caller's right to change the flags,
   // fileattr_set_prepare, before sending a set).
   std::optional<FileDescriptor> opened;
-  std::optional<int> fd = OpenFdOf(id);
-  if (!fd.has_value()) {
+  absl::optional_ref<const FileDescriptor> shared = OpenFdOf(id);
+  if (!shared.has_value()) {
     if (auto it = removed_.find(id); it != removed_.end()) {
       BackingCall("ReopenFd");
       ASSIGN_OR_RETURN(
           opened,
-          backing::ReopenFd(*it->second.fd, O_RDONLY | O_NONBLOCK | O_NOCTTY));
+          backing::ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK | O_NOCTTY));
     } else {
       RETURN_IF_ERROR(RequireAttr(id).status());
       ASSIGN_OR_RETURN(opened, backing::OpenNode(
                                    ctx_, id, O_RDONLY | O_NONBLOCK | O_NOCTTY));
     }
-    fd = **opened;
   }
+  const FileDescriptor &fd = shared.has_value() ? *shared : *opened;
 
   if (!forwarded->changes) {
     BackingCall("IoctlFd");
-    ASSIGN_OR_RETURN(std::string out, backing::IoctlFd(*fd, cmd, in, out_size));
+    ASSIGN_OR_RETURN(std::string out, backing::IoctlFd(fd, cmd, in, out_size));
     return req.ReplyIoctl(0, out);
   }
   // Step 23.7 (review M1): chattr +F (FS_CASEFOLD_FL) makes an empty
@@ -3089,7 +3096,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
     std::memcpy(&wanted, in.data(), std::min(in.size(), sizeof(wanted)));
     BackingCall("IoctlFd");
     ASSIGN_OR_RETURN(std::string current,
-                     backing::IoctlFd(*fd, FS_IOC_GETFLAGS, "", sizeof(int)));
+                     backing::IoctlFd(fd, FS_IOC_GETFLAGS, "", sizeof(int)));
     int now = 0;
     std::memcpy(&now, current.data(), sizeof(now));
     if ((wanted ^ now) & FS_CASEFOLD_FL) return req.ReplyErrno(EOPNOTSUPP);
@@ -3113,13 +3120,13 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   }
   BackingCall("IoctlFd");
   if (mutation.has_value()) ctx_.events->MutationSyscallStarting(ctx_);
-  absl::StatusOr<std::string> out = backing::IoctlFd(*fd, cmd, in, out_size);
+  absl::StatusOr<std::string> out = backing::IoctlFd(fd, cmd, in, out_size);
   // Model: AttrChangeSyscall (of a mutation; none for a removed object).
   if (mutation.has_value()) ctx_.events->MutationSyscall(ctx_, out.status());
   if (mutation.has_value()) mutation->End();
   if (!removed) {
     // Phase 3 (or, after a failure, best effort): refreshes, as fills.
-    absl::Status refreshed = backing::RefreshAttrsFromFd(ctx_, id, *fd);
+    absl::Status refreshed = backing::RefreshAttrsFromFd(ctx_, id, fd);
     if (out.ok()) LogPhase3Failure("Ioctl", refreshed);
   }
   RETURN_IF_ERROR(out.status());
@@ -3135,11 +3142,10 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    backing::OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      backing::TmpfileAt(ctx_, caller, *parent_fd, fi.flags, mode));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::TmpfileAt(ctx_, caller, parent_fd, fi.flags, mode));
   ASSIGN_OR_RETURN(backing::NewChild child,
-                   backing::RecordTmpfile(ctx_, parent, *fd));
+                   backing::RecordTmpfile(ctx_, parent, fd));
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
   ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(*fd));
@@ -3197,10 +3203,11 @@ bool DirCacheFS::HasOpenFiles(InodeId id) const {
   return backing_files_.contains(id);
 }
 
-std::optional<int> DirCacheFS::OpenFdOf(InodeId id) const {
+absl::optional_ref<const FileDescriptor> DirCacheFS::OpenFdOf(
+    InodeId id) const {
   auto it = backing_files_.find(id);
   if (it == backing_files_.end()) return std::nullopt;
-  return *it->second.fd;
+  return it->second.fd;
 }
 
 events::SharedFd DirCacheFS::SharedFdOf(InodeId id) const {

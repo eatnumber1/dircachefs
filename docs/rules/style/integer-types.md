@@ -12,5 +12,5 @@ title: Integer types
 
 **Integers**: `int64_t` row ids (`using InodeId = int64_t;`,
 `metadata_cache.h:56`), `uint64_t` node ids, generations and backing
-inode numbers, `size_t` sizes, `off_t` offsets, `int` for descriptors,
-flags and errnos.
+inode numbers, `size_t` sizes, `off_t` offsets, `int` for flags and errnos
+(a descriptor is a `FileDescriptor`, see Ownership).

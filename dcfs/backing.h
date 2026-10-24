@@ -18,6 +18,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
@@ -69,7 +70,8 @@ struct NewChild {
 
 // Probes the source root `source_fd` (any fd on the source directory,
 // including O_PATH) for the identity Migrate() seeds a fresh cache with.
-absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx, int source_fd);
+absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
+                                       const FileDescriptor &source_fd);
 
 // Binds an already-migrated cache to the source root: checks that the
 // database was built for this filesystem (FailedPrecondition otherwise),
@@ -87,7 +89,8 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd);
 // symlinks, FIFOs, sockets and devices cannot be safely reopened for an
 // ioctl, so they are always 0 and recycled-inode detection does not cover
 // them.
-absl::StatusOr<uint64_t> ReadGeneration(int opath_fd, mode_t mode);
+absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
+                                        mode_t mode);
 
 // Out-of-band change detection (see the README's "Coherence"): if `cached`
 // (id's cache row, as read before `fresh` was taken) is valid and disagrees
@@ -136,7 +139,8 @@ absl::Status RefreshAttrs(Context &ctx, InodeId id,
 // too) instead of reopening it via OpenNode. Used by DirCacheFS::Release
 // when the open being released was writable, to pick up the passthrough
 // writes' effect on size/mtime/etc. before the fd closes.
-absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id, int fd,
+absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
+                                const FileDescriptor &fd,
                                 struct statx *fetched = nullptr);
 
 // Step 23.8, a held fill: `id`'s attributes from `fd`, a descriptor dcfs
@@ -154,7 +158,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id, int fd,
 // the attributes unknown and the row dirty, then returns the error.
 // `fetched`, if given, receives the statx. No row (a removed object, or one
 // invalidated meanwhile): nothing recorded.
-absl::Status FillHeldAttrs(Context &ctx, InodeId id, int fd,
+absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
                            struct statx *fetched = nullptr);
 
 // Reads up to `size` bytes at `offset` from `fd` (a real, non-O_PATH fd
@@ -164,7 +168,8 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, int fd,
 // FUSE_CAP_PASSTHROUGH for this open, so `fd` is not reopened here: unlike
 // every other backing:: function this one takes an fd instead of an
 // InodeId, because the caller already has one open and identity-verified.
-absl::StatusOr<std::string> ReadFile(int fd, size_t size, off_t offset);
+absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
+                                     off_t offset);
 
 // As ReadFile, for the write side: writes all of `buf` to `fd` at `offset`,
 // looping over short writes. The fallback DirCacheFS::Write uses; with
@@ -174,28 +179,32 @@ absl::StatusOr<std::string> ReadFile(int fd, size_t size, off_t offset);
 // then returned instead). Runs as the caller keeping CAP_FSETID
 // (backing.cc's AsCallerKeepingCapFsetid), so it removes no setuid or
 // setgid itself: the kernel's SETATTR before it did (DirCacheFS::Setattr).
-absl::StatusOr<size_t> WriteFile(const Credentials &caller, int fd,
+absl::StatusOr<size_t> WriteFile(const Credentials &caller,
+                                 const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset);
 
 // fallocate(2) on `fd` (as ReadFile/WriteFile, an already-open, identity
 // verified real fd -- DirCacheFS::Fallocate's shared per-inode backing fd).
 // Runs as the caller keeping CAP_FSETID, as WriteFile does.
-absl::Status FallocateFd(const Credentials &caller, int fd, int mode,
-                         off_t offset, off_t length);
+absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
+                         int mode, off_t offset, off_t length);
 
 // copy_file_range(2) between two such fds (DirCacheFS::CopyFileRange, step
 // 23.4): the backing filesystem's own copy, which on btrfs and xfs shares
 // the extents (a reflink) where it can. Returns how many bytes it copied.
 // Runs as the caller keeping CAP_FSETID, as WriteFile does.
-absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller, int fd_in,
-                                       off_t off_in, int fd_out, off_t off_out,
-                                       size_t len, unsigned int flags);
+absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
+                                       const FileDescriptor &fd_in,
+                                       off_t off_in,
+                                       const FileDescriptor &fd_out,
+                                       off_t off_out, size_t len,
+                                       unsigned int flags);
 
 // The ioctls DirCacheFS::Ioctl forwards (step 23.4), on a real fd on the
 // object: `cmd` with `in` as its input and an output buffer of `out_size`
 // bytes (zeroed first), which it returns. Only for the allowlist in
 // dir_cache_fs.cc, whose arguments are plain buffers (no pointers).
-absl::StatusOr<std::string> IoctlFd(int fd, unsigned int cmd,
+absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size);
 
 // An unnamed regular file in the already-open directory `parent_fd`
@@ -207,7 +216,8 @@ absl::StatusOr<std::string> IoctlFd(int fd, unsigned int cmd,
 // permission on it.
 absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
                                          const Credentials &caller,
-                                         int parent_fd, int flags, mode_t mode);
+                                         const FileDescriptor &parent_fd,
+                                         int flags, mode_t mode);
 
 // Records the unnamed file `fd` (from TmpfileAt in `parent`) as a row
 // (DirCacheFS::Tmpfile): probed as RecordNewChild probes a new child
@@ -215,12 +225,13 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
 // its xattrs, MarkDirty, and its attributes left unknown (it is open for
 // writing, and its link count is 0). No dentry: it has no name, until a
 // link gives it one (DirCacheFS::Link, recorded by RecordNewLink).
-absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent, int fd);
+absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent,
+                                       const FileDescriptor &fd);
 
 // fsync(2) (datasync false) or fdatasync(2) (true) on `fd`. Backing
 // durability is the backing filesystem's own job; this simply passes the
 // request through.
-absl::Status FsyncFd(int fd, bool datasync);
+absl::Status FsyncFd(const FileDescriptor &fd, bool datasync);
 
 // As FsyncFd, for a directory: opens `id` O_RDONLY|O_DIRECTORY via OpenNode
 // (a plain read is enough; fsync needs no write access) and syncs it. dcfs
@@ -251,7 +262,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
 // that change `name` as a side effect (DirCacheFS's side-effect xattrs).
 absl::StatusOr<std::optional<std::string>> RefreshXattr(
     Context &ctx, InodeId id, std::string_view name,
-    std::optional<int> open_fd = std::nullopt);
+    absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
 // What the backing filesystem stores under an xattr's name right after a
 // successful setxattr, read back through the same object: its value,
@@ -284,12 +295,13 @@ using XattrReadBack = absl::StatusOr<std::optional<std::string>>;
 //
 // SetXattr's error is the setxattr's; on success it returns the read-back
 // (see XattrReadBack), which phase 3 records instead of `value`.
-absl::StatusOr<XattrReadBack> SetXattr(Context &ctx, const Credentials &caller,
-                                       InodeId id, std::string_view name,
-                                       std::string_view value, int flags,
-                                       std::optional<int> open_fd);
+absl::StatusOr<XattrReadBack> SetXattr(
+    Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
+    std::string_view value, int flags,
+    absl::optional_ref<const FileDescriptor> open_fd);
 absl::Status RemoveXattr(Context &ctx, const Credentials &caller, InodeId id,
-                         std::string_view name, std::optional<int> open_fd);
+                         std::string_view name,
+                         absl::optional_ref<const FileDescriptor> open_fd);
 
 // The statvfs of the filesystem `id` lives on, from that filesystem's mount
 // fd -- no handle open of `id` itself is needed.
@@ -398,12 +410,10 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
 // object that exists (DirCacheFS replies EEXIST then, step 11.4), one
 // without it is the probe's own (ENOENT: the name is gone; EIO: the backing
 // filesystem fails).
-absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
-                                        const cache::Mutation &mutation,
-                                        InodeId parent, int parent_fd,
-                                        std::string_view name,
-                                        bool open_for_write = false,
-                                        bool *probed = nullptr);
+absl::StatusOr<NewChild> RecordNewChild(
+    Context &ctx, const cache::Mutation &mutation, InodeId parent,
+    const FileDescriptor &parent_fd, std::string_view name,
+    bool open_for_write = false, bool *probed = nullptr);
 
 // mkdirat(2)/mknodat(2)/symlinkat(2) of `name` inside the already-open
 // `parent_fd`, as `caller` (AsCaller): the new object is the caller's, with
@@ -412,12 +422,15 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
 // unmasked (FUSE_CAP_DONT_MASK) and the syscall runs with caller.umask, so
 // the backing filesystem applies the umask, or a parent's default ACL
 // instead, as it would for a local create.
-absl::Status MkdirAt(Context &ctx, const Credentials &caller, int parent_fd,
-                     std::string_view name, mode_t mode);
-absl::Status MknodAt(Context &ctx, const Credentials &caller, int parent_fd,
-                     std::string_view name, mode_t mode, dev_t rdev);
-absl::Status SymlinkAt(Context &ctx, const Credentials &caller, int parent_fd,
-                       std::string_view name, std::string_view target);
+absl::Status MkdirAt(Context &ctx, const Credentials &caller,
+                     const FileDescriptor &parent_fd, std::string_view name,
+                     mode_t mode);
+absl::Status MknodAt(Context &ctx, const Credentials &caller,
+                     const FileDescriptor &parent_fd, std::string_view name,
+                     mode_t mode, dev_t rdev);
+absl::Status SymlinkAt(Context &ctx, const Credentials &caller,
+                       const FileDescriptor &parent_fd, std::string_view name,
+                       std::string_view target);
 
 // openat(2) of `name` inside the already-open `parent_fd`, with O_CREAT
 // added to whatever the kernel sent in `flags` (which already carries
@@ -426,8 +439,9 @@ absl::Status SymlinkAt(Context &ctx, const Credentials &caller, int parent_fd,
 // hand to PassthroughOpen. As `caller`, like MkdirAt (and, if `name`
 // already exists without O_EXCL, opened with the caller's permissions).
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
-                                        int parent_fd, std::string_view name,
-                                        int flags, mode_t mode);
+                                        const FileDescriptor &parent_fd,
+                                        std::string_view name, int flags,
+                                        mode_t mode);
 
 // linkat(2) of `src` as `newname` inside `newparent`: opens `src` O_PATH and
 // `newparent` real/O_RDONLY|O_DIRECTORY internally (both via OpenNode) and
@@ -451,7 +465,7 @@ absl::Status LinkAt(Context &ctx, InodeId src, InodeId newparent,
 // linkat(fd, "", newparent, newname, AT_EMPTY_PATH), whose answer is the
 // backing filesystem's own (ENOENT for a file with no link left, EPERM for
 // a directory).
-absl::Status LinkFd(Context &ctx, int fd, InodeId newparent,
+absl::Status LinkFd(Context &ctx, const FileDescriptor &fd, InodeId newparent,
                     std::string_view newname);
 
 // Step 23.9, phase 3 of a LinkFd that succeeded: the removed object (its
@@ -463,7 +477,8 @@ absl::Status LinkFd(Context &ctx, int fd, InodeId newparent,
 absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
                                             const cache::Mutation &mutation,
                                             InodeId id, uint32_t fuse_gen,
-                                            int fd, InodeId newparent,
+                                            const FileDescriptor &fd,
+                                            InodeId newparent,
                                             std::string_view newname);
 
 // After LinkAt(src, newparent, newname) has succeeded: re-statx's `src`
@@ -517,15 +532,15 @@ absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id);
 // on the object, O_PATH included. None of these touches the cache.
 
 // statx of `fd` (the attributes RefreshAttrs would record).
-absl::StatusOr<struct statx> StatFd(int fd);
+absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd);
 // Xattr `name` of `fd`'s object, nullopt if absent (as RefreshXattr reads
 // it), and all of its xattrs (as ReadXattrs).
-absl::StatusOr<std::optional<std::string>> ReadXattrFd(int fd,
+absl::StatusOr<std::optional<std::string>> ReadXattrFd(const FileDescriptor &fd,
                                                        std::string_view name);
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrsFd(
-    int fd);
+    const FileDescriptor &fd);
 // The target of the symlink `fd` refers to.
-absl::StatusOr<std::string> ReadSymlinkFd(int fd);
+absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);
 
 // Changes to such an object (step 23.2), through `fd` instead of a handle
 // (open_by_handle_at cannot reach an object that has no row): as SetAttr,
@@ -535,15 +550,15 @@ absl::StatusOr<std::string> ReadSymlinkFd(int fd);
 // `flags` through /proc/self/fd (an open of /proc/<pid>/fd/<n> of an
 // O_PATH descriptor on an unlinked file, or an open of a removed working
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
-absl::Status SetAttrFd(const Credentials &caller, int fd,
+absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
                        const struct stat &attr, int to_set);
-absl::Status SetXattrFd(const Credentials &caller, int fd,
+absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
                         std::string_view name, std::string_view value,
                         int flags);
-absl::Status RemoveXattrFd(const Credentials &caller, int fd,
+absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
                            std::string_view name);
-absl::Status FsyncDirFd(int fd, bool datasync);
-absl::StatusOr<FileDescriptor> ReopenFd(int fd, int flags);
+absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync);
+absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 
 // The calling thread's supplementary groups (getgroups(2), sized first).
 absl::StatusOr<std::vector<gid_t>> GetGroups();

@@ -20,6 +20,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
@@ -447,8 +448,8 @@ class DirCacheFS : private events::Bookkeeping {
   // for the log), whose failure is logged, never replied: the close must
   // not fail over it. Into `fetched`, if given, the statx (its stx_mask is
   // 0 if there was none). No-op for a removed object.
-  void RecordHeldAttrs(InodeId id, int fd, std::string_view op,
-                       struct statx *fetched = nullptr);
+  void RecordHeldAttrs(InodeId id, const FileDescriptor &fd,
+                       std::string_view op, struct statx *fetched = nullptr);
 
   // Step 23.8: directory or symlink `id` was read from the cache (READDIR,
   // READDIRPLUS, READLINK): the access time a backing read would have given
@@ -461,7 +462,8 @@ class DirCacheFS : private events::Bookkeeping {
   // returned: none of those ops may skip its bookkeeping, or fail the
   // caller's close(2)/fsync(2), over a cache refresh. `op` names the caller
   // in the log line.
-  void RecordWrittenAttrs(InodeId id, int fd, std::string_view op);
+  void RecordWrittenAttrs(InodeId id, const FileDescriptor &fd,
+                          std::string_view op);
 
   // Phase 3 for the side-effect xattrs `names` of a mutation of `id` (see
   // XattrsChangedBySetattr in dir_cache_fs.cc): backing::RefreshXattr of
@@ -470,7 +472,8 @@ class DirCacheFS : private events::Bookkeeping {
   // backing change already happened. `op` names the caller in the log line.
   void ResolveSideEffectXattrs(InodeId id,
                                std::span<const std::string_view> names,
-                               std::optional<int> fd, std::string_view op);
+                               absl::optional_ref<const FileDescriptor> fd,
+                               std::string_view op);
 
   // Registers a writable open of `id` (phase 1 of the write-through rule
   // for writes the kernel makes through the passthrough fd, which dcfs
@@ -547,7 +550,8 @@ class DirCacheFS : private events::Bookkeeping {
   // writable access mode).
   absl::StatusOr<backing::NewChild> CreateChild(
       InodeId parent, std::string_view name,
-      absl::FunctionRef<absl::Status(int parent_fd)> do_create,
+      absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)>
+          do_create,
       bool open_for_write = false);
 
   // Unlink (is_dir false) / Rmdir (true) of (parent, name): the shared
@@ -598,8 +602,9 @@ class DirCacheFS : private events::Bookkeeping {
   absl::Status LinkRemoved(FuseRequest &req, InodeId src, InodeId newparent,
                            std::string_view newname);
 
-  // The fd of some outstanding open of `id`, if any.
-  std::optional<int> OpenFdOf(InodeId id) const;
+  // The fd of some outstanding open of `id`, if any: a reference into
+  // backing_files_, valid until that map next changes.
+  absl::optional_ref<const FileDescriptor> OpenFdOf(InodeId id) const;
   // `id`'s shared backing descriptor, for the protocol events.
   events::SharedFd SharedFdOf(InodeId id) const;
   // What dcfs keeps for nodeid `id` (lookups_, removed_, written_, open
@@ -662,8 +667,11 @@ class DirCacheFS : private events::Bookkeeping {
     // docs/design.md, "Caller credentials", gives the kernel's order and what
     // else sets it.
     bool capability_removed = false;
-    // The descriptor fallback writes, fallocate and copy_file_range use.
-    int WriteFd() const { return write_fd.has_value() ? **write_fd : *fd; }
+    // The descriptor fallback writes, fallocate and copy_file_range use: a
+    // reference into this entry, valid until its map next changes.
+    const FileDescriptor &WriteFd() const {
+      return write_fd.has_value() ? *write_fd : fd;
+    }
     // writable_refs reached 0: what only writers use goes.
     void DropWriterState() {
       write_fd.reset();

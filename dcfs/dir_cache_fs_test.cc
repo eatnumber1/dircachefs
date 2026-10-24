@@ -632,9 +632,7 @@ class DirCacheFSTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor owned,
         backing::Openat(AT_FDCWD, source_, O_RDONLY | O_DIRECTORY));
-    const int source_fd = *owned;
-    ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                         backing::ProbeRoot(ctx_, source_fd));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
     ASSERT_THAT(backing::InitRoot(ctx_, std::move(owned)), IsOk());
 
@@ -7838,7 +7836,7 @@ TEST_F(DirCacheFSDeathTest, UnhookedBackingSyscallInATransaction) {
   EXPECT_DEATH(
       {
         ASSERT_THAT(ctx_.db.Transaction([&]() -> absl::Status {
-          return backing::StatFd(*fd).status();
+          return backing::StatFd(fd).status();
         }),
                     IsOk());
       },
