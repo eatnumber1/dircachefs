@@ -651,7 +651,7 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   ASSIGN_OR_RETURN(struct statfs sfs, Fstatfs(*source_fd));
   probe.identity.fstype = static_cast<int64_t>(sfs.f_type);
   // ext4, xfs and btrfs report their exact byte limit (255; Linux v7.3-rc7
-  // fs/ext4/super.c:7021, fs/xfs/xfs_super.c:982, fs/btrfs/super.c:1815).
+  // fs/ext4/super.c:7012, fs/xfs/xfs_super.c:982, fs/btrfs/super.c:1815).
   probe.name_max = static_cast<size_t>(sfs.f_namelen);
   ASSIGN_OR_RETURN(probe.stx, Statx(*source_fd, "", AT_EMPTY_PATH, kAttrMask));
   if (!S_ISDIR(probe.stx.stx_mode)) {
