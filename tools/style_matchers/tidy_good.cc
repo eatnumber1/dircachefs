@@ -112,6 +112,20 @@ int ClassMembers::pool_ = 0;
          ClassMembers::kClassConstant + ClassMembers().Value();
 }
 
+// The same code as tidy_bad.cc's magic numbers, with named constants (a const
+// initializer is where a number is named); 0, 1 and 2 are written bare.
+constexpr int kBlockSize = 4096;
+constexpr double kScale = 0.75;
+constexpr unsigned kFlagBits = 3;
+
+[[maybe_unused]] int NamedLiteral(int x) { return x + kBlockSize + 0 + 1 + 2; }
+
+[[maybe_unused]] double NamedFloat(double x) { return x * kScale; }
+
+struct NamedWidth {
+  unsigned flags : kFlagBits;
+};
+
 }  // namespace good_namespace
 }  // namespace
 

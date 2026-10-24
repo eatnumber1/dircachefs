@@ -148,3 +148,18 @@ struct PublicMember {
 // A macro on the approved list is not allowed by macro-usage because of it:
 // a constant is reported unless it has its own allowance.
 #define DCFS_BACKSTOP 8  // HIT cppcoreguidelines-macro-usage
+
+// Magic numbers (docs/style.md 1.1, every number cites its source): only 0, 1
+// and 2 may be written bare. A power of two, a float and a bit-field width
+// are reported too.
+int BareLiteral(int x) {
+  return x + 4096;  // HIT cppcoreguidelines-avoid-magic-numbers
+}
+
+double BareFloat(double x) {
+  return x * 0.75;  // HIT cppcoreguidelines-avoid-magic-numbers
+}
+
+struct BareWidth {
+  unsigned flags : 3;  // HIT cppcoreguidelines-avoid-magic-numbers
+};

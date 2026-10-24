@@ -236,7 +236,7 @@ Source: [`.clang-tidy`](../.clang-tidy),
 - **Denied inside the enabled groups: 21 checks**, each with a one-line
   reason in the `.clang-tidy` header. `tools/style_checks.py` checks that a
   denied check has a reason line, so the deny list cannot grow silently. They
-  fall into four kinds:
+  fall into five kinds:
   - Contradicts the Google guide or our guide:
     `modernize-use-trailing-return-type`,
     `readability-braces-around-statements`, `readability-named-parameter`,
@@ -245,9 +245,12 @@ Source: [`.clang-tidy`](../.clang-tidy),
     `modernize-use-auto`, `misc-const-correctness` (style 1.2: locals are
     non-const by default), `readability-uppercase-literal-suffix`,
     `misc-non-private-member-variables-in-classes`.
-  - Out of proportion for a syscall layer: `readability-magic-numbers`,
+  - Out of proportion for a syscall layer:
     `readability-identifier-length`, `bugprone-easily-swappable-parameters`,
     `modernize-avoid-c-arrays`, `performance-enum-size`.
+  - The same check as one that is on: `readability-magic-numbers` is the
+    alias of `cppcoreguidelines-avoid-magic-numbers` (enabled, with
+    `IgnoredIntegerValues: 0;1;2`).
   - Conflicts with the link-time fakes (`-Wl,--wrap`, which require the names
     `__wrap_open` and `__real_open`): `bugprone-reserved-identifier`,
     `cert-dcl37-c`, `cert-dcl51-cpp`.

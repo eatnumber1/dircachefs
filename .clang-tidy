@@ -33,7 +33,7 @@
 #   bugprone-throwing-static-initialization: dcfs uses no exceptions; the findings are gtest's TEST() registrations.
 #   cert-err58-cpp: the same finding as bugprone-throwing-static-initialization.
 #   readability-braces-around-statements: Google style allows a short if or loop body on one line without braces; google-readability-braces-around-statements enforces the Google form.
-#   readability-magic-numbers: syscall flags, errno values, sizes and mode bits are the content of a syscall layer; the check wants a named constant for each.
+#   readability-magic-numbers: the same check as cppcoreguidelines-avoid-magic-numbers, which is on; with both names enabled one diagnostic carries both names and tools/style_checks.py counts it once per name.
 #   readability-uppercase-literal-suffix: Google style has no rule on the case of a literal suffix.
 #   misc-non-private-member-variables-in-classes: Google style allows structs with public data and classes with protected data in tests.
 #   modernize-use-auto: Google style allows auto only where it helps the reader; the check wants it wherever a type is spelled twice.
@@ -61,6 +61,7 @@ Checks: >
   readability-*,
   cppcoreguidelines-macro-usage,
   cppcoreguidelines-avoid-capturing-lambda-coroutines,
+  cppcoreguidelines-avoid-magic-numbers,
   cppcoreguidelines-avoid-reference-coroutine-parameters,
   cppcoreguidelines-c-copy-assignment-signature,
   cppcoreguidelines-explicit-virtual-functions,
@@ -168,3 +169,18 @@ CheckOptions:
   # all.
   cppcoreguidelines-macro-usage.CheckCapsOnly: false
   cppcoreguidelines-macro-usage.AllowedRegexp: '^(ASSERT_OK_AND_ASSIGN|CONCAT|DCFS_ASSERT_OK_AND_ASSIGN_IMPL|RET_CHECK_EQ|RET_CHECK_GE|RET_CHECK_GT|RET_CHECK_LE|RET_CHECK_LT|RET_CHECK_NE)$'
+  # Magic numbers (docs/style.md 1.1, rule-numbers-cite-their-source; russ,
+  # 2026-10-20: "turn on cppcoreguidelines-avoid-magic-numbers with the
+  # smaller list (0, 1, and 2)"). Only 0, 1 and 2 are written bare. The check's
+  # other ignores are off: its integer list (1;2;3;4) and float list (1.0;100.0)
+  # shrink to the values of that smaller list, and powers of two, bit-field
+  # widths, type aliases and user-defined literals are reported like any
+  # other number. A number is named by a constant whose comment cites its
+  # source.
+  cppcoreguidelines-avoid-magic-numbers.IgnoredIntegerValues: '0;1;2'
+  cppcoreguidelines-avoid-magic-numbers.IgnoredFloatingPointValues: ''
+  cppcoreguidelines-avoid-magic-numbers.IgnoreAllFloatingPointValues: false
+  cppcoreguidelines-avoid-magic-numbers.IgnorePowersOf2IntegerValues: false
+  cppcoreguidelines-avoid-magic-numbers.IgnoreBitFieldsWidths: false
+  cppcoreguidelines-avoid-magic-numbers.IgnoreTypeAliases: false
+  cppcoreguidelines-avoid-magic-numbers.IgnoreUserDefinedLiterals: false

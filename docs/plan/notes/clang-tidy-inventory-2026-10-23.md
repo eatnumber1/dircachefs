@@ -27,6 +27,13 @@ States:
 Counts: 604 listed; 320 enabled before this slice; 338 enabled now (19 named,
 319 by glob); 5 to enable with findings; 261 off with a reason.
 
+Slice 25.72a (russ, 2026-10-20: "turn on
+cppcoreguidelines-avoid-magic-numbers with the smaller list (0, 1, and 2)")
+enables `cppcoreguidelines-avoid-magic-numbers`, with its 902 findings listed in
+`tools/style_checks_allow.txt` (`magic-numbers-2026-10-23.md` counts them): 339
+enabled (20 named, 319 by glob), 5 to enable with findings, 260 off with a
+reason.
+
 Checks that are an alias of another check give that check's name. A check with
 no findings today was enabled when it suits dcfs: the cppcoreguidelines-*
 checks for coroutines, virtual functions, member initialisation, move
@@ -356,7 +363,7 @@ unnamed namespace in a header).
 | `cppcoreguidelines-avoid-const-or-ref-data-members` | off | Google style allows const and reference members; dcfs classes hold const config and reference their collaborators. |
 | `cppcoreguidelines-avoid-do-while` | off | Google style allows do-while; the two uses are retry loops. |
 | `cppcoreguidelines-avoid-goto` | off | No rule of ours bans goto; the findings are in dir_cache_fs_test.cc, from gtest macro expansions. |
-| `cppcoreguidelines-avoid-magic-numbers` | off | Same finding as readability-magic-numbers, off for the syscall layer. |
+| `cppcoreguidelines-avoid-magic-numbers` | enabled | |
 | `cppcoreguidelines-avoid-non-const-global-variables` | off | The findings are absl flags and the globals the --wrap fakes of tests read; a C symbol cannot take context. |
 | `cppcoreguidelines-avoid-reference-coroutine-parameters` | enabled |  |
 | `cppcoreguidelines-c-copy-assignment-signature` | enabled |  |
@@ -604,7 +611,7 @@ unnamed namespace in a header).
 | `readability-inconsistent-declaration-parameter-name` | enabled by glob |  |
 | `readability-inconsistent-ifelse-braces` | enabled by glob |  |
 | `readability-isolate-declaration` | enabled by glob |  |
-| `readability-magic-numbers` | off | syscall flags, errno values, sizes and mode bits are the content of a syscall layer; the check wants a named constant for each. |
+| `readability-magic-numbers` | off | The same check as `cppcoreguidelines-avoid-magic-numbers`, which is on; with both names enabled one diagnostic carries both names and `tools/style_checks.py` counts it once per name. |
 | `readability-make-member-function-const` | enabled by glob |  |
 | `readability-math-missing-parentheses` | enabled by glob |  |
 | `readability-misleading-indentation` | enabled by glob |  |
