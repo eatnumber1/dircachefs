@@ -843,3 +843,17 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-23	25.99	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	correctness	docs/rules/style/test-first.md	tools/repo_shape.py:WAITING_WORDS_RE	fast-skip regex misses kMaxTries/maxTries, so a file is not scanned	no	fixed b995cabe
 2026-10-23	25.99	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/repo_shape.py:SHELL_EVENT_RE	comment says the regex excludes `echo sleep`; shell_loops does	no	fixed b995cabe
 2026-10-23	25.99	3	dcfs-style-reviewer/claude-sonnet-5-5/high	none				clean review	no	merged b995cabe
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	blocker	correctness		formal/spec_check/spec_check.py:281	FALSE in value positions covers every variable; frame check vacuous for S2, HeldFillMark, FillF	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/spec_check/spec_check.py:198	`<-` replacements not handled (the foreman's note lists only "spec_check.py:198 <- replacements")	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/spec_check/spec_check.py:510	dead definitions count as uses	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/spec_check/spec_check.py:568	bare-name keying	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	test-gap		formal/spec_check/spec_check.py	self-check fixtures missing	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		third_party/tlaplus/tlc.bzl:172	javac -nowarn	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/BUILD.bazel:1601	late tlc_test escapes	no	open
+2026-10-23	25.57a	1	dcfs-reviewer/claude-opus-5-5/high	should	docs		docs/design.md:353	build-graph-alone claim stale (also docs/maintainability.md:546,1081 and dcfs/BUILD.bazel)	no	open
+2026-10-23	25.57a	1	dcfs-reviewer/claude-opus-5-5/high	should	style-other		tools/style_checks.py:354	twin list by regex	no	open
+2026-10-23	25.57a	1	dcfs-reviewer/claude-opus-5-5/high	should	docs		docs/plan/phases/25-style-convergence.md	plan 25.57 item 1 needs an As-built note for backing_syscalls.h	no	open
+2026-10-23	25.45b	1	dcfs-style-reviewer/unknown	should	correctness		tools/repo_shape.py:1091	.c files are not scanned	no	open
+2026-10-23	25.45b	1	dcfs-style-reviewer/unknown	should	correctness		tools/repo_shape.py:1093	third_party/ blanket exclusion	no	open
+2026-10-23	25.45b	1	dcfs-style-reviewer/unknown	should	correctness		tools/repo_shape.py:1188	shebang and SPDX lines count toward the 10	no	open
+2026-10-23	25.74	1	dcfs-reviewer/gemini-4-argon/high	none				clean review: checked ReadLinkAt sizing, ERANGE paths, callers, kernel citations against the tree, tests	no	open

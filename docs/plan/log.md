@@ -5054,3 +5054,9 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Gemini 3.8 Flash through foreman, was fact-checked by Claude Haiku 5.5
   after Yubaba went offline (21 citations or claims corrected, 10 marked
   unverified). Note: notes/harness-survey-2026-10-22.md.
+- 2026-10-24, clerk batch 63: review rows recorded from the foremen's
+  handoffs: 12.27a round 1 (Opus, 1 blocker, 6 should; the 8 nits
+  are not itemised in the handoff), 25.57a round 1 (Opus, 3 should; 7
+  nits not itemised), 25.45b round 1 (style review, 3 should; 5 nits
+  and 5 questions not itemised) and 25.74 round 1 (Argon, clean);
+  outcomes stay open because the handoffs name no fix commits.
