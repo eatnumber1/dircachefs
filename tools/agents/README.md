@@ -1471,12 +1471,15 @@ The tests are `//tools/agents:model_chain_test`.
 
 ## site_edit
 
-Feeds one-site mechanical edits to a small local model (plan step 25.97). The
-trial of 2026-10-21 found the Qwen 3.5 9B on totoro as good as the strongest
-models on a one-site edit (an include block byte-identical to its key, an API
-rewrite token-equal) and unreliable on open-ended prompts. It is free and slow,
-so it does a batch one site at a time; the build and the tests are the check
-(`verify`), and a stronger model looks over the batch.
+Feeds one-site mechanical edits to a small local model (plan steps 25.97 and
+25.97b). The trial of 2026-10-21 found the Qwen 3.5 9B on totoro as good as the
+strongest models on a one-site edit (an include block byte-identical to its
+key, an API rewrite token-equal) and unreliable on open-ended prompts. It is
+free and slow, so it does a batch one site at a time; the build and the tests
+are the check (`verify`), and a stronger model looks over the batch. Choosing a
+constant's name and finding its source is judgement, so a stronger model, the
+decider, decides each site first (`decide`) and the small model only applies
+the decision (`run`).
 
 ```bash
 python3 -I tools/agents/site_edit.py [--workspace DIR] [--execroot DIR] COMMAND
@@ -1502,9 +1505,52 @@ A site is one finding of a rule. The only rule today is `magic-numbers`
   several is listed once); name a header-only header to scan it alone. A site
   outside any function (a member initializer, a file-scope array) has
   `function` null and no text.
-- `prompt SITE` prints the closed-book prompt for one site: the rule text, the
-  site, the function and the exact answer format, a unified diff of that
-  function only. SITE is a file holding one line of `sites` (`-` is stdin).
+- `decide --limit N [--rule R] [--decisions FILE] PATH...` lists the sites as
+  `sites` does and asks the decider about them, one at a time, until N have
+  been asked. The decider is the first available model of the `dcfs-reviewer`
+  chain, taken from `model_chain.py` as a library (`pick`, so its availability
+  marks and its message count):
+  `opencode run --agent ro-review --model M PROMPT` from `/tmp/opencode/cli`,
+  whose `ro-review` agent reads files anywhere and edits nothing. When the
+  chain is exhausted the command prints `pick`'s message and exits with its
+  status (3; 2 for a chain file that cannot be read) before it lists a site:
+  no weaker model is substituted. (A Max model through the claude CLI is not in
+  reach: the chain file cannot name a foreman backend.) The prompt gives the
+  rule's text, the site and its function, the workspace to read for the
+  source, and the answer format. The answer is exactly one of three forms, and
+  nothing around it but blank lines:
+
+  ```
+  name: kName
+  // The value and where it comes from.
+  // More comment lines, each starting with "// ".
+  ```
+
+  ```
+  no constant: REASON
+  ```
+
+  ```
+  no source: WHAT IS MISSING
+  ```
+
+  The name is Google style (`k`, then CamelCase words, saying what the value
+  is); the comment states the value and cites its source as
+  `rule-numbers-cite-their-source` allows (a kernel or man-page contract at its
+  source, a measurement, or the maintainer's ruling), and the decider answers
+  `no source:` rather than invent one. An answer that is none of these is
+  `undecided`: the program does not guess what the decider meant. A site that
+  already has a name, no-constant or no-source decision is not asked again; an
+  undecided one, a timeout or a failed command is asked again by the next
+  `decide`. A site outside any function is recorded and does not count toward
+  N. Prints one line of counts.
+- `prompt SITE` prints the closed-book prompt for one decided site: the rule
+  text, the site, the decision's name and comment, the function and the exact
+  answer format, a unified diff of that function only. The prompt tells the
+  model the name and the comment and to change neither: it chooses and cites
+  nothing. SITE is a file holding one line of `sites` (`-` is stdin); its
+  decision is found in the decisions ledger (`--decisions`), and a site with
+  none, or with a decision that names no constant, has no prompt.
 - `apply SITE ANSWER` validates the model's answer and applies it, or prints
   `rejected: REASON` and exits 1 with nothing changed. It writes only the
   site's file and only the lines of the site's function. The answer must be a
@@ -1513,19 +1559,28 @@ A site is one finding of a rule. The only rule today is `magic-numbers`
   listed; every hunk must match the function's own lines, in order (the
   numbers in a hunk header are not trusted, only used to pick between two
   equal places, since a small model miscounts); the result must differ from the
-  function; and the site's own line must be one of the lines the diff removes.
-  Whether the result compiles is `verify`'s business.
-- `run --model M --limit N [--rule R] [--ledger FILE] PATH...` lists the
-  sites, then for each one runs
+  function; the site's own line must be one of the lines the diff removes; and
+  the lines the diff adds must hold the decision: a `constexpr` declaration of
+  the given name, the given comment lines directly above it (compared without
+  their indentation), and none of the site's literal left in the other added
+  lines (it stays in the declaration). Whether the result compiles is
+  `verify`'s business.
+- `run --model M --limit N [--ledger FILE] PATH...` (with `--rule` and
+  `--decisions` as for `decide`) lists the sites and finds each one's decision
+  in the decisions ledger, then for each site with a name runs
   `opencode run --agent closed-book --model M PROMPT` from `/tmp/opencode/cli`
   (the directory of the closed-book agent definition), applies the answer and
   appends a row to the ledger. It stops after N sites have been tried. Within
   a file it goes from the last site up, so an edit never moves a site still to
   do; after an applied edit, the other sites of that function are recorded as
   `deferred` (their text is stale: run again) and a site outside any function
-  is recorded as `no-function`; neither counts toward N. A timeout, a failed
-  command or a rejected answer skips the site: nothing is retried. Prints one
-  line of counts per outcome.
+  is recorded as `no-function`. A site with no decision is recorded as
+  `no-decision` and one whose decision is no-constant, no-source or undecided
+  as `no-name`: neither is sent to the model, and each stays in the decisions
+  ledger for the orchestrator to triage (an exemption needs a rule; a missing
+  source needs a reader). None of these three counts toward N. A timeout, a
+  failed command or a rejected answer skips the site: nothing is retried.
+  Prints one line of counts per outcome.
 - `verify [--base REV] [--config NAME]` runs
   `bazel test --config=NAME //pkg:all` for the package of every C++ file
   changed since REV (default `HEAD`, so the batch is the uncommitted edits;
@@ -1536,15 +1591,32 @@ A site is one finding of a rule. The only rule today is `magic-numbers`
 The ledger is `~/.cache/dcfs/site-edit/RULE.jsonl`, appended to, one JSON
 object per site: `time` (UTC), `rule`, `model`, `file`, `line`, `column`,
 `literal`, `function`, `outcome` (`applied`, `rejected`, `timeout`,
-`model-failed`, `no-function`, `deferred`), `reason` and, for a site the model
-was asked about, `seconds`. A site that was rejected is still a finding, so
-the next `run` lists it again.
+`model-failed`, `no-function`, `deferred`, `no-decision`, `no-name`), `reason`
+and, for a site the model was asked about, `seconds`. A site that was rejected
+is still a finding, so the next `run` lists it again.
 
-The per-site limit is 10 minutes (`SITE_TIMEOUT_SECONDS`). It is a host-tool
-timeout in the sense of `docs/style.md` 1.11: the model server cannot signal
-that it is stuck, and it loops on prompts it finds open-ended, so the limit
-bounds one site. The command and its process group are killed and the site is
-skipped.
+The decisions ledger is `~/.cache/dcfs/site-edit/RULE.decisions.jsonl`
+(`--decisions`), appended to, one JSON object per site asked: `time` (UTC),
+`rule`, `decider`, `file`, `line`, `column`, `literal`, `function`,
+`line_text`, `decision` (`name`, `no-constant`, `no-source`, `undecided`,
+`timeout`, `decider-failed`, `no-function`), `name` and `comment` (the lines)
+for a name, `reason` for the others (the reason given, what is missing, or why
+the answer did not parse), `answer` (the raw answer) for `undecided`, and
+`seconds`. The line number moves with every edit, so `run`, `prompt` and
+`apply` find a site's decision by its file, function, literal and `line_text`
+(the text of the site's line); the last row for a site is its decision.
+
+The per-site limit is 10 minutes (`SITE_TIMEOUT_SECONDS`), for the decider and
+the small model alike. It is a host-tool timeout in the sense of
+`docs/style.md` 1.11: the model server cannot signal that it is stuck, and it
+loops on prompts it finds open-ended, so the limit bounds one site. The command
+and its process group are killed and the site is skipped.
+
+Both models run from `/tmp/opencode/cli`, started with `PWD` set to that
+directory as well as the working directory. `opencode run` talks to a
+background service and takes the caller's directory from `PWD`, so a `PWD`
+inherited from the driver's shell would run the agent in the wrong directory
+and without the `closed-book` and `ro-review` definitions.
 
 Before the first `sites` of a checkout, the execution root must hold the
 external repositories the flags point at (abseil and the rest, as
@@ -1558,4 +1630,5 @@ bazel build --spawn_strategy=local --action_env=SITE_EDIT=1 //bench:style_findin
 ```
 
 The tests are `//tools/agents:site_edit_test`. They use fakes for clang-tidy,
-clang-query, git, Bazel and the model; no live model or clang-tidy runs there.
+clang-query, git, Bazel, the decider and the small model, and a chain file of
+their own for `model_chain`; no live model or clang-tidy runs there.
