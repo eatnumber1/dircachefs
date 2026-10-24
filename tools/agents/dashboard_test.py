@@ -344,6 +344,23 @@ class OpenrouterDashboardTest(Fixture):
         self.assertNotIn('balance', section)
         self.assertIn('HTTP 403', state['errors'][0])
 
+    def test_balance_less_snapshot_preserves_last_good_reading(self):
+        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        status = dict(balance=90, usage_daily=2,
+                      balance_source='account credits', read_at=iso(HOUR))
+        self.write(os.path.join(self.runs, 'good', 'openrouter.json'),
+                   json.dumps(status))
+        self.write(os.path.join(self.runs, 'failed', 'openrouter.json'),
+                   json.dumps(dict(read_at=NOW_ISO)))
+        section = dashboard.collect_openrouter(self.env, {'errors': []})
+        self.assertEqual(section['balance'], 90)
+        self.assertEqual(section['read_at'], iso(HOUR))
+        self.write(self.env.path('state.json'),
+                   json.dumps({'openrouter': status}))
+        section = dashboard.collect_openrouter(self.env, {'errors': []})
+        self.assertEqual(section['balance'], 90)
+        self.assertEqual(section['read_at'], iso(HOUR))
+
     def test_unexpected_reader_error_never_echoes_secret(self):
         self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
         def broken():

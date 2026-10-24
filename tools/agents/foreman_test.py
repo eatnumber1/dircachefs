@@ -3905,6 +3905,54 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn('openrouter', self._chain_calls()[0])
         self.assertIn('next-utc-midnight', self._chain_calls()[0])
 
+    def test_openrouter_daily_refusal_real_chain_marks_until_midnight(self):
+        availability = os.path.join(self.root, 'availability.json')
+        chains = os.path.join(self.root, 'chains.toml')
+        with open(chains, 'w') as f:
+            f.write('[dcfs-mechanical]\nmodels = ["openrouter/test/model", '
+                    '"opencode/free"]\n')
+        before = datetime.datetime.now(datetime.timezone.utc)
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=lambda: dict(balance=90, usage_daily=6,
+                                         balance_source='key limit'),
+            env={'DCFS_MODEL_AVAILABILITY': availability},
+            model_chain_cmd=[sys.executable, '-I',
+                             foreman.model_chain.__file__]), 2)
+        after = datetime.datetime.now(datetime.timezone.utc)
+        marks = foreman.model_chain.Availability(availability).marks
+        self.assertIn(marks['openrouter']['until'], {
+            foreman.model_chain.format_time(
+                foreman.model_chain.next_utc_midnight(when))
+            for when in (before, after)})
+        out = io.StringIO()
+        self.assertEqual(foreman.model_chain.main([
+            '--chains', chains, '--state', availability, 'pick',
+            'dcfs-mechanical'], stdout=out, stderr=io.StringIO(),
+            clock=lambda: before), 0)
+        self.assertEqual(out.getvalue(), 'opencode/free\n')
+
+    def test_openrouter_price_refusal_real_chain_keeps_cheaper_model(self):
+        availability = os.path.join(self.root, 'availability.json')
+        chains = os.path.join(self.root, 'chains.toml')
+        with open(chains, 'w') as f:
+            f.write('[dcfs-mechanical]\nmodels = ["openrouter/test/model", '
+                    '"openrouter/test/cheap", "opencode/free"]\n')
+        self.assertEqual(self._run(model='openrouter/test/model#high',
+            openrouter_meter=lambda: dict(balance=90, usage_daily=0,
+                                         balance_source='key limit'),
+            openrouter_models=lambda: {'test/model': 0.000003},
+            env={'DCFS_MODEL_AVAILABILITY': availability},
+            model_chain_cmd=[sys.executable, '-I',
+                             foreman.model_chain.__file__]), 2)
+        marks = foreman.model_chain.Availability(availability).marks
+        self.assertEqual(set(marks), {'openrouter/test/model'})
+        self.assertIsNone(marks['openrouter/test/model']['until'])
+        out = io.StringIO()
+        self.assertEqual(foreman.model_chain.main([
+            '--chains', chains, '--state', availability, 'pick',
+            'dcfs-mechanical'], stdout=out, stderr=io.StringIO()), 0)
+        self.assertEqual(out.getvalue(), 'openrouter/test/cheap\n')
+
     def test_openrouter_refusal_makes_real_chain_fall_through_to_free(self):
         availability = os.path.join(self.root, 'availability.json')
         chains = os.path.join(self.root, 'chains.toml')
@@ -3957,6 +4005,23 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn('cost_usd=unknown', self._ledger_rows()[0]['notes'])
         self.assertIsNone(self._tokens()['total']['cost_usd'])
         self.assertIn('HTTP 503', self._out('usage.after'))
+
+    def test_openrouter_final_failure_keeps_initial_snapshot_time(self):
+        reads = 0
+        def read():
+            nonlocal reads
+            reads += 1
+            if reads > 1:
+                raise foreman.router.OpenrouterMeterError('HTTP 503')
+            return dict(balance=90, usage_daily=0, balance_source='key limit')
+        times = iter([1792886400, 1792890000])
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=read, openrouter_models=lambda: {'test/model': 0},
+            clock=lambda: next(times)), 0)
+        snapshot = json.loads(self._out('openrouter.json'))
+        self.assertEqual(snapshot['balance'], 90)
+        self.assertEqual(snapshot['read_at'], foreman.utc_iso(1792886400))
+        self.assertIsNone(self._tokens()['total']['cost_usd'])
 
     def test_openrouter_unexpected_final_error_is_safe(self):
         reads = 0
