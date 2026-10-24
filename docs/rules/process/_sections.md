@@ -156,6 +156,10 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
 
 <!-- rules: no-host-installs -->
 
+## Research notes (russ, 2026-10-24)
+
+<!-- rules: research-notes-fact-checked -->
+
 ## Questions for russ, and rulings (russ, 2026-10-17)
 
 <!-- rules: questions-and-rulings -->

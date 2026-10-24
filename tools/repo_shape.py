@@ -103,7 +103,11 @@ Each function takes the root of a source tree and returns a list of problems
   docs/plan/orchestrator.md names the orchestrator's checklist
   (step 25.99);
 - checklist_briefs: every agent brief
-  (.claude/agents and .opencode/agents) names the checklist of its role;
+  (.claude/agents and .opencode/agents) names the checklist of its role (a
+  fact-checker's is the reviewer's);
+- research_notes_fact_checked: a note under docs/plan/notes/ with a
+  `Researched by: MODEL` line in its first 20 lines has a `Fact-checked by:
+  MODEL` line there too, naming a model of another family;
 - waiting_loops (pending): in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
   the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
   a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
@@ -2260,6 +2264,10 @@ YES_NO_OPENINGS = ("Is", "Does", "Did", "Do", "Are", "Was", "Were")
 YES_NO_RE = re.compile(r"^\d+\.\s+(?:%s)\s" % "|".join(YES_NO_OPENINGS))
 
 
+# A fact-checker reports a verdict and changes nothing, as a reviewer does.
+REVIEWER_BRIEF_RE = re.compile(r"reviewer|fact-checker")
+
+
 def checklist_path(role):
     return "%s/checklist-%s.md" % (CHECKLIST_DIR, role)
 
@@ -2358,12 +2366,103 @@ def checklist_briefs(root):
                 continue
             path = "%s/%s" % (directory, name)
             want = checklist_path(
-                "reviewer" if "reviewer" in name else "coder")
+                "reviewer" if REVIEWER_BRIEF_RE.search(name) else "coder")
             if want not in read(root, path):
                 problems.append(problem(
                     path, "does not name %s" % want,
                     "tell the role when to run its end-of-work checklist",
                     CHECKLIST_ANCHOR))
+    return problems
+
+
+NOTES_DIR = "docs/plan/notes"
+# Chosen: the head of a note is a title, a few lines of provenance and the
+# two model lines; docs/rules/process/research-notes-fact-checked.md says 20.
+NOTE_HEAD_LINES = 20
+RESEARCHED_RE = re.compile(r"^Researched by:\s*(.+?)\s*$")
+FACT_CHECKED_RE = re.compile(r"^Fact-checked by:\s*(.+?)\s*$")
+RESEARCH_RULE = "docs/rules/process/research-notes-fact-checked.md"
+# A model name's family, by the word of the name that starts with a key (the
+# names of model_chain entries and of the briefs: `max/claude-sonnet-5-5#high`,
+# `agy/gemini-3.8-flash-high`, `opencode-go/glm-5`). Same-family checks are
+# the reason: a model checks its own family's claims no better than its own.
+MODEL_FAMILIES = (
+    ("anthropic", ("claude", "anthropic", "opus", "sonnet", "haiku",
+                   "fable")),
+    ("google", ("gemini", "gemma", "google")),
+    ("openai", ("gpt", "openai", "codex")),
+    ("zhipu", ("glm", "zhipu")),
+    ("moonshot", ("kimi", "moonshot")),
+    ("alibaba", ("qwen",)),
+    ("deepseek", ("deepseek",)),
+    ("minimax", ("minimax",)),
+    ("mistral", ("mistral", "codestral", "devstral")),
+    ("meta", ("llama",)),
+    ("xai", ("grok",)),
+)
+
+
+def model_family(name):
+    """The family of a model named as in a chain entry or a note's head, or
+    None. The model part (after the last `/`) decides before the provider."""
+    for text in (name.rsplit("/", 1)[-1], name):
+        words = re.split(r"[^a-z0-9]+", text.lower())
+        for family, keys in MODEL_FAMILIES:
+            if any(word.startswith(key) for word in words for key in keys):
+                return family
+    return None
+
+
+def note_files(root):
+    """The paths of the Markdown notes under docs/plan/notes/."""
+    found = []
+    for directory, _, names in os.walk(os.path.join(root, NOTES_DIR)):
+        found += [os.path.relpath(os.path.join(directory, n), root)
+                  for n in names if n.endswith(".md")]
+    return sorted(found)
+
+
+def head_value(lines, pattern):
+    for line in lines[:NOTE_HEAD_LINES]:
+        match = pattern.match(line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def research_notes_fact_checked(root):
+    """A note with a `Researched by:` line in its head has a
+    `Fact-checked by:` line there, naming a model of another family. A note
+    with no `Researched by:` line, a survey from before the rule, is not
+    checked."""
+    problems = []
+    for path in note_files(root):
+        lines = read(root, path).splitlines()
+        researcher = head_value(lines, RESEARCHED_RE)
+        if researcher is None:
+            continue
+        checker = head_value(lines, FACT_CHECKED_RE)
+        if checker is None:
+            problems.append(problem(
+                path, "has a `Researched by:` line and no `Fact-checked by:` "
+                "line in its first %d lines" % NOTE_HEAD_LINES,
+                "run research_check.py, have a fact-checker of another "
+                "model family check the note, and name it in a "
+                "`Fact-checked by:` line", RESEARCH_RULE))
+            continue
+        families = [model_family(researcher), model_family(checker)]
+        for name, family in zip((researcher, checker), families):
+            if family is None:
+                problems.append(problem(
+                    path, "cannot tell the model family of %r" % name,
+                    "name the model as the chain does, or add its family to "
+                    "MODEL_FAMILIES in tools/repo_shape.py", RESEARCH_RULE))
+        if families[0] is not None and families[0] == families[1]:
+            problems.append(problem(
+                path, "`Fact-checked by: %s` is the same model family as "
+                "`Researched by: %s`" % (checker, researcher),
+                "have a model of another family fact-check the note",
+                RESEARCH_RULE))
     return problems
 
 
@@ -2381,7 +2480,8 @@ CHECKS = (
     scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
-    stub_audience, stub_source_anchor, checklists, checklist_briefs)
+    stub_audience, stub_source_anchor, checklists, checklist_briefs,
+    research_notes_fact_checked)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

@@ -180,6 +180,25 @@ def nearest_version(text, span):
     return best[1] if best else None
 
 
+def path_line_parts(match):
+    """(source, first, last) of a PATH_LINE match."""
+    first = int(match.group(2))
+    return match.group(1), first, int(match.group(3) or first)
+
+
+def is_repo_source(source):
+    return source.split("/")[0] in REPO_DIRS
+
+
+def repo_citations(text):
+    """[(source, first, last, offset)] of the repository citations in free
+    text, in order: a `path:LINE` or `path:FIRST-LAST` under a top-level
+    directory of this repository."""
+    return [path_line_parts(match) + (match.start(),)
+            for match in PATH_LINE.finditer(text)
+            if is_repo_source(match.group(1))]
+
+
 def find_citations(path, text):
     """([Citation], Counter of skipped reasons) of one file's comments."""
     cites = []
@@ -187,11 +206,9 @@ def find_citations(path, text):
     for number, block in comment_blocks(path, text):
         origin = "%s:%d" % (path, number)
         for match in PATH_LINE.finditer(block):
-            source = match.group(1)
-            first = int(match.group(2))
-            last = int(match.group(3) or first)
+            source, first, last = path_line_parts(match)
             claim = claim_around(block, match.start())
-            if source.split("/")[0] in REPO_DIRS:
+            if is_repo_source(source):
                 cites.append(Citation("repo", source, None, first, last,
                                       None, claim, origin))
                 continue

@@ -197,6 +197,29 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("dcfs-nonsense", err)
 
+    def test_research_roles_take_chains_and_pick(self):
+        # A fact-checker's chain is of another model family than the
+        # researcher's (docs/rules/process/research-notes-fact-checked.md),
+        # so the two roles are separate chains.
+        chains = self.write_chains(
+            '[dcfs-researcher]\nmodels = ["pa/big#high"]\n\n'
+            '[dcfs-fact-checker]\nmodels = ["pb/large#high"]\n'
+        )
+        for role, want in (
+            ("dcfs-researcher", "pa/big#high\n"),
+            ("dcfs-fact-checker", "pb/large#high\n"),
+        ):
+            with self.subTest(role=role):
+                self.assertIn(role, model_chain.ROLES)
+                code, out, err = self.run_tool("pick", role, chains=chains)
+                self.assertEqual((code, out, err), (0, want, ""))
+
+    def test_show_lists_the_research_roles(self):
+        code, out, _ = self.run_tool("show")
+        self.assertEqual(code, 0)
+        self.assertIn("dcfs-researcher:\n  (no chain)\n", out)
+        self.assertIn("dcfs-fact-checker:\n  (no chain)\n", out)
+
     def test_role_without_chain_is_error(self):
         code, _, err = self.pick("clerk")
         self.assertEqual(code, 2)

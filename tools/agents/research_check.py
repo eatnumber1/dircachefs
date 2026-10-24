@@ -1,0 +1,324 @@
+# SPDX-License-Identifier: MIT
+"""Checks the citations of a research note.
+
+A research note (docs/plan/notes/) cites a fetched URL or a repository
+`path:line` for every claim. This tool checks the citations a program can
+check, before a fact-checker of another model family reads the note
+(docs/rules/process/research-notes-fact-checked.md):
+
+  - each URL answers a fetch with a 2xx status;
+  - an arXiv id whose title the note gives, in double quotes just before the
+    id or its URL (`"Attention Is All You Need" arXiv:1706.03762`), has that
+    title on its arxiv.org abstract page, whose <title> reads `[ID] Title`
+    (the template of arXiv's browse application, abs.html: `{% block title %}
+    [{{ requested_id }}] {{ abs_meta.title|tex2utf }}{% endblock %}`);
+  - each number the note quotes appears on a page it cites. The unit is one
+    item: a list item, a table row or a paragraph. A number counts when it
+    has a decimal point, a `%`, or three or more digits (a four-digit year
+    does not); numbers inside URLs, repository citations, arXiv ids, version
+    tags and dates do not. An item with the word UNVERIFIED (the researcher's
+    mark for a claim it could not verify) is not checked;
+  - each repository `path:LINE` or `path:FIRST-LAST` names a tracked file
+    with that line. The citation parsing is citation_screen's.
+
+It prints one line per failed citation, `NOTE:LINE: what`, and exits 1 when
+any fails, 2 on a usage error.
+
+Fetched text is untrusted data. The only thing done with it is a string
+comparison: it is never run, and no URL in it is followed; the tool fetches
+the note's URLs and the abstract pages of the arXiv ids the note gives.
+
+    python3 -I tools/agents/research_check.py NOTE [--repo DIR]
+"""
+
+import argparse
+import html
+import http.client
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import citation_screen  # noqa: E402
+
+# A host-tool timeout (docs/style.md 1.11): a remote server cannot signal
+# that it is stuck, and no event says an open, silent connection will never
+# answer. Chosen, not measured. The duration bounds each blocking socket
+# operation of one fetch, the connect and each read, not the whole fetch:
+# urlopen's timeout is "for blocking operations like the connection attempt"
+# (help(urllib.request.urlopen)), so a server that sends a byte every few
+# seconds is cut off by MAX_PAGE_BYTES, not by this. There is no retry: a
+# fetch that times out is a failed citation.
+FETCH_TIMEOUT_SECONDS = 30
+# Chosen, not measured: more than any abstract page or article of the notes
+# so far. A larger body (an arXiv e-print) is cut, since only the status and
+# a string search are used.
+MAX_PAGE_BYTES = 2_000_000
+USER_AGENT = "dcfs-research-check"
+
+# A URL stops at white space, quotes and brackets, but keeps a parenthesis
+# pair inside it (`wiki/Foo_(bar)`), so the `)` that closes a Markdown link
+# or a parenthesis around the URL is not part of it; trailing marks are cut.
+URL_RE = re.compile(
+    r"https?://(?:[^\s<>\"'`\[\]()]|\([^\s<>\"'`\[\]()]*\))+")
+URL_TRAILING = ".,;:!?"
+ARXIV_ID = r"(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})"
+ARXIV_URL_RE = re.compile(
+    r"https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html|e-print)/(%s)(?:v\d+)?" %
+    ARXIV_ID)
+ARXIV_TEXT_RE = re.compile(r"arXiv:\s?(%s)(?:v\d+)?" % ARXIV_ID, re.I)
+ARXIV_ABSTRACT = "https://arxiv.org/abs/%s"
+# The quoted title just before a citation: only spaces, commas and opening
+# brackets may stand between the closing quote and the citation.
+TITLE_BEFORE_RE = re.compile(r"[\"“]([^\"“”]{3,}?)[\"”]"
+                             r"[\s,(\[]*$")
+PAGE_TITLE_RE = re.compile(
+    r"<title>\s*\[[^\]]+\]\s*(.*?)\s*</title>", re.S | re.I)
+DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?!\w)")
+MARKUP_RE = re.compile(r"<(script|style)\b.*?</\1\s*>|<[^>]*>", re.S | re.I)
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+TABLE_ROW_RE = re.compile(r"^\s*\|")
+HEADING_RE = re.compile(r"^#{1,6}\s")
+UNVERIFIED = "UNVERIFIED"
+
+
+class FetchError(Exception):
+    """A fetch that got no answer; the text says why."""
+
+
+def http_fetch(url):
+    """(status, text) of a GET; an error status is a result, no answer a
+    FetchError. At most MAX_PAGE_BYTES of the body are read."""
+    try:
+        request = urllib.request.Request(
+            url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(
+                request, timeout=FETCH_TIMEOUT_SECONDS) as reply:
+            body = reply.read(MAX_PAGE_BYTES)
+            return reply.status, body.decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as error:
+        return error.code, ""
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        reason = getattr(error, "reason", error)
+        if isinstance(reason, TimeoutError):
+            raise FetchError("timed out after %d s" % FETCH_TIMEOUT_SECONDS)
+        raise FetchError(str(reason))
+
+
+def chunks(text):
+    """[(first line number, text)] of the items of a note: a list item, a
+    table row, a heading or a paragraph. Fenced blocks are left out."""
+    found = []
+    current = None
+    in_fence = False
+    for number, line in enumerate(text.split("\n"), 1):
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            current = None
+            continue
+        if in_fence:
+            continue
+        if not line.strip():
+            current = None
+            continue
+        if TABLE_ROW_RE.match(line) or HEADING_RE.match(line):
+            found.append((number, [line]))
+            current = None
+            continue
+        if current is None or LIST_ITEM_RE.match(line):
+            current = (number, [])
+            found.append(current)
+        current[1].append(line)
+    return [(first, "\n".join(lines)) for first, lines in found]
+
+
+def urls_of(text):
+    """[(url, offset)] of the URLs of a text."""
+    return [(m.group(0).rstrip(URL_TRAILING), m.start())
+            for m in URL_RE.finditer(text)]
+
+
+def arxiv_titles(text):
+    """[(id, title or None, offset)] of the arXiv ids of an item: the id of
+    an arxiv.org URL or of `arXiv:ID`, with the quoted title before it."""
+    refs = [(m.group(1), m.start()) for m in ARXIV_URL_RE.finditer(text)]
+    refs += [(m.group(1), m.start()) for m in ARXIV_TEXT_RE.finditer(text)]
+    found = []
+    for arxiv_id, offset in sorted(refs, key=lambda ref: ref[1]):
+        before = TITLE_BEFORE_RE.search(text[:offset])
+        found.append((arxiv_id, before.group(1) if before else None, offset))
+    return found
+
+
+def mask(text, patterns):
+    """The text with each match of the patterns blanked, offsets kept."""
+    for pattern in patterns:
+        text = pattern.sub(lambda m: " " * len(m.group(0)), text)
+    return text
+
+
+def quoted_numbers(text):
+    """[(number as digits, offset)] the item quotes: see the module doc."""
+    masked = mask(text, (URL_RE, citation_screen.PATH_LINE, ARXIV_TEXT_RE,
+                         citation_screen.VERSION, DATE_RE))
+    found = []
+    for match in NUMBER_RE.finditer(masked):
+        digits = match.group(0).replace(",", "")
+        percent = masked[match.end():match.end() + 1] == "%"
+        whole = "." not in digits
+        year = whole and len(digits) == 4 and 1900 <= int(digits) <= 2099
+        if not whole or percent or (len(digits) >= 3 and not year):
+            found.append((digits, match.start()))
+    return found
+
+
+def page_text(page):
+    """The visible text of a page, for a string search: no scripts, styles
+    or tags, entities decoded, thousands separators dropped."""
+    text = html.unescape(MARKUP_RE.sub(" ", page))
+    return re.sub(r"(?<=\d),(?=\d{3})", "", text)
+
+
+def on_page(number, text):
+    return re.search(r"(?<![\w.])%s(?!\d|\.\d)" % re.escape(number),
+                     text) is not None
+
+
+def normal_title(title):
+    return " ".join(html.unescape(title).split()).casefold()
+
+
+class Pages:
+    """Each URL fetched once: its text, or why it failed."""
+
+    def __init__(self, fetch):
+        self.fetch = fetch
+        self.results = {}
+
+    def get(self, url):
+        """(text, None) or (None, why)."""
+        if url not in self.results:
+            try:
+                status, text = self.fetch(url)
+            except FetchError as error:
+                self.results[url] = (None, str(error))
+            else:
+                self.results[url] = (
+                    (text, None) if 200 <= status < 300
+                    else (None, "answered %d" % status))
+        return self.results[url]
+
+
+def repo_citation_problem(cite, root, tracked):
+    """Why a repository citation fails, or None."""
+    source, first, last, _ = cite
+    where = "%s:%d" % (source, first) + (
+        "-%d" % last if last != first else "")
+    if source not in tracked or not os.path.isfile(
+            os.path.join(root, source)):
+        return "%s: not a tracked file of the repository" % where
+    if first < 1 or last < first:
+        return "%s is not a line range" % where
+    with open(os.path.join(root, source), encoding="utf-8",
+              errors="replace") as f:
+        count = len(citation_screen.file_lines(f.read()))
+    if last > count:
+        return "%s is past the end of the file (%d lines)" % (where, count)
+    return None
+
+
+def check_note(text, fetch, root, tracked, name):
+    """[problem line] of a note, in line order."""
+    pages = Pages(fetch)
+    problems = []
+    reported = set()
+
+    def report(line, what, key=None):
+        """Add a problem; one with a key is added once."""
+        if key is not None:
+            if key in reported:
+                return
+            reported.add(key)
+        problems.append((line, len(problems), "%s:%d: %s" % (
+            name, line, what)))
+
+    for first, item in chunks(text):
+        def line_of(offset):
+            return first + item.count("\n", 0, offset)
+
+        good = []
+        for url, offset in urls_of(item):
+            body, why = pages.get(url)
+            if body is None:
+                report(line_of(offset), "%s: %s" % (url, why), url)
+            else:
+                good.append((url, body))
+        for arxiv_id, title, offset in arxiv_titles(item):
+            if title is None:
+                continue
+            url = ARXIV_ABSTRACT % arxiv_id
+            body, why = pages.get(url)
+            if body is None:
+                report(line_of(offset), "%s: %s" % (url, why), url)
+                continue
+            found = PAGE_TITLE_RE.search(body)
+            if found is None:
+                report(line_of(offset), "arXiv:%s: %s has no title of the "
+                       "form `[ID] Title`" % (arxiv_id, url))
+            elif normal_title(found.group(1)) != normal_title(title):
+                report(line_of(offset), "arXiv:%s is titled %r on %s, not "
+                       "%r" % (arxiv_id, " ".join(found.group(1).split()),
+                               url, title))
+        if good and UNVERIFIED not in item:
+            texts = [page_text(body) for _, body in good]
+            for digits, offset in quoted_numbers(item):
+                if not any(on_page(digits, t) for t in texts):
+                    report(line_of(offset), "number %s is on none of the "
+                           "pages this item cites (%s)" % (
+                               digits, ", ".join(u for u, _ in good)),
+                           (first, digits))
+        masked = mask(item, (URL_RE,))
+        for cite in citation_screen.repo_citations(masked):
+            why = repo_citation_problem(cite, root, tracked)
+            if why is not None:
+                report(line_of(cite[3]), why)
+    return [line for _, _, line in sorted(problems)]
+
+
+def tracked_files(root):
+    listed = subprocess.run(
+        ["git", "-C", root, "ls-files", "-z"], capture_output=True,
+        check=True)
+    return set(listed.stdout.decode("utf-8", "replace").split("\0"))
+
+
+def main(argv, stdout=None, stderr=None, fetch=http_fetch, tracked=None):
+    stdout = stdout or sys.stdout
+    stderr = stderr or sys.stderr
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("note")
+    parser.add_argument("--repo", default=os.getcwd(),
+                        help="the checkout (default: the current directory)")
+    args = parser.parse_args(argv)
+    try:
+        with open(args.note, encoding="utf-8") as f:
+            text = f.read()
+        if tracked is None:
+            tracked = tracked_files(args.repo)
+    except (OSError, subprocess.CalledProcessError) as error:
+        stderr.write("%s\n" % error)
+        return 2
+    problems = check_note(text, fetch, args.repo, tracked, args.note)
+    for line in problems:
+        stdout.write(line + "\n")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

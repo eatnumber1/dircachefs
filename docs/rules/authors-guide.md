@@ -463,6 +463,11 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Host installs](/docs/rules/process/no-host-installs.md)
 
+## Research notes (russ, 2026-10-24)
+
+- [Research notes are
+  fact-checked](/docs/rules/process/research-notes-fact-checked.md)
+
 ## Using Gemini through `agy` (2026-10-16)
 
 - [Delegate down](/docs/rules/process/delegate-down.md)

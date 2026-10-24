@@ -1923,7 +1923,8 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] COMMAND
 - The chain file is TOML (stdlib `tomllib`): `--chains PATH`, else
   `$DCFS_MODEL_CHAINS`, else `~/.config/dcfs/model_chains.toml`. Each role
   table (`dcfs-mechanical`, `dcfs-implementer`, `dcfs-investigator`,
-  `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`, `clerk`, `survey`)
+  `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`, `dcfs-researcher`,
+  `dcfs-fact-checker`, `clerk`, `survey`)
   has `models` (first choice first) and optionally `non_deciding`.
   `[providers]` maps a provider to `free`, `local`, `subscription` (a weekly
   quota) or `paid` (the default). A file that does not parse or check exits 2
@@ -2122,6 +2123,52 @@ python3 -I tools/agents/citation_screen.py COMMAND ...
 The tests (`//tools/agents:citation_screen_test`) run on fixtures and fake
 models; model calls do not run in Bazel. A run that is cut short leaves its
 finished results in the output file.
+
+## research_check
+
+Checks the citations of a research note before a fact-checker reads it (plan
+step 25.125, follow-up F47; the rule is
+`docs/rules/process/research-notes-fact-checked.md`).
+
+```bash
+python3 -I tools/agents/research_check.py NOTE [--repo DIR]
+```
+
+It prints one line per failed citation, `NOTE:LINE: what`, and exits 1 if any
+failed (2 on a usage error). `--repo` is the checkout (default: the current
+directory); the tracked files are `git ls-files` of it. A note is read in
+items: a list item, a table row, a heading or a paragraph (fenced blocks are
+skipped). In each item:
+
+- each URL (an `http://` or `https://` string, cut before white space, quotes,
+  brackets, a `)` with no `(` in the URL, and trailing punctuation) is fetched
+  once per note and must answer with a 2xx status. A fetch has a 30-second
+  timeout on each blocking socket operation (`FETCH_TIMEOUT_SECONDS`; a remote
+  server cannot signal that it is stuck, and the timeout is not a limit on the
+  whole fetch), reads at most 2 MB, and is not retried: a fetch with no answer
+  is a failed citation.
+- an arXiv id (`arXiv:2502.20204` or an `arxiv.org/abs`, `pdf`, `html` or
+  `e-print` URL) whose title the note gives, in double quotes just before the
+  id (`"Attention Is All You Need" ([arXiv:1706.03762](URL))`), is looked up on
+  `https://arxiv.org/abs/ID`, whose `<title>` is `[ID] Title`. The titles must
+  agree after case and white space are folded. An id with no quoted title is
+  not title-checked; its URL is still fetched.
+- each number the item quotes is on one of the pages the item cites. A number
+  counts if it has a decimal point, a `%`, or three or more digits (a
+  four-digit year does not). Not counted: numbers in URLs, in `path:line`
+  citations (so write a line range with its directory, `docs/a.md:3-9`, not
+  `a.md:3-9`), in `arXiv:` ids, version tags such as `v7.3-rc7` and dates
+  such as `2026-10-24`. A number matches whole (`57.4` is not in `157.45`),
+  with thousands separators and `%` dropped; a page is its text without
+  scripts, styles and tags. An item with the word `UNVERIFIED` is skipped for
+  numbers, and so is one whose URLs all failed (they are reported already).
+- each repository citation (`citation_screen.repo_citations`: `path:LINE` or
+  `path:FIRST-LAST` under a top-level directory of this repository) names a
+  tracked file with that line.
+
+Fetched text is only compared with strings: nothing in it is run or followed.
+The tests (`//tools/agents:research_check_test`) inject the fetcher and make
+no network request.
 
 ## site_edit
 

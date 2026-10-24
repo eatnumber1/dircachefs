@@ -145,6 +145,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   (russ, 2026-10-18). [process](/docs/rules/process/live-quota-readings.md),
   [process](/docs/rules/process/pace-claude-quota.md),
   [process](/docs/rules/process/readonly-jobs-off-claude.md)
+- A research note lands only after `research_check.py` passes on it and a
+  fact-checker of another model family has checked it; its head names both
+  models (russ, 2026-10-24, "Please adopt this chain and the
+  researcher-plus-fact-checker-split").
+  [process](/docs/rules/process/research-notes-fact-checked.md)
 - Mechanical first: for every incident, review finding, chore or own mistake,
   the first question is which check, script, type or skill stops it recurring
   (russ, 2026-10-18, "prioritize mechanical first"; the orchestrator's reading,

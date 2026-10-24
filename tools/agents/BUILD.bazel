@@ -270,6 +270,34 @@ py_test(
     deps = [":citation_screen_lib"],
 )
 
+# Checks the citations of a research note (URLs, arXiv titles, quoted numbers,
+# repository lines) before a fact-checker reads it. The tests inject the
+# fetcher: no test touches the network. See README.md in this directory.
+py_library(
+    name = "research_check_lib",
+    srcs = ["research_check.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":citation_screen_lib"],
+)
+
+py_binary(
+    name = "research_check",
+    srcs = ["research_check.py"],
+    main = "research_check.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":research_check_lib"],
+)
+
+py_test(
+    name = "research_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["research_check_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":research_check_lib"],
+)
+
 # What the dashboard and the cost model both read: times, the ledger and the
 # plan's files. See README.md in this directory.
 py_library(

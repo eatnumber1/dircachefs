@@ -44,6 +44,8 @@ ROLES = (
     "dcfs-protocol",
     "dcfs-reviewer",
     "dcfs-style-reviewer",
+    "dcfs-researcher",
+    "dcfs-fact-checker",
     "clerk",
     "survey",
 )

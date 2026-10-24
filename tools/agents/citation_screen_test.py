@@ -767,5 +767,20 @@ class DefaultPipelineTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+class RepoCitationsTest(unittest.TestCase):
+    """The repository citations of free text, which research_check.py reads
+    from a note with the parsing find_citations uses."""
+
+    def test_it_lists_repository_citations_with_their_offsets(self):
+        text = "See tools/a.py:3-5, fs/fuse/file.c:9 (v7.3) and docs/p.md:7."
+        self.assertEqual(
+            [("tools/a.py", 3, 5, 4), ("docs/p.md", 7, 7, 48)],
+            citation_screen.repo_citations(text))
+
+    def test_it_finds_none_in_text_without_a_path_and_line(self):
+        self.assertEqual(
+            [], citation_screen.repo_citations("tools/a.py and a.py:3"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1523,6 +1523,10 @@ class ChecklistBriefsTest(unittest.TestCase):
         (".opencode/agents/dcfs-x.md", "coder"),
         (".claude/agents/dcfs-judge-reviewer.md", "reviewer"),
         (".opencode/agents/dcfs-judge-reviewer.md", "reviewer"),
+        # A fact-checker reports a verdict and changes nothing, as a
+        # reviewer does.
+        (".claude/agents/dcfs-fact-checker.md", "reviewer"),
+        (".opencode/agents/dcfs-fact-checker.md", "reviewer"),
     )
 
     def setUp(self):
@@ -1569,6 +1573,80 @@ class ChecklistBriefsTest(unittest.TestCase):
         shutil.rmtree(os.path.join(self.root, ".opencode"))
         shutil.rmtree(os.path.join(self.root, ".claude"))
         self.assertEqual([], repo_shape.checklist_briefs(self.root))
+
+
+class ResearchNotesTest(unittest.TestCase):
+    """A note with a `Researched by:` line has a `Fact-checked by:` line
+    naming a model of another family."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+        good_tree(self.root)
+
+    def note(self, text, name="docs/plan/notes/q.md"):
+        write(self.root, name, text)
+
+    def test_a_note_checked_by_another_family_is_clean(self):
+        self.note("# Q\n\nResearched by: max/claude-sonnet-5-5#high\n"
+                  "Fact-checked by: agy/gemini-3.8-flash-high\n\nBody.\n")
+        self.assertEqual([], repo_shape.research_notes_fact_checked(self.root))
+
+    def test_a_note_with_no_researcher_line_is_not_checked(self):
+        self.note("# Q\n\nA survey from before the rule.\n")
+        self.assertEqual([], repo_shape.research_notes_fact_checked(self.root))
+
+    def test_a_note_with_no_fact_check_line_fails(self):
+        self.note("# Q\n\nResearched by: claude-opus-5-5\n")
+        problems = repo_shape.research_notes_fact_checked(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/plan/notes/q.md: has a `Researched by:` line "
+                      "and no `Fact-checked by:` line", problems[0])
+        self.assertIn("; see docs/rules/process/"
+                      "research-notes-fact-checked.md", problems[0])
+
+    def test_a_fact_check_by_the_same_family_fails(self):
+        self.note("# Q\n\nResearched by: claude-opus-5-5\n"
+                  "Fact-checked by: anthropic/claude-haiku-5-5#low\n")
+        problems = repo_shape.research_notes_fact_checked(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("same model family", problems[0])
+
+    def test_a_model_of_no_known_family_fails(self):
+        self.note("# Q\n\nResearched by: claude-opus-5-5\n"
+                  "Fact-checked by: mystery-9\n")
+        problems = repo_shape.research_notes_fact_checked(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("mystery-9", problems[0])
+        self.assertIn("family", problems[0])
+
+    def test_the_lines_must_be_in_the_head_of_the_note(self):
+        self.note("# Q\n\nResearched by: claude-opus-5-5\n" + "text\n" * 30 +
+                  "Fact-checked by: gemini-3.8-flash\n")
+        problems = repo_shape.research_notes_fact_checked(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("`Fact-checked by:` line", problems[0])
+
+    def test_a_note_in_a_subdirectory_is_checked(self):
+        self.note("Researched by: claude-opus-5-5\n",
+                  "docs/plan/notes/set/q.md")
+        problems = repo_shape.research_notes_fact_checked(self.root)
+        self.assertEqual(1, len(problems), problems)
+
+    def test_the_family_of_a_model_name(self):
+        family = repo_shape.model_family
+        self.assertEqual(family("claude-opus-5-5"), family("Sonnet 5.5"))
+        self.assertEqual(family("max/claude-haiku-5-5#low"),
+                         family("anthropic/claude-opus-5-5"))
+        self.assertEqual(family("gemini-3.8-flash"),
+                         family("agy/gemini-3.8-flash-high"))
+        self.assertEqual(family("openai/gpt-5-codex"), family("gpt-5"))
+        names = ["claude-opus-5-5", "gemini-3.8-flash", "gpt-5",
+                 "opencode-go/glm-5", "opencode-go/kimi-k3", "qwen3.5-9b",
+                 "deepseek-v4", "minimax-m3"]
+        self.assertEqual(len(names), len({family(n) for n in names}))
+        self.assertIsNone(family("mystery-9"))
 
 
 # The shrink-only lists of the comment rules.
@@ -2141,6 +2219,8 @@ MUTATIONS = {
         os.remove(os.path.join(root, "docs/rules/checklist-coder.md"))),
     "checklist_briefs": lambda root: write(
         root, ".claude/agents/dcfs-x.md", "A role that names no checklist.\n"),
+    "research_notes_fact_checked": lambda root: write(
+        root, "docs/plan/notes/q.md", "Researched by: claude-opus-5-5\n"),
     "scan_covers_cxx": lambda root: (
         write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
         write(root, "dcfs/q.cc")),

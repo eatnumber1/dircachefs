@@ -65,6 +65,21 @@ models = [
 ]
 non_deciding = ["local-server/local-model#medium"]
 
+# A researcher writes a note under docs/plan/notes/; a fact-checker of another
+# model family checks it (docs/rules/process/research-notes-fact-checked.md),
+# so the two chains name models of different families.
+[dcfs-researcher]
+models = [
+  "provider-a/large-model#high",
+  "provider-a/mid-model#high",
+]
+
+[dcfs-fact-checker]
+models = [
+  "provider-b/large-model#high",
+  "provider-b/small-model#high",
+]
+
 [clerk]
 models = [
   "provider-a/small-model#low",
