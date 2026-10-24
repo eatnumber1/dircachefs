@@ -563,3 +563,32 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":wake_orchestrator_lib"],
 )
+
+# Scheduled cleanup sweeps run as foreman jobs. See README.md in this
+# directory.
+py_library(
+    name = "sweeps_lib",
+    srcs = ["sweeps.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "sweeps",
+    srcs = ["sweeps.py"],
+    main = "sweeps.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":sweeps_lib"],
+)
+
+py_test(
+    name = "sweeps_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sweeps_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":lane_fixture",
+        ":sweeps_lib",
+    ],
+)

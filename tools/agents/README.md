@@ -378,6 +378,55 @@ stay with the orchestrator, in the lane. The tests are
 `//tools/agents:merge_lane_test`, over fake repositories
 (`testonly/lane_fixture.py`) with stand-ins for the two checks.
 
+## sweeps
+
+Scheduled cleanup sweeps (step 25.69), run from cron after a quota reset:
+
+```
+python3 -I tools/agents/sweeps.py weekly [--dry-run]   # all four sweeps
+python3 -I tools/agents/sweeps.py daily [--dry-run]    # stale-state only
+```
+
+Each sweep is a `foreman --single --read-only` job (see "foreman") whose
+report lines start with `FINDING:`: `doc-drift` (design.md, testing.md and
+the READMEs against the code), `unenforced-rules` (rules with no check, each
+with a proposed one), `plan-hygiene` (done steps not on main, follow-ups
+whose trigger fired, review-findings rows open after their step merged) and
+`stale-state`. The pool is `model_chain.py pick survey`, and foreman runs only
+what is not Claude Max: a Gemini pick is passed as `--model`; any other pick
+(the chain today starts with `yubaba/...`, which foreman cannot run) leaves
+foreman on its default Gemini Flash, and the summary says so. A pick that
+fails (exit 3, chain exhausted) skips the jobs and says so. Foreman's own
+`--min-weekly-pct 5` check refuses a job when the Gemini week is nearly spent.
+
+The script itself acts in `stale-state`, and only on what it proves
+finished; everything else is reported:
+
+- a `step-*` branch in the main checkout or a lane whose tip is an ancestor of
+  main is deleted (`git branch -D`, after the proof), unless it is checked out
+  or a process runs in that lane; a squash-merged branch is only reported;
+- a clone directly under `/tmp/opencode` is removed when no process has its
+  working directory in it or names it, `git status` is clean, it has no stash,
+  and every branch, tag and HEAD of it is contained in main; a symlink is
+  never followed;
+- a Bazel server (a `java` process named `bazel(...)`) whose working
+  directory is in the main checkout or a lane gets `bazel shutdown` there,
+  when no Bazel client and no other process has its working directory in
+  that workspace (a lane is not part of the main checkout's workspace);
+- foreman runs older than 14 days and the dead session scratchpad are listed,
+  never deleted.
+
+Nothing outside `~/Sources/dircachefs` and `/tmp/opencode` is touched, and
+Docker never. The run writes `~/.cache/dcfs/sweeps/DATE-SET/summary.md`, adds
+one clerk-queue item per sweep with findings
+(`dashboard_lanes.py clerk-queue add`), and ends with
+`~/.config/dcfs/wake-orchestrator.sh "sweeps SET finished: SUMMARY"`.
+`--dry-run` lists the jobs and actions, and takes none (it fetches main's
+objects into a branch's repository to prove it merged; no ref moves). The
+crontab lines are the orchestrator's (follow-up F59). The tests are
+`//tools/agents:sweeps_test`, with fake foreman, process table and wake
+script over real git repositories and directories.
+
 ## setup_lane
 
 Sets a lane up for an agent:
