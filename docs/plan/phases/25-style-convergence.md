@@ -4493,3 +4493,32 @@ recorded in the step and judged worth it. Later candidates, same shape,
 if this one earns its keep: tests whose assertions do not check what their
 name says (test-gap is the largest finding category), and comments that
 say what instead of why.
+
+## 25.107 Survivors in a step's code answered before merge (russ, 2026-10-24)
+
+From the 25.71 survey's first recommendation (adopted; decisions in
+`docs/plan/notes/harness-survey-2026-10-22.md` section 5): test gaps are
+the largest finding category. The `mutation-changed` job mutates only the
+protocol functions of `tools/mutation/scope.txt`, and its survivors are
+findings, not failures (russ, 2026-10-08), read by nobody in particular.
+Keep CI as ruled; change the merge procedure: before a step merges, run
+`tools/mutation/mutate.py changed` on its range, with the scope widened to
+every function the step changes, and each survivor gets a test that kills
+it or an `equivalent.txt` entry with its reason; the merge record names
+the run. Measure the cost on three recent steps first (mutants, minutes)
+and bound it as the CI job does. *Test:* the merge check fails on a step
+with an unanswered survivor and passes once it is killed or listed (each
+fails first). Fit: dcfs-implementer (tools).
+
+## 25.108 Long foreman sessions compact (russ, 2026-10-24)
+
+From the 25.71 survey's second recommendation (adopted). foreman refuses
+`--compact-above` with `--single` (`tools/agents/foreman.py`, the argument
+checks), and every long-running foreman and feeder runs `--single`, so a
+session rereads its whole transcript each turn (one foreman run read
+about 43 million input tokens). Make compaction work for `--single`
+claude sessions at their pause points, with a default threshold, and say
+in the README how the threshold was chosen. Read Claude Code's docs on
+compaction and auto-compaction first. *Test:* a `--single` run past the
+threshold sends `/compact` at its next pause point; below it, none (each
+fails first). Fit: dcfs-implementer (tools).

@@ -1,5 +1,5 @@
 id	date	owner	trigger	what	status
-F1	2026-10-23	orchestrator	25.71 fact-check merged	triage the survey's five recommendations (docs/plan/notes/harness-survey-2026-10-22.md section 2) into plan entries or written rejections	open
+F1	2026-10-23	orchestrator	25.71 fact-check merged	triage the survey's five recommendations (docs/plan/notes/harness-survey-2026-10-22.md section 2) into plan entries or written rejections	done: decided 2026-10-24 (survey note section 5; 25.107, 25.108)
 F2	2026-10-23	foreman-2	next foreman brief	25.103 (no char * outside the libc calls) has an owner and runs on agy	open: in foreman-2's queue
 F3	2026-10-23	foreman-2	next foreman brief	foremans work from the plan's whole queue, not only M0	open: in foreman-2's queue
 F4	2026-10-23	foreman-2	25.101 merged	the dashboard's waiting-on-russ fix lands (part of 25.101)	done: 25.101 merged (foreman-2, 2026-10-23)
@@ -30,3 +30,4 @@ F28	2026-10-23	orchestrator	next wakeup due	a cron wakeup reaches this session; 
 F29	2026-10-24	feeder	clerk chain available	finish two clerk jobs Go cut off: the 25.71 survey fact-check (correct docs/plan/notes/harness-survey-2026-10-22.md in place; check /tmp/opencode/clerk-2571 first) and the review-findings relabel and outcomes (session ses_e947c6e66ffeLB5o6a3yS7QcuB holds its brief: check what of it is on main first)		done: 5e38268f (25.71 fact-check landed) and 7395310f (review-findings relabel); the SWEPatchTest arXiv id 2610.18004 is unconfirmed, no web access (feeder-1, 2026-10-24)
 F30	2026-10-24	foreman-2	next in its queue	25.97c (the deciding model edits; site_edit keeps only sites) and then 25.72's magic-number burn-down through it	open
 F31	2026-10-24	foreman-2	after 25.97c	25.106 (totoro screens cited lines against their comments; measured first)	open
+F32	2026-10-24	foreman-2	next in its queue	25.108 (long foreman sessions compact), then 25.107 (survivors answered before merge)	open

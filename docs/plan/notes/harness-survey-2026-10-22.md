@@ -139,3 +139,21 @@ files under `docs/rules/`, so those rows cite the rule file instead.
    `--compact-above PERCENT`, the optimal threshold balancing context loss
    against token savings for C++ systems tasks has not been empirically
    measured (`tools/agents/README.md:958-966`).
+
+## 5. Decisions (russ, 2026-10-24: "Adopt them per your recommendations")
+
+1. Test-validity gate: adopted as step 25.107, shaped by russ's ruling of
+   2026-10-08 that a surviving mutant is a finding, not a CI failure: the
+   merge procedure, not CI, makes each survivor in a step's changed code
+   get a test or an `equivalent.txt` entry before merge.
+2. Compaction: adopted as step 25.108, aimed at the gap found while
+   triaging: foreman ignores `--compact-above` with `--single`, which every
+   long-running foreman and feeder uses (one run read about 43 million
+   input tokens).
+3. A per-slice task manifest: rejected for now; the end-of-work checklists
+   (25.99) and the plan entries cover early declarations of victory.
+   Revisit if escapes show otherwise.
+4. Mechanize the top review findings: already queued (25.39, 25.47).
+5. An agentless single-turn mode: rejected as a separate mode; `--single`
+   exists, and 25.97c (one agent per file decides and edits) covers the
+   mechanical batches.
