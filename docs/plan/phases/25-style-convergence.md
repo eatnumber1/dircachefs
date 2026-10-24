@@ -5097,6 +5097,14 @@ Abseil logging macros), exclude it in the matcher the way `gtest_` locals are,
 with a fixture both ways, remove the allowlist rows that only it caused (the
 list only shrinks), and turn `NoteXattrRace` back into `VLOG(1)`.
 
+Widened by russ, 2026-10-24: "the const_local_value check should exempt code
+that comes in from third-party macros entirely". So the matcher skips any
+declaration whose spelling location is inside a macro defined outside our tree
+(Abseil, the standard library, kernel and libfuse headers, and the rest); a
+macro of our own is still checked. Cite the clang AST matcher docs for what is
+used (`isExpandedFromMacro`, or the spelling location's file). The test gains a
+fixture showing that a local a macro of our own declares is still reported.
+
 Owner: dcfs-implementer (Claude through foreman).
 
 *Test:* `//tools:style_matchers_test`: a `VLOG(1) << x;` in the good fixture is
