@@ -107,8 +107,8 @@ class TraceRecorderTest : public ::testing::Test {
         tmpdir, "/trace_",
         ::testing::UnitTest::GetInstance()->current_test_info()->name());
     ASSERT_OK_AND_ASSIGN(
-        fd_,
-        backing::Openat(AT_FDCWD, path_, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+        fd_, backing::Openat(DirFd::Cwd(), path_, O_WRONLY | O_CREAT | O_TRUNC,
+                             0600));
   }
 
   void TearDown() override { ctx_.events = &NoProtocolEvents(); }
@@ -141,7 +141,7 @@ class TraceRecorderTest : public ::testing::Test {
   // `identities`, nodeids' identity traces.
   void StartTrace(bool files = false, bool lifetimes = false,
                   bool identities = false, bool directories = true) {
-    recorder_ = std::make_unique<TraceRecorder>(*fd_, "test", files, lifetimes,
+    recorder_ = std::make_unique<TraceRecorder>(fd_, "test", files, lifetimes,
                                                 identities, directories);
     ctx_.events = recorder_.get();
     recorder_->BeginAll(ctx_);
@@ -198,9 +198,10 @@ class TraceRecorderTest : public ::testing::Test {
   MountFds mounts_;
   absl::BitGen bitgen_;
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
-  std::unique_ptr<TraceRecorder> recorder_;
   std::string path_;
+  // Declared before recorder_, which writes to it: destroyed after it.
   FileDescriptor fd_;
+  std::unique_ptr<TraceRecorder> recorder_;
 };
 
 // --- InodeForgotten (review of 2026-10-06, finding 3) ----------------------

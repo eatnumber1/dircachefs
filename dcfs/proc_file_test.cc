@@ -46,7 +46,7 @@ TEST(ProcFileTest, AFileLongerThanTheBufferIsReadWhole) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        syscalls::open(path, O_WRONLY | O_CREAT, 0600));
   ASSERT_OK_AND_ASSIGN(size_t written,
-                       backing::Write(*fd, contents.data(), contents.size()));
+                       backing::Write(fd, contents.data(), contents.size()));
   ASSERT_EQ(written, contents.size());
   EXPECT_THAT(ReadProcFile(path), IsOkAndHolds(contents));
 }

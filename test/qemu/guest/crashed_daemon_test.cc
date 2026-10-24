@@ -79,7 +79,7 @@ absl::Status MountFusectl() {
 // Copies of every descriptor process `pid` (`pidfd`) has open on the file at
 // `path`.
 absl::StatusOr<std::vector<FileDescriptor>> CopyDescriptorsOn(
-    pid_t pid, int pidfd, std::string_view path) {
+    pid_t pid, const FileDescriptor &pidfd, std::string_view path) {
   ASSIGN_OR_RETURN(std::vector<int> fds, testonly::DescriptorsOn(pid, path));
   std::vector<FileDescriptor> copies;
   copies.reserve(fds.size());
@@ -116,7 +116,7 @@ absl::StatusOr<Helper> StartHelper(std::string_view target,
   argv.insert(argv.end(), options.begin(), options.end());
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
-    if (!syscalls::dup2(*helpers, STDERR_FILENO).ok()) {
+    if (!syscalls::dup2(helpers, STDERR_FILENO).ok()) {
       syscalls::_exit(kExitSetupFailed);
     }
     syscalls::execv(kDcfsBinary, argv).IgnoreError();
@@ -127,7 +127,8 @@ absl::StatusOr<Helper> StartHelper(std::string_view target,
 
 // What `fd` yields until it has said `line` or has ended (its writers have
 // exited).
-absl::StatusOr<std::string> ReadUntil(int fd, std::string_view line) {
+absl::StatusOr<std::string> ReadUntil(const FileDescriptor &fd,
+                                      std::string_view line) {
   std::string said;
   // chosen: the size of one read. The loop goes on until `line` is said, so
   // the size only sets how many reads it takes.
@@ -170,19 +171,19 @@ TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheCacheDatabaseIsFree) {
   ASSERT_OK_AND_ASSIGN(pid_t daemon, crashed->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(daemon));
   ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
-                       CopyDescriptorsOn(daemon, *pidfd, cache));
+                       CopyDescriptorsOn(daemon, pidfd, cache));
   ASSERT_THAT(crashed->Kill(), IsOk());
   // Readable once the daemon has exited, every file of its own closed. It is
   // not reaped until the helper is done: a zombie keeps its pid and start time,
   // as a daemon still dying does, and the lock the copies keep is the one it
   // took (/proc/locks names it).
-  ASSERT_THAT(syscalls::poll(*pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   ASSERT_THAT(CacheIsFree(cache), IsOkAndHolds(false))
       << "the copies of the dead daemon's descriptors keep its lock";
 
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string said,
-                       ReadUntil(*helper.stderr_read, kWaiting));
+                       ReadUntil(helper.stderr_read, kWaiting));
   // Its standard error ended without the line: the helper has exited, with the
   // cache database locked.
   EXPECT_THAT(said, HasSubstr(kWaiting))
@@ -216,12 +217,11 @@ TEST_F(CrashedDaemonTest, AHealthyUnmountWritesNothingWithoutV) {
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
-                       CopyDescriptorsOn(pid, *pidfd, cache));
+                       CopyDescriptorsOn(pid, pidfd, cache));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt));
-  ASSERT_THAT(syscalls::poll(*pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   copies.clear();
-  ASSERT_OK_AND_ASSIGN(std::string said,
-                       testonly::ReadAll(*helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
   // A failed unmount leaves the daemon serving: the mount's destructor ends it.
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   EXPECT_EQ(said, "");
@@ -239,8 +239,7 @@ TEST_F(CrashedDaemonTest, UnderVTheHelperSaysWhatItDoes) {
                                          .mountpoint = mnt,
                                          .cache_db = "/cache/verbose.db"}));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt, {"-v"}));
-  ASSERT_OK_AND_ASSIGN(std::string said,
-                       testonly::ReadAll(*helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   ASSERT_OK_AND_ASSIGN(int daemon_status, daemon->Reap());
   EXPECT_EQ(WIFEXITED(daemon_status) ? WEXITSTATUS(daemon_status) : -1, 0);
@@ -266,8 +265,7 @@ TEST_F(CrashedDaemonTest, AHealthyUnmountLeavesNoFilesOfTheDaemon) {
   std::optional<std::string> device = MountDeviceOfFuseDcfs(mountinfo, mnt);
   if (!device.has_value()) FAIL() << mountinfo;
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt));
-  ASSERT_OK_AND_ASSIGN(std::string said,
-                       testonly::ReadAll(*helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   EXPECT_THAT(syscalls::stat(DaemonLockPath(*device)),
               StatusIs(absl::StatusCode::kNotFound));
@@ -299,7 +297,7 @@ TEST_F(CrashedDaemonTest, TheHelperDoesNotWaitForAnotherMountOfTheDatabase) {
 
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(dead_mnt, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string said,
-                       ReadUntil(*helper.stderr_read, kWaiting));
+                       ReadUntil(helper.stderr_read, kWaiting));
   EXPECT_THAT(said, Not(HasSubstr(kWaiting)))
       << "the helper of the dead mount waits for the live one's daemon";
   if (absl::StrContains(said, kWaiting)) {
@@ -325,23 +323,23 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
-                       CopyDescriptorsOn(pid, *pidfd, cache));
+                       CopyDescriptorsOn(pid, pidfd, cache));
 
   ASSERT_OK_AND_ASSIGN(Helper first, StartHelper(mnt, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string first_said,
-                       testonly::ReadAll(*first.stderr_read));
+                       testonly::ReadAll(first.stderr_read));
   ASSERT_THAT(HelperExit(first.pid), IsOkAndHolds(0)) << first_said;
   EXPECT_THAT(first_said, HasSubstr("is still mounted elsewhere"));
   EXPECT_THAT(first_said, Not(HasSubstr(kWaiting)));
 
   ASSERT_OK_AND_ASSIGN(Helper last, StartHelper(copy, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string last_said,
-                       ReadUntil(*last.stderr_read, kWaiting));
+                       ReadUntil(last.stderr_read, kWaiting));
   EXPECT_THAT(last_said, HasSubstr(kWaiting))
       << "the helper of the last mount did not wait for the daemon";
   EXPECT_THAT(last_said, Not(HasSubstr("still mounted elsewhere")));
   // The daemon has let go of everything but the copies the test holds.
-  ASSERT_THAT(syscalls::poll(*pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   EXPECT_THAT(syscalls::waitid(last.pid, WEXITED | WNOHANG | WNOWAIT),
               IsOkAndHolds(0))
       << "the helper said it waits, then returned";
@@ -361,8 +359,7 @@ TEST_F(CrashedDaemonTest, ACacheUnderTheMountDoesNotKeepItBusy) {
       DcfsMount::Start(
           {.source = dir, .mountpoint = dir, .cache_db = dir + "/cache.db"}));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(dir));
-  ASSERT_OK_AND_ASSIGN(std::string said,
-                       testonly::ReadAll(*helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   ASSERT_OK_AND_ASSIGN(int daemon_status, daemon->Reap());
   EXPECT_EQ(WIFEXITED(daemon_status) ? WEXITSTATUS(daemon_status) : -1, 0);

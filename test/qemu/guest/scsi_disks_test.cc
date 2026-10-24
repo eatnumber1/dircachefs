@@ -35,8 +35,8 @@ using ::testing::Eq;
 // The size in bytes of the block device at `path`.
 absl::StatusOr<uint64_t> SizeOfDevice(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(AT_FDCWD, path, O_RDONLY));
-  ASSIGN_OR_RETURN(off_t size, backing::Lseek(*fd, 0, SEEK_END));
+                   backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+  ASSIGN_OR_RETURN(off_t size, backing::Lseek(fd, 0, SEEK_END));
   return static_cast<uint64_t>(size);
 }
 

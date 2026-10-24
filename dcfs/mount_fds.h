@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -37,15 +38,18 @@ class MountFds {
   // already present.
   absl::Status Insert(DeviceId id, FileDescriptor fd);
 
-  // Returns the raw fd for `id`, still owned by *this. Returns NotFound
-  // (with id.ToString() in the message) if no fd is registered for `id`.
-  absl::StatusOr<int> Get(const DeviceId &id) const;
+  // Returns the fd for `id`, still owned by *this and valid until the next
+  // Insert or Erase. Returns NotFound (with
+  // id.ToString() in the message) if no fd is registered for `id`.
+  absl::StatusOr<const FileDescriptor *absl_nonnull> Get(
+      const DeviceId &id) const;
 
   // Removes the fd for `id`, if any. A no-op if `id` is not present.
   void Erase(const DeviceId &id);
 
-  // Every registered fd (still owned by *this), in no particular order.
-  std::vector<int> Fds() const;
+  // Every registered fd (still owned by *this, valid until the next Insert or
+  // Erase), in no particular order.
+  std::vector<const FileDescriptor *absl_nonnull> Fds() const;
 
   size_t size() const { return fds_.size(); }
 

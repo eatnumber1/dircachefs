@@ -58,19 +58,20 @@ esac
 )sh";
 
 absl::Status WriteExecutable(const std::string &path, std::string_view text) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(AT_FDCWD, path, O_CREAT | O_TRUNC | O_WRONLY,
-                                   kExecutableMode));
-  RETURN_IF_ERROR(backing::Write(*fd, text.data(), text.size()).status());
-  return backing::Fchmod(*fd, kExecutableMode);
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), path, O_CREAT | O_TRUNC | O_WRONLY,
+                      kExecutableMode));
+  RETURN_IF_ERROR(backing::Write(fd, text.data(), text.size()).status());
+  return backing::Fchmod(fd, kExecutableMode);
 }
 
 class MainTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // The directories may be there from an earlier test of this run.
-    backing::Mkdirat(AT_FDCWD, kFakeBin, kExecutableMode).IgnoreError();
-    backing::Mkdirat(AT_FDCWD, kWorkspace, kExecutableMode).IgnoreError();
+    backing::Mkdirat(DirFd::Cwd(), kFakeBin, kExecutableMode).IgnoreError();
+    backing::Mkdirat(DirFd::Cwd(), kWorkspace, kExecutableMode).IgnoreError();
     syscalls::unlink(kCalls).IgnoreError();
     ASSERT_THAT(WriteExecutable(absl::StrCat(kFakeBin, "/git"), kFakeGit),
                 IsOk());
@@ -96,8 +97,8 @@ class MainTest : public ::testing::Test {
 
   static absl::StatusOr<std::string> ReadFile(const std::string &path) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     backing::Openat(AT_FDCWD, path, O_RDONLY));
-    return ReadAll(*fd);
+                     backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+    return ReadAll(fd);
   }
 };
 
@@ -135,7 +136,7 @@ TEST_F(MainTest, TheWorkspaceDefaultsToBuildWorkspaceDirectory) {
 }
 
 TEST_F(MainTest, TheWorkspaceFlagBeatsTheEnvironment) {
-  backing::Mkdirat(AT_FDCWD, "/tmp/other", kExecutableMode).IgnoreError();
+  backing::Mkdirat(DirFd::Cwd(), "/tmp/other", kExecutableMode).IgnoreError();
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B",
                                                    "--workspace=/tmp/other"}));
   EXPECT_EQ(result.exit_code, 3) << result.output;

@@ -23,9 +23,11 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -35,7 +37,7 @@ namespace dcfs::syscalls {
 absl::Status close(FileDescriptor fd);
 
 // fcntl(fd, F_DUPFD_CLOEXEC, 0).
-absl::StatusOr<FileDescriptor> dup(int fd);
+absl::StatusOr<FileDescriptor> dup(const FileDescriptor &fd);
 
 // --- Per-thread filesystem credentials (see backing.cc's AsCaller) ---------
 //
@@ -110,7 +112,7 @@ pid_t gettid();
 
 // fcntl(2) with an integer argument (or none). Commands that return a new
 // descriptor (F_DUPFD) are for `dup` below, not this.
-absl::StatusOr<int> fcntl(int fd, int cmd, int arg = 0);
+absl::StatusOr<int> fcntl(const FileDescriptor &fd, int cmd, int arg = 0);
 
 // realpath(3): the canonical absolute path.
 absl::StatusOr<std::string> realpath(std::string_view path);
@@ -122,23 +124,35 @@ absl::StatusOr<struct timespec> clock_gettime(clockid_t clock);
 absl::StatusOr<struct rlimit> getrlimit(int resource);
 absl::Status setrlimit(int resource, const struct rlimit &limit);
 // poll(2) of one descriptor: its revents (0 if `timeout_ms` passed).
-absl::StatusOr<short> poll(int fd, short events, int timeout_ms);
+absl::StatusOr<short> poll(const FileDescriptor &fd, short events,
+                           int timeout_ms);
+
+// One descriptor of a poll(2) of several: the events to wait for, and, after
+// the call, the ones that happened. An `fd` with no value is ignored, as poll
+// does a negative number.
+struct PollEntry {
+  absl::optional_ref<const FileDescriptor> fd;
+  int16_t events = 0;
+  int16_t revents = 0;
+};
 
 // poll(2) of several descriptors: how many have events; each `fds[i].revents`
 // says which (0 for all of them if `timeout` passed). `timeout` is not
 // negative and at most 2^31-1 ms (about 24 days), or InfiniteDuration() to
 // wait for an event.
-absl::StatusOr<int> poll(std::span<struct pollfd> fds, absl::Duration timeout);
+absl::StatusOr<int> poll(std::span<PollEntry> fds, absl::Duration timeout);
 
 // pidfd_open(2) of `pid` (no flags): a descriptor that polls readable once the
 // process has exited.
 absl::StatusOr<FileDescriptor> pidfd_open(pid_t pid);
 
 // pidfd_getfd(2) (no flags): a copy, in this process, of descriptor
-// `targetfd` of the process `pidfd` refers to. The copy shares the open file
+// `targetfd` of the process `pidfd` refers to (a number in that process's
+// table, which is why it is an int). The copy shares the open file
 // description, so a flock(2) taken through the original is held as long as
 // the copy is open.
-absl::StatusOr<FileDescriptor> pidfd_getfd(int pidfd, int targetfd);
+absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
+                                           int targetfd);
 
 // setresuid(2)/setresgid(2) for the whole process, as glibc does. A process
 // that has given up root cannot take it back (EPERM).
@@ -162,7 +176,8 @@ absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> socketpair(
     int domain, int type, int protocol);
 // send(2): the bytes transferred. An unconnected peer's EPIPE is a status,
 // never SIGPIPE, if `flags` has MSG_NOSIGNAL.
-absl::StatusOr<size_t> send(int fd, const void *buf, size_t count, int flags);
+absl::StatusOr<size_t> send(const FileDescriptor &fd, const void *buf,
+                            size_t count, int flags);
 
 // openlog(3) and syslog(3): `message` is logged verbatim (a "%s" format).
 // `ident` must outlive the process's logging (a literal).
@@ -200,15 +215,15 @@ absl::StatusOr<struct statfs> statfs(std::string_view path);
 // one byte per page of [addr, addr + length) in `vec`, whose low bit says the
 // page is in the page cache.
 absl::StatusOr<void *> mmap(void *addr, size_t length, int prot, int flags,
-                            int fd, off_t offset);
+                            const FileDescriptor &fd, off_t offset);
 absl::Status munmap(void *addr, size_t length);
 absl::Status mincore(void *addr, size_t length, unsigned char *vec);
 
 // inotify_init1(2) (IN_CLOEXEC is added to `flags`) and inotify_add_watch(2):
 // the watch descriptor.
 absl::StatusOr<FileDescriptor> inotify_init1(int flags);
-absl::StatusOr<int> inotify_add_watch(int fd, std::string_view path,
-                                      uint32_t mask);
+absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
+                                      std::string_view path, uint32_t mask);
 
 // --- The thin layer of the backing-reaching calls ---------------------------
 //
@@ -222,30 +237,42 @@ absl::StatusOr<int> inotify_add_watch(int fd, std::string_view path,
 
 // read(2): the bytes read; 0 at the end. A pipe, a socket and a procfs file
 // are dcfs's own descriptors, which is why this one has such sites.
-absl::StatusOr<size_t> read(int fd, void *buf, size_t count);
+absl::StatusOr<size_t> read(const FileDescriptor &fd, void *buf, size_t count);
 
 // O_CLOEXEC is unconditionally added.
-absl::StatusOr<FileDescriptor> openat(int dirfd, std::string_view pathname,
+absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
                                       int flags = 0, mode_t mode = 0);
 
-absl::StatusOr<struct statvfs> fstatvfs(int fd);
-absl::StatusOr<struct stat> fstat(int fd);
-absl::StatusOr<struct stat> fstatat(int dirfd, std::string_view pathname,
+absl::StatusOr<struct statvfs> fstatvfs(const FileDescriptor &fd);
+absl::StatusOr<struct stat> fstat(const FileDescriptor &fd);
+absl::StatusOr<struct stat> fstatat(DirFd dirfd, std::string_view pathname,
                                     int flags = 0);
 
-absl::Status name_to_handle_at(int dirfd, std::string_view pathname,
+absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id,
                                int flags = 0);
 
 // O_CLOEXEC is unconditionally added.
-absl::StatusOr<FileDescriptor> open_by_handle_at(int mount_fd,
+absl::StatusOr<FileDescriptor> open_by_handle_at(const FileDescriptor &mount_fd,
                                                  const file_handle &handle,
                                                  int flags = 0);
 
-absl::StatusOr<int> ioctl(int fd, unsigned long request, auto &&...args) {
-  int rc = ::ioctl(fd, request, std::forward<decltype(args)>(args)...);
-  if (rc == -1) return ErrnoToStatus(errno, "ioctl");
-  return rc;
+// Runs `call` on the descriptor's number, for the calls whose arguments are
+// not fixed (ioctl below): a result of -1 is the errno status named `what`.
+// The one call here that is no man page's: for ioctl alone, and
+// raw_fd_access.query reports a call of it elsewhere.
+absl::StatusOr<int> call_with_fd(const FileDescriptor &fd,
+                                 absl::FunctionRef<int(int)> call,
+                                 std::string_view what);
+
+absl::StatusOr<int> ioctl(const FileDescriptor &fd, unsigned long request,
+                          auto &&...args) {
+  return call_with_fd(
+      fd,
+      [&](int raw) {
+        return ::ioctl(raw, request, std::forward<decltype(args)>(args)...);
+      },
+      "ioctl");
 }
 
 // The record getdents64(2) writes into the caller's buffer. The kernel
@@ -260,26 +287,29 @@ struct linux_dirent64 {
   char d_name[];            // NUL-terminated name
 };
 
-absl::StatusOr<ssize_t> getdents64(int fd, void *dirp, size_t count);
+absl::StatusOr<ssize_t> getdents64(const FileDescriptor &fd, void *dirp,
+                                   size_t count);
 
-absl::StatusOr<off_t> lseek(int fd, off_t offset, int whence);
+absl::StatusOr<off_t> lseek(const FileDescriptor &fd, off_t offset, int whence);
 
-absl::StatusOr<struct statx> statx(int dirfd, std::string_view path, int flags,
-                                   unsigned int mask);
-absl::StatusOr<struct statfs> fstatfs(int fd);
+absl::StatusOr<struct statx> statx(DirFd dirfd, std::string_view path,
+                                   int flags, unsigned int mask);
+absl::StatusOr<struct statfs> fstatfs(const FileDescriptor &fd);
 // readlinkat(2): one call; returns how many bytes it wrote to `buf`. A
 // result equal to `size` may be truncated (backing.cc reports it).
-absl::StatusOr<size_t> readlinkat(int dirfd, std::string_view path, char *buf,
+absl::StatusOr<size_t> readlinkat(DirFd dirfd, std::string_view path, char *buf,
                                   size_t size);
 // fgetxattr(2)/flistxattr(2): one call each, returning the size. A null
 // `value`/`list` with size 0 asks for the size needed. The size-then-read
 // loop (the value can grow in between) is backing.cc's.
-absl::StatusOr<size_t> fgetxattr(int fd, std::string_view name, void *value,
+absl::StatusOr<size_t> fgetxattr(const FileDescriptor &fd,
+                                 std::string_view name, void *value,
                                  size_t size);
-absl::StatusOr<size_t> flistxattr(int fd, char *list, size_t size);
-absl::Status fsetxattr(int fd, std::string_view name,
+absl::StatusOr<size_t> flistxattr(const FileDescriptor &fd, char *list,
+                                  size_t size);
+absl::Status fsetxattr(const FileDescriptor &fd, std::string_view name,
                        std::span<const uint8_t> value, int flags);
-absl::Status fremovexattr(int fd, std::string_view name);
+absl::Status fremovexattr(const FileDescriptor &fd, std::string_view name);
 // The path-following xattr, chmod and utimes calls. backing.cc uses them on
 // "/proc/self/fd/<fd>" to reach an O_PATH descriptor's object.
 absl::StatusOr<size_t> getxattr(std::string_view path, std::string_view name,
@@ -289,42 +319,49 @@ absl::StatusOr<size_t> listxattr(std::string_view path, char *list,
 absl::Status setxattr(std::string_view path, std::string_view name,
                       std::span<const uint8_t> value, int flags);
 absl::Status removexattr(std::string_view path, std::string_view name);
-absl::Status fchmodat(int dirfd, std::string_view path, mode_t mode, int flags);
-absl::Status utimensat(int dirfd, std::string_view path,
+absl::Status fchmodat(DirFd dirfd, std::string_view path, mode_t mode,
+                      int flags);
+absl::Status utimensat(DirFd dirfd, std::string_view path,
                        const struct timespec times[2], int flags);
 
-absl::Status linkat(int olddirfd, std::string_view oldpath, int newdirfd,
+absl::Status linkat(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd,
                     std::string_view newpath, int flags);
-absl::Status unlinkat(int dirfd, std::string_view path, int flags);
-absl::Status renameat2(int olddirfd, std::string_view oldpath, int newdirfd,
+absl::Status unlinkat(DirFd dirfd, std::string_view path, int flags);
+absl::Status renameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd,
                        std::string_view newpath, unsigned int flags);
-absl::Status mkdirat(int dirfd, std::string_view path, mode_t mode);
-absl::Status mknodat(int dirfd, std::string_view path, mode_t mode, dev_t dev);
-absl::Status symlinkat(std::string_view target, int newdirfd,
+absl::Status mkdirat(DirFd dirfd, std::string_view path, mode_t mode);
+absl::Status mknodat(DirFd dirfd, std::string_view path, mode_t mode,
+                     dev_t dev);
+absl::Status symlinkat(std::string_view target, DirFd newdirfd,
                        std::string_view linkpath);
-absl::Status fchmod(int fd, mode_t mode);
-absl::Status fchownat(int dirfd, std::string_view path, uid_t owner,
+absl::Status fchmod(const FileDescriptor &fd, mode_t mode);
+absl::Status fchownat(DirFd dirfd, std::string_view path, uid_t owner,
                       gid_t group, int flags);
-absl::Status futimens(int fd, const struct timespec times[2]);
-absl::Status ftruncate(int fd, off_t length);
+absl::Status futimens(const FileDescriptor &fd, const struct timespec times[2]);
+absl::Status ftruncate(const FileDescriptor &fd, off_t length);
 // truncate(2): by path, which follows symlinks (an O_PATH descriptor's
 // /proc/self/fd/<n> magic link included).
 absl::Status truncate(std::string_view path, off_t length);
-absl::Status fsync(int fd);
-absl::Status fdatasync(int fd);
+absl::Status fsync(const FileDescriptor &fd);
+absl::Status fdatasync(const FileDescriptor &fd);
 // syncfs(2): writes back and flushes the whole filesystem `fd` is on.
-absl::Status syncfs(int fd);
-absl::Status fallocate(int fd, int mode, off_t offset, off_t len);
-absl::StatusOr<size_t> pread(int fd, void *buf, size_t count, off_t offset);
+absl::Status syncfs(const FileDescriptor &fd);
+absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
+                       off_t len);
+absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,
+                             off_t offset);
 // copy_file_range(2) of up to `len` bytes from `fd_in` at `off_in` to
 // `fd_out` at `off_out` (neither file's offset moves); returns how many
 // bytes it copied (0 at the end of `fd_in`).
-absl::StatusOr<size_t> copy_file_range(int fd_in, off_t off_in, int fd_out,
+absl::StatusOr<size_t> copy_file_range(const FileDescriptor &fd_in,
+                                       off_t off_in,
+                                       const FileDescriptor &fd_out,
                                        off_t off_out, size_t len,
                                        unsigned int flags);
-absl::StatusOr<size_t> pwrite(int fd, const void *buf, size_t count,
-                              off_t offset);
-absl::StatusOr<size_t> write(int fd, const void *buf, size_t count);
+absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
+                              size_t count, off_t offset);
+absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
+                             size_t count);
 
 // mount(2) and umount2(2). Null `source`, `fstype` and `data` are allowed.
 absl::Status mount(const char *source, std::string_view target,

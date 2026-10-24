@@ -10,6 +10,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -17,13 +18,14 @@
 #include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/fd_raw.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs::testonly {
 
 // Everything `fd` yields from its offset to the end of the file, or to the
 // peer's close for a socket.
-inline absl::StatusOr<std::string> ReadAll(int fd) {
+inline absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd) {
   // chosen: 4 KiB, one page on x86-64; the contents read do not depend on it.
   constexpr size_t kChunkBytes = 4096;
   std::string contents;
@@ -35,12 +37,34 @@ inline absl::StatusOr<std::string> ReadAll(int fd) {
   }
 }
 
+// The number of a descriptor, for a test of a call that takes a number (the
+// target of dup2, a descriptor of another process) or sets a limit just above
+// it.
+inline int DescriptorNumber(const FileDescriptor &fd) {
+  return FdAccess::Get(fd);
+}
+
+// The number of a descriptor that something else owns and closes from now on
+// (the descriptor of a FUSE session's custom io).
+inline int ReleaseDescriptor(FileDescriptor fd) {
+  return FdAccess::Release(std::move(fd));
+}
+
+// The number the next descriptor opened gets: the lowest one that is free, for
+// a test that sets RLIMIT_NOFILE just above it. The probe is closed again
+// before this returns.
+inline absl::StatusOr<int> LowestFreeDescriptor() {
+  ASSIGN_OR_RETURN(FileDescriptor probe,
+                   backing::Openat(DirFd::Cwd(), "/dev/null", O_RDONLY));
+  return DescriptorNumber(probe);
+}
+
 // The whole contents of the file at `path`, read through the syscalls::
 // wrappers (for /proc files and small test files).
 inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(AT_FDCWD, path, O_RDONLY));
-  return ReadAll(*fd);
+                   backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+  return ReadAll(fd);
 }
 
 // The names in the directory at `path` (without "." and ".."), sorted, read
@@ -48,7 +72,7 @@ inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
 inline absl::StatusOr<std::vector<std::string>> ListDirectory(
     std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
-                   backing::Openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY));
+                   backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
   std::vector<std::string> names;
   // chosen: 32 KiB, room for many entries per getdents64 call; the loop reads
   // to the end, so any size lists the same names.
@@ -56,7 +80,7 @@ inline absl::StatusOr<std::vector<std::string>> ListDirectory(
   std::vector<char> buf(kBufferBytes);
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n,
-                     backing::Getdents64(*dir, buf.data(), buf.size()));
+                     backing::Getdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
     for (ssize_t pos = 0; pos < n;) {
       const auto *entry =
@@ -79,8 +103,8 @@ inline absl::StatusOr<std::vector<std::string>> ListTree(
   for (const std::string &name : names) {
     const std::string child = std::string(path) + "/" + name;
     all.push_back(child);
-    ASSIGN_OR_RETURN(struct stat st,
-                     backing::Fstatat(AT_FDCWD, child, AT_SYMLINK_NOFOLLOW));
+    ASSIGN_OR_RETURN(struct stat st, backing::Fstatat(DirFd::Cwd(), child,
+                                                      AT_SYMLINK_NOFOLLOW));
     if (S_ISDIR(st.st_mode)) {
       ASSIGN_OR_RETURN(std::vector<std::string> below, ListTree(child));
       all.insert(all.end(), below.begin(), below.end());
@@ -95,18 +119,18 @@ inline void RemoveAll(std::string_view path) {
   if (tree.ok()) {
     for (auto &it : std::views::reverse(*tree)) {
       absl::StatusOr<struct stat> st =
-          backing::Fstatat(AT_FDCWD, it, AT_SYMLINK_NOFOLLOW);
+          backing::Fstatat(DirFd::Cwd(), it, AT_SYMLINK_NOFOLLOW);
       const int flags = st.ok() && S_ISDIR(st->st_mode) ? AT_REMOVEDIR : 0;
-      backing::Unlinkat(AT_FDCWD, it, flags).IgnoreError();
+      backing::Unlinkat(DirFd::Cwd(), it, flags).IgnoreError();
     }
   }
-  backing::Unlinkat(AT_FDCWD, path, AT_REMOVEDIR).IgnoreError();
-  backing::Unlinkat(AT_FDCWD, path, 0).IgnoreError();
+  backing::Unlinkat(DirFd::Cwd(), path, AT_REMOVEDIR).IgnoreError();
+  backing::Unlinkat(DirFd::Cwd(), path, 0).IgnoreError();
 }
 
 // The size in bytes of the file at `path`.
 inline absl::StatusOr<off_t> FileSize(std::string_view path) {
-  ASSIGN_OR_RETURN(struct stat st, backing::Fstatat(AT_FDCWD, path));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstatat(DirFd::Cwd(), path));
   return st.st_size;
 }
 

@@ -29,6 +29,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -137,7 +138,7 @@ bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id) {
   return false;
 }
 
-absl::StatusOr<bool> ForcedReadOnly(int fd) {
+absl::StatusOr<bool> ForcedReadOnly(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(struct statx stx,
                    backing::Statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID));
   if ((stx.stx_mask & STATX_MNT_ID) == 0) return false;
@@ -155,7 +156,8 @@ absl::Status RefuseMountsBelow(std::string_view source_path) {
          << source_path << ": " << absl::StrJoin(below, ", ");
 }
 
-absl::Status RefuseIfForcedReadOnly(int fd, std::string_view source) {
+absl::Status RefuseIfForcedReadOnly(const FileDescriptor &fd,
+                                    std::string_view source) {
   ASSIGN_OR_RETURN(bool forced_read_only, ForcedReadOnly(fd));
   if (!forced_read_only) return absl::OkStatus();
   return FailedPreconditionErrorBuilder()

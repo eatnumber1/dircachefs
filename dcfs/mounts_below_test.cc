@@ -36,8 +36,8 @@ class MountsBelowTest : public ::testing::Test {
     ASSERT_NE(tmpdir, nullptr);
     std::string templ = absl::StrCat(tmpdir, "/mounts_below_XXXXXX");
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
-    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("plain"), 0755), IsOk());
-    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("mnt"), 0755), IsOk());
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("plain"), 0755), IsOk());
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mnt"), 0755), IsOk());
   }
 
   void TearDown() override {
@@ -163,7 +163,7 @@ TEST_F(MountsBelowTest, NestedMountsAreAllReported) {
   ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("mnt/inner"), 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mnt/inner"), 0755), IsOk());
   ASSERT_THAT(backing::Mount("tmpfs", Path("mnt/inner"), "tmpfs", 0, nullptr),
               IsOk());
   EXPECT_THAT(MountsBelow(source_), IsOkAndHolds(UnorderedElementsAre(
@@ -175,7 +175,7 @@ TEST_F(MountsBelowTest, NestedMountsAreAllReported) {
 // name.
 TEST_F(MountsBelowTest, AMountPointWithSpecialCharactersIsReportedByName) {
   const std::string name = "sp ace\ttab\nnl\\bs";
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path(name), 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
   ASSERT_THAT(backing::Mount("tmpfs", Path(name), "tmpfs", 0, nullptr), IsOk());
   auto result = MountsBelow(source_);
   EXPECT_THAT(backing::Umount2(Path(name), MNT_DETACH), IsOk());
@@ -246,12 +246,12 @@ TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
               IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor bind,
-      backing::Openat(AT_FDCWD, Path("plain"), O_RDONLY | O_DIRECTORY));
-  EXPECT_THAT(ForcedReadOnly(*bind), IsOkAndHolds(false));
+      backing::Openat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(ForcedReadOnly(bind), IsOkAndHolds(false));
   ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs",
                              MS_REMOUNT | MS_RDONLY, nullptr),
               IsOk());
-  absl::StatusOr<bool> forced = ForcedReadOnly(*bind);
+  absl::StatusOr<bool> forced = ForcedReadOnly(bind);
   EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
   EXPECT_THAT(forced, IsOkAndHolds(true));
 }

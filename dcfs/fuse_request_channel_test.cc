@@ -58,6 +58,7 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/thread_without_cap_fsetid.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"
@@ -179,9 +180,10 @@ void RunGetattr(FakeChannel &channel) {
   // below, never through this fd); /dev/null is a harmless real fd to
   // satisfy that check. fuse_session_destroy() closes it.
   absl::StatusOr<FileDescriptor> dummy =
-      backing::Openat(AT_FDCWD, "/dev/null", O_RDWR);
+      backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR);
   ASSERT_THAT(dummy, IsOk());
-  const int dummy_fd = std::move(*dummy).Release();  // the session owns it
+  const int dummy_fd =
+      testonly::ReleaseDescriptor(std::move(*dummy));  // the session owns it
   ASSERT_EQ(fuse_session_custom_io(se, &io, sizeof(io), dummy_fd), 0);
 
   // FUSE_INIT: mandatory first request, and its reply must succeed (via

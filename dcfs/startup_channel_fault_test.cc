@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/log_severity.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log_entry.h"
@@ -48,7 +49,10 @@ bool g_setsid_fails = false;
 // the lines back afterwards.
 class ErrorLinesTo : public absl::LogSink {
  public:
-  explicit ErrorLinesTo(int fd) : fd_(fd) { absl::AddLogSink(this); }
+  explicit ErrorLinesTo(const FileDescriptor &fd ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : fd_(fd) {
+    absl::AddLogSink(this);
+  }
   ErrorLinesTo(const ErrorLinesTo &) = delete;
   ErrorLinesTo &operator=(const ErrorLinesTo &) = delete;
   ErrorLinesTo(ErrorLinesTo &&) = delete;
@@ -61,7 +65,7 @@ class ErrorLinesTo : public absl::LogSink {
   }
 
  private:
-  int fd_;
+  const FileDescriptor &fd_;
 };
 
 struct WrapperRun {
@@ -82,7 +86,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   EXPECT_TRUE(wrapper.ok()) << wrapper.status();
   if (*wrapper == 0) {
     read_end.Close().IgnoreError();
-    ErrorLinesTo errors(*write_end);
+    ErrorLinesTo errors(write_end);
     // Returns in the daemon only.
     absl::StatusOr<StartupReporter> forked = ForkDaemon();
     if (!forked.ok()) syscalls::_exit(111);
@@ -94,7 +98,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   std::string text;
   char buf[512];
   while (true) {
-    absl::StatusOr<size_t> n = backing::Read(*read_end, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = backing::Read(read_end, buf, sizeof(buf));
     if (!n.ok() || *n == 0) break;
     text.append(buf, *n);
   }

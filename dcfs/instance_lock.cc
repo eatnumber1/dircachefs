@@ -19,7 +19,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -33,7 +32,7 @@ namespace dcfs {
 
 absl::StatusOr<std::optional<InstanceLock>> InstanceLock::TryAcquire(
     FileDescriptor cache_file) {
-  if (absl::Status locked = syscalls::flock(*cache_file, LOCK_EX | LOCK_NB);
+  if (absl::Status locked = syscalls::flock(cache_file, LOCK_EX | LOCK_NB);
       !locked.ok()) {
     if (StatusToErrno(locked) == EWOULDBLOCK) return std::nullopt;
     // ENOLCK: the kernel had no memory for the lock (flock(2)).
@@ -42,7 +41,8 @@ absl::StatusOr<std::optional<InstanceLock>> InstanceLock::TryAcquire(
   return InstanceLock(std::move(cache_file));
 }
 
-absl::StatusOr<InstanceLock::State> InstanceLock::Probe(int cache_file) {
+absl::StatusOr<InstanceLock::State> InstanceLock::Probe(
+    const FileDescriptor &cache_file) {
   if (absl::Status locked = syscalls::flock(cache_file, LOCK_SH | LOCK_NB);
       !locked.ok()) {
     if (StatusToErrno(locked) == EWOULDBLOCK) return State::kHeld;
@@ -52,23 +52,22 @@ absl::StatusOr<InstanceLock::State> InstanceLock::Probe(int cache_file) {
   return State::kFree;
 }
 
-absl::Status InstanceLock::Await(int cache_file) {
+absl::Status InstanceLock::Await(const FileDescriptor &cache_file) {
   return syscalls::flock(cache_file, LOCK_SH);
 }
 
-absl::StatusOr<std::optional<pid_t>> InstanceLock::Holder(int cache_file) {
+absl::StatusOr<std::optional<pid_t>> InstanceLock::Holder(
+    const FileDescriptor &cache_file) {
   // By procfs: a stat by descriptor is a backing call (backing_syscalls.h),
   // and the cache database is no backing file.
-  ASSIGN_OR_RETURN(struct stat st,
-                   syscalls::stat(absl::StrCat("/proc/self/fd/", cache_file)));
+  ASSIGN_OR_RETURN(struct stat st, syscalls::stat(ProcFdPath(cache_file)));
   ASSIGN_OR_RETURN(dev_t dev, LockDevice(cache_file));
   ASSIGN_OR_RETURN(std::string locks, ReadProcFile("/proc/locks"));
   return FlockHolder(locks, dev, st.st_ino);
 }
 
-absl::StatusOr<dev_t> LockDevice(int fd) {
-  ASSIGN_OR_RETURN(std::string fdinfo,
-                   ReadProcFile(absl::StrCat("/proc/self/fdinfo/", fd)));
+absl::StatusOr<dev_t> LockDevice(const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(std::string fdinfo, ReadProcFile(ProcFdInfoPath(fd)));
   std::string_view mnt_id;
   for (std::string_view line : absl::StrSplit(fdinfo, '\n')) {
     if (absl::ConsumePrefix(&line, "mnt_id:")) {
@@ -94,7 +93,7 @@ absl::StatusOr<dev_t> LockDevice(int fd) {
   // such a filesystem, detached while the helper waits, reaches the second:
   // an error, which the helper reports after its unmount has succeeded.
   return InternalErrorBuilder() << "no mount " << mnt_id << " for descriptor "
-                                << fd << " in /proc/self/mountinfo";
+                                << ProcFdPath(fd) << " in /proc/self/mountinfo";
 }
 
 absl::Status InstanceLock::Release() && { return fd_.Close(); }

@@ -151,8 +151,8 @@ AlignedBuffer MakeAlignedBuffer(size_t size) {
 // the answer.
 absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
-  ASSIGN_OR_RETURN(void *map, syscalls::mmap(nullptr, length, PROT_READ,
-                                             MAP_SHARED, *fd, 0));
+  ASSIGN_OR_RETURN(
+      void *map, syscalls::mmap(nullptr, length, PROT_READ, MAP_SHARED, fd, 0));
   absl::Cleanup unmap = [&] { syscalls::munmap(map, length).IgnoreError(); };
   absl::FixedArray<unsigned char> vec(length / kPage);
   RETURN_IF_ERROR(syscalls::mincore(map, length, vec.data()));
@@ -173,7 +173,7 @@ absl::StatusOr<FileDescriptor> CreateSparse(std::string_view path, int flags,
       FileDescriptor fd,
       syscalls::open(path, O_CREAT | O_EXCL | O_RDWR | flags, 0600));
   if (size > 0) {
-    RETURN_IF_ERROR(backing::Ftruncate(*fd, static_cast<off_t>(size)));
+    RETURN_IF_ERROR(backing::Ftruncate(fd, static_cast<off_t>(size)));
   }
   return fd;
 }
@@ -210,27 +210,26 @@ absl::StatusOr<std::vector<std::string>> DirectIoSession(
   std::vector<std::string> steps;
   steps.push_back(
       absl::StrCat("pwrite 8192 at 0: ",
-                   Outcome(backing::Pwrite(*fd, out.get(), 2 * kPage, 0))));
+                   Outcome(backing::Pwrite(fd, out.get(), 2 * kPage, 0))));
   steps.push_back(
       absl::StrCat("pread 8192 at 0: ",
-                   Outcome(backing::Pread(*fd, in.get(), 2 * kPage, 0))));
+                   Outcome(backing::Pread(fd, in.get(), 2 * kPage, 0))));
   steps.push_back(absl::StrCat(
       "read back equals written: ",
       std::memcmp(in.get(), out.get(), 2 * kPage) == 0 ? "yes" : "no"));
-  steps.push_back(
-      absl::StrCat("pwrite 4096 at 1: ",
-                   Outcome(backing::Pwrite(*fd, out.get(), kPage, 1))));
+  steps.push_back(absl::StrCat(
+      "pwrite 4096 at 1: ", Outcome(backing::Pwrite(fd, out.get(), kPage, 1))));
   steps.push_back(absl::StrCat(
       "pwrite 100 at 0: ",
-      Outcome(backing::Pwrite(*fd, out.get(), kUnalignedBytes, 0))));
+      Outcome(backing::Pwrite(fd, out.get(), kUnalignedBytes, 0))));
   steps.push_back(
       absl::StrCat("pwrite 4096 from an unaligned buffer at 0: ",
-                   Outcome(backing::Pwrite(*fd, out.get() + 1, kPage, 0))));
+                   Outcome(backing::Pwrite(fd, out.get() + 1, kPage, 0))));
   steps.push_back(
       absl::StrCat("pread 100 at 0: ",
-                   Outcome(backing::Pread(*fd, in.get(), kUnalignedBytes, 0))));
+                   Outcome(backing::Pread(fd, in.get(), kUnalignedBytes, 0))));
   steps.push_back(absl::StrCat(
-      "pread 4096 at 1: ", Outcome(backing::Pread(*fd, in.get(), kPage, 1))));
+      "pread 4096 at 1: ", Outcome(backing::Pread(fd, in.get(), kPage, 1))));
   return steps;
 }
 
@@ -278,10 +277,10 @@ TEST(ODirectPassthroughTest, WritesAndReadsBypassTheBackingPageCache) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        CreateSparse(Path(kMnt, "dio_bypass"), O_DIRECT, kSize));
   AlignedBuffer buf = MakeAlignedBuffer(kSize);
-  EXPECT_THAT(backing::Pwrite(*fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
+  EXPECT_THAT(backing::Pwrite(fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
   EXPECT_THAT(ResidentPages(Path(Src(), "dio_bypass"), kSize),
               IsOkAndHolds(0u));
-  EXPECT_THAT(backing::Pread(*fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
+  EXPECT_THAT(backing::Pread(fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
   EXPECT_THAT(ResidentPages(Path(Src(), "dio_bypass"), kSize),
               IsOkAndHolds(0u));
 }
@@ -296,7 +295,7 @@ TEST(ODirectPassthroughTest, TheProbeSeesABufferedWrite) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        CreateSparse(Path(kMnt, "dio_control"), 0, kSize));
   absl::FixedArray<char> data(kSize, 'x');
-  EXPECT_THAT(backing::Pwrite(*fd, data.data(), kSize, 0), IsOkAndHolds(kSize));
+  EXPECT_THAT(backing::Pwrite(fd, data.data(), kSize, 0), IsOkAndHolds(kSize));
   EXPECT_THAT(ResidentPages(Path(Src(), "dio_control"), kSize),
               IsOkAndHolds(kSize / kPage));
 }
@@ -330,18 +329,18 @@ absl::StatusOr<std::vector<std::string>> ClearODirect(
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    CreateSparse(Path(dir, name), O_DIRECT, kSize));
   std::vector<std::string> steps;
-  ASSIGN_OR_RETURN(int flags, syscalls::fcntl(*fd, F_GETFL));
+  ASSIGN_OR_RETURN(int flags, syscalls::fcntl(fd, F_GETFL));
   steps.push_back(absl::StrCat("opened with O_DIRECT: ",
                                (flags & O_DIRECT) != 0 ? "yes" : "no"));
   steps.push_back(
       absl::StrCat("F_SETFL without O_DIRECT: ",
-                   Outcome(syscalls::fcntl(*fd, F_SETFL, flags & ~O_DIRECT))));
-  ASSIGN_OR_RETURN(int after, syscalls::fcntl(*fd, F_GETFL));
+                   Outcome(syscalls::fcntl(fd, F_SETFL, flags & ~O_DIRECT))));
+  ASSIGN_OR_RETURN(int after, syscalls::fcntl(fd, F_GETFL));
   steps.push_back(absl::StrCat("F_GETFL has O_DIRECT: ",
                                (after & O_DIRECT) != 0 ? "yes" : "no"));
   AlignedBuffer buf = MakeAlignedBuffer(kSize);
   steps.push_back(absl::StrCat(
-      "pwrite 16 pages: ", Outcome(backing::Pwrite(*fd, buf.get(), kSize, 0))));
+      "pwrite 16 pages: ", Outcome(backing::Pwrite(fd, buf.get(), kSize, 0))));
   ASSIGN_OR_RETURN(size_t resident,
                    ResidentPages(Path(backing_dir, name), kSize));
   steps.push_back(
@@ -392,7 +391,7 @@ class Notifier {
   }
 
   absl::Status Watch(std::string_view path, uint32_t mask) {
-    return syscalls::inotify_add_watch(*fd_, path, mask).status();
+    return syscalls::inotify_add_watch(fd_, path, mask).status();
   }
 
   // Everything queued so far, in order.
@@ -401,7 +400,7 @@ class Notifier {
     // chosen: a page of events. inotify(7) needs room for one event only.
     alignas(inotify_event) char buf[kPage];
     for (;;) {
-      absl::StatusOr<size_t> n = backing::Read(*fd_, buf, sizeof(buf));
+      absl::StatusOr<size_t> n = backing::Read(fd_, buf, sizeof(buf));
       if (!n.ok()) {
         if (StatusToErrno(n.status()) == EAGAIN) return events;
         return n.status();
@@ -467,7 +466,7 @@ absl::Status ChangeTree(std::string_view dir) {
   {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::open(f, O_CREAT | O_WRONLY, 0644));
-    RETURN_IF_ERROR(backing::Write(*fd, "hello", 5).status());
+    RETURN_IF_ERROR(backing::Write(fd, "hello", 5).status());
   }
   RETURN_IF_ERROR(syscalls::chmod(f, 0600));
   RETURN_IF_ERROR(syscalls::mkdir(d, 0755));
@@ -529,7 +528,7 @@ TEST(InotifyTest, APassthroughWriteRaisesModifyOnTheMountAndOnTheBacking) {
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        syscalls::open(Path(kMnt, "watched"), O_WRONLY));
-  ASSERT_THAT(backing::Pwrite(*fd, "hello", 5, 0), IsOkAndHolds(5u));
+  ASSERT_THAT(backing::Pwrite(fd, "hello", 5, 0), IsOkAndHolds(5u));
 
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> on_mount,
                        mount_watch.DrainText());
@@ -549,7 +548,7 @@ absl::Status ListDirectory(std::string_view path) {
   absl::FixedArray<char> entries(kDirentBufBytes);
   for (;;) {
     ASSIGN_OR_RETURN(ssize_t n,
-                     backing::Getdents64(*fd, entries.data(), entries.size()));
+                     backing::Getdents64(fd, entries.data(), entries.size()));
     if (n == 0) return absl::OkStatus();
   }
 }
@@ -586,7 +585,7 @@ TEST(InotifyTest, ABackingChangeRaisesNoEventOnTheMount) {
   std::string created = Path(Src(), "oob_created");
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(oob, O_WRONLY));
-    ASSERT_THAT(backing::Write(*fd, "x", 1), IsOkAndHolds(1u));
+    ASSERT_THAT(backing::Write(fd, "x", 1), IsOkAndHolds(1u));
   }
   ASSERT_THAT(syscalls::chmod(oob, 0600), IsOk());
   {
@@ -668,7 +667,7 @@ std::string Mode(std::string_view path) {
 absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
                       mode_t mode) {
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(backing::Fchownat(AT_FDCWD, path, uid, gid, 0));
+  RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), path, uid, gid, 0));
   return syscalls::chmod(path, mode);
 }
 
@@ -738,14 +737,14 @@ absl::Status Make(Change change, std::string_view path) {
   }
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
   if (change == Change::kWrite) {
-    return backing::Pwrite(*fd, "x\n", 2, 0).status();
+    return backing::Pwrite(fd, "x\n", 2, 0).status();
   }
   if (change == Change::kFallocate) {
-    return backing::Fallocate(*fd, 0, 0, kFallocateBytes);
+    return backing::Fallocate(fd, 0, 0, kFallocateBytes);
   }
   ASSIGN_OR_RETURN(FileDescriptor src,
                    syscalls::open(Path(Native(), "src"), O_RDONLY));
-  return backing::CopyFileRange(*src, 0, *fd, 0, kChangeBytes, 0).status();
+  return backing::CopyFileRange(src, 0, fd, 0, kChangeBytes, 0).status();
 }
 
 // A write, a truncate, a fallocate and a copy_file_range clear by one rule:
@@ -811,7 +810,7 @@ TEST(SetidFactsTest, AWriteRemovesAFileCapabilityWhoeverWrites) {
 TEST(SetidFactsTest, ARootChownOfNothingClearsSetuidAndSetgidByTheGroupRule) {
   auto chown_nothing = [](const std::string &path) {
     return [path] {
-      return backing::Fchownat(AT_FDCWD, path, static_cast<uid_t>(-1),
+      return backing::Fchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
                                static_cast<gid_t>(-1), 0);
     };
   };
@@ -838,7 +837,7 @@ TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
     ASSERT_THAT(MakeFile(path, 0, 2000, mode), IsOk());
     EXPECT_EQ(ResultAs(
                   [&] {
-                    return backing::Fchownat(AT_FDCWD, path,
+                    return backing::Fchownat(DirFd::Cwd(), path,
                                              static_cast<uid_t>(-1),
                                              static_cast<gid_t>(-1), 0);
                   },
@@ -932,7 +931,7 @@ std::string ResultInChildUserNamespace(absl::FunctionRef<absl::Status()> fn) {
 absl::Status NsGetParentOfMine() {
   ASSIGN_OR_RETURN(FileDescriptor user,
                    syscalls::open("/proc/self/ns/user", O_RDONLY));
-  return backing::Ioctl(*user, NS_GET_PARENT).status();
+  return backing::Ioctl(user, NS_GET_PARENT).status();
 }
 
 TEST(UserNamespaceFactsTest, NsGetParentFailsWithEpermInEveryUserNamespace) {
@@ -1011,9 +1010,9 @@ absl::StatusOr<Holder> StartHolder(const std::vector<std::string> &paths) {
   if (pid == 0) {
     for (const std::string &path : paths) {
       absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
-      if (!fd.ok() || !syscalls::flock(**fd, LOCK_EX).ok()) syscalls::_exit(1);
+      if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX).ok()) syscalls::_exit(1);
       // Left open: the child stops holding it.
-      (void)std::move(*fd).Release();
+      std::move(*fd).Leak();
     }
     syscalls::kill(syscalls::getpid(), SIGSTOP).IgnoreError();
     syscalls::_exit(0);
@@ -1040,7 +1039,7 @@ absl::StatusOr<Holder> StartHolder(const std::vector<std::string> &paths) {
 // An exclusive flock of `path` that does not wait, given up at once.
 absl::Status TryLock(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
-  return syscalls::flock(*fd, LOCK_EX | LOCK_NB);
+  return syscalls::flock(fd, LOCK_EX | LOCK_NB);
 }
 
 TEST(FlockFactsTest, ACopyOfTheDescriptorKeepsTheLockAfterItsTakerExits) {
@@ -1048,7 +1047,7 @@ TEST(FlockFactsTest, ACopyOfTheDescriptorKeepsTheLockAfterItsTakerExits) {
   ASSERT_THAT(WriteFile(path), IsOk());
   ASSERT_OK_AND_ASSIGN(Holder holder, StartHolder({path}));
   ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
-                       syscalls::pidfd_getfd(*holder.pidfd, holder.fds[0]));
+                       syscalls::pidfd_getfd(holder.pidfd, holder.fds[0]));
   ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
   ASSERT_THAT(syscalls::waitpid(holder.pid, nullptr, 0), IsOk());
   EXPECT_EQ(Result(TryLock(path)), "EAGAIN");
@@ -1074,7 +1073,7 @@ TEST(FlockFactsTest, ProcLocksNamesTheTakerAndAZombieKeepsItsStartTime) {
   // The device /proc/locks names is the mount's (LockDevice), which on btrfs
   // is not stat(2)'s st_dev: this test runs on ext4, xfs and btrfs.
   ASSERT_OK_AND_ASSIGN(FileDescriptor opened, syscalls::open(path, O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(dev_t dev, LockDevice(*opened));
+  ASSERT_OK_AND_ASSIGN(dev_t dev, LockDevice(opened));
   auto taker = [&]() -> absl::StatusOr<std::optional<pid_t>> {
     ASSIGN_OR_RETURN(std::string locks,
                      testonly::ReadFileToString("/proc/locks"));
@@ -1083,9 +1082,9 @@ TEST(FlockFactsTest, ProcLocksNamesTheTakerAndAZombieKeepsItsStartTime) {
   EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
   ASSERT_OK_AND_ASSIGN(uint64_t started, ProcessStartTime(holder.pid));
   ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
-                       syscalls::pidfd_getfd(*holder.pidfd, holder.fds[0]));
+                       syscalls::pidfd_getfd(holder.pidfd, holder.fds[0]));
   ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
-  ASSERT_THAT(syscalls::poll(*holder.pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  ASSERT_THAT(syscalls::poll(holder.pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   // A zombie: the copy holds the lock, still in the taker's name.
   EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
   EXPECT_THAT(ProcessStartTime(holder.pid), IsOkAndHolds(started));
@@ -1100,7 +1099,7 @@ TEST(PidfdFactsTest, APidfdIsReadableOnlyOnceTheFilesAreReleased) {
   ASSERT_THAT(WriteFile(path), IsOk());
   ASSERT_OK_AND_ASSIGN(Holder holder, StartHolder({path}));
   ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
-  ASSERT_THAT(syscalls::poll(*holder.pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  ASSERT_THAT(syscalls::poll(holder.pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   // Before the reap: readable already means released.
   EXPECT_EQ(Result(TryLock(path)), "ok");
   ASSERT_THAT(syscalls::waitpid(holder.pid, nullptr, 0), IsOk());
@@ -1157,19 +1156,18 @@ TEST(StoppedExt4FactsTest, FsyncOfItsRootFails) {
     EXPECT_THAT(backing::Umount2(ext4, 0), IsOk());
   };
   // Declared after the cleanup, so closed before the unmount.
-  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       backing::Openat(AT_FDCWD, ext4, O_RDONLY | O_DIRECTORY));
-  ASSERT_EQ(Result(backing::Fsync(*root)), "ok");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      backing::Openat(DirFd::Cwd(), ext4, O_RDONLY | O_DIRECTORY));
+  ASSERT_EQ(Result(backing::Fsync(root)), "ok");
   ASSERT_THAT(
       WriteFile("/sys/fs/ext4/vdc/trigger_fs_error", "kernel_facts_test"),
       IsOk());
-  EXPECT_THAT(Result(backing::Fsync(*root)), AnyOf("EIO", "EROFS"));
+  EXPECT_THAT(Result(backing::Fsync(root)), AnyOf("EIO", "EROFS"));
 }
 
 // fusectl, where the kernel keeps a directory per FUSE connection.
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
-
-std::string ProcFdPath(int fd) { return absl::StrCat("/proc/self/fd/", fd); }
 
 absl::Status MountFusectl() {
   ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
@@ -1203,7 +1201,7 @@ TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
   std::string name = Path(kFusectl, device->substr(device->find(':') + 1));
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
                        syscalls::open(name, O_PATH | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct stat before, syscalls::stat(ProcFdPath(*held)));
+  ASSERT_OK_AND_ASSIGN(struct stat before, syscalls::stat(ProcFdPath(held)));
   ASSERT_THAT(backing::Mount(mnt.c_str(), bind, nullptr, MS_BIND, nullptr),
               IsOk());
 
@@ -1215,7 +1213,7 @@ TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
   ASSERT_THAT(backing::Umount2(bind, 0), IsOk());
   EXPECT_EQ(StatusToErrno(syscalls::stat(name).status()), ENOENT);
   // The directory held is still there to ask, as the helper does.
-  EXPECT_THAT(syscalls::stat(ProcFdPath(*held)), IsOk());
+  EXPECT_THAT(syscalls::stat(ProcFdPath(held)), IsOk());
   EXPECT_THAT(daemon->Reap(), IsOk());
 
   // The device number is free again (the lowest free one is given), and a

@@ -21,6 +21,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "dcfs/credentials.h"
+#include "dcfs/fd.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
 #include "fuse_lowlevel.h"
@@ -126,7 +127,7 @@ class FuseRequest {
   // a C++-level error (only a dead request, a bug, produces a non-ok
   // status). Unlike the Reply* methods this does not consume the
   // request -- a Reply* call must still follow.
-  absl::StatusOr<int> PassthroughOpen(int fd);
+  absl::StatusOr<int> PassthroughOpen(const FileDescriptor &fd);
 
   // Wraps fuse_passthrough_close(), undoing a PassthroughOpen() that
   // returned a positive backing id. Also does not consume the request.

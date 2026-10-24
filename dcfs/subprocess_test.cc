@@ -123,16 +123,16 @@ TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   const std::string text(10000, 'z');
-  ASSERT_THAT(syscalls::send(*pair.first, text.data(), text.size(), 0), IsOk());
+  ASSERT_THAT(syscalls::send(pair.first, text.data(), text.size(), 0), IsOk());
   pair.first.Close().IgnoreError();
-  EXPECT_THAT(ReadAll(*pair.second), ::absl_testing::IsOkAndHolds(text));
+  EXPECT_THAT(ReadAll(pair.second), ::absl_testing::IsOkAndHolds(text));
 }
 
 TEST(ReadAllTest, AFailedReadIsReturnedNotTakenForTheEnd) {
   // Reading a directory fails with EISDIR.
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
                        syscalls::open("/", O_RDONLY | O_DIRECTORY));
-  EXPECT_THAT(ReadAll(*dir), Not(IsOk()));
+  EXPECT_THAT(ReadAll(dir), Not(IsOk()));
 }
 
 }  // namespace

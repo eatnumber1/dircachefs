@@ -42,7 +42,7 @@ class InstanceLock {
   // kFree leaves a shared lock on `cache_file` until it is closed, and an
   // instance cannot take the lock while it is held: close `cache_file` before
   // anything starts one.
-  static absl::StatusOr<State> Probe(int cache_file);
+  static absl::StatusOr<State> Probe(const FileDescriptor &cache_file);
 
   // Waits, with no timer, until no instance holds the lock on `cache_file`:
   // a blocking shared flock(2), held until `cache_file` is closed (close it
@@ -51,13 +51,14 @@ class InstanceLock {
   // call after any other (in Linux v7.3-rc7, flock_lock_inode_wait returns
   // -ERESTARTSYS, fs/locks.c:2224-2238, and arch/x86/kernel/signal.c:344-351
   // restarts it when no handler ran).
-  static absl::Status Await(int cache_file);
+  static absl::Status Await(const FileDescriptor &cache_file);
 
   // The pid of the process that took the lock on `cache_file`, from
   // /proc/locks; nullopt if none holds it. The process that took it, not
   // necessarily one that is alive: a copy of its descriptor (a forked child,
   // pidfd_getfd) keeps the lock after it has exited.
-  static absl::StatusOr<std::optional<pid_t>> Holder(int cache_file);
+  static absl::StatusOr<std::optional<pid_t>> Holder(
+      const FileDescriptor &cache_file);
 
   InstanceLock(InstanceLock &&) = default;
   InstanceLock &operator=(InstanceLock &&) = default;
@@ -79,7 +80,7 @@ class InstanceLock {
 // device of its mount in /proc/self/mountinfo (fs/proc_namespace.c:144),
 // found by the descriptor's mnt_id (fs/proc/fd.c:57-59). Not stat(2)'s
 // st_dev, which btrfs makes its subvolume's (fs/btrfs/inode.c:8277).
-absl::StatusOr<dev_t> LockDevice(int fd);
+absl::StatusOr<dev_t> LockDevice(const FileDescriptor &fd);
 
 // The process that holds an exclusive flock(2) on the file `dev`:`ino`, read
 // from the text of /proc/locks (Linux v7.3-rc7, fs/locks.c:2921-2985,

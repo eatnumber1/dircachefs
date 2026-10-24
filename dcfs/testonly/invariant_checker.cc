@@ -18,10 +18,12 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
+#include "dcfs/fd.h"
 #include "dcfs/fixed_string.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
@@ -250,7 +252,9 @@ std::string_view OpName(events::Op op) {
   return "?";
 }
 
-InvariantChecker::InvariantChecker(int console_fd) : console_fd_(console_fd) {}
+InvariantChecker::InvariantChecker(
+    absl::optional_ref<const FileDescriptor> console_fd)
+    : console_fd_(console_fd) {}
 
 InvariantChecker::~InvariantChecker() {
   if (db_ != nullptr) sqlite3_update_hook(db_, nullptr, nullptr);
@@ -310,12 +314,12 @@ void InvariantChecker::Fail(const absl::Status &violation) {
                        ? ""
                        : "invariant-checker: a check could not run: ",
                    violation.ToString(), " (", Where(), ")");
-  if (console_fd_ >= 0) {
+  if (console_fd_.has_value()) {
     const std::string line =
         // A newline first: the console may be part way through a line.
         absl::StrCat("\nDCFS-INVARIANT-VIOLATION ", what, "\n");
     // Best effort: the abort below says it all again on stderr.
-    (void)backing::Write(console_fd_, line.data(), line.size());
+    (void)backing::Write(*console_fd_, line.data(), line.size());
   }
   if (recording_) {
     violations_.push_back(what);

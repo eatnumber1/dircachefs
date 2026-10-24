@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 
 // A standalone startup policy check (see amendment 12 in the plan and the
 // README's Limitations): dcfs requires exactly one backing filesystem below
@@ -62,11 +63,12 @@ bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id);
 
 // ForcedReadOnlyIn for the mount `fd` is on, in this process's mount
 // namespace.
-absl::StatusOr<bool> ForcedReadOnly(int fd);
+absl::StatusOr<bool> ForcedReadOnly(const FileDescriptor &fd);
 
 // FailedPrecondition, with the reason and what to do, if ForcedReadOnly says
 // so for `fd`; OK otherwise. `source` is the user's SOURCE, for the message.
-absl::Status RefuseIfForcedReadOnly(int fd, std::string_view source);
+absl::Status RefuseIfForcedReadOnly(const FileDescriptor &fd,
+                                    std::string_view source);
 
 }  // namespace dcfs
 

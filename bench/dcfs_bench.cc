@@ -131,7 +131,7 @@ using dcfs::FileDescriptor;
 // and "..", read with getdents64. Returns false if the directory cannot be
 // read.
 template <typename Visit>
-bool ForEachEntry(int dir_fd, Visit visit) {
+bool ForEachEntry(const dcfs::FileDescriptor &dir_fd, Visit visit) {
   std::vector<char> buf(kDirentBufBytes);
   while (true) {
     absl::StatusOr<ssize_t> n =
@@ -151,7 +151,7 @@ bool ForEachEntry(int dir_fd, Visit visit) {
 
 // The objects at and below directory `dir_fd`, each lstat'ed as nftw's
 // FTW_PHYS walk does; adds them to `walked`.
-void WalkDir(int dir_fd, uint64_t &walked) {
+void WalkDir(const dcfs::FileDescriptor &dir_fd, uint64_t &walked) {
   std::vector<std::string> subdirs;
   ForEachEntry(dir_fd, [&](std::string_view name) {
     ++walked;
@@ -162,7 +162,7 @@ void WalkDir(int dir_fd, uint64_t &walked) {
   for (const std::string &name : subdirs) {
     absl::StatusOr<FileDescriptor> sub =
         backing::Openat(dir_fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    if (sub.ok()) WalkDir(**sub, walked);
+    if (sub.ok()) WalkDir(*sub, walked);
   }
 }
 
@@ -171,8 +171,8 @@ void WalkDir(int dir_fd, uint64_t &walked) {
 uint64_t Walk(const std::string &root) {
   uint64_t walked = 1;  // ROOT itself
   absl::StatusOr<FileDescriptor> dir =
-      backing::Openat(AT_FDCWD, root, O_RDONLY | O_DIRECTORY);
-  if (dir.ok()) WalkDir(**dir, walked);
+      backing::Openat(dcfs::DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+  if (dir.ok()) WalkDir(*dir, walked);
   return walked;
 }
 
@@ -183,10 +183,10 @@ bool StartDcfs(const std::string &name, const std::string &src,
   std::string db = cfg.cache_dir + "/" + name + ".db";
   if (fresh_db) {
     for (const char *suffix : {"", "-wal", "-shm"}) {
-      backing::Unlinkat(AT_FDCWD, db + suffix, 0).IgnoreError();
+      backing::Unlinkat(dcfs::DirFd::Cwd(), db + suffix, 0).IgnoreError();
     }
   }
-  backing::Mkdirat(AT_FDCWD, mnt, kDirMode).IgnoreError();
+  backing::Mkdirat(dcfs::DirFd::Cwd(), mnt, kDirMode).IgnoreError();
   if (!d->Start(cfg.dcfs, src, db, mnt, flags) ||
       !d->WaitMounted(kMountTimeoutSec)) {
     fprintf(stderr, "dcfs %s did not mount (see /tmp/dcfs-bench.log)\n",
@@ -211,9 +211,9 @@ constexpr std::pair<std::string_view, mode_t> kWriteFiles[] = {
 bool MakeWriteFiles(const std::string &src) {
   for (const auto &[name, mode] : kWriteFiles) {
     absl::StatusOr<FileDescriptor> fd =
-        backing::Openat(AT_FDCWD, absl::StrCat(src, "/", name),
+        backing::Openat(dcfs::DirFd::Cwd(), absl::StrCat(src, "/", name),
                         O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
-    if (!fd.ok() || !backing::Fchmod(**fd, mode).ok()) return false;
+    if (!fd.ok() || !backing::Fchmod(*fd, mode).ok()) return false;
   }
   return true;
 }
@@ -278,22 +278,23 @@ void Cycle(benchmark::State &state, const Target &t, Op op) {
 
 void BM_Stat(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    return backing::Fstatat(AT_FDCWD, p).ok();
+    return backing::Fstatat(dcfs::DirFd::Cwd(), p).ok();
   });
 }
 
 void BM_OpenClose(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    return backing::Openat(AT_FDCWD, p, O_RDONLY).ok();
+    return backing::Openat(dcfs::DirFd::Cwd(), p, O_RDONLY).ok();
   });
 }
 
 void BM_SmallRead(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    absl::StatusOr<FileDescriptor> fd = backing::Openat(AT_FDCWD, p, O_RDONLY);
+    absl::StatusOr<FileDescriptor> fd =
+        backing::Openat(dcfs::DirFd::Cwd(), p, O_RDONLY);
     if (!fd.ok()) return false;
     char buf[kReadBufBytes];
-    absl::StatusOr<size_t> r = backing::Pread(**fd, buf, sizeof buf, 0);
+    absl::StatusOr<size_t> r = backing::Pread(*fd, buf, sizeof buf, 0);
     return r.ok() && *r == kFileBytes;
   });
 }
@@ -306,7 +307,7 @@ void BM_Lookup(benchmark::State &state, const Target *t) {
     state.PauseTiming();
     DropCaches(kDropCachesAll);
     state.ResumeTiming();
-    if (!backing::Fstatat(AT_FDCWD, p).ok()) {
+    if (!backing::Fstatat(dcfs::DirFd::Cwd(), p).ok()) {
       state.SkipWithError("stat failed");
       return;
     }
@@ -322,13 +323,13 @@ void BM_Readdir(benchmark::State &state, const Target *t) {
     DropCaches(kDropCachesAll);
     state.ResumeTiming();
     absl::StatusOr<FileDescriptor> d =
-        backing::Openat(AT_FDCWD, p, O_RDONLY | O_DIRECTORY);
+        backing::Openat(dcfs::DirFd::Cwd(), p, O_RDONLY | O_DIRECTORY);
     if (!d.ok()) {
       state.SkipWithError("opening the directory failed");
       return;
     }
     seen = 2;  // "." and ".."
-    if (!ForEachEntry(**d, [&](std::string_view) { ++seen; })) {
+    if (!ForEachEntry(*d, [&](std::string_view) { ++seen; })) {
       state.SkipWithError("getdents64 failed");
       return;
     }
@@ -344,7 +345,8 @@ void BM_Readdir(benchmark::State &state, const Target *t) {
 void WriteMiB(benchmark::State &state, const Target &t, std::string_view name) {
   std::string path = absl::StrCat(t.root, "/", name);
   std::string chunk(kWriteChunkBytes, 'x');
-  absl::StatusOr<FileDescriptor> fd = backing::Openat(AT_FDCWD, path, O_WRONLY);
+  absl::StatusOr<FileDescriptor> fd =
+      backing::Openat(dcfs::DirFd::Cwd(), path, O_WRONLY);
   if (!fd.ok()) {
     state.SkipWithError(absl::StrCat("open ", path, " failed"));
     return;
@@ -352,7 +354,7 @@ void WriteMiB(benchmark::State &state, const Target &t, std::string_view name) {
   for (auto _ : state) {
     for (off_t off = 0; off < kMiB; off += std::ssize(chunk)) {
       absl::StatusOr<size_t> n =
-          backing::Pwrite(**fd, chunk.data(), chunk.size(), off);
+          backing::Pwrite(*fd, chunk.data(), chunk.size(), off);
       if (!n.ok()) {
         state.SkipWithError(absl::StrCat("write ", path, " failed"));
         return;
@@ -386,7 +388,7 @@ void BM_Startup(benchmark::State &state) {
     DcfsProcess p;
     bool ok = p.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
               p.WaitMounted(kStartupTimeoutSec) &&
-              backing::Fstatat(AT_FDCWD, mnt + "/" + DeepPath()).ok();
+              backing::Fstatat(dcfs::DirFd::Cwd(), mnt + "/" + DeepPath()).ok();
     state.PauseTiming();
     p.Stop();
     state.ResumeTiming();
@@ -402,8 +404,8 @@ void BM_Startup(benchmark::State &state) {
 void BM_Recovery(benchmark::State &state) {
   std::string mnt = cfg.mnt_dir + "/recovery";
   std::string db = cfg.cache_dir + "/recovery.db";
-  backing::Mkdirat(AT_FDCWD, mnt, kDirMode).IgnoreError();
-  backing::Unlinkat(AT_FDCWD, db, 0).IgnoreError();
+  backing::Mkdirat(dcfs::DirFd::Cwd(), mnt, kDirMode).IgnoreError();
+  backing::Unlinkat(dcfs::DirFd::Cwd(), db, 0).IgnoreError();
   int round = 0;
   for (auto _ : state) {
     state.PauseTiming();
@@ -413,9 +415,9 @@ void BM_Recovery(benchmark::State &state) {
         p.WaitMounted(kStartupTimeoutSec);
     if (ok) {
       std::string dir = mnt + "/recovery" + std::to_string(round++);
-      ok = backing::Mkdirat(AT_FDCWD, dir, kDirMode).ok();
+      ok = backing::Mkdirat(dcfs::DirFd::Cwd(), dir, kDirMode).ok();
       for (uint64_t i = 0; ok && i < cfg.dirty; ++i) {
-        ok = backing::Openat(AT_FDCWD, dir + "/f" + std::to_string(i),
+        ok = backing::Openat(dcfs::DirFd::Cwd(), dir + "/f" + std::to_string(i),
                              O_WRONLY | O_CREAT, kFileMode)
                  .ok();
       }
@@ -425,7 +427,7 @@ void BM_Recovery(benchmark::State &state) {
     DcfsProcess q;
     ok = ok && q.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
          q.WaitMounted(kRecoveryTimeoutSec) &&
-         backing::Fstatat(AT_FDCWD, mnt).ok();
+         backing::Fstatat(dcfs::DirFd::Cwd(), mnt).ok();
     state.PauseTiming();
     q.Stop();
     state.ResumeTiming();

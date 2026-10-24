@@ -198,7 +198,7 @@ TEST_F(BuildozerPathTest, IsAbsoluteBeforeTheWorkspaceIsEntered) {
   ASSERT_OK_AND_ASSIGN(std::string real, syscalls::realpath(started_in_));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      backing::Openat(AT_FDCWD, absl::StrCat(started_in_, "/bz"),
+      backing::Openat(DirFd::Cwd(), absl::StrCat(started_in_, "/bz"),
                       O_CREAT | O_WRONLY, 0755));
   ASSERT_THAT(syscalls::chdir(started_in_), IsOk());
   SliceRunner runner;

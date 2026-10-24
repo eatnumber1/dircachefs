@@ -1773,7 +1773,7 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   // serving the data themselves. This is called at most once per inode
   // (see BackingFile's comment): every later Open()/Create() of the same
   // inode reuses the backing_id this call returns.
-  ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(**fd));
+  ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(*fd));
 
   return BackingFile{
       .fd = *std::move(fd), .backing_id = backing_id, .writable = writable};
@@ -3187,7 +3187,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
                    backing::RecordTmpfile(ctx_, parent, fd));
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
-  ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(*fd));
+  ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(fd));
   const bool writable = (fi.flags & O_ACCMODE) != O_RDONLY;
   backing_files_.emplace(child.id,
                          BackingFile{.fd = std::move(fd),

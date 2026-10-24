@@ -4,8 +4,10 @@
 #include <fcntl.h>
 
 #include <cstdint>
+#include <string>
 #include <utility>
 
+#include "absl/base/nullability.h"
 #include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -33,7 +35,7 @@ DeviceId MakeId(uint8_t seed, uint64_t subvol_id = 0) {
 // Any valid, harmless fd works: MountFds never dereferences it.
 FileDescriptor OpenPlaceholderFd() {
   absl::StatusOr<FileDescriptor> opened =
-      backing::Openat(AT_FDCWD, "/", O_PATH);
+      backing::Openat(DirFd::Cwd(), "/", O_PATH);
   CHECK_OK(opened);
   return *std::move(opened);
 }
@@ -42,15 +44,15 @@ TEST(MountFdsTest, InsertGetErase) {
   MountFds fds;
   DeviceId id = MakeId(1);
   FileDescriptor fd = OpenPlaceholderFd();
-  ASSERT_GE(*fd, 0);
-  int raw_fd = *fd;
+  ASSERT_TRUE(fd.valid());
+  std::string path = ProcFdPath(fd);
 
   ASSERT_THAT(fds.Insert(id, std::move(fd)), IsOk());
   EXPECT_EQ(fds.size(), 1u);
 
-  absl::StatusOr<int> got = fds.Get(id);
+  absl::StatusOr<const FileDescriptor *absl_nonnull> got = fds.Get(id);
   ASSERT_THAT(got, IsOk());
-  EXPECT_EQ(*got, raw_fd);
+  EXPECT_EQ(ProcFdPath(**got), path);
 
   fds.Erase(id);
   EXPECT_EQ(fds.size(), 0u);

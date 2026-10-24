@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -132,14 +133,14 @@ TEST(ConnectionTest, CheckpointTruncatesWal) {
 
   std::string wal_path = absl::StrCat(path, "-wal");
   ASSERT_OK_AND_ASSIGN(struct stat before_stat,
-                       backing::Fstatat(AT_FDCWD, wal_path));
+                       backing::Fstatat(DirFd::Cwd(), wal_path));
   EXPECT_GT(before_stat.st_size, 0)
       << "expected a nonempty -wal file before checkpointing";
 
   ASSERT_THAT(conn.Checkpoint(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(struct stat after_stat,
-                       backing::Fstatat(AT_FDCWD, wal_path));
+                       backing::Fstatat(DirFd::Cwd(), wal_path));
   EXPECT_EQ(after_stat.st_size, 0);
 
   // The data committed before the checkpoint must still be there.

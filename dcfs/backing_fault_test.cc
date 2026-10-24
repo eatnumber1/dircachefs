@@ -39,6 +39,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -216,21 +217,19 @@ class BackingFaultTest : public ::testing::Test {
   void SetUp() override {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
-    ASSERT_OK_AND_ASSIGN(
-        tmpdir_fd_, backing::Openat(AT_FDCWD, tmpdir, O_PATH | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(file_fd_, backing::Openat(*tmpdir_fd_, "test_file",
+    ASSERT_OK_AND_ASSIGN(tmpdir_fd_, backing::Openat(DirFd::Cwd(), tmpdir,
+                                                     O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(file_fd_, backing::Openat(tmpdir_fd_, "test_file",
                                                    O_CREAT | O_RDWR, 0600));
   }
 
   void TearDown() override { GetFaultState() = FaultState(); }
 
-  std::string ProcPath() const {
-    return "/proc/self/fd/" + std::to_string(*file_fd_);
-  }
+  std::string ProcPath() const { return ProcFdPath(file_fd_); }
 
   absl::Status SetXattr(std::string_view name, std::string_view value) {
     return backing::Fsetxattr(
-        *file_fd_, name,
+        file_fd_, name,
         std::span<const uint8_t>(
             reinterpret_cast<const uint8_t *>(value.data()), value.size()),
         0);
@@ -319,12 +318,12 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
   for (size_t i = 0; i < 20000; ++i) {
     target += static_cast<char>('a' + (i % 26));
   }
-  ASSERT_THAT(backing::Symlinkat("x", *tmpdir_fd_, "long_link"), IsOk());
+  ASSERT_THAT(backing::Symlinkat("x", tmpdir_fd_, "long_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::Openat(*tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
+      backing::Openat(tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
-  st.fake_link_fd = *link;
+  st.fake_link_fd = testonly::DescriptorNumber(link);
   st.fake_target = target;
   st.fake_statx_size = target.size();
 
@@ -335,12 +334,12 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
 // means the target is not the one that size described: ERANGE, as for an
 // xattr that grew between the size query and the read.
 TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
-  ASSERT_THAT(backing::Symlinkat("abc", *tmpdir_fd_, "full_link"), IsOk());
+  ASSERT_THAT(backing::Symlinkat("abc", tmpdir_fd_, "full_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::Openat(*tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
+      backing::Openat(tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
-  st.fake_link_fd = *link;
+  st.fake_link_fd = testonly::DescriptorNumber(link);
   st.fake_target = "abcdefgh";
 
   absl::StatusOr<std::string> target = backing::ReadSymlinkFd(link);
@@ -350,12 +349,12 @@ TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
 // A link that reports size 0 is read into a PATH_MAX buffer; a target that
 // fills it is reported as not fitting, not as longer than "0 bytes".
 TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
-  ASSERT_THAT(backing::Symlinkat("x", *tmpdir_fd_, "zero_link"), IsOk());
+  ASSERT_THAT(backing::Symlinkat("x", tmpdir_fd_, "zero_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::Openat(*tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
+      backing::Openat(tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
-  st.fake_link_fd = *link;
+  st.fake_link_fd = testonly::DescriptorNumber(link);
   st.fake_target = std::string(PATH_MAX, 'a');
   st.fake_statx_size = 0;
 
@@ -378,7 +377,7 @@ TEST_F(BackingFaultTest, AFallocateFailsWhereCapgetFails) {
                            file_fd_, 0, 0, 4096);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(fallocated), EACCES) << fallocated;
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(*file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
   EXPECT_EQ(st.st_size, 0);
 }
 

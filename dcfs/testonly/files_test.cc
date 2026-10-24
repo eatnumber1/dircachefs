@@ -59,12 +59,12 @@ TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
   std::string contents(kContentsBytes, 'x');
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  ASSERT_THAT(syscalls::send(*pair.first, contents.data(), kHalfBytes, 0),
+  ASSERT_THAT(syscalls::send(pair.first, contents.data(), kHalfBytes, 0),
               IsOk());
-  ASSERT_THAT(syscalls::send(*pair.first, contents.data(), kHalfBytes, 0),
+  ASSERT_THAT(syscalls::send(pair.first, contents.data(), kHalfBytes, 0),
               IsOk());
   ASSERT_THAT(pair.first.Close(), IsOk());
-  EXPECT_THAT(testonly::ReadAll(*pair.second), IsOkAndHolds(contents));
+  EXPECT_THAT(testonly::ReadAll(pair.second), IsOkAndHolds(contents));
 }
 
 }  // namespace

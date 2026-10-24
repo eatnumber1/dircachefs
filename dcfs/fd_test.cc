@@ -6,6 +6,7 @@
 
 #include <cerrno>
 #include <cstdlib>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/log_severity.h"
@@ -13,6 +14,7 @@
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd_raw.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
@@ -32,7 +34,7 @@ TEST(FileDescriptorTest, DestructorLogsACloseThatFails) {
                        AllOf(HasSubstr("close(1000000)"),
                              HasSubstr("Bad file descriptor"))));
   log.StartCapturingLogs();
-  FileDescriptor not_open(1'000'000);
+  FileDescriptor not_open = FdAccess::Wrap(1'000'000);
 }
 
 TEST(FileDescriptorTest, DefaultConstructedInvalid) {
@@ -46,40 +48,47 @@ int OpenTmpdir() {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
   CHECK(tmpdir != nullptr);
   absl::StatusOr<FileDescriptor> fd =
-      backing::Openat(AT_FDCWD, tmpdir, O_PATH | O_DIRECTORY);
+      backing::Openat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY);
   CHECK_OK(fd);
-  return std::move(*fd).Release();
+  return FdAccess::Release(std::move(*fd));
+}
+
+// A number a library owns must not become a FileDescriptor by a plain
+// conversion: it would close it a second time (BorrowedFd is for that).
+TEST(FileDescriptorTest, ANumberDoesNotConvertToOne) {
+  static_assert(!std::is_constructible_v<FileDescriptor, int>);
+  static_assert(!std::is_convertible_v<int, FileDescriptor>);
 }
 
 TEST(FileDescriptorTest, ConstructedWithFdIsValid) {
-  FileDescriptor fd(STDOUT_FILENO);
+  FileDescriptor fd = FdAccess::Wrap(STDOUT_FILENO);
   EXPECT_TRUE(fd.valid());
-  EXPECT_EQ(*fd, STDOUT_FILENO);
-  std::move(fd).Release();  // Prevent close in destructor
+  EXPECT_EQ(FdAccess::Get(fd), STDOUT_FILENO);
+  FdAccess::Release(std::move(fd));  // Prevent close in destructor
 }
 
 TEST(FileDescriptorTest, MoveConstructorTransfersOwnership) {
   const int tmp_fd = OpenTmpdir();
   ASSERT_GE(tmp_fd, 0);
 
-  FileDescriptor fd1(tmp_fd);
+  FileDescriptor fd1 = FdAccess::Wrap(tmp_fd);
   EXPECT_TRUE(fd1.valid());
-  EXPECT_EQ(*fd1, tmp_fd);
+  EXPECT_EQ(FdAccess::Get(fd1), tmp_fd);
 
   FileDescriptor fd2(std::move(fd1));
   EXPECT_FALSE(fd1.valid());
   EXPECT_TRUE(fd2.valid());
-  EXPECT_EQ(*fd2, tmp_fd);
+  EXPECT_EQ(FdAccess::Get(fd2), tmp_fd);
 
-  std::move(fd2).Release();  // Prevent close in destructor
-  EXPECT_THAT(syscalls::close(FileDescriptor(tmp_fd)), IsOk());
+  FdAccess::Release(std::move(fd2));  // Prevent close in destructor
+  EXPECT_THAT(syscalls::close(FdAccess::Wrap(tmp_fd)), IsOk());
 }
 
 TEST(FileDescriptorTest, MoveAssignmentTransfersOwnership) {
   const int tmp_fd = OpenTmpdir();
   ASSERT_GE(tmp_fd, 0);
 
-  FileDescriptor fd1(tmp_fd);
+  FileDescriptor fd1 = FdAccess::Wrap(tmp_fd);
   EXPECT_TRUE(fd1.valid());
   FileDescriptor fd2;
   EXPECT_FALSE(fd2.valid());
@@ -87,32 +96,32 @@ TEST(FileDescriptorTest, MoveAssignmentTransfersOwnership) {
   fd2 = std::move(fd1);
   EXPECT_FALSE(fd1.valid());
   EXPECT_TRUE(fd2.valid());
-  EXPECT_EQ(*fd2, tmp_fd);
+  EXPECT_EQ(FdAccess::Get(fd2), tmp_fd);
 
-  std::move(fd2).Release();  // Prevent close in destructor
-  EXPECT_THAT(syscalls::close(FileDescriptor(tmp_fd)), IsOk());
+  FdAccess::Release(std::move(fd2));  // Prevent close in destructor
+  EXPECT_THAT(syscalls::close(FdAccess::Wrap(tmp_fd)), IsOk());
 }
 
 TEST(FileDescriptorTest, ReleaseStopsDestructorFromClosing) {
   const int tmp_fd = OpenTmpdir();
   ASSERT_GE(tmp_fd, 0);
 
-  FileDescriptor fd(tmp_fd);
-  int released_fd = std::move(fd).Release();
+  FileDescriptor fd = FdAccess::Wrap(tmp_fd);
+  int released_fd = FdAccess::Release(std::move(fd));
   EXPECT_EQ(released_fd, tmp_fd);
 
   // Verify the fd is still valid (destructor didn't close it)
-  EXPECT_THAT(syscalls::fcntl(tmp_fd, F_GETFD), IsOk());
+  EXPECT_THAT(syscalls::fcntl(BorrowedFd(tmp_fd).get(), F_GETFD), IsOk());
 
   // Manual cleanup
-  EXPECT_THAT(syscalls::close(FileDescriptor(tmp_fd)), IsOk());
+  EXPECT_THAT(syscalls::close(FdAccess::Wrap(tmp_fd)), IsOk());
 }
 
 TEST(FileDescriptorTest, CloseIsIdempotent) {
   const int tmp_fd = OpenTmpdir();
   ASSERT_GE(tmp_fd, 0);
 
-  FileDescriptor fd(tmp_fd);
+  FileDescriptor fd = FdAccess::Wrap(tmp_fd);
   // First Close() should succeed
   EXPECT_THAT(fd.Close(), IsOk());
   EXPECT_FALSE(fd.valid());
@@ -126,11 +135,11 @@ TEST(FileDescriptorTest, DestructorClosesValidFd) {
   ASSERT_GE(tmp_fd, 0);
 
   {
-    FileDescriptor fd(tmp_fd);
+    FileDescriptor fd = FdAccess::Wrap(tmp_fd);
     EXPECT_TRUE(fd.valid());
   }
   // After destructor, the fd should be closed
-  auto flags = syscalls::fcntl(tmp_fd, F_GETFD);
+  auto flags = syscalls::fcntl(BorrowedFd(tmp_fd).get(), F_GETFD);
   ASSERT_FALSE(flags.ok());
   EXPECT_EQ(StatusToErrno(flags.status()), EBADF);
 }
@@ -141,16 +150,16 @@ TEST(FileDescriptorTest, DefaultDestructorDoesNotClosePreviouslyReleasedFd) {
 
   int released_fd = -1;
   {
-    FileDescriptor fd(tmp_fd);
-    released_fd = std::move(fd).Release();
+    FileDescriptor fd = FdAccess::Wrap(tmp_fd);
+    released_fd = FdAccess::Release(std::move(fd));
   }
   // Destructor ran but didn't close because fd was released
 
   // Verify the fd is still valid
-  EXPECT_THAT(syscalls::fcntl(released_fd, F_GETFD), IsOk());
+  EXPECT_THAT(syscalls::fcntl(BorrowedFd(released_fd).get(), F_GETFD), IsOk());
 
   // Manual cleanup
-  EXPECT_THAT(syscalls::close(FileDescriptor(released_fd)), IsOk());
+  EXPECT_THAT(syscalls::close(FdAccess::Wrap(released_fd)), IsOk());
 }
 
 }  // namespace

@@ -61,7 +61,8 @@ struct FileHandle {
   // its already-known device identity instead of calling GetDeviceId(fd).
   // For callers that already know it -- e.g. the root fd, whose device is
   // established once at startup.
-  static absl::StatusOr<FileHandle> FromFd(int fd, DeviceId device);
+  static absl::StatusOr<FileHandle> FromFd(const FileDescriptor &fd,
+                                           DeviceId device);
 
   // Builds a FileHandle for the object `fd` itself names, calling
   // GetDeviceId(fd) to establish its device. `fd` may be an O_PATH
@@ -75,7 +76,7 @@ struct FileHandle {
   // that itself names a symlink opened O_NOFOLLOW). Use FromDirEntry() for
   // a symlink instead -- it gets the device from the containing directory,
   // which never has this problem.
-  static absl::StatusOr<FileHandle> FromFd(int fd);
+  static absl::StatusOr<FileHandle> FromFd(const FileDescriptor &fd);
 
   // Builds a FileHandle for the directory entry `name` inside `dirfd`. If
   // `name` names a symlink, the handle refers to the symlink itself, not
@@ -89,7 +90,7 @@ struct FileHandle {
   // and only opens the entry itself (O_PATH|O_DIRECTORY|O_NOFOLLOW, so it
   // must be a directory) to call GetDeviceId on it when the mount ids
   // actually differ.
-  static absl::StatusOr<FileHandle> FromDirEntry(int dirfd,
+  static absl::StatusOr<FileHandle> FromDirEntry(const FileDescriptor &dirfd,
                                                  std::string_view name);
 
   // Reopens the object this handle refers to: looks up a real (non-O_PATH)

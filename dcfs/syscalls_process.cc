@@ -16,6 +16,8 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/fd.h"
+#include "dcfs/fd_raw.h"
 #include "dcfs/status.h"
 
 namespace dcfs::syscalls {
@@ -64,9 +66,10 @@ absl::Status kill(pid_t pid, int sig) {
   return absl::OkStatus();
 }
 
-absl::Status dup2(int oldfd, int newfd) {
-  if (::dup2(oldfd, newfd) == -1) {
-    return ErrnoToStatus(errno, absl::StrCat("dup2(", oldfd, ", ", newfd, ")"));
+absl::Status dup2(const FileDescriptor &oldfd, int newfd) {
+  if (::dup2(FdAccess::Get(oldfd), newfd) == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("dup2(", FdAccess::Get(oldfd), ", ", newfd, ")"));
   }
   return absl::OkStatus();
 }

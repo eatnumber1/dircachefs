@@ -45,10 +45,10 @@ void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
 void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
 
 void CostCounter::Write() const {
-  if (fd_ < 0) return;
+  if (!fd_.has_value()) return;
   const std::string text = Text();
   // Best effort: a reader sees the last complete write.
-  (void)backing::Pwrite(fd_, text.data(), text.size(), 0);
+  (void)backing::Pwrite(*fd_, text.data(), text.size(), 0);
 }
 
 std::string CostCounter::Text() const {

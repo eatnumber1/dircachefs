@@ -40,7 +40,7 @@ struct RawHandle {
 // discarded: name_to_handle_at's mount ids can be reused across mounts, so
 // device identity is established via GetDeviceId instead, never via a
 // mount id.
-absl::StatusOr<RawHandle> NameToHandle(int dirfd, std::string_view pathname,
+absl::StatusOr<RawHandle> NameToHandle(DirFd dirfd, std::string_view pathname,
                                        int flags) {
   absl::FixedArray<uint8_t> buf(sizeof(struct file_handle) + MAX_HANDLE_SZ);
   auto *handle = reinterpret_cast<struct file_handle *>(buf.data());
@@ -113,7 +113,8 @@ std::string FileHandle::ToString() const {
   return absl::StrCat(device.ToString(), "/", handle_type, ":", hex);
 }
 
-absl::StatusOr<FileHandle> FileHandle::FromFd(int fd, DeviceId device) {
+absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd,
+                                              DeviceId device) {
   ASSIGN_OR_RETURN(RawHandle raw, NameToHandle(fd, "", AT_EMPTY_PATH));
 
   FileHandle fh;
@@ -123,12 +124,12 @@ absl::StatusOr<FileHandle> FileHandle::FromFd(int fd, DeviceId device) {
   return fh;
 }
 
-absl::StatusOr<FileHandle> FileHandle::FromFd(int fd) {
+absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(DeviceId device, GetDeviceId(fd));
   return FromFd(fd, device);
 }
 
-absl::StatusOr<FileHandle> FileHandle::FromDirEntry(int dirfd,
+absl::StatusOr<FileHandle> FileHandle::FromDirEntry(const FileDescriptor &dirfd,
                                                     std::string_view name) {
   ASSIGN_OR_RETURN(RawHandle raw, NameToHandle(dirfd, name, 0));
 
@@ -157,7 +158,7 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(int dirfd,
     ASSIGN_OR_RETURN(
         FileDescriptor entry_fd,
         backing::Openat(dirfd, name, O_PATH | O_DIRECTORY | O_NOFOLLOW));
-    ASSIGN_OR_RETURN(device, GetDeviceId(*entry_fd));
+    ASSIGN_OR_RETURN(device, GetDeviceId(entry_fd));
   } else {
     // Same filesystem as dirfd (or the kernel didn't report a mount id at
     // all, in which case assuming "same filesystem" is the best available
@@ -174,7 +175,7 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(int dirfd,
 
 absl::StatusOr<FileDescriptor> FileHandle::Open(const MountFds &mounts,
                                                 int flags) const {
-  ASSIGN_OR_RETURN(int mount_fd, mounts.Get(device));
+  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.Get(device));
 
   absl::FixedArray<uint8_t> buf(sizeof(struct file_handle) + bytes.size());
   auto *handle = reinterpret_cast<struct file_handle *>(buf.data());
@@ -183,7 +184,7 @@ absl::StatusOr<FileDescriptor> FileHandle::Open(const MountFds &mounts,
   // f_handle is a zero-length array: the copy runs into the buffer past it.
   absl::c_copy(bytes, static_cast<uint8_t *>(handle->f_handle));
 
-  return backing::OpenByHandleAt(mount_fd, *handle, flags);
+  return backing::OpenByHandleAt(*mount_fd, *handle, flags);
 }
 
 }  // namespace dcfs

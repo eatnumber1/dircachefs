@@ -19,6 +19,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -75,16 +76,17 @@ TEST(SyscallsProcessTest, ExecvRunsTheProgramWithTheGivenArguments) {
 
 TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
   absl::StatusOr<FileDescriptor> a =
-      backing::Openat(AT_FDCWD, "/dev/null", O_RDONLY);
+      backing::Openat(DirFd::Cwd(), "/dev/null", O_RDONLY);
   absl::StatusOr<FileDescriptor> b =
-      backing::Openat(AT_FDCWD, "/dev/zero", O_RDONLY);
+      backing::Openat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
-  ASSERT_THAT(syscalls::dup2(**a, **b), IsOk());
+  ASSERT_THAT(syscalls::dup2(*a, testonly::DescriptorNumber(*b)), IsOk());
   char c = 'x';
   // The target now reads like /dev/null: end of file at once.
-  EXPECT_THAT(backing::Read(**b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
-  EXPECT_FALSE(syscalls::dup2(-1, **b).ok());
+  EXPECT_THAT(backing::Read(*b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
+  EXPECT_FALSE(
+      syscalls::dup2(FileDescriptor(), testonly::DescriptorNumber(*b)).ok());
 }
 
 // A child stopped on SIGSTOP has not exited: WNOHANG reports nothing (si_pid

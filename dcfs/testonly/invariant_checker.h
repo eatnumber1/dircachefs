@@ -98,8 +98,10 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
+#include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
 #include "dcfs/context.h"
+#include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
@@ -118,10 +120,11 @@ class InvariantChecker final : public ProtocolEvents {
   // See the top of this file for the DirCacheFS-wide recounts.
   static constexpr size_t kRecountLimit = 1024;
 
-  // `console_fd` (not owned; -1 for none): where a violation is also
+  // `console_fd` (not owned; none for no console): where a violation is also
   // written (see the top of this file). The harness passes none: its death
   // tests' violations must not reach the serial log.
-  explicit InvariantChecker(int console_fd = -1);
+  explicit InvariantChecker(
+      absl::optional_ref<const FileDescriptor> console_fd = std::nullopt);
   InvariantChecker(const InvariantChecker &) = delete;
   InvariantChecker &operator=(const InvariantChecker &) = delete;
   InvariantChecker(InvariantChecker &&) = delete;
@@ -259,7 +262,7 @@ class InvariantChecker final : public ProtocolEvents {
   const events::Bookkeeping &Seen(const events::Bookkeeping &real,
                                   std::optional<FakeBookkeeping> &storage);
 
-  int console_fd_;
+  absl::optional_ref<const FileDescriptor> console_fd_;
   absl::AnyInvocable<void(FakeBookkeeping &)> tamper_;
   ::sqlite3 *db_ = nullptr;
   std::vector<Frame> frames_;

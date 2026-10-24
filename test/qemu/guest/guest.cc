@@ -64,7 +64,7 @@ absl::StatusOr<int> Wait(pid_t pid) {
   return wait_status;
 }
 
-absl::Status WriteFully(int fd, std::string_view data) {
+absl::Status WriteFully(const FileDescriptor &fd, std::string_view data) {
   while (!data.empty()) {
     ASSIGN_OR_RETURN(size_t n, backing::Write(fd, data.data(), data.size()));
     data.remove_prefix(n);
@@ -99,15 +99,16 @@ enum class MountWait { kMounted, kDaemonExited };
 // /proc/self/mounts reports POLLPRI|POLLERR when the mount table changed since
 // the open or the last report (fs/proc_namespace.c:32 (Linux v7.3-rc7); the
 // open records the table's event count, fs/proc_namespace.c:272).
-absl::StatusOr<MountWait> WaitForMount(int mounts, int pidfd,
+absl::StatusOr<MountWait> WaitForMount(const FileDescriptor &mounts,
+                                       const FileDescriptor &pidfd,
                                        std::string_view mountpoint) {
   std::string needle = absl::StrCat(" ", mountpoint, " ");
   for (;;) {
     RETURN_IF_ERROR(backing::Lseek(mounts, 0, SEEK_SET).status());
     ASSIGN_OR_RETURN(std::string table, testonly::ReadAll(mounts));
     if (absl::StrContains(table, needle)) return MountWait::kMounted;
-    struct pollfd fds[2] = {{.fd = mounts, .events = POLLPRI | POLLERR},
-                            {.fd = pidfd, .events = POLLIN}};
+    syscalls::PollEntry fds[2] = {{.fd = mounts, .events = POLLPRI | POLLERR},
+                                  {.fd = pidfd, .events = POLLIN}};
     RETURN_IF_ERROR(syscalls::poll(fds, absl::InfiniteDuration()).status());
     if ((fds[1].revents & POLLIN) != 0) return MountWait::kDaemonExited;
   }
@@ -148,7 +149,7 @@ absl::StatusOr<std::string> DecodeChildMessage(std::string_view got) {
 
 // In the child, where there is nobody to tell: a failed write is a child that
 // died, which the parent reports.
-[[noreturn]] void RunChild(int write_fd,
+[[noreturn]] void RunChild(const FileDescriptor &write_fd,
                            absl::FunctionRef<absl::StatusOr<std::string>()> fn,
                            absl::optional_ref<const Identity> as) {
   // chosen: a nonzero status. InChild checks only that the child exited 0,
@@ -168,7 +169,7 @@ absl::StatusOr<std::string> InChild(
   ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   auto &[parent_end, child_end] = ends;
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
-  if (pid == 0) RunChild(*child_end, fn, as);
+  if (pid == 0) RunChild(child_end, fn, as);
   // On an early return the child is killed and reaped, so none outlives the
   // call.
   absl::Cleanup reap = [pid] {
@@ -180,7 +181,7 @@ absl::StatusOr<std::string> InChild(
     // exit.
     FileDescriptor closing = std::move(child_end);
   }
-  ASSIGN_OR_RETURN(std::string got, testonly::ReadAll(*parent_end));
+  ASSIGN_OR_RETURN(std::string got, testonly::ReadAll(parent_end));
   ASSIGN_OR_RETURN(int wait_status, Wait(pid));
   std::move(reap).Cancel();
   if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
@@ -237,8 +238,8 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   };
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
-    if (!syscalls::dup2(*log, STDOUT_FILENO).ok() ||
-        !syscalls::dup2(*log, STDERR_FILENO).ok()) {
+    if (!syscalls::dup2(log, STDOUT_FILENO).ok() ||
+        !syscalls::dup2(log, STDERR_FILENO).ok()) {
       syscalls::_exit(kExitSetupFailed);
     }
     syscalls::execv(kDcfsBinary, argv).IgnoreError();
@@ -261,7 +262,7 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Start(
   ASSIGN_OR_RETURN(pid_t pid, daemon->Running());
   ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSIGN_OR_RETURN(MountWait waited,
-                   WaitForMount(*mounts, *pidfd, daemon->spec_.mountpoint));
+                   WaitForMount(mounts, pidfd, daemon->spec_.mountpoint));
   if (waited == MountWait::kMounted) {
     // The mount is in the table before the daemon serves it; a stat is
     // answered once it does.
@@ -339,7 +340,7 @@ absl::Status Mkdir(std::string_view path) {
 absl::Status WriteFile(std::string_view path, std::string_view contents) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644));
-  return WriteFully(*fd, contents);
+  return WriteFully(fd, contents);
 }
 
 absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
@@ -348,7 +349,7 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
   lines.reserve(paths.size());
   for (const std::string &path : paths) {
     ASSIGN_OR_RETURN(struct stat st,
-                     backing::Fstatat(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW));
+                     backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
     std::string line = absl::Substitute(
         "./$0 $1 $2 $3 $4",
         EscapeBytes(absl::StripPrefix(path, absl::StrCat(dir, "/"))),

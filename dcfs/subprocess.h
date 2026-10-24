@@ -7,11 +7,12 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 
 namespace dcfs {
 
 // Everything `fd` yields until its end; a failed read is an error, not the end.
-absl::StatusOr<std::string> ReadAll(int fd);
+absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd);
 
 // What of a child's output RunProgram collects; whatever it does not is the
 // caller's own descriptor.

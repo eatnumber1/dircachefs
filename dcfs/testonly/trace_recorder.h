@@ -96,9 +96,11 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "dcfs/context.h"
+#include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 
 namespace dcfs::testonly {
@@ -110,9 +112,9 @@ class TraceRecorder final : public ProtocolEvents {
   // with `lifetimes`, the nodeids' traces; with `identities`, the nodeids'
   // identity traces; without `directories`, no directory's trace (for a
   // scenario of the other models whose steps would cut them).
-  TraceRecorder(int fd, std::string trace, bool files = false,
-                bool lifetimes = false, bool identities = false,
-                bool directories = true);
+  TraceRecorder(const FileDescriptor &fd ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                std::string trace, bool files = false, bool lifetimes = false,
+                bool identities = false, bool directories = true);
 
   // Begins the trace of every directory now in the cache. For a test that
   // sets Context::events itself, once its setup is done and nothing is in
@@ -379,7 +381,7 @@ class TraceRecorder final : public ProtocolEvents {
   // as a clean shutdown changes the clean flag there.
   void RunLineWritten(Context &ctx, Ino dir);
 
-  int fd_;
+  const FileDescriptor &fd_;
   std::string trace_;
   std::vector<Frame> frames_;
   std::map<Ino, Dir> dirs_;

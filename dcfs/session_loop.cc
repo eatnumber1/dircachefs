@@ -16,6 +16,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "dcfs/backing_door.h"
+#include "dcfs/fd.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -100,9 +101,10 @@ void SessionLoop::Drain() {
   // most one request is read ahead per interruption point, and the rest stay
   // queued in the kernel, where an interrupt or a killed caller can still
   // take them back.
-  const int fd = fuse_session_fd(se_);
+  // The session owns its descriptor.
+  BorrowedFd session_fd(fuse_session_fd(se_));
   while (fuse_session_exited(se_) == 0) {
-    absl::StatusOr<short> ready = syscalls::poll(fd, POLLIN, 0);
+    absl::StatusOr<short> ready = syscalls::poll(session_fd.get(), POLLIN, 0);
     if (!ready.ok()) {
       LOG(WARNING) << "checkpoint: " << ready.status();
       return;

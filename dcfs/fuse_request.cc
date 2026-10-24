@@ -23,6 +23,8 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "dcfs/credentials.h"
+#include "dcfs/fd.h"
+#include "dcfs/fd_raw.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
@@ -160,12 +162,12 @@ absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
   return st;
 }
 
-absl::StatusOr<int> FuseRequest::PassthroughOpen(int fd) {
+absl::StatusOr<int> FuseRequest::PassthroughOpen(const FileDescriptor &fd) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   // fuse_passthrough_open() itself never returns negative -- it clamps any
   // ioctl failure to 0 (logging the errno itself) -- so 0 vs. positive is
   // the whole contract; this does not consume req_.
-  return fuse_passthrough_open(*req_, fd);
+  return fuse_passthrough_open(*req_, FdAccess::Get(fd));
 }
 
 absl::Status FuseRequest::PassthroughClose(int backing_id) {

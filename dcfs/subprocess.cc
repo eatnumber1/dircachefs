@@ -22,7 +22,7 @@
 
 namespace dcfs {
 
-absl::StatusOr<std::string> ReadAll(int fd) {
+absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd) {
   std::string text;
   char buffer[4096];
   while (true) {
@@ -35,7 +35,7 @@ absl::StatusOr<std::string> ReadAll(int fd) {
 namespace {
 
 // In the child: `capture`'s streams become `fd`.
-absl::Status Redirect(Capture capture, int fd) {
+absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
   if (capture == Capture::kNothing) return absl::OkStatus();
   RETURN_IF_ERROR(syscalls::dup2(fd, STDOUT_FILENO));
   if (capture == Capture::kOutput) {
@@ -57,7 +57,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
   if (child == 0) {
     // dup2 can fail even for open descriptors (EBUSY, racing an open of the
     // new one, on Linux): the program does not run, as the doc says.
-    if (!Redirect(capture, *pipe.second).ok()) syscalls::_exit(126);
+    if (!Redirect(capture, pipe.second).ok()) syscalls::_exit(126);
     syscalls::execv(path, argv).IgnoreError();
     syscalls::_exit(127);
   }
@@ -65,7 +65,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
   absl::Status read = absl::OkStatus();
   if (capture != Capture::kNothing) {
     pipe.second.Close().IgnoreError();
-    absl::StatusOr<std::string> output = ReadAll(*pipe.first);
+    absl::StatusOr<std::string> output = ReadAll(pipe.first);
     if (output.ok()) {
       run.output = *std::move(output);
     } else {

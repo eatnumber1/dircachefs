@@ -32,6 +32,7 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
@@ -121,10 +122,11 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   io.read = FakeRead;
   io.writev = FakeWritev;
   absl::StatusOr<FileDescriptor> dummy =
-      backing::Openat(AT_FDCWD, "/dev/null", O_RDWR);
+      backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR);
   EXPECT_THAT(dummy, absl_testing::IsOk());
   EXPECT_EQ(
-      fuse_session_custom_io(se, &io, sizeof(io), std::move(*dummy).Release()),
+      fuse_session_custom_io(se, &io, sizeof(io),
+                             testonly::ReleaseDescriptor(std::move(*dummy))),
       0);
   if (before.exited) fuse_session_exit(se);
   if (before.poisoned) PoisonBacking();

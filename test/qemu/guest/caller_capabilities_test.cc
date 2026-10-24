@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <future>
 #include <memory>
 #include <span>
@@ -123,7 +124,7 @@ std::string ModeAndCapability(std::string_view path) {
 absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
                       mode_t mode) {
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(backing::Fchownat(AT_FDCWD, path, uid, gid, 0));
+  RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), path, uid, gid, 0));
   return syscalls::chmod(path, mode);
 }
 
@@ -131,12 +132,12 @@ absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
 absl::Status Append(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_WRONLY | O_APPEND));
-  return backing::Write(*fd, "x\n", 2).status();
+  return backing::Write(fd, "x\n", 2).status();
 }
 
 // chown(path, -1, -1).
 absl::Status ChownNothing(std::string_view path) {
-  return backing::Fchownat(AT_FDCWD, path, static_cast<uid_t>(-1),
+  return backing::Fchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
                            static_cast<gid_t>(-1), 0);
 }
 
@@ -165,12 +166,13 @@ absl::StatusOr<MountSpec> SpareMount(std::string_view name) {
 // namespace's map must be written (user_namespaces(7)).
 absl::Status WriteProc(std::string_view path, std::string_view text) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
-  return backing::Write(*fd, text.data(), text.size()).status();
+  return backing::Write(fd, text.data(), text.size()).status();
 }
 
 // Reads a pid from `socket`, maps that process's user namespace (uid 0 alone,
 // and the gids of `gid_map`), and tells it so with one byte.
-absl::Status MapUserNamespace(int socket, std::string_view gid_map) {
+absl::Status MapUserNamespace(const FileDescriptor &socket,
+                              std::string_view gid_map) {
   pid_t pid = 0;
   ASSIGN_OR_RETURN(size_t n, backing::Read(socket, &pid, sizeof(pid)));
   if (n != sizeof(pid)) {
@@ -193,15 +195,15 @@ absl::StatusOr<std::string> InUserNamespace(
     absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
   ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   auto &[here, there] = ends;
-  std::future<absl::Status> mapped =
-      std::async(std::launch::async, MapUserNamespace, *here, gid_map);
+  std::future<absl::Status> mapped = std::async(
+      std::launch::async, MapUserNamespace, std::cref(here), gid_map);
   absl::StatusOr<std::string> result =
       InChild([&]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
         pid_t pid = syscalls::getpid();
-        RETURN_IF_ERROR(backing::Write(*there, &pid, sizeof(pid)).status());
+        RETURN_IF_ERROR(backing::Write(there, &pid, sizeof(pid)).status());
         char ack = 0;
-        ASSIGN_OR_RETURN(size_t n, backing::Read(*there, &ack, 1));
+        ASSIGN_OR_RETURN(size_t n, backing::Read(there, &ack, 1));
         if (n != 1) {
           return InternalErrorBuilder() << "The user namespace was not mapped";
         }
@@ -259,7 +261,7 @@ TEST(CallerCapabilitiesTest, ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, SpareMount("noptrace"));
   std::string grp = Path(spec.source, "grp");
   ASSERT_THAT(Mkdir(grp), IsOk());
-  ASSERT_THAT(backing::Fchownat(AT_FDCWD, grp, 0, 2000, 0), IsOk());
+  ASSERT_THAT(backing::Fchownat(DirFd::Cwd(), grp, 0, 2000, 0), IsOk());
   ASSERT_THAT(syscalls::chmod(grp, 0770), IsOk());
   std::string native = Path(Native(), "noptrace-capwrite");
   ASSERT_THAT(MakeFile(native, 0, 2000, 04666), IsOk());

@@ -45,6 +45,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -61,33 +62,29 @@ class SyscallsTest : public ::testing::Test {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
     ASSERT_OK_AND_ASSIGN(
-        tmpdir_, backing::Openat(AT_FDCWD, tmpdir, O_PATH | O_DIRECTORY));
-    tmpdir_fd_ = *tmpdir_;
+        tmpdir_, backing::Openat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY));
 
     // Create a test file
-    ASSERT_OK_AND_ASSIGN(file_, backing::Openat(tmpdir_fd_, "test_file",
-                                                O_CREAT | O_RDWR, 0600));
-    file_fd_ = *file_;
+    ASSERT_OK_AND_ASSIGN(
+        file_, backing::Openat(tmpdir_, "test_file", O_CREAT | O_RDWR, 0600));
   }
 
   FileDescriptor tmpdir_;
   FileDescriptor file_;
-  int tmpdir_fd_ = -1;
-  int file_fd_ = -1;
 };
 
 TEST_F(SyscallsTest, WriteAndReadRoundTrip) {
   const std::string data = "hello world";
-  auto written_result = backing::Write(file_fd_, data.data(), data.size());
+  auto written_result = backing::Write(file_, data.data(), data.size());
   ASSERT_THAT(written_result, IsOk());
   EXPECT_EQ(*written_result, data.size());
 
-  auto pos_result = backing::Lseek(file_fd_, 0, SEEK_SET);
+  auto pos_result = backing::Lseek(file_, 0, SEEK_SET);
   ASSERT_THAT(pos_result, IsOk());
   EXPECT_EQ(*pos_result, 0);
 
   std::string buf(data.size(), '\0');
-  auto read_result = backing::Read(file_fd_, buf.data(), buf.size());
+  auto read_result = backing::Read(file_, buf.data(), buf.size());
   ASSERT_THAT(read_result, IsOk());
   EXPECT_EQ(*read_result, data.size());
   EXPECT_EQ(buf, data);
@@ -95,12 +92,12 @@ TEST_F(SyscallsTest, WriteAndReadRoundTrip) {
 
 TEST_F(SyscallsTest, PwriteAndPreadRoundTrip) {
   const std::string data = "test data";
-  auto written_result = backing::Pwrite(file_fd_, data.data(), data.size(), 0);
+  auto written_result = backing::Pwrite(file_, data.data(), data.size(), 0);
   ASSERT_THAT(written_result, IsOk());
   EXPECT_EQ(*written_result, data.size());
 
   std::string buf(data.size(), '\0');
-  auto read_result = backing::Pread(file_fd_, buf.data(), buf.size(), 0);
+  auto read_result = backing::Pread(file_, buf.data(), buf.size(), 0);
   ASSERT_THAT(read_result, IsOk());
   EXPECT_EQ(*read_result, data.size());
   EXPECT_EQ(buf, data);
@@ -108,15 +105,15 @@ TEST_F(SyscallsTest, PwriteAndPreadRoundTrip) {
 
 TEST_F(SyscallsTest, FtruncateAndFstat) {
   const off_t new_size = 42;
-  EXPECT_THAT(backing::Ftruncate(file_fd_, new_size), IsOk());
+  EXPECT_THAT(backing::Ftruncate(file_, new_size), IsOk());
 
-  auto st_result = backing::Fstat(file_fd_);
+  auto st_result = backing::Fstat(file_);
   ASSERT_THAT(st_result, IsOk());
   EXPECT_EQ(st_result->st_size, new_size);
 }
 
 TEST_F(SyscallsTest, FallocateSkipIfNotSupported) {
-  absl::Status status = backing::Fallocate(file_fd_, 0, 0, 4096);
+  absl::Status status = backing::Fallocate(file_, 0, 0, 4096);
   if (!status.ok()) {
     auto errno_val = GetErrnoFromStatus(status);
     if (errno_val.ok() && (*errno_val == EOPNOTSUPP || *errno_val == ENOTSUP)) {
@@ -128,17 +125,16 @@ TEST_F(SyscallsTest, FallocateSkipIfNotSupported) {
 
 TEST_F(SyscallsTest, FsyncAndFdatasync) {
   const std::string data = "sync test";
-  ASSERT_THAT(backing::Write(file_fd_, data.data(), data.size()), IsOk());
-  EXPECT_THAT(backing::Fsync(file_fd_), IsOk());
-  EXPECT_THAT(backing::Fdatasync(file_fd_), IsOk());
+  ASSERT_THAT(backing::Write(file_, data.data(), data.size()), IsOk());
+  EXPECT_THAT(backing::Fsync(file_), IsOk());
+  EXPECT_THAT(backing::Fdatasync(file_), IsOk());
 }
 
 TEST_F(SyscallsTest, FchmodAndFstatat) {
   const mode_t new_mode = 0644;
-  EXPECT_THAT(backing::Fchmod(file_fd_, new_mode), IsOk());
+  EXPECT_THAT(backing::Fchmod(file_, new_mode), IsOk());
 
-  auto st_result =
-      backing::Fstatat(tmpdir_fd_, "test_file", AT_SYMLINK_NOFOLLOW);
+  auto st_result = backing::Fstatat(tmpdir_, "test_file", AT_SYMLINK_NOFOLLOW);
   ASSERT_THAT(st_result, IsOk());
   EXPECT_EQ(st_result->st_mode & 0777, new_mode);
 }
@@ -150,81 +146,80 @@ TEST_F(SyscallsTest, FutimensSetsMtime) {
   times[1].tv_sec = 2000000;
   times[1].tv_nsec = 0;
 
-  EXPECT_THAT(backing::Futimens(file_fd_, times), IsOk());
+  EXPECT_THAT(backing::Futimens(file_, times), IsOk());
 
-  auto st_result = backing::Fstat(file_fd_);
+  auto st_result = backing::Fstat(file_);
   ASSERT_THAT(st_result, IsOk());
   EXPECT_EQ(st_result->st_mtime, 2000000);
 }
 
 TEST_F(SyscallsTest, MkdiratAndFstatat) {
-  EXPECT_THAT(backing::Mkdirat(tmpdir_fd_, "test_dir", 0755), IsOk());
+  EXPECT_THAT(backing::Mkdirat(tmpdir_, "test_dir", 0755), IsOk());
 
-  auto st_result = backing::Fstatat(tmpdir_fd_, "test_dir", 0);
+  auto st_result = backing::Fstatat(tmpdir_, "test_dir", 0);
   ASSERT_THAT(st_result, IsOk());
   EXPECT_TRUE(S_ISDIR(st_result->st_mode));
 }
 
 TEST_F(SyscallsTest, SymlinkatAndReadlinkat) {
   const std::string target = "test_file";
-  EXPECT_THAT(backing::Symlinkat(target, tmpdir_fd_, "test_link"), IsOk());
+  EXPECT_THAT(backing::Symlinkat(target, tmpdir_, "test_link"), IsOk());
 
   char buf[64];
-  auto n = backing::Readlinkat(tmpdir_fd_, "test_link", buf, sizeof(buf));
+  auto n = backing::Readlinkat(tmpdir_, "test_link", buf, sizeof(buf));
   ASSERT_THAT(n, IsOk());
   EXPECT_EQ(std::string(buf, *n), target);
   // A full buffer is the caller's cue that the target may be longer.
-  EXPECT_THAT(backing::Readlinkat(tmpdir_fd_, "test_link", buf, 4),
+  EXPECT_THAT(backing::Readlinkat(tmpdir_, "test_link", buf, 4),
               IsOkAndHolds(4u));
 }
 
 TEST_F(SyscallsTest, LinkatRaisesStNlink) {
-  auto st_before = backing::Fstat(file_fd_);
+  auto st_before = backing::Fstat(file_);
   ASSERT_THAT(st_before, IsOk());
 
-  EXPECT_THAT(
-      backing::Linkat(tmpdir_fd_, "test_file", tmpdir_fd_, "test_link2", 0),
-      IsOk());
+  EXPECT_THAT(backing::Linkat(tmpdir_, "test_file", tmpdir_, "test_link2", 0),
+              IsOk());
 
-  auto st_after = backing::Fstat(file_fd_);
+  auto st_after = backing::Fstat(file_);
   ASSERT_THAT(st_after, IsOk());
   EXPECT_EQ(st_after->st_nlink, st_before->st_nlink + 1);
 }
 
 TEST_F(SyscallsTest, Renameat2WithRenameNoreplace) {
-  ASSERT_THAT(backing::Openat(tmpdir_fd_, "test_file2", O_CREAT | O_RDWR, 0600),
+  ASSERT_THAT(backing::Openat(tmpdir_, "test_file2", O_CREAT | O_RDWR, 0600),
               IsOk());  // the descriptor closes at once
 
-  absl::Status status = backing::Renameat2(tmpdir_fd_, "test_file", tmpdir_fd_,
+  absl::Status status = backing::Renameat2(tmpdir_, "test_file", tmpdir_,
                                            "test_file2", RENAME_NOREPLACE);
   EXPECT_FALSE(status.ok());
   auto errno_val = GetErrnoFromStatus(status);
   EXPECT_TRUE(errno_val.ok());
   EXPECT_EQ(*errno_val, EEXIST);
 
-  EXPECT_THAT(backing::Unlinkat(tmpdir_fd_, "test_file2", 0), IsOk());
+  EXPECT_THAT(backing::Unlinkat(tmpdir_, "test_file2", 0), IsOk());
 }
 
 TEST_F(SyscallsTest, Renameat2WithZeroFlags) {
-  EXPECT_THAT(backing::Renameat2(tmpdir_fd_, "test_file", tmpdir_fd_,
-                                 "test_file_renamed", 0),
-              IsOk());
+  EXPECT_THAT(
+      backing::Renameat2(tmpdir_, "test_file", tmpdir_, "test_file_renamed", 0),
+      IsOk());
 
   EXPECT_THAT(
-      backing::Fstatat(tmpdir_fd_, "test_file_renamed", AT_SYMLINK_NOFOLLOW),
+      backing::Fstatat(tmpdir_, "test_file_renamed", AT_SYMLINK_NOFOLLOW),
       IsOk());
-  EXPECT_THAT(backing::Fstatat(tmpdir_fd_, "test_file", AT_SYMLINK_NOFOLLOW),
+  EXPECT_THAT(backing::Fstatat(tmpdir_, "test_file", AT_SYMLINK_NOFOLLOW),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
 TEST_F(SyscallsTest, UnlinkatRemovesFile) {
-  ASSERT_THAT(backing::Fstatat(tmpdir_fd_, "test_file", AT_SYMLINK_NOFOLLOW),
+  ASSERT_THAT(backing::Fstatat(tmpdir_, "test_file", AT_SYMLINK_NOFOLLOW),
               IsOk());
 
-  EXPECT_THAT(backing::Unlinkat(tmpdir_fd_, "test_file", 0), IsOk());
+  EXPECT_THAT(backing::Unlinkat(tmpdir_, "test_file", 0), IsOk());
 
   auto status_result =
-      backing::Fstatat(tmpdir_fd_, "test_file", AT_SYMLINK_NOFOLLOW);
+      backing::Fstatat(tmpdir_, "test_file", AT_SYMLINK_NOFOLLOW);
   EXPECT_FALSE(status_result.ok());
   auto errno_val = GetErrnoFromStatus(status_result.status());
   EXPECT_TRUE(errno_val.ok());
@@ -232,10 +227,10 @@ TEST_F(SyscallsTest, UnlinkatRemovesFile) {
 }
 
 TEST_F(SyscallsTest, MknodatFIFO) {
-  EXPECT_THAT(backing::Mknodat(tmpdir_fd_, "test_fifo", S_IFIFO | 0600, 0),
+  EXPECT_THAT(backing::Mknodat(tmpdir_, "test_fifo", S_IFIFO | 0600, 0),
               IsOk());
 
-  auto st_result = backing::Fstatat(tmpdir_fd_, "test_fifo", 0);
+  auto st_result = backing::Fstatat(tmpdir_, "test_fifo", 0);
   ASSERT_THAT(st_result, IsOk());
   EXPECT_TRUE(S_ISFIFO(st_result->st_mode));
 }
@@ -245,7 +240,7 @@ TEST_F(SyscallsTest, FsetxattrFgetxattrFremovexattr) {
   const std::string attr_value = "test_value";
 
   absl::Status set_status = backing::Fsetxattr(
-      file_fd_, attr_name,
+      file_, attr_name,
       std::span<const uint8_t>(
           reinterpret_cast<const uint8_t *>(attr_value.data()),
           attr_value.size()),
@@ -259,20 +254,20 @@ TEST_F(SyscallsTest, FsetxattrFgetxattrFremovexattr) {
   EXPECT_THAT(set_status, IsOk());
 
   // A null buffer asks for the size; then read it.
-  EXPECT_THAT(backing::Fgetxattr(file_fd_, attr_name, nullptr, 0),
+  EXPECT_THAT(backing::Fgetxattr(file_, attr_name, nullptr, 0),
               IsOkAndHolds(attr_value.size()));
   std::string retrieved(attr_value.size(), '\0');
-  EXPECT_THAT(backing::Fgetxattr(file_fd_, attr_name, retrieved.data(),
-                                 retrieved.size()),
-              IsOkAndHolds(attr_value.size()));
+  EXPECT_THAT(
+      backing::Fgetxattr(file_, attr_name, retrieved.data(), retrieved.size()),
+      IsOkAndHolds(attr_value.size()));
   EXPECT_EQ(retrieved, attr_value);
   // A buffer that is too small is ERANGE (the caller's loop retries).
   char tiny[1];
-  auto too_small = backing::Fgetxattr(file_fd_, attr_name, tiny, 1);
+  auto too_small = backing::Fgetxattr(file_, attr_name, tiny, 1);
   ASSERT_FALSE(too_small.ok());
   EXPECT_EQ(GetErrnoFromStatus(too_small.status()).value_or(0), ERANGE);
 
-  EXPECT_THAT(backing::Fremovexattr(file_fd_, attr_name), IsOk());
+  EXPECT_THAT(backing::Fremovexattr(file_, attr_name), IsOk());
 }
 
 TEST_F(SyscallsTest, FlistxattrReturnsTheNulSeparatedList) {
@@ -281,7 +276,7 @@ TEST_F(SyscallsTest, FlistxattrReturnsTheNulSeparatedList) {
   const std::string attr_value = "test";
 
   absl::Status set_status = backing::Fsetxattr(
-      file_fd_, attr_name1,
+      file_, attr_name1,
       std::span<const uint8_t>(
           reinterpret_cast<const uint8_t *>(attr_value.data()),
           attr_value.size()),
@@ -295,17 +290,17 @@ TEST_F(SyscallsTest, FlistxattrReturnsTheNulSeparatedList) {
   EXPECT_THAT(set_status, IsOk());
 
   absl::Status set_status2 = backing::Fsetxattr(
-      file_fd_, attr_name2,
+      file_, attr_name2,
       std::span<const uint8_t>(
           reinterpret_cast<const uint8_t *>(attr_value.data()),
           attr_value.size()),
       0);
   EXPECT_THAT(set_status2, IsOk());
 
-  auto size = backing::Flistxattr(file_fd_, nullptr, 0);
+  auto size = backing::Flistxattr(file_, nullptr, 0);
   ASSERT_THAT(size, IsOk());
   std::string buf(*size, '\0');
-  EXPECT_THAT(backing::Flistxattr(file_fd_, buf.data(), buf.size()),
+  EXPECT_THAT(backing::Flistxattr(file_, buf.data(), buf.size()),
               IsOkAndHolds(*size));
   // The raw result: names, each followed by a NUL.
   const std::string_view list(buf);
@@ -314,23 +309,20 @@ TEST_F(SyscallsTest, FlistxattrReturnsTheNulSeparatedList) {
 }
 
 TEST_F(SyscallsTest, FstatfsReturnsNonzeroFsize) {
-  auto buf_result = backing::Fstatfs(file_fd_);
+  auto buf_result = backing::Fstatfs(file_);
   ASSERT_THAT(buf_result, IsOk());
   EXPECT_NE(buf_result->f_bsize, 0);
 }
 
 TEST_F(SyscallsTest, Getdents64ListsCreatedNames) {
-  ASSERT_THAT(backing::Openat(tmpdir_fd_, "file1", O_CREAT, 0600), IsOk());
-  ASSERT_THAT(backing::Openat(tmpdir_fd_, "file2", O_CREAT, 0600), IsOk());
+  ASSERT_THAT(backing::Openat(tmpdir_, "file1", O_CREAT, 0600), IsOk());
+  ASSERT_THAT(backing::Openat(tmpdir_, "file2", O_CREAT, 0600), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor dir,
-      backing::Openat(tmpdir_fd_, ".", O_DIRECTORY | O_RDONLY));
-  const int dir_fd = *dir;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       backing::Openat(tmpdir_, ".", O_DIRECTORY | O_RDONLY));
 
   std::vector<uint8_t> dir_buf(4096);
-  auto nbytes_result =
-      backing::Getdents64(dir_fd, dir_buf.data(), dir_buf.size());
+  auto nbytes_result = backing::Getdents64(dir, dir_buf.data(), dir_buf.size());
   ASSERT_THAT(nbytes_result, IsOk());
 
   std::vector<std::string> names;
@@ -346,12 +338,12 @@ TEST_F(SyscallsTest, Getdents64ListsCreatedNames) {
 }
 
 TEST_F(SyscallsTest, StatxAndFstat) {
-  auto stx_result = backing::Statx(tmpdir_fd_, "test_file", AT_SYMLINK_NOFOLLOW,
+  auto stx_result = backing::Statx(tmpdir_, "test_file", AT_SYMLINK_NOFOLLOW,
                                    STATX_BASIC_STATS);
   ASSERT_THAT(stx_result, IsOk());
   EXPECT_NE(stx_result->stx_ino, 0);
 
-  auto st_result = backing::Fstat(file_fd_);
+  auto st_result = backing::Fstat(file_);
   ASSERT_THAT(st_result, IsOk());
   EXPECT_EQ(stx_result->stx_ino, static_cast<uint64_t>(st_result->st_ino));
 }
@@ -367,11 +359,10 @@ TEST_F(SyscallsTest, StatxAndFstat) {
 TEST(SyscallsTmpfsTest, IoctlOnTmpfsIsEnottyWithTheErrnoPayload) {
   std::string path = "/tmp/dcfs_syscalls_test_tmpfs_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::mkstemp(path));
-  const int fd = *file;
-  ASSERT_THAT(backing::Unlinkat(AT_FDCWD, path, 0), IsOk());
+  ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), path, 0), IsOk());
 
   uint32_t generation = 0;
-  auto gen = backing::Ioctl(fd, FS_IOC_GETVERSION, &generation);
+  auto gen = backing::Ioctl(file, FS_IOC_GETVERSION, &generation);
   ASSERT_FALSE(gen.ok());
   auto errno_val = GetErrnoFromStatus(gen.status());
   ASSERT_THAT(errno_val, IsOk());
@@ -379,7 +370,7 @@ TEST(SyscallsTmpfsTest, IoctlOnTmpfsIsEnottyWithTheErrnoPayload) {
 }
 
 TEST_F(SyscallsTest, ErrorPathOpenatMissing) {
-  auto status = backing::Openat(tmpdir_fd_, "missing_file", O_RDONLY);
+  auto status = backing::Openat(tmpdir_, "missing_file", O_RDONLY);
   EXPECT_FALSE(status.ok());
   auto errno_val = GetErrnoFromStatus(status.status());
   EXPECT_TRUE(errno_val.ok());
@@ -401,25 +392,24 @@ TEST_F(SyscallsTest, NameToHandleAtRoundTrip) {
   handle->handle_bytes = MAX_HANDLE_SZ;
   int mount_id = 0;
   ASSERT_THAT(
-      backing::NameToHandleAt(tmpdir_fd_, "test_file", *handle, mount_id, 0),
+      backing::NameToHandleAt(tmpdir_, "test_file", *handle, mount_id, 0),
       IsOk());
 
   // open_by_handle_at's mount_fd argument is resolved through the
   // kernel's non-raw fd class (fs/fhandle.c get_path_from_fd()), which
-  // rejects O_PATH descriptors with EBADF -- tmpdir_fd_ is O_PATH (see
+  // rejects O_PATH descriptors with EBADF -- tmpdir_ is O_PATH (see
   // SetUp), so a separate real fd is needed here.
-  auto real_tmpdir_fd =
-      backing::Openat(AT_FDCWD, "/proc/self/fd/" + std::to_string(tmpdir_fd_),
-                      O_RDONLY | O_DIRECTORY);
+  auto real_tmpdir_fd = backing::Openat(DirFd::Cwd(), ProcFdPath(tmpdir_),
+                                        O_RDONLY | O_DIRECTORY);
   ASSERT_THAT(real_tmpdir_fd, IsOk());
   auto reopened_fd =
-      backing::OpenByHandleAt(**real_tmpdir_fd, *handle, O_RDONLY);
+      backing::OpenByHandleAt(*real_tmpdir_fd, *handle, O_RDONLY);
   ASSERT_THAT(reopened_fd, IsOk());
 
-  auto st_original = backing::Fstat(file_fd_);
+  auto st_original = backing::Fstat(file_);
   ASSERT_THAT(st_original, IsOk());
 
-  auto st_reopened = backing::Fstat(**reopened_fd);
+  auto st_reopened = backing::Fstat(*reopened_fd);
   ASSERT_THAT(st_reopened, IsOk());
 
   EXPECT_EQ(st_original->st_ino, st_reopened->st_ino);
@@ -430,14 +420,14 @@ TEST_F(SyscallsTest, NameToHandleAtRoundTrip) {
 TEST_F(SyscallsTest, PathXattrCallsOnAProcFdPath) {
   const std::string value = "opath";
   if (absl::Status set = backing::Fsetxattr(
-          file_fd_, "user.dcfs_opath",
+          file_, "user.dcfs_opath",
           std::span<const uint8_t>(
               reinterpret_cast<const uint8_t *>(value.data()), value.size()),
           0);
       !set.ok()) {
     GTEST_SKIP() << "user xattrs unsupported here: " << set;
   }
-  const std::string path = "/proc/self/fd/" + std::to_string(file_fd_);
+  const std::string path = ProcFdPath(file_);
 
   EXPECT_THAT(backing::Getxattr(path, "user.dcfs_opath", nullptr, 0),
               IsOkAndHolds(value.size()));
@@ -475,28 +465,28 @@ TEST_F(SyscallsTest, PathXattrCallsOnAProcFdPath) {
 }
 
 TEST_F(SyscallsTest, FchmodatAndUtimensatOnAProcFdPath) {
-  const std::string path = "/proc/self/fd/" + std::to_string(file_fd_);
-  ASSERT_THAT(backing::Fchmodat(AT_FDCWD, path, 0640, 0), IsOk());
-  auto st = backing::Fstat(file_fd_);
+  const std::string path = ProcFdPath(file_);
+  ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), path, 0640, 0), IsOk());
+  auto st = backing::Fstat(file_);
   ASSERT_THAT(st, IsOk());
   EXPECT_EQ(st->st_mode & 07777, 0640u);
 
   const struct timespec times[2] = {{.tv_sec = 1000, .tv_nsec = 0},
                                     {.tv_sec = 2000, .tv_nsec = 0}};
-  ASSERT_THAT(backing::Utimensat(AT_FDCWD, path, times, 0), IsOk());
-  st = backing::Fstat(file_fd_);
+  ASSERT_THAT(backing::Utimensat(DirFd::Cwd(), path, times, 0), IsOk());
+  st = backing::Fstat(file_);
   ASSERT_THAT(st, IsOk());
   EXPECT_EQ(st->st_atim.tv_sec, 1000);
   EXPECT_EQ(st->st_mtim.tv_sec, 2000);
 
-  auto missing = backing::Fchmodat(tmpdir_fd_, "no_such_file", 0600, 0);
+  auto missing = backing::Fchmodat(tmpdir_, "no_such_file", 0600, 0);
   ASSERT_FALSE(missing.ok());
   EXPECT_EQ(GetErrnoFromStatus(missing).value_or(0), ENOENT);
 }
 
 TEST_F(SyscallsTest, RealpathResolvesAndReportsMissing) {
-  ASSERT_THAT(backing::Symlinkat("test_file", tmpdir_fd_, "real_link"), IsOk());
-  const std::string dir = "/proc/self/fd/" + std::to_string(tmpdir_fd_);
+  ASSERT_THAT(backing::Symlinkat("test_file", tmpdir_, "real_link"), IsOk());
+  const std::string dir = ProcFdPath(tmpdir_);
   ASSERT_OK_AND_ASSIGN(std::string base, syscalls::realpath(dir));
   EXPECT_THAT(syscalls::realpath(dir + "/real_link"),
               IsOkAndHolds(base + "/test_file"));
@@ -506,19 +496,28 @@ TEST_F(SyscallsTest, RealpathResolvesAndReportsMissing) {
 }
 
 TEST_F(SyscallsTest, MkdtempAndMkstempMakeFreshNames) {
-  const std::string dir = "/proc/self/fd/" + std::to_string(tmpdir_fd_);
+  const std::string dir = ProcFdPath(tmpdir_);
   ASSERT_OK_AND_ASSIGN(std::string made,
                        syscalls::mkdtemp(dir + "/dtemp_XXXXXX"));
   EXPECT_NE(made, dir + "/dtemp_XXXXXX");
-  EXPECT_THAT(backing::Fstatat(AT_FDCWD, made), IsOk());
+  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), made), IsOk());
   std::string pattern = dir + "/ftemp_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::mkstemp(pattern));
   EXPECT_NE(pattern, dir + "/ftemp_XXXXXX");
-  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(*fd, F_GETFD));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(fd, F_GETFD));
   EXPECT_NE(flags & FD_CLOEXEC, 0);
   std::string bad = "no_x_here";
   EXPECT_FALSE(syscalls::mkstemp(bad).ok());
   EXPECT_FALSE(syscalls::mkdtemp("no_x_here").ok());
+}
+
+// A command that returns a new descriptor would leak it as a number: `dup`
+// is the way to one.
+TEST_F(SyscallsTest, FcntlRefusesTheCommandsThatReturnADescriptor) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       backing::Openat(DirFd::Cwd(), "/dev/null", O_RDONLY));
+  EXPECT_FALSE(syscalls::fcntl(fd, F_DUPFD, 0).ok());
+  EXPECT_FALSE(syscalls::fcntl(fd, F_DUPFD_CLOEXEC, 0).ok());
 }
 
 TEST_F(SyscallsTest, RlimitFlockClockSleepAndPid) {
@@ -528,9 +527,9 @@ TEST_F(SyscallsTest, RlimitFlockClockSleepAndPid) {
   EXPECT_FALSE(syscalls::getrlimit(-1).ok());
   EXPECT_EQ(StatusToErrno(syscalls::setrlimit(-1, limit)), EINVAL);
 
-  EXPECT_THAT(syscalls::flock(file_fd_, LOCK_EX | LOCK_NB), IsOk());
-  EXPECT_THAT(syscalls::flock(file_fd_, LOCK_UN), IsOk());
-  EXPECT_FALSE(syscalls::flock(-1, LOCK_EX).ok());
+  EXPECT_THAT(syscalls::flock(file_, LOCK_EX | LOCK_NB), IsOk());
+  EXPECT_THAT(syscalls::flock(file_, LOCK_UN), IsOk());
+  EXPECT_FALSE(syscalls::flock(FileDescriptor(), LOCK_EX).ok());
 
   ASSERT_OK_AND_ASSIGN(struct timespec before,
                        syscalls::clock_gettime(CLOCK_MONOTONIC));
@@ -551,21 +550,20 @@ TEST_F(SyscallsTest, RlimitFlockClockSleepAndPid) {
 
 TEST_F(SyscallsTest, MountAndUmountReportTheirErrors) {
   // Nothing is mounted on the test file, which is not a directory.
-  auto not_mounted =
-      backing::Umount2("/proc/self/fd/" + std::to_string(file_fd_), 0);
+  auto not_mounted = backing::Umount2(ProcFdPath(file_), 0);
   EXPECT_FALSE(not_mounted.ok());
   EXPECT_FALSE(
       backing::Mount("tmpfs", "/no/such/dir", "tmpfs", 0, nullptr).ok());
 }
 
 TEST_F(SyscallsTest, DupIsCloexecAndSameFile) {
-  auto duped = syscalls::dup(file_fd_);
+  auto duped = syscalls::dup(file_);
   ASSERT_THAT(duped, IsOk());
-  EXPECT_NE(**duped, file_fd_);
-  ASSERT_OK_AND_ASSIGN(int fd_flags, syscalls::fcntl(**duped, F_GETFD));
+  EXPECT_NE(ProcFdPath(*duped), ProcFdPath(file_));
+  ASSERT_OK_AND_ASSIGN(int fd_flags, syscalls::fcntl(*duped, F_GETFD));
   EXPECT_NE(fd_flags & FD_CLOEXEC, 0);
-  auto a = backing::Fstat(file_fd_);
-  auto b = backing::Fstat(**duped);
+  auto a = backing::Fstat(file_);
+  auto b = backing::Fstat(*duped);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
   EXPECT_EQ(a->st_ino, b->st_ino);
@@ -643,30 +641,29 @@ TEST(SyscallsWrapperTest, SocketpairCarriesBytesBothWays) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   const std::string_view hello = "hello";
   EXPECT_THAT(
-      syscalls::send(*pair.first, hello.data(), hello.size(), MSG_NOSIGNAL),
+      syscalls::send(pair.first, hello.data(), hello.size(), MSG_NOSIGNAL),
       IsOkAndHolds(hello.size()));
   char buf[16];
-  ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(*pair.second, buf, sizeof(buf)));
+  ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(pair.second, buf, sizeof(buf)));
   EXPECT_EQ(std::string_view(buf, n), hello);
 }
 
 TEST(SyscallsWrapperTest, ReadReadsWhatWasSent) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  ASSERT_THAT(syscalls::send(*pair.first, "hello", 5, 0), IsOk());
+  ASSERT_THAT(syscalls::send(pair.first, "hello", 5, 0), IsOk());
   char buf[16];
-  ASSERT_OK_AND_ASSIGN(size_t n,
-                       syscalls::read(*pair.second, buf, sizeof(buf)));
+  ASSERT_OK_AND_ASSIGN(size_t n, syscalls::read(pair.second, buf, sizeof(buf)));
   EXPECT_EQ(std::string_view(buf, n), "hello");
   pair.first.Close().IgnoreError();
-  EXPECT_THAT(syscalls::read(*pair.second, buf, sizeof(buf)), IsOkAndHolds(0u));
+  EXPECT_THAT(syscalls::read(pair.second, buf, sizeof(buf)), IsOkAndHolds(0u));
 }
 
 TEST(SyscallsWrapperTest, ReadOfADirectoryIsAStatus) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
                        syscalls::open("/", O_RDONLY | O_DIRECTORY));
   char buf[16];
-  EXPECT_EQ(StatusToErrno(syscalls::read(*dir, buf, sizeof(buf)).status()),
+  EXPECT_EQ(StatusToErrno(syscalls::read(dir, buf, sizeof(buf)).status()),
             EISDIR);
 }
 
@@ -675,7 +672,7 @@ TEST(SyscallsWrapperTest, SendOnAClosedPeerIsAStatusNotASignal) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   ASSERT_THAT(pair.second.Close(), IsOk());
   EXPECT_EQ(
-      StatusToErrno(syscalls::send(*pair.first, "x", 1, MSG_NOSIGNAL).status()),
+      StatusToErrno(syscalls::send(pair.first, "x", 1, MSG_NOSIGNAL).status()),
       EPIPE);
 }
 
@@ -700,9 +697,9 @@ TEST(SyscallsWrapperTest, FailuresCarryTheErrno) {
 }
 
 TEST_F(SyscallsTest, TruncateByPathSetsTheSizeAndReportsAMissingPath) {
-  std::string path = "/proc/self/fd/" + std::to_string(file_fd_);
+  std::string path = ProcFdPath(file_);
   ASSERT_THAT(backing::Truncate(path, 3), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_));
   EXPECT_EQ(st.st_size, 3);
   EXPECT_EQ(StatusToErrno(backing::Truncate("/no/such/file", 0)), ENOENT);
 }
@@ -710,10 +707,10 @@ TEST_F(SyscallsTest, TruncateByPathSetsTheSizeAndReportsAMissingPath) {
 TEST(SyscallsWrapperTest, PollOfSeveralDescriptorsSaysWhichAreReady) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  struct pollfd fds[2] = {{.fd = *pair.first, .events = POLLIN},
-                          {.fd = *pair.second, .events = POLLIN}};
+  syscalls::PollEntry fds[2] = {{.fd = pair.first, .events = POLLIN},
+                                {.fd = pair.second, .events = POLLIN}};
   EXPECT_THAT(syscalls::poll(fds, absl::ZeroDuration()), IsOkAndHolds(0));
-  ASSERT_THAT(syscalls::send(*pair.first, "x", 1, 0), IsOk());
+  ASSERT_THAT(syscalls::send(pair.first, "x", 1, 0), IsOk());
   EXPECT_THAT(syscalls::poll(fds, absl::ZeroDuration()), IsOkAndHolds(1));
   EXPECT_EQ(fds[0].revents, 0);
   EXPECT_EQ(fds[1].revents, POLLIN);
@@ -722,13 +719,13 @@ TEST(SyscallsWrapperTest, PollOfSeveralDescriptorsSaysWhichAreReady) {
 TEST(SyscallsWrapperTest, PollWithAnInfiniteTimeoutWaitsForTheEvent) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  ASSERT_THAT(syscalls::send(*pair.first, "x", 1, 0), IsOk());
-  struct pollfd fds[1] = {{.fd = *pair.second, .events = POLLIN}};
+  ASSERT_THAT(syscalls::send(pair.first, "x", 1, 0), IsOk());
+  syscalls::PollEntry fds[1] = {{.fd = pair.second, .events = POLLIN}};
   EXPECT_THAT(syscalls::poll(fds, absl::InfiniteDuration()), IsOkAndHolds(1));
 }
 
 TEST(SyscallsWrapperTest, PollWithATimeoutPollCannotTakeIsAnError) {
-  struct pollfd fds[1] = {};
+  syscalls::PollEntry fds[1] = {};
   EXPECT_THAT(syscalls::poll(fds, -absl::Milliseconds(1)),
               StatusIs(absl::StatusCode::kInternal));
   EXPECT_THAT(syscalls::poll(fds, absl::Hours(24 * 30)),
@@ -740,7 +737,7 @@ TEST(SyscallsWrapperTest, PollFailsWithEinvalForMoreDescriptorsThanTheLimit) {
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE,
                                   {.rlim_cur = 1, .rlim_max = saved.rlim_max}),
               IsOk());
-  struct pollfd fds[4] = {};
+  syscalls::PollEntry fds[4] = {};
   absl::StatusOr<int> result = syscalls::poll(fds, absl::ZeroDuration());
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
   EXPECT_EQ(StatusToErrno(result.status()), EINVAL);
@@ -750,7 +747,7 @@ TEST(SyscallsWrapperTest, PidfdOfAChildPollsReadableWhenItExits) {
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
   if (child == 0) syscalls::_exit(0);
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(child));
-  EXPECT_THAT(syscalls::poll(*pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  EXPECT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   EXPECT_THAT(syscalls::waitpid(child, nullptr, 0), IsOkAndHolds(child));
   EXPECT_EQ(StatusToErrno(syscalls::pidfd_open(-1).status()), EINVAL);
 }
@@ -763,13 +760,14 @@ TEST(SyscallsWrapperTest, PidfdGetfdCopiesADescriptorOfThisProcess) {
   auto &[mine, other] = pair;
   ASSERT_OK_AND_ASSIGN(FileDescriptor self,
                        syscalls::pidfd_open(syscalls::getpid()));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
-                       syscalls::pidfd_getfd(*self, *other));
-  ASSERT_THAT(syscalls::send(*mine, "x", 1, MSG_NOSIGNAL), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor copy,
+      syscalls::pidfd_getfd(self, testonly::DescriptorNumber(other)));
+  ASSERT_THAT(syscalls::send(mine, "x", 1, MSG_NOSIGNAL), IsOk());
   char byte = 0;
-  EXPECT_THAT(syscalls::read(*copy, &byte, 1), IsOkAndHolds(1u));
+  EXPECT_THAT(syscalls::read(copy, &byte, 1), IsOkAndHolds(1u));
   EXPECT_EQ(byte, 'x');
-  EXPECT_EQ(StatusToErrno(syscalls::pidfd_getfd(*self, -1).status()), EBADF);
+  EXPECT_EQ(StatusToErrno(syscalls::pidfd_getfd(self, -1).status()), EBADF);
 }
 
 // In a child: the ids stay changed for the rest of the process's life.
@@ -795,7 +793,7 @@ TEST(SyscallsWrapperTest, SyslogNeverFails) {
 
 // The by-path calls for dcfs's own files (the lock file), and their errors.
 TEST_F(SyscallsTest, OwnFilesByPath) {
-  std::string dir = "/proc/self/fd/" + std::to_string(tmpdir_fd_) + "/own";
+  std::string dir = ProcFdPath(tmpdir_) + "/own";
   std::string file = dir + "/f";
   ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
   EXPECT_EQ(StatusToErrno(syscalls::mkdir(dir, 0700)), EEXIST);
@@ -827,7 +825,7 @@ TEST_F(SyscallsTest, OwnFilesByPath) {
 }
 
 TEST_F(SyscallsTest, ChmodRenameRmdirAndStatfs) {
-  const std::string dir = "/proc/self/fd/" + std::to_string(tmpdir_fd_);
+  const std::string dir = ProcFdPath(tmpdir_);
   const std::string sub = dir + "/sub";
   ASSERT_THAT(syscalls::mkdir(sub, 0755), IsOk());
   EXPECT_THAT(syscalls::chmod(sub, 0700), IsOk());
@@ -851,17 +849,17 @@ TEST_F(SyscallsTest, ChmodRenameRmdirAndStatfs) {
 
 TEST_F(SyscallsTest, MmapMincoreAndMunmap) {
   constexpr size_t kLength = 4096;
-  ASSERT_THAT(backing::Ftruncate(file_fd_, kLength), IsOk());
+  ASSERT_THAT(backing::Ftruncate(file_, kLength), IsOk());
   ASSERT_OK_AND_ASSIGN(void *map, syscalls::mmap(nullptr, kLength, PROT_READ,
-                                                 MAP_SHARED, file_fd_, 0));
+                                                 MAP_SHARED, file_, 0));
   unsigned char vec[1] = {0xff};
   EXPECT_THAT(syscalls::mincore(map, kLength, vec), IsOk());
   EXPECT_EQ(vec[0] & ~1, 0);  // only the residency bit is defined
   EXPECT_THAT(syscalls::munmap(map, kLength), IsOk());
 
-  EXPECT_EQ(StatusToErrno(
-                syscalls::mmap(nullptr, kLength, PROT_READ, MAP_SHARED, -1, 0)
-                    .status()),
+  EXPECT_EQ(StatusToErrno(syscalls::mmap(nullptr, kLength, PROT_READ,
+                                         MAP_SHARED, FileDescriptor(), 0)
+                              .status()),
             EBADF);
   EXPECT_EQ(StatusToErrno(syscalls::munmap(map, 0)), EINVAL);
   EXPECT_EQ(StatusToErrno(syscalls::mincore(nullptr, kLength, vec)), ENOMEM);
@@ -869,15 +867,14 @@ TEST_F(SyscallsTest, MmapMincoreAndMunmap) {
 
 TEST_F(SyscallsTest, InotifyInitAndAddWatch) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::inotify_init1(IN_NONBLOCK));
-  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(*fd, F_GETFD));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(fd, F_GETFD));
   EXPECT_NE(flags & FD_CLOEXEC, 0);
-  const std::string dir = "/proc/self/fd/" + std::to_string(tmpdir_fd_);
-  ASSERT_OK_AND_ASSIGN(int wd,
-                       syscalls::inotify_add_watch(*fd, dir, IN_CREATE));
+  const std::string dir = ProcFdPath(tmpdir_);
+  ASSERT_OK_AND_ASSIGN(int wd, syscalls::inotify_add_watch(fd, dir, IN_CREATE));
   EXPECT_GE(wd, 1);
   EXPECT_EQ(
       StatusToErrno(
-          syscalls::inotify_add_watch(*fd, dir + "/none", IN_CREATE).status()),
+          syscalls::inotify_add_watch(fd, dir + "/none", IN_CREATE).status()),
       ENOENT);
 }
 

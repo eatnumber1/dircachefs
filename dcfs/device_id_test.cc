@@ -106,8 +106,9 @@ TEST(DeviceIdTest, FstypeNameUnknown) {
 // Opens `path` O_PATH and returns the DeviceId GetDeviceId() computes for
 // it, or the failing status (including from open() itself).
 absl::StatusOr<DeviceId> GetDeviceIdForPath(const char *path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, backing::Openat(AT_FDCWD, path, O_PATH));
-  return GetDeviceId(*fd);
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::Openat(DirFd::Cwd(), path, O_PATH));
+  return GetDeviceId(fd);
 }
 
 TEST(DeviceIdTest, GetDeviceIdRoot) {
@@ -158,7 +159,7 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   ASSERT_NE(tmpdir, nullptr)
       << "TEST_TMPDIR must be set when running under bazel test";
   std::string mnt = std::string(tmpdir) + "/btrfs_mnt";
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, mnt, 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
   ASSERT_THAT(backing::Mount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
 
   absl::StatusOr<DeviceId> id = GetDeviceIdForPath(mnt.c_str());

@@ -212,31 +212,26 @@ class FileHandleTest : public ::testing::Test {
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
     dir_path_ = absl::StrCat(tmpdir, "/", info->name());
-    ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_path_, 0755), IsOk());
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), dir_path_, 0755), IsOk());
 
     ASSERT_OK_AND_ASSIGN(
-        dir_, backing::Openat(AT_FDCWD, dir_path_, O_PATH | O_DIRECTORY));
-    dir_fd_ = *dir_;
+        dir_, backing::Openat(DirFd::Cwd(), dir_path_, O_PATH | O_DIRECTORY));
 
-    ASSERT_OK_AND_ASSIGN(file_, backing::Openat(dir_fd_, "regular_file",
-                                                O_CREAT | O_RDWR, 0600));
-    file_fd_ = *file_;
+    ASSERT_OK_AND_ASSIGN(
+        file_, backing::Openat(dir_, "regular_file", O_CREAT | O_RDWR, 0600));
 
-    ASSERT_THAT(backing::Mkdirat(dir_fd_, "a_dir", 0755), IsOk());
-    ASSERT_THAT(backing::Symlinkat("regular_file", dir_fd_, "a_symlink"),
-                IsOk());
+    ASSERT_THAT(backing::Mkdirat(dir_, "a_dir", 0755), IsOk());
+    ASSERT_THAT(backing::Symlinkat("regular_file", dir_, "a_symlink"), IsOk());
   }
 
   FileDescriptor dir_;
   FileDescriptor file_;
 
   std::string dir_path_;
-  int dir_fd_ = -1;
-  int file_fd_ = -1;
 };
 
 TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnRegularFile) {
-  absl::StatusOr<FileHandle> from_fd = FileHandle::FromFd(file_fd_);
+  absl::StatusOr<FileHandle> from_fd = FileHandle::FromFd(file_);
   if (!from_fd.ok()) {
     ASSERT_TRUE(IsUnsupported(from_fd.status())) << from_fd.status();
     GTEST_SKIP() << from_fd.status();
@@ -244,17 +239,16 @@ TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnRegularFile) {
   EXPECT_FALSE(from_fd->bytes.empty());
 
   absl::StatusOr<FileHandle> from_entry =
-      FileHandle::FromDirEntry(dir_fd_, "regular_file");
+      FileHandle::FromDirEntry(dir_, "regular_file");
   ASSERT_THAT(from_entry, IsOk());
   EXPECT_EQ(*from_fd, *from_entry);
 }
 
 TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnDirectory) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor subdir,
-                       backing::Openat(dir_fd_, "a_dir", O_PATH | O_DIRECTORY));
-  const int subdir_fd = *subdir;
+                       backing::Openat(dir_, "a_dir", O_PATH | O_DIRECTORY));
 
-  absl::StatusOr<FileHandle> from_fd = FileHandle::FromFd(subdir_fd);
+  absl::StatusOr<FileHandle> from_fd = FileHandle::FromFd(subdir);
   if (!from_fd.ok()) {
     ASSERT_TRUE(IsUnsupported(from_fd.status())) << from_fd.status();
     GTEST_SKIP() << from_fd.status();
@@ -262,7 +256,7 @@ TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnDirectory) {
   EXPECT_FALSE(from_fd->bytes.empty());
 
   absl::StatusOr<FileHandle> from_entry =
-      FileHandle::FromDirEntry(dir_fd_, "a_dir");
+      FileHandle::FromDirEntry(dir_, "a_dir");
   ASSERT_THAT(from_entry, IsOk());
   EXPECT_EQ(*from_fd, *from_entry);
 }
@@ -273,7 +267,7 @@ TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnDirectory) {
 // since a symlink can never itself be a mount point.
 TEST_F(FileHandleTest, FromDirEntryOnSymlink) {
   absl::StatusOr<FileHandle> from_entry =
-      FileHandle::FromDirEntry(dir_fd_, "a_symlink");
+      FileHandle::FromDirEntry(dir_, "a_symlink");
   if (!from_entry.ok()) {
     ASSERT_TRUE(IsUnsupported(from_entry.status())) << from_entry.status();
     GTEST_SKIP() << from_entry.status();
@@ -283,7 +277,7 @@ TEST_F(FileHandleTest, FromDirEntryOnSymlink) {
 
 TEST_F(FileHandleTest, FromDirEntryMissingNameFails) {
   absl::StatusOr<FileHandle> fh =
-      FileHandle::FromDirEntry(dir_fd_, "does_not_exist");
+      FileHandle::FromDirEntry(dir_, "does_not_exist");
   ASSERT_FALSE(fh.ok());
   EXPECT_THAT(GetErrnoFromStatus(fh.status()), IsOkAndHolds(ENOENT));
 }
@@ -297,15 +291,15 @@ TEST_F(FileHandleTest, FromDirEntryMissingNameFails) {
 // crashing, and that if GetDeviceId ever does succeed here, procfs's
 // device really does differ from the root filesystem's.
 TEST(FileHandleValueTest, FromDirEntryAcrossMountBoundaryDoesNotCrash) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       backing::Openat(AT_FDCWD, "/", O_PATH | O_DIRECTORY));
-  const int root_fd = *root;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      backing::Openat(DirFd::Cwd(), "/", O_PATH | O_DIRECTORY));
 
-  absl::StatusOr<FileHandle> fh = FileHandle::FromDirEntry(root_fd, "proc");
+  absl::StatusOr<FileHandle> fh = FileHandle::FromDirEntry(root, "proc");
   if (!fh.ok()) {
     EXPECT_TRUE(absl::IsUnimplemented(fh.status())) << fh.status();
   } else {
-    absl::StatusOr<DeviceId> root_device = GetDeviceId(root_fd);
+    absl::StatusOr<DeviceId> root_device = GetDeviceId(root);
     ASSERT_THAT(root_device, IsOk());
     EXPECT_NE(fh->device, *root_device);
   }
@@ -316,7 +310,7 @@ TEST_F(FileHandleTest, FromFdWithKnownDeviceSkipsGetDeviceId) {
   device.uuid.fill(0x99);
   device.subvol_id = 42;
 
-  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_fd_, device);
+  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_, device);
   if (!fh.ok()) {
     ASSERT_TRUE(IsUnsupported(fh.status())) << fh.status();
     GTEST_SKIP() << fh.status();
@@ -326,22 +320,22 @@ TEST_F(FileHandleTest, FromFdWithKnownDeviceSkipsGetDeviceId) {
 }
 
 TEST_F(FileHandleTest, HardLinkYieldsEqualHandle) {
-  absl::StatusOr<FileHandle> original = FileHandle::FromFd(file_fd_);
+  absl::StatusOr<FileHandle> original = FileHandle::FromFd(file_);
   if (!original.ok()) {
     ASSERT_TRUE(IsUnsupported(original.status())) << original.status();
     GTEST_SKIP() << original.status();
   }
 
-  ASSERT_THAT(backing::Linkat(dir_fd_, "regular_file", dir_fd_, "hard_link", 0),
+  ASSERT_THAT(backing::Linkat(dir_, "regular_file", dir_, "hard_link", 0),
               IsOk());
   absl::StatusOr<FileHandle> linked =
-      FileHandle::FromDirEntry(dir_fd_, "hard_link");
+      FileHandle::FromDirEntry(dir_, "hard_link");
   ASSERT_THAT(linked, IsOk());
   EXPECT_EQ(*original, *linked);
 }
 
 TEST_F(FileHandleTest, DifferentFileYieldsDifferentHandle) {
-  absl::StatusOr<FileHandle> original = FileHandle::FromFd(file_fd_);
+  absl::StatusOr<FileHandle> original = FileHandle::FromFd(file_);
   if (!original.ok()) {
     ASSERT_TRUE(IsUnsupported(original.status())) << original.status();
     GTEST_SKIP() << original.status();
@@ -349,14 +343,14 @@ TEST_F(FileHandleTest, DifferentFileYieldsDifferentHandle) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor other_file,
-      backing::Openat(dir_fd_, "other_file", O_CREAT | O_RDWR, 0600));
-  absl::StatusOr<FileHandle> other = FileHandle::FromFd(*other_file);
+      backing::Openat(dir_, "other_file", O_CREAT | O_RDWR, 0600));
+  absl::StatusOr<FileHandle> other = FileHandle::FromFd(other_file);
   ASSERT_THAT(other, IsOk());
   EXPECT_NE(*original, *other);
 }
 
 TEST_F(FileHandleTest, OpenReopensFileViaMountFds) {
-  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_fd_);
+  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_);
   if (!fh.ok()) {
     ASSERT_TRUE(IsUnsupported(fh.status())) << fh.status();
     GTEST_SKIP() << fh.status();
@@ -367,20 +361,20 @@ TEST_F(FileHandleTest, OpenReopensFileViaMountFds) {
   // class).
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      backing::Openat(AT_FDCWD, dir_path_, O_RDONLY | O_DIRECTORY));
+      backing::Openat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   ASSERT_THAT(mounts.Insert(fh->device, std::move(mount_fd)), IsOk());
 
   absl::StatusOr<FileDescriptor> opened = fh->Open(mounts, O_RDONLY);
   ASSERT_THAT(opened, IsOk());
 
-  ASSERT_OK_AND_ASSIGN(struct stat original_st, backing::Fstat(file_fd_));
-  ASSERT_OK_AND_ASSIGN(struct stat opened_st, backing::Fstat(**opened));
+  ASSERT_OK_AND_ASSIGN(struct stat original_st, backing::Fstat(file_));
+  ASSERT_OK_AND_ASSIGN(struct stat opened_st, backing::Fstat(*opened));
   EXPECT_EQ(original_st.st_ino, opened_st.st_ino);
 }
 
 TEST_F(FileHandleTest, OpenWithUnknownDeviceReturnsNotFound) {
-  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_fd_);
+  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_);
   if (!fh.ok()) {
     ASSERT_TRUE(IsUnsupported(fh.status())) << fh.status();
     GTEST_SKIP() << fh.status();
@@ -392,7 +386,7 @@ TEST_F(FileHandleTest, OpenWithUnknownDeviceReturnsNotFound) {
 }
 
 TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
-  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_fd_);
+  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_);
   if (!fh.ok()) {
     ASSERT_TRUE(IsUnsupported(fh.status())) << fh.status();
     GTEST_SKIP() << fh.status();
@@ -402,7 +396,7 @@ TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      backing::Openat(AT_FDCWD, dir_path_, O_RDONLY | O_DIRECTORY));
+      backing::Openat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   ASSERT_THAT(mounts.Insert(fh->device, std::move(mount_fd)), IsOk());
 

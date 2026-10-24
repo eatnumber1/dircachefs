@@ -13,6 +13,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
+#include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs::testonly {
@@ -30,8 +31,8 @@ absl::StatusOr<cache::SyncSnapshot> WrapBeginSync(Context &ctx) {
   // The syncfs calls, moved above the snapshot with their event. (The
   // calls SyncBacking still makes afterwards find nothing more to write.)
   ctx.events->SyncfsStarting(ctx);
-  for (int fd : ctx.mounts.Fds()) {
-    backing::Syncfs(fd).IgnoreError();
+  for (const FileDescriptor *fd : ctx.mounts.Fds()) {
+    backing::Syncfs(*fd).IgnoreError();
   }
   return RealBeginSync(ctx);
 }

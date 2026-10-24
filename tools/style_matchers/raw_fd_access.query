@@ -1,0 +1,12 @@
+# docs/style.md 1.2 (ownership): no code outside the syscall layer gets an int
+# out of a FileDescriptor. operator* and Release take a passkey (dcfs/fd_raw.h)
+# that only FdAccess makes. A call of FileDescriptor::operator*, Release,
+# FdAccess::Get or Release, or of syscalls::call_with_fd (which hands the
+# number to a lambda) or testonly::DescriptorNumber, ReleaseDescriptor or
+# LowestFreeDescriptor (which hand a test its int), is reported in our C++ except in the holders: dcfs/fd.*,
+# fd_raw.h, fd_test.cc, syscalls*.{h,cc}, fuse_request.cc (libfuse takes an
+# int), testonly/files.h and the six tests that need a number (backing_fault,
+# dir_cache_fs, fuse_request_channel, session_loop, syscalls_process and
+# syscalls). A library's int is wrapped at once in a
+# BorrowedFd (dcfs/fd.h). dcfs/fd_raw_users.txt pins who may include fd_raw.h.
+match callExpr(callee(functionDecl(hasAnyName("::dcfs::FileDescriptor::operator*", "::dcfs::FileDescriptor::Release", "::dcfs::FdAccess::Get", "::dcfs::FdAccess::Release", "::dcfs::syscalls::call_with_fd", "::dcfs::testonly::DescriptorNumber", "::dcfs::testonly::ReleaseDescriptor", "::dcfs::testonly::LowestFreeDescriptor"))), unless(isExpansionInFileMatching("(^|/)(dcfs/(fd|fd_raw|syscalls|syscalls_flock|syscalls_process)[.](cc|h)|dcfs/(fd_test|fuse_request|backing_fault_test|dir_cache_fs_test|fuse_request_channel_test|session_loop_test|syscalls_process_test|syscalls_test)[.]cc|dcfs/testonly/files[.]h|tools/style_matchers/raw_fd_access_exempt_test[.]cc)$")), isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu/guest)/")).bind("raw_fd_access")

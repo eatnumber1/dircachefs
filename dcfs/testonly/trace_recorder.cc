@@ -26,6 +26,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
+#include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
@@ -118,8 +119,9 @@ std::vector<Ino> Distinct(events::IdsFn ids) {
 
 }  // namespace
 
-TraceRecorder::TraceRecorder(int fd, std::string trace, bool files,
-                             bool lifetimes, bool identities, bool directories)
+TraceRecorder::TraceRecorder(const FileDescriptor &fd, std::string trace,
+                             bool files, bool lifetimes, bool identities,
+                             bool directories)
     : fd_(fd),
       trace_(std::move(trace)),
       files_enabled_(files),

@@ -3736,6 +3736,56 @@ and `FromDirEntry`, `GetDeviceId`, the `ProcFdPath` format, and the
 `MountFds` ints that `StillWritable` takes: part (b)'s inventory, with
 the `int` borrows outside `backing.cc` that `rule-ownership` lists.
 
+As built (25.80b, parts (b) and (c) and `DirFd`, 2026-10-24): the doors
+(`backing_syscalls.h`) and the thin calls under them, `fcntl`, `poll`, `send`,
+`mmap`, `inotify_add_watch`, `dup`, `flock` and `dup2` take a
+`const FileDescriptor &`; the `*at` calls take a `DirFd`. `poll` of several
+takes `PollEntry` (a descriptor and its events), not `struct pollfd`.
+`FileHandle::FromFd` and `FromDirEntry`, `GetDeviceId`, `ProcFdPath`,
+`MountFds::Get` and `Fds` (pointers to the descriptors it owns),
+`StillWritable`, `InstanceLock::Probe`, `Await`, `Holder` and `LockDevice`, the
+umount helper's cache descriptor, `ReadAll`, `FuseRequest::PassthroughOpen` and
+the testonly observers take descriptors too; `docs/rules/style/ownership.md` no
+longer lists exceptions. `FileDescriptor::operator*` and `Release` take an
+`FdKey`, which only `FdAccess` (`dcfs/fd_raw.h`) can make. The matcher
+`tools/style_matchers/raw_fd_access.query` reports a call of either, or of
+`FdAccess`, of `syscalls::call_with_fd`, or of the testonly number helpers
+(`DescriptorNumber`, `ReleaseDescriptor`, `LowestFreeDescriptor`; today's
+callers are exempt by name), outside the holders (the syscall layer,
+`fd_test.cc`, the FUSE request and `testonly/files.h`), and
+`dcfs/fd_raw_users.txt` (a genquery golden, `//tools:fd_raw_users_test`) pins
+who may depend on `fd_raw.h`.
+
+Design decisions of 25.80b: (1) `DirFd` can hold the current directory
+(`DirFd::Cwd()`), which 25.38 item 2 says it cannot: about 350 call sites in
+tests, bench and tools pass `AT_FDCWD` with a path, so an unrepresentable
+`AT_FDCWD` needs path doors (`Open`, `Mkdir`, `Stat` ...) first; the one
+spelling is greppable, and 25.38 deletes it. The alternative, doors for paths in
+this slice, was a second interface of about 40 functions. (2) The passkey is a
+class with a private constructor and one friend, `FdAccess`, in a header with no
+dependencies, so that the syscall libraries include it without a cycle (fd.h and
+syscalls.cc are one library). Until `Syscalls`/`RealSyscalls` exist (25.41) its
+holders are those libraries, the FUSE request (libfuse takes an int) and the
+testonly helpers; 25.41 replaces the friend with `RealSyscalls` and moves
+`FdAccess`'s functions into it; until then they are public (a friend can name an
+already-declared namespace-scope function, but the holders' some 60 signatures
+and the include cycle stand in the way), and the matcher and the golden are what
+keep others out, a deviation from (b)'s "only the holders can construct it"; so
+code outside the holders can still reach an int through `FdAccess`, and `fcntl`
+refuses `F_DUPFD`. Bazel visibility is per package, so the golden, not
+visibility, names the holders. (3) A number a libc hook or a library owns is a
+`BorrowedFd` (never closes it); a descriptor for the life of the process is
+`Leak`ed, not released as an int. (4) Fakes: the constructor is
+`FileDescriptor(FdKey, int)`, made through `FdAccess::Wrap` by the holders
+(after the review: wrapping a number a library owns would double-close it;
+`BorrowedFd(int)` stays public), the `__wrap_` hooks wrap their argument in a
+`BorrowedFd`, and a test that needs a number (the target of `dup2`, a limit just
+above the next descriptor, a session's custom io) calls
+`testonly::DescriptorNumber`, `LowestFreeDescriptor` or `ReleaseDescriptor`,
+which are in `testonly/files.h`, a holder. (5) `dup2`'s `newfd` and
+`pidfd_getfd`'s `targetfd` stay ints: they are numbers in a table
+(`STDOUT_FILENO`, another process's), not descriptors held.
+
 ## 25.81 A test lives next to the code it tests (russ, 2026-10-21; queued, M0)
 
 russ, 2026-10-21: "The rule should be that foo_test lives next to foo."

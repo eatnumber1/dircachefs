@@ -9,10 +9,11 @@
 // /run/dcfs are the only other flock dcfs takes.
 
 #include "absl/status/status.h"
+#include "dcfs/fd.h"
 
 namespace dcfs::syscalls {
 
-absl::Status flock(int fd, int operation);
+absl::Status flock(const FileDescriptor &fd, int operation);
 
 }  // namespace dcfs::syscalls
 

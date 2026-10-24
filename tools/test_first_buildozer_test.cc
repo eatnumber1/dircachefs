@@ -101,12 +101,12 @@ class BuildozerTest : public ::testing::Test {
   void Write(std::string_view package, std::string_view text) {
     const std::string directory =
         package.empty() ? workspace_ : absl::StrCat(workspace_, "/", package);
-    backing::Mkdirat(AT_FDCWD, directory, kExecutableMode).IgnoreError();
+    backing::Mkdirat(DirFd::Cwd(), directory, kExecutableMode).IgnoreError();
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        backing::Openat(AT_FDCWD, absl::StrCat(directory, "/BUILD.bazel"),
+        backing::Openat(DirFd::Cwd(), absl::StrCat(directory, "/BUILD.bazel"),
                         O_CREAT | O_TRUNC | O_WRONLY, 0644));
-    ASSERT_THAT(backing::Write(*fd, text.data(), text.size()).status(), IsOk());
+    ASSERT_THAT(backing::Write(fd, text.data(), text.size()).status(), IsOk());
   }
 
   static absl::StatusOr<std::vector<BuildRule>> Read(std::string_view package) {

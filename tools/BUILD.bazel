@@ -317,6 +317,25 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# //dcfs:fd_raw_users (the direct dependents of //dcfs:fd_raw, the passkey of
+# FileDescriptor's number) against dcfs/fd_raw_users.txt.
+py_test(
+    name = "fd_raw_users_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fd_raw_users_test.py"],
+    args = [
+        "graph=$(location //dcfs:fd_raw_users)",
+        "golden=$(location //dcfs:fd_raw_users.txt)",
+    ],
+    data = [
+        "//dcfs:fd_raw_users",
+        "//dcfs:fd_raw_users.txt",
+    ],
+    deps = [":backing_syscalls_users_lib"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # ---- Step 26.13: repository-shape tests ---------------------------------
 
 py_library(

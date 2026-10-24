@@ -59,12 +59,6 @@ absl::Status MakeLockDir(std::string_view dir) {
   return absl::OkStatus();
 }
 
-// The file `fd` is open on, for syscalls::stat: a stat by descriptor is a
-// backing call (backing_syscalls.h), and the lock file, the cache database and
-// the fusectl directory are no backing files. procfs reaches an unlinked file
-// too.
-std::string ProcFdPath(int fd) { return absl::StrCat("/proc/self/fd/", fd); }
-
 bool SameFile(const struct stat &a, const struct stat &b) {
   return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
@@ -122,7 +116,7 @@ absl::StatusOr<FileDescriptor> TakeLockFile(const DaemonLock &lock,
   while (true) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::open(lock.path, O_RDWR | O_CREAT, 0600));
-    if (absl::Status locked = syscalls::flock(*fd, LOCK_EX | LOCK_NB);
+    if (absl::Status locked = syscalls::flock(fd, LOCK_EX | LOCK_NB);
         !locked.ok()) {
       if (StatusToErrno(locked) != EWOULDBLOCK) {
         return absl::StatusBuilder(locked) << "locking " << lock.path;
@@ -135,12 +129,12 @@ absl::StatusOr<FileDescriptor> TakeLockFile(const DaemonLock &lock,
       }
       // A signal ends the wait (EINTR): the daemon's handlers are those of a
       // shutdown request.
-      RETURN_IF_ERROR(syscalls::flock(*fd, LOCK_EX))
+      RETURN_IF_ERROR(syscalls::flock(fd, LOCK_EX))
           << "waiting for the lock " << lock.path;
     }
     // The holder removes the file before it exits: the file this lock is on
     // may no longer be the one at the path.
-    ASSIGN_OR_RETURN(bool current, PathStillNames(*fd, lock.path));
+    ASSIGN_OR_RETURN(bool current, PathStillNames(fd, lock.path));
     if (current) return fd;
   }
 }
@@ -191,7 +185,7 @@ std::optional<WaitTarget> WhatToWaitFor(std::string_view target) {
   std::string connection_path =
       absl::StrCat(kFuseConnections, "/", connection_name);
   absl::StatusOr<FileDescriptor> connection =
-      fusectl.ok() ? syscalls::open(absl::StrCat(ProcFdPath(**fusectl), "/",
+      fusectl.ok() ? syscalls::open(absl::StrCat(ProcFdPath(*fusectl), "/",
                                                  connection_name),
                                     O_PATH | O_DIRECTORY)
                    : absl::StatusOr<FileDescriptor>(fusectl.status());
@@ -210,7 +204,7 @@ std::optional<WaitTarget> WhatToWaitFor(std::string_view target) {
   if (!owner.has_value()) return std::nullopt;
   std::optional<FileDescriptor> cache = CacheToWaitFor(entry->device);
   if (!cache.has_value()) return std::nullopt;
-  std::string cache_name = CacheName(**cache);
+  std::string cache_name = CacheName(*cache);
   return WaitTarget{.fusectl = *std::move(fusectl),
                     .connection_path = std::move(connection_path),
                     .connection = *std::move(connection),
@@ -252,7 +246,7 @@ absl::Status WaitForTheDaemon(std::string_view target, const WaitTarget &wait) {
   // another namespace or `-r` on a busy mount leave it, and the daemon serving
   // it. Not the held directory's link count, which only newer kernels clear.
   ASSIGN_OR_RETURN(bool named,
-                   PathStillNames(*wait.connection, wait.connection_path));
+                   PathStillNames(wait.connection, wait.connection_path));
   if (named) {
     LOG(INFO) << kSelf << ": " << EscapeBytes(target)
               << " is still mounted elsewhere (a bind mount, another mount "
@@ -263,18 +257,23 @@ absl::Status WaitForTheDaemon(std::string_view target, const WaitTarget &wait) {
   // The same answer (no such name) comes if fusectl itself was unmounted while
   // the daemon still serves: only a fusectl still there can say it ended.
   ASSIGN_OR_RETURN(bool fusectl_named,
-                   PathStillNames(*wait.fusectl, kFuseConnections));
+                   PathStillNames(wait.fusectl, kFuseConnections));
   if (!fusectl_named) {
     LOG(INFO) << kSelf << ": " << EscapeBytes(target)
               << ": fusectl went away: cannot tell; not waiting";
     return absl::OkStatus();
   }
-  return WaitWhileOwnerHolds(target, *wait.cache, wait.cache_name, wait.owner);
+  return WaitWhileOwnerHolds(target, wait.cache, wait.cache_name, wait.owner);
 }
 
 }  // namespace
 
-absl::StatusOr<bool> PathStillNames(int fd, std::string_view path) {
+absl::StatusOr<bool> PathStillNames(const FileDescriptor &fd,
+                                    std::string_view path) {
+  // By /proc path, not by descriptor: a stat by descriptor is a backing call
+  // (backing_syscalls.h), and the lock file, the cache database and the
+  // fusectl directories are no backing files. procfs reaches an unlinked file
+  // too.
   ASSIGN_OR_RETURN(struct stat held, syscalls::stat(ProcFdPath(fd)));
   absl::StatusOr<struct stat> named = syscalls::stat(path);
   if (named.ok()) return SameFile(held, *named);
@@ -309,7 +308,7 @@ absl::StatusOr<DaemonLock> HoldDaemonLock(std::string_view mountinfo,
   RETURN_IF_ERROR(MakeLinks(lock, cache_db));
   std::move(remove_files).Cancel();
   // Never closed: the kernel releases the lock when this process exits.
-  (void)std::move(fd).Release();
+  std::move(fd).Leak();
   return lock;
 }
 
@@ -352,14 +351,15 @@ std::optional<DaemonOwner> OwnerToWaitFor(std::string_view device,
   return std::nullopt;
 }
 
-std::string CacheName(int cache_file) {
+std::string CacheName(const FileDescriptor &cache_file) {
   absl::StatusOr<std::string> name = syscalls::realpath(ProcFdPath(cache_file));
   if (name.ok()) return EscapeBytes(*name);
   return absl::StrCat("of its daemon (not named: ", name.status().ToString(),
                       ")");
 }
 
-absl::StatusOr<bool> OwnerHolds(int cache_file, const DaemonOwner &owner) {
+absl::StatusOr<bool> OwnerHolds(const FileDescriptor &cache_file,
+                                const DaemonOwner &owner) {
   ASSIGN_OR_RETURN(std::optional<pid_t> holder,
                    InstanceLock::Holder(cache_file));
   if (!holder.has_value() || *holder != owner.pid) return false;
@@ -375,7 +375,8 @@ absl::StatusOr<bool> OwnerHolds(int cache_file, const DaemonOwner &owner) {
   return *start_time == owner.start_time;
 }
 
-absl::Status WaitWhileOwnerHolds(std::string_view target, int cache_file,
+absl::Status WaitWhileOwnerHolds(std::string_view target,
+                                 const FileDescriptor &cache_file,
                                  std::string_view cache_name,
                                  const DaemonOwner &owner) {
   // The shared lock Probe or Await takes goes with `cache_file` as the helper
@@ -432,7 +433,7 @@ std::optional<FileDescriptor> CacheToWaitFor(std::string_view device,
     }
     return std::nullopt;
   }
-  absl::StatusOr<struct stat> st = syscalls::stat(ProcFdPath(**opened));
+  absl::StatusOr<struct stat> st = syscalls::stat(ProcFdPath(*opened));
   if (!st.ok()) {
     // WhatToWaitFor read mountinfo, so procfs was there: it has gone from the
     // namespace since.

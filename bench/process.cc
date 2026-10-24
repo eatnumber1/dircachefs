@@ -79,11 +79,11 @@ bool DcfsProcess::Start(const std::string &dcfs, const std::string &src,
   pid_ = *forked;
   if (pid_ == 0) {
     absl::StatusOr<dcfs::FileDescriptor> log =
-        dcfs::backing::Openat(AT_FDCWD, "/tmp/dcfs-bench.log",
+        dcfs::backing::Openat(dcfs::DirFd::Cwd(), "/tmp/dcfs-bench.log",
                               O_WRONLY | O_CREAT | O_APPEND, kLogMode);
     if (log.ok()) {
-      dcfs::syscalls::dup2(**log, 1).IgnoreError();
-      dcfs::syscalls::dup2(**log, 2).IgnoreError();
+      dcfs::syscalls::dup2(*log, 1).IgnoreError();
+      dcfs::syscalls::dup2(*log, 2).IgnoreError();
     }
     dcfs::syscalls::execv(dcfs, args).IgnoreError();
     dcfs::syscalls::_exit(kExecFailedStatus);
@@ -140,11 +140,11 @@ uint64_t RssBytes(pid_t pid) {
 
 void DropCaches(int what) {
   dcfs::syscalls::sync();
-  absl::StatusOr<dcfs::FileDescriptor> fd =
-      dcfs::backing::Openat(AT_FDCWD, "/proc/sys/vm/drop_caches", O_WRONLY);
+  absl::StatusOr<dcfs::FileDescriptor> fd = dcfs::backing::Openat(
+      dcfs::DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY);
   if (!fd.ok()) return;
   char c = static_cast<char>('0' + what);
-  if (absl::StatusOr<size_t> n = dcfs::backing::Write(**fd, &c, 1);
+  if (absl::StatusOr<size_t> n = dcfs::backing::Write(*fd, &c, 1);
       !n.ok() || *n != 1) {
     fprintf(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",
             n.ok() ? *n : size_t{0}, n.status().ToString().c_str());

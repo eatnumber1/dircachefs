@@ -85,20 +85,22 @@ std::optional<DaemonOwner> OwnerToWaitFor(
 
 // The database open at `cache_file`, as the operator is told it: its path, or
 // "of its daemon" and why procfs could not give the path.
-std::string CacheName(int cache_file);
+std::string CacheName(const FileDescriptor &cache_file);
 
 // Whether `owner` holds the instance lock of `cache_file` now: /proc/locks
 // names its pid as the holder, and the process with that pid started when the
 // owner did. A killed daemon's links outlive it, and the database they lead to
 // may be another daemon's by the time its mount is unmounted: the helper waits
 // only while this is true.
-absl::StatusOr<bool> OwnerHolds(int cache_file, const DaemonOwner &owner);
+absl::StatusOr<bool> OwnerHolds(const FileDescriptor &cache_file,
+                                const DaemonOwner &owner);
 
 // The helper's side, once the unmount of `target` has ended its superblock:
 // waits, with no timeout, until `owner` has let go of the instance lock of
 // `cache_file` (the database `cache_name`, as the operator is told it). Returns
 // at once if the lock is free or another process holds it. Says at INFO which.
-absl::Status WaitWhileOwnerHolds(std::string_view target, int cache_file,
+absl::Status WaitWhileOwnerHolds(std::string_view target,
+                                 const FileDescriptor &cache_file,
                                  std::string_view cache_name,
                                  const DaemonOwner &owner);
 
@@ -115,7 +117,8 @@ std::optional<FileDescriptor> CacheToWaitFor(
 // name (ENOENT) or it names another file (a different device or inode number).
 // Any other failure of a lookup (a path through a file, a denied search) is an
 // error that names the path.
-absl::StatusOr<bool> PathStillNames(int fd, std::string_view path);
+absl::StatusOr<bool> PathStillNames(const FileDescriptor &fd,
+                                    std::string_view path);
 
 // The helper: runs `umount -i` for `args.target` with the options given and,
 // if the target is a dcfs mount, the unmount was not lazy or in another mount

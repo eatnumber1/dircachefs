@@ -22,10 +22,13 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "absl/types/optional_ref.h"
 #include "dcfs/context.h"
+#include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 
 namespace dcfs::testonly {
@@ -41,11 +44,13 @@ class CostCounter final : public ProtocolEvents {
     std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
   };
 
-  // `fd` (not owned; -1 for none): where the counts are written after every
-  // request and at Startup's end, as "<name> <value>" lines from offset 0 (the
-  // counts only grow, so a write never leaves a longer earlier one's tail
+  // `fd` (not owned; none to write nowhere): where the counts are written after
+  // every request and at Startup's end, as "<name> <value>" lines from offset 0
+  // (the counts only grow, so a write never leaves a longer earlier one's tail
   // behind).
-  explicit CostCounter(int fd = -1) : fd_(fd) {}
+  explicit CostCounter(
+      absl::optional_ref<const FileDescriptor> fd = std::nullopt)
+      : fd_(fd) {}
 
   void SqliteStep(std::string_view sql) override;
   void SqliteTransaction(bool durable) override;
@@ -71,7 +76,7 @@ class CostCounter final : public ProtocolEvents {
  private:
   void Write() const;
 
-  int fd_;
+  absl::optional_ref<const FileDescriptor> fd_;
   Counts counts_;
 };
 

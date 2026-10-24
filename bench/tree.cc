@@ -50,7 +50,7 @@ std::string BigPath(uint64_t j) {
 
 namespace {
 
-bool MkdirP(int rootfd, const std::string &rel) {
+bool MkdirP(const dcfs::FileDescriptor &rootfd, const std::string &rel) {
   std::string cur;
   size_t pos = 0;
   while (pos <= rel.size()) {
@@ -69,7 +69,7 @@ bool MkdirP(int rootfd, const std::string &rel) {
   return true;
 }
 
-bool WriteFile(int rootfd, const std::string &rel) {
+bool WriteFile(const dcfs::FileDescriptor &rootfd, const std::string &rel) {
   absl::StatusOr<dcfs::FileDescriptor> fd = dcfs::backing::Openat(
       rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (!fd.ok()) {
@@ -79,7 +79,7 @@ bool WriteFile(int rootfd, const std::string &rel) {
   }
   char data[kFileBytes];
   memset(data, 'x', sizeof data);
-  absl::StatusOr<size_t> n = dcfs::backing::Write(**fd, data, sizeof data);
+  absl::StatusOr<size_t> n = dcfs::backing::Write(*fd, data, sizeof data);
   const bool ok = n.ok() && *n == sizeof data;
   if (!ok) {
     fprintf(stderr, "write %s: wrote %zu of %zu bytes: %s\n", rel.c_str(),
@@ -93,13 +93,13 @@ bool WriteFile(int rootfd, const std::string &rel) {
 
 bool MakeTree(const std::string &root, uint64_t entries, uint64_t big) {
   absl::StatusOr<dcfs::FileDescriptor> root_fd =
-      dcfs::backing::Openat(AT_FDCWD, root, O_RDONLY | O_DIRECTORY);
+      dcfs::backing::Openat(dcfs::DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
   if (!root_fd.ok()) {
     fprintf(stderr, "open %s: %s\n", root.c_str(),
             root_fd.status().ToString().c_str());
     return false;
   }
-  const int rootfd = **root_fd;
+  const dcfs::FileDescriptor &rootfd = *root_fd;
   bool ok = MkdirP(rootfd, "t") && MkdirP(rootfd, "big") &&
             MkdirP(rootfd, "deep/l1/l2/l3/l4/l5/l6") &&
             WriteFile(rootfd, DeepPath());

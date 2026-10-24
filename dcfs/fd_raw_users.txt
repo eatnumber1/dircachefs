@@ -1,0 +1,16 @@
+# The direct dependents of //dcfs:fd_raw (tools/fd_raw_users_test.py).
+# A new line is a deliberate, reviewed edit: dcfs/fd_raw.h is the passkey of
+# FileDescriptor's number (docs/style.md 1.2, ownership), so a dependent is a
+# holder, and tools/style_matchers/raw_fd_access.query lists the same files.
+
+# the syscall layer: every libc call that takes a descriptor reads its number here
+//dcfs:syscalls
+//dcfs:syscalls_flock
+//dcfs:syscalls_process
+
+# the FUSE request: libfuse's passthrough open takes the number
+//dcfs:fuse_request
+
+# the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
+//dcfs/testonly:files
+//dcfs:fd_test_bin

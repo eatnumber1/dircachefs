@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/fd.h"
 
+#include <string>
 #include <utility>
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/fd_raw.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
 
 FileDescriptor::FileDescriptor() = default;
 
-FileDescriptor::FileDescriptor(int fd) : fd_(fd) {}
+FileDescriptor::FileDescriptor(FdKey, int fd) : fd_(fd) {}
 
 FileDescriptor::~FileDescriptor() {
   if (fd_ == -1) return;
@@ -21,13 +24,15 @@ FileDescriptor::~FileDescriptor() {
   }
 }
 
-int FileDescriptor::operator*() const { return fd_; }
+int FileDescriptor::operator*(FdKey) const { return fd_; }
 
-int FileDescriptor::Release() && {
+int FileDescriptor::Release(FdKey) && {
   int fd = fd_;
   fd_ = -1;
   return fd;
 }
+
+void FileDescriptor::Leak() && { fd_ = -1; }
 
 bool FileDescriptor::valid() const { return fd_ != -1; }
 
@@ -48,6 +53,18 @@ FileDescriptor &FileDescriptor::operator=(FileDescriptor &&o) noexcept {
   using std::swap;
   swap(fd_, o.fd_);
   return *this;
+}
+
+BorrowedFd::BorrowedFd(int fd) : fd_(FdAccess::Wrap(fd)) {}
+
+BorrowedFd::~BorrowedFd() { std::move(fd_).Leak(); }
+
+std::string ProcFdPath(const FileDescriptor &fd) {
+  return absl::StrFormat("/proc/self/fd/%d", FdAccess::Get(fd));
+}
+
+std::string ProcFdInfoPath(const FileDescriptor &fd) {
+  return absl::StrFormat("/proc/self/fdinfo/%d", FdAccess::Get(fd));
 }
 
 }  // namespace dcfs

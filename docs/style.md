@@ -559,14 +559,22 @@ use it as design guidance rather than firm rules."
   parameter, and an optional borrowed one an
   `absl::optional_ref<const FileDescriptor>` (russ, 2026-10-20: "dcfs/backing.cc
   uses ints for FDs. Use FileDescriptor."). A call that returns a new
-  descriptor returns a `FileDescriptor`. The raw `int` may appear only where
-  a libc-shaped call takes it (the `syscalls::` and `backing::` doors, `*fd`
-  at the call); the `int` borrows still in the tree (`SyncfsMadeDurable`,
-  `MountFds`, `device_id.h`, `file_handle.h`, `mounts_below.h`,
-  `instance_lock.h`, `subprocess.h`, `startup_channel.cc`,
-  `umount_helper.cc`) are plan step 25.80's remaining work. Scope-exit work is
-  `absl::Cleanup` (6 uses). In `dcfs/` only
-  `syscalls.cc` calls `close()` by hand.
+  descriptor returns a `FileDescriptor`. The `*at` calls take a `DirFd` (a
+  borrowed descriptor, or `DirFd::Cwd()`; an int cannot be one). The `int` is
+  for the syscall layer: the constructor from a number, `FileDescriptor::operator*`
+  and `Release` take a passkey (`dcfs/fd_raw.h`) that only `FdAccess` makes (its
+  members are public until `RealSyscalls` exists, and `fcntl` with `F_DUPFD` is
+  refused in `syscalls::fcntl`), and
+  `tools/style_matchers/raw_fd_access.query` reports a call of `operator*`,
+  `Release`, `FdAccess::Get` or `Release`, `syscalls::call_with_fd` or the
+  testonly number helpers outside the files that hold the passkey (the syscall
+  layer, the FUSE request, the tests' helpers and the six tests that need a
+  number); the build graph pins who may declare a dependency on
+  `dcfs/fd_raw.h` (`dcfs/fd_raw_users.txt`). A number
+  that a libc hook or a library owns is a `BorrowedFd`, which never closes it;
+  a descriptor that lives as long as the process is `Leak`ed. Scope-exit work
+  is `absl::Cleanup` (16 uses). In `dcfs/` only `syscalls.cc` calls `close()` by
+  hand.
 - `TODO(topic): ...` names what the work waits for (4 uses, all
   `TODO(coroutines)`).
 - **`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary

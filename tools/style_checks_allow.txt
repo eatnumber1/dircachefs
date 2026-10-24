@@ -17,7 +17,7 @@ bench/dcfs_bench.cc|main|bugprone-exception-escape|1
 bench/dcfs_bench.cc|main|bugprone-unchecked-string-to-number-conversion|1
 bench/dcfs_bench.cc|main|cert-err34-c|1
 bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|2
-bench/dm_delay.cc|CreateDelayDevice|const_local_value|2
+bench/dm_delay.cc|CreateDelayDevice|const_local_value|1
 bench/dm_delay.cc|Init|cert-err33-c|1
 bench/dm_delay.cc|OpenControl|const_local_value|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
@@ -31,7 +31,6 @@ bench/process.h|<file scope>|google-runtime-int|1
 bench/tree.cc|BigPath|cert-err33-c|1
 bench/tree.cc|EntryPath|cert-err33-c|1
 bench/tree.cc|MakeTree|cert-err33-c|1
-bench/tree.cc|MakeTree|const_local_value|1
 bench/tree.cc|MkdirP|cert-err33-c|1
 bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
@@ -101,12 +100,11 @@ dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
 dcfs/backing_test.cc|Lock|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|OtherDevice|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/backing_test.cc|SetUp|const_local_value|1
 dcfs/backing_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/backing_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/backing_test.cc|TEST|const_local_value|1
 dcfs/backing_test.cc|TEST_F|bugprone-unchecked-optional-access|2
-dcfs/backing_test.cc|TEST_F|const_local_value|19
+dcfs/backing_test.cc|TEST_F|const_local_value|17
 dcfs/backing_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|12
 dcfs/backing_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/backing_test.cc|WaitForNextTimestamp|cppcoreguidelines-avoid-magic-numbers|1
@@ -220,7 +218,7 @@ dcfs/dir_cache_fs_test.cc|MkdirBody|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|MknodBody|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|MountBelow|const_local_value|1
 dcfs/dir_cache_fs_test.cc|MutateDuringFills|readability-convert-member-functions-to-static|1
-dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|const_local_value|2
+dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|const_local_value|1
 dcfs/dir_cache_fs_test.cc|Prepare|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|ReadQueued|const_local_value|1
 dcfs/dir_cache_fs_test.cc|RemountSource|concurrency-mt-unsafe|1
@@ -252,7 +250,7 @@ dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|7
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|19
 dcfs/dir_cache_fs_test.cc|TEST_F|cert-err33-c|36
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|137
+dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|127
 dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|178
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|6
@@ -290,9 +288,7 @@ dcfs/file_handle.cc|FileHandle::Parse|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/file_handle.cc|FileHandle::Serialize|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/file_handle_test.cc|MakeArbitraryHandle|cppcoreguidelines-avoid-magic-numbers|33
 dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/file_handle_test.cc|TEST|const_local_value|1
 dcfs/file_handle_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|10
-dcfs/file_handle_test.cc|TEST_F|const_local_value|1
 dcfs/file_handle_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/fixed_string_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/fsck.cc|<file scope>|modernize-deprecated-headers|1
@@ -458,7 +454,7 @@ dcfs/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magi
 dcfs/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1
 dcfs/ret_check_test.cc|EvaluatedOnce|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/session_loop.cc|SessionLoop::Drain|bugprone-invalid-enum-default-initialization|1
-dcfs/session_loop.cc|SessionLoop::Drain|const_local_value|2
+dcfs/session_loop.cc|SessionLoop::Drain|const_local_value|1
 dcfs/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
 dcfs/session_loop.cc|SessionLoop::Run|bugprone-invalid-enum-default-initialization|1
 dcfs/session_loop.cc|SessionLoop::ServeNext|const_local_value|1
@@ -478,7 +474,6 @@ dcfs/sqlite.h|<file scope>|readability-identifier-naming|1
 dcfs/sqlite.h|Statement::BindAll|capturing_mutating_lambda|1
 dcfs/sqlite_test.cc|TEST|capturing_mutating_lambda|4
 dcfs/sqlite_test.cc|TEST|const_local_value|1
-dcfs/sqlite_test.cc|TEST|misc-include-cleaner|1
 dcfs/sqlite_test.cc|TEST_F|bugprone-unchecked-optional-access|1
 dcfs/sqlite_test.cc|TEST_F|const_local_value|1
 dcfs/sqlite_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|2
@@ -542,9 +537,9 @@ dcfs/syscalls_process_test.cc|TEST|const_local_value|2
 dcfs/syscalls_process_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/syscalls_process_test.cc|TEST|misc-include-cleaner|1
 dcfs/syscalls_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/syscalls_test.cc|TEST|const_local_value|3
+dcfs/syscalls_test.cc|TEST|const_local_value|2
 dcfs/syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|11
-dcfs/syscalls_test.cc|TEST_F|const_local_value|26
+dcfs/syscalls_test.cc|TEST_F|const_local_value|25
 dcfs/syscalls_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
@@ -588,7 +583,6 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeEveryDirtyDelete|capturi
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Seen|bugprone-return-const-ref-from-parameter|1
 dcfs/testonly/invariant_checker.cc|NoneDirtyUnlessAny|capturing_mutating_lambda|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
-dcfs/testonly/main_recorder.cc|MainProtocolEvents|const_local_value|1
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
 dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|2
@@ -642,7 +636,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::RunStarting|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|capturing_mutating_lambda|3
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|readability-convert-member-functions-to-static|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::WriteLine|readability-make-member-function-const|1
 dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration-parameter-name|1
 dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22

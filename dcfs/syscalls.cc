@@ -40,6 +40,7 @@
 #include <utility>
 
 #include "absl/container/fixed_array.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -48,6 +49,7 @@
 #include "dcfs/capability_set.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/fd_raw.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 
@@ -61,16 +63,18 @@ namespace dcfs::syscalls {
 
 absl::Status close(FileDescriptor fd) {
   // Failure of close is not recoverable... we must leak the fd.
-  int fd_i = std::move(fd).Release();
+  int fd_i = FdAccess::Release(std::move(fd));
   errno = 0;
   ::close(fd_i);
   return ErrnoToStatus(errno, absl::StrCat("close(", fd_i, ")"));
 }
 
-absl::StatusOr<FileDescriptor> dup(int fd) {
-  int new_fd = ::fcntl(fd, F_DUPFD_CLOEXEC, 0);
-  if (new_fd == -1) return ErrnoToStatus(errno, absl::StrCat("dup(", fd, ")"));
-  return FileDescriptor(new_fd);
+absl::StatusOr<FileDescriptor> dup(const FileDescriptor &fd) {
+  int new_fd = ::fcntl(FdAccess::Get(fd), F_DUPFD_CLOEXEC, 0);
+  if (new_fd == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("dup(", FdAccess::Get(fd), ")"));
+  }
+  return FdAccess::Wrap(new_fd);
 }
 
 uid_t fsuid() { return static_cast<uid_t>(::setfsuid(static_cast<uid_t>(-1))); }
@@ -196,7 +200,7 @@ absl::StatusOr<FileDescriptor> mkstemp(std::string &pattern) {
     return ErrnoToStatus(errno,
                          absl::StrCat("mkstemp(", EscapeBytes(original), ")"));
   }
-  return FileDescriptor(fd);
+  return FdAccess::Wrap(fd);
 }
 
 void sync() { ::sync(); }
@@ -212,9 +216,13 @@ pid_t getpid() { return ::getpid(); }
 
 pid_t gettid() { return ::gettid(); }
 
-absl::StatusOr<int> fcntl(int fd, int cmd, int arg) {
-  int rc = ::fcntl(fd, cmd, arg);
-  if (rc == -1) return ErrnoToStatus(errno, absl::StrCat("fcntl(", fd, ")"));
+absl::StatusOr<int> fcntl(const FileDescriptor &fd, int cmd, int arg) {
+  RET_CHECK(cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC)
+      << "a new descriptor comes from syscalls::dup";
+  int rc = ::fcntl(FdAccess::Get(fd), cmd, arg);
+  if (rc == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("fcntl(", FdAccess::Get(fd), ")"));
+  }
   return rc;
 }
 
@@ -253,14 +261,17 @@ absl::Status setrlimit(int resource, const struct rlimit &limit) {
   return absl::OkStatus();
 }
 
-absl::StatusOr<short> poll(int fd, short events, int timeout_ms) {
-  struct pollfd pfd = {.fd = fd, .events = events, .revents = 0};
+absl::StatusOr<short> poll(const FileDescriptor &fd, short events,
+                           int timeout_ms) {
+  struct pollfd pfd = {.fd = FdAccess::Get(fd), .events = events, .revents = 0};
   const int n = ::poll(&pfd, 1, timeout_ms);
-  if (n == -1) return ErrnoToStatus(errno, absl::StrCat("poll(", fd, ")"));
+  if (n == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("poll(", FdAccess::Get(fd), ")"));
+  }
   return n == 0 ? static_cast<short>(0) : pfd.revents;
 }
 
-absl::StatusOr<int> poll(std::span<struct pollfd> fds, absl::Duration timeout) {
+absl::StatusOr<int> poll(std::span<PollEntry> fds, absl::Duration timeout) {
   // poll(2) takes milliseconds in an int, and a negative one waits for ever.
   RET_CHECK_GE(timeout, absl::ZeroDuration());
   RET_CHECK(timeout == absl::InfiniteDuration() ||
@@ -270,10 +281,17 @@ absl::StatusOr<int> poll(std::span<struct pollfd> fds, absl::Duration timeout) {
       timeout == absl::InfiniteDuration()
           ? -1
           : static_cast<int>(absl::ToInt64Milliseconds(timeout));
-  int n = ::poll(fds.data(), fds.size(), timeout_ms);
+  absl::FixedArray<struct pollfd> polled(fds.size());
+  for (size_t i = 0; i < fds.size(); ++i) {
+    polled[i] = {.fd = fds[i].fd.has_value() ? FdAccess::Get(*fds[i].fd) : -1,
+                 .events = fds[i].events,
+                 .revents = 0};
+  }
+  int n = ::poll(polled.data(), polled.size(), timeout_ms);
   if (n == -1) {
     return ErrnoToStatus(errno, absl::StrCat("poll of ", fds.size(), " fds"));
   }
+  for (size_t i = 0; i < fds.size(); ++i) fds[i].revents = polled[i].revents;
   return n;
 }
 
@@ -282,16 +300,19 @@ absl::StatusOr<FileDescriptor> pidfd_open(pid_t pid) {
   if (fd == -1) {
     return ErrnoToStatus(errno, absl::StrCat("pidfd_open(", pid, ")"));
   }
-  return FileDescriptor(fd);
+  return FdAccess::Wrap(fd);
 }
 
-absl::StatusOr<FileDescriptor> pidfd_getfd(int pidfd, int targetfd) {
-  int fd = static_cast<int>(::syscall(SYS_pidfd_getfd, pidfd, targetfd, 0));
+absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
+                                           int targetfd) {
+  int fd = static_cast<int>(
+      ::syscall(SYS_pidfd_getfd, FdAccess::Get(pidfd), targetfd, 0));
   if (fd == -1) {
     return ErrnoToStatus(
-        errno, absl::StrCat("pidfd_getfd(", pidfd, ", ", targetfd, ")"));
+        errno, absl::StrCat("pidfd_getfd(", FdAccess::Get(pidfd), ", ",
+                            targetfd, ")"));
   }
-  return FileDescriptor(fd);
+  return FdAccess::Wrap(fd);
 }
 
 absl::Status setresuid(uid_t real, uid_t effective, uid_t saved) {
@@ -343,18 +364,23 @@ absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> socketpair(
   if (::socketpair(domain, type | SOCK_CLOEXEC, protocol, fds) == -1) {
     return ErrnoToStatus(errno, "socketpair");
   }
-  return std::make_pair(FileDescriptor(fds[0]), FileDescriptor(fds[1]));
+  return std::make_pair(FdAccess::Wrap(fds[0]), FdAccess::Wrap(fds[1]));
 }
 
-absl::StatusOr<size_t> send(int fd, const void *buf, size_t count, int flags) {
-  const ssize_t n = ::send(fd, buf, count, flags);
-  if (n == -1) return ErrnoToStatus(errno, absl::StrCat("send(", fd, ")"));
+absl::StatusOr<size_t> send(const FileDescriptor &fd, const void *buf,
+                            size_t count, int flags) {
+  const ssize_t n = ::send(FdAccess::Get(fd), buf, count, flags);
+  if (n == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("send(", FdAccess::Get(fd), ")"));
+  }
   return static_cast<size_t>(n);
 }
 
-absl::StatusOr<size_t> read(int fd, void *buf, size_t count) {
-  const ssize_t n = ::read(fd, buf, count);
-  if (n == -1) return ErrnoToStatus(errno, absl::StrCat("read(", fd, ")"));
+absl::StatusOr<size_t> read(const FileDescriptor &fd, void *buf, size_t count) {
+  const ssize_t n = ::read(FdAccess::Get(fd), buf, count);
+  if (n == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("read(", FdAccess::Get(fd), ")"));
+  }
   return static_cast<size_t>(n);
 }
 
@@ -374,7 +400,7 @@ absl::StatusOr<FileDescriptor> open(std::string_view path, int flags,
   if (fd == -1) {
     return ErrnoToStatus(errno, absl::StrCat("open(", EscapeBytes(path), ")"));
   }
-  return FileDescriptor(fd);
+  return FdAccess::Wrap(fd);
 }
 
 absl::Status mkdir(std::string_view path, mode_t mode) {
@@ -462,10 +488,10 @@ absl::StatusOr<struct statfs> statfs(std::string_view path) {
 }
 
 absl::StatusOr<void *> mmap(void *addr, size_t length, int prot, int flags,
-                            int fd, off_t offset) {
-  void *mapped = ::mmap(addr, length, prot, flags, fd, offset);
+                            const FileDescriptor &fd, off_t offset) {
+  void *mapped = ::mmap(addr, length, prot, flags, FdAccess::Get(fd), offset);
   if (mapped == MAP_FAILED) {
-    return ErrnoToStatus(errno, absl::StrCat("mmap(", fd, ")"));
+    return ErrnoToStatus(errno, absl::StrCat("mmap(", FdAccess::Get(fd), ")"));
   }
   return mapped;
 }
@@ -485,13 +511,13 @@ absl::Status mincore(void *addr, size_t length, unsigned char *vec) {
 absl::StatusOr<FileDescriptor> inotify_init1(int flags) {
   int fd = ::inotify_init1(flags | IN_CLOEXEC);
   if (fd == -1) return ErrnoToStatus(errno, "inotify_init1");
-  return FileDescriptor(fd);
+  return FdAccess::Wrap(fd);
 }
 
-absl::StatusOr<int> inotify_add_watch(int fd, std::string_view path,
-                                      uint32_t mask) {
+absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
+                                      std::string_view path, uint32_t mask) {
   std::string path_str(path);
-  int wd = ::inotify_add_watch(fd, path_str.c_str(), mask);
+  int wd = ::inotify_add_watch(FdAccess::Get(fd), path_str.c_str(), mask);
   if (wd == -1) {
     return ErrnoToStatus(
         errno, absl::StrCat("inotify_add_watch(", EscapeBytes(path), ")"));
@@ -499,114 +525,132 @@ absl::StatusOr<int> inotify_add_watch(int fd, std::string_view path,
   return wd;
 }
 
-absl::StatusOr<FileDescriptor> openat(int dirfd, std::string_view pathname,
-                                      int flags, mode_t mode) {
-  int fd =
-      ::openat(dirfd, std::string(pathname).c_str(), flags | O_CLOEXEC, mode);
-  if (fd == -1) {
-    return ErrnoToStatus(
-        errno, absl::StrFormat("openat(%d, %s)", dirfd, EscapeBytes(pathname)));
-  }
-  return FileDescriptor(fd);
+absl::StatusOr<int> call_with_fd(const FileDescriptor &fd,
+                                 absl::FunctionRef<int(int)> call,
+                                 std::string_view what) {
+  int rc = call(FdAccess::Get(fd));
+  if (rc == -1) return ErrnoToStatus(errno, what);
+  return rc;
 }
 
-absl::StatusOr<struct statvfs> fstatvfs(int fd) {
+absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
+                                      int flags, mode_t mode) {
+  int new_fd = ::openat(FdAccess::Get(dirfd), std::string(pathname).c_str(),
+                        flags | O_CLOEXEC, mode);
+  if (new_fd == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrFormat("openat(%d, %s)", FdAccess::Get(dirfd),
+                                         EscapeBytes(pathname)));
+  }
+  return FdAccess::Wrap(new_fd);
+}
+
+absl::StatusOr<struct statvfs> fstatvfs(const FileDescriptor &fd) {
   struct statvfs buf{};
-  int ret = ::fstatvfs(fd, &buf);
+  int ret = ::fstatvfs(FdAccess::Get(fd), &buf);
   if (ret == -1) return ErrnoToStatus(errno, "fstatvfs");
   return buf;
 }
 
-absl::StatusOr<struct stat> fstat(int fd) {
+absl::StatusOr<struct stat> fstat(const FileDescriptor &fd) {
   struct stat buf{};
-  int ret = ::fstat(fd, &buf);
+  int ret = ::fstat(FdAccess::Get(fd), &buf);
   if (ret == -1) return ErrnoToStatus(errno, "fstat");
   return buf;
 }
 
-absl::StatusOr<struct stat> fstatat(int dirfd, std::string_view pathname,
+absl::StatusOr<struct stat> fstatat(DirFd dirfd, std::string_view pathname,
                                     int flags) {
   std::string pathname_str(pathname);
   struct stat buf{};
-  int ret = ::fstatat(dirfd, pathname_str.c_str(), &buf, flags);
+  int ret = ::fstatat(FdAccess::Get(dirfd), pathname_str.c_str(), &buf, flags);
   if (ret == -1) return ErrnoToStatus(errno, "fstatat");
   return buf;
 }
 
-absl::Status name_to_handle_at(int dirfd, std::string_view pathname,
+absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id, int flags) {
-  int rc = ::name_to_handle_at(dirfd, std::string(pathname).c_str(), &handle,
-                               &mount_id, flags);
+  int rc =
+      ::name_to_handle_at(FdAccess::Get(dirfd), std::string(pathname).c_str(),
+                          &handle, &mount_id, flags);
   if (rc != 0) {
-    return ErrnoToStatus(errno, absl::StrFormat("name_to_handle_at(%d, %s)",
-                                                dirfd, EscapeBytes(pathname)));
+    return ErrnoToStatus(
+        errno, absl::StrFormat("name_to_handle_at(%d, %s)",
+                               FdAccess::Get(dirfd), EscapeBytes(pathname)));
   }
   return absl::OkStatus();
 }
 
-absl::StatusOr<FileDescriptor> open_by_handle_at(int mount_fd,
+absl::StatusOr<FileDescriptor> open_by_handle_at(const FileDescriptor &mount_fd,
                                                  const file_handle &handle,
                                                  int flags) {
-  int fd = ::open_by_handle_at(mount_fd, const_cast<file_handle *>(&handle),
-                               flags | O_CLOEXEC);
-  if (fd == -1) return ErrnoToStatus(errno, "open_by_handle_at");
-  return FileDescriptor(fd);
+  int new_fd = ::open_by_handle_at(FdAccess::Get(mount_fd),
+                                   const_cast<file_handle *>(&handle),
+                                   flags | O_CLOEXEC);
+  if (new_fd == -1) return ErrnoToStatus(errno, "open_by_handle_at");
+  return FdAccess::Wrap(new_fd);
 }
 
-absl::StatusOr<ssize_t> getdents64(int fd, void *dirp, size_t count) {
-  ssize_t nb = ::syscall(SYS_getdents64, fd, dirp, count);
+absl::StatusOr<ssize_t> getdents64(const FileDescriptor &fd, void *dirp,
+                                   size_t count) {
+  ssize_t nb = ::syscall(SYS_getdents64, FdAccess::Get(fd), dirp, count);
   if (nb < 0) return ErrnoToStatus(errno, "getdents64");
   return nb;
 }
 
-absl::StatusOr<off_t> lseek(int fd, off_t offset, int whence) {
-  off_t rc = ::lseek(fd, offset, whence);
+absl::StatusOr<off_t> lseek(const FileDescriptor &fd, off_t offset,
+                            int whence) {
+  off_t rc = ::lseek(FdAccess::Get(fd), offset, whence);
   if (rc == static_cast<off_t>(-1)) return ErrnoToStatus(errno, "lseek");
   return rc;
 }
 
-absl::StatusOr<struct statx> statx(int dirfd, std::string_view path, int flags,
-                                   unsigned int mask) {
+absl::StatusOr<struct statx> statx(DirFd dirfd, std::string_view path,
+                                   int flags, unsigned int mask) {
   std::string path_str(path);
   struct statx buf{};
-  int ret = ::statx(dirfd, path_str.c_str(), flags, mask, &buf);
+  int ret = ::statx(FdAccess::Get(dirfd), path_str.c_str(), flags, mask, &buf);
   if (ret == -1) return ErrnoToStatus(errno, "statx");
   return buf;
 }
 
-absl::StatusOr<struct statfs> fstatfs(int fd) {
+absl::StatusOr<struct statfs> fstatfs(const FileDescriptor &fd) {
   struct statfs buf{};
-  int ret = ::fstatfs(fd, &buf);
+  int ret = ::fstatfs(FdAccess::Get(fd), &buf);
   if (ret == -1) return ErrnoToStatus(errno, "fstatfs");
   return buf;
 }
 
-absl::StatusOr<size_t> readlinkat(int dirfd, std::string_view path, char *buf,
+absl::StatusOr<size_t> readlinkat(DirFd dirfd, std::string_view path, char *buf,
                                   size_t size) {
   std::string path_str(path);
-  ssize_t nbytes = ::readlinkat(dirfd, path_str.c_str(), buf, size);
+  ssize_t nbytes =
+      ::readlinkat(FdAccess::Get(dirfd), path_str.c_str(), buf, size);
   if (nbytes == -1) return ErrnoToStatus(errno, "readlinkat");
   return static_cast<size_t>(nbytes);
 }
 
-absl::StatusOr<size_t> fgetxattr(int fd, std::string_view name, void *value,
+absl::StatusOr<size_t> fgetxattr(const FileDescriptor &fd,
+                                 std::string_view name, void *value,
                                  size_t size) {
   std::string name_str(name);
-  ssize_t nbytes = ::fgetxattr(fd, name_str.c_str(), value, size);
+  ssize_t nbytes =
+      ::fgetxattr(FdAccess::Get(fd), name_str.c_str(), value, size);
   if (nbytes == -1) return ErrnoToStatus(errno, "fgetxattr");
   return static_cast<size_t>(nbytes);
 }
 
-absl::StatusOr<size_t> flistxattr(int fd, char *list, size_t size) {
-  ssize_t nbytes = ::flistxattr(fd, list, size);
+absl::StatusOr<size_t> flistxattr(const FileDescriptor &fd, char *list,
+                                  size_t size) {
+  ssize_t nbytes = ::flistxattr(FdAccess::Get(fd), list, size);
   if (nbytes == -1) return ErrnoToStatus(errno, "flistxattr");
   return static_cast<size_t>(nbytes);
 }
 
-absl::Status fsetxattr(int fd, std::string_view name,
+absl::Status fsetxattr(const FileDescriptor &fd, std::string_view name,
                        std::span<const uint8_t> value, int flags) {
   std::string name_str(name);
-  if (::fsetxattr(fd, name_str.c_str(),
+  if (::fsetxattr(FdAccess::Get(fd), name_str.c_str(),
                   reinterpret_cast<const void *>(value.data()), value.size(),
                   flags) == -1) {
     return ErrnoToStatus(errno, "fsetxattr");
@@ -614,9 +658,9 @@ absl::Status fsetxattr(int fd, std::string_view name,
   return absl::OkStatus();
 }
 
-absl::Status fremovexattr(int fd, std::string_view name) {
+absl::Status fremovexattr(const FileDescriptor &fd, std::string_view name) {
   std::string name_str(name);
-  if (::fremovexattr(fd, name_str.c_str()) == -1) {
+  if (::fremovexattr(FdAccess::Get(fd), name_str.c_str()) == -1) {
     return ErrnoToStatus(errno, "fremovexattr");
   }
   return absl::OkStatus();
@@ -667,107 +711,113 @@ absl::Status removexattr(std::string_view path, std::string_view name) {
   return absl::OkStatus();
 }
 
-absl::Status fchmodat(int dirfd, std::string_view path, mode_t mode,
+absl::Status fchmodat(DirFd dirfd, std::string_view path, mode_t mode,
                       int flags) {
   const std::string path_str(path);
-  if (::fchmodat(dirfd, path_str.c_str(), mode, flags) == -1) {
+  if (::fchmodat(FdAccess::Get(dirfd), path_str.c_str(), mode, flags) == -1) {
     return ErrnoToStatus(
-        errno, absl::StrFormat("fchmodat(%d, %s)", dirfd, EscapeBytes(path)));
+        errno, absl::StrFormat("fchmodat(%d, %s)", FdAccess::Get(dirfd),
+                               EscapeBytes(path)));
   }
   return absl::OkStatus();
 }
 
-absl::Status utimensat(int dirfd, std::string_view path,
+absl::Status utimensat(DirFd dirfd, std::string_view path,
                        const struct timespec times[2], int flags) {
   const std::string path_str(path);
-  if (::utimensat(dirfd, path_str.c_str(), times, flags) == -1) {
+  if (::utimensat(FdAccess::Get(dirfd), path_str.c_str(), times, flags) == -1) {
     return ErrnoToStatus(
-        errno, absl::StrFormat("utimensat(%d, %s)", dirfd, EscapeBytes(path)));
+        errno, absl::StrFormat("utimensat(%d, %s)", FdAccess::Get(dirfd),
+                               EscapeBytes(path)));
   }
   return absl::OkStatus();
 }
 
-absl::Status linkat(int olddirfd, std::string_view oldpath, int newdirfd,
+absl::Status linkat(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd,
                     std::string_view newpath, int flags) {
   std::string oldpath_str(oldpath);
   std::string newpath_str(newpath);
-  if (::linkat(olddirfd, oldpath_str.c_str(), newdirfd, newpath_str.c_str(),
-               flags) == -1) {
+  if (::linkat(FdAccess::Get(olddirfd), oldpath_str.c_str(),
+               FdAccess::Get(newdirfd), newpath_str.c_str(), flags) == -1) {
     return ErrnoToStatus(errno, "linkat");
   }
   return absl::OkStatus();
 }
 
-absl::Status unlinkat(int dirfd, std::string_view path, int flags) {
+absl::Status unlinkat(DirFd dirfd, std::string_view path, int flags) {
   std::string path_str(path);
-  if (::unlinkat(dirfd, path_str.c_str(), flags) == -1) {
+  if (::unlinkat(FdAccess::Get(dirfd), path_str.c_str(), flags) == -1) {
     return ErrnoToStatus(errno, "unlinkat");
   }
   return absl::OkStatus();
 }
 
-absl::Status renameat2(int olddirfd, std::string_view oldpath, int newdirfd,
+absl::Status renameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd,
                        std::string_view newpath, unsigned int flags) {
   std::string oldpath_str(oldpath);
   std::string newpath_str(newpath);
-  if (::renameat2(olddirfd, oldpath_str.c_str(), newdirfd, newpath_str.c_str(),
-                  flags) == -1) {
+  if (::renameat2(FdAccess::Get(olddirfd), oldpath_str.c_str(),
+                  FdAccess::Get(newdirfd), newpath_str.c_str(), flags) == -1) {
     return ErrnoToStatus(errno, "renameat2");
   }
   return absl::OkStatus();
 }
 
-absl::Status mkdirat(int dirfd, std::string_view path, mode_t mode) {
+absl::Status mkdirat(DirFd dirfd, std::string_view path, mode_t mode) {
   std::string path_str(path);
-  if (::mkdirat(dirfd, path_str.c_str(), mode) == -1) {
+  if (::mkdirat(FdAccess::Get(dirfd), path_str.c_str(), mode) == -1) {
     return ErrnoToStatus(errno, "mkdirat");
   }
   return absl::OkStatus();
 }
 
-absl::Status mknodat(int dirfd, std::string_view path, mode_t mode, dev_t dev) {
+absl::Status mknodat(DirFd dirfd, std::string_view path, mode_t mode,
+                     dev_t dev) {
   std::string path_str(path);
-  if (::mknodat(dirfd, path_str.c_str(), mode, dev) == -1) {
+  if (::mknodat(FdAccess::Get(dirfd), path_str.c_str(), mode, dev) == -1) {
     return ErrnoToStatus(errno, "mknodat");
   }
   return absl::OkStatus();
 }
 
-absl::Status symlinkat(std::string_view target, int newdirfd,
+absl::Status symlinkat(std::string_view target, DirFd newdirfd,
                        std::string_view linkpath) {
   std::string target_str(target);
   std::string linkpath_str(linkpath);
-  if (::symlinkat(target_str.c_str(), newdirfd, linkpath_str.c_str()) == -1) {
+  if (::symlinkat(target_str.c_str(), FdAccess::Get(newdirfd),
+                  linkpath_str.c_str()) == -1) {
     return ErrnoToStatus(errno, "symlinkat");
   }
   return absl::OkStatus();
 }
 
-absl::Status fchmod(int fd, mode_t mode) {
-  if (::fchmod(fd, mode) == -1) {
+absl::Status fchmod(const FileDescriptor &fd, mode_t mode) {
+  if (::fchmod(FdAccess::Get(fd), mode) == -1) {
     return ErrnoToStatus(errno, "fchmod");
   }
   return absl::OkStatus();
 }
 
-absl::Status fchownat(int dirfd, std::string_view path, uid_t owner,
+absl::Status fchownat(DirFd dirfd, std::string_view path, uid_t owner,
                       gid_t group, int flags) {
   std::string path_str(path);
-  if (::fchownat(dirfd, path_str.c_str(), owner, group, flags) == -1) {
+  if (::fchownat(FdAccess::Get(dirfd), path_str.c_str(), owner, group, flags) ==
+      -1) {
     return ErrnoToStatus(errno, "fchownat");
   }
   return absl::OkStatus();
 }
 
-absl::Status futimens(int fd, const struct timespec times[2]) {
-  if (::futimens(fd, times) == -1) {
+absl::Status futimens(const FileDescriptor &fd,
+                      const struct timespec times[2]) {
+  if (::futimens(FdAccess::Get(fd), times) == -1) {
     return ErrnoToStatus(errno, "futimens");
   }
   return absl::OkStatus();
 }
 
-absl::Status ftruncate(int fd, off_t length) {
-  if (::ftruncate(fd, length) == -1) {
+absl::Status ftruncate(const FileDescriptor &fd, off_t length) {
+  if (::ftruncate(FdAccess::Get(fd), length) == -1) {
     return ErrnoToStatus(errno, "ftruncate");
   }
   return absl::OkStatus();
@@ -782,63 +832,69 @@ absl::Status truncate(std::string_view path, off_t length) {
   return absl::OkStatus();
 }
 
-absl::Status fsync(int fd) {
-  if (::fsync(fd) == -1) {
+absl::Status fsync(const FileDescriptor &fd) {
+  if (::fsync(FdAccess::Get(fd)) == -1) {
     return ErrnoToStatus(errno, "fsync");
   }
   return absl::OkStatus();
 }
 
-absl::Status fdatasync(int fd) {
-  if (::fdatasync(fd) == -1) {
+absl::Status fdatasync(const FileDescriptor &fd) {
+  if (::fdatasync(FdAccess::Get(fd)) == -1) {
     return ErrnoToStatus(errno, "fdatasync");
   }
   return absl::OkStatus();
 }
 
-absl::Status syncfs(int fd) {
-  if (::syncfs(fd) == -1) {
+absl::Status syncfs(const FileDescriptor &fd) {
+  if (::syncfs(FdAccess::Get(fd)) == -1) {
     return ErrnoToStatus(errno, "syncfs");
   }
   return absl::OkStatus();
 }
 
-absl::Status fallocate(int fd, int mode, off_t offset, off_t len) {
-  if (::fallocate(fd, mode, offset, len) == -1) {
+absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
+                       off_t len) {
+  if (::fallocate(FdAccess::Get(fd), mode, offset, len) == -1) {
     return ErrnoToStatus(errno, "fallocate");
   }
   return absl::OkStatus();
 }
 
-absl::StatusOr<size_t> copy_file_range(int fd_in, off_t off_in, int fd_out,
+absl::StatusOr<size_t> copy_file_range(const FileDescriptor &fd_in,
+                                       off_t off_in,
+                                       const FileDescriptor &fd_out,
                                        off_t off_out, size_t len,
                                        unsigned int flags) {
   loff_t in = off_in;
   loff_t out = off_out;
-  ssize_t nbytes = ::copy_file_range(fd_in, &in, fd_out, &out, len, flags);
+  ssize_t nbytes = ::copy_file_range(FdAccess::Get(fd_in), &in,
+                                     FdAccess::Get(fd_out), &out, len, flags);
   if (nbytes == -1) return ErrnoToStatus(errno, "copy_file_range");
   return static_cast<size_t>(nbytes);
 }
 
-absl::StatusOr<size_t> pread(int fd, void *buf, size_t count, off_t offset) {
-  ssize_t nbytes = ::pread(fd, buf, count, offset);
+absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,
+                             off_t offset) {
+  ssize_t nbytes = ::pread(FdAccess::Get(fd), buf, count, offset);
   if (nbytes == -1) {
     return ErrnoToStatus(errno, "pread");
   }
   return nbytes;
 }
 
-absl::StatusOr<size_t> pwrite(int fd, const void *buf, size_t count,
-                              off_t offset) {
-  ssize_t nbytes = ::pwrite(fd, buf, count, offset);
+absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
+                              size_t count, off_t offset) {
+  ssize_t nbytes = ::pwrite(FdAccess::Get(fd), buf, count, offset);
   if (nbytes == -1) {
     return ErrnoToStatus(errno, "pwrite");
   }
   return nbytes;
 }
 
-absl::StatusOr<size_t> write(int fd, const void *buf, size_t count) {
-  ssize_t nbytes = ::write(fd, buf, count);
+absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
+                             size_t count) {
+  ssize_t nbytes = ::write(FdAccess::Get(fd), buf, count);
   if (nbytes == -1) {
     return ErrnoToStatus(errno, "write");
   }

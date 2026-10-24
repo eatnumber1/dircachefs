@@ -264,6 +264,15 @@ qemu_cc_test(
     ],
 )
 
+# The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer
+# and the libc-boundary adapters depend on it, which dcfs/fd_raw_users.txt
+# pins (//tools:fd_raw_users_test).
+cc_library(
+    name = "fd_raw",
+    hdrs = ["fd_raw.h"],
+    visibility = ["//dcfs:__subpackages__"],
+)
+
 # The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
 # backing fd, file handle or name are called only by :backing_syscalls (the
 # thin_syscall_twin check), so any target may depend on this one.
@@ -286,9 +295,13 @@ cc_library(
     deps = [
       ":capability_set",
       ":escape",
+      ":fd_raw",
       ":ret_check",
       ":status",
+      "@absl//absl/base:core_headers",
+      "@absl//absl/base:nullability",
       "@absl//absl/container:fixed_array",
+      "@absl//absl/functional:function_ref",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -296,6 +309,7 @@ cc_library(
       "@absl//absl/strings",
       "@absl//absl/strings:str_format",
       "@absl//absl/time",
+      "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -310,7 +324,9 @@ cc_library(
     hdrs = ["syscalls_flock.h"],
     srcs = ["syscalls_flock.cc"],
     deps = [
+        ":fd_raw",
         ":status",
+        ":syscalls",
         "@absl//absl/status",
         "@absl//absl/strings",
     ],
@@ -338,7 +354,9 @@ cc_library(
       "//tools:__pkg__",
     ],
     deps = [
+      ":fd_raw",
       ":status",
+      ":syscalls",
         "@absl//absl/container:fixed_array",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
@@ -389,6 +407,7 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       ":syscalls_process",
+      "//dcfs/testonly:files",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -438,6 +457,7 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["fd_test.cc"],
     deps = [
+      ":fd_raw",
       ":status",
       ":syscalls",
       ":backing_syscalls",
@@ -458,6 +478,7 @@ SYSCALLS_TEST_DEPS = [
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:capabilities",
+      "//dcfs/testonly:files",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:fixed_array",
       "@absl//absl/status",
@@ -534,6 +555,7 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
       "@absl//absl/container:fixed_array",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -553,6 +575,7 @@ cc_library(
     srcs = ["fuse_request.cc"],
     deps = [
       ":credentials",
+      ":fd_raw",
       ":proc_status",
       ":ret_check",
       ":status",
@@ -680,6 +703,7 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
       "//dcfs/testonly:thread_without_cap_fsetid",
       "@absl//absl/functional:any_invocable",
       "@absl//absl/log:log_sink",
@@ -1151,6 +1175,7 @@ qemu_cc_test(
       ":backing_syscalls",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -1172,6 +1197,7 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       ":syscalls_process",
+      "@absl//absl/base:core_headers",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
@@ -1363,6 +1389,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/base:log_severity",
     "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
+    "@absl//absl/cleanup",
     "@absl//absl/container:fixed_array",
     "@absl//absl/container:flat_hash_set",
     "@absl//absl/functional:any_invocable",
@@ -2422,7 +2449,23 @@ genquery(
     visibility = ["//tools:__pkg__"],
 )
 
-exports_files(["flock_users.txt"])
+# The direct dependents of //dcfs:fd_raw, for //tools:fd_raw_users_test: who
+# may read the number of a FileDescriptor is a golden list (fd_raw_users.txt).
+genquery(
+    name = "fd_raw_users",
+    expression = USERS_QUERY.format(target = "//dcfs:fd_raw"),
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = USERS_UNIVERSE,
+    visibility = ["//tools:__pkg__"],
+)
+
+exports_files([
+    "fd_raw_users.txt",
+    "flock_users.txt",
+])
 
 # Our code builds with every warning an error (.bazelrc): a compile of one of
 # our libraries, a link of the production binary and a link of a QEMU test

@@ -108,7 +108,7 @@ std::string FstypeName(int64_t f_type) {
 namespace {
 
 // Returns the statfs(2) f_type of the filesystem containing `fd`.
-absl::StatusOr<int64_t> GetFsType(int fd) {
+absl::StatusOr<int64_t> GetFsType(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(struct statfs sf, backing::Fstatfs(fd));
   return static_cast<int64_t>(sf.f_type);
 }
@@ -120,21 +120,22 @@ absl::StatusOr<int64_t> GetFsType(int fd) {
 // for performing fd-level operations on an O_PATH descriptor. This adds an
 // extra open()+close() only on the O_PATH path; a directly-usable fd is
 // unaffected.
-absl::Status IoctlAllowingOPath(int fd, unsigned long request, void *arg) {
+absl::Status IoctlAllowingOPath(const FileDescriptor &fd, unsigned long request,
+                                void *arg) {
   absl::StatusOr<int> rc = backing::Ioctl(fd, request, arg);
   if (rc.ok()) return absl::OkStatus();
   if (StatusToErrno(rc.status()) != EBADF) return rc.status();
 
-  std::string proc_path = absl::StrCat("/proc/self/fd/", fd);
-  ASSIGN_OR_RETURN(
-      FileDescriptor reopened,
-      backing::Openat(AT_FDCWD, proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
-  return backing::Ioctl(*reopened, request, arg).status();
+  std::string proc_path = ProcFdPath(fd);
+  ASSIGN_OR_RETURN(FileDescriptor reopened,
+                   backing::Openat(DirFd::Cwd(), proc_path,
+                                   O_RDONLY | O_NONBLOCK | O_NOCTTY));
+  return backing::Ioctl(reopened, request, arg).status();
 }
 
 }  // namespace
 
-absl::StatusOr<DeviceId> GetDeviceId(int fd) {
+absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
   int64_t f_type = 0;
   ASSIGN_OR_RETURN(f_type, GetFsType(fd));
 

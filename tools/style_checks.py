@@ -84,6 +84,7 @@ MATCHER_RULES = (
     "happy_path_nested",
     "iterator_pair_algorithm",
     "pointer_without_nullability",
+    "raw_fd_access",
     "status_message",
     "status_dropped",
     "status_uninitialized",

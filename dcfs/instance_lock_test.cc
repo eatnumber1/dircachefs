@@ -39,7 +39,7 @@ FileDescriptor OpenCache(const std::string &name) {
   absl::StatusOr<FileDescriptor> fd =
       syscalls::open(absl::StrCat("/tmp/", name), O_RDWR | O_CREAT, 0600);
   EXPECT_THAT(fd, IsOk());
-  return fd.ok() ? *std::move(fd) : FileDescriptor(-1);
+  return fd.ok() ? *std::move(fd) : FileDescriptor();
 }
 
 // The instance lock of `name`, on a new descriptor; FailedPrecondition if an
@@ -67,11 +67,11 @@ TEST(InstanceLockTest, AWaiterSeesItHeldUntilTheInstanceLetsGo) {
   absl::StatusOr<InstanceLock> instance = Acquire("wait.db");
   ASSERT_THAT(instance, IsOk());
   FileDescriptor waiter = OpenCache("wait.db");
-  EXPECT_THAT(InstanceLock::Probe(*waiter),
+  EXPECT_THAT(InstanceLock::Probe(waiter),
               IsOkAndHolds(InstanceLock::State::kHeld));
   ASSERT_THAT(std::move(*instance).Release(), IsOk());
-  EXPECT_THAT(InstanceLock::Await(*waiter), IsOk());
-  EXPECT_THAT(InstanceLock::Probe(*waiter),
+  EXPECT_THAT(InstanceLock::Await(waiter), IsOk());
+  EXPECT_THAT(InstanceLock::Probe(waiter),
               IsOkAndHolds(InstanceLock::State::kFree));
 }
 
@@ -79,7 +79,7 @@ TEST(InstanceLockTest, AWaiterSeesItHeldUntilTheInstanceLetsGo) {
 // closes its descriptor, as the header says.
 TEST(InstanceLockTest, AWaitersLockLastsUntilItsDescriptorCloses) {
   FileDescriptor waiter = OpenCache("probe.db");
-  ASSERT_THAT(InstanceLock::Probe(*waiter),
+  ASSERT_THAT(InstanceLock::Probe(waiter),
               IsOkAndHolds(InstanceLock::State::kFree));
   EXPECT_THAT(Acquire("probe.db"),
               StatusIs(absl::StatusCode::kFailedPrecondition));
@@ -92,10 +92,10 @@ TEST(InstanceLockTest, TheHolderIsTheProcessThatTookIt) {
   absl::StatusOr<InstanceLock> instance = Acquire("holder.db");
   ASSERT_THAT(instance, IsOk());
   FileDescriptor waiter = OpenCache("holder.db");
-  EXPECT_THAT(InstanceLock::Holder(*waiter),
+  EXPECT_THAT(InstanceLock::Holder(waiter),
               IsOkAndHolds(std::optional<pid_t>(syscalls::getpid())));
   ASSERT_THAT(std::move(*instance).Release(), IsOk());
-  EXPECT_THAT(InstanceLock::Holder(*waiter),
+  EXPECT_THAT(InstanceLock::Holder(waiter),
               IsOkAndHolds(std::optional<pid_t>()));
 }
 
@@ -107,7 +107,7 @@ TEST(LockDeviceTest, ADescriptorOfAMountInNoNamespaceIsAnError) {
   absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> sockets =
       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   ASSERT_THAT(sockets, IsOk());
-  EXPECT_THAT(LockDevice(*sockets->first),
+  EXPECT_THAT(LockDevice(sockets->first),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("no mount")));
 }
 
@@ -129,12 +129,12 @@ TEST(FlockHolderTest, ReadsTheExclusiveFlockOfTheFile) {
 
 // flock(2)'s other failures are the caller's: a descriptor that is not open.
 TEST(InstanceLockTest, AFlockFailureIsAnError) {
-  EXPECT_EQ(
-      StatusToErrno(InstanceLock::TryAcquire(FileDescriptor(-1)).status()),
-      EBADF);
-  EXPECT_EQ(StatusToErrno(InstanceLock::Probe(-1).status()), EBADF);
-  EXPECT_EQ(StatusToErrno(InstanceLock::Await(-1)), EBADF);
-  EXPECT_THAT(InstanceLock::Holder(-1), testing::Not(IsOk()));
+  EXPECT_EQ(StatusToErrno(InstanceLock::TryAcquire(FileDescriptor()).status()),
+            EBADF);
+  EXPECT_EQ(StatusToErrno(InstanceLock::Probe(FileDescriptor()).status()),
+            EBADF);
+  EXPECT_EQ(StatusToErrno(InstanceLock::Await(FileDescriptor())), EBADF);
+  EXPECT_THAT(InstanceLock::Holder(FileDescriptor()), testing::Not(IsOk()));
 }
 
 }  // namespace

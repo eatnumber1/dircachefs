@@ -88,25 +88,25 @@ absl::StatusOr<std::string> Exercise(const std::string &dir) {
   absl::StrAppend(
       &out, "write=",
       ErrnoToErrorName(StatusToErrno(
-          backing::Pwrite(*fd, kHello.data(), kHello.size(), 0).status())));
-  absl::StrAppend(&out, " fallocate=",
-                  ErrnoToErrorName(
-                      StatusToErrno(backing::Fallocate(*fd, 0, 0, kTwoPages))));
+          backing::Pwrite(fd, kHello.data(), kHello.size(), 0).status())));
+  absl::StrAppend(
+      &out, " fallocate=",
+      ErrnoToErrorName(StatusToErrno(backing::Fallocate(fd, 0, 0, kTwoPages))));
   absl::StrAppend(
       &out, " punch=",
       ErrnoToErrorName(StatusToErrno(backing::Fallocate(
-          *fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 1, kHoleBytes))));
+          fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 1, kHoleBytes))));
   absl::StrAppend(
       &out, " append=",
       ErrnoToErrorName(StatusToErrno(
-          backing::Pwrite(*fd, kTail.data(), kTail.size(), kTailOffset)
+          backing::Pwrite(fd, kTail.data(), kTail.size(), kTailOffset)
               .status())));
-  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(*fd));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));
   absl::StrAppendFormat(&out, " size=%d", st.st_size);
-  RETURN_IF_ERROR(backing::Ftruncate(*fd, kGrownBytes));
-  ASSIGN_OR_RETURN(st, backing::Fstat(*fd));
+  RETURN_IF_ERROR(backing::Ftruncate(fd, kGrownBytes));
+  ASSIGN_OR_RETURN(st, backing::Fstat(fd));
   absl::StrAppendFormat(&out, " truncated=%d", st.st_size);
-  RETURN_IF_ERROR(backing::Fsync(*fd));
+  RETURN_IF_ERROR(backing::Fsync(fd));
   fd = FileDescriptor();
   ASSIGN_OR_RETURN(std::string contents, testonly::ReadFileToString(path));
   absl::StrAppendFormat(

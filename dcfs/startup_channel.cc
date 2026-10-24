@@ -35,7 +35,7 @@ std::string DescribeWaitStatus(int wait_status) {
 }
 
 // Everything the reporting end sends, until it closes.
-absl::StatusOr<std::string> ReadReport(int fd) {
+absl::StatusOr<std::string> ReadReport(const FileDescriptor &fd) {
   std::string bytes;
   char buf[4096];
   while (true) {
@@ -53,9 +53,9 @@ absl::Status DetachDaemon() {
   RETURN_IF_ERROR(syscalls::setsid().status());
   RETURN_IF_ERROR(syscalls::chdir("/"));
   ASSIGN_OR_RETURN(FileDescriptor null,
-                   backing::Openat(AT_FDCWD, "/dev/null", O_RDWR));
+                   backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR));
   for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
-    RETURN_IF_ERROR(syscalls::dup2(*null, fd));
+    RETURN_IF_ERROR(syscalls::dup2(null, fd));
   }
   return absl::OkStatus();
 }
@@ -69,7 +69,7 @@ void StartupReporter::Ready() {
   if (!pending()) return;
   const std::string bytes = EncodeStartupReport({.ready = true});
   // MSG_NOSIGNAL: a wrapper that is gone is not worth dying for.
-  syscalls::send(*channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
+  syscalls::send(channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
       .status()
       .IgnoreError();
   channel_.Close().IgnoreError();
@@ -81,7 +81,7 @@ void StartupReporter::Fail(const absl::Status &status) {
       EncodeStartupReport({.ready = false,
                            .exit_status = ExitStatusFor(status),
                            .message = status.ToString()});
-  syscalls::send(*channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
+  syscalls::send(channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
       .status()
       .IgnoreError();
   channel_.Close().IgnoreError();
@@ -92,7 +92,7 @@ namespace {
 // The wrapper's half of the fork: the daemon's report, then the wrapper's
 // exit status (its message, if any, on stderr).
 int AwaitReportAndExit(FileDescriptor parent_end, pid_t child) {
-  absl::StatusOr<std::string> bytes = ReadReport(*parent_end);
+  absl::StatusOr<std::string> bytes = ReadReport(parent_end);
   if (!bytes.ok()) bytes = std::string();
   StartupReport report = DecodeStartupReport(*bytes);
   if (report.ready) return 0;
