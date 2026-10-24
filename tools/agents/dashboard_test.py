@@ -19,6 +19,7 @@ import unittest
 from unittest import mock
 
 import dashboard
+import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
 UTC = datetime.timezone.utc
@@ -189,6 +190,9 @@ class Fixture(unittest.TestCase):
         self.runner = Runner()
         self.stderr = io.StringIO()
         self.now = NOW_ISO
+        # The OpenCode Go meter reader; None would read the
+        # real one, so only a test of the default sets it so.
+        self.go_meter = None
         self.write(self.pools_path, pool_toml(
             weekly(), lane_roots=[self.new_lanes, self.old_lanes]))
 
@@ -209,6 +213,7 @@ class Fixture(unittest.TestCase):
             pools_path=self.pools_path,
             chains=self.chains_path,
             trial_draft=self.trial_draft,
+            go_meter=self.go_meter,
         )
 
     def write(self, path, text, age=0):
@@ -630,6 +635,198 @@ class CollectPoolsTest(Fixture):
         self.assertEqual(self.pool(state, "Claude week")["used_pct"], 7)
         self.assertTrue(any("usage panel not found" in e
                             for e in state["errors"]), state["errors"])
+
+
+GO_NOW = "2026-10-24T08:00:00Z"
+
+
+def go_pools():
+    """The three Go windows as pools (pools.example.toml has the same)."""
+    return (dict(name="OpenCode Go five-hour", kind="session",
+                 meter="opencode_go", window="fiveHour"),
+            dict(name="OpenCode Go week", kind="weekly",
+                 meter="opencode_go", window="week", target=95),
+            dict(name="OpenCode Go", kind="monthly",
+                 meter="opencode_go", window="month", target=95))
+
+
+class GoMeterPoolsTest(Fixture):
+    """The OpenCode Go meter feeds one pool per window."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = GO_NOW
+        self.calls = 0
+        self.status = self.parse(json.loads(
+            read_fixture("opencode_go_status.json")))
+        self.write(self.pools_path, pool_toml(
+            *go_pools(), lane_roots=[self.new_lanes]))
+
+        def read():
+            self.calls += 1
+            if isinstance(self.status, Exception):
+                raise self.status
+            return self.status
+
+        self.go_meter = read
+
+    def parse(self, status):
+        return opencode_go.parse_status(json.dumps(status))
+
+    def history(self):
+        with open(os.path.join(self.dash, "pools_history.json"),
+                  encoding="utf-8") as f:
+            return json.load(f)
+
+    def used(self, window, fraction):
+        status = json.loads(read_fixture("opencode_go_status.json"))
+        meter = status["access"]["meters"][window]
+        meter["usedMicroCents"] = str(
+            int(int(meter["limitMicroCents"]) * fraction))
+        return status
+
+    def test_each_window_is_a_pool_row_with_its_use_and_reset(self):
+        state = dashboard.refresh(self.env)
+        five = self.pool(state, "OpenCode Go five-hour")
+        week = self.pool(state, "OpenCode Go week")
+        month = self.pool(state, "OpenCode Go")
+        self.assertAlmostEqual(five["used_pct"], 12.007, 3)
+        self.assertAlmostEqual(week["used_pct"], 4.803, 3)
+        self.assertAlmostEqual(month["used_pct"], 2.401, 3)
+        self.assertEqual(five["resets"], "2026-10-24T12:26:58Z")
+        self.assertEqual(week["resets"], "2026-10-26T00:00:00Z")
+        self.assertEqual(month["resets"], "2026-11-24T07:20:38Z")
+        for row in (five, week, month):
+            self.assertEqual(row["read_at"], GO_NOW)
+            self.assertIn("opencode.ai/console/api/go/status", row["source"])
+        self.assertEqual(five["status"], "available")
+
+    def test_a_window_starts_where_the_service_says_not_a_fixed_length(self):
+        # The month here is 31 days; the pool's default would be 30.
+        state = dashboard.refresh(self.env)
+        self.assertEqual(self.pool(state, "OpenCode Go week")["window_start"],
+                         "2026-10-19T00:00:00Z")
+        self.assertEqual(self.pool(state, "OpenCode Go")["window_start"],
+                         "2026-10-24T07:20:38Z")
+
+    def test_the_meter_is_read_once_for_all_three_windows(self):
+        dashboard.refresh(self.env)
+        self.assertEqual(self.calls, 1)
+
+    def test_no_go_pool_reads_no_meter(self):
+        self.write(self.pools_path, pool_toml(weekly()))
+        dashboard.refresh(self.env)
+        self.assertEqual(self.calls, 0)
+
+    def test_a_used_up_window_is_exhausted(self):
+        self.status = self.parse(self.used("week", 1.0))
+        state = dashboard.refresh(self.env)
+        self.assertEqual(self.pool(state, "OpenCode Go week")["status"],
+                         "exhausted")
+        self.assertEqual(self.pool(state, "OpenCode Go week")["used_pct"], 100)
+
+    def test_a_used_up_five_hour_window_is_exhausted(self):
+        self.status = self.parse(self.used("fiveHour", 1.0))
+        state = dashboard.refresh(self.env)
+        self.assertEqual(self.pool(state, "OpenCode Go five-hour")["status"],
+                         "exhausted")
+
+    def test_an_unstarted_five_hour_window_is_available_with_no_reset(self):
+        status = json.loads(read_fixture("opencode_go_status.json"))
+        status["access"]["meters"]["fiveHour"].update(
+            startsAt=None, resetsAt=None, usedMicroCents="0")
+        self.status = self.parse(status)
+        five = self.pool(dashboard.refresh(self.env), "OpenCode Go five-hour")
+        self.assertEqual((five["status"], five["used_pct"], five["resets"]),
+                         ("available", 0, None))
+        # A reading with no reset is no pace, and nothing reads it back.
+        self.assertNotIn("OpenCode Go five-hour",
+                         [r["pool"] for r in self.history()])
+
+    def test_a_reader_that_fails_is_reported_and_the_rows_are_unread(self):
+        self.status = opencode_go.GoMeterError(
+            "Go status: the response has no access (no Go subscription)")
+        state = dashboard.refresh(self.env)
+        for name in ("OpenCode Go five-hour", "OpenCode Go week",
+                     "OpenCode Go"):
+            row = self.pool(state, name)
+            self.assertEqual((row["status"], row["used_pct"]),
+                             ("no reading", None))
+        self.assertEqual(
+            [e for e in state["errors"] if "Go status" in e],
+            ["pools: Go status: the response has no access "
+             "(no Go subscription)"])
+        self.assertEqual(self.calls, 1)
+        self.assertNotIn("pools", state["stale"])
+
+    def test_a_reading_joins_the_history_once_per_pool(self):
+        dashboard.refresh(self.env)
+        dashboard.refresh(self.env)
+        self.assertEqual(sorted(r["pool"] for r in self.history()),
+                         ["OpenCode Go", "OpenCode Go five-hour",
+                          "OpenCode Go week"])
+
+    def test_a_mark_on_the_provider_pauses_its_pool(self):
+        pools = list(go_pools())
+        pools[1] = dict(pools[1], mark="opencode-go")
+        self.write(self.pools_path, pool_toml(*pools))
+        self.write(self.avail, json.dumps({"marks": {"opencode-go": {
+            "reason": "Go usage limit exceeded",
+            "until": "2026-10-24T13:00:00Z"}}}))
+        state = dashboard.refresh(self.env)
+        self.assertEqual(self.pool(state, "OpenCode Go week")["status"],
+                         "paused")
+
+    def test_the_text_view_shows_the_three_windows(self):
+        state = dashboard.refresh(self.env)
+        text = dashboard.render_text(state, UTC)
+        lines = [l for l in text.splitlines() if "OpenCode Go" in l]
+        self.assertEqual(len(lines), 3, lines)
+        for line in lines:
+            self.assertIn("resets", line)
+        self.assertIn("12%", text)
+
+    def test_the_default_reader_reads_the_database_under_home(self):
+        # No database under this home: the reader's own error is the reason,
+        # and nothing reaches the network.
+        self.go_meter = None
+        env = dataclasses.replace(self.env, environ={"HOME": self.root})
+        state = dashboard.refresh(env)
+        self.assertTrue(any("opencode.db" in e for e in state["errors"]),
+                        state["errors"])
+        self.assertEqual(self.pool(state, "OpenCode Go week")["status"],
+                         "no reading")
+
+
+class LoadGoPoolsTest(Fixture):
+
+    def load(self, *pools):
+        self.write(self.pools_path, pool_toml(*pools))
+        return dashboard.load_pools(self.pools_path)
+
+    def test_the_example_config_has_the_three_go_windows(self):
+        config = dashboard.load_pools(
+            os.path.join(TESTDATA, "pools.example.toml"))
+        windows = {p["name"]: p["window"] for p in config["pools"]
+                   if p["meter"] == "opencode_go"}
+        self.assertEqual(windows, {
+            "OpenCode Go five-hour": "fiveHour",
+            "OpenCode Go week": "week",
+            "OpenCode Go": "month"})
+
+    def test_the_go_pools_load(self):
+        self.assertEqual(len(self.load(*go_pools())["pools"]), 3)
+
+    def test_a_go_pool_needs_a_known_window(self):
+        for window in (None, "year", "week "):
+            pool = dict(go_pools()[1])
+            if window is None:
+                del pool["window"]
+            else:
+                pool["window"] = window
+            with self.subTest(window=window):
+                with self.assertRaisesRegex(ValueError, "window"):
+                    self.load(pool)
 
 
 class ForemanArgvTest(unittest.TestCase):

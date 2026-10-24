@@ -542,6 +542,13 @@ for what, cost per merged step.
   the last good one stands. `session` pools (five-hour windows) are
   `available` or `exhausted`; `daily` pools are `spent` while their mark in
   `~/.cache/dcfs/model_availability.json` stands, else `unused`.
+  A pool with `meter = "opencode_go"` and `window = "fiveHour"`, `"week"` or
+  `"month"` shows one window of the OpenCode Go plan, read from the console at
+  each refresh (see `opencode_go`, below); the example config has the three.
+  The window begins where the console says it did, not a fixed length before
+  its reset, and a five-hour window that has not begun (it starts at the first
+  use) is `available` with no reset. A console that cannot be read is one
+  `pools:` error and the three pools say `no reading`.
 - **Lanes** are read from every root in `lane_roots` (both the old
   `dircachefs-lanes` and the new `dircachefs/lanes`): branch, commits ahead
   of `main`, dirty, and the workers on it: `foreman.py` processes by their
@@ -1449,7 +1456,18 @@ Commands:
   line per available extra. When it does not take the first entry it writes
   `pick: skipped A (reason); B (reason)` to stderr, so a fallback is never
   silent; stdout and the exit code do not change. Exit 3 when the whole chain
-  is exhausted (stderr names the role and each model's mark).
+  is exhausted (stderr names the role and each model's mark). An
+  `opencode-go/...` entry with no mark is also skipped while a window of the
+  Go plan is used up, `(opencode-go week window used up, resets TIME)`, one
+  clause per window; the meter is read (`opencode_go`, below) when the first
+  such entry is reached, once per pick, so a chain without one never touches
+  the network. A used-up window gates the entry whatever the account's Extra
+  Usage setting: nothing public says the balance pays past a window. The
+  `non-deciding` extras go through the same gate. When the meter cannot be
+  read, `pick` goes by the marks alone, as it did before, and writes
+  `pick: cannot read the Go meter, not checking its windows: REASON` to
+  stderr; REASON is the error's message, or only the exception's type when the
+  reader broke in a way it does not name.
 - `exhausted TARGET --until WHEN --reason TEXT`: TARGET is a provider name or
   `provider/model[#variant]`. WHEN is an ISO 8601 time (UTC if no offset),
   `next-utc-midnight`, `+N` with `m`, `h` or `d`, or `cleared` (until
@@ -1475,6 +1493,43 @@ Commands:
   provider, which queues instead of running out.
 
 The tests are `//tools/agents:model_chain_test`.
+
+## opencode_go
+
+Reads the OpenCode Go usage meter: what each of the plan's
+three windows (five-hour, week, month) has used, its limit and when it resets.
+`dashboard.py` shows the windows and `model_chain.py pick` skips a used-up Go
+entry with it.
+
+```bash
+python3 -I tools/agents/opencode_go.py [--db PATH]
+```
+
+- It takes the `opencode` credential from OpenCode's database,
+  `~/.local/share/opencode/opencode.db` (`--db`), opened read-only, and sends
+  `GET https://opencode.ai/console/api/go/status` with the bearer token and
+  `x-org-id` that OpenCode itself sends, and follows no redirect, since the
+  headers would go with it. A credential that is not printable ASCII is an
+  error that does not name it. The endpoint is undocumented: its shape and
+  authentication are from the OpenCode sources
+  (`anomalyco/opencode`, `packages/core/src/credential.ts` and
+  `packages/core/src/plugin/provider/opencode.ts`) and three live reads on
+  2026-10-24. Go's inference responses carry no
+  usage headers, even on a 429, so this is the meter.
+- The token and the org id are never printed, logged or stored: not in the
+  output, not in an error, not in a repr. A failure is one line,
+  `opencode_go: REASON`, exit 1, with the HTTP status or the transport's
+  reason.
+- A response of another shape (a field missing or of another type, a window
+  without its reset, no Go subscription) is an error naming the field, not a
+  guess. Fields it does not read may be added.
+- The figures are exact (micro-cents, 1 USD = 10^8); the output shows percent
+  used and the reset time.
+- `testdata/opencode_go_status.json` is a response recorded on 2026-10-24 with
+  the user and payment ids replaced; it has no token and no org id. The tests
+  (`//tools/agents:opencode_go_test`) run the parsing on it and the credential
+  on a temporary SQLite file with OpenCode's `credential` schema; the HTTP call
+  is injected, so nothing in Bazel reaches the network.
 
 ## site_edit
 

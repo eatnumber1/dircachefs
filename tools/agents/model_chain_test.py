@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import model_chain
+import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
 EXAMPLE = os.path.join(TESTDATA, "model_chains.example.toml")
@@ -37,6 +38,17 @@ models = ["local-server/local#medium", "pb/small#medium"]
 """
 
 
+GO_CHAINS = """\
+[dcfs-implementer]
+models = ["opencode-go/glm#high", "opencode-go/kimi#high", "pb/large#medium"]
+"""
+
+
+def read_testdata(name):
+    with open(os.path.join(TESTDATA, name), encoding="utf-8") as f:
+        return f.read()
+
+
 class ModelChainTest(unittest.TestCase):
 
     def setUp(self):
@@ -46,6 +58,8 @@ class ModelChainTest(unittest.TestCase):
         self.state = os.path.join(self.dir, "state.json")
         self.now = NOW
         self.chains = self.write_chains(CHAINS)
+        # The Go meter reader: None reads the real one from `environ`.
+        self.go_meter = None
 
     def write_chains(self, text):
         path = os.path.join(self.dir, "chains.toml")
@@ -57,14 +71,15 @@ class ModelChainTest(unittest.TestCase):
         with open(self.state, "w", encoding="utf-8") as f:
             f.write(text)
 
-    def run_tool(self, *args, chains=None):
+    def run_tool(self, *args, chains=None, environ=None):
         out, err = io.StringIO(), io.StringIO()
         code = model_chain.main(
             ["--chains", chains or self.chains, "--state", self.state, *args],
             stdout=out,
             stderr=err,
             clock=lambda: self.now,
-            environ={},
+            environ=environ or {},
+            go_meter=self.go_meter,
         )
         return code, out.getvalue(), err.getvalue()
 
@@ -582,6 +597,173 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual(code, model_chain.EXIT_NOTHING_MARKED)
         self.assertEqual(out, "local-server is local and queues: not marked\n")
         self.assertFalse(os.path.exists(self.state))
+
+    # The OpenCode Go meter
+
+    def go_chains(self):
+        return self.write_chains(GO_CHAINS)
+
+    def go_status(self, week=0.5, five=0.1, month=0.1):
+        """A Go status as the reader returns it; each figure a fraction of
+        its window's limit (1.0 is used up)."""
+        status = json.loads(read_testdata("opencode_go_status.json"))
+        for name, fraction in (("fiveHour", five), ("week", week),
+                               ("month", month)):
+            meter = status["access"]["meters"][name]
+            meter["usedMicroCents"] = str(
+                int(int(meter["limitMicroCents"]) * fraction))
+        return opencode_go.parse_status(json.dumps(status))
+
+    def serve(self, status):
+        self.go_meter_calls = 0
+
+        def read():
+            self.go_meter_calls += 1
+            return status
+
+        self.go_meter = read
+
+    def pick_go(self):
+        return self.run_tool(
+            "pick", "dcfs-implementer", chains=self.go_chains()
+        )
+
+    def test_pick_skips_go_whose_week_is_used_up_and_names_the_reset(self):
+        self.serve(self.go_status(week=1.0))
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertEqual(
+            err,
+            "pick: skipped opencode-go/glm#high (opencode-go week window "
+            "used up, resets 2026-10-26T00:00:00Z); opencode-go/kimi#high "
+            "(opencode-go week window used up, resets 2026-10-26T00:00:00Z)"
+            "\n",
+        )
+
+    def test_pick_takes_go_while_every_window_has_room(self):
+        self.serve(self.go_status(week=0.99, five=0.99, month=0.99))
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out, err), (0, "opencode-go/glm#high\n", ""))
+
+    def test_pick_names_each_window_that_is_used_up(self):
+        self.serve(self.go_status(five=1.0, month=1.0))
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertIn(
+            "opencode-go five-hour window used up, resets "
+            "2026-10-24T12:26:58Z; opencode-go month window used up, "
+            "resets 2026-11-24T07:20:38Z",
+            err,
+        )
+
+    def test_pick_skips_a_used_up_go_window_whatever_the_account_balance(self):
+        # Nothing public says the balance pays past a used-up window, so a
+        # status that says useBalance does not take the entry past the gate.
+        status = json.loads(read_testdata("opencode_go_status.json"))
+        status["useBalance"] = True
+        meter = status["access"]["meters"]["week"]
+        meter["usedMicroCents"] = meter["limitMicroCents"]
+        self.serve(opencode_go.parse_status(json.dumps(status)))
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertIn("opencode-go week window used up", err)
+
+    def test_a_non_deciding_go_extra_is_gated_like_a_chain_entry(self):
+        chains = self.write_chains(
+            '[dcfs-implementer]\nmodels = ["pb/large#medium"]\n'
+            'non_deciding = ["opencode-go/glm#high", "free-host/free-model"]\n')
+        self.serve(self.go_status(week=1.0))
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", chains=chains)
+        self.assertEqual(
+            (code, out, self.go_meter_calls),
+            (0, "pb/large#medium\nnon-deciding free-host/free-model\n", 1))
+        self.serve(self.go_status(week=0.5))
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", chains=chains)
+        self.assertIn("non-deciding opencode-go/glm#high", out)
+
+    def test_pick_reads_the_go_meter_once_however_many_go_entries(self):
+        self.serve(self.go_status(week=1.0))
+        self.pick_go()
+        self.assertEqual(self.go_meter_calls, 1)
+
+    def test_pick_does_not_read_the_go_meter_for_a_chain_without_go(self):
+        self.serve(self.go_status(week=1.0))
+        self.assertEqual(self.pick("dcfs-implementer")[:2],
+                         (0, "pa/mid#medium\n"))
+        self.assertEqual(self.go_meter_calls, 0)
+
+    def test_a_mark_still_skips_go_without_reading_the_meter(self):
+        self.serve(self.go_status())
+        self.mark("opencode-go", "cleared", "Go usage limit exceeded")
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertIn("Go usage limit exceeded", err)
+        self.assertEqual(self.go_meter_calls, 0)
+
+    def test_the_whole_chain_used_up_names_the_go_windows(self):
+        self.serve(self.go_status(week=1.0))
+        self.mark("pb")
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (model_chain.EXIT_EXHAUSTED, ""))
+        self.assertIn("every model in its chain is exhausted", err)
+        self.assertIn("opencode-go week window used up, resets "
+                      "2026-10-26T00:00:00Z", err)
+
+    def test_pick_behaves_as_before_when_the_go_meter_fails_and_says_why(self):
+        def fail():
+            raise opencode_go.GoMeterError("Go status: HTTP 503")
+
+        self.go_meter = fail
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
+        self.assertEqual(
+            err,
+            "pick: cannot read the Go meter, not checking its windows: "
+            "Go status: HTTP 503\n",
+        )
+
+    def test_a_failing_go_meter_is_read_once_and_said_once(self):
+        calls = []
+
+        def fail():
+            calls.append(1)
+            raise opencode_go.GoMeterError("Go status: HTTP 503")
+
+        self.go_meter = fail
+        self.mark("opencode-go/glm")
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (0, "opencode-go/kimi#high\n"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(err.count("cannot read the Go meter"), 1)
+
+    def test_a_go_meter_that_fails_otherwise_fails_open_and_says_why(self):
+        # A reader that raises something that is not a GoMeterError (a bug,
+        # an exception from the standard library) must not take down pick,
+        # nor put the exception's own text, which may quote a secret, on
+        # stderr beyond its type.
+        def broken():
+            raise ValueError("Invalid header value b'Bearer SECRET'")
+
+        self.go_meter = broken
+        code, out, err = self.pick_go()
+        self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
+        self.assertEqual(
+            err,
+            "pick: cannot read the Go meter, not checking its windows: "
+            "ValueError\n",
+        )
+        self.assertNotIn("SECRET", err)
+
+    def test_the_default_reader_reads_the_opencode_database_under_home(self):
+        # No database there: the reader's own error is the reason.
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", chains=self.go_chains(),
+            environ={"HOME": self.dir})
+        self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
+        self.assertIn("cannot read the Go meter", err)
+        self.assertIn("opencode.db", err)
 
 
 if __name__ == "__main__":

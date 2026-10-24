@@ -93,6 +93,7 @@ py_library(
         "dashboard.py",
         "dashboard_lanes.py",
         "model_chain.py",
+        "opencode_go.py",
         "review_findings.py",
     ],
     imports = ["."],
@@ -183,6 +184,26 @@ py_test(
     deps = [":harness_report_lib"],
 )
 
+# The OpenCode Go meter reader, used by model_chain and dashboard. Its test
+# runs on a recorded response and a temporary database; nothing in Bazel
+# reaches the network.
+py_library(
+    name = "opencode_go_lib",
+    srcs = ["opencode_go.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "opencode_go_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["opencode_go_test.py"],
+    data = glob(["testdata/*"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":opencode_go_lib"],
+)
+
 # Model chains per agent role and their availability (step 25.85).
 # See README.md in this directory.
 py_library(
@@ -190,6 +211,7 @@ py_library(
     srcs = ["model_chain.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":opencode_go_lib"],
 )
 
 py_binary(
@@ -207,7 +229,10 @@ py_test(
     srcs = ["model_chain_test.py"],
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":model_chain_lib"],
+    deps = [
+        ":model_chain_lib",
+        ":opencode_go_lib",
+    ],
 )
 
 # Mission Control, the second dashboard (step 25.94): the Ops and Product
@@ -224,6 +249,7 @@ py_library(
     deps = [
         ":dashboard_lanes_lib",
         ":model_chain_lib",
+        ":opencode_go_lib",
         ":review_findings_lib",
     ],
 )
@@ -243,7 +269,10 @@ py_test(
     srcs = ["dashboard_test.py"],
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":dashboard_lib"],
+    deps = [
+        ":dashboard_lib",
+        ":opencode_go_lib",
+    ],
 )
 
 py_test(

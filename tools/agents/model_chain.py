@@ -7,6 +7,11 @@ choice first. `pick ROLE` prints the first one that is available; `exhausted`,
 chain. The chain file is each user's own, outside the repository (see
 docs/plan/orchestrator.md, "Model chains", and tools/agents/README.md).
 
+A chain entry of the `opencode-go` provider is also skipped by `pick` while a
+window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
+console at that moment (opencode_go.py); when the meter cannot be read, `pick`
+says why on stderr and goes by the marks alone.
+
 Exit codes: 0 done, 2 usage or configuration error, 3 `pick` found the whole
 chain exhausted, 4 `from-error` marked nothing.
 """
@@ -21,6 +26,10 @@ import sys
 import tempfile
 import tomllib
 
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import opencode_go  # noqa: E402
+
 ROLES = (
     "dcfs-mechanical",
     "dcfs-implementer",
@@ -31,6 +40,9 @@ ROLES = (
     "clerk",
     "survey",
 )
+
+# The provider of the OpenCode Go plan, whose windows the console reports.
+GO_PROVIDER = "opencode-go"
 
 PROVIDER_KINDS = ("free", "local", "paid")
 
@@ -447,7 +459,57 @@ def classify_error(text, now, retry_after_ms=None):
     return None
 
 
-def cmd_pick(args, chains, avail, now, out, err):
+class GoGate:
+    """Skips an `opencode-go` entry whose window is used up.
+
+    The meter varies, so it is read when the first Go entry of a pick is
+    reached, and only then: a pick that never reaches one does not touch the
+    network. A meter that cannot be read says why once and blocks nothing,
+    which is how `pick` behaved before the meter was read. A window used up
+    gates the entry as it would any other: nothing public says the account's
+    balance (Extra Usage) pays past it.
+    """
+
+    def __init__(self, read, err):
+        self.read = read
+        self.err = err
+        self.status = None
+        self.asked = False
+
+    def fail(self, why):
+        self.err.write(
+            f"pick: cannot read the Go meter, not checking its windows: {why}\n"
+        )
+
+    def blocking(self, model):
+        """Why `model` cannot be used now, or None."""
+        if provider_of(model) != GO_PROVIDER:
+            return None
+        if not self.asked:
+            self.asked = True
+            try:
+                self.status = self.read()
+            except opencode_go.GoMeterError as e:
+                self.fail(str(e))
+            except Exception as e:
+                # The one boundary where pick must not fall over: a reader
+                # that breaks in a way GoMeterError does not name still lets
+                # pick go by the marks. Only the type is said, since the
+                # text of an exception from the standard library may quote
+                # the credential (http.client does).
+                self.fail(type(e).__name__)
+        if self.status is None:
+            return None
+        used_up = [
+            f"{GO_PROVIDER} {opencode_go.WINDOW_LABELS[w.name]} window used "
+            f"up, resets {format_time(w.resets)}"
+            for w in self.status.windows.values()
+            if w.used_up
+        ]
+        return "; ".join(used_up) or None
+
+
+def cmd_pick(args, chains, avail, now, out, err, go_meter):
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
@@ -456,14 +518,20 @@ def cmd_pick(args, chains, avail, now, out, err):
         err.write(f"the chain file has no chain for role {args.role}\n")
         return EXIT_ERROR
     skipped = []
+    go = GoGate(go_meter, err)
     for model in role.models:
         blocked = avail.blocking(model, now)
         if blocked is None:
+            used_up = go.blocking(model)
+            if used_up is not None:
+                skipped.append(f"{model} ({used_up})")
+                continue
             if skipped:
                 err.write("pick: skipped " + "; ".join(skipped) + "\n")
             out.write(model + "\n")
             for extra in role.non_deciding:
-                if avail.blocking(extra, now) is None:
+                if (avail.blocking(extra, now) is None
+                        and go.blocking(extra) is None):
                     out.write(f"non-deciding {extra}\n")
             return EXIT_OK
         skipped.append(f"{model} ({describe_mark(*blocked)})")
@@ -581,8 +649,14 @@ def build_parser():
     return parser
 
 
-def main(argv, stdout=None, stderr=None, clock=None, environ=None):
-    """Runs the tool; returns the exit code."""
+def main(
+    argv, stdout=None, stderr=None, clock=None, environ=None, go_meter=None
+):
+    """Runs the tool; returns the exit code.
+
+    `go_meter` returns an opencode_go.GoStatus or raises GoMeterError; by
+    default it reads the console, with the credential under $HOME.
+    """
     out = stdout or sys.stdout
     err = stderr or sys.stderr
     environ = os.environ if environ is None else environ
@@ -592,6 +666,11 @@ def main(argv, stdout=None, stderr=None, clock=None, environ=None):
     except SystemExit as e:
         return e.code
     now = clock()
+    go_meter = go_meter or (
+        lambda: opencode_go.read_status(
+            opencode_go.db_path(environ.get("HOME", "/"))
+        )
+    )
     try:
         avail = Availability(state_path(args.state, environ))
         if args.command == "clear":
@@ -600,7 +679,7 @@ def main(argv, stdout=None, stderr=None, clock=None, environ=None):
             return cmd_exhausted(args, avail, now, out, err)
         chains = load_chains(chains_path(args.chains, environ))
         if args.command == "pick":
-            return cmd_pick(args, chains, avail, now, out, err)
+            return cmd_pick(args, chains, avail, now, out, err, go_meter)
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
         return cmd_from_error(args, chains, avail, now, out)

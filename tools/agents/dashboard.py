@@ -42,6 +42,7 @@ import tomllib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes as lanes  # noqa: E402
 import model_chain  # noqa: E402
+import opencode_go  # noqa: E402
 import review_findings  # noqa: E402
 
 UTC = datetime.timezone.utc
@@ -52,7 +53,8 @@ QUESTION_KINDS = {"question", "approval", "review", "denial"}
 
 POOL_KINDS = {"weekly", "monthly", "session", "daily", "credit"}
 USAGE_METERS = {"claude_usage", "agy"}
-POOL_METERS = USAGE_METERS | {"availability_mark", "opencode_cost"}
+POOL_METERS = USAGE_METERS | {"availability_mark", "opencode_cost",
+                              "opencode_go"}
 DEFAULT_WINDOW_DAYS = {"weekly": 7, "monthly": 30}
 # Spend each subscription fully: docs/plan/process.md, rule-pace-claude-quota.
 DEFAULT_TARGET = 95
@@ -146,6 +148,9 @@ class Env(lanes.Env):
     tools: dict = dataclasses.field(default_factory=dict)
     # {tool: message} of the tools not found in this refresh.
     missing: dict = dataclasses.field(default_factory=dict)
+    # Returns the opencode_go.GoStatus or raises GoMeterError; None reads the
+    # console with the credential under the home directory.
+    go_meter: object = None
 
     @classmethod
     def from_environ(cls, environ):
@@ -269,6 +274,10 @@ def load_pools(path, home=None):
                              % (name, pool["meter"]))
         if pool["meter"] == "availability_mark" and not pool.get("mark"):
             raise ValueError("pool %r: availability_mark needs `mark`" % name)
+        if (pool["meter"] == "opencode_go"
+                and pool.get("window") not in opencode_go.WINDOWS):
+            raise ValueError("pool %r: opencode_go needs `window`, one of %s"
+                             % (name, list(opencode_go.WINDOWS)))
         for key in ("target", "window_days", "cap_5h", "cap_week"):
             check_number(pool, key, index)
         if (pool["kind"] == "credit") != (pool["meter"] == "opencode_cost"):
@@ -443,9 +452,13 @@ def pace_of(history, reading, start, now, used, elapsed_days):
 
 def judge_window(out, pool, reading, history, now):
     used = reading["used_pct"]
-    resets = parse_time(reading["resets"])
     out.update(used_pct=used, resets=reading["resets"],
                read_at=reading["read_at"])
+    if reading["resets"] is None:
+        # A Go five-hour window begins at its first use (opencode_go.Window).
+        out["status"] = "available"
+        return
+    resets = parse_time(reading["resets"])
     if resets <= now:
         out["status"] = "reset passed"
         return
@@ -453,7 +466,10 @@ def judge_window(out, pool, reading, history, now):
         out["status"] = "exhausted" if used >= 100 else "available"
         return
     window_days = pool.get("window_days", DEFAULT_WINDOW_DAYS[pool["kind"]])
-    start = resets - datetime.timedelta(days=window_days)
+    # A meter that says where its window began is not second-guessed by a
+    # fixed length: a Go billing month is as long as the calendar month.
+    start = (parse_time(reading["starts"]) if reading.get("starts")
+             else resets - datetime.timedelta(days=window_days))
     out["window_start"] = fmt(start)
     if not start <= now:
         out["status"] = "no window"
@@ -731,6 +747,31 @@ def trim_credit_history(history, pools):
     return sorted(kept.values(), key=lambda r: parse_time(r["when"]))
 
 
+def read_go_meter(env, state, pools):
+    """The Go status once for every pool of it; None if there is no such pool
+    or the console could not be read (one line in `errors`, the pools show
+    "no reading")."""
+    if not any(p["meter"] == "opencode_go" for p in pools):
+        return None
+    read = env.go_meter or (lambda: opencode_go.read_status(
+        opencode_go.db_path(env_home(env))))
+    try:
+        return read()
+    except opencode_go.GoMeterError as e:
+        add_error(state, "pools", e)
+        return None
+
+
+def go_reading(status, pool, now):
+    """The pool's window of the Go status, as a pool reading."""
+    window = status.windows[pool["window"]]
+    return {"used_pct": window.percent,
+            "resets": fmt(window.resets) if window.resets else None,
+            "starts": fmt(window.starts) if window.starts else None,
+            "read_at": fmt(now),
+            "source": "opencode.ai/console/api/go/status"}
+
+
 def collect_pools(env, state):
     config = load_pools(env.pools_path, env_home(env))
     now = now_of(env)
@@ -743,6 +784,7 @@ def collect_pools(env, state):
     history = [h for h in lanes.load_json(history_path, [])
                if parse_time(h["when"]) >= now - lanes.WEEK]
     candidates = meter_candidates(env, state)
+    go = read_go_meter(env, state, config["pools"])
     rows = []
     additions = []
     credits = [p for p in config["pools"] if p["kind"] == "credit"]
@@ -757,6 +799,17 @@ def collect_pools(env, state):
                                   newest_reading(candidates, pool["reading"]),
                                   mine)
             if (reading is not None and reading["source"] != "history"
+                    and not any(h["when"] == reading["read_at"]
+                                for h in mine)):
+                additions.append({
+                    "pool": pool["name"], "when": reading["read_at"],
+                    "used_pct": reading["used_pct"],
+                    "resets": reading["resets"]})
+        elif pool["meter"] == "opencode_go" and go is not None:
+            reading = go_reading(go, pool, now)
+            # The history serves the pace of a window with a reset; a
+            # five-hour window not begun has neither.
+            if (reading["resets"] is not None
                     and not any(h["when"] == reading["read_at"]
                                 for h in mine)):
                 additions.append({

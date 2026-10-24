@@ -11,15 +11,19 @@
 #            a longer window, with the caps below), session (a short window
 #            that only caps), daily (a free allowance that resets at UTC
 #            midnight), credit (paid dollars to stay under; see below).
-#   meter    claude_usage and agy read the usage panels (the newest reading
-#            of a foreman run or of dashboard_lanes.py quota, or a live one
-#            with `refresh --read-meters`; the Claude rows also take the
-#            rate_limit_event of a foreman run's claude session when it is
-#            newer); availability_mark reads
+#   meter    opencode_go reads one window of the OpenCode Go plan from the
+#            console (`window`, below); claude_usage and agy read the usage
+#            panels (the newest reading of a foreman run or of
+#            dashboard_lanes.py quota, or a live one with `refresh
+#            --read-meters`; the Claude rows also take the rate_limit_event of
+#            a foreman run's claude session when it is newer);
+#            availability_mark reads
 #            ~/.cache/dcfs/model_availability.json; opencode_cost (kind
 #            credit only) reads OpenCode's per-model cost.
 #   reading  the row of the usage panel (usage meters only).
-#   mark     the key in model_availability.json (availability_mark only).
+#   mark     the key in model_availability.json (availability_mark only; an
+#            opencode_go pool may name one to show it paused).
+#   window   fiveHour, week or month: the Go window (opencode_go only).
 #   target   the percent to have spent by the reset (default 95).
 #   window_days, cap_5h, cap_week
 #            the length of the window (weekly 7, monthly 30) and, for a
@@ -90,15 +94,29 @@ kind = "daily"
 meter = "availability_mark"
 mark = "opencode"
 
+# OpenCode Go's three windows, each from the console's meter (tools/agents
+# README.md, "opencode_go"). The windows are read, so the caps of a capped
+# plan (cap_5h, cap_week) are not needed, and a window starts where the console
+# says it does.
+[[pool]]
+name = "OpenCode Go five-hour"
+kind = "session"
+meter = "opencode_go"
+window = "fiveHour"
+
+[[pool]]
+name = "OpenCode Go week"
+kind = "weekly"
+meter = "opencode_go"
+window = "week"
+target = 95
+
 [[pool]]
 name = "OpenCode Go"
 kind = "monthly"
-meter = "availability_mark"
-mark = "opencode-go"
+meter = "opencode_go"
+window = "month"
 target = 95
-window_days = 30
-cap_5h = 20
-cap_week = 50
 
 # A credit has a provider (OpenCode's providerID), a ceiling in dollars to
 # stay under, and the period it covers (period_end is when it is topped up).
