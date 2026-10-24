@@ -24,8 +24,10 @@ namespace dcfs::testonly {
 // Everything `fd` yields from its offset to the end of the file, or to the
 // peer's close for a socket.
 inline absl::StatusOr<std::string> ReadAll(int fd) {
+  // chosen: 4 KiB, one page on x86-64; the contents read do not depend on it.
+  constexpr size_t kChunkBytes = 4096;
   std::string contents;
-  char buf[4096];
+  char buf[kChunkBytes];
   while (true) {
     ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf, sizeof(buf)));
     if (n == 0) return contents;
@@ -48,7 +50,10 @@ inline absl::StatusOr<std::vector<std::string>> ListDirectory(
   ASSIGN_OR_RETURN(FileDescriptor dir,
                    backing::Openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY));
   std::vector<std::string> names;
-  std::vector<char> buf(32768);
+  // chosen: 32 KiB, room for many entries per getdents64 call; the loop reads
+  // to the end, so any size lists the same names.
+  constexpr size_t kBufferBytes = 32768;
+  std::vector<char> buf(kBufferBytes);
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n,
                      backing::Getdents64(*dir, buf.data(), buf.size()));

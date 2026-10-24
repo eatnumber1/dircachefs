@@ -67,11 +67,19 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
 
+// chosen: any byte; the tests only compare Source() with itself.
+constexpr uint8_t kSourceByte = 0xAB;
+
 DeviceId Source() {
   DeviceId id;
-  id.uuid.fill(0xAB);
+  id.uuid.fill(kSourceByte);
   return id;
 }
+
+// chosen: an inode's birth time is kBtimeBaseSec plus its number, and its
+// nanoseconds are kBtimeNsec (nonzero, so a dropped field shows).
+constexpr int64_t kBtimeBaseSec = 1000;
+constexpr uint32_t kBtimeNsec = 7;
 
 struct statx Stx(uint64_t ino, mode_t mode) {
   struct statx stx{};
@@ -79,7 +87,8 @@ struct statx Stx(uint64_t ino, mode_t mode) {
   stx.stx_ino = ino;
   stx.stx_mode = mode;
   stx.stx_nlink = 1;
-  stx.stx_btime = {.tv_sec = 1000 + static_cast<int64_t>(ino), .tv_nsec = 7};
+  stx.stx_btime = {.tv_sec = kBtimeBaseSec + static_cast<int64_t>(ino),
+                   .tv_nsec = kBtimeNsec};
   return stx;
 }
 
@@ -141,8 +150,10 @@ class TraceRecorderTest : public ::testing::Test {
   // Some callback outside every transaction (an empty request), at which
   // the recorder checks what changed.
   void Tick() {
+    // chosen: an inode no test creates, so the request names no row.
+    constexpr events::Ino kNoRowIno = 999;
     events::RequestScope scope(*ctx_.events, ctx_,
-                               {.op = events::Op::kStatfs, .ino = 999});
+                               {.op = events::Op::kStatfs, .ino = kNoRowIno});
   }
 
   // The lines of the trace file that start with `prefix`.
@@ -660,10 +671,12 @@ TEST_F(TraceRecorderTest, InterruptedRequestsReplyEintr) {
   const std::vector<std::string> lines = Lines(d);
   EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"cut\""))));
   EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
+  constexpr std::string_view kEvKey = R"("ev":")";
   std::vector<std::string> evs;
   for (const std::string &line : lines) {
-    const size_t at = line.find(R"("ev":")");
-    evs.push_back(line.substr(at + 6, line.find('"', at + 6) - at - 6));
+    const size_t at = line.find(kEvKey);
+    size_t start = at + kEvKey.size();
+    evs.push_back(line.substr(start, line.find('"', start) - start));
   }
   // (ASSERT: the lines below are indexed.)
   ASSERT_THAT(evs, ::testing::ElementsAre(
@@ -896,6 +909,8 @@ TEST_F(TraceRecorderTest, LifetimeTraceOfACreatedNodeidBeginsWithoutItsRow) {
 // a LINK (the model's Link), a LOOKUP of "." or ".." (no name of the
 // object), or by a name.
 TEST_F(TraceRecorderTest, LifetimeLookupSaysWhichRequestHandedItOut) {
+  // chosen: the third of the three lookups this test steps through.
+  constexpr uint64_t kThirdLookup = 3;
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(63, S_IFREG | 0644));
   StartTrace(/*files=*/false, /*lifetimes=*/true);
   {
@@ -915,7 +930,8 @@ TEST_F(TraceRecorderTest, LifetimeLookupSaysWhichRequestHandedItOut) {
     events::RequestScope scope(
         *ctx_.events, ctx_,
         {.op = events::Op::kReaddirplus, .ino = cache::kRootInode});
-    Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(3));
+    Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0,
+         Kept(kThirdLookup));
   }
   const std::vector<std::string> lines = LifeLines(f);
   ASSERT_EQ(lines.size(), 4u);
@@ -999,46 +1015,57 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsRepliesAndForgets) {
 // birth time where both sides know them); a row that goes is a gone line,
 // and DESTROY and a start are the run's lines.
 TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
-  ASSERT_OK_AND_ASSIGN(InodeId f, Make(71, S_IFREG | 0644));
+  // chosen: the file's inode and birth time (as Stx gives them), another
+  // inode, a nanosecond and generations that differ from the row's. A row's
+  // generation is nonzero (docs/design.md, "Generations").
+  constexpr uint64_t kFileIno = 71;
+  constexpr uint64_t kOtherIno = 72;
+  constexpr int64_t kFileBtimeSec =
+      kBtimeBaseSec + static_cast<int64_t>(kFileIno);
+  constexpr uint64_t kRowGen = 5;
+  constexpr uint64_t kOtherGen = 6;
+  constexpr int64_t kOtherBtimeNsec = 8;
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(kFileIno, S_IFREG | 0644));
   StartTrace(/*files=*/false, /*lifetimes=*/false, /*identities=*/true);
   Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
   recorder_->IdentityResolved(
       ctx_, f,
       {.outcome = events::IdentityCheck::Outcome::kServed,
-       .row_ino = 71,
+       .row_ino = kFileIno,
        .row_gen = 0,
-       .row_btime_sec = 1071,
-       .row_btime_nsec = 7,
-       .found_ino = 71,
+       .row_btime_sec = kFileBtimeSec,
+       .row_btime_nsec = kBtimeNsec,
+       .found_ino = kFileIno,
        .found_gen = 0,
        .found_btime_known = true,
-       .found_btime_sec = 1071,
-       .found_btime_nsec = 7});
+       .found_btime_sec = kFileBtimeSec,
+       .found_btime_nsec = kBtimeNsec});
   recorder_->IdentityResolved(
       ctx_, f,
       {.outcome = events::IdentityCheck::Outcome::kMismatch,
-       .row_ino = 71,
-       .row_gen = 5,
-       .row_btime_sec = 1071,
-       .row_btime_nsec = 7,
-       .found_ino = 71,
-       .found_gen = 6,
+       .row_ino = kFileIno,
+       .row_gen = kRowGen,
+       .row_btime_sec = kFileBtimeSec,
+       .row_btime_nsec = kBtimeNsec,
+       .found_ino = kFileIno,
+       .found_gen = kOtherGen,
        .found_btime_known = true,
-       .found_btime_sec = 1071,
-       .found_btime_nsec = 8});
+       .found_btime_sec = kFileBtimeSec,
+       .found_btime_nsec = kOtherBtimeNsec});
   recorder_->IdentityResolved(
       ctx_, f,
       {.outcome = events::IdentityCheck::Outcome::kMismatch,
-       .row_ino = 71,
-       .row_gen = 5,
-       .row_btime_sec = 1071,
-       .row_btime_nsec = 7,
-       .found_ino = 72,
+       .row_ino = kFileIno,
+       .row_gen = kRowGen,
+       .row_btime_sec = kFileBtimeSec,
+       .row_btime_nsec = kBtimeNsec,
+       .found_ino = kOtherIno,
        .found_gen = 0,
        .found_btime_known = false});
   recorder_->IdentityResolved(
       ctx_, f,
-      {.outcome = events::IdentityCheck::Outcome::kStaleHandle, .row_ino = 71});
+      {.outcome = events::IdentityCheck::Outcome::kStaleHandle,
+       .row_ino = kFileIno});
   ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
   recorder_->Destroyed(ctx_);
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());

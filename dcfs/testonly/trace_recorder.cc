@@ -40,14 +40,20 @@ using events::Ino;
 
 // `s` as a JSON string literal.
 std::string JsonStr(std::string_view s) {
+  // Control characters are escaped: RFC 8259 section 7 requires the escapes
+  // below 0x20, and DEL (ascii(7)) is a control character too.
+  constexpr unsigned char kFirstPrintable = 0x20;  // ascii(7): the space
+  constexpr unsigned char kDelete = 0x7f;          // ascii(7): DEL
   std::string out = "\"";
   for (char c : s) {
     const auto u = static_cast<unsigned char>(c);
     if (c == '"' || c == '\\') {
       out.push_back('\\');
       out.push_back(c);
-    } else if (u < 0x20 || u == 0x7f) {
-      char buf[8];
+    } else if (u < kFirstPrintable || u == kDelete) {
+      // "\uXXXX" is six characters (RFC 8259 section 7), and its NUL one.
+      constexpr int kEscapeLen = 6;
+      char buf[kEscapeLen + 1];
       std::snprintf(buf, sizeof(buf), "\\u%04x", u);
       out.append(buf);
     } else {
@@ -279,6 +285,7 @@ void TraceRecorder::Defer(Ino dir, Req &req, std::string why) {
 void TraceRecorder::Close(
     Context &ctx, Frame &frame, const absl::Status &status,
     absl::FunctionRef<std::string(const Req &)> unmodelled_end) {
+  constexpr std::string_view kUnexplainedPrefix = "unexplained: ";
   for (auto &[dir, req] : frame.reqs) {
     if (Dir &state = dirs_[dir]; state.reading && state.read_slot == req.slot) {
       // Its population never reported its reads: a failure ends the trace
@@ -323,8 +330,8 @@ void TraceRecorder::Close(
                           req.answer.empty()
                               ? ""
                               : absl::StrCat(",\"ans\":", req.answer)));
-      } else if (why.starts_with("unexplained: ")) {
-        Unexplained(ctx, dir, why.substr(13));
+      } else if (why.starts_with(kUnexplainedPrefix)) {
+        Unexplained(ctx, dir, why.substr(kUnexplainedPrefix.size()));
       } else {
         Cut(ctx, dir, why);
       }

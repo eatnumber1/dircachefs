@@ -675,7 +675,11 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
                      ": attributes recorded as current with nlink ",
                      nlink.value_or(0));
   }
-  if (id != cache::kRootInode && (fuse_gen <= 0 || fuse_gen > 0xffffffff)) {
+  // docs/design.md, "Generations": a non-root node's generation is a nonzero
+  // 32-bit value.
+  constexpr int64_t kMaxFuseGeneration = 0xffffffff;
+  if (id != cache::kRootInode &&
+      (fuse_gen <= 0 || fuse_gen > kMaxFuseGeneration)) {
     return Violation(kIdentity, "inode ", id, " has FUSE generation ", fuse_gen,
                      " (only the root's is 0; others are 1 to "
                      "2^32-1)");

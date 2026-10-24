@@ -2,6 +2,7 @@
 #include "dcfs/testonly/checking_observers.h"
 
 #include <fcntl.h>
+#include <sys/types.h>
 
 #include <cstdlib>
 #include <utility>
@@ -31,8 +32,13 @@ Observers &CheckingObservers() {
     int counters_fd = -1;
     if (const char *path = std::getenv("DCFS_COUNTERS_FILE");
         path != nullptr && *path != '\0') {
+      // chosen: 0644 (rw for the root daemon, r for others), a test record
+      // that the guest's counter_value reads back
+      // (test/qemu/guest/strace_lib.sh).
+      constexpr mode_t kCountersMode = 0644;
       absl::StatusOr<FileDescriptor> opened = backing::Openat(
-          AT_FDCWD, path, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY, 0644);
+          AT_FDCWD, path, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY,
+          kCountersMode);
       CHECK_OK(opened) << "opening the counters file " << path;
       counters_fd = std::move(*opened).Release();  // for the process's life
     }

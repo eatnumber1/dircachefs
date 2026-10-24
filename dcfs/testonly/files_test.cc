@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <sys/socket.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -51,11 +52,17 @@ TEST(ListDirectoryTest, AMissingDirectoryIsNotFound) {
 }
 
 TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
-  std::string contents(10000, 'x');
+  // chosen: more than two of ReadAll's 4 KiB reads (files.h), so the loop
+  // goes round more than twice; sent in two halves.
+  constexpr size_t kContentsBytes = 10000;
+  constexpr size_t kHalfBytes = kContentsBytes / 2;
+  std::string contents(kContentsBytes, 'x');
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  ASSERT_THAT(syscalls::send(*pair.first, contents.data(), 5000, 0), IsOk());
-  ASSERT_THAT(syscalls::send(*pair.first, contents.data(), 5000, 0), IsOk());
+  ASSERT_THAT(syscalls::send(*pair.first, contents.data(), kHalfBytes, 0),
+              IsOk());
+  ASSERT_THAT(syscalls::send(*pair.first, contents.data(), kHalfBytes, 0),
+              IsOk());
   ASSERT_THAT(pair.first.Close(), IsOk());
   EXPECT_THAT(testonly::ReadAll(*pair.second), IsOkAndHolds(contents));
 }
