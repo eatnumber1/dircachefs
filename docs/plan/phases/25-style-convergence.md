@@ -5064,3 +5064,43 @@ Owner: dcfs-implementer (Claude through foreman).
 `cwd` entry is skipped and a readable one in the lane is found;
 `//tools/agents:dashboard_test`: a branch whose step's squashed commit is on
 main is not "awaiting merge" (each fails first).
+
+## 25.131 VLOG's own local is no const_local_value (foreman-2, 2026-10-24)
+
+Follow-up F71. The `const_local_value` matcher
+(`tools/style_matchers/const_local_value.query`) reports the const local that
+a logging macro such as `VLOG(1)` declares in its expansion, which no one
+writes, so a function that logs at verbosity costs an allowlist row, and 25.10b
+wrote `if (VLOG_IS_ON(1)) LOG(INFO)` to avoid one (`NoteXattrRace` in
+`dcfs/dir_cache_fs.cc`). Find what the expansion declares (read the pinned
+Abseil logging macros), exclude it in the matcher the way `gtest_` locals are,
+with a fixture both ways, remove the allowlist rows that only it caused (the
+list only shrinks), and turn `NoteXattrRace` back into `VLOG(1)`.
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* `//tools:style_matchers_test`: a `VLOG(1) << x;` in the good fixture is
+not reported, while a written `const int n = 1;` beside it still is (fails
+first).
+
+## 25.132 Unsupported xattr names answer as the backing (foreman-2, 2026-10-24)
+
+Follow-up F70, from 25.10b's correctness review (suspected, pre-existing):
+`IsNoSuchXattr` in `dcfs/backing.cc` folds `ENOTSUP`/`EOPNOTSUPP` into
+"absent", so dcfs answers `ENODATA` where a native `getxattr` may answer
+`EOPNOTSUPP` (`xattr_resolve_name` in the kernel's `fs/xattr.c`: a name with
+an unknown prefix, or a filesystem without that handler). Read the pinned
+kernel's code first (`~/Sources/linux`, the tag `third_party/linux` pins) and
+the man pages (getxattr(2), listxattr(2)), and say for each operation
+(getxattr, listxattr, setxattr, removexattr) what the backing answers for an
+unknown namespace prefix and for a filesystem with no xattr support. Then a
+native differential test in QEMU, first: the same call through dcfs and on the
+backing gives the same errno; if it does not, the fix is part of this step
+(behave like the backing). If the suspicion is wrong, the step records why,
+with the test kept.
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* a QEMU guest test comparing dcfs and the backing for `user.`-less and
+unknown-prefix names on getxattr, setxattr and removexattr (fails first if the
+answers differ).
