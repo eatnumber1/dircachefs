@@ -2145,8 +2145,10 @@ skipped). In each item:
   once per note and must answer with a 2xx status. A fetch has a 30-second
   timeout on each blocking socket operation (`FETCH_TIMEOUT_SECONDS`; a remote
   server cannot signal that it is stuck, and the timeout is not a limit on the
-  whole fetch), reads at most 2 MB, and is not retried: a fetch with no answer
-  is a failed citation.
+  whole fetch: a server that trickles bytes is bounded by the size limit, not
+  by time, which is accepted for an attended tool run on URLs already
+  fetched), reads at most 2 MB, and is not retried: a fetch with no answer is
+  a failed citation. See "Measured" below for the two numbers.
 - an arXiv id (`arXiv:2502.20204` or an `arxiv.org/abs`, `pdf`, `html` or
   `e-print` URL) whose title the note gives, in double quotes just before the
   id (`"Attention Is All You Need" ([arXiv:1706.03762](URL))`), is looked up on
@@ -2154,8 +2156,11 @@ skipped). In each item:
   agree after case and white space are folded. An id with no quoted title is
   not title-checked; its URL is still fetched.
 - each number the item quotes is on one of the pages the item cites. A number
-  counts if it has a decimal point, a `%`, or three or more digits (a
-  four-digit year does not). Not counted: numbers in URLs, in `path:line`
+  counts if it has a decimal point, a `%`, or three or more digits. Not
+  counted: a year (four digits, 1900 to 2099, written without a comma, right
+  after `in`, `since`, `until`, `till`, `before`, `after`, `during`, `from`,
+  `circa`, a month name, an opening bracket or `al.,`: `in 2026`, `(2019)`;
+  `1950 rows` and `2,000 samples` are quoted), numbers in URLs, in `path:line`
   citations (so write a line range with its directory, `docs/a.md:3-9`, not
   `a.md:3-9`), in `arXiv:` ids, version tags such as `v7.3-rc7` and dates
   such as `2026-10-24`. A number matches whole (`57.4` is not in `157.45`),
@@ -2167,6 +2172,21 @@ skipped). In each item:
   tracked file with that line.
 
 Fetched text is only compared with strings: nothing in it is run or followed.
+
+Measured (2026-10-24, from this machine, with curl's `-w` variables
+`size_download` and `time_total`): the 133 distinct URLs of the notes under
+`docs/plan/notes/` (the tool's own fetch, a GET). An arXiv abstract page
+(`https://arxiv.org/abs/2310.06770`): 43,179 bytes in 0.11 to 0.20 s over
+five runs. The largest page, `https://docs.anthropic.com/en/api/rate-limits`:
+about 707,000 bytes in 0.64 to 0.84 s over five runs (1.1 s once). The slowest
+answer of any of the 133 was 1.5 s (a MongoDB blog post); one URL
+(`https://discuss.tlapl.us/msg05484.html`) gave no answer in 30 s. The larger
+downloads the notes cite are not pages: a PDF of 820,006 bytes in 0.18 to
+0.33 s, arXiv e-prints of 0.7 and 1.2 MB, a release tarball of 6 MB. The
+choices: the timeout is 30 s, 20 times the slowest answer; the size limit is
+2,000,000 bytes, 2.8 times the largest page (a download is cut, as only the
+status and a string search are used).
+
 The tests (`//tools/agents:research_check_test`) inject the fetcher and make
 no network request.
 

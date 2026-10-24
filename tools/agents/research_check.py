@@ -10,14 +10,20 @@ check, before a fact-checker of another model family reads the note
   - an arXiv id whose title the note gives, in double quotes just before the
     id or its URL (`"Attention Is All You Need" arXiv:1706.03762`), has that
     title on its arxiv.org abstract page, whose <title> reads `[ID] Title`
-    (the template of arXiv's browse application, abs.html: `{% block title %}
-    [{{ requested_id }}] {{ abs_meta.title|tex2utf }}{% endblock %}`);
+    (the template of arXiv's browse application, browse/templates/abs/abs.html
+    in https://github.com/arXiv/arxiv-browse, develop branch, fetched
+    2026-10-24, has the title block
+    `[{{ requested_id }}] {{ abs_meta.title|tex2utf }}`);
   - each number the note quotes appears on a page it cites. The unit is one
     item: a list item, a table row or a paragraph. A number counts when it
-    has a decimal point, a `%`, or three or more digits (a four-digit year
-    does not); numbers inside URLs, repository citations, arXiv ids, version
-    tags and dates do not. An item with the word UNVERIFIED (the researcher's
-    mark for a claim it could not verify) is not checked;
+    has a decimal point, a `%`, or three or more digits; numbers inside URLs,
+    repository citations, arXiv ids, version tags and dates do not, and
+    neither does a year: four digits, 1900 to 2099, no comma, right after a
+    preposition of time (in, since, until, till, before, after, during,
+    from, circa), a month name, an opening bracket or `al.,` (so `in 2026`
+    and `(2019)` are years, `1950 rows` and `2,000 samples` are quoted). An
+    item with the word UNVERIFIED (the researcher's mark for a claim it
+    could not verify) is not checked;
   - each repository `path:LINE` or `path:FIRST-LAST` names a tracked file
     with that line. The citation parsing is citation_screen's.
 
@@ -46,17 +52,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import citation_screen  # noqa: E402
 
 # A host-tool timeout (docs/style.md 1.11): a remote server cannot signal
-# that it is stuck, and no event says an open, silent connection will never
-# answer. Chosen, not measured. The duration bounds each blocking socket
-# operation of one fetch, the connect and each read, not the whole fetch:
-# urlopen's timeout is "for blocking operations like the connection attempt"
-# (help(urllib.request.urlopen)), so a server that sends a byte every few
-# seconds is cut off by MAX_PAGE_BYTES, not by this. There is no retry: a
-# fetch that times out is a failed citation.
+# that it is stuck. It bounds each blocking socket operation, not the whole
+# fetch (urlopen's timeout is "for blocking operations like the connection
+# attempt", help(urllib.request.urlopen), and each read(n) restarts it), so a
+# server that sends a byte every few seconds is bounded in bytes
+# (MAX_PAGE_BYTES), not in time. Accepted: an attended tool, run on URLs the
+# researcher already fetched. No retry: a timeout is a failed citation.
+# Measured 2026-10-24 (README, "Measured"): the 133 URLs the notes cite
+# answered in 1.5 s at most; 30 s is 20 times that.
 FETCH_TIMEOUT_SECONDS = 30
-# Chosen, not measured: more than any abstract page or article of the notes
-# so far. A larger body (an arXiv e-print) is cut, since only the status and
-# a string search are used.
+# Measured 2026-10-24 (README, "Measured"): the largest page the notes cite
+# is 707,147 bytes; 2,000,000 is 2.8 times that. A download (PDF, e-print) is
+# cut, as only the status and a string search are used.
 MAX_PAGE_BYTES = 2_000_000
 USER_AGENT = "dcfs-research-check"
 
@@ -79,8 +86,20 @@ TITLE_BEFORE_RE = re.compile(r"[\"“]([^\"“”]{3,}?)[\"”]"
 PAGE_TITLE_RE = re.compile(
     r"<title>\s*\[[^\]]+\]\s*(.*?)\s*</title>", re.S | re.I)
 DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?!\w)")
-MARKUP_RE = re.compile(r"<(script|style)\b.*?</\1\s*>|<[^>]*>", re.S | re.I)
+NUMBER_RE = re.compile(r"(?<![\w.])\d+(?:,\d+)*(?:\.\d+)?(?!\w)")
+BLOCK_START_RE = re.compile(r"<(script|style)\b", re.I)
+BLOCK_END_RES = {
+    "script": re.compile(r"</script\s*>", re.I),
+    "style": re.compile(r"</style\s*>", re.I),
+}
+# A tag stops at the next `<` too, so that a page of `<` with no `>` costs
+# one pass, not one per `<`.
+TAG_RE = re.compile(r"<[^<>]*>")
+YEAR_BEFORE_RE = re.compile(
+    r"(?:\b(?:in|since|until|till|before|after|during|from|circa|"
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|"
+    r"dec(?:ember)?)\.?\s+|[(\[]\s*|\bal\.,\s*)$", re.I)
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 TABLE_ROW_RE = re.compile(r"^\s*\|")
@@ -92,14 +111,13 @@ class FetchError(Exception):
     """A fetch that got no answer; the text says why."""
 
 
-def http_fetch(url):
+def http_fetch(url, urlopen=urllib.request.urlopen):
     """(status, text) of a GET; an error status is a result, no answer a
     FetchError. At most MAX_PAGE_BYTES of the body are read."""
     try:
         request = urllib.request.Request(
             url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(
-                request, timeout=FETCH_TIMEOUT_SECONDS) as reply:
+        with urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as reply:
             body = reply.read(MAX_PAGE_BYTES)
             return reply.status, body.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as error:
@@ -156,6 +174,13 @@ def arxiv_titles(text):
     return found
 
 
+def is_year(digits, before):
+    """Whether four digits written without a comma, after the text `before`,
+    read as a year: see the module doc."""
+    return (len(digits) == 4 and 1900 <= int(digits) <= 2099
+            and YEAR_BEFORE_RE.search(before) is not None)
+
+
 def mask(text, patterns):
     """The text with each match of the patterns blanked, offsets kept."""
     for pattern in patterns:
@@ -169,19 +194,47 @@ def quoted_numbers(text):
                          citation_screen.VERSION, DATE_RE))
     found = []
     for match in NUMBER_RE.finditer(masked):
-        digits = match.group(0).replace(",", "")
+        written = match.group(0)
+        digits = written.replace(",", "")
         percent = masked[match.end():match.end() + 1] == "%"
         whole = "." not in digits
-        year = whole and len(digits) == 4 and 1900 <= int(digits) <= 2099
+        year = (whole and "," not in written
+                and is_year(digits, masked[:match.start()]))
         if not whole or percent or (len(digits) >= 3 and not year):
             found.append((digits, match.start()))
     return found
 
 
+def strip_blocks(page):
+    """The page with each <script> and <style> element, up to its end tag,
+    replaced by a space. An element with no end tag is left as it is. One
+    pass: a regular expression with `.*?` to the end tag, tried at every
+    unclosed start tag, is quadratic on a page of unclosed tags."""
+    parts = []
+    pos = 0
+    unclosed = set()
+    while True:
+        start = BLOCK_START_RE.search(page, pos)
+        if start is None:
+            break
+        name = start.group(1).lower()
+        end = None if name in unclosed else BLOCK_END_RES[name].search(
+            page, start.end())
+        if end is None:
+            unclosed.add(name)
+            parts.append(page[pos:start.end()])
+            pos = start.end()
+        else:
+            parts.append(page[pos:start.start()] + " ")
+            pos = end.end()
+    parts.append(page[pos:])
+    return "".join(parts)
+
+
 def page_text(page):
     """The visible text of a page, for a string search: no scripts, styles
     or tags, entities decoded, thousands separators dropped."""
-    text = html.unescape(MARKUP_RE.sub(" ", page))
+    text = html.unescape(TAG_RE.sub(" ", strip_blocks(page)))
     return re.sub(r"(?<=\d),(?=\d{3})", "", text)
 
 
@@ -233,62 +286,79 @@ def repo_citation_problem(cite, root, tracked):
     return None
 
 
+def line_of(first, item, offset):
+    """The line number of an offset in an item that starts at line first."""
+    return first + item.count("\n", 0, offset)
+
+
+def arxiv_problems(first, item, pages):
+    """[(line, what)] of the arXiv titles of an item that do not hold."""
+    found = []
+    for arxiv_id, title, offset in arxiv_titles(item):
+        if title is None:
+            continue
+        line = line_of(first, item, offset)
+        url = ARXIV_ABSTRACT % arxiv_id
+        body, why = pages.get(url)
+        if body is None:
+            found.append((line, "%s: %s" % (url, why), url))
+            continue
+        shown = PAGE_TITLE_RE.search(body)
+        if shown is None:
+            found.append((line, "arXiv:%s: %s has no title of the form "
+                          "`[ID] Title`" % (arxiv_id, url), None))
+        elif normal_title(shown.group(1)) != normal_title(title):
+            found.append((line, "arXiv:%s is titled %r on %s, not %r" % (
+                arxiv_id, " ".join(shown.group(1).split()), url, title),
+                None))
+    return found
+
+
+def number_problems(first, item, good):
+    """[(line, what, key)] of the quoted numbers of an item that are on none
+    of the pages it cites (good: [(url, body)])."""
+    texts = [page_text(body) for _, body in good]
+    return [(line_of(first, item, offset),
+             "number %s is on none of the pages this item cites (%s)" % (
+                 digits, ", ".join(url for url, _ in good)),
+             (first, digits))
+            for digits, offset in quoted_numbers(item)
+            if not any(on_page(digits, text) for text in texts)]
+
+
 def check_note(text, fetch, root, tracked, name):
     """[problem line] of a note, in line order."""
     pages = Pages(fetch)
     problems = []
     reported = set()
 
-    def report(line, what, key=None):
+    def add(line, what, key=None):
         """Add a problem; one with a key is added once."""
         if key is not None:
             if key in reported:
                 return
             reported.add(key)
-        problems.append((line, len(problems), "%s:%d: %s" % (
-            name, line, what)))
+        problems.append((line, "%s:%d: %s" % (name, line, what)))
 
     for first, item in chunks(text):
-        def line_of(offset):
-            return first + item.count("\n", 0, offset)
-
         good = []
         for url, offset in urls_of(item):
             body, why = pages.get(url)
             if body is None:
-                report(line_of(offset), "%s: %s" % (url, why), url)
+                add(line_of(first, item, offset), "%s: %s" % (url, why), url)
             else:
                 good.append((url, body))
-        for arxiv_id, title, offset in arxiv_titles(item):
-            if title is None:
-                continue
-            url = ARXIV_ABSTRACT % arxiv_id
-            body, why = pages.get(url)
-            if body is None:
-                report(line_of(offset), "%s: %s" % (url, why), url)
-                continue
-            found = PAGE_TITLE_RE.search(body)
-            if found is None:
-                report(line_of(offset), "arXiv:%s: %s has no title of the "
-                       "form `[ID] Title`" % (arxiv_id, url))
-            elif normal_title(found.group(1)) != normal_title(title):
-                report(line_of(offset), "arXiv:%s is titled %r on %s, not "
-                       "%r" % (arxiv_id, " ".join(found.group(1).split()),
-                               url, title))
+        for found in arxiv_problems(first, item, pages):
+            add(*found)
         if good and UNVERIFIED not in item:
-            texts = [page_text(body) for _, body in good]
-            for digits, offset in quoted_numbers(item):
-                if not any(on_page(digits, t) for t in texts):
-                    report(line_of(offset), "number %s is on none of the "
-                           "pages this item cites (%s)" % (
-                               digits, ", ".join(u for u, _ in good)),
-                           (first, digits))
+            for found in number_problems(first, item, good):
+                add(*found)
         masked = mask(item, (URL_RE,))
         for cite in citation_screen.repo_citations(masked):
             why = repo_citation_problem(cite, root, tracked)
             if why is not None:
-                report(line_of(cite[3]), why)
-    return [line for _, _, line in sorted(problems)]
+                add(line_of(first, item, cite[3]), why)
+    return [line for _, line in sorted(problems, key=lambda p: p[0])]
 
 
 def tracked_files(root):

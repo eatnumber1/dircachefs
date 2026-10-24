@@ -709,8 +709,11 @@ russ; do not work around a refusal (`rule-stop-on-denial`).
 adopt this chain and the researcher-plus-fact-checker-split"; the same day he
 agreed that a deterministic citation checker runs first). A research note, in
 `docs/plan/notes/`, is written by a `dcfs-researcher` to answer one question:
-every claim cites a fetched URL or a repository `path:line`, and every claim
-the researcher could not verify is marked `UNVERIFIED`. It lands only after
+every claim cites a fetched URL or a repository `path:line` (a range is
+`path:FIRST-LAST`, with the directory, as `docs/a.md:3-9`), and every claim the
+researcher could not verify is marked `UNVERIFIED`. A paper's title is given in
+double quotes just before its arXiv id or URL, so the check can compare it. A
+claim with no citation is `not supported`. It lands only after
 
 1. `tools/agents/research_check.py NOTE` passes on it: each URL answers with a
    2xx status, an arXiv id's title on arxiv.org matches the title the note
@@ -719,6 +722,11 @@ the researcher could not verify is marked `UNVERIFIED`. It lands only after
 2. a `dcfs-fact-checker` of another model family than the researcher has
    fetched each citation and reported, per claim, `supported`, `not supported`
    or `cannot tell`, changing nothing.
+
+The fact-checker starts after `research_check.py` has passed, so it checks what
+a program cannot: whether the cited page or lines say what the claim says. A
+fact-checker of the researcher's own model family (the `Researched by:` line
+names it) says so and stops.
 
 The head of the note, in its first 20 lines, names both models, one line
 each, as the chain names them: `Researched by: max/claude-sonnet-5-5#high` and

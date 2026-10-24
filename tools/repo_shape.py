@@ -2382,10 +2382,10 @@ NOTE_HEAD_LINES = 20
 RESEARCHED_RE = re.compile(r"^Researched by:\s*(.+?)\s*$")
 FACT_CHECKED_RE = re.compile(r"^Fact-checked by:\s*(.+?)\s*$")
 RESEARCH_RULE = "docs/rules/process/research-notes-fact-checked.md"
-# A model name's family, by the word of the name that starts with a key (the
-# names of model_chain entries and of the briefs: `max/claude-sonnet-5-5#high`,
-# `agy/gemini-3.8-flash-high`, `opencode-go/glm-5`). Same-family checks are
-# the reason: a model checks its own family's claims no better than its own.
+# A name's family is the first family below with a key that starts one of the
+# name's words (`max/claude-sonnet-5-5#high`, `agy/gemini-3.8-flash-high`,
+# `opencode-go/glm-5`): a model checks its own family's claims no better than
+# its own.
 MODEL_FAMILIES = (
     ("anthropic", ("claude", "anthropic", "opus", "sonnet", "haiku",
                    "fable")),

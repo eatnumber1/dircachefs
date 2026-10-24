@@ -10,7 +10,6 @@ import subprocess
 import tempfile
 import unittest
 import urllib.error
-from unittest import mock
 
 import research_check
 
@@ -321,7 +320,8 @@ class MainTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.root], check=True)
         os.makedirs(os.path.join(self.root, "tools"))
         for name in ("tools/a.py", "tools/untracked.py"):
-            with open(os.path.join(self.root, name), "w") as f:
+            with open(os.path.join(self.root, name), "w",
+                      encoding="utf-8") as f:
                 f.write("one\n")
         subprocess.run(["git", "-C", self.root, "add", "tools/a.py"],
                        check=True)
@@ -351,43 +351,102 @@ class MainTest(unittest.TestCase):
 
 
 class HttpFetchTest(unittest.TestCase):
-    """The real fetcher, over a faked urlopen."""
+    """The real fetcher, over an injected urlopen."""
 
     class Reply(io.BytesIO):
         status = 200
 
+    class Urlopen:
+        """urlopen(request, timeout=): the reply or the error it is given;
+        remembers what it was asked."""
+
+        def __init__(self, outcome):
+            self.outcome = outcome
+            self.calls = []
+
+        def __call__(self, request, timeout=None):
+            self.calls.append((request, timeout))
+            if isinstance(self.outcome, Exception):
+                raise self.outcome
+            return self.outcome
+
     def test_it_passes_the_per_fetch_timeout_and_returns_status_and_text(self):
-        reply = self.Reply("café 57.4".encode())
-        with mock.patch.object(
-                research_check.urllib.request, "urlopen",
-                return_value=reply) as urlopen:
-            self.assertEqual((200, "café 57.4"),
-                             research_check.http_fetch(BLOG))
-        self.assertEqual(BLOG, urlopen.call_args.args[0].full_url)
-        self.assertEqual(research_check.FETCH_TIMEOUT_SECONDS,
-                         urlopen.call_args.kwargs["timeout"])
+        urlopen = self.Urlopen(self.Reply("café 57.4".encode()))
+        self.assertEqual(
+            (200, "café 57.4"),
+            research_check.http_fetch(BLOG, urlopen=urlopen))
+        (request, timeout), = urlopen.calls
+        self.assertEqual(BLOG, request.full_url)
+        self.assertEqual(research_check.FETCH_TIMEOUT_SECONDS, timeout)
 
     def test_it_reads_no_more_than_the_limit(self):
-        reply = self.Reply(b"x" * (research_check.MAX_PAGE_BYTES + 10))
-        with mock.patch.object(research_check.urllib.request, "urlopen",
-                               return_value=reply):
-            _, text = research_check.http_fetch(BLOG)
+        urlopen = self.Urlopen(
+            self.Reply(b"x" * (research_check.MAX_PAGE_BYTES + 10)))
+        _, text = research_check.http_fetch(BLOG, urlopen=urlopen)
         self.assertEqual(research_check.MAX_PAGE_BYTES, len(text))
 
     def test_an_error_status_is_a_result_not_an_error(self):
         error = urllib.error.HTTPError(BLOG, 404, "Not Found", {}, None)
-        with mock.patch.object(research_check.urllib.request, "urlopen",
-                               side_effect=error):
-            self.assertEqual((404, ""), research_check.http_fetch(BLOG))
+        self.assertEqual(
+            (404, ""),
+            research_check.http_fetch(BLOG, urlopen=self.Urlopen(error)))
 
     def test_a_timeout_or_network_error_is_a_fetch_error(self):
         for error in (TimeoutError("timed out"),
                       urllib.error.URLError("no route")):
-            with self.subTest(error=error), mock.patch.object(
-                    research_check.urllib.request, "urlopen",
-                    side_effect=error):
+            with self.subTest(error=error):
                 with self.assertRaises(research_check.FetchError):
-                    research_check.http_fetch(BLOG)
+                    research_check.http_fetch(
+                        BLOG, urlopen=self.Urlopen(error))
+
+
+class QuotedNumbersTest(unittest.TestCase):
+
+    def numbers(self, text):
+        return [digits for digits, _ in research_check.quoted_numbers(text)]
+
+    def test_a_count_that_looks_like_a_year_is_still_a_quote(self):
+        self.assertEqual(
+            ["2000", "1950", "2300"],
+            self.numbers("- 2,000 samples and 1950 rows and 2,300 and "
+                         "in 2026"))
+
+    def test_a_year_after_a_preposition_a_month_or_a_bracket_is_not(self):
+        for text in ("In 2026 it", "since 1999,", "Released March 2024.",
+                     "(2019)", "Vaswani et al., 2017", "until 2030"):
+            with self.subTest(text=text):
+                self.assertEqual([], self.numbers(text))
+
+    def test_a_four_digit_number_outside_1900_to_2099_is_a_quote(self):
+        self.assertEqual(["1899", "2100"],
+                         self.numbers("in 1899 and in 2100"))
+
+
+class PageTextTest(unittest.TestCase):
+
+    def test_script_and_style_blocks_are_dropped(self):
+        page = ("<style>a{width:12.5px}</style>x<SCRIPT type=t>58.4</script >"
+                "y<p>57.4</p>")
+        text = research_check.page_text(page)
+        self.assertNotIn("12.5", text)
+        self.assertNotIn("58.4", text)
+        self.assertIn("57.4", text)
+
+    def test_many_unclosed_script_tags_are_handled(self):
+        # Each tag has no end tag: only the tag itself goes, the text stays.
+        page = "<script>" * 20000 + " 58.4 " + "<style>" * 20000
+        text = research_check.page_text(page)
+        self.assertIn("58.4", text)
+        self.assertNotIn("<", text)
+
+    def test_a_page_of_open_brackets_is_handled(self):
+        text = research_check.page_text("<" * 100000 + " 58.4 <b>x</b>")
+        self.assertIn("58.4", text)
+
+    def test_strip_blocks_leaves_an_unclosed_block_in_place(self):
+        self.assertEqual(
+            "a  b<script>c",
+            research_check.strip_blocks("a<style>x</style> b<script>c"))
 
 
 if __name__ == "__main__":

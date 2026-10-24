@@ -7,7 +7,6 @@
 |---|---|
 | [Rule index](/docs/rules/agents/rule-index.md) | `repo_shape:rule_index`, `repo_shape:rule_indexes_stale` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
-| [Research notes are fact-checked](/docs/rules/process/research-notes-fact-checked.md) | `repo_shape:research_notes_fact_checked` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Commit subject](/docs/rules/style/commit-subject.md) | `//tools:commit_subjects_test` |
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |
