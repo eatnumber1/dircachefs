@@ -44,14 +44,14 @@ models = ["opencode-go/glm#high", "opencode-go/kimi#high", "pb/large#medium"]
 """
 
 
-# The two reserved routes of foreman: agy/MODEL and max/MODEL#EFFORT; any
+# The two reserved routes of foreman: agy/MODEL and max/MODEL[#EFFORT]; any
 # other provider is an OpenCode provider.
 ROUTE_CHAINS = """\
 [dcfs-implementer]
 models = [
   "agy/gemini-3.8-flash-high",
   "max/claude-haiku-5-5#low",
-  "anthropic/claude-haiku-5-5#low",
+  "pc/claude-haiku-5-5#low",
 ]
 """
 
@@ -709,7 +709,7 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("agy/gemini-3.8-flash-high [subscription]", out)
         self.assertIn("max/claude-haiku-5-5#low [subscription]", out)
-        self.assertIn("anthropic/claude-haiku-5-5#low [paid]", out)
+        self.assertIn("pc/claude-haiku-5-5#low [paid]", out)
 
     def test_foreman_args_for_max(self):
         code, out, err = self.run_tool(
@@ -788,7 +788,7 @@ class ModelChainTest(unittest.TestCase):
         code, out, err = self.run_tool(
             "pick", "dcfs-implementer", chains=chains
         )
-        self.assertEqual((code, out), (0, "anthropic/claude-haiku-5-5#low\n"))
+        self.assertEqual((code, out), (0, "pc/claude-haiku-5-5#low\n"))
         self.assertIn(
             "max/claude-haiku-5-5#low (max until 2026-10-23T12:00:00Z "
             "(weekly quota 4% left))",

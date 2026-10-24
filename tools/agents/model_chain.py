@@ -9,10 +9,10 @@ docs/plan/orchestrator.md, "Model chains", and tools/agents/README.md).
 
 Two provider names are foreman's own routes: `agy/MODEL` runs on the agy CLI
 (Gemini; the level is in the model name, so no `#variant`) and
-`max/MODEL#EFFORT` on the claude CLI (the Claude subscription; the variant is
-claude's effort). Any other provider is an OpenCode provider and runs on
-foreman's `opencode` backend. The command `foreman-args ENTRY` prints the
-foreman flags for an entry.
+`max/MODEL[#EFFORT]` on the claude CLI (the Claude subscription; the variant is
+claude's effort, and without it claude's default applies). Any other provider
+is an OpenCode provider and runs on foreman's `opencode` backend. The
+command `foreman-args ENTRY` prints the foreman flags for an entry.
 
 A chain entry of the `opencode-go` provider is also skipped by `pick` while a
 window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
@@ -161,7 +161,8 @@ class ChainError(Exception):
 
 
 class EntryError(ValueError):
-    """A chain entry that names no foreman route; the text follows its repr."""
+    """A chain entry that is not valid; str(e) completes the sentence
+    "ENTRY ..." in the message."""
 
 
 Chains = collections.namedtuple("Chains", ["roles", "providers"])
@@ -273,21 +274,27 @@ def _fail(path, text, message, table, *patterns):
     raise ChainError(f"{path}:{line}: {message}")
 
 
+def reserved_case(provider):
+    """Whether provider is a route name in the wrong case."""
+    return provider.lower() in ROUTES and provider not in ROUTES
+
+
 def parse_entry(entry):
     """Returns the Entry (foreman --backend, --model, --effort) of a chain
     entry, or raises EntryError.
 
     `agy/M` is the agy backend and takes no variant; `max/M[#E]` is the claude
     backend with claude's effort E; any other provider/model[#variant] is
-    foreman's opencode backend, which takes the name whole and has a variant
-    in the model name (tools/agents/README.md, foreman "OpenCode backend").
+    foreman's opencode backend, which takes the entry whole as `--model`, a
+    `#variant` included, since it has no separate variant flag
+    (tools/agents/README.md, foreman "OpenCode backend").
     """
     if not isinstance(entry, str) or not MODEL_SPEC.match(entry):
         raise EntryError("is not provider/model#variant")
     name, _, variant = entry.partition("#")
     provider, _, model = name.partition("/")
     route = provider.lower()
-    if route in ROUTES and provider != route:
+    if reserved_case(provider):
         raise EntryError(
             f"has provider {provider!r}, a reserved route name: write "
             f"{route!r} for the route; no OpenCode provider has that name"
@@ -366,7 +373,7 @@ def parse_chains(text, path):
             )
         if name == "providers":
             for provider, kind in table.items():
-                if provider.lower() in ROUTES and provider not in ROUTES:
+                if reserved_case(provider):
                     _fail(
                         path,
                         text,
@@ -777,6 +784,8 @@ def main(
             opencode_go.db_path(environ.get("HOME", "/"))
         )
     )
+    # foreman-args maps one entry and reads neither file, so a broken state
+    # or chain file cannot stop a dispatch.
     if args.command == "foreman-args":
         return cmd_foreman_args(args, out, err)
     try:

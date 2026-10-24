@@ -4,8 +4,9 @@
 # Each role lists models as provider/model#variant, first choice first.
 # Two provider names are foreman's own routes, not OpenCode providers:
 # `agy/MODEL` runs on the agy CLI (Gemini; the level is in the model name, so
-# no #variant) and `max/MODEL#EFFORT` on the claude CLI (the Claude
-# subscription; EFFORT is low, medium, high, xhigh or max). Every other
+# no #variant) and `max/MODEL[#EFFORT]` on the claude CLI (the Claude
+# subscription; EFFORT is low, medium, high, xhigh or max; without it claude's
+# default applies). Every other
 # provider runs on foreman's opencode backend. The command `foreman-args ENTRY`
 # of model_chain.py prints the foreman flags for any entry.
 # `non_deciding` models are extra reviewers whose findings are triaged but

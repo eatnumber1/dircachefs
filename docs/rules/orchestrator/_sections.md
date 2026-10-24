@@ -187,14 +187,15 @@ unmarks; `show` prints every chain with its availability.
 `tools/agents/README.md` has the details.
 
 Two provider names are foreman's own routes, not OpenCode providers:
-`agy/MODEL` runs on the agy CLI (Gemini; the level is in the model name, so
-no `#variant`) and `max/MODEL#EFFORT` on the claude CLI (the Claude
-subscription; `EFFORT` is `low`, `medium`, `high`, `xhigh` or `max`). Every
+`agy/MODEL` runs on the agy CLI (Gemini; the level is in the model name, so no
+`#variant`) and `max/MODEL[#EFFORT]` on the claude CLI (the Claude
+subscription; `EFFORT` is `low`, `medium`, `high`, `xhigh` or `max`; without
+`#EFFORT` claude's default applies and foreman passes no `--effort`). Every
 other provider is an OpenCode provider. The chain file refuses an OpenCode
 provider of either name, and lists `max` and `agy` in `[providers]` only as
 `subscription`, so a mark on `max` or `agy` is that route's weekly pool and
-nothing else. When foreman's meter reading says a route's week is used up,
-mark it by hand: `exhausted max --until WHEN --reason TEXT`.
+nothing else. When foreman's meter reading says a route's week is used up, mark
+it by hand: `exhausted max --until WHEN --reason TEXT`.
 
 To dispatch through foreman, pass the output of
 `python3 -I tools/agents/model_chain.py foreman-args ENTRY` (one flag and
