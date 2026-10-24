@@ -130,3 +130,55 @@ Reading the table:
 - `kimi-k3.1-pro`'s `t2-d` run stopped at prompt 10 on "Go usage limit
   exceeded" (the five-hour window); the rest ran after the 10:27 PDT reset
   and it finished 11/3/0, so it passes the mechanical screen.
+
+## ChatGPT Plus (OpenAI by OAuth), 2026-10-24
+
+`openai/gpt-6.1-sol` and `openai/gpt-6-luna` ran each in one pass, no retry,
+on russ's ChatGPT Plus quota (opencode reports cost 0). Neither hit a usage
+limit. Messages used: Sol 41 (37 prompts and 4 for T4b), Luna 45 (37 and 8);
+opencode shows no Plus meter.
+
+| model | t1 (23) | t2 (14) | T4b rows / mechanism and bound / false positives | seconds, input and output tokens per prompt | T4b run |
+|---|---|---|---|---|---|
+| openai/gpt-6.1-sol | 21/1/1 | 11/3/0 | 7 of 7 / 6 / 0 | 5.4 s, 6.9K in, 70 out | 30 s, 85K in, 0.9K out |
+| openai/gpt-6-luna | 21/1/1 | 8/3/3 | 7 of 7 / 6 / 0 (no `other:` line) | 5.6 s, 8.5K in, 79 out | 54 s, 134K in, 1.2K out |
+
+Both review misses are decoys answered yes (Sol `t1b-d` 14, Luna 09), so both
+fail the review bar. Sol passes mechanical; Luna misses `t2-d` 02, 03 and 11
+and fails it. Input tokens include about 4K of opencode's agent overhead.
+
+## OpenRouter, 2026-10-24
+
+Every call went through `opencode run` (`openrouter/...` ids). The `:free`
+models are limited to 20 requests a minute and 1,000 a day, and failed
+attempts count, so each got one pass with no retry loop. The paid candidates
+were stopped by the orchestrator's hold after $0.51 by opencode's price table:
+OpenRouter's own meter read higher (about a third), so opencode undercounts and
+a stop on its number is unreliable (follow-up 25.129 reads OpenRouter's
+balance). The per-prompt metrics come from `metrics_run.py` in
+`~/.cache/dcfs/feeder/screens/` (wall time, tokens and cost per prompt from
+opencode's session record).
+
+| model | t1 (23) | t2 (14) | T4b rows / mechanism and bound / false positives | s per prompt | in and out tokens per prompt | T4b run |
+|---|---|---|---|---|---|---|
+| nemotron-3-ultra-550b-a55b:free | 22/1/0 | 9/4/1 | 7 of 7 / 7 / 0 | n/a | n/a | n/a |
+| inkling:free | 22/1/0 | 9/2/3 | 6 of 7 / 6 / 0 | n/a | n/a | n/a |
+| north-mini-code:free | 2 answered, then a provider error | not run | 2 right, wrong functions | n/a | n/a | n/a |
+| qwen/qwen3.6-35b-a3b | 20/2/1 | 9/3/2 | 7 of 7 / 6 / 0 (no `other:` line) | 11.5 | 14.2K / 0.16K | 216 s, $0.056 |
+| qwen/qwen3-coder-next | 18/2/3 | 6/1/7 | 5 of 7 / 5 / 1 | 10.7 | 73.8K / 0.5K | 89 s, $0.059 |
+| qwen/qwen3-coder-30b-a3b-instruct | 8/3/9 (3 unanswered) | 2/1/11 | 3 of 7 / 3 / 2 | 40.5 | 81.1K / 0.8K | 158 s, $0.018 |
+| openai/gpt-oss-120b (stopped) | 19/1/1 of 21 answered | not run | not run | 6.3 | 6.9K / 0.06K | n/a |
+
+- Pass by the bars above: `nemotron-3-ultra-550b-a55b:free` passes review,
+  mechanical and survey. `inkling:free` passes review, fails mechanical (11 of
+  14) and nearly passes the survey. None of the paid candidates passes
+  review: `qwen3.6-35b-a3b` is the closest (20 matches, one miss on a real
+  violation) and misses two `t2` prompts.
+- `gemma-4-31b-it:free`, `nemotron-3-super-120b-a12b:free`,
+  `xing4.0-29b-a4b:free` and `gemma-4-26b-a4b-it:free` answered "Provider
+  returned error" on their first prompt: upstream free capacity, not a score.
+  There is no `openrouter/poolside` model in opencode's list, so
+  `laguna-s-2.1:free` was not run.
+- The two coder models spend 74-81K input tokens per prompt, against 4-14K for
+  the others: they keep attempting the tools the closed-book agent denies,
+  each attempt resending the context. Part of their low scores is that.
