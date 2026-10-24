@@ -151,8 +151,11 @@ absl::StatusOr<std::string> DecodeChildMessage(std::string_view got) {
 [[noreturn]] void RunChild(int write_fd,
                            absl::FunctionRef<absl::StatusOr<std::string>()> fn,
                            absl::optional_ref<const Identity> as) {
+  // chosen: a nonzero status. InChild checks only that the child exited 0,
+  // and reports the status it did exit with.
+  constexpr int kExitAnswerLost = 112;
   if (!WriteFully(write_fd, EncodeChildResult(RunAs(fn, as))).ok()) {
-    syscalls::_exit(112);
+    syscalls::_exit(kExitAnswerLost);
   }
   syscalls::_exit(0);
 }
@@ -236,10 +239,10 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   if (pid == 0) {
     if (!syscalls::dup2(*log, STDOUT_FILENO).ok() ||
         !syscalls::dup2(*log, STDERR_FILENO).ok()) {
-      syscalls::_exit(126);
+      syscalls::_exit(kExitSetupFailed);
     }
     syscalls::execv(kDcfsBinary, argv).IgnoreError();
-    syscalls::_exit(127);
+    syscalls::_exit(kExitExecFailed);
   }
   std::move(remove_log).Cancel();
   return std::unique_ptr<DcfsMount>(
@@ -327,7 +330,10 @@ std::string TestTmp() {
 }
 
 absl::Status Mkdir(std::string_view path) {
-  return syscalls::mkdir(path, 0755);
+  // chosen: the mode of a test directory. umask(2) leaves 0755 as it is under
+  // the usual umask 022.
+  constexpr mode_t kDirMode = 0755;
+  return syscalls::mkdir(path, kDirMode);
 }
 
 absl::Status WriteFile(std::string_view path, std::string_view contents) {
@@ -347,7 +353,7 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
         "./$0 $1 $2 $3 $4",
         EscapeBytes(absl::StripPrefix(path, absl::StrCat(dir, "/"))),
         TypeLetter(st.st_mode), st.st_size,
-        absl::StrFormat("%o", st.st_mode & 07777), st.st_nlink);
+        absl::StrFormat("%o", st.st_mode & kModeBits), st.st_nlink);
     if (S_ISREG(st.st_mode)) {
       ASSIGN_OR_RETURN(std::string contents, testonly::ReadFileToString(path));
       absl::StrAppend(&line, " ", absl::ComputeCrc32c(contents));

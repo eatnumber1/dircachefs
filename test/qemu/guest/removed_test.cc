@@ -51,6 +51,8 @@ using ::testing::Not;
 
 // guest/init made the mount point and the directory of the cache database.
 constexpr std::string_view kMnt = "/mnt";
+// chosen: room for the short texts these tests write and read back.
+constexpr size_t kTextBufBytes = 64;
 
 std::string Mnt(std::string_view name) { return absl::StrCat(kMnt, "/", name); }
 
@@ -86,9 +88,13 @@ std::string StatText(const absl::StatusOr<struct stat> &stat, bool with_times) {
   return out;
 }
 
+// chosen: 1e18 ns (1e9 seconds after the epoch, 2001-09-09 UTC) plus 5 and 7
+// ns: distinct, non-round values.
 std::array<struct timespec, 2> MutateTimes() {
-  return {absl::ToTimespec(absl::FromUnixNanos(1'000'000'000'000'000'005)),
-          absl::ToTimespec(absl::FromUnixNanos(1'000'000'000'000'000'007))};
+  constexpr int64_t kFirstNanos = 1'000'000'000'000'000'005;
+  constexpr int64_t kSecondNanos = 1'000'000'000'000'000'007;
+  return {absl::ToTimespec(absl::FromUnixNanos(kFirstNanos)),
+          absl::ToTimespec(absl::FromUnixNanos(kSecondNanos))};
 }
 
 std::span<const uint8_t> Bytes(std::string_view text) {
@@ -107,7 +113,7 @@ absl::Status RemoveCwd(const std::string &dir) {
 }
 
 std::string ReadBack(int fd) {
-  char buf[64];
+  char buf[kTextBufBytes];
   absl::StatusOr<size_t> n = backing::Pread(fd, buf, sizeof(buf), 0);
   if (!n.ok()) return absl::StrCat(" read=", ErrText(n.status()));
   return absl::StrCat(" read=", std::string_view(buf, *n));
@@ -132,7 +138,10 @@ absl::StatusOr<std::string> RemovedCwd(const std::string &dir) {
   if (!fd.ok()) {
     return absl::StrCat(out, " open=", ErrText(fd.status()), " getdents=-");
   }
-  char buf[4096];
+  // chosen: a page of records. The test asks whether the call answers, not
+  // what it returns.
+  constexpr size_t kDirentBufBytes = 4096;
+  char buf[kDirentBufBytes];
   absl::StatusOr<ssize_t> n = backing::Getdents64(**fd, buf, sizeof(buf));
   return absl::StrCat(
       out, " open=ok getdents=", n.ok() ? "ok" : ErrText(n.status()));
@@ -145,17 +154,23 @@ absl::StatusOr<std::string> RemovedCwdListing(const std::string &dir) {
 }
 
 absl::StatusOr<std::string> UnlinkedMutate(const std::string &path) {
-  char buf[64];
+  // chosen: a length shorter than the text written below, and a mode other
+  // than the 0644 the file is made with.
+  constexpr off_t kTruncatedBytes = 3;
+  constexpr mode_t kChmodMode = 0600;
+  char buf[kTextBufBytes];
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, 0644));
   RETURN_IF_ERROR(backing::Write(*fd, "hello", 5).status());
   RETURN_IF_ERROR(syscalls::unlink(path));
   std::array<struct timespec, 2> times = MutateTimes();
   std::string out = "fd";
-  absl::StrAppend(&out, Step("truncate", backing::Ftruncate(*fd, 3)));
-  absl::StrAppend(&out, Step("chmod", backing::Fchmod(*fd, 0600)));
-  absl::StrAppend(&out, Step("chown", backing::Fchownat(*fd, "", 1000, 1000,
-                                                        AT_EMPTY_PATH)));
+  absl::StrAppend(&out,
+                  Step("truncate", backing::Ftruncate(*fd, kTruncatedBytes)));
+  absl::StrAppend(&out, Step("chmod", backing::Fchmod(*fd, kChmodMode)));
+  absl::StrAppend(&out,
+                  Step("chown", backing::Fchownat(*fd, "", kAliceUid, kAliceGid,
+                                                  AT_EMPTY_PATH)));
   absl::StrAppend(&out, Step("utimens", backing::Futimens(*fd, times.data())));
   absl::StrAppend(&out, Step("setxattr", backing::Fsetxattr(*fd, "user.dcfs",
                                                             Bytes("v1"), 0)));
@@ -182,7 +197,11 @@ void AppendMutateWrite(int fd, std::string &out) {
 }
 
 absl::StatusOr<std::string> OpathUnlinkedMutate(const std::string &path) {
-  char buf[64];
+  // chosen: a length shorter than the text written below, and a mode other
+  // than the 0644 the file is made with.
+  constexpr off_t kTruncatedBytes = 4;
+  constexpr mode_t kChmodMode = 0640;
+  char buf[kTextBufBytes];
   {
     ASSIGN_OR_RETURN(FileDescriptor file,
                      syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, 0644));
@@ -194,11 +213,13 @@ absl::StatusOr<std::string> OpathUnlinkedMutate(const std::string &path) {
   std::string proc = ProcFd(*fd);
   std::array<struct timespec, 2> times = MutateTimes();
   std::string out = "opath";
-  absl::StrAppend(&out, Step("truncate", backing::Truncate(proc, 4)));
   absl::StrAppend(&out,
-                  Step("chmod", backing::Fchmodat(AT_FDCWD, proc, 0640, 0)));
+                  Step("truncate", backing::Truncate(proc, kTruncatedBytes)));
   absl::StrAppend(
-      &out, Step("chown", backing::Fchownat(AT_FDCWD, proc, 1000, 1000, 0)));
+      &out, Step("chmod", backing::Fchmodat(AT_FDCWD, proc, kChmodMode, 0)));
+  absl::StrAppend(
+      &out, Step("chown",
+                 backing::Fchownat(AT_FDCWD, proc, kAliceUid, kAliceGid, 0)));
   absl::StrAppend(&out, Step("utimens", backing::Utimensat(AT_FDCWD, proc,
                                                            times.data(), 0)));
   absl::StrAppend(&out, Step("setxattr", backing::Setxattr(proc, "user.dcfs",
@@ -217,14 +238,17 @@ absl::StatusOr<std::string> OpathUnlinkedMutate(const std::string &path) {
 }
 
 absl::StatusOr<std::string> RemovedCwdMutate(const std::string &dir) {
-  char buf[64];
+  // chosen: a new mode for the removed directory.
+  constexpr mode_t kChmodMode = 0700;
+  char buf[kTextBufBytes];
   RETURN_IF_ERROR(RemoveCwd(dir));
   std::array<struct timespec, 2> times = MutateTimes();
   std::string out = "cwd";
-  absl::StrAppend(&out,
-                  Step("chmod", backing::Fchmodat(AT_FDCWD, ".", 0700, 0)));
   absl::StrAppend(
-      &out, Step("chown", backing::Fchownat(AT_FDCWD, ".", 1000, 1000, 0)));
+      &out, Step("chmod", backing::Fchmodat(AT_FDCWD, ".", kChmodMode, 0)));
+  absl::StrAppend(
+      &out,
+      Step("chown", backing::Fchownat(AT_FDCWD, ".", kAliceUid, kAliceGid, 0)));
   absl::StrAppend(&out, Step("utimens", backing::Utimensat(AT_FDCWD, ".",
                                                            times.data(), 0)));
   absl::StrAppend(&out, Step("setxattr", backing::Setxattr(".", "user.dcfs",

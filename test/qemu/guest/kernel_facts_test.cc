@@ -108,6 +108,9 @@ const std::string &Native() {
       absl::StrCat(Src(), "/native"));
   return *kNative;
 }
+// The x86-64 page size. PAGE_SHIFT is 12 for 4 KiB pages
+// (arch/Kconfig:1357-1359, Linux v6.18), which x86 offers
+// (arch/x86/Kconfig:274, select HAVE_PAGE_SIZE_4KB).
 constexpr size_t kPage = 4096;
 
 std::string Path(std::string_view dir, std::string_view name) {
@@ -127,9 +130,13 @@ std::string Outcome(const absl::StatusOr<T> &result) {
 using AlignedBuffer = std::unique_ptr<char[], decltype(&std::free)>;
 
 AlignedBuffer MakeAlignedBuffer(size_t size) {
+  // chosen: the letters a to z, so that the pattern repeats every 26 bytes.
+  constexpr size_t kLetters = 26;
   AlignedBuffer buf(static_cast<char *>(std::aligned_alloc(kPage, size)),
                     &std::free);
-  for (size_t i = 0; i < size; ++i) buf[i] = static_cast<char>('a' + (i % 26));
+  for (size_t i = 0; i < size; ++i) {
+    buf[i] = static_cast<char>('a' + (i % kLetters));
+  }
   return buf;
 }
 
@@ -189,6 +196,9 @@ absl::StatusOr<std::vector<std::string>> DirectIoSession(
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(Path(dir, name),
                                   O_CREAT | O_EXCL | O_RDWR | O_DIRECT, 0600));
+  // chosen: a length that is not a whole number of blocks, so O_DIRECT refuses
+  // it on ext4 and xfs (BehavesLikeTheBacking says which).
+  constexpr size_t kUnalignedBytes = 100;
   AlignedBuffer out = MakeAlignedBuffer(2 * kPage);
   AlignedBuffer in = MakeAlignedBuffer(2 * kPage);
   std::memset(in.get(), 0, 2 * kPage);
@@ -206,12 +216,14 @@ absl::StatusOr<std::vector<std::string>> DirectIoSession(
       absl::StrCat("pwrite 4096 at 1: ",
                    Outcome(backing::Pwrite(*fd, out.get(), kPage, 1))));
   steps.push_back(absl::StrCat(
-      "pwrite 100 at 0: ", Outcome(backing::Pwrite(*fd, out.get(), 100, 0))));
+      "pwrite 100 at 0: ",
+      Outcome(backing::Pwrite(*fd, out.get(), kUnalignedBytes, 0))));
   steps.push_back(
       absl::StrCat("pwrite 4096 from an unaligned buffer at 0: ",
                    Outcome(backing::Pwrite(*fd, out.get() + 1, kPage, 0))));
-  steps.push_back(absl::StrCat("pread 100 at 0: ",
-                               Outcome(backing::Pread(*fd, in.get(), 100, 0))));
+  steps.push_back(
+      absl::StrCat("pread 100 at 0: ",
+                   Outcome(backing::Pread(*fd, in.get(), kUnalignedBytes, 0))));
   steps.push_back(absl::StrCat(
       "pread 4096 at 1: ", Outcome(backing::Pread(*fd, in.get(), kPage, 1))));
   return steps;
@@ -381,7 +393,8 @@ class Notifier {
   // Everything queued so far, in order.
   absl::StatusOr<std::vector<Event>> Drain() {
     std::vector<Event> events;
-    alignas(inotify_event) char buf[4096];
+    // chosen: a page of events. inotify(7) needs room for one event only.
+    alignas(inotify_event) char buf[kPage];
     for (;;) {
       absl::StatusOr<size_t> n = backing::Read(*fd_, buf, sizeof(buf));
       if (!n.ok()) {
@@ -526,7 +539,9 @@ TEST(InotifyTest, APassthroughWriteRaisesModifyOnTheMountAndOnTheBacking) {
 absl::Status ListDirectory(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_RDONLY | O_DIRECTORY));
-  absl::FixedArray<char> entries(size_t{32} * 1024);
+  // chosen: one getdents64 call's worth of records.
+  constexpr size_t kDirentBufBytes = size_t{32} * 1024;
+  absl::FixedArray<char> entries(kDirentBufBytes);
   for (;;) {
     ASSIGN_OR_RETURN(ssize_t n,
                      backing::Getdents64(*fd, entries.data(), entries.size()));
@@ -623,9 +638,13 @@ TEST(InotifyTest, ABackingChangeRaisesNoEventOnTheMount) {
 //                          access ACL from the owner, group and other bits
 // ---------------------------------------------------------------------------
 
-// The users credentials.sh names: alice in group 2000, bob outside it.
-Identity Alice() { return {.uid = 1000, .gid = 1000, .groups = {1000, 2000}}; }
-Identity Bob() { return {.uid = 1001, .gid = 1001, .groups = {1001}}; }
+// The users credentials.sh names (guest.h): alice in group kSharedGroup, bob
+// outside it.
+Identity Alice() {
+  return {
+      .uid = kAliceUid, .gid = kAliceGid, .groups = {kAliceGid, kSharedGroup}};
+}
+Identity Bob() { return {.uid = kBobUid, .gid = kBobGid, .groups = {kBobGid}}; }
 
 // "ok", or the errno's name.
 std::string Result(const absl::Status &status) {
@@ -637,7 +656,7 @@ std::string Result(const absl::Status &status) {
 std::string Mode(std::string_view path) {
   absl::StatusOr<struct stat> st = syscalls::stat(path);
   if (!st.ok()) return Result(st.status());
-  return absl::StrFormat("%o", st->st_mode & 07777);
+  return absl::StrFormat("%o", st->st_mode & kModeBits);
 }
 
 // A file at `path` with contents, owned by `uid`:`gid`, of mode `mode`.
@@ -705,15 +724,23 @@ enum class Change { kWrite, kTruncate, kFallocate, kCopyFileRange };
 // truncate to 4, a fallocate of 8 KiB, or a copy_file_range of 4 bytes from
 // Native()/src.
 absl::Status Make(Change change, std::string_view path) {
-  if (change == Change::kTruncate) return backing::Truncate(path, 4);
+  // chosen: the length of a truncate and of a copy_file_range.
+  constexpr off_t kChangeBytes = 4;
+  // chosen: two pages, a fallocate that extends the file.
+  constexpr off_t kFallocateBytes = 2 * kPage;
+  if (change == Change::kTruncate) {
+    return backing::Truncate(path, kChangeBytes);
+  }
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
   if (change == Change::kWrite) {
     return backing::Pwrite(*fd, "x\n", 2, 0).status();
   }
-  if (change == Change::kFallocate) return backing::Fallocate(*fd, 0, 0, 8192);
+  if (change == Change::kFallocate) {
+    return backing::Fallocate(*fd, 0, 0, kFallocateBytes);
+  }
   ASSIGN_OR_RETURN(FileDescriptor src,
                    syscalls::open(Path(Native(), "src"), O_RDONLY));
-  return backing::CopyFileRange(*src, 0, *fd, 0, 4, 0).status();
+  return backing::CopyFileRange(*src, 0, *fd, 0, kChangeBytes, 0).status();
 }
 
 // A write, a truncate, a fallocate and a copy_file_range clear by one rule:
@@ -824,23 +851,26 @@ TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {
   ASSERT_THAT(MakeFile(path, 0, 2000, 0664), IsOk());
   // user::rw- user:1000:r-- group::r-- mask::rw- other::r--
   // (include/uapi/linux/posix_acl_xattr.h, posix_acl.h).
+  // chosen: the five entries of the ACL written below.
+  constexpr size_t kAclEntries = 5;
   struct {
     posix_acl_xattr_header header;
-    posix_acl_xattr_entry entries[5];
-  } acl = {.header = {.a_version = POSIX_ACL_XATTR_VERSION},
-           .entries = {{.e_tag = ACL_USER_OBJ,
-                        .e_perm = ACL_READ | ACL_WRITE,
-                        .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)},
-                       {.e_tag = ACL_USER, .e_perm = ACL_READ, .e_id = 1000},
-                       {.e_tag = ACL_GROUP_OBJ,
-                        .e_perm = ACL_READ,
-                        .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)},
-                       {.e_tag = ACL_MASK,
-                        .e_perm = ACL_READ | ACL_WRITE,
-                        .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)},
-                       {.e_tag = ACL_OTHER,
-                        .e_perm = ACL_READ,
-                        .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)}}};
+    posix_acl_xattr_entry entries[kAclEntries];
+  } acl = {
+      .header = {.a_version = POSIX_ACL_XATTR_VERSION},
+      .entries = {{.e_tag = ACL_USER_OBJ,
+                   .e_perm = ACL_READ | ACL_WRITE,
+                   .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)},
+                  {.e_tag = ACL_USER, .e_perm = ACL_READ, .e_id = kAliceUid},
+                  {.e_tag = ACL_GROUP_OBJ,
+                   .e_perm = ACL_READ,
+                   .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)},
+                  {.e_tag = ACL_MASK,
+                   .e_perm = ACL_READ | ACL_WRITE,
+                   .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)},
+                  {.e_tag = ACL_OTHER,
+                   .e_perm = ACL_READ,
+                   .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)}}};
   ASSERT_THAT(backing::Setxattr(
                   path, "system.posix_acl_access",
                   std::span<const uint8_t>(
@@ -848,7 +878,10 @@ TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {
                   0),
               IsOk());
   auto read_acl = [&]() -> absl::StatusOr<std::string> {
-    std::string value(256, '\0');
+    // chosen: room for the ACL; getxattr(2) fails with ERANGE on a smaller
+    // buffer.
+    constexpr size_t kAclBufBytes = 256;
+    std::string value(kAclBufBytes, '\0');
     ASSIGN_OR_RETURN(size_t n,
                      backing::Getxattr(path, "system.posix_acl_access",
                                        value.data(), value.size()));
@@ -857,8 +890,9 @@ TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {
   };
   ASSERT_OK_AND_ASSIGN(std::string before, read_acl());
   ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(path));
-  ASSERT_THAT(syscalls::chmod(path, (st.st_mode & 07777) | S_ISUID | S_ISGID),
-              IsOk());
+  ASSERT_THAT(
+      syscalls::chmod(path, (st.st_mode & kModeBits) | S_ISUID | S_ISGID),
+      IsOk());
   EXPECT_THAT(read_acl(), IsOkAndHolds(before));
   EXPECT_EQ(Mode(path), "6664");
 }

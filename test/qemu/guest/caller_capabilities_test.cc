@@ -67,9 +67,13 @@ std::string Path(std::string_view dir, std::string_view name) {
   return absl::StrCat(dir, "/", name);
 }
 
-// The users credentials.sh names: alice in group 2000, bob outside it.
-Identity Alice() { return {.uid = 1000, .gid = 1000, .groups = {1000, 2000}}; }
-Identity Bob() { return {.uid = 1001, .gid = 1001, .groups = {1001}}; }
+// The users credentials.sh names (guest.h): alice in group kSharedGroup, bob
+// outside it.
+Identity Alice() {
+  return {
+      .uid = kAliceUid, .gid = kAliceGid, .groups = {kAliceGid, kSharedGroup}};
+}
+Identity Bob() { return {.uid = kBobUid, .gid = kBobGid, .groups = {kBobGid}}; }
 
 // "ok", or the errno's name.
 std::string Outcome(const absl::Status &status) {
@@ -112,7 +116,7 @@ std::string ModeAndCapability(std::string_view path) {
                      ? "cap"
                      : "another capability";
   }
-  return absl::StrFormat("%o %s", st->st_mode & 07777, capability);
+  return absl::StrFormat("%o %s", st->st_mode & kModeBits, capability);
 }
 
 // A file at `path` with contents, owned by `uid`:`gid`, of mode `mode`.

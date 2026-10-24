@@ -116,9 +116,11 @@ absl::StatusOr<Helper> StartHelper(std::string_view target,
   argv.insert(argv.end(), options.begin(), options.end());
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
-    if (!syscalls::dup2(*helpers, STDERR_FILENO).ok()) syscalls::_exit(126);
+    if (!syscalls::dup2(*helpers, STDERR_FILENO).ok()) {
+      syscalls::_exit(kExitSetupFailed);
+    }
     syscalls::execv(kDcfsBinary, argv).IgnoreError();
-    syscalls::_exit(127);
+    syscalls::_exit(kExitExecFailed);
   }
   return Helper{.pid = pid, .stderr_read = std::move(ours)};
 }
@@ -127,7 +129,10 @@ absl::StatusOr<Helper> StartHelper(std::string_view target,
 // exited).
 absl::StatusOr<std::string> ReadUntil(int fd, std::string_view line) {
   std::string said;
-  char buf[256];
+  // chosen: the size of one read. The loop goes on until `line` is said, so
+  // the size only sets how many reads it takes.
+  constexpr size_t kReadBytes = 256;
+  char buf[kReadBytes];
   while (!absl::StrContains(said, line)) {
     ASSIGN_OR_RETURN(size_t n, syscalls::read(fd, buf, sizeof(buf)));
     if (n == 0) break;

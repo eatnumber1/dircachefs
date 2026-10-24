@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <linux/falloc.h>
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -64,25 +65,45 @@ absl::StatusOr<std::string> Overlay(std::string_view root,
 // write, a fallocate that extends the file, a punched hole, a truncate and
 // reads of the result.
 absl::StatusOr<std::string> Exercise(const std::string &dir) {
+  // chosen: the first write, which the read back below compares with.
+  constexpr std::string_view kHello = "hello world";
+  // chosen: two 4 KiB pages (PAGE_SHIFT 12, arch/Kconfig:1357-1359, Linux
+  // v6.18). The tail starts two bytes before the boundary at kTwoPages, so it
+  // crosses it.
+  constexpr off_t kTwoPages = 8192;
+  constexpr off_t kTailOffset = kTwoPages - 2;
+  constexpr std::string_view kTail = "tail";
+  // The size after the tail: a longer file has bytes past it to read back.
+  constexpr size_t kTailEnd = kTailOffset + kTail.size();
+  // chosen: a hole of three bytes at offset 1, inside the extension.
+  constexpr off_t kHoleBytes = 3;
+  // chosen: past the tail's end (kTailEnd), so the truncate grows the file.
+  constexpr off_t kGrownBytes = 9000;
+  // chosen: the mode asked for; umask(2) under 022 leaves it as it is.
+  constexpr mode_t kFileMode = 0644;
   const std::string path = absl::StrCat(dir, "/file");
   std::string out;
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, 0644));
-  absl::StrAppend(&out, "write=",
-                  ErrnoToErrorName(StatusToErrno(
-                      backing::Pwrite(*fd, "hello world", 11, 0).status())));
+                   syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, kFileMode));
   absl::StrAppend(
-      &out, " fallocate=",
-      ErrnoToErrorName(StatusToErrno(backing::Fallocate(*fd, 0, 0, 8192))));
-  absl::StrAppend(&out, " punch=",
-                  ErrnoToErrorName(StatusToErrno(backing::Fallocate(
-                      *fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 1, 3))));
-  absl::StrAppend(&out, " append=",
-                  ErrnoToErrorName(StatusToErrno(
-                      backing::Pwrite(*fd, "tail", 4, 8190).status())));
+      &out, "write=",
+      ErrnoToErrorName(StatusToErrno(
+          backing::Pwrite(*fd, kHello.data(), kHello.size(), 0).status())));
+  absl::StrAppend(&out, " fallocate=",
+                  ErrnoToErrorName(
+                      StatusToErrno(backing::Fallocate(*fd, 0, 0, kTwoPages))));
+  absl::StrAppend(
+      &out, " punch=",
+      ErrnoToErrorName(StatusToErrno(backing::Fallocate(
+          *fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 1, kHoleBytes))));
+  absl::StrAppend(
+      &out, " append=",
+      ErrnoToErrorName(StatusToErrno(
+          backing::Pwrite(*fd, kTail.data(), kTail.size(), kTailOffset)
+              .status())));
   ASSIGN_OR_RETURN(struct stat st, backing::Fstat(*fd));
   absl::StrAppendFormat(&out, " size=%d", st.st_size);
-  RETURN_IF_ERROR(backing::Ftruncate(*fd, 9000));
+  RETURN_IF_ERROR(backing::Ftruncate(*fd, kGrownBytes));
   ASSIGN_OR_RETURN(st, backing::Fstat(*fd));
   absl::StrAppendFormat(&out, " truncated=%d", st.st_size);
   RETURN_IF_ERROR(backing::Fsync(*fd));
@@ -90,9 +111,11 @@ absl::StatusOr<std::string> Exercise(const std::string &dir) {
   ASSIGN_OR_RETURN(std::string contents, testonly::ReadFileToString(path));
   absl::StrAppendFormat(
       &out, " read=%d,%s", contents.size(),
-      absl::StrCat(
-          contents.substr(0, 11), "|", contents.substr(8190, 4), "|",
-          contents.size() > 8194 ? contents.substr(8194, 1) + "..." : ""));
+      absl::StrCat(contents.substr(0, kHello.size()), "|",
+                   contents.substr(kTailOffset, kTail.size()), "|",
+                   contents.size() > kTailEnd
+                       ? contents.substr(kTailEnd, 1) + "..."
+                       : ""));
   return out;
 }
 

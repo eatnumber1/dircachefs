@@ -42,6 +42,15 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::StartsWith;
 
+// chosen: a supplementary group of the test identity.
+constexpr gid_t kSupplementary = 3000;
+// chosen: another user the caller cannot become. The expected message below
+// names it (setresgid(2000)), so it is 2000 in both uid and gid.
+constexpr uid_t kOtherUser = 2000;
+// chosen: room for the groups of the test identity, which has one
+// (getgroups(2) fails with EINVAL when the array is smaller).
+constexpr int kMaxGroups = 16;
+
 // A source directory on the guest's disk, a cache database and a mount point
 // (/mnt is guest/init's).
 absl::StatusOr<MountSpec> NewSpec(std::string_view name) {
@@ -75,8 +84,8 @@ TEST(InChildTest, WhatTheChildDoesStaysInTheChild) {
 TEST(InChildTest, RunsAsTheGivenUserAndGroups) {
   absl::StatusOr<std::string> got = InChild(
       []() -> absl::StatusOr<std::string> {
-        gid_t groups[16];
-        ASSIGN_OR_RETURN(int n, syscalls::getgroups(16, groups));
+        gid_t groups[kMaxGroups];
+        ASSIGN_OR_RETURN(int n, syscalls::getgroups(kMaxGroups, groups));
         std::string grp_str;
         for (int i = 0; i < n; ++i) {
           absl::StrAppend(&grp_str, i == 0 ? "" : ",", groups[i]);
@@ -85,7 +94,8 @@ TEST(InChildTest, RunsAsTheGivenUserAndGroups) {
                             syscalls::getgid(), ":", syscalls::getegid(), ":",
                             grp_str);
       },
-      Identity{.uid = 1000, .gid = 2000, .groups = {3000}});
+      Identity{
+          .uid = kAliceUid, .gid = kSharedGroup, .groups = {kSupplementary}});
   ASSERT_THAT(got, IsOk());
   EXPECT_EQ(*got, "1000:1000:2000:2000:3000");
 }
@@ -111,10 +121,11 @@ TEST(InChildTest, AnErrnoStatusArrivesWithItsMessageAndItsErrno) {
 TEST(InChildTest, ACallerThatCannotTakeRootBackCannotChangeUser) {
   absl::StatusOr<std::string> got = InChild(
       []() -> absl::StatusOr<std::string> {
-        return InChild([]() -> absl::StatusOr<std::string> { return "x"; },
-                       Identity{.uid = 2000, .gid = 2000, .groups = {}});
+        return InChild(
+            []() -> absl::StatusOr<std::string> { return "x"; },
+            Identity{.uid = kOtherUser, .gid = kOtherUser, .groups = {}});
       },
-      Identity{.uid = 1000, .gid = 1000, .groups = {}});
+      Identity{.uid = kAliceUid, .gid = kAliceGid, .groups = {}});
   EXPECT_THAT(got, StatusIs(absl::StatusCode::kPermissionDenied,
                             AllOf(HasSubstr("could not become the user"),
                                   HasSubstr("setresgid(2000"))));

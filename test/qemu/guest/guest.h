@@ -57,6 +57,25 @@ struct MountSpec {
 // (its data is under /test/data).
 inline constexpr std::string_view kDcfsBinary = "/test/data/dcfs";
 
+// The users credentials.sh names: alice is uid and gid 1000 and in group 2000;
+// bob is not in group 2000. chosen: 1000 is the lowest uid useradd(8) gives a
+// regular user (login.defs(5), UID_MIN); bob's 1001 is the next one.
+inline constexpr uid_t kAliceUid = 1000;
+inline constexpr gid_t kAliceGid = 1000;
+inline constexpr gid_t kSharedGroup = 2000;
+inline constexpr uid_t kBobUid = 1001;
+inline constexpr gid_t kBobGid = 1001;
+
+// bash(1), EXIT STATUS: a command that cannot run exits 126 when it is found
+// but not executable and 127 when it is not found. A child that fails before
+// its program runs exits with these, as the helpers' children do.
+inline constexpr int kExitSetupFailed = 126;
+inline constexpr int kExitExecFailed = 127;
+
+// The 12 bits of st_mode that are the file mode bits, not the file type
+// (inode(7)).
+inline constexpr mode_t kModeBits = 07777;
+
 // A running dcfs daemon (foreground, a child of the test) and its mount.
 class DcfsMount {
  public:
