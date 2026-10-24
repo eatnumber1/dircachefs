@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: MIT
-"""Tests for claude_usage: the screen cleaning and the panel extraction.
+"""Tests for claude_usage: the screen cleaning, the panel extraction and
+finding claude.
 
 The pty driver itself is not tested: it needs a logged-in claude CLI.
 """
 
+import contextlib
+import io
+import os
+import tempfile
 import unittest
 
 import claude_usage
@@ -61,6 +66,29 @@ class ExtractPanelTest(unittest.TestCase):
     def test_none_without_the_header_before_the_footer(self):
         self.assertIsNone(
             claude_usage.extract_panel("What's contributing\nCurrent session")
+        )
+
+
+class ClaudeProgramTest(unittest.TestCase):
+    """A timer's PATH may lack claude, so its path can be given."""
+
+    def test_claude_is_looked_up_by_name_by_default(self):
+        self.assertEqual(claude_usage.parse_args([]).claude, "claude")
+
+    def test_a_given_path_is_the_program(self):
+        args = claude_usage.parse_args(["--claude", "/opt/claude"])
+        self.assertEqual(args.claude, "/opt/claude")
+
+    def test_a_claude_that_is_not_found_is_named_before_the_fork(self):
+        with tempfile.TemporaryDirectory() as root:
+            missing = os.path.join(root, "claude")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = claude_usage.main(["--claude", missing])
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            err.getvalue(),
+            'claude_usage: claude not found (looked up as "%s")\n' % missing,
         )
 
 
