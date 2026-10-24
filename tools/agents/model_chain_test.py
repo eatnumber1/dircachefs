@@ -1023,6 +1023,435 @@ class ModelChainTest(unittest.TestCase):
         self.assertIn("opencode.db", err)
 
 
+# A role with tiers is chosen by expected cost: `price x per_merge` pool
+# points a merged step, plus tier_penalty for each tier below the best
+# available one.
+TIERED_CHAINS = """\
+[providers]
+free-host = "free"
+
+[dcfs-implementer]
+models = ["pa/mid#medium", "pb/large#medium", "pc/big#medium"]
+tiers = [0, 0, 1]
+tier_penalty = 2.0
+
+[dcfs-reviewer]
+models = ["pa/big#high", "pb/large#high"]
+non_deciding = ["free-host/free-model"]
+tiers = [0, 0]
+tier_penalty = 2.0
+
+[dcfs-protocol]
+models = ["pa/big#high", "pb/large#high"]
+
+[survey]
+models = ["opencode-go/kimi#high", "pa/small#medium"]
+tiers = [0, 0]
+tier_penalty = 2.0
+"""
+
+COST_PLAN_NOW = "2026-10-21T11:55:00Z"
+
+
+def facts(price, per_merge, pool="Some week", **extra):
+    """What the dashboard's plan caches for one entry of one role."""
+    found = {
+        "pool": pool, "price": price, "price_unit": "pp per pp",
+        "price_why": None, "per_merge": per_merge, "per_merge_unit": "pp",
+        "merged_steps": 4, "per_merge_why": None,
+    }
+    found.update(extra)
+    return found
+
+
+class CostPickTest(unittest.TestCase):
+    """`pick` of a role with tiers, over the dashboard's cached cost data."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.state = os.path.join(self.dir, "availability.json")
+        self.costs = os.path.join(self.dir, "state.json")
+        self.chains = self.write(os.path.join(self.dir, "chains.toml"),
+                                 TIERED_CHAINS)
+        self.go_meter = None
+
+    def write(self, path, text):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def write_costs(self, by_role, **plan):
+        """The dashboard's state.json with the given facts, {role: {entry:
+        facts}}."""
+        plan.setdefault("now", COST_PLAN_NOW)
+        plan["facts"] = by_role
+        self.write(self.costs, json.dumps(
+            {"generated": COST_PLAN_NOW, "stale": [], "plan": plan}))
+
+    def implementer(self, mid, large, big):
+        self.write_costs({"dcfs-implementer": {
+            "pa/mid#medium": mid, "pb/large#medium": large,
+            "pc/big#medium": big}})
+
+    def run_tool(self, *args, environ=None, costs=True):
+        out, err = io.StringIO(), io.StringIO()
+        flags = ["--chains", self.chains, "--state", self.state]
+        if costs:
+            flags += ["--dashboard-state", self.costs]
+        code = model_chain.main(
+            flags + list(args), stdout=out, stderr=err,
+            clock=lambda: NOW, environ=environ or {},
+            go_meter=self.go_meter)
+        return code, out.getvalue(), err.getvalue()
+
+    def pick(self, role="dcfs-implementer", *flags):
+        return self.run_tool("pick", role, *flags)
+
+    def mark(self, target):
+        code, _, _ = self.run_tool(
+            "exhausted", target, "--until", "cleared", "--reason", "test")
+        self.assertEqual(code, 0)
+
+    # the choice
+
+    def test_a_cheap_expiring_pool_beats_a_scarce_one_at_the_same_tier(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+
+    def test_a_lower_tier_wins_when_the_price_gap_exceeds_the_penalty(self):
+        # The tier-0 entries cost 3 points; the tier-1 entry 0.2 x 3 + 2.
+        self.implementer(facts(1.0, 3.0), facts(1.0, 3.0), facts(0.2, 3.0))
+        code, out, err = self.pick()
+        self.assertEqual((code, out), (0, "pc/big#medium\n"))
+        # A pick never goes down a tier silently.
+        self.assertEqual(
+            err, "pick: stepped down from tier 0 (pa/mid#medium, total 3.00) "
+            "to tier 1 (pc/big#medium, total 2.60): the cost saved is more "
+            "than the penalty\n")
+
+    def test_a_lower_tier_loses_when_the_gap_is_less_than_the_penalty(self):
+        # The tier-0 entries cost 0.6 x 3 = 1.8; the tier-1 entry 0 + 2.
+        self.implementer(facts(0.6, 3.0), facts(0.6, 3.0), facts(0.0, 3.0))
+        self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+
+    def test_an_entry_with_no_price_falls_back_to_the_chain_order(self):
+        self.implementer(
+            facts(None, 3.0, price_why="no reading of the pool"),
+            facts(0.0, 3.0), facts(0.0, 3.0))
+        self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+
+    def test_an_entry_with_no_merged_step_falls_back_to_the_chain_order(self):
+        self.implementer(
+            facts(0.5, None, merged_steps=0, per_merge_why="no merged step"),
+            facts(0.0, 3.0), facts(0.0, 3.0))
+        self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+
+    def test_an_entry_the_cost_data_does_not_list_is_unmeasured(self):
+        self.write_costs({"dcfs-implementer": {
+            "pb/large#medium": facts(0.0, 3.0)}})
+        self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+
+    def test_unmeasured_entries_do_not_stop_the_measured_ones_comparing(self):
+        self.implementer(facts(1.0, 3.0), {"price": None}, facts(0.0, 3.0))
+        code, out, err = self.pick()
+        self.assertEqual((code, out), (0, "pc/big#medium\n"))
+        self.assertIn("pick: stepped down from tier 0", err)
+
+    # what stays as it was
+
+    def test_a_role_without_tiers_is_chosen_by_order_as_before(self):
+        self.write_costs({"dcfs-protocol": {
+            "pa/big#high": facts(1.0, 3.0),
+            "pb/large#high": facts(0.0, 3.0)}})
+        self.assertEqual(self.pick("dcfs-protocol"),
+                         (0, "pa/big#high\n", ""))
+
+    def test_a_role_without_tiers_does_not_need_the_cost_data(self):
+        self.write(self.costs, "not json")
+        self.assertEqual(self.pick("dcfs-protocol"),
+                         (0, "pa/big#high\n", ""))
+        code, out, err = self.run_tool("pick", "dcfs-protocol", costs=False)
+        self.assertEqual((code, out, err), (0, "pa/big#high\n", ""))
+
+    def test_the_output_is_the_entry_then_the_non_deciding_ones(self):
+        self.write_costs({"dcfs-reviewer": {
+            "pa/big#high": facts(1.0, 3.0), "pb/large#high": facts(0.0, 3.0)}})
+        self.assertEqual(
+            self.pick("dcfs-reviewer"),
+            (0, "pb/large#high\nnon-deciding free-host/free-model\n", ""))
+
+    def test_an_exhausted_entry_is_not_chosen_however_cheap(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        self.mark("pb/large#medium")
+        code, out, err = self.pick()
+        self.assertEqual((code, out), (0, "pc/big#medium\n"))
+        self.assertEqual(
+            err.splitlines()[0], "pick: skipped pb/large#medium "
+            "(pb/large#medium until cleared (test))")
+
+    def test_a_provider_mark_excludes_all_its_entries(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.9, 3.0))
+        self.mark("pb")
+        self.assertEqual(self.pick()[:2], (0, "pa/mid#medium\n"))
+
+    def test_a_chain_exhausted_is_still_exit_3_with_its_message(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        for provider in ("pa", "pb", "pc"):
+            self.mark(provider)
+        code, out, err = self.pick()
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("every model in its chain is exhausted", err)
+
+    def test_a_go_entry_with_its_window_used_up_is_not_chosen(self):
+        self.write_costs({"survey": {
+            "opencode-go/kimi#high": facts(0.0, 3.0),
+            "pa/small#medium": facts(1.0, 3.0)}})
+        status = json.loads(read_testdata("opencode_go_status.json"))
+        meter = status["access"]["meters"]["week"]
+        meter["usedMicroCents"] = meter["limitMicroCents"]
+        self.go_meter = lambda: opencode_go.parse_status(json.dumps(status))
+        code, out, err = self.pick("survey")
+        self.assertEqual((code, out), (0, "pa/small#medium\n"))
+        self.assertIn("pick: skipped opencode-go/kimi#high (opencode-go week "
+                      "window used up", err)
+
+    def test_the_go_meter_is_read_once_for_the_whole_chain(self):
+        self.write_costs({"survey": {
+            "opencode-go/kimi#high": facts(0.0, 3.0),
+            "pa/small#medium": facts(1.0, 3.0)}})
+        reads = []
+        status = opencode_go.parse_status(read_testdata(
+            "opencode_go_status.json"))
+        self.go_meter = lambda: reads.append(1) or status
+        code, out, _ = self.pick("survey")
+        self.assertEqual((code, out), (0, "opencode-go/kimi#high\n"))
+        self.assertEqual(len(reads), 1)
+
+    # missing or damaged cost data
+
+    def assert_falls_back(self, said):
+        code, out, err = self.pick()
+        self.assertEqual((code, out), (0, "pa/mid#medium\n"))
+        self.assertIn("pick: no cost data", err)
+        self.assertIn(said, err)
+        self.assertIn("chain order", err)
+        self.assertEqual(err.count("\n"), 1, err)
+
+    def test_a_missing_state_file_is_said_and_the_chain_order_stands(self):
+        self.assert_falls_back(self.costs)
+
+    def test_a_corrupt_state_file_is_said_and_the_chain_order_stands(self):
+        self.write(self.costs, "{not json")
+        self.assert_falls_back(self.costs)
+
+    def test_a_state_file_of_another_shape_is_said(self):
+        self.write(self.costs, json.dumps([1, 2]))
+        self.assert_falls_back("plan")
+
+    def test_a_state_without_the_facts_of_the_role_is_said(self):
+        self.write_costs({"survey": {}})
+        self.assert_falls_back("dcfs-implementer")
+
+    def test_a_state_whose_plan_section_is_stale_is_not_used(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        with open(self.costs, encoding="utf-8") as f:
+            state = json.load(f)
+        state["stale"] = ["plan"]
+        self.write(self.costs, json.dumps(state))
+        self.assert_falls_back("stale")
+
+    def test_damaged_figures_of_one_entry_leave_only_it_unmeasured(self):
+        self.implementer(
+            facts("cheap", 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        code, out, err = self.pick()
+        self.assertEqual((code, out, err), (0, "pa/mid#medium\n", ""))
+
+    def test_a_boolean_is_not_a_figure(self):
+        self.implementer(facts(True, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        self.assertEqual(self.pick()[:2], (0, "pa/mid#medium\n"))
+
+    def test_the_default_state_is_in_the_dashboard_directory(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        os.makedirs(os.path.join(self.dir, "dash"))
+        os.replace(self.costs, os.path.join(self.dir, "dash", "state.json"))
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", costs=False,
+            environ={"DCFS_DASHBOARD_DIR": os.path.join(self.dir, "dash")})
+        self.assertEqual((code, out, err), (0, "pb/large#medium\n", ""))
+
+    def test_the_default_state_without_the_variable_is_under_home(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        home = os.path.join(self.dir, "home", ".cache", "dcfs-dashboard")
+        os.makedirs(home)
+        os.replace(self.costs, os.path.join(home, "state.json"))
+        code, out, _ = self.run_tool(
+            "pick", "dcfs-implementer", costs=False,
+            environ={"HOME": os.path.join(self.dir, "home")})
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+
+    # --explain
+
+    def test_explain_follows_the_entry_with_each_candidates_figures(self):
+        self.implementer(facts(1.0, 3.0, pool="Claude week"),
+                         facts(0.0, 3.0, pool="OpenCode Go week"),
+                         facts(0.2, 4.0))
+        code, out, err = self.pick("dcfs-implementer", "--explain")
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "pb/large#medium")
+        self.assertIn(
+            "  pa/mid#medium: tier 0, Claude week, price 1.00, per merge "
+            "3.00 pp, cost 3.00, penalty 0.00, total 3.00", lines)
+        self.assertIn(
+            "  pb/large#medium: tier 0, OpenCode Go week, price 0.00, per "
+            "merge 3.00 pp, cost 0.00, penalty 0.00, total 0.00", lines)
+        self.assertIn(
+            "  pc/big#medium: tier 1, Some week, price 0.20, per merge "
+            "4.00 pp, cost 0.80, penalty 2.00, total 2.80", lines)
+
+    def test_explain_says_why_the_winner_won(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.2, 4.0))
+        _, out, _ = self.pick("dcfs-implementer", "--explain")
+        chosen = [l for l in out.splitlines() if l.startswith("  chosen ")]
+        self.assertEqual(len(chosen), 1)
+        self.assertIn("pb/large#medium: lowest total 0.00", chosen[0])
+
+    def test_explain_names_the_penalty_and_where_the_data_is_from(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.2, 4.0))
+        _, out, _ = self.pick("dcfs-implementer", "--explain")
+        self.assertIn("tier penalty 2.00 pp", out)
+        self.assertIn(COST_PLAN_NOW, out)
+
+    def test_explain_names_what_was_left_out_and_why(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.2, 4.0))
+        self.mark("pb/large#medium")
+        _, out, _ = self.pick("dcfs-implementer", "--explain")
+        self.assertIn("  pb/large#medium: excluded (pb/large#medium until "
+                      "cleared (test))", out)
+
+    def test_explain_says_what_is_unmeasured(self):
+        self.implementer(
+            facts(None, 3.0, price_why="no reading of the pool"),
+            facts(0.0, None, per_merge_why="no merged step"),
+            facts(0.2, 4.0))
+        code, out, _ = self.pick("dcfs-implementer", "--explain")
+        self.assertEqual(out.splitlines()[0], "pa/mid#medium")
+        self.assertIn("price unmeasured (no reading of the pool)", out)
+        self.assertIn("per merge unmeasured (no merged step)", out)
+        self.assertIn("total unmeasured", out)
+
+    def test_explain_of_a_role_without_tiers_says_it_is_the_order(self):
+        self.write_costs({"dcfs-protocol": {
+            "pa/big#high": facts(1.0, 3.0),
+            "pb/large#high": facts(0.0, 3.0)}})
+        code, out, err = self.pick("dcfs-protocol", "--explain")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[0], "pa/big#high")
+        self.assertIn("declares no tiers", out)
+        self.assertIn("  pb/large#high: tier -, Some week, price 0.00, per "
+                      "merge 3.00 pp, cost 0.00, penalty -, total -", out)
+
+    def test_explain_without_cost_data_still_explains_the_order(self):
+        code, out, err = self.pick("dcfs-implementer", "--explain")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[0], "pa/mid#medium")
+        self.assertIn("no cost data", err)
+        self.assertIn("price unmeasured", out)
+
+    def test_explain_keeps_the_non_deciding_lines_before_it(self):
+        self.write_costs({"dcfs-reviewer": {
+            "pa/big#high": facts(1.0, 3.0), "pb/large#high": facts(0.0, 3.0)}})
+        _, out, _ = self.pick("dcfs-reviewer", "--explain")
+        self.assertEqual(out.splitlines()[:2], [
+            "pb/large#high", "non-deciding free-host/free-model"])
+
+    def test_explain_exhausted_is_still_exit_3(self):
+        for provider in ("pa", "pb", "pc"):
+            self.mark(provider)
+        code, out, err = self.pick("dcfs-implementer", "--explain")
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("every model in its chain is exhausted", err)
+
+
+class ChainTiersTest(unittest.TestCase):
+    """`tiers` and `tier_penalty` in the chain file."""
+
+    def parse(self, text):
+        return model_chain.parse_chains(text, "chains.toml")
+
+    def role(self, extra, models='["a/b#c", "d/e#f", "g/h#i"]'):
+        return "[dcfs-implementer]\nmodels = %s\n%s" % (models, extra)
+
+    def assert_rejected(self, text, *expected):
+        with self.assertRaises(model_chain.ChainError) as caught:
+            self.parse(text)
+        for want in expected:
+            self.assertIn(want, str(caught.exception))
+
+    def test_a_chain_without_tiers_has_none_and_no_penalty(self):
+        role = self.parse(self.role("")).roles["dcfs-implementer"]
+        self.assertEqual((role.tiers, role.tier_penalty), (None, None))
+
+    def test_tiers_and_a_penalty_are_kept_with_the_role(self):
+        role = self.parse(self.role(
+            "tiers = [0, 0, 2]\ntier_penalty = 1.5\n")).roles[
+                "dcfs-implementer"]
+        self.assertEqual(role.tiers, (0, 0, 2))
+        self.assertEqual(role.tier_penalty, 1.5)
+
+    def test_an_integer_penalty_is_a_number(self):
+        role = self.parse(self.role(
+            "tiers = [0, 1, 1]\ntier_penalty = 3\n")).roles[
+                "dcfs-implementer"]
+        self.assertEqual(role.tier_penalty, 3)
+
+    def test_tiers_must_be_one_per_model(self):
+        self.assert_rejected(
+            self.role("tiers = [0, 1]\ntier_penalty = 1\n"),
+            "chains.toml:3:", "[dcfs-implementer] tiers", "3 models")
+
+    def test_tiers_must_be_whole_numbers_from_zero(self):
+        for bad in ("[0, 1.5, 2]", '[0, "a", 2]', "[0, -1, 2]",
+                    "[true, 1, 2]", "5"):
+            with self.subTest(bad=bad):
+                self.assert_rejected(
+                    self.role("tiers = %s\ntier_penalty = 1\n" % bad),
+                    "chains.toml:3:", "[dcfs-implementer] tiers")
+
+    def test_tiers_never_improve_down_the_chain(self):
+        self.assert_rejected(
+            self.role("tiers = [1, 0, 1]\ntier_penalty = 1\n"),
+            "chains.toml:3:", "[dcfs-implementer] tiers",
+            "chain order is the order of fit")
+
+    def test_tiers_need_a_penalty(self):
+        self.assert_rejected(
+            self.role("tiers = [0, 0, 1]\n"),
+            "chains.toml:3:", "tiers needs tier_penalty")
+
+    def test_a_penalty_needs_tiers(self):
+        self.assert_rejected(
+            self.role("tier_penalty = 1\n"),
+            "chains.toml:3:", "tier_penalty needs tiers")
+
+    def test_the_penalty_is_a_number_not_below_zero(self):
+        for bad in ('"a"', "-1", "true", "[1]"):
+            with self.subTest(bad=bad):
+                self.assert_rejected(
+                    self.role("tiers = [0, 0, 1]\ntier_penalty = %s\n"
+                              % bad),
+                    "chains.toml:4:", "[dcfs-implementer] tier_penalty")
+
+    def test_non_deciding_entries_have_no_tiers(self):
+        role = self.parse(self.role(
+            'non_deciding = ["x/y#z"]\ntiers = [0, 0, 1]\n'
+            "tier_penalty = 1\n")).roles["dcfs-implementer"]
+        self.assertEqual(role.non_deciding, ("x/y#z",))
+        self.assertEqual(role.tiers, (0, 0, 1))
+
+
 class ForemanInteropTest(unittest.TestCase):
     """What `foreman-args` prints is what foreman's own parser and gate take.
 

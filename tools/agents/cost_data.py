@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_base as base  # noqa: E402
 import dashboard_lanes as lanes  # noqa: E402
 import model_chain  # noqa: E402
+import pick_cost  # noqa: E402
 import pool_price  # noqa: E402
 import quota_share  # noqa: E402
 
@@ -90,6 +91,23 @@ DATA_NOTES = [
     "the week is shared among every ledger row of the pool, whatever the "
     "window asked for",
 ]
+# A chain is for an agent's role (model_chain.ROLES); the cost of a merged
+# step is measured per job role (TASK_ROLES), so this is the job role whose
+# cost stands for each chain role. The four worker roles share `worker`: the
+# ledger's task_class is not kept on a job.
+CHAIN_WORK = {
+    "dcfs-mechanical": "worker", "dcfs-implementer": "worker",
+    "dcfs-investigator": "worker", "dcfs-protocol": "worker",
+    "dcfs-reviewer": "review", "dcfs-style-reviewer": "review",
+    "clerk": "clerk", "survey": "survey"}
+# The agent column foreman writes for each backend, which tells the pool an
+# entry draws (foreman.LEDGER_AGENTS).
+BACKEND_AGENTS = {"agy": "agy", "claude": CLAUDE_AGENT, "opencode": "opencode"}
+# Providers that draw no weekly pool and are not billed per token.
+UNMETERED_KINDS = ("free", "local")
+# The unit of a cost per merged step: points of a weekly pool, or dollars.
+COST_PP = "pp"
+COST_USD = "usd"
 # A chosen display bound with no outside source: the price is sampled at
 # twelve equal steps from now to the reset, which draws as a smooth curve in a
 # few hundred pixels and lands on the reset itself.
@@ -98,9 +116,12 @@ PLAN_SOURCES = base.SHARE_SOURCES + [
     "docs/plan/README.md", "~/.config/dcfs/model_chains.toml",
     "~/.cache/dcfs/model_availability.json"]
 PLAN_NOTES = [
-    "the pick is today's chain order: the first model of the role's chain "
-    "that no mark or paused pool blocks, as model_chain.py pick takes it; the "
-    "choice by expected cost comes with a later slice",
+    "the pick is the choice by expected cost that model_chain.py pick makes "
+    "(pick_cost.py): the cheapest total of price x cost per merged step plus "
+    "a penalty per tier, among the models no mark or paused pool blocks; a "
+    "role whose chain declares no tiers, and an entry with no figure, go by "
+    "chain order; pick also gates a Go model by the console's windows, which "
+    "the plan does not",
     "forecast = points used now + the queue's demand before the reset; the "
     "price curve holds the points left at the reading, so it is the price if "
     "nothing more is spent before the reset",
@@ -385,6 +406,45 @@ def role_order(cell):
             cell["model"])
 
 
+def draw_of(mine, paid):
+    """What a step's jobs in one pool drew (percent, or dollars if `paid`),
+    or None if one of them has no figure."""
+    figures = [j.usd if paid else j.pct for j in mine]
+    return None if None in figures else sum(figures)
+
+
+def role_costs(jobs, merged):
+    """What each model drew from each pool, per role, for each merged step.
+
+    One entry per (role, model, pool) that a merged step's job drew: `steps`
+    the merged steps that drew it, `unmeasured` those with a job left out of
+    the figure (as in `per_merged_step`, kept out of the mean), `per_step` the
+    mean over the measured ones (None if there is none) and `unit`, "pct" of
+    the pool's week or "usd". A step that did not merge is not counted: the
+    cost of a step that merged is what a pick can expect to pay for another.
+    Free and local models draw no pool and are not listed.
+    """
+    draws = {}
+    for job in jobs:
+        if job.step in merged and job.pool != UNPOOLED:
+            draws.setdefault((job.role, job.model, job.pool), {}
+                             ).setdefault(job.step, []).append(job)
+    costs = []
+    for (role, model, pool), steps in sorted(
+            draws.items(), key=lambda item: (
+                role_order({"role": item[0][0], "model": item[0][1]}),
+                item[0][2])):
+        paid = is_paid(pool)
+        figures = [draw_of(mine, paid) for mine in steps.values()]
+        known = [f for f in figures if f is not None]
+        costs.append({
+            "role": role, "model": model, "pool": pool,
+            "unit": "usd" if paid else "pct", "steps": len(figures),
+            "unmeasured": len(figures) - len(known),
+            "per_step": sum(known) / len(known) if known else None})
+    return costs
+
+
 def per_merged_step(jobs, merged):
     """What the merged steps drew of each pool, for a demand forecast.
 
@@ -410,12 +470,12 @@ def per_merged_step(jobs, merged):
             if not mine:
                 continue
             drew += 1
-            figures = [j.usd if paid else j.pct for j in mine]
-            if None in figures:
+            figure = draw_of(mine, paid)
+            if figure is None:
                 unmeasured += 1
             else:
                 measured += 1
-                total += sum(figures)
+                total += figure
         pools[label] = {
             "unit": "usd" if paid else "pct", "drew": drew,
             "unmeasured": unmeasured, "total": total if measured else None,
@@ -428,7 +488,7 @@ def per_merged_step(jobs, merged):
 def build(ledger, findings, runs, readings, merged, since=None, until=None,
           notes=()):
     """The cost data: {"window", "cells", "rates", "per_merged_step",
-    "notes", "sources"}.
+    "role_costs", "notes", "sources"}.
 
     `ledger` and `findings` are the parsed rows, `runs` {run directory name:
     tokens.json}, `readings` dashboard.week_readings's {pool: (resets,
@@ -437,7 +497,10 @@ def build(ledger, findings, runs, readings, merged, since=None, until=None,
     window (quota_share.convert is given every row). A merged step with a
     job in the window is counted in `per_merged_step` with its jobs from
     before `until`, so a step that began before the window is not
-    understated and a job after its end is not counted.
+    understated and a job after its end is not counted. `role_costs` is
+    like `rates` independent of the window: every job before `until`, since a
+    model's cost for a merged step is a property of the model, and the more
+    steps it is measured over the better.
     """
     notes = list(notes)
     jobs = jobs_of(ledger, runs, notes)
@@ -456,6 +519,9 @@ def build(ledger, findings, runs, readings, merged, since=None, until=None,
         "per_merged_step": per_merged_step(
             [job for job in jobs
              if job.step in active and in_window(job.when, None, until)],
+            merged),
+        "role_costs": role_costs(
+            [job for job in jobs if in_window(job.when, None, until)],
             merged),
         "notes": notes + DATA_NOTES, "sources": SOURCES}
 
@@ -543,9 +609,79 @@ def blocked_why(model, avail, now, stopped):
     return None
 
 
-def role_picks(chains, avail, now, pools, prices):
+def entry_pool(entry):
+    """(model, pool) a chain entry draws: the model as the jobs name it and
+    the pool of the backend foreman runs the entry on."""
+    parsed = model_chain.parse_entry(entry)
+    return (canonical(parsed.model),
+            pool_label(BACKEND_AGENTS[parsed.backend], parsed.model))
+
+
+def entry_facts(entry, role, kind, prices, costs):
+    """What a pick weighs for one entry of `role`'s chain: the pool it draws,
+    the pool's price, and the cost of a merged step there.
+
+    `kind` is the provider's kind in the chain file, `prices` pool_price's
+    entries by label and `costs` role_costs' by (role, model, pool). A figure
+    that cannot be had is None with `*_why` saying why; none is a guess.
+    """
+    model, label = entry_pool(entry)
+    facts = {
+        "pool": label, "price": None, "price_unit": None, "price_why": None,
+        "per_merge": None, "per_merge_unit": None, "per_merge_why": None,
+        "merged_steps": 0}
+    if label == UNPOOLED:
+        if kind in UNMETERED_KINDS:
+            facts.update(
+                price=0.0, price_unit=pool_price.UNIT_PP, per_merge=0.0,
+                per_merge_unit=COST_PP,
+                price_why="a %s model draws no weekly pool" % kind)
+        else:
+            facts.update(
+                price_why="billed per token with no pool or meter "
+                "configured for it",
+                per_merge_why="a paid model with no pool has no recorded "
+                "cost to read")
+        return facts
+    found = prices.get(label)
+    if found is None:
+        facts["price_why"] = "the plan has no price for %s" % label
+    else:
+        facts.update(price=found["price"], price_unit=found["unit"],
+                     price_why=found["reason"] if found["price"] is None
+                     else None)
+    work = CHAIN_WORK.get(role)
+    cost = costs.get((work, model, label))
+    if work is None:
+        facts["per_merge_why"] = "no job role measures the work of %s" % role
+    elif cost is None:
+        facts["per_merge_why"] = ("no merged step has used %s in the %s role"
+                                  % (model, work))
+    elif cost["per_step"] is None:
+        facts["per_merge_why"] = (
+            "no figure: every merged step of %s has a job without one" % model)
+    else:
+        facts.update(
+            per_merge=cost["per_step"],
+            per_merge_unit=COST_USD if cost["unit"] == "usd" else COST_PP,
+            merged_steps=cost["steps"] - cost["unmeasured"])
+    return facts
+
+
+def chain_facts(chains, prices, role_costs):
+    """{role: {entry: entry_facts}} for every entry of every chain."""
+    costs = {(c["role"], c["model"], c["pool"]): c for c in role_costs}
+    return {
+        role: {entry: entry_facts(entry, role, model_chain.provider_kind(
+            chains, model_chain.provider_of(entry)), prices, costs)
+               for entry in chain.models}
+        for role, chain in chains.roles.items()}
+
+
+def role_picks(chains, avail, now, pools, prices, facts):
     """For each role with a chain, the model `pick` would answer and the pool
-    it draws, with the models passed over and why."""
+    it draws, with the models passed over and why, and every candidate's
+    figures (pick_cost.row_of)."""
     stopped = {p["provider"]: p for p in pools if p.get("provider")}
     picks = []
     for role in model_chain.ROLES:
@@ -553,20 +689,25 @@ def role_picks(chains, avail, now, pools, prices):
         if chain is None:
             continue
         skipped = []
-        chosen = None
+        candidates = []
+        tiers = dict(zip(chain.models, chain.tiers or ()))
         for model in chain.models:
             why = blocked_why(model, avail, now, stopped)
             if why is None:
-                chosen = model
-                break
-            skipped.append({"model": model, "why": why})
-        pick = {"role": role, "model": chosen, "pool": None, "unit": None,
-                "price": None, "skipped": skipped,
-                "why": "first model in the chain order that no mark or "
-                "paused pool blocks" if chosen else
+                candidates.append(pick_cost.Candidate(
+                    model, tiers.get(model), facts.get(role, {}).get(model)))
+            else:
+                skipped.append({"model": model, "why": why})
+        choice = pick_cost.choose(candidates, chain.tier_penalty)
+        pick = {"role": role, "model": choice.entry, "pool": None,
+                "unit": None, "price": None, "cost": None,
+                "skipped": skipped, "candidates": choice.rows,
+                "why": choice.why if choice.entry else
                 "every model in the chain is blocked"}
-        if chosen:
-            pick["pool"] = pool_label("opencode", chosen)
+        if choice.entry:
+            pick["pool"] = entry_pool(choice.entry)[1]
+            pick["cost"] = next(r["cost"] for r in choice.rows
+                                if r["entry"] == choice.entry)
             entry = prices.get(pick["pool"])
             if entry is not None:
                 pick.update(price=entry["price"], unit=entry["unit"])
@@ -575,15 +716,17 @@ def role_picks(chains, avail, now, pools, prices):
 
 
 def plan(pools, now, readings, queue_steps, merge_rate, drawn, chains, avail,
-         notes=()):
+         notes=(), role_costs=()):
     """The cost model laid out for a person: {"now", "sources", "forecast",
-    "pools", "picks", "notes"}.
+    "pools", "facts", "picks", "notes"}.
 
     `pools` are state.json's pool rows, `readings` dashboard.week_readings's
     {pool: (resets, readings)}, `chains` and `avail` the model chains and
-    their availability marks (None `chains` leaves `picks` empty); the rest
-    is `pool_price.price`'s. Only the weekly and monthly pools are planned:
-    the others cap use and carry no price.
+    their availability marks (None `chains` leaves `picks` and `facts`
+    empty), `role_costs` that of `build`; the rest is `pool_price.price`'s.
+    Only the weekly and monthly pools are planned: the others cap use and
+    carry no price. `facts` is what `model_chain.py pick` reads from the
+    dashboard's state: for each role, each entry's pool, price and cost.
     """
     priced = pool_price.price(pools, now, queue_steps, merge_rate, drawn)
     prices = {e["label"]: e for e in priced["pools"]}
@@ -592,11 +735,12 @@ def plan(pools, now, readings, queue_steps, merge_rate, drawn, chains, avail,
                   readings.get(pool["name"], (None, []))[1], now,
                   queue_steps, merge_rate, drawn)
         for pool in pools if pool["kind"] in pool_price.PRICED_KINDS]
+    facts = {} if chains is None else chain_facts(chains, prices, role_costs)
     return {
         "now": base.fmt(now), "sources": PLAN_SOURCES,
-        "forecast": priced["forecast"], "pools": planned,
+        "forecast": priced["forecast"], "pools": planned, "facts": facts,
         "picks": [] if chains is None else role_picks(
-            chains, avail, now, pools, prices),
+            chains, avail, now, pools, prices, facts),
         "notes": list(dict.fromkeys(
             PLAN_NOTES[:1] + list(notes) + PLAN_NOTES[1:]))}
 
@@ -721,7 +865,8 @@ def load_chains(chains_path, availability_path):
 
 def demand(ledger, runs, readings, merged, now, days, readme, notes=()):
     """(queue steps left, merged steps a day, the points each pool gives per
-    merged step, notes): what the price and the forecast are made from.
+    merged step, notes, role costs): what the price, the forecast and the
+    pick are made from; the role costs are `build`'s.
 
     The merge rate and the draw are measured over the `days` before `now`.
     `readme` is (path, text) of the plan's README, text None if it could not
@@ -745,4 +890,5 @@ def demand(ledger, runs, readings, merged, now, days, readme, notes=()):
         if queue is None:
             notes.append("%s has no Queue section, so no demand is forecast"
                          % path)
-    return queue, count / days, data["per_merged_step"]["pools"], notes
+    return (queue, count / days, data["per_merged_step"]["pools"], notes,
+            data["role_costs"])

@@ -211,6 +211,16 @@ py_test(
     deps = [":opencode_go_lib"],
 )
 
+# The choice of a model by expected cost, from plain values: the model chain's
+# pick and the dashboard's plan both choose with it. See README.md in this
+# directory, "Cost-based pick".
+py_library(
+    name = "pick_cost_lib",
+    srcs = ["pick_cost.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Model chains per agent role and their availability (step 25.85).
 # See README.md in this directory.
 py_library(
@@ -218,7 +228,10 @@ py_library(
     srcs = ["model_chain.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":opencode_go_lib"],
+    deps = [
+        ":opencode_go_lib",
+        ":pick_cost_lib",
+    ],
 )
 
 py_binary(
@@ -241,6 +254,15 @@ py_test(
         ":model_chain_lib",
         ":opencode_go_lib",
     ],
+)
+
+py_test(
+    name = "pick_cost_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pick_cost_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":pick_cost_lib"],
 )
 
 # Totoro screens the lines a comment cites against what the comment claims.
@@ -329,6 +351,7 @@ py_library(
         ":dashboard_lanes_lib",
         ":model_chain_lib",
         ":opencode_go_lib",
+        ":pick_cost_lib",
         ":pool_price_lib",
         ":quota_share_lib",
     ],
@@ -518,6 +541,7 @@ py_library(
         ":dashboard_base_lib",
         ":dashboard_lanes_lib",
         ":model_chain_lib",
+        ":pick_cost_lib",
         ":pool_price_lib",
         ":quota_share_lib",
     ],
@@ -563,6 +587,8 @@ py_test(
         ":dashboard_base_lib",
         ":dashboard_lib",
         ":model_chain_lib",
+        ":pick_cost_lib",
+        ":pool_price_lib",
         ":quota_share_lib",
     ],
 )

@@ -24,6 +24,8 @@ import cost_model
 import dashboard
 import dashboard_base as base
 import model_chain
+import pick_cost
+import pool_price
 import quota_share
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -581,7 +583,7 @@ class EdgesTest(unittest.TestCase):
                        task_class="implementation", model="sonnet",
                        dispatched="2026-10-25T10:00:00Z")]
         now = datetime.datetime(2026, 10, 19, tzinfo=UTC)
-        _, rate, _, _ = cost_data.demand(
+        _, rate, _, _, _ = cost_data.demand(
             ledger, {}, fixture_readings(), {"25.1", "25.2"}, now, 7,
             ("README.md", None))
         self.assertAlmostEqual(rate, 1 / 7)
@@ -705,7 +707,7 @@ def plan_pools():
 
 
 def plan_of(pools=None, now=PLAN_NOW, queue_steps=5, merge_rate=1.0,
-            readings=None, marks=None):
+            readings=None, marks=None, chains=CHAINS, role_costs=()):
     """cost_data.plan over the pool_price fixture and CHAINS."""
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "model_availability.json")
@@ -716,7 +718,8 @@ def plan_of(pools=None, now=PLAN_NOW, queue_steps=5, merge_rate=1.0,
         plan_pools() if pools is None else pools, now,
         copy.deepcopy(PLAN_READINGS if readings is None else readings),
         queue_steps, merge_rate, copy.deepcopy(PLAN_DRAWN),
-        model_chain.parse_chains(CHAINS, "chains.toml"), avail)
+        model_chain.parse_chains(chains, "chains.toml"), avail,
+        role_costs=list(role_costs))
 
 
 def plan_pool(result, name):
@@ -968,9 +971,374 @@ class PicksTest(unittest.TestCase):
         self.assertEqual(roles, ["dcfs-mechanical", "dcfs-reviewer", "clerk",
                                  "survey"])
 
-    def test_the_result_says_the_pick_is_still_the_chain_order(self):
-        self.assertTrue(any("chain order" in n and "expected cost" in n
-                            for n in plan_of()["notes"]))
+    def test_the_result_says_the_pick_is_by_expected_cost(self):
+        notes = plan_of()["notes"]
+        self.assertTrue(any("expected cost" in n and "pick_cost" in n
+                            for n in notes), notes)
+        self.assertFalse(any("later slice" in n for n in notes), notes)
+
+    def test_a_role_without_tiers_says_it_goes_by_chain_order(self):
+        mechanical = pick_of(plan_of(), "dcfs-mechanical")
+        self.assertIn("declares no tiers", mechanical["why"])
+
+
+def role_costs_of():
+    return [dict(role="worker", model="claude-sonnet-5-5",
+                 pool="Claude week", unit="pct", steps=4, unmeasured=0,
+                 per_step=6.0)] + [
+        dict(role="worker", model="kimi-k3", pool="OpenCode Go week",
+             unit="pct", steps=3, unmeasured=1, per_step=3.0),
+        dict(role="worker", model="claude-sonnet-5-5", pool="paid:anthropic",
+             unit="usd", steps=1, unmeasured=0, per_step=0.5)]
+
+
+# Entries of every kind a chain can name, each with the pool it draws: the
+# Claude Max route, Go, an agy model no merged step has used, the paid
+# credit (paused in the fixture), a local server, a paid provider with no
+# pool and a free one.
+TIERED = """
+[providers]
+yubaba = "local"
+openrouter = "paid"
+nvidia = "free"
+
+[dcfs-implementer]
+models = [
+  "max/claude-sonnet-5-5#medium",
+  "opencode-go/kimi-k3",
+  "agy/gemini-3.8-flash-high",
+  "anthropic/claude-sonnet-5-5#medium",
+  "yubaba/qwen3.8-27b#medium",
+  "openrouter/deepseek/deepseek-v4-pro",
+  "nvidia/z-ai/glm-5.3-flash",
+]
+tiers = [0, 0, 0, 1, 1, 1, 1]
+tier_penalty = 1.0
+"""
+IMPLEMENTER = "dcfs-implementer"
+
+
+def facts_of(result, entry, role=IMPLEMENTER):
+    return result["facts"][role][entry]
+
+
+class RoleCostTest(unittest.TestCase):
+    """build()["role_costs"]: what a model drew in a role for a merged step.
+
+    The rows are 1,000,000 tokens each unless said, in the Claude week that
+    ended 10-23, where the meter peaked at 40%: with 5,000,000 tokens of the
+    week that is 8% per million.
+    """
+
+    def row(self, id, step, role, tokens="1000000", **extra):
+        fields = dict(
+            id=id, step=step, agent="dcfs-implementer",
+            task_class="implementation", model="claude-sonnet-5-5",
+            tokens=tokens)
+        if role == "review":
+            fields.update(agent="dcfs-reviewer", task_class="review")
+        fields.update(extra)
+        return ledger_row(**fields)
+
+    def costs(self, *rows, **kwargs):
+        merged = kwargs.pop("merged", {"25.1", "25.2", "25.4"})
+        return build(ledger=list(rows), findings=[], runs={}, merged=merged,
+                     **kwargs)["role_costs"]
+
+    def rows(self):
+        return [self.row("w1", "25.1", "worker"),
+                self.row("w2", "25.2", "worker", tokens="2000000"),
+                self.row("w3", "25.3", "worker"),
+                self.row("r1", "25.1", "review")]
+
+    def one(self, costs, role, model, pool):
+        found = [c for c in costs if (c["role"], c["model"], c["pool"]) ==
+                 (role, model, pool)]
+        self.assertEqual(len(found), 1, costs)
+        return found[0]
+
+    def test_the_cost_is_the_mean_over_the_merged_steps_of_the_role(self):
+        worker = self.one(self.costs(*self.rows()), "worker",
+                          "claude-sonnet-5-5", quota_share.CLAUDE_WEEK)
+        # 25.1 drew 8 and 25.2 drew 16.
+        self.assertAlmostEqual(worker["per_step"], 12.0)
+        self.assertEqual((worker["steps"], worker["unmeasured"]), (2, 0))
+        self.assertEqual(worker["unit"], "pct")
+
+    def test_each_role_of_a_model_is_its_own_cost(self):
+        review = self.one(self.costs(*self.rows()), "review",
+                          "claude-sonnet-5-5", quota_share.CLAUDE_WEEK)
+        self.assertAlmostEqual(review["per_step"], 8.0)
+        self.assertEqual(review["steps"], 1)
+
+    def test_a_step_that_did_not_merge_is_not_counted(self):
+        # w3 is 25.3, not merged: it drew 8 and is in no mean.
+        worker = self.one(self.costs(*self.rows()), "worker",
+                          "claude-sonnet-5-5", quota_share.CLAUDE_WEEK)
+        self.assertEqual(worker["steps"], 2)
+
+    def test_a_step_with_no_figure_is_left_out_and_counted_unmeasured(self):
+        rows = self.rows() + [self.row("w4", "25.4", "worker", tokens="")]
+        worker = self.one(self.costs(*rows), "worker", "claude-sonnet-5-5",
+                          quota_share.CLAUDE_WEEK)
+        self.assertEqual((worker["steps"], worker["unmeasured"]), (3, 1))
+        self.assertAlmostEqual(worker["per_step"], 12.0)
+
+    def test_a_cost_nobody_measured_is_none_not_zero(self):
+        costs = self.costs(self.row("w4", "25.4", "worker", tokens=""))
+        worker = self.one(costs, "worker", "claude-sonnet-5-5",
+                          quota_share.CLAUDE_WEEK)
+        self.assertIsNone(worker["per_step"])
+        self.assertEqual((worker["steps"], worker["unmeasured"]), (1, 1))
+
+    def test_a_paid_model_costs_the_dollars_its_notes_record(self):
+        costs = self.costs(self.row(
+            "p", "25.1", "worker", model="anthropic/claude-haiku-5-5",
+            agent="dcfs-implementer", notes="cost $2.00"))
+        paid = self.one(costs, "worker", "claude-haiku-5-5", "paid:anthropic")
+        self.assertEqual(paid["unit"], "usd")
+        self.assertAlmostEqual(paid["per_step"], 2.0)
+
+    def test_a_paid_row_without_a_cost_is_unmeasured_not_free(self):
+        costs = self.costs(self.row(
+            "p", "25.1", "worker", model="anthropic/claude-haiku-5-5"))
+        paid = self.one(costs, "worker", "claude-haiku-5-5", "paid:anthropic")
+        self.assertIsNone(paid["per_step"])
+
+    def test_free_and_local_models_draw_no_pool_and_are_not_listed(self):
+        costs = self.costs(self.row(
+            "f", "25.1", "worker", model="nvidia/z-ai/glm-5.3-flash"))
+        self.assertEqual(costs, [])
+
+    def test_the_window_does_not_cut_a_models_history(self):
+        costs = self.costs(*self.rows(), since="2026-10-19")
+        worker = self.one(costs, "worker", "claude-sonnet-5-5",
+                          quota_share.CLAUDE_WEEK)
+        self.assertEqual(worker["steps"], 2)
+
+    def test_a_job_after_the_end_is_not_counted(self):
+        rows = self.rows() + [self.row(
+            "late", "25.2", "worker", dispatched="2026-10-25T10:00:00Z")]
+        costs = self.costs(*rows, until="2026-10-21")
+        worker = self.one(costs, "worker", "claude-sonnet-5-5",
+                          quota_share.CLAUDE_WEEK)
+        # The late job is in a week with no reading: it would leave 25.2
+        # unmeasured.
+        self.assertEqual((worker["steps"], worker["unmeasured"]), (2, 0))
+        self.assertAlmostEqual(worker["per_step"], 12.0)
+
+    def test_the_costs_are_in_the_json_of_data(self):
+        data = build()
+        json.dumps(data["role_costs"])
+        self.assertTrue(any(c["role"] == "worker" for c in data["role_costs"]))
+
+
+class FactsTest(unittest.TestCase):
+    """The facts `pick` is chosen from, per entry of each role's chain, at
+    PLAN_NOW with the pool_price fixture: Claude week priced 0.5, Go week 0
+    (no merged step drew it), Gemini week 2/7, the Anthropic credit 100 /
+    (200 x 7 / 30) points a dollar."""
+
+    def setUp(self):
+        self.result = plan_of(chains=TIERED, role_costs=role_costs_of())
+
+    def test_a_subscription_entry_is_its_pools_price_and_its_cost(self):
+        facts = facts_of(self.result, "max/claude-sonnet-5-5#medium")
+        self.assertEqual(facts["pool"], "Claude week")
+        self.assertAlmostEqual(facts["price"], 0.5)
+        self.assertEqual(facts["price_unit"], "pp per pp")
+        self.assertAlmostEqual(facts["per_merge"], 6.0)
+        self.assertEqual(facts["per_merge_unit"], "pp")
+        self.assertEqual(facts["merged_steps"], 4)
+
+    def test_the_price_is_the_pool_price_of_the_plan(self):
+        claude = plan_pool(self.result, "Claude week")
+        self.assertEqual(
+            facts_of(self.result, "max/claude-sonnet-5-5#medium")["price"],
+            claude["price"])
+
+    def test_a_go_entry_is_priced_by_the_go_week(self):
+        facts = facts_of(self.result, "opencode-go/kimi-k3")
+        self.assertEqual(facts["pool"], "OpenCode Go week")
+        self.assertEqual(facts["price"], 0.0)
+        self.assertAlmostEqual(facts["per_merge"], 3.0)
+        # Of its 3 merged steps one had a job with no figure.
+        self.assertEqual(facts["merged_steps"], 2)
+
+    def test_an_entry_no_merged_step_used_has_no_cost_and_says_why(self):
+        facts = facts_of(self.result, "agy/gemini-3.8-flash-high")
+        self.assertEqual(facts["pool"], "Gemini week")
+        self.assertAlmostEqual(facts["price"], 20 / 70)
+        self.assertIsNone(facts["per_merge"])
+        self.assertEqual(facts["merged_steps"], 0)
+        self.assertIn("no merged step", facts["per_merge_why"])
+
+    def test_a_paid_entry_costs_dollars_at_the_exchange_rate(self):
+        facts = facts_of(self.result, "anthropic/claude-sonnet-5-5#medium")
+        self.assertEqual(facts["pool"], "paid:anthropic")
+        self.assertAlmostEqual(facts["price"], 100 / (200 * 7 / 30))
+        self.assertEqual(facts["price_unit"], "pp per usd")
+        self.assertAlmostEqual(facts["per_merge"], 0.5)
+        self.assertEqual(facts["per_merge_unit"], "usd")
+
+    def test_the_same_model_in_two_pools_has_a_cost_in_each(self):
+        facts = facts_of(self.result, "max/claude-sonnet-5-5#medium")
+        paid = facts_of(self.result, "anthropic/claude-sonnet-5-5#medium")
+        self.assertNotEqual(facts["per_merge"], paid["per_merge"])
+
+    def test_a_local_or_free_entry_draws_no_pool_and_costs_nothing(self):
+        for entry in ("yubaba/qwen3.8-27b#medium",
+                      "nvidia/z-ai/glm-5.3-flash"):
+            with self.subTest(entry=entry):
+                facts = facts_of(self.result, entry)
+                self.assertEqual(facts["pool"], cost_data.UNPOOLED)
+                self.assertEqual((facts["price"], facts["per_merge"]), (0, 0))
+                self.assertIn("no weekly pool", facts["price_why"])
+
+    def test_a_paid_provider_with_no_pool_is_unmeasured_not_free(self):
+        facts = facts_of(self.result, "openrouter/deepseek/deepseek-v4-pro")
+        self.assertEqual(facts["pool"], cost_data.UNPOOLED)
+        self.assertIsNone(facts["price"])
+        self.assertIn("no pool", facts["price_why"])
+
+    def test_a_pool_with_no_reading_has_no_price_and_says_why(self):
+        pools = pool_changed("Claude week", used_pct=None)
+        facts = facts_of(plan_of(pools, chains=TIERED,
+                                 role_costs=role_costs_of()),
+                         "max/claude-sonnet-5-5#medium")
+        self.assertIsNone(facts["price"])
+        self.assertIn("no reading", facts["price_why"])
+        self.assertAlmostEqual(facts["per_merge"], 6.0)
+
+    def test_a_measured_cost_with_none_is_unmeasured_and_says_why(self):
+        costs = role_costs_of()
+        costs[0]["per_step"] = None
+        costs[0]["steps"], costs[0]["unmeasured"] = 1, 1
+        facts = facts_of(plan_of(chains=TIERED, role_costs=costs),
+                         "max/claude-sonnet-5-5#medium")
+        self.assertIsNone(facts["per_merge"])
+        self.assertIn("no figure", facts["per_merge_why"])
+        self.assertEqual(facts["merged_steps"], 0)
+
+    def test_every_entry_of_every_chain_has_facts_even_when_blocked(self):
+        self.assertEqual(len(self.result["facts"][IMPLEMENTER]), 7)
+
+    def test_a_role_keys_the_cost_to_the_work_it_does(self):
+        chains = TIERED + """
+[dcfs-reviewer]
+models = ["max/claude-sonnet-5-5#medium"]
+"""
+        result = plan_of(chains=chains, role_costs=role_costs_of() + [dict(
+            role="review", model="claude-sonnet-5-5", pool="Claude week",
+            unit="pct", steps=2, unmeasured=0, per_step=1.5)])
+        self.assertAlmostEqual(facts_of(
+            result, "max/claude-sonnet-5-5#medium", "dcfs-reviewer")[
+                "per_merge"], 1.5)
+        self.assertAlmostEqual(facts_of(
+            result, "max/claude-sonnet-5-5#medium")["per_merge"], 6.0)
+
+    def test_without_chains_there_are_no_facts(self):
+        result = cost_data.plan(plan_pools(), PLAN_NOW, {}, 5, 1.0, {}, None,
+                                None)
+        self.assertEqual(result["facts"], {})
+
+    def test_the_facts_are_json(self):
+        json.dumps(self.result["facts"])
+
+
+class ConstantsTest(unittest.TestCase):
+
+    def test_every_chain_role_with_a_work_is_a_role_of_the_chain_file(self):
+        self.assertLessEqual(set(cost_data.CHAIN_WORK),
+                             set(model_chain.ROLES))
+        self.assertLessEqual(set(cost_data.CHAIN_WORK.values()),
+                             set(cost_data.ROLES))
+
+    def test_the_picks_price_unit_is_the_price_modules(self):
+        # pick_cost cannot import pool_price (which imports it through
+        # model_chain), so it names the unit itself.
+        self.assertEqual(pick_cost.PRICE_PER_USD, pool_price.UNIT_USD)
+
+    def test_a_role_no_job_role_measures_has_no_cost_and_says_why(self):
+        chains = model_chain.Chains(
+            {"dcfs-researcher": model_chain.Role(
+                ("max/claude-sonnet-5-5#high",), ())}, {})
+        facts = cost_data.chain_facts(
+            chains, {"Claude week": {"price": 0.5, "unit": "pp per pp",
+                                     "reason": None}}, role_costs_of())
+        found = facts["dcfs-researcher"]["max/claude-sonnet-5-5#high"]
+        self.assertAlmostEqual(found["price"], 0.5)
+        self.assertIsNone(found["per_merge"])
+        self.assertIn("no job role", found["per_merge_why"])
+
+
+class TieredPicksTest(unittest.TestCase):
+    """The plan's pick is the one `model_chain.py pick` makes: the cheapest
+    total among the entries no mark or paused pool blocks."""
+
+    def setUp(self):
+        self.result = plan_of(chains=TIERED, role_costs=role_costs_of())
+        self.pick = pick_of(self.result, IMPLEMENTER)
+
+    def test_the_cheapest_total_is_picked_not_the_first_entry(self):
+        # Max costs 0.5 x 6 = 3; Go 0 x 3 = 0.
+        self.assertEqual(self.pick["model"], "opencode-go/kimi-k3")
+        self.assertEqual(self.pick["pool"], "OpenCode Go week")
+        self.assertEqual(self.pick["cost"], 0.0)
+
+    def test_the_pick_says_why_it_won(self):
+        self.assertIn("lowest total", self.pick["why"])
+
+    def test_every_candidate_is_listed_with_its_figures(self):
+        rows = {r["entry"]: r for r in self.pick["candidates"]}
+        max_row = rows["max/claude-sonnet-5-5#medium"]
+        self.assertEqual((max_row["tier"], max_row["pool"]), (0, "Claude week"))
+        self.assertAlmostEqual(max_row["price"], 0.5)
+        self.assertAlmostEqual(max_row["per_merge"], 6.0)
+        self.assertAlmostEqual(max_row["cost"], 3.0)
+        self.assertEqual(max_row["penalty"], 0)
+        self.assertAlmostEqual(max_row["total"], 3.0)
+        local = rows["yubaba/qwen3.8-27b#medium"]
+        self.assertAlmostEqual(local["penalty"], 1.0)
+        self.assertAlmostEqual(local["total"], 1.0)
+
+    def test_a_blocked_entry_is_skipped_and_not_a_candidate(self):
+        self.assertEqual([k["model"] for k in self.pick["skipped"]],
+                         ["anthropic/claude-sonnet-5-5#medium"])
+        self.assertNotIn("anthropic/claude-sonnet-5-5#medium",
+                         [r["entry"] for r in self.pick["candidates"]])
+
+    def test_a_mark_changes_the_pick_as_it_does_for_pick(self):
+        marks = {"opencode-go": {"until": "2026-10-25T00:00:00Z",
+                                 "reason": "week used"}}
+        result = plan_of(chains=TIERED, role_costs=role_costs_of(),
+                         marks=marks)
+        # Max 3.0 against the local server's 0 + 1 penalty.
+        self.assertEqual(pick_of(result, IMPLEMENTER)["model"],
+                         "yubaba/qwen3.8-27b#medium")
+
+    def test_the_price_and_unit_are_the_picked_pools(self):
+        self.assertEqual((self.pick["price"], self.pick["unit"]),
+                         (0.0, "pp per pp"))
+
+    def test_pick_and_the_plan_choose_alike_from_the_cached_facts(self):
+        # The plan section is what the dashboard caches and `pick` reads.
+        with tempfile.TemporaryDirectory() as tmp:
+            state = os.path.join(tmp, "state.json")
+            with open(state, "w", encoding="utf-8") as f:
+                json.dump({"generated": "2026-10-24T00:00:00Z", "stale": [],
+                           "plan": self.result}, f)
+            chains = os.path.join(tmp, "chains.toml")
+            with open(chains, "w", encoding="utf-8") as f:
+                f.write(TIERED)
+            out = io.StringIO()
+            code = model_chain.main(
+                ["--chains", chains, "--state", os.path.join(tmp, "none"),
+                 "--dashboard-state", state, "pick", IMPLEMENTER],
+                stdout=out, stderr=io.StringIO(), clock=lambda: PLAN_NOW,
+                environ={})
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue().splitlines()[0], self.pick["model"])
 
 
 class PlanCommandTest(unittest.TestCase):

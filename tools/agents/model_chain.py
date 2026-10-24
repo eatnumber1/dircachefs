@@ -2,10 +2,12 @@
 """Model chains for the dcfs agent roles (plan step 25.85).
 
 A chain is, for one role, an ordered list of `provider/model#variant`, first
-choice first. `pick ROLE` prints the first one that is available; `exhausted`,
-`clear` and `from-error` keep the availability state; `show` prints every
-chain. The chain file is each user's own, outside the repository (see
-docs/plan/orchestrator.md, "Model chains", and tools/agents/README.md).
+choice first. `pick ROLE` prints the first one that is available, or, for a
+role whose chain declares `tiers`, the available one of least expected cost
+(pick_cost.py; `pick --explain` shows the figures); `exhausted`, `clear` and
+`from-error` keep the availability state; `show` prints every chain. The chain
+file is each user's own, outside the repository (see docs/plan/orchestrator.md,
+"Model chains", and tools/agents/README.md).
 
 Two provider names are foreman's own routes: `agy/MODEL` runs on the agy CLI
 (Gemini; the level is in the model name, so no `#variant`) and
@@ -19,6 +21,11 @@ window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
 console at that moment (opencode_go.py); when the meter cannot be read, `pick`
 says why on stderr and goes by the marks alone.
 
+The cost figures `pick` weighs are the dashboard's, cached in its state.json
+(`plan.facts`); when they cannot be read `pick` says so on stderr and goes by
+the chain order. A role without `tiers` is decided by its order and does not
+read them.
+
 Exit codes: 0 done, 2 usage or configuration error, 3 `pick` found the whole
 chain exhausted, 4 `from-error` marked nothing.
 """
@@ -27,6 +34,7 @@ import argparse
 import collections
 import datetime
 import json
+import math
 import os
 import re
 import sys
@@ -36,6 +44,7 @@ import tomllib
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import opencode_go  # noqa: E402
+import pick_cost  # noqa: E402
 
 ROLES = (
     "dcfs-mechanical",
@@ -49,6 +58,9 @@ ROLES = (
     "clerk",
     "survey",
 )
+
+# The keys of a role's table.
+ROLE_KEYS = ("models", "non_deciding", "tiers", "tier_penalty")
 
 # The provider of the OpenCode Go plan, whose windows the console reports.
 GO_PROVIDER = "opencode-go"
@@ -167,9 +179,18 @@ class EntryError(ValueError):
     "ENTRY ..." in the message."""
 
 
+class CostDataError(Exception):
+    """The dashboard's cost data cannot be used, ready to print."""
+
+
 Chains = collections.namedtuple("Chains", ["roles", "providers"])
 Entry = collections.namedtuple("Entry", ["backend", "model", "effort"])
-Role = collections.namedtuple("Role", ["models", "non_deciding"])
+# `tiers` (one whole number per model, never falling down the chain) and
+# `tier_penalty` (pool points a merged step for each tier below the best
+# available) are both None for a chain that declares no tiers.
+Role = collections.namedtuple(
+    "Role", ["models", "non_deciding", "tiers", "tier_penalty"],
+    defaults=(None, None))
 
 
 def format_time(when):
@@ -237,6 +258,17 @@ def state_path(flag, environ):
         return environ["DCFS_MODEL_AVAILABILITY"]
     home = environ.get("HOME", "/")
     return os.path.join(home, ".cache", "dcfs", "model_availability.json")
+
+
+def dashboard_state_path(flag, environ):
+    """The dashboard's state: --dashboard-state, else state.json in
+    $DCFS_DASHBOARD_DIR, else in the default directory (as dashboard_lanes)."""
+    if flag:
+        return flag
+    if environ.get("DCFS_DASHBOARD_DIR"):
+        return os.path.join(environ["DCFS_DASHBOARD_DIR"], "state.json")
+    home = environ.get("HOME", "/")
+    return os.path.join(home, ".cache", "dcfs-dashboard", "state.json")
 
 
 def _key(name):
@@ -346,6 +378,41 @@ def _model_list(path, text, role, table, key):
     return tuple(models)
 
 
+def _tiers(path, text, role, table, count):
+    """Returns (tiers, tier_penalty) of a role's table, both None if it
+    declares neither; a chain that declares one must declare the other."""
+    tiers = table.get("tiers")
+    penalty = table.get("tier_penalty")
+    if tiers is None and penalty is None:
+        return None, None
+    if tiers is None:
+        _fail(path, text, f"[{role}] tier_penalty needs tiers", role,
+              _key("tier_penalty"), _key(role))
+    if penalty is None:
+        _fail(path, text, f"[{role}] tiers needs tier_penalty", role,
+              _key("tiers"), _key(role))
+    if (isinstance(penalty, bool) or not isinstance(penalty, (int, float))
+            or not math.isfinite(penalty) or penalty < 0):
+        _fail(path, text, f"[{role}] tier_penalty must be a number, 0 or "
+              "more (pool points a merged step for each tier below the "
+              "best available)", role, _key("tier_penalty"), _key(role))
+    problem = None
+    if not isinstance(tiers, list) or any(
+            isinstance(tier, bool) or not isinstance(tier, int) or tier < 0
+            for tier in tiers):
+        problem = "must be a list of whole numbers from 0"
+    elif len(tiers) != count:
+        problem = f"lists {len(tiers)} tiers for {count} models"
+    elif tiers != sorted(tiers):
+        problem = ("falls down the chain: a later model cannot be of a "
+                   "better tier than an earlier one, since chain order is "
+                   "the order of fit")
+    if problem:
+        _fail(path, text, f"[{role}] tiers {problem}", role, _key("tiers"),
+              _key(role))
+    return tuple(tiers), penalty
+
+
 def parse_chains(text, path):
     """Parses and checks the chain file's text; `path` is for messages."""
     try:
@@ -408,7 +475,7 @@ def parse_chains(text, path):
                 providers[provider] = kind
             continue
         for key in table:
-            if key not in ("models", "non_deciding"):
+            if key not in ROLE_KEYS:
                 _fail(
                     path,
                     text,
@@ -427,8 +494,12 @@ def parse_chains(text, path):
                 _key("models"),
                 _key(name),
             )
+        tiers, penalty = _tiers(path, text, name, table, len(models))
         roles[name] = Role(
-            models, _model_list(path, text, name, table, "non_deciding")
+            models,
+            _model_list(path, text, name, table, "non_deciding"),
+            tiers,
+            penalty,
         )
     return Chains(roles, providers)
 
@@ -608,7 +679,59 @@ class GoGate:
         return "; ".join(used_up) or None
 
 
-def cmd_pick(args, chains, avail, now, out, err, go_meter):
+def read_cost_facts(path, role):
+    """Returns ({entry: facts}, time of the plan) for `role`, from the
+    dashboard's state file; raises CostDataError if it cannot say.
+
+    The plan section of state.json holds, for each role, the facts of every
+    entry of its chain (cost_data.entry_facts). A section whose collector
+    failed at the last refresh is the one before it, named in `stale`, and is
+    not used.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError as e:
+        raise CostDataError(
+            f"{path} does not exist; `dashboard.py refresh` writes it"
+        ) from e
+    except (OSError, ValueError) as e:
+        raise CostDataError(f"cannot read {path}: {e}") from e
+    plan = data.get("plan") if isinstance(data, dict) else None
+    if not isinstance(plan, dict) or not isinstance(plan.get("facts"), dict):
+        raise CostDataError(f"{path} has no plan section with facts")
+    stale = data.get("stale")
+    if isinstance(stale, list) and "plan" in stale:
+        raise CostDataError(
+            f"the plan section of {path} is stale: its collector failed at "
+            "the last refresh"
+        )
+    facts = plan["facts"].get(role)
+    if not isinstance(facts, dict):
+        raise CostDataError(f"{path} has no facts for role {role}")
+    when = plan.get("now")
+    return facts, when if isinstance(when, str) else "an unknown time"
+
+
+def explain_lines(role_name, role, choice, excluded, source):
+    """The lines `pick --explain` prints after the entry: the figures of
+    every entry of the chain, in order, and why the winner won."""
+    if role.tiers is None:
+        head = "no tiers declared"
+    else:
+        head = f"tier penalty {role.tier_penalty:.2f} pp a tier below the best"
+    lines = [f"explanation for {role_name} ({head}; cost data: {source}):"]
+    rows = {row["entry"]: row for row in choice.rows}
+    for model in role.models:
+        if model in excluded:
+            lines.append(f"  {model}: excluded ({excluded[model]})")
+        else:
+            lines.append("  " + pick_cost.row_text(rows[model]))
+    lines.append(f"  chosen {choice.entry}: {choice.why}")
+    return lines
+
+
+def cmd_pick(args, chains, avail, now, out, err, go_meter, cost_path):
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
@@ -616,31 +739,69 @@ def cmd_pick(args, chains, avail, now, out, err, go_meter):
     if role is None:
         err.write(f"the chain file has no chain for role {args.role}\n")
         return EXIT_ERROR
-    skipped = []
+    # Only a role with tiers is weighed by cost, and only --explain wants the
+    # figures of a role without: any other pick stops at its first available
+    # entry, as it always did, and so reads neither the cost data nor, past
+    # that entry, the Go meter.
+    weighed = role.tiers is not None or args.explain
+    excluded = {}
+    available = []
     go = GoGate(go_meter, err)
     for model in role.models:
         blocked = avail.blocking(model, now)
-        if blocked is None:
-            used_up = go.blocking(model)
-            if used_up is not None:
-                skipped.append(f"{model} ({used_up})")
-                continue
-            if skipped:
-                err.write("pick: skipped " + "; ".join(skipped) + "\n")
-            out.write(model + "\n")
-            for extra in role.non_deciding:
-                if (avail.blocking(extra, now) is None
-                        and go.blocking(extra) is None):
-                    out.write(f"non-deciding {extra}\n")
-            return EXIT_OK
-        skipped.append(f"{model} ({describe_mark(*blocked)})")
-    err.write(
-        f"role {args.role}: every model in its chain is exhausted; stop and "
-        "report, do not substitute a weaker model\n  "
-        + "\n  ".join(skipped)
-        + "\n"
+        if blocked is not None:
+            why = describe_mark(*blocked)
+        else:
+            why = go.blocking(model)
+        if why is not None:
+            excluded[model] = why
+            continue
+        available.append(model)
+        if not weighed:
+            break
+    if not available:
+        err.write(
+            f"role {args.role}: every model in its chain is exhausted; stop "
+            "and report, do not substitute a weaker model\n  "
+            + "\n  ".join(f"{m} ({why})" for m, why in excluded.items())
+            + "\n"
+        )
+        return EXIT_EXHAUSTED
+    facts, source = {}, "none"
+    if weighed:
+        try:
+            facts, when = read_cost_facts(cost_path, args.role)
+            source = f"the dashboard plan of {when}"
+        except CostDataError as e:
+            err.write(f"pick: no cost data ({e}); going by chain order\n")
+    tiers = dict(zip(role.models, role.tiers or ()))
+    choice = pick_cost.choose(
+        [
+            pick_cost.Candidate(m, tiers.get(m), facts.get(m))
+            for m in available
+        ],
+        role.tier_penalty,
     )
-    return EXIT_EXHAUSTED
+    if excluded:
+        err.write(
+            "pick: skipped "
+            + "; ".join(f"{m} ({why})" for m, why in excluded.items())
+            + "\n"
+        )
+    down = pick_cost.stepped_down(choice)
+    if down:
+        err.write(f"pick: {down}\n")
+    out.write(choice.entry + "\n")
+    for extra in role.non_deciding:
+        if (avail.blocking(extra, now) is None
+                and go.blocking(extra) is None):
+            out.write(f"non-deciding {extra}\n")
+    if args.explain:
+        out.write(
+            "\n".join(explain_lines(args.role, role, choice, excluded, source))
+            + "\n"
+        )
+    return EXIT_OK
 
 
 def cmd_show(chains, avail, now, out):
@@ -731,9 +892,22 @@ def build_parser():
     parser = argparse.ArgumentParser(description="Model chains for dcfs roles")
     parser.add_argument("--chains", help="chain file (default: see README)")
     parser.add_argument("--state", help="availability state file")
+    parser.add_argument(
+        "--dashboard-state",
+        help="the dashboard's state.json, whose plan holds the cost figures "
+        "pick weighs (default: in $DCFS_DASHBOARD_DIR)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
-    pick = sub.add_parser("pick", help="print the first available model")
+    pick = sub.add_parser(
+        "pick", help="print the available model of least expected cost"
+    )
     pick.add_argument("role")
+    pick.add_argument(
+        "--explain",
+        action="store_true",
+        help="after the model, print each candidate's price, cost per merge, "
+        "penalty and total, and why the winner won",
+    )
     exhausted = sub.add_parser("exhausted", help="mark a provider or model")
     exhausted.add_argument(
         "target", help="PROVIDER or PROVIDER/MODEL[#VARIANT]"
@@ -798,7 +972,10 @@ def main(
             return cmd_exhausted(args, avail, now, out, err)
         chains = load_chains(chains_path(args.chains, environ))
         if args.command == "pick":
-            return cmd_pick(args, chains, avail, now, out, err, go_meter)
+            return cmd_pick(
+                args, chains, avail, now, out, err, go_meter,
+                dashboard_state_path(args.dashboard_state, environ),
+            )
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
         return cmd_from_error(args, chains, avail, now, out)

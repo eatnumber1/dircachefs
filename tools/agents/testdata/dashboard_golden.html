@@ -230,15 +230,15 @@ body:has(#product:target) #ops { display: none; }
 <tr><td>Gemini week</td><td><span class="chip status-no-reading">no reading</span></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td>no reading of the pool</td></tr>
 <tr><td>Gemini 4 Argon week</td><td><span class="chip status-exhausted">exhausted</span></td><td class="num">100</td><td class="num">35.7</td><td class="num">+64.3</td><td class="num"></td><td class="num">1.00</td><td class="num">4.5</td><td>the pool is exhausted: priced as its replacement</td></tr>
 <tr><td>OpenCode Go week</td><td><span class="chip status-on-track">on track</span></td><td class="num">50</td><td class="num">64.3</td><td class="num">-14.3</td><td class="num">130</td><td class="num">1.00</td><td class="num">2.5</td><td></td></tr>
-</table><p class="note">note: the pick is today&#x27;s chain order, as model_chain.py pick takes it; the choice by expected cost comes later</p>
+</table><p class="note">note: the pick is the choice by expected cost that model_chain.py pick makes</p>
 </article>
 <article class="panel">
 <h2>Cost model: which pool each role draws</h2>
-<p class="note">The pick is today's chain order: the first model of the role's chain that no mark or paused pool blocks, as <code>model_chain.py pick</code> takes it. The choice by expected cost comes with a later slice.</p><table>
+<p class="note">The pick is the choice <code>model_chain.py pick</code> makes by expected cost: the cheapest total of the pool's price times the cost of a merged step there, plus a penalty for each tier below the best, among the models no mark or paused pool blocks. A role that declares no tiers goes by chain order. Figures are in pool points.</p><table>
 <tr><th>role</th><th>model</th><th>pool</th><th>price</th><th>why</th></tr>
-<tr><td>dcfs-mechanical</td><td>opencode-go/claude-haiku-5-5</td><td>OpenCode Go week</td><td>price 1.00</td><td>first model in chain order that no mark or pool blocks<br>skipped anthropic/claude-haiku-5-5#low (pool Anthropic credit is paused)</td></tr>
+<tr><td>dcfs-mechanical</td><td>opencode-go/claude-haiku-5-5</td><td>OpenCode Go week</td><td>price 1.00</td><td>lowest total 3.00 of 2 measured entries<br>skipped anthropic/claude-haiku-5-5#low (pool Anthropic credit is paused)<br>opencode-go/claude-haiku-5-5: tier 0, OpenCode Go week, price 1.00, per merge 3.00 pp, cost 3.00, penalty 0.00, total 3.00<br>max/claude-haiku-5-5#low: tier 1, Claude week, price 0.50, per merge 4.00 pp, cost 2.00, penalty 2.00, total 4.00</td></tr>
 <tr><td>dcfs-reviewer</td><td>no model</td><td></td><td></td><td>every model in the chain is blocked<br>skipped anthropic/claude-opus-5-5#high (pool Anthropic credit is paused)</td></tr>
-<tr><td>clerk</td><td>yubaba/qwen3.8-27b#medium</td><td>unpooled</td><td>no price</td><td>first model in chain order that no mark or pool blocks</td></tr>
+<tr><td>clerk</td><td>yubaba/qwen3.8-27b#medium</td><td>unpooled</td><td>no price</td><td>chain order: the role declares no tiers</td></tr>
 </table>
 </article>
 </section>

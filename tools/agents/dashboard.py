@@ -45,6 +45,7 @@ import dashboard_base as base  # noqa: E402
 import dashboard_lanes as lanes  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
+import pick_cost  # noqa: E402
 import pool_price  # noqa: E402
 import quota_share  # noqa: E402
 
@@ -1844,7 +1845,8 @@ def collect_landed(env, state):
             "bookkeeping": bookkeeping}
 
 
-EMPTY_PLAN = {"sources": [], "pools": [], "picks": [], "notes": [],
+EMPTY_PLAN = {"sources": [], "pools": [], "facts": {}, "picks": [],
+              "notes": [],
               "forecast": {"queue_steps": None, "merge_rate": None}}
 
 
@@ -1869,7 +1871,7 @@ def collect_plan(env, state):
         text = lanes.read_text(path)
     except OSError:
         text = None
-    queue, rate, drawn, notes = cost_data.demand(
+    queue, rate, drawn, notes, role_costs = cost_data.demand(
         ledger, runs, readings, merged, now, pool_price.DEFAULT_WINDOW_DAYS,
         (path, text), notes)
     try:
@@ -1878,7 +1880,7 @@ def collect_plan(env, state):
         chains = avail = None
         notes.append("%s; no role's pick is shown" % e)
     return cost_data.plan(state["pools"], now, readings, queue, rate, drawn,
-                          chains, avail, notes)
+                          chains, avail, notes, role_costs)
 
 
 # ---- refresh ---------------------------------------------------------------
@@ -2360,7 +2362,8 @@ def plan_lines(plan):
 
 
 def pick_lines(plan):
-    lines = []
+    lines = ["  the choice model_chain.py pick makes by expected cost "
+             "(pick_cost.py); the figures are in pool points"]
     for pick in plan["picks"]:
         lines.append("  %-18s %-36s %s" % (
             pick["role"], pick["model"] or "no model available",
@@ -2369,7 +2372,9 @@ def pick_lines(plan):
         skipped = "".join("; skipped %s (%s)" % (k["model"], k["why"])
                           for k in pick["skipped"])
         lines.append("      %s%s" % (pick["why"], skipped))
-    return lines or ["  (no role has a chain)"]
+        lines += ["      " + pick_cost.row_text(row)
+                  for row in pick.get("candidates", [])]
+    return lines if plan["picks"] else ["  (no role has a chain)"]
 
 
 def merged_lines(state, now):
@@ -3108,15 +3113,19 @@ def h_picks(state):
     for pick in plan["picks"]:
         why = esc(pick["why"]) + "".join(
             "<br>skipped %s (%s)" % (esc(k["model"]), esc(k["why"]))
-            for k in pick["skipped"])
+            for k in pick["skipped"]) + "".join(
+            "<br>%s" % esc(pick_cost.row_text(row))
+            for row in pick.get("candidates", []))
         rows.append([esc(pick["role"]), esc(pick["model"] or "no model"),
                      esc(pick["pool"] or ""),
                      esc(price_text(pick["price"], pick["unit"])
                          if pick["pool"] else ""), why])
-    body = ('<p class="note">The pick is today\'s chain order: the first '
-            'model of the role\'s chain that no mark or paused pool blocks, '
-            'as <code>model_chain.py pick</code> takes it. The choice by '
-            'expected cost comes with a later slice.</p>')
+    body = ('<p class="note">The pick is the choice <code>model_chain.py '
+            'pick</code> makes by expected cost: the cheapest total of the '
+            'pool\'s price times the cost of a merged step there, plus a '
+            'penalty for each tier below the best, among the models no mark '
+            'or paused pool blocks. A role that declares no tiers goes by '
+            'chain order. Figures are in pool points.</p>')
     body += (h_table(["role", "model", "pool", "price", "why"], rows)
              if rows else h_empty("no role has a chain"))
     return h_panel("Cost model: which pool each role draws", state, "plan",

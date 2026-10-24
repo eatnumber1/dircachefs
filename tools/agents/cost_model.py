@@ -146,7 +146,7 @@ def state_pools(path):
 def run_price(args, env, root, now, environ, err):
     """The result of `price`: prices of the state's pools at `now`."""
     pools = state_pools(args.state or env.path("state.json"))
-    (queue, rate, drawn, notes), _ = demand_of(
+    (queue, rate, drawn, notes, _), _ = demand_of(
         env_for(root, environ, err), root, now, args.days)
     return pool_price.price(pools, now, queue, rate, drawn, notes)
 
@@ -160,10 +160,10 @@ def run_plan(args, env, root, now, environ, err):
                                               plan_env.availability)
     except model_chain.ChainError as e:
         raise UsageError(str(e)) from e
-    (queue, rate, drawn, notes), readings = demand_of(
+    (queue, rate, drawn, notes, role_costs), readings = demand_of(
         plan_env, root, now, args.days)
     return cost_data.plan(pools, now, readings, queue, rate, drawn, chains,
-                          avail, notes)
+                          avail, notes, role_costs)
 
 
 class UsageError(Exception):

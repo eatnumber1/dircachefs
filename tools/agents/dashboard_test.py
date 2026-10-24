@@ -3036,12 +3036,38 @@ class PlanCollectTest(Fixture):
         self.assertEqual(picks[0]["model"], "opencode-go/claude-haiku-5-5")
         self.assertEqual(picks[0]["pool"], "OpenCode Go week")
 
+    def test_the_facts_of_each_entry_come_from_the_price_and_the_ledger(self):
+        self.write(self.chains_path,
+                   '[dcfs-implementer]\n'
+                   'models = ["max/claude-sonnet-5-5#medium"]\n')
+        plan = self.plan()
+        facts = plan["facts"]["dcfs-implementer"][
+            "max/claude-sonnet-5-5#medium"]
+        self.assertEqual(facts["pool"], "Claude week")
+        self.assertAlmostEqual(facts["price"], self.claude(plan)["price"])
+        # Each of the two merged steps drew 20 points of the week.
+        self.assertAlmostEqual(facts["per_merge"], 20.0)
+        self.assertEqual(facts["merged_steps"], 2)
+
+    def test_a_role_with_tiers_is_picked_by_cost_in_the_refresh(self):
+        self.write(self.chains_path,
+                   '[providers]\nyubaba = "local"\n'
+                   '[dcfs-implementer]\n'
+                   'models = ["max/claude-sonnet-5-5#medium",'
+                   ' "yubaba/qwen3.8-27b#medium"]\n'
+                   'tiers = [0, 0]\ntier_penalty = 1.0\n')
+        pick = self.plan()["picks"][0]
+        # The Claude week costs a share of 20 points; the local server none.
+        self.assertEqual(pick["model"], "yubaba/qwen3.8-27b#medium")
+        self.assertIn("lowest total", pick["why"])
+        self.assertEqual(len(pick["candidates"]), 2)
+
     def test_the_sources_and_the_chain_order_caveat_are_named(self):
         plan = self.plan()
         self.assertIn("docs/plan/dispatch-ledger.tsv", plan["sources"])
         self.assertIn("docs/plan/README.md", plan["sources"])
-        self.assertTrue(any("chain order" in n for n in plan["notes"]),
-                        plan["notes"])
+        self.assertTrue(any("chain order" in n and "expected cost" in n
+                            for n in plan["notes"]), plan["notes"])
 
     def test_without_a_chain_file_the_pools_are_still_planned(self):
         os.remove(self.chains_path)
@@ -3145,7 +3171,21 @@ def sample_plan():
         "picks": [
             {"role": "dcfs-mechanical", "model": "opencode-go/claude-haiku-5-5",
              "pool": "OpenCode Go week", "unit": "pp per pp", "price": 1.0,
-             "why": "first model in chain order that no mark or pool blocks",
+             "cost": 3.0,
+             "why": "lowest total 3.00 of 2 measured entries",
+             "candidates": [
+                 {"entry": "opencode-go/claude-haiku-5-5", "tier": 0,
+                  "pool": "OpenCode Go week", "price": 1.0,
+                  "price_unit": "pp per pp", "price_why": None,
+                  "per_merge": 3.0, "per_merge_unit": "pp",
+                  "per_merge_why": None, "cost": 3.0, "penalty": 0,
+                  "total": 3.0, "note": None},
+                 {"entry": "max/claude-haiku-5-5#low", "tier": 1,
+                  "pool": "Claude week", "price": 0.5,
+                  "price_unit": "pp per pp", "price_why": None,
+                  "per_merge": 4.0, "per_merge_unit": "pp",
+                  "per_merge_why": None, "cost": 2.0, "penalty": 2.0,
+                  "total": 4.0, "note": None}],
              "skipped": [{"model": "anthropic/claude-haiku-5-5#low",
                           "why": "pool Anthropic credit is paused"}]},
             {"role": "dcfs-reviewer", "model": None, "pool": None,
@@ -3155,10 +3195,10 @@ def sample_plan():
                           "why": "pool Anthropic credit is paused"}]},
             {"role": "clerk", "model": "yubaba/qwen3.8-27b#medium",
              "pool": "unpooled", "unit": None, "price": None,
-             "why": "first model in chain order that no mark or pool blocks",
-             "skipped": []}],
-        "notes": ["the pick is today's chain order, as model_chain.py pick "
-                  "takes it; the choice by expected cost comes later"]}
+             "why": "chain order: the role declares no tiers",
+             "candidates": [], "skipped": []}],
+        "notes": ["the pick is the choice by expected cost that "
+                  "model_chain.py pick makes"]}
 
 
 def sample_state():
@@ -3592,8 +3632,27 @@ class RenderTest(unittest.TestCase):
         self.assertRegex(text, r"(?s)dcfs-reviewer\s+no model.*every model in "
                          r"the chain is blocked")
 
-    def test_the_pick_says_it_is_still_the_chain_order(self):
-        self.assertIn("today's chain order", self.text())
+    def test_the_picks_show_the_candidates_figures_and_the_winners_why(self):
+        text = self.text()
+        self.assertIn("lowest total 3.00 of 2 measured entries", text)
+        self.assertIn(
+            "opencode-go/claude-haiku-5-5: tier 0, OpenCode Go week, price "
+            "1.00, per merge 3.00 pp, cost 3.00, penalty 0.00, total 3.00",
+            text)
+        self.assertIn(
+            "max/claude-haiku-5-5#low: tier 1, Claude week, price 0.50, per "
+            "merge 4.00 pp, cost 2.00, penalty 2.00, total 4.00", text)
+
+    def test_the_picks_no_longer_say_the_choice_is_for_a_later_slice(self):
+        text = self.text()
+        self.assertNotIn("today's chain order", text)
+        self.assertNotIn("later slice", text)
+
+    def test_a_pick_from_an_older_state_without_candidates_still_shows(self):
+        state = sample_state()
+        for pick in state["plan"]["picks"]:
+            pick.pop("candidates", None)
+        self.assertIn("dcfs-mechanical", self.text(state))
 
     def test_a_pool_within_half_a_point_of_its_line_is_on_it(self):
         state = sample_state()
@@ -3932,9 +3991,23 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertIn("every model in the chain is blocked", page)
         self.assertIn("unpooled", page)
 
-    def test_the_page_says_the_pick_is_still_the_chain_order(self):
-        self.assertIn("today's chain order", self.html().replace(
-            "today&#x27;s chain order", "today's chain order"))
+    def test_the_page_says_the_pick_is_by_expected_cost(self):
+        page = self.html().replace("&#x27;", "'")
+        self.assertIn("by expected cost", page)
+        self.assertNotIn("today's chain order", page)
+        self.assertNotIn("later slice", page)
+
+    def test_the_picks_table_shows_each_candidates_total(self):
+        page = self.html()
+        self.assertIn("total 3.00", page)
+        self.assertIn("max/claude-haiku-5-5#low", page)
+        self.assertIn("penalty 2.00", page)
+
+    def test_the_page_renders_a_pick_without_candidates(self):
+        state = sample_state()
+        for pick in state["plan"]["picks"]:
+            pick.pop("candidates", None)
+        self.assertIn("dcfs-mechanical", self.html(state))
 
     def test_text_in_the_plan_is_escaped(self):
         state = sample_state()

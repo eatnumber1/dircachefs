@@ -761,9 +761,12 @@ for what, cost per merged step.
   same lines, with the price at five points of the way to the reset.
 - **Cost model: which pool each role draws**: for each role with a chain, the
   model `model_chain.py pick` answers now, the pool that model draws and its
-  price, with the models passed over (a mark, or a paused or exhausted pool) and
-  why. It is today's chain order, as `pick` takes it; the choice by expected
-  cost comes with a later slice, and the panel says so.
+  price, with the models passed over (a mark, or a paused or exhausted pool),
+  why it won, and every candidate's tier, price, cost per merged step, penalty
+  and total (the lines of `pick --explain`). The choice is by expected cost for
+  a role that declares tiers and by chain order for one that does not, and the
+  panel says so ("Cost-based pick", under `model_chain`). It does not apply
+  `pick`'s gate on the Go console's windows.
 
 **Product**: what is being worked on, what is next, what landed, milestones.
 The README's shape makes some of it approximate, and the panels say so.
@@ -1531,6 +1534,16 @@ weekly percent) or `unpooled` (free or local).
   `unmeasured` in the table; a sum over jobs is `None` if none had the figure
   and says how many are left out if some did not.
 
+**Per role and model.** `role_costs`, the cost of a merged step per role,
+model and pool, which the model chain's pick weighs: `steps` (the merged steps
+that drew the pool), `unmeasured` (those with a job left out of the figure, as
+below), `per_step` (the mean of the others, `None` if there are none) and
+`unit` (`pct` of the pool's week, or `usd`). It covers every job before the
+window's end whatever its start, as `rates` does, since a model's cost for a
+step is a property of the model and the more steps it is measured over the
+better; a step that did not merge and a model that draws no pool (free, local)
+are not in it.
+
 **Per merged step.** For each pool, what the merged steps in the window drew
 (`per_merged_step.pools`): `drew` (the steps that drew it), `unmeasured` (the
 steps with a job left out of it, which are kept out of the total and the means,
@@ -1677,18 +1690,29 @@ Per pool:
   time with the points left at the reading. It is therefore the price if
   nothing more is spent before the reset, and ends at 0 there.
 
-`picks` has, for each role with a chain, `model` (the first model `pick` would
-answer: not covered by a mark, and its provider's pool not paused or exhausted,
-as `dashboard.collect_chains` reads them; `None` if every model is blocked),
-its `pool` (`pool_label`: a weekly pool, `paid:PROVIDER` or `unpooled` for a
-free or local model), the pool's `price` and `unit`, `why`, and `skipped`, the
-models passed over with the reason. `model_chain.py pick` also gates an
-OpenCode Go model by the Go console's windows, which it reads over the network;
-the plan does not, so a Go model whose window is used up shows as the pick
-here while `pick` passes over it.
+`facts` has, for each role and each entry of its chain, what a pick weighs:
+`pool` (a weekly pool, `paid:PROVIDER` or `unpooled`), `price` and
+`price_unit`, `per_merge` and `per_merge_unit` (`pp` or `usd`),
+`merged_steps` (the measured steps behind the mean), and `price_why` and
+`per_merge_why` where a figure is `None`. `model_chain.py pick` reads this
+section of `state.json`; the dashboard's refresh is what writes it.
+
+`picks` has, for each role with a chain, `model` (the model `pick` would
+answer, by `pick_cost.choose` over the entries not covered by a mark and whose
+provider's pool is not paused or exhausted, as `dashboard.collect_chains` reads
+them; `None` if every model is blocked), its `pool` (a weekly pool,
+`paid:PROVIDER` or `unpooled` for a free or local model), the pool's `price`
+and `unit`, the entry's `cost` (`price x per_merge`), `why`, `candidates` (the
+rows of `pick --explain`: `entry`, `tier`, `pool`, `price`, `per_merge`,
+`cost`, `penalty`, `total`, `note`) and `skipped`, the models passed over with
+the reason. `model_chain.py pick` also gates an OpenCode Go model by the Go
+console's windows, which it reads over the network; the plan does not, so a Go
+model whose window is used up shows as the pick here while `pick` passes over
+it.
 
 The tests are `//tools/agents:cost_model_test` (`PlanPoolTest`, `PicksTest`,
-`PlanCommandTest`) and, for the page and the text view,
+`FactsTest`, `TieredPicksTest`, `PlanCommandTest`) and, for the page and the
+text view,
 `//tools/agents:dashboard_test`.
 
 ## test_first_tool
@@ -1917,7 +1941,8 @@ its rules are in `docs/plan/orchestrator.md`, "Model chains"; this is the
 tool.
 
 ```bash
-python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] COMMAND
+python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] \
+    [--dashboard-state PATH] COMMAND
 ```
 
 - The chain file is TOML (stdlib `tomllib`): `--chains PATH`, else
@@ -1925,7 +1950,8 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] COMMAND
   table (`dcfs-mechanical`, `dcfs-implementer`, `dcfs-investigator`,
   `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`, `dcfs-researcher`,
   `dcfs-fact-checker`, `clerk`, `survey`)
-  has `models` (first choice first) and optionally `non_deciding`.
+  has `models` (first choice first) and optionally `non_deciding`, and may
+  declare `tiers` and `tier_penalty` ("Cost-based pick", below).
   `[providers]` maps a provider to `free`, `local`, `subscription` (a weekly
   quota) or `paid` (the default). A file that does not parse or check exits 2
   with `PATH:LINE: message`.
@@ -1966,8 +1992,11 @@ with `--model`, only reported without it).
 
 Commands:
 
-- `pick ROLE`: prints the first available model; then one `non-deciding MODEL`
-  line per available extra. When it does not take the first entry it writes
+- `pick ROLE [--explain]`: prints the first available model, or for a role that
+  declares `tiers` the available model of least expected cost ("Cost-based
+  pick", below); then one `non-deciding MODEL` line per available extra.
+  `--explain` adds the figures of every entry after those lines. When it does
+  not take the first entry it writes
   `pick: skipped A (reason); B (reason)` to stderr, so a fallback is never
   silent; stdout and the exit code do not change. Exit 3 when the whole chain
   is exhausted (stderr names the role and each model's mark). An
@@ -2019,7 +2048,115 @@ Commands:
   (a bare `429` in a line number does not count), and exit 4 for a `local`
   provider, which queues instead of running out.
 
-The tests are `//tools/agents:model_chain_test`.
+### Cost-based pick
+
+(Plan step 25.117 slice c; the choice is `pick_cost.py`, the figures are those
+of `cost_model.py`, `pool_price.py` and the dashboard.) A role whose chain
+declares tiers is not given to its first available entry but to the available
+entry of least expected cost to a merge:
+
+```toml
+[dcfs-implementer]
+models = ["max/claude-sonnet-5-5#medium", "opencode-go/kimi-k3",
+          "anthropic/claude-sonnet-5-5#medium"]
+tiers = [0, 0, 1]       # one per model; the order is the order of fit
+tier_penalty = 1.0      # pool points a merged step, for each tier down
+```
+
+**The cost of an entry** is `price x per_merge`, in pool points, plus a fit
+penalty:
+
+```text
+total = price x per_merge + tier_penalty x (tier - best available tier)
+```
+
+- `price` is the price of the pool the entry draws, as `pool_price.py` makes it
+  (`cost_model.py price`): points per point for a weekly pool, falling to zero
+  at its reset, and points per dollar for a paid provider. `pick` does not
+  compute it again: it reads it from the plan the dashboard's refresh writes.
+- `per_merge` is what the merged steps drew from that pool in that role for
+  that model, on average (`cost_data.role_costs`, from the same ledger and
+  conversion as `cost_model.py data`): points of the weekly pool, or dollars
+  for a paid provider (a dollar costs the exchange rate's points, so a paid
+  entry's cost is also in points). The role is the job's role: the four worker
+  roles of the chain (`dcfs-mechanical`, `-implementer`, `-investigator`,
+  `-protocol`) share `worker`, the two reviewers `review`. A step that did not
+  merge is not counted, and a merged step with a job that has no figure is left
+  out of the mean and counted as unmeasured.
+- A model that draws no weekly pool (the provider is `free` or `local` in
+  `[providers]`) costs nothing in pool points: `price` 0 and `per_merge` 0.
+
+**Where the tiers come from.** The chain's order is today's statement of fit
+(russ, 2026-10-22: "first prioritize fit-for-purpose, then prioritize cost"),
+but an order cannot say which neighbours fit equally, and equal fit is where
+cost may decide. So the chain file says it, in `tiers`: one whole number from 0
+per model, never falling down the chain (a later model is not of a better tier
+than an earlier one), checked by `parse_chains` with the line of the fault. The
+alternative, a rule from the order alone (every entry its own tier), cannot
+let a cheap pool beat a scarcer one at the same fit, which is the case this
+exists for. A chain with no `tiers` is decided by its order exactly as before,
+which is the default; the live file declares none today, so no role changes
+until the maintainer adds them.
+
+`tier_penalty` is also in the file, and required with `tiers`: the points a
+merged step may cost more to have the better fit. Nothing measures it (the
+ledger counts fix rounds, not what a worse model's output costs to put right),
+so it is the maintainer's figure, not a constant in the code, and it is per
+role because the roles differ by an order of magnitude (on 2026-10-24 a Claude
+Max review drew about 1 point of the week for a merged step and a protocol
+worker about 6). Read the `per merge` figures of `pick --explain` for a role
+and set it to what a better fit is worth in them. Tiers count from the best
+available entry, so a blocked top tier does not penalise the next.
+
+**An entry with no figure** has no price (no reading of its pool) or no cost per
+merge (no merged step has used the model in the role, or every one has a job
+without a figure), or is a paid provider with no pool or meter (OpenRouter,
+until a meter is added): it is unmeasured, never zero and never a guess. Chain
+order stands for it: the first available entry is the leader, and a later
+entry replaces the leader only if both have a total and the later total is
+strictly less. So a tie stays with the earlier entry, an unmeasured leader is
+not displaced by a later entry, and an unmeasured entry does not displace an
+earlier one; `pick` still always returns the first available entry at worst.
+
+**What `pick` reads.** The dashboard's refresh writes the facts of every entry
+of every chain to the `plan.facts` section of its `state.json` (`pool`,
+`price`, `per_merge`, the units, and why a figure is unmeasured), because the
+ledger takes about 20 s to read on 2026-10-24. `pick` reads that file
+(`--dashboard-state PATH`, else `state.json` in `$DCFS_DASHBOARD_DIR`, else
+`~/.cache/dcfs-dashboard/state.json`) and only for a role with tiers or with
+`--explain`; any other pick touches neither the file nor, past its first
+available entry, the Go meter. A file that is missing, not JSON, of another
+shape, without the role, or whose plan section is `stale` (its collector failed
+at the last refresh) is said on stderr as
+`pick: no cost data (WHY); going by chain order`, and the chain order
+stands. Marks and the Go gate exclude entries exactly as before. The
+dashboard's "which pool each role draws" panel and `cost_model.py plan`
+choose with the same function, from the same facts, without the Go gate.
+
+**What it does not know yet.** The price has no reserve for deciding reviews
+(step 25.128 adds it to the price in a later slice). The cost per merge is
+averaged over every merged step on record, whatever its size, and a model
+the ledger has not seen in a role has none. A pick of a lower tier than the best
+available is never silent: stderr says
+`pick: stepped down from tier 0 (E, total X) to tier 1 (F, total Y)` and why.
+
+`pick --explain` prints, after the model and the `non-deciding` lines (the
+figures here are illustrative):
+
+```text
+explanation for dcfs-implementer (tier penalty 1.00 pp a tier below the best; cost data: the dashboard plan of 2026-10-24T18:49:57Z):
+  max/claude-sonnet-5-5#medium: tier 0, Claude week, price 0.40, per merge 0.71 pp, cost 0.28, penalty 0.00, total 0.28
+  opencode-go/kimi-k3: excluded (opencode-go until 2026-10-26T00:00:00Z (...))
+  anthropic/claude-sonnet-5-5#medium: tier 1, paid:anthropic, price 2.27 pp/usd, per merge 2.33 usd, cost 5.28, penalty 1.00, total 6.28
+  chosen max/claude-sonnet-5-5#medium: first in the chain, total 0.28, and no later entry totals less
+```
+
+Every entry of the chain is listed in order, with the reason when it is
+excluded and `unmeasured (WHY)` for a figure it lacks; a chain with no tiers
+shows `-` for the tier, penalty and total.
+
+The tests are `//tools/agents:model_chain_test` (`CostPickTest`,
+`ChainTiersTest`) and `//tools/agents:pick_cost_test`.
 
 ## opencode_go
 
