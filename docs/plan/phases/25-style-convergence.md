@@ -3999,17 +3999,20 @@ orchestrator to approve its own work, 2026-10-23).
 
 Owner: dcfs-implementer.
 
-## 25.103 No `char *` in the boundary headers (russ, 2026-10-23; queued)
+## 25.103 No `char *` outside the libc calls (russ, 2026-10-23; queued)
 
 russ, 2026-10-23, on `backing_syscalls.h`: "Can we safely ban `char *` for
 strings everywhere besides the entry/exit points of dircachefs? ... Mount
 mixes char* and string_view kind of randomly." The rule "No `char *` for
 strings" (docs/style.md 1.2) already holds outside the boundary files, but
-their headers expose `char *` to every caller. The boundary is the libc
-call in each `.cc`, not the declaration. Narrow the `char_pointer_string`
-matcher's exemption from the boundary files to their `.cc` files; fix every
-header it then flags, tests first: a nullable libc string becomes
-`std::optional<std::string_view>` (mount(2)'s `source` and `fstype`), an
-output byte buffer becomes `std::span<char>` (`Readlinkat`, `Flistxattr`,
-`Listxattr` and their kin in `syscalls.h`). Fit: a mechanical batch with a
-precise spec (agy, Gemini Flash).
+the exemption is too wide. backing_syscalls.{h,cc} is no boundary: it
+forwards to `syscalls::` (russ, 2026-10-23: "backing_syscalls.cc is *not*
+an exit, it calls syscalls:: functions"), so it gets no exemption. The
+exits are the libc calls inside the `syscalls*.cc` files (with
+`sqlite.cc` and the `fuse_reply_*` sites); the `syscalls*.h` declarations
+take approved types too. Narrow the `char_pointer_string` matcher's
+exemption to those `.cc` files; fix every site it then flags, tests first:
+a nullable libc string becomes `std::optional<std::string_view>` (mount(2)'s
+`source` and `fstype`), an output byte buffer becomes `std::span<char>`
+(`Readlinkat`, `Flistxattr`, `Listxattr` and their kin in `syscalls.h`).
+Fit: a mechanical batch with a precise spec (agy, Gemini Flash).
