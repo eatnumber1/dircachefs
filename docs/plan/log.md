@@ -5050,3 +5050,7 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   russ's clerk and survey chains; T1a and T1b (reviews, about 1 of 5 and
   1 of 6) show it is not a reviewer; scores in
   notes/model-trial-2026-10-21/t1-scores.md. Clerk batch run on Yubaba.
+- 2026-10-23, 25.71 ran: the harness engineering survey, written by
+  Gemini 3.8 Flash through foreman, was fact-checked by Claude Haiku 5.5
+  after Yubaba went offline (21 citations or claims corrected, 10 marked
+  unverified). Note: notes/harness-survey-2026-10-22.md.
