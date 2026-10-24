@@ -199,13 +199,15 @@ def rate_limit_reading(events):
         status = info.get("status") or status
         if "unifiedWindows" in info:
             reported = info["unifiedWindows"]
-        elif "utilization" in info and info.get("rateLimitType"):
+        elif info.get("rateLimitType"):
             reported = {info["rateLimitType"]: info}
         else:
-            # An event that is about no window with a utilization (a
-            # credits_required rejection, say) has no reading to keep.
             reported = {}
         for kind, window in reported.items():
+            # Both fields are optional: a window without either (a
+            # credits_required rejection, say) has no reading to keep.
+            if "utilization" not in window or "resetsAt" not in window:
+                continue
             windows[kind] = {"utilization": window["utilization"],
                              "resets_at": window["resetsAt"]}
     if not windows:
