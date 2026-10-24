@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // What the kernel and dcfs do for O_DIRECT and inotify, the kernel's rules
 // for setuid, setgid, file capabilities and the user namespace that dcfs
-// relies on, and what becomes of a killed process's files and flocks, pinned.
+// relies on, what becomes of a killed process's files and flocks, and that a
+// stopped ext4 fails fsync, pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -91,6 +92,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::AnyOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 
@@ -1123,6 +1125,42 @@ TEST(ExitFactsTest, AKilledProcessReleasesItsFilesNewestFirst) {
   released.reserve(events.size());
   for (const Notifier::Event &e : events) released.push_back(e.name);
   EXPECT_THAT(released, ElementsAre("newer", "older"));
+}
+
+// ---------------------------------------------------------------------------
+// A stopped ext4
+//
+// What a sync point relies on (dcfs/backing.cc, SyncfsMadeDurable): an ext4
+// that stopped fails fsync, though on Linux 6.12 its syncfs succeeds
+// (ext4_sync_fs returns 0 once stopped: fs/ext4/super.c:6303-6304 at v6.12;
+// 6.13 made it fail). The ext4 is the test's own (test/qemu/BUILD.bazel,
+// kernel_facts_test_*: vdc), mounted errors=remount-ro and stopped by an error,
+// through ext4's sysfs trigger of ext4_error (trigger_test_error). Under that
+// option ext4_handle_error stops it: 6.12 sets the shutdown flag
+// FS_IOC_SHUTDOWN sets (fs/ext4/super.c:703-704 at v6.12), 6.15 and later
+// emergency_ro. ext4_sync_file then fails first thing: EIO for the shutdown
+// flag at v6.12 (fs/ext4/fsync.c:135-136), ext4_emergency_state's EIO or
+// EROFS now. Lines of the newest code are Linux v7.3-rc7's: the trigger
+// fs/ext4/sysfs.c:118 (117 at v6.12), emergency_ro fs/ext4/super.c:748,
+// fs/ext4/fsync.c:134-136, fs/ext4/ext4.h:2434-2441.
+// ---------------------------------------------------------------------------
+
+TEST(StoppedExt4FactsTest, FsyncOfItsRootFails) {
+  ASSERT_OK_AND_ASSIGN(std::string ext4, syscalls::mkdtemp(absl::StrCat(
+                                             TestTmp(), "/stopped_XXXXXX")));
+  ASSERT_THAT(backing::Mount("/dev/vdc", ext4, "ext4", 0, "errors=remount-ro"),
+              IsOk());
+  absl::Cleanup unmount = [&] {
+    EXPECT_THAT(backing::Umount2(ext4, 0), IsOk());
+  };
+  // Declared after the cleanup, so closed before the unmount.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       backing::Openat(AT_FDCWD, ext4, O_RDONLY | O_DIRECTORY));
+  ASSERT_EQ(Result(backing::Fsync(*root)), "ok");
+  ASSERT_THAT(
+      WriteFile("/sys/fs/ext4/vdc/trigger_fs_error", "kernel_facts_test"),
+      IsOk());
+  EXPECT_THAT(Result(backing::Fsync(*root)), AnyOf("EIO", "EROFS"));
 }
 
 // The mount, and the check that the guest never ran short of memory: the

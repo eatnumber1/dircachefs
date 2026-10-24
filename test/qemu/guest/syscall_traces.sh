@@ -412,14 +412,16 @@ strace_budget budget-held-stat held-stat
 # The periodic sync point (step 25.28b), at the first request once the
 # interval has passed (the clock moved past it; no sleep: the daemon reads
 # the real-time clock), with the dirty set non-empty (the chmod's row): the
-# STATFS's own fstatfs; syncfs and the read-only guard's fstatfs; the dirty
-# set's clearing; and after the reply the cache's durable point (an fsync
-# of its WAL), one per interval.
+# STATFS's own fstatfs; syncfs, the read-only guard's fstatfs and the fsync
+# of the source's root (a stopped ext4 fails it, though its syncfs may
+# succeed); the dirty set's clearing; and after the reply the cache's
+# durable point (an fsync of its WAL), one per interval.
 date -s "@$(($(date +%s) + 1000001))" >/dev/null
 strace_op sync-point stat -f "$MNT"
 strace_golden sync-point sync-point <<'EOT'
 syncfs(backing)
 fstatfs(backing)
+fsync(backing)
 fstatfs(backing)
 EOT
 strace_budget budget-sync-point sync-point

@@ -5887,6 +5887,44 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
   EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
 
+// An ext4 that stopped (FS_IOC_SHUTDOWN, or its own error under
+// errors=remount-ro) answers syncfs with success on Linux 6.12 while making
+// nothing durable, and fails every fsync. Here syncfs is the real one and the
+// source's fsync fails as a stopped ext4's does: the sync point must keep the
+// dirty set, so the run does not end clean, and once an fsync succeeds again
+// (in the field: unmounted, checked and mounted again) a sync point clears it.
+TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
+  ASSERT_THAT(Dirty(), Contains(kRootInode));
+  ASSERT_OK_AND_ASSIGN(struct stat source, backing::Fstatat(AT_FDCWD, source_));
+  FsyncFailsFor() = source.st_ino;
+  EXPECT_THAT(GetErrnoFromStatus(backing::SyncBacking(ctx_)),
+              IsOkAndHolds(EIO));
+  EXPECT_THAT(Dirty(), Contains(kRootInode));
+  EXPECT_THAT(backing::FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+  FsyncFailsFor() = 0;
+  EXPECT_THAT(backing::SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+}
+
+// A source read-only from the start is not fsynced at a sync point: it has
+// nothing to make durable, and a read-only filesystem may have no fsync of a
+// directory at all (erofs has none, fs/erofs/dir.c:125, so fsync fails with
+// EINVAL: fs/sync.c:182; both Linux v7.3-rc7).
+TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartDoesNotFsyncIt) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
+  ctx_.source_read_only_at_start = true;
+  StatvfsReadOnly() = true;
+  ASSERT_OK_AND_ASSIGN(struct stat source, backing::Fstatat(AT_FDCWD, source_));
+  FsyncFailsFor() = source.st_ino;
+  EXPECT_THAT(backing::SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+}
+
 // An O_TMPFILE file left open by a crash: the next start (unclean) sweeps
 // its row.
 TEST_F(DirCacheFSTest, TmpfileRowGoesAtTheStartAfterACrash) {

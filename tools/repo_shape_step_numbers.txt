@@ -17,7 +17,7 @@
 .github/ci/test.sh 6
 dcfs/BUILD.bazel 40
 dcfs/asan_runtime_test.cc 1
-dcfs/backing.cc 15
+dcfs/backing.cc 14
 dcfs/backing.h 10
 dcfs/backing_test.cc 8
 dcfs/context.h 4

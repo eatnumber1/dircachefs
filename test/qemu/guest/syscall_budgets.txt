@@ -112,9 +112,12 @@ held-stat sql_txns 2
 
 # Step 25.28b: the periodic sync point, after a mutation: syncfs, the
 # read-only guard's fstatfs, the dirty set's clearing, and after the reply
-# the cache's durable point (an fsync of its WAL).
-sync-point backing 3
+# the cache's durable point (an fsync of its WAL). Step 24.4: one more
+# backing call and sync (3 and 2 before), the fsync of the source's root
+# after its syncfs, which a stopped ext4 fails though Linux 6.12's ext4
+# answers its syncfs with success.
+sync-point backing 4
 sync-point procfd 0
-sync-point sync 2
+sync-point sync 3
 sync-point sql_stmts 15
 sync-point sql_txns 1

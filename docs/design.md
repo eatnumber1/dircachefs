@@ -1538,13 +1538,28 @@ including one already past phase 1 whose syscall fails (its names stay
 unknown), a create whose syscall succeeded but whose probe of the new
 object fails (it replies the probe's error), opens of file contents, and
 fills. The clean shutdown's sync point fails, so the
-clean-shutdown flag stays 0 and the dirty set survives. A start over the
-crashed filesystem without a remount fails on xfs (the open of SOURCE
-fails) and over a filesystem that went read-only by itself (below); after
-an ext4 shutdown it succeeds, serves nothing new (a create through it
-fails: the filesystem refuses it), and what it re-reads of a dirty
-directory stays dirty (recovery keeps the rows until a sync point
-succeeds, and every `syncfs` fails). Once the backing
+clean-shutdown flag stays 0 and the dirty set survives: its `syncfs`
+fails (xfs, and ext4 from Linux 6.13), or the fsync of the source's root
+that follows a `syncfs` that succeeded does. Linux 6.12's ext4 answers
+`syncfs` with success once shut down, writing nothing
+(`fs/ext4/super.c:6303-6304` at v6.12; 6.13 made it fail), and fails
+every fsync (`fs/ext4/fsync.c:135-136` at v6.12; `:134-136` at v7.3-rc7),
+so a sync point fsyncs a writable source's root after its `syncfs`. Nothing
+clears the shutdown flag while the superblock lives (ext4 at v6.12 only sets
+it: `fs/ext4/ioctl.c:825-836`, `fs/ext4/super.c:704`), so an fsync that
+succeeds after the `syncfs` means the filesystem was not stopped while the
+`syncfs` ran. A read-only source is not fsynced: it has nothing to make
+durable, and some read-only filesystems have no fsync of a directory
+(erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in
+`backing::SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
+on 6.12 found the dirty set cleared by the clean shutdown, and after the
+remount a file served with contents the backing filesystem had lost). A
+start over the crashed filesystem without a remount fails on xfs (the
+open of SOURCE fails) and over a filesystem that went read-only by itself
+(below); after an ext4 shutdown it succeeds, serves nothing new (a create
+through it fails: the filesystem refuses it), and what it re-reads of a
+dirty directory stays dirty (recovery keeps the rows until a sync point
+succeeds, and every sync point fails). Once the backing
 filesystem is mounted again, the next start recovers and everything served
 matches the backing filesystem (`fault_shutdown_test`, ext4, xfs and btrfs,
 each flavour of the ioctl; on the pre-12.6 code its "recrash" scenario, a
@@ -1552,24 +1567,30 @@ daemon crash and a re-read before a `nologflush` shutdown, served a name the
 backing filesystem had lost).
 
 **A filesystem that went read-only by itself** after an error (btrfs's
-transaction abort, ext4's `errors=remount-ro`, which Linux 6.15 marks
-`emergency_ro`) still shows changes its disk never got. btrfs, and ext4
-before 6.15, answer `syncfs` with success: `sync_filesystem` returns at
-once for a read-only superblock, and the write error reaches only the
-first `syncfs` of each open file (ext4 from 6.15 keeps failing it, as
-`fault_shutdown_test_ext4` shows). So a sync point after the first one cleared the dirty set of
+transaction abort; ext4's `errors=remount-ro`, which Linux 6.15 marks
+`emergency_ro`) still shows changes its disk never got. btrfs answers
+`syncfs` with success: `sync_filesystem` returns at once for a read-only
+superblock, and the write error reaches only the first `syncfs` of each
+open file (ext4 from 6.15 keeps failing it, as `fault_shutdown_test_ext4`
+shows). So a sync point after the first one cleared the dirty set of
 those changes and the clean shutdown recorded a clean run; after the
 operator's remount took the changes back, the next start had nothing to
 recover and served the lost objects as present (step 11.5's review;
-`fault_shutdown_test_btrfs`'s "ro" showed a lost directory served). Two
-guards (step 11.5): a sync point fails, keeping the dirty set, when
-`fstatvfs` reports the source read-only and it was writable when the run
-started or at any sync point since (`StillWritable` in
-`backing::SyncBacking`; a source read-only at the start is exempt only until
-a sync point finds it writable, step 11.5b); and dcfs refuses to
-start over a source whose superblock is read-only (or `emergency_ro`) under
-a read-write mount (`ForcedReadOnly`, `dcfs/mounts_below.h`), since its
-memory may show recovery and the fills what a remount takes back. A source
+`fault_shutdown_test_btrfs`'s "ro" showed a lost directory served). ext4
+on 6.12 to 6.14 does not go read-only: it stops, with the shutdown flag
+`FS_IOC_SHUTDOWN` sets and no mark that mountinfo or `statfs` shows
+(`fs/ext4/super.c:703-704` at v6.12; 6.12 stopped setting `SB_RDONLY`
+there), so to dcfs it is a shut-down ext4 (above: its sync points fail at
+the fsync of the root on 6.12, at `syncfs` on 6.13 and 6.14, and a start
+over it succeeds). Two guards (step 11.5): a sync point fails, keeping the
+dirty set, when `fstatvfs` reports the source read-only and it was
+writable when the run started or at any sync point since
+(`SyncfsMadeDurable` in `backing::SyncBacking`; a source read-only at the
+start is exempt only until a sync point finds it writable, step 11.5b);
+and dcfs refuses to start over a source whose superblock is read-only (or
+`emergency_ro`) under a read-write mount (`ForcedReadOnly`,
+`dcfs/mounts_below.h`), since its memory may show recovery and the fills
+what a remount takes back. A source
 mounted read-only on purpose is read-only in both, and is accepted. One
 case looks the same and is not an error: `mount -o remount,ro` of one
 mount of a superblock makes the superblock read-only while its other
@@ -1587,11 +1608,19 @@ cache's durable point (below). The kernel's `FSYNC` and `FSYNCDIR` are
 **a file's sync points**: the backing fsync, then the cache's durable
 point, and no `syncfs`.
 
-`backing::SyncBacking`: `syncfs(2)` on every mount fd, then, if all
-succeeded, empty the dirty set in one transaction, except inodes with an
-open outstanding (the kernel may still be writing to them, or reading them,
-through passthrough) and rows the `syncfs` may not cover. On a `syncfs`
-failure nothing is cleared.
+`backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
+two known successes that made nothing durable (a filesystem that went
+read-only during the run, and a stopped ext4 on Linux 6.12, whose root then
+fails `fsync(2)`: [A crashed backing
+filesystem](#a-power-loss-or-kernel-crash)), then, if all succeeded, empty
+the dirty set in one transaction, except inodes with an open outstanding
+(the kernel may still be writing to them, or reading them, through
+passthrough) and rows the `syncfs` may not cover. On a failure nothing is
+cleared. The fsync of a writable source's root costs a busy ext4 one
+journal commit per sync point, and an idle one nothing: ext4 forces a full
+commit for an fsync of anything but a regular file (`ext4_fsync_journal`,
+`fs/ext4/fsync.c:104-109` at v6.12), and with no running transaction that
+commit has nothing to do.
 
 A dirty row may go only once a `syncfs` that began after its mutation's
 backing syscall has returned. So the sync point first takes a snapshot

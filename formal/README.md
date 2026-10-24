@@ -304,12 +304,16 @@ on the detail:
   born-dirty configurations, the only ones with `Phase3CanFail`, send no
   requests to D.
 - A `syncfs` that succeeds without making anything durable is outside the
-  model, whose sync makes the backing filesystem's current state the only
-  one a crash may leave. A filesystem that went read-only by itself after
-  an error does that (step 11.5); the code guards it instead: a sync point
-  fails when the source went read-only during the run, and dcfs refuses to
-  start over a superblock read-only under a read-write mount
-  (`docs/design.md`, "A filesystem that went read-only by itself").
+  model, whose sync makes the backing filesystem's current state the only one
+  a crash may leave. A filesystem that went read-only by itself after an error
+  does that (step 11.5), and so does Linux 6.12's ext4 once it is shut down or
+  stopped by an error (step 24.4); the code guards these two cases instead, so
+  that for them the model's sync stays what a sync point that succeeds did: a
+  sync point fails when the source went read-only during the run, or when a
+  writable source's root fails the fsync that follows its `syncfs`, and dcfs
+  refuses to start over a superblock read-only under a read-write mount
+  (`docs/design.md`, "A crashed backing filesystem" and "A filesystem that
+  went read-only by itself").
 
 ## Variables
 

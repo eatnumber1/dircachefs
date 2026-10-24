@@ -59,16 +59,18 @@
 # reads do not move (below).
 
 
-# //dcfs:backing_test (15 runs; reads and writes: 20 runs)
-//dcfs:backing_test reads 3   # observed 3..3
-//dcfs:backing_test writes 261   # observed 245..253
-//dcfs:backing_test sectors_read 24   # observed 24..24
-//dcfs:backing_test sectors_written 2520   # observed 2328..2424
-//dcfs:backing_test flushes 50   # observed 40..45
-//dcfs:backing_test dcfs_reads 3   # observed 3..3
-//dcfs:backing_test dcfs_writes 95   # observed 91..93
-//dcfs:backing_test dcfs_read_bytes 12288   # observed 12288..12288
-//dcfs:backing_test dcfs_write_bytes 577536   # observed 577536..577536
+# //dcfs:backing_test (20 runs on 6.18 of Alpine v3.24). StoppedExt4Test
+# mounts a second ext4 (its superblock, group descriptors and journal: the
+# 40 reads more) and stops it (the error's superblock writes).
+//dcfs:backing_test reads 43   # observed 43..43
+//dcfs:backing_test writes 270   # observed 238..254
+//dcfs:backing_test sectors_read 338   # observed 338..338
+//dcfs:backing_test sectors_written 2552   # observed 2296..2424
+//dcfs:backing_test flushes 55   # observed 39..47
+//dcfs:backing_test dcfs_reads 43   # observed 43..43
+//dcfs:backing_test dcfs_writes 103   # observed 95..99
+//dcfs:backing_test dcfs_read_bytes 173056   # observed 173056..173056
+//dcfs:backing_test dcfs_write_bytes 593920   # observed 593920..593920
 
 # //test/qemu:create_test_ext4 (15 runs; reads and writes: 20 runs)
 //test/qemu:create_test_ext4 reads 85   # observed 85..85

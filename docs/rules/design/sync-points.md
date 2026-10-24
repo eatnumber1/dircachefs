@@ -20,11 +20,19 @@ cache's durable point (below). The kernel's `FSYNC` and `FSYNCDIR` are
 **a file's sync points**: the backing fsync, then the cache's durable
 point, and no `syncfs`.
 
-`backing::SyncBacking`: `syncfs(2)` on every mount fd, then, if all
-succeeded, empty the dirty set in one transaction, except inodes with an
-open outstanding (the kernel may still be writing to them, or reading them,
-through passthrough) and rows the `syncfs` may not cover. On a `syncfs`
-failure nothing is cleared.
+`backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
+two known successes that made nothing durable (a filesystem that went
+read-only during the run, and a stopped ext4 on Linux 6.12, whose root then
+fails `fsync(2)`: [A crashed backing
+filesystem](#a-power-loss-or-kernel-crash)), then, if all succeeded, empty
+the dirty set in one transaction, except inodes with an open outstanding
+(the kernel may still be writing to them, or reading them, through
+passthrough) and rows the `syncfs` may not cover. On a failure nothing is
+cleared. The fsync of a writable source's root costs a busy ext4 one
+journal commit per sync point, and an idle one nothing: ext4 forces a full
+commit for an fsync of anything but a regular file (`ext4_fsync_journal`,
+`fs/ext4/fsync.c:104-109` at v6.12), and with no running transaction that
+commit has nothing to do.
 
 A dirty row may go only once a `syncfs` that began after its mutation's
 backing syscall has returned. So the sync point first takes a snapshot

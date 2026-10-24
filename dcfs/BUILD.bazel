@@ -2176,7 +2176,12 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["backing_test.cc"],
     linkopts = ["-Wl,--wrap=fstatfs64"],  # NameLimitTest's fake f_namelen
-    disks = [("vdb", "ext4", "32M")],  # ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which tmpfs doesn't support
+    # vdb: ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which
+    # tmpfs doesn't support. vdc: StoppedExt4Test's ext4, which it stops.
+    disks = [
+        ("vdb", "ext4", "32M"),
+        ("vdc", "ext4", "32M"),
+    ],
     deps = [
       ":backing",
       ":context",

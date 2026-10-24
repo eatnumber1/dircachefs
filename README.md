@@ -1442,7 +1442,10 @@ recovery protocol, concurrency, and the test strategy.
   their disk never got. dcfs keeps everything changed since that moment
   dirty (its sync points fail, so the run does not end clean) and refuses
   to start over such a filesystem until it is unmounted, checked and
-  mounted again; the next start then re-reads those entries. A filesystem
+  mounted again; the next start then re-reads those entries. On Linux
+  6.12 to 6.14 ext4 shows no read-only mark after an error (it stops, as
+  after `FS_IOC_SHUTDOWN`), so dcfs starts over it, still keeping
+  everything changed dirty until a sync point succeeds. A filesystem
   mounted read-only on purpose is fine. `mount -o remount,ro` of another
   mount of the same filesystem (a bind mount, another btrfs subvolume)
   looks the same to dcfs, since it makes the shared superblock read-only:

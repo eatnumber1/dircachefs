@@ -888,7 +888,11 @@ cc_library(
     timeout = "moderate",
     srcs = [],
     dcfs = True,
-    disks = [("vdb", fstype, "320M")],
+    # vdc: the ext4 StoppedExt4FactsTest stops.
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", "ext4", "32M"),
+    ],
     deps = [
         ":kernel_facts_lib",
         "@googletest//:gtest_main",

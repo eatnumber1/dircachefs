@@ -176,6 +176,18 @@ crashed() {
 	fi
 }
 
+# ext4_stops_unmarked: whether this kernel's ext4 stops on an error under
+# errors=remount-ro without a mark mountinfo shows. Linux 6.12 stopped
+# setting SB_RDONLY there (d3476f3dad4a) and sets the shutdown flag alone
+# (fs/ext4/super.c:703-704 at v6.12); 6.15 sets emergency_ro and shows it
+# (6b76715d5e41).
+ext4_stops_unmarked() {
+	case "$(uname -r)" in
+	6.12.* | 6.13.* | 6.14.*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
 # wait_bg: waits for the background command (BG_PID) to return (`wait`, an
 # event: a held mutation that the crash does not release hangs the test, and its
 # timeout says so); sets BG_RC to its exit status.
@@ -553,7 +565,10 @@ served_equals_backing dirty-served-equals-backing
 # transaction abort; xfs shuts down instead). A read-only superblock makes
 # syncfs succeed (sync_filesystem returns at once) and the write error is
 # reported once per open file, so only the first sync point after it
-# fails: the next one must not clear the dirty set either.
+# fails: the next one must not clear the dirty set either. ext4 on Linux
+# 6.12 to 6.14 stops instead, with the flag FS_IOC_SHUTDOWN sets, and no
+# mark mountinfo or statfs shows (ext4_stops_unmarked); 6.12's syncfs then
+# succeeds, and only the sync point's fsync of the root fails.
 stop ro-before
 if start --sync_interval_sec=1; then pass ro-start; else
 	fail ro-start "daemon did not mount within 10s"
@@ -575,9 +590,12 @@ ls "$MNT/ro/a" >/dev/null 2>&1
 sleep 1.5
 ls "$MNT/ro/a" >/dev/null 2>&1
 echo "fault_shutdown.sh: ro: sync points: $(grep -c 'sync of the backing filesystems failed' "$LOG") failed"
-# On btrfs the second sync point is the guard's: syncfs itself succeeds
-# there (ext4 keeps failing it, xfs shuts down).
+# On btrfs the second sync point is the read-only guard's: syncfs itself
+# succeeds there. On ext4 stopped without a mark the sync points are the
+# fsync guard's (6.12's syncfs succeeds; 6.13 and 6.14 fail it first). ext4
+# from 6.15 keeps failing syncfs, and xfs shuts down.
 guarded=$(grep -c "went read-only during the run" "$LOG")
+fsync_guarded=$(grep -c "refuses an fsync after its syncfs succeeded" "$LOG")
 if [ "$FSTYPE" = btrfs ]; then
 	if [ "$guarded" -ge 1 ]; then
 		pass ro-guard-fired
@@ -585,17 +603,37 @@ if [ "$FSTYPE" = btrfs ]; then
 		fail ro-guard-fired "no sync point failed for the read-only filesystem: the case did not reach the guard"
 	fi
 fi
+case "$FSTYPE $(uname -r)" in
+ext4\ 6.12.*)
+	if [ "$fsync_guarded" -ge 1 ]; then
+		pass ro-fsync-guard-fired
+	else
+		ro_why="no sync point failed at the fsync of the stopped ext4"
+		fail ro-fsync-guard-fired "$ro_why: the case did not reach the guard"
+	fi
+	;;
+esac
 stop ro
 # Not remounted: a superblock read-only under a read-write mount went
 # read-only by itself; its memory may hold what its disk never gets, and
 # dcfs must refuse it (ext4 marks it "emergency_ro"; xfs shuts down
-# instead and fails the open of --source).
+# instead and fails the open of --source). ext4 stopped without a mark is
+# not refused: dcfs starts over it as over a shut-down ext4 (case 3).
 forced=$(awk -v src="$SRC" '$5 == src {
 	for (i = 7; $i != "-"; i++) {}
 	print ($6 !~ /(^|,)ro(,|$)/ && $(i + 3) ~ /(^|,)(emergency_)?ro(,|$)/) ? "yes" : "no"
 }' /proc/self/mountinfo)
 echo "fault_shutdown.sh: ro: superblock forced read-only: $forced ($(grep " $SRC " /proc/self/mountinfo))"
-if [ "$FSTYPE" != xfs ]; then
+if [ "$FSTYPE" = ext4 ] && ext4_stops_unmarked; then
+	if [ "$forced" = no ]; then
+		echo "fault_shutdown.sh: ro: ext4 on $(uname -r) stopped without a" \
+			"mark: no start refusal to reach"
+		pass ro-forced-read-only
+	else
+		ro_why="ext4 on $(uname -r) marked the superblock read-only"
+		fail ro-forced-read-only "$ro_why: ext4_stops_unmarked is wrong"
+	fi
+elif [ "$FSTYPE" != xfs ]; then
 	if [ "$forced" = yes ]; then
 		pass ro-forced-read-only
 	else

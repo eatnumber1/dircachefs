@@ -2182,33 +2182,36 @@ absl::Status StartupPurge(Context &ctx) {
 
 namespace {
 
-// After a sync point's syncfs succeeded on `fd`: the filesystem must not
-// have gone read-only since the run started. Invariant: a dirty row goes
-// only once a syncfs has made its mutation durable, and a syncfs that
-// succeeds says so only of a writable filesystem. One that went read-only
-// by itself (ext4 errors=remount-ro, a btrfs transaction abort) answers
-// syncfs with success at once (sync_filesystem skips a read-only
-// superblock), and reports the write error only once per open file, while
-// its disk never gets what it still shows from memory: the next sync point
-// would clear the dirty set of changes the remount loses, and the run
-// would end clean (step 11.5, fault_shutdown_test's "ro"). A source
-// read-only from the start never had a change to lose, until it is
-// remounted read-write: the exemption ends at the first sync point that
-// finds it writable (step 11.5b).
-absl::Status StillWritable(Context &ctx, int fd) {
+// After a sync point's syncfs succeeded on `fd`: whether that success means
+// what the sync point takes it to. Invariant: a dirty row goes only once a
+// syncfs has made its mutation durable, and two kinds of filesystem answer
+// syncfs with success while writing nothing: one that went read-only during
+// the run (a btrfs transaction abort, or a remount of another mount of it),
+// and a stopped ext4 on Linux 6.12, whose root then fails fsync.
+// docs/design.md, "A crashed backing filesystem" and "A filesystem that went
+// read-only by itself", has the kernel's code for both. A source read-only
+// from the start never had a change to lose, until it is remounted read-write
+// (step 11.5b), and is not fsynced: some read-only filesystems have no fsync
+// of a directory (erofs: EINVAL).
+absl::Status SyncfsMadeDurable(Context &ctx, int fd) {
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, Fstatvfs(fd));
-  if ((vfs.f_flag & ST_RDONLY) == 0) {
-    ctx.source_read_only_at_start = false;
-    return absl::OkStatus();
+  if ((vfs.f_flag & ST_RDONLY) != 0) {
+    if (ctx.source_read_only_at_start) return absl::OkStatus();
+    // An errno dcfs chose (its sync point refuses), not the backing's answer.
+    return ProducedErrnoToStatus(
+        EROFS,
+        "Backing filesystem went read-only during the run (after an error, "
+        "or a remount of another mount of it), so its syncfs makes nothing "
+        "durable; keeping the dirty set");
   }
-  if (ctx.source_read_only_at_start) return absl::OkStatus();
-  // An errno dcfs chose (its sync point refuses), not the backing's answer.
-  return ProducedErrnoToStatus(
-      EROFS,
-      "Backing filesystem went read-only during the run (after an error, "
-      "or a remount of another mount of it), so its syncfs makes nothing "
-      "durable; keeping the dirty set");
+  ctx.source_read_only_at_start = false;
+  BackingCall(ctx, "fsync");
+  RETURN_IF_ERROR(Fsync(fd))
+      << "the backing filesystem refuses an fsync after its syncfs "
+         "succeeded (a stopped ext4 does), so the syncfs may have made "
+         "nothing durable; keeping the dirty set";
+  return absl::OkStatus();
 }
 
 }  // namespace
@@ -2229,7 +2232,7 @@ absl::Status SyncBacking(Context &ctx) {
     for (int fd : ctx.mounts.Fds()) {
       BackingCall(ctx, "syncfs");
       RETURN_IF_ERROR(Syncfs(fd));
-      RETURN_IF_ERROR(StillWritable(ctx, fd));
+      RETURN_IF_ERROR(SyncfsMadeDurable(ctx, fd));
     }
     ctx.events->SyncfsDone(ctx);
     // Open for writing now. (Open at all now, step 23.8: ClearDirty reads

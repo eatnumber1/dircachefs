@@ -129,7 +129,7 @@ class BackingTest : public ::testing::Test {
   void SetUp() override {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
-    std::string templ = absl::StrCat(tmpdir, "/backing_XXXXXX");
+    std::string templ = absl::StrCat(SourceParent(tmpdir), "/backing_XXXXXX");
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
 
     // The source tree every test starts from.
@@ -164,6 +164,12 @@ class BackingTest : public ::testing::Test {
 
   std::string Path(std::string_view rel) const {
     return absl::StrCat(source_, "/", rel);
+  }
+
+  // Where SetUp makes the source directory: the test's disk, `tmpdir`
+  // (TEST_TMPDIR), unless a test needs a filesystem of its own.
+  virtual std::string SourceParent(std::string_view tmpdir) const {
+    return std::string(tmpdir);
   }
 
   // The cache database: in memory, unless a test needs a file (a second
@@ -1107,6 +1113,71 @@ TEST_F(FileDbBackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
     ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
   }
   EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+}
+
+// --- A backing ext4 that stopped on an error --------------------------------
+
+// The source on an ext4 of its own: the test's second disk (dcfs/BUILD.bazel,
+// backing_test's `disks`), mounted errors=remount-ro, which a test may stop
+// the way ext4 stops on an error it meets, leaving TEST_TMPDIR's disk alone.
+class StoppedExt4Test : public BackingTest {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(mount_point_,
+                         syscalls::mkdtemp("/tmp/stopped_ext4_XXXXXX"));
+    ASSERT_THAT(Mount("/dev/vdc", mount_point_, "ext4", 0, "errors=remount-ro"),
+                IsOk());
+    mounted_ = true;
+    BackingTest::SetUp();
+  }
+
+  void TearDown() override {
+    BackingTest::TearDown();
+    // The source's mount fd holds the superblock: closed first, so that the
+    // unmount ends it and a later mount of the disk gets a new one.
+    mounts_ = MountFds();
+    if (mounted_) EXPECT_THAT(Umount2(mount_point_, 0), IsOk());
+  }
+
+  std::string SourceParent(std::string_view /*tmpdir*/) const override {
+    return mount_point_;
+  }
+
+  // ext4_error, what ext4 calls on an error it meets (a failed metadata
+  // write, a corrupt block), through its sysfs trigger (fs/ext4/sysfs.c:118
+  // trigger_test_error, Linux v7.3-rc7). Under errors=remount-ro it stops the
+  // filesystem: Linux 6.12 sets the shutdown flag FS_IOC_SHUTDOWN sets, not
+  // SB_RDONLY (fs/ext4/super.c:703-704 at v6.12), 6.15 and later its
+  // emergency_ro flag (fs/ext4/super.c:748).
+  static void Stop() {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor trigger,
+        Openat(AT_FDCWD, "/sys/fs/ext4/vdc/trigger_fs_error", O_WRONLY));
+    constexpr std::string_view kMessage = "backing_test: stop";
+    ASSERT_THAT(Write(*trigger, kMessage.data(), kMessage.size()),
+                IsOkAndHolds(kMessage.size()));
+  }
+
+  std::string mount_point_;
+  bool mounted_ = false;
+};
+
+// A sync point over a stopped ext4 keeps the dirty set, and the run does not
+// end clean: what the dirty rows stand for may never reach the disk, and the
+// remount that makes the filesystem usable again takes it back. Linux 6.12's
+// ext4 answers syncfs with success once stopped (fs/ext4/super.c:6303-6304
+// at v6.12; 6.13 made it fail), so that success says nothing.
+TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(cache::BeginAttrChange(ctx_, file), IsOk());
+  WriteFile(Path("file"), "changed");  // In the page cache only.
+  ASSERT_NO_FATAL_FAILURE(Stop());
+
+  EXPECT_THAT(SyncBacking(ctx_), Not(IsOk()));
+  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(ElementsAre(file)));
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
 // --- Runtime boundary refusal (amendment 12) --------------------------------
