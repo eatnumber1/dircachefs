@@ -418,7 +418,11 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
   property and the `repo_shape` ban. The green half of 12.16a; prerequisite
   12.16a. It retires `atomicity_eagain.cfg` into the model.
 - **25.10b** xattr size queried once (ERANGE), tests first. No prerequisite;
-  may run in parallel with 25.10a.
+  may run in parallel with 25.10a. Done 2026-10-24 (93a8d9a9, ce12c57b): a
+  miss keeps the full refresh and answers from the cache at the client's
+  size; only a refresh that gets ERANGE leaves the xattrs unknown and passes
+  the client's request through once (the orchestrator's ruling, from "behave
+  like the backing, only faster"); GetGroups reports EINVAL once.
 - **25.10c** signalfd, before 25.28c's code (they share `SessionLoop`). It
   turns 12.21's "shutdown only idle" row from unenforced to enforced.
   Prerequisite: 25.10a.
