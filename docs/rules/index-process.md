@@ -180,6 +180,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Promises and deferrals go into docs/plan/followups.tsv, not memory;
   recommendations get a decision each (russ, 2026-10-23).
   [orchestrator](/docs/rules/orchestrator/followups-file.md)
+- A claim about the code cites a file and line read that turn; before proposing
+  or withdrawing a step, search for the evidence against it; no plan change on
+  an unchecked claim (russ, 2026-10-23).
+  [orchestrator](/docs/rules/orchestrator/check-before-claiming.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

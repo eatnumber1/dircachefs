@@ -231,3 +231,16 @@ ending a turn; a sub-orchestrator works the rows that name it and closes
 them with the merge hash. A report that recommends something (a survey, a
 review) ends with a decision on each recommendation, recorded in the
 report and, when adopted, as a plan entry.
+
+A claim about what the code, the tests or the plan do cites a file and line
+read in that turn; one not read is said to be unchecked. Notes, handoffs and
+audits are leads, not sources: they go stale. Before proposing or
+withdrawing a step, a test or a rule, search the code, the tests and the
+plan for the evidence against it (the existing test, the step that already
+did it) and cite what was found or that nothing was. A plan change waits
+until the claim behind it is checked. Why (2026-10-23, after russ asked
+whether a failed credential restore should poison the cache's database):
+step 25.104 was queued without searching the tests, which already covered
+the case through `setgroups` (25.9b), then withdrawn on an audit note's
+claim that `setfsuid` reports no failure, which 25.15 had made untrue; it
+was reinstated a turn later. russ: "Why do you keep messing up here?"
