@@ -27,6 +27,7 @@ import sys
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
+import dashboard_base as base  # noqa: E402
 import quota_share  # noqa: E402
 
 QUOTA_NO_READING = (
@@ -206,13 +207,13 @@ def generate_report(repo_root, stderr=sys.stderr, environ=None):
     if os.path.exists(ledger_path):
         with open(ledger_path, "r", encoding="utf-8") as f:
             text = f.read()
-        ledger_rows = dashboard.parse_ledger(text, on_bad_row=on_bad_row)
+        ledger_rows = base.parse_ledger(text, on_bad_row=on_bad_row)
 
     findings_rows = []
     if os.path.exists(findings_path):
         with open(findings_path, "r", encoding="utf-8") as f:
             text = f.read()
-        findings_rows = dashboard.parse_findings(text, on_bad_row=on_bad_row)
+        findings_rows = base.parse_findings(text, on_bad_row=on_bad_row)
 
     # Count empty rounds and tokens across all parsed ledger rows.
     empty_rounds_count = sum(
@@ -253,7 +254,7 @@ def generate_report(repo_root, stderr=sys.stderr, environ=None):
             r["agent"].strip() for r in rows if r.get("agent", "").strip()
         }
         models = {
-            dashboard.model_name(r["model"].strip())
+            base.model_name(r["model"].strip())
             for r in rows
             if r.get("model", "").strip()
         }
@@ -446,7 +447,7 @@ def generate_report(repo_root, stderr=sys.stderr, environ=None):
         lines.append("| (none) | - | - | - |")
     lines.append("")
 
-    landed = [s for s in all_merged if dashboard.base_step(s) == s]
+    landed = [s for s in all_merged if base.base_step(s) == s]
     lines.extend(
         quota_lines(
             repo_root,

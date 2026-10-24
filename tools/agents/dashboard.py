@@ -40,11 +40,13 @@ import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cost_data  # noqa: E402
+import dashboard_base as base  # noqa: E402
 import dashboard_lanes as lanes  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
+import pool_price  # noqa: E402
 import quota_share  # noqa: E402
-import review_findings  # noqa: E402
 
 UTC = datetime.timezone.utc
 DAY = datetime.timedelta(days=1)
@@ -56,7 +58,6 @@ POOL_KINDS = {"weekly", "monthly", "session", "daily", "credit"}
 USAGE_METERS = {"claude_usage", "agy"}
 POOL_METERS = USAGE_METERS | {"availability_mark", "opencode_cost",
                               "opencode_go"}
-DEFAULT_WINDOW_DAYS = {"weekly": 7, "monthly": 30}
 # Spend each subscription fully: docs/plan/process.md, rule-pace-claude-quota.
 DEFAULT_TARGET = 95
 UNDER_MARGIN = 10
@@ -82,7 +83,6 @@ FINDINGS_STEPS_SHOWN = 10
 TRIAL_ROWS_SHOWN = 8
 # What fits a terminal screen beside the other panels.
 NEXT_SHOWN = 8
-MAX_RANGE = 50
 LANDED_STEPS_SHOWN = 12
 LANDED_COMMITS_SHOWN = 3
 OPENCODE_PER_LANE = 3
@@ -155,14 +155,14 @@ class Env(lanes.Env):
 
     @classmethod
     def from_environ(cls, environ):
-        base = lanes.Env.from_environ(environ)
+        plain = lanes.Env.from_environ(environ)
         home = environ.get("HOME", "/")
-        values = {f.name: getattr(base, f.name)
+        values = {f.name: getattr(plain, f.name)
                   for f in dataclasses.fields(lanes.Env)}
         cache = os.path.join(home, ".cache", "dcfs")
         return cls(
             **values,
-            lane_roots=[base.lanes_root,
+            lane_roots=[plain.lanes_root,
                         os.path.join(home, "Sources", "dircachefs-lanes")],
             foreman_runs=os.path.join(cache, "foreman-runs"),
             availability=os.path.join(cache, "model_availability.json"),
@@ -175,16 +175,6 @@ class Env(lanes.Env):
 
     def plan_path(self, *parts):
         return os.path.join(self.main_repo, "docs", "plan", *parts)
-
-
-def fmt(when):
-    return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def parse_time(text):
-    """An ISO time; one without an offset (a bare date) is UTC."""
-    when = lanes.parse_iso_datetime(text)
-    return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 def now_of(env):
@@ -307,7 +297,7 @@ def load_pools(path, home=None):
 
 def check_time(pool, key):
     try:
-        return parse_time(pool[key])
+        return base.parse_time(pool[key])
     except (ValueError, TypeError, KeyError) as e:
         raise ValueError("pool %r: %s is not a time: %r"
                          % (pool["name"], key, pool.get(key))) from e
@@ -375,7 +365,7 @@ def judge_pool(pool, reading, history, mark, now):
         "unit": "%", "used_usd": None, "ceiling_usd": None,
     }
     out["provider"] = pool.get("provider") or pool.get("mark")
-    marked = mark is not None and parse_time(mark["until"]) > now
+    marked = mark is not None and base.parse_time(mark["until"]) > now
     if pool["kind"] == "credit":
         judge_credit(out, pool, reading, mark if marked else None, now)
     elif pool["kind"] == "daily":
@@ -410,12 +400,12 @@ def judge_credit(out, pool, reading, mark, now):
     if mark is not None:
         out.update(status="paused", note="%s, until %s"
                    % (mark.get("reason", "marked unavailable"), mark["until"]))
-    elif until is not None and parse_time(until) > now:
+    elif until is not None and base.parse_time(until) > now:
         out.update(status="paused", note=" ".join(
             ["paused until %s." % until, out["note"]]).strip())
     elif reading is None:
         out["status"] = "no reading"
-    elif parse_time(pool["period_end"]) <= now:
+    elif base.parse_time(pool["period_end"]) <= now:
         out["status"] = "reset passed"
     elif reading["spend_usd"] >= ceiling:
         out["status"] = "exhausted"
@@ -428,7 +418,7 @@ def judge_credit(out, pool, reading, mark, now):
 def judge_daily(out, mark, now):
     midnight = now.astimezone(UTC).replace(
         hour=0, minute=0, second=0, microsecond=0)
-    out.update(window_start=fmt(midnight), resets=fmt(midnight + DAY))
+    out.update(window_start=base.fmt(midnight), resets=base.fmt(midnight + DAY))
     if mark is not None:
         out.update(status="spent", note="%s, until %s"
                    % (mark.get("reason", "marked unavailable"), mark["until"]))
@@ -439,10 +429,11 @@ def judge_daily(out, mark, now):
 
 def pace_of(history, reading, start, now, used, elapsed_days):
     """Percent points per day: the last day's slope, else the window's mean."""
-    read_at = parse_time(reading["read_at"])
+    read_at = base.parse_time(reading["read_at"])
     recent = sorted(
-        (parse_time(h["when"]), h["used_pct"]) for h in history
-        if max(start, now - PACE_WINDOW) <= parse_time(h["when"]) < read_at)
+        (base.parse_time(h["when"]), h["used_pct"]) for h in history
+        if max(start, now - PACE_WINDOW) <= base.parse_time(h["when"])
+        < read_at)
     if recent:
         span = (read_at - recent[0][0]) / DAY
         return max(0.0, (used - recent[0][1]) / span)
@@ -459,19 +450,20 @@ def judge_window(out, pool, reading, history, now):
         # A Go five-hour window begins at its first use (opencode_go.Window).
         out["status"] = "available"
         return
-    resets = parse_time(reading["resets"])
+    resets = base.parse_time(reading["resets"])
     if resets <= now:
         out["status"] = "reset passed"
         return
     if pool["kind"] == "session":
         out["status"] = "exhausted" if used >= 100 else "available"
         return
-    window_days = pool.get("window_days", DEFAULT_WINDOW_DAYS[pool["kind"]])
+    window_days = pool.get(
+        "window_days", base.DEFAULT_WINDOW_DAYS[pool["kind"]])
     # A meter that says where its window began is not second-guessed by a
     # fixed length: a Go billing month is as long as the calendar month.
-    start = (parse_time(reading["starts"]) if reading.get("starts")
+    start = (base.parse_time(reading["starts"]) if reading.get("starts")
              else resets - datetime.timedelta(days=window_days))
-    out["window_start"] = fmt(start)
+    out["window_start"] = base.fmt(start)
     if not start <= now:
         out["status"] = "no window"
         return
@@ -499,7 +491,7 @@ def judge_window(out, pool, reading, history, now):
     elif projected < target - UNDER_MARGIN:
         out.update(status="under", spare=target - projected)
     elif projected > 100:
-        out.update(status="over", dry_at=fmt(
+        out.update(status="over", dry_at=base.fmt(
             now + datetime.timedelta(days=(100 - used) / pace)))
     else:
         out["status"] = "on track"
@@ -574,11 +566,11 @@ def rate_limit_candidates(env):
                 continue
             rows = [{"pool": RATE_LIMIT_POOLS[kind],
                      "used_pct": round(window["utilization"] * 100, 1),
-                     "resets": fmt(datetime.datetime.fromtimestamp(
+                     "resets": base.fmt(datetime.datetime.fromtimestamp(
                          window["resets_at"], UTC))}
                     for kind, window in reading["windows"].items()
                     if kind in RATE_LIMIT_POOLS]
-            found.append((parse_time(reading["read_at"]),
+            found.append((base.parse_time(reading["read_at"]),
                           "foreman %s/tokens.json rate_limit_event (%s)"
                           % (run_name, session["name"]), rows))
     return found
@@ -590,7 +582,8 @@ def parse_panels(env, text, read):
     A reset time like "6:20am" means the next one after the reading, so the
     parser's clock is the reading's, not now.
     """
-    at = dataclasses.replace(env, now=lambda: fmt(read), stderr=io.StringIO())
+    at = dataclasses.replace(env, now=lambda: base.fmt(read),
+                             stderr=io.StringIO())
     return lanes.parse_claude_usage(text, at) + lanes.parse_agy_usage(text)
 
 
@@ -599,7 +592,7 @@ def newest_reading(candidates, row_name):
         for row in rows:
             if row.get("pool") == row_name:
                 return {"used_pct": row["used_pct"], "resets": row["resets"],
-                        "read_at": fmt(read), "source": source}
+                        "read_at": base.fmt(read), "source": source}
     return None
 
 
@@ -638,13 +631,13 @@ def read_stats(env):
     for m in data["models"]:
         provider = m["model"]["providerID"]
         costs[provider] = costs.get(provider, 0.0) + m["cost"]
-    return fmt(from_millis(data["range"]["from"])), costs
+    return base.fmt(from_millis(data["range"]["from"])), costs
 
 
 def credit_windows(readings):
     """{window start: its readings, oldest first}, for one provider."""
     windows = {}
-    for r in sorted(readings, key=lambda r: parse_time(r["when"])):
+    for r in sorted(readings, key=lambda r: base.parse_time(r["when"])):
         windows.setdefault(r["from"], []).append(r)
     return windows
 
@@ -656,17 +649,17 @@ def window_base(rows, since, pool):
     counts from zero. None altogether is a window that has no reading past
     the recorded stop yet.
     """
-    start = parse_time(pool["period_start"])
+    start = base.parse_time(pool["period_start"])
     if "stop_at" in pool:
-        stop_at = parse_time(pool["stop_at"])
-        later = [r for r in rows if parse_time(r["when"]) >= stop_at]
+        stop_at = base.parse_time(pool["stop_at"])
+        later = [r for r in rows if base.parse_time(r["when"]) >= stop_at]
         if not later:
             return None
         return later[0], "since the first reading after it"
-    before = [r for r in rows if parse_time(r["when"]) <= start]
+    before = [r for r in rows if base.parse_time(r["when"]) <= start]
     if before:
         return before[-1], "since the period began"
-    if parse_time(since) >= start:
+    if base.parse_time(since) >= start:
         return None, "since the window began"
     return rows[0], ("since its first reading, the spend before it is not "
                      "counted")
@@ -685,7 +678,7 @@ def credit_spend(readings, pool):
     session's cost covers its whole life and cannot be cut at the stop. A
     window that restarted adds to the spend before it.
     """
-    stop_at = parse_time(pool["stop_at"]) if "stop_at" in pool else None
+    stop_at = base.parse_time(pool["stop_at"]) if "stop_at" in pool else None
     spend = pool["stop_usd"] if stop_at else 0.0
     parts = ["$%.2f recorded at the stop (%s)" % (pool["stop_usd"],
                                                   pool["stop_at"])
@@ -694,10 +687,10 @@ def credit_spend(readings, pool):
         found = window_base(rows, since, pool)
         if found is None:
             continue
-        base, how = found
-        grown = rows[-1]["cost"] - (base["cost"] if base else 0.0)
+        opening, how = found
+        grown = rows[-1]["cost"] - (opening["cost"] if opening else 0.0)
         spend += grown
-        when = base["when"] if base else since
+        when = opening["when"] if opening else since
         parts.append("%s$%.2f %s (%s)" % ("+ " if parts else "", grown, how,
                                          when))
     return spend, " ".join(parts)
@@ -716,7 +709,7 @@ def credit_reading(env, state, pool, cache, now):
     since, costs = cache["stats"]
     provider = pool["provider"]
     cost = costs.get(provider, 0.0)
-    when = fmt(now)
+    when = base.fmt(now)
     mine = [r for r in cache["history"] if r["provider"] == provider]
     if not any(r["when"] == when for r in mine):
         reading = {"provider": provider, "when": when, "cost": cost,
@@ -745,7 +738,7 @@ def trim_credit_history(history, pools):
             found = window_base(rows, since, pool)
             for r in [rows[-1]] + ([found[0]] if found and found[0] else []):
                 kept[(r["provider"], r["when"], r["from"])] = r
-    return sorted(kept.values(), key=lambda r: parse_time(r["when"]))
+    return sorted(kept.values(), key=lambda r: base.parse_time(r["when"]))
 
 
 def read_go_meter(env, state, pools):
@@ -767,9 +760,9 @@ def go_reading(status, pool, now):
     """The pool's window of the Go status, as a pool reading."""
     window = status.windows[pool["window"]]
     return {"used_pct": window.percent,
-            "resets": fmt(window.resets) if window.resets else None,
-            "starts": fmt(window.starts) if window.starts else None,
-            "read_at": fmt(now),
+            "resets": base.fmt(window.resets) if window.resets else None,
+            "starts": base.fmt(window.starts) if window.starts else None,
+            "read_at": base.fmt(now),
             "source": "opencode.ai/console/api/go/status"}
 
 
@@ -780,10 +773,10 @@ def collect_pools(env, state):
     marks_read = None
     if os.path.isfile(env.availability):
         marks = lanes.load_json(env.availability, {}).get("marks", {})
-        marks_read = fmt(mtime_of(env.availability))
+        marks_read = base.fmt(mtime_of(env.availability))
     history_path = env.path("pools_history.json")
     history = [h for h in lanes.load_json(history_path, [])
-               if parse_time(h["when"]) >= now - lanes.WEEK]
+               if base.parse_time(h["when"]) >= now - lanes.WEEK]
     candidates = meter_candidates(env, state)
     go = read_go_meter(env, state, config["pools"])
     rows = []
@@ -890,7 +883,7 @@ def process_started(env, pid, boot):
         ticks = int(text.rpartition(")")[2].split()[19])
     except (OSError, ValueError, IndexError):
         return None
-    return fmt(boot + datetime.timedelta(
+    return base.fmt(boot + datetime.timedelta(
         seconds=ticks / os.sysconf("SC_CLK_TCK")))
 
 
@@ -929,7 +922,7 @@ def newest_file_time(directory):
              for n in os.listdir(directory)]
     if not times:
         return None
-    return fmt(datetime.datetime.fromtimestamp(max(times), UTC))
+    return base.fmt(datetime.datetime.fromtimestamp(max(times), UTC))
 
 
 def from_millis(millis):
@@ -954,8 +947,8 @@ def collect_opencode(env, state):
             "subagent": bool(s.get("parentID")),
             "provider": model.get("providerID", ""),
             "model": model.get("id", ""), "variant": model.get("variant", ""),
-            "created": fmt(from_millis(s["time"]["created"])),
-            "updated": fmt(from_millis(s["time"]["updated"])),
+            "created": base.fmt(from_millis(s["time"]["created"])),
+            "updated": base.fmt(from_millis(s["time"]["updated"])),
             "open": "outcome" not in s,
             "directory": s["location"]["directory"],
             "title": s.get("title", "")[:TITLE_CHARS],
@@ -1091,7 +1084,7 @@ def collect_foremen(env, state):
         proc = running.get(os.path.realpath(path))
         done = os.path.isfile(os.path.join(path, "summary.md"))
         if proc is None and (last is None
-                             or now - parse_time(last) > RUN_LISTED):
+                             or now - base.parse_time(last) > RUN_LISTED):
             continue
         run_state = "running" if proc else ("done" if done else "dead")
         row = {"run": name, "state": run_state, "step": "", "pid": None,
@@ -1184,64 +1177,10 @@ def collect_ci(env, state):
     path = env.path("ci.json")
     if not os.path.isfile(path):
         return {"read_at": None, "runs": []}
-    return {"read_at": fmt(mtime_of(path)), "runs": lanes.load_json(path, [])}
+    return {"read_at": base.fmt(mtime_of(path)),
+            "runs": lanes.load_json(path, [])}
 
 
-def parse_tsv(text, name, required, on_bad_row=None):
-    """The rows of a tab-separated ledger, each a dict by its header."""
-    lines = text.split("\n")
-    header = lines[0].split("\t")
-    missing = [c for c in required if c not in header]
-    if missing:
-        raise ValueError("%s: the header lacks %s" % (name, ", ".join(missing)))
-    rows = []
-    for lineno, line in enumerate(lines[1:], 2):
-        if not line.strip():
-            continue
-        fields = line.split("\t")
-        if len(fields) != len(header):
-            if on_bad_row is not None:
-                on_bad_row(name, lineno, line, len(fields), len(header))
-                continue
-            raise ValueError("%s line %d: %d fields, want %d"
-                             % (name, lineno, len(fields), len(header)))
-        rows.append(dict(zip(header, fields)))
-    return rows
-
-
-def parse_findings(text, on_bad_row=None):
-    if text.split("\n", 1)[0] + "\n" != review_findings.TSV_HEADER:
-        raise ValueError("review-findings.tsv: unexpected header")
-    return parse_tsv(text, "review-findings.tsv",
-                     review_findings.TSV_HEADER.split(),
-                     on_bad_row=on_bad_row)
-
-
-def parse_ledger(text, on_bad_row=None):
-    return parse_tsv(text, "dispatch-ledger.tsv", [
-        "id", "dispatched", "step", "agent", "model", "rounds", "verdict",
-        "notes", "tokens"],
-        on_bad_row=on_bad_row)
-
-
-def outcome_kind(outcome):
-    """open, fixed, rejected or decided: what became of a finding.
-
-    The outcome column is free text (fixed/merged 1234abcd, moot: step
-    cancelled, russ ruled ...); the leading words decide, as they are written.
-    """
-    text = outcome.strip().lower()
-    if not text or re.match(r"open\b", text):
-        return "open"
-    if re.match(r"(rejected|dropped|not done|preference note|moot)\b", text):
-        return "rejected"
-    if re.match(r"(answered;\s*)?(fixed|merged|commit message corrected)\b",
-                text):
-        return "fixed"
-    return "decided"
-
-
-NO_MODEL = "(model not recorded)"
 # The reviewer column names a model in many spellings (Sonnet, sonnet,
 # claude-sonnet-5-5, dcfs-style-reviewer/sonnet/high); the family is what a
 # model-fit question needs. Order matters only for the first that occurs.
@@ -1255,18 +1194,18 @@ def reviewer_model(field):
     for word, family in REVIEWER_FAMILIES:
         if word in text:
             return family
-    return NO_MODEL
+    return base.NO_MODEL
 
 
 def open_findings(rows):
-    return [r for r in rows if outcome_kind(r["outcome"]) == "open"
+    return [r for r in rows if base.outcome_kind(r["outcome"]) == "open"
             and r["severity"] != "none"]
 
 
 def collect_findings(env, state):
     by_severity = {}
     by_step = {}
-    for row in open_findings(parse_findings(
+    for row in open_findings(base.parse_findings(
             read_plan_file(env, "review-findings.tsv"))):
         severity = row["severity"]
         by_severity[severity] = by_severity.get(severity, 0) + 1
@@ -1287,7 +1226,7 @@ TRIALS = [
 
 def markdown_table(text, heading):
     """(header cells, rows of cells) of the first table under `## heading`."""
-    lines = section(text, heading)
+    lines = base.section(text, heading)
     if lines is None:
         return None
     table = []
@@ -1328,7 +1267,7 @@ def collect_trials(env, notes):
 def collect_fit(env, state):
     """Per reviewer model: what it raised, and what became of it."""
     models = {}
-    for row in parse_findings(read_plan_file(env, "review-findings.tsv")):
+    for row in base.parse_findings(read_plan_file(env, "review-findings.tsv")):
         if row["severity"] == "none":
             continue
         m = models.setdefault(reviewer_model(row["reviewer"]), {
@@ -1336,7 +1275,7 @@ def collect_fit(env, state):
             "decided": 0, "open": 0})
         m["raised"][row["severity"]] = m["raised"].get(row["severity"], 0) + 1
         m["total"] += 1
-        m[outcome_kind(row["outcome"])] += 1
+        m[base.outcome_kind(row["outcome"])] += 1
     notes = []
     return {
         "sources": FIT_SOURCES + [
@@ -1366,7 +1305,7 @@ def collect_servers(env, state):
     for name in config_or_defaults(env)["servers"]:
         mine = [s for s in state["opencode"] if s["provider"] == name]
         flying = [s for s in mine if s["open"]
-                  and now - parse_time(s["updated"]) <= SESSION_SILENT]
+                  and now - base.parse_time(s["updated"]) <= SESSION_SILENT]
         if flying:
             since = min(s["created"] for s in flying)
         else:
@@ -1375,18 +1314,13 @@ def collect_servers(env, state):
             "name": name, "busy": bool(flying), "since": since,
             "sessions_in_flight": len(flying),
             "stale_open": sum(1 for s in mine if s["open"]) - len(flying),
-            "read_at": fmt(now)})
+            "read_at": base.fmt(now)})
     return rows
-
-
-def model_name(spec):
-    """claude-haiku-5-5 from anthropic/claude-haiku-5-5#low."""
-    return spec.rsplit("/", 1)[-1].split("#", 1)[0].lower()
 
 
 def model_matches(requested, ran):
     """Whether the model that ran answers the request (haiku, claude-...)."""
-    a, b = model_name(requested), model_name(ran)
+    a, b = base.model_name(requested), base.model_name(ran)
     return a == b or a in b or b in a
 
 
@@ -1394,7 +1328,7 @@ REQUESTED = re.compile(r"(?:^|[;\s])requested=([^;\s]+)")
 
 
 def read_ledger(env):
-    return parse_ledger(read_plan_file(env, "dispatch-ledger.tsv"))
+    return base.parse_ledger(read_plan_file(env, "dispatch-ledger.tsv"))
 
 
 def collect_ledger(env, state):
@@ -1410,19 +1344,12 @@ def collect_ledger(env, state):
                 "text": "asked for %s, ran %s" % (found.group(1),
                                                   row["model"])})
         if (row["verdict"] == "running" and row["dispatched"]
-                and now - parse_time(row["dispatched"]) > LEDGER_RUNNING_MAX):
+                and now - base.parse_time(row["dispatched"])
+                > LEDGER_RUNNING_MAX):
             anomalies.append({
                 "id": row["id"], "step": row["step"], "kind": "stale",
                 "text": "running since %s" % row["dispatched"]})
     return {"rows": len(rows), "anomalies": anomalies}
-
-
-def stopped_pool(pools, model):
-    """The pool of the model's provider if it is paused or exhausted."""
-    pool = pools.get(model_chain.provider_of(model))
-    if pool is not None and pool["status"] in ("paused", "exhausted"):
-        return pool
-    return None
 
 
 def collect_chains(env, state):
@@ -1439,14 +1366,14 @@ def collect_chains(env, state):
         first = chain.models[0]
         usable = next((m for m in chain.models
                        if avail.blocking(m, now) is None
-                       and stopped_pool(pools, m) is None), None)
+                       and base.stopped_pool(pools, m) is None), None)
         warnings = []
         blocked = avail.blocking(first, now)
         if blocked is not None:
             warnings.append("%s is exhausted: %s" % (
                 first, model_chain.describe_mark(*blocked)))
-        elif stopped_pool(pools, first) is not None:
-            pool = stopped_pool(pools, first)
+        elif base.stopped_pool(pools, first) is not None:
+            pool = base.stopped_pool(pools, first)
             warnings.append("leads with %s, whose pool %s is %s" % (
                 first, pool["name"], pool["status"]))
         if usable is None:
@@ -1456,22 +1383,9 @@ def collect_chains(env, state):
     return rows
 
 
-MERGED = re.compile(r"merge", re.IGNORECASE)
-WEEK_SOURCE = "~/.cache/dcfs-dashboard/budget.json"
 NO_WEEK = {"per_step": None, "steps": 0, "windows": []}
 COST_SOURCES = ["docs/plan/dispatch-ledger.tsv",
-                "~/.cache/dcfs/foreman-runs/*/tokens.json", WEEK_SOURCE]
-
-
-def base_step(name):
-    """25.93 from 25.93-review-r2 or 25.93-review; None if it is no step."""
-    match = STEP_ID.match(name)
-    return match.group(0) if match else None
-
-
-def as_int(text):
-    """The count in a ledger cell, or None where nobody recorded one."""
-    return int(text) if text.strip().isdigit() else None
+                "~/.cache/dcfs/foreman-runs/*/tokens.json", base.WEEK_SOURCE]
 
 
 def run_costs(env, notes):
@@ -1485,13 +1399,13 @@ def run_costs(env, notes):
             continue
         try:
             sessions = lanes.load_json(path, {})["sessions"]
-            found = [(model_name(s["model"]), s["role"], s.get("cost_usd"))
+            found = [(base.model_name(s["model"]), s["role"], s.get("cost_usd"))
                      for s in sessions]
         except COLLECT_ERRORS as e:
             notes.append("%s: %s" % (path, e))
             continue
-        if base_step(name):
-            costs.setdefault(base_step(name), []).extend(found)
+        if base.base_step(name):
+            costs.setdefault(base.base_step(name), []).extend(found)
     return costs
 
 
@@ -1499,15 +1413,11 @@ WEEK_NOTES = [
     "% of week: each Claude week's meter peak shared among the tokens the "
     "ledger logged in it, cache reads included; the meter reads whole "
     "percents",
-    "the ledger records no orchestrator sessions, so the orchestrator's "
-    "share is not apportioned by time; the meter also moves for sessions "
-    "the ledger lacks, so each step's figure includes a share of them",
+    "the ledger has the orchestrator's own sessions only from the Stop hook "
+    "that logs them, so earlier weeks have none; the meter also moves for "
+    "sessions the ledger lacks, so each step's figure includes a share of "
+    "them",
 ]
-POOLS_HISTORY_SOURCE = "~/.cache/dcfs-dashboard/pools_history.json"
-QUOTA_SOURCE = "~/.cache/dcfs-dashboard/quota.json"
-USAGE_SOURCE = "~/.cache/dcfs/foreman-runs/*/usage.{before,after}"
-SHARE_SOURCES = ["docs/plan/dispatch-ledger.tsv", WEEK_SOURCE,
-                 POOLS_HISTORY_SOURCE, USAGE_SOURCE, QUOTA_SOURCE]
 SHARE_NOTES = WEEK_NOTES + [
     "readings of the agy pools come from the panels foreman saved and the "
     "dashboard's history, which keeps one week, and Go's from that history "
@@ -1541,20 +1451,20 @@ def week_readings(env, state, notes):
         for h in lanes.load_json(env.path("pools_history.json"), []):
             if h["pool"] in seen:
                 seen[h["pool"]].append(
-                    (parse_time(h["when"]), h["resets"], h["used_pct"]))
+                    (base.parse_time(h["when"]), h["resets"], h["used_pct"]))
     except COLLECT_ERRORS as e:
-        notes.append("%s: %s" % (POOLS_HISTORY_SOURCE, e))
+        notes.append("%s: %s" % (base.POOLS_HISTORY_SOURCE, e))
     budget = []
     try:
         budget = lanes.load_json(env.path("budget.json"), [])
     except COLLECT_ERRORS as e:
-        notes.append("%s: %s" % (WEEK_SOURCE, e))
+        notes.append("%s: %s" % (base.WEEK_SOURCE, e))
     out = {}
     for pool, found in seen.items():
         found.sort(key=lambda f: f[0])
         resets = next((f[1] for f in reversed(found) if f[1]), None)
         readings = budget if pool == quota_share.CLAUDE_WEEK else [
-            {"when": fmt(f[0]), "actual": f[2]} for f in found]
+            {"when": base.fmt(f[0]), "actual": f[2]} for f in found]
         out[pool] = (resets, readings)
     return out
 
@@ -1565,8 +1475,8 @@ def pool_rows(rows, pool):
     A step's rows are its own and those that name it as `parent=` (foreman's
     delegated work).
     """
-    return [(base_step(lanes.ledger_parent(row) or row["step"]),
-             as_int(row["tokens"]), row["dispatched"])
+    return [(base.base_step(lanes.ledger_parent(row) or row["step"]),
+             base.as_int(row["tokens"]), row["dispatched"])
             for row in rows if quota_share.pool_of(row) == pool]
 
 
@@ -1589,22 +1499,6 @@ def week_spend(env, state, rows, notes):
                    for w in windows]
 
 
-def merged_order(rows):
-    """({step: its ledger rows}, the steps with a merged row, oldest first).
-
-    A step is as old as its last merged row.
-    """
-    by_step = {}
-    last_merged = {}
-    for index, row in enumerate(rows):
-        step = base_step(row["step"])
-        if step:
-            by_step.setdefault(step, []).append(row)
-            if MERGED.match(row["verdict"]):
-                last_merged[step] = index
-    return by_step, sorted(last_merged, key=last_merged.get)
-
-
 def collect_cost(env, state):
     """Cost and review rounds of each merged step, grouped by model and role.
 
@@ -1615,13 +1509,13 @@ def collect_cost(env, state):
     """
     notes = []
     spend, windows = week_spend(env, state, read_ledger(env), notes)
-    by_step, merged = merged_order(read_ledger(env))
+    by_step, merged = base.merged_order(read_ledger(env))
     runs = run_costs(env, notes)
     steps = []
     groups = {}
     for step in merged:
-        recorded = [as_int(r["rounds"]) for r in by_step[step]
-                    if as_int(r["rounds"]) is not None]
+        recorded = [base.as_int(r["rounds"]) for r in by_step[step]
+                    if base.as_int(r["rounds"]) is not None]
         rounds = sum(recorded) if recorded else None
         used = {}
         for model, role, cost in runs.get(step, []):
@@ -1630,10 +1524,10 @@ def collect_cost(env, state):
         for r in by_step[step]:
             if r["notes"].startswith("foreman"):
                 continue
-            entry = used.setdefault((model_name(r["model"]), r["agent"]),
+            entry = used.setdefault((base.model_name(r["model"]), r["agent"]),
                                     {"cost": [], "tokens": None})
             entry["tokens"] = (entry["tokens"] or 0) + (
-                as_int(r["tokens"]) or 0)
+                base.as_int(r["tokens"]) or 0)
         known = [c for e in used.values() for c in e["cost"]
                  if c is not None]
         share = spend.get(step, {"pct": None, "unconverted": 0})
@@ -1672,12 +1566,6 @@ def collect_cost(env, state):
             "groups": rows, "week": week, "notes": notes + WEEK_NOTES}
 
 
-def step_key(step):
-    """(1, 2, "a") for 1.2a: the plan's order."""
-    found = re.match(r"(\d+)\.(\d+)([a-z]?)", step)
-    return (int(found.group(1)), int(found.group(2)), found.group(3))
-
-
 def share_data(env, state, rows, notes, landed=()):
     """Every merged step's percent of each pool's week, and the weekly chart.
 
@@ -1690,9 +1578,9 @@ def share_data(env, state, rows, notes, landed=()):
     is bookkeeping and can lag, so they follow the steps it marks merged.
     """
     readings = week_readings(env, state, notes)
-    by_step, merged = merged_order(rows)
+    by_step, merged = base.merged_order(rows)
     merged += sorted((s for s in landed
-                      if s in by_step and s not in merged), key=step_key)
+                      if s in by_step and s not in merged), key=base.step_key)
     converted = {}
     pools = []
     for pool in quota_share.POOLS:
@@ -1720,7 +1608,7 @@ def collect_share(env, state):
     for pool in data["pools"]:
         pool["weeks"] = [{k: v for k, v in w.items() if k != "index"}
                          for w in pool["weeks"][-SHARE_WEEKS_SHOWN:]]
-    return {"sources": SHARE_SOURCES,
+    return {"sources": base.SHARE_SOURCES,
             "pools": data["pools"],
             "steps": list(reversed(data["steps"]))[:COST_STEPS_SHOWN],
             "notes": notes + SHARE_NOTES}
@@ -1729,15 +1617,9 @@ def collect_share(env, state):
 # ---- Product: plan, README -------------------------------------------------
 
 STEP_HEADING = re.compile(r"^## (\d+\.\d+[a-z]?)(?=\s|$)")
-STEP_ID = re.compile(r"\d+\.\d+[a-z]?")
-QUEUE_ITEM = re.compile(r"^(\d+[a-z]?\d*(?:-\d+)?)\.\s+(.*)$")
-GROUP = re.compile(r"^(M\d+(?:\.\d+)?)\b")
 LEAD_IN = re.compile(r"^then in this order:\s*")
 DONE_IN_PARENS = re.compile(r"\([^)]*\bdone\b")
 MERGED_IN_PARENS = re.compile(r"\([^)]*\bmerged\b")
-QUEUED = re.compile(r"(?:Queued|Not started)\.?$", re.IGNORECASE)
-DONE_EARLY = re.compile(r"^.{0,150}\bdone\b", re.DOTALL)
-DONE_LAST = re.compile(r"\. (?:Done|Merged)\b[^\n]*$")
 
 
 def plan_headings(phases_dir):
@@ -1758,7 +1640,7 @@ def plan_headings(phases_dir):
 
 def heading_for(step, headings):
     """The heading of `step` or of its parent: 25.94a falls back to 25.94."""
-    match = STEP_ID.match(step)
+    match = base.STEP_ID.match(step)
     if not match:
         return ""
     step_id = match.group(0)
@@ -1769,8 +1651,6 @@ def heading_for(step, headings):
 NO_ENTRY = "(no plan entry)"
 ELLIPSIS = "\u2026"
 LEADING_ID = re.compile(r"^\d+\.\d+[a-z]?\s*")
-# A step as the dashboard names one: 25.63, 25.73a, 25.27-0, 25.83 S2.
-STEP_REF = re.compile(r"(\d+)\.(\d+)([a-z]?)(-(?!\d+\.)\w+)?( S\d+)?")
 
 
 def heading_title(heading):
@@ -1806,52 +1686,12 @@ def step_label(titles, ref):
     A slice (25.73a, 25.83 S2) takes its parent's title and keeps its own
     name. What is not a step (main, detached) comes back as it is.
     """
-    if not STEP_REF.fullmatch(ref):
+    if not base.STEP_REF.fullmatch(ref):
         return ref, ""
     heading = heading_for(ref, titles)
     if not heading:
         return "%s %s" % (ref, NO_ENTRY), ""
     return "%s %s" % (ref, cut_title(heading_title(heading))), heading
-
-
-def entry_steps(text):
-    """The steps a milestone or queue entry names before its parenthesis.
-
-    A range ("25.72 to 25.74", "25.27a to d") and a group ("25.10a/b/c",
-    "25.48 and 25.49") name each of their members.
-    """
-    head = text.split("(", 1)[0]
-    found = []
-    for match in STEP_REF.finditer(head):
-        phase, number, letter, dash, space = match.groups()
-        rest = head[match.end():]
-        refs = [match.group(0)]
-        if not (dash or space):
-            base = "%s.%s" % (phase, number)
-            if letter:
-                group = re.match(r"((?:/[a-z])+)(?!\w)", rest)
-                span = re.match(r" to ([a-z])\b", rest)
-                if group:
-                    refs += [base + c for c in group.group(1).split("/")[1:]]
-                elif span and span.group(1) > letter:
-                    refs = [base + chr(c) for c in range(
-                        ord(letter), ord(span.group(1)) + 1)]
-            else:
-                span = re.match(r" to (\d+)\.(\d+)\b", rest)
-                if span and span.group(1) == phase:
-                    last = int(span.group(2))
-                    if 0 <= last - int(number) < MAX_RANGE:
-                        refs = ["%s.%d" % (phase, n)
-                                for n in range(int(number), last + 1)]
-        found += [r for r in refs if r not in found]
-    return found
-
-
-def queue_steps(text):
-    """The steps a queue item leads with; none when it starts with prose."""
-    if not STEP_REF.match(text):
-        return []
-    return entry_steps(text.split(":", 1)[0])
 
 
 def split_top_level(text, separator):
@@ -1872,18 +1712,6 @@ def split_top_level(text, separator):
     return [p.strip() for p in parts if p.strip()]
 
 
-def section(text, title):
-    """The lines under the `## title...` heading, up to the next `## `."""
-    lines = text.splitlines()
-    for start, line in enumerate(lines):
-        if line.startswith("## " + title):
-            for end in range(start + 1, len(lines)):
-                if lines[end].startswith("## "):
-                    return lines[start + 1:end]
-            return lines[start + 1:]
-    return None
-
-
 def parse_milestones(text):
     """The README's milestone table: steps marked done against steps listed.
 
@@ -1891,7 +1719,7 @@ def parse_milestones(text):
      "notes": [...]}. The Steps cell is free text, so the count has rules
     (see the first note): they are stated in the notes, not guessed past.
     """
-    lines = section(text, "Milestones")
+    lines = base.section(text, "Milestones")
     if lines is None:
         return {"rows": [], "notes": ["the README has no Milestones section"]}
     rows = []
@@ -1925,51 +1753,6 @@ def parse_milestones(text):
     return {"rows": rows, "notes": notes}
 
 
-def queue_state(text):
-    text = text.strip()
-    if QUEUED.search(text):
-        return "queued"
-    if DONE_EARLY.search(text) or DONE_LAST.search(text):
-        return "done"
-    return "unmarked"
-
-
-def parse_queue(text):
-    """The README's numbered queue, with each item's state.
-
-    Returns {"items": [{id, group, text, state}], "notes": [...]}. An item's
-    state comes from its status words only.
-    """
-    lines = section(text, "Queue")
-    if lines is None:
-        return {"items": [], "notes": ["the README has no Queue section"]}
-    items = []
-    group = ""
-    current = None
-    for line in lines:
-        match = QUEUE_ITEM.match(line)
-        if match:
-            current = {"id": match.group(1), "group": group,
-                       "text": match.group(2).strip()}
-            items.append(current)
-        elif line[:1].isspace() and line.strip() and current:
-            current["text"] += " " + line.strip()
-        else:
-            current = None
-            if line and not line[0].isspace():
-                found = GROUP.match(line)
-                group = found.group(1) if found else group
-    for item in items:
-        item["state"] = queue_state(item["text"])
-    unmarked = sum(i["state"] == "unmarked" for i in items)
-    notes = []
-    if unmarked:
-        notes.append(
-            "%d of %d queue items have no status word (Queued, Done, ...) "
-            "and are listed unmarked" % (unmarked, len(items)))
-    return {"items": items, "notes": notes}
-
-
 def collect_milestones(env, state):
     return parse_milestones(read_plan_file(env, "README.md"))
 
@@ -1977,7 +1760,7 @@ def collect_milestones(env, state):
 def collect_next(env, state):
     text = read_plan_file(env, "README.md")
     milestones = parse_milestones(text)
-    queue = parse_queue(text)
+    queue = base.parse_queue(text)
     current = next((r for r in milestones["rows"] if r["done"] < r["total"]),
                    None)
     entries = [e["text"] for e in current["entries"] if not e["done"]
@@ -2037,7 +1820,7 @@ AREA_OF_SUBJECT = re.compile(r"^([a-z][\w-]*):")
 def collect_landed(env, state):
     since = now_of(env) - datetime.timedelta(days=LANDED_DAYS)
     out = git(env, env.main_repo, "log", "--first-parent", "main",
-              "--since=" + fmt(since), "--format=%h%x09%cI%x09%s")
+              "--since=" + base.fmt(since), "--format=%h%x09%cI%x09%s")
     groups = {}
     bookkeeping = {}
     for line in out.splitlines():
@@ -2055,8 +1838,45 @@ def collect_landed(env, state):
             {"step": match.group(1), "newest": date, "commits": []})
         group["commits"].append(
             {"hash": commit, "date": date, "subject": subject})
-    return {"since": fmt(since), "groups": list(groups.values()),
+    return {"since": base.fmt(since), "groups": list(groups.values()),
             "bookkeeping": bookkeeping}
+
+
+EMPTY_PLAN = {"sources": [], "pools": [], "picks": [], "notes": [],
+              "forecast": {"queue_steps": None, "merge_rate": None}}
+
+
+def collect_plan(env, state):
+    """Each weekly pool against its target line, and each role's pick.
+
+    cost_data.plan makes it from the pools this refresh has read, the ledger,
+    the meters and the plan's Queue. The steps that landed on main in the
+    last week are the commits of the `landed` section, so the refresh does not
+    read the whole of git.
+    """
+    notes = []
+    now = now_of(env)
+    ledger = read_ledger(env)
+    runs = cost_data.load_runs(env.foreman_runs, notes)
+    readings = week_readings(env, state, notes)
+    landed = {g["step"] for g in state.get("landed", {}).get("groups", [])
+              if base.base_step(g["step"]) == g["step"]}
+    merged = set(base.merged_order(ledger)[1]) | landed
+    path = env.plan_path("README.md")
+    try:
+        text = lanes.read_text(path)
+    except OSError:
+        text = None
+    queue, rate, drawn, notes = cost_data.demand(
+        ledger, runs, readings, merged, now, pool_price.DEFAULT_WINDOW_DAYS,
+        (path, text), notes)
+    try:
+        chains, avail = cost_data.load_chains(env.chains, env.availability)
+    except model_chain.ChainError as e:
+        chains = avail = None
+        notes.append("%s; no role's pick is shown" % e)
+    return cost_data.plan(state["pools"], now, readings, queue, rate, drawn,
+                          chains, avail, notes)
 
 
 # ---- refresh ---------------------------------------------------------------
@@ -2086,6 +1906,7 @@ COLLECTORS = [
     ("working", collect_working, []),
     ("landed", collect_landed,
      {"since": None, "groups": [], "bookkeeping": {}}),
+    ("plan", collect_plan, EMPTY_PLAN),
     ("milestones", collect_milestones, {"rows": [], "notes": []}),
     ("next", collect_next,
      {"milestone": None, "entries": [], "queue": [], "notes": []}),
@@ -2128,12 +1949,12 @@ def refresh(env, read_meters=False):
 def local(iso_time, tz):
     if not iso_time:
         return "-"
-    when = parse_time(iso_time).astimezone(tz)
+    when = base.parse_time(iso_time).astimezone(tz)
     return "%s %s" % (when.strftime("%a %m-%d %H:%M"), when.tzname())
 
 
 def ago(iso_time, now):
-    seconds = (now - parse_time(iso_time)).total_seconds()
+    seconds = (now - base.parse_time(iso_time)).total_seconds()
     if seconds < 90:
         return "just now"
     if seconds < 90 * 60:
@@ -2145,16 +1966,6 @@ def ago(iso_time, now):
 
 def age(iso_time, now):
     return "read " + ago(iso_time, now) if iso_time else "never read"
-
-
-def elapsed_pct(pool, now):
-    if not pool.get("window_start") or not pool.get("resets"):
-        return None
-    start = parse_time(pool["window_start"])
-    span = (parse_time(pool["resets"]) - start).total_seconds()
-    if span <= 0:
-        return None
-    return max(0.0, min(100.0, (now - start).total_seconds() / span * 100))
 
 
 def bar(used, elapsed, width=20):
@@ -2181,7 +1992,7 @@ def pool_lines(state, now, tz, credit=False):
         parts = ["%-26s %-8s %-13s" % (p["name"], p["kind"], p["status"])]
         if used is not None:
             parts.append("%s %3d%%" % (
-                bar(used, elapsed_pct(p, now)), used))
+                bar(used, base.elapsed_pct(p, now)), used))
         if p.get("used_usd") is not None:
             parts.append("$%.2f of $%g" % (p["used_usd"], p["ceiling_usd"]))
         if p.get("projected") is not None:
@@ -2236,7 +2047,8 @@ def worker_line(w, now):
         text = "foreman %s %s/%s %s pid %d" % (
             w["mode"], w["backend"], w["model"], w["effort"], w["pid"])
         if w.get("started"):
-            text += ", running %s" % duration(now - parse_time(w["started"]))
+            text += ", running %s" % duration(
+                now - base.parse_time(w["started"]))
         if w.get("last_activity"):
             text += ", active %s" % ago(w["last_activity"], now)
         return text
@@ -2274,7 +2086,7 @@ def foreman_lines(state, now):
 
 def render_text(state, tz):
     """Both views of a state, for a terminal."""
-    now = parse_time(state["generated"])
+    now = base.parse_time(state["generated"])
     out = ["Mission Control  generated %s" % local(state["generated"], tz)]
     for e in state.get("errors", []):
         out.append("  ! %s" % e)
@@ -2307,6 +2119,13 @@ def render_text(state, tz):
     out += cost_lines(state)
     out += ["", "Quota per merged step" + stale_mark(state, "share")]
     out += share_lines(state)
+    plan = state.get("plan", EMPTY_PLAN)
+    out += ["", "Cost model: spending against the line"
+            + stale_mark(state, "plan")]
+    out += plan_lines(plan)
+    out += ["", "Cost model: which pool each role draws"
+            + stale_mark(state, "plan")]
+    out += pick_lines(plan)
     out += ["", "== PRODUCT ==", ""]
     out += product_lines(state, tz)
     return "\n".join(out) + "\n"
@@ -2317,10 +2136,10 @@ def server_lines(state, now):
     for s in state.get("servers", []):
         if s["busy"]:
             text = "busy for %s, %d in flight" % (
-                duration(now - parse_time(s["since"])),
+                duration(now - base.parse_time(s["since"])),
                 s["sessions_in_flight"])
         elif s["since"]:
-            text = "idle for %s" % duration(now - parse_time(s["since"]))
+            text = "idle for %s" % duration(now - base.parse_time(s["since"]))
         else:
             text = "idle (no session on the newest page)"
         if s.get("stale_open"):
@@ -2483,6 +2302,74 @@ def share_lines(state):
     return lines + ["  note: %s" % n for n in share.get("notes", [])]
 
 
+def price_text(price, unit):
+    if price is None:
+        return "no price"
+    return "price %.2f%s" % (price, " per $" if unit == "pp per usd" else "")
+
+
+def curve_text(curve):
+    """The price at five evenly spaced samples, now to the reset."""
+    last = len(curve) - 1
+    return " -> ".join("%.2f" % curve[round(i * last / 4)]["price"]
+                       for i in range(5))
+
+
+def plan_pool_lines(p):
+    head = "  %-22s %-12s" % (p["pool"], p["status"])
+    if p["used_pct"] is None:
+        return [head + (p["reason"] or "no reading")]
+    parts = ["used %s%%" % pct_text(p["used_pct"])]
+    if p["elapsed_pct"] is not None:
+        gap = p["gap_pct"]
+        parts.append("line %.0f%%" % p["elapsed_pct"])
+        parts.append("on the line" if round(gap) == 0 else
+                     "%.0f points %s the line" % (
+                         abs(gap), "above" if gap > 0 else "below"))
+    text = head + ", ".join(parts)
+    if p["forecast_pct"] is None:
+        text += "; no forecast" + (": %s" % p["reason"] if p["reason"]
+                                   else "")
+    else:
+        text += "; forecast %s%% at the reset" % pct_text(p["forecast_pct"])
+        if p["days_to_reset"] is not None:
+            text += " in %.1f days" % p["days_to_reset"]
+        if p["forecast_pct"] > 100:
+            text += " (more than the pool holds)"
+    lines = [text]
+    if p["curve"]:
+        lines.append("      price %s at the reset, if nothing more is spent"
+                     % curve_text(p["curve"]))
+    return lines
+
+
+def plan_lines(plan):
+    lines = ["  from " + ", ".join(plan["sources"])]
+    forecast = plan["forecast"]
+    if forecast["merge_rate"] is not None:
+        lines.append("  demand: %s queue steps left, %.2f merged steps a day"
+                     % ("unknown" if forecast["queue_steps"] is None
+                        else forecast["queue_steps"], forecast["merge_rate"]))
+    for p in plan["pools"]:
+        lines += plan_pool_lines(p)
+    if not plan["pools"]:
+        lines.append("  (no weekly pool)")
+    return lines + ["  note: %s" % n for n in plan["notes"]]
+
+
+def pick_lines(plan):
+    lines = []
+    for pick in plan["picks"]:
+        lines.append("  %-18s %-36s %s" % (
+            pick["role"], pick["model"] or "no model available",
+            "%s  %s" % (pick["pool"], price_text(pick["price"], pick["unit"]))
+            if pick["pool"] else ""))
+        skipped = "".join("; skipped %s (%s)" % (k["model"], k["why"])
+                          for k in pick["skipped"])
+        lines.append("      %s%s" % (pick["why"], skipped))
+    return lines or ["  (no role has a chain)"]
+
+
 def merged_lines(state, now):
     lines = []
     main = state.get("main", {})
@@ -2512,12 +2399,12 @@ def product_lines(state, tz):
     if upcoming.get("milestone"):
         out.append("  Milestone %s still has:" % upcoming["milestone"])
         for entry in upcoming.get("entries", []):
-            steps = entry_steps(entry)
+            steps = base.entry_steps(entry)
             out += ["    - %s" % step_text(state, ref) for ref in steps
                     ] or ["    - %s" % entry[:100]]
     out.append("  Queue (README order, not done):")
     for q in upcoming.get("queue", []):
-        steps = queue_steps(q["text"])
+        steps = base.queue_steps(q["text"])
         shown = "; ".join(step_text(state, ref) for ref in steps
                           ) or q["text"][:90]
         out.append("    %-6s [%s] %s" % (q["id"], q["state"], shown))
@@ -2625,6 +2512,25 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .status-cannot-finish + .bar .used, .status-exhausted + .bar .used {
   background: var(--critical); }
 .busy { font-weight: 600; }
+.charts { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; }
+figure.plan { margin: 0.4rem 0 0.8rem; }
+figure.plan figcaption { font-weight: 600; margin-bottom: 0.2rem; }
+svg.chart { width: 20rem; max-width: 100%; height: auto; }
+svg.chart .grid { stroke: var(--grid); stroke-width: 1; }
+svg.chart .target { fill: none; stroke: var(--muted); stroke-width: 2;
+  stroke-dasharray: 6 4; }
+svg.chart .spent, svg.chart .price-curve { fill: none; stroke: var(--ink);
+  stroke-width: 2; }
+svg.chart .forecast { stroke: var(--ink-2); stroke-width: 2;
+  stroke-dasharray: 2 3; }
+svg.chart .key-target { stroke: var(--muted); stroke-width: 2;
+  stroke-dasharray: 6 4; }
+svg.chart .key-spent { stroke: var(--ink); stroke-width: 2; }
+svg.chart .key-forecast { stroke: var(--ink-2); stroke-width: 2;
+  stroke-dasharray: 2 3; }
+svg.chart .now, svg.chart .forecast-end { fill: var(--ink);
+  stroke: var(--panel); stroke-width: 2; }
+svg.chart text { fill: var(--ink-2); font-size: 10px; }
 #product { display: none; }
 #product:target { display: block; }
 body:has(#product:target) #ops { display: none; }
@@ -2748,7 +2654,7 @@ def h_bar(pool, now):
     used = pool.get("used_pct")
     if used is None:
         return ""
-    elapsed = elapsed_pct(pool, now)
+    elapsed = base.elapsed_pct(pool, now)
     mark = ('<span class="elapsed" style="left:%.1f%%"></span>' % elapsed
             if elapsed is not None else "")
     label = "%s%% used" % pct_text(used)
@@ -2872,11 +2778,11 @@ def h_servers(state, now):
         if s["busy"]:
             status = '<span class="busy">busy</span>'
             detail = "for %s, %d in flight" % (
-                duration(now - parse_time(s["since"])),
+                duration(now - base.parse_time(s["since"])),
                 s["sessions_in_flight"])
         elif s["since"]:
             status, detail = "idle", "for %s" % duration(
-                now - parse_time(s["since"]))
+                now - base.parse_time(s["since"]))
         else:
             status, detail = "idle", "no session on the newest page"
         if s.get("stale_open"):
@@ -3038,6 +2944,183 @@ def h_share(state):
                    body + h_notes(share.get("notes", [])), share["sources"])
 
 
+# The cost-model charts are drawn in the SVG's own units and scale to their
+# box. The plot area leaves room for the axis labels on the left and the date
+# labels and the legend below; the sizes are chosen so that three charts sit
+# side by side in a panel, with no outside source. The marks follow the dataviz
+# skill's specs: 2px lines, 8px markers (r = 4), a legend for two or more
+# series, and the page's own ink, never a colour for a series.
+CHART_W, CHART_H = 320, 170
+CHART_LEFT, CHART_RIGHT = 40, 300
+CHART_TOP, CHART_BOTTOM = 12, 124
+CHART_DATES_Y, CHART_LEGEND_Y = 138, 160
+
+
+def chart_point(when, start, end, value, top):
+    """Where the chart puts `value` (0 to `top`) at a time of [start, end]."""
+    x = CHART_LEFT + (when - start) / (end - start) * (
+        CHART_RIGHT - CHART_LEFT)
+    return x, CHART_BOTTOM - value / top * (CHART_BOTTOM - CHART_TOP)
+
+
+def chart_points(points):
+    return " ".join("%.1f,%.1f" % xy for xy in points)
+
+
+def h_text(x, y, text, anchor="start", css="axis"):
+    return '<text class="%s" x="%.1f" y="%.1f" text-anchor="%s">%s</text>' % (
+        css, x, y, anchor, esc(text))
+
+
+def h_chart(kind, pool, label, body):
+    return ('<svg class="chart %s" data-pool="%s" viewBox="0 0 %d %d" '
+            'role="img" aria-label="%s"><title>%s</title>%s</svg>' % (
+                kind, esc(pool), CHART_W, CHART_H, esc(label), esc(label),
+                body))
+
+
+def h_grid(top, labels):
+    """The baseline and the full mark (`top`), labelled on the left."""
+    out = []
+    for value, name in labels:
+        y = CHART_BOTTOM - value / top * (CHART_BOTTOM - CHART_TOP)
+        out.append('<line class="grid" x1="%d" y1="%.1f" x2="%d" y2="%.1f"/>'
+                   % (CHART_LEFT, y, CHART_RIGHT, y))
+        out.append(h_text(CHART_LEFT - 4, y + 3, name, "end"))
+    return "".join(out)
+
+
+def h_key(entries):
+    """A legend row of (css class, text): a stroke like the series' own."""
+    out = []
+    x = CHART_LEFT
+    for css, text in entries:
+        out.append('<line class="key-%s" x1="%d" y1="%d" x2="%d" y2="%d"/>' % (
+            css, x, CHART_LEGEND_Y - 3, x + 16, CHART_LEGEND_Y - 3))
+        out.append(h_text(x + 20, CHART_LEGEND_Y, text, css="legend"))
+        x += 24 + 6 * len(text)
+    return "".join(out)
+
+
+def h_spend_chart(p):
+    """The pool's spending against its target line, and its forecast."""
+    start = base.parse_time(p["window_start"])
+    end = base.parse_time(p["resets"])
+    spent = [(base.parse_time(q["when"]), q["used_pct"]) for q in p["spent"]]
+    forecast = p["forecast_pct"]
+    top = max([100.0, forecast or 0.0] + [v for _, v in spent])
+
+    def at(when, value):
+        return chart_point(when, start, end, value, top)
+    now = at(*spent[-1])
+    body = h_grid(top, [(0, "0%"), (100, "100%")])
+    body += h_text(CHART_LEFT, CHART_DATES_Y, start.strftime("%m-%d"))
+    body += h_text(CHART_RIGHT, CHART_DATES_Y,
+                   end.strftime("%m-%d") + " reset", "end")
+    body += '<polyline class="target" points="%s"/>' % chart_points(
+        at(base.parse_time(q["when"]), q["pct"]) for q in p["target"])
+    if len(spent) > 1:
+        body += '<polyline class="spent" points="%s"/>' % chart_points(
+            at(*q) for q in spent)
+    label = "%s: %s%% used" % (p["pool"], pct_text(p["used_pct"]))
+    if p["elapsed_pct"] is not None:
+        label += ", the line is at %s%%" % pct_text(p["elapsed_pct"])
+    keys = [("target", "line"), ("spent", "spent")]
+    if forecast is None:
+        label += ", no forecast"
+    else:
+        reach = at(end, forecast)
+        body += ('<line class="forecast" x1="%.1f" y1="%.1f" x2="%.1f" '
+                 'y2="%.1f"/>' % (now + reach))
+        body += '<circle class="forecast-end" cx="%.1f" cy="%.1f" r="4"/>' % (
+            reach)
+        label += ", forecast %s%% at the reset" % pct_text(forecast)
+        keys.append(("forecast", "forecast %s%%" % pct_text(forecast)))
+    body += '<circle class="now" cx="%.1f" cy="%.1f" r="4"/>' % now
+    return h_chart("spend", p["pool"], label, body + h_key(keys))
+
+
+def h_price_chart(p):
+    """The pool's price from now to its reset, falling to zero there."""
+    curve = [(base.parse_time(q["when"]), q["price"]) for q in p["curve"]]
+    top = max([1.0] + [v for _, v in curve])
+
+    def at(when, value):
+        return chart_point(when, curve[0][0], curve[-1][0], value, top)
+    now = at(*curve[0])
+    body = h_grid(top, [(0, "0"), (1, "1")])
+    body += h_text(CHART_LEFT, CHART_DATES_Y, "now")
+    body += h_text(CHART_RIGHT, CHART_DATES_Y, "reset", "end")
+    body += '<polyline class="price-curve" points="%s"/>' % chart_points(
+        at(*q) for q in curve)
+    body += '<circle class="now" cx="%.1f" cy="%.1f" r="4"/>' % now
+    body += h_text(now[0] + 8, now[1] - 6, "%.2f now" % curve[0][1])
+    label = "%s price: %.2f now, falling to 0 at the reset" % (
+        p["pool"], curve[0][1])
+    return h_chart("price", p["pool"], label, body)
+
+
+def h_pool_charts(p):
+    charts = ""
+    if p["spent"] and p["target"]:
+        charts += h_spend_chart(p)
+    if p["curve"]:
+        charts += h_price_chart(p)
+    if not charts:
+        return ""
+    return '<figure class="plan"><figcaption>%s %s</figcaption>%s</figure>' % (
+        esc(p["pool"]), h_chip(p["status"]), charts)
+
+
+def h_plan(state):
+    plan = state.get("plan", EMPTY_PLAN)
+    rows = [[esc(p["pool"]), h_chip(p["status"]),
+             "" if p["used_pct"] is None else pct_text(p["used_pct"]),
+             "" if p["elapsed_pct"] is None else pct_text(p["elapsed_pct"]),
+             "" if p["gap_pct"] is None else "%+.1f" % p["gap_pct"],
+             "" if p["forecast_pct"] is None
+             else pct_text(p["forecast_pct"]),
+             "" if p["price"] is None else "%.2f" % p["price"],
+             "" if p["days_to_reset"] is None
+             else "%.1f" % p["days_to_reset"], esc(p["reason"] or "")]
+            for p in plan["pools"]]
+    body = ('<p class="note">Each pool\'s spending (solid) against its target '
+            'line (dashed), which runs from the last reset to 100% at the '
+            'next; the dotted line goes on to the forecast at the reset, '
+            'the queue\'s demand on top of what is spent. The second chart is '
+            'the pool\'s price falling to zero at the reset, if nothing more '
+            'is spent.</p>')
+    charts = "".join(h_pool_charts(p) for p in plan["pools"])
+    body += '<div class="charts">%s</div>' % charts if charts else ""
+    body += (h_table(["pool", "status", "used %", "line now %",
+                      "vs line (points)", "forecast at reset %", "price",
+                      "reset in (days)", ""], rows, numeric=set(range(2, 8)))
+             if rows else h_empty("no weekly pool"))
+    return h_panel("Cost model: spending against the line", state, "plan",
+                   body + h_notes(plan["notes"]), plan["sources"])
+
+
+def h_picks(state):
+    plan = state.get("plan", EMPTY_PLAN)
+    rows = []
+    for pick in plan["picks"]:
+        why = esc(pick["why"]) + "".join(
+            "<br>skipped %s (%s)" % (esc(k["model"]), esc(k["why"]))
+            for k in pick["skipped"])
+        rows.append([esc(pick["role"]), esc(pick["model"] or "no model"),
+                     esc(pick["pool"] or ""),
+                     esc(price_text(pick["price"], pick["unit"])
+                         if pick["pool"] else ""), why])
+    body = ('<p class="note">The pick is today\'s chain order: the first '
+            'model of the role\'s chain that no mark or paused pool blocks, '
+            'as <code>model_chain.py pick</code> takes it. The choice by '
+            'expected cost comes with a later slice.</p>')
+    body += (h_table(["role", "model", "pool", "price", "why"], rows)
+             if rows else h_empty("no role has a chain"))
+    return h_panel("Cost model: which pool each role draws", state, "plan",
+                   body)
+
+
 def h_working(state):
     rows = [[esc(w["lane"]), h_step(state, w["step"]),
              esc(w["state"] + (", " + ", ".join(w["workers"])
@@ -3055,10 +3138,10 @@ def h_next(state):
         body += "<p>Milestone %s still has:</p><ul>%s</ul>" % (
             esc(upcoming["milestone"]), "".join(
                 '<li title="%s">%s</li>' % (esc(e), h_steps(
-                    state, entry_steps(e), "<br>") or esc(e[:100]))
+                    state, base.entry_steps(e), "<br>") or esc(e[:100]))
                 for e in upcoming.get("entries", [])))
     queue = [[esc(q["id"]), esc(q["state"]),
-              h_steps(state, queue_steps(q["text"]), "<br>")
+              h_steps(state, base.queue_steps(q["text"]), "<br>")
               or esc(q["text"][:90])]
              for q in upcoming.get("queue", [])]
     body += "<p>Queue (README order, not done):</p>" + (
@@ -3103,7 +3186,7 @@ def h_milestones(state):
 
 def render_html(state, tz):
     """The whole page for a state: one file, no network, no timer."""
-    now = parse_time(state["generated"])
+    now = base.parse_time(state["generated"])
     errors = "".join('<p class="errors">! %s</p>' % esc(e)
                      for e in state.get("errors", []))
     ops = "\n".join([
@@ -3111,7 +3194,7 @@ def render_html(state, tz):
         h_foremen(state, now), h_servers(state, now), h_credit(state, now, tz),
         h_merged(state, now), h_findings(state), h_ledger(state),
         h_chains(state), h_fit(state), h_cost(state),
-        h_share(state)])
+        h_share(state), h_plan(state), h_picks(state)])
     product = "\n".join([h_working(state), h_next(state), h_landed(state, tz),
                          h_milestones(state)])
     return PAGE.substitute(

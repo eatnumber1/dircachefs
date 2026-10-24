@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -2567,6 +2568,303 @@ class PlanCensusTest(Fixture):
         self.run_hook("stop", {"stop_hook_active": False})
 
         self.assertFalse(os.path.exists(self.env.path("plan.json")))
+
+
+SESSION = "abcd1234-ef56-4789-a012-3456789abcde"
+
+
+def assistant(msg_id, when, model="claude-opus-5-5", **usage):
+    """One transcript line: an assistant message and its usage block."""
+    return json.dumps({
+        "type": "assistant", "timestamp": when, "sessionId": SESSION,
+        "message": {"id": msg_id, "model": model, "usage": usage}})
+
+
+def tokens(input_tokens=0, output_tokens=0, cache_read=0, cache_creation=0):
+    return dict(input_tokens=input_tokens, output_tokens=output_tokens,
+                cache_read_input_tokens=cache_read,
+                cache_creation_input_tokens=cache_creation)
+
+
+class OrchestratorSessionTest(Fixture):
+    """The orchestrator's own Claude session is logged in the ledger.
+
+    The ledger had no row for it, so the meter's weekly percent was shared
+    among the work that was logged. A real orchestrator transcript is over
+    100 MB and takes 19 s to read on this machine, longer than the Stop
+    hook may run (10 s), so the hook only hands the transcript to a detached
+    reader, which reads what was appended since it last looked and keeps a
+    row per session and UTC day.
+    """
+
+    DAY1 = "orch-abcd1234-20261023"
+    DAY2 = "orch-abcd1234-20261024"
+
+    def setUp(self):
+        super().setUp()
+        self.transcript = os.path.join(self.dash, "session.jsonl")
+        os.makedirs(self.dash)
+        self.launched = []
+        self.env.launcher = lambda cmd, **kwargs: self.launched.append(cmd)
+        self.save(
+            # msg_1 is written twice, as streaming does, and counts once.
+            assistant("msg_1", "2026-10-23T10:00:00.250Z",
+                      **tokens(10, 1, 1000, 100)),
+            assistant("msg_1", "2026-10-23T10:00:01.500Z",
+                      **tokens(10, 20, 1000, 100)),
+            json.dumps({"type": "user", "timestamp": "2026-10-23T10:05:00Z",
+                        "message": {"content": "hi"}}),
+            assistant("msg_2", "2026-10-23T23:59:00Z",
+                      **tokens(5, 15, 2000)),
+            assistant("msg_3", "2026-10-24T00:01:00Z",
+                      model="claude-sonnet-5-5", **tokens(1, 2, 300)),
+            assistant("msg_4", "2026-10-24T00:02:00Z", model="<synthetic>",
+                      **tokens()))
+
+    def save(self, *lines):
+        self.write(self.transcript, "\n".join(lines) + "\n")
+
+    def append(self, *lines, end="\n"):
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + end)
+
+    def stop(self, **fields):
+        event = {"stop_hook_active": False, "session_id": SESSION,
+                 "transcript_path": self.transcript, "cwd": self.main_repo}
+        event.update(fields)
+        return self.run_hook("stop", event)
+
+    def read(self, session=SESSION, path=None):
+        """Runs the detached reader's command, as the hook launches it."""
+        return self.run_cmd(["orchestrator-session", session,
+                             path or self.transcript])
+
+    def run_cmd(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        code = dashboard_lanes.main(
+            argv, stdin=io.StringIO(""), stdout=out, stderr=err,
+            env=self.env)
+        self.assertEqual(code, 0)
+        return out.getvalue(), err.getvalue()
+
+    def readers(self):
+        """The commands the Stop hook launched to read a transcript."""
+        return [c for c in self.launched if "orchestrator-session" in c]
+
+    def rows(self):
+        return {r["id"]: r for r in
+                dashboard_lanes.read_ledger(self.env.ledger_path())}
+
+    def test_a_stop_launches_the_reader_with_the_session_and_transcript(self):
+        out, err = self.stop()
+        self.assertEqual((out, err), ("", ""))
+        (cmd,) = self.readers()
+        self.assertEqual(cmd[-3:], ["orchestrator-session", SESSION,
+                                    self.transcript])
+        self.assertEqual(cmd[:2], [sys.executable, "-I"])
+
+    def test_the_stop_hook_itself_does_not_read_the_transcript(self):
+        os.remove(self.transcript)
+        out, err = self.stop()
+        self.assertEqual(err, "")
+        self.assertEqual(len(self.readers()), 1)
+        self.assertEqual(self.rows(), {})
+
+    def test_a_subagents_stop_launches_nothing(self):
+        self.stop(agent_id="a1")
+        self.assertEqual(self.readers(), [])
+
+    def test_a_stop_that_continues_the_session_launches_nothing(self):
+        self.stop(stop_hook_active=True)
+        self.assertEqual(self.readers(), [])
+
+    def test_a_session_in_a_lane_is_foremans_to_log_not_this_hooks(self):
+        self.stop(cwd=os.path.join(self.lanes, "lane-1"))
+        self.stop(cwd="/home/someone/Sources/dircachefs/lanes/lane-3")
+        self.assertEqual(self.readers(), [])
+
+    def test_an_event_without_a_session_or_a_transcript_launches_nothing(self):
+        self.run_hook("stop", {"stop_hook_active": False})
+        self.stop(session_id="")
+        self.stop(transcript_path=None)
+        self.assertEqual(self.readers(), [])
+
+    def test_the_reader_logs_a_row_for_each_day_of_the_session(self):
+        out, err = self.read()
+        self.assertEqual((out, err), ("", ""))
+        self.assertEqual(sorted(self.rows()), [self.DAY1, self.DAY2])
+
+    def test_a_days_row_sums_its_messages_once_each(self):
+        self.read()
+        row = self.rows()[self.DAY1]
+        self.assertEqual(row["input_tokens"], "15")
+        self.assertEqual(row["output_tokens"], "35")
+        self.assertEqual(row["cache_read_tokens"], "3000")
+        self.assertEqual(row["cache_creation_tokens"], "100")
+        self.assertEqual(row["tokens"], str(15 + 35 + 3000 + 100))
+
+    def test_the_row_names_the_session_the_model_and_when_it_began(self):
+        self.read()
+        row = self.rows()[self.DAY1]
+        self.assertEqual(
+            (row["agent"], row["task_class"], row["step"], row["model"]),
+            ("orchestrator", "orchestrator", "orchestrator",
+             "claude-opus-5-5"))
+        self.assertEqual(row["dispatched"], "2026-10-23T10:00:00Z")
+        self.assertEqual(row["duration_s"], str(13 * 3600 + 59 * 60))
+        self.assertIn("session=" + SESSION, row["notes"])
+        self.assertIn("day=2026-10-23", row["notes"])
+
+    def test_a_message_belongs_to_the_utc_day_of_its_timestamp(self):
+        self.read()
+        row = self.rows()[self.DAY2]
+        self.assertEqual(row["tokens"], "303")
+        self.assertEqual(row["model"], "claude-sonnet-5-5")
+        self.assertEqual(row["dispatched"], "2026-10-24T00:01:00Z")
+
+    def test_the_next_read_adds_what_was_appended_to_the_row(self):
+        self.read()
+        self.append(assistant("msg_5", "2026-10-24T01:00:00Z",
+                              model="claude-sonnet-5-5", **tokens(7)))
+        self.read()
+        rows = self.rows()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[self.DAY2]["tokens"], "310")
+        self.assertEqual(rows[self.DAY1]["tokens"], "3150")
+
+    def test_a_read_with_nothing_new_leaves_the_ledger_file_alone(self):
+        self.read()
+        path = self.env.ledger_path()
+        before = os.stat(path).st_mtime_ns
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.read()
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), text)
+        self.assertEqual(os.stat(path).st_mtime_ns, before)
+
+    def test_a_read_goes_on_from_where_the_last_one_stopped(self):
+        self.read()
+        # Blank out what was read, keeping its length, and append: only the
+        # new message can be counted, and the old sums must still stand.
+        with open(self.transcript, "rb") as f:
+            old = f.read()
+        self.write(self.transcript, "\n" * len(old))
+        self.append(assistant("msg_5", "2026-10-23T12:00:00Z", **tokens(7)))
+        self.read()
+        self.assertEqual(self.rows()[self.DAY1]["tokens"], str(3150 + 7))
+
+    def test_a_transcript_that_shrank_is_read_afresh(self):
+        self.read()
+        self.save(assistant("msg_9", "2026-10-25T09:00:00Z", **tokens(4)))
+        self.read()
+        rows = self.rows()
+        self.assertEqual(rows["orch-abcd1234-20261025"]["tokens"], "4")
+        # The days already logged stay as they were.
+        self.assertEqual(rows[self.DAY1]["tokens"], "3150")
+
+    def test_a_line_not_yet_finished_is_left_for_the_next_read(self):
+        self.read()
+        whole = assistant("msg_6", "2026-10-24T02:00:00Z",
+                          model="claude-sonnet-5-5", **tokens(9))
+        self.append(whole[:30], end="")
+        out, err = self.read()
+        self.assertEqual((out, err), ("", ""))
+        self.assertEqual(self.rows()[self.DAY2]["tokens"], "303")
+        self.append(whole[30:])
+        self.read()
+        self.assertEqual(self.rows()[self.DAY2]["tokens"], "312")
+
+    def test_a_message_written_across_two_reads_counts_once_by_its_last(self):
+        self.read()
+        self.append(assistant("msg_7", "2026-10-24T03:00:00Z",
+                              model="claude-sonnet-5-5", **tokens(1, 2)))
+        self.read()
+        self.append(assistant("msg_7", "2026-10-24T03:00:02Z",
+                              model="claude-sonnet-5-5", **tokens(1, 50)))
+        self.read()
+        # 303 before, and msg_7 is 1 + 50, not 3 + 51.
+        self.assertEqual(self.rows()[self.DAY2]["tokens"], str(303 + 51))
+
+    def test_two_sessions_have_rows_of_their_own(self):
+        other = os.path.join(self.dash, "other.jsonl")
+        self.write(other, assistant("m1", "2026-10-23T11:00:00Z",
+                                    **tokens(8)) + "\n")
+        self.read()
+        self.read(session="ffff0000-aaaa", path=other)
+        rows = self.rows()
+        self.assertEqual(rows["orch-ffff0000-20261023"]["tokens"], "8")
+        self.assertEqual(rows[self.DAY1]["tokens"], "3150")
+
+    def test_other_rows_of_the_ledger_and_a_hand_made_verdict_are_kept(self):
+        self.run_hook("post-agent", {
+            "tool_input": {"subagent_type": "dcfs-implementer",
+                           "prompt": "in ~/Sources/dircachefs-lanes/lane-2",
+                           "description": "do thing"},
+            "tool_response": {"agentId": "a1", "status": "async_launched"},
+        })
+        self.read()
+        self.run_cmd(["ledger", "set", self.DAY1, "verdict=checked"])
+        self.append(assistant("msg_8", "2026-10-23T12:00:00Z", **tokens(1)))
+        self.read()
+        rows = self.rows()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows["a1"]["agent"], "dcfs-implementer")
+        self.assertEqual(rows[self.DAY1]["verdict"], "checked")
+        self.assertEqual(rows[self.DAY1]["tokens"], "3151")
+
+    def test_the_reads_position_is_kept_in_the_dashboard_directory(self):
+        self.read()
+        with open(self.env.path("orchestrator_sessions.json"),
+                  encoding="utf-8") as f:
+            state = json.load(f)
+        self.assertEqual(state[SESSION]["offset"],
+                         os.path.getsize(self.transcript))
+
+    def test_an_unreadable_transcript_is_one_line_and_logs_nothing(self):
+        os.remove(self.transcript)
+        out, err = self.read()
+        self.assertEqual(len(err.splitlines()), 1)
+        self.assertIn("unreadable", err)
+        self.assertEqual(self.rows(), {})
+
+    def test_a_transcript_with_no_usage_logs_nothing(self):
+        self.save(json.dumps({"type": "user", "timestamp":
+                              "2026-10-23T10:05:00Z"}))
+        self.read()
+        self.assertEqual(self.rows(), {})
+
+    def test_a_line_that_is_not_json_is_skipped_and_said(self):
+        self.append("{oops", "[1]")
+        out, err = self.read()
+        self.assertEqual(len(err.splitlines()), 1)
+        self.assertIn("2 lines", err)
+        self.assertEqual(self.rows()[self.DAY1]["tokens"], "3150")
+
+    def test_a_message_without_a_timestamp_has_no_day_and_is_left_out(self):
+        self.save(assistant("m", "2026-10-23T10:00:00Z", **tokens(4)),
+                  json.dumps({"type": "assistant", "message": {
+                      "id": "n", "model": "claude-opus-5-5",
+                      "usage": {"input_tokens": 99}}}))
+        self.read()
+        self.assertEqual(self.rows()[self.DAY1]["tokens"], "4")
+
+    def test_a_timestamp_with_no_offset_is_utc(self):
+        self.save(assistant("m", "2026-10-23T10:00:00", **tokens(4)))
+        self.read()
+        self.assertEqual(self.rows()[self.DAY1]["dispatched"],
+                         "2026-10-23T10:00:00Z")
+
+    def test_a_timestamp_that_is_not_a_time_is_one_line_and_logs_nothing(self):
+        self.save(assistant("m", "yesterday", **tokens(4)))
+        out, err = self.read()
+        self.assertEqual(len(err.splitlines()), 1)
+        self.assertEqual(self.rows(), {})
+
+    def test_the_command_needs_a_session_and_a_transcript(self):
+        out, err = self.run_cmd(["orchestrator-session", SESSION])
+        self.assertEqual(out, "")
+        self.assertIn("usage: orchestrator-session", err)
 
 
 if __name__ == "__main__":

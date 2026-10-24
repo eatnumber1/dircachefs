@@ -9,6 +9,8 @@ peaked at 30% over 2,000,000 tokens: 15% per million. Every figure below is
 worked out from those by hand.
 """
 
+import copy
+import datetime
 import io
 import json
 import os
@@ -16,8 +18,10 @@ import shutil
 import tempfile
 import unittest
 
+import cost_data
 import cost_model
-import dashboard
+import dashboard_base as base
+import model_chain
 import quota_share
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -49,12 +53,12 @@ def fixture_readings():
 
 def build(**kwargs):
     args = dict(
-        ledger=dashboard.parse_ledger(read("dispatch-ledger.tsv")),
-        findings=dashboard.parse_findings(read("review-findings.tsv")),
+        ledger=base.parse_ledger(read("dispatch-ledger.tsv")),
+        findings=base.parse_findings(read("review-findings.tsv")),
         runs=fixture_runs(), readings=fixture_readings(),
         merged=STEPS_MERGED)
     args.update(kwargs)
-    return cost_model.build(**args)
+    return cost_data.build(**args)
 
 
 def cell(data, role, model):
@@ -308,7 +312,7 @@ class PerMergedStepTest(unittest.TestCase):
 class TextTest(unittest.TestCase):
 
     def test_the_table_has_a_row_per_role_and_model(self):
-        text = cost_model.render_text(build(since="2026-10-10"))
+        text = cost_data.render_text(build(since="2026-10-10"))
         lines = text.splitlines()
         header = next(line for line in lines if line.startswith("Role"))
         for column in ("Model", "Jobs", "Tokens", "% of week", "$ paid",
@@ -320,7 +324,7 @@ class TextTest(unittest.TestCase):
         self.assertIn("10/1990/198000", fix)
 
     def test_unmeasured_is_said_in_words(self):
-        text = cost_model.render_text(build())
+        text = cost_data.render_text(build())
         clerk = next(line for line in text.splitlines()
                      if line.startswith("clerk"))
         self.assertIn("0.05", clerk)
@@ -330,7 +334,7 @@ class TextTest(unittest.TestCase):
         self.assertIn("unmeasured", worker)
 
     def test_an_alias_row_says_the_model_is_only_requested(self):
-        text = cost_model.render_text(build())
+        text = cost_data.render_text(build())
         alias = next(line for line in text.splitlines()
                      if line.startswith("worker") and "haiku" in line
                      and "claude-haiku" not in line)
@@ -469,7 +473,7 @@ class EdgesTest(unittest.TestCase):
     def test_a_row_without_a_model_has_a_name_for_the_gap(self):
         self.assertEqual(
             self.roles(ledger_row(id="1", agent="dcfs-mechanical")),
-            {("worker", dashboard.NO_MODEL)})
+            {("worker", base.NO_MODEL)})
 
     def test_a_run_with_a_count_foreman_could_not_report_is_not_split(self):
         runs = fixture_runs()
@@ -495,8 +499,8 @@ class EdgesTest(unittest.TestCase):
                 ("Sonnet (fresh)", "sonnet"),
                 ("dcfs-reviewer/opus/xhigh", "opus"),
                 ("deepseek-shadow", "deepseek-shadow"),
-                ("", dashboard.NO_MODEL)):
-            self.assertEqual(cost_model.finding_model(column), model, column)
+                ("", base.NO_MODEL)):
+            self.assertEqual(cost_data.finding_model(column), model, column)
 
     def test_a_model_is_its_pool_or_the_provider_that_bills_it(self):
         for agent, model, label in (
@@ -507,7 +511,7 @@ class EdgesTest(unittest.TestCase):
                  "paid:anthropic"),
                 ("dcfs-mechanical", "yubaba/qwen3.8-27b#medium", "unpooled"),
                 ("dcfs-mechanical", "", "unpooled")):
-            self.assertEqual(cost_model.pool_label(agent, model), label,
+            self.assertEqual(cost_data.pool_label(agent, model), label,
                              model)
 
     def test_the_text_says_what_part_of_a_figure_is_left_out(self):
@@ -523,7 +527,7 @@ class EdgesTest(unittest.TestCase):
                    notes="cost $1.50"),
             worker("5", model="anthropic/claude-sonnet-5-5#low")],
             findings=[], runs={}, readings=fixture_readings())
-        lines = cost_model.render_text(data).splitlines()
+        lines = cost_data.render_text(data).splitlines()
         alias = next(line for line in lines if "sonnet (alias)" in line)
         # Row 3 has no tokens, no row has a breakdown or a rounds count, and
         # rows 1 and 3 are of the merged 25.1.
@@ -536,10 +540,429 @@ class EdgesTest(unittest.TestCase):
         self.assertIn("fix rounds 3 (+1 unmeasured)", paid)
 
     def test_a_partly_recorded_token_breakdown_marks_the_gaps(self):
-        text = cost_model.tokens_text({
+        text = cost_data.tokens_text({
             "total": 100, "input": 10, "output": None, "cache_read": 60,
             "cache_creation": None})
         self.assertEqual(text, "100 (10/?/60)")
+
+
+UTC = datetime.timezone.utc
+PLAN_NOW = datetime.datetime(2026, 10, 24, tzinfo=UTC)
+PLAN_DATA = os.path.join(os.path.dirname(TESTDATA), "pool_price")
+# The pool_price fixture: 5 steps queued, one merged a day, and each Claude
+# step drawing 10 points of its week, each Gemini step 4 and each Argon 5.
+PLAN_DRAWN = {
+    "Claude week": {"unit": "pct", "per_merged_step": 10.0},
+    "Gemini week": {"unit": "pct", "per_merged_step": 4.0},
+    "Gemini 4 Argon week": {"unit": "pct", "per_merged_step": 5.0},
+}
+# The Claude week (window 10-20 to 10-27, 40% used now) has meter readings
+# of 20% on 10-21 and 30% on 10-22 at noon; the 90% is the week before.
+PLAN_READINGS = {
+    quota_share.CLAUDE_WEEK: ("2026-10-27T00:00:00Z", [
+        {"when": "2026-10-19T12:00:00Z", "actual": 90},
+        {"when": "2026-10-21T00:00:00Z", "actual": 20},
+        {"when": "2026-10-22T12:00:00Z", "actual": 30},
+        {"when": "2026-10-24T00:00:00Z", "actual": 40}]),
+}
+CHAINS = """
+[providers]
+yubaba = "local"
+
+[dcfs-mechanical]
+models = ["anthropic/claude-haiku-5-5#low", "opencode-go/claude-haiku-5-5"]
+
+[clerk]
+models = ["yubaba/qwen3.8-27b#medium", "opencode-go/claude-haiku-5-5"]
+
+[dcfs-reviewer]
+models = ["anthropic/claude-opus-5-5#high"]
+
+[survey]
+models = ["yubaba/qwen3.8-27b#medium"]
+"""
+
+
+def plan_pools():
+    with open(os.path.join(PLAN_DATA, "state.json"), encoding="utf-8") as f:
+        return json.load(f)["pools"]
+
+
+def plan_of(pools=None, now=PLAN_NOW, queue_steps=5, merge_rate=1.0,
+            readings=None, marks=None):
+    """cost_data.plan over the pool_price fixture and CHAINS."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "model_availability.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"marks": marks or {}}, f)
+        avail = model_chain.Availability(path)
+    return cost_data.plan(
+        plan_pools() if pools is None else pools, now,
+        copy.deepcopy(PLAN_READINGS if readings is None else readings),
+        queue_steps, merge_rate, copy.deepcopy(PLAN_DRAWN),
+        model_chain.parse_chains(CHAINS, "chains.toml"), avail)
+
+
+def plan_pool(result, name):
+    found = [p for p in result["pools"] if p["pool"] == name]
+    assert len(found) == 1, (name, [p["pool"] for p in result["pools"]])
+    return found[0]
+
+
+def pick_of(result, role):
+    return next(p for p in result["picks"] if p["role"] == role)
+
+
+def pool_changed(name, **changes):
+    pools = plan_pools()
+    next(p for p in pools if p["name"] == name).update(changes)
+    return pools
+
+
+class PlanPoolTest(unittest.TestCase):
+    """Each subscription pool against its target line, at 2026-10-24T00:00Z.
+
+    The Claude week began 10-20 and resets 10-27: 4 of its 7 days are gone,
+    so its line (0% at the last reset, 100% at the next) stands at 4/7 of
+    100 = 57.14% and 40% used is 17.14 points below it. 3 days are left and
+    the queue's 5 steps at one merged step a day ask for 3 x 10 = 30 points
+    of the 60 left: 70% at the reset, a price of 30 / 60 = 0.5.
+    """
+
+    def test_the_target_line_runs_from_the_last_reset_to_100_at_the_next(self):
+        claude = plan_pool(plan_of(), "Claude week")
+        self.assertEqual(claude["window_start"], "2026-10-20T00:00:00Z")
+        self.assertEqual(claude["resets"], "2026-10-27T00:00:00Z")
+        self.assertEqual(claude["target"], [
+            {"when": "2026-10-20T00:00:00Z", "pct": 0.0},
+            {"when": "2026-10-27T00:00:00Z", "pct": 100.0}])
+
+    def test_the_pool_is_placed_against_the_line_by_the_time_gone(self):
+        claude = plan_pool(plan_of(), "Claude week")
+        self.assertAlmostEqual(claude["elapsed_pct"], 100 * 4 / 7)
+        self.assertEqual(claude["used_pct"], 40)
+        self.assertAlmostEqual(claude["gap_pct"], 40 - 100 * 4 / 7)
+        # A pool that has spent nothing of a window just begun is on the line
+        # plus what it has spent: the Gemini week began now with 30% used.
+        gemini = plan_pool(plan_of(), "Gemini week")
+        self.assertAlmostEqual(gemini["elapsed_pct"], 0.0)
+        self.assertAlmostEqual(gemini["gap_pct"], 30.0)
+
+    def test_the_spending_so_far_is_the_meter_readings_of_the_window(self):
+        claude = plan_pool(plan_of(), "Claude week")
+        # The week before's 90% is not this week's; the window begins at 0.
+        self.assertEqual(claude["spent"], [
+            {"when": "2026-10-20T00:00:00Z", "used_pct": 0.0},
+            {"when": "2026-10-21T00:00:00Z", "used_pct": 20},
+            {"when": "2026-10-22T12:00:00Z", "used_pct": 30},
+            {"when": "2026-10-24T00:00:00Z", "used_pct": 40}])
+
+    def test_a_pool_with_no_history_has_its_current_reading_alone(self):
+        gemini = plan_pool(plan_of(), "Gemini week")
+        self.assertEqual(gemini["spent"], [
+            {"when": "2026-10-24T00:00:00Z", "used_pct": 30}])
+        argon = plan_pool(plan_of(), "Gemini 4 Argon week")
+        self.assertEqual(argon["spent"], [
+            {"when": "2026-10-21T00:00:00Z", "used_pct": 0.0},
+            {"when": "2026-10-24T00:00:00Z", "used_pct": 100}])
+
+    def test_a_reading_with_no_figure_is_not_a_point_of_the_spending(self):
+        readings = copy.deepcopy(PLAN_READINGS)
+        readings[quota_share.CLAUDE_WEEK][1].append(
+            {"when": "2026-10-23T00:00:00Z", "actual": None})
+        claude = plan_pool(plan_of(readings=readings), "Claude week")
+        self.assertNotIn(None, [q["used_pct"] for q in claude["spent"]])
+        self.assertEqual(len(claude["spent"]), 4)
+
+    def test_a_reading_after_now_is_not_yet_spent(self):
+        readings = copy.deepcopy(PLAN_READINGS)
+        readings[quota_share.CLAUDE_WEEK][1].append(
+            {"when": "2026-10-25T00:00:00Z", "actual": 55})
+        claude = plan_pool(plan_of(readings=readings), "Claude week")
+        self.assertEqual(claude["spent"][-1]["used_pct"], 40)
+
+    def test_the_forecast_at_the_reset_is_the_queues_demand_on_top(self):
+        claude = plan_pool(plan_of(), "Claude week")
+        self.assertAlmostEqual(claude["steps_by_reset"], 3)
+        self.assertAlmostEqual(claude["demand_pct"], 30)
+        self.assertAlmostEqual(claude["forecast_pct"], 70)
+        self.assertAlmostEqual(claude["remaining_pct"], 60)
+        self.assertAlmostEqual(claude["days_to_reset"], 3)
+        # A week away the whole queue is asked for: 5 steps of 4 points.
+        gemini = plan_pool(plan_of(), "Gemini week")
+        self.assertAlmostEqual(gemini["forecast_pct"], 50)
+
+    def test_a_forecast_past_the_whole_pool_is_kept_past_100(self):
+        claude = plan_pool(plan_of(pool_changed("Claude week", used_pct=80)),
+                           "Claude week")
+        self.assertAlmostEqual(claude["forecast_pct"], 110)
+        self.assertAlmostEqual(claude["price"], 1.0)
+
+    def test_the_price_falls_to_zero_at_the_reset(self):
+        curve = plan_pool(plan_of(), "Claude week")["curve"]
+        self.assertEqual(len(curve), cost_data.CURVE_SAMPLES + 1)
+        self.assertEqual(curve[0], {"when": "2026-10-24T00:00:00Z",
+                                    "price": 0.5})
+        # 1.5 days left: 1.5 steps x 10 points of the 60 left.
+        self.assertEqual(curve[6]["when"], "2026-10-25T12:00:00Z")
+        self.assertAlmostEqual(curve[6]["price"], 0.25)
+        self.assertEqual(curve[-1], {"when": "2026-10-27T00:00:00Z",
+                                     "price": 0.0})
+        prices = [point["price"] for point in curve]
+        self.assertEqual(prices, sorted(prices, reverse=True))
+
+    def test_the_curve_starts_at_the_price_now_for_every_priced_pool(self):
+        result = plan_of()
+        for pool in result["pools"]:
+            if pool["curve"]:
+                self.assertAlmostEqual(pool["curve"][0]["price"],
+                                       pool["price"], msg=pool["pool"])
+                self.assertEqual(pool["curve"][-1]["price"], 0.0)
+
+    def test_an_exhausted_pool_is_priced_full_until_the_reset(self):
+        argon = plan_pool(plan_of(), "Gemini 4 Argon week")
+        self.assertEqual(argon["status"], "exhausted")
+        self.assertIsNone(argon["forecast_pct"])
+        self.assertEqual(argon["price"], 1.0)
+        self.assertEqual([p["price"] for p in argon["curve"]],
+                         [1.0] * cost_data.CURVE_SAMPLES + [0.0])
+
+    def test_a_pool_without_cost_data_has_no_price_and_says_why(self):
+        monthly = plan_pool(plan_of(), "OpenCode Go")
+        self.assertIsNone(monthly["price"])
+        self.assertEqual(monthly["curve"], [])
+        self.assertIsNone(monthly["forecast_pct"])
+        self.assertIn("no weekly cost data", monthly["reason"])
+        # Its line and its reading are still known.
+        self.assertEqual(monthly["target"][1]["when"], "2026-11-24T00:00:00Z")
+        self.assertEqual(monthly["used_pct"], 5)
+
+    def test_a_pool_no_merged_step_drew_is_priced_zero_all_the_way(self):
+        go = plan_pool(plan_of(), "OpenCode Go week")
+        self.assertEqual({p["price"] for p in go["curve"]}, {0.0})
+        self.assertAlmostEqual(go["forecast_pct"], go["used_pct"])
+
+    def test_a_pool_with_no_reading_has_a_line_and_nothing_else(self):
+        gemini = plan_pool(plan_of(pool_changed("Gemini week", used_pct=None)),
+                           "Gemini week")
+        self.assertEqual(gemini["spent"], [])
+        self.assertIsNone(gemini["gap_pct"])
+        self.assertIsNone(gemini["forecast_pct"])
+        self.assertEqual(gemini["curve"], [])
+        self.assertEqual(len(gemini["target"]), 2)
+        self.assertIn("reading", gemini["reason"])
+
+    def test_a_window_that_has_reset_has_no_curve(self):
+        later = datetime.datetime(2026, 10, 27, 1, tzinfo=UTC)
+        claude = plan_pool(plan_of(now=later), "Claude week")
+        self.assertEqual(claude["curve"], [])
+        self.assertEqual(claude["price"], 0.0)
+
+    def test_only_the_pools_that_are_spent_a_week_at_a_time_are_planned(self):
+        names = [p["pool"] for p in plan_of()["pools"]]
+        self.assertEqual(names, [
+            "Claude week", "Gemini week", "Gemini 4 Argon week",
+            "OpenCode Go week", "OpenCode Go"])
+
+    def test_the_demand_it_forecasts_from_is_named(self):
+        result = plan_of()
+        self.assertEqual(result["forecast"], {"queue_steps": 5,
+                                              "merge_rate": 1.0})
+        self.assertEqual(result["now"], "2026-10-24T00:00:00Z")
+
+    def test_an_unreadable_queue_forecasts_nothing(self):
+        claude = plan_pool(plan_of(queue_steps=None), "Claude week")
+        self.assertIsNone(claude["forecast_pct"])
+        self.assertIn("queue", claude["reason"])
+        self.assertEqual(claude["curve"], [])
+
+
+class PicksTest(unittest.TestCase):
+    """Which pool `model_chain.py pick` would draw for each role now.
+
+    The Anthropic credit of the fixture is paused, so `anthropic/*` is
+    skipped for that; the marks in these tests skip the rest.
+    """
+
+    def test_the_pick_is_the_first_model_not_blocked(self):
+        mechanical = pick_of(plan_of(), "dcfs-mechanical")
+        self.assertEqual(mechanical["model"], "opencode-go/claude-haiku-5-5")
+        self.assertEqual(mechanical["pool"], "OpenCode Go week")
+        # The price is the pool's, from its plan entry: nothing drew it.
+        self.assertEqual(mechanical["price"], 0.0)
+        self.assertEqual(mechanical["unit"], "pp per pp")
+
+    def test_a_skipped_model_says_why(self):
+        mechanical = pick_of(plan_of(), "dcfs-mechanical")
+        self.assertEqual(len(mechanical["skipped"]), 1)
+        skipped = mechanical["skipped"][0]
+        self.assertEqual(skipped["model"], "anthropic/claude-haiku-5-5#low")
+        self.assertIn("Anthropic credit", skipped["why"])
+        self.assertIn("paused", skipped["why"])
+        self.assertIn("chain order", mechanical["why"])
+
+    def test_a_mark_skips_a_model_and_is_named(self):
+        marks = {"yubaba": {"until": "2026-10-25T00:00:00Z",
+                            "reason": "queue full"}}
+        clerk = pick_of(plan_of(marks=marks), "clerk")
+        self.assertEqual(clerk["model"], "opencode-go/claude-haiku-5-5")
+        self.assertIn("queue full", clerk["skipped"][0]["why"])
+
+    def test_a_local_model_draws_no_pool(self):
+        clerk = pick_of(plan_of(), "clerk")
+        self.assertEqual(clerk["model"], "yubaba/qwen3.8-27b#medium")
+        self.assertEqual(clerk["pool"], cost_data.UNPOOLED)
+        self.assertIsNone(clerk["price"])
+        self.assertEqual(clerk["skipped"], [])
+
+    def test_a_paid_model_draws_the_paid_pool_at_its_dollar_price(self):
+        pools = pool_changed("Anthropic credit", status="ok")
+        reviewer = pick_of(plan_of(pools), "dcfs-reviewer")
+        self.assertEqual(reviewer["model"], "anthropic/claude-opus-5-5#high")
+        self.assertEqual(reviewer["pool"], "paid:anthropic")
+        self.assertAlmostEqual(reviewer["price"], 100 / (200 * 7 / 30))
+        self.assertEqual(reviewer["unit"], "pp per usd")
+
+    def test_a_role_with_every_model_blocked_has_no_pick(self):
+        reviewer = pick_of(plan_of(), "dcfs-reviewer")
+        self.assertIsNone(reviewer["model"])
+        self.assertIsNone(reviewer["pool"])
+        self.assertIn("every model", reviewer["why"])
+        self.assertEqual(len(reviewer["skipped"]), 1)
+
+    def test_roles_without_a_chain_are_not_listed(self):
+        roles = [p["role"] for p in plan_of()["picks"]]
+        self.assertEqual(roles, ["dcfs-mechanical", "dcfs-reviewer", "clerk",
+                                 "survey"])
+
+    def test_the_result_says_the_pick_is_still_the_chain_order(self):
+        self.assertTrue(any("chain order" in n and "expected cost" in n
+                            for n in plan_of()["notes"]))
+
+
+class PlanCommandTest(unittest.TestCase):
+    """`cost_model.py plan` over the cost_model and pool_price fixtures: two
+    steps merged in the 7 days before NOW, so 2/7 of a step a day, and 18
+    points of the Claude week a merged step."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        self.root = os.path.join(tmp.name, "repo")
+        plan = os.path.join(self.root, "docs", "plan")
+        os.makedirs(plan)
+        for name in ("dispatch-ledger.tsv", "review-findings.tsv"):
+            shutil.copy(os.path.join(TESTDATA, name), plan)
+        shutil.copy(os.path.join(PLAN_DATA, "README.md"), plan)
+        shutil.copytree(os.path.join(TESTDATA, "runs"), os.path.join(
+            self.home, ".cache", "dcfs", "foreman-runs"))
+        self.dash = os.path.join(self.home, "dash")
+        os.makedirs(self.dash)
+        for name in ("budget.json", "pools_history.json"):
+            shutil.copy(os.path.join(TESTDATA, name), self.dash)
+        shutil.copy(os.path.join(PLAN_DATA, "state.json"), self.dash)
+        self.chains = os.path.join(self.home, "model_chains.toml")
+        with open(self.chains, "w", encoding="utf-8") as f:
+            f.write(CHAINS)
+        self.environ = {"HOME": self.home, "DCFS_DASHBOARD_DIR": self.dash,
+                        "DCFS_MODEL_CHAINS": self.chains}
+
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        code = cost_model.main(["plan", "--root", self.root, *argv],
+                               stdout=out, stderr=err, environ=self.environ,
+                               clock=lambda: PLAN_NOW)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_plan_follows_the_ledger_the_queue_and_the_meters(self):
+        code, out, err = self.run_main("--json")
+        self.assertEqual((code, err), (0, ""))
+        result = json.loads(out)
+        self.assertEqual(result["forecast"]["queue_steps"], 5)
+        self.assertAlmostEqual(result["forecast"]["merge_rate"], 2 / 7)
+        claude = plan_pool(result, "Claude week")
+        # 2/7 of a step a day for 3 days, 18 points each.
+        self.assertAlmostEqual(claude["demand_pct"], 2 / 7 * 3 * 18)
+        self.assertAlmostEqual(claude["forecast_pct"], 40 + 2 / 7 * 3 * 18)
+        # budget.json holds the Claude week's readings: 40% on 10-22.
+        self.assertIn({"when": "2026-10-22T00:00:00Z", "used_pct": 40},
+                      claude["spent"])
+        self.assertEqual(pick_of(result, "clerk")["pool"],
+                         cost_data.UNPOOLED)
+
+    def test_the_default_output_is_the_text_view(self):
+        code, out, _ = self.run_main()
+        self.assertEqual(code, 0)
+        line = next(line for line in out.splitlines()
+                    if line.lstrip().startswith("Claude week"))
+        self.assertIn("used 40%", line)
+        self.assertIn("forecast 55.4%", line)
+        self.assertIn("dcfs-mechanical", out)
+        self.assertIn("chain order", out)
+
+    def test_without_a_state_file_it_says_to_refresh(self):
+        os.remove(os.path.join(self.dash, "state.json"))
+        code, out, err = self.run_main()
+        self.assertEqual(code, 2)
+        self.assertIn("dashboard.py refresh", err)
+        self.assertEqual(out, "")
+
+    def test_a_chain_file_that_cannot_be_read_is_a_usage_error(self):
+        os.remove(self.chains)
+        code, out, err = self.run_main()
+        self.assertEqual(code, 2)
+        self.assertIn("model_chains.toml", err)
+        self.assertEqual(out, "")
+
+    def test_a_days_count_that_is_not_positive_is_a_usage_error(self):
+        code, _, err = self.run_main("--days", "-1")
+        self.assertEqual(code, 2)
+        self.assertIn("--days", err)
+
+
+class OrchestratorTest(unittest.TestCase):
+    """The orchestrator's own Claude sessions, logged by the Stop hook.
+
+    The fixture's Claude plan rows are 2,000,000 tokens in the week that
+    ends 2026-10-23T08:00Z, where the meter peaked at 40%: 20% per million.
+    An orchestrator row of 2,000,000 tokens in that week makes it 4,000,000
+    tokens and 10% per million.
+    """
+
+    def with_orchestrator(self):
+        row = ledger_row(
+            id="orch-abcd1234-20261020", dispatched="2026-10-20T10:00:00Z",
+            step="orchestrator", task_class="orchestrator",
+            agent="orchestrator", model="claude-opus-5-5",
+            tokens="2000000",
+            notes="orchestrator session=abcd1234; day=2026-10-20")
+        return build(ledger=base.parse_ledger(
+            read("dispatch-ledger.tsv")) + [row])
+
+    def test_the_orchestrator_is_a_role_of_its_own(self):
+        cell_ = cell(self.with_orchestrator(), "orchestrator",
+                     "claude-opus-5-5")
+        self.assertEqual(cell_["jobs"], 1)
+        self.assertEqual(cell_["outcomes"], {})
+        self.assertIn("orchestrator", cost_data.OTHER_ROLES)
+
+    def test_its_tokens_are_a_share_of_the_claude_week(self):
+        data = self.with_orchestrator()
+        orchestrator = cell(data, "orchestrator", "claude-opus-5-5")
+        self.assertAlmostEqual(
+            orchestrator["pools"][quota_share.CLAUDE_WEEK]["pct"], 20.0)
+
+    def test_the_work_it_shares_the_week_with_costs_less_of_it(self):
+        # 200,000 tokens of 25.2's fix work: 4.0% of the week alone, 2.0%
+        # now that the orchestrator's tokens are counted.
+        fix = cell(self.with_orchestrator(), "fix", "claude-sonnet-5-5")
+        self.assertAlmostEqual(
+            fix["pools"][quota_share.CLAUDE_WEEK]["pct"], 2.0)
+
+    def test_it_is_not_a_merged_step(self):
+        data = self.with_orchestrator()
+        self.assertEqual(data["per_merged_step"]["steps"], ["25.1", "25.2"])
 
 
 if __name__ == "__main__":

@@ -90,10 +90,13 @@ py_library(
     # foreman runs dashboard_lanes.py to add its dispatch-ledger row, and
     # dashboard.py (with the modules it imports) to refresh the page.
     data = [
+        "cost_data.py",
         "dashboard.py",
+        "dashboard_base.py",
         "dashboard_lanes.py",
         "model_chain.py",
         "opencode_go.py",
+        "pool_price.py",
         "quota_share.py",
         "review_findings.py",
     ],
@@ -163,6 +166,7 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":dashboard_base_lib",
         ":dashboard_lib",
         ":quota_share_lib",
     ],
@@ -264,6 +268,20 @@ py_test(
     deps = [":citation_screen_lib"],
 )
 
+# What the dashboard and the cost model both read: times, the ledger and the
+# plan's files. See README.md in this directory.
+py_library(
+    name = "dashboard_base_lib",
+    srcs = ["dashboard_base.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_lanes_lib",
+        ":model_chain_lib",
+        ":review_findings_lib",
+    ],
+)
+
 # Mission Control, the second dashboard (step 25.94): the Ops and Product
 # views, collected into state.json and printed as text. See README.md in this
 # directory. dashboard_test runs the collectors, the state file and the text
@@ -276,11 +294,13 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cost_data_lib",
+        ":dashboard_base_lib",
         ":dashboard_lanes_lib",
         ":model_chain_lib",
         ":opencode_go_lib",
+        ":pool_price_lib",
         ":quota_share_lib",
-        ":review_findings_lib",
     ],
 )
 
@@ -297,9 +317,13 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["dashboard_test.py"],
-    data = glob(["testdata/*"]),
+    data = glob([
+        "testdata/*",
+        "testdata/pool_price/*",
+    ]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":dashboard_base_lib",
         ":dashboard_lib",
         ":opencode_go_lib",
     ],
@@ -314,7 +338,10 @@ py_test(
     data = ["//:MODULE.bazel"],
     tags = ["external"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":dashboard_lib"],
+    deps = [
+        ":dashboard_base_lib",
+        ":dashboard_lib",
+    ],
 )
 
 # PreToolUse hook on Bash that refuses the commands our process rules forbid.
@@ -444,25 +471,41 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":dashboard_lib",
+        ":dashboard_base_lib",
         ":quota_share_lib",
     ],
 )
 
-# What each role and model costs and delivers: the ledger, foreman's runs and
-# the meters through quota_share. See README.md in this directory.
+# What each role and model costs and delivers, and how the pools stand: plain
+# values in, the cost data and the plan out. dashboard.py draws them and
+# cost_model.py finds their inputs. See README.md in this directory.
+py_library(
+    name = "cost_data_lib",
+    srcs = ["cost_data.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_base_lib",
+        ":dashboard_lanes_lib",
+        ":model_chain_lib",
+        ":pool_price_lib",
+        ":quota_share_lib",
+    ],
+)
+
+# The cost_model command: finds the inputs of cost_data and prints its answers.
 py_library(
     name = "cost_model_lib",
     srcs = ["cost_model.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":dashboard_lanes_lib",
+        ":cost_data_lib",
+        ":dashboard_base_lib",
         ":dashboard_lib",
         ":harness_report_lib",
         ":model_chain_lib",
         ":pool_price_lib",
-        ":quota_share_lib",
     ],
 )
 
@@ -479,11 +522,16 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["cost_model_test.py"],
-    data = glob(["testdata/cost_model/**"]),
+    data = glob([
+        "testdata/cost_model/**",
+        "testdata/pool_price/**",
+    ]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cost_data_lib",
         ":cost_model_lib",
-        ":dashboard_lib",
+        ":dashboard_base_lib",
+        ":model_chain_lib",
         ":quota_share_lib",
     ],
 )

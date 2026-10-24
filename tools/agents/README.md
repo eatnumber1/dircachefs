@@ -108,6 +108,23 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   (recording `origin/main` in `ci.read_sha`). It never blocks, since a block
   forces an extra turn (30 or more on 2026-10-18). It prints nothing for dataset
   news (the PostToolUse reminder tells the orchestrator on its next tool call).
+  It also launches the `orchestrator-session` command, detached, with the
+  event's `session_id` and `transcript_path` (not for a subagent's stop or a
+  session whose `cwd` is a lane, which is foreman's and has its row from
+  foreman). A real orchestrator transcript is over 100 MB
+  and takes 13 to 19 s to read here, longer than the hook's 10 s, so the hook
+  reads none of it. The command reads from the byte where it last stopped (kept
+  per session in `orchestrator_sessions.json`; an unfinished last line waits;
+  a transcript shorter than the position is read afresh) and sums each message
+  once, by its last usage block, on the UTC day of its timestamp. It keeps a
+  dispatch-ledger row per session and day (`id` `orch-SESSION8-YYYYMMDD`,
+  `agent` and `task_class` `orchestrator`, `step` `orchestrator`), written
+  under the dashboard lock only when it changed, and sets only the columns it
+  fills, so a verdict written by hand stays. The first read of a long session
+  is the slow one, a later one reads what the last turn added. The tokens put
+  the session in the week it was spent in (`quota_share.py` shares a week's
+  meter peak among every row of the week), so the steps' shares are no longer
+  inflated by it.
   For a clerk ask (below) and for a chore done by hand a second time it prints a
   `systemMessage`, which the user sees and which forces no turn; it prints
   nothing when `stop_hook_active` is true or the caller is a subagent. The
@@ -706,9 +723,11 @@ for what, cost per merged step.
   percent is its tokens times the week's percent per token; the panel lists
   each week's peak, tokens and percent per million. A row without tokens, or
   in a week with no reading, is counted as unconverted and adds nothing. The
-  ledger records no orchestrator sessions, so the orchestrator's share is not
-  apportioned by time; the meter also moves for sessions the ledger lacks, so
-  each figure includes a share of them. The panel says so in its notes.
+  ledger records the orchestrator's own sessions only from the Stop hook that
+  logs them (`dashboard_lanes`, above), so the weeks before it have none; the
+  meter also moves for sessions the ledger lacks (a Claude session run by
+  hand), so each figure includes a share of them. The panel says so in its
+  notes.
 - **Quota per merged step**: the same conversion for every pool with a
   weekly meter (`quota_share.py`, below): the Claude, Gemini, Gemini 4 Argon,
   agy Claude/GPT and OpenCode Go weeks. The chart is a table with a bar per
@@ -725,6 +744,23 @@ for what, cost per merged step.
   (`pools_history.json`, which keeps one week, and is the only source of Go's
   readings). Merged is the cost panel's: a ledger row whose verdict says
   merged.
+- **Cost model: spending against the line**: for each weekly and monthly pool
+  (`cost_model.py plan`, below), two small charts and a table. The first draws
+  the pool's spending through the meter readings of its window (solid) against
+  its target line (dashed), which runs from the last reset to 100% at the next,
+  and the forecast at the reset (dotted), the points used plus the queue's
+  demand; a forecast past 100 stretches the axis. The second draws the pool's
+  price from now to the reset (`pool_price.py`), falling to zero there, if
+  nothing more is spent. The table has the same numbers (used, the line now,
+  the gap to it, the forecast, the price, the days to the reset) and says why a
+  pool with no reading or no cost data has no chart. A series is told apart by
+  its stroke and its legend, not by colour alone; the text view prints the
+  same lines, with the price at five points of the way to the reset.
+- **Cost model: which pool each role draws**: for each role with a chain, the
+  model `model_chain.py pick` answers now, the pool that model draws and its
+  price, with the models passed over (a mark, or a paused or exhausted pool) and
+  why. It is today's chain order, as `pick` takes it; the choice by expected
+  cost comes with a later slice, and the panel says so.
 
 **Product**: what is being worked on, what is next, what landed, milestones.
 The README's shape makes some of it approximate, and the panels say so.
@@ -1321,7 +1357,13 @@ The tests are `//tools/agents:quota_share_test`.
 
 What each role and model costs and delivers, measured from what the harness
 already records (`tools/agents/cost_model.py`, plan step 25.117; the model
-chain's cost-aware pick and the dashboard's plan view read its JSON).
+chain's cost-aware pick and the dashboard's plan view read its JSON). The
+command finds the inputs (the ledger, foreman's runs, the meters, the commits
+on main, the dashboard's state); `cost_data.py` makes the answers from plain
+values, and `dashboard_base.py` holds the parsers of times, the ledger and the
+plan's files that `dashboard.py`, `cost_data.py` and `pool_price.py` all read.
+The dashboard's refresh calls `cost_data.py` itself for its plan section, so
+that `dashboard.py` imports no module that imports it.
 
 ```bash
 python3 -I tools/agents/cost_model.py data [--root DIR] [--since T] \
@@ -1387,10 +1429,12 @@ as `quota_share.weekly` does), `total`, `per_drawing_step` and `per_merged_step`
 counting as zero: what the next merged step is expected to draw, which the
 price below uses).
 
-What is not measured: the Claude orchestrator's own sessions (the ledger has
-none), a paid row whose notes record no cost, Go (the ledger rows carry no cost
-and the dashboard keeps one week of its readings), and any pool or week with no
-reading.
+The orchestrator's own Claude sessions are the `orchestrator` role, one job
+per session and UTC day, from the rows the Stop hook logs (`dashboard_lanes`);
+the weeks before that hook have none. What is not measured: a Claude session
+run by hand, a paid row whose notes record no cost, Go (the ledger rows carry
+no cost and the dashboard keeps one week of its readings), and any pool or week
+with no reading.
 
 The tests are `//tools/agents:cost_model_test`, over the fixtures in
 `tools/agents/testdata/cost_model/`.
@@ -1482,6 +1526,57 @@ no weekly cost data (`OpenCode Go`, whose week is the pool that is converted)
 and a pool with no reading have no price, with the reason beside it.
 
 The tests are `//tools/agents:pool_price_test`.
+
+### plan
+
+Each weekly and monthly pool against its target line, and each role's pick
+(`cost_model.py`; plan step 25.117 slice d; the dashboard's two cost-model
+panels draw it):
+
+```bash
+python3 -I tools/agents/cost_model.py plan [--days N] [--state FILE] [--json]
+```
+
+It reads what `price` reads, and the model chains and their availability marks,
+and prints a line per pool or, with `--json`, `now`, `forecast`, `pools`,
+`picks` and `notes`. The dashboard's refresh collects the same as the `plan`
+section of `state.json` (`dashboard.collect_plan`, over `cost_data.plan`);
+there the steps that landed on main are the week's commits of the `landed`
+section, so the refresh does not read all of git.
+
+Per pool:
+
+- `target`: the line, from the window's start (0%) to its reset (100%).
+  `elapsed_pct` is where the line stands now and `gap_pct` is `used_pct` less
+  it: positive, the pool is ahead of the line (spending faster than the plan
+  to use it fully); negative, behind (points that will lapse unspent).
+- `spent`: the points of the pool's window, oldest first: the window's start
+  (0), each meter reading in the window (`dashboard.week_readings`: the Claude
+  week's are `budget.json`, the others' the saved panels, `quota.json` and the
+  history of pools, which keeps one week) and the current reading. Readings
+  of an earlier window and readings after now are left out.
+- `forecast_pct`: `used_pct` plus `demand_pct`, the demand `price` computes
+  (`min(queue steps, merge rate x days) x points per merged step`); it is
+  unmeasured (`None`) where `price` has none, and may pass 100, which says the
+  pool will not hold the queue's work.
+- `price` and `curve`: the price now, and the price at twelve equal steps from
+  now to the reset (`CURVE_SAMPLES`), each computed by `pool_price` at that
+  time with the points left at the reading. It is therefore the price if
+  nothing more is spent before the reset, and ends at 0 there.
+
+`picks` has, for each role with a chain, `model` (the first model `pick` would
+answer: not covered by a mark, and its provider's pool not paused or exhausted,
+as `dashboard.collect_chains` reads them; `None` if every model is blocked),
+its `pool` (`pool_label`: a weekly pool, `paid:PROVIDER` or `unpooled` for a
+free or local model), the pool's `price` and `unit`, `why`, and `skipped`, the
+models passed over with the reason. `model_chain.py pick` also gates an
+OpenCode Go model by the Go console's windows, which it reads over the network;
+the plan does not, so a Go model whose window is used up shows as the pick
+here while `pick` passes over it.
+
+The tests are `//tools/agents:cost_model_test` (`PlanPoolTest`, `PicksTest`,
+`PlanCommandTest`) and, for the page and the text view,
+`//tools/agents:dashboard_test`.
 
 ## test_first_tool
 

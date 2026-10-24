@@ -1,0 +1,712 @@
+# SPDX-License-Identifier: MIT
+"""What each role and model costs and delivers, and how the pools stand.
+
+The functions take plain values (ledger rows, foreman's runs, meter readings,
+the pool rows of the dashboard, the plan README's text) and so serve both the
+dashboard's refresh and the cost_model.py command: dashboard.py draws what
+they make, and the two callers find the inputs. Only `load_runs` and
+`load_chains` read files: the foreman runs' tokens.json and the model-chain
+files. See README.md in this directory ("cost_model").
+
+`build` makes, per role (worker, fix, review, survey, clerk) and per answering
+model, over a window: the jobs, their tokens, the percent of each pool's week
+(through quota_share.py, the dashboard's one conversion), the dollars of paid
+API rows, and the outcomes (workers: merged or not and fix rounds; reviewers:
+findings by severity and how many were later fixed). A figure nobody measured
+is None in the JSON and the word "unmeasured" in the text, never 0. `plan`
+puts each weekly pool against its target line and prices it to its reset.
+
+A job is one foreman session (tokens.json under the foreman runs) or, where
+a ledger row has no such run, one ledger row. The readings are
+dashboard.week_readings's; the merged steps are the ledger's merged verdicts
+and the commits on main.
+"""
+
+import dataclasses
+import datetime
+import os
+import re
+import sys
+
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dashboard_base as base  # noqa: E402
+import dashboard_lanes as lanes  # noqa: E402
+import model_chain  # noqa: E402
+import pool_price  # noqa: E402
+import quota_share  # noqa: E402
+
+ROLES = ("worker", "fix", "review", "survey", "clerk")
+# Rows the five roles do not name, listed after them.
+OTHER_ROLES = ("orchestrator", "trial", "unclassified")
+# The ledger's task_class (README.md, "dispatch ledger") by the role it does.
+TASK_ROLES = {
+    "mechanical": "worker", "implementation": "worker",
+    "investigation": "worker", "protocol": "worker", "fix": "fix",
+    "review": "review", "style-review": "review", "clerk": "clerk",
+    "trial": "trial",
+    # dashboard_lanes.py's Stop hook logs the orchestrator's own sessions.
+    "orchestrator": "orchestrator",
+}
+# Explore is the read-only search agent (its description in the agent list).
+SURVEY_AGENT = "Explore"
+# What foreman's modes do: a single run is a worker without review rounds, a
+# read-only run is a survey (foreman.py: "A survey runs in plan mode").
+MODE_ROLES = {"orchestrator": "worker", "single": "worker",
+              "read-only": "survey"}
+# foreman's sessions: add_session says "role is worker, fix, review or single".
+SESSION_ROLES = {"worker": "worker", "fix": "fix", "review": "review"}
+FOREMAN_NOTE = re.compile(r"^foreman mode=([\w-]+)")
+# foreman.CLAUDE_LEDGER_AGENT: the agent column of a Claude session's row.
+CLAUDE_AGENT = "claude-cli"
+# agy names the effort in the model it reports (gemini-3.8-flash-high).
+EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high)$")
+ALIASES = ("haiku", "sonnet", "opus")
+KNOWN_MODEL = re.compile(r"claude-[\w.+-]+|gemini-[\w.+-]+|haiku|sonnet|opus")
+UNPOOLED = "unpooled"
+# The dollars a ledger note records, "cost $2.24" (the dispatch ledger's
+# notes of OpenCode rows) or foreman's "cost_usd=0.4114".
+NOTE_USD = re.compile(r"cost \$(\d+(?:\.\d+)?)")
+NOTE_LIST_USD = re.compile(r"cost_usd=(\d+(?:\.\d+)?)")
+TOKEN_KEYS = ("total", "input", "output", "cache_read", "cache_creation")
+SEVERITIES = ("blocker", "should", "nit", "preference")
+FINDINGS_SOURCE = "docs/plan/review-findings.tsv"
+SOURCES = base.SHARE_SOURCES + [
+    FINDINGS_SOURCE, "~/.cache/dcfs/foreman-runs/*/tokens.json"]
+DATA_NOTES = [
+    "tokens count the cache reads and creations, as the ledger does",
+    "a paid API row's dollars are the cost its notes record; a row whose "
+    "notes record none is unmeasured, not free",
+    "list_usd is the list price the claude CLI reports for a session of the "
+    "plan, not money paid",
+    "a finding is the reviewer's by the model its reviewer column names, "
+    "which may be an alias or a model that did not answer the review",
+    "fix_rounds are the ledger's rounds column of the worker's row",
+    "the week is shared among every ledger row of the pool, whatever the "
+    "window asked for",
+]
+# A chosen display bound with no outside source: the price is sampled at
+# twelve equal steps from now to the reset, which draws as a smooth curve in a
+# few hundred pixels and lands on the reset itself.
+CURVE_SAMPLES = 12
+PLAN_SOURCES = base.SHARE_SOURCES + [
+    "docs/plan/README.md", "~/.config/dcfs/model_chains.toml",
+    "~/.cache/dcfs/model_availability.json"]
+PLAN_NOTES = [
+    "the pick is today's chain order: the first model of the role's chain "
+    "that no mark or paused pool blocks, as model_chain.py pick takes it; the "
+    "choice by expected cost comes with a later slice",
+    "forecast = points used now + the queue's demand before the reset; the "
+    "price curve holds the points left at the reading, so it is the price if "
+    "nothing more is spent before the reset",
+    "the target line runs from the last reset (0%) to 100% at the next",
+]
+
+
+@dataclasses.dataclass
+class Job:
+    when: str
+    step: str
+    role: str
+    model: str
+    agent: str
+    pool: str
+    tokens: dict
+    usd: float = None
+    list_usd: float = None
+    rounds: int = None
+    pct: float = None
+
+
+def canonical(spec):
+    """The model's name: claude-haiku-5-5 from anthropic/claude-haiku-5-5#low,
+    gemini-3.8-flash from agy's gemini-3.8-flash-high."""
+    name = base.model_name(spec)
+    if name.startswith("gemini"):
+        name = EFFORT_SUFFIX.sub("", name)
+    return name or base.NO_MODEL
+
+
+def finding_model(reviewer):
+    """The model a findings row's reviewer column names, as `canonical`.
+
+    The column is many spellings (dcfs-style-reviewer/claude-haiku-5-5/high,
+    Argon/gemini-4-argon/high, Sonnet (fresh)); a column that names no model
+    stands for itself.
+    """
+    for part in reviewer.split("/"):
+        name = canonical(part)
+        for candidate in (name, name.split()[0] if name.split() else name):
+            if KNOWN_MODEL.fullmatch(candidate):
+                return candidate
+    return reviewer.strip().lower() or base.NO_MODEL
+
+
+def pool_label(agent, model):
+    """The weekly pool a job draws, "paid:PROVIDER" for a paid API model, or
+    UNPOOLED (free, local or unknown)."""
+    pool = quota_share.pool_of({"agent": agent, "model": model})
+    if pool is not None:
+        return pool
+    provider = model_chain.provider_of(model.strip().lower())
+    if "/" in model and provider in quota_share.PAID_PROVIDERS:
+        return quota_share.paid_label(provider)
+    return UNPOOLED
+
+
+def is_paid(label):
+    return label.startswith(quota_share.PAID_PREFIX)
+
+
+def row_role(row):
+    """The role a ledger row of a subagent or a hand-run job did."""
+    if row["agent"] == SURVEY_AGENT:
+        return "survey"
+    role = TASK_ROLES.get(row.get("task_class", ""))
+    if role:
+        return role
+    if "review" in row["agent"]:
+        return "review"
+    return "worker" if row["agent"].startswith("dcfs-") else "unclassified"
+
+
+def float_in(pattern, text):
+    found = pattern.search(text)
+    return float(found.group(1)) if found else None
+
+
+def step_of(row):
+    """The step a ledger row's work counts for: its parent's, if delegated."""
+    return base.base_step(lanes.ledger_parent(row) or row["step"])
+
+
+def tokens_of_row(row):
+    return {key: base.as_int(row.get(column, ""))
+            for key, column in (
+                ("total", "tokens"), ("input", "input_tokens"),
+                ("output", "output_tokens"),
+                ("cache_read", "cache_read_tokens"),
+                ("cache_creation", "cache_creation_tokens"))}
+
+
+def tokens_of_session(session):
+    """A session's tokens as the ledger counts them, or None for a count
+    foreman could not report (a claude session the CLI never reported on)."""
+    usage = session["usage"]
+    parts = {"input": usage.get("input_tokens"),
+             "output": usage.get("output_tokens"),
+             "cache_read": usage.get("cache_read_tokens"),
+             "cache_creation": session.get("cache_creation_tokens", 0)}
+    wanted = [usage.get("total_tokens"), parts["cache_read"],
+              parts["cache_creation"]]
+    parts["total"] = None if None in wanted else sum(wanted)
+    return parts
+
+
+def row_job(row, role, model=None):
+    """One job for a whole ledger row."""
+    model = model or row["model"]
+    label = pool_label(row["agent"], model)
+    notes = row.get("notes", "")
+    return Job(
+        when=row["dispatched"], step=step_of(row), role=role,
+        model=canonical(model), agent=row["agent"], pool=label,
+        tokens=tokens_of_row(row),
+        usd=float_in(NOTE_USD, notes) if is_paid(label) else None,
+        list_usd=float_in(NOTE_LIST_USD, notes),
+        rounds=base.as_int(row.get("rounds", "")))
+
+
+def session_jobs(row, mode, run, notes):
+    """The jobs of a foreman row's sessions, or None if the run does not
+    account for the row.
+
+    The row holds the sessions of one backend (foreman.finish writes a row
+    for the claude sessions and one for the agy sessions, told apart by
+    cost_usd). It is accounted for when the sessions' tokens add up to the
+    row's, so a rerun that replaced the run's files is not mixed in.
+    """
+    claude = row["agent"] == CLAUDE_AGENT
+    sessions = [s for s in run.get("sessions", [])
+                if ("cost_usd" in s) == claude]
+    tokens = [tokens_of_session(s) for s in sessions]
+    want = base.as_int(row["tokens"])
+    if (not sessions or any(t["total"] is None for t in tokens)
+            or sum(t["total"] for t in tokens) != want):
+        notes.append(
+            "run %s: its sessions' tokens do not add up to the ledger row "
+            "%s (%s tokens), so the row is one job" % (
+                row["step"], row["id"], row["tokens"] or "no"))
+        return None
+    jobs = []
+    for session, counted in zip(sessions, tokens):
+        role = SESSION_ROLES.get(session["role"]) or MODE_ROLES.get(
+            mode, "unclassified")
+        jobs.append(Job(
+            when=row["dispatched"], step=step_of(row), role=role,
+            model=canonical(session["model"]), agent=row["agent"],
+            pool=pool_label(row["agent"], session["model"]), tokens=counted,
+            list_usd=session.get("cost_usd"),
+            rounds=(base.as_int(row.get("rounds", ""))
+                    if role == "worker" else None)))
+    return jobs
+
+
+def jobs_of(ledger, runs, notes):
+    jobs = []
+    for row in ledger:
+        found = FOREMAN_NOTE.match(row.get("notes", ""))
+        if not found:
+            jobs.append(row_job(row, row_role(row)))
+            continue
+        mode = found.group(1)
+        run = runs.get(row["step"])
+        split = None if run is None else session_jobs(row, mode, run, notes)
+        jobs.extend(split or [row_job(row, MODE_ROLES.get(mode,
+                                                           "unclassified"))])
+    return jobs
+
+
+def convert_jobs(jobs, readings):
+    """Sets each job's pct and returns {pool: quota_share's windows}."""
+    rates = {}
+    for pool in quota_share.POOLS:
+        resets, found = readings.get(pool, (None, []))
+        mine = [j for j in jobs if j.pool == pool]
+        _, windows = quota_share.convert(
+            [(j.step, j.tokens["total"], j.when) for j in mine], resets, found)
+        rates[pool] = windows
+        for job in mine:
+            job.pct = quota_share.job_pct(
+                job.tokens["total"], job.when, resets, windows)
+    return rates
+
+
+def in_window(when, since, until):
+    if since is None and until is None:
+        return True
+    try:
+        at = base.parse_time(when)
+    except ValueError:
+        return False
+    return ((since is None or at >= base.parse_time(since))
+            and (until is None or at < base.parse_time(until)))
+
+
+def total_of(values):
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
+
+
+def new_cell(role, model):
+    return {
+        "role": role, "model": model,
+        "answered": model not in ALIASES and model != base.NO_MODEL,
+        "jobs": 0, "tokens": {key: None for key in TOKEN_KEYS},
+        "unmeasured": {"tokens": 0, "breakdown": 0}, "pools": {},
+        "usd": None, "list_usd": None, "outcomes": {}}
+
+
+def add_job(cell, job, merged):
+    cell["jobs"] += 1
+    for key in TOKEN_KEYS:
+        cell["tokens"][key] = total_of([cell["tokens"][key],
+                                        job.tokens[key]])
+    cell["unmeasured"]["tokens"] += job.tokens["total"] is None
+    cell["unmeasured"]["breakdown"] += any(
+        job.tokens[k] is None for k in ("input", "output"))
+    pool = cell["pools"].setdefault(job.pool, {
+        "jobs": 0, "tokens": None, "pct": None, "unconverted": 0})
+    pool["jobs"] += 1
+    pool["tokens"] = total_of([pool["tokens"], job.tokens["total"]])
+    if job.pool in quota_share.POOLS:
+        if job.pct is None:
+            pool["unconverted"] += 1
+        else:
+            pool["pct"] = (pool["pct"] or 0.0) + job.pct
+    if is_paid(job.pool):
+        usd = cell["usd"] or {"total": None, "unmeasured": 0}
+        usd["total"] = total_of([usd["total"], job.usd])
+        usd["unmeasured"] += job.usd is None
+        cell["usd"] = usd
+    cell["list_usd"] = total_of([cell["list_usd"], job.list_usd])
+    if job.role == "worker":
+        outcomes = cell["outcomes"]
+        for key in ("merged", "not_merged", "no_step",
+                    "fix_rounds_unmeasured"):
+            outcomes.setdefault(key, 0)
+        outcomes.setdefault("fix_rounds", None)
+        if job.step is None:
+            outcomes["no_step"] += 1
+        elif job.step in merged:
+            outcomes["merged"] += 1
+        else:
+            outcomes["not_merged"] += 1
+        outcomes["fix_rounds"] = total_of([outcomes["fix_rounds"],
+                                           job.rounds])
+        outcomes["fix_rounds_unmeasured"] += job.rounds is None
+
+
+def add_findings(cells, findings, since, until):
+    """The findings of the window, by severity, on the reviewer's cell."""
+    for row in findings:
+        severity = row["severity"].strip().lower()
+        if severity == "none" or not in_window(row["date"], since, until):
+            continue
+        model = finding_model(row["reviewer"])
+        outcomes = cells.setdefault(
+            ("review", model), new_cell("review", model))["outcomes"]
+        outcomes.setdefault("findings", {})
+        outcomes.setdefault("fixed", {})
+        outcomes["findings"][severity] = (
+            outcomes["findings"].get(severity, 0) + 1)
+        if base.outcome_kind(row["outcome"]) == "fixed":
+            outcomes["fixed"][severity] = (
+                outcomes["fixed"].get(severity, 0) + 1)
+
+
+def role_order(cell):
+    order = ROLES + OTHER_ROLES
+    role = cell["role"]
+    return (order.index(role) if role in order else len(order),
+            cell["model"])
+
+
+def per_merged_step(jobs, merged):
+    """What the merged steps drew of each pool, for a demand forecast.
+
+    A step is "measured" in a pool when each of its jobs there has a figure
+    (a percent, or dollars): one with a job left out would be understated, so
+    it is left out of the total and of the means and counted as unmeasured.
+    A merged step that drew nothing from a pool counts as zero in
+    `per_merged_step`, which is what the next step is expected to draw.
+    """
+    steps = sorted({j.step for j in jobs if j.step in merged},
+                   key=base.step_key)
+    pools = {}
+    for label in sorted({j.pool for j in jobs if j.step in merged}):
+        if label == UNPOOLED:
+            continue
+        paid = is_paid(label)
+        drew = measured = unmeasured = 0
+        total = 0.0
+        for step in steps:
+            mine = [j for j in jobs if j.step == step and j.pool == label]
+            if not mine:
+                continue
+            drew += 1
+            figures = [j.usd if paid else j.pct for j in mine]
+            if None in figures:
+                unmeasured += 1
+            else:
+                measured += 1
+                total += sum(figures)
+        pools[label] = {
+            "unit": "usd" if paid else "pct", "drew": drew,
+            "unmeasured": unmeasured, "total": total if measured else None,
+            "per_drawing_step": total / measured if measured else None,
+            "per_merged_step": (total / (len(steps) - unmeasured)
+                                if measured else None)}
+    return {"count": len(steps), "steps": steps, "pools": pools}
+
+
+def build(ledger, findings, runs, readings, merged, since=None, until=None,
+          notes=()):
+    """The cost data: {"window", "cells", "rates", "per_merged_step",
+    "notes", "sources"}.
+
+    `ledger` and `findings` are the parsed rows, `runs` {run directory name:
+    tokens.json}, `readings` dashboard.week_readings's {pool: (resets,
+    readings)} and `merged` the merged steps. Only the jobs and findings
+    inside [since, until) are listed; the week's rate does not depend on the
+    window (quota_share.convert is given every row).
+    """
+    notes = list(notes)
+    jobs = jobs_of(ledger, runs, notes)
+    rates = convert_jobs(jobs, readings)
+    shown = [j for j in jobs if in_window(j.when, since, until)]
+    cells = {}
+    for job in shown:
+        add_job(cells.setdefault((job.role, job.model),
+                                 new_cell(job.role, job.model)), job, merged)
+    add_findings(cells, findings, since, until)
+    return {
+        "window": {"since": since, "until": until},
+        "cells": sorted(cells.values(), key=role_order),
+        "rates": rates,
+        "per_merged_step": per_merged_step(shown, merged),
+        "notes": notes + DATA_NOTES, "sources": SOURCES}
+
+
+def spent_points(pool, readings, now):
+    """The pool's spending in its window: [{"when", "used_pct"}], oldest
+    first, from the window's start (0) through the meter readings to the
+    current reading. [] where the pool has no reading or no window."""
+    if pool.get("used_pct") is None or not pool.get("window_start"):
+        return []
+    start = base.parse_time(pool["window_start"])
+    read_at = (min(base.parse_time(pool["read_at"]), now)
+               if pool.get("read_at") else now)
+    points = {}
+    for reading in readings:
+        when = base.parse_time(reading["when"])
+        if start <= when <= now and reading["actual"] is not None:
+            points[when] = reading["actual"]
+    if read_at >= start:
+        points[read_at] = pool["used_pct"]
+    if not points:
+        return []
+    if min(points) > start:
+        points[start] = 0.0
+    return [{"when": base.fmt(when), "used_pct": points[when]}
+            for when in sorted(points)]
+
+
+def price_curve(pool, entry, now, queue_steps, merge_rate, drawn):
+    """The pool's price at equal steps from `now` to its reset, holding the
+    points left at the reading; [] where it has no price or has reset."""
+    if entry["price"] is None or not entry["days_to_reset"]:
+        return []
+    resets = base.parse_time(pool["resets"])
+    curve = []
+    for step in range(CURVE_SAMPLES + 1):
+        when = now + (resets - now) * step / CURVE_SAMPLES
+        sample = pool_price.subscription_entry(
+            pool, when, queue_steps, merge_rate, drawn)
+        curve.append({"when": base.fmt(when), "price": sample["price"]})
+    return curve
+
+
+def pool_plan(pool, entry, readings, now, queue_steps, merge_rate, drawn):
+    """One pool against its target line: where it stands, where the queue's
+    demand takes it by the reset, and what a point costs on the way."""
+    elapsed = base.elapsed_pct(pool, now)
+    used = pool.get("used_pct")
+    demand = entry["demand_pct"]
+    windowed = pool.get("window_start") and pool.get("resets")
+    start = end = None
+    if windowed:
+        start = base.fmt(base.parse_time(pool["window_start"]))
+        end = base.fmt(base.parse_time(pool["resets"]))
+    return {
+        "pool": pool["name"], "kind": pool["kind"], "status": pool["status"],
+        "window_start": start, "resets": end, "used_pct": used,
+        "read_at": pool.get("read_at"), "elapsed_pct": elapsed,
+        "gap_pct": None if used is None or elapsed is None
+        else used - elapsed,
+        "spent": spent_points(pool, readings, now),
+        "target": [{"when": start, "pct": 0.0}, {"when": end, "pct": 100.0}]
+        if windowed else [],
+        "forecast_pct": None if demand is None or used is None
+        else used + demand,
+        "demand_pct": demand, "steps_by_reset": entry["steps_by_reset"],
+        "remaining_pct": entry["remaining_pct"],
+        "days_to_reset": entry["days_to_reset"], "price": entry["price"],
+        "unit": entry["unit"], "reason": entry["reason"],
+        "curve": price_curve(pool, entry, now, queue_steps, merge_rate,
+                             drawn)}
+
+
+def blocked_why(model, avail, now, stopped):
+    """Why `pick` would pass over `model`, or None."""
+    blocked = avail.blocking(model, now)
+    if blocked is not None:
+        return model_chain.describe_mark(*blocked)
+    pool = base.stopped_pool(stopped, model)
+    if pool is not None:
+        return "pool %s is %s" % (pool["name"], pool["status"])
+    return None
+
+
+def role_picks(chains, avail, now, pools, prices):
+    """For each role with a chain, the model `pick` would answer and the pool
+    it draws, with the models passed over and why."""
+    stopped = {p["provider"]: p for p in pools if p.get("provider")}
+    picks = []
+    for role in model_chain.ROLES:
+        chain = chains.roles.get(role)
+        if chain is None:
+            continue
+        skipped = []
+        chosen = None
+        for model in chain.models:
+            why = blocked_why(model, avail, now, stopped)
+            if why is None:
+                chosen = model
+                break
+            skipped.append({"model": model, "why": why})
+        pick = {"role": role, "model": chosen, "pool": None, "unit": None,
+                "price": None, "skipped": skipped,
+                "why": "first model in the chain order that no mark or "
+                "paused pool blocks" if chosen else
+                "every model in the chain is blocked"}
+        if chosen:
+            pick["pool"] = pool_label("opencode", chosen)
+            entry = prices.get(pick["pool"])
+            if entry is not None:
+                pick.update(price=entry["price"], unit=entry["unit"])
+        picks.append(pick)
+    return picks
+
+
+def plan(pools, now, readings, queue_steps, merge_rate, drawn, chains, avail,
+         notes=()):
+    """The cost model laid out for a person: {"now", "sources", "forecast",
+    "pools", "picks", "notes"}.
+
+    `pools` are state.json's pool rows, `readings` dashboard.week_readings's
+    {pool: (resets, readings)}, `chains` and `avail` the model chains and
+    their availability marks (None `chains` leaves `picks` empty); the rest
+    is `pool_price.price`'s. Only the weekly and monthly pools are planned:
+    the others cap use and carry no price.
+    """
+    priced = pool_price.price(pools, now, queue_steps, merge_rate, drawn)
+    prices = {e["label"]: e for e in priced["pools"]}
+    planned = [
+        pool_plan(pool, prices[pool["name"]],
+                  readings.get(pool["name"], (None, []))[1], now,
+                  queue_steps, merge_rate, drawn)
+        for pool in pools if pool["kind"] in pool_price.PRICED_KINDS]
+    return {
+        "now": base.fmt(now), "sources": PLAN_SOURCES,
+        "forecast": priced["forecast"], "pools": planned,
+        "picks": [] if chains is None else role_picks(
+            chains, avail, now, pools, prices),
+        "notes": list(dict.fromkeys(
+            PLAN_NOTES[:1] + list(notes) + PLAN_NOTES[1:]))}
+
+
+def tokens_text(tokens):
+    if tokens["total"] is None:
+        return "unmeasured"
+    cache = total_of([tokens["cache_read"], tokens["cache_creation"]])
+    parts = ["?" if v is None else str(v)
+             for v in (tokens["input"], tokens["output"], cache)]
+    if all(p == "?" for p in parts):
+        return "%d (unmeasured)" % tokens["total"]
+    return "%d (%s)" % (tokens["total"], "/".join(parts))
+
+
+def pools_text(pools):
+    return "; ".join(
+        ("%s %s" % (name, quota_share.cell_text(pool)))
+        if name in quota_share.POOLS else name
+        for name, pool in pools.items()) or "-"
+
+
+def usd_text(usd):
+    if usd is None:
+        return "-"
+    if usd["total"] is None:
+        return "unmeasured"
+    left = usd["unmeasured"]
+    return "$%.2f%s" % (usd["total"], " (+%d unmeasured)" % left if left
+                        else "")
+
+
+def counts_text(counts):
+    return ", ".join("%s %d" % (name, counts[name])
+                     for name in SEVERITIES if name in counts) or "none"
+
+
+def outcomes_text(outcomes):
+    parts = []
+    if "merged" in outcomes:
+        parts.append("merged %d, not merged %d" % (outcomes["merged"],
+                                                   outcomes["not_merged"]))
+        if outcomes["no_step"]:
+            parts.append("%d without a step" % outcomes["no_step"])
+        rounds = outcomes["fix_rounds"]
+        left = outcomes["fix_rounds_unmeasured"]
+        parts.append("fix rounds " + ("unmeasured" if rounds is None else
+                                      "%d%s" % (rounds, " (+%d unmeasured)"
+                                                % left if left else "")))
+    if "findings" in outcomes:
+        parts.append("findings %s; fixed %s" % (
+            counts_text(outcomes["findings"]), counts_text(outcomes["fixed"])))
+    return "; ".join(parts) or "-"
+
+
+def render_text(data):
+    """The table of cells, what each pool's merged steps drew and the notes."""
+    header = ("Role", "Model", "Jobs", "Tokens (in/out/cache)", "% of week",
+              "$ paid", "Outcomes")
+    rows = [header]
+    for cell in data["cells"]:
+        rows.append((
+            cell["role"],
+            cell["model"] + (" (alias)" if cell["model"] in ALIASES else ""),
+            str(cell["jobs"]), tokens_text(cell["tokens"]),
+            pools_text(cell["pools"]), usd_text(cell["usd"]),
+            outcomes_text(cell["outcomes"])))
+    widths = [max(len(r[i]) for r in rows) for i in range(len(header))]
+    lines = ["  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip()
+             for r in rows]
+    window = data["window"]
+    lines.insert(0, "window: %s to %s" % (window["since"] or "the start",
+                                          window["until"] or "now"))
+    per = data["per_merged_step"]
+    lines += ["", "Per merged step (%d merged steps in the window):"
+              % per["count"]]
+    for name, pool in per["pools"].items():
+        unit = "$" if pool["unit"] == "usd" else "%"
+        mean = pool["per_merged_step"]
+        lines.append("  %s: %s per merged step, drawn by %d steps (%d "
+                     "unmeasured)" % (
+                         name, "unmeasured" if mean is None else
+                         ("$%.2f" % mean if unit == "$" else
+                          quota_share.number_text(mean) + "%"),
+                         pool["drew"], pool["unmeasured"]))
+    lines += [""] + ["- " + note for note in data["notes"]]
+    return "\n".join(lines) + "\n"
+
+
+def load_runs(directory, notes):
+    """{run directory name: tokens.json}; an unreadable run is a note."""
+    runs = {}
+    if not os.path.isdir(directory):
+        return runs
+    for name in sorted(os.listdir(directory)):
+        path = os.path.join(directory, name, "tokens.json")
+        if not os.path.isfile(path):
+            continue
+        try:
+            runs[name] = lanes.load_json(path, {})
+        except ValueError as e:
+            notes.append("%s: %s" % (path, e))
+    return runs
+
+
+def load_chains(chains_path, availability_path):
+    """(chains, availability); raises model_chain.ChainError if the chain
+    file or the availability file cannot be read."""
+    return (model_chain.load_chains(chains_path),
+            model_chain.Availability(availability_path))
+
+
+def demand(ledger, runs, readings, merged, now, days, readme, notes=()):
+    """(queue steps left, merged steps a day, the points each pool gives per
+    merged step, notes): what the price and the forecast are made from.
+
+    The merge rate and the draw are measured over the `days` before `now`.
+    `readme` is (path, text) of the plan's README, text None if it could not
+    be read, so that the queue is unknown and a note says so.
+    """
+    since = (now - datetime.timedelta(days=days)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+    data = build(ledger, [], runs, readings, merged, since, None, notes)
+    notes = [n for n in data["notes"] if n not in DATA_NOTES]
+    count = data["per_merged_step"]["count"]
+    if not count:
+        notes.append("no step merged in the last %g days, so no demand is "
+                     "forecast" % days)
+    path, text = readme
+    queue = None
+    if text is None:
+        notes.append("the queue could not be read from %s" % path)
+    else:
+        queue = pool_price.queue_steps_left(text)
+        if queue is None:
+            notes.append("%s has no Queue section, so no demand is forecast"
+                         % path)
+    return queue, count / days, data["per_merged_step"]["pools"], notes

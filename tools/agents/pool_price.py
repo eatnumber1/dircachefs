@@ -19,7 +19,7 @@ import sys
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dashboard  # noqa: E402
+import dashboard_base as base  # noqa: E402
 import quota_share  # noqa: E402
 
 DAY = datetime.timedelta(days=1)
@@ -27,9 +27,9 @@ DAY = datetime.timedelta(days=1)
 # points (dashboard.judge_window: "used >= 100" is exhausted).
 POOL_POINTS = 100.0
 # The pools are budgeted a week at a time (docs/plan/process.md, "Spend each
-# subscription fully"; dashboard.DEFAULT_WINDOW_DAYS["weekly"]), so the
+# subscription fully"; dashboard_base.DEFAULT_WINDOW_DAYS["weekly"]), so the
 # credit is turned into a weekly figure before it is compared with them.
-POOL_WEEK_DAYS = dashboard.DEFAULT_WINDOW_DAYS["weekly"]
+POOL_WEEK_DAYS = base.DEFAULT_WINDOW_DAYS["weekly"]
 # The merge rate and the draw per merged step are measured over the last
 # week by default: the length of the pools they are priced against.
 DEFAULT_WINDOW_DAYS = POOL_WEEK_DAYS
@@ -58,10 +58,10 @@ def queue_steps_left(text):
     An item not marked done counts the steps it names (a range counts each),
     and one that names none counts as one step of work.
     """
-    if dashboard.section(text, "Queue") is None:
+    if base.section(text, "Queue") is None:
         return None
-    return sum(max(1, len(dashboard.queue_steps(item["text"])))
-               for item in dashboard.parse_queue(text)["items"]
+    return sum(max(1, len(base.queue_steps(item["text"])))
+               for item in base.parse_queue(text)["items"]
                if item["state"] != "done")
 
 
@@ -79,8 +79,8 @@ def exchange_rate(pools):
             continue
         if not pool.get("window_start") or not pool.get("resets"):
             continue
-        span = (dashboard.parse_time(pool["resets"])
-                - dashboard.parse_time(pool["window_start"])) / DAY
+        span = (base.parse_time(pool["resets"])
+                - base.parse_time(pool["window_start"])) / DAY
         if span > 0:
             weekly = pool["ceiling_usd"] * POOL_WEEK_DAYS / span
             return {"pp_per_usd": POOL_POINTS / weekly,
@@ -109,7 +109,7 @@ def subscription_entry(pool, now, queue_steps, merge_rate, drawn):
     if pool.get("used_pct") is None or not pool.get("resets"):
         out["reason"] = "no reading of the pool"
         return out
-    days_left = (dashboard.parse_time(pool["resets"]) - now) / DAY
+    days_left = (base.parse_time(pool["resets"]) - now) / DAY
     out["days_to_reset"] = max(0.0, days_left)
     out["remaining_pct"] = max(0.0, POOL_POINTS - pool["used_pct"])
     if days_left <= 0:

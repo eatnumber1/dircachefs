@@ -13,6 +13,9 @@ this directory for the hook configuration.
     dashboard_lanes.py post-message    PostToolUse hook, matcher "SendMessage"
     dashboard_lanes.py subagent-stop   SubagentStop hook
     dashboard_lanes.py stop            the main session's Stop hook
+    dashboard_lanes.py orchestrator-session SESSION TRANSCRIPT
+                                       log the main session's tokens (launched
+                                       by stop, detached)
     dashboard_lanes.py mark-uploaded DATASET...  record datasets as uploaded
     dashboard_lanes.py show            print the lanes file
     dashboard_lanes.py quota           read usage meters and update quota/budget
@@ -34,7 +37,7 @@ sloc.json, sloc.head, sloc.uploaded.sha256, quota.json,
 quota.uploaded.sha256, quota.read_at, quota.log, budget.json,
 budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
 plan.json, plan.head, plan.uploaded.sha256, clerk_queue.md,
-clerk_queue.dispatched, mechanize.nudged,
+clerk_queue.dispatched, mechanize.nudged, orchestrator_sessions.json,
 and an optional config.json with "model" and
 "effort" for the orchestrator row. Dispatch ledger is kept in
 docs/plan/dispatch-ledger.tsv under the main repository checkout.
@@ -1445,23 +1448,18 @@ def record_ledger_dispatch(env, event):
     write_ledger(ledger_path, rows)
 
 
-def read_transcript_usage(path):
-    """Sums the usage blocks of a subagent transcript (JSONL).
+def transcript_entries(path):
+    """The JSON objects of a transcript (JSONL), each with its line number.
 
-    Returns (usage, duration_s): usage maps each USAGE_KEYS ledger column to
-    its total, duration_s is last minus first timestamp, in seconds (a
-    string). Streaming writes one transcript line per content block of an
-    assistant message, each repeating the message's usage block, so a message
-    counts once, by its last usage block. Raises ValueError saying why when
-    the totals cannot be trusted: no file, a malformed line, no usage block.
+    Raises ValueError saying why when the file cannot be trusted: it cannot
+    be read, or a line is not a JSON object.
     """
     try:
         with open(os.path.expanduser(path), encoding="utf-8") as f:
             lines = f.read().splitlines()
     except OSError as e:
         raise ValueError("transcript %s unreadable: %s" % (path, e))
-    by_message = {}
-    stamps = []
+    entries = []
     for n, line in enumerate(lines, 1):
         if not line.strip():
             continue
@@ -1472,6 +1470,23 @@ def read_transcript_usage(path):
         if not isinstance(entry, dict):
             raise ValueError("transcript %s: line %d is not an object"
                              % (path, n))
+        entries.append((n, entry))
+    return entries
+
+
+def read_transcript_usage(path):
+    """Sums the usage blocks of a subagent transcript (JSONL).
+
+    Returns (usage, duration_s): usage maps each USAGE_KEYS ledger column to
+    its total, duration_s is last minus first timestamp, in seconds (a
+    string). Streaming writes one transcript line per content block of an
+    assistant message, each repeating the message's usage block, so a message
+    counts once, by its last usage block. Raises ValueError saying why when
+    the totals cannot be trusted: no file, a malformed line, no usage block.
+    """
+    by_message = {}
+    stamps = []
+    for n, entry in transcript_entries(path):
         if isinstance(entry.get("timestamp"), str):
             stamps.append(entry["timestamp"])
         message = entry.get("message")
@@ -1495,6 +1510,190 @@ def read_transcript_usage(path):
             stamps[-1])
         duration = str(round((last - first).total_seconds()))
     return totals, duration
+
+
+ORCHESTRATOR = "orchestrator"
+ORCHESTRATOR_READER = "orchestrator-session"
+SESSION_STATE = "orchestrator_sessions.json"
+
+
+def utc_time(stamp):
+    """A transcript timestamp as an aware UTC time; no offset means UTC."""
+    when = parse_iso_datetime(stamp)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when.astimezone(datetime.timezone.utc)
+
+
+def usage_counts(usage):
+    return {col: usage[key] if isinstance(usage.get(key), int) else 0
+            for col, key in USAGE_KEYS}
+
+
+def add_message(days, tail, mid, found):
+    """Counts one message on its day; a message `tail` already has (written
+    across two reads) replaces its earlier count. Returns its tail entry."""
+    prior = tail.get(mid)
+    day = days.setdefault(
+        prior["day"] if prior else found["first"].strftime("%Y-%m-%d"),
+        {"usage": {col: 0 for col, _ in USAGE_KEYS},
+         "first": found["first"].isoformat(),
+         "last": found["last"].isoformat(), "model": "", "model_at": ""})
+    counts = usage_counts(found["usage"])
+    for col, value in counts.items():
+        day["usage"][col] += value - (prior["usage"][col] if prior else 0)
+    day["first"] = min(day["first"], found["first"].isoformat())
+    day["last"] = max(day["last"], found["last"].isoformat())
+    model = found["model"]
+    if (isinstance(model, str) and not model.startswith("<")
+            and found["first"].isoformat() >= day["model_at"]):
+        day.update(model=model, model_at=found["first"].isoformat())
+    return {"day": prior["day"] if prior else found["first"].strftime(
+        "%Y-%m-%d"), "usage": counts}
+
+
+def fold_transcript(path, state):
+    """Counts what was appended to a main session's transcript since `state`
+    last looked, into its per-day sums; returns the lines skipped.
+
+    `state` is {"offset", "days", "tail"}: the byte after the last whole
+    line read, each UTC day's usage, first and last time and model, and the
+    messages of the last read. A message counts once, by its last usage block
+    and on the day of its first timestamp; one with no timestamp has no day
+    and is left out. A transcript shorter than `offset` was replaced and is
+    read from its start. An unfinished last line waits for the next read.
+    Raises ValueError saying why when the transcript cannot be trusted.
+    """
+    path = os.path.expanduser(path)
+    messages = {}
+    skipped = 0
+    try:
+        if os.path.getsize(path) < state["offset"]:
+            state.update(offset=0, days={}, tail={})
+        with open(path, "rb") as f:
+            f.seek(state["offset"])
+            for raw in f:
+                if not raw.endswith(b"\n"):
+                    break
+                state["offset"] += len(raw)
+                try:
+                    entry = json.loads(raw)
+                except ValueError:
+                    entry = None
+                if not isinstance(entry, dict):
+                    skipped += 1
+                    continue
+                message = entry.get("message")
+                if not isinstance(message, dict) or not isinstance(
+                        message.get("usage"), dict):
+                    continue
+                if not isinstance(entry.get("timestamp"), str):
+                    continue
+                when = utc_time(entry["timestamp"])
+                found = messages.setdefault(
+                    message.get("id") or "at%d" % state["offset"],
+                    {"first": when, "last": when})
+                found.update(last=when, usage=message["usage"],
+                             model=message.get("model"))
+    except OSError as e:
+        raise ValueError("transcript %s unreadable: %s" % (path, e))
+    state["tail"] = {mid: add_message(state["days"], state["tail"], mid, found)
+                     for mid, found in messages.items()}
+    return skipped
+
+
+def orchestrator_rows(session, days):
+    """{ledger id: row} for each UTC day of a main session."""
+    rows = {}
+    for day, found in days.items():
+        first = datetime.datetime.fromisoformat(found["first"])
+        last = datetime.datetime.fromisoformat(found["last"])
+        row = {col: "" for col in LEDGER_COLUMNS}
+        for col, value in found["usage"].items():
+            row[col] = str(value)
+        row.update({
+            "id": "orch-%s-%s" % (session[:8], day.replace("-", "")),
+            "dispatched": first.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "step": ORCHESTRATOR, "task_class": ORCHESTRATOR,
+            "agent": ORCHESTRATOR, "model": found["model"],
+            "tokens": str(sum(found["usage"].values())),
+            "duration_s": str(round((last - first).total_seconds())),
+            "notes": "orchestrator session=%s; day=%s" % (session, day)})
+        rows[row["id"]] = row
+    return rows
+
+
+def upsert_ledger_rows(env, found):
+    """Adds or updates ledger rows by id; only the columns a row of `found`
+    fills are set, so a verdict written by hand on it stays."""
+    rows = read_ledger(env.ledger_path())
+    by_id = {r.get("id"): r for r in rows}
+    changed = False
+    for row_id, row in found.items():
+        mine = {col: value for col, value in row.items() if value != ""}
+        if row_id not in by_id:
+            rows.append(row)
+            changed = True
+        elif any(by_id[row_id].get(col, "") != value
+                 for col, value in mine.items()):
+            by_id[row_id].update(mine)
+            changed = True
+    if changed:
+        write_ledger(env.ledger_path(), rows)
+
+
+def launch_orchestrator_reader(env, event):
+    """Has the main session's transcript read, detached.
+
+    The ledger had no row for the orchestrator's own Claude session, so the
+    meter's weekly percent was shared among the logged work alone. A real
+    transcript is over 100 MB and takes 19 s to read, which is longer than
+    this hook may run, so the hook only checks the event and launches the
+    reader. A session that runs in a lane is foreman's, which logs its own
+    row.
+    """
+    session, path = event.get("session_id"), event.get("transcript_path")
+    if not isinstance(session, str) or not isinstance(path, str) or not (
+            session and path):
+        return
+    cwd = event.get("cwd")
+    if isinstance(cwd, str) and (cwd.startswith(env.lanes_root + os.sep)
+                                 or LANE_IN_PROMPT.search(cwd)):
+        return
+    launch_reader(env, ORCHESTRATOR_READER, [session, path])
+
+
+def orchestrator_session(env, args):
+    """`orchestrator-session SESSION TRANSCRIPT`: logs the session's tokens.
+
+    Reads what was appended to the transcript since the last read (the
+    position is kept in SESSION_STATE) and keeps a ledger row per UTC day, so
+    a day's tokens fall in the week they were spent in. It runs outside the
+    dashboard lock, which only the ledger write takes, so the other hooks do
+    not wait on a long first read; a lock of its own keeps two readers from
+    reading the same bytes.
+    """
+    if len(args) != 2:
+        raise ValueError("usage: orchestrator-session SESSION TRANSCRIPT")
+    session, path = args
+    os.makedirs(env.dashboard_dir, exist_ok=True)
+    with open(env.path("orchestrator_sessions.lock"), "w") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        states = load_json(env.path(SESSION_STATE), {})
+        state = states.get(session) or {"offset": 0, "days": {}, "tail": {}}
+        before = state["offset"]
+        skipped = fold_transcript(path, state)
+        if skipped:
+            env.stderr.write(
+                "dashboard_lanes: orchestrator session: skipped %d lines "
+                "that are not JSON objects\n" % skipped)
+        if state["offset"] == before:
+            return ""
+        with lock(env):
+            upsert_ledger_rows(env, orchestrator_rows(session, state["days"]))
+        states[session] = state
+        write_atomic(env.path(SESSION_STATE), json.dumps(states) + "\n")
+    return ""
 
 
 def fill_from_transcript(row, path):
@@ -1963,8 +2162,8 @@ def subagent_stop(env, event):
     return ""
 
 
-def launch_reader(env, command):
-    cmd = [sys.executable, "-I", os.path.abspath(__file__), command]
+def launch_reader(env, command, args=()):
+    cmd = [sys.executable, "-I", os.path.abspath(__file__), command, *args]
     launcher = getattr(env, "launcher", None) or subprocess.Popen
     log_path = env.path("%s.log" % command)
     child_env = dict(env.environ) if env.environ else dict(os.environ)
@@ -1991,6 +2190,8 @@ def stop(env, event):
     # so that no message is added to it.
     if "agent_id" in event or event.get("stop_hook_active"):
         return ""
+
+    launch_orchestrator_reader(env, event)
 
     regenerate(env)
     regenerate_sloc(env)
@@ -2105,22 +2306,26 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     env = env or Env.from_environ(os.environ)
     env.stderr = stderr
     try:
-        with lock(env):
-            if argv[0] == "ledger":
-                stdout.write(ledger(env, argv[1:]))
-            elif argv[0] == "lane-state":
-                stdout.write(lane_state(env, argv[1:]))
-            elif argv[0] == "clerk-queue":
-                stdout.write(clerk_queue(env, argv[1:]))
-            elif argv[0] == "mark-uploaded":
-                stdout.write(mark_uploaded(env, argv[1:]))
-            elif argv[0] in MANUAL:
-                stdout.write(MANUAL[argv[0]](env))
-            else:
-                event = json.loads(stdin.read() or "{}")
-                if not isinstance(event, dict):
-                    raise ValueError("hook input is not a JSON object")
-                stdout.write(HOOKS[argv[0]](env, event))
+        if argv[0] == ORCHESTRATOR_READER:
+            # Not under the dashboard lock: it takes it for the ledger write.
+            stdout.write(orchestrator_session(env, argv[1:]))
+        else:
+            with lock(env):
+                if argv[0] == "ledger":
+                    stdout.write(ledger(env, argv[1:]))
+                elif argv[0] == "lane-state":
+                    stdout.write(lane_state(env, argv[1:]))
+                elif argv[0] == "clerk-queue":
+                    stdout.write(clerk_queue(env, argv[1:]))
+                elif argv[0] == "mark-uploaded":
+                    stdout.write(mark_uploaded(env, argv[1:]))
+                elif argv[0] in MANUAL:
+                    stdout.write(MANUAL[argv[0]](env))
+                else:
+                    event = json.loads(stdin.read() or "{}")
+                    if not isinstance(event, dict):
+                        raise ValueError("hook input is not a JSON object")
+                    stdout.write(HOOKS[argv[0]](env, event))
     except (
         OSError,
         ValueError,
