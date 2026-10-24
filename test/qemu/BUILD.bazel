@@ -853,6 +853,7 @@ cc_library(
     deps = [
         ":guest",
         "//dcfs:instance_lock",
+        "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
         "//dcfs:proc_status",
         "//dcfs:status",

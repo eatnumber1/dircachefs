@@ -2045,18 +2045,32 @@ make `umount` succeed without stopping the daemon: the superblock lives, so a
 helper that waited would wait for something the unmount did not do (until the
 last copy goes, which may be never). The kernel says which: while the FUSE
 connection lives, `/sys/fs/fuse/connections/<minor>` (fusectl) exists, and
-`fuse_ctl_remove_conn` removes it in `fuse_conn_destroy`, during the unmount
-that drops the last reference. The helper opens that directory (`O_PATH`) before
-the unmount, as it opens the lock file, and afterwards waits only if `fstat`
-says it has no links left. If fusectl is not mounted it cannot tell, and does
-not wait (the old race, documented). This was measured in the busybox guest
-(`mount_dcfs_test`, with fusectl mounted, a backing device that delays its
-writes so that the daemon is slow to exit): unmounting one of two copies (a
-bind mount) returns at once with the daemon alive; the entry exists before the
-unmount of the last copy and is gone after it, and that unmount waits until the
-daemon has finished; the copy in another mount namespace and `umount -r` on a
-busy mount return at once with the daemon alive; and with fusectl not mounted
-the helper returns while the daemon is still syncing.
+`fuse_ctl_remove_conn` unnames it in `fuse_conn_destroy`, during the unmount
+that drops the last reference (it invalidates the dentry, so a lookup of the
+name finds nothing; Linux 6.12 and newer alike, pinned by `kernel_facts_test`).
+
+The helper opens fusectl's root and, through it, the connection's directory
+(`O_PATH`) before the unmount, as it opens the lock file. Afterwards it waits
+only if the directory's name no longer leads to the directory held (no such
+name, or another directory under it, as a connection made again under the
+device number is) and fusectl's own name still leads to the root held. The
+directory's link count is no signal: Linux 6.18 clears it when a connection is
+removed (`fs/libfs.c:621`) and 6.12 does not (`fs/fuse/control.c:287-304`;
+read from the source, not pinned by a test). If fusectl was unmounted during
+the unmount, the connection's name gives the same answer (no such name) while
+the daemon still serves; the helper says "fusectl went away: cannot tell" and
+does not wait. Mounted again, fusectl is the same filesystem while the helper's
+descriptor holds it (it has one superblock, shared by its mounts), so the names
+stay as they were. A lookup that fails otherwise (not "no such name") is an
+error of the helper, not a guess. If fusectl is not mounted at all it cannot
+tell, and does not wait (the old race, documented). This was measured in the
+busybox guest (`mount_dcfs_test`, with fusectl mounted, a backing device that
+delays its writes so that the daemon is slow to exit): unmounting one of two
+copies (a bind mount) returns at once with the daemon alive; the entry exists
+before the unmount of the last copy and is gone after it, and that unmount waits
+until the daemon has finished; the copy in another mount namespace and
+`umount -r` on a busy mount return at once with the daemon alive; and with
+fusectl not mounted the helper returns while the daemon is still syncing.
 
 `umount -l` (lazy) does not wait: it detaches at once as it promises, and the
 daemon exits when the last user of the mount lets go, which may be never for a

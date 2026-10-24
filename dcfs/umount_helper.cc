@@ -140,21 +140,19 @@ absl::StatusOr<FileDescriptor> TakeLockFile(const DaemonLock &lock,
     }
     // The holder removes the file before it exits: the file this lock is on
     // may no longer be the one at the path.
-    ASSIGN_OR_RETURN(struct stat held, syscalls::stat(ProcFdPath(*fd)));
-    absl::StatusOr<struct stat> named = syscalls::stat(lock.path);
-    if (named.ok() && SameFile(held, *named)) return fd;
-    if (!named.ok() && StatusToErrno(named.status()) != ENOENT) {
-      return absl::StatusBuilder(named.status()) << lock.path;
-    }
+    ASSIGN_OR_RETURN(bool current, PathStillNames(*fd, lock.path));
+    if (current) return fd;
   }
 }
 
 // What the helper waits on for a mount, opened before the unmount.
 struct WaitTarget {
-  FileDescriptor connection;  // its fusectl directory, O_PATH
-  FileDescriptor cache;       // its daemon's cache database
-  std::string cache_name;     // for the operator
-  DaemonOwner owner;          // the daemon that made the links
+  FileDescriptor fusectl;       // fusectl's root, O_PATH
+  std::string connection_path;  // its connection directory's name in it
+  FileDescriptor connection;    // that directory, O_PATH
+  FileDescriptor cache;         // its daemon's cache database
+  std::string cache_name;       // for the operator
+  DaemonOwner owner;            // the daemon that made the links
 };
 
 // What to wait on for the unmount of `target`: nullopt if it is not a dcfs
@@ -183,10 +181,20 @@ std::optional<WaitTarget> WhatToWaitFor(std::string_view target) {
   if (!entry.has_value() || entry->fstype != "fuse.dcfs") return std::nullopt;
   LOG(INFO) << kSelf << ": unmounting " << EscapeBytes(target)
             << ", dcfs on device " << entry->device;
-  std::string connection_path = absl::StrCat(
-      kFuseConnections, "/", entry->device.substr(entry->device.find(':') + 1));
+  // fusectl's root first, and the connection through it: both are of the one
+  // fusectl, so a root that still names itself at the end is the filesystem
+  // the connection was in.
+  absl::StatusOr<FileDescriptor> fusectl =
+      syscalls::open(kFuseConnections, O_PATH | O_DIRECTORY);
+  std::string connection_name =
+      entry->device.substr(entry->device.find(':') + 1);
+  std::string connection_path =
+      absl::StrCat(kFuseConnections, "/", connection_name);
   absl::StatusOr<FileDescriptor> connection =
-      syscalls::open(connection_path, O_PATH | O_DIRECTORY);
+      fusectl.ok() ? syscalls::open(absl::StrCat(ProcFdPath(**fusectl), "/",
+                                                 connection_name),
+                                    O_PATH | O_DIRECTORY)
+                   : absl::StatusOr<FileDescriptor>(fusectl.status());
   if (!connection.ok()) {
     LOG(INFO) << kSelf << ": " << EscapeBytes(target)
               << ": no FUSE connection at " << connection_path << " ("
@@ -203,7 +211,9 @@ std::optional<WaitTarget> WhatToWaitFor(std::string_view target) {
   std::optional<FileDescriptor> cache = CacheToWaitFor(entry->device);
   if (!cache.has_value()) return std::nullopt;
   std::string cache_name = CacheName(**cache);
-  return WaitTarget{.connection = *std::move(connection),
+  return WaitTarget{.fusectl = *std::move(fusectl),
+                    .connection_path = std::move(connection_path),
+                    .connection = *std::move(connection),
                     .cache = *std::move(cache),
                     .cache_name = std::move(cache_name),
                     .owner = *owner};
@@ -235,22 +245,42 @@ absl::Status RunUmount(const UmountArgs &args) {
 // After the unmount of `target`: waits until its daemon has let go of the
 // instance lock, if the unmount ended the mount's superblock.
 absl::Status WaitForTheDaemon(std::string_view target, const WaitTarget &wait) {
-  // Did this unmount end the superblock? Its fusectl directory is gone (no
-  // links) if so: a bind mount, an rbind, a copy in another namespace or `-r`
-  // on a busy mount leave it, and the daemon serving it.
-  ASSIGN_OR_RETURN(struct stat dir,
-                   syscalls::stat(ProcFdPath(*wait.connection)));
-  if (dir.st_nlink != 0) {
+  // Did this unmount end the superblock? The connection's directory has no
+  // name in fusectl then (the kernel unnames it as the last mount's superblock
+  // is killed): its name leads nowhere, or, if another connection took the
+  // device number, to another directory. A bind mount, an rbind, a copy in
+  // another namespace or `-r` on a busy mount leave it, and the daemon serving
+  // it. Not the held directory's link count, which only newer kernels clear.
+  ASSIGN_OR_RETURN(bool named,
+                   PathStillNames(*wait.connection, wait.connection_path));
+  if (named) {
     LOG(INFO) << kSelf << ": " << EscapeBytes(target)
               << " is still mounted elsewhere (a bind mount, another mount "
                  "namespace, or -r on a busy mount): its daemon still serves "
                  "it; not waiting";
     return absl::OkStatus();
   }
+  // The same answer (no such name) comes if fusectl itself was unmounted while
+  // the daemon still serves: only a fusectl still there can say it ended.
+  ASSIGN_OR_RETURN(bool fusectl_named,
+                   PathStillNames(*wait.fusectl, kFuseConnections));
+  if (!fusectl_named) {
+    LOG(INFO) << kSelf << ": " << EscapeBytes(target)
+              << ": fusectl went away: cannot tell; not waiting";
+    return absl::OkStatus();
+  }
   return WaitWhileOwnerHolds(target, *wait.cache, wait.cache_name, wait.owner);
 }
 
 }  // namespace
+
+absl::StatusOr<bool> PathStillNames(int fd, std::string_view path) {
+  ASSIGN_OR_RETURN(struct stat held, syscalls::stat(ProcFdPath(fd)));
+  absl::StatusOr<struct stat> named = syscalls::stat(path);
+  if (named.ok()) return SameFile(held, *named);
+  if (StatusToErrno(named.status()) == ENOENT) return false;
+  return absl::StatusBuilder(named.status()) << path;
+}
 
 absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint) {
   return syscalls::realpath(mountpoint);

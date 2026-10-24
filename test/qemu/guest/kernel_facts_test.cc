@@ -37,6 +37,7 @@
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -65,6 +66,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -73,6 +75,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/instance_lock.h"
+#include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
@@ -1161,6 +1164,74 @@ TEST(StoppedExt4FactsTest, FsyncOfItsRootFails) {
       WriteFile("/sys/fs/ext4/vdc/trigger_fs_error", "kernel_facts_test"),
       IsOk());
   EXPECT_THAT(Result(backing::Fsync(*root)), AnyOf("EIO", "EROFS"));
+}
+
+// fusectl, where the kernel keeps a directory per FUSE connection.
+constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
+
+std::string ProcFdPath(int fd) { return absl::StrCat("/proc/self/fd/", fd); }
+
+absl::Status MountFusectl() {
+  ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
+  if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
+    return absl::OkStatus();
+  }
+  return backing::Mount("fusectl", kFusectl, "fusectl", 0, nullptr);
+}
+
+// What the umount helper reads to learn that an unmount ended the superblock:
+// the connection directory's name in fusectl leads nowhere once the last mount
+// is gone. Removing a connection d_invalidate()s its dentry, so the name no
+// longer resolves (simple_lookup makes a negative dentry): Linux v6.12
+// fs/fuse/control.c:299, fs/dcache.c:1589, fs/libfs.c:74; v6.18 through
+// simple_recursive_removal, fs/fuse/control.c:301, fs/libfs.c:629; v7.0
+// through simple_remove_by_name, fs/fuse/control.c:305, fs/libfs.c:623. Not
+// st_nlink: v6.18 clears it (fs/libfs.c:621), v6.12 never does.
+TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
+  ASSERT_THAT(MountFusectl(), IsOk());
+  std::string mnt = Path(TestTmp(), "connection_mnt");
+  std::string bind = Path(TestTmp(), "connection_bind");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_THAT(Mkdir(bind), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
+                       DcfsMount::Start({.source = Src(),
+                                         .mountpoint = mnt,
+                                         .cache_db = "/cache/connection.db"}));
+  ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
+  std::optional<std::string> device = MountDeviceOfFuseDcfs(mountinfo, mnt);
+  if (!device.has_value()) FAIL() << mountinfo;
+  std::string name = Path(kFusectl, device->substr(device->find(':') + 1));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       syscalls::open(name, O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat before, syscalls::stat(ProcFdPath(*held)));
+  ASSERT_THAT(backing::Mount(mnt.c_str(), bind, nullptr, MS_BIND, nullptr),
+              IsOk());
+
+  ASSERT_THAT(backing::Umount2(mnt, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat after_first, syscalls::stat(name));
+  EXPECT_EQ(after_first.st_ino, before.st_ino);
+  EXPECT_EQ(after_first.st_dev, before.st_dev);
+
+  ASSERT_THAT(backing::Umount2(bind, 0), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::stat(name).status()), ENOENT);
+  // The directory held is still there to ask, as the helper does.
+  EXPECT_THAT(syscalls::stat(ProcFdPath(*held)), IsOk());
+  EXPECT_THAT(daemon->Reap(), IsOk());
+
+  // The device number is free again (the lowest free one is given), and a
+  // connection made under it is a new directory under the same name: a
+  // different inode number (fs/fuse/control.c:226 get_next_ino at v6.12, the
+  // same in v6.18 and v7.0), so a name that leads to the same inode number is
+  // the same directory.
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
+                       DcfsMount::Start({.source = Src(),
+                                         .mountpoint = mnt,
+                                         .cache_db = "/cache/connection.db"}));
+  ASSERT_OK_AND_ASSIGN(std::string mountinfo_again, ReadMountinfo());
+  EXPECT_EQ(MountDeviceOfFuseDcfs(mountinfo_again, mnt), device);
+  ASSERT_OK_AND_ASSIGN(struct stat renewed, syscalls::stat(name));
+  EXPECT_NE(renewed.st_ino, before.st_ino);
+  EXPECT_THAT(again->Unmount(), IsOk());
 }
 
 // The mount, and the check that the guest never ran short of memory: the

@@ -309,6 +309,47 @@ TEST_F(CrashedDaemonTest, TheHelperDoesNotWaitForAnotherMountOfTheDatabase) {
   EXPECT_THAT(live->Unmount(), IsOk());
 }
 
+// A bind mount keeps the mount's superblock, and its daemon, when the other
+// copy is unmounted: that helper does not wait. The helper of the copy that
+// ends the superblock does, until the daemon has let go of its cache database.
+TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
+  std::string mnt = "/mnt";
+  std::string copy = "/mnt_copy";
+  std::string cache = "/cache/copies.db";
+  ASSERT_THAT(Mkdir(copy), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> daemon,
+      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+  ASSERT_THAT(testonly::RunCommand({"/bin/mount", "--bind", mnt, copy}),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
+                       CopyDescriptorsOn(pid, *pidfd, cache));
+
+  ASSERT_OK_AND_ASSIGN(Helper first, StartHelper(mnt, {"-v"}));
+  ASSERT_OK_AND_ASSIGN(std::string first_said,
+                       testonly::ReadAll(*first.stderr_read));
+  ASSERT_THAT(HelperExit(first.pid), IsOkAndHolds(0)) << first_said;
+  EXPECT_THAT(first_said, HasSubstr("is still mounted elsewhere"));
+  EXPECT_THAT(first_said, Not(HasSubstr(kWaiting)));
+
+  ASSERT_OK_AND_ASSIGN(Helper last, StartHelper(copy, {"-v"}));
+  ASSERT_OK_AND_ASSIGN(std::string last_said,
+                       ReadUntil(*last.stderr_read, kWaiting));
+  EXPECT_THAT(last_said, HasSubstr(kWaiting))
+      << "the helper of the last mount did not wait for the daemon";
+  EXPECT_THAT(last_said, Not(HasSubstr("still mounted elsewhere")));
+  // The daemon has let go of everything but the copies the test holds.
+  ASSERT_THAT(syscalls::poll(*pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  EXPECT_THAT(syscalls::waitid(last.pid, WEXITED | WNOHANG | WNOWAIT),
+              IsOkAndHolds(0))
+      << "the helper said it waits, then returned";
+  copies.clear();
+  EXPECT_THAT(HelperExit(last.pid), IsOkAndHolds(0)) << last_said;
+  EXPECT_THAT(daemon->Reap(), IsOk());
+}
+
 // A cache database under the very mount being unmounted (here dcfs is mounted
 // over its source, and the database is in the source): the helper must not
 // hold it open across the unmount, which would make the mount busy.

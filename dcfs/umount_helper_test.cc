@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <linux/limits.h>
 #include <sys/file.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <sys/socket.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
@@ -38,6 +39,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
@@ -221,6 +223,65 @@ TEST(HoldDaemonLockTest, ALinkThatCannotBeMadeIsAnError) {
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("symlink(")));
   EXPECT_THAT(backing::Fstatat(AT_FDCWD, DaemonLockPath("0:99", dir)),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A name leads to the file a descriptor is open on only while it is that file:
+// not once the name is gone or leads to another one (the other file is made
+// while the first is still open, so it cannot have the first's inode number).
+TEST(PathStillNamesTest, OnlyWhileTheNameLeadsToTheFileHeld) {
+  std::string dir = LockDir("names");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
+  std::string path = absl::StrCat(dir, "/file");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       syscalls::open(path, O_RDWR | O_CREAT, 0600));
+  EXPECT_THAT(PathStillNames(*held, path), IsOkAndHolds(true));
+  ASSERT_THAT(syscalls::unlink(path), IsOk());
+  EXPECT_THAT(PathStillNames(*held, path), IsOkAndHolds(false));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor other,
+                       syscalls::open(path, O_RDWR | O_CREAT, 0600));
+  EXPECT_THAT(PathStillNames(*held, path), IsOkAndHolds(false));
+  EXPECT_THAT(PathStillNames(*other, path), IsOkAndHolds(true));
+}
+
+// Any other failure to look the name up is an error, not "gone".
+TEST(PathStillNamesTest, ALookupThatFailsOtherwiseIsAnError) {
+  std::string dir = LockDir("names_error");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
+  std::string file = absl::StrCat(dir, "/file");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       syscalls::open(file, O_RDWR | O_CREAT, 0600));
+  absl::StatusOr<bool> still = PathStillNames(*held, absl::StrCat(file, "/x"));
+  ASSERT_FALSE(still.ok());
+  EXPECT_EQ(StatusToErrno(still.status()), ENOTDIR);
+}
+
+constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
+
+// fusectl, if the guest has not mounted it.
+absl::Status MountFusectl() {
+  ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
+  if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
+    return absl::OkStatus();
+  }
+  return backing::Mount("fusectl", kFusectl, "fusectl", 0, nullptr);
+}
+
+// What the helper must not read as "the daemon's mount is gone": fusectl
+// detached while the helper looked. The name of fusectl's root then leads to
+// an empty mount point, not to the root held. Mounted again, fusectl is the
+// same filesystem while the descriptor held keeps it alive (it has one
+// superblock, shared by its mounts), so the names are as they were.
+TEST(PathStillNamesTest, FusectlThatWentAwayIsNotTheOneHeld) {
+  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       syscalls::open(kFusectl, O_PATH | O_DIRECTORY));
+  ASSERT_THAT(PathStillNames(*root, kFusectl), IsOkAndHolds(true));
+  // Lazily: the descriptor held keeps the mount busy.
+  ASSERT_THAT(backing::Umount2(kFusectl, MNT_DETACH), IsOk());
+  EXPECT_THAT(PathStillNames(*root, kFusectl), IsOkAndHolds(false));
+  ASSERT_THAT(backing::Mount("fusectl", kFusectl, "fusectl", 0, nullptr),
+              IsOk());
+  EXPECT_THAT(PathStillNames(*root, kFusectl), IsOkAndHolds(true));
 }
 
 // No link: the daemon has not made it yet or has removed it; nothing to wait

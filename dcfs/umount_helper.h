@@ -111,6 +111,12 @@ absl::Status WaitWhileOwnerHolds(std::string_view target, int cache_file,
 std::optional<FileDescriptor> CacheToWaitFor(
     std::string_view device, std::string_view dir = kDaemonLockDir);
 
+// Whether `path` names the file `fd` is open on now: false if there is no such
+// name (ENOENT) or it names another file (a different device or inode number).
+// Any other failure of a lookup (a path through a file, a denied search) is an
+// error that names the path.
+absl::StatusOr<bool> PathStillNames(int fd, std::string_view path);
+
 // The helper: runs `umount -i` for `args.target` with the options given and,
 // if the target is a dcfs mount, the unmount was not lazy or in another mount
 // namespace, and it ended the superblock (fusectl says so), waits until the
