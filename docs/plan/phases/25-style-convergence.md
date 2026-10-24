@@ -3460,6 +3460,12 @@ dcfs's current practice. Log it in `docs/plan/log.md`.
 
 Owner: the orchestrator, through the `dcfs-foreman` skill. Dependencies: none.
 
+Done 2026-10-23: the survey ran on Gemini Flash after the 20:07 PDT reset
+(27c8208f, wrapped 228fda63, fact-checked 5e38268f; note
+docs/plan/notes/harness-survey-2026-10-22.md); its recommendations were
+decided as 25.107 and 25.108, the orchestrator deciding on
+2026-10-24.
+
 ## 25.72 Magic numbers: named constants with their source (russ, 2026-10-20)
 
 Queued. russ, 2026-10-20: "turn on
@@ -4567,8 +4573,10 @@ has fired lists that row and only it; a second run does not wake again
 
 russ, 2026-10-24, asked for the OpenCode Go usage the console shows (a
 graph, and bars for the rolling, weekly and monthly limits). An Argon
-investigation (`~/.cache/dcfs/designs/opencode-go-usage-api.md`, every
-claim cited to a commit of the opencode monorepo, three live reads) found
+investigation (the OpenCode repository files and the live reads of
+2026-10-24 that `tools/agents/opencode_go.py` cites in its comments:
+anomalyco/opencode, packages/core/src/credential.ts and
+packages/core/src/plugin/provider/opencode.ts) found
 `GET https://opencode.ai/console/api/go/status`, authenticated as the
 OpenCode CLI is (the `opencode` credential in
 `~/.local/share/opencode/opencode.db`, read-only; bearer token and
@@ -4583,8 +4591,10 @@ limit exceeded". The endpoint is undocumented: the reader fails loudly on
 a changed shape and falls back to today's behaviour; a test pins the
 shape from a recorded response (no token in it). Never print or log the
 token. *Test:* a recorded response at 100% of the week makes `pick` skip
-Go with its reset time; below, it picks Go (each fails first). Fit:
-dcfs-implementer (tools).
+Go with its reset time; below, it picks Go (each fails first). The
+useBalance exception (a Go entry used past a used-up window when the
+account balance pays) was dropped: orchestrator, 2026-10-24, no evidence
+that the balance pays past a used-up window. Fit: dcfs-implementer (tools).
 
 ## 25.111 Quota percent per merged step (cloud session, 2026-10-24)
 

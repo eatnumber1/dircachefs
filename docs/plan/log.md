@@ -5080,3 +5080,9 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   25.60 and 25.59 (tokens.json requested_model haiku, modelUsage only
   sonnet; F45 carries the fix). Dropped: the batch's 25.71 bullet (it ran),
   and the survey notes for steps since merged.
+- 2026-10-24, clerk batch 66: 25.71 marked done in its entry and queue
+  item 11f; the 25.110 entry no longer cites the private design note and
+  records the dropped useBalance exception; the 25.110 review
+  (dcfs-reviewer, Sonnet, round 1) has nine rows in review-findings.tsv,
+  one blocker, and the foreman's Gemini Flash review of the same step had
+  answered NONE, so the blocker was found only by the second review.
