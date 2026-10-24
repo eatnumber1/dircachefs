@@ -4546,3 +4546,26 @@ Read the rules on timers and retry loops first and say in the step how
 item 3 complies. *Test:* a fixture file and history where `merged:25.71`
 has fired lists that row and only it; a second run does not wake again
 (each fails first). Fit: dcfs-implementer (tools).
+
+## 25.110 Read the Go meter (russ, 2026-10-24)
+
+russ, 2026-10-24, asked for the OpenCode Go usage the console shows (a
+graph, and bars for the rolling, weekly and monthly limits). An Argon
+investigation (`~/.cache/dcfs/designs/opencode-go-usage-api.md`, every
+claim cited to a commit of the opencode monorepo, three live reads) found
+`GET https://opencode.ai/console/api/go/status`, authenticated as the
+OpenCode CLI is (the `opencode` credential in
+`~/.local/share/opencode/opencode.db`, read-only; bearer token and
+`x-org-id`): `access.meters.{fiveHour,week,month}`, each with
+`usedMicroCents`, `limitMicroCents` and `resetsAt`. Go's inference
+responses carry no usage or rate-limit headers, even on 429. The meter
+varies, so it is read at the moment of use (rule: fixed facts once,
+varying facts when used): `dashboard.py` shows the three bars for the Go
+pool, and `model_chain.py pick` skips a Go entry whose window is used up,
+naming the window and its reset, instead of learning it from "Go usage
+limit exceeded". The endpoint is undocumented: the reader fails loudly on
+a changed shape and falls back to today's behaviour; a test pins the
+shape from a recorded response (no token in it). Never print or log the
+token. *Test:* a recorded response at 100% of the week makes `pick` skip
+Go with its reset time; below, it picks Go (each fails first). Fit:
+dcfs-implementer (tools).

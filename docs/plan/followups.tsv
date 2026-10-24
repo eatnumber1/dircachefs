@@ -32,3 +32,4 @@ F30	2026-10-24	foreman-2	next in its queue	25.97c (the deciding model edits; sit
 F31	2026-10-24	foreman-2	after 25.97c	25.106 (totoro screens cited lines against their comments; measured first)	open
 F32	2026-10-24	foreman-2	next in its queue	25.108 (long foreman sessions compact), then 25.107 (survivors answered before merge)	open
 F33	2026-10-24	foreman-2	next in its queue	25.109 (follow-up triggers fire on their own); until it lands the orchestrator checks triggers by hand at the start of each turn	open
+F34	2026-10-24	foreman-2	next in its queue	25.110 (read the Go meter in dashboard.py and model_chain.py)	open
