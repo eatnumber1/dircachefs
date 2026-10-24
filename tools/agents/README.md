@@ -863,7 +863,7 @@ python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE [--model M] [--r
     [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --model sonnet [--effort E] \
     [--review-backend claude] [--review-model M] [--compact-above PERCENT] \
-    [--no-history-check] [--min-weekly-pct N]
+    [--no-compact] [--no-history-check] [--min-weekly-pct N]
 ```
 
 The second form is orchestrator mode on a Claude model ("Claude backend",
@@ -884,7 +884,8 @@ python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
 python3 -I tools/agents/foreman.py STEP DIR PROMPT_FILE --single --read-only \
     [--model M] [--out DIR] [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
-    --model sonnet [--effort E] [--parent S] [--min-weekly-pct N]
+    --model sonnet [--effort E] [--compact-above PERCENT | --no-compact] \
+    [--parent S] [--min-weekly-pct N]
 ```
 
 The last form runs on the Claude Code CLI ("Claude backend", below).
@@ -903,8 +904,12 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 - `--review-backend {agy,claude}` (default `agy`): which CLI runs the review
   rounds. With `claude`, a review is a one-shot `claude -p` in plan mode
   ("Claude backend", below). Refused with `--single`.
-- `--compact-above PERCENT` (1 to 100; off by default): claude worker in
-  orchestrator mode only (refused otherwise). See "Compaction", below.
+- `--compact-above PERCENT` (1 to 100; default 20): claude worker only
+  (refused for another backend). In orchestrator mode foreman sends
+  `/compact` at the pause points; with `--single` it starts the CLI with the
+  matching auto-compact window. See "Compaction", below.
+- `--no-compact`: claude worker only; no compaction by foreman, so the CLI's
+  own default applies. Refused with `--compact-above`.
 - `--no-history-check`: orchestrator mode only (refused with `--single`): turns
   off the history checks, for jobs that are not plan steps. See "History
   check", below.
@@ -1302,18 +1307,43 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
 
 ### Compaction
 
-`--compact-above PERCENT` (claude worker, orchestrator mode; off by default)
-keeps the worker session's context from growing across fix rounds. At two
-pause points, after the worker's turn and before each fix round, foreman
-sends `/context` as a user message and parses the `**Tokens:**` line of the
-answer, such as `25.5k / 1m (3%)` (used and window; the CLI's estimate).
-When used is over PERCENT of the window it sends `/compact` and records the
-`compact_boundary` event's `pre_tokens` and `post_tokens`.
+`--compact-above PERCENT` (claude worker; default 20; `--no-compact` turns it
+off) keeps a session's context from growing, in two ways, because the two
+modes differ in whether a session has a pause point.
 
-- Why a percent of the window: `/context` reports the window of the model
-  that answered (200k or 1m), so one number fits every `--model`. There is
-  no default: how full a session should get before a fix round is not
-  measured yet, and the readings below are for choosing it.
+**Orchestrator mode.** The worker session is held open across the review
+rounds, so it has pause points: after the worker's turn and before each fix
+round. There foreman sends `/context` as a user message and parses the
+`**Tokens:**` line of the answer, such as `25.5k / 1m (3%)` (used and window;
+the CLI's estimate). When used is over PERCENT of the window it sends
+`/compact` and records the `compact_boundary` event's `pre_tokens` and
+`post_tokens`.
+
+**`--single` and `--read-only`.** A single session has one user turn and no
+review rounds: foreman sends the prompt once, and the turn ends with
+`JOB-COMPLETE`, when stdin is closed and the CLI exits. So its only pause
+point is the end of the run, where compacting helps nothing, and a session
+that runs one long turn has none before it. foreman sends no `/context` or
+`/compact` to it and runs no timer to make a pause (a timer is what the rules
+forbid). What the CLI offers inside a turn is its own auto-compaction, and
+the window it compacts at can be set: `claude --autocompact TOKENS` (the CLI
+reference, https://code.claude.com/docs/en/cli-reference.md, "requires Claude
+Code v2.1.221 or later", below the 2.1.259 that foreman needs anyway). So
+foreman starts a single claude session with `--autocompact` at PERCENT of 1M
+tokens (`auto_compact_window`; 20 is 200000), and the CLI compacts inside the
+turn when the context reaches that. The window is taken as 1M because the
+current models run with it (https://code.claude.com/docs/en/model-config.md,
+"Context window sizes"), and a single session cannot ask `/context` before its
+only turn; the CLI accepts 100k to 1M ("Set the auto-compact window"), so a
+smaller PERCENT is raised to 100000 (the value of 10). The variable
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, when the caller's environment sets it,
+takes precedence over the flag (the same page). The compaction shows in
+`worker.jsonl` as a `compact_boundary` event with `trigger` `auto`; foreman
+does not add it to `tokens.json`.
+
+- Why a percent of the window for orchestrator mode: `/context` reports the
+  window of the model that answered (200k or 1m), so one number fits every
+  `--model`.
 - Both commands work as user messages in `claude -p` stream-json mode
   (probe 25.87). Each answers with a fresh `system/init`, a synthetic
   assistant turn and a `result` with `local_command` (`context` or
@@ -1325,7 +1355,7 @@ When used is over PERCENT of the window it sends `/compact` and records the
 - `tokens.json` has a `context` list, one entry per pause point: `at`
   (`after-worker`, `before-fix1`), `used_tokens`, `window_tokens`,
   `compacted`, and `pre_tokens`/`post_tokens` when it compacted. `summary.md`
-  has the same as a "context" table.
+  has the same as a "context" table. A single run has no entries.
 - An answer foreman cannot read, or a `/compact` that fails (an `is_error`
   result, or no `compact_boundary`), is recorded as `error`, reported on
   stderr, and the run goes on with the context as it was. A CLI that dies
@@ -1334,6 +1364,45 @@ When used is over PERCENT of the window it sends `/compact` and records the
   cost of the next turn; its tokens are not in any `usage` (the result of a
   local command has zeros).
 - agy has no compaction here; its probe is separate.
+
+#### How the default of 20 was chosen
+
+What the docs say. Claude Code compacts by itself when the context reaches
+the auto-compact window, which for a model with the 1M window is about 967k
+tokens unless set lower (model-config.md, "Default auto-compact thresholds").
+Compacting costs a request that reads the whole conversation (prompt-caching
+page, "Compacting the conversation"), and the page advises compacting "at a
+natural break in your work" instead of "waiting for auto-compaction to trigger
+mid-task". Claude Code's own idle compaction (a long conversation compacted
+shortly before its cache expires) applies at a context size of
+`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, whose default is 200000 and floor
+100000 (the env-vars page). The docs name no threshold for a headless run, so
+the default is that number: 200000 is 20 percent of the 1M window.
+
+What the recorded runs show (`~/.cache/dcfs/foreman-runs/*/tokens.json`,
+`context` entries, read on 2026-10-24; every window was 1000000):
+
+| readings | n | min | median | 90th | max | over 200k |
+|---|---|---|---|---|---|---|
+| `after-worker` | 49 | 49,900 | 181,600 | 323,800 | 488,700 | 18 |
+| every pause point | 117 | 49,900 | 193,400 | 338,700 | 514,200 | 49 |
+
+A worker turn ends, in the median run, just under the default, and in 18 of
+49 runs over it, so the default compacts a little over a third of the steps
+before their fix rounds and leaves the small ones whole. From the stream of each
+claude `worker.jsonl` there (a request's context is its `input_tokens` plus
+`cache_read_input_tokens` plus `cache_creation_input_tokens`), 36 of 94
+sessions had a request over 200k, the largest `sub-orchestrator-1`, at
+965,870 with 833 requests that read 373 million input tokens in all, the
+only one that compacted (`trigger` `auto`, `pre_tokens` 967051, `post_tokens`
+14694), at the CLI's 967k as documented. The 43 million that 25.108 was
+opened for is `sub-orchestrator-2.run1`: 231 requests, 43,236,366 tokens,
+largest request 314,153. A single run past 200k now compacts there, by the
+CLI, instead of rereading the transcript to the end.
+
+The trade-off is that a summary replaces detail the worker may need later in
+the same turn. PERCENT is the knob; `--no-compact` returns the CLI's default.
+No figure above says how much a given step loses, so none is claimed.
 
 ### History check
 

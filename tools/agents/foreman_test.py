@@ -3093,6 +3093,103 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(self._run(), 0)
         self.assertEqual(len(self._messages()), 1)
 
+    def _autocompact(self):
+        """The --autocompact value of each claude session call."""
+        return [call[call.index("--autocompact") + 1]
+                for call in self._session_calls()
+                if "--autocompact" in call]
+
+    def _main(self, argv, **env):
+        """Runs foreman.main on the fake claude, with the fakes' environ."""
+        return foreman.main([
+            "25.108", self.lane, "br", self.prompt_file,
+            "--model", "haiku", "--out", self.out_dir,
+            "--claude-bin", self.fake_claude,
+            "--claude-usage-cmd", self.fake_usage,
+            "--dashboard-cmd", write_fake_dashboard(self.root),
+        ] + argv, fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                               DCFS_DASHBOARD_DIR=self.dashboard,
+                               FAKE_CLAUDE_LOG=self.log_file,
+                               FAKE_CLAUDE_MESSAGES=self.messages_file,
+                               **env))
+
+    def test_the_auto_compact_window_is_a_percent_of_a_one_million_window(self):
+        window = foreman.auto_compact_window
+        self.assertEqual(window(20), 200_000)
+        self.assertEqual(window(100), 1_000_000)
+        self.assertEqual(window(10), 100_000)
+        # The CLI warns about a window under 100k and raises it to 100k.
+        self.assertEqual(window(5), 100_000)
+        self.assertEqual(window(1), 100_000)
+
+    def test_the_claude_command_sets_the_auto_compact_window_when_given(self):
+        cmd = foreman.claude_command(
+            "claude", "sonnet", None, read_only=False,
+            auto_compact_tokens=200_000)
+        self.assertEqual(cmd[cmd.index("--autocompact") + 1], "200000")
+        cmd = foreman.claude_command("claude", "sonnet", None, read_only=False)
+        self.assertNotIn("--autocompact", cmd)
+
+    def test_a_single_run_sets_the_auto_compact_window_and_sends_nothing(self):
+        # A single session has one user turn, so no pause point: the CLI
+        # compacts inside the turn at the window it is given.
+        env = {"FAKE_CLAUDE_CONTEXT_TOKENS": "900000"}
+        self.assertEqual(self._run(env=env, compact_above=40), 0)
+        self.assertEqual(self._autocompact(), ["400000"])
+        self.assertEqual(len(self._messages()), 1)
+        self.assertNotIn("context", self._tokens())
+
+    def test_a_single_run_without_compact_above_leaves_the_window_alone(self):
+        self.assertEqual(self._run(), 0)
+        self.assertEqual(self._autocompact(), [])
+
+    def test_a_read_only_claude_survey_gets_the_window_too(self):
+        self.assertEqual(
+            self._run(read_only=True, branch=None, compact_above=20), 0)
+        self.assertEqual(self._autocompact(), ["200000"])
+
+    def test_main_gives_a_single_claude_run_the_default_window(self):
+        self.assertEqual(self._main(["--single"]), 0)
+        self.assertEqual(self._autocompact(), ["200000"])
+        self.assertEqual(len(self._messages()), 1)
+
+    def test_main_compact_above_sets_the_window_of_a_single_run(self):
+        self.assertEqual(
+            self._main(["--single", "--compact-above", "50"]), 0)
+        self.assertEqual(self._autocompact(), ["500000"])
+
+    def test_main_no_compact_leaves_a_single_run_at_the_cli_default(self):
+        self.assertEqual(self._main(["--single", "--no-compact"]), 0)
+        self.assertEqual(self._autocompact(), [])
+
+    def test_main_no_compact_turns_the_orchestrator_default_off(self):
+        env = {"FAKE_CLAUDE_CONTEXT_TOKENS": "900000"}
+        self.assertEqual(self._main(
+            ["--review-backend", "claude", "--review-model", "haiku",
+             "--no-history-check", "--no-compact"], **env), 0)
+        self.assertEqual(len(self._messages()), 1)
+
+    def test_no_compact_and_compact_above_exclude_each_other(self):
+        err = self._parse_error([
+            "s", self.lane, "b", self.prompt_file, "--model", "haiku",
+            "--no-compact", "--compact-above", "50"])
+        self.assertIn("--no-compact excludes --compact-above", err)
+
+    def test_main_compacts_an_orchestrated_session_past_the_default(self):
+        review = ["--review-backend", "claude", "--review-model", "haiku",
+                  "--no-history-check"]
+        self.assertEqual(self._main(
+            review, FAKE_CLAUDE_CONTEXT_TOKENS="250000"), 0)
+        self.assertEqual(self._messages()[1:], ["/context", "/compact"])
+
+    def test_main_leaves_an_orchestrated_session_under_the_default(self):
+        review = ["--review-backend", "claude", "--review-model", "haiku",
+                  "--no-history-check"]
+        self.assertEqual(self._main(
+            review, FAKE_CLAUDE_CONTEXT_TOKENS="150000"), 0)
+        self.assertEqual(self._messages()[1:], ["/context"])
+        self.assertEqual(self._autocompact(), [])
+
     def test_main_runs_claude_in_orchestrator_mode(self):
         ret = foreman.main([
             "25.93", self.lane, "br", self.prompt_file,
@@ -3114,15 +3211,15 @@ class ClaudeBackendTest(unittest.TestCase):
             "--review-backend", "claude"])
         self.assertIn("--review-backend has no effect with --single", err)
 
-    def test_compact_above_needs_orchestrator_mode_on_claude(self):
-        err = self._parse_error([
-            "s", self.lane, "b", self.prompt_file, "--single",
-            "--model", "haiku", "--compact-above", "50"])
-        self.assertIn("--compact-above has no effect with --single", err)
+    def test_compact_above_needs_the_claude_backend(self):
         err = self._parse_error([
             "s", self.lane, "b", self.prompt_file, "--backend", "agy",
             "--compact-above", "50"])
         self.assertIn("--compact-above needs the claude backend", err)
+        err = self._parse_error([
+            "s", self.lane, "b", self.prompt_file, "--backend", "agy",
+            "--no-compact"])
+        self.assertIn("--no-compact needs the claude backend", err)
 
     def test_the_percent_parser_does_not_share_a_name_with_a_parameter(self):
         self.assertEqual(foreman.whole_percent("50"), 50)

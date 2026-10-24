@@ -16,7 +16,9 @@ The Claude Code CLI is a second backend (--backend, or a Claude model name):
 the same held-open stream-json loop and JOB-COMPLETE convention. In
 orchestrator mode the claude session is the worker and the fix rounds
 continue it; --review-backend picks agy (default) or one-shot claude reviews,
-and --compact-above compacts the session at the pause points. The quota
+and --compact-above (default 20) compacts the session at the pause points; a
+--single session has none, so the CLI is given the matching auto-compact
+window and compacts inside its one turn. The quota
 guard reads the Claude subscription's weekly meter (claude_usage.py) for
 every claude session and the Gemini meter for agy ones, each against
 --min-weekly-pct. It needs claude CLI 2.1.259 or later (--permission-prompts).
@@ -62,6 +64,21 @@ DEFAULT_MODEL = "gemini-3.8-flash-medium"
 # 429 mid-run hangs foreman). The pools are meant to be spent down, so
 # callers size a stricter threshold to the job with --min-weekly-pct.
 DEFAULT_MIN_WEEKLY_PCT = 1
+# --compact-above's default for a claude session, a percent of the
+# context window: 20 percent of the 1M window is 200k tokens, which is
+# Claude Code's own default context size for idle compaction
+# (CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS, https://code.claude.com/docs/en/
+# env-vars). README.md "Compaction" has the recorded runs it was checked
+# against.
+DEFAULT_COMPACT_ABOVE = 20
+# The context window of the models foreman runs: Claude Code runs the current
+# models with a 1M window by default (https://code.claude.com/docs/en/
+# model-config.md, "Context window sizes"). A --single session cannot ask
+# /context for it before its only turn, so it converts a percent with this.
+CLAUDE_CONTEXT_WINDOW_TOKENS = 1_000_000
+# The smallest auto-compact window: the CLI warns about a smaller one and
+# uses 100k (model-config.md, "Set the auto-compact window").
+MIN_AUTO_COMPACT_WINDOW_TOKENS = 100_000
 DEFAULT_FOREMAN_BASE = (
     "/tmp/claude-1000/-home-russ-Sources-dircachefs/"
     "4cb5bd53-9fd3-4845-aa05-5c5668254104/scratchpad/foreman"
@@ -1299,7 +1316,21 @@ def claude_quota_refusal(panel_text, min_weekly_pct):
     return None
 
 
-def claude_command(claude_bin, model, effort, read_only):
+def auto_compact_window(percent):
+    """Returns the auto-compact window, in tokens, for a percent of the window.
+
+    The CLI compacts a session by itself when its context reaches the window
+    (--autocompact, https://code.claude.com/docs/en/cli-reference.md); the
+    default is about 967k of the 1M window (model-config.md, "Default
+    auto-compact thresholds"). The CLI accepts 100k to 1M tokens, so a
+    smaller percent is raised to the floor.
+    """
+    return max(MIN_AUTO_COMPACT_WINDOW_TOKENS,
+               percent * CLAUDE_CONTEXT_WINDOW_TOKENS // 100)
+
+
+def claude_command(claude_bin, model, effort, read_only,
+                   auto_compact_tokens=None):
     """Returns the argument vector of a held-open Claude stream-json session.
 
     Needs claude CLI 2.1.259 or later (--permission-prompts). Permission
@@ -1310,7 +1341,13 @@ def claude_command(claude_bin, model, effort, read_only):
     one to answer a prompt (--permission-prompts none) a call that is not
     allowed in advance is refused instead of hanging; CLAUDE_WRITE_TOOLS (or
     CLAUDE_READ_ONLY_TOOLS in plan mode) is what is allowed in advance.
-    There is no --dangerously-skip-permissions.
+    There is no --dangerously-skip-permissions. With auto_compact_tokens the
+    CLI is given that auto-compact window (--autocompact, claude 2.1.221 or
+    later, https://code.claude.com/docs/en/cli-reference.md), so it compacts
+    inside a turn: the one thing a session with no pause point can do. The
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW variable, when the caller's environment
+    sets it, takes precedence over the flag (model-config.md, "Set the
+    auto-compact window").
     """
     cmd = [
         claude_bin,
@@ -1332,6 +1369,8 @@ def claude_command(claude_bin, model, effort, read_only):
     cmd += ["--permission-prompts", "none"]
     cmd += ["--allowedTools",
             CLAUDE_READ_ONLY_TOOLS if read_only else CLAUDE_WRITE_TOOLS]
+    if auto_compact_tokens:
+        cmd += ["--autocompact", str(auto_compact_tokens)]
     return cmd
 
 
@@ -1354,9 +1393,10 @@ class ClaudeSession:
     """
 
     def __init__(self, claude_bin, model, effort, lane, read_only=False,
-                 environ=os.environ):
+                 environ=os.environ, auto_compact_tokens=None):
         self.proc = subprocess.Popen(
-            claude_command(claude_bin, model, effort, read_only),
+            claude_command(
+                claude_bin, model, effort, read_only, auto_compact_tokens),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -1550,13 +1590,18 @@ def run_claude_session(
     lane,
     read_only=False,
     environ=os.environ,
+    auto_compact_tokens=None,
 ):
     """Runs a single worker session of the Claude Code CLI: one final turn.
+
+    The session has one user turn, so no pause point to send /compact at;
+    auto_compact_tokens is the window the CLI compacts at by itself.
 
     Returns (success: bool, error_message: str | None).
     """
     session = ClaudeSession(
-        claude_bin, model, effort, lane, read_only=read_only, environ=environ)
+        claude_bin, model, effort, lane, read_only=read_only, environ=environ,
+        auto_compact_tokens=auto_compact_tokens)
     try:
         return session.turn(prompt, out_jsonl_path, out_txt_path, final=True)
     except BaseException:
@@ -2582,10 +2627,13 @@ def run_foreman(
     when any session is claude's, and agy's Gemini meter when any is agy's;
     min_weekly_pct applies to each, and 0 skips the Claude meter altogether.
     effort goes to the claude worker. compact_above (a percent of the
-    context window; ignored unless a claude worker is in orchestrator mode)
-    checks the session's context with /context after the worker and before
-    each fix round, and sends /compact when it is over. It needs claude CLI
-    2.1.259 or later.
+    context window; ignored unless the worker is claude) keeps the session's
+    context down. In orchestrator mode it checks the context with /context
+    after the worker and before each fix round, and sends /compact when it
+    is over. A single or read-only session has one turn and so no pause
+    point; it is started with the CLI's auto-compact window at that percent
+    of 1M tokens (auto_compact_window), and the CLI compacts inside the
+    turn. It needs claude CLI 2.1.259 or later.
 
     In orchestrator mode, unless history_check is False, foreman runs
     commit_subjects.sh (through bash_bin) and test_first_tool (through
@@ -2613,7 +2661,12 @@ def run_foreman(
     else:
         mode = "orchestrator"
     review_backend = review_backend or "agy"
-    if not claude or mode != "orchestrator":
+    if not claude:
+        compact_above = None
+    auto_compact_tokens = (
+        auto_compact_window(compact_above)
+        if compact_above and mode != "orchestrator" else None)
+    if mode != "orchestrator":
         compact_above = None
     claude_reviews = mode == "orchestrator" and review_backend == "claude"
     agy_reviews = mode == "orchestrator" and review_backend == "agy"
@@ -2826,6 +2879,7 @@ def run_foreman(
                     lane=lane,
                     read_only=read_only,
                     environ=environ,
+                    auto_compact_tokens=auto_compact_tokens,
                 )
             usage = parse_claude_stream_usage(jsonl)
             if usage.rate_limit:
@@ -3123,10 +3177,18 @@ def main(argv, environ=os.environ):
         type=whole_percent,
         metavar="PERCENT",
         default=None,
-        help="Claude backend, orchestrator mode: after the worker and before "
-        "each fix round, check the session with /context and send /compact "
-        "when it uses more than this percent (1 to 100) of the context "
-        "window; off by default",
+        help="Claude backend: keep the context under this percent (1 to 100) "
+        "of the window. Orchestrator mode: after the worker and before each "
+        "fix round, check the session with /context and send /compact when "
+        "it is over. With --single, whose one turn has no such pause point: "
+        "start the CLI with that percent of 1M tokens as its auto-compact "
+        f"window (at least 100k). Default {DEFAULT_COMPACT_ABOVE}",
+    )
+    parser.add_argument(
+        "--no-compact",
+        action="store_true",
+        help="Claude backend: no compaction by foreman (the CLI's own "
+        "default applies, about 967k of the 1M window)",
     )
     parser.add_argument(
         "--out",
@@ -3266,10 +3328,15 @@ def main(argv, environ=os.environ):
         parser.error("--review-backend has no effect with --single")
     if args.no_history_check and args.single:
         parser.error("--no-history-check has no effect with --single")
-    if args.compact_above and args.single:
-        parser.error("--compact-above has no effect with --single")
     if args.compact_above and backend != "claude":
         parser.error("--compact-above needs the claude backend")
+    if args.no_compact and backend != "claude":
+        parser.error("--no-compact needs the claude backend")
+    if args.no_compact and args.compact_above:
+        parser.error("--no-compact excludes --compact-above")
+    compact_above = None
+    if backend == "claude" and not args.no_compact:
+        compact_above = args.compact_above or DEFAULT_COMPACT_ABOVE
     if args.read_only:
         if len(args.rest) != 1:
             parser.error("--read-only takes no branch: step lane prompt_file")
@@ -3301,7 +3368,7 @@ def main(argv, environ=os.environ):
             claude_usage_cmd=(shlex.split(args.claude_usage_cmd)
                               if args.claude_usage_cmd else None),
             review_backend=args.review_backend,
-            compact_above=args.compact_above,
+            compact_above=compact_above,
             history_check=not args.no_history_check,
             opencode_bin=args.opencode_bin,
             model_chain_cmd=(shlex.split(args.model_chain_cmd)
