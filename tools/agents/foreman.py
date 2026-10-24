@@ -58,6 +58,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cost_reserve  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
+import openrouter_meter as router  # noqa: E402
 
 DEFAULT_MODEL = "gemini-3.8-flash-medium"
 # Refuse to start only when the Gemini weekly pool is effectively empty (a
@@ -816,7 +817,14 @@ def tokens_table(tokens):
     )
     if "cost_usd" in t:
         lines.append("")
-        if t["cost_usd"] is None:
+        if any(s.get('cost_source') == 'openrouter balance delta'
+               for s in tokens['sessions']):
+            cost = t['cost_usd']
+            lines.append('cost %s (OpenRouter balance delta for the whole '
+                         'job; other providers use CLI estimates; overlapping '
+                         'runs include shared spending)' % (
+                             'unknown' if cost is None else '$%.4f' % cost))
+        elif t["cost_usd"] is None:
             lines.append("cost unknown (the CLI sent no result)")
         else:
             lines.append(
@@ -875,6 +883,7 @@ def record_ledger_row(
     step, model, mode, tokens, rounds, error, environ, parent=None,
     backend="agy", effort=None, requested=None, review_models=(),
     deciding_review=False,
+    cost_source=None,
 ):
     """Adds this run's dispatch-ledger row through dashboard_lanes.py.
 
@@ -910,6 +919,8 @@ def record_ledger_row(
     if counted:
         cost = total["cost_usd"]
         notes += f"; cost_usd={'unknown' if cost is None else round(cost, 4)}"
+        if cost_source:
+            notes += '; cost_source=' + cost_source
         notes += f"; requested={requested}"
         if review_models:
             notes += f"; review_model={','.join(review_models)}"
@@ -2580,6 +2591,9 @@ def run_foreman(
     deciding_review=False,
     reserve_cmd=None,
     proc_root="/proc",
+    openrouter_meter=None,
+    openrouter_models=None,
+    allow_expensive=False,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -2713,6 +2727,44 @@ def run_foreman(
     chain_cmd = model_chain_cmd or [
         sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
 
+    router_models = [m for m in opencode_models
+                     if provider_of(m).lower() == 'openrouter']
+    router_read = openrouter_meter or (lambda: router.read_status(
+        router.db_path(environ.get('HOME', '/'))))
+    router_before = None
+    if router_models:
+        target, until = 'openrouter', 'cleared'
+        try:
+            router_before = router_read()
+            if router_before['balance'] < router.BALANCE_FLOOR:
+                why = 'OpenRouter balance is below the $10 floor'
+            elif router_before['usage_daily'] > router.DAILY_CAP:
+                why = 'OpenRouter spent more than $5 today (UTC)'
+                until = 'next-utc-midnight'
+            else:
+                why = None
+                prices = (openrouter_models or router.read_models)()
+                for name in router_models:
+                    model_id = name.split('/', 1)[1].split('#', 1)[0]
+                    if model_id not in prices:
+                        why = 'OpenRouter model has no output price'
+                    elif (prices[model_id] > router.OUTPUT_CAP
+                          and not allow_expensive):
+                        why = ('OpenRouter output price exceeds $2/million; '
+                               'pass --allow-expensive for this job')
+                    if why:
+                        target = name.split('#', 1)[0]
+                        break
+        except router.OpenrouterMeterError as e:
+            why = str(e)
+        except Exception as e:
+            why = ('cannot read OpenRouter meter or prices (%s)'
+                   % type(e).__name__)
+        if why:
+            print('foreman: %s; not starting.' % why, file=sys.stderr)
+            mark_unavailable(chain_cmd, target, until, why, environ=environ)
+            return end(2, 'refused: ' + why)
+
     # The cap needs no meter, so it comes first.
     running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
     if running >= GO_MAX_JOBS:
@@ -2765,6 +2817,8 @@ def run_foreman(
 
     claude_text, agy_text, go_meter_text, go_refusal = read_meters()
     ub = claude_text + agy_text + go_meter_text
+    if router_before is not None:
+        ub += router.format_status(router_before)
     refusals = []
     if uses_claude:
         refusals.append(claude_quota_refusal(claude_text, min_weekly_pct))
@@ -2815,6 +2869,31 @@ def run_foreman(
 
     def finish(error=None):
         ua = "".join(read_meters()[:3])
+        router_sessions = [s for s in sessions
+                           if provider_of(s.get('requested_model', '')).lower()
+                           == 'openrouter']
+        if router_before is not None:
+            try:
+                after = router_read()
+                ua += router.format_status(after)
+                router_cost = router_before['balance'] - after['balance']
+            except Exception as e:
+                # Never fall back to OpenCode's underestimated bill. Unknown
+                # cost still leaves a ledger row, even when the job failed.
+                why = (str(e) if isinstance(e, router.OpenrouterMeterError)
+                       else type(e).__name__)
+                ua += 'OpenRouter final meter failed: %s\n' % why
+                print('foreman: ' + ua.splitlines()[-1], file=sys.stderr)
+                router_cost = None
+                after = {}
+            with open(os.path.join(out_dir, 'openrouter.json'), 'w',
+                      encoding='utf-8') as f:
+                json.dump(dict(after, read_at=utc_iso(clock())), f)
+                f.write('\n')
+            for i, session in enumerate(router_sessions):
+                # The measurement covers the whole job, not individual turns.
+                session['cost_usd'] = router_cost if i == 0 else 0.0
+                session['cost_source'] = 'openrouter balance delta'
         with open(os.path.join(out_dir, "usage.after"), "w",
                   encoding="utf-8") as f:
             f.write(ua)
@@ -2833,8 +2912,19 @@ def run_foreman(
         order = [backend] + [b for b in ("claude", "opencode", "agy")
                              if b != backend]
         rows = 0
+        ledger_groups = []
         for row_backend in order:
             group = [s for s in sessions if session_backend(s) == row_backend]
+            if row_backend == 'opencode' and router_sessions:
+                group = [s for s in group if s not in router_sessions]
+                if provider_of(model).lower() == 'openrouter':
+                    ledger_groups.append((row_backend, router_sessions, True))
+                else:
+                    ledger_groups.append((row_backend, group, False))
+                    group = []
+                    ledger_groups.append((row_backend, router_sessions, True))
+            ledger_groups.append((row_backend, group, False))
+        for row_backend, group, router_group in ledger_groups:
             if not group:
                 continue
             worker_side = row_backend == backend
@@ -2843,6 +2933,8 @@ def run_foreman(
             else:
                 row_model = group[0]["model"]
             row_requested = model if worker_side else review_model
+            if router_sessions and row_backend == 'opencode':
+                row_requested = group[0]['requested_model']
             other_reviews = sorted({
                 s["requested_model"] for s in group
                 if s["role"] == "review"
@@ -2855,6 +2947,10 @@ def run_foreman(
                 effort=effort if worker_side else None,
                 requested=row_requested, review_models=other_reviews,
                 deciding_review=deciding_review,
+                cost_source=('openrouter balance delta; overlapping runs '
+                             'include shared spending'
+                             if router_group
+                             else None),
             )
             rows += 1
         return end(1, f"failed: {error}") if error else end(0, "done")
@@ -3246,6 +3342,11 @@ def main(argv, environ=os.environ):
         help="opencode binary path (default: opencode)",
     )
     parser.add_argument(
+        '--allow-expensive', action='store_true',
+        help='Allow OpenRouter output prices above $2/million for this job; '
+        'does not bypass the balance floor or daily spend cap',
+    )
+    parser.add_argument(
         "--model-chain-cmd",
         default=None,
         help="Command that runs model_chain.py, used on a failed opencode "
@@ -3381,6 +3482,7 @@ def main(argv, environ=os.environ):
             reserve_cmd=(shlex.split(args.reserve_cmd)
                          if args.reserve_cmd else None),
             outcome=outcome,
+            allow_expensive=args.allow_expensive,
             environ=environ,
         )
     except Exception as e:

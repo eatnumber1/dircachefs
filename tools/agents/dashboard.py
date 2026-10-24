@@ -46,6 +46,7 @@ import dashboard_lanes as lanes  # noqa: E402
 import followups  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
+import openrouter_meter  # noqa: E402
 import pick_cost  # noqa: E402
 import pool_price  # noqa: E402
 import quota_share  # noqa: E402
@@ -161,6 +162,7 @@ class Env(lanes.Env):
     # Returns the opencode_go.GoStatus or raises GoMeterError; None reads the
     # console with the credential under the home directory.
     go_meter: object = None
+    openrouter_meter: object = None
     # The wake script, and the file of the follow-ups it was already run for;
     # an empty script wakes no one (followups.wake_new).
     wake_script: str = ""
@@ -783,6 +785,65 @@ def go_reading(status, pool, now):
             "starts": base.fmt(window.starts) if window.starts else None,
             "read_at": base.fmt(now),
             "source": "opencode.ai/console/api/go/status"}
+
+
+def collect_openrouter(env, state):
+    """Provider dollars; refresh --read-meters reads them, otherwise cached.
+
+    The current mix is the jobs completed during the ledger's current UTC
+    day, each weighted once. No client-side price estimates enter the mix.
+    """
+    section = lanes.load_json(env.path('state.json'), {}).get('openrouter', {})
+    section = dict(section)
+    if os.path.isdir(env.foreman_runs):
+        for run in sorted(os.listdir(env.foreman_runs)):
+            snapshot = lanes.load_json(os.path.join(
+                env.foreman_runs, run, 'openrouter.json'), {})
+            if snapshot.get('read_at', '') >= section.get('read_at', ''):
+                section = snapshot
+    if env.read_meters or env.openrouter_meter is not None:
+        read = env.openrouter_meter or (lambda: openrouter_meter.read_status(
+            openrouter_meter.db_path(env_home(env))))
+        try:
+            section = dict(read(), read_at=base.fmt(now_of(env)))
+        except openrouter_meter.OpenrouterMeterError as e:
+            add_error(state, 'OpenRouter', e)
+            section = {}
+        except Exception as e:
+            add_error(state, 'OpenRouter', type(e).__name__)
+            section = {}
+    costs = []
+    today = now_of(env).astimezone(datetime.timezone.utc).date()
+    for row in read_ledger(env):
+        notes = row['notes']
+        if ('cost_source=openrouter balance delta' not in notes
+                or not row['dispatched']
+                or base.parse_time(row['dispatched']).date() != today):
+            continue
+        found = re.search(r'(?:^|[;\s])cost_usd=(-?[\d.]+)(?:;|$)', notes)
+        if found:
+            cost = float(found.group(1))
+            if cost >= 0:
+                costs.append(cost)
+    mean = sum(costs) / len(costs) if costs else None
+    section['jobs_left'] = (max(0, int((section['balance']
+        - openrouter_meter.BALANCE_FLOOR) / mean))
+        if section.get('balance') is not None and mean else None)
+    section['mix_jobs'] = len(costs)
+    return section
+
+
+def openrouter_line(state):
+    section = state.get('openrouter', {})
+    if section.get('balance') is None:
+        return 'OpenRouter: no reading (refresh --read-meters)'
+    jobs = section['jobs_left']
+    return ('OpenRouter: balance $%.2f (%s), spent today $%.2f (UTC), '
+            'jobs left at current mix: %s (above $10 floor; %d jobs today; '
+            'overlapping runs include shared spending); read %s' % (
+                section['balance'], section['balance_source'],
+                section['usage_daily'], '?' if jobs is None else jobs,
+                section['mix_jobs'], section['read_at']))
 
 
 def collect_pools(env, state):
@@ -1993,6 +2054,7 @@ def collect_plan(env, state):
 
 # Order matters: later collectors read the sections of earlier ones.
 COLLECTORS = [
+    ('openrouter', collect_openrouter, {}),
     ("opencode", collect_opencode, []),
     ("pools", collect_pools, []),
     ("servers", collect_servers, []),
@@ -2220,6 +2282,7 @@ def render_text(state, tz):
     out += server_lines(state, now)
     out += ["", "Paid credit" + stale_mark(state, "pools")]
     out += pool_lines(state, now, tz, credit=True)
+    out += ['  ' + openrouter_line(state)]
     out += ["", "Merged and CI"]
     out += merged_lines(state, now)
     out += ["", "Findings" + stale_mark(state, "findings")]
@@ -2915,7 +2978,9 @@ def h_credit(state, now, tz):
         "Paid credit", state, "pools",
         h_table(["credit", "kind", "status; spent (|) against time",
                  "spent", "period ends", "reading", ""], rows)
-        if rows else h_empty("none"))
+        if rows else h_empty("none")) + '\n' + h_panel(
+            'OpenRouter', state, 'openrouter',
+            '<p>%s</p>' % esc(openrouter_line(state)))
 
 
 def h_followups(state):

@@ -173,6 +173,10 @@ class Fixture(unittest.TestCase):
     """The temporary trees and the injected environment the tests share."""
 
     def setUp(self):
+        network = mock.patch.object(dashboard.openrouter_meter, 'fetch')
+        fetch = network.start()
+        self.addCleanup(network.stop)
+        self.addCleanup(fetch.assert_not_called)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = tmp.name
@@ -218,6 +222,7 @@ class Fixture(unittest.TestCase):
             chains=self.chains_path,
             trial_draft=self.trial_draft,
             go_meter=self.go_meter,
+            environ={'HOME': self.root},
         )
 
     def write(self, path, text, age=0):
@@ -294,7 +299,8 @@ class OpenrouterDashboardTest(Fixture):
 
     def test_balance_daily_and_jobs_at_measured_mix(self):
         env = dataclasses.replace(self.env, openrouter_meter=lambda: {
-            'balance': 90, 'usage_daily': 2, 'balance_source': 'account credits'})
+            'balance': 90, 'usage_daily': 2,
+            'balance_source': 'account credits'})
         with mock.patch.object(dashboard, 'read_ledger', return_value=[
             {'notes': 'requested=openrouter/test/model; cost_usd=2; '
              'cost_source=openrouter balance delta',
@@ -307,6 +313,7 @@ class OpenrouterDashboardTest(Fixture):
         self.assertIn('40', dashboard.openrouter_line(state))
 
     def test_no_reading_and_no_mix_are_explicit(self):
+        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
         section = dashboard.collect_openrouter(self.env, {'errors': []})
         self.assertIn('no reading', dashboard.openrouter_line(
             {'openrouter': section}))
@@ -315,6 +322,55 @@ class OpenrouterDashboardTest(Fixture):
         with mock.patch.object(dashboard, 'read_ledger', return_value=[]):
             section = dashboard.collect_openrouter(env, {'errors': []})
         self.assertIsNone(section['jobs_left'])
+
+    def test_normal_refresh_uses_latest_foreman_provider_snapshot(self):
+        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        self.write(os.path.join(self.runs, 'job', 'openrouter.json'),
+            json.dumps(dict(balance=90, usage_daily=2,
+                            balance_source='account credits', read_at=NOW_ISO)))
+        section = dashboard.collect_openrouter(self.env, {'errors': []})
+        self.assertEqual(section['balance'], 90)
+        self.assertEqual(section['read_at'], NOW_ISO)
+
+    def test_failed_live_read_does_not_show_old_balance(self):
+        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        self.write(self.env.path('state.json'), json.dumps({'openrouter': {
+            'balance': 100, 'read_at': NOW_ISO}}))
+        def broken():
+            raise dashboard.openrouter_meter.OpenrouterMeterError('HTTP 403')
+        state = {'errors': []}
+        section = dashboard.collect_openrouter(dataclasses.replace(
+            self.env, openrouter_meter=broken), state)
+        self.assertNotIn('balance', section)
+        self.assertIn('HTTP 403', state['errors'][0])
+
+    def test_unexpected_reader_error_never_echoes_secret(self):
+        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        def broken():
+            raise ValueError('SECRET')
+        state = {'errors': []}
+        section = dashboard.collect_openrouter(dataclasses.replace(
+            self.env, openrouter_meter=broken), state)
+        self.assertNotIn('balance', section)
+        self.assertNotIn('SECRET', str(state))
+
+    def test_runway_excludes_unknown_negative_and_older_costs(self):
+        status = dict(balance=90, usage_daily=2,
+                      balance_source='account credits', read_at=NOW_ISO)
+        self.write(self.env.path('state.json'),
+                   json.dumps({'openrouter': status}))
+        self.write(os.path.join(self.runs, 'old', 'openrouter.json'),
+                   json.dumps(dict(status, balance=100, read_at=iso(HOUR))))
+        self.write(os.path.join(self.runs, 'empty', 'tokens.json'), '{}')
+        rows = [dict(notes='cost_source=openrouter balance delta; cost_usd=' + c,
+                     dispatched=when) for c, when in (
+                         ('2', NOW_ISO), ('0', NOW_ISO), ('-1', NOW_ISO),
+                         ('unknown', NOW_ISO), ('3', iso(DAY)))]
+        with mock.patch.object(dashboard, 'read_ledger', return_value=rows):
+            section = dashboard.collect_openrouter(self.env, {'errors': []})
+        self.assertEqual(section['balance'], 90)
+        self.assertEqual(section['mix_jobs'], 2)
+        self.assertEqual(section['jobs_left'], 80)
 
 
 class JudgePoolTest(unittest.TestCase):

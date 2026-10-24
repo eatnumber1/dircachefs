@@ -2479,6 +2479,85 @@ python3 -I tools/agents/opencode_go.py [--db PATH]
   on a temporary SQLite file with OpenCode's `credential` schema; the HTTP call
   is injected, so nothing in Bazel reaches the network.
 
+## openrouter_meter
+
+`python3 -I tools/agents/openrouter_meter.py [--db PATH] [--json]` reads
+OpenRouter's own dollar balance and current UTC-day spend, not OpenCode's
+cost estimate. It opens OpenCode's credential database read-only and takes
+the newest active `openrouter` API key at runtime. The credential has a
+redacted representation; neither it nor raw API responses enter output,
+logs or files. Every failed request ends immediately, without retries;
+redirects are refused rather than forwarding Authorization elsewhere.
+
+API contracts read on 2026-10-24:
+
+- [Limits](https://openrouter.ai/docs/api-reference/limits) and
+  [GET /api/v1/key](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key):
+  `usage` is key usage in USD, `usage_daily` is current UTC-day usage,
+  `limit` is nullable. A limited key's reported balance here is
+  `limit - usage`, explicitly labelled **key limit**, not account credits.
+- [GET /api/v1/credits](https://openrouter.ai/docs/api/api-reference/credits/get-credits):
+  an unlimited key has no balance in `/key`; account balance is
+  `total_credits - total_usage` from `/credits`. The docs require a
+  management key for that endpoint. A 403 is a clear failure, not an
+  assumed $100 balance or a fallback to OpenCode's estimate. This tool
+  neither provisions a management credential nor changes the key's limit.
+- [Models pricing](https://openrouter.ai/docs/api/api-reference/models/get-models):
+  `pricing.completion` is a string of USD per output token. Foreman reads
+  `/api/v1/models` at dispatch, matching the full model id without the
+  OpenCode provider prefix or `#variant`.
+
+Foreman gates both workers and OpenCode reviews using `openrouter/*`.
+Per the accepted 25.129 brief (2026-10-24), balance **below $10** or UTC-day
+spend **above $5** refuses the job, even with `--min-weekly-pct 0` or
+`--deciding-review`. Output pricing **above $2/million tokens** refuses
+unless that job passes `--allow-expensive`; the flag bypasses no money
+gate. Equality is allowed. Missing balance or pricing fails closed.
+The anthropic/google/Cloudflare prohibitions remain unchanged.
+
+Refusals exit 2 before branch setup or model execution and mark availability
+through `model_chain.py exhausted`: balance or unreadable meter marks
+`openrouter` until cleared; daily spend marks it until the next UTC
+midnight; price marks only the model until cleared, allowing cheaper
+OpenRouter models in the same chain. After funding, fixing credentials or
+choosing an explicit expensive override, clear the applicable mark before
+asking the chain to pick again. A mark never blocks other free providers.
+These are dispatch checks, not reservations: an already-running job or
+concurrent jobs can overshoot the floor or daily cap.
+
+At job end, foreman reads the balance once more and records
+`cost_usd=before_balance-after_balance` with
+`cost_source=openrouter balance delta` in the ledger notes. A failed final
+reading records `cost_usd=unknown`, never OpenCode's figure. OpenRouter and
+other OpenCode providers get separate ledger rows. The whole-job delta
+lives in the first OpenRouter session's cost slot in `tokens.json`, with
+zero allocated to later OpenRouter turns; this is not per-turn attribution.
+Summary text names the measurement source.
+
+**Overlap:** both runs include all spending between their readings, so
+their deltas can double-count shared spending and must not be summed as
+an exact account bill. Other clients using the account also contribute to
+an account-credit delta. Top-ups or key limit resets can produce negative
+deltas; these stay signed rather than being silently clamped to zero.
+No serialization or attribution from client estimates is attempted.
+
+The dashboard's OpenRouter row shows balance, UTC-day spend and approximate
+jobs left above the $10 floor at the current mix: available dollars divided
+by today's mean measured job delta. It excludes negative/unknown deltas and
+reports `?` without a positive measured mean. This is balance runway, not
+the separate daily allowance. Overlap makes the estimate conservative.
+Normal refreshes use the latest foreman `openrouter.json` snapshot or the
+last dashboard reading, labelled with its read time. `refresh --read-meters`
+requests a new reading; a failed reading shows no balance rather than an
+old balance as current.
+
+Tests inject requests and temporary credential stores; Bazel never calls
+OpenRouter. `testdata/openrouter_key.json` is the one live `/key` response
+recorded on 2026-10-24, reduced in memory to the three numeric/null fields
+used here. No credential or identifying key label was saved. Its unlimited
+key reported $7.830716206 spent today. Credits/pricing test responses are
+synthetic API-contract fixtures, not further live calls.
+
 ## codex_meter
 
 Reads the ChatGPT Plus usage meter (plan step 25.142, follow-up F76): the plan's

@@ -8,11 +8,13 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -3679,8 +3681,127 @@ FREE_MODEL = "opencode/glm-5.3-flash-free"
 
 class OpenrouterMeterTest(unittest.TestCase):
 
+    def test_recorded_key_response_needs_account_credits(self):
+        meter = foreman.router
+        with open(os.path.join(TESTDATA, 'openrouter_key.json')) as f:
+            body = f.read()
+        status = meter.parse_status(body, json.dumps({'data': {
+            'total_credits': 100, 'total_usage': 7.830716206}}))
+        self.assertEqual(status['usage_daily'], 7.830716206)
+        self.assertAlmostEqual(status['balance'], 92.169283794)
+
+    def _db(self, root, value):
+        path = os.path.join(root, 'opencode.db')
+        with sqlite3.connect(path) as con:
+            con.execute('CREATE TABLE credential (integration_id, active, '
+                        'time_created, id, value)')
+            con.execute('INSERT INTO credential VALUES (?, ?, ?, ?, ?)',
+                        ('openrouter', 1, 1, 1, value))
+        return path
+
+    def test_credential_selection_and_secret_suppression(self):
+        meter = foreman.router
+        with tempfile.TemporaryDirectory() as root:
+            path = self._db(root, json.dumps({'type': 'key', 'key': 'SECRET'}))
+            with sqlite3.connect(path) as con:
+                con.execute('INSERT INTO credential VALUES (?, ?, ?, ?, ?)',
+                    ('openrouter', 0, 2, 2, '{"key":"inactive"}'))
+            credential = meter.read_credential(path)
+            self.assertEqual(credential.token, 'SECRET')
+            self.assertNotIn('SECRET', repr(credential))
+            for value in ('not JSON SECRET', 'null',
+                          '{"type":"oauth","access":"SECRET"}',
+                          '{"type":"key","key":"SECRET\\n"}'):
+                with sqlite3.connect(path) as con:
+                    con.execute('UPDATE credential SET value=?', (value,))
+                with self.assertRaises(meter.OpenrouterMeterError) as caught:
+                    meter.read_credential(path)
+                self.assertNotIn('SECRET', str(caught.exception))
+            with sqlite3.connect(path) as con:
+                con.execute('DELETE FROM credential')
+            with self.assertRaisesRegex(meter.OpenrouterMeterError,
+                                        'no active'):
+                meter.read_credential(path)
+            with self.assertRaisesRegex(meter.OpenrouterMeterError, 'database'):
+                meter.read_credential(path + '.missing')
+
+    def test_fetch_fails_once_and_never_exposes_transport_text(self):
+        meter = foreman.router
+        errors = [ValueError('SECRET'), OSError('SECRET'),
+                  urllib.error.URLError('SECRET'),
+                  urllib.error.HTTPError(meter.API + 'key', 401, 'SECRET',
+                                         {}, None)]
+        for error in errors:
+            open_ = mock.Mock(side_effect=error)
+            with self.assertRaises(meter.OpenrouterMeterError) as caught:
+                meter.fetch('key', meter.Credential('SECRET'), open_)
+            self.assertNotIn('SECRET', str(caught.exception))
+            open_.assert_called_once()
+        self.assertIsNone(meter.RefuseRedirects().redirect_request(
+            None, None, 302, 'redirect', {}, 'https://other.invalid'))
+
+    def test_reads_key_and_only_reads_credits_when_unlimited(self):
+        meter = foreman.router
+        for limit, endpoints in ((100, ['key']), (None, ['key', 'credits'])):
+            calls = []
+
+            def open_(request, timeout):
+                calls.append(request.full_url.rsplit('/', 1)[1])
+                self.assertEqual(request.get_header('Authorization'),
+                                 'Bearer SECRET')
+                self.assertEqual(timeout, meter.TIMEOUT_S)
+                body = ({'data': {'total_credits': 100, 'total_usage': 1}}
+                        if calls[-1] == 'credits' else {'data': {
+                            'limit': limit, 'usage': 1, 'usage_daily': 0.5}})
+                return contextlib.closing(io.BytesIO(json.dumps(body).encode()))
+
+            with tempfile.TemporaryDirectory() as root:
+                path = self._db(root, '{"type":"key","key":"SECRET"}')
+                out = io.StringIO()
+                self.assertEqual(meter.main(['--db', path, '--json'],
+                    stdout=out, urlopen=open_), 0)
+                self.assertEqual(json.loads(out.getvalue())['balance'], 99)
+                self.assertEqual(calls, endpoints)
+                self.assertNotIn('SECRET', out.getvalue())
+                out = io.StringIO()
+                self.assertEqual(meter.main(['--db', path], stdout=out,
+                    urlopen=open_), 0)
+                self.assertIn('spent today', out.getvalue())
+            err = io.StringIO()
+            self.assertEqual(meter.main(['--db', path], stderr=err), 1)
+            self.assertIn('database', err.getvalue())
+        self.assertEqual(meter.main(['--bad-flag'], stderr=io.StringIO()), 2)
+
+    def test_bad_numbers_credits_and_prices_fail_closed(self):
+        meter = foreman.router
+        for field in ('limit', 'usage', 'usage_daily'):
+            for value in (-1, True, '1', float('inf'), float('nan')):
+                data = dict(limit=100, usage=1, usage_daily=0)
+                data[field] = value
+                with self.assertRaises(meter.OpenrouterMeterError):
+                    meter.parse_status(json.dumps({'data': data}))
+        key = '{"data":{"limit":null,"usage":0,"usage_daily":0}}'
+        for credits in ('{"data":[]}', '{"data":{}}'):
+            with self.assertRaises(meter.OpenrouterMeterError):
+                meter.parse_status(key, credits)
+        for data in ({}, [None], [{'id': 'x'}],
+                     [{'id': 'x', 'pricing': {'completion': '-1'}}],
+                     [{'id': 'x', 'pricing': {'completion': 'NaN'}}],
+                     [{'id': '', 'pricing': {'completion': '0'}}]):
+            with self.assertRaises(meter.OpenrouterMeterError):
+                meter.parse_models(json.dumps({'data': data}))
+        open_ = mock.Mock(return_value=contextlib.closing(io.BytesIO(
+            b'{"data":[{"id":"free","pricing":{"completion":"0"}}]}')))
+        self.assertEqual(meter.read_models(open_), {'free': 0})
+        self.assertIsNone(open_.call_args.args[0].get_header('Authorization'))
+
+    def test_negative_balances_are_not_clamped(self):
+        meter = foreman.router
+        self.assertEqual(meter.parse_status(
+            '{"data":{"limit":1,"usage":2,"usage_daily":0}}')['balance'], -1)
+
     def test_limited_key_and_unlimited_account_credits(self):
-        meter = foreman.openrouter_meter
+        meter = foreman.router
         key = json.dumps({'data': {'limit': 100, 'usage': 1.12,
                                   'usage_daily': 0.5}})
         self.assertEqual(meter.parse_status(key)['balance'], 98.88)
@@ -3695,7 +3816,7 @@ class OpenrouterMeterTest(unittest.TestCase):
         self.assertEqual(status['balance_source'], 'account credits')
 
     def test_bad_responses_are_errors_not_guesses(self):
-        meter = foreman.openrouter_meter
+        meter = foreman.router
         for body in ('not json', 'null', '[]', '{}',
                      '{"data":{"limit":100,"usage":true}}'):
             with self.subTest(body=body):
@@ -3703,7 +3824,7 @@ class OpenrouterMeterTest(unittest.TestCase):
                     meter.parse_status(body)
 
     def test_models_prices_are_dollars_per_token(self):
-        meter = foreman.openrouter_meter
+        meter = foreman.router
         self.assertEqual(meter.parse_models(json.dumps({'data': [
             {'id': 'test/model', 'pricing': {'completion': '0.000002'}}
         ]})), {'test/model': 0.000002})
@@ -3734,6 +3855,10 @@ class OpencodeBackendTest(unittest.TestCase):
             openrouter_models=lambda: {'test/model': 0.000002}), 0)
         self.assertIn('cost_usd=1.12', self._ledger_rows()[0]['notes'])
         self.assertAlmostEqual(self._tokens()['total']['cost_usd'], 1.12)
+        self.assertEqual(json.loads(self._out('openrouter.json'))['balance'],
+                         88.88)
+        self.assertIn('OpenRouter balance delta', self._out('summary.md'))
+        self.assertNotIn("CLI's list-price estimate", self._out('summary.md'))
 
     def test_openrouter_expensive_override_does_not_override_balance(self):
         self.assertEqual(self._run(model='openrouter/test/model',
@@ -3750,6 +3875,143 @@ class OpencodeBackendTest(unittest.TestCase):
             openrouter_meter=broken, stderr=err), 2)
         self.assertNotIn('secret credential', err.getvalue())
         self.assertTrue(self._chain_calls())
+
+    def test_openrouter_exact_boundaries_and_expensive_override(self):
+        for price, allow in ((0.000002, False), (1, True)):
+            with self.subTest(price=price):
+                self.assertEqual(self._run(model='openrouter/test/model#high',
+                    allow_expensive=allow,
+                    openrouter_meter=lambda: dict(balance=10, usage_daily=5,
+                                                 balance_source='key limit'),
+                    openrouter_models=lambda: {'test/model': price}), 0)
+
+    def test_openrouter_missing_price_and_documented_error_are_marks(self):
+        meter = foreman.router
+        for prices in ({}, None):
+            def read():
+                if prices is None:
+                    raise meter.OpenrouterMeterError(
+                        'OpenRouter /credits: HTTP 403')
+                return dict(balance=20, usage_daily=0,
+                            balance_source='account credits')
+            self.assertEqual(self._run(model='openrouter/test/model',
+                openrouter_meter=read, openrouter_models=lambda: prices), 2)
+        self.assertIn('cleared', self._chain_calls()[-1])
+
+    def test_openrouter_daily_mark_expires_at_utc_midnight(self):
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=lambda: dict(balance=90, usage_daily=6,
+                                         balance_source='key limit')), 2)
+        self.assertIn('openrouter', self._chain_calls()[0])
+        self.assertIn('next-utc-midnight', self._chain_calls()[0])
+
+    def test_openrouter_refusal_makes_real_chain_fall_through_to_free(self):
+        availability = os.path.join(self.root, 'availability.json')
+        chains = os.path.join(self.root, 'chains.toml')
+        with open(chains, 'w') as f:
+            f.write('[dcfs-mechanical]\nmodels = ["openrouter/test/model", '
+                    '"opencode/free"]\n')
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=lambda: dict(balance=-1, usage_daily=0,
+                                         balance_source='key limit'),
+            env={'DCFS_MODEL_AVAILABILITY': availability},
+            model_chain_cmd=[sys.executable, '-I',
+                             foreman.model_chain.__file__]), 2)
+        out = io.StringIO()
+        self.assertEqual(foreman.model_chain.main([
+            '--chains', chains, '--state', availability, 'pick',
+            'dcfs-mechanical'], stdout=out, stderr=io.StringIO()), 0)
+        self.assertEqual(out.getvalue(), 'opencode/free\n')
+
+    def test_openrouter_does_not_read_meters_for_other_free_providers(self):
+        def broken():
+            raise AssertionError('must not read')
+        self.assertEqual(self._run(model=FREE_MODEL, openrouter_meter=broken,
+                                   openrouter_models=broken), 0)
+
+    def test_openrouter_default_readers_use_runtime_credential_store(self):
+        meter = foreman.router
+        status = dict(balance=20, usage_daily=0, balance_source='key limit')
+        with mock.patch.object(meter, 'read_status',
+                               return_value=status) as read:
+            with mock.patch.object(meter, 'read_models',
+                                   return_value={'test/model': 0}):
+                self.assertEqual(self._run(model='openrouter/test/model',
+                    min_weekly_pct=0, env={'HOME': self.root}), 0)
+        self.assertEqual(read.call_count, 2)
+        read.assert_called_with(meter.db_path(self.root))
+
+    def test_openrouter_final_failure_records_unknown_cost(self):
+        reads = 0
+
+        def read():
+            nonlocal reads
+            reads += 1
+            if reads > 1:
+                raise foreman.router.OpenrouterMeterError(
+                    'OpenRouter /key: HTTP 503')
+            return dict(balance=90, usage_daily=0, balance_source='key limit')
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=read,
+            openrouter_models=lambda: {'test/model': 0}), 0)
+        self.assertIn('cost_usd=unknown', self._ledger_rows()[0]['notes'])
+        self.assertIsNone(self._tokens()['total']['cost_usd'])
+        self.assertIn('HTTP 503', self._out('usage.after'))
+
+    def test_openrouter_unexpected_final_error_is_safe(self):
+        reads = 0
+        def read():
+            nonlocal reads
+            reads += 1
+            if reads > 1:
+                raise ValueError('SECRET')
+            return dict(balance=20, usage_daily=0, balance_source='key limit')
+        err = io.StringIO()
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=read, openrouter_models=lambda: {'test/model': 0},
+            stderr=err), 0)
+        self.assertNotIn('SECRET', self._out('usage.after') + err.getvalue())
+        self.assertIsNone(self._tokens()['total']['cost_usd'])
+
+    def test_openrouter_mixed_review_gets_separate_ledger_row(self):
+        self.assertEqual(self._orchestrate(
+            review_model='openrouter/test/model',
+            openrouter_meter=lambda: dict(balance=90, usage_daily=0,
+                                         balance_source='key limit'),
+            openrouter_models=lambda: {'test/model': 0}), 0)
+        rows = self._ledger_rows()
+        self.assertEqual(len(rows), 2)
+        self.assertIn('requested=' + GO_HAIKU, rows[0]['notes'])
+        router_rows = [r for r in rows
+                       if 'cost_source=openrouter' in r['notes']]
+        self.assertEqual(len(router_rows), 1)
+        self.assertIn('requested=openrouter/test/model',
+                      router_rows[0]['notes'])
+
+    def test_openrouter_whole_job_delta_is_not_repeated_for_reviews(self):
+        readings = iter([dict(balance=90, usage_daily=0,
+                              balance_source='key limit'),
+                         dict(balance=88, usage_daily=2,
+                              balance_source='key limit')])
+        self.assertEqual(self._orchestrate(model='openrouter/test/model',
+            openrouter_meter=lambda: next(readings),
+            openrouter_models=lambda: {'test/model': 0}), 0)
+        self.assertEqual([s['cost_usd'] for s in self._tokens()['sessions']],
+                         [2, 0])
+        self.assertEqual(len(self._ledger_rows()), 1)
+        self.assertIn('cost_usd=2', self._ledger_rows()[0]['notes'])
+
+    def test_openrouter_overlapping_spend_and_credit_topups_are_signed(self):
+        for final, cost in ((88, '2'), (101, '-11')):
+            readings = iter([dict(balance=90, usage_daily=0,
+                                  balance_source='key limit'),
+                             dict(balance=final, usage_daily=0,
+                                  balance_source='key limit')])
+            self.assertEqual(self._run(model='openrouter/test/model',
+                openrouter_meter=lambda: next(readings),
+                openrouter_models=lambda: {'test/model': 0}), 0)
+            self.assertIn('cost_usd=' + cost, self._ledger_rows()[-1]['notes'])
+            self.assertIn('overlapping runs', self._ledger_rows()[-1]['notes'])
 
     @classmethod
     def setUpClass(cls):

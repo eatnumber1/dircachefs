@@ -100,6 +100,7 @@ py_library(
         "harness_report.py",
         "model_chain.py",
         "opencode_go.py",
+        "openrouter_meter.py",
         "pick_cost.py",
         "pool_price.py",
         "quota_share.py",
@@ -219,6 +220,20 @@ py_test(
 
 # The ChatGPT Plus usage reader. Its test runs on a recorded response and a
 # temporary database; nothing in Bazel reaches the network.
+py_library(
+    name = "openrouter_meter_lib",
+    srcs = ["openrouter_meter.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "openrouter_meter",
+    srcs = ["openrouter_meter.py"],
+    main = "openrouter_meter.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 py_library(
     name = "codex_meter_lib",
     srcs = ["codex_meter.py"],
@@ -405,6 +420,7 @@ py_library(
         ":followups_lib",
         ":model_chain_lib",
         ":opencode_go_lib",
+        ":openrouter_meter_lib",
         ":pick_cost_lib",
         ":pool_price_lib",
         ":quota_share_lib",
