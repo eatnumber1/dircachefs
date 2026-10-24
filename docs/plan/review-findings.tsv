@@ -809,3 +809,18 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-23	25.93	1	dcfs-style-reviewer/claude-haiku-5-5/go	nit	design	-	tools/agents/foreman.py:1428-1446	per-backend row hides review model; add review_model to notes	could	open
 2026-10-23	25.93	1	dcfs-style-reviewer/claude-haiku-5-5/go	nit	code	style 1.10	tools/agents/foreman.py:694-800	turn(final) is two modes in one method	could	open
 2026-10-23	25.93	1	dcfs-style-reviewer/claude-haiku-5-5/go	nit	process	-	branch base	five commits sit on 0873c3ef, not local main 7cef9b8c; merge check must diff from 0873c3ef	no	open
+2026-10-23	25.97b	1	foreman-review/claude-haiku/default	none				clean review	no	open
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	docs	markdown-style	tools/agents/README.md:1523	three new answer-form fences have no language; use ```text	checked	fixed 3b3d33fe
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	docs	prose-style	tools/agents/README.md:1579	run bullet: no-name omits timeout/decider-failed decisions; "these three" drops deferred from the not-counted list	no	fixed 3b3d33fe
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	python 2.1 lint	tools/agents/site_edit.py:278	local `named` shadows module function `named`; rename function to name_and_comment, drop the duplicate call in apply_answer	could	fixed 3b3d33fe
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	python 2.1 lint	tools/agents/site_edit_test.py:1040	`a and b()` as a statement; use an if	could	fixed 3b3d33fe
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	python 3.18	tools/agents/site_edit.py:971	main grew from 48 to 67 lines; extract decide/run tails	no	fixed in part 3b3d33fe (59 lines)
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	1.9	tools/agents/site_edit.py:771	decide_batch docstring says "Nothing is retried" yet re-asks open sites next call; say "within a call"	no	fixed 3b3d33fe
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	naming		tools/agents/site_edit.py:405	`decision` names both a Decision tuple and a ledger-row dict	no	fixed 3b3d33fe
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:673	failure_of kind translated twice by ternaries; pass the failed-kind in	no	fixed 3b3d33fe
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	python-reviewer-decisions	tools/agents/site_edit_test.py:1174	TemporaryDirectory in a with, not addCleanup (accepted)	no	declined
+2026-10-23	25.97b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	correctness		tools/agents/site_edit.py:281	parse_decision accepts the prompt's example `name: kName`, the kLikeThis failure again	no	fixed 69046d41
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:975	decide_command/run_command take a status only to return it	no	open
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:694	failure[0]/failure[1] indexing; unpack kind, reason	no	open
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	1.9	tools/agents/site_edit.py:575	check_decision docstring omits the SiteError it can raise	no	open
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:78	example constants split the two answer patterns	no	open
