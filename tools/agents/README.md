@@ -1753,10 +1753,10 @@ their own for `model_chain`; no live model or clang-tidy runs there.
 
 ## wake_orchestrator
 
-`wake_orchestrator.py MESSAGE` wakes whichever orchestrator is current. Cron calls it through
-`~/.config/dcfs/wake-orchestrator.sh`, a two-line wrapper outside the repository that sets `PATH` (cron's has
-neither `claude` nor `opencode`), changes into the main checkout and execs
-the tool.
+`wake_orchestrator.py MESSAGE` wakes whichever orchestrator is current.
+Cron calls it through `~/.config/dcfs/wake-orchestrator.sh`, a two-line
+wrapper outside the repository that sets `PATH` (cron's has neither `claude`
+nor `opencode`), changes into the main checkout and execs the tool.
 
 The orchestrator is named by a one-line switch file,
 `~/.config/dcfs/orchestrator` (or `$DCFS_ORCHESTRATOR_FILE`):
@@ -1769,8 +1769,8 @@ opencode ses_0123abcd
 - `claude-code <session name>`: a headless `claude -p --model haiku` with
   ListAgents and SendMessage delivers MESSAGE to the named session. The
   prompt goes on stdin, because `--allowedTools` takes several values and
-  swallowed a prompt given as an argument. "WAKE-SENT" in the output is
-  success.
+  swallowed a prompt given as an argument. A line that is exactly
+  `WAKE-SENT`, with exit 0, is success.
 - `opencode <session id>`: `opencode run --session <id> "<message>"`.
 
 When you switch orchestrators, edit the switch file; nothing else changes.

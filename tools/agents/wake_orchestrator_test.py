@@ -65,6 +65,23 @@ class WakeTest(unittest.TestCase):
         self.assertEqual(len(runner.calls), 1)  # no second orchestrator
         self.assertIn("failed", self.log_text())
 
+    def test_quoted_tokens_do_not_count_as_wake_sent(self):
+        self.write_switch("claude-code Dircachefs Main")
+        for out in ["Print WAKE-SENT if it was delivered, WAKE-FAILED "
+                    "otherwise.", "WAKE-FAILED (not WAKE-SENT)"]:
+            with self.subTest(out=out):
+                self.assertIsNotNone(self.wake(FakeRunner(0, out)))
+
+    def test_nonzero_exit_with_wake_sent_fails(self):
+        self.write_switch("claude-code Dircachefs Main")
+        self.assertIsNotNone(self.wake(FakeRunner(1, "WAKE-SENT\n")))
+
+    def test_multiline_failure_is_one_log_line(self):
+        self.write_switch("opencode s1")
+        error = self.wake(FakeRunner(1, "line one\nline two\n\nthree"))
+        self.assertIn("line one line two three", error)
+        self.assertEqual(len(self.log_text().splitlines()), 1)
+
     def test_opencode_runs_session(self):
         self.write_switch("opencode ses_abc123\n")
         runner = FakeRunner(0, "")

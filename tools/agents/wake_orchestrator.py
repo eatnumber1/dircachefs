@@ -77,7 +77,7 @@ def deliver(kind, target, message, run):
             ["claude", "-p", "--model", "haiku",
              "--allowedTools=ListAgents,SendMessage"],
             claude_prompt(target, message))
-        if SENT in out:
+        if rc == 0 and SENT in out.splitlines():
             return None
         return (f"claude-code send to {target!r} gave no {SENT} "
                 f"(exit {rc}): {out.strip()}")
@@ -101,6 +101,9 @@ def wake(message, switch_path, log_path, run, now):
         route = f"{kind} {target}"
     except ValueError as e:
         error, route = str(e), "-"
+    if error is not None:
+        # One log line per call: child output spans lines.
+        error = " ".join(error.split())
     outcome = "ok" if error is None else f"failed: {error}"
     try:
         append_log(log_path, f"{now()} {route} {message!r} {outcome}")
