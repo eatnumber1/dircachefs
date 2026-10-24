@@ -4617,6 +4617,16 @@ compaction and auto-compaction first. *Test:* a `--single` run past the
 threshold sends `/compact` at its next pause point; below it, none (each
 fails first). Fit: dcfs-implementer (tools).
 
+As built (01564b5f, f5cd4c31): a `--single` run has one user turn and so no
+pause point, so instead of a `/compact` it gives the CLI `--autocompact` with
+the window of `DEFAULT_COMPACT_ABOVE` (20 percent of the 1M window: 200k,
+Claude Code's idle-compaction default, checked against recorded runs);
+orchestrator-mode runs compact at their pause points as before, now by
+default. Whether the flag takes effect in `claude -p` mode is documented for
+the CLI only and not yet observed; `tools/agents/README.md` "Compaction" says
+what would show it. The deviation from the *Test:* line above is the
+orchestrator's decision (2026-10-24): the alternative was a timer.
+
 ## 25.109 Follow-up triggers fire on their own (russ, 2026-10-24)
 
 The 25.71 fact-check merged and follow-up F1 (its trigger) went unnoticed

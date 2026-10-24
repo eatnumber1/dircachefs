@@ -1050,3 +1050,13 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.103a	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-explain-why.md	tools/style_matchers/char_pointer_string.query:4	header did not name the _paths fixtures	no	fixed 6a06fd74
 2026-10-24	25.103a	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/comments-explain-why.md	tools/style_checks.py:299	_paths regex wider than the BUILD glob	no	fixed 6a06fd74
 2026-10-24	25.103a	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/no-char-pointer-strings.md	docs/rules/style/no-char-pointer-strings.md:37	"a template argument" wider than the matcher	no	fixed 6a06fd74
+2026-10-24	25.108	1	foreman-review/claude-sonnet/default	nit	style-other		tools/agents/BUILD.bazel:99	pick_cost.py added to a data list	no	declined: needed (foreman imports model_chain, which imports pick_cost)
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	docs	docs/rules/style/comments-are-facts.md	tools/agents/README.md:1287	--autocompact in -p mode stated as fact, unobserved	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:68	cited a nonexistent model-config section	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:71	warning documented for the env var, not the flag	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-are-facts.md	tools/agents/README.md:1320	compaction cost overstated	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:19	default hard-coded in the docstring	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/foreman.py:2507	order-dependent rewrites of compact_above	no	fixed f5cd4c31
+2026-10-24	25.108	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-are-facts.md	tools/agents/README.md:1296	"no run reached 100k" contradicted the recorded runs; "now compacts" unobserved	no	fixed f5cd4c31
+2026-10-24	25.72	1	foreman-review/claude-sonnet/default	none			dcfs/instance_lock.cc	clean review	no	merged ab46ffc3
+2026-10-24	25.72	1	agy/gemini-3.8-flash/high	none			dcfs/instance_lock.cc	clean review: each constant checked against fs/locks.c and fs/proc_namespace.c at v7.3-rc7	no	merged ab46ffc3
