@@ -4754,7 +4754,7 @@ route parses and picks; `agy/M#V` and `max/M#bogus` are refused with the line;
 `foreman-args` for each route, and for a bad entry; a mark on `max` covers
 `max/*` and not an OpenCode provider's entries.
 
-## 25.125 Research notes: a researcher, a fact-checker and a citation check (foreman-2, 2026-10-24)
+## 25.125 Research notes are fact-checked (foreman-2, 2026-10-24)
 
 Follow-up F47. russ, 2026-10-24: "Please adopt this chain and the
 researcher-plus-fact-checker-split", and he agreed the same day that a
@@ -4785,8 +4785,9 @@ What is left:
    strings, never runs or follows it beyond the one URL.
 3. **The rule**, a rule file in `docs/rules/process/`: a research note lands
    only after `research_check.py` passes on it and a fact-checker of another
-   model family has checked it, and its head names both models (`Researched
-   by: MODEL`, `Fact-checked by: MODEL`), with russ's words above. A
+   model family has checked it, and its head names both models
+   (`Researched by: MODEL`, `Fact-checked by: MODEL`), with russ's words
+   above. A
    `repo_shape` check that a note with a `Researched by:` line also has a
    `Fact-checked by:` line naming another family is the mechanical half.
 
