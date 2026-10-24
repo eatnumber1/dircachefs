@@ -34,6 +34,8 @@ class FakeHost:
         self.reports = dict(SEEDED)
         self.shutdown_rc = 0
         self.failing_git = set()  # git subcommands that exit 1
+        self.output_base = "/home/t/.cache/bazel/_bazel_t/0123abcd"
+        self.dirs_at_shutdown = []
 
     def processes(self):
         return list(self.processes_)
@@ -49,7 +51,10 @@ class FakeHost:
             return done.returncode, done.stdout, done.stderr
         self.calls.append((list(argv), cwd))
         if argv[:2] == ["bazel", "shutdown"]:
+            self.dirs_at_shutdown.append(os.path.isdir(cwd))
             return self.shutdown_rc, "", ""
+        if argv[:3] == ["bazel", "info", "output_base"]:
+            return 0, self.output_base + "\n", ""
         if any(a.endswith("model_chain.py") for a in argv):
             return self.pick_result
         if any(a.endswith("foreman.py") for a in argv):
@@ -105,6 +110,29 @@ class SweepsTest(lane_fixture.LaneFixture):
 
     def foremen(self):
         return self.host.commands("foreman.py")
+
+    def clone(self, name, aged=True):
+        """A clone of main under /tmp/opencode; aged, so it counts as idle."""
+        path = os.path.join(self.opencode, name)
+        lane_fixture.git(self.home, "clone", "-q", self.main, path)
+        if aged:
+            self.age(path)
+        return path
+
+    def age(self, path):
+        """Makes everything under path (and path) last modified in 1970."""
+        for root, dirs, files in os.walk(path):
+            for entry in dirs + files:
+                os.utime(os.path.join(root, entry), (0, 0),
+                         follow_symlinks=False)
+        os.utime(path, (0, 0))
+
+    def side_commit(self, repo):
+        """A commit on no ref; returns its hash."""
+        tree = lane_fixture.git(repo, "rev-parse", "HEAD^{tree}")
+        head = lane_fixture.git(repo, "rev-parse", "HEAD")
+        return lane_fixture.git(repo, "commit-tree", tree, "-p", head,
+                                "-m", "9.9: side")
 
     def plan(self):
         return sweeps.stale_state(self.config, self.host, time.time())
@@ -223,8 +251,7 @@ class SweepsTest(lane_fixture.LaneFixture):
 
     def test_dry_run_lists_actions_and_takes_none(self):
         lane_fixture.git(self.main, "branch", "step-1.1")
-        clone = os.path.join(self.opencode, "done")
-        lane_fixture.git(self.home, "clone", "-q", self.main, clone)
+        clone = self.clone("done")
 
         listed = self.sweep("weekly", dry_run=True)
 
@@ -391,11 +418,175 @@ class SweepsTest(lane_fixture.LaneFixture):
 
         self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
 
+    def test_leaves_a_clone_some_command_names_in_its_arguments(self):
+        named = self.clone("named")
+        self.host.processes_ = [proc(8, "python3", self.home,
+                                     ["python3", "foreman.py", "1.1", named])]
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(named))
+
+    def test_leaves_a_lane_some_command_names_in_its_arguments(self):
+        self.merged_lane_branch()
+        self.host.processes_ = [proc(8, "python3", self.main,
+                                     ["python3", "foreman.py", "1.1",
+                                      self.lane])]
+
+        self.sweep("daily")
+
+        self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
+
+    def test_leaves_a_clone_changed_in_the_last_day(self):
+        fresh = self.clone("fresh", aged=False)
+        touched = self.clone("touched")
+        os.utime(os.path.join(touched, "tools", "repo_shape.py"))  # now
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(fresh))
+        self.assertTrue(os.path.isdir(touched))
+        self.assertIn("modified in the last", self.summary("daily"))
+
+    def test_leaves_a_clone_with_ignored_files_the_sweep_cannot_name(self):
+        data = self.clone("data")
+        lane_fixture.write(os.path.join(data, ".git", "info", "exclude"),
+                           "*.bin\n")
+        lane_fixture.write(os.path.join(data, "results.bin"), "x\n")
+        tidy = self.clone("tidy")
+        lane_fixture.write(os.path.join(tidy, ".git", "info", "exclude"),
+                           "bazel-*\n__pycache__/\nuser.bazelrc\n")
+        os.symlink("/nonexistent", os.path.join(tidy, "bazel-out"))
+        lane_fixture.write(os.path.join(tidy, "tools", "__pycache__", "a.pyc"),
+                           "x\n")
+        lane_fixture.write(os.path.join(tidy, "user.bazelrc"), "x\n")
+        for path in (data, tidy):
+            self.age(path)
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(data))
+        self.assertFalse(os.path.exists(tidy))
+        self.assertIn("ignored", self.summary("daily"))
+
+    def test_leaves_a_clone_when_git_status_or_stash_fails(self):
+        for failing in ("status", "stash"):
+            with self.subTest(failing):
+                kept = self.clone("kept-" + failing)
+                self.host.failing_git = {failing}
+
+                self.sweep("daily")
+
+                self.assertTrue(os.path.isdir(kept))
+
+    def test_leaves_a_clone_that_cannot_fetch_main(self):
+        kept = self.clone("kept")
+        self.host.failing_git = {"fetch"}
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(kept))
+        self.assertIn("cannot fetch main", self.summary("daily"))
+
+    def test_leaves_a_clone_in_the_middle_of_a_git_operation(self):
+        kept = self.clone("kept")
+        os.makedirs(os.path.join(kept, ".git", "rebase-merge"))
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(kept))
+
+    def test_leaves_a_worktree_and_a_clone_that_has_worktrees(self):
+        parent = self.clone("parent")
+        lane_fixture.git(parent, "worktree", "add", "-q", "-b", "wt",
+                         os.path.join(self.home, "linked"))
+        linked = self.clone("child")
+        lane_fixture.git(self.main, "worktree", "add", "-q", "-b", "wt2",
+                         os.path.join(self.opencode, "is-a-worktree"))
+        self.age(self.opencode)
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(parent))
+        self.assertTrue(os.path.isdir(os.path.join(self.opencode,
+                                                   "is-a-worktree")))
+        self.assertFalse(os.path.exists(linked))
+
+    def test_commits_on_any_ref_but_a_remote_one_keep_a_clone(self):
+        for ref in ("refs/heads/side", "refs/tags/t", "refs/other/x",
+                    "refs/stash"):
+            with self.subTest(ref):
+                kept = self.clone("kept-" + ref.replace("/", "-"))
+                lane_fixture.git(kept, "update-ref", ref,
+                                 self.side_commit(kept))
+
+                self.sweep("daily")
+
+                self.assertTrue(os.path.isdir(kept))
+        remote = self.clone("remote-only")
+        lane_fixture.git(remote, "update-ref", "refs/remotes/origin/x",
+                         self.side_commit(remote))
+
+        self.sweep("daily")
+
+        self.assertFalse(os.path.exists(remote))
+
+    def test_a_detached_head_off_main_keeps_a_clone(self):
+        kept = self.clone("detached")
+        lane_fixture.git(kept, "checkout", "-q", "--detach",
+                         self.side_commit(kept))
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(kept))
+
+    def test_shuts_down_a_clones_idle_server_and_names_its_output_base(self):
+        clone = self.clone("served")
+        self.host.processes_ = [proc(20, "java", clone, ["bazel(served)"])]
+
+        self.sweep("daily")
+
+        self.assertEqual(self.host.commands("shutdown"),
+                         [(["bazel", "shutdown"], clone)])
+        self.assertEqual(self.host.dirs_at_shutdown, [True])
+        self.assertFalse(os.path.exists(clone))
+        text = self.summary("daily")
+        self.assertIn(self.host.output_base, text)
+        self.assertIn("delete by hand", text)
+
+    def test_a_clone_with_a_server_and_another_process_is_left_whole(self):
+        clone = self.clone("busy")
+        self.host.processes_ = [proc(20, "java", clone, ["bazel(busy)"]),
+                                proc(21, "bash", clone)]
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(clone))
+        self.assertEqual(self.host.commands("shutdown"), [])
+
+    def test_a_server_that_will_not_stop_keeps_its_clone(self):
+        clone = self.clone("stubborn")
+        self.host.processes_ = [proc(20, "java", clone, ["bazel(stubborn)"])]
+        self.host.shutdown_rc = 1
+
+        self.sweep("daily")
+
+        self.assertTrue(os.path.isdir(clone))
+
+    def test_a_clone_that_became_active_or_changed_after_the_plan_is_kept(self):
+        used = self.clone("used")
+        edited = self.clone("edited")
+        plan = self.plan()
+        self.host.processes_ = [proc(8, "claude", used)]
+        lane_fixture.write(os.path.join(edited, "new.txt"), "x\n")
+
+        self.run_actions(plan)
+
+        self.assertTrue(os.path.isdir(used))
+        self.assertTrue(os.path.isdir(edited))
+
     def test_removes_only_finished_clones(self):
-        def clone(name):
-            path = os.path.join(self.opencode, name)
-            lane_fixture.git(self.home, "clone", "-q", self.main, path)
-            return path
+        clone = self.clone
 
         finished = clone("finished")
         dirty = clone("dirty")
@@ -478,8 +669,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         idle = proc(20, "java", self.lane, ["bazel(lane-3)"])
         self.host.processes_ = [idle]
         self.host.shutdown_rc = 1
-        stuck = os.path.join(self.opencode, "stuck")
-        lane_fixture.git(self.home, "clone", "-q", self.main, stuck)
+        stuck = self.clone("stuck")
         os.chmod(stuck, 0o500)  # rmtree cannot remove its entries
         self.addCleanup(os.chmod, stuck, 0o700)
 

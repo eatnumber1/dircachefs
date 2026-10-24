@@ -55,7 +55,16 @@ SWEEP_SETS = {
     "daily": ("stale-state",),
 }
 
+# A clone that has any file modified within this long is left. The daily sweep
+# is the shortest period, so a clone is removed no sooner than one sweep period
+# after anything touched it: an agent between two tool calls runs no process
+# the sweep can see, and the 25.69 review asked for such a margin.
+CLONE_IDLE_SECONDS = 24 * 3600
+
 Proc = collections.namedtuple("Proc", "pid comm argv cwd")
+# Why something is left: routine is true when it is only busy (the next sweep
+# will look again), false when someone should decide.
+Left = collections.namedtuple("Left", "why routine")
 
 PREAMBLE = """You are a read-only cleanup sweep of the dcfs repository in
 {repo}.
@@ -226,8 +235,8 @@ class Plan:
     def act(self, description, function):
         self.actions.append((description, function))
 
-    def leave(self, what, why):
-        self.left.append((what, why))
+    def leave(self, what, why, routine=False):
+        self.left.append((what, why, routine))
 
 
 def failure(rc, what):
@@ -310,35 +319,143 @@ def plan_branches(config, host, plan):
                          delete_branch(config, host, p, n, l, b, h))
 
 
-def plan_clones(config, host, plan):
+def newest_mtime(path):
+    """The newest mtime of the working tree of a clone, `.git` excepted.
+
+    A fetch or `git status` writes into `.git` (objects, the index); only
+    `HEAD` and its reflog record what an agent does there, so those two files
+    count in `.git`'s place.
+    """
+    newest = os.lstat(path).st_mtime
+    for root, dirs, files in os.walk(path):
+        if root == path and ".git" in dirs:
+            dirs.remove(".git")
+        for entry in dirs + files:
+            try:
+                newest = max(newest, os.lstat(os.path.join(root, entry)).st_mtime)
+            except OSError:  # removed while we walk
+                continue
+    for name in ("HEAD", os.path.join("logs", "HEAD")):
+        try:
+            newest = max(newest, os.lstat(os.path.join(path, ".git", name)).st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def ignored_is_known(entry):
+    """Whether an ignored path is a build leftover that is safe to lose.
+
+    The Bazel convenience symlinks (`bazel-*` in the root), Python's
+    `__pycache__` and `user.bazelrc` (AGENTS.md: gitignored and copied in).
+    """
+    parts = entry.rstrip("/").split("/")
+    return ("__pycache__" in parts or parts == ["user.bazelrc"]
+            or (len(parts) == 1 and parts[0].startswith("bazel-")))
+
+
+def clone_verdict(config, host, path, main_sha, now, fetch):
+    """Why a clone must stay, as a Left, or None when it may go.
+
+    Run at plan time (fetch=True, which brings main's objects in once the
+    cheaper tests pass) and again just before the removal (fetch=False).
+    """
+    if in_use(host.processes(), path):
+        return Left("a process is using it", True)
+    if not os.path.isdir(os.path.join(path, ".git")):
+        return Left(".git is not a directory: a worktree of another "
+                    "repository", False)
+    operation = operation_in_progress(host, path)
+    if operation:
+        return Left("a git operation is in progress: " + operation, True)
+    linked = os.path.join(path, ".git", "worktrees")
+    if os.path.isdir(linked) and os.listdir(linked):
+        return Left("has linked worktrees", False)
+    status_rc, status = git(host, path, "status", "--porcelain", "--ignored")
+    if status_rc != 0:
+        return Left("git status failed", False)
+    lines = status.splitlines()
+    if any(not line.startswith("!! ") for line in lines):
+        return Left("uncommitted changes", False)
+    unknown = [line[3:] for line in lines if not ignored_is_known(line[3:])]
+    if unknown:
+        return Left("has ignored files: " + ", ".join(unknown[:5]), False)
+    stash_rc, stash = git(host, path, "stash", "list")
+    if stash_rc != 0 or stash:
+        return Left("has a stash, or git stash list failed", False)
+    if newest_mtime(path) > now - CLONE_IDLE_SECONDS:
+        return Left("a file was modified in the last %d hours" % (
+            CLONE_IDLE_SECONDS // 3600), True)
+    if fetch:
+        error = fetch_main(host, path, config.repo)
+        if error:
+            return Left("cannot fetch main to compare: " + error, False)
+    rc, refs = git(host, path, "for-each-ref", "--format=%(refname)")
+    # Remote-tracking refs are copies of someone else's branches.
+    heads = [r for r in refs.splitlines() if not r.startswith("refs/remotes/")]
+    if rc != 0 or git(host, path, "rev-list", "HEAD", *heads, "--not",
+                      main_sha) != (0, ""):
+        return Left("has commits main lacks, or git could not say", False)
+    return None
+
+
+def output_base_of(host, server):
+    """A Bazel server's output base, or "unknown" (to say so, not to guess)."""
+    rc, out, _ = host.run(["bazel", "info", "output_base"], cwd=server.cwd)
+    if rc == 0 and out.strip():
+        return out.strip()
+    for arg in server.argv:
+        if arg.startswith("--output_base="):
+            return arg.partition("=")[2]
+    return "unknown (look under ~/.cache/bazel)"
+
+
+def remove_clone(config, host, plan, path, main_sha):
+    """Re-checks a clone, stops the Bazel servers in it, removes it."""
+    now = datetime.datetime.now().timestamp()
+    left = clone_verdict(config, host, path, main_sha, now, fetch=False)
+    if left:
+        return "clone %s is not removable now: %s" % (path, left.why)
+    servers = [p for p in host.processes()
+               if is_bazel_server(p) and inside(p.cwd, path)]
+    bases = [output_base_of(host, server) for server in servers]
+    for server in servers:
+        error = failure(host.run(["bazel", "shutdown"], cwd=server.cwd)[0],
+                        "bazel shutdown")
+        if error:
+            return error
+    error = remove_tree(path)
+    for base in bases:
+        plan.leave(base, "Bazel output base of the removed clone %s; delete "
+                   "by hand" % path)
+    return error
+
+
+def plan_clones(config, host, plan, now):
     base = config.opencode_dir
     if not os.path.isdir(base):
         return
-    processes = host.processes()
-    main_sha = git(host, config.repo, "rev-parse", "--verify",
-                   "refs/heads/main")[1]
+    rc, main_sha = git(host, config.repo, "rev-parse", "--verify",
+                       "refs/heads/main")
     for name in sorted(os.listdir(base)):
         path = os.path.join(base, name)
         # A symlink could lead out of /tmp/opencode; only real children go.
         if (os.path.islink(path) or not os.path.isdir(path)
                 or not os.path.exists(os.path.join(path, ".git"))):
             continue
-        status_rc, status = git(host, path, "status", "--porcelain")
-        stash = git(host, path, "stash", "list")[1]
-        if in_use(processes, path):
-            plan.leave(path, "a process is using it")
-        elif status_rc != 0 or status:
-            plan.leave(path, "uncommitted changes, or git status failed")
-        elif stash:
-            plan.leave(path, "has a stash")
-        elif fetch_main(host, path, config.repo):
-            plan.leave(path, "cannot fetch main to compare")
-        elif git(host, path, "rev-list", "--branches", "--tags", "HEAD",
-                 "--not", main_sha) != (0, ""):
-            plan.leave(path, "has commits main lacks")
-        else:
-            plan.act("remove clone %s (no process, clean, main has it)" % path,
-                     lambda p=path: remove_tree(p))
+        if rc != 0:
+            plan.leave(path, "cannot read main's tip in the main checkout")
+            continue
+        left = clone_verdict(config, host, path, main_sha, now, fetch=True)
+        if left:
+            plan.leave(path, left.why, left.routine)
+            continue
+        served = any(is_bazel_server(p) and inside(p.cwd, path)
+                     for p in host.processes())
+        plan.act("remove clone %s (no process, clean, idle, main has it%s)" % (
+            path, "; its idle Bazel server is shut down first" if served
+            else ""), lambda p=path: remove_clone(config, host, plan, p,
+                                                  main_sha))
 
 
 def plan_bazel(config, host, plan):
@@ -384,7 +501,7 @@ def plan_report_only(config, plan, now):
 def stale_state(config, host, now):
     plan = Plan()
     plan_branches(config, host, plan)
-    plan_clones(config, host, plan)
+    plan_clones(config, host, plan, now)
     plan_bazel(config, host, plan)
     plan_report_only(config, plan, now)
     return plan
@@ -455,7 +572,7 @@ def dry_run_listing(names, plan, out):
                   "model_chain.py pick survey)\n" % (STEP, name))
     for description, _ in plan.actions:
         out.write("would %s\n" % description)
-    for what, why in plan.left:
+    for what, why, _ in plan.left:
         out.write("would leave %s: %s\n" % (what, why))
 
 
@@ -483,7 +600,7 @@ def run_set(config, host, which, dry_run, out):
     facts = os.path.join(run_dir, "stale-state-facts.md")
     write_file(facts, "# Done\n%s\n\n# Left\n%s\n" % (
         "\n".join("- " + d for d in done) or "- nothing",
-        "\n".join("- %s: %s" % w for w in plan.left) or "- nothing"))
+        "\n".join("- %s: %s" % w[:2] for w in plan.left) or "- nothing"))
 
     lines = ["# Sweeps %s %s" % (which, config.today), "", "Pool: " + pool, ""]
     for name in names:
@@ -492,7 +609,7 @@ def run_set(config, host, which, dry_run, out):
             (True, "skipped: " + pool, []) if rc != 0
             else run_foreman(config, host, run_dir, name, model, facts))
         if name == "stale-state":
-            found += ["FINDING: %s: %s" % w for w in plan.left]
+            found += ["FINDING: %s: %s" % w[:2] for w in plan.left]
             lines += ["Did:"] + ["- " + d for d in done] + [""]
         lines += ["Job: " + status, ""] + found + [""]
         if found and not failed:
