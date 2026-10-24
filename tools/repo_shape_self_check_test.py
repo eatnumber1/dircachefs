@@ -1087,6 +1087,23 @@ class WaitingLoopsTest(unittest.TestCase):
         self.assertIn("loop sleeps (a timer) and counts attempts (a retry "
                       "budget); fix: ", problem)
 
+    def test_a_python_loop_counting_a_camel_case_try_name_is_reported(self):
+        problem = self.one(
+            "tools/a.py", "while maxTries > 0:\n    maxTries -= 1\n")
+        self.assertIn("loop counts attempts (a retry budget)", problem)
+
+    def test_the_fast_skip_finds_every_name_attempt_name_accepts(self):
+        names = ("attempt", "attempts", "retry", "retries", "tries",
+                 "max_retries", "kMaxAttempts", "maxTries", "kMaxTries",
+                 "kTries", "MAX_TRIES", "numTries", "Retry", "tries_left")
+        for name in names:
+            with self.subTest(name=name):
+                self.assertTrue(repo_shape.attempt_name(name))
+                self.assertTrue(repo_shape.WAITING_WORDS_RE.search(name))
+        for name in ("entries", "countries", "ENTRIES"):
+            with self.subTest(name=name):
+                self.assertFalse(repo_shape.attempt_name(name))
+
     def test_a_for_over_an_imported_count_with_an_attempt_is_reported(self):
         problem = self.one(
             "tools/a.py",
@@ -1313,6 +1330,9 @@ class WaitingLoopsTest(unittest.TestCase):
             "\n}\n",
             "void f() {\n  for (int a = 0; a != kMaxAttempts; ++a) {\n  }\n}\n",
             "void f() {\n  for (int i = 0; i < kAttempts; ++i) Use(i);\n}\n",
+            "void f() {\n  for (int kTries = 0; kTries < 3; ++kTries) {\n"
+            "  }\n}\n",
+            "void f() {\n  while (maxTries-- > 0) {\n  }\n}\n",
         )
         for text in cases:
             with self.subTest(text=text):

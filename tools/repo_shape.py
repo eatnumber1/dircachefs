@@ -1889,10 +1889,10 @@ UNKNOWABLE_RE = re.compile(r"\bunknowable:\s*\S")
 CANNOT_SIGNAL_RE = re.compile(r"\bcannot signal:\s*\S")
 ATTEMPT_WORDS = frozenset({"attempt", "attempts", "retry", "retries", "tries"})
 # Every sleep call and attempt name has one of these in its text, whatever its
-# case (`tries` only at a word start, so `entries` does not match): a file
-# without any has no loop to report and its loops are not looked at.
+# case (lowercase `tries` only at a word start, so `entries` does not match):
+# a file without any has no loop to report and its loops are not looked at.
 WAITING_WORDS_RE = re.compile(
-    r"(?i:sleep|attempt|retr(?:y|ies))|(?<![a-z])(?:[Tt]ries|TRIES)")
+    r"(?i:sleep|attempt|retr(?:y|ies))|(?:(?<![a-z])tries|Tries|TRIES)")
 # One word of a camelCase or snake_case identifier: `kMaxAttempts` is k, Max,
 # Attempts; a digit stays with its word.
 WORD_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
@@ -1904,9 +1904,10 @@ CXX_SLEEP_RE = re.compile(
 CXX_LOOP_RE = re.compile(r"\b(for|while|do)\b")
 CXX_COUNTING_RE = re.compile(r"[<>]=?|==|!=|\+\+|--")
 SHELL_COMPARISON_RE = re.compile(r"-lt|-le|-gt|-ge|-eq|-ne|[<>]|==|!=")
-# A loop keyword or `sleep` in command position: after the start of a line or
-# one of ; & | ( { ` and before a word end, so `echo sleep` and `asleep` are
-# not events.
+# Candidate words: a loop keyword or `sleep` between whitespace or one of
+# ; & | ( ) { } ` and a word end, so `asleep` is not one. shell_loops keeps
+# only those at the start of a command (after a separator or after then, else,
+# elif, do, ! or {), so `echo sleep` is not an event.
 SHELL_EVENT_RE = re.compile(
     r"(?:^|(?<=[\s;&|({`]))(while|until|for|select|do|done|sleep)"
     r"(?=[\s\"';&|)}`]|$)")
