@@ -455,3 +455,9 @@ bd36be6b	2026-10-24T11:28:31Z	25.119		claude-cli	claude-sonnet-5-5	medium	131117
 8b26e03d	2026-10-24T11:35:46Z	25.27a1		agy	gemini-3.8-flash	high	247976447	12078	1						foreman mode=orchestrator; parent=25.27; worker=3427848; review1=389995; fix1=2073999; failed	5457998	433844	242084605	
 227f5380	2026-10-24T11:49:33Z	25.123		claude-cli	claude-sonnet-5-5	medium	1139741	834	2						foreman mode=orchestrator; parent=25.123; worker=9418; review1=1730; fix1=4297; review2=2113; fix2=2862; cost_usd=0.7095; requested=sonnet; review_model=haiku	48	20372	1018353	100968
 894c98bd	2026-10-24T11:55:48Z	25.69		claude-cli	claude-sonnet-5-5	medium	4790905	1411	2						foreman mode=orchestrator; parent=25.69; worker=43122; review1=3417; fix1=9972; review2=3075; fix2=1337; cost_usd=1.8061; requested=sonnet	106	60817	4544147	185835
+a659294cba7dd5ea6	2026-10-24T12:13:50Z	25.69	implementation	dcfs-implementer	sonnet	medium	6501421	1128								114	1000	6346544	153763
+584d3970	2026-10-24T12:20:28Z	25.117ab		claude-cli	claude-sonnet-5-5	high	22898914	2631	2						foreman mode=orchestrator; parent=25.117; worker=151452; review1=3416; fix1=5919; review2=3164; fix2=1467; cost_usd=5.7508; requested=sonnet	202	165216	22265564	467932
+344c24ea	2026-10-24T12:29:23Z	25.106		claude-cli	claude-sonnet-5-5	high	29469315	14656	1						foreman mode=orchestrator; worker=147368; cost_usd=5.406; requested=sonnet; failed	336	147032	29064815	257132
+74b0fb5e	2026-10-24T12:29:24Z	25.106		agy	gemini-3.8-flash	medium	0	0	0						foreman mode=orchestrator; review1=0; failed	0	0	0	
+a46c1b3b61ac34372	2026-10-24T12:30:49Z	25.106	implementation	dcfs-implementer	sonnet	medium	1565216	287								48	355	1505983	58830
+6f7f02ca	2026-10-24T12:39:06Z	25.118		claude-cli	claude-sonnet-5-5	high	28284724	7268	2						foreman mode=orchestrator; parent=25.118; worker=108906; review1=2800; fix1=3076; review2=2651; fix2=7911; cost_usd=5.7044; requested=sonnet	280	125064	27739582	419798
