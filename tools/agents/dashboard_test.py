@@ -290,6 +290,33 @@ class Fixture(unittest.TestCase):
                        json.dumps({"data": list(sessions)}))
 
 
+class OpenrouterDashboardTest(Fixture):
+
+    def test_balance_daily_and_jobs_at_measured_mix(self):
+        env = dataclasses.replace(self.env, openrouter_meter=lambda: {
+            'balance': 90, 'usage_daily': 2, 'balance_source': 'account credits'})
+        with mock.patch.object(dashboard, 'read_ledger', return_value=[
+            {'notes': 'requested=openrouter/test/model; cost_usd=2; '
+             'cost_source=openrouter balance delta',
+             'dispatched': NOW_ISO}]*2):
+            section = dashboard.collect_openrouter(env, {'errors': []})
+        self.assertEqual(section['jobs_left'], 40)
+        self.assertEqual(section['usage_daily'], 2)
+        state = {'openrouter': section}
+        self.assertIn('$90.00', dashboard.openrouter_line(state))
+        self.assertIn('40', dashboard.openrouter_line(state))
+
+    def test_no_reading_and_no_mix_are_explicit(self):
+        section = dashboard.collect_openrouter(self.env, {'errors': []})
+        self.assertIn('no reading', dashboard.openrouter_line(
+            {'openrouter': section}))
+        env = dataclasses.replace(self.env, openrouter_meter=lambda: {
+            'balance': 9, 'usage_daily': 0, 'balance_source': 'key limit'})
+        with mock.patch.object(dashboard, 'read_ledger', return_value=[]):
+            section = dashboard.collect_openrouter(env, {'errors': []})
+        self.assertIsNone(section['jobs_left'])
+
+
 class JudgePoolTest(unittest.TestCase):
     """The on-track arithmetic, on pure inputs."""
 
