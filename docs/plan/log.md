@@ -5069,3 +5069,14 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   applied: the batch's item 1 (25.71 moved to Fri 2026-10-23). The survey has
   already run (2026-10-23, note `notes/harness-survey-2026-10-22.md`), so the
   deferral is stale; left for russ to rule.
+- 2026-10-24, clerk batch 65: from the feeder's lane-4 branch (F21): the
+  25.83 S3 round 1 review row (fd.h without //dcfs:fd, declined: no
+  //dcfs:fd target exists, fd.h is a header of the syscalls target both
+  tests depend on); the 2026-10-23 merges 25.94 slice B (9db3c9da), 25.83
+  S3 (205e1581), 25.89 (b6f0f3e9, which fixed its limit 2 and took two
+  DeepSeek shadow findings), 25.60 (bdf2467a), 25.59 (743dd51d) and
+  25.68b (1ff95faa); and the anomaly that every claude review requested
+  with `--review-model haiku` answered on claude-sonnet-5-5 in 25.89,
+  25.60 and 25.59 (tokens.json requested_model haiku, modelUsage only
+  sonnet; F45 carries the fix). Dropped: the batch's 25.71 bullet (it ran),
+  and the survey notes for steps since merged.
