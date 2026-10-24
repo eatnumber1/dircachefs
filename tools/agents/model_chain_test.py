@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import foreman
 import model_chain
 import opencode_go
 
@@ -997,6 +998,62 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
         self.assertIn("cannot read the Go meter", err)
         self.assertIn("opencode.db", err)
+
+
+class ForemanInteropTest(unittest.TestCase):
+    """What `foreman-args` prints is what foreman's own parser and gate take.
+
+    These pin behaviour both tools already have, so they cannot fail first.
+    """
+
+    def flags(self, entry):
+        out = io.StringIO()
+        code = model_chain.main(
+            ["foreman-args", entry], stdout=out, stderr=io.StringIO()
+        )
+        self.assertEqual(code, 0, entry)
+        return out.getvalue().split()
+
+    def parsed(self, entry):
+        """Returns the run_foreman keywords foreman.main reads from entry."""
+        argv = ["step", "/lane", "branch", "/prompt", *self.flags(entry)]
+        with mock.patch.object(
+            foreman, "run_foreman", return_value=0
+        ) as run, mock.patch.object(foreman, "refresh_dashboard"):
+            self.assertEqual(foreman.main(argv), 0)
+        return run.call_args.kwargs
+
+    def test_foreman_takes_what_foreman_args_prints_for_max(self):
+        got = self.parsed("max/claude-haiku-5-5#low")
+        self.assertEqual(
+            (got["backend"], got["model"], got["effort"]),
+            ("claude", "claude-haiku-5-5", "low"),
+        )
+
+    def test_foreman_takes_what_foreman_args_prints_for_agy(self):
+        got = self.parsed("agy/gemini-3.8-flash-high")
+        self.assertEqual(
+            (got["backend"], got["model"], got["effort"]),
+            ("agy", "gemini-3.8-flash-high", None),
+        )
+
+    def test_foreman_takes_what_foreman_args_prints_for_opencode(self):
+        got = self.parsed("opencode-go/kimi-k2.7-code#high")
+        self.assertEqual(
+            (got["backend"], got["model"], got["effort"]),
+            ("opencode", "opencode-go/kimi-k2.7-code#high", None),
+        )
+        self.assertIsNone(foreman.paid_api_refusal(got["model"]))
+
+    def test_foreman_refuses_an_anthropic_entry_through_its_own_gate(self):
+        entry = "anthropic/claude-haiku-5-5#low"
+        self.assertEqual(
+            self.flags(entry),
+            ["--backend", "opencode", "--model", entry],
+        )
+        got = self.parsed(entry)
+        self.assertEqual(got["backend"], "opencode")
+        self.assertIn("paid API", foreman.paid_api_refusal(got["model"]))
 
 
 if __name__ == "__main__":

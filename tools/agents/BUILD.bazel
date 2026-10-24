@@ -237,6 +237,7 @@ py_test(
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":foreman_lib",
         ":model_chain_lib",
         ":opencode_go_lib",
     ],
