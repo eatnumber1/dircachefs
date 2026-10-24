@@ -411,8 +411,6 @@ dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
 dcfs/migrate.cc|UpgradeSchema|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|6
 dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/mount_dcfs.cc|DecodeStartupReport|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/mount_dcfs.cc|ExitStatusFor|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|readability-function-cognitive-complexity|1
 dcfs/mount_dcfs.cc|ParseUmountArgs|const_local_value|1
@@ -420,7 +418,6 @@ dcfs/mount_dcfs.cc|ParseUmountArgs|readability-function-cognitive-complexity|1
 dcfs/mount_dcfs.cc|RemountFlags|google-runtime-int|2
 dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|const_local_value|1
 dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|readability-function-cognitive-complexity|1
-dcfs/mount_dcfs.cc|TopmostMountAt|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
 dcfs/mount_dcfs_test.cc|ABSL_FLAG|misc-use-internal-linkage|2
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2

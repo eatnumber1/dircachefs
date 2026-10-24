@@ -73,13 +73,26 @@ struct MountinfoLine {
 };
 std::optional<MountinfoLine> TopmostMountAt(std::string_view mountinfo,
                                             std::string_view mountpoint) {
+  // The fields before the optional ones are mount ID, parent ID, major:minor,
+  // root, mount point and mount options (show_mountinfo,
+  // fs/proc_namespace.c:143-156, Linux v7.3-rc7; proc_pid_mountinfo(5) fields
+  // 1 to 6), so indexes 0 to 5; the optional fields, then the "-" separator,
+  // follow from index 6.
+  constexpr size_t kMountinfoFixedFields = 6;
+  // The mount point is the fifth field, index 4: it follows mount ID, parent
+  // ID, major:minor and root (show_mountinfo prints it with seq_path_root,
+  // fs/proc_namespace.c:151; proc_pid_mountinfo(5) field 5).
+  constexpr size_t kMountinfoMountPointField = 4;
   std::optional<MountinfoLine> found;
   for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
     std::vector<std::string_view> fields =
         absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (fields.size() < 6) continue;
-    if (UnescapeMountinfoPath(fields[4]) != mountpoint) continue;
-    for (size_t i = 6; i + 1 < fields.size(); ++i) {
+    if (fields.size() < kMountinfoFixedFields) continue;
+    if (UnescapeMountinfoPath(fields[kMountinfoMountPointField]) !=
+        mountpoint) {
+      continue;
+    }
+    for (size_t i = kMountinfoFixedFields; i + 1 < fields.size(); ++i) {
       if (fields[i] != "-") continue;
       found = MountinfoLine{.fields = std::move(fields), .dash = i};
       break;
@@ -360,6 +373,15 @@ absl::Status ApplyFlagOption(const std::string &name,
   return absl::OkStatus();
 }
 
+namespace {
+
+// mount(8)'s exit status 32, "mount failure" (mount(8), EXIT STATUS): what a
+// failed start exits with. A usage mistake is 1, "incorrect invocation or
+// permissions", as the same section says.
+constexpr int kMountExitFailure = 32;
+
+}  // namespace
+
 absl::Status NativeMountError(int exit_status, std::string_view message) {
   absl::Status status = FailedPreconditionErrorBuilder() << message;
   status.SetPayload(kMountExitStatusTypeUrl,
@@ -368,16 +390,21 @@ absl::Status NativeMountError(int exit_status, std::string_view message) {
 }
 
 int ExitStatusFor(const absl::Status &status) {
+  // An exit status is eight bits: exit(3) returns only status & 0xFF to the
+  // parent, as does the kernel's exit_group (kernel/exit.c:1140, Linux
+  // v7.3-rc7), so a payload of 256 or more is not a status. It is also one
+  // more than the largest value EncodeStartupReport's single byte holds.
+  constexpr int kExitStatusLimit = 256;
   if (std::optional<absl::Cord> payload =
           status.GetPayload(kMountExitStatusTypeUrl);
       payload.has_value()) {
     int exit_status = 0;
     if (absl::SimpleAtoi(std::string(*payload), &exit_status) &&
-        exit_status > 0 && exit_status < 256) {
+        exit_status > 0 && exit_status < kExitStatusLimit) {
       return exit_status;
     }
   }
-  return status.GetPayload(kUsageTypeUrl).has_value() ? 1 : 32;
+  return status.GetPayload(kUsageTypeUrl).has_value() ? 1 : kMountExitFailure;
 }
 
 absl::StatusOr<int> DaemonOutcome(const absl::Status &served,
@@ -402,7 +429,7 @@ std::string EncodeStartupReport(const StartupReport &report) {
 StartupReport DecodeStartupReport(std::string_view bytes) {
   if (bytes.empty()) {
     return {.ready = false,
-            .exit_status = 32,
+            .exit_status = kMountExitFailure,
             .message = "dcfs exited before it was ready"};
   }
   if (bytes[0] == 'R') return {.ready = true};
@@ -412,7 +439,7 @@ StartupReport DecodeStartupReport(std::string_view bytes) {
             .message = std::string(bytes.substr(2))};
   }
   return {.ready = false,
-          .exit_status = 32,
+          .exit_status = kMountExitFailure,
           .message = "dcfs sent an unintelligible startup report"};
 }
 
