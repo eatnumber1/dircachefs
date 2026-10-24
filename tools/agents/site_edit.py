@@ -78,6 +78,9 @@ CLANG_TIDY = "clang-tidy"
 # The decider's answer, line by line (see build_decision_prompt): the name
 # line is Google style `kName`, a comment line is `// ` and text.
 NAME_ANSWER = re.compile(r"^name: (k[A-Z][A-Za-z0-9]*)$")
+# The example of the decider's prompt: an answer that repeats it copied it.
+EXAMPLE_NAME = "kName"
+EXAMPLE_COMMENT = "// The value and where it comes from."
 COMMENT_LINE = re.compile(r"^// \S.*$")
 NO_CONSTANT_ANSWER = "no constant: "
 NO_SOURCE_ANSWER = "no source: "
@@ -283,6 +286,10 @@ def parse_decision(answer):
         if bad:
             return undecided(
                 "%r below the name is not a `// ` comment line" % bad[0])
+        if match.group(1) == EXAMPLE_NAME or EXAMPLE_COMMENT in rest:
+            return undecided(
+                "the answer copied the example of the prompt (%s, %s)" % (
+                    EXAMPLE_NAME, EXAMPLE_COMMENT))
         return Decision("name", match.group(1), tuple(rest), "")
     for kind, prefix in (("no-constant", NO_CONSTANT_ANSWER),
                          ("no-source", NO_SOURCE_ANSWER)):
@@ -370,8 +377,8 @@ no explanation before or after, no code fence.
 1. The literal needs a named constant and you can cite its source. Answer the
    name, then the comment, one or more lines, each starting with `// `:
 
-name: kName
-// The value and where it comes from.
+name: %(example_name)s
+%(example_comment)s
 
    The name is Google style `kName` (a `k` and CamelCase words) and says what
    the value is, not its number and not how this site uses it. The comment
@@ -396,7 +403,8 @@ comment that cites nothing real is worse than none.
         "rule": rule.text, "literal": site["literal"], "line": site["line"],
         "column": site["column"], "file": site["file"],
         "function": site["function"], "where": where,
-        "workspace": workspace,
+        "workspace": workspace, "example_name": EXAMPLE_NAME,
+        "example_comment": EXAMPLE_COMMENT,
         "text": site["text"] if site["text"].endswith("\n") else
         site["text"] + "\n",
     }

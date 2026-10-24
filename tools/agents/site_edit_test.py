@@ -1011,6 +1011,24 @@ class DecideTest(SiteEditTest):
             "\n\n" + DECIDER_NAME_ANSWER + "\n\n"]))
         self.assertEqual(rows[0]["decision"], "name")
 
+    def test_a_copied_example_is_undecided(self):
+        answers = {
+            "the example as it stands":
+                "name: kName\n// The value and where it comes from.\n",
+            "the example name with a real comment":
+                "name: kName\n// 24: the size of the header.\n",
+            "a real name with the example comment":
+                "name: kSerializedSize\n"
+                "// The value and where it comes from.\n",
+        }
+        for label, answer in answers.items():
+            with self.subTest(label):
+                if os.path.exists(self.decisions_path):
+                    os.unlink(self.decisions_path)
+                rows = self.decide([self.site(7)], FakeModel([answer]))
+                self.assertEqual(rows[0]["decision"], "undecided")
+                self.assertIn("example", rows[0]["reason"])
+
     def test_an_answer_that_does_not_parse_is_undecided(self):
         answers = {
             "prose": "I think the name should be kSerializedSize.",
