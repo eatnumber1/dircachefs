@@ -60,6 +60,15 @@ class SetupLaneTest(SetupFixture):
 
         self.assertEqual(git(self.lane, "rev-parse", "step-2.1"), tip)
 
+    def test_sets_local_hooks_path_on_every_setup(self):
+        git(self.lane, "config", "core.hooksPath", "old-hooks")
+
+        self.setup()
+        self.setup()
+
+        self.assertEqual(git(self.lane, "config", "--local", "--get-all",
+                             "core.hooksPath"), "tools/githooks")
+
     def test_refuses_a_lane_with_uncommitted_changes(self):
         write(os.path.join(self.lane, "file"), "edited\n")
         git(self.lane, "add", "file")

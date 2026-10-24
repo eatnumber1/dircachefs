@@ -535,6 +535,25 @@ py_test(
     deps = [":rules_gen_lib"],
 )
 
+sh_binary(
+    name = "install_hooks",
+    srcs = ["install_hooks.sh"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "githooks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["githooks_test.py"],
+    data = [
+        "githooks/commit-msg",
+        "install_hooks.sh",
+        "//:.github/ci/commit_subjects.sh",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Self-check of .github/ci/commit_subjects.sh (the fourth rule, which needs
 # git and therefore runs in CI's fast job) over canned subject lists.
 sh_test(

@@ -132,6 +132,9 @@ packages on a CI runner, and `cpio` besides, which nothing uses any more
 
 ## Building
 
+After a fresh clone, run `bazel run //tools:install_hooks` to enable the
+commit-message checks in that checkout. Lane setup enables them automatically.
+
 ```
 bazel build //...                 # everything, including the test binaries
 bazel build //dcfs:main           # the daemon

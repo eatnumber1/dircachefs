@@ -963,6 +963,11 @@ def setup_git_branch(
         cwd=lane,
         check=True,
     )
+    subprocess.run(
+        [git_bin, "config", "--local", "core.hooksPath", "tools/githooks"],
+        cwd=lane,
+        check=True,
+    )
     return subprocess.check_output(
         [git_bin, "rev-parse", "HEAD"], cwd=lane, text=True
     ).strip()

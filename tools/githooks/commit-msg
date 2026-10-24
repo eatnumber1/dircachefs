@@ -1,0 +1,12 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Check Git's message-file argument with the same rules as CI.
+# githooks(5): Git runs commit-msg from the worktree root.
+set -euo pipefail
+
+{
+  printf 'commit-msg\t'
+  # git-stripspace(1): discard editor template comments before CI checks.
+  git stripspace --strip-comments < "$1"
+  printf '\0'
+} | bash .github/ci/commit_subjects.sh --stdin-messages

@@ -404,6 +404,16 @@ class ForemanTest(unittest.TestCase):
     def _git(self, cwd, args):
         subprocess.run(["git"] + args, cwd=cwd, check=True, capture_output=True)
 
+    def test_setup_git_branch_sets_local_hooks_path_idempotently(self):
+        self._git(self.lane, ["config", "core.hooksPath", "old-hooks"])
+        for _ in range(2):
+            foreman.setup_git_branch(
+                self.lane, "step-25.140", main_repo=self.main_repo)
+        result = subprocess.check_output(
+            ["git", "config", "--local", "--get-all", "core.hooksPath"],
+            cwd=self.lane, text=True)
+        self.assertEqual(result.strip(), "tools/githooks")
+
     def test_worker_and_clean_review_success(self):
         ret = foreman.run_foreman(
             step="test-step",

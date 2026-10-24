@@ -119,6 +119,8 @@ def setup_lane(env, lane, branch):
 
     merge_lane.git(lane_dir, "fetch", "--quiet", env.main_repo, "main")
     merge_lane.git(lane_dir, "checkout", "--quiet", "-B", branch, "FETCH_HEAD")
+    merge_lane.git(lane_dir, "config", "--local", "core.hooksPath",
+                   "tools/githooks")
     tip = merge_lane.git(lane_dir, "rev-parse", "--short=8", "HEAD")
     return "%s is on %s at main's %s" % (lane_name, branch, tip)
 
