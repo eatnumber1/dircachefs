@@ -1353,6 +1353,28 @@ if mode == "turn_ends":
     result()
     sys.stdin.read()
     sys.exit(0)
+if mode in ("background_running", "background_done"):
+    # The events of a recorded turn (25.101's worker.jsonl): a Bash call
+    # moved to the background, the list of running tasks, and a turn that
+    # ends while waiting for it.
+    task = {"task_id": "b1", "run_id": "r1", "task_type": "local_bash",
+            "description": "bazel test --config=fast //tools/..."}
+    emit({"type": "system", "subtype": "task_started", "task_id": "b1",
+          "run_id": "r1", "tool_use_id": "t1",
+          "description": task["description"], "is_backgrounded": False,
+          "task_type": "local_bash"})
+    emit({"type": "system", "subtype": "background_tasks_changed",
+          "tasks": [task]})
+    if mode == "background_done":
+        emit({"type": "system", "subtype": "task_notification",
+              "task_id": "b1", "run_id": "r1", "tool_use_id": "t1",
+              "status": "completed"})
+        emit({"type": "system", "subtype": "background_tasks_changed",
+              "tasks": []})
+    assistant([text("Waiting for the Bazel run.\\n")])
+    result()
+    sys.stdin.read()
+    sys.exit(0)
 if mode == "split_blocks":
     assistant([text("Work is done.")])
     assistant([text("JOB-COMPLETE")])
@@ -2016,6 +2038,40 @@ class ClaudeBackendTest(unittest.TestCase):
                       self._out("summary.md"))
         self.assertIn("Started a background job.", self._out("worker.out"))
 
+    def test_a_turn_that_ends_with_a_background_task_running_says_so(self):
+        ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "background_running"})
+        self.assertEqual(ret, 1)
+        self.assertIn(
+            "claude ended a turn without JOB-COMPLETE while a background "
+            "task was still running (bazel test --config=fast //tools/...): "
+            "a background task ends the turn; run long commands in the "
+            "foreground", self._out("summary.md"))
+
+    def test_a_background_task_that_finished_is_not_the_cause(self):
+        ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "background_done"})
+        self.assertEqual(ret, 1)
+        summary = self._out("summary.md")
+        self.assertIn("claude exited before JOB-COMPLETE (code 0)", summary)
+        self.assertNotIn("background task", summary)
+
+    def test_a_worker_turn_with_a_background_task_running_says_so(self):
+        ret = self._orchestrate(
+            env={"FAKE_CLAUDE_STREAM_MODE": "background_running"})
+        self.assertEqual(ret, 1)
+        self.assertIn(
+            "claude ended a turn without JOB-COMPLETE while a background "
+            "task was still running (bazel test --config=fast //tools/...)",
+            self._out("summary.md"))
+
+    def test_the_worker_is_told_to_run_long_commands_in_the_foreground(self):
+        self.assertEqual(self._orchestrate(), 0)
+        self.assertEqual(self._messages()[0], "Test task prompt\n" + (
+            foreman.CLAUDE_FOREGROUND_INSTRUCTION
+            + foreman.COMPLETION_INSTRUCTION))
+        self.assertIn("in the foreground",
+                      foreman.CLAUDE_FOREGROUND_INSTRUCTION)
+        self.assertIn("Bazel", foreman.CLAUDE_FOREGROUND_INSTRUCTION)
+
     def test_job_complete_split_across_blocks_without_newlines(self):
         ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "split_blocks"})
         self.assertEqual(ret, 0)
@@ -2523,7 +2579,8 @@ class ClaudeBackendTest(unittest.TestCase):
             self._orchestrate(env={"FAKE_CLAUDE_CONTEXT_TOKENS": "900000"}),
             0)
         self.assertEqual(self._messages(), ["Test task prompt\n" + (
-            foreman.COMPLETION_INSTRUCTION)])
+            foreman.CLAUDE_FOREGROUND_INSTRUCTION
+            + foreman.COMPLETION_INSTRUCTION)])
         self.assertNotIn("context", self._tokens())
 
     def test_a_context_under_the_threshold_is_not_compacted(self):
