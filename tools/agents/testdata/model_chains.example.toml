@@ -2,24 +2,38 @@
 # Example model chains (plan step 25.85), with placeholder names. Copy it to
 # ~/.config/dcfs/model_chains.toml and put your own providers and models in.
 # Each role lists models as provider/model#variant, first choice first.
+# Two provider names are foreman's own routes, not OpenCode providers:
+# `agy/MODEL` runs on the agy CLI (Gemini; the level is in the model name, so
+# no #variant) and `max/MODEL#EFFORT` on the claude CLI (the Claude
+# subscription; EFFORT is low, medium, high, xhigh or max). Every other
+# provider runs on foreman's opencode backend. The command `foreman-args ENTRY`
+# of model_chain.py prints the foreman flags for any entry.
 # `non_deciding` models are extra reviewers whose findings are triaged but
 # who decide nothing; a free or local model shadows a role there until a
 # trial or a shadow comparison finds it fit to decide.
 
 # A provider's kind: "free" has a daily cap, "local" is always available and
-# queues, "paid" (the default) is anything not listed.
+# queues, "subscription" has a weekly quota, "paid" (the default) is anything
+# not listed. `max` and `agy` are subscriptions and may be listed only as
+# that (listing them is optional). Mark a route's weekly quota used up by hand,
+# from foreman's meter reading: `exhausted max --until WHEN --reason TEXT`
+# covers every `max/...` entry and no OpenCode provider's.
 [providers]
 free-host = "free"
 local-server = "local"
+max = "subscription"
+agy = "subscription"
 
 [dcfs-mechanical]
 models = [
+  "max/claude-haiku-5-5#low",
   "provider-a/small-model#low",
   "provider-a/mid-model#low",
 ]
 
 [dcfs-implementer]
 models = [
+  "max/claude-sonnet-5-5#medium",
   "provider-a/mid-model#medium",
   "provider-b/large-model#medium",
 ]
@@ -58,6 +72,7 @@ models = [
 
 [survey]
 models = [
+  "agy/gemini-3.8-flash-high",
   "provider-a/small-model#medium",
   "provider-b/small-model#medium",
 ]

@@ -7,6 +7,13 @@ choice first. `pick ROLE` prints the first one that is available; `exhausted`,
 chain. The chain file is each user's own, outside the repository (see
 docs/plan/orchestrator.md, "Model chains", and tools/agents/README.md).
 
+Two provider names are foreman's own routes: `agy/MODEL` runs on the agy CLI
+(Gemini; the level is in the model name, so no `#variant`) and
+`max/MODEL#EFFORT` on the claude CLI (the Claude subscription; the variant is
+claude's effort). Any other provider is an OpenCode provider and runs on
+foreman's `opencode` backend. The command `foreman-args ENTRY` prints the
+foreman flags for an entry.
+
 A chain entry of the `opencode-go` provider is also skipped by `pick` while a
 window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
 console at that moment (opencode_go.py); when the meter cannot be read, `pick`
@@ -44,7 +51,19 @@ ROLES = (
 # The provider of the OpenCode Go plan, whose windows the console reports.
 GO_PROVIDER = "opencode-go"
 
-PROVIDER_KINDS = ("free", "local", "paid")
+PROVIDER_KINDS = ("free", "local", "paid", "subscription")
+
+# The provider names that are foreman's routes rather than OpenCode providers.
+# A weekly quota is one pool per account per route, so a mark on the name is
+# that route's pool (survey docs/plan/notes/model-chain-backends-2026-10-22.md).
+AGY_ROUTE = "agy"
+MAX_ROUTE = "max"
+ROUTES = (AGY_ROUTE, MAX_ROUTE)
+ROUTE_KIND = "subscription"
+
+# `foreman.py --effort`: "Effort level passed to the claude CLI (low, medium,
+# high, xhigh, max)", also tools/agents/README.md, foreman "Claude backend".
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 EXIT_OK = 0
 EXIT_ERROR = 2
@@ -141,7 +160,12 @@ class ChainError(Exception):
     """A problem with the chain file or the state file, ready to print."""
 
 
+class EntryError(ValueError):
+    """A chain entry that names no foreman route; the text follows its repr."""
+
+
 Chains = collections.namedtuple("Chains", ["roles", "providers"])
+Entry = collections.namedtuple("Entry", ["backend", "model", "effort"])
 Role = collections.namedtuple("Role", ["models", "non_deciding"])
 
 
@@ -249,6 +273,42 @@ def _fail(path, text, message, table, *patterns):
     raise ChainError(f"{path}:{line}: {message}")
 
 
+def parse_entry(entry):
+    """Returns the Entry (foreman --backend, --model, --effort) of a chain
+    entry, or raises EntryError.
+
+    `agy/M` is the agy backend and takes no variant; `max/M[#E]` is the claude
+    backend with claude's effort E; any other provider/model[#variant] is
+    foreman's opencode backend, which takes the name whole and has a variant
+    in the model name (tools/agents/README.md, foreman "OpenCode backend").
+    """
+    if not isinstance(entry, str) or not MODEL_SPEC.match(entry):
+        raise EntryError("is not provider/model#variant")
+    name, _, variant = entry.partition("#")
+    provider, _, model = name.partition("/")
+    route = provider.lower()
+    if route in ROUTES and provider != route:
+        raise EntryError(
+            f"has provider {provider!r}, a reserved route name: write "
+            f"{route!r} for the route; no OpenCode provider has that name"
+        )
+    if provider == AGY_ROUTE:
+        if variant:
+            raise EntryError(
+                f"has variant {variant!r}: agy takes no #variant, the level "
+                "is in the model name (for example gemini-3.8-flash-high)"
+            )
+        return Entry("agy", model, None)
+    if provider == MAX_ROUTE:
+        if variant and variant not in CLAUDE_EFFORTS:
+            raise EntryError(
+                f"has effort {variant!r}, want one of "
+                + ", ".join(CLAUDE_EFFORTS)
+            )
+        return Entry("claude", model, variant or None)
+    return Entry("opencode", entry, None)
+
+
 def _model_list(path, text, role, table, key):
     """Returns table[key] (default empty) checked as model specs."""
     models = table.get(key, [])
@@ -262,11 +322,13 @@ def _model_list(path, text, role, table, key):
             _key(role),
         )
     for model in models:
-        if not isinstance(model, str) or not MODEL_SPEC.match(model):
+        try:
+            parse_entry(model)
+        except EntryError as e:
             _fail(
                 path,
                 text,
-                f"[{role}] {key}: {model!r} is not provider/model#variant",
+                f"[{role}] {key}: {model!r} {e}",
                 role,
                 _quoted(model) if isinstance(model, str) else _key(key),
                 _key(key),
@@ -304,6 +366,26 @@ def parse_chains(text, path):
             )
         if name == "providers":
             for provider, kind in table.items():
+                if provider.lower() in ROUTES and provider not in ROUTES:
+                    _fail(
+                        path,
+                        text,
+                        f"provider {provider!r} is a reserved route name; "
+                        f"write {provider.lower()!r}",
+                        name,
+                        _key(provider),
+                        _key(name),
+                    )
+                if provider in ROUTES and kind != ROUTE_KIND:
+                    _fail(
+                        path,
+                        text,
+                        f"provider {provider!r} has kind {kind!r}, want "
+                        f"{ROUTE_KIND!r}: it is a foreman route's weekly pool",
+                        name,
+                        _key(provider),
+                        _key(name),
+                    )
                 if kind not in PROVIDER_KINDS:
                     _fail(
                         path,
@@ -353,6 +435,14 @@ def load_chains(path):
 
 def provider_of(model):
     return model.split("/", 1)[0]
+
+
+def provider_kind(chains, provider):
+    """The kind of `provider`: a route is always a subscription pool, any
+    other provider is what `[providers]` says, else paid."""
+    if provider in ROUTES:
+        return ROUTE_KIND
+    return chains.providers.get(provider, "paid")
 
 
 class Availability:
@@ -555,7 +645,7 @@ def cmd_show(chains, avail, now, out):
             ("non-deciding ", m) for m in role.non_deciding
         ]
         for number, (label, model) in enumerate(entries, 1):
-            kind = chains.providers.get(provider_of(model), "paid")
+            kind = provider_kind(chains, provider_of(model))
             blocked = avail.blocking(model, now)
             state = "available"
             if blocked is not None:
@@ -589,6 +679,18 @@ def cmd_clear(args, avail, out):
         out.write(f"cleared {args.target}\n")
     else:
         out.write(f"{args.target} was not marked\n")
+    return EXIT_OK
+
+
+def cmd_foreman_args(args, out, err):
+    try:
+        entry = parse_entry(args.entry)
+    except EntryError as e:
+        err.write(f"foreman-args: {args.entry!r} {e}\n")
+        return EXIT_ERROR
+    out.write(f"--backend {entry.backend}\n--model {entry.model}\n")
+    if entry.effort:
+        out.write(f"--effort {entry.effort}\n")
     return EXIT_OK
 
 
@@ -636,6 +738,10 @@ def build_parser():
     clear = sub.add_parser("clear", help="unmark a provider or model")
     clear.add_argument("target")
     sub.add_parser("show", help="print every chain with availability")
+    foreman_args = sub.add_parser(
+        "foreman-args", help="print the foreman flags for a chain entry"
+    )
+    foreman_args.add_argument("entry", help="PROVIDER/MODEL[#VARIANT]")
     from_error = sub.add_parser(
         "from-error", help="classify an error message, optionally mark"
     )
@@ -671,6 +777,8 @@ def main(
             opencode_go.db_path(environ.get("HOME", "/"))
         )
     )
+    if args.command == "foreman-args":
+        return cmd_foreman_args(args, out, err)
     try:
         avail = Availability(state_path(args.state, environ))
         if args.command == "clear":

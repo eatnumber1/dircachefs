@@ -185,9 +185,10 @@ Files, both outside the repository:
 
 - The chain file, TOML, default `~/.config/dcfs/model_chains.toml`, or the
   path in `$DCFS_MODEL_CHAINS`, or `--chains PATH`. A `[providers]` table may
-  mark a provider `free` (a daily cap) or `local` (always available, queues);
-  then a table per role with `models` and optionally `non_deciding`. The
-  example is `tools/agents/testdata/model_chains.example.toml`.
+  mark a provider `free` (a daily cap), `local` (always available, queues) or
+  `subscription` (a weekly quota); then a table per role with `models` and
+  optionally `non_deciding`. The example is
+  `tools/agents/testdata/model_chains.example.toml`.
 - The availability state, JSON, default
   `~/.cache/dcfs/model_availability.json`, or `$DCFS_MODEL_AVAILABILITY`, or
   `--state PATH`. A provider or one model is marked exhausted until a time,
@@ -213,6 +214,27 @@ marked. Marking by hand is `exhausted TARGET --until WHEN --reason TEXT` (WHEN:
 an ISO time, `next-utc-midnight`, `+2h` or `cleared`); `clear TARGET`
 unmarks; `show` prints every chain with its availability.
 `tools/agents/README.md` has the details.
+
+Two provider names are foreman's own routes, not OpenCode providers:
+`agy/MODEL` runs on the agy CLI (Gemini; the level is in the model name, so
+no `#variant`) and `max/MODEL#EFFORT` on the claude CLI (the Claude
+subscription; `EFFORT` is `low`, `medium`, `high`, `xhigh` or `max`). Every
+other provider is an OpenCode provider. The chain file refuses an OpenCode
+provider of either name, and lists `max` and `agy` in `[providers]` only as
+`subscription`, so a mark on `max` or `agy` is that route's weekly pool and
+nothing else. When foreman's meter reading says a route's week is used up,
+mark it by hand: `exhausted max --until WHEN --reason TEXT`.
+
+To dispatch through foreman, pass the output of
+`python3 -I tools/agents/model_chain.py foreman-args ENTRY` (one flag and
+its value per line) instead of translating the entry by hand:
+
+- `max/M#E` gives `--backend claude`, `--model M` and `--effort E`;
+- `agy/M` gives `--backend agy` and `--model M`;
+- any other `provider/model#variant` gives `--backend opencode` and
+  `--model provider/model#variant`.
+
+Exit 2 means the entry is not valid.
 
 ### Claude Code features
 

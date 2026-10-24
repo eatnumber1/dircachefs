@@ -1919,10 +1919,27 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] COMMAND
   table (`dcfs-mechanical`, `dcfs-implementer`, `dcfs-investigator`,
   `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`, `clerk`, `survey`)
   has `models` (first choice first) and optionally `non_deciding`.
-  `[providers]` maps a provider to `free`, `local` or `paid` (the default).
-  A file that does not parse or check exits 2 with `PATH:LINE: message`.
+  `[providers]` maps a provider to `free`, `local`, `subscription` (a weekly
+  quota) or `paid` (the default). A file that does not parse or check exits 2
+  with `PATH:LINE: message`.
   The example, with placeholder names, is
   `testdata/model_chains.example.toml`.
+- Two provider names are foreman's routes, not OpenCode providers.
+  `agy/MODEL` runs on the agy CLI (Gemini); it takes no `#variant`, because
+  the level is in the model name (`agy/gemini-3.8-flash-high`).
+  `max/MODEL[#EFFORT]` runs on the claude CLI, which spends the Claude
+  subscription; `EFFORT` is one of claude's `low`, `medium`, `high`, `xhigh`
+  and `max` (`max/claude-haiku-5-5#low`), or absent for claude's default. Every
+  other provider is an OpenCode provider and runs on foreman's `opencode`
+  backend. The file is refused (`PATH:LINE`) for an `agy` entry with a variant,
+  a `max` entry with another effort, an OpenCode provider named `max` or `agy`
+  (also in another case: `Max/...`), and `[providers]` naming `max` or `agy`
+  as anything but `subscription`; the two are subscriptions without being
+  listed, and `show` says `[subscription]`. `pick` prints such an entry as any
+  other. Their weekly quotas are marked by hand from foreman's meter reading,
+  `exhausted max --until WHEN --reason TEXT`; the mark covers every `max/...`
+  entry and no OpenCode provider's, as it is keyed by the provider name. Nothing
+  parses the meter.
 - The state file is JSON: `--state PATH`, else `$DCFS_MODEL_AVAILABILITY`,
   else `~/.cache/dcfs/model_availability.json`. A mark on `PROVIDER`, on
   `PROVIDER/MODEL` (every variant) or on `PROVIDER/MODEL#VARIANT` covers the
@@ -1958,6 +1975,19 @@ Commands:
   `pick: cannot read the Go meter, not checking its windows: REASON` to
   stderr; REASON is the error's message, or only the exception's type when the
   reader broke in a way it does not name.
+- `foreman-args ENTRY`: prints the foreman flags for a chain entry, one flag
+  and its value per line, so a dispatcher passes them as they are
+  (`$(... foreman-args ENTRY)` splits them into words). `max/M#E` gives
+  `--backend claude`, `--model M`, `--effort E` (no `--effort` line without
+  `#E`); `agy/M` gives `--backend agy`, `--model M`; any other
+  `provider/model#variant` gives `--backend opencode` and
+  `--model provider/model#variant`, the whole entry, as foreman's opencode
+  backend passes `--model` to `opencode run` unchanged and takes a variant in
+  the model name (foreman, "OpenCode backend"). It reads neither the chain
+  file nor the state. An entry that is not `provider/model[#variant]`, an `agy`
+  entry with a variant, a `max` entry with an unknown effort or a reserved
+  name in another case exits 2 with `foreman-args: 'ENTRY' why` on stderr and
+  prints nothing.
 - `exhausted TARGET --until WHEN --reason TEXT`: TARGET is a provider name or
   `provider/model[#variant]`. WHEN is an ISO 8601 time (UTC if no offset),
   `next-utc-midnight`, `+N` with `m`, `h` or `d`, or `cleared` (until

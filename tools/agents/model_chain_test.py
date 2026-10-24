@@ -44,6 +44,18 @@ models = ["opencode-go/glm#high", "opencode-go/kimi#high", "pb/large#medium"]
 """
 
 
+# The two reserved routes of foreman: agy/MODEL and max/MODEL#EFFORT; any
+# other provider is an OpenCode provider.
+ROUTE_CHAINS = """\
+[dcfs-implementer]
+models = [
+  "agy/gemini-3.8-flash-high",
+  "max/claude-haiku-5-5#low",
+  "anthropic/claude-haiku-5-5#low",
+]
+"""
+
+
 def read_testdata(name):
     with open(os.path.join(TESTDATA, name), encoding="utf-8") as f:
         return f.read()
@@ -597,6 +609,227 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual(code, model_chain.EXIT_NOTHING_MARKED)
         self.assertEqual(out, "local-server is local and queues: not marked\n")
         self.assertFalse(os.path.exists(self.state))
+
+    # foreman routes
+
+    def route_chains(self):
+        return self.write_chains(ROUTE_CHAINS)
+
+    def test_reserved_routes_parse_and_pick(self):
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", chains=self.route_chains()
+        )
+        self.assertEqual(
+            (code, out, err), (0, "agy/gemini-3.8-flash-high\n", "")
+        )
+        self.mark("agy")
+        code, out, _ = self.run_tool(
+            "pick", "dcfs-implementer", chains=self.route_chains()
+        )
+        self.assertEqual((code, out), (0, "max/claude-haiku-5-5#low\n"))
+
+    def test_every_claude_effort_is_accepted_on_max(self):
+        for effort in ("low", "medium", "high", "xhigh", "max"):
+            with self.subTest(effort=effort):
+                code, out, err = self.run_tool(
+                    "foreman-args", f"max/claude-haiku-5-5#{effort}"
+                )
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn(f"--effort {effort}\n", out)
+
+    def test_agy_entry_with_a_variant_is_refused_with_the_line(self):
+        self.assert_chain_error(
+            '[survey]\nmodels = [\n  "pa/x#low",\n'
+            '  "agy/gemini-3.8-flash#high",\n]\n',
+            "PATH:4:",
+            "'agy/gemini-3.8-flash#high'",
+            "agy takes no #variant",
+        )
+
+    def test_max_entry_with_an_unknown_effort_is_refused_with_the_line(self):
+        self.assert_chain_error(
+            '[survey]\nmodels = [\n  "pa/x#low",\n'
+            '  "max/claude-haiku-5-5#bogus",\n]\n',
+            "PATH:4:",
+            "'max/claude-haiku-5-5#bogus'",
+            "effort 'bogus'",
+            "low, medium, high, xhigh, max",
+        )
+
+    def test_a_non_deciding_route_entry_is_checked_too(self):
+        self.assert_chain_error(
+            '[survey]\nmodels = ["pa/x#low"]\n'
+            'non_deciding = ["agy/gemini-3.8-flash#high"]\n',
+            "PATH:3:",
+            "agy takes no #variant",
+        )
+
+    def test_a_reserved_name_in_another_case_is_not_an_opencode_provider(self):
+        for entry in ("Max/claude-haiku-5-5#low", "AGY/gemini-3.8-flash-high"):
+            with self.subTest(entry=entry):
+                self.assert_chain_error(
+                    f'[survey]\nmodels = ["{entry}"]\n',
+                    "PATH:2:",
+                    repr(entry),
+                    "reserved",
+                )
+
+    def test_providers_naming_a_route_must_say_subscription(self):
+        for name in ("max", "agy"):
+            for kind in ("free", "local", "paid"):
+                with self.subTest(provider=name, kind=kind):
+                    self.assert_chain_error(
+                        f'[providers]\nx = "free"\n{name} = "{kind}"\n',
+                        "PATH:3:",
+                        f"provider '{name}' has kind '{kind}'",
+                        "subscription",
+                    )
+        path = self.write_chains(
+            '[providers]\nmax = "subscription"\nagy = "subscription"\n'
+            '[survey]\nmodels = ["agy/gemini-3.8-flash"]\n'
+        )
+        self.assertEqual(self.run_tool("show", chains=path)[0], 0)
+
+    def test_a_reserved_name_in_another_case_is_not_a_provider(self):
+        self.assert_chain_error(
+            '[providers]\nMax = "paid"\n', "PATH:2:", "reserved"
+        )
+
+    def test_subscription_is_a_kind_for_any_provider(self):
+        path = self.write_chains(
+            '[providers]\nopencode-go = "subscription"\n'
+            '[survey]\nmodels = ["opencode-go/glm#high"]\n'
+        )
+        code, out, _ = self.run_tool("show", chains=path)
+        self.assertEqual(code, 0)
+        self.assertIn("opencode-go/glm#high [subscription] available", out)
+
+    def test_show_calls_the_routes_subscription_without_a_providers_entry(self):
+        code, out, _ = self.run_tool("show", chains=self.route_chains())
+        self.assertEqual(code, 0)
+        self.assertIn("agy/gemini-3.8-flash-high [subscription]", out)
+        self.assertIn("max/claude-haiku-5-5#low [subscription]", out)
+        self.assertIn("anthropic/claude-haiku-5-5#low [paid]", out)
+
+    def test_foreman_args_for_max(self):
+        code, out, err = self.run_tool(
+            "foreman-args", "max/claude-haiku-5-5#low"
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "--backend claude\n--model claude-haiku-5-5\n"
+                "--effort low\n", ""),
+        )
+
+    def test_foreman_args_for_max_without_an_effort(self):
+        code, out, _ = self.run_tool("foreman-args", "max/sonnet")
+        self.assertEqual(
+            (code, out), (0, "--backend claude\n--model sonnet\n")
+        )
+
+    def test_foreman_args_for_agy(self):
+        code, out, err = self.run_tool(
+            "foreman-args", "agy/gemini-3.8-flash-high"
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "--backend agy\n--model gemini-3.8-flash-high\n", ""),
+        )
+
+    def test_foreman_args_for_an_opencode_model_keeps_the_variant(self):
+        # foreman's opencode backend passes --model whole to `opencode run`
+        # and says "put a variant in the model name" (tools/agents/README.md,
+        # foreman "OpenCode backend").
+        code, out, err = self.run_tool(
+            "foreman-args", "opencode-go/kimi-k2.7-code#high"
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "--backend opencode\n"
+                "--model opencode-go/kimi-k2.7-code#high\n", ""),
+        )
+        code, out, _ = self.run_tool("foreman-args", "pa/mid")
+        self.assertEqual(
+            (code, out), (0, "--backend opencode\n--model pa/mid\n")
+        )
+
+    def test_foreman_args_needs_no_chain_file_or_state(self):
+        code, out, _ = self.run_tool(
+            "foreman-args",
+            "agy/gemini-3.8-flash-high",
+            chains=os.path.join(self.dir, "absent.toml"),
+        )
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(self.state))
+        self.assertIn("--backend agy", out)
+
+    def test_foreman_args_refuses_a_bad_entry_and_says_why(self):
+        for entry, why in (
+            ("agy/gemini-3.8-flash#high", "agy takes no #variant"),
+            ("max/claude-haiku-5-5#bogus", "effort 'bogus'"),
+            ("nomodel", "is not provider/model#variant"),
+            ("Max/claude-haiku-5-5#low", "reserved"),
+            ("max/", "is not provider/model#variant"),
+        ):
+            with self.subTest(entry=entry):
+                code, out, err = self.run_tool("foreman-args", entry)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(repr(entry), err)
+                self.assertIn(why, err)
+
+    def test_a_mark_on_max_covers_max_and_no_other_route(self):
+        self.mark("max", "+2d", "weekly quota 4% left")
+        chains = self.route_chains()
+        self.assertEqual(
+            self.run_tool("pick", "dcfs-implementer", chains=chains)[1],
+            "agy/gemini-3.8-flash-high\n",
+        )
+        self.mark("agy")
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", chains=chains
+        )
+        self.assertEqual((code, out), (0, "anthropic/claude-haiku-5-5#low\n"))
+        self.assertIn(
+            "max/claude-haiku-5-5#low (max until 2026-10-23T12:00:00Z "
+            "(weekly quota 4% left))",
+            err,
+        )
+
+    def test_a_mark_on_an_opencode_provider_leaves_the_routes_alone(self):
+        self.mark("anthropic")
+        code, out, _ = self.run_tool(
+            "pick", "dcfs-implementer", chains=self.route_chains()
+        )
+        self.assertEqual((code, out), (0, "agy/gemini-3.8-flash-high\n"))
+        self.mark("agy")
+        code, out, _ = self.run_tool(
+            "pick", "dcfs-implementer", chains=self.route_chains()
+        )
+        self.assertEqual((code, out), (0, "max/claude-haiku-5-5#low\n"))
+
+    def test_exhausted_takes_a_route_as_a_target(self):
+        code, out, _ = self.run_tool(
+            "exhausted", "agy", "--until", "+1d", "--reason", "weekly"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("marked agy until 2026-10-22T12:00:00Z (weekly)", out)
+
+    def test_example_file_names_both_routes_and_every_entry_has_args(self):
+        code, out, _ = self.run_tool("show", chains=EXAMPLE)
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"\d+\. agy/\S+ \[subscription\]")
+        self.assertRegex(out, r"\d+\. max/\S+#\w+ \[subscription\]")
+        chains = model_chain.load_chains(EXAMPLE)
+        entries = {
+            entry
+            for role in chains.roles.values()
+            for entry in role.models + role.non_deciding
+        }
+        for entry in sorted(entries):
+            with self.subTest(entry=entry):
+                code, out, _ = self.run_tool("foreman-args", entry)
+                self.assertEqual(code, 0)
+                self.assertTrue(out.startswith("--backend "))
 
     # The OpenCode Go meter
 
