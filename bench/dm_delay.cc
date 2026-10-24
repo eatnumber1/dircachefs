@@ -6,6 +6,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -30,6 +31,33 @@ namespace {
 using dcfs::FileDescriptor;
 namespace backing = dcfs::backing;
 
+// The dm ioctl interface version this code speaks: DM_VERSION_MAJOR 4 in
+// include/uapi/linux/dm-ioctl.h:288 (Linux v6.8 UAPI header).
+constexpr uint32_t kDmVersionMajor = 4;
+// The control node is a misc device: MISC_MAJOR 10 in
+// include/uapi/linux/major.h:26 (Linux v6.8 UAPI header).
+constexpr unsigned kMiscMajor = 10;
+// chosen: the directory the control node goes in, under umask 022 (umask(2):
+// 0777 & ~022 = 0755).
+constexpr mode_t kDirMode = 0755;
+// chosen: root only, since dcfs runs as root (docs/design.md root-required).
+constexpr mode_t kNodeMode = 0600;
+// Device-mapper lengths are in 512-byte sectors, the unit of BLKGETSIZE
+// ("return device size /512"): include/uapi/linux/fs.h:147 (Linux v6.8).
+constexpr uint64_t kSectorBytes = 512;
+// The 8-byte alignment of dm records: include/uapi/linux/dm-ioctl.h:200
+// (dm_name_list); dm_target_spec's padding (dm-ioctl.h:174-175) keeps it too.
+constexpr size_t kDmAlign = 8;
+// chosen: the ioctl buffer, far larger than one dm_ioctl and one target spec.
+constexpr size_t kIoctlBufBytes = 16384;
+// chosen: the delay target's parameter string ("<device> 0 <ms>") fits.
+constexpr size_t kParamsBytes = 256;
+// chosen: room for "/dev/dm-N" with a 10-digit minor.
+constexpr size_t kNodeNameBytes = 64;
+// chosen: wait up to 5 s for the node (100 polls, 50 ms apart), for devtmpfs.
+constexpr int kNodePolls = 100;
+constexpr int64_t kNodePollMicros = 50'000;
+
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
       backing::Openat(AT_FDCWD, "/dev/mapper/control", O_RDWR);
@@ -47,9 +75,10 @@ absl::StatusOr<FileDescriptor> OpenControl() {
     unsigned minor = 0;
     if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &minor)) continue;
     if (fields[1] == "device-mapper") {
-      backing::Mkdirat(AT_FDCWD, "/dev/mapper", 0755).IgnoreError();
-      absl::Status made = backing::Mknodat(AT_FDCWD, "/dev/mapper/control",
-                                           S_IFCHR | 0600, makedev(10, minor));
+      backing::Mkdirat(AT_FDCWD, "/dev/mapper", kDirMode).IgnoreError();
+      absl::Status made =
+          backing::Mknodat(AT_FDCWD, "/dev/mapper/control", S_IFCHR | kNodeMode,
+                           makedev(kMiscMajor, minor));
       if (!made.ok()) return made;
       return backing::Openat(AT_FDCWD, "/dev/mapper/control", O_RDWR);
     }
@@ -59,7 +88,7 @@ absl::StatusOr<FileDescriptor> OpenControl() {
 
 void Init(dm_ioctl *io, size_t size, const std::string &name) {
   memset(io, 0, size);
-  io->version[0] = 4;
+  io->version[0] = kDmVersionMajor;
   io->version[1] = 0;
   io->version[2] = 0;
   io->data_size = static_cast<uint32_t>(size);
@@ -96,7 +125,7 @@ std::string CreateDelayDevice(const std::string &name,
   if (!Check(control_fd, "no /dev/mapper/control")) return "";
   const int control = **control_fd;
 
-  std::vector<char> buf(16384);
+  std::vector<char> buf(kIoctlBufBytes);
   auto *io = reinterpret_cast<dm_ioctl *>(buf.data());
 
   Init(io, buf.size(), name);
@@ -109,13 +138,13 @@ std::string CreateDelayDevice(const std::string &name,
   io->target_count = 1;
   auto *spec = reinterpret_cast<dm_target_spec *>(buf.data() + io->data_start);
   spec->sector_start = 0;
-  spec->length = bytes / 512;
+  spec->length = bytes / kSectorBytes;
   spec->status = 0;
   snprintf(spec->target_type, sizeof spec->target_type, "delay");
   char *params = reinterpret_cast<char *>(spec + 1);
-  int n = snprintf(params, 256, "%s 0 %d", device.c_str(), delay_ms);
+  int n = snprintf(params, kParamsBytes, "%s 0 %d", device.c_str(), delay_ms);
   size_t used = sizeof(dm_target_spec) + static_cast<size_t>(n) + 1;
-  used = (used + 7) & ~static_cast<size_t>(7);
+  used = (used + kDmAlign - 1) & ~(kDmAlign - 1);
   spec->next = static_cast<uint32_t>(used);
   if (!Check(backing::Ioctl(control, DM_TABLE_LOAD, io), "DM_TABLE_LOAD")) {
     return "";
@@ -129,11 +158,13 @@ std::string CreateDelayDevice(const std::string &name,
   }
   std::move(*control_fd).Close().IgnoreError();
 
-  char node[64];
+  char node[kNodeNameBytes];
   snprintf(node, sizeof node, "/dev/dm-%u", minor(dev));
-  for (int i = 0; i < 100 && !Exists(node); ++i) SleepMicros(50000);
+  for (int i = 0; i < kNodePolls && !Exists(node); ++i) {
+    SleepMicros(kNodePollMicros);
+  }
   if (!Exists(node)) {
-    backing::Mknodat(AT_FDCWD, node, S_IFBLK | 0600, dev).IgnoreError();
+    backing::Mknodat(AT_FDCWD, node, S_IFBLK | kNodeMode, dev).IgnoreError();
   }
   return node;
 }

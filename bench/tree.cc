@@ -2,6 +2,7 @@
 #include "bench/tree.h"
 
 #include <fcntl.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -16,17 +17,33 @@
 #include "dcfs/status.h"
 
 namespace dcfs_bench {
+namespace {
+
+// The layout tree.h draws: two decimal digits per path component (chosen: 100
+// entries per directory, and 100 directories under each top-level one).
+constexpr uint64_t kEntriesPerDir = 100;
+constexpr uint64_t kDirsPerTop = 100;
+// chosen: longer than any path these functions print ("t/999/99/f99" is 12
+// bytes); snprintf truncates anything longer.
+constexpr size_t kPathBufBytes = 64;
+// The modes of a new directory and file under the usual umask 022 (umask(2):
+// 0777 & ~022 = 0755 and 0666 & ~022 = 0644).
+constexpr mode_t kDirMode = 0755;
+constexpr mode_t kFileMode = 0644;
+
+}  // namespace
 
 std::string EntryPath(uint64_t i) {
-  char buf[64];
-  snprintf(
-      buf, sizeof buf, "t/%03u/%02u/f%02u", static_cast<unsigned>(i / 10000),
-      static_cast<unsigned>((i / 100) % 100), static_cast<unsigned>(i % 100));
+  char buf[kPathBufBytes];
+  snprintf(buf, sizeof buf, "t/%03u/%02u/f%02u",
+           static_cast<unsigned>(i / (kEntriesPerDir * kDirsPerTop)),
+           static_cast<unsigned>((i / kEntriesPerDir) % kDirsPerTop),
+           static_cast<unsigned>(i % kEntriesPerDir));
   return buf;
 }
 
 std::string BigPath(uint64_t j) {
-  char buf[64];
+  char buf[kPathBufBytes];
   snprintf(buf, sizeof buf, "big/f%06u", static_cast<unsigned>(j));
   return buf;
 }
@@ -41,7 +58,7 @@ bool MkdirP(int rootfd, const std::string &rel) {
     if (next == std::string::npos) next = rel.size();
     cur = rel.substr(0, next);
     if (!cur.empty()) {
-      absl::Status made = dcfs::backing::Mkdirat(rootfd, cur, 0755);
+      absl::Status made = dcfs::backing::Mkdirat(rootfd, cur, kDirMode);
       if (!made.ok() && dcfs::StatusToErrno(made) != EEXIST) {
         fprintf(stderr, "mkdir %s: %s\n", cur.c_str(), made.ToString().c_str());
         return false;
@@ -53,8 +70,8 @@ bool MkdirP(int rootfd, const std::string &rel) {
 }
 
 bool WriteFile(int rootfd, const std::string &rel) {
-  absl::StatusOr<dcfs::FileDescriptor> fd =
-      dcfs::backing::Openat(rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  absl::StatusOr<dcfs::FileDescriptor> fd = dcfs::backing::Openat(
+      rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (!fd.ok()) {
     fprintf(stderr, "create %s: %s\n", rel.c_str(),
             fd.status().ToString().c_str());

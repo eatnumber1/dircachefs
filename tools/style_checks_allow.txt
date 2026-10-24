@@ -5,62 +5,36 @@
 # fails //tools:style_checks_test, and so does a line whose count is higher
 # than the file's now (take it out or lower it when you fix a finding). Do not
 # add a line for new code; fix the code.
-bench/dcfs_bench.cc|BM_Lookup|cppcoreguidelines-avoid-magic-numbers|1
-bench/dcfs_bench.cc|BM_Memory|cppcoreguidelines-avoid-magic-numbers|4
 bench/dcfs_bench.cc|BM_Readdir|capturing_mutating_lambda|1
-bench/dcfs_bench.cc|BM_Readdir|cppcoreguidelines-avoid-magic-numbers|1
-bench/dcfs_bench.cc|BM_Recovery|cppcoreguidelines-avoid-magic-numbers|5
-bench/dcfs_bench.cc|BM_SmallRead|cppcoreguidelines-avoid-magic-numbers|1
-bench/dcfs_bench.cc|BM_Startup|cppcoreguidelines-avoid-magic-numbers|1
 bench/dcfs_bench.cc|Cycle|const_local_value|2
-bench/dcfs_bench.cc|Cycle|cppcoreguidelines-avoid-magic-numbers|2
 bench/dcfs_bench.cc|Cycle|readability-isolate-declaration|1
 bench/dcfs_bench.cc|ForEachEntry|const_local_value|1
-bench/dcfs_bench.cc|ForEachEntry|cppcoreguidelines-avoid-magic-numbers|1
-bench/dcfs_bench.cc|MakeWriteFiles|cppcoreguidelines-avoid-magic-numbers|1
-bench/dcfs_bench.cc|ParseOwnFlags|cppcoreguidelines-avoid-magic-numbers|4
 bench/dcfs_bench.cc|Register|const_local_value|1
-bench/dcfs_bench.cc|Register|cppcoreguidelines-avoid-magic-numbers|2
 bench/dcfs_bench.cc|StartDcfs|cert-err33-c|1
-bench/dcfs_bench.cc|StartDcfs|cppcoreguidelines-avoid-magic-numbers|2
-bench/dcfs_bench.cc|Stride|cppcoreguidelines-avoid-magic-numbers|1
-bench/dcfs_bench.cc|TakeFlag|cppcoreguidelines-avoid-magic-numbers|1
 bench/dcfs_bench.cc|WalkDir|capturing_mutating_lambda|1
 bench/dcfs_bench.cc|WalkDir|misc-no-recursion|1
-bench/dcfs_bench.cc|WriteMiB|cppcoreguidelines-avoid-magic-numbers|2
 bench/dcfs_bench.cc|main|bugprone-exception-escape|1
 bench/dcfs_bench.cc|main|bugprone-unchecked-string-to-number-conversion|1
 bench/dcfs_bench.cc|main|cert-err34-c|1
-bench/dcfs_bench.cc|main|cppcoreguidelines-avoid-magic-numbers|8
 bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|2
 bench/dm_delay.cc|CreateDelayDevice|const_local_value|2
-bench/dm_delay.cc|CreateDelayDevice|cppcoreguidelines-avoid-magic-numbers|9
 bench/dm_delay.cc|Init|cert-err33-c|1
-bench/dm_delay.cc|Init|cppcoreguidelines-avoid-magic-numbers|1
 bench/dm_delay.cc|OpenControl|const_local_value|1
-bench/dm_delay.cc|OpenControl|cppcoreguidelines-avoid-magic-numbers|2
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
-bench/process.cc|DcfsProcess::Start|cppcoreguidelines-avoid-magic-numbers|2
-bench/process.cc|DcfsProcess::WaitMounted|cppcoreguidelines-avoid-magic-numbers|2
 bench/process.cc|DcfsProcess::WaitMounted|misc-include-cleaner|1
 bench/process.cc|DropCaches|cert-err33-c|1
 bench/process.cc|IsMounted|const_local_value|1
 bench/process.cc|IsMounted|readability-use-anyofallof|1
-bench/process.cc|RssBytes|cppcoreguidelines-avoid-magic-numbers|2
 bench/process.cc|SleepMicros|const_local_value|1
 bench/process.cc|SleepMicros|google-runtime-int|1
 bench/process.h|<file scope>|google-runtime-int|1
 bench/tree.cc|BigPath|cert-err33-c|1
-bench/tree.cc|BigPath|cppcoreguidelines-avoid-magic-numbers|1
 bench/tree.cc|EntryPath|cert-err33-c|1
-bench/tree.cc|EntryPath|cppcoreguidelines-avoid-magic-numbers|5
 bench/tree.cc|MakeTree|cert-err33-c|1
 bench/tree.cc|MakeTree|const_local_value|1
 bench/tree.cc|MkdirP|cert-err33-c|1
-bench/tree.cc|MkdirP|cppcoreguidelines-avoid-magic-numbers|1
 bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
-bench/tree.cc|WriteFile|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/backing.cc|<file scope>|bugprone-implicit-widening-of-multiplication-result|1
 dcfs/backing.cc|AsCaller|const_local_value|1

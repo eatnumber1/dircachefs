@@ -24,6 +24,25 @@
 #include "dcfs/testonly/files.h"
 
 namespace dcfs_bench {
+namespace {
+
+// chosen: the mode of a new log file under the usual umask 022 (umask(2):
+// 0666 & ~022 = 0644).
+constexpr mode_t kLogMode = 0644;
+// bash(1), EXIT STATUS: a command that is not found exits 127, the status a
+// child reports when it cannot exec its program.
+constexpr int kExecFailedStatus = 127;
+// chosen: WaitMounted checks every 10 ms.
+constexpr int64_t kPollMicros = 10'000;
+// One second of kPollMicros polls.
+constexpr int kPollsPerSecond = static_cast<int>(1'000'000 / kPollMicros);
+// strtoull(3)'s base for the VmRSS value of /proc/PID/status (proc(5)).
+constexpr int kDecimalBase = 10;
+// IEC 80000-13: 1 KiB is 2^10 bytes, the unit /proc/PID/status gives VmRSS in
+// (kB).
+constexpr uint64_t kKiB = uint64_t{1} << 10;
+
+}  // namespace
 
 void SleepMicros(long micros) {
   const struct timespec duration = {.tv_sec = micros / 1'000'000,
@@ -59,20 +78,21 @@ bool DcfsProcess::Start(const std::string &dcfs, const std::string &src,
   if (!forked.ok()) return false;
   pid_ = *forked;
   if (pid_ == 0) {
-    absl::StatusOr<dcfs::FileDescriptor> log = dcfs::backing::Openat(
-        AT_FDCWD, "/tmp/dcfs-bench.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    absl::StatusOr<dcfs::FileDescriptor> log =
+        dcfs::backing::Openat(AT_FDCWD, "/tmp/dcfs-bench.log",
+                              O_WRONLY | O_CREAT | O_APPEND, kLogMode);
     if (log.ok()) {
       dcfs::syscalls::dup2(**log, 1).IgnoreError();
       dcfs::syscalls::dup2(**log, 2).IgnoreError();
     }
     dcfs::syscalls::execv(dcfs, args).IgnoreError();
-    dcfs::syscalls::_exit(127);
+    dcfs::syscalls::_exit(kExecFailedStatus);
   }
   return true;
 }
 
 bool DcfsProcess::WaitMounted(int seconds) {
-  for (int i = 0; i < seconds * 100; ++i) {
+  for (int i = 0; i < seconds * kPollsPerSecond; ++i) {
     if (IsMounted(mnt_)) return true;
     int status;
     absl::StatusOr<pid_t> reaped =
@@ -81,7 +101,7 @@ bool DcfsProcess::WaitMounted(int seconds) {
       pid_ = -1;
       return false;
     }
-    SleepMicros(10000);
+    SleepMicros(kPollMicros);
   }
   return false;
 }
@@ -112,7 +132,7 @@ uint64_t RssBytes(pid_t pid) {
   if (!status.ok()) return 0;
   for (std::string_view line : absl::StrSplit(*status, '\n')) {
     if (absl::ConsumePrefix(&line, "VmRSS:")) {
-      return strtoull(std::string(line).c_str(), nullptr, 10) * 1024;
+      return strtoull(std::string(line).c_str(), nullptr, kDecimalBase) * kKiB;
     }
   }
   return 0;
