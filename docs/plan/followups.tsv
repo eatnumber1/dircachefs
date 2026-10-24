@@ -6,7 +6,7 @@ F4	2026-10-23	foreman-2	25.101 merged	the dashboard's waiting-on-russ fix lands 
 F5	2026-10-23	orchestrator	next foreman brief	record escapes: a later finding naming an earlier merged step is recorded against that step's reviewers	open
 F6	2026-10-23	feeder	feeder restart	a monthly canary of fixed known-answer prompts on the models in use	open
 F7	2026-10-23	orchestrator	25.97 merged	feed totoro 25.72's sites through site_edit.py	open: F17 done (25.97b, 3c6b80c8): run `site_edit.py decide` first, then `run`
-F8	2026-10-23	orchestrator	next plan pass	model_chain.py names foreman backends (Max, agy), survey in docs/plan/notes/model-chain-backends-2026-10-22.md	open: step 25.124 (foreman-2, /tmp/opencode/lane-25.124), merges after 25.118
+F8	2026-10-23	orchestrator	next plan pass	model_chain.py names foreman backends (Max, agy), survey in docs/plan/notes/model-chain-backends-2026-10-22.md	done: 25.124 merged 83f4a3cc..9dd24655 (foreman-2, 2026-10-24): agy/MODEL and max/MODEL[#EFFORT] routes, `model_chain.py foreman-args ENTRY`: step 25.124 (foreman-2, /tmp/opencode/lane-25.124), merges after 25.118
 F9	2026-10-23	whoever runs 24.2	24.2 resumed	reuse ~/.cache/dcfs/patches/24.2-alpine-v3.22-lane-1.patch (an earlier agent's MODULE.bazel edit)	open
 F10	2026-10-23	orchestrator	any requested work completes	tell russ when something he asked for finishes, without being asked	standing
 F11	2026-10-23	foreman-2	25.99 merged	add to docs/rules/checklist-orchestrator.md: were docs/plan/followups.tsv rows read, added and closed; did every recommendation get a decision	done: 25.99 merged b995cabe (checklist-orchestrator.md question 13; foreman-2, 2026-10-23)
