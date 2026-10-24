@@ -139,3 +139,33 @@ Work:
   lists, `kernel_facts`, and state counts if any. Each re-baseline commit says
   why.
 Owner: dcfs-investigator, then dcfs-implementer.
+
+## 24.3 Kernel facts on the latest kernel (russ, 2026-10-23; M4)
+
+russ, 2026-10-23: "Late in the project, let's add a periodic check against
+a *non-pinned* latest released kernel (e.g. latest in Alpine) that checks
+our kernel facts. That way we know if a fact breaks early." The test
+kernel is pinned to an Alpine branch's series (above; 24.2 moves it to
+v3.22's 6.12), and `kernel_facts_test_{ext4,xfs,btrfs}`
+(`test/qemu/BUILD.bazel`, `test/qemu/guest/kernel_facts_test.cc`) pin what
+dcfs relies on from that kernel; they run only in the weekly workflow
+(rule-kernel-facts-weekly). A fact the next kernel series breaks is found
+only when the pin moves.
+
+Add a periodic job (the weekly schedule of `.github/workflows/ci.yml`, as
+its own job) that boots the newest released kernel Alpine ships, not the
+pinned one, and runs the kernel-facts tests (and the dcfs tests that cite
+a kernel fact, once 25.45's kernel-citation checker can list them) against
+it. Read first which Alpine package that is (edge's `linux-virt`, or
+`linux-edge`, and whether either is built for QEMU's virtio guests) from
+Alpine's own docs, and cite it in the step. The job's kernel floats on
+purpose: it is outside the per-push and presubmit tiers, never gates a
+merge, and its result names the kernel release it ran (`uname -r`). A
+failure opens a follow-up row in `docs/plan/followups.tsv` naming the fact
+and the release, decided before the pin moves to that series. `boot.sh`'s
+series pattern takes the series from the job, not a literal.
+
+Order: M4 (release candidate), after 24.2 and 25.45 item 1. *Test:* the
+job's selection of the kernel, given a fixture APKINDEX, picks the newest
+release, and a kernel-facts failure in the job is reported with the
+release named (each fails first). Fit: dcfs-investigator (kernel and CI).
