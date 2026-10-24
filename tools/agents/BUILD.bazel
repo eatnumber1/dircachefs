@@ -94,6 +94,7 @@ py_library(
         "dashboard_lanes.py",
         "model_chain.py",
         "opencode_go.py",
+        "quota_share.py",
         "review_findings.py",
     ],
     imports = ["."],
@@ -163,6 +164,7 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":dashboard_lib",
+        ":quota_share_lib",
     ],
 )
 
@@ -250,6 +252,7 @@ py_library(
         ":dashboard_lanes_lib",
         ":model_chain_lib",
         ":opencode_go_lib",
+        ":quota_share_lib",
         ":review_findings_lib",
     ],
 )
@@ -381,6 +384,29 @@ py_test(
         ":lane_fixture",
         ":setup_lane_lib",
     ],
+)
+
+# A step's share of a pool's weekly quota: the conversion behind the
+# dashboard's cost and quota panels and harness_report. See README.md in this
+# directory.
+py_library(
+    name = "quota_share_lib",
+    srcs = ["quota_share.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_lanes_lib",
+        ":model_chain_lib",
+    ],
+)
+
+py_test(
+    name = "quota_share_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["quota_share_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":quota_share_lib"],
 )
 
 # One reading of Claude's and agy's usage meters, printed together. See

@@ -2770,6 +2770,177 @@ class WeekSpendTest(Fixture):
         self.assertEqual(self.stderr.getvalue(), "")
 
 
+def seconds_before_now(when):
+    """The age that makes Fixture.write stamp a file at `when`."""
+    return NOW.timestamp() - datetime.datetime.fromisoformat(
+        when).timestamp()
+
+
+class ShareTest(Fixture):
+    """Each merged step's percent of every pool's weekly quota.
+
+    The fixture has Claude, Gemini and Go rows. In the week to
+    2026-10-23T08:00Z the Claude meter peaks at 40% over 2,000,000 tokens
+    (20% per million) and Gemini's at 60% used over 2,000,000 tokens (30%
+    per million); Go's week peaks at 8% over 500,000 tokens (16% per
+    million). The tests work each step's percent out in their comments.
+    """
+
+    CLAUDE = dict(agent="dcfs-implementer", model="claude-sonnet-5-5")
+    FLASH = dict(agent="agy", model="gemini-3.8-flash")
+    GO = dict(agent="dcfs-mechanical", model="opencode-go/glm#high")
+
+    def setUp(self):
+        super().setUp()
+        self.now = "2026-10-27T12:00:00Z"
+        self.write(os.path.join(self.dash, "budget.json"), json.dumps([
+            {"when": when, "label": "", "target": None, "actual": pct}
+            for when, pct in (("2026-10-16T08:00:00Z", 0),
+                              ("2026-10-22T00:00:00Z", 40))]))
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Claude week", "used_pct": 7,
+             "resets": "2026-10-30T08:00:00Z"},
+            {"pool": "Gemini week", "used_pct": 42,
+             "resets": "2026-10-31T03:07:32Z"}]),
+            age=seconds_before_now("2026-10-26T10:00:00+00:00"))
+        self.write(os.path.join(self.runs, "25.1", "usage.after"),
+                   "Gemini Models\tWeekly Limit Remaining\t40%\t"
+                   "2026-10-24T03:07:32Z\n",
+                   age=seconds_before_now("2026-10-21T12:00:00+00:00"))
+        self.write(os.path.join(self.dash, "pools_history.json"), json.dumps([
+            {"pool": "OpenCode Go week", "when": "2026-10-21T00:00:00Z",
+             "used_pct": 8, "resets": "2026-10-26T00:00:00Z"}]))
+
+    def share(self, *rows):
+        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        return dashboard.refresh(self.env)["share"]
+
+    def cells(self, share):
+        return {st["step"]: st["pools"] for st in share["steps"]}
+
+    def rows(self):
+        return (
+            dict(id="a", step="25.1", dispatched="2026-10-18", tokens=1000000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="b", step="25.2", dispatched="2026-10-18", tokens=1000000,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="c", step="survey", dispatched="2026-10-18",
+                 tokens=2000000, notes="foreman; parent=25.1", **self.FLASH),
+            dict(id="d", step="25.2", dispatched="2026-10-20", tokens=500000,
+                 **self.GO))
+
+    def test_a_step_has_a_percent_in_every_pool_it_drew(self):
+        share = self.share(*self.rows())
+        cells = self.cells(share)
+        # 2,000,000 Claude tokens moved the meter to 40%: 20% per million.
+        self.assertAlmostEqual(cells["25.1"]["Claude week"]["pct"], 20.0)
+        self.assertAlmostEqual(cells["25.2"]["Claude week"]["pct"], 20.0)
+        # 2,000,000 Gemini tokens moved it to 60% used: 30% per million,
+        # all of it 25.1's through its delegated row.
+        self.assertAlmostEqual(cells["25.1"]["Gemini week"]["pct"], 60.0)
+        # 500,000 Go tokens moved the week to 8%: 16% per million.
+        self.assertAlmostEqual(cells["25.2"]["OpenCode Go week"]["pct"], 8.0)
+
+    def test_a_pool_the_step_did_not_draw_has_no_cell(self):
+        cells = self.cells(self.share(*self.rows()))
+        self.assertNotIn("Gemini week", cells["25.2"])
+        self.assertNotIn("OpenCode Go week", cells["25.1"])
+
+    def test_a_week_without_a_reading_is_unmeasured_not_zero(self):
+        os.remove(os.path.join(self.runs, "25.1", "usage.after"))
+        cells = self.cells(self.share(*self.rows()))
+        self.assertIsNone(cells["25.1"]["Gemini week"]["pct"])
+        self.assertEqual(cells["25.1"]["Gemini week"]["unconverted"], 1)
+
+    def test_each_pool_lists_its_weeks_for_the_chart(self):
+        share = self.share(*self.rows())
+        pools = {p["pool"]: p["weeks"] for p in share["pools"]}
+        self.assertEqual(list(pools), [
+            "Claude week", "Gemini week", "Gemini 4 Argon week",
+            "agy Claude/GPT week", "OpenCode Go week"])
+        week = pools["Claude week"][0]
+        self.assertEqual(week["resets"], "2026-10-23T08:00:00Z")
+        self.assertEqual((week["peak_pct"], week["tokens"]), (40, 2000000))
+        self.assertAlmostEqual(week["pct_per_mtok"], 20.0)
+        self.assertEqual((week["measured"], week["unmeasured"]), (2, 0))
+        self.assertAlmostEqual(week["mean_pct"], 20.0)
+        self.assertEqual(pools["Gemini 4 Argon week"], [])
+
+    def test_the_claude_figures_are_the_cost_panels(self):
+        self.plan_file("dispatch-ledger.tsv", ledger_text(*self.rows()))
+        state = dashboard.refresh(self.env)
+        cost = {st["step"]: st["week_pct"] for st in state["cost"]["steps"]}
+        cells = self.cells(state["share"])
+        for step, pct in cost.items():
+            self.assertAlmostEqual(cells[step]["Claude week"]["pct"], pct)
+
+    def test_a_step_not_merged_is_not_listed(self):
+        share = self.share(
+            dict(id="a", step="25.1", dispatched="2026-10-18",
+                 tokens=1000000, verdict="in review", **self.CLAUDE))
+        self.assertEqual(share["steps"], [])
+
+    def test_the_sources_and_the_unmeasurable_are_named(self):
+        share = self.share(*self.rows())
+        self.assertIn("docs/plan/dispatch-ledger.tsv", share["sources"])
+        self.assertIn("~/.cache/dcfs-dashboard/pools_history.json",
+                      share["sources"])
+        self.assertTrue(any("OpenCode Go" in n and "cost" in n
+                            for n in share["notes"]), share["notes"])
+
+    def test_a_bad_history_file_is_named_and_the_rest_still_converts(self):
+        self.write(os.path.join(self.dash, "pools_history.json"), "{")
+        share = self.share(*self.rows())
+        self.assertTrue(any("pools_history.json" in n for n in share["notes"]),
+                        share["notes"])
+        cells = self.cells(share)
+        self.assertAlmostEqual(cells["25.1"]["Claude week"]["pct"], 20.0)
+        self.assertIsNone(cells["25.2"]["OpenCode Go week"]["pct"])
+
+    def test_a_bad_budget_file_leaves_the_claude_week_unmeasured(self):
+        self.write(os.path.join(self.dash, "budget.json"), "{")
+        share = self.share(*self.rows())
+        self.assertTrue(any("budget.json" in n for n in share["notes"]),
+                        share["notes"])
+        self.assertIsNone(self.cells(share)["25.1"]["Claude week"]["pct"])
+
+    def test_a_pool_without_a_reset_time_is_said_not_converted(self):
+        os.remove(os.path.join(self.dash, "pools_history.json"))
+        share = self.share(*self.rows())
+        self.assertTrue(any("reset time for the OpenCode Go week" in n
+                            for n in share["notes"]), share["notes"])
+        self.assertIsNone(self.cells(share)["25.2"]["OpenCode Go week"]["pct"])
+
+    def test_steps_that_landed_follow_the_merged_ones_in_plan_order(self):
+        rows = dashboard.parse_ledger(ledger_text(
+            dict(id="a", step="25.1", dispatched="2026-10-18", tokens=1,
+                 verdict="merged", **self.CLAUDE),
+            dict(id="b", step="25.10", dispatched="2026-10-18", tokens=1,
+                 verdict="in review", **self.CLAUDE),
+            dict(id="c", step="25.9", dispatched="2026-10-18", tokens=1,
+                 verdict="in review", **self.CLAUDE),
+            dict(id="d", step="25.9b", dispatched="2026-10-18", tokens=1,
+                 verdict="in review", **self.CLAUDE)))
+        data = dashboard.share_data(
+            self.env, {"errors": []}, rows, [],
+            landed=["25.10", "25.9b", "25.9", "99.9", "25.1"])
+        self.assertEqual([st["step"] for st in data["steps"]],
+                         ["25.1", "25.9", "25.9b", "25.10"])
+
+    def test_the_state_keeps_the_newest_steps_and_weeks(self):
+        rows = [dict(id="s%d" % n, step="25.%d" % n, tokens=1,
+                     dispatched=(NOW - datetime.timedelta(
+                         days=7 * n)).strftime("%Y-%m-%d"),
+                     verdict="merged", **self.CLAUDE) for n in range(1, 15)]
+        share = self.share(*rows)
+        self.assertEqual([st["step"] for st in share["steps"]],
+                         ["25.%d" % n for n in range(14, 2, -1)])
+        claude = share["pools"][0]
+        self.assertEqual(claude["pool"], "Claude week")
+        self.assertEqual(len(claude["weeks"]), 8)
+        self.assertNotIn("index", claude["weeks"][0])
+
+
 def sample_state():
     return {
         "generated": NOW_ISO,
@@ -2909,6 +3080,28 @@ def sample_state():
                         "role": "dcfs-implementer", "steps": 1,
                         "cost_usd": None, "cost_per_step": None,
                         "rounds_per_step": 1.0, "tokens": 1000}]},
+        "share": {
+            "sources": ["docs/plan/dispatch-ledger.tsv",
+                        "~/.cache/dcfs-dashboard/budget.json"],
+            "pools": [
+                {"pool": "Claude week", "weeks": [
+                    {"resets": "2026-10-16T08:00:00Z", "peak_pct": 30,
+                     "tokens": 1000000, "pct_per_mtok": 30.0, "measured": 1,
+                     "unmeasured": 0, "mean_pct": 4.5},
+                    {"resets": "2026-10-23T08:00:00Z", "peak_pct": 40,
+                     "tokens": 2000000, "pct_per_mtok": 20.0, "measured": 2,
+                     "unmeasured": 0, "mean_pct": 9.0}]},
+                {"pool": "Gemini week", "weeks": [
+                    {"resets": "2026-10-24T03:07:32Z", "peak_pct": None,
+                     "tokens": 500000, "pct_per_mtok": None, "measured": 0,
+                     "unmeasured": 1, "mean_pct": None}]},
+                {"pool": "OpenCode Go week", "weeks": []}],
+            "steps": [{"step": "25.93",
+                       "pools": {"Claude week": {"pct": 4.5,
+                                                 "unconverted": 0},
+                                 "Gemini week": {"pct": None,
+                                                 "unconverted": 1}}}],
+            "notes": ["OpenCode Go: ledger rows carry no cost"]},
     }
 
 
@@ -3087,6 +3280,59 @@ class RenderTest(unittest.TestCase):
         self.assertRegex(text, r"week to 2026-10-23T08:00:00Z: 40% over "
                          r"2000000 tokens \(20\.0% per million\)")
 
+    def test_the_share_panel_lists_each_pools_weeks(self):
+        text = self.text()
+        self.assertIn("Quota per merged step", text)
+        self.assertRegex(text, r"Claude week\s+week to 2026-10-23T08:00:00Z: "
+                         r"mean 9\.0% per step \(2 measured, 0 unmeasured\); "
+                         r"40% over 2000000 tokens \(20\.0% per million\)")
+
+    def test_a_week_without_a_reading_is_unmeasured_in_the_text(self):
+        text = self.text()
+        self.assertRegex(text, r"Gemini week\s+week to 2026-10-24T03:07:32Z: "
+                         r"unmeasured \(no meter reading over 500000 tokens; "
+                         r"0 measured, 1 unmeasured\)")
+        self.assertRegex(text, r"OpenCode Go week\s+no ledger rows")
+
+    def test_the_share_panel_gives_each_steps_percent_per_pool(self):
+        text = self.text()
+        self.assertRegex(text, r"25\.93 foreman: kill sessions\s+"
+                         r"Claude week 4\.5%, Gemini week unmeasured")
+        self.assertIn("ledger rows carry no cost", text)
+
+    def test_a_week_with_a_peak_and_no_merged_step_says_so(self):
+        state = sample_state()
+        week = state["share"]["pools"][0]["weeks"][1]
+        week.update(measured=0, mean_pct=None)
+        self.assertRegex(self.text(state), r"week to 2026-10-23T08:00:00Z: "
+                         r"no merged step measured \(0 measured, 0 unmeasured"
+                         r"\); 40% over 2000000 tokens")
+        self.assertIn("no merged step measured",
+                      dashboard.render_html(state, UTC))
+
+    def test_a_week_with_a_peak_and_no_tokens_says_so(self):
+        state = sample_state()
+        state["share"]["pools"][0]["weeks"][1].update(
+            tokens=0, pct_per_mtok=None, mean_pct=None)
+        self.assertRegex(self.text(state), r"week to 2026-10-23T08:00:00Z: "
+                         r"40% and no tokens logged")
+
+    def test_a_step_that_drew_no_pool_says_so(self):
+        state = sample_state()
+        state["share"]["steps"][0]["pools"] = {}
+        self.assertRegex(self.text(state), r"25\.93 foreman: kill sessions\s+"
+                         r"no pool drawn")
+
+    def test_small_figures_keep_their_digits(self):
+        state = sample_state()
+        state["share"]["pools"][0]["weeks"][1].update(
+            mean_pct=0.0123, pct_per_mtok=0.01)
+        state["share"]["steps"][0]["pools"]["Claude week"]["pct"] = 0.0456
+        text = self.text(state)
+        self.assertIn("mean 0.012% per step", text)
+        self.assertIn("(0.01% per million)", text)
+        self.assertRegex(text, r"Claude week 0\.046%,")
+
     def test_unknown_rounds_are_not_shown_as_zero(self):
         state = sample_state()
         state["cost"]["steps"][1]["rounds"] = None
@@ -3247,6 +3493,23 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertIn("mean 4.5% of week per merged step (1 step)", page)
         self.assertIn("2026-10-23T08:00:00Z", page)
         self.assertIn("2000000", page)
+
+    def test_the_share_panel_charts_each_pools_weeks(self):
+        page = self.html()
+        self.assertIn("<h2>Quota per merged step", page)
+        self.assertIn("~/.cache/dcfs-dashboard/budget.json", page)
+        # The bar is the week's mean against the pool's largest week shown.
+        self.assertIn('<div class="bar" role="img" aria-label="9.0% mean per '
+                      'merged step"><span class="used" style="width:100%">',
+                      page)
+        self.assertIn('aria-label="4.5% mean per merged step"><span '
+                      'class="used" style="width:50%">', page)
+
+    def test_the_share_panel_marks_an_unmeasured_week_and_step(self):
+        page = self.html()
+        self.assertIn("<td>unmeasured</td>", page)
+        self.assertIn('<td class="num">4.5</td>', page)
+        self.assertIn("ledger rows carry no cost", page)
 
     def test_the_draft_trial_is_marked_draft(self):
         self.assertIn("draft", self.html())

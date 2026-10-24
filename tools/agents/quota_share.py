@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: MIT
+"""A step's share of a pool's weekly quota, from the ledger and the meter.
+
+The one conversion behind the dashboard's cost panel ("% of week"), its
+quota panel and harness_report.py: the meter says how many percent of a
+pool's week were spent, the ledger says how many tokens were logged in that
+week, so a row's percent is its tokens times the week's percent per token.
+The functions here take plain values (ledger rows, readings, a reset time)
+and read no file; dashboard.py finds the readings.
+"""
+
+import datetime
+import re
+
+import dashboard_lanes as lanes
+import model_chain
+
+CLAUDE_WEEK = "Claude week"
+GEMINI_WEEK = "Gemini week"
+ARGON_WEEK = "Gemini 4 Argon week"
+AGY_CLAUDE_WEEK = "agy Claude/GPT week"
+GO_WEEK = "OpenCode Go week"
+# In the order of dashboard_lanes.POOL_ORDER and pools.toml, Go last. Each is
+# a pool of the usage meters with its own weekly figure, so each is converted
+# on its own.
+POOLS = (CLAUDE_WEEK, GEMINI_WEEK, ARGON_WEEK, AGY_CLAUDE_WEEK, GO_WEEK)
+
+CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
+# agy's "Claude and GPT" group (dashboard_lanes.parse_agy_usage).
+AGY_CLAUDE_MODEL = re.compile(r"claude-|gpt")
+
+
+def pool_of(row):
+    """The pool whose weekly meter a ledger row's tokens came out of, or None.
+
+    An `agy` row draws one of agy's pools by its model: Argon, the other
+    Gemini models, or the Claude and GPT group. Any other model named with
+    a provider prefix ran through OpenCode: `opencode-go/` is the Go plan,
+    and the rest (the paid credit, a free tier or a local server) has no
+    weekly pool. A bare Claude model ran on the Claude plan.
+    """
+    model = row["model"].strip().lower()
+    if row["agent"] == "agy":
+        if "argon" in model:
+            return ARGON_WEEK
+        if model.startswith("gemini"):
+            return GEMINI_WEEK
+        if AGY_CLAUDE_MODEL.match(model):
+            return AGY_CLAUDE_WEEK
+        return None
+    if model.startswith(model_chain.GO_PROVIDER + "/"):
+        return GO_WEEK
+    if "/" not in model and CLAUDE_PLAN_MODEL.match(model):
+        return CLAUDE_WEEK
+    return None
+
+
+def window_of(when, resets):
+    """The index of the weekly window containing `when`, or None.
+
+    0 is the window that ends at `resets`; a larger index is that many weeks
+    earlier. A time with no offset, such as a ledger's bare date, is UTC.
+    """
+    try:
+        at = lanes.parse_iso_datetime(when)
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=datetime.timezone.utc)
+        return lanes.week_window(at.strftime("%Y-%m-%dT%H:%M:%SZ"), resets)
+    except ValueError:
+        return None
+
+
+def window_end(resets, index):
+    """The reset time that ends window `index`, as an ISO UTC time."""
+    end = lanes.parse_iso_datetime(resets) - index * lanes.WEEK
+    return end.astimezone(datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+
+
+def convert(placed, resets, readings):
+    """(per step, per window) shares of one pool's weekly meter.
+
+    `placed` is [(step, tokens, dispatched)] for the rows that draw the
+    pool (`tokens` None where the ledger recorded none), `resets` the time
+    one window ends (None if no reading says), `readings` the meter's
+    [{"when", "actual"}]. Each window's peak reading is shared among the
+    tokens of every row dispatched in it, whatever step they belong to, so a
+    step's percent is its tokens times the window's percent per token. A row
+    without tokens or a time, in a window with no reading, or with no reset
+    time known is counted as unconverted and adds nothing.
+
+    Per step: "pct" (None if nothing was converted), "unconverted" rows and
+    "week", the newest window of its rows that have tokens. Per window, the
+    oldest first: "index", "resets" (its end), "peak_pct", "tokens" and
+    "pct_per_mtok" (None if there is no peak or no token).
+    """
+    weeks = [None if resets is None else window_of(when, resets)
+             for _, _, when in placed]
+    tokens_in = {}
+    for (_, tokens, _), week in zip(placed, weeks):
+        if tokens is not None and week is not None:
+            tokens_in[week] = tokens_in.get(week, 0) + tokens
+    windows = {}
+    # Window 0 ends at `resets`; window k ended k weeks earlier, so the
+    # oldest has the largest index.
+    for week, total in sorted(tokens_in.items(), reverse=True):
+        peak = lanes.window_peak(readings, resets, week)
+        windows[week] = {
+            "index": week, "resets": window_end(resets, week),
+            "peak_pct": peak, "tokens": total,
+            "pct_per_mtok": (None if peak is None or total == 0
+                             else 1e6 * peak / total)}
+    steps = {}
+    for (step, tokens, _), week in zip(placed, weeks):
+        if step is None:
+            continue
+        spend = steps.setdefault(
+            step, {"pct": None, "unconverted": 0, "week": None})
+        known = windows.get(week, {}).get("pct_per_mtok")
+        if tokens is None or known is None:
+            spend["unconverted"] += 1
+        else:
+            spend["pct"] = (spend["pct"] or 0.0) + tokens * known / 1e6
+        if tokens is not None and week is not None and (
+                spend["week"] is None or week < spend["week"]):
+            spend["week"] = week
+    return steps, list(windows.values())
+
+
+def weekly(steps, windows, merged):
+    """The windows with the merged steps that ended in each, for a chart.
+
+    A step belongs to the newest window of its rows. A step is measured if
+    all its rows converted and unmeasured otherwise: a step with a row left
+    out would be understated, so it stays out of the mean.
+    """
+    out = []
+    for window in windows:
+        ended = [steps[step] for step in merged
+                 if step in steps and steps[step]["week"] == window["index"]]
+        measured = [s["pct"] for s in ended
+                    if s["pct"] is not None and s["unconverted"] == 0]
+        out.append(dict(
+            window, measured=len(measured),
+            unmeasured=len(ended) - len(measured),
+            mean_pct=sum(measured) / len(measured) if measured else None))
+    return out
+
+
+def number_text(value):
+    """A percent with one decimal, or two digits where it is under 1.
+
+    A step's share of a week is often a few hundredths of a percent, which
+    one decimal would print as a measured 0.0.
+    """
+    return "%.1f" % value if value >= 1 else "%.2g" % value
+
+
+def cell_text(cell, unit=""):
+    """A step's figure in one pool: 12.0, 12.0 (+1 row unmeasured), unmeasured.
+
+    `cell` is a step's entry of `convert`. A step with a row left out is
+    given the part that converted and says how many rows did not.
+    """
+    if cell["pct"] is None:
+        return "unmeasured"
+    left = cell["unconverted"]
+    return "%s%s%s" % (number_text(cell["pct"]), unit, (
+        " (+%d row%s unmeasured)" % (left, "" if left == 1 else "s")
+        if left else ""))

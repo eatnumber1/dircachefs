@@ -641,6 +641,22 @@ for what, cost per merged step.
   ledger records no orchestrator sessions, so the orchestrator's share is not
   apportioned by time; the meter also moves for sessions the ledger lacks, so
   each figure includes a share of them. The panel says so in its notes.
+- **Quota per merged step**: the same conversion for every pool with a
+  weekly meter (`quota_share.py`, below): the Claude, Gemini, Gemini 4 Argon,
+  agy Claude/GPT and OpenCode Go weeks. The chart is a table with a bar per
+  week: the mean percent of the pool's week that a merged step spent, over the
+  steps whose newest row in the pool fell in that week, with the week's peak,
+  tokens and percent per million beside it; the bar is against the pool's
+  widest week shown. A second table gives each merged step's figure in each
+  pool: `unmeasured` where it has rows in the pool but no reading converts
+  them, blank where it has none. A step with a row left out shows the part
+  that converted and `(+N rows unmeasured)` and stays out of the mean. The
+  readings are `budget.json` for the Claude week, and for the other pools the
+  panels foreman saved (`usage.before`, `usage.after`, read at the file's
+  modification time), `quota.json` and the history of pools
+  (`pools_history.json`, which keeps one week, and is the only source of Go's
+  readings). Merged is the cost panel's: a ledger row whose verdict says
+  merged.
 
 **Product**: what is being worked on, what is next, what landed, milestones.
 The README's shape makes some of it approximate, and the panels say so.
@@ -1175,6 +1191,20 @@ Generates a Markdown report of harness measurements from
 - Findings by category over time (per ISO week) and the share of findings
   with `mechanizable = checked`.
 - Tokens per merged line (ledger tokens / squashed commit numstat).
+- The percent of each pool's weekly quota spent per merged step, for the
+  Claude, Gemini, Gemini 4 Argon, agy Claude/GPT and OpenCode Go weeks, and
+  the weekly table the dashboard charts. It is `quota_share.py`'s conversion
+  (below) over the ledger and the quota readings in `$DCFS_DASHBOARD_DIR`
+  (default `~/.cache/dcfs-dashboard`: `budget.json`, `pools_history.json`,
+  `quota.json`) and foreman's `usage.before` and `usage.after` under
+  `~/.cache/dcfs/foreman-runs`. A merged step is one the ledger marks merged
+  or that has a commit on the current branch whose subject starts with its
+  number. A week or pool with no reading is `unmeasured`, never 0. What can
+  be measured: the Claude week (every reading is in `budget.json`) and the
+  agy pools (from the panels foreman saved); not yet Go, whose ledger rows
+  carry no cost and none names an `opencode-go/` model so far, and whose
+  readings the dashboard keeps for one week only. Go's week would be shared by
+  tokens across models of different price.
 - Data quality section counting malformed rows and missing fields.
 
 Usage:
@@ -1194,6 +1224,30 @@ The repository root comes from `$BUILD_WORKSPACE_DIRECTORY`, else
 to override.
 
 The tests are `//tools/agents:harness_report_test`.
+
+## quota_share
+
+The one conversion from a pool's weekly meter to a step's share of it
+(`tools/agents/quota_share.py`, no file read): the meter's peak reading of a
+week is shared among the tokens the ledger logged in that week, so a row's
+percent is its tokens times the week's percent per token (cache reads
+included; the meters read whole percents, so a small figure is coarse). The
+dashboard's cost panel (`week_spend`), its quota panel (`collect_share`) and
+`harness_report.py` all call it; `dashboard.py` finds the readings
+(`week_readings`).
+
+- `pool_of(row)` is the pool a ledger row's tokens came out of: an `agy` row
+  by its model (Argon, the other Gemini models, the Claude and GPT group), an
+  `opencode-go/` model the Go week, a bare Claude model the Claude week;
+  any other provider-prefixed model (the paid credit, a free tier, a local
+  server) draws no weekly pool.
+- `convert(placed, resets, readings)` is the conversion for one pool, and
+  `weekly` groups the merged steps by the week their newest row fell in.
+- A week with no reading, a row without tokens or a time, and a pool with no
+  reset time known are unconverted and add nothing: the figure is
+  `unmeasured`, never a guess.
+
+The tests are `//tools/agents:quota_share_test`.
 
 ## test_first_tool
 

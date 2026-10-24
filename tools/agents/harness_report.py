@@ -9,11 +9,16 @@ docs/plan/review-findings.tsv:
 2. Findings by category over time (per ISO week) and share with
    mechanizable=checked.
 3. Tokens per merged line (ledger tokens / squashed commit numstat).
-4. Data quality section counting malformed rows and empty fields.
+4. Percent of each pool's weekly quota spent per merged step: the Claude,
+   Gemini, Gemini 4 Argon, agy Claude/GPT and OpenCode Go weeks, converted
+   by quota_share.py (the dashboard's conversion) from the ledger and the
+   quota readings in $DCFS_DASHBOARD_DIR and foreman's runs.
+5. Data quality section counting malformed rows and empty fields.
 """
 
 import argparse
 import collections
+import dataclasses
 import datetime
 import os
 import subprocess
@@ -22,6 +27,15 @@ import sys
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
+import quota_share  # noqa: E402
+
+QUOTA_NO_READING = (
+    "A pool or week with no reading is unmeasured, never 0; a step with no "
+    "row in a pool shows `-` there. A merged step is one with a ledger row "
+    "whose verdict says merged, or that has a commit on main whose subject "
+    "starts with its number; its rows are its own and those that name it "
+    "as `parent=`. A step belongs to the week of its newest row in the pool."
+)
 
 
 def find_repo_root(root_arg=None, environ=None):
@@ -106,7 +120,71 @@ def git_all_lines_merged(repo_root):
     return merged_map
 
 
-def generate_report(repo_root, stderr=sys.stderr):
+def quota_lines(repo_root, ledger_rows, landed, environ, stderr):
+    """The Markdown lines of the quota percent per merged step section."""
+    env = dataclasses.replace(
+        dashboard.Env.from_environ(environ), main_repo=repo_root,
+        stderr=stderr, read_meters=False)
+    notes = []
+    try:
+        data = dashboard.share_data(
+            env, {"errors": []}, ledger_rows, notes, landed
+        )
+    except dashboard.COLLECT_ERRORS as e:
+        notes.append(f"quota readings could not be read: {e}")
+        data = {"pools": [], "steps": []}
+
+    lines = ["## 4. Quota percent per merged step", "", QUOTA_NO_READING, ""]
+    lines.append("### Per merged step")
+    lines.append("")
+    lines.append("| Step | " + " | ".join(quota_share.POOLS) + " |")
+    lines.append("|:---" + "|---:" * len(quota_share.POOLS) + "|")
+    for st in data["steps"]:
+        cells = [
+            quota_share.cell_text(st["pools"][pool]) if pool in st["pools"]
+            else "-" for pool in quota_share.POOLS
+        ]
+        lines.append(f"| {st['step']} | " + " | ".join(cells) + " |")
+    if not data["steps"]:
+        lines.append("| (none) |" + " - |" * len(quota_share.POOLS))
+    lines.append("")
+
+    lines.append("### Weekly")
+    lines.append("")
+    lines.append(
+        "| Pool | Week to | Peak % | Tokens | % per million tokens | "
+        "Measured steps | Unmeasured steps | Mean % per measured step |"
+    )
+    lines.append("|:---|:---|---:|---:|---:|---:|---:|---:|")
+    weekly_rows = 0
+    for pool in data["pools"]:
+        for week in pool["weeks"]:
+            peak = week["peak_pct"]
+            if week["pct_per_mtok"] is not None:
+                rate = quota_share.number_text(week["pct_per_mtok"])
+            else:
+                rate = "unmeasured" if peak is None else "no tokens"
+            mean = "-" if week["mean_pct"] is None else (
+                quota_share.number_text(week["mean_pct"])
+            )
+            lines.append(
+                f"| {pool['pool']} | {week['resets']} | "
+                f"{'unmeasured' if peak is None else f'{peak:g}'} | "
+                f"{week['tokens']} | {rate} | {week['measured']} | "
+                f"{week['unmeasured']} | {mean} |"
+            )
+            weekly_rows += 1
+    if not weekly_rows:
+        lines.append("| (none) | - | - | - | - | - | - | - |")
+    lines.append("")
+
+    for note in notes + dashboard.SHARE_NOTES:
+        lines.append(f"- {note}")
+    lines.append("")
+    return lines
+
+
+def generate_report(repo_root, stderr=sys.stderr, environ=None):
     """Generates the Markdown report text and returns (report_text, quality)."""
     ledger_path = os.path.join(
         repo_root, "docs", "plan", "dispatch-ledger.tsv"
@@ -368,8 +446,19 @@ def generate_report(repo_root, stderr=sys.stderr):
         lines.append("| (none) | - | - | - |")
     lines.append("")
 
-    # 4. Data quality.
-    lines.append("## 4. Data quality")
+    landed = [s for s in all_merged if dashboard.base_step(s) == s]
+    lines.extend(
+        quota_lines(
+            repo_root,
+            ledger_rows,
+            landed,
+            os.environ if environ is None else environ,
+            stderr,
+        )
+    )
+
+    # 5. Data quality.
+    lines.append("## 5. Data quality")
     lines.append("")
     lines.append(
         f"- Malformed rows skipped in dispatch-ledger.tsv: "

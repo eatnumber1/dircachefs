@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes as lanes  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
+import quota_share  # noqa: E402
 import review_findings  # noqa: E402
 
 UTC = datetime.timezone.utc
@@ -1494,7 +1495,6 @@ def run_costs(env, notes):
     return costs
 
 
-CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
 WEEK_NOTES = [
     "% of week: each Claude week's meter peak shared among the tokens the "
     "ledger logged in it, cache reads included; the meter reads whole "
@@ -1503,89 +1503,106 @@ WEEK_NOTES = [
     "share is not apportioned by time; the meter also moves for sessions "
     "the ledger lacks, so each step's figure includes a share of them",
 ]
+POOLS_HISTORY_SOURCE = "~/.cache/dcfs-dashboard/pools_history.json"
+QUOTA_SOURCE = "~/.cache/dcfs-dashboard/quota.json"
+USAGE_SOURCE = "~/.cache/dcfs/foreman-runs/*/usage.{before,after}"
+SHARE_SOURCES = ["docs/plan/dispatch-ledger.tsv", WEEK_SOURCE,
+                 POOLS_HISTORY_SOURCE, USAGE_SOURCE, QUOTA_SOURCE]
+SHARE_NOTES = WEEK_NOTES + [
+    "readings of the agy pools come from the panels foreman saved and the "
+    "dashboard's history, which keeps one week, and Go's from that history "
+    "alone: an older week of theirs has no reading and is unmeasured",
+    "OpenCode Go: ledger rows carry no cost, so its week is shared by "
+    "tokens, across models of different price",
+]
+# A chosen display bound with no outside source: the newest eight weeks, about
+# two months, fit a screen beside the other panels.
+SHARE_WEEKS_SHOWN = 8
 
 
-def draws_claude_week(row):
-    """Whether a ledger row's tokens came out of the Claude plan's weekly meter.
+def week_readings(env, state, notes):
+    """{pool: (reset time, readings)} for each pool of quota_share.POOLS.
 
-    A model named with a provider prefix ran through OpenCode (the paid
-    credit, a free tier or a local server), and agy rows draw agy's pools.
+    The readings are the {"when", "actual"} of its meter. The Claude week's
+    are budget.json's: dashboard_lanes.py quota keeps every reading of the
+    week there and refuses a falling one, so the panels of foreman and
+    quota.json add only unvetted copies. The other pools' are the panels
+    foreman saved, quota.json and the history of pools. A pool's reset time
+    is the newest one any of them gives, or None.
     """
-    model = row["model"].lower()
-    return (row["agent"] != "agy" and "/" not in model
-            and CLAUDE_PLAN_MODEL.match(model) is not None)
-
-
-def claude_week_resets(state):
-    """When the Claude plan's weekly meter next resets, or None."""
-    for pool in state.get("pools", []):
-        if (pool.get("kind") == "weekly" and pool.get("meter") == "claude_usage"
-                and pool.get("resets")):
-            return pool["resets"]
-    return None
-
-
-def week_of(row, resets):
-    """The index of the meter week a ledger row was dispatched in, or None."""
+    env = dataclasses.replace(env, read_meters=False)
+    seen = {pool: [] for pool in quota_share.POOLS}
+    for read, _, rows in meter_candidates(env, state):
+        for row in rows:
+            if row.get("pool") in seen:
+                seen[row["pool"]].append(
+                    (read, row["resets"], row["used_pct"]))
     try:
-        return lanes.week_window(fmt(parse_time(row["dispatched"])), resets)
-    except ValueError:
-        return None
+        for h in lanes.load_json(env.path("pools_history.json"), []):
+            if h["pool"] in seen:
+                seen[h["pool"]].append(
+                    (parse_time(h["when"]), h["resets"], h["used_pct"]))
+    except COLLECT_ERRORS as e:
+        notes.append("%s: %s" % (POOLS_HISTORY_SOURCE, e))
+    budget = []
+    try:
+        budget = lanes.load_json(env.path("budget.json"), [])
+    except COLLECT_ERRORS as e:
+        notes.append("%s: %s" % (WEEK_SOURCE, e))
+    out = {}
+    for pool, found in seen.items():
+        found.sort(key=lambda f: f[0])
+        resets = next((f[1] for f in reversed(found) if f[1]), None)
+        readings = budget if pool == quota_share.CLAUDE_WEEK else [
+            {"when": fmt(f[0]), "actual": f[2]} for f in found]
+        out[pool] = (resets, readings)
+    return out
+
+
+def pool_rows(rows, pool):
+    """[(step, tokens, dispatched)] of the ledger rows that draw `pool`.
+
+    A step's rows are its own and those that name it as `parent=` (foreman's
+    delegated work).
+    """
+    return [(base_step(lanes.ledger_parent(row) or row["step"]),
+             as_int(row["tokens"]), row["dispatched"])
+            for row in rows if quota_share.pool_of(row) == pool]
+
+
+def convert_pool(rows, pool, readings, notes):
+    """quota_share.convert for the ledger rows of one pool."""
+    resets, found = readings[pool]
+    placed = pool_rows(rows, pool)
+    if resets is None and placed:
+        notes.append("no reset time for the %s is known, so no step's share "
+                     "of it is computed" % pool)
+    return quota_share.convert(placed, resets, found)
 
 
 def week_spend(env, state, rows, notes):
-    """(per step, per week) shares of the Claude plan's weekly meter.
+    """(per step, per week) shares of the Claude plan's weekly meter."""
+    readings = week_readings(env, state, notes)
+    steps, windows = convert_pool(rows, quota_share.CLAUDE_WEEK, readings,
+                                  notes)
+    return steps, [{k: v for k, v in w.items() if k != "index"}
+                   for w in windows]
 
-    A step's rows are its own and those that name it as `parent=` (foreman's
-    delegated work). Each meter week's peak reading is shared among the
-    tokens of every Claude-plan row dispatched in it, whatever step they
-    belong to, so a step's percent is its tokens times the week's percent per
-    token. A row without tokens, a time, a week with no reading, or a
-    missing reset time is counted as unconverted and adds nothing.
+
+def merged_order(rows):
+    """({step: its ledger rows}, the steps with a merged row, oldest first).
+
+    A step is as old as its last merged row.
     """
-    resets = claude_week_resets(state)
-    budget = []
-    if resets is None:
-        notes.append("no reset time for the Claude week is known, so no "
-                     "step's share of the week is computed")
-    else:
-        try:
-            budget = lanes.load_json(env.path("budget.json"), [])
-        except COLLECT_ERRORS as e:
-            notes.append("%s: %s" % (WEEK_SOURCE, e))
-    placed = []
-    for row in rows:
-        if not draws_claude_week(row):
-            continue
-        step = base_step(lanes.ledger_parent(row) or row["step"])
-        tokens = as_int(row["tokens"])
-        week = None if resets is None else week_of(row, resets)
-        placed.append((step, tokens, week))
-    tokens_in = {}
-    for _, tokens, week in placed:
-        if tokens is not None and week is not None:
-            tokens_in[week] = tokens_in.get(week, 0) + tokens
-    weeks = {}
-    # Week 0 ends at `resets`; week k ended k weeks earlier, so the oldest
-    # has the largest index.
-    for week, total in sorted(tokens_in.items(), reverse=True):
-        peak = lanes.window_peak(budget, resets, week)
-        end = parse_time(resets) - week * lanes.WEEK
-        weeks[week] = {
-            "resets": fmt(end), "peak_pct": peak, "tokens": total,
-            "pct_per_mtok": (None if peak is None or total == 0
-                             else 1e6 * peak / total)}
-    steps = {}
-    for step, tokens, week in placed:
-        if step is None:
-            continue
-        spend = steps.setdefault(step, {"pct": None, "unconverted": 0})
-        known = weeks.get(week, {}).get("pct_per_mtok")
-        if tokens is None or known is None:
-            spend["unconverted"] += 1
-        else:
-            spend["pct"] = (spend["pct"] or 0.0) + tokens * known / 1e6
-    return steps, list(weeks.values())
+    by_step = {}
+    last_merged = {}
+    for index, row in enumerate(rows):
+        step = base_step(row["step"])
+        if step:
+            by_step.setdefault(step, []).append(row)
+            if MERGED.match(row["verdict"]):
+                last_merged[step] = index
+    return by_step, sorted(last_merged, key=last_merged.get)
 
 
 def collect_cost(env, state):
@@ -1598,15 +1615,7 @@ def collect_cost(env, state):
     """
     notes = []
     spend, windows = week_spend(env, state, read_ledger(env), notes)
-    by_step = {}
-    last_merged = {}
-    for index, row in enumerate(read_ledger(env)):
-        step = base_step(row["step"])
-        if step:
-            by_step.setdefault(step, []).append(row)
-            if MERGED.match(row["verdict"]):
-                last_merged[step] = index
-    merged = sorted(last_merged, key=last_merged.get)
+    by_step, merged = merged_order(read_ledger(env))
     runs = run_costs(env, notes)
     steps = []
     groups = {}
@@ -1661,6 +1670,60 @@ def collect_cost(env, state):
     return {"sources": COST_SOURCES,
             "steps": list(reversed(steps))[:COST_STEPS_SHOWN],
             "groups": rows, "week": week, "notes": notes + WEEK_NOTES}
+
+
+def step_key(step):
+    """(1, 2, "a") for 1.2a: the plan's order."""
+    found = re.match(r"(\d+)\.(\d+)([a-z]?)", step)
+    return (int(found.group(1)), int(found.group(2)), found.group(3))
+
+
+def share_data(env, state, rows, notes, landed=()):
+    """Every merged step's percent of each pool's week, and the weekly chart.
+
+    {"pools": [{"pool", "weeks"}], "steps": [{"step", "pools"}]}, the steps
+    oldest first. A step's entry for a pool is absent if none of its rows
+    drew the pool; present with "pct" None if none of them could be
+    converted (quota_share.convert says why). A week's merged steps are the
+    ones whose newest row in the pool was dispatched in it. `landed` names
+    steps that reached main whatever their rows say; the ledger's verdict
+    is bookkeeping and can lag, so they follow the steps it marks merged.
+    """
+    readings = week_readings(env, state, notes)
+    by_step, merged = merged_order(rows)
+    merged += sorted((s for s in landed
+                      if s in by_step and s not in merged), key=step_key)
+    converted = {}
+    pools = []
+    for pool in quota_share.POOLS:
+        steps, windows = convert_pool(rows, pool, readings, notes)
+        converted[pool] = steps
+        weeks = quota_share.weekly(steps, windows, merged)
+        pools.append({"pool": pool, "weeks": weeks})
+    steps = [{"step": step, "pools": {
+        pool: {"pct": converted[pool][step]["pct"],
+               "unconverted": converted[pool][step]["unconverted"]}
+        for pool in quota_share.POOLS if step in converted[pool]}}
+        for step in merged]
+    return {"pools": pools, "steps": steps}
+
+
+def collect_share(env, state):
+    """What each merged step spent of every pool's weekly quota.
+
+    The Claude figures are the cost panel's (the same quota_share.convert
+    over the same readings); the agy pools and Go are converted the same
+    way. The newest steps and weeks are kept for the page.
+    """
+    notes = []
+    data = share_data(env, state, read_ledger(env), notes)
+    for pool in data["pools"]:
+        pool["weeks"] = [{k: v for k, v in w.items() if k != "index"}
+                         for w in pool["weeks"][-SHARE_WEEKS_SHOWN:]]
+    return {"sources": SHARE_SOURCES,
+            "pools": data["pools"],
+            "steps": list(reversed(data["steps"]))[:COST_STEPS_SHOWN],
+            "notes": notes + SHARE_NOTES}
 
 
 # ---- Product: plan, README -------------------------------------------------
@@ -2017,6 +2080,8 @@ COLLECTORS = [
     ("cost", collect_cost,
      {"sources": [], "steps": [], "groups": [], "week": NO_WEEK,
       "notes": []}),
+    ("share", collect_share,
+     {"sources": [], "pools": [], "steps": [], "notes": []}),
     ("titles", collect_titles, {}),
     ("working", collect_working, []),
     ("landed", collect_landed,
@@ -2240,6 +2305,8 @@ def render_text(state, tz):
     out += fit_lines(state)
     out += ["", "Cost per merged step" + stale_mark(state, "cost")]
     out += cost_lines(state)
+    out += ["", "Quota per merged step" + stale_mark(state, "share")]
+    out += share_lines(state)
     out += ["", "== PRODUCT ==", ""]
     out += product_lines(state, tz)
     return "\n".join(out) + "\n"
@@ -2380,6 +2447,40 @@ def cost_lines(state):
             "rounds unknown" if g["rounds_per_step"] is None
             else "%.1f rounds/step" % g["rounds_per_step"]))
     return lines + ["  note: %s" % n for n in cost.get("notes", [])]
+
+
+def share_week_text(week):
+    """One week of a pool: the mean per measured step, or why there is none."""
+    ended = "%d measured, %d unmeasured" % (week["measured"],
+                                            week["unmeasured"])
+    if week["peak_pct"] is None:
+        return "unmeasured (no meter reading over %d tokens; %s)" % (
+            week["tokens"], ended)
+    if week["pct_per_mtok"] is None:
+        return "%d%% and no tokens logged" % week["peak_pct"]
+    rate = "%d%% over %d tokens (%s%% per million)" % (
+        week["peak_pct"], week["tokens"],
+        quota_share.number_text(week["pct_per_mtok"]))
+    if week["mean_pct"] is None:
+        return "no merged step measured (%s); %s" % (ended, rate)
+    return "mean %s%% per step (%s); %s" % (
+        quota_share.number_text(week["mean_pct"]), ended, rate)
+
+
+def share_lines(state):
+    share = state.get("share", {"sources": [], "pools": [], "steps": []})
+    lines = ["  from " + ", ".join(share["sources"])]
+    for pool in share["pools"]:
+        if not pool["weeks"]:
+            lines.append("  %-20s no ledger rows" % pool["pool"])
+        for week in pool["weeks"]:
+            lines.append("  %-20s week to %s: %s" % (
+                pool["pool"], week["resets"], share_week_text(week)))
+    for st in share["steps"]:
+        lines.append("  %s  %s" % (step_text(state, st["step"]), ", ".join(
+            "%s %s" % (pool, quota_share.cell_text(cell, "%"))
+            for pool, cell in st["pools"].items()) or "no pool drawn"))
+    return lines + ["  note: %s" % n for n in share.get("notes", [])]
 
 
 def merged_lines(state, now):
@@ -2896,6 +2997,47 @@ def h_cost(state):
                    body + h_notes(cost.get("notes", [])), cost["sources"])
 
 
+def h_share_bar(week, widest):
+    """The week's mean against the pool's widest, or why there is none."""
+    if week["mean_pct"] is None:
+        return esc("unmeasured" if week["peak_pct"] is None
+                   else "no merged step measured")
+    mean = quota_share.number_text(week["mean_pct"])
+    return ('<div class="bar" role="img" aria-label="%s%% mean per merged '
+            'step"><span class="used" style="width:%.0f%%"></span></div>%s'
+            % (mean, 100 * week["mean_pct"] / widest, mean))
+
+
+def h_share(state):
+    share = state.get("share", {"sources": [], "pools": [], "steps": []})
+    weeks = []
+    for pool in share["pools"]:
+        widest = max([w["mean_pct"] or 0 for w in pool["weeks"]] + [1e-9])
+        for week in pool["weeks"]:
+            weeks.append([
+                esc(pool["pool"]), esc(week["resets"]),
+                h_share_bar(week, widest), str(week["measured"]),
+                str(week["unmeasured"]),
+                "" if week["peak_pct"] is None else str(week["peak_pct"]),
+                str(week["tokens"]), week_rate_text(week)])
+    names = [p["pool"] for p in share["pools"]
+             if p["weeks"] or any(p["pool"] in st["pools"]
+                                  for st in share["steps"])]
+    steps = [[h_step(state, st["step"])] + [
+        esc(quota_share.cell_text(st["pools"][pool])) if pool in st["pools"]
+        else "" for pool in names] for st in share["steps"]]
+    body = (h_table(["pool", "week to", "mean % per measured step (bar: "
+                     "against the pool's widest week)", "measured",
+                     "unmeasured", "peak %", "tokens logged",
+                     "% per million"], weeks, numeric={3, 4, 5, 6, 7})
+            if weeks else h_empty("no ledger rows"))
+    if steps:
+        body += h_table(["step"] + names, steps,
+                        numeric=set(range(1, len(names) + 1)))
+    return h_panel("Quota per merged step", state, "share",
+                   body + h_notes(share.get("notes", [])), share["sources"])
+
+
 def h_working(state):
     rows = [[esc(w["lane"]), h_step(state, w["step"]),
              esc(w["state"] + (", " + ", ".join(w["workers"])
@@ -2968,7 +3110,8 @@ def render_html(state, tz):
         h_pools(state, now, tz), h_waiting(state), h_lanes(state, now),
         h_foremen(state, now), h_servers(state, now), h_credit(state, now, tz),
         h_merged(state, now), h_findings(state), h_ledger(state),
-        h_chains(state), h_fit(state), h_cost(state)])
+        h_chains(state), h_fit(state), h_cost(state),
+        h_share(state)])
     product = "\n".join([h_working(state), h_next(state), h_landed(state, tz),
                          h_milestones(state)])
     return PAGE.substitute(
