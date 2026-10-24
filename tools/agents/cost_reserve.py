@@ -35,6 +35,9 @@ import quota_share  # noqa: E402
 
 DAY = datetime.timedelta(days=1)
 
+# The pool whose reserve foreman.py gates on.
+GO_POOL = quota_share.GO_WEEK
+
 OPEN = "open"
 REVIEWS_ONLY = "reviews only"
 CLOSED = "closed"
@@ -66,7 +69,7 @@ DEFAULT_REVIEW_POINTS = 7.2
 # 15:06:07Z, the only Go work in those minutes.
 DEFAULT_JOB_POINTS = 1.4
 DEFAULT_POINTS = {
-    quota_share.GO_WEEK: {"review": DEFAULT_REVIEW_POINTS,
+    GO_POOL: {"review": DEFAULT_REVIEW_POINTS,
                           "job": DEFAULT_JOB_POINTS}}
 # The five-hour window is full enough to refuse every job at this percent
 # (russ and the orchestrator, 2026-10-24, the 25.128 brief: "refuse when it's

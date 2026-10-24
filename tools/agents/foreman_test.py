@@ -16,6 +16,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cost_reserve
 import dashboard_lanes
 import foreman
 import opencode_go
@@ -3457,6 +3458,37 @@ sys.stdout.write("exhausted opencode until tomorrow: fake\\n")
 """
 
 
+FAKE_RESERVE_SCRIPT = """#!/usr/bin/env python3
+import json
+import os
+import sys
+
+with open(os.environ["FAKE_RESERVE_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+with open(os.environ["FAKE_RESERVE_OUT"], encoding="utf-8") as f:
+    sys.stdout.write(f.read())
+sys.exit(int(os.environ["FAKE_RESERVE_EXIT"]))
+"""
+
+RESERVE_NOW = datetime.datetime(2026, 10, 24, tzinfo=datetime.timezone.utc)
+RESERVE_FIGURE = {"points": 5.0, "measured": 4, "source": "measured",
+                  "why": "mean of 4 measured"}
+# A Go job foreman starts on the command line of `foreman.py`.
+RUNNING_GO = ["python3", "-I", "/x/tools/agents/foreman.py", "25.1", "/lane",
+              "br", "p.txt", "--model", "opencode-go/kimi-k3"]
+
+
+def reserve_entry(used_pct, five_hour=None):
+    """cost_reserve.reserve of a Go week at 2026-10-24T00:00Z, resetting two
+    days on, with 10 steps queued and 2 merged a day: 4 merges x 5 points is
+    a reserve of 20; a job costs 1."""
+    pool = {"name": "OpenCode Go week", "used_pct": used_pct,
+            "resets": "2026-10-26T00:00:00Z"}
+    return cost_reserve.reserve(
+        pool, RESERVE_NOW, 10, 2.0, RESERVE_FIGURE,
+        dict(RESERVE_FIGURE, points=1.0), five_hour)
+
+
 def go_status(five_hour=10, week=10, month=10):
     """An opencode_go.GoStatus with each window used this many percent."""
     when = datetime.datetime(2026, 10, 26, tzinfo=datetime.timezone.utc)
@@ -3506,6 +3538,9 @@ class OpencodeBackendTest(unittest.TestCase):
                                        FAKE_MODEL_CHAIN_SCRIPT)
         self.fake_history = self._script("fake_history.py",
                                          FAKE_HISTORY_SCRIPT)
+        self.fake_reserve = self._script("fake_reserve.py",
+                                         FAKE_RESERVE_SCRIPT)
+        self.proc_root = self._proc()
         self.prompt_file = os.path.join(self.root, "prompt.txt")
         with open(self.prompt_file, "w", encoding="utf-8") as f:
             f.write("Test task prompt\n")
@@ -3543,8 +3578,14 @@ class OpencodeBackendTest(unittest.TestCase):
             "FAKE_HISTORY_LOG": os.path.join(self.root, "history.log"),
             "FAKE_HISTORY_STATE": os.path.join(self.root, "history.state"),
         }
+        # Unless a test says otherwise the Go reserve is open and no other
+        # Go job runs.
+        if "FAKE_RESERVE_OUT" not in (env or {}):
+            environ.update(self._reserve_env(reserve_entry(10.0)))
         environ.update(env or {})
         params = dict(
+            reserve_cmd=[self.fake_reserve],
+            proc_root=self.proc_root,
             step="25.118",
             lane=self.lane,
             branch="step-opencode",
@@ -4118,6 +4159,233 @@ class OpencodeBackendTest(unittest.TestCase):
             self._run(go_meter=self._meter(go_status(five_hour=100)),
                       min_weekly_pct=0), 0)
         self.assertEqual(self.meter_reads, 0)
+
+    # The reserve gate (25.128).
+
+    def _reserve_env(self, entry=None, text=None, code=None):
+        """The environment that makes fake_reserve answer `entry`."""
+        out = os.path.join(self.root, "reserve.json")
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(text if text is not None else json.dumps(entry))
+        if code is None:
+            code = cost_reserve.exit_status(entry)
+        return {"FAKE_RESERVE_LOG": os.path.join(self.root, "reserve.log"),
+                "FAKE_RESERVE_OUT": out, "FAKE_RESERVE_EXIT": str(code)}
+
+    def _reserve_calls(self):
+        path = os.path.join(self.root, "reserve.log")
+        if not os.path.exists(path):
+            return []
+        with open(path, "r", encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def _proc(self, *argvs, extra=()):
+        """A /proc with one process per command line in `argvs`; `extra` are
+        (name, cmdline or None) entries."""
+        root = os.path.join(self.root, "proc")
+        shutil.rmtree(root, ignore_errors=True)
+        os.makedirs(root)
+        entries = [(str(1000 + i), argv) for i, argv in enumerate(argvs)]
+        for name, argv in list(entries) + list(extra):
+            os.makedirs(os.path.join(root, name))
+            if argv is not None:
+                with open(os.path.join(root, name, "cmdline"), "wb") as f:
+                    f.write(("\0".join(argv) + "\0").encode())
+        return root
+
+    def _gated(self, entry=None, running=(), env=None, **kwargs):
+        params = {"proc_root": self._proc(*running)}
+        params.update(kwargs)
+        environ = dict(self._reserve_env(entry) if entry else {})
+        environ.update(env or {})
+        return self._run(env=environ, **params)
+
+    def _gate_refused(self, entry, **kwargs):
+        stderr = io.StringIO()
+        self.assertEqual(self._gated(entry, stderr=stderr, **kwargs), 2)
+        self.assertEqual(self._calls(), [], "nothing started")
+        self.assertFalse(os.path.exists(self.out_dir))
+        return stderr.getvalue()
+
+    def test_a_job_that_would_dip_into_the_reserve_is_refused_and_marked(self):
+        err = self._gate_refused(reserve_entry(80.0))
+        self.assertIn("reserved for deciding reviews", err)
+        self.assertIn("not starting", err)
+        call, = self._chain_calls()
+        self.assertEqual(call[:5], ["exhausted", "opencode-go", "--until",
+                                    "2026-10-24T02:24:00Z", "--reason"])
+        self.assertIn("reserved for deciding reviews", call[5])
+        self.assertEqual(call[6:], ["--non-deciding-only"])
+
+    def test_the_gate_reads_the_reserve_of_the_go_week_from_the_main_repo(self):
+        self.assertEqual(self._gated(reserve_entry(70.0)), 0)
+        call, = self._reserve_calls()
+        self.assertEqual(call, ["reserve", "OpenCode Go week", "--json",
+                                "--root", self.main_repo])
+
+    def test_a_job_that_leaves_the_reserve_whole_starts_unmarked(self):
+        self.assertEqual(self._gated(reserve_entry(70.0)), 0)
+        self.assertEqual(self._chain_calls(), [])
+
+    def test_a_deciding_review_starts_in_the_reserve(self):
+        self.assertEqual(
+            self._gated(reserve_entry(99.0), deciding_review=True,
+                        single=True, read_only=True, branch=None), 0)
+        self.assertEqual(self._chain_calls(), [])
+
+    def test_a_pool_used_up_refuses_even_a_deciding_review(self):
+        err = self._gate_refused(reserve_entry(100.0), deciding_review=True,
+                                 single=True, read_only=True, branch=None)
+        self.assertIn("used up", err)
+        call, = self._chain_calls()
+        self.assertEqual(call[:4], ["exhausted", "opencode-go", "--until",
+                                    "2026-10-26T00:00:00Z"])
+        self.assertNotIn("--non-deciding-only", call)
+
+    def test_a_five_hour_window_at_95_percent_refuses_every_job(self):
+        five = {"pct": 95.0, "resets": "2026-10-24T03:00:00Z"}
+        for deciding in (False, True):
+            with self.subTest(deciding=deciding):
+                if os.path.exists(self.chain_log):
+                    os.remove(self.chain_log)
+                err = self._gate_refused(
+                    reserve_entry(10.0, five), deciding_review=deciding)
+                self.assertIn("five-hour window", err)
+                self.assertEqual(self._chain_calls()[-1][2:4],
+                                 ["--until", "2026-10-24T03:00:00Z"])
+
+    def test_a_reserve_that_cannot_be_read_refuses_a_job_and_marks_nothing(
+            self):
+        cases = {
+            "bad json": dict(text="{", code=0),
+            "exit 2": dict(text="", code=2),
+            "exit 1": dict(text=json.dumps(reserve_entry(70.0)), code=1),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                stderr = io.StringIO()
+                self.assertEqual(
+                    self._gated(env=self._reserve_env(**case),
+                                stderr=stderr), 2)
+                self.assertIn("cannot read the Go reserve",
+                              stderr.getvalue())
+                self.assertEqual(self._calls(), [])
+                self.assertEqual(self._chain_calls(), [])
+
+    def test_a_missing_reserve_command_refuses_a_job(self):
+        stderr = io.StringIO()
+        self.assertEqual(
+            self._gated(reserve_cmd=["/nonexistent/cost_model"],
+                        stderr=stderr), 2)
+        self.assertIn("cannot read the Go reserve", stderr.getvalue())
+
+    def test_a_deciding_review_goes_on_without_the_reserve(self):
+        stderr = io.StringIO()
+        self.assertEqual(
+            self._gated(env=self._reserve_env(text="{", code=0),
+                        deciding_review=True, single=True, read_only=True,
+                        branch=None, stderr=stderr), 0)
+        self.assertIn("cannot read the Go reserve", stderr.getvalue())
+        self.assertIn("deciding review", stderr.getvalue())
+
+    def test_zero_min_weekly_pct_skips_the_reserve(self):
+        self.assertEqual(
+            self._gated(reserve_entry(80.0), min_weekly_pct=0), 0)
+        self.assertEqual(self._reserve_calls(), [])
+
+    def test_a_model_that_is_not_go_meets_no_reserve(self):
+        self.assertEqual(
+            self._gated(reserve_entry(80.0), model=FREE_MODEL), 0)
+        self.assertEqual(self._reserve_calls(), [])
+
+    # At most two opencode-go jobs at once, counted from the running
+    # foreman processes in /proc.
+
+    def test_a_third_go_job_is_refused_and_its_model_marked(self):
+        err = self._gate_refused(
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+        self.assertIn("2 opencode-go foreman jobs are already running", err)
+        call, = self._chain_calls()
+        self.assertEqual(call[:5], ["exhausted", GO_HAIKU, "--until", "+15m",
+                                    "--reason"])
+        self.assertIn("at most 2", call[5])
+
+    def test_a_deciding_review_is_a_third_job_too(self):
+        self._gate_refused(
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO],
+            deciding_review=True, single=True, read_only=True, branch=None)
+
+    def test_a_second_go_job_starts(self):
+        self.assertEqual(
+            self._gated(reserve_entry(10.0), running=[RUNNING_GO]), 0)
+
+    def test_the_cap_is_checked_before_the_meters_are_read(self):
+        self._gate_refused(
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+        self.assertEqual(self.meter_reads, 0)
+        self.assertEqual(self._reserve_calls(), [])
+
+    def test_the_cap_holds_with_min_weekly_pct_zero(self):
+        self._gate_refused(
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO],
+            min_weekly_pct=0)
+
+    def test_a_job_that_is_not_go_is_not_capped(self):
+        self.assertEqual(
+            self._gated(reserve_entry(10.0), model=FREE_MODEL,
+                        running=[RUNNING_GO, RUNNING_GO]), 0)
+
+    def test_the_spellings_of_a_go_model_all_count(self):
+        equals = RUNNING_GO[:-2] + ["--model=OpenCode-Go/kimi-k3"]
+        review = RUNNING_GO[:-2] + ["--model", "claude-opus-5-5",
+                                    "--review-model", "opencode-go/x"]
+        self._gate_refused(reserve_entry(10.0), running=[equals, review])
+
+    def test_what_is_not_a_running_go_foreman_is_not_counted(self):
+        own = (str(os.getpid()), RUNNING_GO)
+        wrapped = ["timeout", "590"] + RUNNING_GO
+        free = RUNNING_GO[:-1] + [FREE_MODEL]
+        other = ["python3", "-I", "/x/dashboard.py", "--model",
+                 "opencode-go/kimi-k3"]
+        mine = ["bash", "-c", "foreman.py opencode-go/kimi-k3"]
+        extra = [own, ("self", RUNNING_GO), ("2000", None)]
+        self.assertEqual(
+            self._gated(reserve_entry(10.0), proc_root=self._proc(
+                wrapped, free, other, mine, RUNNING_GO, extra=extra)), 0)
+
+    def test_the_default_proc_is_the_real_one(self):
+        self.assertIsInstance(
+            foreman.running_go_jobs("/proc", os.getpid()), int)
+
+    # --deciding-review
+
+    def test_a_deciding_review_is_noted_in_the_ledger(self):
+        self.assertEqual(
+            self._run(read_only=True, branch=None, deciding_review=True), 0)
+        self.assertTrue(self._ledger_rows()[0]["notes"].startswith(
+            "foreman mode=read-only; deciding-review; "))
+
+    def test_another_run_is_not(self):
+        self.assertEqual(self._run(read_only=True, branch=None), 0)
+        self.assertNotIn("deciding-review", self._ledger_rows()[0]["notes"])
+
+    def test_main_passes_the_flag_and_the_reserve_command(self):
+        argv = ["25.1", self.lane, self.prompt_file, "--single", "--read-only",
+                "--model", GO_HAIKU, "--deciding-review", "--reserve-cmd",
+                "rc x"]
+        with mock.patch.object(foreman, "run_foreman",
+                               return_value=0) as run:
+            with mock.patch.object(foreman, "refresh_dashboard"), \
+                    mock.patch.object(foreman, "wake_orchestrator"):
+                foreman.main(argv)
+        self.assertTrue(run.call_args.kwargs["deciding_review"])
+        self.assertEqual(run.call_args.kwargs["reserve_cmd"], ["rc", "x"])
+
+    def test_the_flag_is_for_a_read_only_job(self):
+        err = self._parse_error([
+            "s", self.lane, "b", self.prompt_file, "--model", GO_HAIKU,
+            "--deciding-review"])
+        self.assertIn("--deciding-review needs --read-only", err)
 
     def test_a_paid_api_model_is_refused_with_nothing_started(self):
         for model in ("anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"):

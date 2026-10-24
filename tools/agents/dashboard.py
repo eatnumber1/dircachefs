@@ -1396,11 +1396,12 @@ def collect_chains(env, state):
         if chain is None:
             continue
         first = chain.models[0]
+        deciding = role in model_chain.DECIDING_ROLES
         usable = next((m for m in chain.models
-                       if avail.blocking(m, now) is None
+                       if avail.blocking(m, now, deciding) is None
                        and base.stopped_pool(pools, m) is None), None)
         warnings = []
-        blocked = avail.blocking(first, now)
+        blocked = avail.blocking(first, now, deciding)
         if blocked is not None:
             warnings.append("%s is exhausted: %s" % (
                 first, model_chain.describe_mark(*blocked)))

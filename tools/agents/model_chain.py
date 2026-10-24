@@ -62,6 +62,12 @@ ROLES = (
 # The keys of a role's table.
 ROLE_KEYS = ("models", "non_deciding", "tiers", "tier_penalty")
 
+# The roles whose chain `models` are the deciding reviewers: the reviewer is
+# of another family than the author, so these are the jobs a perishable pool
+# keeps a reserve for (cost_reserve.py). A reviewer's `non_deciding` models
+# are not.
+DECIDING_ROLES = ("dcfs-reviewer", "dcfs-style-reviewer")
+
 # The provider of the OpenCode Go plan, whose windows the console reports.
 GO_PROVIDER = "opencode-go"
 
@@ -517,6 +523,12 @@ def provider_of(model):
     return model.split("/", 1)[0]
 
 
+def non_deciding_key(provider):
+    """The mark that blocks `provider` for every job but a deciding review
+    (foreman.py sets it when the provider's reserve refuses a job)."""
+    return f"{provider}@non-deciding"
+
+
 def provider_kind(chains, provider):
     """The kind of `provider`: a route is always a subscription pool, any
     other provider is what `[providers]` says, else paid."""
@@ -584,15 +596,19 @@ class Availability:
         }
         self.save()
 
-    def blocking(self, model, now):
+    def blocking(self, model, now, deciding=True):
         """Returns (key, mark) of a live mark covering `model`, or None.
 
         A mark on the provider, on `provider/model` (every variant) or on
         the full `provider/model#variant` covers it. A mark is live until its
         time; an expired one is only compared with the clock, never removed
-        by a timer.
+        by a timer. A job that is not a deciding review (`deciding` False)
+        is covered by the provider's non-deciding mark too.
         """
-        for key in (provider_of(model), model.split("#", 1)[0], model):
+        keys = [provider_of(model), model.split("#", 1)[0], model]
+        if not deciding:
+            keys.append(non_deciding_key(provider_of(model)))
+        for key in keys:
             mark = self.marks.get(key)
             if mark is None:
                 continue
@@ -747,8 +763,9 @@ def cmd_pick(args, chains, avail, now, out, err, go_meter, cost_path):
     excluded = {}
     available = []
     go = GoGate(go_meter, err)
+    deciding = args.role in DECIDING_ROLES
     for model in role.models:
-        blocked = avail.blocking(model, now)
+        blocked = avail.blocking(model, now, deciding)
         if blocked is not None:
             why = describe_mark(*blocked)
         else:
@@ -793,7 +810,7 @@ def cmd_pick(args, chains, avail, now, out, err, go_meter, cost_path):
         err.write(f"pick: {down}\n")
     out.write(choice.entry + "\n")
     for extra in role.non_deciding:
-        if (avail.blocking(extra, now) is None
+        if (avail.blocking(extra, now, deciding=False) is None
                 and go.blocking(extra) is None):
             out.write(f"non-deciding {extra}\n")
     if args.explain:
@@ -816,7 +833,9 @@ def cmd_show(chains, avail, now, out):
         ]
         for number, (label, model) in enumerate(entries, 1):
             kind = provider_kind(chains, provider_of(model))
-            blocked = avail.blocking(model, now)
+            blocked = avail.blocking(
+                model, now, deciding=name in DECIDING_ROLES and not label
+            )
             state = "available"
             if blocked is not None:
                 state = "exhausted " + describe_mark(*blocked)
@@ -825,6 +844,11 @@ def cmd_show(chains, avail, now, out):
 
 
 def cmd_exhausted(args, avail, now, out, err):
+    if args.non_deciding_only and not PROVIDER_NAME.match(args.target):
+        err.write(
+            f"--non-deciding-only takes a provider, not {args.target!r}\n"
+        )
+        return EXIT_ERROR
     if not (PROVIDER_NAME.match(args.target) or MODEL_SPEC.match(args.target)):
         err.write(
             f"{args.target!r} is neither a provider nor "
@@ -836,9 +860,12 @@ def cmd_exhausted(args, avail, now, out, err):
     except ValueError as e:
         err.write(f"--until: {e}\n")
         return EXIT_ERROR
-    avail.mark(args.target, until, args.reason)
-    mark = avail.marks[args.target]
-    out.write(f"marked {describe_mark(args.target, mark)}\n")
+    key = args.target
+    if args.non_deciding_only:
+        key = non_deciding_key(args.target)
+    avail.mark(key, until, args.reason)
+    mark = avail.marks[key]
+    out.write(f"marked {describe_mark(key, mark)}\n")
     return EXIT_OK
 
 
@@ -918,6 +945,13 @@ def build_parser():
         help="ISO time, next-utc-midnight, +N{m,h,d} or cleared",
     )
     exhausted.add_argument("--reason", required=True)
+    exhausted.add_argument(
+        "--non-deciding-only",
+        action="store_true",
+        help="mark the provider for every job but a deciding review: the "
+        "roles dcfs-reviewer and dcfs-style-reviewer keep it (its key is "
+        "PROVIDER@non-deciding)",
+    )
     clear = sub.add_parser("clear", help="unmark a provider or model")
     clear.add_argument("target")
     sub.add_parser("show", help="print every chain with availability")

@@ -88,12 +88,16 @@ py_library(
     name = "foreman_lib",
     srcs = ["foreman.py"],
     # foreman runs dashboard_lanes.py to add its dispatch-ledger row, and
-    # dashboard.py (with the modules it imports) to refresh the page.
+    # dashboard.py (with the modules it imports) to refresh the page, and
+    # cost_model.py (reserve) for the Go reserve of an opencode-go job.
     data = [
         "cost_data.py",
+        "cost_model.py",
+        "cost_reserve.py",
         "dashboard.py",
         "dashboard_base.py",
         "dashboard_lanes.py",
+        "harness_report.py",
         "model_chain.py",
         "opencode_go.py",
         "pool_price.py",
@@ -127,6 +131,7 @@ py_test(
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cost_reserve_lib",
         ":dashboard_lanes_lib",
         ":foreman_lib",
         ":opencode_go_lib",

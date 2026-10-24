@@ -617,9 +617,10 @@ def pool_plan(pool, entry, readings, now, queue_steps, merge_rate, drawn):
                              drawn)}
 
 
-def blocked_why(model, avail, now, stopped):
-    """Why `pick` would pass over `model`, or None."""
-    blocked = avail.blocking(model, now)
+def blocked_why(model, avail, now, stopped, deciding=True):
+    """Why `pick` would pass over `model`, or None; `deciding` is whether
+    the role is a deciding reviewer's."""
+    blocked = avail.blocking(model, now, deciding)
     if blocked is not None:
         return model_chain.describe_mark(*blocked)
     pool = base.stopped_pool(stopped, model)
@@ -710,8 +711,9 @@ def role_picks(chains, avail, now, pools, prices, facts):
         skipped = []
         candidates = []
         tiers = dict(zip(chain.models, chain.tiers or ()))
+        deciding = role in model_chain.DECIDING_ROLES
         for model in chain.models:
-            why = blocked_why(model, avail, now, stopped)
+            why = blocked_why(model, avail, now, stopped, deciding)
             if why is None:
                 candidates.append(pick_cost.Candidate(
                     model, tiers.get(model), facts.get(role, {}).get(model)))

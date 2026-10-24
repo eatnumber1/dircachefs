@@ -29,6 +29,13 @@ permission allowlist in OPENCODE_CONFIG_CONTENT (never --auto); the fix
 rounds of an orchestrated run continue the worker's session. The quota guard
 reads the Go windows (opencode_go.py) for opencode-go/* models. Models of
 the paid anthropic and google providers are refused.
+
+An opencode-go/* job is also gated by the Go reserve (cost_reserve.py, read
+with cost_model.py reserve): a job that would dip into the points kept for
+deciding reviews is refused, unless --deciding-review (read-only jobs only)
+says it is one, and so is any job while two others run or the five-hour
+window is at 95%. A refusal exits 2 and marks the pool for model_chain.py, so
+the chain falls through.
 """
 
 import argparse
@@ -46,6 +53,7 @@ import time
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cost_reserve  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
 
@@ -846,6 +854,7 @@ def rate_limit_lines(tokens):
 def record_ledger_row(
     step, model, mode, tokens, rounds, error, environ, parent=None,
     backend="agy", effort=None, requested=None, review_models=(),
+    deciding_review=False,
 ):
     """Adds this run's dispatch-ledger row through dashboard_lanes.py.
 
@@ -855,6 +864,7 @@ def record_ledger_row(
     asked for, when they are not requested: the row's model is the worker's.
     backend is "agy", "claude" or "opencode"; the last two have a cost and a
     cache-creation count, and requested is what --model asked for.
+    deciding_review is noted for cost_data, which counts the row as a review.
     """
     counted = backend != "agy"
     total = tokens["total"]
@@ -872,6 +882,8 @@ def record_ledger_row(
     # subagents.
     parts = [total["total_tokens"], total["cache_read_tokens"], created]
     notes = f"foreman mode={mode}; "
+    if deciding_review:
+        notes += "deciding-review; "
     if parent:
         notes += f"parent={parent}; "
     notes += breakdown
@@ -1041,6 +1053,116 @@ def go_quota_refusal(status, min_weekly_pct):
                 f"{min_weekly_pct}: the plan is too low for this job; "
                 "not starting.")
     return None
+
+
+# At most this many opencode-go foreman jobs run at once (russ and the
+# orchestrator, 2026-10-24, the 25.128 brief: "cap concurrent opencode-go
+# foreman jobs at 2"); one more is refused, whatever it is.
+GO_MAX_JOBS = 2
+# How long a refusal for the cap marks the model. Nothing says when a running
+# job ends, so the mark is as long as OpenCode's own longest retry delay
+# (model_chain.MAX_RETRY_AFTER_MS, 15 minutes), after which the model is
+# tried again.
+GO_CAP_MARK_UNTIL = "+15m"
+
+
+class ReserveError(Exception):
+    """The Go reserve could not be read; the message is ready to print."""
+
+
+def flag_values(argv, names):
+    """The values of the flags `names` in a command line, in either of the
+    spellings `--flag value` and `--flag=value`."""
+    values = []
+    for index, arg in enumerate(argv):
+        name, equals, value = arg.partition("=")
+        if name in names:
+            values.append(value if equals else (
+                argv[index + 1] if index + 1 < len(argv) else ""))
+    return values
+
+
+def running_go_jobs(proc_root, own_pid):
+    """The foreman processes in /proc, other than `own_pid`, that spend
+    opencode-go: a python running foreman.py with a Go --model or
+    --review-model.
+
+    Counted from /proc rather than the dashboard's running.json, which lists
+    Claude subagents and not foreman jobs, and which lags by a refresh.
+    """
+    count = 0
+    for pid in os.listdir(proc_root):
+        if not pid.isdigit() or int(pid) == own_pid:
+            continue
+        try:
+            with open(os.path.join(proc_root, pid, "cmdline"), "rb") as f:
+                text = f.read().decode(errors="replace")
+        except OSError:  # the process exited
+            continue
+        argv = text.rstrip("\0").split("\0")
+        # `python3 -I .../foreman.py`: the script is among the first words.
+        if not (os.path.basename(argv[0]).startswith("python")
+                and any(os.path.basename(a) == "foreman.py"
+                        for a in argv[1:4])):
+            continue
+        models = flag_values(argv, ("--model", "--review-model"))
+        if any(provider_of(m).strip().lower() == model_chain.GO_PROVIDER
+               for m in models):
+            count += 1
+    return count
+
+
+def read_reserve(reserve_cmd, main_repo, environ=os.environ):
+    """Returns the Go week's cost_reserve entry from `cost_model.py reserve`.
+
+    The command exits 0, 10 or 11 for the state of the gate and prints the
+    entry as JSON in each case; any other exit, or output that is not JSON,
+    is a ReserveError.
+    """
+    cmd = list(reserve_cmd) + ["reserve", cost_reserve.GO_POOL, "--json",
+                               "--root", main_repo]
+    try:
+        res = subprocess.run(cmd, env=environ, capture_output=True, text=True)
+    except OSError as e:
+        raise ReserveError(str(e)) from e
+    if res.returncode not in cost_reserve.STATE_EXIT.values():
+        raise ReserveError(f"exit {res.returncode}: {res.stderr.strip()}")
+    try:
+        return json.loads(res.stdout)
+    except ValueError as e:
+        raise ReserveError(f"not JSON: {e}") from e
+
+
+def go_reserve_refused(reserve_cmd, chain_cmd, deciding_review, main_repo,
+                       environ):
+    """Whether the Go reserve refuses this job, said on stderr and marked.
+
+    A refusal marks the provider until the time cost_reserve.gate gives:
+    for every job but a deciding review where the reserve is what refused,
+    for all where the pool is closed. A reserve that cannot be read refuses
+    a job that is not a deciding review: it is taken to be kept. A deciding
+    review goes on, since it is never refused while the pool has anything.
+    """
+    try:
+        entry = read_reserve(reserve_cmd, main_repo, environ)
+    except ReserveError as e:
+        message = f"cannot read the Go reserve ({e})"
+        if deciding_review:
+            print(f"foreman: {message}; a deciding review goes on without "
+                  "it.", file=sys.stderr)
+            return False
+        print(f"foreman: {message}; the reserve is taken to be kept; not "
+              "starting.", file=sys.stderr)
+        return True
+    refusal = cost_reserve.gate(entry, deciding_review)
+    if refusal is None:
+        return False
+    print(f"foreman: {refusal['why']}; not starting.", file=sys.stderr)
+    mark_unavailable(
+        chain_cmd, model_chain.GO_PROVIDER, refusal["until"], refusal["why"],
+        non_deciding_only=entry["state"] != cost_reserve.CLOSED,
+        environ=environ)
+    return True
 
 
 def default_claude_usage_cmd(agents_dir):
@@ -1450,6 +1572,23 @@ def report_availability(model_chain_cmd, model, message, retry_after_ms,
     if retry_after_ms:
         cmd += ["--retry-after-ms", str(retry_after_ms)]
     cmd += ["--", message]
+    run_model_chain(cmd, environ)
+
+
+def mark_unavailable(model_chain_cmd, target, until, reason,
+                     non_deciding_only=False, environ=os.environ):
+    """Marks a provider or model unavailable until `until` through
+    model_chain.py exhausted, so that the next `pick` skips it; like
+    report_availability it never fails the run."""
+    cmd = list(model_chain_cmd) + ["exhausted", target, "--until", until,
+                                   "--reason", reason]
+    if non_deciding_only:
+        cmd.append("--non-deciding-only")
+    run_model_chain(cmd, environ)
+
+
+def run_model_chain(cmd, environ):
+    """Runs a model_chain.py command; what it says goes to stderr."""
     try:
         res = subprocess.run(
             cmd, env=environ, capture_output=True, text=True)
@@ -2385,6 +2524,9 @@ def run_foreman(
     go_meter=None,
     model_chain_cmd=None,
     outcome=None,
+    deciding_review=False,
+    reserve_cmd=None,
+    proc_root="/proc",
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -2415,6 +2557,16 @@ def run_foreman(
     MESSAGE" for an uncaught exception) and "summary" (the path summary.md
     has, or would have: a refusal writes none) at every return, for
     wake_orchestrator.
+
+    For an opencode-go/* model foreman also counts the other opencode-go
+    foreman jobs in proc_root (/proc) and refuses a third (GO_MAX_JOBS), then
+    reads the Go reserve (reserve_cmd runs cost_model.py, default beside this
+    file; skipped with min_weekly_pct 0) and refuses a job that would dip into
+    it. deciding_review says the job is a deciding review (read-only only; its
+    ledger note records it): it is refused by an empty pool or a five-hour
+    window at 95% and not by the reserve. Each refusal exits 2 having marked
+    the pool through model_chain_cmd, and a reserve that cannot be read
+    refuses a job that is not a deciding review.
     review_backend is "agy" (the default), "claude" (a one-shot plan-mode
     claude -p on review_model, default haiku, run in the main repository, a
     directory claude trusts; see default_main_repo) or "opencode" (a
@@ -2497,6 +2649,19 @@ def run_foreman(
                  if provider_of(m).strip().lower() == model_chain.GO_PROVIDER]
     uses_claude = claude or claude_reviews
     uses_agy = backend == "agy" or agy_reviews
+    chain_cmd = model_chain_cmd or [
+        sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
+
+    # The cap needs no meter, so it comes first.
+    running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
+    if running >= GO_MAX_JOBS:
+        why = (f"{running} opencode-go foreman jobs are already running; at "
+               f"most {GO_MAX_JOBS} may run at once")
+        print(f"foreman: {why}; not starting.", file=sys.stderr)
+        for name in dict.fromkeys(m.strip() for m in go_models):
+            mark_unavailable(chain_cmd, name, GO_CAP_MARK_UNTIL, why,
+                             environ=environ)
+        return end(2, f"refused: {why}")
 
     def read_go_meter():
         """Returns (text, why not to start) for the Go plan's windows."""
@@ -2549,6 +2714,12 @@ def run_foreman(
     if refusal:
         print(f"foreman: {refusal}", file=sys.stderr)
         return end(2, f"refused: {refusal}")
+    if go_models and min_weekly_pct > 0:
+        reserve_cmd = reserve_cmd or [
+            sys.executable, "-I", os.path.join(agents_dir, "cost_model.py")]
+        if go_reserve_refused(reserve_cmd, chain_cmd, deciding_review,
+                              default_main_repo(environ), environ):
+            return end(2, "refused: the Go reserve")
 
     os.makedirs(out_dir, exist_ok=True)
 
@@ -2580,8 +2751,6 @@ def run_foreman(
     # The opencode worker's session, and its totals after the last turn.
     opencode_session = None
     opencode_so_far = None
-    chain_cmd = model_chain_cmd or [
-        sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
 
     def finish(error=None):
         ua = "".join(read_meters()[:3])
@@ -2624,6 +2793,7 @@ def run_foreman(
                 backend=row_backend,
                 effort=effort if worker_side else None,
                 requested=row_requested, review_models=other_reviews,
+                deciding_review=deciding_review,
             )
             rows += 1
         return end(1, f"failed: {error}") if error else end(0, "done")
@@ -3011,6 +3181,21 @@ def main(argv, environ=os.environ):
         "run's error (default: python3 -I model_chain.py beside this file)",
     )
     parser.add_argument(
+        "--reserve-cmd",
+        default=None,
+        help="Command that runs cost_model.py, read for the Go reserve of an "
+        "opencode-go/* model (default: python3 -I cost_model.py beside this "
+        "file)",
+    )
+    parser.add_argument(
+        "--deciding-review",
+        action="store_true",
+        help="The job is a deciding review (read-only only): the Go reserve "
+        "does not refuse it, only an empty pool or a five-hour window at 95%% "
+        "does, and its ledger note records it so that the cost model counts "
+        "the row as a review",
+    )
+    parser.add_argument(
         "--claude-usage-cmd",
         default=None,
         help="Command that prints the Claude /usage panel and takes --cwd DIR "
@@ -3068,6 +3253,8 @@ def main(argv, environ=os.environ):
                      "PROVIDER/MODEL when the worker is not opencode")
     if args.read_only and not args.single:
         parser.error("--read-only requires --single")
+    if args.deciding_review and not args.read_only:
+        parser.error("--deciding-review needs --read-only")
     if args.single and args.review_model:
         parser.error("--review-model has no effect with --single")
     if args.single and args.review_backend:
@@ -3114,6 +3301,9 @@ def main(argv, environ=os.environ):
             opencode_bin=args.opencode_bin,
             model_chain_cmd=(shlex.split(args.model_chain_cmd)
                              if args.model_chain_cmd else None),
+            deciding_review=args.deciding_review,
+            reserve_cmd=(shlex.split(args.reserve_cmd)
+                         if args.reserve_cmd else None),
             outcome=outcome,
             environ=environ,
         )

@@ -944,6 +944,15 @@ class PicksTest(unittest.TestCase):
         self.assertEqual(clerk["model"], "opencode-go/claude-haiku-5-5")
         self.assertIn("queue full", clerk["skipped"][0]["why"])
 
+    def test_the_go_reserve_mark_skips_go_for_a_role_that_is_not_a_reviewer(
+            self):
+        marks = {"opencode-go@non-deciding": {"until": "2026-10-25T00:00:00Z",
+                                              "reason": "Go reserve"}}
+        mechanical = pick_of(plan_of(marks=marks), "dcfs-mechanical")
+        self.assertIsNone(mechanical["model"])
+        skipped = {k["model"]: k["why"] for k in mechanical["skipped"]}
+        self.assertIn("Go reserve", skipped["opencode-go/claude-haiku-5-5"])
+
     def test_a_local_model_draws_no_pool(self):
         clerk = pick_of(plan_of(), "clerk")
         self.assertEqual(clerk["model"], "yubaba/qwen3.8-27b#medium")

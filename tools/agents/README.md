@@ -1157,7 +1157,8 @@ modes all work.
 ```bash
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE \
     --model opencode-go/claude-haiku-5-5 [--review-backend opencode \
-    --review-model opencode-go/kimi-k2.7-code] [--min-weekly-pct N]
+    --review-model opencode-go/kimi-k2.7-code] [--min-weekly-pct N] \
+    [--deciding-review] [--reserve-cmd CMD]
 ```
 
 What follows is from `opencode run --help` (opencode 2.1.2) and live probes
@@ -1223,6 +1224,37 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   100 minus the week's percent used is under `--min-weekly-pct`, or when
   the meter cannot be read. 0 skips the meter. Free and local models have
   no meter.
+- The Go reserve and the job cap (plan step 25.128), for an `opencode-go/*`
+  model. A pool that resets unspent is lost, but the deciding reviewer has to
+  be of another family than the author, so the Go plan keeps points for
+  deciding reviews until its reset (`cost_model.py reserve`, above). Before
+  the run foreman refuses, with exit 2, nothing started and the pool marked
+  for `model_chain.py`, so that the chain falls through instead of the run
+  failing:
+  - a third job: when two other foreman processes with an `opencode-go/*`
+    `--model` or `--review-model` are running, counted from `/proc` (not the
+    dashboard's `running.json`, which lists Claude subagents). The cap holds
+    for any job, and with `--min-weekly-pct 0`; it is checked first, and
+    marks each Go model asked for until `+15m`, OpenCode's own longest retry
+    delay, since nothing says when a running job ends;
+  - a job that would dip into the reserve: remaining points less the job's
+    expected cost (the mean of the pool's measured jobs, else the default at
+    `cost_reserve.py`) under the reserve. It marks `opencode-go` with
+    `--non-deciding-only` until the reserve frees the job
+    (`cost_reserve.free_at`), at the latest the reset;
+  - any job, when the pool is used up or the five-hour window is at 95% or
+    more: it marks `opencode-go` until the pool's or the window's reset.
+  `--deciding-review` (read-only jobs only) says the job is a deciding
+  review: the reserve does not refuse it, and its ledger note starts
+  `foreman mode=read-only; deciding-review;` so that `cost_model.py` counts
+  the row as a review, not a survey, and measures the points per review from
+  it. The reserve is read by `--reserve-cmd` (default `cost_model.py` beside
+  `foreman.py`) as `reserve 'OpenCode Go week' --json --root MAIN_REPO`, which
+  reads the meter again; exit 0, 10 and 11 are the gate's states and carry the
+  JSON. A reserve that cannot be read (any other exit, or output that is not
+  JSON) refuses a job that is not a deciding review, with nothing marked; a
+  deciding review goes on and says so. `--min-weekly-pct 0` skips the reserve
+  and the meter.
 - A failed run's error text (the `error` event's message, with its
   `retryAfterMs`, else the CLI's stderr) is passed to
   `model_chain.py from-error --model M`, so a "Free usage limit reached" or
@@ -2144,7 +2176,12 @@ Commands:
 - `exhausted TARGET --until WHEN --reason TEXT`: TARGET is a provider name or
   `provider/model[#variant]`. WHEN is an ISO 8601 time (UTC if no offset),
   `next-utc-midnight`, `+N` with `m`, `h` or `d`, or `cleared` (until
-  `clear`).
+  `clear`). With `--non-deciding-only` (TARGET must be a provider) the mark
+  is `PROVIDER@non-deciding`: it blocks the provider for every job but a
+  deciding review, that is for every role but `dcfs-reviewer` and
+  `dcfs-style-reviewer` (`DECIDING_ROLES`), and for a reviewer's
+  `non_deciding` extras. foreman sets it when the Go reserve refuses a job
+  (below, "OpenCode backend"); `clear PROVIDER@non-deciding` removes it.
 - `clear TARGET`: removes the mark.
 - `show`: every role's chain with `available` or `exhausted` and the mark
   (key, time, reason), and the provider kind.

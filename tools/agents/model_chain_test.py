@@ -1452,6 +1452,139 @@ class ChainTiersTest(unittest.TestCase):
         self.assertEqual(role.tiers, (0, 0, 1))
 
 
+RESERVE_CHAINS = """\
+[dcfs-implementer]
+models = ["opencode-go/glm#high", "pb/large#medium"]
+
+[dcfs-reviewer]
+models = ["opencode-go/kimi", "pb/large#high"]
+non_deciding = ["opencode-go/flash"]
+
+[dcfs-style-reviewer]
+models = ["opencode-go/kimi", "pb/large#high"]
+"""
+
+
+class ReserveMarkTest(unittest.TestCase):
+    """A mark on a provider for the jobs that are not deciding reviews.
+
+    foreman.py sets it when the Go reserve (cost_reserve.py) refuses a job:
+    the chain falls through for every role but the deciding reviewers, who
+    are the reason the reserve is kept.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.state = os.path.join(self.dir, "state.json")
+        self.chains = os.path.join(self.dir, "chains.toml")
+        with open(self.chains, "w", encoding="utf-8") as f:
+            f.write(RESERVE_CHAINS)
+
+    def run_tool(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        code = model_chain.main(
+            ["--chains", self.chains, "--state", self.state, *args],
+            stdout=out, stderr=err, clock=lambda: NOW, environ={},
+            go_meter=lambda: GoOpen.status())
+        return code, out.getvalue(), err.getvalue()
+
+    def reserve(self, until="+2h"):
+        code, out, _ = self.run_tool(
+            "exhausted", "opencode-go", "--non-deciding-only", "--until",
+            until, "--reason", "Go reserve")
+        self.assertEqual(code, 0)
+        return out
+
+    def test_the_mark_is_said_to_hold_for_jobs_that_are_not_reviews(self):
+        out = self.reserve()
+        self.assertIn("opencode-go", out)
+        self.assertIn("non-deciding", out)
+        self.assertIn("2026-10-21T14:00:00Z", out)
+
+    def test_a_job_that_is_not_a_deciding_review_falls_through(self):
+        self.reserve()
+        code, out, err = self.run_tool("pick", "dcfs-implementer")
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertIn("opencode-go/glm#high", err)
+        self.assertIn("Go reserve", err)
+
+    def test_a_deciding_reviewer_still_gets_the_provider(self):
+        self.reserve()
+        for role in ("dcfs-reviewer", "dcfs-style-reviewer"):
+            code, out, _ = self.run_tool("pick", role)
+            self.assertEqual((code, out.splitlines()[0]),
+                             (0, "opencode-go/kimi"), role)
+
+    def test_a_non_deciding_extra_of_a_reviewer_is_not_deciding(self):
+        self.reserve()
+        _, out, _ = self.run_tool("pick", "dcfs-reviewer")
+        self.assertNotIn("non-deciding opencode-go/flash", out)
+
+    def test_without_the_mark_the_extra_is_offered(self):
+        _, out, _ = self.run_tool("pick", "dcfs-reviewer")
+        self.assertIn("non-deciding opencode-go/flash", out)
+
+    def test_a_whole_provider_mark_still_blocks_a_deciding_reviewer(self):
+        self.run_tool("exhausted", "opencode-go", "--until", "+1h",
+                      "--reason", "window used up")
+        _, out, _ = self.run_tool("pick", "dcfs-reviewer")
+        self.assertEqual(out, "pb/large#high\n")
+
+    def test_the_mark_ends_at_its_time(self):
+        self.reserve("2026-10-21T11:00:00Z")
+        _, out, _ = self.run_tool("pick", "dcfs-implementer")
+        self.assertEqual(out, "opencode-go/glm#high\n")
+
+    def test_show_lists_the_models_as_exhausted_for_their_role(self):
+        self.reserve()
+        _, out, _ = self.run_tool("show")
+        implementer = out.split("dcfs-implementer:")[1].split(
+            "dcfs-reviewer:")[0]
+        self.assertIn("exhausted", implementer.splitlines()[1])
+        reviewer = out.split("dcfs-reviewer:")[1]
+        self.assertIn("available", reviewer.splitlines()[1])
+
+    def test_it_is_cleared_by_its_key(self):
+        self.reserve()
+        code, out, _ = self.run_tool("clear", "opencode-go@non-deciding")
+        self.assertEqual((code, out), (0, "cleared opencode-go@non-deciding\n"))
+        _, out, _ = self.run_tool("pick", "dcfs-implementer")
+        self.assertEqual(out, "opencode-go/glm#high\n")
+
+    def test_only_a_provider_can_carry_it(self):
+        code, _, err = self.run_tool(
+            "exhausted", "opencode-go/kimi", "--non-deciding-only",
+            "--until", "+1h", "--reason", "x")
+        self.assertEqual(code, 2)
+        self.assertIn("--non-deciding-only", err)
+
+    def test_the_deciding_roles_are_the_two_reviewers(self):
+        self.assertEqual(model_chain.DECIDING_ROLES,
+                         ("dcfs-reviewer", "dcfs-style-reviewer"))
+
+    def test_availability_asks_whether_the_job_is_deciding(self):
+        self.reserve()
+        avail = model_chain.Availability(self.state)
+        self.assertIsNone(avail.blocking("opencode-go/kimi", NOW))
+        self.assertIsNone(
+            avail.blocking("opencode-go/kimi", NOW, deciding=True))
+        key, _ = avail.blocking("opencode-go/kimi", NOW, deciding=False)
+        self.assertEqual(key, "opencode-go@non-deciding")
+
+
+class GoOpen:
+    """A Go status with every window empty."""
+
+    @staticmethod
+    def status():
+        when = datetime.datetime(2026, 10, 26, tzinfo=datetime.timezone.utc)
+        return opencode_go.GoStatus(windows={
+            name: opencode_go.Window(name, 0, 100, when, when)
+            for name in ("fiveHour", "week", "month")})
+
+
 class ForemanInteropTest(unittest.TestCase):
     """What `foreman-args` prints is what foreman's own parser and gate take.
 
