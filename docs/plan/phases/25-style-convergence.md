@@ -4826,3 +4826,24 @@ Owner: dcfs-implementer (Claude through foreman).
 run, a failed run and a quota refusal each call it once with the step, the
 verdict and the summary path; a missing wake script leaves the exit status
 as it was (each fails first).
+
+## 25.130 setup_lane and squash-merged lanes (foreman-2, 2026-10-24)
+
+Follow-up F58. Two faults found on 2026-10-24:
+
+1. `tools/agents/setup_lane.py` scans `/proc` for processes whose working
+   directory is in the lane and crashes with `PermissionError` on
+   `/proc/<pid>/cwd` of a root process (pid 100), so it cannot be used. An
+   entry it may not read belongs to another user, so it is not one of ours
+   and is skipped, not an error; any other failure still is.
+2. The dashboard shows a lane's branch as "awaiting merge" after its step was
+   squash-merged (lane-1 after 25.110), because a squashed commit is not an
+   ancestor of the branch. A branch whose step has a commit on main with the
+   same subject prefix (the merge procedure's squash, process 4a) is merged.
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* `//tools/agents:setup_lane_test`: a fake `/proc` with an unreadable
+`cwd` entry is skipped and a readable one in the lane is found;
+`//tools/agents:dashboard_test`: a branch whose step's squashed commit is on
+main is not "awaiting merge" (each fails first).
