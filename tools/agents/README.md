@@ -1137,9 +1137,17 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   state is `error`, and those are the refused calls: listed in
   `summary.md` under "permission denials", in the session's `tokens.json`
   record and on stderr.
-- Models of the `anthropic` and `google` providers are refused (exit 2,
-  nothing started): they are the paid API accounts, empty until
-  2026-11-07. So is a name that is not `provider/model`. Other `opencode/...`
+- Models of the `anthropic`, `google`, `cloudflare-ai-gateway` and
+  `cloudflare-workers-ai` providers are refused (exit 2, nothing started):
+  the first two are the paid API accounts, empty until 2026-11-07; the
+  gateway spends russ's prepaid money; Workers AI is a free pool of 10,000
+  neurons a day that only `cf_daily.sh` spends, and foreman has no neuron
+  meter. So is a name that is not `provider/model` as
+  `model_chain.MODEL_SPEC` has it (no space, no empty segment; surrounding
+  whitespace is stripped), and the provider is compared in lower case. The
+  model that answered is checked again from the session export (`info.model`
+  and each assistant message's `model`): a run, fix turn or review that a
+  refused provider answered fails. Other `opencode/...`
   models are not refused, so one of those that is not free bills the Zen
   balance: name `opencode-go/...` or a free model.
 - Quota: for an `opencode-go/*` model (the worker's, or a review's) foreman

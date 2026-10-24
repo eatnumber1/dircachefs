@@ -3465,6 +3465,28 @@ class OpencodeBackendTest(unittest.TestCase):
         for model in (GO_HAIKU, FREE_MODEL, "yubaba/qwen3.8-27b"):
             self.assertIsNone(foreman.paid_api_refusal(model), model)
 
+    def test_a_name_that_is_not_a_clean_provider_model_is_refused(self):
+        # model_chain.MODEL_SPEC is the shape: no space, no empty segment.
+        for model in ("", "/x", "anthropic/", "anthropic /x", "anthropic/ x",
+                      "opencode-go", "opencode-go/x y"):
+            self.assertIn("provider/model",
+                          foreman.paid_api_refusal(model) or "", repr(model))
+
+    def test_whitespace_around_a_good_name_does_not_hide_the_provider(self):
+        self.assertIn("paid API", foreman.paid_api_refusal(
+            " anthropic/claude-haiku-5-5\n") or "")
+        self.assertIsNone(foreman.paid_api_refusal(f" {GO_HAIKU} "))
+
+    def test_the_cloudflare_providers_are_refused_by_name(self):
+        for model in ("cloudflare-ai-gateway/workers-ai/@cf/x",
+                      "Cloudflare-Workers-AI/@cf/meta/llama#high"):
+            self.assertIn("cloudflare",
+                          foreman.paid_api_refusal(model) or "", model)
+        self.assertIn("prepaid", foreman.paid_api_refusal(
+            "cloudflare-ai-gateway/x") or "")
+        self.assertIn("neuron", foreman.paid_api_refusal(
+            "cloudflare-workers-ai/x") or "")
+
     # What the recordings say.
 
     def _events(self, name):
@@ -3730,7 +3752,89 @@ class OpencodeBackendTest(unittest.TestCase):
         err = self._refused(model="haiku")
         self.assertIn("provider/model", err)
 
-    # Orchestrator mode.
+    def test_the_cloudflare_providers_are_refused_with_nothing_started(self):
+        for model in ("cloudflare-ai-gateway/x",
+                      "cloudflare-workers-ai/@cf/meta/x"):
+            self.assertIn(model, self._refused(model=model))
+
+    def test_a_model_with_blank_segments_is_refused_with_nothing_started(self):
+        for model in (" /x", "anthropic /x", "/"):
+            self.assertIn("provider/model", self._refused(model=model))
+
+    def test_a_go_model_spelled_oddly_still_meets_the_quota_check(self):
+        for model in ("OpenCode-Go/claude-haiku-5-5",
+                      "  opencode-go/claude-haiku-5-5\n"):
+            err = self._refused(go_status(five_hour=100), model=model)
+            self.assertIn("five-hour window used up", err)
+
+    def _export_answered_by(self, provider, per_message=True):
+        export = self._export("opencode_session_ok.json")
+        export["info"]["model"]["providerID"] = provider
+        if per_message:
+            for message in export["messages"]:
+                if message.get("type") == "assistant":
+                    message["model"]["providerID"] = provider
+        path = os.path.join(self.root, "export.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(export, f)
+        return path
+
+    def test_a_run_answered_by_a_forbidden_provider_fails(self):
+        for provider in ("anthropic", "Google", "cloudflare-ai-gateway",
+                         "cloudflare-workers-ai"):
+            out = os.path.join(self.out_dir, provider)
+            env = self._replay("opencode_run_ok.jsonl")
+            env["FAKE_OPENCODE_EXPORT_FILE"] = self._export_answered_by(
+                provider)
+            self.assertEqual(self._run(env=env, out_dir=out), 1, provider)
+            with open(os.path.join(out, "summary.md"),
+                      encoding="utf-8") as f:
+                self.assertIn(f"answered by {provider}", f.read())
+
+    def test_one_assistant_message_from_a_forbidden_provider_fails(self):
+        export = self._export("opencode_session_ok.json")
+        export["messages"][2]["model"]["providerID"] = "anthropic"
+        path = os.path.join(self.root, "export.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(export, f)
+        env = self._replay("opencode_run_ok.jsonl")
+        env["FAKE_OPENCODE_EXPORT_FILE"] = path
+        self.assertEqual(self._run(env=env), 1)
+        self.assertIn("answered by anthropic", self._out("summary.md"))
+
+    def _review_base(self):
+        """Commits a change in the lane; returns the commit before it."""
+        commit_checklists(self._git, self.lane)
+        base = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.lane, check=True,
+            capture_output=True, text=True).stdout.strip()
+        with open(os.path.join(self.lane, "w.txt"), "w") as f:
+            f.write("w\n")
+        self._git(self.lane, ["add", "w.txt"])
+        self._git(self.lane, ["commit", "-qm", "work"])
+        return base
+
+    def _review(self, base, env=None, **kwargs):
+        params = dict(
+            opencode_bin=self.fake_opencode, review_model=GO_HAIKU,
+            base=base, worker_prompt="Test task prompt\n",
+            out_review_path=os.path.join(self.root, "review1.out"),
+            lane=self.lane, model_chain_cmd=[self.fake_chain],
+            environ=dict(
+                {"FAKE_OPENCODE_LOG": self.log_file,
+                 "FAKE_OPENCODE_STATE": os.path.join(self.root, "o.state"),
+                 "FAKE_CHAIN_LOG": self.chain_log}, **(env or {})))
+        params.update(kwargs)
+        return foreman.run_opencode_review(**params)
+
+    def test_a_review_answered_by_a_forbidden_provider_fails(self):
+        base = self._review_base()
+        ok, error, text, clean, _ = self._review(base, env={
+            "FAKE_OPENCODE_EXPORT_FILE": self._export_answered_by(
+                "anthropic")})
+        self.assertFalse(ok)
+        self.assertFalse(clean)
+        self.assertIn("answered by anthropic", error)
 
     def test_a_worker_and_a_clean_review(self):
         self.assertEqual(self._orchestrate(), 0)

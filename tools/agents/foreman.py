@@ -85,10 +85,22 @@ DEFAULT_CLAUDE_REVIEW_MODEL = "haiku"
 OPENCODE_LEDGER_AGENT = "opencode"
 LEDGER_AGENTS = {"agy": "agy", "claude": "claude-cli",
                  "opencode": OPENCODE_LEDGER_AGENT}
-# Providers whose models bill an API account that is empty until 2026-11-07
-# (russ's brief of 2026-10-24): a foreman run never selects them through
-# opencode.
-PAID_API_PROVIDERS = ("anthropic", "google")
+# Providers a foreman run never spends through opencode, and why (the
+# provider table of OPENCODE.local.md, russ's setup): anthropic and google
+# bill API accounts that are empty until 2026-11-07 (russ's brief of
+# 2026-10-24); cloudflare-ai-gateway spends russ's prepaid money (russ,
+# 2026-10-23: "we spent money. Switch to the other API"); cloudflare-workers-ai
+# is a free pool of 10,000 neurons a day (russ, 2026-10-23: "Stay inside the
+# free 10k/day") that only cf_daily.sh spends, and foreman has no neuron
+# meter to stay inside it.
+FORBIDDEN_PROVIDERS = {
+    "anthropic": "a paid API account",
+    "google": "a paid API account",
+    "cloudflare-ai-gateway": "prepaid money",
+    "cloudflare-workers-ai": ("a free daily pool of neurons that only "
+                              "cf_daily.sh spends; foreman has no neuron "
+                              "meter"),
+}
 # What opencode may do without asking is OPENCODE_CONFIG_CONTENT's
 # `permission` (never `opencode run --auto`, "Auto-approve permissions that
 # are not explicitly denied"). Its rules are from live probes of opencode
@@ -387,17 +399,49 @@ def provider_of(model):
 def paid_api_refusal(model):
     """Returns why an opencode model must not run, or None.
 
-    A name without a provider cannot be routed, and the paid API providers
-    are not for foreman to spend.
+    A name that is not model_chain.MODEL_SPEC's provider/model (after
+    strip), with no space and no empty segment, cannot be routed or
+    checked, and the FORBIDDEN_PROVIDERS are not for foreman to spend. The
+    provider is compared in lower case, as a spelling that differs only in
+    case must not get past.
     """
-    if "/" not in model:
+    name = model.strip()
+    if not model_chain.MODEL_SPEC.match(name):
         return (f"model {model!r} is not provider/model, which the opencode "
                 "backend needs (for example opencode-go/claude-haiku-5-5)")
-    provider = provider_of(model)
-    if provider.lower() in PAID_API_PROVIDERS:
-        return (f"model {model} is on the {provider} provider, a paid API "
-                "account that foreman never spends through opencode")
+    provider = provider_of(name).lower()
+    if provider in FORBIDDEN_PROVIDERS:
+        return (f"model {name} is on the {provider} provider "
+                f"({FORBIDDEN_PROVIDERS[provider]}), which foreman never "
+                "spends through opencode")
     return None
+
+
+def forbidden_answer(export):
+    """Returns the forbidden provider that answered in an export, or None.
+
+    The model that answered is the export's, not the one asked for: the
+    session's info.model and each assistant message's model carry a
+    providerID (testdata/opencode_session_ok.json).
+    """
+    models = [(export.get("info") or {}).get("model")]
+    models += [m.get("model") for m in export.get("messages") or []
+               if isinstance(m, dict) and m.get("type") == "assistant"]
+    for model in models:
+        provider = model.get("providerID") if isinstance(model, dict) else None
+        if (isinstance(provider, str)
+                and provider.strip().lower() in FORBIDDEN_PROVIDERS):
+            return provider
+    return None
+
+
+def forbidden_answer_error(export, asked):
+    """Returns the failure for a run a forbidden provider answered, or None."""
+    provider = forbidden_answer(export) if export else None
+    if provider is None:
+        return None
+    return (f"opencode answered by {provider}, a provider foreman never "
+            f"spends (asked for {asked})")
 
 
 def opencode_config(read_only):
@@ -1970,6 +2014,9 @@ def run_opencode_review(
     export = (read_opencode_export(opencode_bin, turn.session, lane, environ)
               if turn.session else None)
     usage = usage_from_opencode(turn.events, export, review_model)
+    forbidden = forbidden_answer_error(export, review_model)
+    if forbidden:
+        return fail_review(out_review_path, forbidden, usage)
     if not turn.ok:
         return fail_review(out_review_path, turn.error, usage)
     if usage.permission_denials:
@@ -2272,6 +2319,8 @@ def run_foreman(
     backend = choose_backend(backend, model)
     claude = backend == "claude"
     opencode = backend == "opencode"
+    if opencode:
+        model = model.strip()
     if single:
         mode = "read-only" if read_only else "single"
     else:
@@ -2295,6 +2344,8 @@ def run_foreman(
                 return 2
         else:
             review_model = DEFAULT_MODEL if backend != "agy" else model
+    if opencode_reviews:
+        review_model = review_model.strip()
     if not out_dir:
         out_dir = default_out_dir(step, environ=environ)
 
@@ -2321,7 +2372,7 @@ def run_foreman(
             print(f"foreman: {refusal}; not starting.", file=sys.stderr)
             return 2
     go_models = [m for m in opencode_models
-                 if provider_of(m) == model_chain.GO_PROVIDER]
+                 if provider_of(m).strip().lower() == model_chain.GO_PROVIDER]
     uses_claude = claude or claude_reviews
     uses_agy = backend == "agy" or agy_reviews
 
@@ -2533,6 +2584,7 @@ def run_foreman(
             opencode_bin, opencode_session, lane, environ)
             if opencode_session else None)
         usage = usage_from_opencode(turn.events, export, model)
+        forbidden = forbidden_answer_error(export, model)
         # The export is the session so far; this turn is the difference.
         totals = dataclasses.replace(usage)
         usage = turn_after(usage, opencode_so_far)
@@ -2541,6 +2593,8 @@ def run_foreman(
         for denial in usage.permission_denials:
             print(f"foreman: opencode refused a call: {denial}",
                   file=sys.stderr)
+        if forbidden:
+            return False, forbidden
         return turn.ok, turn.error
 
     def run_one_review(r):
