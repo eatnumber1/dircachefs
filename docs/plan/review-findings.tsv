@@ -934,3 +934,12 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/rules/style/commit-subject.md	fe1a03d4,f72979b4:subject	subjects lacked the area	could	fixed efb8419d
 2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/rules/style/commit-body.md	f72979b4:body	body quoted no passing run	no	fixed efb8419d
 2026-10-24	25.99c	2	dcfs-style-reviewer/claude-sonnet-5-5/high	none				clean review	no	merged efb8419d
+2026-10-24	25.110	1	deepseek-shadow	nit	style-other	Google Python 3.19	tools/agents/dashboard.py:153	go_meter is annotated `object` though it holds an optional callable	no	open
+2026-10-24	25.110	1	deepseek-shadow	nit	style-other	Google Python 2.10	tools/agents/dashboard.py:756	a lambda is bound to the name `read` and called once; a local def is the guide's form	no	open
+2026-10-24	25.110	1	deepseek-shadow	nit	test-shape	docs/style.md matchers over booleans	tools/agents/dashboard_test.py:795	assertTrue(any(... in e for e in state["errors"])) reduces the error list to a boolean	no	open
+2026-10-24	25.110	1	deepseek-shadow	nit	comment-accuracy	docs/style.md numbers cite their source	tools/agents/opencode_go.py:40	TIMEOUT_S = 15 has the observed latency in its comment but not where 15 comes from	no	open
+2026-10-24	25.110	1	deepseek-shadow	nit	dead-code	Google Python 2.1	tools/agents/opencode_go_test.py:28	UTC = datetime.timezone.utc is defined and never used	no	open
+2026-10-24	25.110	1	deepseek-shadow	nit	style-other	Google Python 2.10	tools/agents/opencode_go_test.py:388	a lambda is bound to the name `meters`	no	open
+2026-10-24	25.110	1	deepseek-shadow	nit	test-shape	docs/style.md fakes not mocks	tools/agents/opencode_go_test.py:317	unittest.mock.patch.object(sqlite3, "connect", ...) where a seam with a fake would do (as the urlopen seam does)	no	open
+2026-10-24	25.110	1	deepseek-shadow	nit	style-other	docs/style.md no timers	tools/agents/opencode_go.py:252	claimed the 15-second request deadline breaks the no-timers rule: false positive, a host-tool timeout with its reason in the comment at :38	no	declined
+2026-10-24	25.110	1	deepseek-shadow	nit	naming	Google Python 3.16	tools/agents/opencode_go_test.py:377	claimed assertShapeError must be snake_case: false positive, unittest assert helpers are camelCase here (site_edit_test.py:481 assertRejected)	no	declined
