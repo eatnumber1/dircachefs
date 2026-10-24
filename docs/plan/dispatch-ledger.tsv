@@ -445,3 +445,6 @@ aa35992de2a0b3458	2026-10-24T09:52:37Z	Clerk batch 2026-10-24a	mechanical	dcfs-m
 a12cc334db2fe9ddc	2026-10-24T09:53:49Z	25.110	review	dcfs-reviewer	sonnet	high	2360469	927								58	276	2151826	208309
 a156dc5c20d927645	2026-10-24T09:57:39Z	25.110	implementation	dcfs-implementer	claude-sonnet-5-5	medium	2374359	596								62	720	2298517	75060
 a93d484f97107d865	2026-10-24T10:12:36Z	Dashboard: add the Go meter pools (F46)	mechanical	dcfs-mechanical	haiku	low	441542	67								18	104	382378	59042
+c85b5318	2026-10-24T10:27:27Z	25.118		claude-cli	claude-sonnet-5-5	high	830006	60	1						foreman mode=orchestrator; parent=25.118; worker=3750; review1=0; cost_usd=0.4114; requested=sonnet; failed	26	3724	751508	74748
+4ac28f78	2026-10-24T10:28:47Z	routing-survey		agy	gemini-4-argon	high	2134106	600	0						foreman mode=read-only; parent=25.117; worker=365003	334294	30709	1769103	
+aeb1dc10cef1ce2b0	2026-10-24T10:51:05Z	Fact-check the routing survey (F52)	mechanical	dcfs-mechanical	haiku	low	957807	184								26	214	842688	114879
