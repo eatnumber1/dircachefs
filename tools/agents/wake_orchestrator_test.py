@@ -106,7 +106,8 @@ class WakeTest(unittest.TestCase):
 
     def test_malformed_switch_file_fails_without_running(self):
         for text in ["", "emacs foo", "opencode", "claude-code  \n",
-                     "opencode a b"]:
+                     "opencode a b", "claude-code Main\nopencode x",
+                     "opencode a\tb"]:
             with self.subTest(text=text):
                 self.write_switch(text)
                 runner = FakeRunner()

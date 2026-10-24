@@ -53,10 +53,12 @@ def parse_switch(path):
         raise ValueError(f"cannot read switch file {path}: {e}")
     kind, _, target = text.partition(" ")
     target = target.strip()
-    if kind == "claude-code" and target:
-        return kind, target
-    if kind == "opencode" and target and " " not in target:
-        return kind, target
+    # One line: the route goes into the one-line log entry.
+    if "\n" not in text and "\r" not in text:
+        if kind == "claude-code" and target:
+            return kind, target
+        if kind == "opencode" and target and len(target.split()) == 1:
+            return kind, target
     raise ValueError(
         f"malformed switch file {path}: want 'claude-code <session name>' "
         f"or 'opencode <session id>', got {text!r}")
