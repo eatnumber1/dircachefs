@@ -4522,3 +4522,27 @@ in the README how the threshold was chosen. Read Claude Code's docs on
 compaction and auto-compaction first. *Test:* a `--single` run past the
 threshold sends `/compact` at its next pause point; below it, none (each
 fails first). Fit: dcfs-implementer (tools).
+
+## 25.109 Follow-up triggers fire on their own (russ, 2026-10-24)
+
+The 25.71 fact-check merged and follow-up F1 (its trigger) went unnoticed
+until russ asked: no one watches triggers, and the orchestrator hears of
+a foreman's merge only by looking. russ, 2026-10-24: "Agreed to do your
+recommendations for missing triggers."
+1. `docs/plan/followups.tsv` triggers become machine-checkable where they
+   can: `merged:STEP` (a commit on main whose subject starts with the
+   step), `closed:ID` (another row done), `date:YYYY-MM-DD`; free text
+   stays allowed for the rest. A tool (`tools/agents/followups.py fired`)
+   lists open rows whose trigger has fired; `repo_shape` checks the file's
+   shape (six fields, unique ids, a known trigger form or free text).
+2. The dashboard shows the fired rows first, by owner.
+3. When a row owned by `orchestrator` fires and was not fired before, the
+   existing refresh timer wakes the orchestrator's session once
+   (`opencode run --session`, as the cron wakeups do; the session id in
+   `OPENCODE.local.md`), naming the rows: no wakeup when nothing fired.
+4. A foreman's merge commit names the follow-up rows it satisfies, and
+   foremen close them in the same change.
+Read the rules on timers and retry loops first and say in the step how
+item 3 complies. *Test:* a fixture file and history where `merged:25.71`
+has fired lists that row and only it; a second run does not wake again
+(each fails first). Fit: dcfs-implementer (tools).
