@@ -1182,8 +1182,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   has a message without every token figure (null is not zero) leaves the
   counts and the cost unknown (empty in the ledger), never partial; so does
   a review that fails before it runs and a turn that dies before it names
-  a session. A message with no cost leaves only the cost unknown. `cost` is opencode's own
-  figure for the call, not what the plan charges.
+  a session. A message with no cost leaves only the cost unknown. `cost`
+  is opencode's own figure for the call, not what the plan charges.
 - The ledger row has `agent=opencode`, the model that answered
   (`provider/model`, with `#variant` when it is not the default), the
   cache-write count in `cache_creation_tokens` and `requested=` in `notes`,

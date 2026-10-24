@@ -1464,17 +1464,17 @@ def run_opencode(
             env=env,
             bufsize=1,
         )
-    try:
-        proc.stdin.write(prompt)
-    except BrokenPipeError:
-        # The CLI exited without reading (it rejected a flag, say); its exit
-        # code and stderr are reported below.
-        pass
-    close_stdin(proc)
     events = []
     text = ""
     saw_job_complete = False
     try:
+        try:
+            proc.stdin.write(prompt)
+        except BrokenPipeError:
+            # The CLI exited without reading (it rejected a flag, say); its
+            # exit code and stderr are reported below.
+            pass
+        close_stdin(proc)
         with open(out_jsonl_path, "w", encoding="utf-8") as jsonl_f, open(
             out_txt_path, "w", encoding="utf-8"
         ) as txt_f:
@@ -2412,15 +2412,6 @@ def run_foreman(
 
     with open(prompt_file, "r", encoding="utf-8") as f:
         worker_prompt = f.read()
-
-    def read_claude_meter():
-        if min_weekly_pct <= 0:
-            return ""
-        return read_claude_usage(
-            claude_usage_cmd or default_claude_usage_cmd(agents_dir),
-            default_main_repo(environ),
-            environ=environ,
-        )
 
     opencode_models = []
     if opencode:

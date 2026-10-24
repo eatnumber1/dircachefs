@@ -3668,6 +3668,36 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn("opencode exited with code 1", self._out("summary.md"))
         self.assertEqual(len(self._ledger_rows()), 1)
 
+    def test_a_child_is_killed_when_its_stdin_cannot_be_closed(self):
+        # A child that waits for end of input: only a kill ends it.
+        waiter = self._script(
+            "waiter.py", "#!/usr/bin/env python3\nimport sys\n"
+            "sys.stdin.read()\n")
+        children = []
+        real_popen = subprocess.Popen
+
+        def spy(*args, **kwargs):
+            children.append(real_popen(*args, **kwargs))
+            return children[-1]
+
+        try:
+            with mock.patch.object(subprocess, "Popen", spy), \
+                    mock.patch.object(foreman, "close_stdin",
+                                      side_effect=OSError("closing")):
+                with self.assertRaises(OSError):
+                    foreman.run_opencode(
+                        waiter, GO_HAIKU, "prompt",
+                        os.path.join(self.root, "t.jsonl"),
+                        os.path.join(self.root, "t.out"), self.lane)
+            self.assertEqual(len(children), 1)
+            # poll() is None while the child runs; the finally kills one a
+            # failed run leaked.
+            self.assertIsNotNone(children[0].poll(), "the child leaked")
+        finally:
+            for child in children:
+                child.kill()
+                child.wait()
+
     # Single runs.
 
     def test_a_read_only_run_on_a_recorded_session(self):
