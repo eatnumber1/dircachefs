@@ -1776,7 +1776,7 @@ TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
 }
 
 // The other side: while a mutation of the directory is in flight, its
-// listing cannot be recorded, so it is never served; after a few attempts
+// listing cannot be recorded, so it is never served; after one population
 // the request fails with EAGAIN (TODO(coroutines): wait instead).
 TEST_F(DirCacheFSTest, ReaddirplusIsNotServedWhileAMutationIsInFlight) {
   WriteFile(Path("a"));

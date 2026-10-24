@@ -356,7 +356,7 @@ prints. A request's first step runs inside `Arrive`.
 | `ResolveCommit` | Record the name if `CanFill(D)`; answer from the probe either way | same | `ResolveName`, `cache::CanFill`, `SetNegative`/`LinkDentry` |
 | `PopulateRead` | Fill snapshot, D's epoch, getdents64 and every probe | Population policy | `backing::PopulateDirectory` phase A, `cache::DirEpoch` |
 | `PopulateCommit` | If `CanFill(D)` and the epoch is unchanged: link the listed names, prune the rest, mark complete. Answer from the cache if recorded, else from the listing | Population policy, Concurrency (compare-and-set completeness) | `PopulateDirectory` phase B, `PruneDentriesNotIn`, `MarkDirComplete` |
-| `ReaddirStep` | If `IsDirComplete`, serve the listing (the present rows) at once, before any syscall; else populate and check again (at most 3 attempts, then `EAGAIN`). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `cache::IsDirComplete`, `ListDir` |
+| `ReaddirStep` | If `IsDirComplete`, serve the listing (the present rows) at once, before any syscall; else populate once and check again (still not, `EAGAIN`). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `cache::IsDirComplete`, `ListDir` |
 | `ReaddirplusStat`, `ReaddirplusFill` | Readdirplus: statx of D, then fill D's attributes and reply | same | `DirCacheFS::Readdirplus`, `EntryFor` |
 | `GetattrStat`, `GetattrFill` | Getattr of D with unknown attributes: statx, fill if `CanFill(D)`; reply what was read (a getattr with valid attributes is served in `Arrive`) | Concurrency (fill guards) | `DirCacheFS::Getattr`, `EntryFor`, `backing::RefreshAttrs`, `FillAttrs` |
 | (create, first step) | Phase 1: the name and D's attributes unknown, D dirty, committed kSync unless D is durably dirty (fast path) | The write-through protocol: Phase 1 | `DirCacheFS::CreateChild`, `cache::BeginCreate`, `BeginMutation` |
@@ -1317,9 +1317,11 @@ renames with flags and syscall failures.
   point's syncfs (`ReleaseDuringASyncPointKeepsTheDirtyRow`,
   `MkdirDuringASyncPointKeepsItsDirtyRows`), a writable create with a sync
   point inside it (`WritableCreateIsDirtyWhenReplied`), and scenarios
-  written for trace validation: a rename, an unlink and a readdir that a
-  mkdir in the same directory keeps invalidating until they give up
-  (`*GivesUpWhile*`: phase 1's retry and EAGAIN, readdir's), the common
+  written for trace validation: a rename and an unlink that a mkdir in
+  the same directory keeps invalidating until they give up
+  (`*GivesUpWhile*`: phase 1's retry and EAGAIN), a readdir whose one
+  population a mkdir keeps from being recorded
+  (`ReaddirGivesUpWhenItsListingCannotBeRecorded`: its EAGAIN), the common
   requests in a row (`CommonRequestsMatchTheModel`), refreshes of unknown
   attributes (`UnknownAttributesAreRefreshed`), an `O_TMPFILE` file linked
   into a name, after a link onto an existing one failed

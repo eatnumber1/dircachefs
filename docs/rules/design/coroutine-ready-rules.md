@@ -82,11 +82,12 @@ custom VFS. The code already follows the rules that make that safe:
 - **Replies can be deferred.** A `FuseRequest` is neither copied nor moved;
   it owns exactly one reply, and libfuse allows replying from any thread.
 
-Places still marked `TODO(coroutines)`: `ListCached` retries a
-population a few times when a concurrent mutation keeps it from being
-recorded, and `Rename` and `RemoveChild` retry their resolve when phase 1
-finds it stale, where a coroutine would wait for the mutation instead.
-These loops are not real retries yet: when the resolve is a cache hit,
+Places still marked `TODO(coroutines)`: `ListCached` populates an
+incomplete directory once and replies `EAGAIN` when a concurrent request
+kept that population from being recorded (nothing can today), and
+`Rename` and `RemoveChild` retry their resolve when phase 1 finds it
+stale, where a coroutine would wait for the mutation instead. The
+retries are not real retries yet: when the resolve is a cache hit,
 nothing suspends between the attempts, so an overlapping mutation still in
 flight makes every attempt fail at once (`EAGAIN`, which `rename(2)` and
 `unlink(2)` callers do not expect). The coroutine design needs "wait until

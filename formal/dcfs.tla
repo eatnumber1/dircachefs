@@ -237,9 +237,9 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* sync point's BeginSync snapshot); `rd*` what a
 \* syscall read; `mseq` the seq of the mutation's phase 1 (Mutation::Owns);
 \* `src` a rename's resolved source, `rsnap` the FillSnapshot a rename or
-\* unlink took before it resolved its names; `attempts` how many times a
-\* readdir populated or a rename's or unlink's phase 1 found its resolve
-\* stale; `was` the pre-phase-1
+\* unlink took before it resolved its names; `attempts` whether a readdir
+\* populated (1), or how many times a rename's or unlink's phase 1 found
+\* its resolve stale; `was` the pre-phase-1
 \* completeness (BugRestoreComplete only). Fields are reset once used, so
 \* that slots doing the same thing are the same state.
 \*
@@ -734,9 +734,9 @@ LK(p) == At(p, "LK") /\ LKFrom(p, ps[p])
 \* and that is the answer. Readdir then needs no syscall (ParentOf of the
 \* root needs none); Readdirplus replies "." with EntryFor(D), which
 \* refreshes D's attributes (BeginFill, then syscalls) if they are unknown.
-\* Otherwise populate and check again, up to kAttempts = 3 times (then
-\* EAGAIN). BugReaddirplusUnlocked: Readdirplus lists only after "."'s
-\* refresh, without checking again (finding readdirplus_unlocked).
+\* Otherwise populate once (`attempts` 1) and check again; still not
+\* listable, EAGAIN. BugReaddirplusUnlocked: Readdirplus lists only after
+\* "."'s refresh, without checking again (finding readdirplus_unlocked).
 RDFromCode(p, r) ==
     /\ IF DirListable(dbCur)
        THEN LET list == ListRes(Listing(dbCur)) IN
@@ -749,9 +749,8 @@ RDFromCode(p, r) ==
                                          !.res = IF BugReaddirplusUnlocked
                                                  THEN NoRes ELSE list])
        ELSE /\ NoServe
-            /\ IF r.attempts < 3
-               THEN Syscall(p, [r EXCEPT !.pc = "PD_read",
-                                         !.attempts = r.attempts + 1])
+            /\ IF r.attempts = 0
+               THEN Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])
                ELSE Reply(p, r, Rep("EAGAIN", {}))
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 

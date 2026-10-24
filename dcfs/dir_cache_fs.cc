@@ -2393,11 +2393,16 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
     InodeId dir, int64_t cursor, size_t budget,
     absl::FunctionRef<size_t(std::string_view)> entry_size) {
   // A readdir reply is built from the cached dentries (its offsets are
-  // their rowids), so it needs the listing recorded, not just read. A
-  // PopulateDirectory that could not record it (a mutation of `dir` ran
-  // concurrently: see cache::CanFill) is retried; one still in flight
-  // blocks every attempt.
-  // TODO(coroutines): wait for the in-flight mutation instead.
+  // their rowids), so it needs the listing recorded, not just read. An
+  // incomplete directory is populated once and checked again. Only another
+  // request can keep that population from being recorded (a guard event of
+  // `dir`, or its epoch moving, between the population's snapshot and its
+  // commit: see cache::CanFill). Today nothing else runs; under coroutines
+  // the kernel's lock on `dir`, held across a READDIR, keeps out every
+  // mutation of its names (formal/README.md, KernelDirLock), not every
+  // guard event of `dir`. A listing that could not be recorded is
+  // reported (EAGAIN), not populated again.
+  // TODO(coroutines): wait for what kept it from being recorded instead.
   //
   // The invariant this relies on (formal/ finding readdirplus_unlocked):
   // the IsDirComplete check that vouches for a listing and the ListDir
@@ -2409,48 +2414,49 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // check to the return; the callers' "." and ".." (ParentOf, EntryFor's
   // refresh) and readdirplus's per-entry EntryFor come after, and serve
   // this snapshot, which was the directory's state when it was checked.
-  constexpr int kAttempts = 3;
-  for (int attempt = 0;; ++attempt) {
-    ASSIGN_OR_RETURN(bool complete, cache::IsDirComplete(ctx_, dir));
-    // Model: ReaddirStep (or the readdir's Arrive); a listing served is
-    // taken right below, with no syscall in between.
-    ctx_.events->ListChecked(ctx_, dir, complete);
-    if (complete) {
-      std::vector<Listed> listed;
-      size_t used = 0;
-      // Rows to read per query: what a reply of `budget` bytes can hold at
-      // the smallest entry (a one-byte name), not the cache's usual 64.
-      const size_t smallest = entry_size("a");
-      const int64_t rows = static_cast<int64_t>(budget / smallest) + 1;
-      RETURN_IF_ERROR(cache::ListDir(
-          ctx_, dir, cursor,
-          [&](std::string_view name, InodeId child, int64_t next_cursor,
-              const cache::CachedAttr *attr) -> absl::StatusOr<bool> {
-            // Stop once the reply is full: the kernel will call again from
-            // the cursor this entry's offset encodes.
-            const size_t size = entry_size(name);
-            if (used + size > budget) return false;
-            listed.push_back(
-                {.name = std::string(name),
-                 .child = child,
-                 .next_cursor = next_cursor,
-                 .attr = attr != nullptr
-                             ? std::optional<cache::CachedAttr>(*attr)
-                             : std::nullopt});
-            used += size;
-            return true;
-          },
-          rows));
-      return listed;
-    }
-    if (attempt == kAttempts) break;
-    // Recorded or not, the loop checks completeness again: only that check
-    // may vouch for the listing.
+  ASSIGN_OR_RETURN(bool complete, cache::IsDirComplete(ctx_, dir));
+  // Model: ReaddirStep (or the readdir's Arrive); a listing served is taken
+  // right below, with no syscall in between.
+  ctx_.events->ListChecked(ctx_, dir, complete);
+  if (!complete) {
+    // Recorded or not, completeness is checked again: only that check may
+    // vouch for the listing.
     RETURN_IF_ERROR(backing::PopulateDirectory(ctx_, dir).status());
+    ASSIGN_OR_RETURN(complete, cache::IsDirComplete(ctx_, dir));
+    // Model: ReaddirStep after the population.
+    ctx_.events->ListChecked(ctx_, dir, complete);
   }
-  return ProducedErrnoToStatus(
-      EAGAIN,
-      absl::StrCat("Directory ", dir, " kept changing while being listed"));
+  if (!complete) {
+    return ProducedErrnoToStatus(
+        EAGAIN, absl::StrCat("Directory ", dir,
+                             " changed while being listed: its listing "
+                             "could not be recorded"));
+  }
+  std::vector<Listed> listed;
+  size_t used = 0;
+  // Rows to read per query: what a reply of `budget` bytes can hold at the
+  // smallest entry (a one-byte name), not the cache's usual 64.
+  const size_t smallest = entry_size("a");
+  const int64_t rows = static_cast<int64_t>(budget / smallest) + 1;
+  RETURN_IF_ERROR(cache::ListDir(
+      ctx_, dir, cursor,
+      [&](std::string_view name, InodeId child, int64_t next_cursor,
+          const cache::CachedAttr *attr) -> absl::StatusOr<bool> {
+        // Stop once the reply is full: the kernel will call again from the
+        // cursor this entry's offset encodes.
+        const size_t size = entry_size(name);
+        if (used + size > budget) return false;
+        listed.push_back({.name = std::string(name),
+                          .child = child,
+                          .next_cursor = next_cursor,
+                          .attr = attr != nullptr
+                                      ? std::optional<cache::CachedAttr>(*attr)
+                                      : std::nullopt});
+        used += size;
+        return true;
+      },
+      rows));
+  return listed;
 }
 
 absl::Status DirCacheFS::AppendDirEntries(InodeId dir, off_t off,
