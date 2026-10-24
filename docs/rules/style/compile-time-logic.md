@@ -1,0 +1,16 @@
+---
+id: rule-compile-time-logic
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.1
+order: 110
+layout: bullet
+title: Move logic to compile time
+---
+
+**Move logic to compile time where you can** (russ, 2026-10-17): the
+type system, `constexpr`, `consteval`. An operation selector known at the
+call site (fcntl's `cmd`, an ioctl request) is a template argument; a
+runtime overload exists only where the value must come from a variable.

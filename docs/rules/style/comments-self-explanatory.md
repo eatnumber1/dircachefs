@@ -1,0 +1,19 @@
+---
+id: rule-comments-self-explanatory
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.9
+order: 20
+layout: bullet
+title: Self-explanatory code first
+---
+
+**Self-explanatory code first.** Express preconditions, valid states, and
+argument order through the type system (`DeviceId` in dcfs/device_id.h,
+`FileHandle` in dcfs/file_handle.h), RAII wrappers (`FileDescriptor` in
+dcfs/fd.h), `static_assert`, and C++20 `requires` concepts. Zero comments on
+obvious accessors, getters, setters, or standard operators (`operator==` on
+`DeviceId` needs none). If a comment merely restates what the types, names,
+or compiler checks say, delete the comment.

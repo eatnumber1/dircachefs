@@ -1,0 +1,26 @@
+---
+id: rule-mechanize-rules
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.1
+order: 140
+layout: bullet
+title: Mechanize every rule you can
+---
+
+**Mechanize every rule you can** (russ, 2026-10-09, asked whether the three
+syscall-wrapper libraries `syscalls.h`, `syscalls_backing.h` (with a golden
+dependents test; since step 25.57 the door-guarded `backing_syscalls.h`)
+and `syscalls_process.h` were worth the extra headers
+(a fourth, `syscalls_flock.h`, since step 26.46):
+"Keep it. Mechanical invariant enforcement is more valuable."; russ,
+2026-10-17: "Remember to mechanize all of the style rules you can."). A
+rule that a Bazel target, a golden list, a clang-tidy check, a clang-query
+matcher or a gate with a known-bad self-check can enforce is enforced that
+way, not by a style sentence and a reviewer, even at the cost of extra
+structure; structure that exists to make an invariant mechanical (a split
+library, a golden list) is not merged away for simplicity. How to apply
+(orchestrator's reading, not russ's words): a rule proposed here comes with
+its check, or with a type that makes the wrong code not compile.

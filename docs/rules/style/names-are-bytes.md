@@ -1,0 +1,15 @@
+---
+id: rule-names-are-bytes
+kind: local
+mechanized: none
+audience: [author, style-review, correctness, protocol]
+strength: rule
+section: 1.8
+order: 90
+layout: bullet
+title: Names are bytes
+---
+
+**Names are bytes**: `std::string`/`string_view`, `char *` only at the
+syscall, SQLite and libfuse boundaries (1.2, "No `char *` for strings"),
+`EscapeBytes` when printed, `memcmp` order.

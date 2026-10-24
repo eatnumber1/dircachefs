@@ -1,0 +1,21 @@
+---
+id: rule-third-party-by-bazel
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 3
+order: 60
+layout: bullet
+title: Third-party code is fetched by Bazel
+---
+
+`third_party/<name>/` holds only what we write for a pin (BUILD overlay,
+patches, config, lock files) and a `README.md` with a "Pin" section
+(version, URL, sha256, how the sha256 was obtained, date) and an
+"Updating the pin" procedure (`third_party/tlaplus/README.md`).
+Third-party code is fetched by Bazel: the Bazel Central Registry
+(`bazel_dep`), else `http_archive`/`http_file` with a sha256.
+The exception is Alpine's packages (Phase 24), which have no sha256 and no
+Pin section: they are pinned to a stable release branch and verified by
+Alpine's signatures, and `third_party/alpine/README.md` says how.

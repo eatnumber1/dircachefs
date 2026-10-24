@@ -1,0 +1,20 @@
+---
+id: rule-readone-unique-lookups
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.2
+order: 240
+layout: bullet
+title: ReadOne is for unique lookups only
+---
+
+**`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary
+or unique key, an aggregate, or `LIMIT 1`. It stops after the first row
+(no step to find the end: one statement step less per lookup, and
+`test/qemu/guest/syscall_budgets.txt` counts steps), so a second row would
+go unnoticed. A query that could return several and must check uses
+`ForEachRow` with `LIMIT 2` (`ParentOf`). There is no debug-only second
+step: it would restore the step the budgets count in the fastbuild; the
+checking build (26.2) is the place for one.

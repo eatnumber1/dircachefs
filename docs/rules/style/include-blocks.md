@@ -1,0 +1,15 @@
+---
+id: rule-include-blocks
+kind: local
+mechanized: //tools:format_test
+audience: [author, style-review]
+strength: rule
+section: 1.1
+order: 90
+layout: bullet
+title: Include blocks
+---
+
+Include blocks are what clang-format's Google style produces: own header,
+C headers, C++ headers, then every other header in one sorted block
+(`"absl/..."`, `"dcfs/..."`, `"fuse_lowlevel.h"`).

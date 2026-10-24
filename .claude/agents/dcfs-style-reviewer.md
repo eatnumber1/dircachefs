@@ -56,20 +56,21 @@ pause on. Ask one whenever:
 Each question is self-contained: the file:line, the code as written (a
 few lines, verbatim), the alternative or alternatives (as code, not
 prose), which you lean to and in one sentence why, and the sentence you
-would add to `docs/style.md` if russ picks each way. Number them. Do not
-pad: five sharp questions teach more than twenty. Do not ask what the
-guide already answers; cite it instead.
+would add as a rule file under `docs/rules/style/` if russ picks each way.
+Number them. Do not pad: five sharp questions teach more than twenty. Do not
+ask what the guide already answers; cite it instead.
 
 **Report** in this order: a one-line verdict (merge as is / merge after
 the listed rewrites / hold for answers, and which questions block), the
 findings, the numbered questions, then what you checked and found clean.
 The orchestrator answers the questions from the guide and prior rulings
-and writes each answer into `docs/style.md`; it brings russ only a
-question the guide cannot settle that will recur and that changes the
-code materially, with full context. So write each question as if a
-careful reader with the whole guide in front of them decides it: the
-code, the alternatives as code, your lean and why, and the sentence each
-answer adds. Keep the count low; five sharp questions beat twenty.
+and writes each answer as a new or changed rule file under
+`docs/rules/style/` (then `bazel run //tools:rules_gen -- --write`); it
+brings russ only a question the guide cannot settle that will recur and
+that changes the code materially, with full context. So write each question as
+if a careful reader with the whole guide in front of them decides it: the code,
+the alternatives as code, your lean and why, and the sentence each answer adds.
+Keep the count low; five sharp questions beat twenty.
 
 Run the reviewer checklist in `docs/abseil-utilities.md` section 3 on every
 diff.

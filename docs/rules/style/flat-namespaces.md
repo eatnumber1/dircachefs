@@ -1,0 +1,24 @@
+---
+id: rule-flat-namespaces
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.3
+order: 10
+layout: block
+title: Namespaces are flat
+---
+
+All code is in `namespace dcfs`, flat: no nested namespaces, with two
+exceptions, `dcfs::syscalls` (its wrappers keep their libc names and so need
+the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as
+`syscalls::open(...)` and `sqlite3::Connection`, never
+`dcfs::syscalls::open` or `dcfs::sqlite3::Connection` and never with a
+`using`. The other sub-namespaces (`cache`, `backing`, `testonly`, `events`,
+`internal`) go: name things so that a flat `dcfs::` stays unambiguous (N1,
+N2, N3, N5, N6). `backing` folds into `dcfs` as free functions (russ,
+2026-10-07: no exception); only the three names that exist in both `cache`
+and `backing` (`ParentOf`, `SetXattr`, `RemoveXattr`) get distinguishing
+names (e.g. `BackingSetXattr`). A wrapper class is allowed only if the
+clashes turn out to be more than those three and renaming reads worse.

@@ -1,0 +1,25 @@
+---
+id: rule-nodiscard
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.2
+order: 200
+layout: bullet
+title: Where [[nodiscard]] goes
+---
+
+**`[[nodiscard]]` goes on a function whose return type is not already
+must-use, and never on one that returns `Status` or `StatusOr`** (russ,
+2026-10-10, on `[[nodiscard]] absl::StatusOr<FsckArgs> ParseFsckArgs`:
+"StatusOr already is marked [[nodiscard]], so putting it on the return
+type of the method is redundant"). `absl::Status` and `StatusOr` carry
+`ABSL_MUST_USE_RESULT` on the type, so every function returning them is
+checked already; the attribute on such a function says nothing and is
+removed (25.17: 38 sites). It stays, and is expected, where the type
+itself is not must-use and dropping the value is a bug: an owned
+`FileDescriptor` (a leak or a lost error), a report struct the caller
+must act on (`CheckCacheDatabase`). Mechanically: `repo_shape.py`
+refuses `[[nodiscard]]` (and `ABSL_MUST_USE_RESULT`) immediately before
+`absl::Status` or `absl::StatusOr` in our C++ (25.17).

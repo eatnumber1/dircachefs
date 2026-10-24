@@ -7,13 +7,13 @@ is one and a link to the section that holds its reasoning. `AGENTS.md` says
 which indexes to read for which task.
 
 - Tri-state records: present, absent or unknown, set unknown before the backing
-  syscall. [style 1.8](/docs/style.md#rule-tri-state-records)
+  syscall. [style 1.8](/docs/rules/style/tri-state-records.md)
 - A protocol change updates the TLA+ model in the same change.
-  [style 1.8](/docs/style.md#rule-protocol-change-updates-model),
+  [style 1.8](/docs/rules/style/protocol-change-updates-model.md),
   [design](/docs/design.md#rule-design-protocol-model),
-  [style 6](/docs/style.md#rule-tla-conventions)
+  [style 6](/docs/rules/style/tla-conventions.md)
 - Requests are cancellable at interruption points (from phase 22).
-  [style 1.8](/docs/style.md#rule-requests-cancellable),
+  [style 1.8](/docs/rules/style/requests-cancellable.md),
   [design](/docs/design.md#rule-design-cancellation)
 - Rules that hold now so that coroutines need no redesign.
   [design](/docs/design.md#rule-coroutine-ready-rules)

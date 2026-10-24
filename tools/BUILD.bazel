@@ -320,9 +320,25 @@ py_test(
 # ---- Step 26.13: repository-shape tests ---------------------------------
 
 py_library(
+    name = "rules_gen_lib",
+    srcs = ["rules_gen.py"],
+    imports = ["."],
+)
+
+# `bazel run //tools:rules_gen -- --write` rewrites the style guide page and
+# the indexes generated from the rule files under docs/rules/.
+py_binary(
+    name = "rules_gen",
+    srcs = ["rules_gen.py"],
+    main = "rules_gen.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_library(
     name = "repo_shape_lib",
     srcs = ["repo_shape.py"],
     imports = ["."],
+    deps = [":rules_gen_lib"],
 )
 
 # Every check in repo_shape.CHECKS is clean over the real source tree (the
@@ -354,6 +370,17 @@ py_test(
     deps = [":repo_shape_lib"],
     tags = ["external"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# Self-check of the rule-file generator (docs/rules/<topic>/*.md and the
+# indexes it writes) over fixture trees.
+py_test(
+    name = "rules_gen_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rules_gen_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":rules_gen_lib"],
 )
 
 # Self-check of .github/ci/commit_subjects.sh (the fourth rule, which needs

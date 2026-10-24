@@ -43,7 +43,7 @@ process (its waves and file ownership table) is in `history.md`.
   that's ok too"): native checks, upstream tools and the authoritative
   model's own extension points. Its brief and plan entry name the chosen
   mechanism and why the more authoritative options do not fit
-  ([`rule-authoritative-model`](/docs/style.md#rule-authoritative-model)).
+  ([`rule-authoritative-model`](/docs/rules/style/authoritative-model.md)).
   Reviewers check both; a sign of re-deriving the model sends the step back
   to design, not to a patch.
 
@@ -482,15 +482,16 @@ ASan (and later UBSan) suites are slow, so they are not part of a step's
   `dcfs-style-reviewer` pass before merge. Its report separates findings
   (violations of written rules) from numbered questions. The orchestrator
   answers the questions itself from `docs/style.md`, the catalogue and
-  the rulings russ has already given, writes each answer into
-  `docs/style.md` as a dated sentence (marked "orchestrator's ruling"
-  rather than russ's words), and has the building agent apply it. A
-  question goes to russ only when the guide and his prior rulings cannot
-  settle it, it will recur, and the two answers lead to materially
-  different code; then it goes with full context (the whole function,
-  both versions as code, what each costs, where else the choice shows
-  up), one at a time, not in batches. russ reads the dated rulings in
-  `docs/style.md` at his leisure and overrides any he disagrees with.
+  the rulings russ has already given, writes each answer as a new or changed
+  rule file under `docs/rules/style/` (a dated sentence marked
+  "orchestrator's ruling" rather than russ's words), runs
+  `bazel run //tools:rules_gen -- --write`, and has the building agent
+  apply it. A question goes to russ only when the guide and his prior rulings
+  cannot settle it, it will recur, and the two answers lead to materially
+  different code; then it goes with full context (the whole function, both
+  versions as code, what each costs, where else the choice shows up), one at a
+  time, not in batches. russ reads the dated rulings in `docs/style.md`
+  (generated) at his leisure and overrides any he disagrees with.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
@@ -559,7 +560,7 @@ What every agent that works a step does, wherever its brief is silent:
   shared on 2026-10-18.
   - Lanes run Bazel with `--config=agent`, so agents see only warnings,
     errors, failing tests and the exit status
-    ([`docs/style.md`](/docs/style.md#rule-everything-through-bazel)).
+    ([style 3](/docs/rules/style/everything-through-bazel.md)).
   - The edit-compile-debug loop builds and tests only the targets it changes
     (`bazel test --config=agent //dcfs:foo_test`, or the one guest test), never
     `bazel test //...` or a repo-wide clang-tidy or style-checks run. Once before

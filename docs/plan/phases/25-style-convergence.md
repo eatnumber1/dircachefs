@@ -3042,6 +3042,49 @@ Owner: not yet assigned. Dependencies: 25.58.
 
 *Test:* each `repo_shape` failure above has a fixture that fails first.
 
+As built (25.61a, slice 1 for `docs/style.md` only; the other rule docs
+keep their rules in place):
+
+- Layout: one file per rule, `docs/rules/style/<name>.md` (168 files), and
+  the hand-kept section template `docs/rules/style/_sections.md` (headings,
+  section introductions, Appendix A, and one `<!-- rules: KEY -->` slot per
+  section). Front matter: `id` (`rule-<name>`), `kind`, `mechanized` (`none`
+  or `//pkg:target`, `repo_shape:<check>`, `style_matcher:<name>`),
+  `audience`, `strength`, and for the generator `section` (a slot key),
+  `order`, `layout` (`block` or `bullet`) and `title`. `source` waits for
+  slice 2. All 168 are `kind: local` except `google-is-law` (`law`) and
+  `prefer-consteval` (`overrides`).
+- Of the 168, 116 are the old `<a id>` markers and 52 are text with no
+  marker that was not a clause of the rule above it. Audience and
+  `mechanized` were assigned from the section and from the checks each
+  rule's own text names; russ should skim them.
+- `docs/style.md` is the generated authors' guide, the whole text in
+  section order (so the section numbers that code comments, agents and the
+  review ledger cite stay valid). `tools/rules_gen.py`, run as
+  `bazel run //tools:rules_gen -- --write`, also writes
+  `docs/rules/authors-guide.md` (links by section),
+  `docs/rules/reviewer-<audience>.md` (non-mechanized rules only) and
+  `docs/rules/mechanized.md`. The five `index-*.md` stay hand-kept, with
+  their lines linking the rule files.
+- `mechanized:` is set only where the listed checks cover the whole rule;
+  a check on one clause (80 columns of a language rule) is not listed, or
+  the rule would drop out of the reviewer indexes.
+- `repo_shape`: `rule_front_matter`, `rule_mechanized`, `rule_in_no_index`
+  (a topic index must link the rule file; the generated guides do not
+  count) and `rule_indexes_stale`, each with a fixture that fails first.
+  The 52 rules with no index line before the split have one now, grouped at
+  the end of `index-style.md`, `index-code.md` and `index-tests.md`. A rule
+  file
+  is read through the guide page built from it by `long_lines` and
+  `split_code_spans`, so the allowlists keep their counts.
+- Not rewritten: `docs/plan/review-findings.tsv` and the raw model outputs
+  under `docs/plan/notes/model-trial-2026-10-21/`.
+- The rest of slice 1 moves the rules of `AGENTS.md` (10 markers),
+  `docs/design.md` (25), `docs/licenses.md` (1), `docs/plan/process.md` (62)
+  and `docs/plan/orchestrator.md` (5) into `docs/rules/<topic>/`, with a
+  `GUIDES` entry and a section template each, and turns the five topic
+  indexes into generated ones.
+
 ## 25.62 Files that change only by russ's ruling (russ, 2026-10-19; queued)
 
 russ approved 2026-10-19: "ok", to the orchestrator's proposal, after he

@@ -1,0 +1,23 @@
+---
+id: rule-function-shape-mechanized
+kind: local
+mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized]
+audience: [author, style-review]
+strength: rule
+section: 1.6a
+order: 110
+layout: bullet
+title: Function shape, the checks
+---
+
+**Mechanically** (25.21, 1.1): clang-tidy's `readability-else-after-return`
+(which covers `return`, `break`, `continue` and `throw`),
+`readability-misleading-indentation` and
+`readability-function-cognitive-complexity` with `Threshold: 15` (tighten
+as the tree allows, never loosen without russ; a finding reads "break up
+this function"; the complexity of a macro's expansion is not counted).
+`status_uninitialized.query` reports (does not fail on) a `Status` or
+`StatusOr` local declared without an initializer, and
+`happy_path_nested.query` an `if (x.ok())` with three or more statements in
+its block, directly in a function body. The accumulator preference is not
+enforced.

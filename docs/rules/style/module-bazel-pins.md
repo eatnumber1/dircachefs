@@ -1,0 +1,16 @@
+---
+id: rule-module-bazel-pins
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 3
+order: 90
+layout: bullet
+title: MODULE.bazel pins
+---
+
+`MODULE.bazel`: a comment above a pin says what it is for and where its
+README is (7 of 13 `http_archive`s, 4 of 14 `bazel_dep`s; the others are
+self-evident). `MODULE.bazel.lock` is never rewritten silently
+(`--lockfile_mode=error`). `.bazelrc` flags carry the reason.

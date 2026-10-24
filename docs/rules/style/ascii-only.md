@@ -1,0 +1,14 @@
+---
+id: rule-ascii-only
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.2
+order: 180
+layout: bullet
+title: ASCII only
+---
+
+**ASCII only** in code and prose (one micro sign in `docs/design.md`); a
+comment's dash is ` -- ` (219 uses).

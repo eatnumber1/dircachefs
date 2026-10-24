@@ -1,0 +1,17 @@
+---
+id: rule-suite-wide-test-state
+kind: local
+mechanized: none
+audience: [author, style-review, correctness]
+strength: rule
+section: 2
+order: 50
+layout: bullet
+title: Suite-wide test state
+---
+
+**Suite-wide state.** State that tests read is a static
+`absl::NoDestructor<State>` reached through a function. A resource no test
+reads (a mount that only has to exist) is a `::testing::Environment`.
+Neither uses a raw `new` pointer (orchestrator ruling, 2026-10-18, from the
+25.34 round-2 style review).

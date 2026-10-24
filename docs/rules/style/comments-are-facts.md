@@ -1,0 +1,16 @@
+---
+id: rule-comments-are-facts
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 1.6a
+order: 70
+layout: bullet
+title: Comments are facts at the line
+---
+
+**Comments are facts at the line that needs them** (rule). The header
+says what the function does and the one non-obvious constraint (here:
+fsgid and groups before fsuid, and why); it does not narrate the
+statements.

@@ -10,11 +10,16 @@ reasoning, in one of the topic indexes under `docs/rules/` (russ, 2026-10-18:
 "make AGENTS.md the complete index", then "multiple 'roles'": AGENTS.md says
 which index to read in which case). This file holds only what every task needs.
 `tools/repo_shape.py` fails when a rule marked in `AGENTS.md`,
-`docs/style.md`, `docs/design.md`, `docs/licenses.md`, `docs/plan/process.md`,
+`docs/design.md`, `docs/licenses.md`, `docs/plan/process.md`,
 `CLAUDE.md`, `OPENCODE.md` or `docs/plan/orchestrator.md` is in no index, or an
 index links to a marker that is gone. To add a rule: write it and its reasoning
 where it belongs, put an anchor `<a id="rule-NAME"></a>` on it, and add a
-line to the one index it belongs to.
+line to the one index it belongs to. A style rule is instead one file,
+`docs/rules/style/NAME.md`, with front matter (`tools/rules_gen.py` lists the
+keys); `bazel run //tools:rules_gen -- --write` writes `docs/style.md` and the
+generated indexes from the rule files, and `tools/repo_shape.py` fails on a
+rule file without front matter, a `mechanized:` naming no real check, a rule
+in no index and a generated file that is stale.
 
 <a id="rule-rules-homed-once"></a>
 A rule is homed once. `.claude/agents/*.md` name the indexes each role always
@@ -28,19 +33,19 @@ and point to it.
 - **Test first.** Every bug fix and every behavior change starts with a test
   that fails on the current code. Show the failure, then fix. Never weaken a
   test to make it faster or to make it pass.
-  ([style 2](/docs/style.md#rule-test-first))
+  ([style 2](/docs/rules/style/test-first.md))
 - **Tests run in QEMU guests**, unit tests included; only checks that need
   neither root nor the kernel run on the host.
-  ([style 2](/docs/style.md#rule-tests-in-qemu))
+  ([style 2](/docs/rules/style/tests-in-qemu.md))
 - **Everything goes through Bazel**, run with access to `/dev/kvm`.
-  ([style 3](/docs/style.md#rule-everything-through-bazel),
+  ([style 3](/docs/rules/style/everything-through-bazel.md),
   [process](/docs/plan/process.md#rule-bazel-kvm))
 - **Root is required.** dcfs runs as root; there are no unprivileged
   fallbacks. ([design](/docs/design.md#rule-root-required))
 - **Warnings are errors**, and clang-tidy's findings are errors.
-  ([style 1.1](/docs/style.md#rule-warnings-are-errors))
+  ([style 1.1](/docs/rules/style/warnings-are-errors.md))
 - **Never lower the coverage baseline.** Only ever increase it (russ,
-  2026-10-11). ([style 2](/docs/style.md#rule-never-lower-coverage))
+  2026-10-11). ([style 2](/docs/rules/style/never-lower-coverage.md))
 - **Follow `docs/style.md`** and run `bazel test --config=fast //tools/...` on
   your own diff before you report.
   ([process](/docs/plan/process.md#rule-agent-runs-style-checks))
@@ -49,7 +54,7 @@ and point to it.
 - **Commit subjects start with the plan step**, e.g. `3.2: third_party/linux:
   build the pinned kernel with Bazel`, and end with a Co-Authored-By trailer
   naming the model that wrote the commit.
-  ([style 7](/docs/style.md#rule-commit-subject))
+  ([style 7](/docs/rules/style/commit-subject.md))
 - **Delegate menial chunks to Gemini through foreman**, by the
   `dcfs-foreman` skill (`.claude/skills/dcfs-foreman/SKILL.md`), never a bare
   `agy -p`; a step report has a `Delegated:` line (reviewers: only if they

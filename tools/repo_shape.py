@@ -36,6 +36,17 @@ Each function takes the root of a source tree and returns a list of problems
   `<a id="rule-NAME"></a>`; exactly one docs/rules/index-*.md
   links to `/<file>#rule-NAME` for every marker, every such link has its
   marker, and AGENTS.md links to every index (russ, 2026-10-18);
+- rule_front_matter: every rule file under docs/rules/<topic>/ has front
+  matter with the required keys and allowed values, and its section has a
+  slot in the topic's _sections.md (tools/rules_gen.py);
+- rule_mechanized: a `mechanized:` entry of a rule file names a real check (a
+  Bazel target of a BUILD file, a repo_shape check or a style matcher);
+- rule_in_no_index: every rule file is linked from a topic index,
+  docs/rules/index-*.md (the generated guides link them all and do not
+  count);
+- rule_indexes_stale: the files tools/rules_gen.py generates (the style guide
+  page, the authors' guide, the reviewer indexes and the table of checked
+  rules) are what it writes now from the rule files;
 - agent_file_attributions: .claude/agents/*.md, .claude/skills/**/*.md and
   CLAUDE.md restate no rule with a "russ, 20NN-" attribution beyond the
   role-only ones counted in tools/repo_shape_attributions.txt.
@@ -86,6 +97,11 @@ import subprocess
 import sys
 import tokenize
 
+# The generator is a sibling file; `python3 -I` does not put this directory
+# on the path.
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import rules_gen  # noqa: E402
+
 NOT_TESTS = frozenset({
     "lib.sh", "pjdfstest_lib.sh", "init", "systemd_install.sh",
     "systemd_run.sh"
@@ -120,7 +136,7 @@ def third_party_readmes(root):
                 "to update it)",
                 "add a README.md with a Pin section (version, URL, sha256, "
                 "how obtained, date) and an 'Updating the pin' procedure",
-                "docs/style.md#rule-third-party-by-bazel"))
+                "docs/rules/style/third-party-by-bazel.md"))
     return problems
 
 
@@ -152,7 +168,7 @@ def guest_scripts_used(root):
             "a library another guest script sources)",
             "make it a guest_script of a test, source it from a guest "
             "script, or delete it",
-            "docs/style.md#rule-guest-scripts-used"))
+            "docs/rules/style/guest-scripts-used.md"))
     return problems
 
 
@@ -214,7 +230,7 @@ def guest_sleeps(root):
                 "has %d bare sleep(s), %d known" % (count, allowed),
                 "wait on the event (a pidfd, a lock, a blocking read on a "
                 "fifo, `wait`), not on a timer",
-                "docs/style.md#rule-no-timers"))
+                "docs/rules/style/no-timers.md"))
     for path, (count, _) in known.items():
         if actual.get(path, 0) < count:
             problems.append(problem(
@@ -223,7 +239,7 @@ def guest_sleeps(root):
                 "shrinks)" % (count, path, actual.get(path, 0)),
                 "set the count for %s to %d, or take the entry off" %
                 (path, actual.get(path, 0)),
-                "docs/style.md#rule-no-timers"))
+                "docs/rules/style/no-timers.md"))
     return problems
 
 
@@ -257,13 +273,13 @@ def no_new_guest_shell(root):
             "tools/repo_shape_guest_shell.txt does not grow)",
             "write the test in C++ with the helpers of "
             "test/qemu/guest/guest.h",
-            "docs/style.md#rule-cpp-over-shell"))
+            "docs/rules/style/cpp-over-shell.md"))
     for path in sorted(listed - actual):
         problems.append(problem(
             GUEST_SHELL_LIST_PATH,
             "lists %s, which is gone (the list only shrinks)" % path,
             "take that line off",
-            "docs/style.md#rule-cpp-over-shell"))
+            "docs/rules/style/cpp-over-shell.md"))
     return problems
 
 
@@ -289,7 +305,7 @@ def disabled_checks_listed(root):
                 "DISABLED_%s (test/qemu/guest) is not named in the "
                 "Limitations section" % name,
                 "name DISABLED_%s in the Limitations section" % name,
-                "docs/style.md#rule-disabled-checks-listed")
+                "docs/rules/style/disabled-checks-listed.md")
         for name in disabled_check_names(root)
         if name not in section
     ]
@@ -378,7 +394,7 @@ def no_test_only_comments(root, allowlist=None):
                     "%r gives tests as the reason for code" % found.group(0),
                     "make the seam a feature of the class, with a production "
                     "default, described in production terms",
-                    "docs/style.md#rule-no-test-only-things"))
+                    "docs/rules/style/no-test-only-things.md"))
     return problems
 
 
@@ -399,7 +415,7 @@ def no_testonly_friends(root):
                         "friend",
                         "expose what the test reads through a real feature, "
                         "such as a ProtocolEvents hook",
-                        "docs/style.md#rule-no-test-only-things"))
+                        "docs/rules/style/no-test-only-things.md"))
     return problems
 
 
@@ -462,7 +478,7 @@ def known_fixed_arrays(root):
     return known
 
 
-FIXED_ARRAYS_ANCHOR = "docs/style.md#rule-fixed-arrays"
+FIXED_ARRAYS_ANCHOR = "docs/rules/style/fixed-arrays.md"
 
 
 def fixed_arrays(root):
@@ -530,7 +546,7 @@ def project_prefix(root):
                     "distinguishes the thing and never repeats the namespace)",
                     "rename it without the Dcfs prefix; a project-name word "
                     "goes in a comment",
-                    "docs/style.md#rule-name-never-repeats-namespace"))
+                    "docs/rules/style/name-never-repeats-namespace.md"))
     return problems
 
 
@@ -586,7 +602,7 @@ def absl_prefixed_status_macros(root):
                 "use the short RETURN_IF_ERROR / ASSIGN_OR_RETURN, then set "
                 "the file's count in %s to the uses left, or take the entry "
                 "off" % ABSL_MACROS_LIST_PATH,
-                "docs/style.md#rule-propagate-with-macros"))
+                "docs/rules/style/propagate-with-macros.md"))
     return problems
 
 
@@ -608,7 +624,7 @@ def nodiscard_on_status(root):
                     "[[nodiscard]] on a function returning absl::Status or "
                     "StatusOr is redundant (the type is already must-use)",
                     "remove the [[nodiscard]] attribute",
-                    "docs/style.md#rule-nodiscard"))
+                    "docs/rules/style/nodiscard.md"))
     return problems
 
 
@@ -775,6 +791,8 @@ RULE_INDEX_ANCHOR = "AGENTS.md#rule-rule-index"
 RULE_MARKER = re.compile(r'<a id="rule-([a-z0-9-]+)"></a>')
 RULE_INDEX_LINK = re.compile(r"\]\(/?(docs/rules/index-[a-z0-9-]+\.md)\)")
 RULE_LINK = re.compile(r"\]\(([^)#\s]+)#rule-([a-z0-9-]+)\)")
+RULE_FILE_LINK = re.compile(
+    r"\]\((/?)(docs/rules/[a-z0-9-]+/[a-z0-9-]+\.md)\)")
 
 
 def rule_index(root):
@@ -813,6 +831,7 @@ def rule_index(root):
                     RULE_INDEX_ANCHOR))
                 continue
             in_indexes.setdefault((path, name), set()).add(index)
+    problems += rule_file_links(root, indexes)
     for (path, name), number in sorted(marked.items()):
         found = in_indexes.get((path, name), set())
         if not found:
@@ -838,6 +857,142 @@ def rule_index(root):
                 "add it to the table of what to read",
                 RULE_INDEX_ANCHOR))
     return problems
+
+
+def rule_files(root):
+    """The paths of the rule files: docs/rules/<topic>/<name>.md."""
+    found = []
+    for topic in rules_gen.topic_dirs(root):
+        directory = os.path.join(root, "docs", "rules", topic)
+        found += ["docs/rules/%s/%s" % (topic, name)
+                  for name in sorted(os.listdir(directory))
+                  if name.endswith(".md") and not name.startswith("_")]
+    return found
+
+
+def rule_file_links(root, indexes):
+    """Problems of the links the topic indexes make to rule files: each is
+    absolute, names a rule file, and no rule file is in two topic indexes."""
+    problems = []
+    existing = set(rule_files(root))
+    in_indexes = {}
+    for index in indexes:
+        for slash, path in RULE_FILE_LINK.findall(read(root, index)):
+            if not slash:
+                problems.append(problem(
+                    index,
+                    "links to %s with a relative path" % path,
+                    "use the repo-absolute /path of the file",
+                    RULE_INDEX_ANCHOR))
+            elif path not in existing:
+                problems.append(problem(
+                    index,
+                    "links to %s, which no rule file marks" % path,
+                    "fix the link, or remove the entry",
+                    RULE_INDEX_ANCHOR))
+            else:
+                in_indexes.setdefault(path, set()).add(index)
+    for path, found in sorted(in_indexes.items()):
+        if len(found) > 1:
+            name = os.path.basename(path)[:-len(".md")]
+            problems.append(problem(
+                path,
+                "rule %s is in %d indexes (%s)" %
+                (name, len(found), ", ".join(sorted(found))),
+                "keep it in one index: delete the other lines",
+                RULE_INDEX_ANCHOR))
+    return problems
+
+
+def rule_problem(message, fix):
+    """A problem of rules_gen, "path: what", with a fix line and the anchor
+    of the rule index rule."""
+    path, _, what = message.partition(": ")
+    return problem(path, what, fix, RULE_INDEX_ANCHOR)
+
+
+def rule_front_matter(root):
+    """Every rule file has valid front matter and a slot for its section."""
+    return [
+        rule_problem(message,
+                     "write the front matter and slot keys as "
+                     "tools/rules_gen.py describes")
+        for message in rules_gen.read_rules(root)[1]
+    ]
+
+
+STYLE_MATCHER_DIR = ("tools", "style_matchers")
+BAZEL_LABEL = re.compile(r"^//([A-Za-z0-9_./-]*):([A-Za-z0-9_.+-]+)$")
+
+
+def is_check(root, spec):
+    """Whether `spec` names a check that exists: a Bazel target declared in
+    its package's BUILD file, a repo_shape check, or a style matcher."""
+    label = BAZEL_LABEL.match(spec)
+    if label:
+        # Text matching, because `bazel query` needs a server and the
+        # fixture trees of the self-check have no workspace; buildifier puts
+        # a rule's name on a line of its own, so only such a line counts and
+        # a name in a comment or a string does not.
+        declared = re.compile(r'^\s+name = "%s",?\s*$' %
+                              re.escape(label.group(2)), re.M)
+        for build in ("BUILD.bazel", "BUILD"):
+            path = os.path.join(root, label.group(1), build)
+            if os.path.isfile(path):
+                return bool(declared.search(read(root, label.group(1),
+                                                 build)))
+        return False
+    kind, _, name = spec.partition(":")
+    if kind == "repo_shape":
+        return name in [check.__name__ for check in CHECKS]
+    if kind == "style_matcher":
+        return os.path.isfile(os.path.join(root, *STYLE_MATCHER_DIR,
+                                           name + ".query"))
+    return False
+
+
+def rule_mechanized(root):
+    """Each `mechanized:` entry of a rule file names a real check."""
+    problems = []
+    for rule in rules_gen.read_rules(root)[0]:
+        for spec in rules_gen.checks(rule):
+            if not is_check(root, spec):
+                problems.append(problem(
+                    rule.path,
+                    "mechanized names %s, which is not a check" % spec,
+                    "name a Bazel target of a BUILD file, repo_shape:<check> "
+                    "or style_matcher:<name>, or write none",
+                    RULE_INDEX_ANCHOR))
+    return problems
+
+
+def rule_in_no_index(root):
+    """Every rule file is linked from a topic index (docs/rules/index-*.md).
+    The generated guides link every rule, so they prove nothing here."""
+    linked = set()
+    for index in rule_indexes(root):
+        linked.update(path for _, path in
+                      RULE_FILE_LINK.findall(read(root, index)))
+    return [
+        problem(path, "is in no index",
+                "add a line for it to the docs/rules/index-*.md it belongs "
+                "to",
+                RULE_INDEX_ANCHOR)
+        for path in rule_files(root) if path not in linked
+    ]
+
+
+def rule_indexes_stale(root):
+    """The generated files are what tools/rules_gen.py writes now. A rule
+    file that does not parse is reported by rule_front_matter alone."""
+    if rules_gen.read_rules(root)[1]:
+        return []
+    return [
+        problem(path, reason,
+                "run `%s` and commit the result" % rules_gen.WRITE_COMMAND,
+                RULE_INDEX_ANCHOR)
+        for path, reason in rules_gen.stale(root)
+    ]
 
 
 def rule_indexes(root):
@@ -973,12 +1128,14 @@ MAX_COLUMNS = 80
 UNBREAKABLE_TOKEN = 20
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 LINK_DEFINITION_RE = re.compile(r"^\s*\[[^\]]+\]:\s")
+RULE_FILE_PATH = re.compile(r"docs/rules/[^/]+/")
 
 
 def wrapped_text(path):
     """The files whose lines are held to 80 columns (C and C++ are
-    clang-format's; third_party/ is not ours)."""
-    if path.startswith("third_party/"):
+    clang-format's; third_party/ is not ours; a rule file is read through the
+    guide page built from it, which has the same lines)."""
+    if path.startswith("third_party/") or RULE_FILE_PATH.match(path):
         return False
     return (path.endswith((".md", ".py", ".sh", ".bzl")) or
             os.path.basename(path) in ("BUILD.bazel", ".bazelrc"))
@@ -1032,8 +1189,22 @@ def known_counts(root, parts):
     return known
 
 
-def compare_counts(actual, known, list_name, what, fix, anchor):
-    """`anchor` maps a path to the anchor of its rule."""
+GENERATED_MARKER = "<!-- Generated by //tools:rules_gen"
+
+
+def generated_fix(root, path, fix):
+    """The fix for a line of a page tools/rules_gen.py writes: nobody edits
+    the page, so the fix names the rule file."""
+    if root is not None and read(root, path).startswith(GENERATED_MARKER):
+        return ("edit the rule file under docs/rules/style/ that holds the "
+                "line (%s is generated), then run "
+                "bazel run //tools:rules_gen -- --write" % path)
+    return fix
+
+
+def compare_counts(actual, known, list_name, what, fix, anchor, root=None):
+    """`anchor` maps a path to the anchor of its rule; with `root`, a line of
+    a generated page gets the fix of editing its rule file."""
     problems = []
     for path in sorted(actual):
         allowed = known.get(path, 0)
@@ -1042,7 +1213,7 @@ def compare_counts(actual, known, list_name, what, fix, anchor):
                 path,
                 "has %d %s, %d known (the list %s does not grow)" %
                 (actual[path], what, allowed, list_name),
-                fix, anchor(path)))
+                generated_fix(root, path, fix), anchor(path)))
     for path in sorted(known):
         if actual.get(path, 0) < known[path]:
             problems.append(problem(
@@ -1059,14 +1230,14 @@ def long_line_rule(path):
     """The anchor of the 80-column rule for a file. docs/style.md states the
     limit per file type, so the anchor depends on the file's type."""
     if path.endswith(".md"):
-        return "docs/style.md#rule-markdown-style"
+        return "docs/rules/style/markdown-style.md"
     if path.endswith(".py"):
-        return "docs/style.md#rule-python-style"
+        return "docs/rules/style/python-style.md"
     if path.endswith(".sh"):
         if path.startswith("test/qemu/guest/"):
-            return "docs/style.md#rule-guest-scripts-busybox-sh"
-        return "docs/style.md#rule-host-scripts-bash"
-    return "docs/style.md#rule-bazel-style"
+            return "docs/rules/style/guest-scripts-busybox-sh.md"
+        return "docs/rules/style/host-scripts-bash.md"
+    return "docs/rules/style/bazel-style.md"
 
 
 def long_lines(root, tracked=None):
@@ -1084,7 +1255,7 @@ def long_lines(root, tracked=None):
                           "tools/repo_shape_long_lines.txt",
                           "line(s) over 80 columns",
                           "wrap the long lines to 80 columns",
-                          long_line_rule)
+                          long_line_rule, root)
 
 
 def split_span_lines(text):
@@ -1121,7 +1292,7 @@ def split_code_spans(root, tracked=None):
                           "tools/repo_shape_split_spans.txt",
                           "split code span(s)",
                           "join each code span onto one line",
-                          lambda path: "docs/style.md#rule-markdown-style")
+                          lambda path: "docs/rules/style/markdown-style.md")
 
 
 STEP_NUMBERS_LIST = ("tools", "repo_shape_step_numbers.txt")
@@ -1237,7 +1408,7 @@ def step_numbers_in_comments(root, tracked=None):
         "tools/repo_shape_step_numbers.txt",
         "comment line(s) naming a plan step",
         "delete the step number from the comment; the commit names the step",
-        lambda path: "docs/style.md#rule-no-step-numbers-in-comments")
+        lambda path: "docs/rules/style/no-step-numbers-in-comments.md", root)
 
 
 def long_block_count(path, text):
@@ -1285,7 +1456,7 @@ def long_comment_blocks(root, tracked=None):
         "comment block(s) over %d lines above code" % MAX_COMMENT_BLOCK,
         "cut the comment to the non-obvious why and move the longer "
         "reasoning to docs/design.md",
-        lambda path: "docs/style.md#rule-comments-length")
+        lambda path: "docs/rules/style/comments-length.md")
 
 
 def first_person_lines(text):
@@ -1327,7 +1498,8 @@ def first_person_in_docs(root, tracked=None):
         "tools/repo_shape_first_person.txt",
         "line(s) in the first person",
         "rewrite the sentence without I, we, our or us",
-        lambda path: "docs/style.md#rule-no-first-person-in-reference-docs")
+        lambda path: "docs/rules/style/no-first-person-in-reference-docs.md",
+        root)
 
 
 SCAN_DIRS = ("dcfs", "tools", "bench", "test/qemu")
@@ -1400,7 +1572,7 @@ def scan_covers_cxx(root):
                     "give the package's all_cxx_sources group a glob that "
                     "reaches the file, and have //tools:approved_macros_test "
                     "read the group",
-                    "docs/style.md#rule-macros-discouraged"))
+                    "docs/rules/style/macros-discouraged.md"))
     return sorted(set(problems))
 
 
@@ -1433,7 +1605,7 @@ def approved_binaries(root, tracked=None):
             binaries.add(path)
     rows = table_rows(root, APPROVED_BINARIES_LIST)
     listed = {row[0] for row in rows}
-    anchor = "docs/style.md#rule-no-binary-blobs"
+    anchor = "docs/rules/style/no-binary-blobs.md"
     problems = []
     for row in rows:
         if len(row) < 3 or not all(row[:3]):
@@ -1464,7 +1636,7 @@ def approved_binaries(root, tracked=None):
     return problems
 
 
-CARRIED_ANCHOR = "docs/style.md#rule-carried-third-party"
+CARRIED_ANCHOR = "docs/rules/style/carried-third-party.md"
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 MANIFEST_PATH = "/".join(CARRIED_MANIFEST)
 
@@ -1563,7 +1735,8 @@ CHECKS = (
     no_test_only_comments, no_testonly_friends, rule_index,
     agent_file_attributions, skill_links, spdx_licenses, long_lines,
     split_code_spans, scan_covers_cxx, approved_binaries, carried_copies,
-    step_numbers_in_comments, long_comment_blocks, first_person_in_docs)
+    step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
+    rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale)
 
 
 def all_problems(root):

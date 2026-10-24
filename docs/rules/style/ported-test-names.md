@@ -1,0 +1,15 @@
+---
+id: rule-ported-test-names
+kind: local
+mechanized: none
+audience: [author, style-review, correctness]
+strength: rule
+section: 2
+order: 210
+layout: bullet
+title: A ported test takes a behavior sentence
+---
+
+**A test ported from a script takes a behavior sentence as its name**, like
+any test (orchestrator ruling, 2026-10-18); the script's check name may
+appear in a comment.

@@ -1,0 +1,15 @@
+---
+id: rule-bazel-style
+kind: local
+mechanized: none
+audience: [author, style-review]
+strength: rule
+section: 3
+order: 10
+layout: bullet
+title: Bazel style
+---
+
+Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and
+.bazelrc lines are wrapped at 80 columns (repo_shape long_lines; buildifier
+does not wrap them).
