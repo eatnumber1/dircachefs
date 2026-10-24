@@ -109,7 +109,7 @@ agree.
 | opencode-go/qwen3.8-max | 21/1/1 | 12/1/1 | 6 of 7 / 6 / 0 | pass | pass | near |
 | opencode-go/gpt-6-luna | 22/1/0 | 7/3/4 | 7 of 7 / 6 / 0 | pass | fail | pass |
 | opencode-go/glm-5.3 | 20/1/2 | 10/4/0 | 7 of 7 / 7 / 0 | fail | pass | pass |
-| opencode-go/kimi-k3.1-pro | 21/1/1 | 6/3/0 of 9 | 7 of 7 / 6 / 0 | fail | pending | pass |
+| opencode-go/kimi-k3.1-pro | 21/1/1 | 11/3/0 | 7 of 7 / 6 / 0 | fail | pass | pass |
 
 Reading the table:
 
@@ -128,6 +128,5 @@ Reading the table:
 - Haiku and `qwen3.8-max` each missed the `umount_helper.cc` `BlockingLock`
   loop (6 of 7).
 - `kimi-k3.1-pro`'s `t2-d` run stopped at prompt 10 on "Go usage limit
-  exceeded" (the five-hour window, reset 10:27 PDT); the 9 answered prompts
-  have no miss. The remaining five are scheduled after the reset, and this
-  table is updated when they are in.
+  exceeded" (the five-hour window); the rest ran after the 10:27 PDT reset
+  and it finished 11/3/0, so it passes the mechanical screen.
