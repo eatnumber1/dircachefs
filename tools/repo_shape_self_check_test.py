@@ -29,6 +29,17 @@ def write(root, path, text=""):
         f.write(text)
 
 
+CHECKLIST_RULE = "/docs/rules/style/no-timers.md"
+
+
+def checklist(items=8, link=CHECKLIST_RULE):
+    """A checklist file: a title and `items` numbered questions, each with a
+    link to the rule file it checks."""
+    return "# Checklist\n\n" + "".join(
+        "%d. Question %d? [rule](%s)\n" % (n, n, link)
+        for n in range(1, items + 1))
+
+
 def good_tree(root):
     write(root, "third_party/pin/README.md")
     write(root, "test/qemu/BUILD.bazel",
@@ -110,6 +121,18 @@ def add_rules(root, **fields):
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n" +
           "".join("| Guide | [guide](%s) |\n" % path for path in generated))
+
+
+def add_checklists(root):
+    """The rule file of add_rules, the three checklists whose questions link
+    it, and orchestrator notes that point at the orchestrator's."""
+    add_rules(root)
+    for role in ("coder", "reviewer", "orchestrator"):
+        write(root, "docs/rules/checklist-%s.md" % role, checklist())
+    write(root, "docs/plan/orchestrator.md",
+          "# Orchestrator\n\nBefore a dispatch and a merge, run\n"
+          "`docs/rules/checklist-orchestrator.md`; the statistics rule is\n"
+          "[here](/docs/rules/style/no-statistics-on-the-knowable.md).\n")
 
 
 def stub_file(name, source, audience="[author, style-review]", order=10):
@@ -1004,6 +1027,462 @@ class CommentRulesTest(unittest.TestCase):
         self.assertIn("lists 1 for docs/style.md, which has 0", problems[0])
 
 
+class WaitingLoopsTest(unittest.TestCase):
+    """A loop that sleeps or counts attempts is a timer or a retry budget
+    (docs/style.md 1.11 and 1.12): reported unless it carries the approval
+    comment or an `unknowable:` comment (plan step 25.99)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        write(self.root, "tools/repo_shape_sleeps.txt", "# known\n")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def loops(self, files, sleeps=""):
+        write(self.root, "tools/repo_shape_sleeps.txt", "# known\n" + sleeps)
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.waiting_loops(self.root, tracked=sorted(files))
+
+    def one(self, path, text):
+        problems = self.loops({path: text})
+        self.assertEqual(1, len(problems), problems)
+        return problems[0]
+
+    def test_a_python_loop_that_sleeps_is_reported_with_its_line(self):
+        problem = self.one(
+            "tools/a.py", "import time\n\nwhile True:\n    time.sleep(1)\n")
+        self.assertTrue(problem.startswith(
+            "tools/a.py:3: loop sleeps (a timer); fix: "), problem)
+        self.assertTrue(problem.endswith(
+            "; see docs/rules/style/no-retry-loops.md"), problem)
+
+    def test_every_way_to_sleep_in_a_python_loop_is_reported(self):
+        for call in ("time.sleep(1)", "sleep(1)", "asyncio.sleep(1)",
+                     "self.clock.sleep(0.1)"):
+            with self.subTest(call=call):
+                self.one("tools/a.py", "for x in xs:\n    %s\n" % call)
+
+    def test_a_python_loop_that_counts_attempts_is_reported(self):
+        cases = (
+            "while attempts < 3:\n    pass\n",
+            "while self.retries <= MAX:\n    pass\n",
+            "while tries != 0:\n    pass\n",
+            "for attempt in range(3):\n    pass\n",
+            "for _ in range(max_retries):\n    pass\n",
+            "for number in range(kMaxAttempts):\n    pass\n",
+            "for attempt in itertools.count():\n    pass\n",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertIn("loop counts attempts (a retry budget); fix: ",
+                              self.one("tools/a.py", text))
+
+    def test_a_loop_that_sleeps_and_counts_says_both(self):
+        problem = self.one(
+            "tools/a.py",
+            "while attempts < 3:\n    attempts += 1\n    time.sleep(1)\n")
+        self.assertIn("loop sleeps (a timer) and counts attempts (a retry "
+                      "budget); fix: ", problem)
+
+    def test_other_python_loops_are_not_reported(self):
+        self.assertEqual([], self.loops({"tools/a.py": (
+            "import time\n"
+            "for entry in entries:\n    print(entry)\n"
+            "for n, row in enumerate(rows):\n    print(n, row)\n"
+            "while len(out) % 4:\n    out.append(0)\n"
+            "for battery in batteries:\n    print(battery)\n"
+            "time.sleep(1)\n"
+            "for x in xs:\n"
+            "    def later():\n        time.sleep(1)\n"
+            "    print('sleep(1)')  # sleep(2)\n"
+            "while attempts_left():\n    pass\n"
+            "for retry_policy in policies:\n    print(retry_policy)\n"
+        )}))
+
+    def test_a_python_loop_is_reported_once_at_the_innermost_loop(self):
+        problem = self.one(
+            "tools/a.py",
+            "for x in xs:\n    while ready():\n        time.sleep(1)\n")
+        self.assertTrue(problem.startswith("tools/a.py:2: "), problem)
+
+    def test_the_comment_forms_excuse_a_python_loop(self):
+        loop = "while True:\n    time.sleep(1)\n"
+        excused = {
+            "above": "# unknowable: the API documents no limit\n" + loop,
+            "above, several lines": (
+                "# Poll the quota page.\n"
+                "# unknowable: Go documents no caps (no source either).\n"
+                "# The interval only bounds how stale the reading is.\n" +
+                loop),
+            "approved above": (
+                "# retry loop approved, russ, 2026-10-23: the kernel asks\n" +
+                loop),
+            "on the header": (
+                "while True:  # unknowable: no event reports a stall\n"
+                "    time.sleep(1)\n"),
+            "top of the body": (
+                "while True:\n"
+                "    # retry loop approved, russ, 2026-10-23: why\n"
+                "    time.sleep(1)\n"),
+            "inside the body, above the sleep": (
+                "while True:\n    poll()\n"
+                "    # unknowable: a stall is no event\n"
+                "    # (a second line)\n"
+                "    time.sleep(1)\n    poll()\n"),
+        }
+        for name, text in excused.items():
+            with self.subTest(name=name):
+                self.assertEqual([], self.loops({"tools/a.py": text}))
+
+    def test_a_comment_that_is_not_the_form_does_not_excuse_a_loop(self):
+        loop = "while True:\n    time.sleep(1)\n"
+        for name, text in {
+            "no date": "# retry loop approved, russ\n" + loop,
+            "no reason": "# unknowable:\n" + loop,
+            "a blank line between": "# unknowable: x\n\n" + loop,
+            "another statement between": (
+                "# unknowable: x\nx = 1\n" + loop),
+            "after the loop": loop + "# unknowable: x\n",
+            "a string, not a comment": '"unknowable: x"\n' + loop,
+            "an ordinary comment": "# polls every second\n" + loop,
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(1, len(self.loops({"tools/a.py": text})))
+
+    def test_a_comment_excuses_only_the_loop_it_belongs_to(self):
+        text = ("# unknowable: x\nwhile True:\n    time.sleep(1)\n"
+                "while True:\n    time.sleep(1)\n")
+        problem = self.one("tools/a.py", text)
+        self.assertTrue(problem.startswith("tools/a.py:4: "), problem)
+
+    def test_a_shell_loop_that_sleeps_is_reported(self):
+        cases = (
+            "while :; do\n  sleep 1\ndone\n",
+            "until [ -e /x ]; do sleep 0.1; done\n",
+            'for f in a b; do\n  sleep "$d"\ndone\n',
+            "while true\ndo\n  echo hi && sleep 1\ndone\n",
+            "if x; then\n  while y; do\n    sleep 1\n  done\nfi\n",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertIn("loop sleeps (a timer); fix: ",
+                              self.one("tools/a.sh", text))
+
+    def test_a_shell_loop_that_counts_attempts_is_reported(self):
+        cases = (
+            'while [ "$attempts" -lt 3 ]; do\n  :\ndone\n',
+            "until (( retries >= 5 )); do\n  :\ndone\n",
+            "for attempt in 1 2 3; do\n  :\ndone\n",
+            'while [ "$tries" != 0 ]; do\n  :\ndone\n',
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertIn("loop counts attempts (a retry budget); fix: ",
+                              self.one("tools/a.sh", text))
+
+    def test_other_shell_loops_are_not_reported(self):
+        self.assertEqual([], self.loops({"tools/a.sh": (
+            "sleep 1\n"
+            "for f in a b; do\n  echo $f\ndone\n"
+            "while read -r line; do\n  echo \"$line\"\ndone < /etc/passwd\n"
+            'echo "sleep 5"\n'
+            "# while true; do sleep 1; done\n"
+            "while [ -n \"$entries\" ]; do\n  shift\ndone\n"
+            "for f in a b; do\n  echo wait for it\ndone\n"
+            "run() {\n  sleep 1\n}\n"
+        )}))
+
+    def test_a_shell_loop_is_reported_at_its_own_line_and_once(self):
+        problem = self.one(
+            "tools/a.sh",
+            "echo start\nfor f in a; do\n  while :; do\n    sleep 1\n"
+            "  done\ndone\n")
+        self.assertTrue(problem.startswith("tools/a.sh:3: "), problem)
+
+    def test_the_comment_forms_excuse_a_shell_loop(self):
+        for text in (
+            "# unknowable: no event\nwhile :; do sleep 1; done\n",
+            "while :; do  # retry loop approved, russ, 2026-10-23: why\n"
+            "  sleep 1\ndone\n",
+            "while :; do\n  # unknowable: no event\n  sleep 1\ndone\n",
+            "while :; do\n  poll\n  # unknowable: no event\n  sleep 1\n"
+            "  poll\ndone\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.loops({"tools/a.sh": text}))
+        self.assertEqual(1, len(self.loops({
+            "tools/a.sh": "# polls\nwhile :; do sleep 1; done\n"})))
+
+    def test_the_guest_init_script_and_templates_are_shell(self):
+        loop = "while :; do\n  sleep 1\ndone\n"
+        for path in ("test/qemu/guest/init", "third_party/act/act.sh.tpl"):
+            with self.subTest(path=path):
+                self.one(path, loop)
+
+    def test_a_loop_of_a_guest_script_the_sleeps_list_counts_is_not_reported(
+            self):
+        loop = "while :; do\n  sleep 1\ndone\n"
+        path = "test/qemu/guest/poll.sh"
+        self.assertEqual([], self.loops(
+            {path: loop}, "%s 1 | polls a pid (no event)\n" % path))
+        # The list does not excuse a loop of a file it does not name, nor a
+        # retry budget in the file it names.
+        self.assertEqual(1, len(self.loops(
+            {"test/qemu/guest/other.sh": loop},
+            "%s 1 | polls a pid\n" % path)))
+        problems = self.loops(
+            {path: loop + "while [ $attempts -lt 3 ]; do :; done\n"},
+            "%s 1 | polls a pid (no event)\n" % path)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("counts attempts", problems[0])
+
+    def test_a_cxx_loop_that_sleeps_is_reported(self):
+        cases = (
+            "void f() {\n  while (true) {\n    usleep(10);\n  }\n}\n",
+            "void f() {\n  for (;;) { nanosleep(&t, nullptr); }\n}\n",
+            "void f() {\n  do {\n    absl::SleepFor(d);\n"
+            "  } while (!done);\n}\n",
+            "void f() {\n  for (auto& e : es) sleep(1);\n}\n",
+            "void f() {\n  while (!ok()) std::this_thread::sleep_for(d);\n}\n",
+            "void f() {\n  while (!ok())\n    if (x) {\n      sleep(1);\n"
+            "    }\n}\n",
+        )
+        for text in cases:
+            for path in ("dcfs/a.cc", "tools/a.h", "tools/a.c"):
+                with self.subTest(text=text, path=path):
+                    self.assertIn("loop sleeps (a timer); fix: ",
+                                  self.one(path, text))
+
+    def test_a_cxx_loop_that_counts_attempts_is_reported(self):
+        cases = (
+            "void f() {\n  for (int attempt = 0; attempt < 4; ++attempt) {\n"
+            "  }\n}\n",
+            "void f() {\n  while (retries-- > 0) {\n  }\n}\n",
+            "void f() {\n  int tries = 0;\n  do {\n  } while (++tries < kMax);"
+            "\n}\n",
+            "void f() {\n  for (int a = 0; a != kMaxAttempts; ++a) {\n  }\n}\n",
+            "void f() {\n  for (int i = 0; i < kAttempts; ++i) Use(i);\n}\n",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertIn("loop counts attempts (a retry budget); fix: ",
+                              self.one("dcfs/a.cc", text))
+
+    def test_other_cxx_loops_are_not_reported(self):
+        self.assertEqual([], self.loops({"dcfs/a.cc": (
+            "void f() {\n"
+            "  for (const auto& e : entries) Use(e);\n"
+            "  for (int i = 0; i < n; ++i) {\n    Use(i);\n  }\n"
+            "  while (more()) Next();\n"
+            "  do {\n    Next();\n  } while (more());\n"
+            "  usleep(10);\n"
+            '  Log("sleep(1) in a while loop");\n'
+            "  // while (true) { sleep(1); }\n"
+            "  /* for (int attempt = 0; attempt < 3; ++attempt) {} */\n"
+            "  const int kAttempts = 3;\n"
+            "  for (auto& retry : retries) Use(retry);\n"
+            "  auto g = [&] { sleep(1); };\n"
+            "}\n"
+        )}))
+
+    def test_a_cxx_loop_is_reported_once_at_the_innermost_loop(self):
+        problem = self.one(
+            "dcfs/a.cc",
+            "void f() {\n  for (int i : is) {\n    while (!ok()) {\n"
+            "      usleep(1);\n    }\n  }\n}\n")
+        self.assertTrue(problem.startswith("dcfs/a.cc:3: "), problem)
+
+    def test_the_comment_forms_excuse_a_cxx_loop(self):
+        body = "  while (!ok()) {\n    usleep(1);\n  }\n}\n"
+        for name, text in {
+            "above": "void f() {\n  // unknowable: no event\n" + body,
+            "above, a block comment": (
+                "void f() {\n  /* retry loop approved, russ, 2026-10-23: "
+                "why */\n" + body),
+            "on the header": (
+                "void f() {\n  while (!ok()) {  // unknowable: no event\n"
+                "    usleep(1);\n  }\n}\n"),
+            "top of the body": (
+                "void f() {\n  while (!ok()) {\n    // unknowable: x\n"
+                "    usleep(1);\n  }\n}\n"),
+            "inside the body, above the sleep": (
+                "void f() {\n  while (!ok()) {\n    Poll();\n"
+                "    // unknowable: x\n    usleep(1);\n    Poll();\n"
+                "  }\n}\n"),
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual([], self.loops({"dcfs/a.cc": text}))
+        self.assertEqual(1, len(self.loops({
+            "dcfs/a.cc": "void f() {\n  // polls\n" + body})))
+
+    def test_only_python_shell_and_cxx_files_are_read(self):
+        self.assertEqual([], self.loops({
+            "docs/a.md": "while True:\n    time.sleep(1)\n",
+            "tools/a.bzl": "def f():\n    for x in y:\n        sleep(1)\n",
+            "tools/a.txt": "while :; do sleep 1; done\n"}))
+
+    def test_an_unmodified_carried_copy_is_exempt(self):
+        write(self.root, "tools/carried_copies.txt",
+              "third_party/p/up.c | unmodified | x | y | " + "0" * 64 + "\n")
+        self.assertEqual([], self.loops({
+            "third_party/p/up.c":
+                "void f() {\n  while (1) {\n    sleep(1);\n  }\n}\n"}))
+
+    def test_a_file_that_does_not_parse_is_reported_not_skipped(self):
+        problems = self.loops({"tools/a.py": "while True\n    pass\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/a.py: cannot be parsed", problems[0])
+
+
+class ChecklistsTest(unittest.TestCase):
+    """The end-of-work checklists of docs/rules/ (plan step 25.99): each
+    question links to a rule file that exists, and the orchestrator notes
+    point at the orchestrator's."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        good_tree(self.root)
+        add_checklists(self.root)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def coder(self, text):
+        write(self.root, "docs/rules/checklist-coder.md", text)
+        return repo_shape.checklists(self.root)
+
+    def test_a_good_tree_is_clean(self):
+        self.assertEqual([], repo_shape.checklists(self.root))
+
+    def test_a_missing_checklist_is_reported(self):
+        os.remove(os.path.join(self.root, "docs/rules/checklist-reviewer.md"))
+        problems = repo_shape.checklists(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/rules/checklist-reviewer.md: does not exist",
+                      problems[0])
+        self.assertTrue(problems[0].endswith(
+            "; see docs/rules/agents/end-of-work-checklists.md"), problems[0])
+
+    def test_a_question_without_a_rule_link_is_reported(self):
+        problems = self.coder(
+            checklist() + "9. A question that checks nothing?\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/rules/checklist-coder.md: question 9 links to "
+                      "no rule", problems[0])
+
+    def test_the_number_of_questions_is_bounded(self):
+        for items in (7, 14):
+            with self.subTest(items=items):
+                problems = self.coder(checklist(items))
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("has %d questions, want 8 to 13" % items,
+                              problems[0])
+        for items in (8, 13):
+            with self.subTest(items=items):
+                self.assertEqual([], self.coder(checklist(items)))
+
+    def test_a_link_that_is_not_a_rule_file_is_reported(self):
+        for link, why in (
+            ("/docs/rules/style/gone.md", "which is not a rule file"),
+            ("/docs/style.md", "which is not a rule file"),
+            ("/docs/rules/style/no-timers.md#rule-no-timers",
+             "with an anchor, but a rule is a file"),
+            ("docs/rules/style/no-timers.md", "with a relative path"),
+        ):
+            with self.subTest(link=link):
+                problems = self.coder(
+                    checklist(7) + "8. Q? [r](%s)\n" % link)
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("links to %s, %s" % (link, why), problems[0])
+
+    def test_a_link_on_a_later_line_of_a_question_counts(self):
+        self.assertEqual([], self.coder(
+            checklist(7) + "8. A long question\n"
+            "   that goes on?\n   [rule](%s)\n" % CHECKLIST_RULE))
+
+    def test_a_text_before_the_first_question_is_not_a_question(self):
+        self.assertEqual([], self.coder(
+            "# Title\n\nSee [the rule](/docs/gone.md).\n\n" + checklist()))
+
+    def test_the_orchestrator_notes_must_name_the_checklist_and_statistics(
+            self):
+        for text, missing in (
+            ("# Orchestrator\n[s](/docs/rules/style/"
+             "no-statistics-on-the-knowable.md)\n",
+             "docs/rules/checklist-orchestrator.md"),
+            ("# Orchestrator\ndocs/rules/checklist-orchestrator.md\n",
+             "docs/rules/style/no-statistics-on-the-knowable.md"),
+        ):
+            with self.subTest(missing=missing):
+                write(self.root, "docs/plan/orchestrator.md", text)
+                problems = repo_shape.checklists(self.root)
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("docs/plan/orchestrator.md: does not name "
+                              + missing, problems[0])
+
+
+class ChecklistBriefsTest(unittest.TestCase):
+    """Each agent brief names the checklist of its role (plan step 25.99;
+    pending, because the .claude/agents files are protected: see
+    PENDING_CHECKS)."""
+
+    BRIEFS = (
+        (".claude/agents/dcfs-x.md", "coder"),
+        (".opencode/agents/dcfs-x.md", "coder"),
+        (".claude/agents/dcfs-judge-reviewer.md", "reviewer"),
+        (".opencode/agents/dcfs-judge-reviewer.md", "reviewer"),
+    )
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        good_tree(self.root)
+        add_checklists(self.root)
+        for brief, role in self.BRIEFS:
+            write(self.root, brief, "A brief. Run docs/rules/checklist-%s.md "
+                  "at the end of work.\n" % role)
+        write(self.root, ".claude/agents/dcfs-known.md",
+              "Run docs/rules/checklist-coder.md before you report.\n")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_a_good_tree_is_clean(self):
+        self.assertEqual([], repo_shape.checklist_briefs(self.root))
+
+    def test_a_brief_must_name_the_checklist_of_its_role(self):
+        for brief, role in self.BRIEFS:
+            with self.subTest(brief=brief):
+                text = repo_shape.read(self.root, brief)
+                write(self.root, brief, "A role that names no checklist.\n")
+                problems = repo_shape.checklist_briefs(self.root)
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn(
+                    "%s: does not name docs/rules/checklist-%s.md" %
+                    (brief, role), problems[0])
+                self.assertTrue(problems[0].endswith(
+                    "; see docs/rules/agents/end-of-work-checklists.md"),
+                    problems[0])
+                write(self.root, brief, text)
+
+    def test_a_reviewer_brief_naming_the_coder_checklist_is_reported(self):
+        write(self.root, ".claude/agents/dcfs-judge-reviewer.md",
+              "docs/rules/checklist-coder.md\n")
+        problems = repo_shape.checklist_briefs(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not name docs/rules/checklist-reviewer.md",
+                      problems[0])
+
+    def test_a_tree_with_no_brief_directory_is_clean(self):
+        shutil.rmtree(os.path.join(self.root, ".opencode"))
+        shutil.rmtree(os.path.join(self.root, ".claude"))
+        self.assertEqual([], repo_shape.checklist_briefs(self.root))
+
+
 # The shrink-only lists of the comment rules.
 NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_first_person.txt")
@@ -1017,6 +1496,7 @@ class RepoShapeCliTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.root = self.dir.name
         good_tree(self.root)
+        add_checklists(self.root)
         write(self.root, "tools/repo_shape_long_lines.txt", "# known\n")
         write(self.root, "tools/repo_shape_split_spans.txt", "# known\n")
         for name in NEW_LISTS:
@@ -1068,6 +1548,30 @@ class RepoShapeCliTest(unittest.TestCase):
     def test_a_good_tree_with_rule_files_exits_zero(self):
         add_rules(self.root)
         self.assertEqual((0, ""), self.run_cli())
+
+    def test_a_pending_check_is_not_run_by_the_cli(self):
+        # waiting_loops is pending while the tree has sites it reports; when
+        # it is registered this becomes "a new loop that sleeps fails".
+        write(self.root, "tools/w.py",
+              "# SPDX-License-Identifier: MIT\nimport time\n\n"
+              "while True:\n    time.sleep(1)\n")
+        self.assertEqual((0, ""), self.run_cli())
+
+    def test_a_brief_without_its_checklist_is_not_yet_a_failure(self):
+        # checklist_briefs is pending until the .claude/agents briefs name
+        # their checklist; when it is registered this fails.
+        write(self.root, ".opencode/agents/dcfs-x.md", "A role.\n")
+        self.assertEqual((0, ""), self.run_cli())
+
+    def test_a_missing_checklist_fails(self):
+        os.remove(os.path.join(self.root, "docs/rules/checklist-coder.md"))
+        code, out = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual(1, len(out.splitlines()), out)
+        self.assertIn("docs/rules/checklist-coder.md: does not exist; fix: ",
+                      out)
+        self.assertIn("; see docs/rules/agents/end-of-work-checklists.md",
+                      out)
 
     def test_a_new_long_line_in_a_tracked_md_file_fails(self):
         write(self.root, "docs/a.md", "word " * 17 + "\n")
@@ -1490,7 +1994,7 @@ class RuleFilesTest(unittest.TestCase):
 TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
                      "carried_copies", "step_numbers_in_comments",
                      "long_comment_blocks", "first_person_in_docs",
-                     "rule_anchor_links"})
+                     "rule_anchor_links", "waiting_loops"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -1538,6 +2042,13 @@ MUTATIONS = {
         root, "docs/style.md", "We do it.\n"),
     "approved_binaries": lambda root: write(root, "blob/x.bin"),
     "carried_copies": lambda root: write(root, "tools/unlisted.c"),
+    "waiting_loops": lambda root: write(
+        root, "tools/loop.py", "while True:\n    time.sleep(1)\n"),
+    "checklists": lambda root: (
+        add_checklists(root),
+        os.remove(os.path.join(root, "docs/rules/checklist-coder.md"))),
+    "checklist_briefs": lambda root: write(
+        root, ".claude/agents/dcfs-x.md", "A role that names no checklist.\n"),
     "scan_covers_cxx": lambda root: (
         write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
         write(root, "dcfs/q.cc")),
@@ -1786,11 +2297,30 @@ def names_a_rule(path, rule, message):
 class ErrorMessageTest(unittest.TestCase):
 
     def test_every_check_has_a_mutation(self):
-        self.assertEqual(sorted(c.__name__ for c in repo_shape.CHECKS),
-                         sorted(MUTATIONS))
+        self.assertEqual(
+            sorted(c.__name__ for c in
+                   repo_shape.CHECKS + repo_shape.PENDING_CHECKS),
+            sorted(MUTATIONS))
+
+    def test_a_pending_check_is_red_on_the_real_tree_until_it_is_registered(
+            self):
+        # A pending check reports sites still to be resolved. The change that
+        # clears the last one moves the check into CHECKS, and this test says
+        # so by failing.
+        self.assertTrue(repo_shape.PENDING_CHECKS)
+        for check in repo_shape.PENDING_CHECKS:
+            with self.subTest(check=check.__name__):
+                self.assertNotEqual(
+                    [], check(REAL["root"]),
+                    "%s is clean: move it from PENDING_CHECKS to CHECKS" %
+                    check.__name__)
+
+    def test_a_pending_check_is_not_in_checks(self):
+        self.assertEqual(
+            set(), set(repo_shape.CHECKS) & set(repo_shape.PENDING_CHECKS))
 
     def test_every_message_gives_a_fix_and_names_a_rule_anchor(self):
-        for check in repo_shape.CHECKS:
+        for check in repo_shape.CHECKS + repo_shape.PENDING_CHECKS:
             name = check.__name__
             with self.subTest(check=name), \
                     tempfile.TemporaryDirectory() as root:

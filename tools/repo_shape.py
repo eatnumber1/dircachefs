@@ -95,7 +95,22 @@ Each function takes the root of a source tree and returns a list of problems
   Markdown files directly under docs/ (the reference docs; not docs/plan/ nor
   docs/rules/), outside code, fences and double quotes, except the known
   lines counted per file in tools/repo_shape_first_person.txt, a list that
-  only shrinks (step 25.45).
+  only shrinks (step 25.45);
+- checklists: the end-of-work checklists docs/rules/checklist-coder.md,
+  -reviewer.md and -orchestrator.md have 8 to 13 questions each, every
+  question links to a rule file that exists (repo-absolute, no anchor), and
+  docs/plan/orchestrator.md names the orchestrator's checklist and the
+  statistics rule (step 25.99);
+- checklist_briefs (pending, see PENDING_CHECKS): every agent brief
+  (.claude/agents and .opencode/agents) names the checklist of its role;
+- waiting_loops (pending): in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
+  the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
+  a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
+  unless it carries the approval comment ("retry loop approved, russ,
+  YYYY-MM-DD: ...") or an "unknowable:" comment naming the source that shows
+  the behaviour has no authoritative model; a sleep in a guest script that
+  tools/repo_shape_sleeps.txt counts is that list's (it only shrinks) and is
+  not reported again (step 25.99).
 
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check
 in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
@@ -103,6 +118,7 @@ any (step 25.51). Commit subjects are checked by
 .github/ci/commit_subjects.sh, not here.
 """
 
+import ast
 import hashlib
 import io
 import os
@@ -1127,7 +1143,7 @@ def agent_file_attributions(root):
     return problems
 
 
-SKILL_LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
+INLINE_LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
 
 
 def skill_links(root):
@@ -1145,7 +1161,7 @@ def skill_links(root):
             if not name.endswith(".md"):
                 continue
             path = os.path.relpath(os.path.join(directory, name), root)
-            for link in SKILL_LINK_RE.findall(read(root, path)):
+            for link in INLINE_LINK_RE.findall(read(root, path)):
                 if re.match(r"[a-z][a-z0-9+.-]*:", link):
                     continue
                 target, _, anchor = link.partition("#")
@@ -1856,6 +1872,423 @@ def carried_copies(root, tracked=None):
     return problems
 
 
+WAITING_LOOPS_ANCHOR = "docs/rules/style/no-retry-loops.md"
+WAITING_LOOPS_FIX = (
+    "wait on the event instead; a loop that must stay says why in a comment "
+    "on it: 'retry loop approved, russ, YYYY-MM-DD: why' (russ's words) or "
+    "'unknowable: the source that shows no authoritative model exists' "
+    "(docs/style.md 1.12)")
+SLEEPS = "sleeps (a timer)"
+COUNTS = "counts attempts (a retry budget)"
+APPROVED_RE = re.compile(r"retry loop approved,\s*russ,\s*20\d\d-\d\d-\d\d")
+UNKNOWABLE_RE = re.compile(r"\bunknowable:\s*\S")
+ATTEMPT_WORDS = frozenset({"attempt", "attempts", "retry", "retries", "tries"})
+WORD_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
+IDENTIFIER_RE = re.compile(r"[A-Za-z_]\w*")
+SHELL_INIT = "test/qemu/guest/init"
+CXX_SLEEP_RE = re.compile(
+    r"\b(?:sleep|usleep|nanosleep|clock_nanosleep|SleepFor|sleep_for|"
+    r"sleep_until|SleepUntil)\s*\(")
+CXX_LOOP_RE = re.compile(r"\b(for|while|do)\b")
+CXX_COUNTING_RE = re.compile(r"[<>]=?|==|!=|\+\+|--")
+SHELL_COMPARISON_RE = re.compile(r"-lt|-le|-gt|-ge|-eq|-ne|[<>]|==|!=")
+SHELL_EVENT_RE = re.compile(
+    r"(?:^|(?<=[\s;&|({`]))(while|until|for|select|do|done|sleep)"
+    r"(?=[\s\"';&|)}`]|$)")
+SHELL_COMMAND_START = (";", "&", "|", "(", "{", "`")
+SHELL_COMMAND_WORDS = frozenset({"then", "else", "elif", "do", "!", "{"})
+
+
+def attempt_name(identifier):
+    """Whether a word of the identifier says attempt or retry: `attempt`,
+    `max_retries`, `kMaxAttempts`, but not `entries`."""
+    return any(word.lower() in ATTEMPT_WORDS
+               for word in WORD_RE.findall(identifier))
+
+
+def excused(comments, first, last):
+    """Whether the loop on lines first..last carries the approval or an
+    unknowable comment: inside it (the header, or the body above the sleep it
+    explains) or in the comment lines directly above it. `comments` is
+    {line: (text, the line holds nothing else)}."""
+    def form(line):
+        text = comments[line][0]
+        return APPROVED_RE.search(text) or UNKNOWABLE_RE.search(text)
+
+    if any(form(n) for n in range(first, last + 1) if n in comments):
+        return True
+    n = first - 1
+    while n in comments and comments[n][1]:
+        if form(n):
+            return True
+        n -= 1
+    return False
+
+
+def python_loops(text):
+    """[(line, last line, reasons)] of the loops of Python source,
+    from the ast: the loops whose own body (not a nested loop's, nor a nested
+    function's) calls a function named sleep, or that count attempts (a while
+    whose test compares an attempt-named variable; a for over range or
+    itertools.count with one). Raises SyntaxError."""
+    found = []
+
+    def names(node):
+        for n in ast.walk(node):
+            if isinstance(n, ast.Name):
+                yield n.id
+            elif isinstance(n, ast.Attribute):
+                yield n.attr
+
+    def own(body):
+        stack = list(body)
+        while stack:
+            n = stack.pop()
+            yield n
+            if not isinstance(n, (ast.For, ast.AsyncFor, ast.While,
+                                  ast.FunctionDef, ast.AsyncFunctionDef,
+                                  ast.Lambda, ast.ClassDef)):
+                stack.extend(ast.iter_child_nodes(n))
+
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+            continue
+        reasons = []
+        if any(isinstance(n, ast.Call) and
+               (getattr(n.func, "id", None) == "sleep" or
+                getattr(n.func, "attr", None) == "sleep")
+               for n in own(node.body + node.orelse)):
+            reasons.append(SLEEPS)
+        if isinstance(node, ast.While):
+            counted = any(
+                isinstance(n, ast.Compare) and any(
+                    attempt_name(w) for w in names(n))
+                for n in ast.walk(node.test))
+        else:
+            counted = (
+                isinstance(node.iter, ast.Call) and
+                (getattr(node.iter.func, "id", None) == "range" or
+                 getattr(node.iter.func, "attr", None) == "count") and
+                any(attempt_name(w) for w in
+                    list(names(node.target)) + list(names(node.iter))))
+        if counted:
+            reasons.append(COUNTS)
+        if reasons:
+            found.append((node.lineno, node.end_lineno, reasons))
+    return sorted(found)
+
+
+def shell_code_lines(text):
+    """[(line, the same with the text inside quotes blanked)] of a shell
+    script, comments cut and the quotes kept, so a word in a message is not
+    a command. A scan, not a parser, as shell_comment_lines is: no shell
+    parser we run exposes loops. A heredoc's text is read as code."""
+    comments = {n: piece for n, piece, _ in shell_comment_lines(text)}
+    lines = []
+    quote = None
+    for number, line in enumerate(text.split("\n"), 1):
+        if number in comments:
+            line = line[:len(line) - len(comments[number])]
+        out = []
+        pos = 0
+        while pos < len(line):
+            char = line[pos]
+            if char == "\\" and quote != "'":
+                out.append("  "[:len(line) - pos])
+                pos += 2
+                continue
+            if quote:
+                out.append(char if char == quote else " ")
+                quote = None if char == quote else quote
+            else:
+                out.append(char)
+                if char in "'\"":
+                    quote = char
+            pos += 1
+        lines.append((line, "".join(out)))
+    return lines
+
+
+def shell_loops(text):
+    """[(line, last line, reasons)] of the loops of a shell script:
+    a while, until, for or select whose own body (not a nested loop's) runs
+    sleep, or whose header counts attempts (a comparison of an attempt-named
+    variable, or `for attempt in ...`)."""
+    stack = []
+    found = []
+    for number, (raw, line) in enumerate(shell_code_lines(text), 1):
+        events = []
+        for match in SHELL_EVENT_RE.finditer(line):
+            before = line[:match.start()].rstrip()
+            if before and not (before.endswith(SHELL_COMMAND_START) or
+                               before.split()[-1] in SHELL_COMMAND_WORDS):
+                continue
+            events.append((match.start(), match.end(), match.group(1)))
+        pos = 0
+        for start, end, word in events:
+            if stack and not stack[-1]["body"]:
+                stack[-1]["header"] += raw[pos:start]
+            pos = end
+            if word in ("while", "until", "for", "select"):
+                stack.append({"line": number, "word": word, "header": "",
+                              "body": False, "sleeps": False})
+            elif word == "do" and stack and not stack[-1]["body"]:
+                stack[-1]["body"] = True
+            elif word == "sleep" and stack:
+                stack[-1]["sleeps"] = True
+            elif word == "done" and stack:
+                loop = stack.pop()
+                words = IDENTIFIER_RE.findall(loop["header"])
+                if loop["word"] == "for":
+                    counted = bool(words) and attempt_name(words[0])
+                else:
+                    counted = (bool(SHELL_COMPARISON_RE.search(loop["header"]))
+                               and any(attempt_name(w) for w in words))
+                reasons = ([SLEEPS] if loop["sleeps"] else []) + (
+                    [COUNTS] if counted else [])
+                if reasons:
+                    found.append((loop["line"], number, reasons))
+        if stack and not stack[-1]["body"]:
+            stack[-1]["header"] += raw[pos:] + " "
+    return sorted(found)
+
+
+def matching(code, start, opening, closing):
+    """The index of the bracket that closes the one at `start`."""
+    depth = 0
+    for pos in range(start, len(code)):
+        if code[pos] == opening:
+            depth += 1
+        elif code[pos] == closing:
+            depth -= 1
+            if depth == 0:
+                return pos
+    return len(code) - 1
+
+
+def statement_end(code, start):
+    """The index at which the statement that begins at or after `start` ends:
+    its `;`, or the `}` that closes its block (unless an `else` follows)."""
+    depth = 0
+    for pos in range(start, len(code)):
+        char = code[pos]
+        if char in "({[":
+            depth += 1
+        elif char in ")}]":
+            depth -= 1
+            if depth < 0:
+                return pos
+            if depth == 0 and char == "}" and not (
+                    code[pos + 1:].lstrip().startswith("else")):
+                return pos
+        elif char == ";" and depth == 0:
+            return pos
+    return len(code)
+
+
+def cxx_loops(text):
+    """[(line, last line, reasons)] of the loops of C or C++ source:
+    a for, while or do whose own body (the innermost loop around a call
+    claims it) calls a sleep function, or whose header counts attempts (an
+    attempt-named identifier compared or stepped). A scan of the text with
+    comments and strings blanked (code_only): the clang-query matchers see no
+    comments, and the approval is a comment."""
+    code = code_only(text)
+    loops = []
+    tails = set()
+    for match in CXX_LOOP_RE.finditer(code):
+        if match.start() in tails:
+            continue
+        word = match.group(1)
+        header = ""
+        if word == "do":
+            body = match.end()
+            while code[body].isspace():
+                body += 1
+            end = (matching(code, body, "{", "}") if code[body] == "{"
+                   else statement_end(code, body))
+            tail = re.compile(r"\s*(while)\s*\(").match(code, end + 1)
+            if tail:
+                tails.add(tail.start(1))
+                header = code[tail.end():matching(code, tail.end() - 1,
+                                                  "(", ")")]
+        else:
+            paren = re.compile(r"\s*\(").match(code, match.end())
+            if not paren:
+                continue
+            close = matching(code, paren.end() - 1, "(", ")")
+            header = code[paren.end():close]
+            body = close + 1
+            while body < len(code) and code[body].isspace():
+                body += 1
+            end = (matching(code, body, "{", "}") if body < len(code) and
+                   code[body] == "{" else statement_end(code, body))
+        loops.append({
+            "start": match.start(), "body": body, "end": end,
+            "reasons": [COUNTS] if (
+                any(attempt_name(w) for w in IDENTIFIER_RE.findall(header)) and
+                CXX_COUNTING_RE.search(header)) else []})
+    for sleep in CXX_SLEEP_RE.finditer(code):
+        around = [lp for lp in loops
+                  if lp["body"] <= sleep.start() <= lp["end"]]
+        if around:
+            innermost = min(around, key=lambda lp: lp["end"] - lp["body"])
+            if SLEEPS not in innermost["reasons"]:
+                innermost["reasons"].insert(0, SLEEPS)
+    return sorted(
+        (code.count("\n", 0, lp["start"]) + 1,
+         code.count("\n", 0, lp["end"]) + 1, lp["reasons"])
+        for lp in loops if lp["reasons"])
+
+
+def waiting_loop_scan(path, text):
+    """([(line, last line, reasons)], {line: (comment, alone)}) for
+    a Python, shell or C or C++ file, or None for any other."""
+    if path.endswith(".py"):
+        scan = python_loops, python_comment_lines
+    elif path.endswith((".sh", ".sh.tpl")) or path == SHELL_INIT:
+        scan = shell_loops, shell_comment_lines
+    elif path.endswith((".c", ".cc", ".h")):
+        scan = cxx_loops, cxx_comment_lines
+    else:
+        return None
+    loops, comment_lines_of = scan
+    return loops(text), {number: (piece, alone) for number, piece, alone in
+                         comment_lines_of(text)}
+
+
+def waiting_loops(root, tracked=None):
+    """A loop that sleeps or counts attempts is a timer or a retry budget
+    (docs/style.md 1.11 and 1.12): reported unless it carries the approval
+    comment or an `unknowable:` comment. A sleep in a guest script that
+    tools/repo_shape_sleeps.txt counts belongs to that list, which only
+    shrinks and which guest_sleeps keeps from growing; it is not reported
+    again, but a retry budget in the same script is. An unmodified carried
+    copy is exempt."""
+    exempt = unmodified_copies(root)
+    listed = known_sleeps(root)
+    problems = []
+    for path in sorted(tracked_files(root, tracked)):
+        if path in exempt:
+            continue
+        try:
+            scanned = waiting_loop_scan(path, read(root, path))
+        except SyntaxError as error:
+            problems.append(problem(
+                path, "cannot be parsed (%s)" % error.msg,
+                "fix the syntax error", WAITING_LOOPS_ANCHOR))
+            continue
+        if scanned is None:
+            continue
+        loops, comments = scanned
+        for line, last, reasons in loops:
+            if path in listed:
+                reasons = [r for r in reasons if r != SLEEPS]
+            if reasons and not excused(comments, line, last):
+                problems.append(problem(
+                    "%s:%d" % (path, line), "loop " + " and ".join(reasons),
+                    WAITING_LOOPS_FIX, WAITING_LOOPS_ANCHOR))
+    return problems
+
+
+CHECKLIST_ANCHOR = "docs/rules/agents/end-of-work-checklists.md"
+CHECKLIST_DIR = "docs/rules"
+CHECKLIST_ROLES = ("coder", "reviewer", "orchestrator")
+CHECKLIST_QUESTIONS = (8, 13)
+AGENT_BRIEF_DIRS = (".claude/agents", ".opencode/agents")
+ORCHESTRATOR_NOTES = "docs/plan/orchestrator.md"
+STATISTICS_RULE = "docs/rules/style/no-statistics-on-the-knowable.md"
+QUESTION_RE = re.compile(r"^\d+\.\s")
+
+
+def checklist_path(role):
+    return "%s/checklist-%s.md" % (CHECKLIST_DIR, role)
+
+
+def checklists(root):
+    """The end-of-work checklists (step 25.99): one file per role under
+    docs/rules/, 8 to 13 numbered questions each, every question linking to
+    the rule file it checks by a repo-absolute link, and no link to an
+    anchor (a rule is a file). The orchestrator notes name the orchestrator
+    checklist and the statistics rule."""
+    problems = []
+    rules = set(rule_files(root))
+    for role in CHECKLIST_ROLES:
+        path = checklist_path(role)
+        if not os.path.exists(os.path.join(root, path)):
+            problems.append(problem(
+                path, "does not exist",
+                "write the %s checklist: %d to %d questions, each linking to "
+                "the rule file it checks" % ((role,) + CHECKLIST_QUESTIONS),
+                CHECKLIST_ANCHOR))
+            continue
+        questions = []
+        for line in read(root, path).splitlines():
+            if QUESTION_RE.match(line):
+                questions.append([])
+            if questions:
+                questions[-1].append(line)
+        low, high = CHECKLIST_QUESTIONS
+        if not low <= len(questions) <= high:
+            problems.append(problem(
+                path, "has %d questions, want %d to %d" %
+                (len(questions), low, high),
+                "keep the list short enough to be read at the end of work",
+                CHECKLIST_ANCHOR))
+        for number, lines in enumerate(questions, 1):
+            links = INLINE_LINK_RE.findall(" ".join(lines))
+            if not links:
+                problems.append(problem(
+                    path, "question %d links to no rule" % number,
+                    "link the rule file the question checks",
+                    CHECKLIST_ANCHOR))
+            for link in links:
+                if not link.startswith("/"):
+                    why = "with a relative path"
+                elif "#" in link:
+                    why = "with an anchor, but a rule is a file"
+                elif link.lstrip("/") not in rules:
+                    why = "which is not a rule file"
+                else:
+                    continue
+                problems.append(problem(
+                    path, "links to %s, %s" % (link, why),
+                    "use the repo-absolute link of an existing rule file, "
+                    "/docs/rules/<topic>/NAME.md", CHECKLIST_ANCHOR))
+    notes = read(root, *ORCHESTRATOR_NOTES.split("/"))
+    for want in (checklist_path("orchestrator"), STATISTICS_RULE):
+        if want not in notes:
+            problems.append(problem(
+                ORCHESTRATOR_NOTES, "does not name %s" % want,
+                "point the orchestrator at its checklist and at the "
+                "statistics rule in docs/rules/orchestrator/_sections.md",
+                CHECKLIST_ANCHOR))
+    return problems
+
+
+def checklist_briefs(root):
+    """Each agent brief (.claude/agents and .opencode/agents) names the
+    checklist of its role: a reviewer's the reviewer checklist, any other
+    brief the coder checklist (step 25.99). Pending: see PENDING_CHECKS."""
+    problems = []
+    for directory in AGENT_BRIEF_DIRS:
+        folder = os.path.join(root, directory)
+        if not os.path.isdir(folder):
+            continue
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".md"):
+                continue
+            path = "%s/%s" % (directory, name)
+            want = checklist_path(
+                "reviewer" if "reviewer" in name else "coder")
+            if want not in read(root, path):
+                problems.append(problem(
+                    path, "does not name %s" % want,
+                    "tell the role when to run its end-of-work checklist",
+                    CHECKLIST_ANCHOR))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -1870,7 +2303,19 @@ CHECKS = (
     scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
-    stub_audience, stub_source_anchor)
+    stub_audience, stub_source_anchor, checklists)
+
+# Written and tested, but not run by `all_problems` while the tree has sites
+# the check reports: a gate that is red from the start is ignored. The change
+# that clears the last site moves the check into CHECKS; the self-check test
+# fails once the real tree is clean, to say so.
+# - waiting_loops reports seven sites: five retry loops of dcfs/ that russ
+#   ruled out (the plan's 25.10 entry), the syslog-marker wait of
+#   test/qemu/guest/xfstests.sh and the mount wait of tools/smoke_readonly.sh.
+# - checklist_briefs reports the six .claude/agents briefs, which name no
+#   checklist yet: those files are protected, so the maintainer adds the
+#   pointer (the plan's 25.99 entry gives the text) and moves the check.
+PENDING_CHECKS = (waiting_loops, checklist_briefs)
 
 
 def all_problems(root):

@@ -19,6 +19,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No pkill self](/docs/rules/agents/no-pkill-self.md)
 - [Cd into lane](/docs/rules/agents/cd-into-lane.md)
 - [Read the docs](/docs/rules/agents/read-the-docs.md)
+- [End-of-work checklists](/docs/rules/agents/end-of-work-checklists.md)
 - [Commit to main](/docs/rules/agents/commit-to-main.md)
 
 ## Goals and non-goals

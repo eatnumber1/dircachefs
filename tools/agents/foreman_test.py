@@ -40,6 +40,26 @@ def write_fake_dashboard(root, fail=False):
     return path
 
 
+REVIEWER_CHECKLIST = (
+    "# Reviewer checklist\n\n"
+    "1. Did the diff start with a failing test? [rule](/docs/style.md)\n"
+    "2. Does every comment name its source? [rule](/docs/style.md)\n")
+CODER_CHECKLIST = "# Coder checklist\n\n1. Test first? [rule](/x.md)\n"
+
+
+def commit_checklists(git, repo, reviewer=REVIEWER_CHECKLIST):
+    """Commits the two checklists that foreman reads from a lane, in repo
+    (the lane is a checkout of the main repository's main branch)."""
+    rules = os.path.join(repo, "docs", "rules")
+    os.makedirs(rules)
+    for name, text in (("checklist-reviewer.md", reviewer),
+                       ("checklist-coder.md", CODER_CHECKLIST)):
+        with open(os.path.join(rules, name), "w", encoding="utf-8") as f:
+            f.write(text)
+    git(repo, ["add", "docs"])
+    git(repo, ["commit", "-qm", "checklists"])
+
+
 FAKE_AGY_SCRIPT = """#!/usr/bin/env python3
 import json
 import os
@@ -316,6 +336,7 @@ class ForemanTest(unittest.TestCase):
             f.write("hello\n")
         self._git(self.main_repo, ["add", "hello.txt"])
         self._git(self.main_repo, ["commit", "-m", "initial commit"])
+        commit_checklists(self._git, self.main_repo)
 
         # Initialize lane
         self._git(self.lane, ["init", "-b", "main"])
@@ -380,6 +401,52 @@ class ForemanTest(unittest.TestCase):
         self.assertIn("## uncommitted", summary)
         self.assertIn("## last review\nNONE", summary)
         self.assertIn("## quota before / after", summary)
+
+    def test_the_agy_review_prompt_carries_the_reviewer_checklist(self):
+        log = os.path.join(self.root, "agy.log")
+        ret = foreman.run_foreman(
+            step="test-step",
+            lane=self.lane,
+            branch="step-branch",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path,
+            environ={
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard,
+                "FAKE_AGY_LOG": log,
+            },
+        )
+        self.assertEqual(ret, 0)
+        with open(log, "r", encoding="utf-8") as f:
+            calls = [json.loads(line) for line in f]
+        reviews = [c for c in calls if "plan" in c and "--input-format"
+                   not in c and "/usage" not in c]
+        self.assertEqual(1, len(reviews), calls)
+        prompt = reviews[0][reviews[0].index("-p") + 1]
+        self.assertIn(REVIEWER_CHECKLIST, prompt)
+        self.assertNotIn("Coder checklist", prompt)
+
+    def test_the_agy_review_fails_when_the_lane_has_no_reviewer_checklist(self):
+        self._git(self.main_repo, ["rm", "-q", "docs/rules/checklist-"
+                                   "reviewer.md"])
+        self._git(self.main_repo, ["commit", "-qm", "no checklist"])
+        ret = foreman.run_foreman(
+            step="test-step",
+            lane=self.lane,
+            branch="step-branch",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path,
+            environ={
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard,
+            },
+        )
+        self.assertEqual(ret, 1)
+        with open(os.path.join(self.out_dir, "summary.md"),
+                  encoding="utf-8") as f:
+            self.assertIn("docs/rules/checklist-reviewer.md", f.read())
 
     def test_review_defects_and_fix_round(self):
         # Set up defect file for first review
@@ -1488,6 +1555,7 @@ class ClaudeBackendTest(unittest.TestCase):
             f.write("hello\n")
         cls._git(main_repo, ["add", "hello.txt"])
         cls._git(main_repo, ["commit", "-m", "initial commit"])
+        commit_checklists(cls._git, main_repo)
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -2070,7 +2138,8 @@ class ClaudeBackendTest(unittest.TestCase):
     def test_the_worker_is_told_to_run_long_commands_in_the_foreground(self):
         self.assertEqual(self._orchestrate(), 0)
         self.assertEqual(self._messages()[0], "Test task prompt\n" + (
-            foreman.CLAUDE_FOREGROUND_INSTRUCTION
+            foreman.CODER_CHECKLIST_INSTRUCTION
+            + foreman.CLAUDE_FOREGROUND_INSTRUCTION
             + foreman.COMPLETION_INSTRUCTION))
         self.assertIn("in the foreground",
                       foreman.CLAUDE_FOREGROUND_INSTRUCTION)
@@ -2322,6 +2391,55 @@ class ClaudeBackendTest(unittest.TestCase):
         prompt = self._prompts()[0]
         self.assertIn("+a line only the diff has", prompt)
         self.assertNotIn("run git", prompt)
+
+    def test_the_review_prompt_carries_the_reviewer_checklist_before_the_diff(
+            self):
+        base = self._review_lane()
+        self.assertEqual(self._review(base)[:2], (True, None))
+        prompt = self._prompts()[0]
+        self.assertIn(REVIEWER_CHECKLIST, prompt)
+        self.assertLess(prompt.index(REVIEWER_CHECKLIST),
+                        prompt.index("----- BEGIN DIFF"))
+        self.assertNotIn("Coder checklist", prompt)
+
+    def test_a_review_without_the_checklist_in_the_lane_fails_never_none(self):
+        base = self._review_lane()
+        os.remove(os.path.join(self.main_repo, "docs", "rules",
+                               "checklist-reviewer.md"))
+        ok, err, text, is_clean, _ = self._review(base)
+        self.assertFalse(ok)
+        self.assertFalse(is_clean)
+        self.assertIn("docs/rules/checklist-reviewer.md", err)
+        self.assertFalse(os.path.exists(self.prompts_file), "no review ran")
+
+    def test_the_review_checklist_is_read_from_the_file_not_the_source(self):
+        with open(foreman.__file__, encoding="utf-8") as f:
+            source = f.read()
+        self.assertNotIn("Does every comment name its source", source)
+        self.assertIn("checklist-reviewer.md", source)
+
+    def test_a_worker_is_told_to_run_the_coder_checklist_before_its_report(
+            self):
+        self.assertEqual(self._orchestrate(), 0)
+        first = self._messages()[0]
+        self.assertIn("docs/rules/checklist-coder.md", first)
+        self.assertIn("Test task prompt", first)
+        self.assertTrue(first.rstrip().endswith("JOB-COMPLETE"
+                                                " as the last thing you say."))
+
+    def test_a_single_worker_is_told_to_run_the_coder_checklist(self):
+        self.assertEqual(self._run(), 0)
+        self.assertIn("docs/rules/checklist-coder.md", self._messages()[0])
+
+    def test_a_read_only_run_is_not_told_to_run_the_coder_checklist(self):
+        self.assertEqual(self._run(read_only=True), 0)
+        self.assertNotIn("checklist", self._messages()[0])
+
+    def test_a_fix_round_repeats_the_coder_checklist(self):
+        self.assertEqual(self._orchestrate(env=self._defects()), 0)
+        fix = [m for m in self._messages() if "Findings:" in m]
+        self.assertEqual(1, len(fix), self._messages())
+        self.assertIn("docs/rules/checklist-coder.md", fix[0])
 
     def test_the_review_prompt_goes_on_stdin_not_in_argv(self):
         base = self._review_lane()
@@ -2583,7 +2701,8 @@ class ClaudeBackendTest(unittest.TestCase):
             self._orchestrate(env={"FAKE_CLAUDE_CONTEXT_TOKENS": "900000"}),
             0)
         self.assertEqual(self._messages(), ["Test task prompt\n" + (
-            foreman.CLAUDE_FOREGROUND_INSTRUCTION
+            foreman.CODER_CHECKLIST_INSTRUCTION
+            + foreman.CLAUDE_FOREGROUND_INSTRUCTION
             + foreman.COMPLETION_INSTRUCTION)])
         self.assertNotIn("context", self._tokens())
 

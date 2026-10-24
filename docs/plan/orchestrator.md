@@ -26,6 +26,14 @@ does not pass a `model` override, so the type's model and effort apply.
 | `dcfs-reviewer` | Opus | high | read-only review of hard steps and of the plan |
 | `dcfs-style-reviewer` | Sonnet (Opus for judgement-heavy reshaping steps) | high | read-only style review of every step's diff before merge, against `docs/style.md` incl. 1.9's comment rules (russ, 2026-10-12/16) |
 
+Before a dispatch, again before a merge and before you end a turn, run
+`docs/rules/checklist-orchestrator.md`
+([rule](/docs/rules/agents/end-of-work-checklists.md)). Every dispatch that
+touches a limit, a quota or a probe also falls under the code index's
+statistics rule:
+[no statistical methods on things which can be known](/docs/rules/style/no-statistics-on-the-knowable.md)
+(`docs/rules/index-code.md`).
+
 **The orchestrator oversees; it does not do the work** (russ, 2026-10-06).
 It decides what to do, dispatches subagents, reviews their work, merges,
 keeps the plan current and assists russ. Hands-on work (investigation,

@@ -1,0 +1,55 @@
+# Checklist for the reviewer
+
+Run this before you give a verdict, with the diff and the step text in
+front of you. A no is a finding, ranked and cited like any other; a yes you
+did not check is a "suspect", not a "verified". The rules live where the
+links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
+
+1. Does the first commit of the slice hold only tests, and does the quoted
+   run show them failing on the unchanged code, with no test weakened?
+   [test first](/docs/rules/style/test-first.md),
+   [reviewed slices](/docs/rules/process/reviewed-slices.md)
+2. Does the diff add a timer, a sleep or a retry loop?
+   [no timers](/docs/rules/style/no-timers.md),
+   [no retry loops](/docs/rules/style/no-retry-loops.md)
+3. Is every fact the diff assumes fixed pinned by a test, is every fact that
+   varies read at the moment of use, and is a statistical method used only on
+   what has no documentation and no source?
+   [no statistics on the
+   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
+4. Did the author read the docs of each new tool, flag, API or library, and
+   cite them where used?
+   [read the docs](/docs/rules/agents/read-the-docs.md)
+5. Does each comment say the non-obvious why and name its source, with no
+   plan-step number and no docstring that echoes the name?
+   [comments name their source](/docs/rules/style/comments-name-source.md),
+   [no echo docstrings](/docs/rules/style/no-echo-docstrings.md),
+   [no step
+   numbers](/docs/rules/style/no-step-numbers-in-comments.md)
+6. For each operation the diff touches, what does the backing do, and for
+   each branch it adds, which input reaches it?
+   [behave like the backing](/docs/rules/design/behave-like-backing.md),
+   [reachable cause](/docs/rules/style/reachable-cause.md)
+7. Does one way to do each thing remain, and does every bound or limit cite
+   its source?
+   [one way](/docs/rules/style/one-way-to-do-each-thing.md),
+   [numbers cite their
+   source](/docs/rules/style/numbers-cite-their-source.md)
+8. Did you run the reviewer checklist of `docs/abseil-utilities.md` section 3?
+   [reach for Abseil](/docs/rules/style/reach-for-abseil.md)
+9. Do the tests fail without the fix, cover the failure paths, give the same
+   verdict under any host load, and keep the coverage baseline?
+   [load-agnostic tests](/docs/rules/style/load-agnostic-tests.md),
+   [never lower coverage](/docs/rules/style/never-lower-coverage.md)
+10. Do the commit subjects, bodies and trailers follow the rules, and is the
+    trailer the model that wrote the commit?
+    [commit subject](/docs/rules/style/commit-subject.md),
+    [commit body](/docs/rules/style/commit-body.md),
+    [trailer](/docs/rules/process/coauthor-trailer.md)
+11. Does your report separate what you verified from what you suspect, give
+    each finding a file:line, a failure scenario and a fix, and end with the
+    findings block?
+    [report only what you
+    observed](/docs/rules/process/report-only-observed.md),
+    [track review
+    findings](/docs/rules/process/track-review-findings.md)

@@ -92,6 +92,16 @@ and point to it.
   "let's make it standing practice to 'read the docs' before starting to
   use a new thing"). Cite what you read where you use it, and learn by
   trying only what the docs leave open.
+- Run your role's end-of-work checklist before you report, give a verdict or
+  dispatch or merge (russ, 2026-10-23: "I like the idea of checklists that are
+  done at the end of work"; style.md "is a massive document, so if we don't do
+  anything like that I'd be worried about limited attention"). One file per role
+  under `docs/rules/`: [coder](/docs/rules/checklist-coder.md),
+  [reviewer](/docs/rules/checklist-reviewer.md) and
+  [orchestrator](/docs/rules/checklist-orchestrator.md). Each question links the
+  rule file it checks and restates none. `tools/repo_shape.py` checks the
+  questions and their links; foreman puts the reviewer checklist in every review
+  prompt and tells a worker to run the coder checklist before its report.
 - Commit to `main` at sensible points without asking (russ, 2026-10-05);
   subagents commit on their step branches. Never push.
 

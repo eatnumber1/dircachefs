@@ -53,6 +53,7 @@ Rules marked "(from phase N)" take effect when that plan phase lands.
 <!-- rules: no-pkill-self -->
 <!-- rules: cd-into-lane -->
 <!-- rules: read-the-docs -->
+<!-- rules: end-of-work-checklists -->
 <!-- rules: commit-to-main -->
 
 ## Read before you start

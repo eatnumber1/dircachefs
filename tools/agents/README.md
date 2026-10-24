@@ -818,6 +818,13 @@ CLI is how it is spent.
   in the foreground", in `summary.md` like any failure. An
   interrupt (Ctrl-C) kills the CLI and propagates; no `summary.md`,
   `tokens.json` or ledger row is written for that run.
+- End-of-work checklists (`docs/rules/agents/end-of-work-checklists.md`):
+  every review prompt, agy and claude alike, carries the lane's
+  `docs/rules/checklist-reviewer.md` after the task and before the diff; a lane
+  without the file fails the review, never `NONE`. Every worker and fix prompt
+  of a run that writes (not `--read-only`) tells the session to run
+  `docs/rules/checklist-coder.md` before its report. Foreman copies neither
+  text: the files are the home of the questions.
 - Claude reviews (`--review-backend claude`): one `claude -p` with `--model`,
   `--permission-mode plan`, `--permission-prompts none`,
   `--output-format json` and `--add-dir LANE`, run in the main repository

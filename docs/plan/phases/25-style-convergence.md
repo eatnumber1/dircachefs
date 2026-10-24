@@ -4296,3 +4296,151 @@ exhausted chain stops it; `run` skips a site with no decision or a nameless
 one; the small model's prompt holds the given name and comment and neither
 "kLikeThis" nor "Source unknown"; `apply` rejects an answer missing the given
 comment or name; the model command sees `PWD` equal to its working directory.
+
+## 25.99 end-of-work checklists and a loop check (russ, 2026-10-23)
+
+russ, 2026-10-23: "I like the idea of checklists that are done at the end of
+work", with the worry that `docs/style.md` "is a massive document, so if we
+don't do anything like that I'd be worried about limited attention". Done
+first on branch `step-25.99` (before 25.61 moved every rule into a rule file),
+then redone on the rule files; follow-ups F11 and F14 are part of it.
+
+1. **Checklists**, one file per role under `docs/rules/`:
+   `checklist-coder.md` (12 questions; before the report),
+   `checklist-reviewer.md` (11; before the verdict) and
+   `checklist-orchestrator.md` (13: six before a dispatch, six before a
+   merge, one before a turn ends). Every question links to the rule file it
+   checks (`/docs/rules/<topic>/NAME.md`, never an anchor) and restates none.
+   The rules chosen are the ones `docs/plan/review-findings.tsv` records most
+   (rows whose rule column names them, counted on 2026-10-23: comments 1.9: 91,
+   Abseil 1.2: 44, reachable cause 1.10a: 29, tests 2: 27, docs and commits 7:
+   26, behave like the backing or 1.12: 21) and the ones russ named: test
+   first, read the docs, a fact assumed fixed is pinned by a test, no timers or
+   retry loops, comments name their source, commit subjects and bodies, and
+   for the orchestrator the merge procedure and the model-choice rule (fit
+   first, then cost). The orchestrator's two last additions are the
+   follow-ups: F11 (question 13: were the rows of `docs/plan/followups.tsv`
+   read, added and closed, and did every recommendation of a report get a
+   decision: `docs/rules/orchestrator/followups-file.md`) and F14 (question 6:
+   did every claim about the code, the tests or the plan cite what was read
+   in that turn, and was the evidence against each proposed or withdrawn step,
+   test or rule searched for and cited:
+   `docs/rules/orchestrator/check-before-claiming.md`). They raise the
+   orchestrator's list from 11 to 13, so the bound is 8 to 13 questions.
+2. **The rule and its homes.** `rule-end-of-work-checklists` is the rule file
+   `docs/rules/agents/end-of-work-checklists.md` (topic `agents`, so
+   `AGENTS.md` carries it; `index-process.md` lists it through its front
+   matter). The text of the loop check that the first version put in
+   `docs/style.md` is the last bullet of `docs/rules/style/no-retry-loops.md`.
+   The orchestrator notes' pointer to the checklist (and to the code index's
+   statistics rule) is in `docs/rules/orchestrator/_sections.md`.
+   `bazel run //tools:rules_gen -- --write` wrote `AGENTS.md`,
+   `docs/style.md`, `docs/plan/orchestrator.md`, the authors' guide and
+   `index-process.md`; none was edited by hand.
+3. **Wiring.** foreman appends the lane's `docs/rules/checklist-reviewer.md`
+   to its agy and claude review prompts, after the task and before the diff
+   (a lane without the file fails the review, never `NONE`), and tells a
+   writing worker, in the first prompt and in each fix round, to run
+   `docs/rules/checklist-coder.md` before its report
+   (`tools/agents/README.md`, "foreman"). Each `.opencode/agents/*.md` says
+   when to run its checklist. `tools/repo_shape.py` has two checks:
+   `checklists` (in `CHECKS`) checks that the three files exist, have 8 to 13
+   questions, that every link of a question is a repo-absolute link to a rule
+   file that exists, with no anchor, and that the orchestrator notes name
+   the orchestrator's checklist and the statistics rule; `checklist_briefs`
+   (in `PENDING_CHECKS`) checks that every brief in `.claude/agents` and
+   `.opencode/agents` names the checklist of its role (the reviewers' the
+   reviewer checklist, any other the coder checklist).
+   **Pending: the `.claude/agents/*.md` briefs.** Those files are protected,
+   so this step did not edit them and `checklist_briefs` is not in `CHECKS`
+   (it would be red from the start). The maintainer adds the text below to
+   each file; the self-check test fails once the real tree is clean, and the
+   change that adds the text moves `checklist_briefs` into `CHECKS`. In
+   `dcfs-implementer.md`, `dcfs-investigator.md`, `dcfs-mechanical.md` and
+   `dcfs-protocol.md`, as a new paragraph after the one that begins "Before
+   anything else, read `AGENTS.md`" and before the `docs/style.md` paragraph:
+
+       Before you report, also run `docs/rules/checklist-coder.md` on your
+       diff and commits (`docs/rules/agents/end-of-work-checklists.md`); fix
+       what a no shows.
+
+   In `dcfs-reviewer.md`, as a new paragraph after the one that ends "Run the
+   reviewer checklist in `docs/abseil-utilities.md` section 3 on every diff."
+   and before "Report findings ranked by severity":
+
+       Before you give your verdict, run `docs/rules/checklist-reviewer.md` on
+       the diff (`docs/rules/agents/end-of-work-checklists.md`); a no is a
+       finding.
+
+   In `dcfs-style-reviewer.md`, replace the paragraph "Run the reviewer
+   checklist in `docs/abseil-utilities.md` section 3 on every diff." with:
+
+       Run the reviewer checklist in `docs/abseil-utilities.md` section 3 on
+       every diff, and before your verdict `docs/rules/checklist-reviewer.md`
+       (`docs/rules/agents/end-of-work-checklists.md`); a no is a finding.
+
+   Decision with its alternative: split `checklists` in two (the briefs part
+   pending, the rest running now); the alternative, the whole check pending,
+   would leave the files, the question counts and the links unguarded for as
+   long as the briefs are unedited.
+4. **Loop check**, `repo_shape.py` `waiting_loops`: in Python (the `ast`),
+   shell and C and C++ (scanned; the mechanism is named in
+   `docs/rules/style/no-retry-loops.md`), a loop that sleeps or counts
+   attempts is reported unless a comment in it or directly above it says
+   `retry loop approved, russ, YYYY-MM-DD` or `unknowable: SOURCE`. Prior art:
+   the identifier ban proposed in 25.10 item 3 (`kAttempts` and friends in
+   `dcfs/`) is a subset of this and is not built separately; `guest_sleeps`
+   counts bare sleeps per file but does not see loops or retry budgets.
+   Decision with its alternative: a sleep in a guest script that
+   `tools/repo_shape_sleeps.txt` already counts is not reported again (the
+   list is russ's ratified, shrinking inventory of those timers, plan step
+   6.5 removes them); the alternative, annotating each with `unknowable:`,
+   would be untrue (the kernel is knowable) and annotating with the approval
+   would forge russ's words.
+   The check is pending (`PENDING_CHECKS` in `repo_shape.py`): written,
+   unit-tested and exercised by the error-message test, but not in `CHECKS`,
+   because a gate that is red from the start is ignored. The self-check test
+   fails when the real tree is clean, and the change that resolves the last
+   site below moves it into `CHECKS`.
+   Sites found when the check landed (eight, on 2026-10-23), and what became
+   of each:
+   - `tools/agents/gemini_watchdog.py` (poll): annotated `unknowable:`, the
+     reason `docs/rules/style/timers-host-tools.md` already gives.
+   - `dcfs/backing.cc` `ListXattrOPath` and `GetXattrOPath`, and
+     `dcfs/dir_cache_fs.cc` unlink, rename and readdir (five `attempt`
+     loops): russ ruled on 2026-10-10 that they go (25.10a and 25.10b), so
+     no approval exists to quote and they are reported until those steps
+     land.
+   - `test/qemu/guest/xfstests.sh` (the syslog marker, up to 20 tries with a
+     one-second `timeout`) and `tools/smoke_readonly.sh` (a manual script
+     that polls for the mount): knowable events exist for both; a fix needs
+     a guest or root run this step did not have, so they are reported until
+     russ approves them in place or a step replaces the waits.
+     What a replacement of the xfstests wait found, from the first version of
+     this step (busybox 1.36.1, run on the host in a user and mount namespace
+     with `syslogd -C` and `logread`; not run again for this version):
+     `logread -f` replays nothing already logged, so a marker sent before it
+     starts is never seen; started first and fed through a fifo, with the
+     marker sent after, it sees the marker with no timer. What remains is
+     that nothing says `logread -f` has attached, so a marker sent at once
+     may be logged before it does; that race is what the 20 tries cover. A
+     step must close it (an attach signal, or syslogd logging to a file the
+     test reads) before the loop can go; it needs a guest run.
+     The five `dcfs/` sites cannot be annotated with a true comment:
+     `unknowable:` is for behaviour with no documentation and no source (the
+     kernel has both), and the approval is russ's to give. The fix is 25.10a
+     and 25.10b as ruled on 2026-10-10 (the model's retry-or-EAGAIN branch
+     goes with 25.10a).
+5. This entry.
+
+*Test:* tests first, in a tests-only commit that fails on main:
+`//tools:repo_shape_self_check_test` (the loop check on Python, shell and C++
+fixtures with the comment forms that excuse a loop and those that do not; the
+checklist counts and links; the briefs check; the pending-check guards; the
+CLI) and `//tools/agents:foreman_test` (the reviewer checklist in the agy and
+claude review prompts, a missing file failing the review, the coder
+checklist in worker and fix prompts and not in a `--read-only` run). The
+checklists' questions and the rule files are docs and change no behaviour; the
+questions' wording is checked by review, their shape by `checklists`.
+
+Owner: dcfs-implementer (Claude Sonnet 5.5).

@@ -184,6 +184,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   or withdrawing a step, search for the evidence against it; no plan change on
   an unchecked claim (russ, 2026-10-23).
   [orchestrator](/docs/rules/orchestrator/check-before-claiming.md)
+- Run your role's end-of-work checklist before you report, give a verdict or
+  dispatch or merge (russ, 2026-10-23, "I like the idea of checklists that are
+  done at the end of work").
+  [AGENTS.md](/docs/rules/agents/end-of-work-checklists.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

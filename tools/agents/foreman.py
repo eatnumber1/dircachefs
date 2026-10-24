@@ -67,6 +67,17 @@ DEFAULT_CLAUDE_REVIEW_MODEL = "haiku"
 SUBJECTS_SCRIPT = ".github/ci/commit_subjects.sh"
 TEST_FIRST_TARGET = "//tools:test_first_tool"
 
+# The end-of-work checklists (AGENTS.md, rule-end-of-work-checklists). The
+# reviewer's is read from the lane and appended to every review prompt; the
+# worker is told to run the coder's before its report. Neither text is copied
+# here: the files are the home of the questions.
+REVIEWER_CHECKLIST_PATH = "docs/rules/checklist-reviewer.md"
+CODER_CHECKLIST_INSTRUCTION = (
+    "\n\nBefore your report, read docs/rules/checklist-coder.md in this "
+    "checkout and answer each question for your diff and commits; fix every "
+    "no, or say in the report why you did not."
+)
+
 COMPLETION_INSTRUCTION = (
     "\n\nWhen all work is finished and every background command has reported "
     "back, print the line JOB-COMPLETE as the last thing you say."
@@ -1176,8 +1187,28 @@ def diff_digest(committed, uncommitted):
     return h.hexdigest()[:16]
 
 
-def build_review_prompt(where, git, base, worker_prompt, diff=None):
+def read_reviewer_checklist(lane):
+    """Returns (the reviewer checklist of the lane, None), or (None, error).
+
+    A lane without the file fails the review: a review that silently skipped
+    its checklist would still answer NONE.
+    """
+    path = os.path.join(lane, REVIEWER_CHECKLIST_PATH)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read(), None
+    except OSError as e:
+        return None, (
+            f"review could not read {REVIEWER_CHECKLIST_PATH} in {lane}: {e}")
+
+
+def build_review_prompt(
+    where, git, base, worker_prompt, checklist, diff=None
+):
     """Builds the review prompt; git is the command that diffs the lane.
+
+    The reviewer checklist (the text of REVIEWER_CHECKLIST_PATH) follows the
+    task, before the diff, which stays last.
 
     With diff, a (committed diff, uncommitted diff) pair that the caller
     took, the prompt carries them and the reviewer runs nothing; without it
@@ -1194,7 +1225,11 @@ def build_review_prompt(where, git, base, worker_prompt, diff=None):
     rules = (
         " against docs/style.md (sections 1.6, 1.9, 2, 3, 5, 7) and "
         "AGENTS.md, and against the task it was meant to do, which follows.")
-    task = f"\n\nTASK:\n{worker_prompt}"
+    task = (
+        f"\n\nTASK:\n{worker_prompt}"
+        "\n\nREVIEWER CHECKLIST (answer each question before your verdict; "
+        f"a no is a finding):\n{checklist}"
+    )
     if diff is None:
         return (
             f"{head}{where}, review `{git} diff {base} HEAD` and any "
@@ -1276,9 +1311,15 @@ def run_review(
     Writes the review text to out_review_path and the raw JSON beside it.
     Returns (ok, error, text, is_clean, usage).
     """
+    checklist, checklist_error = read_reviewer_checklist(lane)
+    usage = SessionUsage(model=review_model)
+    if checklist_error:
+        with open(out_review_path, "w", encoding="utf-8") as f:
+            f.write(checklist_error + "\n")
+        return False, checklist_error, "", False, usage
     review_prompt = build_review_prompt(
         "In the current directory (the dcfs repository)", "git", base,
-        worker_prompt)
+        worker_prompt, checklist)
     cmd = [
         agy_bin,
         "-p",
@@ -1290,7 +1331,6 @@ def run_review(
         "--output-format",
         "json",
     ]
-    usage = SessionUsage(model=review_model)
     try:
         res = subprocess.run(
             cmd,
@@ -1363,9 +1403,14 @@ def run_claude_review(
         with open(out_review_path, "w", encoding="utf-8") as f:
             f.write(diff_error + "\n")
         return False, diff_error, "", False, usage
+    checklist, checklist_error = read_reviewer_checklist(lane)
+    if checklist_error:
+        with open(out_review_path, "w", encoding="utf-8") as f:
+            f.write(checklist_error + "\n")
+        return False, checklist_error, "", False, usage
     review_prompt = build_review_prompt(
         f"In the dcfs repository at {lane}", f"git -C {lane}", base,
-        worker_prompt, diff=diff)
+        worker_prompt, checklist, diff=diff)
     cmd = [
         claude_bin,
         "-p",
@@ -1845,6 +1890,8 @@ def run_foreman(
 
     def run_session(role, name, prompt):
         nonlocal cost_so_far, claude_session
+        if not read_only:
+            prompt += CODER_CHECKLIST_INSTRUCTION
         if claude:
             jsonl = os.path.join(out_dir, f"{name}.jsonl")
             out_txt = os.path.join(out_dir, f"{name}.out")

@@ -1710,6 +1710,20 @@ necessary, but if you think one is necessary, come to me."
   russ, YYYY-MM-DD: ...") and in `docs/plan/log.md`. The same holds for a
   loop proposed by a reviewer or an agent: the agent stops and reports, it
   does not add one.
+- **Mechanically** (plan step 25.99): `tools/repo_shape.py`
+  (`waiting_loops`, written and tested but pending: it joins the checks that
+  `//tools:repo_shape_test` runs when the seven sites it still finds are
+  resolved) reports, in Python (read with `ast`), shell and C and C++
+  (scanned: a comment is not in an AST, and the approval is a comment), each
+  loop that calls `sleep` in its own body or counts attempts: a `while` that
+  compares a variable named for attempts, retries or tries, a `for` over
+  `range` with one, a C++ `for`, `while` or `do` header that steps or compares
+  one. The loop is excused by a comment inside it or directly above it that
+  says `retry loop approved, russ, YYYY-MM-DD: why` (the approval above) or
+  `unknowable: SOURCE` (the rule below: the source that shows the behaviour
+  has no authoritative model). A sleep in a guest script that
+  `tools/repo_shape_sleeps.txt` counts belongs to that list, which only
+  shrinks, and is not reported twice.
 
 - **No statistical methods on things which can be known definitively**
   (russ, 2026-10-23). The rules above hold because what a loop retries
