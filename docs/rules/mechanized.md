@@ -17,6 +17,7 @@
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
 | [Macros are discouraged](/docs/rules/style/macros-discouraged.md) | `//tools:approved_macros_test`, `repo_shape:scan_covers_cxx` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
+| [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
 | [No first person in reference docs](/docs/rules/style/no-first-person-in-reference-docs.md) | `repo_shape:first_person_in_docs` |
 | [No intentional crashes](/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |

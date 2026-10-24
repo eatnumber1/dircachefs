@@ -76,6 +76,7 @@ MATCHER_RULES = (
     "backing_door_guard",
     "banned_std",
     "capturing_mutating_lambda",
+    "char_pointer_string",
     "check_in_production",
     "const_local_value",
     "dcfs_qualified_inside_dcfs",
@@ -292,6 +293,12 @@ HIT_RE = re.compile(r"//\s*HIT(?:\s+([a-z][a-z0-9_-]*))?\s*$")
 FIXTURE_RE = re.compile(
     r"^(?:.*/)?(?P<rule>[a-z_]+?)(?:_layer)?"
     r"(?P<kind>_bad|_good|_exempt_test|_exempt)?\.cc$")
+# A fixture that must sit at a real file's path, for a matcher that exempts
+# by file name: <rule>_paths/dcfs/<name>.cc (the BUILD glob names only dcfs/).
+# It is checked as a _bad file, so its HIT lines are the whole report and a
+# file without any marks is the matcher's silence there.
+PATHS_FIXTURE_RE = re.compile(
+    r"^(?:.*/)?(?P<rule>[a-z_]+)_paths/dcfs/[a-z_]+\.cc$")
 
 
 def fixture_problems(findings, sources):
@@ -302,14 +309,19 @@ def fixture_problems(findings, sources):
     file's rule (or of that check) the tools must report. A *_bad.cc file of a
     matcher must have exactly its marked reports for that rule; a *_good.cc
     or *_exempt*.cc file none of that rule; tidy_good.cc no finding at all;
-    tidy_bad.cc at least the marked ones."""
+    tidy_bad.cc at least the marked ones. A file under <rule>_paths/ is
+    checked as a _bad file of that rule."""
     found = collections.defaultdict(set)
     for f in findings:
         found[f.file].add((f.line, f.rule))
     problems = []
     for path, text in sorted(sources.items()):
-        match = FIXTURE_RE.match(path)
-        rule, kind = match.group("rule"), match.group("kind") or ""
+        in_paths = PATHS_FIXTURE_RE.match(path)
+        if in_paths:
+            rule, kind = in_paths.group("rule"), "_bad"
+        else:
+            match = FIXTURE_RE.match(path)
+            rule, kind = match.group("rule"), match.group("kind") or ""
         marked = set()
         for number, line in enumerate(text.splitlines(), 1):
             hit = HIT_RE.search(line)

@@ -29,6 +29,7 @@ cc_library(
             "*_bad.cc",
             "*_good.cc",
             "*_test.cc",
+            "*_paths/dcfs/*.cc",
             "testonly/*.cc",
         ],
         exclude = ["tidy_*.cc"],
@@ -36,6 +37,7 @@ cc_library(
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",

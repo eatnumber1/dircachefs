@@ -1,0 +1,23 @@
+# docs/style.md 1.2: no char * for strings; the rule file
+# docs/rules/style/no-char-pointer-strings.md lists what is and is not
+# reported. The exemptions are by file and live here, not in
+# tools/style_checks_allow.txt, so they cannot grow with the code; the file
+# regexes are pinned by //tools:style_matchers_test. main's own parameters are
+# the entry point. The name filter skips what a macro declares that the code
+# does not write: CHECK_GT's absl_log_internal_check_op_result (a char *) and
+# RET_CHECK_EQ(x, "lit")'s dcfs_rc_ops_ local (it holds the literal's char *).
+# The char_pointer_string_paths/ fixtures sit at real paths and pin the fuse_ops
+# callback rule and the exits' silence.
+let charType anyOf(asString("char"), asString("const char"), asString("volatile char"), asString("const volatile char"))
+let charPointer pointerType(pointee(hasCanonicalType(charType)))
+let charPointers anyOf(charPointer, pointerType(pointee(hasCanonicalType(charPointer))), arrayType(hasElementType(hasCanonicalType(charPointer))))
+let charPointerTemplate recordType(hasDeclaration(classTemplateSpecializationDecl(hasAnyTemplateArgument(refersToType(hasCanonicalType(type(charPointers)))))))
+let charPointerType hasCanonicalType(type(anyOf(charPointers, charPointerTemplate, referenceType(pointee(hasCanonicalType(type(charPointerTemplate)))))))
+let ours isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu/guest)/")
+let exitFile isExpansionInFileMatching("(^|/)dcfs/(syscalls(_flock|_process)?|sqlite|fuse_request)[.]cc$")
+let fuseOpsFile isExpansionInFileMatching("(^|/)dcfs/fuse_ops[.]cc$")
+let libfuseCallback functionDecl(hasParameter(0, hasType(asString("fuse_req_t"))))
+match parmVarDecl(hasType(charPointerType), unless(isInstantiated()), unless(hasDeclContext(functionDecl(isMain()))), unless(allOf(fuseOpsFile, hasDeclContext(libfuseCallback))), unless(exitFile), ours).bind("char_pointer_string")
+match fieldDecl(hasType(charPointerType), unless(isInstantiated()), unless(exitFile), ours).bind("char_pointer_string")
+match varDecl(hasType(charPointerType), unless(parmVarDecl()), unless(isImplicit()), unless(isInstantiated()), unless(matchesName("(^|::)(absl_[a-z_]*internal_|dcfs_rc_ops_)")), unless(exitFile), ours).bind("char_pointer_string")
+match functionDecl(returns(charPointerType), unless(isImplicit()), unless(isInstantiated()), unless(exitFile), ours).bind("char_pointer_string")

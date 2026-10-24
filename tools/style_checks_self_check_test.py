@@ -363,6 +363,17 @@ class FixtureTest(unittest.TestCase):
             self.assertEqual([], self.problems([], {path: "int x;\n"}))
             self.assertEqual(1, len(self.problems([hit], {path: "int x;\n"})))
 
+    def test_a_paths_fixture_is_checked_as_a_bad_file_of_its_rule(self):
+        path = "tools/style_matchers/banned_std_paths/dcfs/y.cc"
+        marked = "int f() {\n  return 1;  // HIT\n}\n"
+        hit = self.finding(path, 2, "banned_std")
+        self.assertEqual([], self.problems([hit], {path: marked}))
+        self.assertEqual(1, len(self.problems([], {path: marked})))
+        unmarked = self.finding(path, 1, "banned_std")
+        self.assertEqual(
+            1, len(self.problems([unmarked], {path: "int x;\n"})))
+        self.assertEqual([], self.problems([], {path: "int x;\n"}))
+
     def test_the_tidy_fixtures(self):
         bad = "tools/style_matchers/tidy_bad.cc"
         good = "tools/style_matchers/tidy_good.cc"

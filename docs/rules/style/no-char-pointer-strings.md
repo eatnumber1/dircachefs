@@ -1,7 +1,7 @@
 ---
 id: rule-no-char-pointer-strings
 kind: local
-mechanized: none
+mechanized: style_matcher:char_pointer_string
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -11,7 +11,7 @@ title: No char * for strings
 index: style
 index_order: 730
 index_with: pointer-nullability
-index_note: (russ, 2026-10-11)
+index_note: (russ, 2026-10-11 and 2026-10-23)
 ---
 
 **No `char *` for strings** (russ, 2026-10-11, on `openlog(const char
@@ -34,10 +34,23 @@ should mostly happen (or exclusively) in syscalls.h"); the other exits
 are the SQLite C API in `sqlite.cc` and `fuse_reply_*` in
 `fuse_request.cc`/`fuse_ops.cc`. Nothing between an entry and an exit
 holds a `char *` to a string. (`char *` as a byte buffer handed to
-`read(2)` is not a string: a `FixedArray<char>`, 1.2.) Mechanically: a
-clang-query matcher `char_pointer_string` for `char *`/`const char *`
-parameters, returns, fields and locals; zero allowed outside the
-boundary files (`syscalls*.cc/.h`, `syscalls_process.*`, `sqlite.cc`,
-`fuse_ops.cc`, `fuse_request.cc`), whose own entries are allowlisted
-and only shrink (25.24; 67 sites outside syscalls today, 15 of them in
-fuse_ops.cc).
+`read(2)` is not a string: a `FixedArray<char>`, 1.2.) Mechanically: the
+clang-query matcher `tools/style_matchers/char_pointer_string.query`
+reports a `char *` or `const char *` of any cv (also a `char **`, an
+array of them and a direct template argument, as in `std::vector<char *>`
+or `std::array<const char *, N>`) that is a parameter, a return type, a
+field or a variable (local, static or global) in `dcfs/`, `bench/`,
+`tools/` and `test/qemu/guest/`. It does not report a `char` array, an
+`unsigned char *`, `signed char *` or `void *` byte pointer, a nested
+template argument, a pointer to a container, a reference to a bare
+`char *`, the parameters of `main` itself, or what a template
+instantiation or a macro (an absl `CHECK_*`, `RET_CHECK_EQ`) declares.
+It exempts by file only the exits `dcfs/syscalls.cc`, `syscalls_flock.cc`,
+`syscalls_process.cc`, `sqlite.cc` and `fuse_request.cc`, and in
+`dcfs/fuse_ops.cc` only the parameters of a libfuse callback (a function
+whose first parameter is a `fuse_req_t`), not its body or its return
+type. The headers (`syscalls*.h`, `sqlite.h`,
+`fuse_request.h`), `backing_syscalls.{h,cc}` and the tests get no
+exemption (russ, 2026-10-23: "backing_syscalls.cc is *not* an exit, it
+calls syscalls:: functions"). Sites not yet converted are listed in
+`tools/style_checks_allow.txt`, which only shrinks.

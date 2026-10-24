@@ -59,6 +59,42 @@ class StyleMatchersTest(unittest.TestCase):
                 self.assertFalse(re.search(regex.group(1), path),
                                  "%s matches %s" % (name, path))
 
+    def test_the_char_pointer_matcher_reads_the_exit_files(self):
+        """The exit-file regex of char_pointer_string.query must match the
+        real exits and not a look-alike: backing_syscalls.{h,cc}, the
+        syscalls*.h headers and the tests of the exits are checked."""
+        query = read(next(path for path in ARGS["queries"]
+                          if path.endswith("char_pointer_string.query")))
+        regex = re.search(r'isExpansionInFileMatching\("([^"]*dcfs/\(syscalls'
+                          r'[^"]*)"\)', query)
+        self.assertTrue(regex, "char_pointer_string.query has no exit regex")
+        for path in ("dcfs/syscalls.cc", "dcfs/syscalls_flock.cc",
+                     "dcfs/syscalls_process.cc", "dcfs/sqlite.cc",
+                     "dcfs/fuse_request.cc", "./dcfs/syscalls.cc",
+                     "/x/execroot/_main/dcfs/sqlite.cc"):
+            self.assertTrue(re.search(regex.group(1), path),
+                            "the exit regex misses " + path)
+        for path in ("dcfs/syscalls.h", "dcfs/syscalls_flock.h",
+                     "dcfs/syscalls_process.h", "dcfs/sqlite.h",
+                     "dcfs/fuse_request.h", "dcfs/backing_syscalls.cc",
+                     "dcfs/backing_syscalls.h", "dcfs/fuse_ops.cc",
+                     "dcfs/syscalls_test.cc", "dcfs/syscalls_process_test.cc",
+                     "dcfs/sqlite_test.cc", "dcfs/fuse_request_test.cc",
+                     "dcfs/main.cc", "bench/syscalls.cc"):
+            self.assertFalse(re.search(regex.group(1), path),
+                             "the exit regex matches " + path)
+        fuse = re.search(r'isExpansionInFileMatching\("([^"]*dcfs/fuse_ops'
+                         r'[^"]*)"\)', query)
+        self.assertTrue(fuse, "char_pointer_string.query has no fuse_ops regex")
+        for path in ("dcfs/fuse_ops.cc", "./dcfs/fuse_ops.cc",
+                     "/x/execroot/_main/dcfs/fuse_ops.cc"):
+            self.assertTrue(re.search(fuse.group(1), path),
+                            "the fuse_ops regex misses " + path)
+        for path in ("dcfs/fuse_ops.h", "dcfs/fuse_ops_test.cc",
+                     "dcfs/fuse_request.cc", "dcfs/main.cc"):
+            self.assertFalse(re.search(fuse.group(1), path),
+                             "the fuse_ops regex matches " + path)
+
     def test_every_matcher_has_a_file_naming_its_style_section(self):
         texts = {
             os.path.basename(path)[:-len(".query")]: read(path)

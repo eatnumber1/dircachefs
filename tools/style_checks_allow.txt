@@ -711,3 +711,102 @@ tools/test_first_test.cc|Run|const_local_value|1
 tools/test_first_test.cc|ScriptBuildFile|const_local_value|2
 tools/test_first_test.cc|TEST|const_local_value|6
 tools/test_first_test.cc|TextOf|const_local_value|1
+bench/dcfs_bench.cc|ParseOwnFlags|char_pointer_string|1
+bench/dcfs_bench.cc|Register|char_pointer_string|2
+bench/dcfs_bench.cc|Setup|char_pointer_string|1
+bench/dcfs_bench.cc|StartDcfs|char_pointer_string|1
+bench/dcfs_bench.cc|TakeFlag|char_pointer_string|3
+bench/dm_delay.cc|Check|char_pointer_string|1
+bench/dm_delay.cc|CreateDelayDevice|char_pointer_string|1
+bench/dm_delay.cc|Exists|char_pointer_string|1
+bench/tree.h|DeepPath|char_pointer_string|1
+dcfs/backing.cc|ReadDirNames|char_pointer_string|1
+dcfs/backing_fault_test.cc|<file scope>|char_pointer_string|7
+dcfs/backing_fault_test.cc|SetUp|char_pointer_string|1
+dcfs/backing_fault_test.cc|__wrap_getxattr|char_pointer_string|2
+dcfs/backing_fault_test.cc|__wrap_listxattr|char_pointer_string|2
+dcfs/backing_fault_test.cc|__wrap_readlinkat|char_pointer_string|2
+dcfs/backing_fault_test.cc|__wrap_statx|char_pointer_string|1
+dcfs/backing_syscalls.cc|Flistxattr|char_pointer_string|1
+dcfs/backing_syscalls.cc|Listxattr|char_pointer_string|1
+dcfs/backing_syscalls.cc|Mount|char_pointer_string|2
+dcfs/backing_syscalls.cc|Readlinkat|char_pointer_string|1
+dcfs/backing_syscalls.h|<file scope>|char_pointer_string|5
+dcfs/backing_test.cc|SetUp|char_pointer_string|1
+dcfs/backing_test.cc|TEST_F|char_pointer_string|1
+dcfs/device_id_fault_test.cc|IdOf|char_pointer_string|1
+dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
+dcfs/device_id_test.cc|GetDeviceIdForPath|char_pointer_string|1
+dcfs/device_id_test.cc|TEST|char_pointer_string|3
+dcfs/dir_cache_fs.cc|DirCacheFS::Init|char_pointer_string|1
+dcfs/dir_cache_fs.cc|ErrnoName|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|9
+dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|char_pointer_string|23
+dcfs/dir_cache_fs_test.cc|FailInjected|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|InjectedFault|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|MakeTree|char_pointer_string|2
+dcfs/dir_cache_fs_test.cc|NewSession|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|NoTransactionAt|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|RemountSource|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|Run|char_pointer_string|2
+dcfs/dir_cache_fs_test.cc|SetUp|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|Start|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|TEST|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|TEST_F|char_pointer_string|6
+dcfs/dir_cache_fs_test.cc|WithinBounds|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|__wrap_getxattr|char_pointer_string|2
+dcfs/dir_cache_fs_test.cc|__wrap_listxattr|char_pointer_string|2
+dcfs/dir_cache_fs_test.cc|__wrap_name_to_handle_at|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|__wrap_openat64|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|__wrap_statx|char_pointer_string|1
+dcfs/errno.cc|ErrnoToErrorName|char_pointer_string|1
+dcfs/fd_test.cc|OpenTmpdir|char_pointer_string|1
+dcfs/file_handle_test.cc|SetUp|char_pointer_string|1
+dcfs/fsck.cc|CheckCacheDatabase|char_pointer_string|1
+dcfs/fsck_test.cc|<file scope>|char_pointer_string|1
+dcfs/fsck_test.cc|TEST|char_pointer_string|3
+dcfs/fsck_test.cc|TestFile|char_pointer_string|2
+dcfs/fsck_test.cc|__wrap_unlinkat|char_pointer_string|1
+dcfs/fuse_request.h|<file scope>|char_pointer_string|2
+dcfs/fuse_request_channel_test.cc|RunGetattr|char_pointer_string|1
+dcfs/main.cc|Main|char_pointer_string|1
+dcfs/main.cc|MountHelperMain|char_pointer_string|1
+dcfs/main.cc|PlainMain|char_pointer_string|2
+dcfs/main.cc|ReadProcValue|char_pointer_string|1
+dcfs/main.cc|RunDaemon|char_pointer_string|3
+dcfs/main.cc|UmountHelperMain|char_pointer_string|1
+dcfs/metadata_cache_test.cc|TEST_F|char_pointer_string|1
+dcfs/mount_dcfs_test.cc|TEST|char_pointer_string|1
+dcfs/mount_options_test.cc|TEST|char_pointer_string|1
+dcfs/mounts_below_test.cc|SetUp|char_pointer_string|1
+dcfs/ret_check.h|RetCheckStreamable|char_pointer_string|1
+dcfs/session_loop_test.cc|RunLoop|char_pointer_string|1
+dcfs/sqlite_test.cc|TestTmpFile|char_pointer_string|1
+dcfs/status_test.cc|TEST|char_pointer_string|1
+dcfs/syscalls.h|<file scope>|char_pointer_string|6
+dcfs/syscalls_test.cc|SetUp|char_pointer_string|1
+dcfs/testonly/checking_observers.cc|CheckingObservers|char_pointer_string|1
+dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|char_pointer_string|2
+dcfs/testonly/invariant_checker.h|<file scope>|char_pointer_string|2
+dcfs/testonly/main_recorder.cc|MainProtocolEvents|char_pointer_string|2
+dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|char_pointer_string|1
+dcfs/testonly/trace_recorder.cc|Bool|char_pointer_string|1
+dcfs/testonly/trace_recorder.cc|Compare|char_pointer_string|1
+dcfs/testonly/trace_recorder.cc|FdJson|char_pointer_string|2
+dcfs/testonly/trace_recorder.cc|ModeOf|char_pointer_string|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|char_pointer_string|1
+dcfs/testonly/trace_recorder.cc|WrittenName|char_pointer_string|1
+dcfs/testonly/trace_recorder.h|<file scope>|char_pointer_string|2
+dcfs/testonly/trace_recorder_test.cc|SetUp|char_pointer_string|1
+dcfs/umount_helper_test.cc|<file scope>|char_pointer_string|3
+dcfs/umount_helper_test.cc|LockDir|char_pointer_string|1
+dcfs/umount_helper_test.cc|__wrap_stat64|char_pointer_string|1
+dcfs/umount_helper_test.cc|__wrap_symlink|char_pointer_string|2
+test/qemu/guest/kernel_facts_test.cc|Describe|char_pointer_string|1
+tools/banned_symbols_fixture.cc|main|char_pointer_string|1
+tools/gated_files_main.cc|Env|char_pointer_string|1
+tools/gated_files_main.cc|main|char_pointer_string|1
+tools/test_first_main.cc|Env|char_pointer_string|1
+tools/test_first_main.cc|main|char_pointer_string|1
+tools/test_first_test.cc|TEST|char_pointer_string|6
+tools/testutil.h|<file scope>|char_pointer_string|2

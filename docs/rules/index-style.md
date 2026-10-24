@@ -166,8 +166,8 @@ the whole guide on one page.
   whether it may be null](/docs/rules/style/pointer-nullability.md) (russ,
   2026-10-10),
   [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) (russ,
-  2026-10-11), [Banned std names](/docs/rules/style/banned-std-names.md) (russ,
-  2026-10-10),
+  2026-10-11 and 2026-10-23),
+  [Banned std names](/docs/rules/style/banned-std-names.md) (russ, 2026-10-10),
   [Optional read-only arguments](/docs/rules/style/optional-ref-arguments.md)
   (orchestrator ruling, 2026-10-18), [A POSIX macro comes from its C
   header](/docs/rules/style/posix-macro-includes.md) (orchestrator ruling,
