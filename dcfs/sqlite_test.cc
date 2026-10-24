@@ -410,6 +410,32 @@ TEST(StorageErrorTest, AReadOnlyDatabaseIsEioToo) {
   EXPECT_EQ(StatusToErrno(status), EIO);
 }
 
+// SQLite's unix VFS reports a read that fails with EIO as a corrupt
+// database (SQLITE_IOERR_CORRUPTFS, which the statement returns as
+// SQLITE_CORRUPT), so a corrupt database is the cache disk's EIO too: the
+// two cannot be told apart.
+TEST(StorageErrorTest, ACorruptDatabaseIsEio) {
+  absl::Status status = Sqlite3ErrorCodeToStatus(SQLITE_CORRUPT);
+  EXPECT_EQ(StatusToErrno(status), EIO);
+}
+
+TEST(StorageErrorTest, IsStorageFailureNamesTheCodesThatAreEio) {
+  // A matcher, so that a failure prints the status.
+  auto storage_failure = ::testing::Truly(
+      [](const absl::Status &status) { return IsStorageFailure(status); });
+  for (int code : {SQLITE_IOERR_READ, SQLITE_IOERR_WRITE, SQLITE_READONLY,
+                   SQLITE_CORRUPT}) {
+    EXPECT_THAT(Sqlite3ErrorCodeToStatus(code), storage_failure);
+  }
+  for (int code : {SQLITE_BUSY, SQLITE_FULL, SQLITE_CONSTRAINT_UNIQUE}) {
+    EXPECT_THAT(Sqlite3ErrorCodeToStatus(code),
+                ::testing::Not(storage_failure));
+  }
+  EXPECT_THAT(absl::OkStatus(), ::testing::Not(storage_failure));
+  EXPECT_THAT(ErrnoToStatus(EIO, "not from sqlite"),
+              ::testing::Not(storage_failure));
+}
+
 // What is not a storage failure keeps its errno-free code table answer.
 TEST(StorageErrorTest, OtherCodesAreUnchanged) {
   EXPECT_EQ(StatusToErrno(Sqlite3ErrorCodeToStatus(SQLITE_BUSY)), EAGAIN);

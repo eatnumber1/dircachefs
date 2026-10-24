@@ -1012,6 +1012,16 @@ the highest, and 158 MiB under ASan, of 256 and 384). The cache disk's I/O error
 filesystem that aborted its journal) reach the caller as EIO: `sqlite.cc` attaches
 the errno payload and keeps the status code `UNAVAILABLE`; `fault_cache_test`
 requires it (it first said EAGAIN, "Resource temporarily unavailable").
+So does a read the cache filesystem refuses, which SQLite reports as
+`SQLITE_CORRUPT` (its unix VFS turns a `pread`'s EIO into a malformed database;
+it was ELIBBAD). On the 6.12 test kernel the cache filesystem refuses every read
+once its journal aborts: ext4 under `errors=remount-ro` shuts itself down on
+Linux 6.6 to 6.14 (`fs/ext4/super.c:704`, Linux v6.12; 6.15 keeps reads
+working), so `fault_cache_test`'s sync point case requires EIO from the listing
+when the database cannot be read, and the listing of `made` when it can. The
+checking build logs a check that could not run because the cache's storage
+failed at WARNING, not as a violation: it decides nothing, and the daemon's
+requests get the EIO too.
 
 `fault_shutdown_test` (step 11.5, `qemu_test_matrix`: ext4 small, xfs and
 btrfs medium) crashes the backing filesystem itself, under a running dcfs:

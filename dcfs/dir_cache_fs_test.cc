@@ -173,6 +173,14 @@ ino_t &FsyncFailsFor() {
   return ino;
 }
 
+// The inodes every pread of fails with EIO (empty: none): the cache
+// database and its WAL, for a cache filesystem that refuses reads (SQLite's
+// unix VFS reads with pread).
+absl::flat_hash_set<ino_t> &PreadFailsFor() {
+  static auto *inodes = new absl::flat_hash_set<ino_t>();
+  return *inodes;
+}
+
 // The errno the next name_to_handle_at fails with, once (0: none).
 int &NameToHandleFailure() {
   static int err = 0;
@@ -453,6 +461,22 @@ int __wrap_fsync(int fd) {
     }
   }
   return __real_fsync(fd);
+}
+
+// Not a backstop: SQLite reads its files inside transactions. pread64:
+// pread under _FILE_OFFSET_BITS=64.
+ssize_t __real_pread64(int fd, void *buf, size_t count, off_t offset);
+ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
+  if (!dcfs::PreadFailsFor().empty()) {
+    absl::StatusOr<struct stat> st =
+        dcfs::backing::Fstat(dcfs::BorrowedFd(fd).get());
+    CHECK_OK(st.status());
+    if (dcfs::PreadFailsFor().contains(st->st_ino)) {
+      errno = EIO;
+      return -1;
+    }
+  }
+  return __real_pread64(fd, buf, count, offset);
 }
 
 // The rest of the backstop's wraps (see dcfs::NoTransactionAt): each checks,
@@ -794,6 +818,7 @@ class DirCacheFSTest : public ::testing::Test {
     NameToHandleHook() = {};
     SyncfsHook() = {};
     FsyncFailsFor() = 0;
+    PreadFailsFor().clear();
     StatvfsReadOnly() = false;
     NameToHandleFailure() = 0;
     FakeInodeNumbers().clear();
@@ -1428,6 +1453,13 @@ class DirCacheFSTest : public ::testing::Test {
   ino_t WalInode() const {
     absl::StatusOr<struct stat> st =
         backing::Fstatat(DirFd::Cwd(), absl::StrCat(DbPath(), "-wal"));
+    EXPECT_THAT(st, IsOk());
+    return st.ok() ? st->st_ino : 0;
+  }
+
+  // The inode of the cache database's main file.
+  ino_t DbInode() const {
+    absl::StatusOr<struct stat> st = backing::Fstatat(DirFd::Cwd(), DbPath());
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
@@ -3722,6 +3754,29 @@ TEST_F(ClockTest, FailedDurablePointFailsTheFsync) {
         << c.what << ": again, for the commits it left";
   }
   ASSERT_EQ(Release(f, fh).error, 0);
+}
+
+// A read of the cache database that its filesystem refuses (ext4 after an
+// error under errors=remount-ro on Linux 6.6 to 6.14, which shuts the
+// filesystem down: fs/ext4/super.c:704, Linux v6.12) reaches the caller as
+// the cache disk's EIO, as a failed write does, although SQLite reports it
+// as a corrupt database: its unix VFS turns a pread's EIO into
+// SQLITE_CORRUPT. The invariant checks that could not read the database
+// find no violation.
+TEST_F(DirCacheFSTest, RefusedCacheReadIsEio) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  checker_->RecordViolations(true);
+  PreadFailsFor() = {DbInode(), WalInode()};
+  // The pages the requests so far read are in SQLite's cache: drop them, as
+  // SQLite itself does after a failed commit, so that the next request
+  // reads.
+  sqlite3_db_release_memory(db_.Get());
+
+  EXPECT_EQ(Lookup(kRootInode, "d").first.error, -EIO);
+
+  PreadFailsFor().clear();
+  EXPECT_THAT(checker_->violations(), ::testing::IsEmpty());
 }
 
 // The request whose sync point it is does not wait for the durable point:

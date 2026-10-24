@@ -31,28 +31,46 @@ namespace dcfs::sqlite3 {
 
 namespace {
 
+// The bits of a sqlite3 extended result code that are its primary result code:
+// the low byte (https://www.sqlite.org/rescode.html, "Primary Result Codes
+// versus Extended Result Codes").
+constexpr int kPrimaryCodeBits = 0xFF;
+
+// Whether a (nonzero) sqlite3 extended result code is a failure of the cache
+// database's own storage: its disk, its filesystem gone read-only after an
+// aborted journal (SQLITE_READONLY), or a read its filesystem refused, which
+// SQLite reports as a corrupt database (unixRead returns a pread's EIO as
+// SQLITE_IOERR_CORRUPTFS, which sqlite3VdbeExec turns into SQLITE_CORRUPT;
+// SQLite 3.53.4). A database that is corrupt cannot be told from that, so it
+// is one too.
+constexpr bool StorageFailed(int extended_code) {
+  switch (extended_code & kPrimaryCodeBits) {
+    case SQLITE_IOERR:
+    case SQLITE_READONLY:
+    case SQLITE_CORRUPT:
+      return true;
+    default:
+      return false;
+  }
+}
+
 // Builds the Status for a (nonzero) sqlite3 extended result code, with
 // `message` (typically from sqlite3_errmsg) as the Status's message and the
 // extended code attached as a payload (see GetSqliteCodeFromStatus).
 absl::Status MakeSqliteStatus(int extended_code, std::string_view message) {
   absl::Status status(Sqlite3ErrorCodeToCanonical(extended_code), message);
   status.SetPayload(kSqliteTypeUrl, absl::Cord(absl::StrCat(extended_code)));
-  // A failure of the cache database's own storage (its disk, or its
-  // filesystem gone read-only after an aborted journal) is EIO to the
-  // kernel, not what the code table gives UNAVAILABLE (EAGAIN: retry), which
-  // is right for BUSY and LOCKED only. The status keeps its code (callers
-  // that retry on UNAVAILABLE still see it); the errno payload is what
-  // StatusToErrno reads first (docs/style.md 1.6, item 1).
-  switch (extended_code & 0xFF) {
-    case SQLITE_IOERR:
-    case SQLITE_READONLY:
-      status.SetPayload(kErrnoTypeUrl, absl::Cord(ErrnoToErrorName(EIO)));
-      // dcfs's own cache, not the backing filesystem: dcfs produced this
-      // EIO (ProducedByDcfs), so the request's handler logs it at ERROR.
-      status.SetPayload(kOriginTypeUrl, absl::Cord("dcfs"));
-      break;
-    default:
-      break;
+  // A failure of the cache database's own storage is EIO to the kernel, not
+  // what the code table gives UNAVAILABLE (EAGAIN: retry), which is right
+  // for BUSY and LOCKED only, or INTERNAL (ELIBBAD) for CORRUPT. The status
+  // keeps its code (callers that retry on UNAVAILABLE still see it); the
+  // errno payload is what StatusToErrno reads first (docs/style.md 1.6, item
+  // 1).
+  if (StorageFailed(extended_code)) {
+    status.SetPayload(kErrnoTypeUrl, absl::Cord(ErrnoToErrorName(EIO)));
+    // dcfs's own cache, not the backing filesystem: dcfs produced this EIO
+    // (ProducedByDcfs), so the request's handler logs it at ERROR.
+    status.SetPayload(kOriginTypeUrl, absl::Cord("dcfs"));
   }
   return status;
 }
@@ -68,9 +86,8 @@ sqlite3_destructor_type Transient() {
 
 absl::StatusCode Sqlite3ErrorCodeToCanonical(int err) {
   // With SQLITE_OPEN_EXRESCODE (always set by ConnectionFactory::Open), `err`
-  // may be an extended result code; its low byte is always the primary
-  // result code. See https://www.sqlite.org/rescode.html.
-  switch (err & 0xFF) {
+  // may be an extended result code.
+  switch (err & kPrimaryCodeBits) {
     case SQLITE_OK:
     case SQLITE_ROW:
     case SQLITE_DONE:
@@ -122,6 +139,11 @@ absl::StatusOr<int> GetSqliteCodeFromStatus(const absl::Status &status) {
            << "Malformed sqlite status payload: " << *payload;
   }
   return code;
+}
+
+bool IsStorageFailure(const absl::Status &status) {
+  absl::StatusOr<int> code = GetSqliteCodeFromStatus(status);
+  return code.ok() && StorageFailed(*code);
 }
 
 // --- Statement --------------------------------------------------------

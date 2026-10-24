@@ -306,6 +306,17 @@ std::string InvariantChecker::Where() const {
 }
 
 void InvariantChecker::Fail(const absl::Status &violation) {
+  // A check that could not run because the cache database's storage failed
+  // (a read its filesystem refused, as an ext4 shut down by an error does)
+  // found nothing either way; the daemon's own requests answer that failure
+  // with EIO. A violation here would end a run that the shipped build goes
+  // on serving. Any other check that could not run is still a violation.
+  if (sqlite3::IsStorageFailure(violation)) {
+    LOG(WARNING) << "invariant-checker: a check could not run, the cache "
+                    "database's storage failed: "
+                 << violation << " (" << Where() << ")";
+    return;
+  }
   // ToString, not the stringification: that one adds the source location
   // trace on lines of its own, and this is one line, which the run's verdict
   // reads (test/qemu/scripts/run-qemu.sh).

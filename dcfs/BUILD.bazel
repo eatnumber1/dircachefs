@@ -1428,6 +1428,9 @@ DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=syncfs",
     # Step 25.28b: a durable point whose WAL fsync fails (FsyncFailsFor).
     "-Wl,--wrap=fsync",
+    # A cache filesystem that refuses reads (PreadFailsFor); pread64 is
+    # pread under _FILE_OFFSET_BITS=64.
+    "-Wl,--wrap=pread64",
     # Step 8.2c: the harness's fake kernel passthrough.
     "-Wl,--wrap=fuse_passthrough_open",
     "-Wl,--wrap=fuse_passthrough_close",

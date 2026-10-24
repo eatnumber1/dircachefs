@@ -160,19 +160,38 @@ ls "$MNT/d1" "$MNT/d2" >/dev/null
 # fsynced), made well within the sync interval.
 touch "$MNT/d1/made"
 [ -e "$SRC/d1/made" ] || fail sync-run-create "d1/made is not on the backing filesystem"
+# touch's close queues the RELEASE that records made's attributes, and does
+# not wait for it (fs/fuse/file.c:118 and fs/fuse/dev.c:601, Linux v6.12). A
+# LOOKUP after it, which dcfs serves after the RELEASE (one request at a
+# time, in order), makes sure that ran before the cache disk fails: else the
+# listing below must refresh the attributes, and fails when it cannot record
+# them.
+[ -e "$MNT/d1/after-release" ]
 # The cache disk fails, and its filesystem's journal meets the errors.
 fault_mode "$FD_CACHE" error-writes || fail inject-cache-sync-errors "fault_mode failed"
 echo junk >"$CACHE_DIR/junk" 2>/dev/null || true
 sync
 sleep 3
 # The first request after the interval runs the sync point: the backing
-# filesystem is synced, and clearing the dirty set fails.
-ls "$MNT/d1" >/tmp/ls-d1.out 2>&1
+# filesystem is synced, and clearing the dirty set fails. The listing is
+# testutil's getdents64, not busybox ls, which shows a failed getdents64 as
+# an empty directory.
+$TESTUTIL readdir-ino "$MNT/d1" >/tmp/d1.list 2>&1
 if alive; then
-	if grep -q "made" /tmp/ls-d1.out; then
+	if grep -q "^made " /tmp/d1.list; then
+		pass sync-error-still-serves
+	elif cat "$DB" 2>&1 >/dev/null | grep -q "I/O error" &&
+		grep -qx "ERR EIO" /tmp/d1.list; then
+		# Linux 6.6 to 6.14 shut an ext4 down when an error remounts it
+		# read-only (fs/ext4/super.c:704, Linux v6.12; 6.15 keeps reads
+		# working), so the cache filesystem refuses reads too: dcfs can
+		# serve nothing from its cache, and must answer EIO, not wrong
+		# data.
+		echo "fault_cache.sh: the cache filesystem refuses reads too;" \
+			"the listing said: $(cat /tmp/d1.list)"
 		pass sync-error-still-serves
 	else
-		fail sync-error-still-serves "ls d1: $(cat /tmp/ls-d1.out)"
+		fail sync-error-still-serves "listing d1: $(cat /tmp/d1.list)"
 	fi
 else
 	echo "fault_cache.sh: the daemon stopped serving after the sync-point error (allowed)"

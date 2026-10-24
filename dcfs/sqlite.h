@@ -379,6 +379,13 @@ absl::Status Sqlite3ErrorCodeToStatus(int err);
 // file (i.e. one with a kSqliteTypeUrl payload).
 absl::StatusOr<int> GetSqliteCodeFromStatus(const absl::Status &status);
 
+// Whether `status` is a failure of the cache database's own storage (its
+// disk failed a read or a write, or its filesystem refused one), which
+// reaches the kernel as EIO: a SQLite status whose primary code is
+// SQLITE_IOERR, SQLITE_READONLY or SQLITE_CORRUPT. False for an OK status
+// and for one not built here.
+bool IsStorageFailure(const absl::Status &status);
+
 // Implementation details below.
 
 template <typename T>

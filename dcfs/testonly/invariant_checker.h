@@ -81,7 +81,11 @@
 // "DCFS-INVARIANT-VIOLATION FAILED_PRECONDITION: <invariant>: ...", is written
 // to `console_fd` if there is one (the daemon's is /dev/console, the guest's
 // serial log, where test/qemu/scripts/run-qemu.sh fails the run on it: a daemon
-// writes its log to a file the guest script may never read).
+// writes its log to a file the guest script may never read). A check that
+// could not run is one too ("invariant-checker: a check could not run:
+// <status> ..."), except one whose query failed because the cache database's
+// storage failed (sqlite3::IsStorageFailure: the cache disk's EIO, which the
+// daemon's requests get too), which is logged at WARNING.
 //
 // Not thread-safe: dcfs serves one request at a time.
 
@@ -251,7 +255,8 @@ class InvariantChecker final : public ProtocolEvents {
   // "in request LOOKUP nodeid 1, inside ...", "in DESTROY" or "outside
   // any request".
   std::string Where() const;
-  // Aborts with `violation` (see the top of this file).
+  // Aborts with `violation`, unless the cache database's storage failed
+  // (see the top of this file).
   void Fail(const absl::Status &violation);
   void FailIfNotOk(const absl::Status &status) {
     if (!status.ok()) Fail(status);
