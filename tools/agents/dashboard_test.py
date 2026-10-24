@@ -734,7 +734,7 @@ class CollectLanesTest(Fixture):
         self.git_answers(lane3, ahead="3\n", status=" M tools/x.py\n")
         rows = {r["lane"]: r for r in dashboard.refresh(self.env)["lanes"]}
         self.assertEqual(rows["lane-3"]["state"],
-                         "awaiting review or merge")
+                         "awaiting merge (orchestrator)")
         self.assertEqual(rows["lane-3"]["ahead"], 3)
         self.assertTrue(rows["lane-3"]["dirty"])
         self.assertEqual(rows["lane-4"]["state"], "idle")
@@ -839,7 +839,7 @@ class QuestionsTest(unittest.TestCase):
 
 class CollectWaitingTest(Fixture):
 
-    def test_open_questions_and_branches_awaiting_review(self):
+    def test_open_rows_only_and_a_branch_awaiting_merge_is_not_russs(self):
         self.write(os.path.join(self.main_repo, "docs", "plan",
                                 "questions.tsv"),
                    QuestionsTest.HEADER
@@ -850,10 +850,23 @@ class CollectWaitingTest(Fixture):
         self.git_answers(lane, ahead="2\n")
         waiting = dashboard.refresh(self.env)["waiting"]
         self.assertEqual([(w["kind"], w["id"]) for w in waiting],
-                         [("question", "q1"), ("review", "lane-3")])
+                         [("question", "q1")])
         self.assertEqual(waiting[0]["provisional"], "yes")
         self.assertEqual(waiting[0]["since"], "2026-10-22")
-        self.assertIn("step-25.94a", waiting[1]["text"])
+        lanes = dashboard.refresh(self.env)["lanes"]
+        self.assertEqual(lanes[0]["state"], "awaiting merge (orchestrator)")
+
+    def test_a_permission_denial_and_an_account_matter_wait_on_russ(self):
+        self.write(os.path.join(self.main_repo, "docs", "plan",
+                                "questions.tsv"),
+                   QuestionsTest.HEADER
+                   + "d1\t2026-10-23\tdenial\tbazel was denied\t\topen\n"
+                   + "a1\t2026-10-23\tapproval\tTop up the credit?\t\t"
+                   "open\n"
+                   + "r1\t2026-10-20\treview\tOld review\t\tclosed\n")
+        waiting = dashboard.refresh(self.env)["waiting"]
+        self.assertEqual([(w["kind"], w["id"]) for w in waiting],
+                         [("denial", "d1"), ("approval", "a1")])
 
     def test_a_missing_questions_file_is_reported_not_guessed(self):
         state = dashboard.refresh(self.env)
@@ -1096,6 +1109,132 @@ class PlanHeadingsTest(Fixture):
         self.assertEqual(working["lane-4"]["heading"], "26.46 CI triage (russ)")
         self.assertEqual(working["lane-4"]["state"], "working")
         self.assertEqual(working["lane-5"]["heading"], "")
+
+
+class StepTitlesTest(unittest.TestCase):
+    """russ, 2026-10-23: a step number alone means nothing; say what it is."""
+
+    TITLES = {
+        "25.63": "25.63 Type chain gate (russ, 2026-10-19)",
+        "25.73": "25.73 Lane setup (orchestrator)",
+        "25.72": "25.72 Quota reading (russ)",
+        "25.74": "25.74 Readlink sizing (russ)",
+        "25.83": "25.83 Foreman orchestrator mode (russ)",
+        "25.10a": "25.10a Names (russ)",
+        "25.10b": "25.10b Handles (russ)",
+        "25.27": "25.27 Macros (russ)",
+        "25.27a": "25.27a Covering macros (russ)",
+    }
+
+    def label(self, ref):
+        return dashboard.step_label(self.TITLES, ref)
+
+    def test_the_title_is_the_heading_without_number_and_attribution(self):
+        self.assertEqual(
+            dashboard.heading_title("25.63 Type chain gate (russ, 2026-10-19)"),
+            "Type chain gate")
+        self.assertEqual(
+            dashboard.heading_title("25.5 Fix (the x) thing (russ: \"a (b)\")"),
+            "Fix (the x) thing")
+        self.assertEqual(dashboard.heading_title("25.5 Bare"), "Bare")
+
+    def test_a_plain_step_shows_its_number_and_title(self):
+        self.assertEqual(self.label("25.63"),
+                         ("25.63 Type chain gate", self.TITLES["25.63"]))
+
+    def test_a_slice_uses_its_parents_title_plus_the_slice(self):
+        self.assertEqual(self.label("25.83 S2")[0],
+                         "25.83 S2 Foreman orchestrator mode")
+        self.assertEqual(self.label("25.73a")[0], "25.73a Lane setup")
+        self.assertEqual(self.label("25.73a")[1], self.TITLES["25.73"])
+        self.assertEqual(self.label("25.27-0")[0], "25.27-0 Macros")
+
+    def test_a_slice_with_its_own_heading_uses_it(self):
+        self.assertEqual(self.label("25.27a")[0], "25.27a Covering macros")
+
+    def test_a_step_with_no_heading_says_so(self):
+        self.assertEqual(self.label("99.9"), ("99.9 (no plan entry)", ""))
+        self.assertEqual(self.label("26.46-r3")[0],
+                         "26.46-r3 (no plan entry)")
+
+    def test_what_is_not_a_step_is_left_alone(self):
+        self.assertEqual(self.label("main"), ("main", ""))
+        self.assertEqual(self.label("detached"), ("detached", ""))
+        self.assertEqual(self.label(""), ("", ""))
+
+    def test_a_long_title_is_cut_at_a_word_with_an_ellipsis(self):
+        long = ("25.1 " + "alpha beta gamma delta epsilon zeta eta theta "
+                "iota kappa lambda mu (russ)")
+        label, full = dashboard.step_label({"25.1": long}, "25.1")
+        self.assertEqual(full, long)
+        title = label[len("25.1 "):]
+        self.assertTrue(title.endswith("…"), title)
+        self.assertLessEqual(len(title), 60)
+        self.assertGreater(len(title), 45)
+        words = title[:-1].split(" ")
+        self.assertTrue(all(w in long.split(" ") for w in words), words)
+
+    def test_a_short_title_is_not_cut(self):
+        self.assertEqual(dashboard.cut_title("x" * 60), "x" * 60)
+        self.assertEqual(len(dashboard.cut_title("x" * 80)), 60)
+        self.assertTrue(dashboard.cut_title("x" * 80).endswith("…"))
+
+    def steps(self, text):
+        return dashboard.entry_steps(text)
+
+    def test_one_step_with_its_status_in_parentheses(self):
+        self.assertEqual(self.steps("25.63 (done 2026-10-19, 25.64)"),
+                         ["25.63"])
+
+    def test_an_and_group_lists_each_member(self):
+        self.assertEqual(self.steps("25.48 and 25.49 items 2-4 (done)"),
+                         ["25.48", "25.49"])
+        self.assertEqual(self.steps("17.2f and 17.2g"), ["17.2f", "17.2g"])
+
+    def test_a_number_range_lists_each_member(self):
+        self.assertEqual(self.steps("25.72 to 25.74"),
+                         ["25.72", "25.73", "25.74"])
+
+    def test_a_letter_range_lists_each_member(self):
+        self.assertEqual(self.steps("25.27-0 and 25.27a to d (C++ only)"),
+                         ["25.27-0", "25.27a", "25.27b", "25.27c", "25.27d"])
+
+    def test_a_slash_group_lists_each_member(self):
+        self.assertEqual(self.steps("25.10a/b/c"),
+                         ["25.10a", "25.10b", "25.10c"])
+
+    def test_numbers_inside_parentheses_are_not_members(self):
+        self.assertEqual(
+            self.steps("25.67 (after 25.63 and 25.64; clerk batch 56)"),
+            ["25.67"])
+
+    def test_text_with_no_step_has_no_members(self):
+        self.assertEqual(self.steps("the shell ports (boot.sh first)"), [])
+        self.assertEqual(self.steps("16"), [])
+
+    def test_a_slice_with_a_space_is_one_member(self):
+        self.assertEqual(self.steps("25.83 S2 and 25.73a"),
+                         ["25.83 S2", "25.73a"])
+
+
+class CollectTitlesTest(Fixture):
+
+    def phases(self, root):
+        return os.path.join(root, "docs", "plan", "phases")
+
+    def test_titles_come_from_main_and_the_lanes_own_plan(self):
+        self.runner.on(("rev-parse", "main"), "0873c3ef\n")
+        lane3 = self.make_lane(self.new_lanes, 3, "step-25.101")
+        self.git_answers(lane3, ahead="1\n")
+        self.write(os.path.join(self.phases(self.main_repo), "25.md"),
+                   "## 25.94 Mission Control (russ)\n")
+        self.write(os.path.join(self.phases(lane3), "25.md"),
+                   "## 25.94 Mission Control (russ)\n"
+                   "## 25.101 the dashboard names its steps (russ)\n")
+        titles = dashboard.refresh(self.env)["titles"]
+        self.assertEqual(titles["25.94"], "25.94 Mission Control (russ)")
+        self.assertEqual(titles["25.101"],
+                         "25.101 the dashboard names its steps (russ)")
 
 
 class LandedTest(Fixture):
@@ -2217,6 +2356,13 @@ def sample_state():
         "waiting": [{"kind": "question", "id": "q1",
                      "text": "Ship the page?", "provisional": "yes",
                      "since": "2026-10-22", "where": "questions.tsv"}],
+        "titles": {
+            "25.94": "25.94 Mission Control (russ)",
+            "25.93": "25.93 foreman: kill sessions (russ, 2026-10-22)",
+            "25.63": "25.63 the type chain gate (russ)",
+            "25.81": "25.81 the reset (orchestrator)",
+            "25.59": "25.59 plan.json (russ)",
+            "12.25": "12.25 write-through soak (russ)"},
         "main": {"ahead_of_origin": 68},
         "ci": {"read_at": iso(HOUR), "runs": [
             {"run": "1", "workflow": "ci", "commit": "abcd1234",
@@ -2229,7 +2375,8 @@ def sample_state():
              "heading": "25.94 Mission Control (russ)", "state": "working",
              "workers": ["foreman claude/sonnet"], "ahead": 2},
             {"lane": "lane-5", "step": "99.9", "heading": "",
-             "state": "awaiting review or merge", "workers": [], "ahead": 1}],
+             "state": "awaiting merge (orchestrator)", "workers": [],
+             "ahead": 1}],
         "next": {"milestone": "M0",
                  "entries": ["25.63", "25.81 (after the reset)"],
                  "queue": [{"id": "2c1", "text": "25.59 plan.json",
@@ -2333,15 +2480,50 @@ class RenderTest(unittest.TestCase):
     def test_product_panels(self):
         text = self.text()
         self.assertIn("Being worked on", text)
-        self.assertIn("25.94 Mission Control (russ)", text)
-        self.assertIn("(no plan heading)", text)
+        self.assertIn("25.94a Mission Control", text)
+        self.assertIn("99.9 (no plan entry)", text)
         self.assertIn("Next", text)
-        self.assertIn("25.81", text)
+        self.assertIn("25.81 the reset", text)
         self.assertIn("Landed in the last 7 days", text)
         self.assertIn("25.93: foreman: kill sessions", text)
         self.assertIn("Milestones", text)
         self.assertIn("12/40", text)
         self.assertIn("diff coverage runs", text)
+
+    def test_next_names_each_step_of_an_entry_and_the_queue(self):
+        state = sample_state()
+        state["titles"].update({
+            "25.72": "25.72 Quota reading (russ)",
+            "25.73": "25.73 Lane setup (russ)",
+            "25.74": "25.74 Readlink sizing (russ)"})
+        state["next"]["entries"] = ["25.72 to 25.74 (merged)",
+                                    "25.63 (after 25.64)", "the shell ports"]
+        text = self.text(state)
+        for line in ("- 25.72 Quota reading", "- 25.73 Lane setup",
+                     "- 25.74 Readlink sizing", "- 25.63 the type chain gate",
+                     "- the shell ports"):
+            self.assertIn(line, text)
+        self.assertRegex(text, r"2c1\s+\[queued\] 25\.59 plan\.json")
+
+    def test_a_step_with_no_entry_says_so_in_next(self):
+        state = sample_state()
+        state["next"]["entries"] = ["25.99"]
+        self.assertIn("- 25.99 (no plan entry)", self.text(state))
+
+    def test_landed_lanes_and_foremen_name_their_steps(self):
+        text = self.text()
+        self.assertRegex(text, r"25\.93 foreman: kill sessions\s+1 commit")
+        self.assertRegex(text, r"lane-3\s+working\s+25\.94a Mission Control")
+        self.assertRegex(text, r"done\s+step 25\.93 foreman: kill sessions")
+
+    def test_a_lane_awaiting_merge_is_listed_under_lanes_not_waiting(self):
+        state = sample_state()
+        state["lanes"][1].update(branch="step-99.9", step="99.9", ahead=1,
+                                 state="awaiting merge (orchestrator)")
+        text = self.text(state)
+        waiting = text[text.index("Waiting on russ"):text.index("\nLanes")]
+        self.assertNotIn("lane-4", waiting)
+        self.assertRegex(text, r"lane-4\s+awaiting merge \(orchestrator\)")
 
     def test_bookkeeping_commits_are_one_line(self):
         text = self.text()
@@ -2423,13 +2605,17 @@ class RenderTest(unittest.TestCase):
         text = self.text()
         self.assertIn("Cost per merged step", text)
         self.assertIn("docs/plan/dispatch-ledger.tsv", text)
-        self.assertRegex(text, r"25\.93\s+2 rounds\s+\$3\.00")
-        self.assertRegex(text, r"12\.25\s+1 round\s+cost unknown")
+        self.assertRegex(text, r"25\.93 foreman: kill sessions\s+2 rounds\s+"
+                         r"\$3\.00")
+        self.assertRegex(text, r"12\.25 write-through soak\s+1 round\s+"
+                         r"cost unknown")
 
     def test_the_cost_panel_shows_each_steps_share_of_the_week(self):
         text = self.text()
-        self.assertRegex(text, r"25\.93\s+2 rounds\s+\$3\.00\s+4\.5% of week")
-        self.assertRegex(text, r"12\.25\s+1 round\s+cost unknown\s+"
+        self.assertRegex(text, r"25\.93 foreman: kill sessions\s+2 rounds\s+"
+                         r"\$3\.00\s+4\.5% of week")
+        self.assertRegex(text, r"12\.25 write-through soak\s+1 round\s+"
+                         r"cost unknown\s+"
                          r"% of week unknown \(2 rows unconverted\)")
         self.assertRegex(text, r"mean 4\.5% of week per merged step "
                          r"\(1 step\)")
@@ -2441,7 +2627,8 @@ class RenderTest(unittest.TestCase):
         state["cost"]["steps"][1]["rounds"] = None
         state["cost"]["groups"][1]["rounds_per_step"] = None
         text = self.text(state)
-        self.assertRegex(text, r"12\.25\s+rounds unknown\s+cost unknown")
+        self.assertRegex(text, r"12\.25 write-through soak\s+rounds unknown\s+"
+                         r"cost unknown")
         self.assertNotIn("None", text)
         self.assertNotIn("None", dashboard.render_html(state, UTC))
 
@@ -2539,6 +2726,31 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertNotIn("<script>alert(1)", page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &amp; more", page)
         self.assertIn("Haiku &lt;5.5&gt;", page)
+
+    def test_a_step_on_the_page_has_its_full_heading_as_the_hover_title(self):
+        page = self.html()
+        self.assertIn('<span title="25.94 Mission Control (russ)">'
+                      '25.94a Mission Control</span>', page)
+        self.assertIn('<span title="25.93 foreman: kill sessions '
+                      '(russ, 2026-10-22)">25.93 foreman: kill sessions</span>',
+                      page)
+
+    def test_a_step_with_no_entry_on_the_page_has_no_hover_title(self):
+        page = self.html()
+        self.assertIn("99.9 (no plan entry)", page)
+        self.assertNotIn('title=""', page)
+
+    def test_next_on_the_page_names_each_member_of_a_range(self):
+        state = sample_state()
+        state["titles"]["25.72"] = "25.72 Quota (russ)"
+        state["titles"]["25.73"] = "25.73 Lanes (russ)"
+        state["next"]["entries"] = ["25.72 to 25.73"]
+        page = self.html(state)
+        self.assertIn(">25.72 Quota</span>", page)
+        self.assertIn(">25.73 Lanes</span>", page)
+
+    def test_the_cost_panel_names_its_steps_on_the_page(self):
+        self.assertIn(">25.93 foreman: kill sessions</span>", self.html())
 
     def test_reading_ages_have_a_server_rendered_fallback(self):
         page = self.html()
