@@ -31,13 +31,15 @@ USER_BAZELRC = "user.bazelrc"
 # client when it starts the server.
 BAZEL_SERVER = "bazel("
 # What reading /proc/PID/NAME raises for a process that is gone: ENOENT
-# (readlink(2)) and ESRCH, which Python raises as ProcessLookupError for a
-# process that does not exist (the built-in exceptions in the Python docs).
-# For an entry of another user it raises EACCES (readlink(2); seen on
-# /proc/1/cwd). Neither is a process of ours, so the scan skips it; any other
-# error is a fault.
+# (readlink(2)), and ESRCH, which Python raises as ProcessLookupError (the
+# built-in exceptions in the Python docs). The kernel gives ESRCH only for the
+# file reads (proc_pid_cmdline_read, fs/proc/base.c, Linux v7.3-rc7: `if (!tsk)
+# return -ESRCH`); for the cwd link it gives ENOENT (call_proc_get_link, same
+# file). For an entry of another user readlink raises EACCES (seen on
+# /proc/1/cwd). Both a gone process and another user's are not ours, so the
+# scan skips them; any other error is a fault.
 GONE = (FileNotFoundError, ProcessLookupError)
-NOT_OURS = GONE + (PermissionError,)
+NOT_OURS = (FileNotFoundError, PermissionError)
 
 
 def read_proc(env, pid, name):
@@ -89,9 +91,9 @@ def working_in(env, lane_dir):
         try:
             cwd = os.path.realpath(os.readlink(
                 os.path.join(env.proc_root, entry, "cwd")))
-            cmdline = read_proc(env, entry, "cmdline") or ""
         except NOT_OURS:
             continue
+        cmdline = read_proc(env, entry, "cmdline") or ""
         argv = cmdline.rstrip("\0").split("\0")
         if (cwd == root or cwd.startswith(root + os.sep)) and not (
                 argv[0].startswith(BAZEL_SERVER)):

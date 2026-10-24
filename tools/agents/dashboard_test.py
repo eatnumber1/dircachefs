@@ -1065,6 +1065,10 @@ class CollectLanesTest(Fixture):
             "plan: y\ndocs: other\n25.93: older step\n")
         self.assertEqual(row["state"], "awaiting merge (orchestrator)")
 
+    def test_a_bare_phase_number_is_no_step_and_no_match(self):
+        row = self.squashed_lane("25: phase work\n", "25: other work\n")
+        self.assertEqual(row["state"], "awaiting merge (orchestrator)")
+
     def test_a_branch_commit_naming_no_step_awaits_merge(self):
         # Even when main has a subject with no step either.
         row = self.squashed_lane(

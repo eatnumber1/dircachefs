@@ -124,7 +124,9 @@ class SetupLaneTest(SetupFixture):
 
         The kernel refuses another user's /proc/PID/cwd with EACCES (proc(5),
         "/proc/pid/cwd"), and the tests run as root, which is never refused,
-        so the refusal is faked at the call.
+        so the refusal is faked at the call. It is patched, not injected beside
+        proc_root, because Env is the dashboard's dataclass and has no field
+        for it; setup_lane calls os.readlink directly.
         """
         real = os.readlink
 
@@ -147,7 +149,7 @@ class SetupLaneTest(SetupFixture):
 
         self.assertNotIn("pid 100", str(refusal.exception))
 
-    def test_a_lane_only_unreadable_processes_could_be_in_is_free(self):
+    def test_a_lane_is_free_when_only_unreadable_processes_could_be_in_it(self):
         self.process(100, "/", ("root-daemon",))
 
         with self.unreadable({"100": PermissionError(errno.EACCES, "denied")}):
@@ -155,12 +157,9 @@ class SetupLaneTest(SetupFixture):
 
     def test_a_process_that_exits_during_the_scan_is_skipped(self):
         self.process(100, self.lane, ("gone",))
-        self.process(101, self.lane, ("gone-too",))
         os.makedirs(os.path.join(self.env.proc_root, "102"))
 
-        with self.unreadable({
-                "100": FileNotFoundError(errno.ENOENT, "gone"),
-                "101": ProcessLookupError(errno.ESRCH, "no such process")}):
+        with self.unreadable({"100": FileNotFoundError(errno.ENOENT, "gone")}):
             self.setup()
 
     def test_any_other_failure_reading_a_process_still_fails(self):
@@ -172,6 +171,16 @@ class SetupLaneTest(SetupFixture):
 
         self.assertEqual(raised.exception.errno, errno.EIO)
         self.assertEqual(git(self.lane, "branch", "--show-current"), "main")
+
+    def test_a_read_failure_that_is_not_a_gone_process_propagates(self):
+        # read_proc narrowed from OSError to the gone-process errors.
+        self.process(100, self.lane, ("zsh",))
+        cmdline = os.path.join(self.env.proc_root, "100", "cmdline")
+        os.remove(cmdline)
+        os.makedirs(cmdline)
+
+        with self.assertRaises(IsADirectoryError):
+            setup_lane.read_proc(self.env, 100, "cmdline")
 
     def test_refuses_a_lane_that_does_not_exist(self):
         with self.assertRaisesRegex(setup_lane.Refusal, "lane-9"):
