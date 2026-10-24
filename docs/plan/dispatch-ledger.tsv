@@ -444,3 +444,4 @@ a654db0cded47a89a	2026-10-24T09:32:56Z	Land the corrected embeddings survey	mech
 aa35992de2a0b3458	2026-10-24T09:52:37Z	Clerk batch 2026-10-24a	mechanical	dcfs-mechanical	claude-haiku-5-5	low	3576910	311								80	15839	3447862	113129
 a12cc334db2fe9ddc	2026-10-24T09:53:49Z	25.110	review	dcfs-reviewer	sonnet	high	2360469	927								58	276	2151826	208309
 a156dc5c20d927645	2026-10-24T09:57:39Z	25.110	implementation	dcfs-implementer	claude-sonnet-5-5	medium	2374359	596								62	720	2298517	75060
+a93d484f97107d865	2026-10-24T10:12:36Z	Dashboard: add the Go meter pools (F46)	mechanical	dcfs-mechanical	haiku	low	441542	67								18	104	382378	59042
