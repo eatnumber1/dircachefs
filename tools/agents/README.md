@@ -1538,7 +1538,8 @@ A site is one finding of a rule. The only rule today is `magic-numbers`
   is); the comment states the value and cites its source as
   `rule-numbers-cite-their-source` allows (a kernel or man-page contract at its
   source, a measurement, or the maintainer's ruling), and the decider answers
-  `no source:` rather than invent one. An answer that is none of these is
+  `no source:` rather than invent one. An answer that is none of these, or
+  that copies the prompt's example (`kName`, or its placeholder comment), is
   `undecided`: the program does not guess what the decider meant. A site that
   already has a name, no-constant or no-source decision is not asked again; an
   undecided one, a timeout or a failed command is asked again by the next
