@@ -17,9 +17,11 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import cost_data
 import cost_model
+import dashboard
 import dashboard_base as base
 import model_chain
 import quota_share
@@ -82,6 +84,11 @@ class RolesAndModelsTest(unittest.TestCase):
         review = cell(data, "review", "claude-sonnet-5-5")
         self.assertEqual(review["jobs"], 1)
         self.assertEqual(review["tokens"]["total"], 200000)
+
+    def test_a_session_that_reports_no_cache_creation_has_none_not_zero(self):
+        survey = cell(build(), "survey", "gemini-3.8-flash")
+        self.assertIsNone(survey["tokens"]["cache_creation"])
+        self.assertEqual(survey["tokens"]["total"], 1000000)
 
     def test_the_answering_model_counts_not_the_requested_alias(self):
         data = build()
@@ -304,6 +311,54 @@ class PerMergedStepTest(unittest.TestCase):
         # 36 over the two steps that were measured, not over three.
         self.assertAlmostEqual(claude["per_merged_step"], 18.0)
 
+    def spanning(self, early_tokens):
+        """A merged step whose worker ran before the window, its review in
+        it, and a merged step wholly before the window."""
+        ledger = [
+            ledger_row(id="w", step="25.1", agent="dcfs-implementer",
+                       task_class="implementation", model="claude-sonnet-5-5",
+                       dispatched="2026-10-18T10:00:00Z",
+                       tokens=early_tokens),
+            ledger_row(id="r", step="25.1", agent="dcfs-reviewer",
+                       task_class="review", model="claude-sonnet-5-5",
+                       dispatched="2026-10-19T11:00:00Z", tokens="1000000"),
+            ledger_row(id="o", step="25.2", agent="dcfs-implementer",
+                       task_class="implementation", model="claude-sonnet-5-5",
+                       dispatched="2026-10-17T10:00:00Z", tokens="")]
+        return build(ledger=ledger, findings=[], runs={},
+                     since="2026-10-19")["per_merged_step"]
+
+    def test_a_step_that_began_before_the_window_keeps_its_earlier_jobs(self):
+        per = self.spanning("1000000")
+        claude = per["pools"][quota_share.CLAUDE_WEEK]
+        # 2,000,000 tokens of the week moved the meter to 40%: 20% per
+        # million, so the step's two jobs draw 40%, not the review's 20%.
+        self.assertEqual((per["count"], per["steps"]), (1, ["25.1"]))
+        self.assertAlmostEqual(claude["total"], 40.0)
+
+    def test_a_job_after_the_window_is_not_counted_with_its_step(self):
+        def job(id, when):
+            return ledger_row(
+                id=id, step="25.1", agent="dcfs-implementer",
+                task_class="implementation", model="claude-sonnet-5-5",
+                dispatched=when, tokens="1000000")
+
+        per = build(
+            ledger=[job("w", "2026-10-18T10:00:00Z"),
+                    job("r", "2026-10-19T11:00:00Z"),
+                    job("late", "2026-10-22T10:00:00Z")],
+            findings=[], runs={}, since="2026-10-19",
+            until="2026-10-21")["per_merged_step"]
+        # 3,000,000 tokens of the week moved the meter to 40%: 13.33% per
+        # million; the step's two jobs before the window's end draw 26.67%.
+        self.assertAlmostEqual(
+            per["pools"][quota_share.CLAUDE_WEEK]["total"], 80 / 3)
+
+    def test_an_earlier_job_without_a_figure_leaves_the_step_unmeasured(self):
+        claude = self.spanning("")["pools"][quota_share.CLAUDE_WEEK]
+        self.assertEqual((claude["drew"], claude["unmeasured"]), (1, 1))
+        self.assertIsNone(claude["total"])
+
     def test_a_pool_no_merged_step_drew_has_no_mean(self):
         pools = build(since="2026-10-10")["per_merged_step"]["pools"]
         self.assertNotIn("paid:anthropic", pools)
@@ -332,6 +387,29 @@ class TextTest(unittest.TestCase):
                       if line.startswith("worker")
                       and "claude-sonnet-5-5" in line)
         self.assertIn("unmeasured", worker)
+
+    def test_the_tokens_say_how_many_jobs_are_left_out_of_them(self):
+        self.assertEqual(
+            cost_data.tokens_text(
+                {"total": 100, "input": 10, "output": 20, "cache_read": 60,
+                 "cache_creation": None},
+                {"tokens": 2, "breakdown": 1}),
+            "100 (10/20/60) (+2 unmeasured) (+1 without a breakdown)")
+        self.assertEqual(
+            cost_data.tokens_text(
+                {"total": 100, "input": None, "output": None,
+                 "cache_read": None, "cache_creation": None},
+                {"tokens": 1, "breakdown": 3}),
+            "100 (unmeasured) (+1 unmeasured)")
+
+    def test_the_table_says_it_for_a_cell_summing_jobs_with_gaps(self):
+        # Two of the four sonnet workers have no token breakdown.
+        text = cost_data.render_text(build())
+        worker = next(line for line in text.splitlines()
+                      if line.startswith("worker")
+                      and "claude-sonnet-5-5" in line)
+        self.assertIn("1700000 (300/29800/1169900) (+2 without a breakdown)",
+                      worker)
 
     def test_an_alias_row_says_the_model_is_only_requested(self):
         text = cost_data.render_text(build())
@@ -421,18 +499,21 @@ class CommandTest(unittest.TestCase):
         self.assertTrue(any("2 fields" in note
                             for note in json.loads(out)["notes"]))
 
-    def test_unreadable_meters_leave_every_percent_unmeasured(self):
+    def test_an_unreadable_meter_file_is_said_and_the_rest_still_convert(
+            self):
         with open(os.path.join(self.dash, "quota.json"), "w",
                   encoding="utf-8") as f:
             f.write("{")
-        code, out, _ = self.run_main("--json")
+        code, out, _ = self.run_main("--json", "--since", "2026-10-10")
         self.assertEqual(code, 0)
         data = json.loads(out)
-        self.assertTrue(any("quota readings could not be read" in note
+        self.assertTrue(any("meter readings" in note
+                            and "could not be read" in note
                             for note in data["notes"]))
-        for c in data["cells"]:
-            for pool in c["pools"].values():
-                self.assertIsNone(pool["pct"])
+        # budget.json and the history of pools do not depend on quota.json.
+        fix = cell(data, "fix", "claude-sonnet-5-5")
+        self.assertAlmostEqual(
+            fix["pools"][quota_share.CLAUDE_WEEK]["pct"], 4.0)
 
 
 LEDGER_COLUMNS = (
@@ -469,6 +550,41 @@ class EdgesTest(unittest.TestCase):
             ledger_row(id="1", agent="agy", model="gemini-3.8-flash",
                        notes="foreman mode=odd")),
             {("unclassified", "gemini-3.8-flash")})
+
+    def test_a_review_row_of_an_orchestrator_run_is_not_a_worker(self):
+        self.assertEqual(self.roles(
+            ledger_row(id="1", agent="agy", model="gemini-3.8-flash",
+                       notes="foreman mode=orchestrator; review1=244707; "
+                       "review2=258345"),
+            ledger_row(id="2", agent="agy", model="gemini-3.8-flash",
+                       notes="foreman mode=orchestrator; review1=0; failed"),
+            ledger_row(id="3", agent="claude-cli", model="claude-opus-5-5",
+                       notes="foreman mode=orchestrator; worker=1; "
+                       "review1=2")), {
+                ("review", "gemini-3.8-flash"),
+                ("worker", "claude-opus-5-5")})
+
+    def test_a_model_name_has_no_blanks_and_never_an_effort(self):
+        for spec, name in (
+                (" claude-opus-5-5-high ", "claude-opus-5-5"),
+                ("gemini-3.8-flash-low\n", "gemini-3.8-flash"),
+                ("anthropic/claude-haiku-5-5-medium#low", "claude-haiku-5-5"),
+                ("  ", base.NO_MODEL)):
+            self.assertEqual(cost_data.canonical(spec), name, repr(spec))
+
+    def test_jobs_after_now_are_not_demand(self):
+        ledger = [
+            ledger_row(id="1", step="25.1", agent="dcfs-implementer",
+                       task_class="implementation", model="sonnet",
+                       dispatched="2026-10-18T10:00:00Z"),
+            ledger_row(id="2", step="25.2", agent="dcfs-implementer",
+                       task_class="implementation", model="sonnet",
+                       dispatched="2026-10-25T10:00:00Z")]
+        now = datetime.datetime(2026, 10, 19, tzinfo=UTC)
+        _, rate, _, _ = cost_data.demand(
+            ledger, {}, fixture_readings(), {"25.1", "25.2"}, now, 7,
+            ("README.md", None))
+        self.assertAlmostEqual(rate, 1 / 7)
 
     def test_a_row_without_a_model_has_a_name_for_the_gap(self):
         self.assertEqual(
@@ -680,6 +796,23 @@ class PlanPoolTest(unittest.TestCase):
             {"when": "2026-10-25T00:00:00Z", "actual": 55})
         claude = plan_pool(plan_of(readings=readings), "Claude week")
         self.assertEqual(claude["spent"][-1]["used_pct"], 40)
+
+    def test_a_reading_after_the_reset_is_the_next_windows(self):
+        readings = copy.deepcopy(PLAN_READINGS)
+        readings[quota_share.CLAUDE_WEEK][1].append(
+            {"when": "2026-10-27T00:30:00Z", "actual": 5})
+        later = datetime.datetime(2026, 10, 27, 1, tzinfo=UTC)
+        claude = plan_pool(plan_of(now=later, readings=readings),
+                           "Claude week")
+        self.assertEqual(claude["spent"][-1],
+                         {"when": "2026-10-24T00:00:00Z", "used_pct": 40})
+
+    def test_a_pool_read_at_no_time_is_read_at_the_reset_once_it_has_one(self):
+        later = datetime.datetime(2026, 10, 27, 1, tzinfo=UTC)
+        pools = pool_changed("Claude week", read_at=None)
+        claude = plan_pool(plan_of(pools=pools, now=later), "Claude week")
+        self.assertEqual(claude["spent"][-1],
+                         {"when": "2026-10-27T00:00:00Z", "used_pct": 40})
 
     def test_the_forecast_at_the_reset_is_the_queues_demand_on_top(self):
         claude = plan_pool(plan_of(), "Claude week")
@@ -900,6 +1033,13 @@ class PlanCommandTest(unittest.TestCase):
         self.assertIn("forecast 55.4%", line)
         self.assertIn("dcfs-mechanical", out)
         self.assertIn("chain order", out)
+
+    def test_the_meters_are_read_once_for_the_demand_and_the_pools(self):
+        with mock.patch.object(dashboard, "week_readings",
+                               wraps=dashboard.week_readings) as spy:
+            code, _, err = self.run_main("--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(spy.call_count, 1)
 
     def test_without_a_state_file_it_says_to_refresh(self):
         os.remove(os.path.join(self.dash, "state.json"))

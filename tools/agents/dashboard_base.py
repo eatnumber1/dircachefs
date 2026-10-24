@@ -133,6 +133,12 @@ def base_step(name):
     return match.group(0) if match else None
 
 
+def ledger_step(row):
+    """The step a ledger row's work counts for: the one that delegated it
+    (`parent=` in its notes), else its own; None if it names no step."""
+    return base_step(lanes.ledger_parent(row) or row["step"])
+
+
 def as_int(text):
     """The count in a ledger cell, or None where nobody recorded one."""
     return int(text) if text.strip().isdigit() else None
@@ -141,12 +147,13 @@ def as_int(text):
 def merged_order(rows):
     """({step: its ledger rows}, the steps with a merged row, oldest first).
 
-    A step is as old as its last merged row.
+    A row belongs to `ledger_step`'s step. A step is as old as its last
+    merged row.
     """
     by_step = {}
     last_merged = {}
     for index, row in enumerate(rows):
-        step = base_step(row["step"])
+        step = ledger_step(row)
         if step:
             by_step.setdefault(step, []).append(row)
             if MERGED.match(row["verdict"]):

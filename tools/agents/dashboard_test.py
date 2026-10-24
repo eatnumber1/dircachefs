@@ -2902,6 +2902,26 @@ class ShareTest(Fixture):
                         share["notes"])
         self.assertIsNone(self.cells(share)["25.1"]["Claude week"]["pct"])
 
+    def test_a_corrupt_meter_file_leaves_the_other_pools_converting(self):
+        self.write(os.path.join(self.dash, "quota.json"), "{")
+        share = self.share(*self.rows())
+        self.assertTrue(any("meter" in n and "could not be read" in n
+                            for n in share["notes"]), share["notes"])
+        # quota.json also gave the Claude week its reset time; the Go week
+        # has its own history.
+        self.assertAlmostEqual(
+            self.cells(share)["25.2"]["OpenCode Go week"]["pct"], 8.0)
+
+    def test_a_delegated_row_is_merged_under_the_step_it_names(self):
+        share = self.share(
+            dict(id="a", step="25.9b", dispatched="2026-10-18",
+                 tokens=1000000, verdict="merged",
+                 notes="foreman; parent=25.9", **self.CLAUDE))
+        cells = self.cells(share)
+        self.assertEqual(list(cells), ["25.9"])
+        # 1,000,000 tokens moved the meter to 40%.
+        self.assertAlmostEqual(cells["25.9"]["Claude week"]["pct"], 40.0)
+
     def test_a_pool_without_a_reset_time_is_said_not_converted(self):
         os.remove(os.path.join(self.dash, "pools_history.json"))
         share = self.share(*self.rows())

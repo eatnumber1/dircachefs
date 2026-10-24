@@ -1440,11 +1440,15 @@ def week_readings(env, state, notes):
     """
     env = dataclasses.replace(env, read_meters=False)
     seen = {pool: [] for pool in quota_share.POOLS}
-    for read, _, rows in meter_candidates(env, state):
-        for row in rows:
-            if row.get("pool") in seen:
-                seen[row["pool"]].append(
-                    (read, row["resets"], row["used_pct"]))
+    try:
+        for read, _, rows in meter_candidates(env, state):
+            for row in rows:
+                if row.get("pool") in seen:
+                    seen[row["pool"]].append(
+                        (read, row["resets"], row["used_pct"]))
+    except COLLECT_ERRORS as e:
+        notes.append("the meter readings of foreman's panels and quota.json "
+                     "could not be read: %s" % e)
     try:
         for h in lanes.load_json(env.path("pools_history.json"), []):
             if h["pool"] in seen:
@@ -1473,8 +1477,8 @@ def pool_rows(rows, pool):
     A step's rows are its own and those that name it as `parent=` (foreman's
     delegated work).
     """
-    return [(base.base_step(lanes.ledger_parent(row) or row["step"]),
-             base.as_int(row["tokens"]), row["dispatched"])
+    return [(base.ledger_step(row), base.as_int(row["tokens"]),
+             row["dispatched"])
             for row in rows if quota_share.pool_of(row) == pool]
 
 

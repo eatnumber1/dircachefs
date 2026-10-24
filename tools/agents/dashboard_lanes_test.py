@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import dashboard_lanes
 
@@ -2785,6 +2786,34 @@ class OrchestratorSessionTest(Fixture):
         self.read()
         # 303 before, and msg_7 is 1 + 50, not 3 + 51.
         self.assertEqual(self.rows()[self.DAY2]["tokens"], str(303 + 51))
+
+    def test_lines_without_usage_between_two_reads_of_a_message_keep_it(self):
+        self.read()
+        self.append(assistant("msg_7", "2026-10-24T03:00:00Z",
+                              model="claude-sonnet-5-5", **tokens(1, 2)))
+        self.read()
+        self.append(json.dumps({"type": "user",
+                                "timestamp": "2026-10-24T03:00:01Z",
+                                "message": {"content": "hi"}}))
+        self.read()
+        self.append(assistant("msg_7", "2026-10-24T03:00:02Z",
+                              model="claude-sonnet-5-5", **tokens(1, 50)))
+        self.read()
+        self.assertEqual(self.rows()[self.DAY2]["tokens"], str(303 + 51))
+
+    def test_a_read_of_lines_without_usage_leaves_the_ledger_unlocked(self):
+        self.read()
+        self.append(json.dumps({"type": "user",
+                                "timestamp": "2026-10-24T03:00:01Z",
+                                "message": {"content": "hi"}}))
+        with mock.patch.object(dashboard_lanes,
+                               "upsert_ledger_rows") as upsert:
+            self.read()
+        upsert.assert_not_called()
+        with open(self.env.path("orchestrator_sessions.json"),
+                  encoding="utf-8") as f:
+            self.assertEqual(json.load(f)[SESSION]["offset"],
+                             os.path.getsize(self.transcript))
 
     def test_two_sessions_have_rows_of_their_own(self):
         other = os.path.join(self.dash, "other.jsonl")

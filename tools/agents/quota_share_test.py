@@ -68,6 +68,14 @@ class WindowTest(unittest.TestCase):
     def test_a_bare_date_is_utc(self):
         self.assertEqual(quota_share.window_of("2026-10-18", RESETS), 1)
 
+    def test_a_time_with_an_offset_is_placed_by_its_utc_instant(self):
+        # 09:30+02:00 is 07:30Z, before window 1 ends at 08:00Z on 10-23;
+        # 05:30-03:00 is 08:30Z, after it.
+        self.assertEqual(
+            quota_share.window_of("2026-10-23T09:30:00+02:00", RESETS), 1)
+        self.assertEqual(
+            quota_share.window_of("2026-10-23T05:30:00-03:00", RESETS), 0)
+
     def test_a_time_that_is_not_one_has_no_window(self):
         for when in ("", "soon"):
             self.assertIsNone(quota_share.window_of(when, RESETS))
@@ -124,6 +132,15 @@ class ConvertTest(unittest.TestCase):
         self.assertIsNone(steps["25.1"]["pct"])
         self.assertIsNone(windows[0]["pct_per_mtok"])
         self.assertEqual(windows[0]["peak_pct"], 10)
+
+    def test_a_row_without_tokens_still_has_its_week_and_window(self):
+        steps, windows = quota_share.convert(
+            [("25.1", None, OLD)], RESETS, [reading(OLD, 10)])
+        self.assertEqual(steps["25.1"]["week"], 1)
+        self.assertEqual(steps["25.1"]["unconverted"], 1)
+        self.assertEqual(
+            [(w["index"], w["tokens"], w["peak_pct"], w["pct_per_mtok"])
+             for w in windows], [(1, 0, 10, None)])
 
     def test_a_step_is_in_the_newest_week_of_its_rows(self):
         steps, _ = quota_share.convert(
@@ -194,6 +211,12 @@ class WeeklyTest(unittest.TestCase):
             [reading(OLD, 20)], ["a", "b"])
         self.assertEqual((weeks[0]["measured"], weeks[0]["unmeasured"]), (1, 1))
         self.assertAlmostEqual(weeks[0]["mean_pct"], 10.0)
+
+    def test_a_step_with_no_tokens_is_unmeasured_in_its_week(self):
+        weeks = self.weekly(
+            [("a", None, OLD), ("b", 1000000, OLD)], [reading(OLD, 20)],
+            ["a", "b"])
+        self.assertEqual((weeks[0]["measured"], weeks[0]["unmeasured"]), (1, 1))
 
     def test_a_week_with_no_step_has_no_mean(self):
         weeks = self.weekly([("a", 1000, OLD)], [reading(OLD, 20)], [])

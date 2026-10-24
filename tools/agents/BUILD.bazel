@@ -533,6 +533,7 @@ py_test(
         ":cost_data_lib",
         ":cost_model_lib",
         ":dashboard_base_lib",
+        ":dashboard_lib",
         ":model_chain_lib",
         ":quota_share_lib",
     ],

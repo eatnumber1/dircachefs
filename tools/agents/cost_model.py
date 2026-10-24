@@ -89,12 +89,8 @@ def env_for(root, environ, err):
 
 
 def read_readings(env, notes):
-    """dashboard.week_readings, or {} with a note where they cannot be read."""
-    try:
-        return dashboard.week_readings(env, {"errors": []}, notes)
-    except dashboard.COLLECT_ERRORS as e:
-        notes.append("quota readings could not be read: %s" % e)
-        return {}
+    """dashboard.week_readings, with what it could not read in `notes`."""
+    return dashboard.week_readings(env, {"errors": []}, notes)
 
 
 def read_inputs(env, root, findings=True):
@@ -122,7 +118,8 @@ def collect(root, environ, err, since, until):
 
 
 def demand_of(env, root, now, days):
-    """cost_data.demand over the repository at `root`."""
+    """(cost_data.demand over the repository at `root`, the readings it was
+    made from)."""
     ledger, _, runs, readings, notes = read_inputs(env, root, findings=False)
     path = os.path.join(root, "docs", "plan", "README.md")
     try:
@@ -132,7 +129,7 @@ def demand_of(env, root, now, days):
         text = None
     return cost_data.demand(ledger, runs, readings,
                             merged_steps(root, ledger), now, days,
-                            (path, text), notes)
+                            (path, text), notes), readings
 
 
 def state_pools(path):
@@ -149,7 +146,7 @@ def state_pools(path):
 def run_price(args, env, root, now, environ, err):
     """The result of `price`: prices of the state's pools at `now`."""
     pools = state_pools(args.state or env.path("state.json"))
-    queue, rate, drawn, notes = demand_of(
+    (queue, rate, drawn, notes), _ = demand_of(
         env_for(root, environ, err), root, now, args.days)
     return pool_price.price(pools, now, queue, rate, drawn, notes)
 
@@ -163,9 +160,10 @@ def run_plan(args, env, root, now, environ, err):
                                               plan_env.availability)
     except model_chain.ChainError as e:
         raise UsageError(str(e)) from e
-    queue, rate, drawn, notes = demand_of(plan_env, root, now, args.days)
-    return cost_data.plan(pools, now, read_readings(plan_env, notes), queue,
-                          rate, drawn, chains, avail, notes)
+    (queue, rate, drawn, notes), readings = demand_of(
+        plan_env, root, now, args.days)
+    return cost_data.plan(pools, now, readings, queue, rate, drawn, chains,
+                          avail, notes)
 
 
 class UsageError(Exception):

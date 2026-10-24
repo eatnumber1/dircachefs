@@ -71,12 +71,14 @@ def window_of(when, resets):
     """The index of the weekly window containing `when`, or None.
 
     0 is the window that ends at `resets`; a larger index is that many weeks
-    earlier. A time with no offset, such as a ledger's bare date, is UTC.
+    earlier. A time with no offset, such as a ledger's bare date, is UTC; one
+    with an offset is placed by its UTC instant.
     """
     try:
         at = lanes.parse_iso_datetime(when)
         if at.tzinfo is None:
             at = at.replace(tzinfo=datetime.timezone.utc)
+        at = at.astimezone(datetime.timezone.utc)
         return lanes.week_window(at.strftime("%Y-%m-%dT%H:%M:%SZ"), resets)
     except ValueError:
         return None
@@ -123,16 +125,16 @@ def convert(placed, resets, readings):
     time known is counted as unconverted and adds nothing.
 
     Per step: "pct" (None if nothing was converted), "unconverted" rows and
-    "week", the newest window of its rows that have tokens. Per window, the
-    oldest first: "index", "resets" (its end), "peak_pct", "tokens" and
-    "pct_per_mtok" (None if there is no peak or no token).
+    "week", the newest window of its rows. Per window, the oldest first:
+    "index", "resets" (its end), "peak_pct", "tokens" and "pct_per_mtok"
+    (None if there is no peak or no token).
     """
     weeks = [None if resets is None else window_of(when, resets)
              for _, _, when in placed]
     tokens_in = {}
     for (_, tokens, _), week in zip(placed, weeks):
-        if tokens is not None and week is not None:
-            tokens_in[week] = tokens_in.get(week, 0) + tokens
+        if week is not None:
+            tokens_in[week] = tokens_in.get(week, 0) + (tokens or 0)
     windows = {}
     # Window 0 ends at `resets`; window k ended k weeks earlier, so the
     # oldest has the largest index.
@@ -154,7 +156,7 @@ def convert(placed, resets, readings):
             spend["unconverted"] += 1
         else:
             spend["pct"] = (spend["pct"] or 0.0) + pct_of(tokens, known)
-        if tokens is not None and week is not None and (
+        if week is not None and (
                 spend["week"] is None or week < spend["week"]):
             spend["week"] = week
     return steps, list(windows.values())

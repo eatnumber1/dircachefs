@@ -57,9 +57,14 @@ MODE_ROLES = {"orchestrator": "worker", "single": "worker",
 # foreman's sessions: add_session says "role is worker, fix, review or single".
 SESSION_ROLES = {"worker": "worker", "fix": "fix", "review": "review"}
 FOREMAN_NOTE = re.compile(r"^foreman mode=([\w-]+)")
+# foreman.record_ledger_row's breakdown names each session and its tokens:
+# worker=10100; review1=5000; fix1=2000.
+WORKER_NOTE = re.compile(r"; worker=")
+REVIEW_NOTE = re.compile(r"; review\d+=")
 # foreman.CLAUDE_LEDGER_AGENT: the agent column of a Claude session's row.
 CLAUDE_AGENT = "claude-cli"
-# agy names the effort in the model it reports (gemini-3.8-flash-high).
+# agy names the effort in the model it reports (gemini-3.8-flash-high,
+# claude-opus-5-5-high).
 EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high)$")
 ALIASES = ("haiku", "sonnet", "opus")
 KNOWN_MODEL = re.compile(r"claude-[\w.+-]+|gemini-[\w.+-]+|haiku|sonnet|opus")
@@ -121,9 +126,7 @@ class Job:
 def canonical(spec):
     """The model's name: claude-haiku-5-5 from anthropic/claude-haiku-5-5#low,
     gemini-3.8-flash from agy's gemini-3.8-flash-high."""
-    name = base.model_name(spec)
-    if name.startswith("gemini"):
-        name = EFFORT_SUFFIX.sub("", name)
+    name = EFFORT_SUFFIX.sub("", base.model_name(spec).strip())
     return name or base.NO_MODEL
 
 
@@ -136,7 +139,7 @@ def finding_model(reviewer):
     """
     for part in reviewer.split("/"):
         name = canonical(part)
-        for candidate in (name, name.split()[0] if name.split() else name):
+        for candidate in (name, name.split()[0]):
             if KNOWN_MODEL.fullmatch(candidate):
                 return candidate
     return reviewer.strip().lower() or base.NO_MODEL
@@ -175,11 +178,6 @@ def float_in(pattern, text):
     return float(found.group(1)) if found else None
 
 
-def step_of(row):
-    """The step a ledger row's work counts for: its parent's, if delegated."""
-    return base.base_step(lanes.ledger_parent(row) or row["step"])
-
-
 def tokens_of_row(row):
     return {key: base.as_int(row.get(column, ""))
             for key, column in (
@@ -196,9 +194,11 @@ def tokens_of_session(session):
     parts = {"input": usage.get("input_tokens"),
              "output": usage.get("output_tokens"),
              "cache_read": usage.get("cache_read_tokens"),
-             "cache_creation": session.get("cache_creation_tokens", 0)}
+             "cache_creation": session.get("cache_creation_tokens")}
+    # An agy session reports no cache creation (foreman.record_ledger_row): it
+    # adds nothing to the total, and the figure stays None.
     wanted = [usage.get("total_tokens"), parts["cache_read"],
-              parts["cache_creation"]]
+              parts["cache_creation"] or 0]
     parts["total"] = None if None in wanted else sum(wanted)
     return parts
 
@@ -209,7 +209,7 @@ def row_job(row, role, model=None):
     label = pool_label(row["agent"], model)
     notes = row.get("notes", "")
     return Job(
-        when=row["dispatched"], step=step_of(row), role=role,
+        when=row["dispatched"], step=base.ledger_step(row), role=role,
         model=canonical(model), agent=row["agent"], pool=label,
         tokens=tokens_of_row(row),
         usd=float_in(NOTE_USD, notes) if is_paid(label) else None,
@@ -243,13 +243,27 @@ def session_jobs(row, mode, run, notes):
         role = SESSION_ROLES.get(session["role"]) or MODE_ROLES.get(
             mode, "unclassified")
         jobs.append(Job(
-            when=row["dispatched"], step=step_of(row), role=role,
+            when=row["dispatched"], step=base.ledger_step(row), role=role,
             model=canonical(session["model"]), agent=row["agent"],
             pool=pool_label(row["agent"], session["model"]), tokens=counted,
             list_usd=session.get("cost_usd"),
             rounds=(base.as_int(row.get("rounds", ""))
                     if role == "worker" else None)))
     return jobs
+
+
+def mode_role(mode, notes):
+    """The role of a foreman row that no run splits into sessions, by the
+    mode and the sessions its notes name.
+
+    An orchestrator run writes a row for its claude sessions and one for its
+    agy sessions (foreman.finish); a row that names reviews and no worker is
+    the reviewers' alone.
+    """
+    if (mode == "orchestrator" and REVIEW_NOTE.search(notes)
+            and not WORKER_NOTE.search(notes)):
+        return "review"
+    return MODE_ROLES.get(mode, "unclassified")
 
 
 def jobs_of(ledger, runs, notes):
@@ -262,8 +276,7 @@ def jobs_of(ledger, runs, notes):
         mode = found.group(1)
         run = runs.get(row["step"])
         split = None if run is None else session_jobs(row, mode, run, notes)
-        jobs.extend(split or [row_job(row, MODE_ROLES.get(mode,
-                                                           "unclassified"))])
+        jobs.extend(split or [row_job(row, mode_role(mode, row["notes"]))])
     return jobs
 
 
@@ -380,6 +393,8 @@ def per_merged_step(jobs, merged):
     it is left out of the total and of the means and counted as unmeasured.
     A merged step that drew nothing from a pool counts as zero in
     `per_merged_step`, which is what the next step is expected to draw.
+    `jobs` are the jobs of the steps to count, those of the window and the
+    earlier jobs of its steps.
     """
     steps = sorted({j.step for j in jobs if j.step in merged},
                    key=base.step_key)
@@ -419,7 +434,10 @@ def build(ledger, findings, runs, readings, merged, since=None, until=None,
     tokens.json}, `readings` dashboard.week_readings's {pool: (resets,
     readings)} and `merged` the merged steps. Only the jobs and findings
     inside [since, until) are listed; the week's rate does not depend on the
-    window (quota_share.convert is given every row).
+    window (quota_share.convert is given every row). A merged step with a
+    job in the window is counted in `per_merged_step` with its jobs from
+    before `until`, so a step that began before the window is not
+    understated and a job after its end is not counted.
     """
     notes = list(notes)
     jobs = jobs_of(ledger, runs, notes)
@@ -430,11 +448,15 @@ def build(ledger, findings, runs, readings, merged, since=None, until=None,
         add_job(cells.setdefault((job.role, job.model),
                                  new_cell(job.role, job.model)), job, merged)
     add_findings(cells, findings, since, until)
+    active = {job.step for job in shown}
     return {
         "window": {"since": since, "until": until},
         "cells": sorted(cells.values(), key=role_order),
         "rates": rates,
-        "per_merged_step": per_merged_step(shown, merged),
+        "per_merged_step": per_merged_step(
+            [job for job in jobs
+             if job.step in active and in_window(job.when, None, until)],
+            merged),
         "notes": notes + DATA_NOTES, "sources": SOURCES}
 
 
@@ -445,12 +467,15 @@ def spent_points(pool, readings, now):
     if pool.get("used_pct") is None or not pool.get("window_start"):
         return []
     start = base.parse_time(pool["window_start"])
-    read_at = (min(base.parse_time(pool["read_at"]), now)
-               if pool.get("read_at") else now)
+    # A reading after the reset belongs to the next window.
+    end = (min(now, base.parse_time(pool["resets"]))
+           if pool.get("resets") else now)
+    read_at = (min(base.parse_time(pool["read_at"]), end)
+               if pool.get("read_at") else end)
     points = {}
     for reading in readings:
         when = base.parse_time(reading["when"])
-        if start <= when <= now and reading["actual"] is not None:
+        if start <= when <= end and reading["actual"] is not None:
             points[when] = reading["actual"]
     if read_at >= start:
         points[read_at] = pool["used_pct"]
@@ -576,15 +601,24 @@ def plan(pools, now, readings, queue_steps, merge_rate, drawn, chains, avail,
             PLAN_NOTES[:1] + list(notes) + PLAN_NOTES[1:]))}
 
 
-def tokens_text(tokens):
+def tokens_text(tokens, unmeasured=None):
+    """A cell's tokens: the total and its in/out/cache, and how many jobs
+    each sum leaves out. `unmeasured` is the cell's count of jobs without a
+    total and of jobs without an input or output."""
     if tokens["total"] is None:
         return "unmeasured"
+    left = unmeasured or {"tokens": 0, "breakdown": 0}
     cache = total_of([tokens["cache_read"], tokens["cache_creation"]])
     parts = ["?" if v is None else str(v)
              for v in (tokens["input"], tokens["output"], cache)]
-    if all(p == "?" for p in parts):
-        return "%d (unmeasured)" % tokens["total"]
-    return "%d (%s)" % (tokens["total"], "/".join(parts))
+    unknown = all(p == "?" for p in parts)
+    says = ["%d (%s)" % (tokens["total"],
+                         "unmeasured" if unknown else "/".join(parts))]
+    if left["tokens"]:
+        says.append("(+%d unmeasured)" % left["tokens"])
+    if left["breakdown"] and not unknown:
+        says.append("(+%d without a breakdown)" % left["breakdown"])
+    return " ".join(says)
 
 
 def pools_text(pools):
@@ -636,7 +670,8 @@ def render_text(data):
         rows.append((
             cell["role"],
             cell["model"] + (" (alias)" if cell["model"] in ALIASES else ""),
-            str(cell["jobs"]), tokens_text(cell["tokens"]),
+            str(cell["jobs"]),
+            tokens_text(cell["tokens"], cell["unmeasured"]),
             pools_text(cell["pools"]), usd_text(cell["usd"]),
             outcomes_text(cell["outcomes"])))
     widths = [max(len(r[i]) for r in rows) for i in range(len(header))]
@@ -694,7 +729,8 @@ def demand(ledger, runs, readings, merged, now, days, readme, notes=()):
     """
     since = (now - datetime.timedelta(days=days)).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
-    data = build(ledger, [], runs, readings, merged, since, None, notes)
+    data = build(ledger, [], runs, readings, merged, since,
+                 now.strftime("%Y-%m-%dT%H:%M:%SZ"), notes)
     notes = [n for n in data["notes"] if n not in DATA_NOTES]
     count = data["per_merged_step"]["count"]
     if not count:

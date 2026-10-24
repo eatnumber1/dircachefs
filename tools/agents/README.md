@@ -745,7 +745,8 @@ for what, cost per merged step.
   modification time), `quota.json` and the history of pools
   (`pools_history.json`, which keeps one week, and is the only source of Go's
   readings). Merged is the cost panel's: a ledger row whose verdict says
-  merged.
+  merged. A row belongs to the step it names as `parent=` in its notes, else
+  to its own, in the merged list and in the pool's tokens alike.
 - **Cost model: spending against the line**: for each weekly and monthly pool
   (`cost_model.py plan`, below), two small charts and a table. The first draws
   the pool's spending through the meter readings of its window (solid) against
@@ -1536,7 +1537,9 @@ steps with a job left out of it, which are kept out of the total and the means,
 as `quota_share.weekly` does), `total`, `per_drawing_step` and `per_merged_step`
 (the total over all measured merged steps, a step that did not draw the pool
 counting as zero: what the next merged step is expected to draw, which the
-price below uses).
+price below uses). A merged step with a job in the window counts with its jobs
+from before the window's end, so one whose worker ran before the window is not
+understated and a job after the end is not counted.
 
 The orchestrator's own Claude sessions are the `orchestrator` role, one job
 per session and UTC day, from the rows the Stop hook logs (`dashboard_lanes`);
@@ -1561,7 +1564,8 @@ It reads `state.json` (`dashboard.py refresh` writes it) for the pools, the
 plan README's Queue for the demand, and the ledger for the cost, and prints one
 price per pool or, with `--json`, `pools`, `exchange`, `forecast` and `notes`.
 `--days` (default 7, a weekly pool's length) is the window that measures the
-merge rate and the cost per merged step.
+merge rate and the cost per merged step: the days before now, so a job
+dispatched after now is not in it.
 
 **The unit** is the pool-point: one percent of a weekly pool's allowance. A
 price is in pool-points per pool-point (`pp per pp`), so 0.5 says that using a

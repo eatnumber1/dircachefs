@@ -464,8 +464,11 @@ class QuotaShareReportTest(unittest.TestCase):
         self.readings()
         self.write(os.path.join(self.runs, "25.1", "tokens.json"), "{")
         section = self.report()
-        self.assertIn("quota readings could not be read", section)
-        self.assertIn("| (none) |", section)
+        self.assertIn("meter readings", section)
+        self.assertIn("could not be read", section)
+        # The pools with other sources still convert.
+        self.assertIn("| 25.2 | unmeasured | unmeasured | - | - | 8.0 |",
+                      section)
 
     def test_what_go_cannot_measure_is_said(self):
         self.ledger()

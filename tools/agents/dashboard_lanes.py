@@ -1554,7 +1554,8 @@ def add_message(days, tail, mid, found):
 
 def fold_transcript(path, state):
     """Counts what was appended to a main session's transcript since `state`
-    last looked, into its per-day sums; returns the lines skipped.
+    last looked, into its per-day sums; returns (the lines skipped, whether
+    any message was counted).
 
     `state` is {"offset", "days", "tail"}: the byte after the last whole
     line read, each UTC day's usage, first and last time and model, and the
@@ -1597,9 +1598,13 @@ def fold_transcript(path, state):
                              model=message.get("model"))
     except OSError as e:
         raise ValueError("transcript %s unreadable: %s" % (path, e))
-    state["tail"] = {mid: add_message(state["days"], state["tail"], mid, found)
-                     for mid, found in messages.items()}
-    return skipped
+    # Lines without usage leave the last messages as they were: the next read
+    # may still carry the rest of one of them.
+    if messages:
+        state["tail"] = {
+            mid: add_message(state["days"], state["tail"], mid, found)
+            for mid, found in messages.items()}
+    return skipped, bool(messages)
 
 
 def orchestrator_rows(session, days):
@@ -1682,15 +1687,17 @@ def orchestrator_session(env, args):
         states = load_json(env.path(SESSION_STATE), {})
         state = states.get(session) or {"offset": 0, "days": {}, "tail": {}}
         before = state["offset"]
-        skipped = fold_transcript(path, state)
+        skipped, counted = fold_transcript(path, state)
         if skipped:
             env.stderr.write(
                 "dashboard_lanes: orchestrator session: skipped %d lines "
                 "that are not JSON objects\n" % skipped)
         if state["offset"] == before:
             return ""
-        with lock(env):
-            upsert_ledger_rows(env, orchestrator_rows(session, state["days"]))
+        if counted:
+            with lock(env):
+                upsert_ledger_rows(
+                    env, orchestrator_rows(session, state["days"]))
         states[session] = state
         write_atomic(env.path(SESSION_STATE), json.dumps(states) + "\n")
     return ""
