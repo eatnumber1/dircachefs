@@ -85,3 +85,49 @@ review a whole diff: Yubaba and Totoro passed decomposed prompts and failed
 whole reviews. Whole-diff evidence for a free model comes from shadow reviews
 (`review-findings.tsv`, reviewer `deepseek-shadow`). The roles that need an
 agentic run (clerk, survey, implementer tests) are unscored for these models.
+
+## OpenCode Go models, 2026-10-24
+
+OpenCode Go deprecated Argon (`gemini-4-argon-contributor`) on 2026-10-24,
+which led the `dcfs-reviewer` and `dcfs-implementer` chains on Go. The same
+screens ran on the Go models the orchestrator named. `kimi-k3`,
+`qwen3.8-max` and `deepseek-v4-pro` already had all 43 answers from the
+2026-10-23 trial; the rest ran today. The T4b survey (the agentic read-only
+task) ran for each, from the trial's empty directory. T4b is scored against
+the 7 rows plus the `other:` line the trial's Yubaba pass verified (7 of 7,
+no false positives); the scorer reproduces the trial's published results for
+Yubaba (7 of 7) and Totoro (5 of 7), and gives Haiku 5.5 on the API 7 of 7.
+A row counts when its file, function and a line within 8 of the key agree;
+the mechanism-and-bound column counts rows whose mechanism and bound also
+agree.
+
+| model | t1 (23) | t2 (14) | T4b rows / mechanism and bound / false positives | review | mechanical | survey |
+|---|---|---|---|---|---|---|
+| opencode-go/claude-haiku-5-5 (baseline) | 20/1/2 | 9/4/1 | 6 of 7 / 6 / 0 | fail | pass | near |
+| opencode-go/kimi-k3 | 22/1/0 | 11/3/0 | 7 of 7 / 7 / 0 | pass | pass | pass |
+| opencode-go/deepseek-v4-pro | 22/1/0 | 9/4/1 | 7 of 7 / 7 / 0 | pass | pass | pass |
+| opencode-go/qwen3.8-max | 21/1/1 | 12/1/1 | 6 of 7 / 6 / 0 | pass | pass | near |
+| opencode-go/gpt-6-luna | 22/1/0 | 7/3/4 | 7 of 7 / 6 / 0 | pass | fail | pass |
+| opencode-go/glm-5.3 | 20/1/2 | 10/4/0 | 7 of 7 / 7 / 0 | fail | pass | pass |
+| opencode-go/kimi-k3.1-pro | 21/1/1 | 6/3/0 of 9 | 7 of 7 / 6 / 0 | fail | pending | pass |
+
+Reading the table:
+
+- The review bar needs 21 matches, at most one miss and no decoy answered
+  yes. `kimi-k3.1-pro` and `glm-5.3` both answered yes on the `t1b-d` 14
+  decoy (a test name), which fails them by the bar; `glm-5.3` also missed
+  the real violation in 04. Go's Haiku missed two real violations (04, 05)
+  where the API Haiku of the 2026-10-21 trial missed one: a difference of
+  one prompt, which a rerun could move.
+- `gpt-6-luna` rewrites include blocks and character literals wrongly and
+  changes decoys (`t2-d` 03, 09, 11, 13 miss), so it fails the mechanical
+  screen.
+- Both `gpt-6-luna` and `kimi-k3.1-pro` write bound "2" for the one extra
+  `fuse_req_getgroups` call where the key says "none": the only mechanism
+  and bound difference, so they pass the survey on the rows.
+- Haiku and `qwen3.8-max` each missed the `umount_helper.cc` `BlockingLock`
+  loop (6 of 7).
+- `kimi-k3.1-pro`'s `t2-d` run stopped at prompt 10 on "Go usage limit
+  exceeded" (the five-hour window, reset 10:27 PDT); the 9 answered prompts
+  have no miss. The remaining five are scheduled after the reset, and this
+  table is updated when they are in.
