@@ -27,6 +27,11 @@ using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
+// The modes of the programs, directories and data files the tests make. chosen:
+// the usual ones, rwxr-xr-x for an executable and rw-r--r-- for data.
+constexpr mode_t kExecutableMode = 0755;
+constexpr mode_t kDataMode = 0644;
+
 absl::StatusOr<CommandResult> RunSh(const std::string &script,
                                     const std::string &path = "/bin") {
   ProcessRunner runner(path);
@@ -101,7 +106,7 @@ class ResolveTest : public ::testing::Test {
 };
 
 TEST_F(ResolveTest, AnEmptyComponentOfThePathIsTheCurrentDirectory) {
-  MakeFile("prog", 0755);
+  MakeFile("prog", kExecutableMode);
   ASSERT_THAT(syscalls::chdir(dir_), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string found,
                        Resolve("prog", "/nonexistent::/bin"));
@@ -114,20 +119,21 @@ TEST_F(ResolveTest, ANameWithASlashIsReturnedAsGiven) {
 }
 
 TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a", 0755), IsOk());
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/b", 0755), IsOk());
-  MakeFile("a/prog", 0644);
-  MakeFile("b/prog", 0755);
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a", kExecutableMode), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/b", kExecutableMode), IsOk());
+  MakeFile("a/prog", kDataMode);
+  MakeFile("b/prog", kExecutableMode);
   ASSERT_OK_AND_ASSIGN(std::string found,
                        Resolve("prog", dir_ + "/a:" + dir_ + "/b"));
   EXPECT_EQ(found, dir_ + "/b/prog");
 }
 
 TEST_F(ResolveTest, ADirectoryOfThatNameIsSkipped) {
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a", 0755), IsOk());
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a/prog", 0755), IsOk());
-  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/b", 0755), IsOk());
-  MakeFile("b/prog", 0755);
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a", kExecutableMode), IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/a/prog", kExecutableMode),
+              IsOk());
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, dir_ + "/b", kExecutableMode), IsOk());
+  MakeFile("b/prog", kExecutableMode);
   ASSERT_OK_AND_ASSIGN(std::string found,
                        Resolve("prog", dir_ + "/a:" + dir_ + "/b"));
   EXPECT_EQ(found, dir_ + "/b/prog");

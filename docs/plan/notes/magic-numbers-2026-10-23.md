@@ -227,3 +227,30 @@ The top ten files that are not tests:
 
 The same counts per function are the `cppcoreguidelines-avoid-magic-numbers`
 lines of `tools/style_checks_allow.txt`.
+
+## Exit codes and mask sources
+
+The constants that name exit codes and modes cite this section. Each entry
+says what was checked and how.
+
+- **git 128** (`kGitFatal` in `tools/gated_files_test.cc` and
+  `tools/test_first_test.cc`). Measured with git 2.43.0 (`git --version`):
+  `git show HEAD:no/such/path` exits 128; `git cat-file -e HEAD:no/such/file`
+  exits 128; `git rev-list --reverse HEAD --not nosuchrev` exits 128. The
+  mechanism (git's fatal-error exit) was not checked against git's source.
+- **bash `128+N`** (`kSignalStatusBase` in `tools/process_runner.cc`).
+  Checked in the installed bash manual, section "Exit Status": "bash uses the
+  value of 128+N as the exit status" when a command dies of fatal signal N.
+- **Execute mask `0111`** (`kAnyExecute` in `tools/process_runner.cc`).
+  Checked in `inode(7)`: `S_IXUSR` 00100, `S_IXGRP` 00010, `S_IXOTH` 00001.
+- **Bazel exit codes** (`kBazelTestsFailed` and `kBazelPartialAnalysis` in
+  `tools/test_first.h`). The lane runs Bazel 9.2.0 (`build-label.txt` in the
+  local install base). The `ExitCode` enum of that install, class
+  `com.google.devtools.build.lib.util.ExitCode` in `A-server.jar`, was read by
+  reflection on its static fields with a source program run by `java -cp`:
+  `TESTS_FAILED` has code 3, and `PARTIAL_ANALYSIS_FAILURE` has code 3.
+  Among the classes of `com/google/devtools/build/lib/`, only
+  `runtime/commands/QueryEnvironmentBasedCommand` names
+  `PARTIAL_ANALYSIS_FAILURE` besides `ExitCode`, so a query that answers from
+  the packages that loaded exits with it. `TESTS_FAILED` is named by
+  `runtime/AggregatingTestListener`.

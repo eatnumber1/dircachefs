@@ -5,6 +5,7 @@
 
 #include <fcntl.h>
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -58,8 +59,10 @@ class SliceRunner : public CommandRunner {
       return CommandResult{.output = "main\n"};
     }
     if (verb == "rev-parse") {
-      return CommandResult{.output =
-                               argv[3].starts_with("A") ? "aaaa" : "bbbb"};
+      // The revision of `git rev-parse --verify REV`, as the check asks for it.
+      constexpr size_t kRevisionArg = 3;
+      return CommandResult{
+          .output = argv[kRevisionArg].starts_with("A") ? "aaaa" : "bbbb"};
     }
     if (verb == "diff-tree") return CommandResult{.output = touched};
     if (verb == "checkout") {
@@ -74,7 +77,8 @@ class SliceRunner : public CommandRunner {
     if (argv[1] == "query") return CommandResult{.output = "//dcfs:x_test\n"};
     if (argv[1] != "test") return std::nullopt;
     if (head != "aaaa") return CommandResult{};
-    return CommandResult{.exit_code = 3, .output = "//dcfs:x_test FAILED\n"};
+    return CommandResult{.exit_code = kBazelTestsFailed,
+                         .output = "//dcfs:x_test FAILED\n"};
   }
 
   std::string touched = "A\tdcfs/x_test.cc\n";

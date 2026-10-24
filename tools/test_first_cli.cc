@@ -12,6 +12,13 @@
 #include "tools/test_first.h"
 
 namespace dcfs::test_first {
+namespace {
+
+// The exit code of a rejected change: the contract `ToolResult::exit_code` in
+// tools/test_first_cli.h states (0 accepted, 3 rejected, 2 no verdict).
+constexpr int kExitRejected = 3;
+
+}  // namespace
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (args.first.empty() || args.last.empty()) {
@@ -46,7 +53,7 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
             .err = absl::StrCat("test_first_tool: ", report.status().ToString(),
                                 "\n")};
   }
-  return {.exit_code = report->Accepted() ? 0 : 3,
+  return {.exit_code = report->Accepted() ? 0 : kExitRejected,
           .out = FormatReport(*report)};
 }
 

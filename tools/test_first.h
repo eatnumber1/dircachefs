@@ -6,6 +6,7 @@
 #ifndef DCFS_TOOLS_TEST_FIRST_H_
 #define DCFS_TOOLS_TEST_FIRST_H_
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -120,6 +121,18 @@ struct Report {
 
   bool Accepted() const { return reasons.empty(); }
 };
+
+// Bazel 9.2.0's exit codes, as its ExitCode enum gives them: TESTS_FAILED and
+// PARTIAL_ANALYSIS_FAILURE (the code `bazel query` returns for a partial
+// answer), both 3. Read from the local install (docs/plan/notes/magic-numbers-
+// 2026-10-23.md, "Exit codes and mask sources").
+inline constexpr int kBazelTestsFailed = 3;
+inline constexpr int kBazelPartialAnalysis = 3;
+// git's exit code for a fatal error, such as `git show` of a path that is not
+// in the revision: measured on git 2.43.0 (the same note).
+inline constexpr int kGitFatal = 128;
+// The width of the commit ids a report prints: chosen, 12 hex digits.
+inline constexpr std::size_t kShortIdLength = 12;
 
 // Checks the slice from the first commit to the last. Needs a clean work tree
 // and leaves it on the commit it started on. An error Status means the check

@@ -12,6 +12,15 @@
 
 namespace dcfs::gated_files {
 
+namespace {
+
+// The exit code of a refused range: the contract tools/gated_files_main.cc
+// states (0 accepted, 3 refused, 2 no verdict), and `ToolResult::exit_code`
+// repeats it.
+constexpr int kExitRefused = 3;
+
+}  // namespace
+
 ToolResult RunTool(const ToolArgs &args, test_first::CommandRunner &runner) {
   if (args.first.empty() || args.last.empty()) {
     return {.exit_code = 2, .err = kUsage};
@@ -30,7 +39,7 @@ ToolResult RunTool(const ToolArgs &args, test_first::CommandRunner &runner) {
             .err = absl::StrCat(
                 "gated_files_tool: ", report.status().ToString(), "\n")};
   }
-  return {.exit_code = report->Accepted() ? 0 : 3,
+  return {.exit_code = report->Accepted() ? 0 : kExitRefused,
           .out = FormatReport(*report)};
 }
 

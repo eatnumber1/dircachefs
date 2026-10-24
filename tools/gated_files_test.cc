@@ -85,7 +85,8 @@ class HistoryRunner : public CommandRunner {
     answers_[absl::StrCat("git rev-list --reverse ", Id(last), " --not ",
                           Id(first))] = Ok(absl::StrJoin(ids, "\n"));
     answers_[absl::StrCat("git show ", Id(last), ":", kGatedList)] =
-        history.list ? Ok(*history.list) : CommandResult{.exit_code = 128};
+        history.list ? Ok(*history.list)
+                     : CommandResult{.exit_code = test_first::kGitFatal};
     for (size_t i = 0; i < history.commits.size(); ++i) {
       answers_[absl::StrCat(
           "git diff-tree --no-commit-id --name-only -r "

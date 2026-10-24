@@ -36,6 +36,14 @@ using ::testing::SizeIs;
 
 constexpr char kBuildozer[] = "/test/data/buildozer";
 
+// The mode of the programs and directories the tests make. chosen: the usual
+// one, rwxr-xr-x.
+constexpr mode_t kExecutableMode = 0755;
+// The quoted text the replacements below swap out of kBuildFile. Their sizes
+// are those strings' own, so each swaps exactly the text it finds.
+constexpr std::string_view kTestSource = "\"b_test.cc\",";
+constexpr std::string_view kBPackage = "\"//b:__pkg__\"";
+
 // A package Bazel could not load (its load names a file that is not there),
 // with a rule, a macro call, a library, and two filegroups.
 constexpr char kBuildFile[] = R"(load("//missing:nowhere.bzl", "gen")
@@ -93,7 +101,7 @@ class BuildozerTest : public ::testing::Test {
   void Write(std::string_view package, std::string_view text) {
     const std::string directory =
         package.empty() ? workspace_ : absl::StrCat(workspace_, "/", package);
-    backing::Mkdirat(AT_FDCWD, directory, 0755).IgnoreError();
+    backing::Mkdirat(AT_FDCWD, directory, kExecutableMode).IgnoreError();
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
         backing::Openat(AT_FDCWD, absl::StrCat(directory, "/BUILD.bazel"),
@@ -257,13 +265,13 @@ TEST_F(BuildozerTest, ATestFileAddedToAFilegroupsSrcsIsAllowedAndACodeFileNot) {
   Write("dcfs", kBuildFile);
   ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> before, Read("dcfs"));
   std::string with_test = kBuildFile;
-  with_test.replace(with_test.find("\"b_test.cc\","), 12,
+  with_test.replace(with_test.find(kTestSource), kTestSource.size(),
                     "\"b_test.cc\",\n        \"c_test.cc\",");
   Write("dcfs", with_test);
   ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> tests, Read("dcfs"));
   EXPECT_THAT(BuildRuleViolations(before, tests, "dcfs"), IsEmpty());
   std::string with_code = kBuildFile;
-  with_code.replace(with_code.find("\"b_test.cc\","), 12,
+  with_code.replace(with_code.find(kTestSource), kTestSource.size(),
                     "\"b_test.cc\",\n        \"c.cc\",");
   Write("dcfs", with_code);
   ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> code, Read("dcfs"));
@@ -275,7 +283,7 @@ TEST_F(BuildozerTest, AVisibilityChangedOnATestIsRefused) {
   Write("dcfs", kBuildFile);
   ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> before, Read("dcfs"));
   std::string widened = kBuildFile;
-  widened.replace(widened.find("\"//b:__pkg__\""), 13, "\"//c:__pkg__\"");
+  widened.replace(widened.find(kBPackage), kBPackage.size(), "\"//c:__pkg__\"");
   Write("dcfs", widened);
   ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> after, Read("dcfs"));
   EXPECT_THAT(BuildRuleViolations(before, after, "dcfs"),

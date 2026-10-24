@@ -202,7 +202,7 @@ absl::StatusOr<Outcome> OutcomeOf(const CommandResult &result) {
       return Outcome::kPassed;
     case 1:
       return Outcome::kBuildFailed;
-    case 3:
+    case kBazelTestsFailed:
       return Outcome::kTestsFailed;
     default:
       return InternalErrorBuilder() << "`bazel test` exit " << result.exit_code
@@ -282,19 +282,27 @@ struct ListedRule {
 // statement with no `name` (exports_files, package) has the package's label
 // alone, `exports_files //p 8 8 []`.
 absl::StatusOr<ListedRule> ParseListedRule(std::string_view line) {
+  // The fields of the `buildozer print kind label startline endline attrs`
+  // line, by index. MaxSplits leaves the attributes as the rest of the line.
+  constexpr size_t kFields = 5;
+  constexpr size_t kStartField = 2;
+  constexpr size_t kEndField = 3;
+  constexpr size_t kAttributesField = 4;
   const std::vector<std::string_view> words =
-      absl::StrSplit(line, absl::MaxSplits(' ', 4));
+      absl::StrSplit(line, absl::MaxSplits(' ', static_cast<int>(kFields) - 1));
   ListedRule rule;
-  if (words.size() != 5 || !words[1].starts_with("//") ||
-      !absl::SimpleAtoi(words[2], &rule.startline) ||
-      !absl::SimpleAtoi(words[3], &rule.endline) ||
-      !words[4].starts_with('[') || !words[4].ends_with(']')) {
+  if (words.size() != kFields || !words[1].starts_with("//") ||
+      !absl::SimpleAtoi(words[kStartField], &rule.startline) ||
+      !absl::SimpleAtoi(words[kEndField], &rule.endline) ||
+      !words[kAttributesField].starts_with('[') ||
+      !words[kAttributesField].ends_with(']')) {
     return InternalErrorBuilder() << "unreadable line of buildozer: " << line;
   }
   rule.kind = std::string(words[0]);
   rule.label = std::string(words[1]);
   const std::vector<std::string_view> names = absl::StrSplit(
-      words[4].substr(1, words[4].size() - 2), ' ', absl::SkipEmpty());
+      words[kAttributesField].substr(1, words[kAttributesField].size() - 2),
+      ' ', absl::SkipEmpty());
   rule.attributes.assign(names.begin(), names.end());
   return rule;
 }
@@ -543,7 +551,7 @@ absl::StatusOr<QueryResult> RunQuery(CommandRunner &runner,
                                      std::span<const std::string> touched) {
   ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
   bool answered = result.exit_code == 0;
-  if (result.exit_code == 3) {
+  if (result.exit_code == kBazelPartialAnalysis) {
     ASSIGN_OR_RETURN(answered,
                      OnlyTouchedPackagesFailed(runner, result.output, touched));
   }
@@ -552,7 +560,7 @@ absl::StatusOr<QueryResult> RunQuery(CommandRunner &runner,
            << "`" << absl::StrJoin(argv, " ") << "` exit " << result.exit_code
            << ": " << result.output;
   }
-  QueryResult found = {.partial = result.exit_code == 3};
+  QueryResult found = {.partial = result.exit_code == kBazelPartialAnalysis};
   for (std::string_view line :
        absl::StrSplit(result.output, '\n', absl::SkipEmpty())) {
     line = absl::StripAsciiWhitespace(line);
@@ -907,7 +915,10 @@ absl::StatusOr<std::string> CurrentBranch(CommandRunner &runner) {
   return Capture(runner, {"git", "rev-parse", "HEAD"});
 }
 
-std::string_view Short(std::string_view commit) { return commit.substr(0, 12); }
+// The commit id the report prints, at kShortIdLength (tools/test_first.h).
+std::string_view Short(std::string_view commit) {
+  return commit.substr(0, kShortIdLength);
+}
 
 std::string_view Describe(Outcome outcome) {
   switch (outcome) {
@@ -960,17 +971,20 @@ std::string_view GoogleTestName(std::string_view line) {
 // The case named by a unittest line, "FAIL: test_one (module.Class.test_one)"
 // or "ERROR: ...". Bazel's own "ERROR: /path/BUILD:3:1: ..." lines are not.
 std::string_view UnittestName(std::string_view line) {
+  // The name is in the parentheses after it: " (" opens them, ")" closes them.
+  constexpr std::string_view kOpen = " (";
   std::string_view rest = line;
   if (!absl::ConsumePrefix(&rest, "FAIL: ") &&
       !absl::ConsumePrefix(&rest, "ERROR: ")) {
     return {};
   }
-  const size_t open = rest.find(" (");
+  const size_t open = rest.find(kOpen);
   if (open == std::string_view::npos || !rest.ends_with(')')) return {};
   if (rest.substr(0, open).find_first_of(" /:") != std::string_view::npos) {
     return {};
   }
-  return rest.substr(open + 2, rest.size() - open - 3);
+  return rest.substr(open + kOpen.size(),
+                     rest.size() - open - kOpen.size() - 1);
 }
 
 // The target of Bazel's summary line, "//pkg:test   FAILED in 0.3s", "...

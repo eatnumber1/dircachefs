@@ -34,7 +34,10 @@ absl::StatusOr<std::string> Resolve(std::string_view name,
     std::string candidate =
         absl::StrCat(directory.empty() ? "." : directory, "/", name);
     absl::StatusOr<struct stat> found = syscalls::stat(candidate);
-    if (found.ok() && S_ISREG(found->st_mode) && (found->st_mode & 0111) != 0) {
+    // The three execute bits of st_mode (S_IXUSR, S_IXGRP, S_IXOTH: inode(7)).
+    constexpr int kAnyExecute = 0111;
+    if (found.ok() && S_ISREG(found->st_mode) &&
+        (found->st_mode & kAnyExecute) != 0) {
       return candidate;
     }
   }
@@ -47,11 +50,14 @@ absl::StatusOr<CommandResult> ProcessRunner::Run(
   if (argv.empty()) return InvalidArgumentErrorBuilder() << "no program";
   ASSIGN_OR_RETURN(std::string program, Resolve(argv.front(), path_));
   ASSIGN_OR_RETURN(ProgramRun run, RunProgram(program, argv, Capture::kOutput));
-  // As a shell reports it: 128 plus the signal for a death by signal.
-  return CommandResult{.exit_code = WIFSIGNALED(run.wait_status)
-                                        ? 128 + WTERMSIG(run.wait_status)
-                                        : WEXITSTATUS(run.wait_status),
-                       .output = std::move(run.output)};
+  // As a shell reports it: 128 plus the signal for a death by signal (bash(1),
+  // "Exit Status": 128+N for a fatal signal N).
+  constexpr int kSignalStatusBase = 128;
+  return CommandResult{
+      .exit_code = WIFSIGNALED(run.wait_status)
+                       ? kSignalStatusBase + WTERMSIG(run.wait_status)
+                       : WEXITSTATUS(run.wait_status),
+      .output = std::move(run.output)};
 }
 
 }  // namespace dcfs::test_first

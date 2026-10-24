@@ -33,12 +33,26 @@ constexpr std::string_view kDateAndQuote = ": \"";
 constexpr std::string_view kClosing = "\")";
 constexpr std::string_view kListRule = "the list of gated files";
 
+// An approval's date is `YYYY-MM-DD`: the form of `Approval` in
+// tools/gated_files.h, which the rule quotes (docs/rules/process/
+// russ-gated-files.md).
+constexpr size_t kDateLength = 10;
+constexpr size_t kYearLength = 4;
+constexpr size_t kFirstDashIndex = 4;
+constexpr size_t kMonthStart = 5;
+constexpr size_t kSecondDashIndex = 7;
+constexpr size_t kDayStart = 8;
+constexpr size_t kDatePartLength = 2;
+
 // `YYYY-MM-DD` with a month of 01 to 12 and a day of 01 to 31.
 bool IsDate(std::string_view text) {
-  if (text.size() != 10 || text[4] != '-' || text[7] != '-') return false;
-  const std::string_view year = text.substr(0, 4);
-  const std::string_view month = text.substr(5, 2);
-  const std::string_view day = text.substr(8, 2);
+  if (text.size() != kDateLength || text[kFirstDashIndex] != '-' ||
+      text[kSecondDashIndex] != '-') {
+    return false;
+  }
+  const std::string_view year = text.substr(0, kYearLength);
+  const std::string_view month = text.substr(kMonthStart, kDatePartLength);
+  const std::string_view day = text.substr(kDayStart, kDatePartLength);
   const auto digits = [](std::string_view s) {
     return absl::c_all_of(s, [](char c) {
       return absl::ascii_isdigit(static_cast<unsigned char>(c));
@@ -56,9 +70,11 @@ std::optional<Approval> ParseApproval(std::string_view line) {
   Approval approval = {.path = std::string(line.substr(0, approver))};
   if (absl::StrContains(approval.path, ' ')) return std::nullopt;
   line.remove_prefix(approver + kApprover.size());
-  if (line.size() < 10 || !IsDate(line.substr(0, 10))) return std::nullopt;
-  approval.date = std::string(line.substr(0, 10));
-  line.remove_prefix(10);
+  if (line.size() < kDateLength || !IsDate(line.substr(0, kDateLength))) {
+    return std::nullopt;
+  }
+  approval.date = std::string(line.substr(0, kDateLength));
+  line.remove_prefix(kDateLength);
   if (!absl::ConsumePrefix(&line, kDateAndQuote) ||
       !absl::ConsumeSuffix(&line, kClosing) ||
       absl::StripAsciiWhitespace(line).empty()) {
@@ -114,7 +130,10 @@ absl::StatusOr<std::vector<GatedFile>> ReadList(CommandRunner &runner,
   return files;
 }
 
-std::string_view Short(std::string_view commit) { return commit.substr(0, 12); }
+// The commit id the report prints, at test_first::kShortIdLength.
+std::string_view Short(std::string_view commit) {
+  return commit.substr(0, test_first::kShortIdLength);
+}
 
 bool IsTouched(const std::vector<Touch> &touched, std::string_view path) {
   return absl::c_any_of(touched,
@@ -157,17 +176,21 @@ absl::Status ReadCommit(
 }  // namespace
 
 absl::StatusOr<std::vector<GatedFile>> ParseGatedList(std::string_view text) {
+  // A line of the list is `path | the rule`, as `GatedFile` in
+  // tools/gated_files.h says.
+  constexpr std::string_view kSeparator = " | ";
   std::vector<GatedFile> files;
   int number = 0;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     ++number;
     line = absl::StripAsciiWhitespace(line);
     if (line.empty() || line.starts_with('#')) continue;
-    const size_t bar = line.find(" | ");
+    const size_t bar = line.find(kSeparator);
     GatedFile file;
     if (bar != std::string_view::npos) {
       file.path = std::string(absl::StripAsciiWhitespace(line.substr(0, bar)));
-      file.rule = std::string(absl::StripAsciiWhitespace(line.substr(bar + 3)));
+      file.rule = std::string(
+          absl::StripAsciiWhitespace(line.substr(bar + kSeparator.size())));
     }
     if (file.path.empty() || file.rule.empty()) {
       return InvalidArgumentErrorBuilder()
