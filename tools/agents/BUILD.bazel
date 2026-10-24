@@ -121,14 +121,12 @@ py_test(
     name = "foreman_test",
     # large: Bazel's default timeout for the tier is "long", 900 s
     # (https://bazel.build/reference/test-encyclopedia, "Test sizes"), where
-    # medium's is "moderate", 300 s. The suite (87 tests, a few hundred git,
-    # ledger and fake-CLI processes) took 94 to 124 s on 2026-10-22 at load
-    # averages of 28 to 63, and 14 to 17 s earlier that day at lower load.
-    # With 281 tests it took 185 to 210 s at a lighter load on 2026-10-24
-    # and 382 to 394 s at a load average of 29, where two runs hit the 300 s
-    # limit. The timeout is a hang guard, 1.11: production waits on the
-    # child's stdout by design (a held session runs for hours), and the one
-    # hang a test can have is a fake that never closes its output.
+    # medium's is "moderate", 300 s. The suite (a few hundred git, ledger and
+    # fake-CLI processes) with 281 tests took 185 to 210 s at a lighter load
+    # on 2026-10-24 and 382 to 394 s at a load average of 29, where two runs
+    # hit the 300 s limit. The timeout is a hang guard, 1.11: production waits
+    # on the child's stdout by design (a held session runs for hours), and the
+    # one hang a test can have is a fake that never closes its output.
     size = "large",
     srcs = ["foreman_test.py"],
     data = glob(["testdata/*"]),

@@ -1331,15 +1331,26 @@ reference, https://code.claude.com/docs/en/cli-reference.md, "requires Claude
 Code v2.1.221 or later", below the 2.1.259 that foreman needs anyway). So
 foreman starts a single claude session with `--autocompact` at PERCENT of 1M
 tokens (`auto_compact_window`; 20 is 200000), and the CLI compacts inside the
-turn when the context reaches that. The window is taken as 1M because the
-current models run with it (https://code.claude.com/docs/en/model-config.md,
-"Context window sizes"), and a single session cannot ask `/context` before its
-only turn; the CLI accepts 100k to 1M ("Set the auto-compact window"), so a
-smaller PERCENT is raised to 100000 (the value of 10). The variable
-`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, when the caller's environment sets it,
-takes precedence over the flag (the same page). The compaction shows in
-`worker.jsonl` as a `compact_boundary` event with `trigger` `auto`; foreman
-does not add it to `tokens.json`.
+turn when the context reaches that. The window is taken as 1M because Sonnet 5
+and later, Haiku 5.5, Opus 4.7 and later and the Fable models run with it by
+default (https://code.claude.com/docs/en/model-config.md, "Extended
+context"), and a single session cannot ask `/context` before its only turn.
+The constant holds only for those models: for a 200K model, 20 percent of 1M
+is 200000, which the CLI caps at the window, so it compacts no earlier than
+its default. The accepted range is 100K to 1M ("Set the auto-compact
+window"), so foreman raises a smaller PERCENT to 100000 (the value of 10).
+The variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, when the caller's
+environment sets it, takes precedence over the flag (the same page).
+
+What is known of the flag in `claude -p` stream-json mode: it is documented for
+the CLI, and `claude --help` on this machine lists it
+(`--autocompact <auto|tokens>`, "Auto-compact window size (auto, or 100k–1M
+tokens)"). That it takes effect in `-p` mode is not documented and was not
+observed: no recorded run was started with the flag, and the one auto
+compaction cited below (967k) was at the CLI default, so none shows a
+`compact_boundary` event with `trigger` `auto` at a foreman-set window. A
+run started with the flag, past the window, would show it in its
+`worker.jsonl`; foreman does not add it to `tokens.json`.
 
 - Why a percent of the window for orchestrator mode: `/context` reports the
   window of the model that answered (200k or 1m), so one number fits every
@@ -1367,17 +1378,22 @@ does not add it to `tokens.json`.
 
 #### How the default of 20 was chosen
 
-What the docs say. Claude Code compacts by itself when the context reaches
-the auto-compact window, which for a model with the 1M window is about 967k
-tokens unless set lower (model-config.md, "Default auto-compact thresholds").
-Compacting costs a request that reads the whole conversation (prompt-caching
-page, "Compacting the conversation"), and the page advises compacting "at a
-natural break in your work" instead of "waiting for auto-compaction to trigger
-mid-task". Claude Code's own idle compaction (a long conversation compacted
-shortly before its cache expires) applies at a context size of
-`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, whose default is 200000 and floor
-100000 (the env-vars page). The docs name no threshold for a headless run, so
-the default is that number: 200000 is 20 percent of the 1M window.
+What the docs say. Claude Code compacts by itself when the context reaches the
+auto-compact window, which for a model with the 1M window is about 967k tokens
+unless set lower (model-config.md, "Default auto-compact thresholds").
+Compacting costs a request that reads the whole conversation: with a warm cache
+it reads that prefix from the cache at a fraction of its size, and with a cold
+one at the full input price (prompt-caching page, "Compacting the
+conversation"). The page advises compacting "at a natural break in your work"
+instead of "waiting for auto-compaction to trigger mid-task". The `--single`
+compaction is that mid-task auto-compaction, which the page advises against; it
+is still chosen because a long single turn otherwise grows to the CLI's default
+window and every later request of the turn pays for that context. Claude Code's
+own idle compaction (a long conversation compacted shortly before its cache
+expires) applies at a context size of `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`,
+whose default is 200000 and floor 100000 (the env-vars page). The docs name no
+threshold for a headless run, so the default is that number: 200000 is 20
+percent of the 1M window.
 
 What the recorded runs show (`~/.cache/dcfs/foreman-runs/*/tokens.json`,
 `context` entries, read on 2026-10-24; every window was 1000000):
@@ -1397,8 +1413,9 @@ sessions had a request over 200k, the largest `sub-orchestrator-1`, at
 only one that compacted (`trigger` `auto`, `pre_tokens` 967051, `post_tokens`
 14694), at the CLI's 967k as documented. The 43 million that 25.108 was
 opened for is `sub-orchestrator-2.run1`: 231 requests, 43,236,366 tokens,
-largest request 314,153. A single run past 200k now compacts there, by the
-CLI, instead of rereading the transcript to the end.
+largest request 314,153. A single run past 200k should compact there, by the
+CLI, instead of rereading the transcript to the end, if the flag applies in
+`-p` mode (not observed).
 
 The trade-off is that a summary replaces detail the worker may need later in
 the same turn. PERCENT is the knob; `--no-compact` returns the CLI's default.

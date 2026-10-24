@@ -16,9 +16,9 @@ The Claude Code CLI is a second backend (--backend, or a Claude model name):
 the same held-open stream-json loop and JOB-COMPLETE convention. In
 orchestrator mode the claude session is the worker and the fix rounds
 continue it; --review-backend picks agy (default) or one-shot claude reviews,
-and --compact-above (default 20) compacts the session at the pause points; a
---single session has none, so the CLI is given the matching auto-compact
-window and compacts inside its one turn. The quota
+and --compact-above (default DEFAULT_COMPACT_ABOVE) compacts the session at
+the pause points; a --single session has none, so the CLI is given the
+matching auto-compact window and compacts inside its one turn. The quota
 guard reads the Claude subscription's weekly meter (claude_usage.py) for
 every claude session and the Gemini meter for agy ones, each against
 --min-weekly-pct. It needs claude CLI 2.1.259 or later (--permission-prompts).
@@ -71,13 +71,16 @@ DEFAULT_MIN_WEEKLY_PCT = 1
 # env-vars). README.md "Compaction" has the recorded runs it was checked
 # against.
 DEFAULT_COMPACT_ABOVE = 20
-# The context window of the models foreman runs: Claude Code runs the current
-# models with a 1M window by default (https://code.claude.com/docs/en/
-# model-config.md, "Context window sizes"). A --single session cannot ask
-# /context for it before its only turn, so it converts a percent with this.
+# The context window of the models foreman runs: Claude Code runs Sonnet 5 and
+# later, Haiku 5.5, Opus 4.7 and later and the Fable models with a 1M window by
+# default (https://code.claude.com/docs/en/model-config.md, "Extended
+# context"). The constant holds only for those models: for a 200K model 20
+# percent of 1M is 200000, which the CLI caps at the window, so it compacts no
+# earlier than its default. A --single session cannot ask /context for the
+# window before its only turn, so it converts a percent with this.
 CLAUDE_CONTEXT_WINDOW_TOKENS = 1_000_000
-# The smallest auto-compact window: the CLI warns about a smaller one and
-# uses 100k (model-config.md, "Set the auto-compact window").
+# The smallest auto-compact window: the accepted range is 100K to 1M
+# (model-config.md, "Set the auto-compact window").
 MIN_AUTO_COMPACT_WINDOW_TOKENS = 100_000
 DEFAULT_FOREMAN_BASE = (
     "/tmp/claude-1000/-home-russ-Sources-dircachefs/"
@@ -2661,13 +2664,13 @@ def run_foreman(
     else:
         mode = "orchestrator"
     review_backend = review_backend or "agy"
-    if not claude:
-        compact_above = None
+    # Only a claude session compacts. Orchestrator mode does it at the pause
+    # points; a single session has none, so the CLI gets a window instead.
+    percent = compact_above if claude else None
+    pause_compact_above = percent if mode == "orchestrator" else None
     auto_compact_tokens = (
-        auto_compact_window(compact_above)
-        if compact_above and mode != "orchestrator" else None)
-    if mode != "orchestrator":
-        compact_above = None
+        auto_compact_window(percent)
+        if percent and mode != "orchestrator" else None)
     claude_reviews = mode == "orchestrator" and review_backend == "claude"
     agy_reviews = mode == "orchestrator" and review_backend == "agy"
     opencode_reviews = mode == "orchestrator" and review_backend == "opencode"
@@ -3015,7 +3018,8 @@ def run_foreman(
         used, window = usage
         record.update(used_tokens=used, window_tokens=window, compacted=False)
         context.append(record)
-        if not exceeds_compaction_threshold(used, window, compact_above):
+        if not exceeds_compaction_threshold(
+                used, window, pause_compact_above):
             return None
         events, err = claude_session.command("/compact", pause_jsonl)
         if err:
@@ -3063,7 +3067,7 @@ def run_foreman(
         failed, err = check_history("after worker")
         if err:
             return err
-        if compact_above:
+        if pause_compact_above:
             err = check_context("after-worker")
             if err:
                 return err
@@ -3079,7 +3083,7 @@ def run_foreman(
             if is_clean and not failed:
                 break
 
-            if compact_above:
+            if pause_compact_above:
                 err = check_context(f"before-fix{r}")
                 if err:
                     return err

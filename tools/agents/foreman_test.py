@@ -3118,7 +3118,8 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(window(20), 200_000)
         self.assertEqual(window(100), 1_000_000)
         self.assertEqual(window(10), 100_000)
-        # The CLI warns about a window under 100k and raises it to 100k.
+        # The accepted range is 100K to 1M (model-config.md, "Set the
+        # auto-compact window"), so a smaller window is raised to 100k.
         self.assertEqual(window(5), 100_000)
         self.assertEqual(window(1), 100_000)
 
