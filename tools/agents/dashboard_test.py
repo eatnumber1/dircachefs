@@ -379,8 +379,8 @@ class OpenrouterDashboardTest(Fixture):
         self.write(os.path.join(self.runs, 'old', 'openrouter.json'),
                    json.dumps(dict(status, balance=100, read_at=iso(HOUR))))
         self.write(os.path.join(self.runs, 'empty', 'tokens.json'), '{}')
-        rows = [dict(notes='cost_source=openrouter balance delta; cost_usd=' + c,
-                     dispatched=when) for c, when in (
+        cost_note = 'cost_source=openrouter balance delta; cost_usd='
+        rows = [dict(notes=cost_note + c, dispatched=when) for c, when in (
                          ('2', NOW_ISO), ('0', NOW_ISO), ('-1', NOW_ISO),
                          ('unknown', NOW_ISO), ('3', iso(DAY)))]
         with mock.patch.object(dashboard, 'read_ledger', return_value=rows):
