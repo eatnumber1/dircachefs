@@ -4179,3 +4179,39 @@ SDK reference could not be read (the web fetch was denied). Tests:
 recorded shape (fails first: no instruction, and the generic failure).
 
 Owner: the orchestrator.
+
+## 25.105 Every branch covered (russ, 2026-10-23; queued)
+
+russ, 2026-10-23, after the `setfsuid` restore failure turned out
+untested: "let's add a static analyzer of our code that requires all
+branches have coverage." Today two checks exist: the gate
+(`tools/coverage_gate.sh`) compares only the totals with
+`dcfs/coverage_baseline.txt` (lines 97.27, branches 83.97), and 25.39a's
+`tools/diff_coverage` requires every changed line and branch to be taken,
+exempt rows in `docs/coverage.md`. Neither looks at old code: 25.15's
+untested `EPERM` branch predates 25.39a and stays untaken unnoticed.
+
+Extend `diff_coverage` (or a sibling check on the same lcov reading) to the
+whole tree: every executable line and every branch (`BRDA`) of `dcfs/*.cc`
+and `dcfs/*.h` must be taken, unless listed in `docs/coverage.md` with a
+reason. A `.cc` no instrumented test links is named as a whole, as
+25.39a's check does. The static half: the branches come from the source,
+not only from what ran, so a file or function no test reaches counts too.
+The existing untaken branches are seeded into a list that may only shrink
+(like `tools/repo_shape_long_lines.txt`), each with its file and text;
+burning it down is follow-up work, by subsystem. No exemption may cover a
+branch that poisons a subsystem (`PoisonBacking()`, a status passed to
+`PoisonIfNotRestored`, and the cache's poison once 25.28d lands): those
+need a test, and the step's own first slice writes the missing ones,
+together with 25.104's `setfsuid` and `setfsgid` faults. Read first how
+clang's source-based coverage reports branches (the llvm-cov docs) and
+which `BRDA` records Bazel's lcov holds for macro expansions
+(`RETURN_IF_ERROR`, `ASSIGN_OR_RETURN`), and say in the step how
+compiler-made branches are told apart from the code's; never exempt by
+pattern without that reading.
+
+*Test:* an untaken branch in a fixture lcov, unlisted, fails; listed with
+a reason, passes; a listed branch now taken fails until its row is
+removed (the list shrinks); an exemption of a poisoning branch fails (each
+fails first). Fit: dcfs-implementer (tools), then dcfs-protocol for the
+poison tests.
