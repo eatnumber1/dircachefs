@@ -25,7 +25,10 @@ index_with: dispatch-prompt
    FETCH_HEAD`; or `merge_lane` (`tools/agents/README.md`), which also runs
    the subject gate and `tools/repo_shape.py`, clears the lane's dashboard
    state and refuses a branch that is not a fast-forward. Update the status
-   table and `log.md` and commit them.
+   table and `log.md` and commit them. A foreman's merge commit names
+   the follow-up rows it satisfies, and the foreman closes them in
+   `docs/plan/followups.tsv` in the same change, so a `closed:ID` trigger
+   fires and no row stays open after its step landed.
    Then a Haiku subagent refreshes russ's private dashboard, "dcfs Mission
    Control" (https://claude.ai/artifact/EVypNNcogbNcxzRjBYp8rK). The
    uploads (asset publish, `ArtifactData` update with `if_version`, then

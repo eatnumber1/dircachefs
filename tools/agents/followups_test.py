@@ -1,0 +1,439 @@
+# SPDX-License-Identifier: MIT
+"""Tests for followups.py: which follow-ups have fired, and the one wake."""
+
+import datetime
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+
+import followups
+
+HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
+TODAY = datetime.date(2026, 10, 24)
+
+
+def row(id_, trigger, owner="orchestrator", status="open", what="do it"):
+    return "\t".join([id_, "2026-10-23", owner, trigger, what, status]) + "\n"
+
+
+def parsed(*rows):
+    found, problems = followups.parse(HEADER + "".join(rows))
+    assert not problems, problems
+    return found
+
+
+def fired_ids(*rows, subjects=(), today=TODAY):
+    return [r["id"] for r in followups.fired(
+        parsed(*rows), list(subjects), today)]
+
+
+class ParseTest(unittest.TestCase):
+
+    def problems(self, *rows, header=HEADER):
+        return followups.parse(header + "".join(rows))[1]
+
+    def test_a_good_file_has_a_dict_per_row(self):
+        found, problems = followups.parse(
+            HEADER + row("F1", "merged:25.71", what="triage"))
+        self.assertEqual([], problems)
+        self.assertEqual(
+            [dict(id="F1", date="2026-10-23", owner="orchestrator",
+                  trigger="merged:25.71", what="triage", status="open")],
+            found)
+
+    def test_free_text_is_a_trigger(self):
+        for text in ("next foreman brief", "25.71 fact-check merged",
+                     "Max week resets (Fri 10-30 01:00) or 25.118 merges",
+                     "the 25.27-emb run reports (~/.cache/x/report.md)"):
+            with self.subTest(text=text):
+                self.assertEqual([], self.problems(row("F1", text)))
+
+    def test_every_form_takes_a_parenthesised_note(self):
+        for text in ("merged:25.27 (the benchmark note lands)",
+                     "closed:F1 (another row)", "date:2026-11-07 (a cron)"):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [], self.problems(row("F1", "merged:1.1"),
+                                      row("F2", text)))
+
+    def test_a_status_may_be_empty(self):
+        self.assertEqual([], self.problems(row("F1", "now", status="")))
+
+    def test_the_header_must_be_the_six_columns(self):
+        problems = self.problems(header="id\tdate\towner\ttrigger\twhat\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("header", problems[0])
+
+    def test_a_row_of_seven_fields_is_reported_with_its_line(self):
+        problems = self.problems(
+            row("F1", "now"), row("F2", "now").replace("\topen", "\t\topen"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("line 3", problems[0])
+        self.assertIn("7 fields, want 6", problems[0])
+
+    def test_a_row_of_five_fields_is_reported(self):
+        problems = self.problems("F1\t2026-10-23\towner\tnow\tdone\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("5 fields, want 6", problems[0])
+
+    def test_a_repeated_id_is_reported(self):
+        problems = self.problems(row("F1", "now"), row("F1", "later"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("F1", problems[0])
+        self.assertIn("line 3", problems[0])
+        self.assertIn("line 2", problems[0])
+
+    def test_an_id_is_F_and_a_number(self):
+        self.assertEqual(1, len(self.problems(row("G1", "now"))))
+        self.assertEqual(1, len(self.problems(row("F", "now"))))
+
+    def test_a_date_is_a_real_day(self):
+        problems = self.problems(
+            row("F1", "now").replace("2026-10-23", "2026-13-45"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("date", problems[0])
+
+    def test_an_owner_is_not_empty(self):
+        self.assertEqual(1, len(self.problems(row("F1", "now", owner=""))))
+
+    def test_a_blank_line_is_reported(self):
+        problems = self.problems(row("F1", "now"), "\n", row("F2", "now"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("line 3", problems[0])
+
+    def test_a_malformed_form_is_reported_not_taken_for_free_text(self):
+        for text in ("merged:", "merged:25.71 and 25.72", "merged:soon",
+                     "closed:", "closed:25.71", "date:", "date:tomorrow",
+                     "date:2026-02-30", "date:2026-11-07 on the dot"):
+            with self.subTest(text=text):
+                problems = self.problems(row("F1", text))
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn(text.split(":")[0] + ":", problems[0])
+
+    def test_closed_must_name_a_row_of_the_file(self):
+        self.assertEqual(
+            [], self.problems(row("F1", "now"), row("F2", "closed:F1")))
+        problems = self.problems(row("F2", "closed:F9"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("F9", problems[0])
+
+    def test_a_form_in_the_middle_of_text_is_free_text(self):
+        self.assertEqual([], self.problems(row("F1", "after merged:soon")))
+
+    def test_every_problem_is_listed_not_only_the_first(self):
+        problems = self.problems(row("F1", "merged:"), row("F1", "date:x"))
+        self.assertEqual(3, len(problems), problems)
+
+
+class EdgeTest(unittest.TestCase):
+
+    def test_an_empty_file_has_no_header(self):
+        rows, problems = followups.parse("")
+        self.assertEqual([], rows)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("header", problems[0])
+
+    def test_a_subject_with_no_step_is_no_step(self):
+        self.assertEqual(
+            [], fired_ids(row("F1", "merged:25.71"),
+                          subjects=["", ": 25.71", " 25.71: x"]))
+
+
+class FiredTest(unittest.TestCase):
+
+    def test_merged_fires_on_a_subject_that_starts_with_the_step(self):
+        self.assertEqual(
+            ["F1"], fired_ids(row("F1", "merged:25.71"),
+                              subjects=["25.71: fact-check the survey"]))
+
+    def test_merged_does_not_fire_before_the_step_lands(self):
+        self.assertEqual(
+            [], fired_ids(row("F1", "merged:25.71"),
+                          subjects=["25.70: x", "plan: 25.71 queued"]))
+
+    def test_merged_names_a_whole_step_not_a_prefix_of_one(self):
+        subjects = ["25.710: x", "25.71a: x", "25.7: x"]
+        self.assertEqual(
+            [], fired_ids(row("F1", "merged:25.71"), subjects=subjects))
+        self.assertEqual(
+            ["F2"], fired_ids(row("F2", "merged:25.71a"), subjects=subjects))
+
+    def test_merged_takes_a_step_with_a_review_round_or_a_space(self):
+        self.assertEqual(
+            ["F1", "F2"],
+            fired_ids(row("F1", "merged:26.46-r3"), row("F2", "merged:25.118"),
+                      subjects=["26.46-r3: umount helper",
+                                "25.118 review: fix"]))
+
+    def test_merged_ignores_a_note_after_the_step(self):
+        self.assertEqual(
+            ["F1"], fired_ids(row("F1", "merged:25.27 (the note lands)"),
+                              subjects=["25.27: benchmark"]))
+
+    def test_closed_fires_when_the_other_row_is_done(self):
+        rows = (row("F1", "now", status="done: 25.1 merged abc"),
+                row("F2", "closed:F1"))
+        self.assertEqual(["F2"], fired_ids(*rows))
+
+    def test_closed_does_not_fire_while_the_other_row_is_open(self):
+        for status in ("open", "open: in the queue", "", "standing"):
+            with self.subTest(status=status):
+                self.assertEqual(
+                    [], fired_ids(row("F1", "now", status=status),
+                                  row("F2", "closed:F1")))
+
+    def test_date_fires_on_the_day_and_after_not_before(self):
+        self.assertEqual([], fired_ids(row("F1", "date:2026-10-25")))
+        self.assertEqual(["F1"], fired_ids(row("F1", "date:2026-10-24")))
+        self.assertEqual(["F1"], fired_ids(row("F1", "date:2026-01-01")))
+
+    def test_free_text_never_fires(self):
+        self.assertEqual(
+            [], fired_ids(row("F1", "next foreman brief"),
+                          row("F2", "25.71 merged"),
+                          subjects=["25.71: x"]))
+
+    def test_a_row_that_is_not_open_is_not_listed(self):
+        for status in ("done: merged abc", "done 2026-10-24: x", "standing"):
+            with self.subTest(status=status):
+                self.assertEqual(
+                    [], fired_ids(row("F1", "merged:25.71", status=status),
+                                  subjects=["25.71: x"]))
+
+    def test_an_empty_status_counts_as_open(self):
+        self.assertEqual(
+            ["F1"], fired_ids(row("F1", "merged:25.71", status=""),
+                              subjects=["25.71: x"]))
+
+    def test_only_the_fired_rows_are_listed_in_file_order(self):
+        subjects = ["25.71: x", "25.72: y"]
+        self.assertEqual(
+            ["F2", "F4"],
+            fired_ids(row("F1", "merged:25.73"), row("F2", "merged:25.72"),
+                      row("F3", "date:2027-01-01"), row("F4", "merged:25.71"),
+                      row("F5", "free text"), subjects=subjects))
+
+    def test_the_subjects_are_wanted_only_for_a_merged_row(self):
+        self.assertFalse(followups.wants_subjects(parsed(row("F1", "now"))))
+        self.assertTrue(followups.wants_subjects(
+            parsed(row("F1", "merged:1.1"))))
+        self.assertFalse(followups.wants_subjects(
+            parsed(row("F1", "merged:1.1", status="done"))))
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", repo, *args], check=True,
+                   capture_output=True, text=True)
+
+
+def make_repo(root, subjects, followups_text):
+    """A repository whose main has one empty commit per subject."""
+    repo = os.path.join(root, "repo")
+    os.makedirs(os.path.join(repo, "docs", "plan"))
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "T")
+    git(repo, "config", "commit.gpgsign", "false")
+    for subject in subjects:
+        git(repo, "commit", "-q", "--allow-empty", "-m", subject)
+    with open(os.path.join(repo, "docs", "plan", "followups.tsv"), "w",
+              encoding="utf-8") as f:
+        f.write(followups_text)
+    return repo
+
+
+class MainTest(unittest.TestCase):
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+
+    def run_fired(self, repo, today=TODAY):
+        out, err = io.StringIO(), io.StringIO()
+        code = followups.main(["fired", "--repo", repo], out, err, today)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_fired_merged_row_is_listed_and_only_it(self):
+        repo = make_repo(
+            self.root, ["25.70: x", "25.71: fact-check", "plan: y"],
+            HEADER + row("F1", "merged:25.71", what="triage the survey")
+            + row("F2", "merged:25.72") + row("F3", "next foreman brief")
+            + row("F4", "date:2027-01-01")
+            + row("F5", "merged:25.71", status="done: abc"))
+        code, out, err = self.run_fired(repo)
+        self.assertEqual((0, ""), (code, err))
+        self.assertEqual(
+            "F1\torchestrator\tmerged:25.71\ttriage the survey\n", out)
+
+    def test_nothing_fired_prints_nothing(self):
+        repo = make_repo(self.root, ["25.70: x"],
+                         HEADER + row("F1", "merged:25.71"))
+        self.assertEqual((0, "", ""), self.run_fired(repo))
+
+    def test_a_squash_or_merge_commit_subject_counts_too(self):
+        repo = make_repo(self.root, ["26.46-r3: umount helper"],
+                         HEADER + row("F1", "merged:26.46-r3"))
+        self.assertIn("F1", self.run_fired(repo)[1])
+
+    def test_a_malformed_file_is_an_error_naming_the_problems(self):
+        repo = make_repo(self.root, [], HEADER + row("F1", "merged:"))
+        code, out, err = self.run_fired(repo)
+        self.assertEqual((1, ""), (code, out))
+        self.assertIn("merged:", err)
+        self.assertIn("line 2", err)
+
+    def test_a_missing_file_is_an_error(self):
+        repo = make_repo(self.root, [], HEADER)
+        os.remove(os.path.join(repo, "docs", "plan", "followups.tsv"))
+        code, out, err = self.run_fired(repo)
+        self.assertEqual((1, ""), (code, out))
+        self.assertIn("followups.tsv", err)
+
+    def test_git_failing_is_an_error_when_a_merged_row_needs_it(self):
+        repo = make_repo(self.root, [], HEADER + row("F1", "merged:25.71"))
+        code, out, err = self.run_fired(repo)
+        self.assertEqual((1, ""), (code, out))
+        self.assertIn("git", err)
+
+    def test_git_is_not_run_when_no_row_needs_it(self):
+        repo = make_repo(self.root, [], HEADER + row("F1", "date:2020-01-01"))
+        code, out, _ = self.run_fired(repo)
+        self.assertEqual(0, code)
+        self.assertIn("F1", out)
+
+    def test_git_that_cannot_run_is_an_error(self):
+        repo = make_repo(self.root, [], HEADER + row("F1", "merged:25.71"))
+
+        def no_git(argv):
+            raise FileNotFoundError(2, "No such file", argv[0])
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(1, followups.main(
+            ["fired", "--repo", repo], out, err, TODAY, no_git))
+        self.assertEqual("", out.getvalue())
+        self.assertIn("git", err.getvalue())
+
+    def test_a_usage_error_is_exit_2(self):
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(2, followups.main(["nonsense"], out, err, TODAY))
+
+
+class FakeWake:
+    """A fake wake command: records the calls, answers as told."""
+
+    def __init__(self, returncode=0):
+        self.calls = []
+        self.returncode = returncode
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        return self.returncode, "out"
+
+
+class WakeTest(unittest.TestCase):
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = os.path.join(tmp.name, "cache", "woken.json")
+        self.script = "/h/.config/dcfs/wake-orchestrator.sh"
+        self.wake = FakeWake()
+
+    def fired(self, *rows):
+        return [dict(r, trigger="merged:1.1") for r in parsed(*rows)]
+
+    def wake_new(self, *rows):
+        return followups.wake_new(
+            self.fired(*rows), self.state, self.script, self.wake)
+
+    def test_a_fired_orchestrator_row_wakes_once_naming_it(self):
+        self.assertIsNone(self.wake_new(row("F31", "x", what="merge it")))
+        self.assertEqual(1, len(self.wake.calls))
+        argv = self.wake.calls[0]
+        self.assertEqual(self.script, argv[0])
+        self.assertEqual(2, len(argv))
+        self.assertIn("F31", argv[1])
+        self.assertIn("merge it", argv[1])
+        self.assertNotIn("\n", argv[1])
+
+    def test_a_second_run_does_not_wake_again(self):
+        self.wake_new(row("F31", "x"))
+        self.assertIsNone(self.wake_new(row("F31", "x")))
+        self.assertEqual(1, len(self.wake.calls))
+
+    def test_a_new_row_wakes_naming_only_the_new_one(self):
+        self.wake_new(row("F31", "x"))
+        self.wake_new(row("F31", "x"), row("F46", "x"))
+        self.assertEqual(2, len(self.wake.calls))
+        self.assertIn("F46", self.wake.calls[1][1])
+        self.assertNotIn("F31", self.wake.calls[1][1])
+
+    def test_several_new_rows_are_one_wake(self):
+        self.wake_new(row("F31", "x"), row("F46", "x"))
+        self.assertEqual(1, len(self.wake.calls))
+        self.assertIn("F31", self.wake.calls[0][1])
+        self.assertIn("F46", self.wake.calls[0][1])
+
+    def test_nothing_fired_wakes_no_one(self):
+        self.assertIsNone(self.wake_new())
+        self.assertEqual([], self.wake.calls)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_a_row_owned_by_someone_else_does_not_wake(self):
+        self.wake_new(row("F2", "x", owner="foreman-2"))
+        self.assertEqual([], self.wake.calls)
+
+    def test_the_state_file_lists_the_rows_that_woke(self):
+        self.wake_new(row("F31", "x"), row("F46", "x"))
+        with open(self.state, encoding="utf-8") as f:
+            self.assertEqual(["F31", "F46"], json.load(f)["woken"])
+
+    def test_a_failed_wake_is_reported_and_not_recorded(self):
+        self.wake.returncode = 1
+        error = self.wake_new(row("F31", "x"))
+        self.assertIn("F31", error)
+        self.assertIn("exited 1", error)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_a_script_that_cannot_run_is_reported(self):
+        def broken(argv):
+            raise FileNotFoundError(2, "No such file", argv[0])
+        error = followups.wake_new(
+            self.fired(row("F31", "x")), self.state, self.script, broken)
+        self.assertIn(self.script, error)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_an_unreadable_state_wakes_no_one_and_says_so(self):
+        os.makedirs(os.path.dirname(self.state))
+        with open(self.state, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        error = self.wake_new(row("F31", "x"))
+        self.assertIn(self.state, error)
+        self.assertEqual([], self.wake.calls)
+
+    def test_a_state_of_another_shape_wakes_no_one_and_says_so(self):
+        os.makedirs(os.path.dirname(self.state))
+        with open(self.state, "w", encoding="utf-8") as f:
+            f.write('{"woken": "F31"}')
+        self.assertIn(self.state, self.wake_new(row("F31", "x")))
+        self.assertEqual([], self.wake.calls)
+
+    def test_a_state_that_cannot_be_written_is_reported(self):
+        # Its directory is a file, so the directory cannot be made.
+        parent = os.path.dirname(self.state)
+        with open(parent, "w", encoding="utf-8") as f:
+            f.write("a file")
+        error = self.wake_new(row("F31", "x"))
+        self.assertIn(self.state, error)
+
+    def test_no_script_wakes_no_one(self):
+        self.assertIsNone(followups.wake_new(
+            self.fired(row("F31", "x")), self.state, "", self.wake))
+        self.assertEqual([], self.wake.calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -568,7 +568,8 @@ python3 -I tools/agents/dashboard.py show
   previous value of its section, names it in `stale` and adds one line to
   `errors`; nothing is retried. It reads files, `/proc` and a few commands
   (`git`, `opencode api get /api/session`) once. It starts no process that
-  outlives it.
+  outlives it; the one command it may wait for is the orchestrator wake of
+  "Follow-ups fired" below.
 - `refresh --read-meters` also runs `claude_usage.py` (90 s deadline) and
   `agy -p /usage` (120 s) in the foreground. Without it the pools use the
   newest reading already on disk: the panels foreman records around each run
@@ -594,10 +595,18 @@ page's one script rewrites each "read N min ago" once, when the page loads,
 so an old page does not claim to be fresh. The panels added by 25.94b name
 their source files under their titles.
 
-**Ops**: pools on track, waiting on russ, lanes, foremen, servers, paid
-credit, merged and CI, findings, ledger anomalies, chains, which model is fit
-for what, cost per merged step.
+**Ops**: follow-ups fired, pools on track, waiting on russ, lanes, foremen,
+servers, paid credit, merged and CI, findings, ledger anomalies, chains, which
+model is fit for what, cost per merged step.
 
+- **Follow-ups fired** is the first Ops panel: the open rows of
+  `docs/plan/followups.tsv` whose trigger has fired (`followups.py`, below),
+  grouped by owner (owners sorted, rows in file order), each with its id,
+  trigger and text, and under them one line counting the open rows that have
+  not fired, per owner. A refresh that cannot read or parse the file keeps the
+  last good section, marks it stale and adds one `followups:` error naming the
+  lines. The refresh also wakes the orchestrator for the fired rows it owns,
+  once per row: see `followups`.
 - **Claude pools** (`Claude week`, `Claude session`) take the newest of the
   panel readings above and the `rate_limit` of every claude session foreman
   has run: its `seven_day` window is the week and its `five_hour` window the
@@ -2643,3 +2652,72 @@ a line with a timestamp, the route, the message and the outcome to
 `~/.cache/dcfs/wake-orchestrator.log`. The tests are
 `//tools/agents:wake_orchestrator_test`, with an injected runner; no real
 `claude` or `opencode` runs there.
+
+## followups
+
+`docs/plan/followups.tsv` lists every promise and deferral (id, date, owner,
+trigger, what, status; `docs/rules/orchestrator/followups-file.md`). Step
+25.109 makes its triggers fire on their own, because a trigger no one watches
+went unnoticed (F1: the 25.71 fact-check merged and the orchestrator learned
+of it only when russ asked).
+
+```bash
+python3 -I tools/agents/followups.py fired [--repo DIR]
+```
+
+`fired` prints, tab-separated and in file order, the id, owner, trigger and
+text of each open row whose trigger has fired, and nothing when none has. It
+exits 1, with the lines of the defects on stderr, for a missing or malformed
+file, and when `git log main` fails while a `merged:` row is open.
+
+A trigger is one of these forms, each optionally followed by a note in
+parentheses (`merged:25.27 (the benchmark note lands)`), or free text:
+
+- `merged:STEP` fires when a commit on `main` has a subject whose first word
+  (up to a colon or a space) is STEP: `25.71: fact-check the survey` and
+  `25.71 review: x` fire `merged:25.71`; `25.71a: x` does not (a slice is its
+  own step);
+- `closed:ID` fires when row ID, which must be a row of the file, has a status
+  starting with `done`;
+- `date:YYYY-MM-DD` fires on that day and after;
+- anything else, such as `next foreman brief` or `25.71 fact-check merged`, is
+  free text: it never fires, and the orchestrator reads it by hand.
+
+A row is open when its status is empty or starts with `open`; a `done` or
+`standing` row never fires. `//tools:repo_shape_test` checks the file
+(`followups_shape`): the header, six fields per row, unique `F` ids, a real
+date, an owner, a trigger that is a well-formed form or free text (a trigger
+that starts like a form and is not one, `merged:` alone or `date:soon`, is
+reported, not taken for free text) and a `closed:` naming a row.
+
+**The wake.** The dashboard refresh (`dashboard.py refresh`, run by the
+`dcfs-dashboard-refresh.timer` systemd user timer every 15 minutes, and by
+foreman at the end of each run) calls `followups.wake_new` with the fired rows.
+For those owned by `orchestrator` and not yet woken for, it runs
+`~/.config/dcfs/wake-orchestrator.sh "MESSAGE"` once, naming the rows and
+quoting 80 characters of each, and then records their ids in
+`~/.cache/dcfs/followups-woken.json`. A second refresh finds them recorded and
+wakes no one; nothing fired, nothing new, a row of another owner, a section
+the refresh could not read this time and an unset script (`wake_script` of
+`Env`) all wake no one. The message goes to the orchestrator the switch file
+names (see `wake_orchestrator`), so switching orchestrators changes only that
+file. The refresh holds the dashboard lock while it waits for the script, in
+the foreground and with no deadline, as `wake_orchestrator.py` itself waits;
+`sweeps.py` calls the same script the same way.
+
+How this complies with the timer and retry rules (`docs/style.md` 1.11 and
+1.12; `no-timers`, `timers-host-tools`, `no-retry-loops`): nothing here sleeps,
+polls, times out or loops over attempts, and no timer is added. The only timer
+is the existing 15-minute refresh, which already exists to read state nothing
+signals (the clock, a commit landing, a file edited by another session). A
+wake that fails is one `followups:` error line and records nothing, so the next
+refresh offers the same rows again: that is the timer's next run finding the
+state it left, not the code repeating an attempt, and the count of attempts is
+not kept or bounded by the code. The wake state is written only after the
+script succeeded, so a failure is at worst a repeated message, never a lost
+one. A state file that cannot be read stops the wake with an error instead of
+guessing, because guessing would wake again.
+
+The tests are `//tools/agents:followups_test` (over real git repositories
+with a fake wake command) and, for the dashboard's section, panel and wake,
+`//tools/agents:dashboard_test`.

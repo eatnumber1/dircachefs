@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cost_data  # noqa: E402
 import dashboard_base as base  # noqa: E402
 import dashboard_lanes as lanes  # noqa: E402
+import followups  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
 import pick_cost  # noqa: E402
@@ -88,6 +89,11 @@ LANDED_STEPS_SHOWN = 12
 LANDED_COMMITS_SHOWN = 3
 OPENCODE_PER_LANE = 3
 TITLE_CHARS = 60
+# What of a follow-up's text the terminal view shows. Chosen, not measured:
+# with the 33 columns of indent, id and trigger a row is at most 113 wide,
+# narrower than the 148-column pool lines of dashboard_test's sample state.
+# The page shows the whole text.
+FOLLOWUP_WHAT_CHARS = 80
 TITLE_WIDTH = 60
 AWAITING_MERGE = "awaiting merge (orchestrator)"
 # Bounds a wedged OpenCode service: a request cannot say it is stuck (1.11).
@@ -153,6 +159,10 @@ class Env(lanes.Env):
     # Returns the opencode_go.GoStatus or raises GoMeterError; None reads the
     # console with the credential under the home directory.
     go_meter: object = None
+    # The wake script and the file of the follow-ups it already woke the
+    # orchestrator for; an empty script wakes no one (followups.wake_new).
+    wake_script: str = ""
+    followups_woken: str = ""
 
     @classmethod
     def from_environ(cls, environ):
@@ -172,6 +182,9 @@ class Env(lanes.Env):
             chains=model_chain.chains_path(None, environ),
             trial_draft=os.path.join(home, ".cache", "dcfs-trial",
                                      "dec-scores-draft.md"),
+            wake_script=os.path.join(home, ".config", "dcfs",
+                                     "wake-orchestrator.sh"),
+            followups_woken=os.path.join(cache, "followups-woken.json"),
         )
 
     def plan_path(self, *parts):
@@ -1200,6 +1213,55 @@ def collect_waiting(env, state):
     return waiting
 
 
+def collect_followups(env, state):
+    """The open follow-ups whose trigger has fired, and the rest by owner.
+
+    Raises ValueError, naming the lines, for a followups.tsv that
+    followups.parse finds malformed: the section keeps its last good value.
+    """
+    rows, problems = followups.parse(read_plan_file(env, "followups.tsv"))
+    if problems:
+        raise ValueError("followups.tsv: " + "; ".join(problems))
+    subjects = []
+    if followups.wants_subjects(rows):
+        subjects = git(env, env.main_repo, "log", "main",
+                       "--format=%s").splitlines()
+    today = now_of(env).astimezone(lanes.local_timezone(env)).date()
+    hit = followups.fired(rows, subjects, today)
+    fired_ids = {row["id"] for row in hit}
+    waiting = {}
+    for row in rows:
+        if followups.is_open(row) and row["id"] not in fired_ids:
+            waiting[row["owner"]] = waiting.get(row["owner"], 0) + 1
+    return {"fired": [{k: row[k] for k in (
+                "id", "date", "owner", "trigger", "what")} for row in hit],
+            "waiting": dict(sorted(waiting.items()))}
+
+
+def wake_for_followups(env, state):
+    """Wakes the orchestrator once for the fired rows it was not told of.
+
+    The wake script is run in the foreground and waited for, with no
+    deadline: it ends when the orchestrator has been told or the script has
+    failed, and a failure is one error line (nothing is tried again here; the
+    next refresh offers the same rows again, since none was recorded). A
+    section kept from an earlier refresh is not acted on.
+    """
+    if "followups" in state["stale"]:
+        return
+    runner = env.runner or subprocess.run
+
+    def run_wake(argv):
+        done = runner(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                      text=True, check=False)
+        return done.returncode, done.stdout + done.stderr
+
+    error = followups.wake_new(state["followups"]["fired"],
+                               env.followups_woken, env.wake_script, run_wake)
+    if error is not None:
+        state["errors"].append("followups: " + error)
+
+
 def collect_main(env, state):
     ahead = git(env, env.main_repo, "rev-list", "--count", "origin/main..main")
     return {"ahead_of_origin": int(ahead)}
@@ -1923,6 +1985,8 @@ def collect_plan(env, state):
 
 # ---- refresh ---------------------------------------------------------------
 
+EMPTY_FOLLOWUPS = {"fired": [], "waiting": {}}
+
 # Order matters: later collectors read the sections of earlier ones.
 COLLECTORS = [
     ("opencode", collect_opencode, []),
@@ -1931,6 +1995,7 @@ COLLECTORS = [
     ("lanes", collect_lanes, []),
     ("foremen", collect_foremen, []),
     ("waiting", collect_waiting, []),
+    ("followups", collect_followups, EMPTY_FOLLOWUPS),
     ("main", collect_main, {}),
     ("ci", collect_ci, {"read_at": None, "runs": []}),
     ("findings", collect_findings,
@@ -1979,6 +2044,7 @@ def refresh(env, read_meters=False):
             add_error(state, name, e)
             state["stale"].append(name)
             state[name] = previous.get(name, copy.deepcopy(empty))
+    wake_for_followups(env, state)
     state["errors"] += ["tools: %s" % m for m in env.missing.values()]
     lanes.write_atomic(env.path("state.json"),
                        json.dumps(state, indent=2) + "\n")
@@ -2132,7 +2198,10 @@ def render_text(state, tz):
     out = ["Mission Control  generated %s" % local(state["generated"], tz)]
     for e in state.get("errors", []):
         out.append("  ! %s" % e)
-    out += ["", "== OPS ==", "", "Pools on track" + stale_mark(state, "pools")]
+    out += ["", "== OPS ==", "",
+            "Follow-ups fired" + stale_mark(state, "followups")]
+    out += followup_lines(state)
+    out += ["", "Pools on track" + stale_mark(state, "pools")]
     out += pool_lines(state, now, tz)
     out += ["", "Waiting on russ" + stale_mark(state, "waiting")]
     out += ["  %s %s: %s%s" % (
@@ -2170,6 +2239,39 @@ def render_text(state, tz):
     out += ["", "== PRODUCT ==", ""]
     out += product_lines(state, tz)
     return "\n".join(out) + "\n"
+
+
+def by_owner(fired):
+    """The fired rows grouped by owner, owners sorted, file order kept."""
+    groups = {}
+    for row in fired:
+        groups.setdefault(row["owner"], []).append(row)
+    return sorted(groups.items())
+
+
+def waiting_text(waiting):
+    return "waiting on their triggers: " + ", ".join(
+        "%s %d" % kv for kv in sorted(waiting.items()))
+
+
+def followup_lines(state):
+    section = state.get("followups", EMPTY_FOLLOWUPS)
+    lines = []
+    for owner, rows in by_owner(section["fired"]):
+        lines.append("  " + owner)
+        lines += ["    %-5s %-22s %s" % (
+            r["id"], r["trigger"], shorten(r["what"], FOLLOWUP_WHAT_CHARS))
+            for r in rows]
+    if not lines:
+        lines = ["  (nothing has fired)"]
+    if section["waiting"]:
+        lines.append("  " + waiting_text(section["waiting"]))
+    return lines
+
+
+def shorten(text, width):
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[:width - 3].rstrip() + "..."
 
 
 def server_lines(state, now):
@@ -2817,6 +2919,19 @@ def h_credit(state, now, tz):
         if rows else h_empty("none"))
 
 
+def h_followups(state):
+    section = state.get("followups", EMPTY_FOLLOWUPS)
+    rows = [[esc(owner), esc(r["id"]), esc(r["trigger"]), esc(r["what"]),
+             esc(r["date"])]
+            for owner, group in by_owner(section["fired"]) for r in group]
+    body = (h_table(["owner", "id", "trigger", "what", "added"], rows)
+            if rows else h_empty("nothing has fired"))
+    if section["waiting"]:
+        body += '\n<p class="sources">%s</p>' % esc(
+            waiting_text(section["waiting"]))
+    return h_panel("Follow-ups fired", state, "followups", body)
+
+
 def h_waiting(state):
     rows = [[esc(w["kind"]), esc(w["id"]), esc(w["text"]),
              esc(w["provisional"]), esc(w["since"])]
@@ -3375,7 +3490,8 @@ def render_html(state, tz):
     errors = "".join('<p class="errors">! %s</p>' % esc(e)
                      for e in state.get("errors", []))
     ops = "\n".join([
-        h_pools(state, now, tz), h_waiting(state), h_lanes(state, now),
+        h_followups(state), h_pools(state, now, tz), h_waiting(state),
+        h_lanes(state, now),
         h_foremen(state, now), h_servers(state, now), h_credit(state, now, tz),
         h_merged(state, now), h_findings(state), h_ledger(state),
         h_chains(state), h_fit(state), h_cost(state),

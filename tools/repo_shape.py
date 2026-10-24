@@ -108,6 +108,10 @@ Each function takes the root of a source tree and returns a list of problems
 - research_notes_fact_checked: a note under docs/plan/notes/ with a
   `Researched by: MODEL` line in its first 20 lines has a `Fact-checked by:
   MODEL` line there too, naming a model of another family;
+- followups_shape: docs/plan/followups.tsv has its header, six fields per row,
+  unique ids, real dates and, for a trigger, merged:STEP, closed:ID (a row of
+  the file), date:YYYY-MM-DD or free text, each as tools/agents/followups.py
+  reads it;
 - waiting_loops (pending): in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
   the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
   a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
@@ -134,8 +138,11 @@ import sys
 import tokenize
 
 # The generator is a sibling file; `python3 -I` does not put this directory
-# on the path.
+# on the path. followups is in tools/agents.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.realpath(__file__)), "agents"))
+import followups  # noqa: E402
 import pinned_guides  # noqa: E402
 import rules_gen  # noqa: E402
 
@@ -2466,6 +2473,25 @@ def research_notes_fact_checked(root):
     return problems
 
 
+FOLLOWUPS_FILE = "docs/plan/followups.tsv"
+FOLLOWUPS_RULE = "docs/rules/orchestrator/followups-file.md"
+
+
+def followups_shape(root):
+    """docs/plan/followups.tsv is what tools/agents/followups.py can read: a
+    tree without the file is clean."""
+    if not os.path.exists(os.path.join(root, FOLLOWUPS_FILE)):
+        return []
+    _, found = followups.parse(read(root, FOLLOWUPS_FILE))
+    return [
+        problem(FOLLOWUPS_FILE, what,
+                "keep the header, six tab-separated fields, a unique F-number "
+                "id, and a trigger that is merged:STEP, closed:ID (a row of "
+                "the file), date:YYYY-MM-DD or free text",
+                FOLLOWUPS_RULE)
+        for what in found]
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -2481,7 +2507,7 @@ CHECKS = (
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
-    research_notes_fact_checked)
+    research_notes_fact_checked, followups_shape)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

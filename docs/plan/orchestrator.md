@@ -265,6 +265,16 @@ and closes them with the merge hash. A report that recommends something
 (a survey, a review) ends with a decision on each recommendation,
 recorded in the report and, when adopted, as a plan entry.
 
+A trigger is machine-checked where it can be: `merged:STEP` fires when a
+commit on main has a subject starting with the step, `closed:ID` when row ID
+is done, and `date:YYYY-MM-DD` on that day; any form may end in a note in
+parentheses, and any other trigger is free text that never fires.
+`tools/agents/followups.py fired` lists the open rows that fired; the
+dashboard shows them first, by owner, and wakes the orchestrator once, through
+`~/.config/dcfs/wake-orchestrator.sh`, for the fired rows it owns (plan step
+25.109, russ, 2026-10-24: "Agreed to do your recommendations for missing
+triggers."). `repo_shape` checks the file's shape.
+
 A claim about what the code, the tests or the plan do cites a file and line
 read in that turn; one not read is said to be unchecked. Notes, handoffs and
 audits are leads, not sources: they go stale. Before proposing or

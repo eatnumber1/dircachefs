@@ -358,6 +358,34 @@ py_library(
     ],
 )
 
+# Which follow-ups of docs/plan/followups.tsv have fired, and the one wake for
+# the orchestrator's. The dashboard refresh calls it, and //tools:repo_shape
+# reads the file's shape through it. See README.md in this directory.
+py_library(
+    name = "followups_lib",
+    srcs = ["followups.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//tools:__pkg__"],
+)
+
+py_binary(
+    name = "followups",
+    srcs = ["followups.py"],
+    main = "followups.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":followups_lib"],
+)
+
+py_test(
+    name = "followups_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["followups_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":followups_lib"],
+)
+
 # Mission Control, the second dashboard (step 25.94): the Ops and Product
 # views, collected into state.json and printed as text. See README.md in this
 # directory. dashboard_test runs the collectors, the state file and the text
@@ -373,6 +401,7 @@ py_library(
         ":cost_data_lib",
         ":dashboard_base_lib",
         ":dashboard_lanes_lib",
+        ":followups_lib",
         ":model_chain_lib",
         ":opencode_go_lib",
         ":pick_cost_lib",

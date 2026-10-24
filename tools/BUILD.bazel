@@ -360,6 +360,7 @@ py_library(
     deps = [
         ":pinned_guides_lib",
         ":rules_gen_lib",
+        "//tools/agents:followups_lib",
     ],
 )
 

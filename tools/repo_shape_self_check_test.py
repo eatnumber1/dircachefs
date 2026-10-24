@@ -1579,6 +1579,15 @@ class ResearchNotesTest(unittest.TestCase):
     """A note with a `Researched by:` line has a `Fact-checked by:` line
     naming a model of another family."""
 
+
+class FollowupsShapeTest(unittest.TestCase):
+    """docs/plan/followups.tsv has six fields, unique ids and a trigger that
+    is one of the forms tools/agents/followups.py reads, or free text."""
+
+    HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
+    PATH = "docs/plan/followups.tsv"
+    RULE = "docs/rules/orchestrator/followups-file.md"
+
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
@@ -1647,6 +1656,55 @@ class ResearchNotesTest(unittest.TestCase):
                  "deepseek-v4", "minimax-m3"]
         self.assertEqual(len(names), len({family(n) for n in names}))
         self.assertIsNone(family("mystery-9"))
+
+
+
+    def check(self, *rows):
+        write(self.root, self.PATH, self.HEADER + "".join(rows))
+        return repo_shape.followups_shape(self.root)
+
+    @staticmethod
+    def row(id_, trigger="next foreman brief", status="open"):
+        return "\t".join([id_, "2026-10-24", "orchestrator", trigger, "do it",
+                          status]) + "\n"
+
+    def test_a_tree_with_no_file_is_clean(self):
+        self.assertEqual([], repo_shape.followups_shape(self.root))
+
+    def test_a_good_file_is_clean(self):
+        self.assertEqual([], self.check(
+            self.row("F1", "merged:25.71"), self.row("F2", "closed:F1"),
+            self.row("F3", "date:2026-11-07"), self.row("F4"),
+            self.row("F5", "merged:25.27 (the note lands)", status="")))
+
+    def test_each_defect_is_one_problem_with_a_fix_and_the_rule(self):
+        cases = {
+            "seven fields": (
+                [self.row("F1").replace("\topen", "\t\topen")],
+                "7 fields, want 6"),
+            "a repeated id": ([self.row("F1"), self.row("F1")], "F1"),
+            "a malformed merged": ([self.row("F1", "merged:")], "merged:"),
+            "a malformed date": (
+                [self.row("F1", "date:tomorrow")], "date:"),
+            "a closed naming no row": (
+                [self.row("F1", "closed:F9")], "F9"),
+        }
+        for name, (rows, want) in cases.items():
+            with self.subTest(name):
+                problems = self.check(*rows)
+                self.assertEqual(1, len(problems), problems)
+                self.assertTrue(
+                    problems[0].startswith(self.PATH + ": "), problems[0])
+                self.assertIn(want, problems[0])
+                self.assertIn("; fix: ", problems[0])
+                self.assertTrue(
+                    problems[0].endswith("; see " + self.RULE), problems[0])
+
+    def test_a_wrong_header_is_reported(self):
+        write(self.root, self.PATH, "id\tdate\n" + self.row("F1"))
+        problems = repo_shape.followups_shape(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("header", problems[0])
 
 
 # The shrink-only lists of the comment rules.
@@ -2221,6 +2279,11 @@ MUTATIONS = {
         root, ".claude/agents/dcfs-x.md", "A role that names no checklist.\n"),
     "research_notes_fact_checked": lambda root: write(
         root, "docs/plan/notes/q.md", "Researched by: claude-opus-5-5\n"),
+
+
+    "followups_shape": lambda root: write(
+        root, "docs/plan/followups.tsv",
+        "id\tdate\towner\ttrigger\twhat\tstatus\nF1\tonly five\n"),
     "scan_covers_cxx": lambda root: (
         write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
         write(root, "dcfs/q.cc")),

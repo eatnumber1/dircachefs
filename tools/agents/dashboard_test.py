@@ -3440,6 +3440,17 @@ def sample_state():
         "waiting": [{"kind": "question", "id": "q1",
                      "text": "Ship the page?", "provisional": "yes",
                      "since": "2026-10-22", "where": "questions.tsv"}],
+        "followups": {
+            "fired": [
+                {"id": "F46", "date": "2026-10-24", "owner": "orchestrator",
+                 "trigger": "merged:25.110",
+                 "what": "show the Go windows on the live dashboard"},
+                {"id": "F31", "date": "2026-10-24", "owner": "orchestrator",
+                 "trigger": "merged:25.106", "what": "merge 25.106"},
+                {"id": "F13", "date": "2026-10-23", "owner": "foreman-2",
+                 "trigger": "date:2026-10-23",
+                 "what": "give 25.104 an owner"}],
+            "waiting": {"foreman-2": 3, "orchestrator": 5}},
         "titles": {
             "25.94": "25.94 Mission Control (russ)",
             "25.93": "25.93 foreman: kill sessions (russ, 2026-10-22)",
@@ -3577,6 +3588,161 @@ def ended_window(state):
     return row
 
 
+FOLLOWUPS_HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
+
+
+def followup(id_, trigger, owner="orchestrator", status="open", what="do it"):
+    return "\t".join([id_, "2026-10-22", owner, trigger, what, status]) + "\n"
+
+
+class FollowupsFixture(Fixture):
+
+    LOG = "25.71: fact-check\nplan: x\n"
+    WAKE = "/h/.config/dcfs/wake-orchestrator.sh"
+
+    def setUp(self):
+        super().setUp()
+        self.woken = os.path.join(self.root, "cache", "followups-woken.json")
+        self.runner.on(("log", "main", "--format=%s"), self.LOG)
+        self.runner.on((self.WAKE,), "")
+
+    def followups(self, *rows):
+        self.plan_file("followups.tsv", FOLLOWUPS_HEADER + "".join(rows))
+
+    @property
+    def wake_env(self):
+        return dataclasses.replace(
+            self.env, wake_script=self.WAKE, followups_woken=self.woken)
+
+    def wakes(self):
+        return [c for c in self.runner.calls if c[:1] == [self.WAKE]]
+
+
+class CollectFollowupsTest(FollowupsFixture):
+
+    def test_a_fired_row_is_collected_and_only_it(self):
+        self.followups(
+            followup("F1", "merged:25.71", what="triage"),
+            followup("F2", "merged:25.72"), followup("F3", "free text"),
+            followup("F4", "merged:25.71", status="done: abc"))
+        fired = dashboard.refresh(self.env)["followups"]["fired"]
+        self.assertEqual(
+            [dict(id="F1", date="2026-10-22", owner="orchestrator",
+                  trigger="merged:25.71", what="triage")], fired)
+
+    def test_open_rows_that_have_not_fired_are_counted_by_owner(self):
+        self.followups(
+            followup("F1", "merged:25.71"),
+            followup("F2", "merged:25.72", owner="foreman-2"),
+            followup("F3", "free text", owner="foreman-2"),
+            followup("F4", "free text"),
+            followup("F5", "free text", status="done: abc"),
+            followup("F6", "free text", status="standing"))
+        self.assertEqual(
+            {"foreman-2": 2, "orchestrator": 1},
+            dashboard.refresh(self.env)["followups"]["waiting"])
+
+    def test_git_is_asked_once_and_only_for_a_merged_row(self):
+        self.followups(followup("F1", "merged:25.71"),
+                       followup("F2", "merged:25.72"))
+        dashboard.refresh(self.env)
+        logs = [c for c in self.runner.calls
+                if "--format=%s" in c and c[-1] == "--format=%s"]
+        self.assertEqual(1, len(logs), self.runner.calls)
+        self.runner.calls.clear()
+        self.followups(followup("F1", "date:2026-01-01"))
+        dashboard.refresh(self.env)
+        self.assertEqual(
+            [], [c for c in self.runner.calls if "--format=%s" in c])
+
+    def test_a_date_trigger_fires_by_the_clock_of_the_dashboard(self):
+        self.followups(followup("F1", "date:2026-10-23"),
+                       followup("F2", "date:2026-10-24"))
+        fired = dashboard.refresh(self.env)["followups"]["fired"]
+        self.assertEqual(["F1"], [f["id"] for f in fired])
+
+    def test_a_missing_file_is_reported_and_the_section_is_stale(self):
+        state = dashboard.refresh(self.env)
+        self.assertIn("followups", state["stale"])
+        self.assertTrue(any(e.startswith("followups:")
+                            for e in state["errors"]), state["errors"])
+
+    def test_a_malformed_file_keeps_the_last_good_section(self):
+        self.followups(followup("F1", "merged:25.71"))
+        first = dashboard.refresh(self.env)
+        self.followups(followup("F1", "merged:"))
+        second = dashboard.refresh(self.env)
+        self.assertEqual(first["followups"], second["followups"])
+        self.assertIn("followups", second["stale"])
+        self.assertTrue(any(e.startswith("followups:") and "line 2" in e
+                            for e in second["errors"]), second["errors"])
+
+
+class WakeFollowupsTest(FollowupsFixture):
+
+    def test_a_fired_orchestrator_row_wakes_once_and_not_again(self):
+        self.followups(followup("F1", "merged:25.71"))
+        dashboard.refresh(self.wake_env)
+        dashboard.refresh(self.wake_env)
+        self.assertEqual(1, len(self.wakes()), self.runner.calls)
+        self.assertIn("F1", self.wakes()[0][1])
+        with open(self.woken, encoding="utf-8") as f:
+            self.assertEqual(["F1"], json.load(f)["woken"])
+
+    def test_a_row_that_fires_later_wakes_alone(self):
+        self.followups(followup("F1", "merged:25.71"),
+                       followup("F2", "merged:25.72"))
+        dashboard.refresh(self.wake_env)
+        self.runner.on(("log", "main", "--format=%s"),
+                       self.LOG + "25.72: next\n")
+        dashboard.refresh(self.wake_env)
+        self.assertEqual(2, len(self.wakes()))
+        self.assertIn("F2", self.wakes()[1][1])
+        self.assertNotIn("F1", self.wakes()[1][1])
+
+    def test_nothing_fired_wakes_no_one(self):
+        self.followups(followup("F1", "merged:25.72"),
+                       followup("F2", "merged:25.71", owner="foreman-2"))
+        dashboard.refresh(self.wake_env)
+        self.assertEqual([], self.wakes())
+
+    def test_no_wake_script_wakes_no_one(self):
+        self.followups(followup("F1", "merged:25.71"))
+        dashboard.refresh(self.env)
+        self.assertEqual([], self.wakes())
+
+    def test_a_failed_wake_is_an_error_line_and_is_not_recorded(self):
+        self.runner.on((self.WAKE,), "", returncode=1, stderr="no switch file")
+        self.followups(followup("F1", "merged:25.71"))
+        state = dashboard.refresh(self.wake_env)
+        self.assertEqual(1, len(self.wakes()), "nothing is retried")
+        self.assertTrue(any(e.startswith("followups:") and "F1" in e
+                            for e in state["errors"]), state["errors"])
+        self.assertFalse(os.path.exists(self.woken))
+
+    def test_a_section_kept_from_an_earlier_refresh_wakes_no_one(self):
+        self.runner.on((self.WAKE,), "", returncode=1)
+        self.followups(followup("F1", "merged:25.71"))
+        dashboard.refresh(self.wake_env)
+        self.followups(followup("F1", "merged:"))
+        dashboard.refresh(self.wake_env)
+        self.assertEqual(1, len(self.wakes()))
+
+    def test_the_refresh_command_wakes_and_exits_zero(self):
+        self.followups(followup("F1", "merged:25.71"))
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(
+            0, dashboard.main(["refresh"], out, err, env=self.wake_env))
+        self.assertEqual(1, len(self.wakes()))
+
+    def test_the_real_environment_names_the_wake_script_and_the_state(self):
+        env = dashboard.Env.from_environ({"HOME": "/h"})
+        self.assertEqual("/h/.config/dcfs/wake-orchestrator.sh",
+                         env.wake_script)
+        self.assertEqual("/h/.cache/dcfs/followups-woken.json",
+                         env.followups_woken)
+
+
 class RenderTest(unittest.TestCase):
 
     def text(self, state=None):
@@ -3587,6 +3753,35 @@ class RenderTest(unittest.TestCase):
         self.assertIn("OPS", text)
         self.assertIn("PRODUCT", text)
         self.assertLess(text.index("OPS"), text.index("PRODUCT"))
+
+    @staticmethod
+    def follow_up_panel(text):
+        return text[text.index("Follow-ups fired"):
+                    text.index("Pools on track")]
+
+    def test_fired_follow_ups_come_first_grouped_by_owner(self):
+        text = self.text()
+        self.assertLess(text.index("Follow-ups fired"),
+                        text.index("Pools on track"))
+        shown = self.follow_up_panel(text)
+        self.assertLess(shown.index("foreman-2"), shown.index("orchestrator"))
+        self.assertLess(shown.index("F13"), shown.index("F46"))
+        self.assertLess(shown.index("F46"), shown.index("F31"))
+        self.assertIn("merged:25.110", shown)
+        self.assertIn("show the Go windows", shown)
+        self.assertIn("waiting on their triggers: foreman-2 3, orchestrator 5",
+                      shown)
+
+    def test_no_fired_follow_up_says_so(self):
+        state = sample_state()
+        state["followups"] = {"fired": [], "waiting": {"foreman-2": 3}}
+        shown = self.follow_up_panel(self.text(state))
+        self.assertIn("nothing has fired", shown)
+
+    def test_a_state_from_before_follow_ups_still_renders(self):
+        state = sample_state()
+        del state["followups"]
+        self.assertIn("nothing has fired", self.text(state))
 
     def test_ops_panels(self):
         text = self.text()
@@ -3973,6 +4168,15 @@ class RenderHtmlTest(unittest.TestCase):
 
     def test_the_page_matches_the_golden_file(self):
         self.assertEqual(self.html(), read_fixture("dashboard_golden.html"))
+
+    def test_fired_follow_ups_are_the_first_panel_of_ops(self):
+        page = self.html()
+        first = page.index("<h2>Follow-ups fired")
+        self.assertLess(page.index('id="ops"'), first)
+        self.assertLess(first, page.index("<h2>Pools on track"))
+        panel = page[first:page.index("<h2>Pools on track")]
+        for text in ("F46", "F31", "F13", "foreman-2", "orchestrator"):
+            self.assertIn(text, panel)
 
     def test_the_page_is_one_self_contained_file(self):
         page = self.html()
