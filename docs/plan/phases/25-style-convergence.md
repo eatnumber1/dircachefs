@@ -5124,3 +5124,31 @@ Owner: dcfs-implementer (Claude through foreman).
 *Test:* a QEMU guest test comparing dcfs and the backing for `user.`-less and
 unknown-prefix names on getxattr, setxattr and removexattr (fails first if the
 answers differ).
+
+## 25.133 foreman matches each reply to its message (foreman-2, 2026-10-24)
+
+Follow-up F86. foreman sends a held claude session one user message at a time
+(the worker's prompt, `/context`, `/compact`, each fix round) and takes the
+next `result` event as that message's answer. A turn can also end without a
+message: a background task that the worker started finishes after its turn,
+and the CLI answers its notification in a turn of its own. In 25.105 that
+unsolicited turn came after fix round 1; foreman took it as the answer to
+`/context` (pause3), then took `/context`'s answer as fix round 2's reply,
+which "ended without JOB-COMPLETE" before the model saw the fix message
+(`~/.cache/dcfs/foreman-runs/25.105/pause3.jsonl`, `fix2.jsonl`). Every reply
+after an unsolicited turn is shifted by one.
+
+Match each result to the message it answers by what the stream says, not by
+order: read the stream-json docs and the recorded streams for an id that ties
+a turn to its user message (a `uuid` on the events, or the user message's own
+echo), and use it; if the stream has none, an unsolicited turn is told apart
+by what started it (a `task_notification` event before it, with no message
+sent) and is recorded, not taken as an answer. Say which, citing the docs or
+the recorded events.
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* `//tools/agents:foreman_test` with the fake CLI emitting an extra turn
+after the worker's turn (as in 25.105's recording): the next message still gets
+its own answer, the fix round runs, and the extra turn is in the session's
+record (fails first).
