@@ -44,9 +44,12 @@ import dashboard_lanes  # noqa: E402
 import setup_lane  # noqa: E402
 
 STEP = "25.69"
-# Foreman refuses to start below this much weekly Gemini quota. The README
-# gives its default as 1 (tools/agents/README.md, "--min-weekly-pct"); a sweep
-# is one bounded survey, so it asks for a few percent more than that.
+# Foreman refuses to start below this much weekly Gemini quota.
+# docs/plan/process.md: "The delegating agent passes `--parent` its own step
+# and a `--min-weekly-pct` sized to the job"; tools/agents/README.md gives the
+# default as 1 and says "Callers size N to the job". A sweep is one read-only
+# survey, far under the "<1% of the weekly quota" process.md measures for a
+# mid-sized Opus review, so 5 is a margin over the default, not a budget.
 MIN_WEEKLY_PCT = "5"
 # Foreman runs older than this are listed in the report, never deleted: two
 # weekly sweeps, so a run is listed at most twice before someone decides.
@@ -301,7 +304,7 @@ def plan_branches(config, host, plan):
         busy = lane_busy(config, host, path) if is_lane else ""
         busy = busy or operation_in_progress(host, path)
         if busy:
-            plan.leave(path, "in use: " + busy)
+            plan.leave(path, "in use: " + busy, True)
             continue
         if rc != 0:
             plan.leave(path, "cannot read main's tip in the main checkout")
@@ -318,7 +321,7 @@ def plan_branches(config, host, plan):
             on_main = host.run(["git", "merge-base", "--is-ancestor", sha,
                                 main_sha], cwd=path)[0] == 0
             if branch == current:
-                plan.leave(where, "checked out")
+                plan.leave(where, "checked out", True)
             elif not on_main:
                 # A squash-merge leaves the tip off main too.
                 plan.leave(where, "tip is not an ancestor of main")
@@ -326,6 +329,14 @@ def plan_branches(config, host, plan):
                 plan.act("delete branch %s (its step is on main)" % where,
                          lambda p=path, n=name, l=is_lane, b=branch, h=sha:
                          delete_branch(config, host, p, n, l, b, h))
+
+
+def mtime_of(path):
+    """The mtime of path itself (not a symlink's target); 0 if it is gone."""
+    try:
+        return os.lstat(path).st_mtime
+    except OSError:  # removed while we walk
+        return 0
 
 
 def newest_mtime(path):
@@ -340,15 +351,9 @@ def newest_mtime(path):
         if root == path and ".git" in dirs:
             dirs.remove(".git")
         for entry in dirs + files:
-            try:
-                newest = max(newest, os.lstat(os.path.join(root, entry)).st_mtime)
-            except OSError:  # removed while we walk
-                continue
+            newest = max(newest, mtime_of(os.path.join(root, entry)))
     for name in ("HEAD", os.path.join("logs", "HEAD")):
-        try:
-            newest = max(newest, os.lstat(os.path.join(path, ".git", name)).st_mtime)
-        except OSError:
-            continue
+        newest = max(newest, mtime_of(os.path.join(path, ".git", name)))
     return newest
 
 
@@ -565,18 +570,6 @@ def stale_state(config, host, now):
     return plan
 
 
-def foreman_model(spec):
-    """The model to hand foreman for a `pick` result, or None.
-
-    Foreman runs agy (Gemini) and the Claude CLI, which is Claude Max. A pick
-    that is not a bare Gemini model name is not run on Claude, nor on agy
-    under another provider's name: foreman's own default (Gemini Flash) runs
-    instead.
-    """
-    name = spec.strip()
-    return name if name.startswith("gemini-") and "/" not in name else None
-
-
 def findings_of(path):
     if not os.path.exists(path):
         return []
@@ -590,7 +583,7 @@ def write_file(path, text):
         f.write(text)
 
 
-def run_foreman(config, host, run_dir, name, model, facts):
+def run_foreman(config, host, run_dir, name, facts):
     """Runs one sweep's job; returns (job failed, status line, findings)."""
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
         facts=facts)
@@ -601,8 +594,6 @@ def run_foreman(config, host, run_dir, name, model, facts):
             "%s-%s" % (STEP, name), config.repo, prompt_path, "--single",
             "--read-only", "--out", out_dir, "--min-weekly-pct",
             MIN_WEEKLY_PCT]
-    if model:
-        argv += ["--model", model]
     rc, _, err = host.run(argv, cwd=config.repo)
     if rc != 0:
         return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
@@ -611,17 +602,19 @@ def run_foreman(config, host, run_dir, name, model, facts):
 
 
 def describe_pool(rc, picked, err):
-    """The foreman model for a pick (or None) and the report's pool line."""
+    """The report's pool line for a `model_chain.py pick survey` result.
+
+    The pick is `provider/model#variant` (model_chain.py MODEL_SPEC), which
+    foreman's --model, a bare agy model name, cannot take: the pick gates the
+    sweep (an exhausted chain skips it) and foreman runs its default Gemini,
+    never Claude Max.
+    """
     picked = picked.strip()
     if rc != 0:
-        return None, "no pool: model_chain.py pick survey exited %d: %s" % (
+        return "no pool: model_chain.py pick survey exited %d: %s" % (
             rc, err.strip())
-    model = foreman_model(picked)
-    if model:
-        return model, "%s (foreman model %s)" % (picked, model)
-    return None, ("%s is not a bare Gemini model name, the only pick foreman "
-                  "runs without Claude Max; foreman's default Gemini runs "
-                  "instead" % picked)
+    return ("%s (foreman runs its default Gemini: its --model takes a bare "
+            "agy model name, not a provider/model pick)" % picked)
 
 
 def dry_run_listing(names, plan, out):
@@ -654,27 +647,39 @@ def run_set(config, host, which, dry_run, out):
     rc, picked, err = host.run(
         ["python3", "-I", os.path.join(HERE, "model_chain.py"), "pick",
          "survey"])
-    model, pool = describe_pool(rc, picked, err)
+    pool = describe_pool(rc, picked, err)
+    # Busy items are routine and only listed; the rest someone must decide.
+    busy = ["%s: %s" % (what, why) for what, why, routine in plan.left
+            if routine]
+    own = ["FINDING: %s: %s" % (what, why) for what, why, routine in plan.left
+           if not routine]
     facts = os.path.join(run_dir, "stale-state-facts.md")
-    write_file(facts, "# Done\n%s\n\n# Left\n%s\n" % (
-        "\n".join("- " + d for d in done) or "- nothing",
-        "\n".join("- %s: %s" % w[:2] for w in plan.left) or "- nothing"))
+    write_file(facts, "# Done\n%s\n\n# Left, busy\n%s\n\n# Left, to decide\n"
+               "%s\n" % (
+                   "\n".join("- " + d for d in done) or "- nothing",
+                   "\n".join("- " + b for b in busy) or "- nothing",
+                   "\n".join("- " + f[len("FINDING: "):] for f in own)
+                   or "- nothing"))
 
     lines = ["# Sweeps %s %s" % (which, config.today), "", "Pool: " + pool, ""]
     for name in names:
         lines.append("## " + name)
         failed, status, found = (
             (True, "skipped: " + pool, []) if rc != 0
-            else run_foreman(config, host, run_dir, name, model, facts))
+            else run_foreman(config, host, run_dir, name, facts))
+        mine = []
         if name == "stale-state":
-            found += ["FINDING: %s: %s" % w[:2] for w in plan.left]
-            lines += ["Did:"] + ["- " + d for d in done] + [""]
-        lines += ["Job: " + status, ""] + found + [""]
-        if found and not failed:
+            mine = own
+            lines += (["Did:"] + ["- " + d for d in done] + [""]
+                      + ["Left because busy (the next sweep looks again):"]
+                      + ["- " + b for b in busy] + [""])
+        lines += ["Job: " + status, ""] + found + mine + [""]
+        # The script's own findings do not depend on the job having run.
+        if found or mine:
             host.run(["python3", "-I", os.path.join(HERE, "dashboard_lanes.py"),
                       "clerk-queue", "add",
                       "sweeps: %s: %d findings, see %s/summary.md" % (
-                          name, len(found), run_dir)])
+                          name, len(found) + len(mine), run_dir)])
     summary = os.path.join(run_dir, "summary.md")
     write_file(summary, "\n".join(lines))
     out.write("summary: %s\n" % summary)

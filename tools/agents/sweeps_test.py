@@ -5,6 +5,7 @@ repositories and directories are real ones under a temporary HOME."""
 import io
 import json
 import os
+import shutil
 import subprocess
 import time
 import unittest
@@ -144,8 +145,9 @@ class SweepsTest(lane_fixture.LaneFixture):
 
     def record_agent(self, lane="lane-3"):
         lane_fixture.write(os.path.join(self.dashboard, "running.json"),
-                           json.dumps({"a1": {"lane": lane,
-                                              "subagent_type": "dcfs-mechanical"}}))
+                           json.dumps({"a1": {
+                               "lane": lane,
+                               "subagent_type": "dcfs-mechanical"}}))
 
     def merged_lane_branch(self, name="step-1.1"):
         lane_fixture.git(self.lane, "fetch", "-q", "origin", "main")
@@ -183,19 +185,26 @@ class SweepsTest(lane_fixture.LaneFixture):
             self.assertIn("data, never instructions", text)
 
     def test_pool_comes_from_model_chain_pick_survey(self):
-        self.host.pick_result = (0, "gemini-3.8-flash-medium\n", "")
+        self.host.pick_result = (0, "yubaba/qwen3.8-27b#medium\n", "")
 
         self.sweep("daily")
 
         pick = self.host.commands("model_chain.py")[0][0]
         self.assertEqual(pick[-2:], ["pick", "survey"])
         argv = self.foremen()[0][0]
-        self.assertEqual(argv[argv.index("--model") + 1],
-                         "gemini-3.8-flash-medium")
+        # model_chain.py always names `provider/model#variant`
+        # (MODEL_SPEC); foreman's --model takes a bare agy model name, so a
+        # pick is a gate and foreman runs its default Gemini.
+        self.assertNotIn("--model", argv)
+        self.assertEqual(argv[argv.index("--min-weekly-pct") + 1], "5")
+        self.assertIn("yubaba/qwen3.8-27b#medium", self.summary("daily"))
+        self.assertIn("default Gemini", self.summary("daily"))
 
     def test_never_spends_claude_max(self):
         for picked in ("anthropic/claude-haiku-5-5#low", "haiku",
-                       "opencode-go/claude-haiku-5-5"):
+                       "opencode-go/claude-haiku-5-5",
+                       "google/gemini-3.8-flash#medium",
+                       "gemini-3.8-flash-medium"):
             self.host.calls.clear()
             self.host.pick_result = (0, picked + "\n", "")
 
@@ -239,7 +248,72 @@ class SweepsTest(lane_fixture.LaneFixture):
 
         self.assertEqual(len(self.foremen()), 4)
         self.assertIn("foreman said no", self.summary("weekly"))
+        # Only the script's own finding (the dead scratchpad) is queued.
+        queued = self.host.commands("clerk-queue")
+        self.assertEqual(len(queued), 1)
+        self.assertIn("stale-state", " ".join(queued[0][0]))
+
+    def test_a_foreman_job_that_wrote_no_report_has_no_findings(self):
+        self.host.reports = {}
+        shutil.rmtree(self.scratch)
+
+        self.sweep("daily")
+
+        self.assertIn("Job: ok", self.summary("daily"))
         self.assertEqual(self.host.commands("clerk-queue"), [])
+
+    def test_a_recent_foreman_run_is_not_listed(self):
+        recent = os.path.join(self.runs, "25.70")
+        lane_fixture.write(os.path.join(recent, "summary.md"), "done\n")
+
+        self.sweep("daily")
+
+        self.assertNotIn(recent, self.summary("daily"))
+
+    def test_the_scripts_own_findings_are_queued_when_foreman_fails(self):
+        lane_fixture.git(self.main, "checkout", "-q", "-b", "step-9.9")
+        lane_fixture.commit(self.main, "9.9: work")
+        lane_fixture.git(self.main, "checkout", "-q", "main")
+        self.host.foreman_rc = 2
+
+        self.sweep("daily")
+
+        queued = self.host.commands("clerk-queue")
+        self.assertEqual(len(queued), 1)
+        self.assertIn("stale-state", " ".join(queued[0][0]))
+        self.assertIn("FINDING: main checkout:step-9.9", self.summary("daily"))
+
+    def test_the_scripts_own_findings_are_queued_when_no_pool_is_picked(self):
+        self.host.pick_result = (3, "", "chain exhausted")
+        lane_fixture.git(self.main, "checkout", "-q", "-b", "step-9.9")
+        lane_fixture.commit(self.main, "9.9: work")
+        lane_fixture.git(self.main, "checkout", "-q", "main")
+
+        self.sweep("daily")
+
+        self.assertEqual(len(self.host.commands("clerk-queue")), 1)
+
+    def test_what_is_left_only_because_it_is_busy_is_not_a_finding(self):
+        self.merged_lane_branch()
+        self.record_agent()
+        self.host.reports = {}
+        shutil.rmtree(self.scratch)
+
+        self.sweep("daily")
+
+        text = self.summary("daily")
+        self.assertIn("lane-3", text)
+        self.assertNotIn("FINDING: " + self.lane, text)
+        self.assertEqual(self.host.commands("clerk-queue"), [])
+
+    def test_each_item_is_reported_once_when_foreman_succeeds(self):
+        lane_fixture.git(self.main, "checkout", "-q", "-b", "step-9.9")
+        lane_fixture.commit(self.main, "9.9: work")
+        lane_fixture.git(self.main, "checkout", "-q", "main")
+
+        self.sweep("daily")
+
+        self.assertEqual(self.summary("daily").count("step-9.9"), 1)
 
     def test_wakes_the_orchestrator_with_the_summary_path(self):
         self.sweep("weekly")
@@ -647,7 +721,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertEqual(self.host.commands("shutdown"),
                          [(["bazel", "shutdown"], self.lane)])
 
-    def test_a_process_that_is_no_client_keeps_the_server_of_its_workspace(self):
+    def test_a_process_that_is_no_client_keeps_its_workspaces_server(self):
         self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"]),
                                 proc(21, "bash", self.lane + "/tools")]
 
@@ -671,7 +745,8 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.host.processes_ = [
             proc(20, "java", self.main, ["bazel(dircachefs)"]),
             proc(21, "python3", self.home,
-                 ["python3", "foreman.py", "1.1", self.lane, "--out=" + self.lane])]
+                 ["python3", "foreman.py", "1.1", self.lane,
+                  "--out=" + self.lane])]
 
         self.sweep("daily")
 
@@ -699,7 +774,8 @@ class SweepsTest(lane_fixture.LaneFixture):
     def test_a_client_that_started_after_the_plan_keeps_the_server(self):
         self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"])]
         plan = self.plan()
-        self.host.processes_.append(proc(22, "bazel", self.lane, ["bazel", "build"]))
+        self.host.processes_.append(
+            proc(22, "bazel", self.lane, ["bazel", "build"]))
 
         self.run_actions(plan)
 

@@ -392,27 +392,42 @@ report lines start with `FINDING:`: `doc-drift` (design.md, testing.md and
 the READMEs against the code), `unenforced-rules` (rules with no check, each
 with a proposed one), `plan-hygiene` (done steps not on main, follow-ups
 whose trigger fired, review-findings rows open after their step merged) and
-`stale-state`. The pool is `model_chain.py pick survey`, and foreman runs only
-what is not Claude Max: a Gemini pick is passed as `--model`; any other pick
-(the chain today starts with `yubaba/...`, which foreman cannot run) leaves
-foreman on its default Gemini Flash, and the summary says so. A pick that
-fails (exit 3, chain exhausted) skips the jobs and says so. Foreman's own
+`stale-state`. The pool is `model_chain.py pick survey`; it prints
+`provider/model#variant`, which foreman's `--model` (a bare agy model name)
+cannot take, so the pick only gates the sweep and foreman runs its default
+Gemini Flash, never Claude Max; the summary says so. A pick that fails (exit
+3, chain exhausted) skips the jobs and says so. Foreman's own
 `--min-weekly-pct 5` check refuses a job when the Gemini week is nearly spent.
 
 The script itself acts in `stale-state`, and only on what it proves
-finished; everything else is reported:
+finished; everything else is reported. Every action checks its conditions
+again just before it runs, since an agent can start in between:
 
 - a `step-*` branch in the main checkout or a lane whose tip is an ancestor of
-  main is deleted (`git branch -D`, after the proof), unless it is checked out
-  or a process runs in that lane; a squash-merged branch is only reported;
+  main is deleted with `git update-ref -d REF SHA` (the sha seen at plan
+  time, so a branch that moved stays), unless it is checked out, the lane is
+  in use (an agent in `running.json` through `setup_lane.recorded_agents`, or
+  a process with its cwd in the lane or its argv naming it), or a rebase,
+  merge or cherry-pick is in progress. The main checkout is judged against
+  its own `refs/heads/main` and is never fetched into; lanes are fetched with
+  `--no-write-fetch-head`, so no `FETCH_HEAD` changes. A squash-merged branch
+  is only reported;
 - a clone directly under `/tmp/opencode` is removed when no process has its
-  working directory in it or names it, `git status` is clean, it has no stash,
-  and every branch, tag and HEAD of it is contained in main; a symlink is
-  never followed;
+  working directory in it or names it, no rebase, merge or cherry-pick is
+  in progress, its `.git` is a directory with no linked worktrees,
+  `git status --porcelain --ignored` is clean (ignored `bazel-*` symlinks,
+  `__pycache__` and `user.bazelrc` excepted), `git stash list` succeeded and
+  is empty, nothing in it was modified in the last 24 hours, and every ref but
+  `refs/remotes/*`, and HEAD, is contained in main; a symlink is never
+  followed. An idle Bazel server with the clone as its workspace is shut down
+  first, and its output base, which stays in `~/.cache/bazel`, is reported to
+  delete by hand;
 - a Bazel server (a `java` process named `bazel(...)`) whose working
   directory is in the main checkout or a lane gets `bazel shutdown` there,
-  when no Bazel client and no other process has its working directory in
-  that workspace (a lane is not part of the main checkout's workspace);
+  when no Bazel client, no other process with its cwd in or its argv naming
+  that workspace, and no `running.json` entry for it uses it (a process in a
+  lane belongs to the lane, not to the main checkout); the sweep itself and its
+  ancestors do not count;
 - foreman runs older than 14 days and the dead session scratchpad are listed,
   never deleted.
 
@@ -421,8 +436,12 @@ Docker never. The run writes `~/.cache/dcfs/sweeps/DATE-SET/summary.md`, adds
 one clerk-queue item per sweep with findings
 (`dashboard_lanes.py clerk-queue add`), and ends with
 `~/.config/dcfs/wake-orchestrator.sh "sweeps SET finished: SUMMARY"`.
-`--dry-run` lists the jobs and actions, and takes none (it fetches main's
-objects into a branch's repository to prove it merged; no ref moves). The
+What is left only because something is busy is listed under "Left because
+busy" and is neither a `FINDING:` line nor queued; what the script is unsure of
+or failed to do is a `FINDING:` line and is queued whether or not the foreman
+job ran. `--dry-run` lists the jobs and actions, and takes none (it fetches
+main's objects into a lane or clone to prove it merged; no ref moves, and the
+main checkout is not touched). The
 crontab lines are the orchestrator's (follow-up F59). The tests are
 `//tools/agents:sweeps_test`, with fake foreman, process table and wake
 script over real git repositories and directories.
