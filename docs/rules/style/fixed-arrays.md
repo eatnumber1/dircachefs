@@ -8,6 +8,10 @@ section: 1.2
 order: 130
 layout: bullet
 title: absl::FixedArray for a buffer sized once
+index: style
+index_order: 210
+index_with: std-optional-string-view
+index_label: `absl::FixedArray`, not `std::vector`, for a buffer sized once (russ, 2026-10-10)
 ---
 
 **`absl::FixedArray`, not `std::vector`, for a buffer whose size is known

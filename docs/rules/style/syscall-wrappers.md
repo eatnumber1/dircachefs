@@ -8,6 +8,9 @@ section: 1.5
 order: 10
 layout: block
 title: One thin wrapper per syscall
+index: code
+index_order: 170
+index_with: no-raw-syscalls
 ---
 
 One thin wrapper per documented Linux syscall or libc call, named for its

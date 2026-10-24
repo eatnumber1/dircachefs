@@ -8,6 +8,9 @@ section: 4
 order: 50
 layout: bullet
 title: Guest scripts do not use set -e
+index: style
+index_order: 1030
+index_with: adl-hooks-hidden-friends
 ---
 
 **Guest test scripts do not use `set -e`**: a failed check is a `TEST ...

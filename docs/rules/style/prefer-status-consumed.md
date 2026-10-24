@@ -8,6 +8,9 @@ section: 1.6a
 order: 80
 layout: bullet
 title: Prefer a Status consumed by its statement
+index: style
+index_order: 950
+index_with: adl-hooks-hidden-friends
 ---
 
 **Prefer a `Status` consumed by the statement that makes it**

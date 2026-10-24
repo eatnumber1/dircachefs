@@ -29,13 +29,15 @@ Each function takes the root of a source tree and returns a list of problems
   *_test.cc and not testonly/) has a comment that gives tests as the reason
   for code, or a ForTest / _for_test name (docs/style.md, "No test-only
   things in production code", step 25.7);
-- rule_index: every ratified rule is in exactly one rule index. A rule in
-  AGENTS.md, docs/style.md, docs/design.md, docs/licenses.md,
-  docs/plan/process.md, CLAUDE.md, OPENCODE.md or
-  docs/plan/orchestrator.md is marked by an anchor
-  `<a id="rule-NAME"></a>`; exactly one docs/rules/index-*.md
-  links to `/<file>#rule-NAME` for every marker, every such link has its
-  marker, and AGENTS.md links to every index (russ, 2026-10-18);
+- rule_index: no rule is left in a document as a marker
+  `<a id="rule-NAME"></a>` (AGENTS.md, docs/style.md, docs/design.md,
+  docs/licenses.md, docs/plan/process.md, CLAUDE.md, OPENCODE.md and
+  docs/plan/orchestrator.md are generated from the rule files, or have none:
+  a rule is a file under docs/rules/), the topic indexes link existing rule
+  files, and AGENTS.md links to every index (russ, 2026-10-18);
+- rule_anchor_links: no Markdown file links a rule by anchor
+  (`doc.md#rule-NAME`), recorded model outputs aside: the link names the
+  rule file;
 - rule_front_matter: every rule file under docs/rules/<topic>/ has front
   matter with the required keys and allowed values, and its section has a
   slot in the topic's _sections.md (tools/rules_gen.py);
@@ -44,9 +46,9 @@ Each function takes the root of a source tree and returns a list of problems
 - rule_in_no_index: every rule file is linked from a topic index,
   docs/rules/index-*.md (the generated guides link them all and do not
   count);
-- rule_indexes_stale: the files tools/rules_gen.py generates (the style guide
-  page, the authors' guide, the reviewer indexes and the table of checked
-  rules) are what it writes now from the rule files;
+- rule_indexes_stale: the files tools/rules_gen.py generates (the guide pages,
+  the authors' guide, the reviewer indexes, the topic indexes and the table
+  of checked rules) are what it writes now from the rule files;
 - stub_audience: every stub rule file under docs/rules/google/ (a rule file
   with a `source:` into a pinned Google guide) has an audience; a re-pin
   that adds sections writes stubs with none, until the one reviewed table,
@@ -126,10 +128,10 @@ def read(root, *parts):
         return f.read()
 
 
-def problem(path, what, fix, anchor):
-    """One error message: what is wrong, one imperative fix, and the anchor
-    of the rule it enforces (steps 25.68 and 25.68b)."""
-    return "%s: %s; fix: %s; see %s" % (path, what, fix, anchor)
+def problem(path, what, fix, rule_file):
+    """One error message: what is wrong, one imperative fix, and the file of
+    the rule it enforces."""
+    return "%s: %s; fix: %s; see %s" % (path, what, fix, rule_file)
 
 
 def guest_scripts(root):
@@ -683,7 +685,7 @@ def table_rows(root, parts):
     return rows
 
 
-SPDX_ANCHOR = "docs/licenses.md#rule-spdx-licenses"
+SPDX_FILE = "docs/rules/licenses/spdx-licenses.md"
 
 
 # The manifest of carried third-party copies, tools/carried_copies.txt (step
@@ -757,7 +759,7 @@ def spdx_licenses(root, tracked=None):
                 "has no SPDX-License-Identifier on line 1 (line 2 after a "
                 "shebang)",
                 "add the header, as docs/licenses.md (step 7.8) says",
-                SPDX_ANCHOR))
+                SPDX_FILE))
             continue
         if licence not in allowed:
             problems.append(problem(
@@ -766,7 +768,7 @@ def spdx_licenses(root, tracked=None):
                 "allow" % licence,
                 "list the licence in tools/licenses_allowed.txt, or change "
                 "the header",
-                SPDX_ANCHOR))
+                SPDX_FILE))
             continue
         if licence == "MIT":
             continue
@@ -776,7 +778,7 @@ def spdx_licenses(root, tracked=None):
                 "is %s but is not listed in tools/third_party_files.txt" %
                 licence,
                 "add a row for it to tools/third_party_files.txt",
-                SPDX_ANCHOR))
+                SPDX_FILE))
             continue
         listed_licence, role = listed[path]
         if listed_licence != licence:
@@ -786,81 +788,44 @@ def spdx_licenses(root, tracked=None):
                 (licence, listed_licence),
                 "make its row in tools/third_party_files.txt say %s" %
                 licence,
-                SPDX_ANCHOR))
+                SPDX_FILE))
         elif licence.startswith(COPYLEFT) and role != "test-only":
             problems.append(problem(
                 path,
                 "is %s and must have role test-only in "
                 "tools/third_party_files.txt" % licence,
                 "set its role to test-only in tools/third_party_files.txt",
-                SPDX_ANCHOR))
+                SPDX_FILE))
     return problems
 
 
 RULE_FILES = ("AGENTS.md", "docs/style.md", "docs/design.md",
               "docs/licenses.md", "docs/plan/process.md", "CLAUDE.md",
               "OPENCODE.md", "docs/plan/orchestrator.md")
-RULE_INDEX_ANCHOR = "AGENTS.md#rule-rule-index"
+RULE_INDEX_FILE = "docs/rules/agents/rule-index.md"
 RULE_MARKER = re.compile(r'<a id="rule-([a-z0-9-]+)"></a>')
 RULE_INDEX_LINK = re.compile(r"\]\(/?(docs/rules/index-[a-z0-9-]+\.md)\)")
-RULE_LINK = re.compile(r"\]\(([^)#\s]+)#rule-([a-z0-9-]+)\)")
+RULE_LINK = re.compile(r"\]\(([^)#\s]*)#rule-([a-z0-9-]+)\)")
 RULE_FILE_LINK = re.compile(
     r"\]\((/?)(docs/rules/[a-z0-9-]+/[a-z0-9-]+\.md)\)")
 
 
 def rule_index(root):
-    marked = {}
+    """No rule is left in a document as a marker (a rule is a file under
+    docs/rules/), and AGENTS.md links every topic index."""
     problems = []
     for path in RULE_FILES:
         for number, line in enumerate(read(root, path).splitlines(), 1):
             for name in RULE_MARKER.findall(line):
-                if (path, name) in marked:
-                    problems.append(problem(
-                        path,
-                        "marks rule %s twice (lines %d and %d)" %
-                        (name, marked[(path, name)], number),
-                        "keep one marker for the rule (a marker is unique in "
-                        "its file)",
-                        RULE_INDEX_ANCHOR))
-                marked[(path, name)] = number
+                problems.append(problem(
+                    path,
+                    "marks rule %s (line %d), but a rule is a file under "
+                    "docs/rules/" % (name, number),
+                    "move it to docs/rules/<topic>/%s.md (the front matter "
+                    "is in tools/rules_gen.py)" % name,
+                    RULE_INDEX_FILE))
     indexes = rule_indexes(root)
-    in_indexes = {}
-    for index in indexes:
-        for target, name in RULE_LINK.findall(read(root, index)):
-            if not target.startswith("/"):
-                problems.append(problem(
-                    index,
-                    "links to %s#rule-%s with a relative path" %
-                    (target, name),
-                    "use the repo-absolute /path of the file",
-                    RULE_INDEX_ANCHOR))
-                continue
-            path = target[1:]
-            if (path, name) not in marked:
-                problems.append(problem(
-                    index,
-                    "links to %s#rule-%s, which no file marks" % (path, name),
-                    "fix the link, or remove the entry",
-                    RULE_INDEX_ANCHOR))
-                continue
-            in_indexes.setdefault((path, name), set()).add(index)
     problems += rule_file_links(root, indexes)
-    for (path, name), number in sorted(marked.items()):
-        found = in_indexes.get((path, name), set())
-        if not found:
-            problems.append(problem(
-                path,
-                "marks rule %s (line %d), which no docs/rules/index-*.md "
-                "links to" % (name, number),
-                "add a line for it to the index it belongs to",
-                RULE_INDEX_ANCHOR))
-        elif len(found) > 1:
-            problems.append(problem(
-                path,
-                "rule %s is in %d indexes (%s)" %
-                (name, len(found), ", ".join(sorted(found))),
-                "keep it in one index: delete the other lines",
-                RULE_INDEX_ANCHOR))
     linked_indexes = set(RULE_INDEX_LINK.findall(read(root, "AGENTS.md")))
     for index in indexes:
         if index not in linked_indexes:
@@ -868,7 +833,28 @@ def rule_index(root):
                 index,
                 "is not linked from AGENTS.md",
                 "add it to the table of what to read",
-                RULE_INDEX_ANCHOR))
+                RULE_INDEX_FILE))
+    return problems
+
+
+# Recorded model outputs keep the links they were written with.
+ANCHOR_LINKS_EXEMPT = ("docs/plan/notes/model-trial-2026-10-21/",)
+
+
+def rule_anchor_links(root, tracked=None):
+    """No Markdown link names a rule by anchor (`doc.md#rule-NAME`): a rule
+    is a file, so the link names the file."""
+    problems = []
+    for path in sorted(p for p in tracked_files(root, tracked)
+                       if p.endswith(".md") and
+                       not p.startswith(ANCHOR_LINKS_EXEMPT)):
+        for target, name in RULE_LINK.findall(read(root, path)):
+            problems.append(problem(
+                path,
+                "links to %s#rule-%s, but a rule is a file under "
+                "docs/rules/" % (target, name),
+                "link docs/rules/<topic>/%s.md" % name,
+                RULE_INDEX_FILE))
     return problems
 
 
@@ -896,13 +882,13 @@ def rule_file_links(root, indexes):
                     index,
                     "links to %s with a relative path" % path,
                     "use the repo-absolute /path of the file",
-                    RULE_INDEX_ANCHOR))
+                    RULE_INDEX_FILE))
             elif path not in existing:
                 problems.append(problem(
                     index,
                     "links to %s, which no rule file marks" % path,
                     "fix the link, or remove the entry",
-                    RULE_INDEX_ANCHOR))
+                    RULE_INDEX_FILE))
             else:
                 in_indexes.setdefault(path, set()).add(index)
     for path, found in sorted(in_indexes.items()):
@@ -913,15 +899,15 @@ def rule_file_links(root, indexes):
                 "rule %s is in %d indexes (%s)" %
                 (name, len(found), ", ".join(sorted(found))),
                 "keep it in one index: delete the other lines",
-                RULE_INDEX_ANCHOR))
+                RULE_INDEX_FILE))
     return problems
 
 
 def rule_problem(message, fix):
-    """A problem of rules_gen, "path: what", with a fix line and the anchor
+    """A problem of rules_gen, "path: what", with a fix line and the rule file
     of the rule index rule."""
     path, _, what = message.partition(": ")
-    return problem(path, what, fix, RULE_INDEX_ANCHOR)
+    return problem(path, what, fix, RULE_INDEX_FILE)
 
 
 def rule_front_matter(root):
@@ -975,7 +961,7 @@ def rule_mechanized(root):
                     "mechanized names %s, which is not a check" % spec,
                     "name a Bazel target of a BUILD file, repo_shape:<check> "
                     "or style_matcher:<name>, or write none",
-                    RULE_INDEX_ANCHOR))
+                    RULE_INDEX_FILE))
     return problems
 
 
@@ -996,9 +982,9 @@ def rule_in_no_index(root):
                       RULE_FILE_LINK.findall(read(root, index)))
     return [
         problem(path, "is in no index",
-                "add a line for it to the docs/rules/index-*.md it belongs "
-                "to",
-                RULE_INDEX_ANCHOR)
+                "give it the index keys tools/rules_gen.py lists, then run "
+                "`%s`" % rules_gen.WRITE_COMMAND,
+                RULE_INDEX_FILE)
         for path in rule_files(root) if path not in linked
     ]
 
@@ -1057,7 +1043,7 @@ def rule_indexes_stale(root):
     return [
         problem(path, reason,
                 "run `%s` and commit the result" % rules_gen.WRITE_COMMAND,
-                RULE_INDEX_ANCHOR)
+                RULE_INDEX_FILE)
         for path, reason in rules_gen.stale(root)
     ]
 
@@ -1072,7 +1058,7 @@ def rule_indexes(root):
 
 ATTRIBUTIONS_LIST = ("tools", "repo_shape_attributions.txt")
 ATTRIBUTIONS_LIST_PATH = "/".join(ATTRIBUTIONS_LIST)
-RULES_HOMED_ONCE_ANCHOR = "AGENTS.md#rule-rules-homed-once"
+RULES_HOMED_ONCE_FILE = "docs/rules/agents/rules-homed-once.md"
 ATTRIBUTION_RE = re.compile(r"russ\s*[,(]\s*20\d\d-")
 
 
@@ -1098,7 +1084,7 @@ def agent_file_attributions(root):
                 ATTRIBUTIONS_LIST_PATH,
                 "cannot read %r" % line,
                 "write 'path count | reason'",
-                RULES_HOMED_ONCE_ANCHOR))
+                RULES_HOMED_ONCE_FILE))
             continue
         known[fields[0]] = int(fields[1])
     paths = ["CLAUDE.md"]
@@ -1118,7 +1104,7 @@ def agent_file_attributions(root):
             ATTRIBUTIONS_LIST_PATH,
             "lists %s, which is gone (the list only shrinks)" % path,
             "take that line off",
-            RULES_HOMED_ONCE_ANCHOR))
+            RULES_HOMED_ONCE_FILE))
     for path in paths:
         count = len(ATTRIBUTION_RE.findall(read(root, path)))
         if count > known.get(path, 0):
@@ -1128,7 +1114,7 @@ def agent_file_attributions(root):
                 (count, known.get(path, 0)),
                 "move the rule to docs/style.md, docs/design.md or "
                 "docs/plan/process.md with a marker, and point to it here",
-                RULES_HOMED_ONCE_ANCHOR))
+                RULES_HOMED_ONCE_FILE))
         elif count < known.get(path, 0):
             problems.append(problem(
                 ATTRIBUTIONS_LIST_PATH,
@@ -1136,7 +1122,7 @@ def agent_file_attributions(root):
                 (known[path], path, count),
                 "set the count for %s to %d, or take the entry off" %
                 (path, count),
-                RULES_HOMED_ONCE_ANCHOR))
+                RULES_HOMED_ONCE_FILE))
     return problems
 
 
@@ -1173,7 +1159,7 @@ def skill_links(root):
                         path,
                         "links to %s, which is not a file" % link,
                         "fix the link, or remove it",
-                        RULES_HOMED_ONCE_ANCHOR))
+                        RULES_HOMED_ONCE_FILE))
                 elif anchor and os.path.isfile(full) and (
                         full.endswith(".md")):
                     with open(full, encoding="utf-8") as f:
@@ -1183,7 +1169,7 @@ def skill_links(root):
                             path,
                             "links to %s, which has no such anchor" % link,
                             "fix the link, or remove it",
-                            RULES_HOMED_ONCE_ANCHOR))
+                            RULES_HOMED_ONCE_FILE))
     return problems
 
 
@@ -1223,7 +1209,7 @@ def agent_rule_indexes(root):
                     "name an index that exists (the generated ones are "
                     "written by `%s`), or remove it" %
                     rules_gen.WRITE_COMMAND,
-                    RULE_INDEX_ANCHOR))
+                    RULE_INDEX_FILE))
         stem = os.path.basename(path)[:-len(".md")]
         if path.startswith(".claude/agents/") and stem.endswith("reviewer") \
                 and not any(rules_gen.REVIEWER_RE.match(target)
@@ -1233,7 +1219,7 @@ def agent_rule_indexes(root):
                 "is a reviewer role and names no docs/rules/reviewer-*.md",
                 "name the generated reviewer index of its audience, or "
                 "propose an audience tag for it in tools/rules_gen.py",
-                RULE_INDEX_ANCHOR))
+                RULE_INDEX_FILE))
     rules_dir = os.path.join(root, "docs", "rules")
     generated = sorted(
         "docs/rules/" + name
@@ -1248,7 +1234,7 @@ def agent_rule_indexes(root):
                 "does not name %s" % target,
                 "add it to the table of what to read, for the readers it "
                 "serves",
-                RULE_INDEX_ANCHOR))
+                RULE_INDEX_FILE))
     return problems
 
 
@@ -1326,16 +1312,25 @@ GENERATED_MARKER = "<!-- Generated by //tools:rules_gen"
 
 def generated_fix(root, path, fix):
     """The fix for a line of a page tools/rules_gen.py writes: nobody edits
-    the page, so the fix names the rule file."""
-    if root is not None and read(root, path).startswith(GENERATED_MARKER):
-        return ("edit the rule file under docs/rules/style/ that holds the "
-                "line (%s is generated), then run "
-                "bazel run //tools:rules_gen -- --write" % path)
-    return fix
+    the page, so the fix names the rule file, or for a topic index the rule
+    files and the template."""
+    if root is None or not read(root, path).startswith(GENERATED_MARKER):
+        return fix
+    topics = [t for t, page in rules_gen.GUIDES.items() if page == path]
+    if topics:
+        where = "the rule file under docs/rules/%s/ that holds" % topics[0]
+    else:
+        template = re.sub(r"index-", "_index-", path)
+        where = ("the rule files or the template %s that hold" % template
+                 if path.startswith("docs/rules/index-") else
+                 "the rule file under docs/rules/ that holds")
+    return ("edit %s the line (%s is generated), then run "
+            "bazel run //tools:rules_gen -- --write" % (where, path))
 
 
-def compare_counts(actual, known, list_name, what, fix, anchor, root=None):
-    """`anchor` maps a path to the anchor of its rule; with `root`, a line of
+def compare_counts(actual, known, list_name, what, fix, rule_file,
+                   root=None):
+    """`rule_file` maps a path to the file of its rule; with `root`, a line of
     a generated page gets the fix of editing its rule file."""
     problems = []
     for path in sorted(actual):
@@ -1345,7 +1340,7 @@ def compare_counts(actual, known, list_name, what, fix, anchor, root=None):
                 path,
                 "has %d %s, %d known (the list %s does not grow)" %
                 (actual[path], what, allowed, list_name),
-                generated_fix(root, path, fix), anchor(path)))
+                generated_fix(root, path, fix), rule_file(path)))
     for path in sorted(known):
         if actual.get(path, 0) < known[path]:
             problems.append(problem(
@@ -1354,13 +1349,13 @@ def compare_counts(actual, known, list_name, what, fix, anchor, root=None):
                 (known[path], path, actual.get(path, 0)),
                 "set the count for %s to %d, or take the entry off" %
                 (path, actual.get(path, 0)),
-                anchor(path)))
+                rule_file(path)))
     return problems
 
 
 def long_line_rule(path):
-    """The anchor of the 80-column rule for a file. docs/style.md states the
-    limit per file type, so the anchor depends on the file's type."""
+    """The file of the 80-column rule for a file. The limit differs per file
+    type, so the file depends on the file's type."""
     if path.endswith(".md"):
         return "docs/rules/style/markdown-style.md"
     if path.endswith(".py"):
@@ -1737,7 +1732,7 @@ def approved_binaries(root, tracked=None):
             binaries.add(path)
     rows = table_rows(root, APPROVED_BINARIES_LIST)
     listed = {row[0] for row in rows}
-    anchor = "docs/rules/style/no-binary-blobs.md"
+    rule_file = "docs/rules/style/no-binary-blobs.md"
     problems = []
     for row in rows:
         if len(row) < 3 or not all(row[:3]):
@@ -1747,7 +1742,7 @@ def approved_binaries(root, tracked=None):
                 "non-empty fields (path | approver and date | reason)",
                 "write all three fields of its row in "
                 "tools/approved_binaries.txt",
-                anchor))
+                rule_file))
     for path in sorted(binaries - listed):
         problems.append(problem(
             path,
@@ -1757,14 +1752,14 @@ def approved_binaries(root, tracked=None):
             "(sha256-checked, or signature-checked for an Alpine package), "
             "or ask russ to approve it and list it in "
             "tools/approved_binaries.txt",
-            anchor))
+            rule_file))
     for path in sorted(p for p in listed - binaries if p):
         problems.append(problem(
             path,
             "is listed in tools/approved_binaries.txt but is not a tracked "
             "binary file",
             "remove its row from tools/approved_binaries.txt",
-            anchor))
+            rule_file))
     return problems
 
 
@@ -1865,11 +1860,12 @@ CHECKS = (
     no_new_guest_shell, fixed_arrays, absl_prefixed_status_macros,
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,
-    agent_file_attributions, skill_links, agent_rule_indexes, spdx_licenses,
-    long_lines, split_code_spans, scan_covers_cxx, approved_binaries,
-    carried_copies, step_numbers_in_comments, long_comment_blocks,
-    first_person_in_docs, rule_front_matter, rule_mechanized,
-    rule_in_no_index, rule_indexes_stale, stub_audience, stub_source_anchor)
+    rule_anchor_links, agent_file_attributions, skill_links,
+    agent_rule_indexes, spdx_licenses, long_lines, split_code_spans,
+    scan_covers_cxx, approved_binaries, carried_copies,
+    step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
+    rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
+    stub_audience, stub_source_anchor)
 
 
 def all_problems(root):

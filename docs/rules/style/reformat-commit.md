@@ -8,6 +8,9 @@ section: 1.1
 order: 20
 layout: bullet
 title: A mechanical reformat commit
+index: style
+index_order: 60
+index_text: A mechanical reformat commit uses the `style:` prefix (orchestrator ruling, 2026-10-18).
 ---
 
 **A mechanical reformat commit** (clang-format, shfmt) may use the `style:`

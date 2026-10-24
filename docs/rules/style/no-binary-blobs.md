@@ -8,6 +8,9 @@ section: 3
 order: 70
 layout: bullet
 title: No binary blobs
+index: style
+index_order: 570
+index_text: No binary blobs in the repository without russ's permission (russ, 2026-10-21: "no binary blobs in the repository without my permission"); each is listed in `tools/approved_binaries.txt`.
 ---
 
 **No binary blobs in the repository without russ's permission** (russ,

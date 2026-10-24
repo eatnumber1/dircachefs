@@ -8,6 +8,9 @@ section: 1.6
 order: 70
 layout: block
 title: A Status is never dropped from a message
+index: style
+index_order: 390
+index_with: status-messages
 ---
 
 **A Status is never dropped from a message** (russ, 2026-10-17: "*ALWAYS*

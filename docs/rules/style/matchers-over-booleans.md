@@ -8,6 +8,9 @@ section: 2
 order: 90
 layout: bullet
 title: Matchers over booleans
+index: tests
+index_order: 200
+index_with: googletest
 ---
 
 **Matchers over booleans.** `EXPECT_THAT(value, Matcher)` with gMock

@@ -8,6 +8,9 @@ section: 4
 order: 120
 layout: bullet
 title: A disabled check is a documented limitation
+index: tests
+index_order: 70
+index_with: guest-scripts-used
 ---
 
 **A disabled guest check is a documented limitation** (step 26.13, commit

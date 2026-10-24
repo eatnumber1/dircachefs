@@ -8,6 +8,9 @@ section: 1.1
 order: 50
 layout: bullet
 title: Include what you use, enforced
+index: style
+index_order: 70
+index_text: Include what you use, and no copies of UAPI definitions.
 ---
 
 **Include what you use, enforced**: a target includes only headers of its

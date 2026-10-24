@@ -8,6 +8,9 @@ section: 7
 order: 10
 layout: bullet
 title: Where things go
+index: style
+index_order: 650
+index_text: Docs: decisions go in design.md, behavior in README.md, plan files belong to the orchestrator.
 ---
 
 **Where things go.** Decisions and reasons: `docs/design.md`. User-facing

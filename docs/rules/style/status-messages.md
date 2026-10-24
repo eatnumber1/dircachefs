@@ -8,6 +8,9 @@ section: 1.6
 order: 60
 layout: block
 title: Status message accumulation
+index: style
+index_order: 380
+index_text: A Status is never dropped from a message (russ, 2026-10-17: "*ALWAYS* include the Status"), and messages follow the accumulation rules.
 ---
 
 **Messages (russ's rules for accumulating Status messages).** A status

@@ -8,6 +8,9 @@ section: 1.9
 order: 90
 layout: bullet
 title: No plan-step number in a comment
+index: style
+index_order: 510
+index_text: No plan-step number in a code comment (plan step 25.45 item 4, 2026-10-18; the entry's words, not russ's).
 ---
 
 **No plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,

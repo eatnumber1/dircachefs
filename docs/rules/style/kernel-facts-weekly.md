@@ -8,6 +8,9 @@ section: 2
 order: 170
 layout: bullet
 title: Kernel-facts pins run weekly
+index: tests
+index_order: 160
+index_text: The kernel-facts pins test the kernel, not dcfs, so they run only weekly (russ, 2026-10-18).
 ---
 
 **The kernel-facts pins test the kernel, not dcfs** (russ, 2026-10-18,

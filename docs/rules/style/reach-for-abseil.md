@@ -8,6 +8,9 @@ section: 1.2
 order: 110
 layout: bullet
 title: Reach for Abseil before writing a helper
+index: style
+index_order: 20
+index_with: precedence-abseil-tips
 ---
 
 **Reach for Abseil before writing a helper**: `docs/abseil-utilities.md`

@@ -8,6 +8,10 @@ section: 1.12
 order: 30
 layout: bullet
 title: Contention is a mutex or an unbounded retry
+index: code
+index_order: 400
+index_with: syscall-helpers-not-in-syscalls
+index_note: (russ, 2026-10-10)
 ---
 
 **Contention between our own threads is a mutex or unbounded optimistic

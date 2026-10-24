@@ -8,6 +8,9 @@ section: 1.6a
 order: 10
 layout: block
 title: Shape of a function that does several things
+index: style
+index_order: 400
+index_text: A function that does several things is guards, then one straight line of effects; the signature says whether it can fail; program output is `absl::PrintF` (russ, 2026-10-10).
 ---
 
 **The principle behind every rule in this section** (russ, 2026-10-11):

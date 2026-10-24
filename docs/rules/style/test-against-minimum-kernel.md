@@ -8,7 +8,10 @@ section: 2
 order: 30
 layout: bullet
 title: Test against the minimum kernel
+index: tests
+index_order: 260
+index_text: Conventions derived from the tree, not ratified rules: these texts had no marker, date or ruling before the split, so none is russ's ratified wording:
 ---
 
 **Test against the minimum supported kernel.** See
-[design](/docs/design.md#rule-test-minimum-kernel).
+[design](/docs/rules/design/test-minimum-kernel.md).

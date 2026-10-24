@@ -8,6 +8,10 @@ section: 1.6a
 order: 30
 layout: bullet
 title: Write the failure message where it is found
+index: style
+index_order: 780
+index_with: do-thing-handle-return
+index_note: (russ, 2026-10-11)
 ---
 
 **The message about a failure is written where the failure is found,

@@ -8,6 +8,10 @@ section: 1.6
 order: 20
 layout: block
 title: No Backing class
+index: code
+index_order: 380
+index_with: syscall-helpers-not-in-syscalls
+index_note: (orchestrator ruling, 2026-10-11)
 ---
 
 **Decision, no `Backing` class (the orchestrator, 2026-10-11, at russ's

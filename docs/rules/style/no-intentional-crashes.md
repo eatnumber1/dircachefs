@@ -8,6 +8,9 @@ section: 1.6b
 order: 10
 layout: block
 title: No intentional crashes
+index: code
+index_order: 210
+index_text: No intentional crashes: no `CHECK`, `LOG(FATAL)` or `abort()` in production (russ, 2026-10-09).
 ---
 
 russ, 2026-10-09: "no intentional crashes. E.g. no use of `LOG(FATAL)` or

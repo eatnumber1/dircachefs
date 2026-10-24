@@ -8,6 +8,9 @@ section: 1.7
 order: 10
 layout: block
 title: Abseil logging, nothing on top
+index: style
+index_order: 970
+index_with: adl-hooks-hidden-friends
 ---
 
 Abseil logging, `absl/log/log.h` and `absl/log/check.h`, with Abseil's own

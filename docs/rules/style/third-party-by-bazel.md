@@ -8,6 +8,9 @@ section: 3
 order: 60
 layout: bullet
 title: Third-party code is fetched by Bazel
+index: style
+index_order: 560
+index_with: bazel-style
 ---
 
 `third_party/<name>/` holds only what we write for a pin (BUILD overlay,

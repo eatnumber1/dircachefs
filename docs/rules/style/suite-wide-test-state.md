@@ -8,6 +8,10 @@ section: 2
 order: 50
 layout: bullet
 title: Suite-wide test state
+index: tests
+index_order: 250
+index_text: Test conventions, split out of larger rules:
+index_note: (orchestrator ruling, 2026-10-18)
 ---
 
 **Suite-wide state.** State that tests read is a static

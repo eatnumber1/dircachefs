@@ -8,6 +8,9 @@ section: 1.10
 order: 10
 layout: bullet
 title: One abstraction over variants
+index: code
+index_order: 290
+index_text: One abstraction over variants; branching is discouraged, not forbidden (russ, 2026-10-08).
 ---
 
 **One abstraction over variants, not an `if` at every use.** When a value

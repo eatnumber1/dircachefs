@@ -8,6 +8,9 @@ section: 1.6
 order: 50
 layout: block
 title: Build a status with StatusBuilder
+index: style
+index_order: 360
+index_with: error-handling-one-page
 ---
 
 **Build a status one of three ways (russ: StatusBuilder, not `StrCat`).**

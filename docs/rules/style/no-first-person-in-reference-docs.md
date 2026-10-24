@@ -8,6 +8,9 @@ section: 7
 order: 30
 layout: bullet
 title: No first person in reference docs
+index: style
+index_order: 520
+index_text: No first person in the style guide and the reference docs (plan step 25.45 item 4, 2026-10-18; the entry's words, not russ's).
 ---
 
 **No first person in this guide and the reference docs.** A rule or a

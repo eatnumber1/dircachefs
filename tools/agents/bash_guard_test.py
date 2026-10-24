@@ -164,9 +164,8 @@ class RefusedTest(unittest.TestCase):
                 found = [r for r in decide(command, cwd=cwd, dirty=True)
                          if r.rule == rule]
                 self.assertTrue(found)
-                self.assertIn(
-                    bash_guard.RULE_HOME[rule] + "#" + rule,
-                    found[0].message)
+                self.assertIn(bash_guard.RULE_FILE[rule],
+                              found[0].message)
                 self.assertIn("Fix:", found[0].message)
 
     def test_a_command_breaking_two_rules_is_refused_for_both(self):
@@ -310,7 +309,8 @@ class MainEntryTest(unittest.TestCase):
     def test_a_refusal_exits_2_with_the_messages_on_stderr(self):
         code, err = self.run_main(json.dumps(hook("pkill -f bazel")))
         self.assertEqual(code, 2)
-        self.assertIn("AGENTS.md#" + PKILL, err)
+        self.assertIn(PKILL, err)
+        self.assertIn(bash_guard.RULE_FILE[PKILL], err)
         self.assertIn("Fix:", err)
 
     def test_every_refusal_of_a_command_is_on_stderr(self):
@@ -343,7 +343,7 @@ class SelfCheckTest(unittest.TestCase):
     """The gate is not vacuous: each rule has a refused fixture."""
 
     def test_every_rule_has_a_refused_fixture(self):
-        self.assertEqual(sorted(bash_guard.RULE_HOME), sorted(ALL_RULES))
+        self.assertEqual(sorted(bash_guard.RULE_FILE), sorted(ALL_RULES))
         for rule in ALL_RULES:
             with self.subTest(rule=rule):
                 self.assertTrue([c for c, r in REFUSED if r == rule])
@@ -359,23 +359,23 @@ class SelfCheckTest(unittest.TestCase):
 
 
 class RealDocsTest(unittest.TestCase):
-    """The messages cite anchors that exist, and the hook is registered."""
+    """The messages cite rule files that exist, and the hook is registered."""
 
     def read(self, *parts):
         with open(os.path.join(REAL["root"], *parts), encoding="utf-8") as f:
             return f.read()
 
-    def test_every_cited_anchor_exists_where_the_message_says(self):
-        for rule, path in bash_guard.RULE_HOME.items():
+    def test_every_cited_rule_file_has_the_rules_id(self):
+        for rule, path in bash_guard.RULE_FILE.items():
             with self.subTest(rule=rule):
-                self.assertIn('<a id="%s"></a>' % rule, self.read(
-                    *path.split("/")))
+                self.assertIn("\nid: %s\n" % rule,
+                              self.read(*path.split("/")))
 
     def test_every_rule_has_a_line_in_the_process_index(self):
         index = self.read("docs", "rules", "index-process.md")
-        for rule, path in bash_guard.RULE_HOME.items():
+        for rule, path in bash_guard.RULE_FILE.items():
             with self.subTest(rule=rule):
-                self.assertIn("(/%s#%s)" % (path, rule), index)
+                self.assertIn("(/%s)" % path, index)
 
     def test_settings_register_the_hook_on_bash(self):
         settings = json.loads(self.read(".claude", "settings.json"))

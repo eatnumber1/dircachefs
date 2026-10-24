@@ -8,6 +8,10 @@ section: 1.2
 order: 120
 layout: bullet
 title: Abseil container algorithms
+index: style
+index_order: 200
+index_with: std-optional-string-view
+index_label: container algorithms (russ, 2026-10-10)
 ---
 
 **Abseil's container algorithms, not iterator pairs** (russ, 2026-10-10,

@@ -1,0 +1,205 @@
+---
+id: rule-sync-points
+kind: local
+mechanized: none
+audience: [author, protocol, correctness]
+strength: rule
+section: sync-points
+order: 10
+layout: block
+title: Sync points
+index: protocol
+index_order: 140
+index_text: FSYNC and FSYNCDIR are a file's sync points and run no syncfs; the periodic sync point runs syncfs (russ, 2026-10-18).
+---
+
+A sync point is a point where something is made durable. The **periodic
+sync point** (and the clean shutdown's) runs `syncfs` of the backing
+filesystems, `ClearDirty` if the dirty set may be non-empty, then the
+cache's durable point (below). The kernel's `FSYNC` and `FSYNCDIR` are
+**a file's sync points**: the backing fsync, then the cache's durable
+point, and no `syncfs`.
+
+`backing::SyncBacking`: `syncfs(2)` on every mount fd, then, if all
+succeeded, empty the dirty set in one transaction, except inodes with an
+open outstanding (the kernel may still be writing to them, or reading them,
+through passthrough) and rows the `syncfs` may not cover. On a `syncfs`
+failure nothing is cleared.
+
+A dirty row may go only once a `syncfs` that began after its mutation's
+backing syscall has returned. So the sync point first takes a snapshot
+(`cache::BeginSync`: the fill guards' clock and the dirty set), then runs
+`syncfs`, then (`cache::ClearDirty`) removes only rows that were in the
+snapshot and whose inode no mutation began or ended since the snapshot or
+has in flight (`CanFill`'s test). A row added after the snapshot, or whose
+inode a mutation was changing meanwhile, waits for the next sync point.
+Today nothing runs during a sync point; under coroutines a mutation may
+issue its syscall while the sync point waits on `syncfs`, or the sync point
+may run while a mutation waits on its syscall (the model's finding
+`sync_during_mutation`). If the fill guards were pruned since the snapshot
+(their floor passed it), every row stays.
+
+Writes through a writable open count the same way. dcfs never sees them
+one by one: they lie between the open's phase 1 (`BeginWriting`) and the
+last writable `Release`. So a row stays if its inode was open for writing
+at any moment between the snapshot and the clear: open at the snapshot
+(the snapshot lists `Context::open_for_write`), open at the clear (the
+writable opens outstanding then), or opened or released in between (both
+are guard events: `BeginWriting` is a phase 1, and the last release calls
+`cache::EndWrites`, which advances the clock and touches the inode before
+the release records anything). Without that, a release while the sync
+point waits on `syncfs` could let the clear drop the row of a file whose
+last writes the `syncfs` did not cover, and a power loss could then keep
+the attributes the release recorded and lose the writes. The snapshot of
+the writable opens is a backstop: the guard event alone covers a release
+after the snapshot.
+
+Reads count the same way (step 23.8): the backing filesystem stamps a
+read's access time in memory and writes it back lazily, and dcfs records it
+only at the next held fill ([Access times](#access-times)). So a row also
+stays if its inode was open at all at the snapshot
+(`SyncSnapshot::open_files`) or at the clear (`Context::open_files`), and
+every record of an open file's attributes touches the inode
+(`cache::MarkAtimeDirty`), so that a row recorded after the snapshot stays
+too. A file's row is therefore dirty from its cold open until the first
+sync point after its last release.
+
+When nothing moved during the sync point (the guards' clock is where the
+snapshot left it and no mutation is in flight, which is every sync point
+today), `ClearDirty` empties the table in one statement and puts back the
+kept rows: every row then is in the snapshot and passes the per-row test,
+so the result is the same, without a statement per row.
+
+Sync points run:
+
+- at the start of the first request `--sync_interval_sec` (default 5)
+  after the previous sync point (`DirCacheFS::MaybeSyncNow`, called
+  from `fuse_ops.cc`); its backing half (`syncfs`, `ClearDirty`) only
+  while the dirty set may hold a row that is not `atime_only`
+  (`Context::dirty.any`, `DirCacheFS::SyncDue`), and it ends with the
+  cache's durable point (below), after its request's reply;
+- at clean shutdown (`backing::FinishRun`), which is clean only if no row
+  of either kind is left.
+
+The kernel's `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs`
+(step 25.28b, russ's decision: a caller that asks for an fsync does not
+expect a `syncfs`). dcfs passes the fsync through (`backing::FsyncFd`, `FsyncDir`)
+and, before the reply, makes the cache durable (its durable point, below)
+if anything committed since the last one: what dcfs cached about the file,
+its inode number (which an NFS client's handle carries) among it, is then
+as durable as the file. Nothing more: no `syncfs`, the dirty set stays
+until the next sync point, and the sync interval goes on from the last
+one. The caller gets exactly what the backing filesystem's own fsync gives
+(`formal/no_stronger/` pins what that leaves possible, such as a new
+file's entry lost after the file's fsync under Ferrite's ext4 model), and
+an fsync costs the backing fsync and at most one fsync of the cache's WAL
+(`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
+
+An `atime_only` row does not make a sync point run on its own until it is
+older than the kernel's dirtytime expiry: the sync point's `syncfs` would
+force the backing filesystem's lazy write-back of access times, which an
+operator who mounts it `lazytime` deferred on purpose (the kernel writes
+them back after `/proc/sys/vm/dirtytime_expire_seconds`, 12 hours by
+default, and dcfs lets them drive a sync point from then on), and a
+spin-up for an access time is what dcfs exists to avoid. Such rows are
+cleared by a periodic sync point that runs its backing half (for a
+mutation's row, or their expiry), by the clean shutdown's, or, after a
+crash, recovered (their attributes only: [Access times](#access-times)),
+staying dirty across the restart until then.
+
+**The clock.** dcfs reads the time only through `Context::clock`, an
+`absl::Clock`: the real clock in production, an `absl::SimulatedClock` in
+the tests (step 26.10). There are two readers: the periodic sync point
+(`DirCacheFS::MaybeSyncNow`, `--sync_interval_sec`) and the relatime
+stamp of a directory's or symlink's access time
+([Access times](#access-times)). `absl::Now`, `clock_gettime`, `time` and
+`gettimeofday` are banned from the shipped binary (`tools/banned_symbols.txt`)
+and from the sources (`//tools:raw_syscalls_test`). The kernel's own clock is
+not ours: the times a backing filesystem stamps (including `UTIME_NOW` in
+`backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The sync
+interval is measured on that real (wall) clock, so setting the system clock
+forward brings the next periodic sync point early and setting it back
+delays it.
+
+dcfs is single-threaded inside libfuse's blocking loop, which has no idle
+hook, so sync points have no timer: an idle daemon keeps a non-empty dirty
+set, and unsynced cache commits, until its next request or shutdown. That
+is safe; it only makes the re-read after a crash larger. (libfuse 3.18.2
+has no `SYNCFS` handler, and the kernel sends `SYNCFS` only where
+`fc->sync_fs` is set (`fs/fuse/inode.c:740`, Linux v7.3-rc7): on fuseblk
+mounts (`fs/fuse/inode.c:1746`) and virtiofs (`fs/fuse/virtio_fs.c:1726`),
+not on a `/dev/fuse` mount like dcfs's.)
+
+**The cache's durable point** (step 25.28b; `DirCacheFS::MakeCacheDurable`).
+Fills and phase 3s commit at `synchronous=NORMAL`: in the WAL, not fsynced.
+Without more they would become durable only at the next kSync commit (a
+mutation's phase 1) or at SQLite's autocheckpoint, every 1000 pages, so on
+a read-mostly server a power loss could take away hours of fills, which
+recovery then reads again from the backing, spinning its disks up. The
+durable point is one fsync of the WAL (`sqlite3::Connection::MakeDurable`:
+SQLite's `SQLITE_FCNTL_JOURNAL_POINTER` gives the WAL's file, and its
+`xSync` the fsync), made only if anything committed since the last one
+(`CommittedSinceDurable`, SQLite's data version). A commit's frames are in
+the WAL by the time it returns, and SQLite's recovery keeps every frame up
+to the last commit frame whose checksums hold, so once the fsync returns
+every commit so far survives a power loss, the dirty set's clearing
+included, as long as no earlier fsync of the WAL failed (below). It is no
+checkpoint: copying the frames into the database file
+fsyncs that file too, and the next commit then restarts the WAL with an
+fsync of its header, three fsyncs where one does. The periodic sync point
+makes one, after its backing half if any; an `FSYNC` or `FSYNCDIR` makes
+one before its reply. With nothing committed neither does, and no backing
+syscall is made for a durable point alone, so the periodic sync point
+costs at most one cache fsync per interval.
+
+The bound: a request that starts while a commit a power loss could lose is
+one sync interval old ends with every commit durable, unless its durable
+point, or one before it in the run, failed (`formal/durability.tla`'s
+`BoundAtRequestEnd`); after a failed one, every commit may stay losable
+until a power loss or a clean shutdown (below). So, counted at
+requests, a power loss loses only about the last interval of cache commits
+before the last request's start. `fault_power_test`'s `lag` and `lagclean`
+scenarios show, on real disks, a fill older than the interval surviving a
+cut and one after the sync point lost; `sqlite_durability_test` judges the
+crash states around an `FSYNC`'s and a periodic sync point's durable
+points.
+
+Between requests there is no such bound (`limitations/durability_idle.cfg`:
+a commit, then time passing with no request): an idle daemon's last
+commits wait for its next request. What a power loss can take away in that
+window is cache rows only, which recovery reads again from the backing.
+The one effect a user can see is on inode rows minted then (by lookups and
+listings): an NFS client holding a handle to one gets `ESTALE` after the
+restart (README, "Shutdown, crashes and restarts").
+
+The periodic sync point's request does not wait for its durable point
+(`DirCacheFS::FinishSyncPoint`): it runs after the reply of the request
+whose start ran the sync point, and before dcfs serves the next request.
+A request that arrives meanwhile does wait for it (dcfs has one thread).
+It is a backing-free step between requests, so it needs no
+interruption point. An `FSYNC`'s does make its caller wait: the caller asked for
+durability.
+
+A durable point that fails (the cache disk's I/O error) is logged at
+WARNING at a sync point, and fails an `FSYNC` or `FSYNCDIR` with `EIO`
+(what dcfs cached about the file may not survive a power loss). Nothing
+marked its commits durable, so the next durable point fsyncs the WAL
+again, but that does not repair it. Linux reports a writeback error to
+one fsync only: "After an error has been reported on one request,
+subsequent requests on the same file descriptor should return 0, unless
+further writeback errors have occurred"
+(`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), and the pages
+the failed writeback could not write may never reach the disk (ext4, for
+one, records the error and ends the folio's writeback without dirtying it
+again, so nothing writes it later: `fs/ext4/page-io.c:114`). SQLite's
+recovery stops at the first frame whose checksum chain breaks, so every
+commit after the gap is lost with it, kSync commits included. Until a
+power loss (or a clean shutdown's `TRUNCATE` checkpoint; a crash and
+restart in the same boot keeps the on-disk gap), then, a power loss can
+take away any commit since the last good durable point: fills, which cost re-reads, but also phase 1s' dirty
+marks, whose loss leaves stale entries (a row that names the state before
+a backing change that did reach the disk). `BoundAtRequestEnd` and
+`LostOnlySinceSync` hold only while no durable point has failed in the run
+(`formal/durability.tla`'s `failed` stays set until `PowerLossAndRestart`). Step
+25.28d replaces this with a poison: the first failed fsync of the WAL
+discards the cache and ends the daemon.

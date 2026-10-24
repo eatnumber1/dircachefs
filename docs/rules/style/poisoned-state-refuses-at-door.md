@@ -8,6 +8,10 @@ section: 1.6b
 order: 30
 layout: bullet
 title: Poisoned state refuses at its door
+index: code
+index_order: 390
+index_with: syscall-helpers-not-in-syscalls
+index_note: (russ, 2026-10-11)
 ---
 
 **Poisoned global state is a subsystem that refuses at its door, not a

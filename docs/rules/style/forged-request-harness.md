@@ -8,6 +8,9 @@ section: 2
 order: 130
 layout: bullet
 title: The forged-request harness
+index: tests
+index_order: 290
+index_with: test-against-minimum-kernel
 ---
 
 **The forged-request harness** (`dir_cache_fs_test.cc`,

@@ -8,6 +8,10 @@ section: 1.6b
 order: 40
 layout: bullet
 title: No intentional crashes, the checks
+index: code
+index_order: 430
+index_with: backing-syscalls-only-in-backing
+index_label: No intentional crashes: the checks
 ---
 
 **Mechanically** (25.9b): `tools/banned_symbols.txt` bans `abort`,

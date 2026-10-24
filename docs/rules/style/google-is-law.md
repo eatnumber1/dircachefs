@@ -8,6 +8,10 @@ section: intro
 order: 10
 layout: block
 title: Google's rulings are law
+index: style
+index_order: 30
+index_text: Google's style rulings, when unambiguous and not overruled by our style guide, are law; judgement only where the guides are ambiguous (obvious cases you settle, otherwise ask russ) (russ, 2026-10-19).
+index_label: style
 ---
 
 **Google's rulings are law** (russ, 2026-10-19: "For future reference, the

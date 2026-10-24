@@ -8,6 +8,10 @@ section: precedence
 order: 10
 layout: block
 title: Precedence, and the Abseil Tips of the Week
+index: style
+index_order: 10
+index_text: Precedence: AGENTS.md, these indexes and the rules they link, then Google's guides, then Abseil's Tips of the Week as guidance (russ, 2026-10-09).
+index_label: style
 ---
 
 When rules disagree, the first applies: (1) `AGENTS.md`, the `docs/rules`

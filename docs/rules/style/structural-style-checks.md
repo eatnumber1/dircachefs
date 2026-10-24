@@ -8,6 +8,9 @@ section: 1.1
 order: 30
 layout: bullet
 title: Structural style rules are checked by LLVM
+index: style
+index_order: 50
+index_with: formatting-enforced
 ---
 
 **Structural style rules are checked by the pinned LLVM's own tools, in a
@@ -35,4 +38,4 @@ breaking the guide, and it stays at the site). A bare `NOLINT`, a wildcard
 and a check name with no reason fail `//tools:style_checks_test`. The
 allowlist is legacy backlog only: it shrinks and never gains a line. The edit
 loop's scoped run of the same checks is
-[`rule-quiet-output`](/docs/plan/process.md#rule-quiet-output).
+[`rule-quiet-output`](/docs/rules/process/quiet-output.md).

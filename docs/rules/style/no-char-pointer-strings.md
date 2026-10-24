@@ -8,6 +8,10 @@ section: 1.2
 order: 40
 layout: bullet
 title: No char * for strings
+index: style
+index_order: 730
+index_with: pointer-nullability
+index_note: (russ, 2026-10-11)
 ---
 
 **No `char *` for strings** (russ, 2026-10-11, on `openlog(const char

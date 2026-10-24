@@ -8,6 +8,10 @@ section: 1.2
 order: 90
 layout: bullet
 title: Banned std names
+index: style
+index_order: 740
+index_with: pointer-nullability
+index_note: (russ, 2026-10-10)
 ---
 
 **Banned: `std::function`, `std::unordered_map`/`std::unordered_set`,

@@ -8,6 +8,9 @@ section: 7
 order: 40
 layout: bullet
 title: Markdown style
+index: style
+index_order: 670
+index_with: prose-style
 ---
 
 **Markdown follows Google's docguide**: ATX headings (`#`), one H1 per

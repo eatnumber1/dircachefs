@@ -8,6 +8,9 @@ section: 1.8
 order: 30
 layout: bullet
 title: No paths after startup
+index: code
+index_order: 110
+index_text: Descriptors and handles, never paths, after startup.
 ---
 
 **No paths after startup.** Objects are reached by descriptor or file

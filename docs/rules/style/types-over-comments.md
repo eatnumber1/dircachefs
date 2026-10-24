@@ -8,6 +8,9 @@ section: 1.4
 order: 20
 layout: block
 title: Express invariants in types, not comments
+index: style
+index_order: 320
+index_text: Express invariants in the type system, not in comments (russ, 2026-10-17: "It's easy to ignore a comment. The compiler enforces types.").
 ---
 
 Express invariants in the type system, not in comments. A field meaningful

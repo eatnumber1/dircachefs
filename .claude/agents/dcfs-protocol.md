@@ -11,7 +11,7 @@ Before anything else, read `AGENTS.md` at the repository root and the rule index
 
 `docs/style.md` says where the pinned Google guides and the Abseil Tips of the Week are, and `docs/abseil-utilities.md` has the swaps table to read before writing string, container, function-object or status code. A pinned Google section prints with `bazel run //tools:google_stubs -- <guide>#<anchor>`.
 
-Rule indexes your role always reads: `docs/rules/authors-guide.md` (generated from the rule files), then the hand-kept `docs/rules/index-protocol.md`, `docs/rules/index-code.md` and `docs/rules/index-tests.md`.
+Rule indexes your role always reads: `docs/rules/authors-guide.md` (generated from the rule files), then `docs/rules/index-protocol.md`, `docs/rules/index-code.md` and `docs/rules/index-tests.md`.
 
 Hand bounded menial chunks to Gemini with the `dcfs-foreman` skill
 (`.claude/skills/dcfs-foreman/SKILL.md`) when your brief names a delegation

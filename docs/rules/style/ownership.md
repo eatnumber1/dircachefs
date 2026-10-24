@@ -8,6 +8,10 @@ section: 1.2
 order: 220
 layout: bullet
 title: Ownership
+index: style
+index_order: 240
+index_with: std-optional-string-view
+index_label: ownership: a descriptor is a `FileDescriptor`; a raw `int` only at the libc doors (russ, 2026-10-20)
 ---
 
 **Ownership**: an owned descriptor is a `FileDescriptor` (`dcfs/fd.h`),

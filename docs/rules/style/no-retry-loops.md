@@ -8,6 +8,9 @@ section: 1.12
 order: 10
 layout: block
 title: No retry loops
+index: code
+index_order: 250
+index_text: No retry loops (russ, 2026-10-10: "if you think one is necessary, come to me").
 ---
 
 russ, 2026-10-10: "no retry loops. I understand they may sometimes be

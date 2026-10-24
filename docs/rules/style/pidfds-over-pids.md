@@ -8,6 +8,9 @@ section: 1.5
 order: 20
 layout: block
 title: Prefer pidfds over pids
+index: code
+index_order: 190
+index_text: Prefer pidfds over plain pids (russ, 2026-10-18).
 ---
 
 **Prefer pidfds over plain pids** (russ, 2026-10-18). A child or daemon is

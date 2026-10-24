@@ -8,6 +8,10 @@ section: 4
 order: 20
 layout: block
 title: Google's shell guide applies
+index: style
+index_order: 830
+index_text: Shell, split out of larger rules:
+index_note: (russ, 2026-10-17)
 ---
 
 Google's shell guide applies: bash, 2-space indent (no tabs), `[[ ]]`,

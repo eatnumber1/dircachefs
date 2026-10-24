@@ -8,6 +8,9 @@ section: 2
 order: 120
 layout: bullet
 title: A test helper reuses no production struct
+index: tests
+index_order: 90
+index_text: A test helper does not reuse a production struct (orchestrator ruling, 2026-10-18).
 ---
 
 **A test helper does not reuse a production struct** whose extra fields it

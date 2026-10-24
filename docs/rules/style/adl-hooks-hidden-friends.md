@@ -8,6 +8,9 @@ section: 1.2
 order: 140
 layout: bullet
 title: ADL hooks are hidden friends
+index: style
+index_order: 880
+index_text: Conventions derived from the tree, not ratified rules (the style guide's introduction calls them that): these texts had no marker, date or ruling before the split, so none is russ's ratified wording:
 ---
 
 **ADL hooks** (`AbslStringify`, `AbslHashValue`, `operator<<`, `swap`)

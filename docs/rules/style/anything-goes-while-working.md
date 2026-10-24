@@ -8,6 +8,9 @@ section: 1.11
 order: 20
 layout: block
 title: While working, anything goes
+index: code
+index_order: 230
+index_text: While working anything goes, but what is submitted obeys the rules (russ, 2026-10-11).
 ---
 
 **While working, anything goes; what is submitted obeys the rules** (russ,

@@ -8,6 +8,9 @@ section: 1.5
 order: 30
 layout: block
 title: No raw syscalls
+index: code
+index_order: 160
+index_text: No raw syscalls anywhere (russ, 2026-10-07: a firm rule); one thin wrapper per syscall, named for its manpage.
 ---
 
 **No raw syscalls anywhere** (russ, 2026-10-07: a firm rule). Syscalls go

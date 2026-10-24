@@ -8,6 +8,9 @@ section: 1.2
 order: 210
 layout: bullet
 title: Integer types
+index: style
+index_order: 900
+index_with: adl-hooks-hidden-friends
 ---
 
 **Integers**: `int64_t` row ids (`using InodeId = int64_t;`,

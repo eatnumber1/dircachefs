@@ -8,6 +8,9 @@ section: 1.2
 order: 230
 layout: bullet
 title: TODO names what it waits for
+index: style
+index_order: 910
+index_with: adl-hooks-hidden-friends
 ---
 
 `TODO(topic): ...` names what the work waits for (4 uses, all

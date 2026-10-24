@@ -8,6 +8,9 @@ section: 4
 order: 30
 layout: bullet
 title: Host-side scripts are bash
+index: style
+index_order: 610
+index_with: cpp-over-shell
 ---
 
 **Host-side scripts are bash**: `#!/bin/bash`, then `set -euo pipefail`

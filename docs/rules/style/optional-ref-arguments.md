@@ -8,6 +8,10 @@ section: 1.2
 order: 250
 layout: block
 title: Optional read-only arguments
+index: style
+index_order: 750
+index_with: pointer-nullability
+index_note: (orchestrator ruling, 2026-10-18)
 ---
 
 An optional, non-owning, read-only argument is `absl::optional_ref<const T>`,

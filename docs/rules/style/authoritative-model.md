@@ -8,6 +8,9 @@ section: 1.1
 order: 40
 layout: bullet
 title: A check works from the authoritative model
+index: code
+index_order: 360
+index_text: A tool or check works from the authoritative model of its input (the compiler, `bazel query`, git plumbing, a real parser); text matching only where the model cannot answer, with the reason beside it (russ, 2026-10-19: "If you want to come up with fewer rules that are more broad, that's ok too").
 ---
 
 **A tool or check works from the authoritative model of its input** (russ,

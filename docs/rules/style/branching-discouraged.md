@@ -8,6 +8,9 @@ section: 1.10
 order: 20
 layout: bullet
 title: Branching is discouraged
+index: code
+index_order: 300
+index_with: one-abstraction-over-variants
 ---
 
 **Branching is discouraged, not forbidden**: sometimes a branch is

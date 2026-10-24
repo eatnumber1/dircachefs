@@ -8,6 +8,9 @@ section: 2
 order: 60
 layout: bullet
 title: GoogleTest
+index: tests
+index_order: 180
+index_text: Test conventions: googletest fixtures, extend an existing test or write a new one by cost, matchers over booleans.
 ---
 
 **GoogleTest.** `TEST_F(<Subject>Test, ...)` with a fixture (220 of 299

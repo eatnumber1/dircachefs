@@ -8,6 +8,9 @@ section: 1.8
 order: 60
 layout: bullet
 title: No transaction spans a backing syscall
+index: code
+index_order: 150
+index_with: context-first
 ---
 
 **No transaction spans a backing syscall.** Backing I/O first, then one

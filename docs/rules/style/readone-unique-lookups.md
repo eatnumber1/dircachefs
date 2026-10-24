@@ -8,6 +8,10 @@ section: 1.2
 order: 240
 layout: bullet
 title: ReadOne is for unique lookups only
+index: style
+index_order: 280
+index_with: std-optional-string-view
+index_label: `ReadOne`
 ---
 
 **`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary

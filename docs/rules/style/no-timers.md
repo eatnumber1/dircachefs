@@ -8,6 +8,9 @@ section: 1.11
 order: 10
 layout: block
 title: No timers
+index: code
+index_order: 220
+index_text: No timers in the codebase (russ, 2026-10-09: "Timers are inherently brittle."): wait on the event.
 ---
 
 russ, 2026-10-09, on the restart race: "I don't like timers in our code.

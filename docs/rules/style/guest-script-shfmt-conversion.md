@@ -8,6 +8,10 @@ section: 4
 order: 90
 layout: bullet
 title: Converting a guest script to shfmt
+index: style
+index_order: 860
+index_with: google-shell-applies
+index_note: (orchestrator ruling, 2026-10-18)
 ---
 
 **A guest script converts to `shfmt -i 2` in its own style** (orchestrator

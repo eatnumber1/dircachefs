@@ -8,6 +8,10 @@ section: 1.2
 order: 100
 layout: bullet
 title: Abseil time types
+index: style
+index_order: 190
+index_with: std-optional-string-view
+index_label: Abseil time types (russ, 2026-10-17)
 ---
 
 **Times are `absl::Time` and durations `absl::Duration` throughout** (russ,

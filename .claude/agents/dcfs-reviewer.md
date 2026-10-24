@@ -10,7 +10,7 @@ or run Bazel unless your prompt asks you to run specific tests.
 
 Read `AGENTS.md` at the repository root, your generated indexes
 `docs/rules/reviewer-correctness.md` and `docs/rules/reviewer-protocol.md`,
-the hand-kept `docs/rules/index-code.md`, `docs/rules/index-tests.md`,
+the topic indexes `docs/rules/index-code.md`, `docs/rules/index-tests.md`,
 `docs/rules/index-protocol.md` and `docs/rules/index-process.md`,
 `docs/plan/process.md` (its review checklist, step 5) and the step text your
 prompt gives you. Then review the diff or documents named in your prompt

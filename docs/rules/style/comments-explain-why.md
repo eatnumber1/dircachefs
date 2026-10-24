@@ -8,6 +8,10 @@ section: 1.9
 order: 10
 layout: block
 title: Comments explain the why
+index: style
+index_order: 810
+index_text: Comments, split out of larger rules:
+index_note: (russ, 2026-10-12)
 ---
 
 russ, 2026-10-12: "Comments explain invariants and the non-obvious why, never

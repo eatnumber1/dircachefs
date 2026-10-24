@@ -8,6 +8,9 @@ section: 2
 order: 100
 layout: bullet
 title: Test a debug string by its fields
+index: tests
+index_order: 280
+index_with: test-against-minimum-kernel
 ---
 
 **A debug or log string is tested for its important fields, never

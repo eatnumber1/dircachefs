@@ -8,6 +8,9 @@ section: 1.8
 order: 20
 layout: bullet
 title: No globals, singletons or thread_local
+index: code
+index_order: 140
+index_with: context-first
 ---
 
 **No globals, singletons or `thread_local`** (0 of each, but the backing

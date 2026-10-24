@@ -8,6 +8,9 @@ section: 1.1
 order: 70
 layout: bullet
 title: No copies of UAPI definitions
+index: style
+index_order: 80
+index_with: include-what-you-use
 ---
 
 **No copies of UAPI definitions.** The pinned sysroot's kernel headers

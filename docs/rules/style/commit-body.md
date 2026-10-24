@@ -8,6 +8,9 @@ section: 7
 order: 60
 layout: bullet
 title: Commit body
+index: style
+index_order: 690
+index_with: commit-subject
 ---
 
 **Commit body**: wrapped at 72, says why. A bug fix or behavior change

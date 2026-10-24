@@ -1,0 +1,20 @@
+---
+id: rule-coauthor-trailer
+kind: local
+mechanized: none
+audience: [author, orchestrator]
+strength: rule
+section: coauthor-trailer
+order: 10
+layout: bullet
+title: Coauthor trailer
+index: process
+index_order: 570
+index_text: The trailer names the model that wrote the commit (russ, 2026-10-18).
+---
+
+**The trailer names the model that wrote the commit** (russ, 2026-10-18:
+"Whichever model is the author should be listed as co-author.").
+(Orchestrator's reading:) a brief says "end with a Co-Authored-By trailer
+naming your model" (plus the session line), and never pastes a fixed trailer.
+The orchestrator's own commits carry its model (style 7).

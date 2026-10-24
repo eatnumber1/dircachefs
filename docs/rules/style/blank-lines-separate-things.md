@@ -8,6 +8,10 @@ section: 1.6a
 order: 40
 layout: bullet
 title: Blank lines separate a function's things
+index: style
+index_order: 790
+index_with: do-thing-handle-return
+index_note: (russ, 2026-10-11)
 ---
 
 **Blank lines separate the things a function does; error handling is

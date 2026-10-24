@@ -8,6 +8,9 @@ section: 1.3
 order: 10
 layout: block
 title: Namespaces are flat
+index: style
+index_order: 290
+index_text: Namespaces are flat (russ, 2026-10-07) and `dcfs` names are not qualified inside `dcfs` (russ, 2026-10-10).
 ---
 
 All code is in `namespace dcfs`, flat: no nested namespaces, with two

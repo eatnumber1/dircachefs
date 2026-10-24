@@ -1,0 +1,18 @@
+---
+id: rule-no-pkill-self
+kind: local
+mechanized: none
+audience: [author]
+strength: rule
+section: no-pkill-self
+order: 10
+layout: bullet
+title: No pkill self
+index: process
+index_order: 330
+index_with: no-polling-loops
+---
+
+Never `pkill -f` / `pgrep -f` with a pattern that also appears in your
+own command line: it matches (and kills) your own shell. Prefer
+`pgrep -f '^bazel\(name\)'` anchored patterns or kill by PID.

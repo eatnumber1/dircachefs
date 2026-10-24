@@ -8,6 +8,9 @@ section: 1.9
 order: 110
 layout: bullet
 title: Sync-point terms
+index: style
+index_order: 530
+index_text: Sync-point terms (russ, 2026-10-18: "fsync _is_ a sync point, just not a syncfs point.").
 ---
 
 **Sync-point terms** (russ, 2026-10-18,

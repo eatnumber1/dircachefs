@@ -8,6 +8,10 @@ section: 4
 order: 70
 layout: bullet
 title: C++ over shell, two allowances
+index: style
+index_order: 850
+index_with: google-shell-applies
+index_note: (russ, 2026-10-17)
 ---
 
 **C++ over shell, with two allowances** (russ, 2026-10-17: shell has little

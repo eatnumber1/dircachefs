@@ -8,6 +8,9 @@ section: 5
 order: 20
 layout: bullet
 title: Python modules
+index: style
+index_order: 1050
+index_with: adl-hooks-hidden-friends
 ---
 
 A module docstring says what the file does and its plan step

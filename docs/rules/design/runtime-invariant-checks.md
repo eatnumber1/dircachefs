@@ -1,0 +1,134 @@
+---
+id: rule-runtime-invariant-checks
+kind: local
+mechanized: none
+audience: [author, protocol, correctness]
+strength: rule
+section: runtime-invariant-checks
+order: 10
+layout: block
+title: Runtime invariant checks
+index: protocol
+index_order: 80
+index_text: Runtime invariant checks run while tests run.
+---
+
+The rules this document states in prose are also checked while tests run
+(step 26.2), in a testonly build of the daemon and in the forged-request
+harness, never in what ships. Every layer calls hooks through
+`Context::events`, the one testonly observer (`dcfs/protocol_events.h`,
+step 26.4b: the protocol events, these checks' hooks and the cost
+counters, with one no-op in production): `backing.cc` before each
+backing syscall it makes from a function holding a `Context` (and before
+each call into code without one that makes them: `FileHandle`,
+`GetDeviceId`, `AsCaller`, its descriptor-only helpers), `DirCacheFS`
+before each of those helpers it calls, `fuse_ops.cc` around every request
+(after the reply) and every `FORGET` entry, `Startup` at its end (after
+its probe of the recovered rows; `StartRun` marks the run's start, with no
+check, so that the opens the harness keeps across it are left out), and
+DESTROY. Code without a `Context` cannot open a transaction (the database
+is reachable only through `Context::db`), so the hook before such a call
+covers every syscall the call makes. Production links the no-op
+(`protocol_events_main.cc`): one call to an empty function per hook, per
+backing syscall and per request, against syscalls that cost microseconds.
+A compile-time switch would have made every object differ between the
+two builds; a hook inside the `syscalls::` wrappers would have needed a
+global, since they have no `Context`.
+
+Not hooked, because no transaction can be open there: `close(2)` of a
+backing descriptor by a `FileDescriptor` destructor (a scope's end, in code
+that holds no transaction body open: a body that held one across a close
+would also hold it across the syscalls before it, which are hooked);
+`main.cc`'s startup `open`, `fstat` and `FileHandle::FromFd` of
+SOURCE, which run before anything opens a transaction and outside any
+request; and `fuse_passthrough_open`/`close` (`FuseRequest`), an `ioctl`
+on `/dev/fuse` that never reaches the backing filesystem. The harness also
+holds the hooks in place from below: it wraps, with `-Wl,--wrap`, every
+libc call through which `backing.cc`, `file_handle.cc` and
+`device_id.cc` reach the backing filesystem (`openat`, `statx`,
+`open_by_handle_at`, `name_to_handle_at`, the `*at` mutations, `syncfs`,
+the xattr calls, `fstatat`, `fstatfs`, `fstatvfs`, `fallocate`,
+`copy_file_range`, `futimens`; not those SQLite itself makes inside its
+transactions, `open`, `pread`, `pwrite`, `fsync`, `ftruncate`, `fstat`,
+nor the variadic `ioctl` and `syscall`), and each aborts if a transaction
+or a cursor is open, so a backing syscall added without its hook fails
+there.
+
+The checking build (`//dcfs:main_static_checked`, linking
+`dcfs/testonly/main_invariant_checker.cc`) and the harness install
+`testonly::InvariantChecker`, which checks:
+
+- at every backing syscall: no transaction is open and no statement is
+  part way through its rows (a read cursor holds a read transaction):
+  `no-transaction-at-backing-call`; every inode with a mutation in flight
+  has its dirty row (`dirty-set`);
+- at the end of every request, after its reply, for the rows the request
+  changed (SQLite's update hook names them, so the work is proportional to
+  them, not to the database) and the inodes it named. A `DELETE` with no
+  `WHERE` (`ClearDirty`'s one-statement clear, `RecoverDirty`) would be a
+  truncation, which calls no hook and would hide a dropped dirty row of a
+  file no request names (one the kernel writes through passthrough); the
+  checker gives `dirty` a no-op `TEMP` trigger (its connection's only,
+  never in the database file), and SQLite never truncates a table with a
+  trigger: no transaction or cursor open (`no-transaction-at-request-end`);
+  attributes recorded as current have every column and a link count above
+  0, and a dentry is `refused` only with its stub and a stub's dentry is
+  `refused` or `unknown` (`tri-state`); only the root has FUSE generation
+  0 (`identity`); an inode in `Context::dirty.durable` has
+  its dirty row, `dirty.any` false means no row that is not `atime_only`
+  and `dirty.atime` false no `atime_only` row (`dirty-set`); an inode with
+  an open backing file has its dirty row unless it is a removed object
+  (`open-file`, step 23.8);
+  an inode open for writing has its attributes unknown, its dirty row, and
+  a `written_` entry unless it is a removed object, and a `BackingFile`
+  with writable opens is open for writing (`writable-open`); lookup counts
+  are positive and no `FORGET` drops more than was counted
+  (`lookup-count`); `held_fds_` is the number of `written_` entries holding
+  a descriptor, at most the cap (`held-fds`); a removed record exists only
+  while the kernel holds a lookup of it, and never beside a `written_`
+  entry (`removed-record`);
+- at `Startup`'s end and after DESTROY: all of it over the whole database
+  and every in-memory entry.
+
+The checks also run after injected failures (step 26.6,
+`//dcfs:dir_cache_fs_fault_sites_test`): one short workload per operation
+type (lookup, create, write, unlink, rename, mkdir, rmdir, setattr, xattr,
+readdir, open and release, forget) is run once recording the backing call
+sites it reaches (a hook's location and each wrapped libc call after it:
+the harness wraps them for the backstop), then again on a fresh tree and
+cache for each site not yet failed, with that site's first call failed:
+`EIO`, and each errno the code branches on there (`ENOENT` and `EACCES`
+for `openat`, `ESTALE` and `EPERM` for `open_by_handle_at`, `ENODATA`,
+`EOPNOTSUPP` and `ERANGE` for the xattr reads). After each: `CheckAll`, an
+unclean `Startup` on the same database, and `CheckAll` again; a violation
+fails the test. Three hooks are not failed: their calls (`pwrite`,
+`fsync`, `getdents64`) are not wrapped, as SQLite makes the first two
+inside its own transactions and the third goes through `syscall`.
+
+What the checklist states but the checker does not: "the dirty set equals
+the set of unknown rows" is not an invariant of this design (a population
+leaves rows unknown that no mutation touched, an invalidation makes names
+unknown without dirtying anything, and phase 3 makes a dirty inode's
+records present again), so the checks are the one-way rules above; and
+"no held descriptor beside a writable shared descriptor" is not one either
+(`Release` keeps a held descriptor across a later writable open of the same
+file). Trace validation (`formal/`) checks what the checker cannot see
+from one moment's state: the order of a mutation's phases.
+
+A violation aborts the daemon (`LOG(FATAL)`: "invariant violated:
+FAILED_PRECONDITION: <invariant>: <what> (in request <OPCODE> nodeid <n>)")
+after writing the same line, as `DCFS-INVARIANT-VIOLATION ...`, to the console,
+where `run-qemu.sh` fails the run on it. Every `small` and `medium` `qemu_test`
+(the fast and presubmit tiers) boots the checking build, except
+`memory_test` and `readdir_boundary_test`, which measure what ships (its
+memory, a listing's time); `large` and `enormous` boot the plain one
+(`test/qemu/README.md`, "Test tiers").
+
+The same observer counts what operations cost (step 26.4b,
+`dcfs/testonly/cost_counter.h`): SQLite statement steps and outermost
+transactions (durable ones apart: each is a WAL fsync), from the cache
+database's `Connection` (`set_observer`, kept on the `sqlite3` handle),
+FUSE requests by opcode, and backing calls; the checker's own statements
+are left out. The harness reads the counts directly; the checking daemon
+writes them to `$DCFS_COUNTERS_FILE` after every request, for the guest
+budgets (`test/qemu/README.md`, "Budgets").

@@ -3100,6 +3100,56 @@ out: the Markdown guide (no section anchors) and the Abseil Tips of the Week
 rows). Upstream's Python anchor `s3.17-main` names "3.16.5 Mathematical
 Notation"; the stub keeps the anchor and a title-derived name.
 
+As built (25.61d, the rest of slice 1): the marked rules of `AGENTS.md` (9),
+`docs/design.md` (25), `docs/licenses.md` (1), `docs/plan/process.md` (62)
+and `docs/plan/orchestrator.md` (5) are 102 rule files under
+`docs/rules/<topic>/`, topics `agents`, `design`, `licenses`, `process` and
+`orchestrator`: one topic per document, because a topic is one template
+(`_sections.md`) and one generated page (`GUIDES`). Each document is now
+generated from its template, with one `<!-- rules: NAME -->` slot where each
+rule stood, and reads as before. The regenerated page equals the old text with
+the markers removed (a marker alone on its line is joined to the line after
+it, so a bullet that began `- <marker>` and a line break begins `- text`), the
+links to the rules rewritten to the rule files, and, in `process.md`, a few
+lines re-wrapped where those links made them long; the text is otherwise
+byte for byte the old one. `AGENTS.md` is generated too: every agent
+still reads all of it, and the cost is its first line, the generated-file
+comment.
+- What a rule file holds: a bullet or paragraph that carried the marker is the
+  rule (a bullet is a `bullet` file; a numbered step with its nested text, a
+  paragraph or a section is a `block` one). Where the marker sat on a heading
+  (18 in `docs/design.md`, 4 in `process.md`), the heading stays in the
+  template and the rule is the text of the section under it, up to the next
+  heading of the same or a higher level or the next rule, because an index
+  line links the file for the reasoning. A rule inside another's text is cut
+  out of it and the rest of the outer text stays in the template.
+- Audience: `orchestrator` is new; the rules of `process.md` and
+  `orchestrator.md` are `orchestrator`, and the 22 every agent follows
+  (the Bazel and KVM rules, the report and stop-on-denial rules, and so on)
+  are `author, orchestrator`, so they are in the authors' guide; the nine
+  `AGENTS.md` rules are `author`.
+  The design rules are `author, correctness`, with `protocol` for those whose
+  old index was `index-protocol.md`. `mechanized` is `none` for all 102. russ
+  should skim these, as the audience tags of 25.61a.
+- The five topic indexes are generated: each rule file has `index`,
+  `index_order`, and `index_text` (the lead of a line) or `index_with` (a rule
+  that joins the line of its lead), `index_label` and `index_note` only where
+  the old link text or note was not the derived one. The text, dates and
+  quotes are the old lines' words. The preamble is a template,
+  `docs/rules/_index-NAME.md`; the one line that names no rule (Docker is
+  production) is in that template, at the end of the process index instead of
+  its middle.
+- `repo_shape`: `rule_index` reports a marker left in a document and checks
+  that `AGENTS.md` links each index; `rule_anchor_links` reports a link to
+  `doc.md#rule-NAME` anywhere (recorded model outputs aside), so none can
+  dangle. `docs/plan/review-findings.tsv` and the model outputs are as they
+  were.
+- Deviations: each document's commit also rewrites the links to its rules,
+  since the anchors are gone with the markers and `repo_shape` would fail
+  between commits otherwise. The text of `rule-index` and `rules-homed-once`
+  and the reading table in `AGENTS.md` changed (a marker is not how a rule is
+  added now); that is the one place the moved text is not word for word.
+
 ## 25.62 Files that change only by russ's ruling (russ, 2026-10-19; queued)
 
 russ approved 2026-10-19: "ok", to the orchestrator's proposal, after he

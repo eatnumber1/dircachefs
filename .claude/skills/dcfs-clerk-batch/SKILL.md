@@ -9,8 +9,8 @@ description: >-
 # Clerk batch
 
 The orchestrator queues small plan and doc edits; the clerk applies them in
-one batch ([`rule-clerk-batches`](/docs/plan/process.md#rule-clerk-batches),
-[`rule-orchestrator-context`](/docs/plan/process.md#rule-orchestrator-context)).
+one batch ([`rule-clerk-batches`](/docs/rules/process/clerk-batches.md),
+[`rule-orchestrator-context`](/docs/rules/process/orchestrator-context.md)).
 The clerk is `dcfs-mechanical` at effort low
 (`.claude/agents/dcfs-mechanical.md`).
 
@@ -27,16 +27,17 @@ The clerk is `dcfs-mechanical` at effort low
 **Clerk: apply.**
 1. Work in the main checkout, `~/Sources/dircachefs`, on `main`. Edit
    exactly the files each item names, with the Edit tool
-   ([`rule-edit-tool-not-scripts`](/docs/plan/process.md#rule-edit-tool-not-scripts)).
+   ([`rule-edit-tool-not-scripts`](/docs/rules/process/edit-tool-not-scripts.md)).
    A file the brief lists as being edited on a branch is off-limits: skip
    its item and report it.
-2. A rule you change or add keeps its anchor
-   `<a id="rule-NAME"></a>` and has exactly one line in one topic index
-   ([`rule-rule-index`](/AGENTS.md#rule-rule-index)).
+2. A rule you change or add is one file, `docs/rules/<topic>/NAME.md`, with
+   the front matter of its topic index line; run
+   `python3 -I tools/rules_gen.py --write` after it (no Bazel)
+   ([`rule-rule-index`](/docs/rules/agents/rule-index.md)).
 3. Append one entry for the batch to the bottom of `docs/plan/log.md`,
    `- YYYY-MM-DD, clerk batch N: what changed`, with N one more than the
    last batch in the log. A merge also updates the status table
-   ([`rule-merge-procedure`](/docs/plan/process.md#rule-merge-procedure)).
+   ([`rule-merge-procedure`](/docs/rules/process/merge-procedure.md)).
 4. Stage any ledger rows the tools left uncommitted
    (`docs/plan/dispatch-ledger.tsv`, `docs/plan/review-findings.tsv`) in the
    same commit.
@@ -49,4 +50,4 @@ The clerk is `dcfs-mechanical` at effort low
    `bash .github/ci/commit_subjects.sh origin/main..main`.
 7. Report the commit hash, the subject gate's result, and every item you
    skipped and why. Never push
-   ([`rule-never-push`](/docs/plan/process.md#rule-never-push)).
+   ([`rule-never-push`](/docs/rules/process/never-push.md)).

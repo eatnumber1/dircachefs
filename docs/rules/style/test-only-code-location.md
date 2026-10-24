@@ -8,6 +8,9 @@ section: 1.2
 order: 160
 layout: bullet
 title: Where test-only code goes
+index: style
+index_order: 890
+index_with: adl-hooks-hidden-friends
 ---
 
 **Test-only code** goes in `*_test.cc` or `dcfs/testonly/` (BUILD

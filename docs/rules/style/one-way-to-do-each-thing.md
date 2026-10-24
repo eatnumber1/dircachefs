@@ -8,6 +8,9 @@ section: 1.10
 order: 40
 layout: bullet
 title: One way to do each thing
+index: code
+index_order: 280
+index_text: One way to do each thing (russ, 2026-10-10).
 ---
 
 **One way to do each thing** (russ, 2026-10-10, after a duplicate mechanism

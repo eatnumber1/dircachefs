@@ -8,6 +8,9 @@ section: 3
 order: 40
 layout: bullet
 title: Bazel comments
+index: style
+index_order: 1000
+index_with: adl-hooks-hidden-friends
 ---
 
 Comment a target when its name and attributes do not say why it exists

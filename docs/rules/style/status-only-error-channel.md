@@ -8,6 +8,9 @@ section: 1.6
 order: 30
 layout: block
 title: Status is the only error channel
+index: style
+index_order: 350
+index_with: error-handling-one-page
 ---
 
 **`absl::Status`/`StatusOr<T>` are the only error channel**: no error

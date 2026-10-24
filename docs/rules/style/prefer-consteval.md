@@ -8,6 +8,9 @@ section: 1.1
 order: 120
 layout: bullet
 title: Prefer consteval or constexpr
+index: style
+index_order: 100
+index_text: Prefer `consteval`, or `constexpr`, whenever feasible, so bugs are emitted at compile time instead of needing a test; overrides Google's "avoid complexifying function definitions" only where the design is not distorted (russ, 2026-10-19).
 ---
 
 **Prefer `consteval`, or `constexpr` where the function must also run at

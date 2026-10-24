@@ -8,6 +8,10 @@ section: 1.2
 order: 80
 layout: bullet
 title: No function pointers for callables
+index: style
+index_order: 180
+index_with: std-optional-string-view
+index_label: no function pointers (russ, 2026-10-11)
 ---
 
 **No function pointers or pointers to members for callables** (russ,

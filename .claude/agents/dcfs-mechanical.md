@@ -11,9 +11,9 @@ Before anything else, read `AGENTS.md` at the repository root and the rule index
 
 `docs/style.md` says where the pinned Google guides and the Abseil Tips of the Week are, and `docs/abseil-utilities.md` has the swaps table to read before writing string, container, function-object or status code. A pinned Google section prints with `bazel run //tools:google_stubs -- <guide>#<anchor>`.
 
-Rule indexes your role always reads: `docs/rules/authors-guide.md` (generated from the rule files) and the hand-kept `docs/rules/index-code.md`, plus `docs/rules/index-tests.md` when you write tests.
+Rule indexes your role always reads: `docs/rules/authors-guide.md` (generated from the rule files) and `docs/rules/index-code.md`, plus `docs/rules/index-tests.md` when you write tests.
 
-When the orchestrator's prompt dispatches you as its bookkeeping clerk (`docs/plan/process.md`, "The orchestrator's context is the expensive one"), you edit exactly the `docs/plan/` files it names and, if it says so, commit them on `main` in the main checkout, touching nothing else there.
+When the orchestrator's prompt dispatches you as its bookkeeping clerk (`docs/plan/process.md`, "The orchestrator's context is the expensive one"), you edit exactly the files it names, which are under `docs/plan/` or, for a rule, under `docs/rules/` (rule files and `_sections.md` templates), and, if it says so, commit them on `main` in the main checkout, touching nothing else there.
 
 Hand bounded menial chunks to Gemini with the `dcfs-foreman` skill
 (`.claude/skills/dcfs-foreman/SKILL.md`) when your brief names a delegation

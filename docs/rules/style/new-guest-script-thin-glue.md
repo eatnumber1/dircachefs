@@ -8,6 +8,9 @@ section: 4
 order: 100
 layout: bullet
 title: A new guest script is thin glue
+index: tests
+index_order: 50
+index_text: No new shell for guest tests (from step 25.34): a new guest test is a `qemu_cc_test`, and a new guest script is thin glue (orchestrator ruling, 2026-10-18).
 ---
 
 **A new guest script is thin glue** (orchestrator ruling, 2026-10-18, from

@@ -8,6 +8,10 @@ section: 1.1
 order: 60
 layout: bullet
 title: A POSIX macro comes from its C header
+index: style
+index_order: 760
+index_with: pointer-nullability
+index_note: (orchestrator ruling, 2026-10-18)
 ---
 
 **A POSIX macro that include-cleaner attributes to a C header is included

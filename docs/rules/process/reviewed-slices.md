@@ -1,0 +1,88 @@
+---
+id: rule-reviewed-slices
+kind: local
+mechanized: none
+audience: [orchestrator]
+strength: rule
+section: reviewed-slices
+order: 10
+layout: block
+title: Reviewed slices
+index: process
+index_order: 100
+index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main.").
+---
+
+5a. **A step is a series of reviewed slices, merged once** (russ,
+   2026-10-19: ratified "about 800 lines or one subsystem per review round,
+   plus the three-pass review", with: "I agree, however this means we need
+   to allow a coding agent to make multiple commits, with a review for each
+   commit, before eventually asking for a PR into main."; basis: the
+   backlog analysis of 2026-10-19, where four steps over 3,400 added lines
+   held 170 of 342 findings).
+   1. The implementer works on its step branch in slices of about 800
+      changed lines or one subsystem, one or a few commits each. A step's
+      failing test or model property is its first slice (test first).
+      Each slice's first commit adds or changes only tests (test files, test
+      data, test-only helpers and the test targets' BUILD rules) and is named
+      in the slice report with the slice's last commit.
+   2. After each slice the implementer reports. The orchestrator dispatches
+      that slice's review over its diff only, in three passes: mechanical
+      gates (no model); a fact pass on a cheaper model (citations, doc
+      claims, comments, naming); Opus correctness only for protocol and
+      model diffs.
+   3. Fixes are follow-up commits in the slice, re-reviewed only where they
+      touch. The same implementer is resumed with `SendMessage` for the
+      next slice.
+   4. One merge to main at the end, after a cheap whole-branch check: all
+      gates, the full test tier and a short integration read for
+      cross-slice issues, not a second full review. Main is updated by
+      cherry-pick or fast-forward (no GitHub PRs; never push).
+   4a. **Test-first evidence is checked mechanically at merge** (step 25.52).
+      For each slice the orchestrator runs, from the implementer's lane with a
+      clean tree,
+      `bazel run //tools:test_first_tool -- --first=<slice's first commit> --last=<slice's last commit> [--bazel_flag=--config=fast]`
+      (`tools/agents/README.md`, "test_first_tool"). The slice merges only if it
+      prints `ACCEPTED` (exit 0): the first commit touches only test files, the
+      tests that read them fail there (a build failure there is accepted and
+      labelled `build failed`, and the reviewer confirms its quoted `ERROR:`
+      lines name a symbol or target the code commit adds) and pass at the last
+      commit. A `REJECTED` slice (exit 3) goes back to the implementer; any
+      other exit is no verdict. Main stays green: the orchestrator does not land
+      the tests-only commit alone. It cherry-picks each slice squashed
+      (`git cherry-pick -n <first>..<last>`, one commit), so the tests and the
+      code arrive together, and quotes the tool's report (the `failing:` lines
+      and the `at first`/`at last` lines) in the squashed commit's body. The
+      step branch keeps the individual commits as the evidence; the tool is run
+      on the branch before squashing.
+      Orchestrator's ruling, not russ's words (AGENTS.md, "Test first": it
+      applies to every bug fix and behaviour change, so a pure refactor is
+      outside it; 2026-10-19, 25.53 slice 2):
+      A slice that changes no behaviour (a refactor) has no tests-only commit;
+      its report names the existing tests that pin the behaviour,
+      test_first_tool is not run on it, and the reviewer confirms no behaviour
+      changed.
+      Orchestrator's ruling, not russ's words (2026-10-19, 5.18's last pair,
+      which test_first_tool rejected with "every test passed at the first
+      commit" because it strengthened a test for code already correct):
+      A slice that only strengthens a test for behaviour already correct
+      cannot fail at its first commit; its report instead shows the test
+      failing against a deliberate, uncommitted break of the code (a
+      recorded mutation), and test_first_tool is not run on it.
+   4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
+      arrives fully covered). The coverage gate compares only the total with
+      the baseline, so a new uncovered branch passes it. The CI job
+      `coverage` runs the Bazel test
+      `//tools/diff_coverage:diff_coverage_check` over the diff of each push
+      (`tools/agents/README.md`, "diff_coverage_check"): every line and
+      branch the push adds or touches has a hit in that job's report, or is
+      listed in `docs/coverage.md` under "Exempt changed lines" with its
+      reason. A failure names each file, line and branch.
+      Proposed, for russ to decide (not yet a merge rule): the orchestrator
+      also runs the check at merge, once per step branch at its tip, on a
+      report made at that tip, and a failure goes back to the implementer
+      as a fix round. The report is the expensive input: one
+      `bazel coverage --config=presubmit` is about 37 minutes with warm
+      externals (`ci.yml`, the `coverage` job's comment), so it would not
+      run per slice; the check itself takes seconds and is cached on its
+      three inputs.

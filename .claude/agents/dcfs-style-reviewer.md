@@ -29,7 +29,7 @@ recur and the guide cannot settle.
 
 Read your generated index `docs/rules/reviewer-style-review.md` (the rules
 no check enforces; `docs/style.md` is the standard it indexes, and its
-sections carry russ's words and dates), the hand-kept
+sections carry russ's words and dates), the topic indexes
 `docs/rules/index-code.md` and `docs/rules/index-tests.md`, `AGENTS.md`, and
 the step text your prompt gives you. Open the section of `docs/style.md` that
 a rule links when its reasons matter to the finding. Where a rule defers to

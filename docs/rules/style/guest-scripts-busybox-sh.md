@@ -8,6 +8,9 @@ section: 4
 order: 40
 layout: bullet
 title: Guest scripts are busybox sh
+index: style
+index_order: 620
+index_with: cpp-over-shell
 ---
 
 **One documented deviation: scripts that run inside the busybox guest**

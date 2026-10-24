@@ -8,6 +8,9 @@ section: 7
 order: 50
 layout: bullet
 title: Commit subject
+index: style
+index_order: 680
+index_text: Commit subjects start with the plan step; the body says why and ends with the Co-Authored-By trailer of the model that wrote the commit (russ, 2026-10-18).
 ---
 
 **Commit subject**: `N.M: area: what changed` for a plan step (`23.4:

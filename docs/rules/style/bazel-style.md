@@ -8,6 +8,9 @@ section: 3
 order: 10
 layout: bullet
 title: Bazel style
+index: style
+index_order: 540
+index_text: Bazel files follow buildifier's BUILD style; everything goes through Bazel; third-party code is fetched and pinned by Bazel.
 ---
 
 Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and

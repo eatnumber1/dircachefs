@@ -8,6 +8,9 @@ section: 6
 order: 10
 layout: block
 title: TLA+ conventions
+index: protocol
+index_order: 40
+index_with: protocol-change-updates-model
 ---
 
 `formal/README.md` ("Changing the model", "Trace validation") has the

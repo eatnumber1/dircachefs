@@ -66,9 +66,7 @@ def good_tree(root):
     write(root, "dcfs/testonly/b.h", "// test-only helper.\n")
     write(root, "README.md",
           "# x\n\n## Limitations\n\n- the `kernel-bug` check.\n\n## More\n")
-    write(root, "docs/style.md",
-          '# Style\n\n<a id="rule-no-timers"></a>\n### 1.11 No timers\n\n'
-          '- <a id="rule-test-first"></a>**Test first.**\n')
+    write(root, "docs/style.md", "# Style\n\n### 1.11 No timers\n")
     write(root, "docs/design.md", "# Design\n")
     write(root, "docs/licenses.md", "# Licences\n")
     write(root, "docs/plan/process.md", "# Process\n")
@@ -80,9 +78,7 @@ def good_tree(root):
           "# known\n.claude/agents/dcfs-known.md 1 | role-only: a fixture\n")
     write(root, ".claude/agents/dcfs-known.md",
           "Why this role exists (russ, 2026-10-16: the pre-commit review).\n")
-    write(root, "docs/rules/index-style.md",
-          "- No timers. [style](/docs/style.md#rule-no-timers)\n"
-          "- Test first. [style](/docs/style.md#rule-test-first)\n")
+    write(root, "docs/rules/index-style.md", "# Index of style rules\n")
     write(root, "AGENTS.md",
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n")
@@ -157,41 +153,62 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def test_a_rule_in_no_index_is_reported(self):
+    def test_a_marker_in_a_rule_document_is_reported(self):
         write(self.root, "docs/design.md",
               '# Design\n\n<a id="rule-bounded-memory"></a>\n'
               '### Bounded memory\n')
         problems = repo_shape.rule_index(self.root)
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/design.md: marks rule bounded-memory", problems[0])
-        self.assertIn("which no docs/rules/index-*.md links to", problems[0])
+        self.assertIn("docs/design.md: marks rule bounded-memory (line 3), "
+                      "but a rule is a file under docs/rules/", problems[0])
+        self.assertIn("fix: move it to docs/rules/<topic>/bounded-memory.md",
+                      problems[0])
 
-    def test_a_rule_in_opencode_md_in_no_index_is_reported(self):
+    def test_a_marker_in_opencode_md_is_reported(self):
         write(self.root, "OPENCODE.md",
               '# OpenCode\n\n- <a id="rule-never-down"></a>Never down.\n')
         problems = repo_shape.rule_index(self.root)
         self.assertEqual(1, len(problems), problems)
         self.assertIn("OPENCODE.md: marks rule never-down", problems[0])
 
-    def test_a_rule_in_two_indexes_is_reported(self):
-        write(self.root, "docs/rules/index-code.md",
-              "- Test first. [style](/docs/style.md#rule-test-first)\n")
-        write(self.root, "AGENTS.md",
-              "[a](docs/rules/index-style.md) [b](docs/rules/index-code.md)\n")
+    def test_every_marker_is_reported_even_a_repeated_one(self):
+        write(self.root, "CLAUDE.md",
+              '- <a id="rule-x"></a>One.\n- <a id="rule-x"></a>Two.\n')
         problems = repo_shape.rule_index(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/style.md: rule test-first is in 2 indexes",
-                      problems[0])
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("CLAUDE.md: marks rule x (line 1)", problems[0])
+        self.assertIn("CLAUDE.md: marks rule x (line 2)", problems[1])
 
-    def test_an_index_entry_for_a_rule_that_is_gone_is_reported(self):
-        write(self.root, "docs/rules/index-style.md",
-              "- No timers. [style](/docs/style.md#rule-no-timers)\n"
-              "- Test first. [style](/docs/style.md#rule-test-first)\n"
-              "- Gone. [process](/docs/plan/process.md#rule-gone)\n")
-        problems = repo_shape.rule_index(self.root)
+    def links(self, texts):
+        for path, text in texts.items():
+            write(self.root, path, text)
+        return repo_shape.rule_anchor_links(
+            self.root, tracked=sorted(files(self.root)))
+
+    def test_a_link_to_a_rule_by_anchor_is_reported(self):
+        problems = self.links({
+            "docs/x.md": "[a](/docs/plan/process.md#rule-gone)\n"})
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/rules/index-style.md: links to "
-                      "docs/plan/process.md#rule-gone", problems[0])
+        self.assertIn("docs/x.md: links to /docs/plan/process.md#rule-gone, "
+                      "but a rule is a file under docs/rules/", problems[0])
+        self.assertIn("fix: link docs/rules/<topic>/gone.md", problems[0])
+
+    def test_a_relative_link_and_a_link_within_the_page_are_reported(self):
+        problems = self.links({
+            "docs/x.md": "[a](../style.md#rule-no-timers) [b](#rule-here)\n"})
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("links to ../style.md#rule-no-timers", problems[0])
+        self.assertIn("links to #rule-here", problems[1])
+
+    def test_a_link_to_a_rule_file_or_a_heading_is_not_reported(self):
+        self.assertEqual([], self.links({
+            "docs/x.md": "[a](/docs/rules/style/no-timers.md) "
+            "[b](x.md#some-heading) [c](x.md#rule)\n"}))
+
+    def test_a_link_in_a_recorded_model_output_is_not_reported(self):
+        self.assertEqual([], self.links({
+            "docs/plan/notes/model-trial-2026-10-21/out.md":
+            "[a](/docs/plan/process.md#rule-gone)\n"}))
 
     def test_an_index_that_agents_md_does_not_link_is_reported(self):
         write(self.root, "docs/rules/index-code.md", "Nothing yet.\n")
@@ -208,15 +225,6 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("docs/rules/index-code.md: is not linked from AGENTS.md",
                       problems[0])
-
-    def test_a_relative_index_link_is_reported(self):
-        write(self.root, "docs/rules/index-style.md",
-              "- No timers. [style](../style.md#rule-no-timers)\n"
-              "- Test first. [style](/docs/style.md#rule-test-first)\n")
-        problems = repo_shape.rule_index(self.root)
-        self.assertEqual(2, len(problems), problems)
-        self.assertIn("docs/rules/index-style.md: links to ../style.md"
-                      "#rule-no-timers with a relative path", problems[0])
 
     def test_a_restated_attribution_in_an_agent_file_is_reported(self):
         write(self.root, ".claude/agents/dcfs-x.md",
@@ -339,20 +347,11 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
     def test_skill_links_that_resolve_are_not_reported(self):
         write(self.root, ".claude/skills/x/other.md",
               '<a id="rule-here"></a>\n')
+        write(self.root, "docs/plan/other.md", '<a id="an-anchor"></a>\n')
         self.assertEqual([], self.skill(
-            "[a](/docs/style.md#rule-test-first) [b](other.md#rule-here) "
+            "[a](/docs/plan/other.md#an-anchor) [b](other.md#rule-here) "
             "[c](#top) [d](https://example.com/x#y) [e](/docs/plan/)\n"
             '<a id="top"></a>\n'))
-
-    def test_a_marker_used_twice_in_a_file_is_reported(self):
-        write(self.root, "CLAUDE.md",
-              '- <a id="rule-x"></a>One.\n- <a id="rule-x"></a>Two.\n')
-        write(self.root, "docs/rules/index-style.md",
-              "[a](/docs/style.md#rule-no-timers) "
-              "[b](/docs/style.md#rule-test-first) [c](/CLAUDE.md#rule-x)\n")
-        problems = repo_shape.rule_index(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("CLAUDE.md: marks rule x twice", problems[0])
 
     def test_new_guest_shell_is_reported(self):
         write(self.root, "test/qemu/guest/new.sh", "echo hi\n")
@@ -699,6 +698,23 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertIn("fix: edit the rule file under docs/rules/style/ that "
                       "holds the line (docs/style.md is generated), then "
                       "run bazel run //tools:rules_gen -- --write",
+                      problems[0])
+
+    def test_a_long_line_of_another_topics_page_names_its_directory(self):
+        problems = self.long_problems({
+            "AGENTS.md": "<!-- Generated by //tools:rules_gen from "
+            "docs/rules/; do not edit. -->\n\n" + "word " * 17 + "\n"})
+        self.assertIn("fix: edit the rule file under docs/rules/agents/ that "
+                      "holds the line (AGENTS.md is generated), then run",
+                      problems[0])
+
+    def test_a_long_line_of_a_generated_index_names_the_rule_files(self):
+        problems = self.long_problems({
+            "docs/rules/index-code.md": "<!-- Generated by //tools:rules_gen "
+            "from docs/rules/; do not edit. -->\n\n" + "word " * 17 + "\n"})
+        self.assertIn("fix: edit the rule files or the template "
+                      "docs/rules/_index-code.md that hold the line "
+                      "(docs/rules/index-code.md is generated), then run",
                       problems[0])
 
     def test_long_lines_in_a_fence_a_table_or_a_link_definition_pass(self):
@@ -1288,7 +1304,7 @@ class RuleFilesTest(unittest.TestCase):
             self.assertIn(text, problems[0])
         self.assertIn("; fix: ", problems[0])
         self.assertTrue(problems[0].endswith(
-            "; see " + repo_shape.RULE_INDEX_ANCHOR), problems[0])
+            "; see " + repo_shape.RULE_INDEX_FILE), problems[0])
 
     def test_a_good_tree_has_no_rule_file_problems(self):
         for check in (repo_shape.rule_front_matter,
@@ -1417,7 +1433,8 @@ class RuleFilesTest(unittest.TestCase):
 # Checks that take git's list of tracked files as a keyword.
 TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
                      "carried_copies", "step_numbers_in_comments",
-                     "long_comment_blocks", "first_person_in_docs"})
+                     "long_comment_blocks", "first_person_in_docs",
+                     "rule_anchor_links"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -1445,6 +1462,8 @@ MUTATIONS = {
         root, "dcfs/g.h", "friend class testonly::X;\n"),
     "rule_index": lambda root: write(
         root, "docs/design.md", '<a id="rule-orphan"></a>\n'),
+    "rule_anchor_links": lambda root: write(
+        root, "docs/x.md", "[a](/docs/design.md#rule-gone)\n"),
     "agent_file_attributions": lambda root: write(
         root, ".claude/agents/dcfs-x.md", "(russ, 2026-10-16: x)\n"),
     "skill_links": lambda root: write(

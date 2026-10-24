@@ -8,6 +8,9 @@ section: 3
 order: 30
 layout: bullet
 title: Bazel target names
+index: style
+index_order: 990
+index_with: adl-hooks-hidden-friends
 ---
 
 Targets are `snake_case` after the file stem (`metadata_cache`,

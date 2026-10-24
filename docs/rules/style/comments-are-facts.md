@@ -8,6 +8,9 @@ section: 1.6a
 order: 70
 layout: bullet
 title: Comments are facts at the line
+index: style
+index_order: 940
+index_with: adl-hooks-hidden-friends
 ---
 
 **Comments are facts at the line that needs them** (rule). The header

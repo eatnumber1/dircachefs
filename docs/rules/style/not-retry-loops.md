@@ -8,6 +8,9 @@ section: 1.12
 order: 50
 layout: bullet
 title: What is not a retry loop
+index: code
+index_order: 450
+index_with: backing-syscalls-only-in-backing
 ---
 
 **Not retry loops:** restarting a syscall the kernel asked to restart

@@ -8,6 +8,9 @@ section: 1.13
 order: 10
 layout: bullet
 title: Rely on library defaults, and test them
+index: code
+index_order: 310
+index_text: Rely on library defaults and test the ones we rely on (russ, 2026-10-18).
 ---
 
 **Rely on a library default rather than restating it in production

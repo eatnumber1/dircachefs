@@ -8,6 +8,9 @@ section: 4
 order: 80
 layout: bullet
 title: A script's header comment
+index: style
+index_order: 1040
+index_with: adl-hooks-hidden-friends
 ---
 
 A comment right after the shebang says what the script does and how it

@@ -8,6 +8,9 @@ section: 1.8
 order: 10
 layout: bullet
 title: Context first
+index: code
+index_order: 130
+index_text: `Context &ctx` first, no globals or `thread_local`, no database transaction across a backing syscall.
 ---
 
 **`Context &ctx` first** in every function that reads or writes the

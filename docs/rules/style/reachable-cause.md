@@ -8,6 +8,9 @@ section: 1.10a
 order: 10
 layout: block
 title: Every branch names its reachable cause
+index: code
+index_order: 270
+index_text: Every branch names its reachable cause (russ, 2026-10-10).
 ---
 
 russ, 2026-10-10, on `GetGroups`'s "another thread cannot change ours, but

@@ -8,6 +8,10 @@ section: 1.2
 order: 30
 layout: bullet
 title: Every pointer says whether it may be null
+index: style
+index_order: 720
+index_text: Narrowing Google's C++ rules, split out of larger rules:
+index_note: (russ, 2026-10-10)
 ---
 
 **Every pointer says whether it may be null; a pointer that may not be

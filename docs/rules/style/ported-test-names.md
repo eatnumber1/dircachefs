@@ -8,6 +8,9 @@ section: 2
 order: 210
 layout: bullet
 title: A ported test takes a behavior sentence
+index: tests
+index_order: 220
+index_with: test-comments
 ---
 
 **A test ported from a script takes a behavior sentence as its name**, like

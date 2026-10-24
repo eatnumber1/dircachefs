@@ -30,13 +30,14 @@ import shlex
 import subprocess
 import sys
 
-# Where each rule's anchor lives, relative to the repository root.
-RULE_HOME = {
-    "rule-no-pkill-self": "AGENTS.md",
-    "rule-cd-into-lane": "AGENTS.md",
-    "rule-no-bazel-run-fast": "docs/plan/process.md",
-    "rule-no-reset-hard-dirty": "docs/plan/process.md",
-    "rule-no-pipe-bazel": "docs/plan/process.md",
+# Where each rule is written, relative to the repository root: its rule file
+# under docs/rules/.
+RULE_FILE = {
+    "rule-no-pkill-self": "docs/rules/agents/no-pkill-self.md",
+    "rule-cd-into-lane": "docs/rules/agents/cd-into-lane.md",
+    "rule-no-bazel-run-fast": "docs/rules/process/no-bazel-run-fast.md",
+    "rule-no-reset-hard-dirty": "docs/rules/process/no-reset-hard-dirty.md",
+    "rule-no-pipe-bazel": "docs/rules/process/no-pipe-bazel.md",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -73,8 +74,8 @@ class Simple:
 
 def refuse(rule, what, fix):
     return Refusal(
-        rule, "bash_guard: refused (%s#%s): %s Fix: %s" %
-        (RULE_HOME[rule], rule, what, fix))
+        rule, "bash_guard: refused (%s, see %s): %s Fix: %s" %
+        (rule, RULE_FILE[rule], what, fix))
 
 
 # shlex strips quotes, so a quoted `|` would look like a pipe. Operator

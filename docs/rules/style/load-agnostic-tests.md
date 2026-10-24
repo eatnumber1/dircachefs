@@ -8,6 +8,9 @@ section: 2
 order: 190
 layout: bullet
 title: Tests are load-agnostic
+index: tests
+index_order: 140
+index_text: A test's verdict does not depend on host load or speed (russ, 2026-10-17: "in general for all our tests I'm interested in them being load-agnostic").
 ---
 
 **A test's verdict does not depend on host load or speed** (russ,

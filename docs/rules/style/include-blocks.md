@@ -8,6 +8,9 @@ section: 1.1
 order: 90
 layout: bullet
 title: Include blocks
+index: style
+index_order: 920
+index_with: adl-hooks-hidden-friends
 ---
 
 Include blocks are what clang-format's Google style produces: own header,

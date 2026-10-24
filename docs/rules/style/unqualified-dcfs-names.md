@@ -8,6 +8,9 @@ section: 1.3
 order: 20
 layout: block
 title: dcfs names are not qualified inside dcfs
+index: style
+index_order: 300
+index_with: flat-namespaces
 ---
 
 **Inside `namespace dcfs`, names of `dcfs` are not qualified** (russ,

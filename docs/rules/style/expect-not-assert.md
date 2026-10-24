@@ -8,6 +8,9 @@ section: 2
 order: 80
 layout: bullet
 title: EXPECT, not ASSERT
+index: tests
+index_order: 270
+index_with: test-against-minimum-kernel
 ---
 
 **`EXPECT_*`, not `ASSERT_*`**, unless continuing would use an invalid

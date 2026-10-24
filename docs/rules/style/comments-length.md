@@ -8,6 +8,9 @@ section: 1.9
 order: 80
 layout: bullet
 title: Comment length
+index: style
+index_order: 500
+index_text: Comment length (orchestrator ruling, 2026-10-18).
 ---
 
 **Length**: one to three lines for a block, up to about ten for a non-local

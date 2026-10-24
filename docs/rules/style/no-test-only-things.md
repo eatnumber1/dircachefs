@@ -8,6 +8,9 @@ section: 8
 order: 10
 layout: block
 title: No test-only things in production code
+index: style
+index_order: 700
+index_text: No test-only things in production code (russ, 2026-10-09), and no test peers.
 ---
 
 russ, 2026-10-09: "don't add test-only things to prod code. If a test needs

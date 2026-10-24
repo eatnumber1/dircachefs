@@ -8,6 +8,9 @@ section: 1.9
 order: 40
 layout: bullet
 title: No echoing docstrings
+index: style
+index_order: 470
+index_with: comments-self-explanatory
 ---
 
 **Ban redundant method-name-echoing docstrings.** Never write a docstring

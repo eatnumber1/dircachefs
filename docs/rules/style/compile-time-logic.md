@@ -8,6 +8,9 @@ section: 1.1
 order: 110
 layout: bullet
 title: Move logic to compile time
+index: code
+index_order: 350
+index_with: mechanize-rules
 ---
 
 **Move logic to compile time where you can** (russ, 2026-10-17): the

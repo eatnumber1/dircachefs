@@ -8,6 +8,9 @@ section: 2
 order: 70
 layout: bullet
 title: Extend an existing test or write a new one
+index: tests
+index_order: 190
+index_with: googletest
 ---
 
 **Extend an existing test or write a new one.** The cost model: a guest

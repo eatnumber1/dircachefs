@@ -8,6 +8,9 @@ section: 1.4
 order: 10
 layout: block
 title: Enums are enum class
+index: style
+index_order: 330
+index_with: types-over-comments
 ---
 
 `enum class`, nested inside the type it belongs to when it belongs to one

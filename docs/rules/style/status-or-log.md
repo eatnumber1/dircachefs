@@ -8,6 +8,9 @@ section: 1.7
 order: 30
 layout: block
 title: Return a failed Status or log, never both
+index: style
+index_order: 430
+index_text: Return a failed Status or log, never both; log levels (russ, 2026-10-08).
 ---
 
 **Return a failed Status or log, never both.** A function that returns a

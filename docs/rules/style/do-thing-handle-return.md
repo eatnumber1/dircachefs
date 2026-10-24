@@ -8,6 +8,10 @@ section: 1.6a
 order: 20
 layout: bullet
 title: Do the thing, handle the failure, go on
+index: style
+index_order: 770
+index_text: Function shape, split out of larger rules:
+index_note: (russ, 2026-10-10)
 ---
 
 **Do the thing; if it broke, handle and return; do the next thing**

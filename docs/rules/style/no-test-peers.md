@@ -8,6 +8,9 @@ section: 8
 order: 20
 layout: bullet
 title: No test peers
+index: style
+index_order: 710
+index_with: no-test-only-things
 ---
 
 **No test peers** (russ, 2026-10-09: "A test peer allows test code to

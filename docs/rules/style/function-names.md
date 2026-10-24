@@ -8,6 +8,10 @@ section: 1.2
 order: 20
 layout: bullet
 title: Function names
+index: style
+index_order: 140
+index_with: std-optional-string-view
+index_label: function names: CamelCase, except the `Syscalls` interface's members (lower-case man-page names, the thin layer in `RealSyscalls`); `Syscalls` is the only seam, owning types are RAII at creation (russ, 2026-10-19); lower-case accessors and `set_x` mutators (russ, 2026-10-19: "Google's style guide stands. Lowerecase getters and setters are permitted.")
 ---
 
 **Function names**: every function is CamelCase (`SetXattr`), with the

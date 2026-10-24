@@ -8,6 +8,9 @@ section: 1.6
 order: 10
 layout: block
 title: Error handling on one page
+index: style
+index_order: 340
+index_text: Errors are `absl::Status`/`StatusOr` only, built with `StatusBuilder` and propagated with the short macros.
 ---
 
 **Error handling on one page** (distilled 2026-10-11 from the week's rulings;

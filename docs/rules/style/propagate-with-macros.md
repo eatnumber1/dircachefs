@@ -8,6 +8,9 @@ section: 1.6
 order: 40
 layout: block
 title: Propagate with the short Abseil macros
+index: style
+index_order: 370
+index_with: error-handling-one-page
 ---
 
 **Propagate with Abseil's macros, by their short names** (russ,

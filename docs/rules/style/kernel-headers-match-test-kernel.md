@@ -8,6 +8,11 @@ section: 1.1
 order: 80
 layout: bullet
 title: Kernel headers match the tested kernel
+index: style
+index_order: 90
+index_with: include-what-you-use
+index_label: style 1.1 (russ, 2026-10-18)
+index_note: (its one exception: the `USER_NS_INIT_INO` `#ifndef` block, russ 2026-10-18)
 ---
 
 **Kernel headers match the tested kernel.** If our kernel headers are out of

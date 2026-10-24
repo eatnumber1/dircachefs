@@ -8,6 +8,10 @@ section: 1.2
 order: 200
 layout: bullet
 title: Where [[nodiscard]] goes
+index: style
+index_order: 230
+index_with: std-optional-string-view
+index_label: `[[nodiscard]]` (russ, 2026-10-10)
 ---
 
 **`[[nodiscard]]` goes on a function whose return type is not already

@@ -8,6 +8,9 @@ section: 3
 order: 20
 layout: bullet
 title: Everything goes through Bazel
+index: style
+index_order: 550
+index_with: bazel-style
 ---
 
 **Everything goes through Bazel.** Every build step, tool, image and test

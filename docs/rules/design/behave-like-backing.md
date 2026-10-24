@@ -1,0 +1,96 @@
+---
+id: rule-behave-like-backing
+kind: local
+mechanized: none
+audience: [author, correctness]
+strength: rule
+section: behave-like-backing
+order: 10
+layout: block
+title: Behave like the backing, only faster
+index: code
+index_order: 10
+index_text: Behave like the backing, only faster: the same results, incremental and interruptible where the backing is (russ, 2026-10-17).
+---
+
+The principle behind every operation: with dcfs out of the loop, what does
+the backing filesystem do for this operation, over time? dcfs does that,
+only faster. russ, 2026-10-10: "for each fuse operation, I prefer you
+implement the same contract that the backing fs implements. If it's
+ERANGE-on-races with the backing store, then ERANGE-on-races for us. If the
+syscall is supposed to be atomic (like `rename`), then ours _must_ be
+atomic (even if that means an infinite retry loop internally)." In
+practice:
+
+- **Same results.** Errnos, attributes, ordering rules and inode numbers
+  are the backing's.
+- **Incremental where the backing is incremental.** `getdents64` streams
+  pages; dcfs's listing streams pages, and an interrupted or short batch is
+  a valid result. A whole-directory snapshot is a different shape from the
+  backing's, even when each answer it gives is correct.
+- **Interruptible where the backing is.** A request the kernel can
+  interrupt on the backing can be interrupted on dcfs (`AGENTS.md`,
+  "Requests are cancellable").
+- **Partial results where the backing gives them.** A read interrupted
+  after some bytes returns them; so does a listing.
+- **Stream where the backing streams.** russ, 2026-10-17: "In general
+  though, if the backing streams, we should stream."
+- **Bounded, not small.** russ, 2026-10-17: "Bounded is not small. We don't
+  need it to be small, we just need it to be bounded reasonably for the
+  operation being done."
+- **Fetch the minimum needed to serve the request; cache everything you
+  fetched.** russ, 2026-10-17: "If the user asks for (hypothetically) just
+  the execute bit of a file, we've got to write the file's entire stat
+  struct. I wouldn't want you to cache only the X bit, I want you to cache
+  all the information you now have on hand. Maybe it's better phrased as
+  'fetch the minimum amount of information needed to serve the user's
+  request, and cache the data you fetched'." Earlier the same day, on
+  xattrs: "Cache each one as it's read. Don't prefetch all of them. ...
+  except in the case of listxattrs then cache the keys as you see them."
+  Minimal is measured in backing operations (which syscalls, how many),
+  not bytes: a statx returns the whole struct and all of it is cached; a
+  getdents64 page returns many names and all of them are recorded; but no
+  syscall is made that the request does not need (no prefetching of other
+  names or other xattrs, no eager probes). So xattr values are read one at
+  a time as clients read them; listxattr's name list (one syscall returns
+  it whole, with no offset: `fs/xattr.c` `listxattr`) is cached as
+  returned; population does not prefetch xattrs. This also applies to
+  lookups (today a lookup populates the whole directory for
+  negative-lookup completeness), and is decided (russ, 2026-10-17): it
+  does. A lookup resolves one name and caches the answer; a directory
+  completes only when a client reads its listing to the end (plan step
+  22.7).
+- **Name limits are the backing's.** russ, 2026-10-17. NAME_MAX (255) is
+  not the kernel's limit on a path component (`fs/readdir.c:151-153`:
+  PATH_MAX is "the real kernel limit on a possible path component, not
+  NAME_MAX"; FUSE allows `FUSE_NAME_MAX` = PATH_MAX - 1,
+  `fs/fuse/fuse_i.h:45`), so dcfs imposes none of its own: it reads the
+  source's `f_namelen` once (`fstatfs(2)`, `Context::name_max`), and a name
+  longer than that skips the cache and is resolved alone on the backing,
+  even in an incomplete directory (nothing populates). A complete listing
+  would answer ENOENT where the backing answers ENAMETOOLONG (pjdfstest
+  `chmod/02.t`). On the supported backings `f_namelen` is the exact byte
+  limit and lookup checks it before any I/O (Linux v7.3-rc7: ext4
+  `fs/ext4/super.c:7021`, `fs/ext4/namei.c:1768-1769`; xfs
+  `fs/xfs/xfs_super.c:982`, `fs/xfs/xfs_iops.c:322-323`; btrfs
+  `fs/btrfs/super.c:1815`, `fs/btrfs/inode.c:6094-6095`), so no over-long
+  name is ever present in the cache, and the ENAMETOOLONG answer is
+  recorded nowhere (see "Bounded memory"). Supporting a filesystem whose
+  lookup limit differs from its `f_namelen` (exfat reports a byte upper
+  bound, 255 * 6, for a limit of 255 UTF-16 units) means revisiting this
+  check.
+- **No stronger and no weaker guarantees.** A guarantee the backing does
+  not give is not given by dcfs either (a listing is not a snapshot: POSIX
+  leaves entries added or removed during it unspecified), and a guarantee
+  it gives is not lost (`rename` is atomic). Plan step 12.19 pins the
+  non-guarantees so a model or a test notices a stronger dcfs.
+- **A cache hit is the intended difference.** Answering without touching
+  the backing, and so without spinning the disk up, is the whole point and
+  the only divergence that needs no further reason.
+- **Any other divergence is a recorded decision with its reason,** in this
+  document, and on the questions table for russ if it changes user-visible
+  behavior or a guarantee (`docs/plan/process.md`, "Questions for russ").
+
+A claim about what the backing, the kernel or POSIX promises cites its
+source where it is written, and a native differential test backs it where
+it can be measured (`docs/style.md` 1.12).

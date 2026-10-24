@@ -8,6 +8,9 @@ section: 3
 order: 50
 layout: bullet
 title: Bazel dependency lists
+index: style
+index_order: 1010
+index_with: adl-hooks-hidden-friends
 ---
 
 Dependency lists: one per line, sorted (`:local`, `//`, `@`), elements

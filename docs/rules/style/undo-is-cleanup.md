@@ -8,6 +8,9 @@ section: 1.6a
 order: 50
 layout: bullet
 title: Undo is an absl::Cleanup
+index: style
+index_order: 930
+index_with: adl-hooks-hidden-friends
 ---
 
 **Undo is an `absl::Cleanup` declared right after the thing it undoes,

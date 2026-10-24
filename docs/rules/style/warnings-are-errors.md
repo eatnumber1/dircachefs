@@ -8,6 +8,9 @@ section: 1.1
 order: 100
 layout: bullet
 title: Warnings are errors
+index: style
+index_order: 120
+index_text: Warnings are errors: `-Werror` today, `-Weverything -Werror` from phase 7.
 ---
 
 Warnings: `-Werror`, `-Wimplicit-fallthrough`, `-Wno-sign-compare`

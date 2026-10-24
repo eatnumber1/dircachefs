@@ -8,6 +8,9 @@ section: 2
 order: 180
 layout: bullet
 title: Kernel invariants are pinned by a test
+index: tests
+index_order: 170
+index_text: Every kernel invariant dcfs relies on is pinned by a native `kernel_facts_test` case citing `path:line` (russ, 2026-10-18: "add a test").
 ---
 
 **Every kernel invariant dcfs relies on is pinned by a test** (russ,

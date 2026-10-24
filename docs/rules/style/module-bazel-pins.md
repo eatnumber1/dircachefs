@@ -8,6 +8,9 @@ section: 3
 order: 90
 layout: bullet
 title: MODULE.bazel pins
+index: style
+index_order: 1020
+index_with: adl-hooks-hidden-friends
 ---
 
 `MODULE.bazel`: a comment above a pin says what it is for and where its

@@ -8,6 +8,9 @@ section: 1.1
 order: 10
 layout: bullet
 title: Formatting is enforced and is Google's
+index: style
+index_order: 40
+index_text: Format with the repository's `.clang-format`; clang-tidy and the clang-query matchers run on our code and their findings are errors.
 ---
 
 **Formatting is enforced, not requested, and it is Google's, with one

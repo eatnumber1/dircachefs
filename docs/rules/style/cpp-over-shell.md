@@ -8,6 +8,9 @@ section: 4
 order: 10
 layout: block
 title: Minimize shell; new tools are C++
+index: style
+index_order: 600
+index_text: Minimize shell: new tools are C++ (russ, 2026-10-11/17); host scripts are bash and guest scripts busybox sh.
 ---
 
 **Minimize shell; new tools are C++** (russ, 2026-10-11: "We've got

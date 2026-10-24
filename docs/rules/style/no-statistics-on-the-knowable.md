@@ -8,6 +8,9 @@ section: 1.12
 order: 20
 layout: bullet
 title: No statistics on the knowable
+index: code
+index_order: 260
+index_text: No statistical methods on things which can be known definitively; a system with no documentation or source may be probed and backed off (russ, 2026-10-23).
 ---
 
 **No statistical methods on things which can be known definitively**

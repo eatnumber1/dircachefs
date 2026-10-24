@@ -8,6 +8,9 @@ section: 1.1
 order: 140
 layout: bullet
 title: Mechanize every rule you can
+index: code
+index_order: 340
+index_text: Mechanize every rule you can, and move logic to compile time (russ, 2026-10-09 and 2026-10-17).
 ---
 
 **Mechanize every rule you can** (russ, 2026-10-09, asked whether the three

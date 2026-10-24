@@ -8,6 +8,10 @@ section: 1.2
 order: 60
 layout: bullet
 title: Locals are non-const by default
+index: style
+index_order: 160
+index_with: std-optional-string-view
+index_label: non-const locals (russ, 2026-10-11)
 ---
 
 **Locals are non-const by default** (russ, 2026-10-11, on `const struct

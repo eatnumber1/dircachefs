@@ -8,6 +8,9 @@ section: 2
 order: 200
 layout: bullet
 title: Never lower the coverage baseline
+index: tests
+index_order: 110
+index_text: Coverage (from phase 7/8): new code arrives covered, error paths included, and the baseline is never lowered (russ, 2026-10-11: "You must not lower the coverage baseline. That's why it exists. Only ever increase it.").
 ---
 
 New code arrives covered, error paths included (from phase 7/8).

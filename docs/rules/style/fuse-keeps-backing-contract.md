@@ -8,6 +8,10 @@ section: 1.12
 order: 40
 layout: bullet
 title: A FUSE operation keeps the backing contract
+index: code
+index_order: 410
+index_with: syscall-helpers-not-in-syscalls
+index_note: (russ, 2026-10-10 and 2026-10-17)
 ---
 
 **Each FUSE operation keeps the backing's contract, and a choice the

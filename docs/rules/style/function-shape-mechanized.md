@@ -8,6 +8,10 @@ section: 1.6a
 order: 110
 layout: bullet
 title: Function shape, the checks
+index: style
+index_order: 960
+index_with: adl-hooks-hidden-friends
+index_label: Function shape: the checks
 ---
 
 **Mechanically** (25.21, 1.1): clang-tidy's `readability-else-after-return`

@@ -8,6 +8,9 @@ section: 2
 order: 140
 layout: bullet
 title: Guest script line protocol
+index: tests
+index_order: 300
+index_with: test-against-minimum-kernel
 ---
 
 **Guest scripts** (`test/qemu/guest/*.sh`, section 4): one line per check,

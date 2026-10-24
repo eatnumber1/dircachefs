@@ -440,11 +440,11 @@ session. Each message names the rule's anchor and gives the one-line fix.
 
 | Refused | Rule |
 |---|---|
-| `pkill -f` / `pgrep -f` whose pattern matches the command text (the shell's own command line) | [`rule-no-pkill-self`](/AGENTS.md#rule-no-pkill-self) |
-| a `bazel` command in the main checkout, run by a lane agent (a session whose project directory is a lane, or any subagent) | [`rule-cd-into-lane`](/AGENTS.md#rule-cd-into-lane) |
-| `bazel run` with `--config=fast` before `--` | [`rule-no-bazel-run-fast`](/docs/plan/process.md#rule-no-bazel-run-fast) |
-| `git reset --hard` where `git status` shows changes to tracked files, unless an earlier `git commit`, `stash` or the like in the command may clean the tree | [`rule-no-reset-hard-dirty`](/docs/plan/process.md#rule-no-reset-hard-dirty) |
-| `bazel ... \| tail`, `\| head` or `\| grep` when an `&&` follows it, unless `set -o pipefail` came first | [`rule-no-pipe-bazel`](/docs/plan/process.md#rule-no-pipe-bazel) |
+| `pkill -f` / `pgrep -f` whose pattern matches the command text (the shell's own command line) | [`rule-no-pkill-self`](/docs/rules/agents/no-pkill-self.md) |
+| a `bazel` command in the main checkout, run by a lane agent (a session whose project directory is a lane, or any subagent) | [`rule-cd-into-lane`](/docs/rules/agents/cd-into-lane.md) |
+| `bazel run` with `--config=fast` before `--` | [`rule-no-bazel-run-fast`](/docs/rules/process/no-bazel-run-fast.md) |
+| `git reset --hard` where `git status` shows changes to tracked files, unless an earlier `git commit`, `stash` or the like in the command may clean the tree | [`rule-no-reset-hard-dirty`](/docs/rules/process/no-reset-hard-dirty.md) |
+| `bazel ... \| tail`, `\| head` or `\| grep` when an `&&` follows it, unless `set -o pipefail` came first | [`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md) |
 
 It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
 here-document, a `cd` into a variable, an invalid regex); it does not look

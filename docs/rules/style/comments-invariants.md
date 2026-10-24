@@ -8,6 +8,9 @@ section: 1.9
 order: 30
 layout: bullet
 title: Document invariants and footguns
+index: style
+index_order: 460
+index_with: comments-self-explanatory
 ---
 
 **Document timeless invariants, footguns, and deliberate omissions.** Comments

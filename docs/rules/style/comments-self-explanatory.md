@@ -8,6 +8,9 @@ section: 1.9
 order: 20
 layout: bullet
 title: Self-explanatory code first
+index: style
+index_order: 450
+index_text: Comments say the non-obvious why, never the obvious what.
 ---
 
 **Self-explanatory code first.** Express preconditions, valid states, and

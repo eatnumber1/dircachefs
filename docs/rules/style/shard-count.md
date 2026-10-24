@@ -8,6 +8,9 @@ section: 2
 order: 160
 layout: bullet
 title: Shard with shard_count
+index: tests
+index_order: 150
+index_text: Shard with Bazel's `shard_count` (russ, 2026-10-18, step 5.12).
 ---
 
 **Shard with Bazel's `shard_count`** (russ, 2026-10-18, step 5.12). Prefer

@@ -8,6 +8,9 @@ section: 3
 order: 80
 layout: bullet
 title: Carried third-party code
+index: style
+index_order: 590
+index_text: Unmodified third-party code we carry copies of is exempt from our rules; if we modify it, all of it matches our rules, with TDD (russ, 2026-10-19: "However, if we need to modify the code at all, it must all be changed to match our rules (including TDD testing!!!!).").
 ---
 
 Unmodified third-party code we carry copies of (like `fhtest.c`) is exempt

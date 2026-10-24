@@ -9,25 +9,25 @@ description: >-
 # Review and fact-check briefs
 
 A step is reviewed slice by slice in passes
-([`rule-reviewed-slices`](/docs/plan/process.md#rule-reviewed-slices),
-[`rule-step-review`](/docs/plan/process.md#rule-step-review)); one reviewer
+([`rule-reviewed-slices`](/docs/rules/process/reviewed-slices.md),
+[`rule-step-review`](/docs/rules/process/step-review.md)); one reviewer
 keeps the step
-([`rule-review-continuity`](/docs/plan/process.md#rule-review-continuity)).
+([`rule-review-continuity`](/docs/rules/process/review-continuity.md)).
 Every brief names: the lane and the commit range, the step text, the
 indexes below, and "read-only: change nothing". Name the effort
-([`rule-effort-per-dispatch`](/docs/plan/process.md#rule-effort-per-dispatch)).
+([`rule-effort-per-dispatch`](/docs/rules/process/effort-per-dispatch.md)).
 
 | Pass | Agent | Reads | Checks |
 |---|---|---|---|
-| Correctness | `dcfs-reviewer` | [correctness](/docs/rules/reviewer-correctness.md), [protocol review](/docs/rules/reviewer-protocol.md), and the hand-kept [code](/docs/rules/index-code.md), [tests](/docs/rules/index-tests.md), [protocol](/docs/rules/index-protocol.md) and [process](/docs/rules/index-process.md) indexes | invariants, races, crash safety, test quality, drift from the plan: the checklist in [`rule-step-review`](/docs/plan/process.md#rule-step-review) |
-| Style | `dcfs-style-reviewer` | [style review](/docs/rules/reviewer-style-review.md), and the hand-kept [code](/docs/rules/index-code.md) and [tests](/docs/rules/index-tests.md) indexes | `docs/style.md`; findings against the written rule, questions where the guide is silent |
-| Fact check | a cheaper model | [fact check](/docs/rules/reviewer-fact-check.md), and the indexes its brief names | citations, doc claims, comments, naming ([`rule-reviewed-slices`](/docs/plan/process.md#rule-reviewed-slices)) |
+| Correctness | `dcfs-reviewer` | [correctness](/docs/rules/reviewer-correctness.md), [protocol review](/docs/rules/reviewer-protocol.md), and the topic indexes [code](/docs/rules/index-code.md), [tests](/docs/rules/index-tests.md), [protocol](/docs/rules/index-protocol.md) and [process](/docs/rules/index-process.md) | invariants, races, crash safety, test quality, drift from the plan: the checklist in [`rule-step-review`](/docs/rules/process/step-review.md) |
+| Style | `dcfs-style-reviewer` | [style review](/docs/rules/reviewer-style-review.md), and the topic indexes [code](/docs/rules/index-code.md) and [tests](/docs/rules/index-tests.md) | `docs/style.md`; findings against the written rule, questions where the guide is silent |
+| Fact check | a cheaper model | [fact check](/docs/rules/reviewer-fact-check.md), and the indexes its brief names | citations, doc claims, comments, naming ([`rule-reviewed-slices`](/docs/rules/process/reviewed-slices.md)) |
 
 The reviewer indexes are generated from the rule files' `audience:` tags
 (`bazel run //tools:rules_gen -- --write`) and list only the rules no check
 enforces. A reviewer who needs a pinned Google section runs
 `bazel run //tools:google_stubs -- <guide>#<anchor>`. A kind of review with no
-`audience` tag has no generated index: name the hand-kept indexes it needs in
+`audience` tag has no generated index: name the topic indexes it needs in
 the brief and ask for the tag instead of inventing one.
 
 The role files `.claude/agents/dcfs-reviewer.md` and
@@ -38,7 +38,7 @@ repeat them. The table is the one in `AGENTS.md`, "Read before you start".
 1. A verified-correct list: what the reviewer checked and found clean,
    apart from what it only suspects.
 2. The findings block of
-   [`rule-track-review-findings`](/docs/plan/process.md#rule-track-review-findings):
+   [`rule-track-review-findings`](/docs/rules/process/track-review-findings.md):
    one finding per line, or the single line `none`.
 
 **Reading the report.** Treat a finding as a lead until you have read the

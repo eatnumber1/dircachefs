@@ -1,0 +1,131 @@
+---
+id: rule-power-loss-recovery
+kind: local
+mechanized: none
+audience: [author, protocol, correctness]
+strength: rule
+section: power-loss-recovery
+order: 10
+layout: block
+title: A power loss or kernel crash
+index: protocol
+index_order: 130
+index_with: daemon-crash-safe
+---
+
+This is harder. SQLite runs in WAL mode at `synchronous=NORMAL`, so an
+ordinary commit is not fsynced, and the backing filesystem commits its
+journal on its own schedule. Each comes back as some prefix of what was
+written, independently. For the database that is the model's abstraction
+(`formal/README.md`, "Abstractions"): a normal commit may be lost, a
+`kSync` commit that returned may not, and the commits that survive are a
+prefix. `sqlite_durability_test` checks it on ext4, xfs and btrfs (step
+12.14, `test/qemu/guest/sqlite_durability.sh`) for one WAL generation
+after a forced restart, its frames overwriting old ones in place, with no
+checkpoint, restart or WAL growth during it: the cache disk under
+dm-log-writes, every FLUSH prefix of the log after the start, write
+subsets between FLUSHes that keep every FUA write, and torn multi-block
+writes (the WAL's writeback among them) replayed and recovered by the
+filesystem and by SQLite; each recovered database is the state after some
+commit, never before the last acknowledged `kSync` commit. The regime
+after a clean shutdown (an empty WAL that grows) and crashes inside a
+checkpoint are not tested. Without further measures the database could come
+back **behind** the backing filesystem (phase 1 lost, the syscall kept: a
+deleted file still cached as present) or **ahead** of it (phase 3 kept, the
+syscall lost: a created file cached as present, or an unlinked name cached
+as absent while the file still exists, invisible forever).
+
+The durable dirty set closes both:
+
+- **Behind:** phase 1's dirty rows are fsynced before the syscall is
+  issued. If the syscall survived, the dirty rows did too.
+- **Ahead:** dirty rows are removed only by a sync point, after `syncfs`
+  has made the backing filesystem durable. If the syscall was lost, its
+  dirty rows are still there (the phase 1 commit was durable, and nothing
+  removed them since).
+
+At startup, if `clean_shutdown` is 0 or the dirty set is not empty,
+`cache::RecoverDirty` forgets everything cached about each dirty inode, in
+one transaction: attributes unknown, xattr rows deleted and the set
+incomplete, the symlink target dropped, every dentry in it (as a
+directory) forgotten and the listing incomplete (a lost change may have
+added names), and every dentry pointing at it unknown (its name may have
+changed). Inode rows are kept, so NFS handles still resolve and are
+verified when next opened. The dirty set is kept, and a WARNING reports
+the count and whether `boot_id` changed. Then, once the mount fds
+exist (`backing::Startup`, which main.cc and the tests call: `StartRun`,
+`InitRoot`, `StartupPurge`, then the probe), every inode that was in the
+set (except the root) is probed by handle (`ProbeRecoveredRows`, step
+12.4b): a crash between a removal's backing syscall and its phase 3
+leaves the removed object's row, which no name leads to any more (recovery
+made them unknown) and whose recorded link count is not 0; if the object is
+gone (`ESTALE`) or has no link left, the row goes, a directory's too. One
+that still exists keeps its row, its attributes unknown for the next access
+to read. The probe is bounded by the dirty set and costs one
+`open_by_handle_at` and `statx` per dirty inode: after a daemon crash (same
+boot) the inodes are in the backing filesystem's cache, about 10-20 µs each;
+after a power loss each is an inode-table read, which on a spinning disk
+can take seconds for thousands of dirty inodes. Start-up after a crash is
+slower by that much (`BM_Recovery`'s numbers move with it). The probed
+inodes stay in the dirty set, as every recovered one does: after a daemon
+crash the crashed run's backing changes may be in the page cache only, and
+a power loss before the next `syncfs` could still undo them, so only the
+first sync point (`syncfs`, then `ClearDirty`; `ctx.dirty.any` makes one
+run) takes them out. Recovery may therefore crash and start again any
+number of times: a crash during the probe leaves the inodes not yet probed
+to the next start, which recovers them again (the second pass finds them
+already unknown) and probes them (step 12.6b; before it the dirty set was
+emptied with recovery, and such a crash lost them:
+`formal/known_bugs/lifetime_probe_list_in_memory`).
+
+So a power loss costs re-reading the entries mutated since the last sync
+point, and never serves state the backing filesystem did not keep.
+
+**A crashed backing filesystem** (step 11.5: `FS_IOC_SHUTDOWN`, xfstests'
+`godown`, or a disk that fails every I/O): dcfs keeps serving what it has
+cached (the backing filesystem's durable state, or a mutation it reported
+done, whose dirty row stays); every operation that reaches the backing
+filesystem fails with its error (`EIO` after a shutdown): mutations,
+including one already past phase 1 whose syscall fails (its names stay
+unknown), a create whose syscall succeeded but whose probe of the new
+object fails (it replies the probe's error), opens of file contents, and
+fills. The clean shutdown's sync point fails, so the
+clean-shutdown flag stays 0 and the dirty set survives. A start over the
+crashed filesystem without a remount fails on xfs (the open of SOURCE
+fails) and over a filesystem that went read-only by itself (below); after
+an ext4 shutdown it succeeds, serves nothing new (a create through it
+fails: the filesystem refuses it), and what it re-reads of a dirty
+directory stays dirty (recovery keeps the rows until a sync point
+succeeds, and every `syncfs` fails). Once the backing
+filesystem is mounted again, the next start recovers and everything served
+matches the backing filesystem (`fault_shutdown_test`, ext4, xfs and btrfs,
+each flavour of the ioctl; on the pre-12.6 code its "recrash" scenario, a
+daemon crash and a re-read before a `nologflush` shutdown, served a name the
+backing filesystem had lost).
+
+**A filesystem that went read-only by itself** after an error (btrfs's
+transaction abort, ext4's `errors=remount-ro`, which Linux 6.15 marks
+`emergency_ro`) still shows changes its disk never got. btrfs, and ext4
+before 6.15, answer `syncfs` with success: `sync_filesystem` returns at
+once for a read-only superblock, and the write error reaches only the
+first `syncfs` of each open file (ext4 from 6.15 keeps failing it, as
+`fault_shutdown_test_ext4` shows). So a sync point after the first one cleared the dirty set of
+those changes and the clean shutdown recorded a clean run; after the
+operator's remount took the changes back, the next start had nothing to
+recover and served the lost objects as present (step 11.5's review;
+`fault_shutdown_test_btrfs`'s "ro" showed a lost directory served). Two
+guards (step 11.5): a sync point fails, keeping the dirty set, when
+`fstatvfs` reports the source read-only and it was writable when the run
+started or at any sync point since (`StillWritable` in
+`backing::SyncBacking`; a source read-only at the start is exempt only until
+a sync point finds it writable, step 11.5b); and dcfs refuses to
+start over a source whose superblock is read-only (or `emergency_ro`) under
+a read-write mount (`ForcedReadOnly`, `dcfs/mounts_below.h`), since its
+memory may show recovery and the fills what a remount takes back. A source
+mounted read-only on purpose is read-only in both, and is accepted. One
+case looks the same and is not an error: `mount -o remount,ro` of one
+mount of a superblock makes the superblock read-only while its other
+mounts (bind mounts, btrfs subvolumes) stay read-write. dcfs over such
+another mount refuses to start, and a running one fails every sync point
+(the dirty set stays, the run ends unclean): remount it read-write again,
+or mount SOURCE read-only (step 11.5b).

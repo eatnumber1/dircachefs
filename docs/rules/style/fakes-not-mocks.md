@@ -8,6 +8,9 @@ section: 2
 order: 110
 layout: bullet
 title: Fakes, not mocks
+index: tests
+index_order: 80
+index_text: Fakes, not mocks; test-only code lives in `*_test.cc` or `testonly/`, and syscall fault injection uses link-time `--wrap` fakes.
 ---
 
 **Fakes, not mocks**: no `MOCK_METHOD` (0 uses; matchers are fine). A

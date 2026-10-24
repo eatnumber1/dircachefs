@@ -8,6 +8,9 @@ section: 1.3
 order: 30
 layout: block
 title: A name never repeats the namespace
+index: style
+index_order: 310
+index_text: A name says what distinguishes the thing and never repeats the namespace: no identifier in `dcfs/` begins with `Dcfs` (step 25.14).
 ---
 
 **A name says what distinguishes the thing from its siblings, and never

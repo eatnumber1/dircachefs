@@ -8,6 +8,10 @@ section: 1.2
 order: 50
 layout: bullet
 title: Macros are discouraged
+index: style
+index_order: 150
+index_with: std-optional-string-view
+index_label: macros are discouraged; a new one needs russ's approval (russ, 2026-10-19)
 ---
 
 **Macros are discouraged** (Google's guide says the same; russ, 2026-10-19:

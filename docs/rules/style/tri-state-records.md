@@ -8,6 +8,9 @@ section: 1.8
 order: 70
 layout: bullet
 title: Tri-state records
+index: protocol
+index_order: 10
+index_text: Tri-state records: present, absent or unknown, set unknown before the backing syscall.
 ---
 
 **Tri-state records.** A record mirroring the backing filesystem is

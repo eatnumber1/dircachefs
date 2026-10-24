@@ -9,7 +9,7 @@ description: >-
 
 # Record review findings
 
-Why and when: [`rule-track-review-findings`](/docs/plan/process.md#rule-track-review-findings).
+Why and when: [`rule-track-review-findings`](/docs/rules/process/track-review-findings.md).
 Tool and field lists: the `review_findings` section of
 `tools/agents/README.md`. The ledger is `docs/plan/review-findings.tsv`.
 
@@ -37,7 +37,7 @@ Tool and field lists: the `review_findings` section of
    Record the outcome `open` unless the review already settled it.
 4. **At merge**, edit each of the step's `open` rows in the ledger to
    `fixed <commit>`, `declined` or `question`. Commit the ledger with the
-   [merge record](/docs/plan/process.md#rule-merge-procedure).
+   [merge record](/docs/rules/process/merge-procedure.md).
 5. `review_findings.py summary` prints the counts by category, rule,
    severity and mechanizable; the patterns decide which rules to check
    mechanically.

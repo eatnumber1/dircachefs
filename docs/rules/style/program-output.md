@@ -8,6 +8,9 @@ section: 1.6a
 order: 100
 layout: bullet
 title: Program output is absl::PrintF
+index: style
+index_order: 420
+index_with: function-shape
 ---
 
 **Program output is `absl::PrintF`/`FPrintF`/`SNPrintF`/`StrFormat`,

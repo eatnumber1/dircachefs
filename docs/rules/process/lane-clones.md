@@ -1,0 +1,32 @@
+---
+id: rule-lane-clones
+kind: local
+mechanized: none
+audience: [orchestrator]
+strength: rule
+section: lane-clones
+order: 10
+layout: block
+title: Lane clones
+index: process
+index_order: 30
+index_text: Lanes: steps run in the two lane clones, with a `cd` into the lane in every command, never in the main checkout and never with worktree isolation.
+---
+
+1. **Prepare.** Steps run in long-lived lane clones,
+   `~/Sources/dircachefs/lanes/lane-1` to `lane-8`. There is no limit on
+   how many agents run at once. The lanes are git-ignored, so
+   `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
+   separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
+   local path, so fetching never touches the network), with its own refs:
+   an agent's git mistakes cannot touch `main` or the other lanes. For a
+   new step the orchestrator runs, in the lane:
+   `git fetch origin && git checkout -B step-N.M origin/main`.
+   Reusing the lane keeps its Bazel output directory and server, so a
+   step rebuilds only what changed; all checkouts share the disk cache
+   (`.bazelrc`) and Bazel's download cache. Each lane has a git-ignored
+   `user.bazelrc` with `startup --max_idle_secs=10800`, so its server
+   stays warm between steps but exits after three idle hours. Do not
+   create a new checkout per step. (Not the agent tool's automatic
+   worktree isolation: on russ's machine it picked the home-directory
+   dotfiles repository and triggered ssh prompts.)

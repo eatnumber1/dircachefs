@@ -8,6 +8,9 @@ section: 1.8
 order: 90
 layout: bullet
 title: Names are bytes
+index: code
+index_order: 90
+index_text: File names are bytes; escape them whenever printed (from phase 9).
 ---
 
 **Names are bytes**: `std::string`/`string_view`, `char *` only at the

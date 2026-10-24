@@ -8,6 +8,10 @@ section: 1.2
 order: 170
 layout: bullet
 title: Module layout
+index: style
+index_order: 250
+index_with: std-optional-string-view
+index_label: module layout
 ---
 
 **A module** is `foo.h` + `foo.cc` + `foo_test.cc` and BUILD targets

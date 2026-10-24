@@ -8,6 +8,9 @@ section: 5
 order: 50
 layout: bullet
 title: Host tooling has a style
+index: style
+index_order: 630
+index_text: Host tooling has a style and is reviewed (russ, 2026-10-17: "I want *some* style. I just don't care what it is."); Python follows Google's guide.
 ---
 
 **Host tooling has a style, and it is reviewed; where the guides are

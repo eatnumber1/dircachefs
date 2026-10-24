@@ -8,6 +8,9 @@ section: 5
 order: 60
 layout: bullet
 title: Python reviewer decisions
+index: style
+index_order: 1070
+index_with: adl-hooks-hidden-friends
 ---
 
 **Reviewer decisions from step 25.32:**

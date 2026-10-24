@@ -8,6 +8,10 @@ section: 1.6a
 order: 90
 layout: bullet
 title: Rulings from the first style review
+index: style
+index_order: 800
+index_with: do-thing-handle-return
+index_note: (orchestrator ruling, 2026-10-10)
 ---
 
 **Rulings from the first style review (25.15; orchestrator's rulings,

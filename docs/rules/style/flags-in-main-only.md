@@ -8,6 +8,10 @@ section: 1.2
 order: 70
 layout: bullet
 title: Flags are defined only in main
+index: style
+index_order: 170
+index_with: std-optional-string-view
+index_label: flags only in main (russ, 2026-10-11)
 ---
 
 **Flags are defined only in a program's main file** (TotW #103 "Flags Are

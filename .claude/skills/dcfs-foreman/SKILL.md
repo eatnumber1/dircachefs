@@ -66,11 +66,11 @@ how fast, is the maintainer's policy, kept outside the repository in the
 maintainer's local notes (`*.local.md`).
 
 What may be delegated, who may delegate and why are in
-[process](/docs/plan/process.md#rule-delegate-down); routing is
-[rule 9](/docs/plan/process.md#rule-route-before-dispatch). The invocation
-rules are [agy-invocation](/docs/plan/process.md#rule-agy-invocation),
-[dont-start-unfinishable](/docs/plan/process.md#rule-dont-start-unfinishable)
-and [agy-write-jobs](/docs/plan/process.md#rule-agy-write-jobs). Flags and
+[process](/docs/rules/process/delegate-down.md); routing is
+[rule 9](/docs/rules/process/route-before-dispatch.md). The invocation
+rules are [agy-invocation](/docs/rules/process/agy-invocation.md),
+[dont-start-unfinishable](/docs/rules/process/dont-start-unfinishable.md)
+and [agy-write-jobs](/docs/rules/process/agy-write-jobs.md). Flags and
 output files are in the foreman section of
 [tools/agents/README.md](/tools/agents/README.md). A subagent delegates
 only into the delegation lane its brief names; with none named, do not

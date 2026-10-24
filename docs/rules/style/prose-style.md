@@ -8,6 +8,9 @@ section: 7
 order: 20
 layout: bullet
 title: Prose
+index: style
+index_order: 660
+index_text: Prose and Markdown follow the style guide.
 ---
 
 **Prose.** Full sentences, plain and specific, no marketing; say what the

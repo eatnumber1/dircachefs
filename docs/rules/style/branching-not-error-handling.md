@@ -8,6 +8,9 @@ section: 1.10
 order: 30
 layout: bullet
 title: Branching is not error handling
+index: code
+index_order: 440
+index_with: backing-syscalls-only-in-backing
 ---
 
 `Status` returns with `RETURN_IF_ERROR` are the normal shape of error

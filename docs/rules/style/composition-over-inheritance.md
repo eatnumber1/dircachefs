@@ -8,6 +8,10 @@ section: 1.2
 order: 150
 layout: bullet
 title: Composition over inheritance
+index: style
+index_order: 220
+index_with: std-optional-string-view
+index_label: composition over inheritance (russ, 2026-10-18)
 ---
 
 **Prefer composition over inheritance; inherit only from pure virtual

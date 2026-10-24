@@ -8,6 +8,9 @@ section: 1.7
 order: 20
 layout: block
 title: Log levels
+index: style
+index_order: 440
+index_with: status-or-log
 ---
 
 **Levels (russ, 2026-10-08).**

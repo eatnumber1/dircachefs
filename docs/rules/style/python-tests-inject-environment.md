@@ -8,6 +8,10 @@ section: 5
 order: 40
 layout: bullet
 title: Python tests inject the environment
+index: style
+index_order: 870
+index_text: Python, split out of a larger rule:
+index_note: (orchestrator ruling, 2026-10-16)
 ---
 
 **Tests inject the environment and the clock as parameters**

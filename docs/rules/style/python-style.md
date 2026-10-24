@@ -8,6 +8,9 @@ section: 5
 order: 10
 layout: bullet
 title: Python style
+index: style
+index_order: 640
+index_with: host-tooling-has-style
 ---
 
 Google Python Style Guide, 80 columns; a formatter pinned through Bazel
