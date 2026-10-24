@@ -2656,10 +2656,11 @@ a line with a timestamp, the route, the message and the outcome to
 ## followups
 
 `docs/plan/followups.tsv` lists every promise and deferral (id, date, owner,
-trigger, what, status; `docs/rules/orchestrator/followups-file.md`). Step
-25.109 makes its triggers fire on their own, because a trigger no one watches
-went unnoticed (F1: the 25.71 fact-check merged and the orchestrator learned
-of it only when russ asked).
+trigger, what, status; `docs/rules/orchestrator/followups-file.md`). Its
+triggers fire on their own, because a trigger no one watches went unnoticed
+(F1: the 25.71 fact-check merged and the orchestrator learned of it only when
+russ asked; russ, 2026-10-24: "Agreed to do your recommendations for missing
+triggers.").
 
 ```bash
 python3 -I tools/agents/followups.py fired [--repo DIR]
@@ -2693,30 +2694,39 @@ reported, not taken for free text) and a `closed:` naming a row.
 **The wake.** The dashboard refresh (`dashboard.py refresh`, run by the
 `dcfs-dashboard-refresh.timer` systemd user timer every 15 minutes, and by
 foreman at the end of each run) calls `followups.wake_new` with the fired rows.
-For those owned by `orchestrator` and not yet woken for, it runs
+For those owned by `orchestrator` and not yet attempted, it records their ids
+in `~/.cache/dcfs/followups-attempted.json` and then runs
 `~/.config/dcfs/wake-orchestrator.sh "MESSAGE"` once, naming the rows and
-quoting 80 characters of each, and then records their ids in
-`~/.cache/dcfs/followups-woken.json`. A second refresh finds them recorded and
-wakes no one; nothing fired, nothing new, a row of another owner, a section
-the refresh could not read this time and an unset script (`wake_script` of
-`Env`) all wake no one. The message goes to the orchestrator the switch file
-names (see `wake_orchestrator`), so switching orchestrators changes only that
-file. The refresh holds the dashboard lock while it waits for the script, in
-the foreground and with no deadline, as `wake_orchestrator.py` itself waits;
-`sweeps.py` calls the same script the same way.
+quoting each row's `what` on one line, cut to 80 columns with its `...`
+included (`followups.shorten`, which the dashboard's terminal view uses as
+well; 80 is the repository's line width, `docs/rules/style/markdown-style.md`).
+A row is attempted once: a second refresh finds
+it recorded and runs nothing, whether the first attempt succeeded or not.
+Nothing fired, nothing new, a row of another owner, a section the refresh could
+not read this time and an unset script (`wake_script` of `Env`) all run
+nothing. A state file that cannot be read or written stops the wake with an
+error, because the next refresh could not tell what was attempted. The message
+goes to the orchestrator the switch file names (see `wake_orchestrator`), so
+switching orchestrators changes only that file.
+
+A wake that fails (the script exits non-zero, cannot be run, or outlives
+`WAKE_TIMEOUT`) is one `followups:` error line in that refresh and is not
+repeated. To wake for a row again, delete its id from the state file.
 
 How this complies with the timer and retry rules (`docs/style.md` 1.11 and
-1.12; `no-timers`, `timers-host-tools`, `no-retry-loops`): nothing here sleeps,
-polls, times out or loops over attempts, and no timer is added. The only timer
-is the existing 15-minute refresh, which already exists to read state nothing
-signals (the clock, a commit landing, a file edited by another session). A
-wake that fails is one `followups:` error line and records nothing, so the next
-refresh offers the same rows again: that is the timer's next run finding the
-state it left, not the code repeating an attempt, and the count of attempts is
-not kept or bounded by the code. The wake state is written only after the
-script succeeded, so a failure is at worst a repeated message, never a lost
-one. A state file that cannot be read stops the wake with an error instead of
-guessing, because guessing would wake again.
+1.12; `no-timers`, `timers-host-tools`, `no-retry-loops`): nothing here
+sleeps, polls or loops over attempts, no timer is added, and a failed
+operation is reported, not tried again. The only timer is the existing
+15-minute refresh, which exists to read state nothing signals (the clock, a
+commit landing, a file edited by another session). The one timeout is
+`WAKE_TIMEOUT` (300 s) on the wait for the script, which the refresh makes
+while holding the dashboard lock: a wedged script cannot say it is stuck,
+which `no-timers` permits a timeout for, and without the bound it would block
+every later refresh. The value is measured: three wakes took 10.6 to 11.5 s
+on 2026-10-24, and 300 s is 26 times the slowest (the comment in
+`dashboard.py`). The script runs in a session of its own
+(`followups.run_in_own_group`), and on a timeout the whole process group is
+killed, so the `claude -p` it started does not outlive the refresh.
 
 The tests are `//tools/agents:followups_test` (over real git repositories
 with a fake wake command) and, for the dashboard's section, panel and wake,

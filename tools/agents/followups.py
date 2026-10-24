@@ -31,6 +31,7 @@ import datetime
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 
@@ -50,11 +51,13 @@ VALUE_RES = {
 }
 SUBJECT_STEP_RE = re.compile(r"[^\s:]+")
 STATUS_WORD_RE = re.compile(r"[A-Za-z]+")
-# What of a row the wake message quotes: the longest `what` in the file is
-# over 600 characters (2026-10-24), and the message is one line the
-# orchestrator reads before it opens the file, so each row gets a short
-# lead. Chosen, not measured.
-MESSAGE_WHAT_CHARS = 80
+# How much of a row's `what` the wake message and the dashboard's terminal
+# view quote, ellipsis included: the 80-column line width the repository keeps
+# (docs/rules/style/markdown-style.md, docs/rules/style/python-style.md), so a
+# quoted `what` fits a line of the width the repository's own text is held to.
+WHAT_CHARS = 80
+# The git arguments that list the subjects on main, for `merged:` triggers.
+MAIN_SUBJECTS_ARGS = ("log", "main", "--format=%s")
 
 
 def parse_trigger(text):
@@ -205,75 +208,101 @@ def one_line(text):
     return " ".join(text.split())
 
 
+def shorten(text, width=WHAT_CHARS):
+    """text on one line, cut to width columns, "..." included, if longer."""
+    text = one_line(text)
+    return text if len(text) <= width else text[:width - 3].rstrip() + "..."
+
+
 def wake_message(rows):
     quoted = []
     for row in rows:
-        what = one_line(row["what"])
-        if len(what) > MESSAGE_WHAT_CHARS:
-            what = what[:MESSAGE_WHAT_CHARS].rstrip() + "..."
         quoted.append("%s [%s] %s" % (row["id"], one_line(row["trigger"]),
-                                      what))
+                                      shorten(row["what"])))
     return ("follow-ups fired for the orchestrator: %s; see "
             "docs/plan/followups.tsv or run python3 -I "
             "tools/agents/followups.py fired" % "; ".join(quoted))
 
 
-def read_woken(path):
-    """The ids already woken for; none if the state file does not exist."""
+def read_attempted(path):
+    """The ids already attempted; none if the state file does not exist."""
     try:
         with open(path, encoding="utf-8") as f:
             state = json.load(f)
     except FileNotFoundError:
         return []
-    woken = state.get("woken") if isinstance(state, dict) else None
-    if not isinstance(woken, list) or not all(
-            isinstance(i, str) for i in woken):
-        raise ValueError('want {"woken": [ids]}')
-    return woken
+    attempted = state.get("attempted") if isinstance(state, dict) else None
+    if not isinstance(attempted, list) or not all(
+            isinstance(i, str) for i in attempted):
+        raise ValueError('want {"attempted": [ids]}')
+    return attempted
 
 
-def write_woken(path, woken):
+def write_attempted(path, attempted):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     temporary = path + ".tmp"
     with open(temporary, "w", encoding="utf-8") as f:
-        json.dump({"woken": woken}, f)
+        json.dump({"attempted": attempted}, f)
         f.write("\n")
     os.replace(temporary, path)
 
 
 def wake_new(fired_rows, state_path, script, run):
-    """Wakes the orchestrator once for fired rows it was not woken for.
+    """Wakes the orchestrator once for fired rows it was not yet told of.
 
-    run(argv) returns (exit status, output) and may raise OSError. Only the
-    rows owned by the orchestrator count. The ids go into state_path after the
-    script succeeded, so a row wakes once; a wake that failed is returned as
-    the error text and records nothing: the next refresh offers the same rows
-    again. No script, no wake. Returns None, or the error text.
+    run(argv) returns (exit status, output) and may raise OSError or
+    subprocess.SubprocessError (a timeout). Only the rows owned by the
+    orchestrator count. Their ids go into state_path before the script runs,
+    so a row is attempted once, whether the script succeeds or not: a failure
+    is returned as the error text, once, and the rows are never offered again
+    (to wake for one again, delete its id from the file). If the ids cannot be
+    recorded, nothing is woken, since the next refresh could not tell. No
+    script, no wake. Returns None, or the error text.
     """
     rows = [r for r in fired_rows if r["owner"] == ORCHESTRATOR]
     if not rows or not script:
         return None
     try:
-        woken = read_woken(state_path)
+        attempted = read_attempted(state_path)
     except (OSError, ValueError) as e:
         return "cannot read %s, so no wake: %s" % (state_path, e)
-    new = [r for r in rows if r["id"] not in woken]
+    new = [r for r in rows if r["id"] not in attempted]
     if not new:
         return None
     ids = ", ".join(r["id"] for r in new)
     try:
-        status, output = run([script, wake_message(new)])
+        write_attempted(state_path, attempted + [r["id"] for r in new])
     except OSError as e:
+        return "cannot write %s, so no wake for %s: %s" % (state_path, ids, e)
+    try:
+        status, output = run([script, wake_message(new)])
+    except (OSError, subprocess.SubprocessError) as e:
         return "cannot run %s for %s: %s" % (script, ids, e)
     if status != 0:
         return "%s exited %d for %s: %s" % (
             script, status, ids, one_line(output))
-    try:
-        write_woken(state_path, woken + [r["id"] for r in new])
-    except OSError as e:
-        return ("woke the orchestrator for %s but cannot write %s, so they "
-                "may wake it again: %s" % (ids, state_path, e))
     return None
+
+
+def run_in_own_group(argv, timeout):
+    """Runs argv in a session of its own; returns (status, output).
+
+    On a timeout the whole process group is killed, not only the child, so
+    nothing the script started (a headless claude, say) outlives the call,
+    and subprocess.TimeoutExpired is raised. Output is stdout and stderr.
+    """
+    with subprocess.Popen(argv, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True,
+                          start_new_session=True) as proc:
+        try:
+            output, _ = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            # The group held the pipe: this returns when all of it is dead.
+            proc.communicate()
+            raise
+    return proc.returncode, output
 
 
 def run_process(argv):
@@ -301,7 +330,7 @@ def fired_command(repo, stdout, stderr, today, run):
         return 1
     subjects = []
     if wants_subjects(rows):
-        argv = ["git", "-C", repo, "log", "main", "--format=%s"]
+        argv = ["git", "-C", repo, *MAIN_SUBJECTS_ARGS]
         try:
             status, output = run(argv)
         except OSError as e:

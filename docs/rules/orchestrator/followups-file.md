@@ -30,6 +30,6 @@ is done, and `date:YYYY-MM-DD` on that day; any form may end in a note in
 parentheses, and any other trigger is free text that never fires.
 `tools/agents/followups.py fired` lists the open rows that fired; the
 dashboard shows them first, by owner, and wakes the orchestrator once, through
-`~/.config/dcfs/wake-orchestrator.sh`, for the fired rows it owns (plan step
-25.109, russ, 2026-10-24: "Agreed to do your recommendations for missing
+`~/.config/dcfs/wake-orchestrator.sh`, for the fired rows it owns (russ,
+2026-10-24: "Agreed to do your recommendations for missing
 triggers."). `repo_shape` checks the file's shape.

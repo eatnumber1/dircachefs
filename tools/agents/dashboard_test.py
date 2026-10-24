@@ -22,6 +22,7 @@ from unittest import mock
 
 import dashboard
 import dashboard_base as base
+import followups
 import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
@@ -3602,9 +3603,16 @@ class FollowupsFixture(Fixture):
 
     def setUp(self):
         super().setUp()
-        self.woken = os.path.join(self.root, "cache", "followups-woken.json")
+        self.attempted = os.path.join(
+            self.root, "cache", "followups-attempted.json")
         self.runner.on(("log", "main", "--format=%s"), self.LOG)
         self.runner.on((self.WAKE,), "")
+        self.wake_timeouts = []
+
+    def fake_wake(self, argv, timeout):
+        self.wake_timeouts.append(timeout)
+        done = self.runner(argv)
+        return done.returncode, done.stdout + done.stderr
 
     def followups(self, *rows):
         self.plan_file("followups.tsv", FOLLOWUPS_HEADER + "".join(rows))
@@ -3612,7 +3620,8 @@ class FollowupsFixture(Fixture):
     @property
     def wake_env(self):
         return dataclasses.replace(
-            self.env, wake_script=self.WAKE, followups_woken=self.woken)
+            self.env, wake_script=self.WAKE, wake_run=self.fake_wake,
+            followups_attempted=self.attempted)
 
     def wakes(self):
         return [c for c in self.runner.calls if c[:1] == [self.WAKE]]
@@ -3686,8 +3695,8 @@ class WakeFollowupsTest(FollowupsFixture):
         dashboard.refresh(self.wake_env)
         self.assertEqual(1, len(self.wakes()), self.runner.calls)
         self.assertIn("F1", self.wakes()[0][1])
-        with open(self.woken, encoding="utf-8") as f:
-            self.assertEqual(["F1"], json.load(f)["woken"])
+        with open(self.attempted, encoding="utf-8") as f:
+            self.assertEqual(["F1"], json.load(f)["attempted"])
 
     def test_a_row_that_fires_later_wakes_alone(self):
         self.followups(followup("F1", "merged:25.71"),
@@ -3711,22 +3720,45 @@ class WakeFollowupsTest(FollowupsFixture):
         dashboard.refresh(self.env)
         self.assertEqual([], self.wakes())
 
-    def test_a_failed_wake_is_an_error_line_and_is_not_recorded(self):
+    def test_a_failed_wake_is_one_error_line_and_is_never_repeated(self):
         self.runner.on((self.WAKE,), "", returncode=1, stderr="no switch file")
         self.followups(followup("F1", "merged:25.71"))
-        state = dashboard.refresh(self.wake_env)
-        self.assertEqual(1, len(self.wakes()), "nothing is retried")
+        first = dashboard.refresh(self.wake_env)
+        second = dashboard.refresh(self.wake_env)
+        self.assertEqual(1, len(self.wakes()), self.runner.calls)
         self.assertTrue(any(e.startswith("followups:") and "F1" in e
-                            for e in state["errors"]), state["errors"])
-        self.assertFalse(os.path.exists(self.woken))
+                            and "no switch file" in e
+                            for e in first["errors"]), first["errors"])
+        self.assertFalse(any(e.startswith("followups:")
+                             for e in second["errors"]), second["errors"])
 
-    def test_a_section_kept_from_an_earlier_refresh_wakes_no_one(self):
-        self.runner.on((self.WAKE,), "", returncode=1)
+    def test_a_script_that_hangs_is_cut_off_and_reported_once(self):
+        def hanging(argv, timeout):
+            raise subprocess.TimeoutExpired(argv, timeout)
+        env = dataclasses.replace(self.wake_env, wake_run=hanging)
+        self.followups(followup("F1", "merged:25.71"))
+        first = dashboard.refresh(env)
+        second = dashboard.refresh(env)
+        self.assertTrue(any(e.startswith("followups:") and "F1" in e
+                            for e in first["errors"]), first["errors"])
+        self.assertFalse(any(e.startswith("followups:")
+                             for e in second["errors"]), second["errors"])
+
+    def test_the_wait_for_the_script_has_the_documented_bound(self):
         self.followups(followup("F1", "merged:25.71"))
         dashboard.refresh(self.wake_env)
+        self.assertEqual([dashboard.WAKE_TIMEOUT], self.wake_timeouts)
+
+    def test_the_real_environment_kills_the_whole_group_on_a_timeout(self):
+        env = dashboard.Env.from_environ({"HOME": "/h"})
+        self.assertIs(followups.run_in_own_group, env.wake_run)
+
+    def test_a_section_kept_from_an_earlier_refresh_wakes_no_one(self):
+        self.followups(followup("F1", "merged:25.71"))
+        dashboard.refresh(self.env)
         self.followups(followup("F1", "merged:"))
         dashboard.refresh(self.wake_env)
-        self.assertEqual(1, len(self.wakes()))
+        self.assertEqual([], self.wakes())
 
     def test_the_refresh_command_wakes_and_exits_zero(self):
         self.followups(followup("F1", "merged:25.71"))
@@ -3739,8 +3771,8 @@ class WakeFollowupsTest(FollowupsFixture):
         env = dashboard.Env.from_environ({"HOME": "/h"})
         self.assertEqual("/h/.config/dcfs/wake-orchestrator.sh",
                          env.wake_script)
-        self.assertEqual("/h/.cache/dcfs/followups-woken.json",
-                         env.followups_woken)
+        self.assertEqual("/h/.cache/dcfs/followups-attempted.json",
+                         env.followups_attempted)
 
 
 class RenderTest(unittest.TestCase):
@@ -3771,6 +3803,14 @@ class RenderTest(unittest.TestCase):
         self.assertIn("show the Go windows", shown)
         self.assertIn("waiting on their triggers: foreman-2 3, orchestrator 5",
                       shown)
+
+    def test_a_long_follow_up_is_cut_by_followups_shorten(self):
+        state = sample_state()
+        state["followups"]["fired"][0]["what"] = "x" * 200
+        shown = self.follow_up_panel(self.text(state))
+        cut = "x" * followups.WHAT_CHARS
+        self.assertIn(cut[:-3] + "...", shown)
+        self.assertNotIn(cut, shown)
 
     def test_no_fired_follow_up_says_so(self):
         state = sample_state()

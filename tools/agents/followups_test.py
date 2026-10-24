@@ -338,7 +338,7 @@ class WakeTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.state = os.path.join(tmp.name, "cache", "woken.json")
+        self.state = os.path.join(tmp.name, "cache", "attempted.json")
         self.script = "/h/.config/dcfs/wake-orchestrator.sh"
         self.wake = FakeWake()
 
@@ -358,6 +358,12 @@ class WakeTest(unittest.TestCase):
         self.assertIn("F31", argv[1])
         self.assertIn("merge it", argv[1])
         self.assertNotIn("\n", argv[1])
+
+    def test_a_long_what_is_cut_to_the_width_with_its_ellipsis(self):
+        self.wake_new(row("F31", "x", what="x" * 200))
+        message = self.wake.calls[0][1]
+        self.assertIn("x" * (followups.WHAT_CHARS - 3) + "...", message)
+        self.assertNotIn("x" * (followups.WHAT_CHARS - 2), message)
 
     def test_a_second_run_does_not_wake_again(self):
         self.wake_new(row("F31", "x"))
@@ -386,25 +392,56 @@ class WakeTest(unittest.TestCase):
         self.wake_new(row("F2", "x", owner="foreman-2"))
         self.assertEqual([], self.wake.calls)
 
-    def test_the_state_file_lists_the_rows_that_woke(self):
+    def test_the_state_file_lists_the_rows_attempted(self):
         self.wake_new(row("F31", "x"), row("F46", "x"))
         with open(self.state, encoding="utf-8") as f:
-            self.assertEqual(["F31", "F46"], json.load(f)["woken"])
+            self.assertEqual(["F31", "F46"], json.load(f)["attempted"])
 
-    def test_a_failed_wake_is_reported_and_not_recorded(self):
+    def test_the_rows_are_recorded_before_the_script_runs(self):
+        seen = []
+
+        def run(argv):
+            with open(self.state, encoding="utf-8") as f:
+                seen.append(json.load(f)["attempted"])
+            return 0, ""
+        followups.wake_new(
+            self.fired(row("F31", "x")), self.state, self.script, run)
+        self.assertEqual([["F31"]], seen)
+
+    def test_a_failed_wake_is_reported_once_and_never_repeated(self):
         self.wake.returncode = 1
         error = self.wake_new(row("F31", "x"))
         self.assertIn("F31", error)
         self.assertIn("exited 1", error)
-        self.assertFalse(os.path.exists(self.state))
+        self.assertIsNone(self.wake_new(row("F31", "x")))
+        self.assertEqual(1, len(self.wake.calls))
 
-    def test_a_script_that_cannot_run_is_reported(self):
+    def test_a_script_that_cannot_run_is_reported_once(self):
+        calls = []
+
         def broken(argv):
+            calls.append(argv)
             raise FileNotFoundError(2, "No such file", argv[0])
-        error = followups.wake_new(
-            self.fired(row("F31", "x")), self.state, self.script, broken)
+        fired = self.fired(row("F31", "x"))
+        error = followups.wake_new(fired, self.state, self.script, broken)
         self.assertIn(self.script, error)
-        self.assertFalse(os.path.exists(self.state))
+        self.assertIsNone(
+            followups.wake_new(fired, self.state, self.script, broken))
+        self.assertEqual(1, len(calls))
+
+    def test_a_script_that_times_out_is_reported_once(self):
+        calls = []
+
+        def stuck(argv):
+            calls.append(argv)
+            raise subprocess.TimeoutExpired(argv, 300)
+        fired = self.fired(row("F31", "x"))
+        error = followups.wake_new(fired, self.state, self.script, stuck)
+        self.assertIn("F31", error)
+        self.assertIn("300", error)
+        self.assertIsNone(
+            followups.wake_new(fired, self.state, self.script, stuck))
+        self.assertEqual(1, len(calls))
 
     def test_an_unreadable_state_wakes_no_one_and_says_so(self):
         os.makedirs(os.path.dirname(self.state))
@@ -417,22 +454,67 @@ class WakeTest(unittest.TestCase):
     def test_a_state_of_another_shape_wakes_no_one_and_says_so(self):
         os.makedirs(os.path.dirname(self.state))
         with open(self.state, "w", encoding="utf-8") as f:
-            f.write('{"woken": "F31"}')
+            f.write('{"attempted": "F31"}')
         self.assertIn(self.state, self.wake_new(row("F31", "x")))
         self.assertEqual([], self.wake.calls)
 
-    def test_a_state_that_cannot_be_written_is_reported(self):
+    def test_a_state_that_cannot_be_written_wakes_no_one_and_says_so(self):
         # Its directory is a file, so the directory cannot be made.
         parent = os.path.dirname(self.state)
         with open(parent, "w", encoding="utf-8") as f:
             f.write("a file")
         error = self.wake_new(row("F31", "x"))
         self.assertIn(self.state, error)
+        self.assertEqual([], self.wake.calls)
 
     def test_no_script_wakes_no_one(self):
         self.assertIsNone(followups.wake_new(
             self.fired(row("F31", "x")), self.state, "", self.wake))
         self.assertEqual([], self.wake.calls)
+
+
+class ShortenTest(unittest.TestCase):
+
+    def test_text_within_the_width_is_kept(self):
+        self.assertEqual("a b", followups.shorten("a b", 3))
+
+    def test_whitespace_runs_become_one_space(self):
+        self.assertEqual("a b c", followups.shorten("a \n b\tc", 80))
+
+    def test_a_cut_is_the_width_in_all_ellipsis_included(self):
+        cut = followups.shorten("x" * 200, 10)
+        self.assertEqual("x" * 7 + "...", cut)
+
+    def test_the_default_width_is_what_chars(self):
+        self.assertEqual(followups.WHAT_CHARS,
+                         len(followups.shorten("x" * 200)))
+
+
+class RunInOwnGroupTest(unittest.TestCase):
+
+    def test_a_timeout_kills_the_children_the_script_started(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = os.path.join(tmp, "wake.sh")
+            pidfile = os.path.join(tmp, "child.pid")
+            with open(script, "w", encoding="utf-8") as f:
+                f.write('#!/bin/sh\nsleep 300 &\necho $! > "$1"\nwait\n')
+            os.chmod(script, 0o755)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                followups.run_in_own_group([script, pidfile], timeout=2)
+            with open(pidfile, encoding="utf-8") as f:
+                pid = int(f.read())
+        try:
+            with open("/proc/%d/stat" % pid, encoding="utf-8") as f:
+                state = f.read().rsplit(")", 1)[1].split()[0]
+        except FileNotFoundError:
+            state = "gone"
+        self.assertIn(state, ("gone", "Z"))
+
+    def test_a_script_that_finishes_returns_status_and_output(self):
+        self.assertEqual(
+            (3, "hi\n"),
+            followups.run_in_own_group(
+                ["/bin/sh", "-c", "echo hi; exit 3"], timeout=30))
 
 
 if __name__ == "__main__":

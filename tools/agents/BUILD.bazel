@@ -431,6 +431,7 @@ py_test(
     deps = [
         ":dashboard_base_lib",
         ":dashboard_lib",
+        ":followups_lib",
         ":opencode_go_lib",
     ],
 )

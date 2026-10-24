@@ -89,15 +89,17 @@ LANDED_STEPS_SHOWN = 12
 LANDED_COMMITS_SHOWN = 3
 OPENCODE_PER_LANE = 3
 TITLE_CHARS = 60
-# What of a follow-up's text the terminal view shows. Chosen, not measured:
-# with the 33 columns of indent, id and trigger a row is at most 113 wide,
-# narrower than the 148-column pool lines of dashboard_test's sample state.
-# The page shows the whole text.
-FOLLOWUP_WHAT_CHARS = 80
 TITLE_WIDTH = 60
 AWAITING_MERGE = "awaiting merge (orchestrator)"
 # Bounds a wedged OpenCode service: a request cannot say it is stuck (1.11).
 OPENCODE_TIMEOUT = 30
+# Bounds a wedged wake script: a script that is stuck cannot say so (1.11), and
+# the refresh holds the dashboard lock while it waits. Measured: three wakes
+# of ~/.config/dcfs/wake-orchestrator.sh (a headless `claude -p --model haiku`
+# sending one message) took 10.6 to 11.5 s on 2026-10-24; 300 s is 26 times the
+# slowest.
+WAKE_TIMEOUT = 300
+EMPTY_FOLLOWUPS = {"fired": [], "waiting": {}}
 
 FOREMAN_VALUE_FLAGS = {
     "--model", "--review-model", "--out", "--agy-bin", "--git-bin",
@@ -159,10 +161,13 @@ class Env(lanes.Env):
     # Returns the opencode_go.GoStatus or raises GoMeterError; None reads the
     # console with the credential under the home directory.
     go_meter: object = None
-    # The wake script and the file of the follow-ups it already woke the
-    # orchestrator for; an empty script wakes no one (followups.wake_new).
+    # The wake script, and the file of the follow-ups it was already run for;
+    # an empty script wakes no one (followups.wake_new).
     wake_script: str = ""
-    followups_woken: str = ""
+    followups_attempted: str = ""
+    # (argv, timeout) -> (status, output); raises subprocess.TimeoutExpired.
+    # The default kills the script's whole process group on a timeout.
+    wake_run: object = followups.run_in_own_group
 
     @classmethod
     def from_environ(cls, environ):
@@ -184,7 +189,8 @@ class Env(lanes.Env):
                                      "dec-scores-draft.md"),
             wake_script=os.path.join(home, ".config", "dcfs",
                                      "wake-orchestrator.sh"),
-            followups_woken=os.path.join(cache, "followups-woken.json"),
+            followups_attempted=os.path.join(
+                cache, "followups-attempted.json"),
         )
 
     def plan_path(self, *parts):
@@ -1224,8 +1230,8 @@ def collect_followups(env, state):
         raise ValueError("followups.tsv: " + "; ".join(problems))
     subjects = []
     if followups.wants_subjects(rows):
-        subjects = git(env, env.main_repo, "log", "main",
-                       "--format=%s").splitlines()
+        subjects = git(env, env.main_repo,
+                       *followups.MAIN_SUBJECTS_ARGS).splitlines()
     today = now_of(env).astimezone(lanes.local_timezone(env)).date()
     hit = followups.fired(rows, subjects, today)
     fired_ids = {row["id"] for row in hit}
@@ -1241,23 +1247,21 @@ def collect_followups(env, state):
 def wake_for_followups(env, state):
     """Wakes the orchestrator once for the fired rows it was not told of.
 
-    The wake script is run in the foreground and waited for, with no
-    deadline: it ends when the orchestrator has been told or the script has
-    failed, and a failure is one error line (nothing is tried again here; the
-    next refresh offers the same rows again, since none was recorded). A
-    section kept from an earlier refresh is not acted on.
+    The wake script is run in the foreground and waited for, up to
+    WAKE_TIMEOUT. Each row is attempted once (followups.wake_new records it
+    first): a failure, a timeout included, is one error line and is not
+    repeated by a later refresh. A section kept from an earlier refresh is
+    not acted on.
     """
     if "followups" in state["stale"]:
         return
-    runner = env.runner or subprocess.run
 
     def run_wake(argv):
-        done = runner(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                      text=True, check=False)
-        return done.returncode, done.stdout + done.stderr
+        return env.wake_run(argv, WAKE_TIMEOUT)
 
-    error = followups.wake_new(state["followups"]["fired"],
-                               env.followups_woken, env.wake_script, run_wake)
+    error = followups.wake_new(
+        state["followups"]["fired"], env.followups_attempted, env.wake_script,
+        run_wake)
     if error is not None:
         state["errors"].append("followups: " + error)
 
@@ -1985,8 +1989,6 @@ def collect_plan(env, state):
 
 # ---- refresh ---------------------------------------------------------------
 
-EMPTY_FOLLOWUPS = {"fired": [], "waiting": {}}
-
 # Order matters: later collectors read the sections of earlier ones.
 COLLECTORS = [
     ("opencode", collect_opencode, []),
@@ -2260,18 +2262,13 @@ def followup_lines(state):
     for owner, rows in by_owner(section["fired"]):
         lines.append("  " + owner)
         lines += ["    %-5s %-22s %s" % (
-            r["id"], r["trigger"], shorten(r["what"], FOLLOWUP_WHAT_CHARS))
+            r["id"], r["trigger"], followups.shorten(r["what"]))
             for r in rows]
     if not lines:
         lines = ["  (nothing has fired)"]
     if section["waiting"]:
         lines.append("  " + waiting_text(section["waiting"]))
     return lines
-
-
-def shorten(text, width):
-    text = " ".join(text.split())
-    return text if len(text) <= width else text[:width - 3].rstrip() + "..."
 
 
 def server_lines(state, now):
