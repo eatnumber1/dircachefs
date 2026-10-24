@@ -221,3 +221,16 @@ instead.
 | Scheduled wakeups | None. Prompt the session yourself at the time. |
 | Skills in `.claude/skills/` | OpenCode loads them; use the `skill` tool. |
 | Agent `effort` | The model variant, as above. |
+
+## Follow-ups
+
+<a id="rule-followups-file"></a>
+Every promise, deferral or "after X, do Y" goes into
+`docs/plan/followups.tsv` (id, date, owner, trigger, what, status) the
+moment it is made, instead of being remembered (russ, 2026-10-23: "put in
+processes so you don't have to always remember everything"). The
+orchestrator reads the file at the start of every session and before
+ending a turn; a sub-orchestrator works the rows that name it and closes
+them with the merge hash. A report that recommends something (a survey, a
+review) ends with a decision on each recommendation, recorded in the
+report and, when adopted, as a plan entry.

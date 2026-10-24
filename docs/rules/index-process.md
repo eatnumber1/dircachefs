@@ -182,3 +182,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [orchestrator](/docs/plan/orchestrator.md#rule-chain-non-deciding)
 - Read the docs before using a new thing (russ, 2026-10-23).
   [AGENTS.md](/AGENTS.md#rule-read-the-docs)
+- Promises and deferrals go into docs/plan/followups.tsv, not memory;
+  recommendations get a decision each (russ, 2026-10-23).
+  [orchestrator](/docs/plan/orchestrator.md#rule-followups-file)
