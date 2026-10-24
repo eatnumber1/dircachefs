@@ -5086,3 +5086,16 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   (dcfs-reviewer, Sonnet, round 1) has nine rows in review-findings.tsv,
   one blocker, and the foreman's Gemini Flash review of the same step had
   answered NONE, so the blocker was found only by the second review.
+- 2026-10-24, clerk batch 67: 25.117's entry written as it stands (slices
+  a and b merged fc20e2ca, d merged 454a2d56; c waits on 25.124, which
+  merged; e is the fix slice for the post-merge shadow findings); the
+  routing survey's eight recommendations adopted and placed (new 25.120
+  for recommendations 2, 4 and 7, dispatched as foreman 25.120 in
+  lanes/lane-1 on Go, paused at the Go reset, F56 and F73; 25.106, 25.112
+  and 25.115 amended); the perf spike's 25.121 and 25.122 queued (25.122
+  corrected before queuing: test_first.cc already selects targets, so
+  --first runs only the test sources that changed) and the rule
+  `rule-warm-lanes-only` (process); Argon's post-merge shadow rows
+  (opencode-go/gemini-4-argon-contributor, via go-feeder) recorded for
+  25.111 (4), 25.117ab (6), 25.119 (4) and 25.117d (3): the 25.119 fixes
+  are already on main (19f50e0d, F64), the rest wait for 25.117e.
