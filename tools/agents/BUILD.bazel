@@ -469,3 +469,29 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":site_edit_lib"],
 )
+
+# Wakes the current orchestrator (Claude Code or OpenCode) from cron, by the
+# switch file. See README.md in this directory.
+py_library(
+    name = "wake_orchestrator_lib",
+    srcs = ["wake_orchestrator.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "wake_orchestrator",
+    srcs = ["wake_orchestrator.py"],
+    main = "wake_orchestrator.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":wake_orchestrator_lib"],
+)
+
+py_test(
+    name = "wake_orchestrator_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["wake_orchestrator_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":wake_orchestrator_lib"],
+)

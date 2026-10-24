@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: MIT
+"""Tests for wake_orchestrator: routing by the switch file, the failure
+paths and the log. The subprocess runner is injected; no real claude or
+opencode runs.
+"""
+
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+
+import wake_orchestrator
+
+
+class FakeRunner:
+
+    def __init__(self, returncode=0, output=""):
+        self.calls = []
+        self.returncode = returncode
+        self.output = output
+
+    def __call__(self, argv, stdin):
+        self.calls.append((argv, stdin))
+        return self.returncode, self.output
+
+
+class WakeTest(unittest.TestCase):
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.switch = os.path.join(tmp.name, "orchestrator")
+        self.log = os.path.join(tmp.name, "sub", "wake.log")
+
+    def write_switch(self, text):
+        with open(self.switch, "w") as f:
+            f.write(text)
+
+    def wake(self, runner, message="hello"):
+        return wake_orchestrator.wake(
+            message, self.switch, self.log, runner, lambda: "T0")
+
+    def log_text(self):
+        with open(self.log) as f:
+            return f.read()
+
+    def test_claude_code_sends_prompt_on_stdin(self):
+        self.write_switch("claude-code Dircachefs Main\n")
+        runner = FakeRunner(0, "done\nWAKE-SENT\n")
+        self.assertIsNone(self.wake(runner, "wake up"))
+        (argv, stdin), = runner.calls
+        self.assertEqual(argv[:4], ["claude", "-p", "--model", "haiku"])
+        self.assertNotIn("wake up", " ".join(argv))
+        self.assertIn("wake up", stdin)
+        self.assertIn("Dircachefs Main", stdin)
+        self.assertIn("T0", self.log_text())
+        self.assertIn("ok", self.log_text())
+
+    def test_claude_code_without_wake_sent_fails(self):
+        self.write_switch("claude-code Dircachefs Main")
+        runner = FakeRunner(0, "WAKE-FAILED")
+        error = self.wake(runner)
+        self.assertIn("WAKE-SENT", error)
+        self.assertEqual(len(runner.calls), 1)  # no second orchestrator
+        self.assertIn("failed", self.log_text())
+
+    def test_opencode_runs_session(self):
+        self.write_switch("opencode ses_abc123\n")
+        runner = FakeRunner(0, "")
+        self.assertIsNone(self.wake(runner, "wake up"))
+        (argv, _), = runner.calls
+        self.assertEqual(
+            argv, ["opencode", "run", "--session", "ses_abc123", "wake up"])
+
+    def test_opencode_nonzero_fails(self):
+        self.write_switch("opencode ses_abc123")
+        runner = FakeRunner(1, "boom")
+        error = self.wake(runner)
+        self.assertIn("boom", error)
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_missing_switch_file_fails_without_running(self):
+        runner = FakeRunner()
+        error = self.wake(runner)
+        self.assertIn(self.switch, error)
+        self.assertEqual(runner.calls, [])
+        self.assertIn("failed", self.log_text())
+
+    def test_malformed_switch_file_fails_without_running(self):
+        for text in ["", "emacs foo", "opencode", "claude-code  \n",
+                     "opencode a b"]:
+            with self.subTest(text=text):
+                self.write_switch(text)
+                runner = FakeRunner()
+                self.assertIsNotNone(self.wake(runner))
+                self.assertEqual(runner.calls, [])
+
+    def test_main_exits_nonzero_and_prints_error(self):
+        self.write_switch("bogus")
+        env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = wake_orchestrator.main(
+                ["msg"], env, FakeRunner(), self.log)
+        self.assertEqual(rc, 1)
+        self.assertIn("wake_orchestrator:", err.getvalue())
+        self.assertIn("malformed switch file", err.getvalue())
+
+    def test_main_usage(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = wake_orchestrator.main([], {}, FakeRunner(), self.log)
+        self.assertEqual(rc, 2)
+        self.assertIn("usage:", err.getvalue())
+
+    def unwritable_log(self):
+        # A regular file where the log's directory should be.
+        blocker = os.path.join(os.path.dirname(self.switch), "blocker")
+        with open(blocker, "w"):
+            pass
+        self.log = os.path.join(blocker, "wake.log")
+
+    def test_unwritable_log_keeps_a_successful_delivery(self):
+        self.write_switch("opencode s1")
+        self.unwritable_log()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertIsNone(self.wake(FakeRunner()))
+        self.assertIn("cannot write log", err.getvalue())
+
+    def test_unwritable_log_adds_to_a_failed_delivery(self):
+        self.write_switch("opencode s1")
+        self.unwritable_log()
+        with contextlib.redirect_stderr(io.StringIO()):
+            error = self.wake(FakeRunner(1, "boom"))
+        self.assertIn("boom", error)
+        self.assertIn("log is unwritable", error)
+
+    def test_main_success(self):
+        self.write_switch("opencode s1")
+        env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
+        self.assertEqual(
+            wake_orchestrator.main(["m"], env, FakeRunner(), self.log), 0)
+
+
+class RealRunnerTest(unittest.TestCase):
+
+    def test_run_passes_stdin_and_captures_output(self):
+        rc, out = wake_orchestrator.run_process(["cat"], "hi")
+        self.assertEqual((rc, out), (0, "hi"))
+
+    def test_run_missing_binary(self):
+        rc, out = wake_orchestrator.run_process(["/nonexistent/x"], "")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("nonexistent", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
