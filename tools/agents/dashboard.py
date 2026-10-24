@@ -32,6 +32,7 @@ import io
 import json
 import os
 import re
+import shutil
 import string
 import subprocess
 import sys
@@ -203,7 +204,9 @@ def run(env, cmd, **kwargs):
         except FileNotFoundError as e:
             # subprocess names the program when it is not found, and the
             # directory when a `cwd` is missing, which is another failure.
-            if e.filename != program:
+            # exec also names the program when its #! interpreter is
+            # missing, but then the program itself is there to be found.
+            if e.filename != program or shutil.which(program) is not None:
                 raise
             missing = MissingTool(name, program)
             env.missing[name] = str(missing)

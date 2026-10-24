@@ -4065,5 +4065,12 @@ before it forks, instead of timing out on a panel that never draws. Tests:
 `PATH=/usr/bin:/bin` with the fake `opencode` given by path) and
 `//tools/agents:claude_usage_test`.
 
+Open, from the review (2026-10-23):
+- With `refresh --read-meters` (the timer does not pass it), a claude that
+  is not found is a `pools:` error quoting claude_usage's "claude not found
+  (looked up as ...)", not a `tools:` line with the fix.
+- `dashboard_lanes.py`'s own commands (the hooks, `quota`, `gh` for CI) still
+  look their programs up on PATH; they do not run from `refresh`.
+
 Owner: dcfs-implementer (Claude through foreman); finished by the
 orchestrator after the worker's turn ended.
