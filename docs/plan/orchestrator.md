@@ -238,7 +238,11 @@ audits are leads, not sources: they go stale. Before proposing or
 withdrawing a step, a test or a rule, search the code, the tests and the
 plan for the evidence against it (the existing test, the step that already
 did it) and cite what was found or that nothing was. A plan change waits
-until the claim behind it is checked. Why (2026-10-23, after russ asked
+until the claim behind it is checked. The checking is silent: answers to russ
+use what was read without reporting it (russ, 2026-10-23: "You don't
+have to tell me what you checked. Just do it silently and use that
+knowledge to guide your answers to me."); citations go in the plan entry
+or the commit, not the chat. Why (2026-10-23, after russ asked
 whether a failed credential restore should poison the cache's database):
 step 25.104 was queued without searching the tests, which already covered
 the case through `setgroups` (25.9b), then withdrawn on an audit note's
