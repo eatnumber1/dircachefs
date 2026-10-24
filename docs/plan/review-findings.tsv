@@ -893,3 +893,12 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.101	1	deepseek-shadow	nit	comment-accuracy	rule-numbers-cite-their-source	tools/agents/dashboard.py:81	MAX_RANGE = 50 has no comment saying what the bound protects against	no	open
 2026-10-24	25.101	1	deepseek-shadow	nit	style-other	docs/style.md one way to do each thing	tools/agents/dashboard.py:86	TITLE_WIDTH = 60 repeats TITLE_CHARS = 60 (:85)	no	open
 2026-10-24	25.101	1	deepseek-shadow	nit	comment-accuracy		tools/agents/dashboard.py:2447	h_steps has no docstring while its sibling h_step does	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	blocker	correctness		tools/agents/opencode_go.py:208	fetch_status: an invalid header value raises ValueError, which escapes GoMeterError, leaks the token in the traceback and crashes pick and the dashboard	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	should	correctness		tools/agents/opencode_go.py:208	the redirect handler forwards Authorization and x-org-id to the redirect target	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	should	contract-claim		tools/agents/model_chain.py	GoGate: the useBalance exception rests on a private ~/.cache note, is circular and has no evidence; the orchestrator dropped the exception	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	should	style-other		tools/agents/opencode_go.py	read_credential: sqlite3.connect timeout=5.0 is a hidden busy-wait; use timeout=0	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	dead-code		tools/agents/dashboard.py	judge_window and go_reading are moot once useBalance is dropped	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	correctness		tools/agents/model_chain.py:523	non_deciding extras bypass the Go gate	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	dead-code		tools/agents/opencode_go.py	read_credential has an unreachable TypeError branch	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	status-handling		tools/agents/opencode_go.py	an HTTPError 401 gives no hint what to do	no	open
+2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	style-other		tools/agents/model_chain_test.py	method spacing in the Go block	no	open
