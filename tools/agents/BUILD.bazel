@@ -211,6 +211,25 @@ py_test(
     deps = [":opencode_go_lib"],
 )
 
+# The ChatGPT Plus usage reader. Its test runs on a recorded response and a
+# temporary database; nothing in Bazel reaches the network.
+py_library(
+    name = "codex_meter_lib",
+    srcs = ["codex_meter.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "codex_meter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["codex_meter_test.py"],
+    data = glob(["testdata/*"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":codex_meter_lib"],
+)
+
 # The choice of a model by expected cost, from plain values: the model chain's
 # pick and the dashboard's plan both choose with it. See README.md in this
 # directory, "Cost-based pick".
