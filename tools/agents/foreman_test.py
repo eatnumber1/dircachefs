@@ -1670,6 +1670,26 @@ class ClaudeBackendTest(unittest.TestCase):
             },
         })
 
+    def test_a_window_without_utilization_or_reset_is_no_reading(self):
+        # The reference lists both fields as optional.
+        def event(info):
+            return {"type": "rate_limit_event", "rate_limit_info": info}
+
+        usage = foreman.usage_from_claude_events([
+            event({"status": "allowed", "unifiedWindows": {
+                "five_hour": {"utilization": 0.1},
+                "seven_day": {"resetsAt": 20},
+                "opus": {"utilization": 0.4, "resetsAt": 30}}}),
+        ])
+        self.assertEqual(usage.rate_limit, {
+            "status": "allowed",
+            "windows": {"opus": {"utilization": 0.4, "resets_at": 30}},
+        })
+        usage = foreman.usage_from_claude_events([
+            event({"status": "allowed", "rateLimitType": "seven_day",
+                   "utilization": 0.3})])
+        self.assertIsNone(usage.rate_limit)
+
     def test_a_session_with_no_rate_limit_event_has_no_reading(self):
         usage = foreman.usage_from_claude_events([
             {"type": "system", "subtype": "init", "model": "haiku"}])
