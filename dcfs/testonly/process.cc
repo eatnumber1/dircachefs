@@ -36,7 +36,8 @@ absl::Status RunCommand(const std::vector<std::string> &argv) {
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
     // Only returns on failure. 127 is the status a shell gives a command it
-    // cannot run (bash(1), EXIT STATUS: "returns a status of 127").
+    // cannot find (bash(1), EXIT STATUS: "returns a status of 127"; a command
+    // found but not executable gets 126).
     constexpr int kExecFailedStatus = 127;
     syscalls::execv(argv[0], argv).IgnoreError();
     syscalls::_exit(kExecFailedStatus);
