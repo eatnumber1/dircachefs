@@ -409,6 +409,74 @@ py_test(
     deps = [":quota_share_lib"],
 )
 
+# What one more unit of use costs in each pool now. See README.md in this
+# directory ("cost_model").
+py_library(
+    name = "pool_price_lib",
+    srcs = ["pool_price.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_lib",
+        ":quota_share_lib",
+    ],
+)
+
+# What each role and model costs and delivers: the ledger, foreman's runs and
+# the meters through quota_share. See README.md in this directory.
+py_library(
+    name = "cost_model_lib",
+    srcs = ["cost_model.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":dashboard_lanes_lib",
+        ":dashboard_lib",
+        ":harness_report_lib",
+        ":model_chain_lib",
+        ":pool_price_lib",
+        ":quota_share_lib",
+    ],
+)
+
+py_binary(
+    name = "cost_model",
+    srcs = ["cost_model.py"],
+    main = "cost_model.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":cost_model_lib"],
+)
+
+py_test(
+    name = "cost_model_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cost_model_test.py"],
+    data = glob(["testdata/cost_model/**"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cost_model_lib",
+        ":dashboard_lib",
+        ":quota_share_lib",
+    ],
+)
+
+py_test(
+    name = "pool_price_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pool_price_test.py"],
+    data = glob([
+        "testdata/cost_model/**",
+        "testdata/pool_price/**",
+    ]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cost_model_lib",
+        ":pool_price_lib",
+    ],
+)
+
 # One reading of Claude's and agy's usage meters, printed together. See
 # README.md in this directory.
 py_library(

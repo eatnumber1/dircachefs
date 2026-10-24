@@ -1,0 +1,11 @@
+id	dispatched	step	task_class	agent	model	effort	tokens	duration_s	rounds	blockers	shoulds	nits	escapes	verdict	notes	input_tokens	output_tokens	cache_read_tokens	cache_creation_tokens
+a	2026-10-18T10:00:00Z	25.1		claude-cli	claude-sonnet-5-5	high	1000000	900	1					merged	foreman mode=orchestrator; parent=25.1; worker=10100; review1=5000; fix1=2000; cost_usd=2.0; requested=sonnet	160	16940	750000	232900
+b	2026-10-18T11:00:00Z	25.2	implementation	dcfs-implementer	claude-sonnet-5-5	medium	600000		2					merged 1234abcd		200	19800	520000	60000
+c	2026-10-18T12:00:00Z	25.2	style-review	dcfs-style-reviewer	claude-haiku-5-5	high	200000									40	4960	150000	45000
+d	2026-10-18T13:00:00Z	25.3	mechanical	dcfs-mechanical	haiku	low	200000							in review					
+e	2026-10-18T14:00:00Z	survey-1		agy	gemini-3.8-flash	high	1000000		0						foreman mode=read-only; parent=25.1; worker=420000	400000	20000	580000	
+f	2026-10-19T09:00:00Z	doc-pass		agy	gemini-3.8-flash	high	1000000		0						foreman mode=single; parent=25.2; worker=420000	400000	20000	580000	
+g	2026-10-18T15:00:00Z	25.1	review	dcfs-reviewer	google/gemini-4-argon#high	high	3000000								25.1 review (Argon); cost $1.20	300000	6000	2694000	0
+h	2026-10-19T10:00:00Z	clerk	clerk	dcfs-mechanical	anthropic/claude-haiku-5-5#low	low	100000								clerk batch; cost $0.05				
+i	2026-10-19T11:00:00Z	25.4	implementation	dcfs-implementer	anthropic/claude-sonnet-5-5#medium	medium	400000		1						no cost recorded				
+j	2026-10-05T09:00:00Z	25.0	mechanical	dcfs-mechanical	claude-sonnet-5-5	low	100000							merged					

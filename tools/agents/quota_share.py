@@ -25,6 +25,13 @@ GO_WEEK = "OpenCode Go week"
 # on its own.
 POOLS = (CLAUDE_WEEK, GEMINI_WEEK, ARGON_WEEK, AGY_CLAUDE_WEEK, GO_WEEK)
 
+# The OpenCode providers billed per token, which draw no weekly pool: the
+# Anthropic credit (tools/agents/testdata/pools.example.toml) and russ's
+# Google key. docs/plan/notes/handoff-2026-10-24.md: "never an `anthropic/*` or
+# `google/*` model through it".
+PAID_PROVIDERS = ("anthropic", "google")
+PAID_PREFIX = "paid:"
+
 CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
 # agy's "Claude and GPT" group (dashboard_lanes.parse_agy_usage).
 AGY_CLAUDE_MODEL = re.compile(r"claude-|gpt")
@@ -55,6 +62,11 @@ def pool_of(row):
     return None
 
 
+def paid_label(provider):
+    """The name cost_model and pool_price give a paid provider's use."""
+    return PAID_PREFIX + provider
+
+
 def window_of(when, resets):
     """The index of the weekly window containing `when`, or None.
 
@@ -75,6 +87,27 @@ def window_end(resets, index):
     end = lanes.parse_iso_datetime(resets) - index * lanes.WEEK
     return end.astimezone(datetime.timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
+
+
+def pct_of(tokens, pct_per_mtok):
+    """The percent of a week that `tokens` drew at `pct_per_mtok`."""
+    return tokens * pct_per_mtok / 1e6
+
+
+def job_pct(tokens, when, resets, windows):
+    """The percent of its week a job of `tokens` dispatched at `when` drew.
+
+    `windows` are `convert`'s for the job's pool. The figure is the one
+    `convert` gives a step: the tokens times the percent per token of the
+    window the job fell in. None where `convert` leaves a row unconverted:
+    no tokens, no reset time, no usable time, or a window with no reading.
+    """
+    if tokens is None or resets is None:
+        return None
+    week = window_of(when, resets)
+    rate = next((w["pct_per_mtok"] for w in windows if w["index"] == week),
+                None)
+    return None if rate is None else pct_of(tokens, rate)
 
 
 def convert(placed, resets, readings):
@@ -120,7 +153,7 @@ def convert(placed, resets, readings):
         if tokens is None or known is None:
             spend["unconverted"] += 1
         else:
-            spend["pct"] = (spend["pct"] or 0.0) + tokens * known / 1e6
+            spend["pct"] = (spend["pct"] or 0.0) + pct_of(tokens, known)
         if tokens is not None and week is not None and (
                 spend["week"] is None or week < spend["week"]):
             spend["week"] = week

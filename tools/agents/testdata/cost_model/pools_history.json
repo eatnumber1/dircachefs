@@ -1,0 +1,14 @@
+[
+  {
+    "pool": "Gemini week",
+    "when": "2026-10-21T00:00:00Z",
+    "used_pct": 30,
+    "resets": "2026-10-24T03:07:32Z"
+  },
+  {
+    "pool": "Claude week",
+    "when": "2026-10-22T00:00:00Z",
+    "used_pct": 40,
+    "resets": "2026-10-30T08:00:00Z"
+  }
+]

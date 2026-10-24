@@ -1249,6 +1249,172 @@ dashboard's cost panel (`week_spend`), its quota panel (`collect_share`) and
 
 The tests are `//tools/agents:quota_share_test`.
 
+## cost_model
+
+What each role and model costs and delivers, measured from what the harness
+already records (`tools/agents/cost_model.py`, plan step 25.117; the model
+chain's cost-aware pick and the dashboard's plan view read its JSON).
+
+```bash
+python3 -I tools/agents/cost_model.py data [--root DIR] [--since T] \
+    [--until T] [--json]
+bazel run //tools/agents:cost_model -- data --json
+```
+
+`data` prints a table, or with `--json` the data itself (`cells`, `rates`,
+`per_merged_step`, `window`, `notes`, `sources`). `--since` is inclusive and
+`--until` exclusive; both take an ISO time or date (a bare date is UTC). The
+repository root is found as `harness_report.py` finds it.
+
+**Jobs.** A job is one foreman session: `tokens.json` under
+`~/.cache/dcfs/foreman-runs/STEP/` lists the worker, fix and review sessions of
+a run with the model that answered, not the alias asked for (a review that
+asked for `haiku` and was answered by `claude-sonnet-5-5` is Sonnet's), their
+tokens and, for Claude sessions, `cost_usd`. A ledger row that names no such run
+is one job, with the role of its `task_class` (mechanical, implementation,
+investigation and protocol are `worker`; `style-review` is `review`), of
+foreman's `mode` (a `read-only` run is a `survey`) or of its agent (the
+Explore agent is a `survey`). Rows that fit no role are `trial` or
+`unclassified`. A foreman row is split into its sessions only when the
+sessions' tokens add up to the row's, so a rerun that replaced the run's files
+is not mixed in; otherwise the row is one job and a note says so. A ledger row
+that records only an alias (`haiku`) is listed under it, marked `(alias)`,
+because the model that answered is not known.
+
+**Cells.** One cell per role and model: the jobs, their tokens (input, output,
+cache reads plus creations, as the ledger counts), the pools the jobs drew with
+each pool's percent of its week and the jobs left unconverted, the dollars of
+paid API rows, and the outcomes. The percent is `quota_share.job_pct`:
+the job's tokens times the percent per token of its week, the figure
+`quota_share.convert` gives a step, from the same readings the dashboard uses.
+Every job is given to `convert`, so a week's rate does not depend on the window
+asked for. A pool is a weekly pool of `quota_share.POOLS`, `paid:anthropic` or
+`paid:google` (the OpenCode providers billed per token; a paid row has no
+weekly percent) or `unpooled` (free or local).
+
+- Dollars are for paid rows only, and are the `cost $N` their notes record; a
+  paid row whose notes record none is `unmeasured`, not free.
+- `list_usd` is the list price the `claude` CLI reports for a session of the
+  plan (foreman's `cost_usd`); it is not money paid and is no dollar column.
+- Workers' outcomes: `merged` and `not_merged` count the jobs by their step
+  (the parent for delegated work), a step being merged when a ledger row says
+  so or a commit on main starts with its number; `fix_rounds` sums the ledger's
+  `rounds` column of the worker's row (the number of review rounds or
+  revisions) and counts the rows that recorded none as
+  `fix_rounds_unmeasured`.
+- Reviewers' outcomes: `findings` by severity and `fixed`, the findings whose
+  outcome says fixed (`dashboard.outcome_kind`), from `review-findings.tsv`. A
+  finding is the reviewer's by the model its reviewer column names, so it may
+  stand in a cell with no job (the reviewer ran as a subagent, or under an
+  alias).
+- Nothing measured is 0. A figure with no source is `None` in the JSON and
+  `unmeasured` in the table; a sum over jobs is `None` if none had the figure
+  and says how many are left out if some did not.
+
+**Per merged step.** For each pool, what the merged steps in the window drew
+(`per_merged_step.pools`): `drew` (the steps that drew it), `unmeasured` (the
+steps with a job left out of it, which are kept out of the total and the means,
+as `quota_share.weekly` does), `total`, `per_drawing_step` and `per_merged_step`
+(the total over all measured merged steps, a step that did not draw the pool
+counting as zero: what the next merged step is expected to draw, which the
+price below uses).
+
+What is not measured: the Claude orchestrator's own sessions (the ledger has
+none), a paid row whose notes record no cost, Go (the ledger rows carry no cost
+and the dashboard keeps one week of its readings), and any pool or week with no
+reading.
+
+The tests are `//tools/agents:cost_model_test`, over the fixtures in
+`tools/agents/testdata/cost_model/`.
+
+### price
+
+What one more unit of use costs in each pool now (`pool_price.py`; plan step
+25.117 slice b, read by the model chain's cost-aware pick):
+
+```bash
+python3 -I tools/agents/cost_model.py price [--days N] [--state FILE] [--json]
+```
+
+It reads `state.json` (`dashboard.py refresh` writes it) for the pools, the
+plan README's Queue for the demand, and the ledger for the cost, and prints one
+price per pool or, with `--json`, `pools`, `exchange`, `forecast` and `notes`.
+`--days` (default 7, a weekly pool's length) is the window that measures the
+merge rate and the cost per merged step.
+
+**The unit** is the pool-point: one percent of a weekly pool's allowance. A
+price is in pool-points per pool-point (`pp per pp`), so 0.5 says that using a
+point of the pool costs half a point.
+
+**The price of a weekly or monthly pool** is
+
+    price = min(1, demand / left)
+    demand = min(queue_steps, merge_rate x days_to_reset) x points_per_step
+    left = 100 - used_pct
+
+- `left` is the points the meter has not read as used. The pool's `target`
+  (95) paces the dashboard's pools; it does not limit the price.
+- `days_to_reset` is the pool's `resets` less now.
+- `queue_steps` is the steps the Queue of `docs/plan/README.md` has not done
+  (`dashboard.parse_queue`): an item counts the steps it names (a range counts
+  each) and an item that names none counts one; an item with no status word
+  counts, as the dashboard's "next" list does. A plan with no Queue section
+  prices nothing, with a note.
+- `merge_rate` is the merged steps that have a job dispatched in the last
+  `--days` days, over `--days` (merged as in `data`: a ledger verdict or a
+  commit on main). The ledger records when a job was dispatched, not when its
+  step merged, so a step merged this week whose jobs were all dispatched
+  earlier is not counted, and one dispatched this week and merged later is
+  counted when it merges. The queue is taken to be worked at the pace of the
+  last week.
+- `points_per_step` is `per_merged_step.pools[pool].per_merged_step` of `data`
+  for the same window: the points the merged steps drew from the pool, a step
+  that drew none counting as zero. A pool no merged step drew has demand zero
+  and price 0; one whose figure is unmeasured has no price.
+
+Its reasoning: a point still unspent at the reset is lost, so using it earlier
+costs nothing, while a point that will be wanted before the reset must be
+bought elsewhere if it is used now. The pool is expected to be short by the
+share `demand / left`, so that share of the replacement price is the price of
+a point. The replacement price is 1 by the definition of the unit (below), so
+the price is at most 1: a pool that will run dry before its reset, or has run
+dry (`left` 0), costs a point of the paid API. The demand is the work to the
+reset, so it shrinks to nothing as the reset nears and the price falls to zero
+there (and is zero for a window that has reset). A pool exactly on the pace that
+spends it fully has price 1 until its reset: each point has another use.
+
+**Paid API** keeps its dollar price: a dollar is a dollar whatever the demand
+or the date, and its price is the exchange rate, the points a dollar costs
+(`pp per usd`), so a job that cost $4 costs `4 x rate` points. The Anthropic
+credit's rows (`paid:anthropic`) and the Google key (`paid:google`, billed per
+token, no pool configured) have the same rate.
+
+**The exchange rate** is `100 / (ceiling_usd x 7 / period_days)` of the credit
+pool in `pools.toml`: russ budgets the paid API as a credit to spend fully each
+period ($200 a month, land a little short of it:
+`docs/plan/notes/handoff-2026-10-22.md` and `docs/plan/log.md`, 2026-10-21;
+the configured `ceiling_usd` and period are `testdata/pools.example.toml`'s)
+and every subscription to be spent fully each week
+(`docs/plan/notes/handoff-2026-10-23.md`). Both are one budget per period to
+use up, so the credit's week (its ceiling over its period, scaled to 7 days)
+is set equal to a pool's 100 points. For a $195 ceiling over the 31 days to
+2026-11-07 that is $44.03 a week and 2.27 points a dollar; $200 over 30 days
+gives 2.14. With no credit pool that has a period, the rate and the paid
+prices are unmeasured.
+
+What the rate does not know: a point of a subscription may buy much more than a
+credit week's share of work. On 2026-10-24 the Claude week's sessions with both
+figures were $172.50 of list price (`list_usd`) over 22.6 points, $7.62 a point,
+against the $0.44 a point the budget rate gives. The rate is russ's budget, as
+the brief asked, not a measured exchange of work; the cost-aware pick may
+calibrate it with `list_usd` per point from `data`.
+
+Pools that only cap use (`session`, `daily`) carry no price. A monthly pool with
+no weekly cost data (`OpenCode Go`, whose week is the pool that is converted)
+and a pool with no reading have no price, with the reason beside it.
+
+The tests are `//tools/agents:pool_price_test`.
+
 ## test_first_tool
 
 Checks one slice of a step branch for test-first evidence (plan step 25.52).

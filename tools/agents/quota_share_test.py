@@ -52,6 +52,13 @@ class PoolOfTest(unittest.TestCase):
             self.assertIsNone(quota_share.pool_of(row(agent, model)), model)
 
 
+class PaidTest(unittest.TestCase):
+
+    def test_a_paid_providers_use_is_named_by_it(self):
+        self.assertEqual(quota_share.paid_label("google"), "paid:google")
+        self.assertEqual(quota_share.PAID_PROVIDERS, ("anthropic", "google"))
+
+
 class WindowTest(unittest.TestCase):
 
     def test_a_time_falls_in_the_window_that_ends_after_it(self):
@@ -129,6 +136,42 @@ class ConvertTest(unittest.TestCase):
             [reading(OLD, 10)])
         self.assertAlmostEqual(steps["25.1"]["pct"], 5.0)
         self.assertNotIn(None, steps)
+
+
+class JobPctTest(unittest.TestCase):
+
+    def windows(self, readings):
+        return quota_share.convert(
+            [("25.1", 2000000, OLD)], RESETS, readings)[1]
+
+    def test_a_job_is_its_tokens_times_its_weeks_percent_per_token(self):
+        windows = self.windows([reading(OLD, 40)])
+        # 2,000,000 tokens and a 40% peak: 20% per million.
+        self.assertAlmostEqual(
+            quota_share.job_pct(250000, OLD, RESETS, windows), 5.0)
+
+    def test_it_is_the_figure_convert_gives_a_step(self):
+        steps, windows = quota_share.convert(
+            [("25.1", 600000, OLD), ("25.2", 1400000, OLD)], RESETS,
+            [reading(OLD, 40)])
+        self.assertAlmostEqual(
+            quota_share.job_pct(600000, OLD, RESETS, windows),
+            steps["25.1"]["pct"])
+
+    def test_a_job_with_nothing_to_convert_by_has_none(self):
+        windows = self.windows([reading(OLD, 40)])
+        for tokens, when, resets in (
+                (None, OLD, RESETS),
+                (5, "never", RESETS),
+                (5, OLD, None),
+                (5, NEWER, RESETS)):
+            self.assertIsNone(
+                quota_share.job_pct(tokens, when, resets, windows),
+                (tokens, when, resets))
+
+    def test_a_week_without_a_reading_has_none(self):
+        windows = self.windows([reading(NEWER, 40)])
+        self.assertIsNone(quota_share.job_pct(5, OLD, RESETS, windows))
 
 
 class WeeklyTest(unittest.TestCase):

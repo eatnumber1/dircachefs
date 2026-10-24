@@ -1,0 +1,8 @@
+date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcome
+2026-10-18	25.2	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	cat	rule	f.py:1	summary	no	fixed/merged 1234abcd
+2026-10-18	25.2	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	cat	rule	f.py:1	summary	no	fixed 5678
+2026-10-18	25.2	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	cat	rule	f.py:1	summary	no	open
+2026-10-18	25.1	1	foreman-review/claude-sonnet-5-5/plan	should	cat	rule	f.py:1	summary	no	fixed 2222abcd
+2026-10-19	25.1	2	Argon/gemini-4-argon/high	blocker	cat	rule	f.py:1	summary	no	rejected: the code is right
+2026-10-19	25.1	2	Argon/gemini-4-argon/high	none	cat	rule	f.py:1	summary	no	open
+2026-10-02	25.0	1	Sonnet	nit	cat	rule	f.py:1	summary	no	fixed
