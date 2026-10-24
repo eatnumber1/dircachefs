@@ -4552,6 +4552,16 @@ files, the decider's tokens and findings per site against per file, and
 batch by what wins. Then 25.72's burn-down of the magic numbers listed in
 `tools/style_checks_allow.txt` runs this way, a file per merge.
 
+As built: slice 1 (64dee561) left `site_edit.py` with only `sites`. The
+measurement (`docs/plan/notes/site-decider-2026-10-24.md`) chose per file:
+about four times cheaper per site than per site, and consistent within a file.
+Each burn-down merge is one file: a Sonnet worker decides every site of the
+file, edits it, removes the file's magic-number rows from the allowlist, runs
+the file's tests, and a style reviewer of another model checks each name and
+source before the merge. russ's hold on large-scale refactors until 25.147
+does not cover it: each site is a judgement, not one rule applied everywhere
+(the orchestrator, 2026-10-24).
+
 ## 25.106 Totoro screens citations against comments (russ, 2026-10-24)
 
 russ, 2026-10-24, asked for small but useful work for totoro (the local
