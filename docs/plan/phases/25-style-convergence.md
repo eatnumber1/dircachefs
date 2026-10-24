@@ -4067,6 +4067,30 @@ a nullable libc string becomes `std::optional<std::string_view>` (mount(2)'s
 (`Readlinkat`, `Flistxattr`, `Listxattr` and their kin in `syscalls.h`).
 Fit: a mechanical batch with a precise spec (agy, Gemini Flash).
 
+Checked 2026-10-23 (foreman-2): the matcher does not exist. 25.24, which was
+to add it, never ran (no `char_pointer_string.query` in
+`tools/style_matchers/`; the rule file `no-char-pointer-strings.md` says
+`mechanized: none`), so there is no exemption to narrow and 25.103 takes
+25.24's work with the narrower boundary, in slices:
+
+1. The matcher `char_pointer_string` under the style aspect, as 25.24 (1)
+   describes it (a `char *` or `const char *` parameter, return type, field
+   or local; good and bad fixtures, failing first), exempting only the
+   `syscalls*.cc` files, `sqlite.cc`, `fuse_request.cc` and the libfuse
+   callback signatures in `fuse_ops.cc`. Every site it finds elsewhere goes
+   into `tools/style_checks_allow.txt`, which may only shrink, as each
+   matcher's sites did when it was switched on (25.21), so the check is on
+   from this slice.
+2. Then the sweep, one file or one subsystem per slice, each emptying its
+   rows of the list: `syscalls.h` and `backing_syscalls.{h,cc}` (the
+   optional and span types above), `sqlite.h`, `fuse_request.h`,
+   `fuse_ops.cc` past each callback's first line, `main.cc`'s argv, then the
+   rest of `dcfs/` and `bench/`, as 25.24 (2) and (3) list them. A grep (a
+   lead, not the matcher's count) finds about 90 `char *` lines in those
+   files.
+
+Slice 1 needs the matcher designed (Sonnet); the sweep slices fit agy.
+
 ## 25.98 meters from authoritative sources (russ, 2026-10-23)
 
 russ, 2026-10-23: "settle fixed facts ahead of time, read varying facts at
