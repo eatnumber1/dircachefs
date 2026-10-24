@@ -4075,21 +4075,15 @@ Open, from the review (2026-10-23):
 Owner: dcfs-implementer (Claude through foreman); finished by the
 orchestrator after the worker's turn ended.
 
-## 25.104 The cache survives a poisoned shutdown (russ, 2026-10-23; queued)
+## 25.104 The cache survives a poisoned shutdown (russ, 2026-10-23; withdrawn)
 
-russ, 2026-10-23: "should we be poisoning the database too if we fail to
-switch back to root after an operation?" No: the cache is reached only
-through files opened as root at startup (the database, its `-wal` and
-`-shm`; `temp_store=MEMORY`), and the filesystem uid is checked only at
-path lookup, creation and removal, so its commits still land; and the
-poisoned shutdown relies on them, keeping the dirty set for the next
-start's recovery (docs/design.md, "Caller credentials"). Pin that with a
-test instead of an argument (style 1.12, fixed facts settled once): in a
-QEMU guest, with the thread left at a nonzero fsuid as a failed
-`RestoreRoot` leaves it, the cache commits a dirty mark, the poisoned
-shutdown checkpoints and closes it, and the next start opens it and
-recovers that dirty set. Also pin the one path operation in that shutdown:
-SQLite's unlink of `-wal` and `-shm` on close may fail with `EACCES` under
-the caller's fsuid and must leave a cache the next start opens. If either
-test fails, the fix is a new step, not a weaker test. Fit: a test-writing
-step (dcfs-implementer).
+Queued after russ asked whether a failed restore of root's credentials
+should poison the cache's database too (it should not: the poisoned
+shutdown keeps the dirty set for recovery). Withdrawn the same day: step
+25.9b already tests it (`PoisonedBackingTest` in `dcfs/dir_cache_fs_test.cc`:
+the mutation's directory stays unknown and dirty, `FinishRun` fails at the
+door, the clean-shutdown flag stays unset). The state the entry wanted to
+test, a thread left at a nonzero fsuid, is not reachable: `RestoreRoot`
+calls `setfsuid(0)` first, and only `setgroups` reports a failure, so a
+poisoned thread is uid 0 with the wrong groups, and the cache's files stay
+reachable. The orchestrator queued it without reading the existing tests.
