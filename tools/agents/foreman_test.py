@@ -3677,7 +3677,79 @@ GO_HAIKU = "opencode-go/claude-haiku-5-5"
 FREE_MODEL = "opencode/glm-5.3-flash-free"
 
 
+class OpenrouterMeterTest(unittest.TestCase):
+
+    def test_limited_key_and_unlimited_account_credits(self):
+        meter = foreman.openrouter_meter
+        key = json.dumps({'data': {'limit': 100, 'usage': 1.12,
+                                  'usage_daily': 0.5}})
+        self.assertEqual(meter.parse_status(key)['balance'], 98.88)
+        key = json.dumps({'data': {'limit': None, 'usage': 1.12,
+                                  'usage_daily': 0.5}})
+        with self.assertRaises(meter.OpenrouterMeterError):
+            meter.parse_status(key)
+        credits = json.dumps({'data': {'total_credits': 100,
+                                      'total_usage': 2}})
+        status = meter.parse_status(key, credits)
+        self.assertEqual(status['balance'], 98)
+        self.assertEqual(status['balance_source'], 'account credits')
+
+    def test_bad_responses_are_errors_not_guesses(self):
+        meter = foreman.openrouter_meter
+        for body in ('not json', 'null', '[]', '{}',
+                     '{"data":{"limit":100,"usage":true}}'):
+            with self.subTest(body=body):
+                with self.assertRaises(meter.OpenrouterMeterError):
+                    meter.parse_status(body)
+
+    def test_models_prices_are_dollars_per_token(self):
+        meter = foreman.openrouter_meter
+        self.assertEqual(meter.parse_models(json.dumps({'data': [
+            {'id': 'test/model', 'pricing': {'completion': '0.000002'}}
+        ]})), {'test/model': 0.000002})
+
+
 class OpencodeBackendTest(unittest.TestCase):
+
+    def test_openrouter_balance_daily_and_price_refuse_before_cli(self):
+        cases = [(9.99, 0, '0', False), (20, 5.01, '0', False),
+                 (20, 0, '0.00000201', False)]
+        for balance, daily, price, allow in cases:
+            with self.subTest(balance=balance, daily=daily, price=price):
+                self.assertEqual(self._run(
+                    model='openrouter/test/model', allow_expensive=allow,
+                    openrouter_meter=lambda: dict(balance=balance,
+                        usage_daily=daily, balance_source='key limit'),
+                    openrouter_models=lambda: {'test/model': float(price)}), 2)
+                self.assertFalse(self._calls())
+                self.assertTrue(self._chain_calls())
+
+    def test_openrouter_ledger_uses_provider_balance_not_export(self):
+        readings = iter([dict(balance=90, usage_daily=1,
+                              balance_source='account credits'),
+                         dict(balance=88.88, usage_daily=2.12,
+                              balance_source='account credits')])
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=lambda: next(readings),
+            openrouter_models=lambda: {'test/model': 0.000002}), 0)
+        self.assertIn('cost_usd=1.12', self._ledger_rows()[0]['notes'])
+        self.assertAlmostEqual(self._tokens()['total']['cost_usd'], 1.12)
+
+    def test_openrouter_expensive_override_does_not_override_balance(self):
+        self.assertEqual(self._run(model='openrouter/test/model',
+            allow_expensive=True,
+            openrouter_meter=lambda: dict(balance=9, usage_daily=0,
+                                         balance_source='key limit'),
+            openrouter_models=lambda: {'test/model': 1}), 2)
+
+    def test_openrouter_meter_failure_is_marked_without_secret(self):
+        def broken():
+            raise ValueError('secret credential')
+        err = io.StringIO()
+        self.assertEqual(self._run(model='openrouter/test/model',
+            openrouter_meter=broken, stderr=err), 2)
+        self.assertNotIn('secret credential', err.getvalue())
+        self.assertTrue(self._chain_calls())
 
     @classmethod
     def setUpClass(cls):
