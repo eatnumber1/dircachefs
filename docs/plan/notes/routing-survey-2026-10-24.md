@@ -643,7 +643,8 @@ literature surveyed above.
 - **Expected savings with source evidence:** Agentless
   ([arXiv:2407.01489](https://arxiv.org/abs/2407.01489), Table 1) demonstrates
   that replacing multi-turn interactive repository inspection with
-  host-precomputed context cuts cost by **$4\times\text{–}8\times$**. In
+  host-precomputed context cuts cost by about **2.3x-3.6x** (fact-check
+  correction; the draft said 4x-8x). In
   `docs/plan/dispatch-ledger.tsv`, 1-turn pre-computed reviews
   (`run_claude_review`, e.g., rows `421`–`425` at
   `docs/plan/dispatch-ledger.tsv:421-425`) use 50k–160k tokens in 30–90 seconds,
@@ -766,7 +767,7 @@ literature surveyed above.
   preparation.
 - **Expected savings with source evidence:** Agentless
   ([arXiv:2407.01489](https://arxiv.org/abs/2407.01489), Section 3.1 & Table 1)
-  reduces per-issue cost to **$0.34–$0.70** ($4\times\text{–}8\times$ lower than
+  reduces per-issue cost to **$0.70** (about 2.3x-3.6x lower than
   SWE-agent) by feeding AST skeletons and localized line ranges instead of
   full-file interactive browsing. Because an early 20k-token file read at turn 2
   is re-read on every one of the next 20 turns ($20 \times 20\text{k} =
