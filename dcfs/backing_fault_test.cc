@@ -2,10 +2,11 @@
 // Fault-injection tests for the xattr retry loops in dcfs/backing.cc: the
 // value or the list of xattrs can grow between the size query and the read
 // that follows, and no real filesystem can be made to do that
-// deterministically; and for a capget(2) that fails, which only an LSM
-// policy makes it do. A separate binary (see BUILD.bazel) because its
-// link-time symbol wrapping (-Wl,--wrap=...) rewrites every reference to
-// the wrapped symbols in the whole binary it links into.
+// deterministically; for a symlink target longer than any this kernel's test
+// filesystems hold, or that fills its buffer; and for a capget(2) that
+// fails, which only an LSM policy makes it do. A separate binary (see
+// BUILD.bazel) because its link-time symbol wrapping (-Wl,--wrap=...) rewrites
+// every reference to the wrapped symbols in the whole binary it links into.
 //
 // Each wrapped libc function (__wrap_X below) is a thin, test-local fake:
 // by default it forwards straight to the real implementation (__real_X),
@@ -14,12 +15,15 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/limits.h>
+#include <linux/stat.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +43,8 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::Pair;
 
@@ -61,13 +67,15 @@ struct FaultState {
   std::string listxattr_path;
   std::string grow_new_name;
 
-  // readlinkat: for this exact (dirfd, path) pair, always report "buffer
-  // completely full" (never delegating to the real syscall) -- simulating a
-  // symlink target longer than any real Linux filesystem can actually be
-  // made to hold (every one caps a target at or below PATH_MAX at
-  // symlink(2) time), so the doubling loop's PATH_MAX*4 cap is reached.
-  int fake_readlinkat_dirfd = -1;
-  std::string fake_readlinkat_path;
+  // readlinkat and statx: for this descriptor (read with an empty path), the
+  // symlink's target is `fake_target`, truncated to the buffer as the kernel
+  // does, never delegating to the real readlinkat(2). With
+  // `fake_statx_size` set, statx reports that size for it, as a filesystem
+  // whose targets are longer than any this kernel's test filesystems hold
+  // would.
+  int fake_link_fd = -1;
+  std::string fake_target;
+  std::optional<uint64_t> fake_statx_size;
 
   // capget: if nonzero, fails every call with this errno, as an LSM's
   // security_capget can (kernel/capability.c:123 (Linux v7.3-rc7); SELinux's
@@ -132,18 +140,30 @@ ssize_t __wrap_listxattr(const char *path, char *list, size_t size) {
 
 ssize_t __real_readlinkat(int dirfd, const char *pathname, char *buf,
                           size_t bufsize);
+int __real_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
+                 struct statx *statxbuf);
 
 ssize_t __wrap_readlinkat(int dirfd, const char *pathname, char *buf,
                           size_t bufsize) {
   dcfs::FaultState &st = dcfs::GetFaultState();
-  if (dirfd == st.fake_readlinkat_dirfd && pathname != nullptr &&
-      st.fake_readlinkat_path == pathname) {
-    // Simulated backing readlinkat(2) that never fits, whatever the buffer
-    // size: fill it and report it as fully used.
-    std::memset(buf, 'a', bufsize);
-    return static_cast<ssize_t>(bufsize);
+  if (dirfd == st.fake_link_fd && pathname != nullptr &&
+      std::string_view(pathname).empty()) {
+    size_t n = std::min(bufsize, st.fake_target.size());
+    std::copy_n(st.fake_target.data(), n, buf);
+    return static_cast<ssize_t>(n);
   }
   return __real_readlinkat(dirfd, pathname, buf, bufsize);
+}
+
+int __wrap_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
+                 struct statx *statxbuf) {
+  dcfs::FaultState &st = dcfs::GetFaultState();
+  int rc = __real_statx(dirfd, pathname, flags, mask, statxbuf);
+  if (rc == 0 && st.fake_statx_size.has_value() && dirfd == st.fake_link_fd &&
+      pathname != nullptr && std::string_view(pathname).empty()) {
+    statxbuf->stx_size = *st.fake_statx_size;
+  }
+  return rc;
 }
 
 int __real_capget(cap_user_header_t header, cap_user_data_t data);
@@ -230,22 +250,61 @@ TEST_F(BackingFaultTest, XattrListRetriesOnErangeFromReadNotQuery) {
   EXPECT_THAT(*xattrs, Contains(Pair("user.dcfs_list_b", value)));
 }
 
-// Regression test for bdfd61c: reading a symlink must report ENAMETOOLONG,
-// not silently truncate, once the doubling buffer reaches the PATH_MAX*4
-// cap and the target still doesn't fit. No real Linux filesystem lets a
-// test create a symlink whose target is actually that long, so
-// __wrap_readlinkat (above) simulates a backing readlinkat(2) that always
-// reports a full buffer.
-TEST_F(BackingFaultTest, SymlinkTargetIsEnametoolongAtPathMaxTimesFourCap) {
+// A symlink target longer than the old PATH_MAX*4 read cap is read whole,
+// sized from the size the filesystem reports. Real filesystems hold such a
+// target only where FUSE's folios are large; statx and readlinkat are faked.
+TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
+  std::string target;
+  for (size_t i = 0; i < 20000; ++i) {
+    target += static_cast<char>('a' + (i % 26));
+  }
+  ASSERT_THAT(backing::Symlinkat("x", *tmpdir_fd_, "long_link"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor link,
+      backing::Openat(*tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
-  st.fake_readlinkat_dirfd = *tmpdir_fd_;
-  st.fake_readlinkat_path = "";
+  st.fake_link_fd = *link;
+  st.fake_target = target;
+  st.fake_statx_size = target.size();
 
-  auto target = backing::ReadSymlinkFd(*tmpdir_fd_);
-  ASSERT_FALSE(target.ok());
-  auto errno_val = GetErrnoFromStatus(target.status());
-  ASSERT_THAT(errno_val, IsOk());
-  EXPECT_EQ(*errno_val, ENAMETOOLONG);
+  EXPECT_THAT(backing::ReadSymlinkFd(*link), IsOkAndHolds(target));
+}
+
+// readlinkat(2) filling the buffer sized from the symlink's size plus one
+// means the target is not the one that size described: ERANGE, as for an
+// xattr that grew between the size query and the read.
+TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
+  ASSERT_THAT(backing::Symlinkat("abc", *tmpdir_fd_, "full_link"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor link,
+      backing::Openat(*tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
+  FaultState &st = GetFaultState();
+  st.fake_link_fd = *link;
+  st.fake_target = "abcdefgh";
+
+  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(*link);
+  EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
+}
+
+// A link that reports size 0 is read into a PATH_MAX buffer; a target that
+// fills it is reported as not fitting, not as longer than "0 bytes".
+TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
+  ASSERT_THAT(backing::Symlinkat("x", *tmpdir_fd_, "zero_link"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor link,
+      backing::Openat(*tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
+  FaultState &st = GetFaultState();
+  st.fake_link_fd = *link;
+  st.fake_target = std::string(PATH_MAX, 'a');
+  st.fake_statx_size = 0;
+
+  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(*link);
+  EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
+  EXPECT_THAT(target.status(),
+              StatusIs(::testing::_,
+                       ::testing::AllOf(
+                           ::testing::HasSubstr("PATH_MAX"),
+                           ::testing::Not(::testing::HasSubstr("0 bytes")))));
 }
 
 // A backing call that keeps CAP_FSETID reads the thread's capabilities

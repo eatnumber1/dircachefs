@@ -586,12 +586,23 @@ TEST_F(BackingTest, ReadXattrsFdReadsTheObjectNotTheSymlinkTarget) {
   EXPECT_THAT(link_xattrs, ::testing::IsEmpty());
 }
 
-TEST_F(BackingTest, ReadSymlinkFdGrowsItsBufferForALongTarget) {
-  const std::string long_target(500, 'a');  // past the first 256 bytes
+TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {
+  const std::string long_target(500, 'a');
   ASSERT_THAT(Symlinkat(long_target, AT_FDCWD, Path("long_link")), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor link, Openat(AT_FDCWD, Path("long_link"),
                                                    O_PATH | O_NOFOLLOW));
   EXPECT_THAT(ReadSymlinkFd(*link), IsOkAndHolds(long_target));
+}
+
+// A magic link reports size 0 (procfs's /proc/self sets no i_size), so the
+// buffer cannot be sized from it.
+TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor link,
+                       Openat(AT_FDCWD, "/proc/self", O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(*link));
+  ASSERT_EQ(stx.stx_size, 0u);
+  EXPECT_THAT(ReadSymlinkFd(*link),
+              IsOkAndHolds(std::to_string(syscalls::getpid())));
 }
 
 TEST_F(BackingTest, StartupPurgeForgetsAFilesystemNoLongerMounted) {

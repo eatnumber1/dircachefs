@@ -268,7 +268,7 @@ absl::StatusOr<struct statx> statx(int dirfd, std::string_view path, int flags,
                                    unsigned int mask);
 absl::StatusOr<struct statfs> fstatfs(int fd);
 // readlinkat(2): one call; returns how many bytes it wrote to `buf`. A
-// result equal to `size` may be truncated (backing.cc grows the buffer).
+// result equal to `size` may be truncated (backing.cc reports it).
 absl::StatusOr<size_t> readlinkat(int dirfd, std::string_view path, char *buf,
                                   size_t size);
 // fgetxattr(2)/flistxattr(2): one call each, returning the size. A null

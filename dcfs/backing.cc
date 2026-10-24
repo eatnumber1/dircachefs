@@ -103,25 +103,28 @@ std::string ProcFdPath(int fd) {
   return absl::StrFormat("/proc/self/fd/%d", fd);
 }
 
-// readlinkat(2) into a buffer that doubles until the target fits (at most
-// PATH_MAX*4: a longer target is ENAMETOOLONG, not silently truncated).
-absl::StatusOr<std::string> ReadLinkAt(int dirfd, std::string_view path) {
-  std::string result;
-  size_t bufsize = 256;
-  while (true) {
-    result.resize(bufsize);
-    ASSIGN_OR_RETURN(size_t nbytes,
-                     Readlinkat(dirfd, path, result.data(), result.size()));
-    if (nbytes < bufsize) {
-      result.resize(nbytes);
-      return result;
-    }
-    if (bufsize >= PATH_MAX * 4) {
-      return ProducedErrnoToStatus(ENAMETOOLONG,
-                                   "readlinkat: target longer than PATH_MAX*4");
-    }
-    bufsize *= 2;
+// The target of the symlink `fd` refers to, read as readlink(2)'s example
+// does: one readlinkat into a buffer of the symlink's `size` plus one byte,
+// so a full buffer shows the target is no longer the one `size` described
+// (ERANGE, as for an xattr that grew between sizing and reading). The kernel
+// puts no cap on a target's length (readlink_copy, fs/namei.c:6402, Linux
+// v7.3-rc7). Procfs and sysfs links report size 0 (fs/proc/self.c:36-53,
+// fs/proc/base.c:2660 and fs/kernfs/inode.c:221 set no i_size), where the
+// example takes PATH_MAX: the most procfs returns is PATH_MAX-1 bytes
+// (do_proc_readlink, fs/proc/base.c:1824-1828) and sysfs's fit one page
+// (fs/kernfs/symlink.c:137), so the buffer never fills on 4 KiB pages.
+absl::StatusOr<std::string> ReadLinkAt(int fd, uint64_t size) {
+  absl::FixedArray<char> buf(size == 0 ? PATH_MAX : size + 1);
+  ASSIGN_OR_RETURN(size_t length, Readlinkat(fd, "", buf.data(), buf.size()));
+  if (length == buf.size()) {
+    return ProducedErrnoToStatus(
+        ERANGE, size == 0
+                    ? "readlinkat: the target of a link that reports no size "
+                      "does not fit PATH_MAX"
+                    : absl::StrCat("readlinkat: the target is longer than the ",
+                                   size, " bytes its symlink reported"));
   }
+  return std::string(buf.data(), length);
 }
 
 // FS_IOC_GETVERSION: the inode generation of the file `fd` (not O_PATH)
@@ -547,7 +550,7 @@ absl::StatusOr<ChildRecord> ProbeObject(int fd, std::string_view name,
   ASSIGN_OR_RETURN(record.handle, FileHandle::FromFd(fd, device));
   ASSIGN_OR_RETURN(record.backing_gen, ReadGeneration(fd, stx.stx_mode));
   if (S_ISLNK(stx.stx_mode)) {
-    ASSIGN_OR_RETURN(record.symlink_target, ReadLinkAt(fd, ""));
+    ASSIGN_OR_RETURN(record.symlink_target, ReadLinkAt(fd, stx.stx_size));
   }
   ASSIGN_OR_RETURN(record.xattrs, XattrsOf(fd));
   return record;
@@ -1169,9 +1172,8 @@ absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync) {
 
 absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  // An empty path makes readlinkat read the O_PATH symlink fd itself.
-  BackingCall(ctx, "readlinkat");
-  return ReadLinkAt(*fd, "");
+  BackingCall(ctx, "ReadSymlinkFd");
+  return ReadSymlinkFd(*fd);
 }
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
@@ -2069,7 +2071,10 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrsFd(
   return XattrsOf(fd);
 }
 
-absl::StatusOr<std::string> ReadSymlinkFd(int fd) { return ReadLinkAt(fd, ""); }
+absl::StatusOr<std::string> ReadSymlinkFd(int fd) {
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(fd));
+  return ReadLinkAt(fd, stx.stx_size);
+}
 
 absl::StatusOr<FileDescriptor> ReopenFd(int fd, int flags) {
   // Opens /proc/self/fd/<fd> with the given flags (| O_CLOEXEC). This is
