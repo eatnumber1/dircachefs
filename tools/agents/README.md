@@ -487,7 +487,11 @@ and main's tip. It refuses, changing nothing and exiting 1, when:
   2026-10-23; each would now have been refused by the other's agent or shell.
 
 A process that is working in the lane but has another working directory, or an
-agent launched without a hook, is not seen. The tests are
+agent launched without a hook, is not seen. The scan skips an entry the kernel
+refuses to this user (`PermissionError` reading `/proc/PID/cwd`, which is every
+process of another user, root's included) and a process that exits while it
+runs (`FileNotFoundError`, `ProcessLookupError`): neither is one of ours. Any
+other error is not skipped and fails the tool. The tests are
 `//tools/agents:setup_lane_test`.
 
 ## quota_reading
@@ -643,8 +647,16 @@ for what, cost per merged step.
   merges it, russ reviews nothing (2026-10-23), so it shows here and not under
   waiting on russ. A lane whose clone lacks main's latest commit is counted
   anyway: its HEAD is fetched into `refs/dashboard/lanes/<lane>` of the main
-  repository. Only when that fetch or the count fails does the lane show
-  `unknown` and `ahead ? (<reason>)`.
+  repository. A lane whose step was squash-merged is not awaiting merge: the
+  merge procedure (process 4a) lands each slice as one commit whose subject
+  starts with the step, which is no ancestor of the branch, so a branch counts
+  as merged when each of its commits has a step prefix (the subject up to its
+  first colon, when that is a plan step such as `25.94a`; `plan:` or `docs:`
+  name none) that a subject on `main` has too. The cost of a false match is
+  a lane shown `idle` with new work on a step `main` already carries (a second
+  slice, a branch reused for a follow-up that keeps the step); its `ahead`
+  count still shows the commits. Only when that fetch, the count or the subject
+  lists fail does the lane show `unknown` and `ahead ? (<reason>)`.
   OpenCode
   sessions are listed, not counted as busy.
 - **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were

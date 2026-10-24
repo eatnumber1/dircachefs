@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 """Tests for setup_lane, run against fake repositories (lane_fixture)."""
 
+import errno
 import io
 import json
 import os
 import unittest
+from unittest import mock
 
 import lane_fixture
 from lane_fixture import commit, git, write
@@ -116,6 +118,60 @@ class SetupLaneTest(SetupFixture):
         self.process(400, self.lane, ("zsh",), parent=1)
 
         self.setup()
+
+    def unreadable(self, failures):
+        """Patches os.readlink so the cwd of the given pids fails.
+
+        The kernel refuses another user's /proc/PID/cwd with EACCES (proc(5),
+        "/proc/pid/cwd"), and the tests run as root, which is never refused,
+        so the refusal is faked at the call.
+        """
+        real = os.readlink
+
+        def readlink(path, *args, **kwargs):
+            pid = os.path.basename(os.path.dirname(path))
+            if pid in failures and os.path.basename(path) == "cwd":
+                raise failures[pid]
+            return real(path, *args, **kwargs)
+
+        return mock.patch.object(os, "readlink", readlink)
+
+    def test_a_process_whose_cwd_the_kernel_refuses_is_skipped(self):
+        self.process(100, "/", ("root-daemon",))
+        self.process(200, self.lane, ("zsh",))
+
+        with self.unreadable({"100": PermissionError(errno.EACCES, "denied")}):
+            with self.assertRaisesRegex(setup_lane.Refusal,
+                                        "pid 200 .*zsh") as refusal:
+                self.setup()
+
+        self.assertNotIn("pid 100", str(refusal.exception))
+
+    def test_a_lane_only_unreadable_processes_could_be_in_is_free(self):
+        self.process(100, "/", ("root-daemon",))
+
+        with self.unreadable({"100": PermissionError(errno.EACCES, "denied")}):
+            self.setup()
+
+    def test_a_process_that_exits_during_the_scan_is_skipped(self):
+        self.process(100, self.lane, ("gone",))
+        self.process(101, self.lane, ("gone-too",))
+        os.makedirs(os.path.join(self.env.proc_root, "102"))
+
+        with self.unreadable({
+                "100": FileNotFoundError(errno.ENOENT, "gone"),
+                "101": ProcessLookupError(errno.ESRCH, "no such process")}):
+            self.setup()
+
+    def test_any_other_failure_reading_a_process_still_fails(self):
+        self.process(100, self.lane, ("zsh",))
+
+        with self.unreadable({"100": OSError(errno.EIO, "i/o error")}):
+            with self.assertRaises(OSError) as raised:
+                self.setup()
+
+        self.assertEqual(raised.exception.errno, errno.EIO)
+        self.assertEqual(git(self.lane, "branch", "--show-current"), "main")
 
     def test_refuses_a_lane_that_does_not_exist(self):
         with self.assertRaisesRegex(setup_lane.Refusal, "lane-9"):

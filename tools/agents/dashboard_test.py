@@ -240,13 +240,20 @@ class Fixture(unittest.TestCase):
             self.write(os.path.join(lane, ".git", "HEAD"), head)
         return lane
 
-    def git_answers(self, lane, ahead="0", status=""):
+    def git_answers(self, lane, ahead="0", status="",
+                    branch_subjects="25.94a: unmerged work\n",
+                    main_subjects="25.93: older step\n"):
         # A lane's HEAD is fetched into the main repository's private
-        # namespace, and the commits are counted there.
+        # namespace, and the commits are counted there, and their subjects
+        # listed against main's.
         ref = "refs/dashboard/lanes/" + os.path.basename(lane)
         self.runner.on(("-C", self.main_repo, "fetch", lane), "")
         self.runner.on(("-C", self.main_repo, "rev-list", "--count",
                         "main.." + ref), ahead)
+        self.runner.on(("-C", self.main_repo, "log", "--format=%s",
+                        "main.." + ref), branch_subjects)
+        self.runner.on(("-C", self.main_repo, "log", "--format=%s", "main"),
+                       main_subjects)
         self.runner.on(("-C", lane, "status", "--porcelain"), status)
 
     def make_process(self, pid, argv, cwd=None, started_ticks=None):
@@ -1019,6 +1026,61 @@ class CollectLanesTest(Fixture):
         self.assertEqual(rows["lane-3"]["ahead"], 2)
         self.assertEqual(rows["lane-3"]["state"],
                          "awaiting merge (orchestrator)")
+
+    def squashed_lane(self, branch_subjects, main_subjects):
+        """lane-3 ahead of main by its subjects, given main's; its row."""
+        _, _, lane3, _ = self.lane_setup()
+        self.git_answers(lane3, ahead="%d\n" % len(
+            branch_subjects.splitlines()), branch_subjects=branch_subjects,
+            main_subjects=main_subjects)
+        return {r["lane"]: r for r in dashboard.refresh(self.env)["lanes"]}[
+            "lane-3"]
+
+    def test_a_branch_whose_step_was_squashed_into_main_is_merged(self):
+        # The merge procedure (process 4a) lands a slice as one squashed
+        # commit, so none of the branch's commits is an ancestor of main.
+        row = self.squashed_lane(
+            "25.94a: tests: fail first\n25.94a: code: the fix\n",
+            "25.94a: tools: the fix, squashed\n25.93: older step\n")
+        self.assertEqual(row["state"], "idle")
+        self.assertEqual(row["ahead"], 2)
+
+    def test_a_branch_whose_step_is_not_on_main_awaits_merge(self):
+        # Other steps whose names merely begin like the branch's step.
+        row = self.squashed_lane(
+            "25.94a: tests: fail first\n",
+            "25.94: other step\n25.94ab: another\n25.94a tools: no colon\n")
+        self.assertEqual(row["state"], "awaiting merge (orchestrator)")
+
+    def test_a_branch_with_a_commit_of_a_step_not_on_main_awaits_merge(self):
+        row = self.squashed_lane(
+            "25.94a: code: squashed\n25.94b: code: new work\n",
+            "25.94a: tools: the fix, squashed\n")
+        self.assertEqual(row["state"], "awaiting merge (orchestrator)")
+
+    def test_a_prefix_that_is_no_step_is_not_a_match(self):
+        # Main has many subjects like "plan: ..." and "docs: ...".
+        row = self.squashed_lane(
+            "plan: x\ndocs: fix\n",
+            "plan: y\ndocs: other\n25.93: older step\n")
+        self.assertEqual(row["state"], "awaiting merge (orchestrator)")
+
+    def test_a_branch_commit_naming_no_step_awaits_merge(self):
+        # Even when main has a subject with no step either.
+        row = self.squashed_lane(
+            "25.94a: code: squashed\nfixup of the above\n",
+            "25.94a: tools: the fix, squashed\nfixup of something\n")
+        self.assertEqual(row["state"], "awaiting merge (orchestrator)")
+
+    def test_a_subject_search_that_fails_says_why(self):
+        _, _, lane3, _ = self.lane_setup()
+        self.git_answers(lane3, ahead="1\n")
+        self.runner.on(("-C", self.main_repo, "log", "--format=%s", "main"),
+                       "", returncode=128, stderr="bad revision main")
+        row = {r["lane"]: r for r in dashboard.refresh(self.env)["lanes"]}[
+            "lane-3"]
+        self.assertEqual(row["state"], "unknown")
+        self.assertIn("bad revision main", row["ahead_error"])
 
     def test_counting_never_fetches_into_a_lane(self):
         self.lane_setup()

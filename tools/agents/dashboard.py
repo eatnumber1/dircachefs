@@ -994,6 +994,48 @@ def count_ahead(env, lane, lane_path):
         return None, str(e)
 
 
+# A plan step as a commit subject starts with it: 25.94a, 5.18, 25. Other
+# prefixes (plan:, docs:, 12.16/12.18) name no single step.
+STEP = re.compile(r"\d+(\.\d+)?[a-z]*")
+
+
+def step_prefix(subject):
+    """The plan step a commit subject starts with: "25.94a: x" gives "25.94a".
+
+    "" for a subject whose text before the first colon is no step, such as
+    "plan: x": main has many subjects with such prefixes, so they would match
+    unrelated work.
+    """
+    prefix, colon, _ = subject.partition(":")
+    return prefix if colon and STEP.fullmatch(prefix) else ""
+
+
+def squash_merged(env, lane):
+    """Whether main carries the step of every commit the lane is ahead by.
+
+    The merge procedure (process 4a) lands each slice as one squashed
+    commit whose subject starts with the step, so the branch's own commits
+    are never ancestors of main and `main..lane` counts them for good. A
+    branch is taken as merged when each of its commits has a step prefix
+    that some subject on main has too.
+
+    A false match costs a hidden branch: new work on a step that main
+    already carries (a second slice, or a branch reused for a follow-up
+    that keeps the step) reads as merged, so the dashboard shows the lane
+    idle and the orchestrator is not told the work is waiting. A miss only
+    leaves the old behaviour, "awaiting merge" on a merged branch. All the
+    branch's commits must match, not one, to keep false matches to the
+    cases where each commit names a step main has.
+    """
+    branch = git(env, env.main_repo, "log", "--format=%s",
+                 "main.." + LANE_REF_PREFIX + lane).splitlines()
+    on_main = {step_prefix(subject) for subject in
+               git(env, env.main_repo, "log", "--format=%s",
+                   "main").splitlines()}
+    steps = {step_prefix(subject) for subject in branch}
+    return "" not in steps and steps <= on_main
+
+
 def lane_dirty(env, lane_path):
     try:
         return bool(git(env, lane_path, "status", "--porcelain").strip())
@@ -1062,7 +1104,12 @@ def collect_lanes(env, state):
         elif branch and branch != "main" and row["ahead"] is None:
             row["state"] = "unknown"
         elif branch and branch != "main" and row["ahead"] > 0:
-            row["state"] = AWAITING_MERGE
+            try:
+                if not squash_merged(env, name):
+                    row["state"] = AWAITING_MERGE
+            except CollectorError as e:
+                row["ahead_error"] = str(e)
+                row["state"] = "unknown"
         rows.append(row)
     return rows
 

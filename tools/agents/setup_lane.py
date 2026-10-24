@@ -30,6 +30,14 @@ USER_BAZELRC = "user.bazelrc"
 # The process title of a Bazel server: bazel(WORKSPACE-NAME), set by the
 # client when it starts the server.
 BAZEL_SERVER = "bazel("
+# What reading /proc/PID/NAME raises for a process that is gone: ENOENT
+# (readlink(2)) and ESRCH, which Python raises as ProcessLookupError for a
+# process that does not exist (the built-in exceptions in the Python docs).
+# For an entry of another user it raises EACCES (readlink(2); seen on
+# /proc/1/cwd). Neither is a process of ours, so the scan skips it; any other
+# error is a fault.
+GONE = (FileNotFoundError, ProcessLookupError)
+NOT_OURS = GONE + (PermissionError,)
 
 
 def read_proc(env, pid, name):
@@ -37,7 +45,7 @@ def read_proc(env, pid, name):
     try:
         with open(os.path.join(env.proc_root, str(pid), name), "rb") as f:
             return f.read().decode(errors="replace")
-    except OSError:
+    except GONE:
         return None
 
 
@@ -78,8 +86,12 @@ def working_in(env, lane_dir):
     for entry in sorted(os.listdir(env.proc_root)):
         if not entry.isdigit() or int(entry) in ignored:
             continue
-        cwd = os.path.realpath(os.path.join(env.proc_root, entry, "cwd"))
-        cmdline = read_proc(env, entry, "cmdline") or ""
+        try:
+            cwd = os.path.realpath(os.readlink(
+                os.path.join(env.proc_root, entry, "cwd")))
+            cmdline = read_proc(env, entry, "cmdline") or ""
+        except NOT_OURS:
+            continue
         argv = cmdline.rstrip("\0").split("\0")
         if (cwd == root or cwd.startswith(root + os.sep)) and not (
                 argv[0].startswith(BAZEL_SERVER)):
