@@ -4693,3 +4693,47 @@ boundary, through a constructor or factory that rejects bad input
    clang-query matcher.
 
 Owner: not yet assigned. Dependencies: none stated at queue time.
+
+## 25.124 Model chains name the foreman backends (foreman-2, 2026-10-24)
+
+Follow-up F8; the survey is
+`docs/plan/notes/model-chain-backends-2026-10-22.md`. A chain entry today is an
+OpenCode model (`provider/model#variant`), so a chain cannot say "Gemini
+through agy" or "Haiku on the Max subscription", and the cost model's routing
+(25.117 slice c) needs it to. Step 25.118 adds foreman's third backend,
+`opencode`, chosen for any `provider/model` name; this step must agree with it
+(read its branch, `step-25.118`, or main once it lands).
+
+The survey's option B with the ambiguity removed: two provider names are
+reserved for foreman's own routes, `agy` (the agy CLI, Gemini) and `max` (the
+claude CLI, the Claude subscription), as in `agy/gemini-3.8-flash-high` and
+`max/claude-haiku-5-5#low`. Every other provider is an OpenCode provider and
+runs on foreman's `opencode` backend. The chain file refuses an OpenCode
+provider of either reserved name in `[providers]`, so a mark on `max` or `agy`
+means that route's pool and nothing else.
+
+1. `model_chain.py` knows the routes: `agy/MODEL` takes no `#variant` (the
+   level is in the model name); `max/MODEL#EFFORT` takes one of claude's
+   effort levels. `pick` prints the entry as today.
+2. A new command, `foreman-args ENTRY`, prints the foreman flags for an
+   entry, one per line pair, so the dispatcher passes them without
+   translating by hand: `max/M#E` gives `--backend claude --model M
+   --effort E`; `agy/M` gives `--backend agy --model M`; any other
+   `provider/model#variant` gives `--backend opencode --model
+   provider/model#variant` (whatever form 25.118's backend takes; if it takes
+   the variant apart, follow it). A bad entry exits 2 with why.
+3. The weekly pools: a provider kind `subscription` for `max` and `agy` in
+   `[providers]`; the orchestrator marks a route exhausted by hand
+   (`exhausted max --until WHEN`) from foreman's meter reading, as the survey's
+   option 1 says. No meter parsing here.
+4. Documented in `tools/agents/README.md`, "model_chain", in
+   `docs/rules/orchestrator/` (the "Model chains" prose, through
+   `rules_gen`), and in `tools/agents/testdata/model_chains.example.toml`.
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* `//tools/agents:model_chain_test` (each fails first): a reserved
+route parses and picks; `agy/M#V` and `max/M#bogus` are refused with the line;
+`[providers]` naming `max` or `agy` as anything but `subscription` is refused;
+`foreman-args` for each route, and for a bad entry; a mark on `max` covers
+`max/*` and not an OpenCode provider's entries.
