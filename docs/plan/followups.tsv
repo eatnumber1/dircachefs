@@ -1,6 +1,6 @@
 id	date	owner	trigger	what	status
 F1	2026-10-23	orchestrator	25.71 fact-check merged	triage the survey's five recommendations (docs/plan/notes/harness-survey-2026-10-22.md section 2) into plan entries or written rejections	done: decided 2026-10-24 (survey note section 5; 25.107, 25.108)
-F2	2026-10-23	foreman-2	next foreman brief	25.103 (no char * outside the libc calls) has an owner and runs on agy	open: in foreman-2's queue
+F2	2026-10-23	foreman-2	next foreman brief	25.103 (no char * outside the libc calls) has an owner and runs on agy	open: slice 1 (the matcher, on, 183 sites listed) merged 6a06fd74 (foreman-2, 2026-10-24); the sweep slices wait for 25.147, the rewrite tool (russ, 2026-10-24: "Let's do this refactoring tool work before we do any more large-scale refactors.")
 F3	2026-10-23	foreman-2	next foreman brief	foremans work from the plan's whole queue, not only M0	open: in foreman-2's queue
 F4	2026-10-23	foreman-2	25.101 merged	the dashboard's waiting-on-russ fix lands (part of 25.101)	done: 25.101 merged (foreman-2, 2026-10-23)
 F5	2026-10-23	orchestrator	next foreman brief	record escapes: a later finding naming an earlier merged step is recorded against that step's reviewers	open
