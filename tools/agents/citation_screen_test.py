@@ -83,6 +83,23 @@ class FindCitationsTest(unittest.TestCase):
         self.assertEqual(cites[1].claim, cites[2].claim)
         self.assertIn("The target of the symlink", cites[1].claim)
 
+    def test_a_version_may_end_a_sentence(self):
+        # `(All Linux v7.3-rc7.)` once matched as v7.3 and then as nothing.
+        for text, version in (
+                ("// Stat (fs/a.c:10, All Linux v7.3-rc7.)\n", "v7.3-rc7"),
+                ("// Stat (fs/a.c:10, Linux v7.3.)\n", "v7.3"),
+                ("// Stat (fs/a.c:10, Linux v7.3.1.)\n", "v7.3.1"),
+                ("// Stat (fs/a.c:10, Linux v6.12.1.)\n", "v6.12.1")):
+            cites, skipped = citation_screen.find_citations("dcfs/a.cc", text)
+            self.assertEqual([c.version for c in cites], [version], text)
+            self.assertEqual(dict(skipped), {}, text)
+
+    def test_a_version_followed_by_more_version_is_not_one(self):
+        cites, skipped = citation_screen.find_citations(
+            "dcfs/a.cc", "// Stat (fs/a.c:10, Linux v7.3-rc7x).\n")
+        self.assertEqual(cites, [])
+        self.assertEqual(sum(skipped.values()), 1)
+
     def test_each_citation_takes_the_nearest_version(self):
         text = ("// Old (fs/a.c:10, Linux v7.3-rc4); new (fs/b.c:20, Linux\n"
                 "// v7.3-rc7).\n")

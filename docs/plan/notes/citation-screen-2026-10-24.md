@@ -85,8 +85,9 @@ What the misses were:
   stronger model rejected the flag because line 366 is inside the 8 lines after
   the cited one that the prompt shows. Row 166 (519 against 524) is also inside
   the window but was confirmed. A citation that is wrong by up to 8 lines is
-  the hard case for a window; two of the three real wrong citations were of this
-  kind (360 and 519 are 6 and 5 lines off).
+  the hard case for a window; two of the four real wrong citations (two of the
+  three wrong-line ones) were of this kind (360 and 519 are 6 and 5 lines
+  off).
 
 ## Totoro's calls
 
@@ -175,8 +176,14 @@ the configuration of the "Totoro, then the stronger model's confirmation" row
 `citation-screen-results-tree-2026-10-24.jsonl` (the cited lines left out).
 
 - 72 citations found in `dcfs/`: 65 pairs (64 kernel at v7.3-rc7, 1 man page)
-  and 7 skipped: 6 cite a tag the kernel tree lacks (`v2.41`, which is
-  util-linux, not the kernel) and 1 names a kernel path with no version.
+  and 7 skipped. One names a kernel path with no version. The other 6 are the
+  citations of `dcfs/dir_cache_fs.cc:67-90`, all at v7.3-rc7: the version
+  pattern refused a version followed by a sentence-ending period
+  (`(All Linux v7.3-rc7.)`), so they were skipped as "kernel version not
+  available". That is a defect, fixed after the run (the commit that follows
+  its tests-only commit); the 6 are run below. (`v2.41`, util-linux, appears
+  once, at `dcfs/mount_dcfs.h:68`, with no line number, so it is not a
+  citation.)
 - Totoro answered `supports` to 24 and `does not` to 41; none failed the
   strict parse and none timed out. The stronger model rejected 37 of the 41
   doubts and confirmed 4. The run took about 25 minutes.
@@ -198,5 +205,13 @@ the configuration of the "Totoro, then the stronger model's confirmation" row
 - So the tree run confirmed 2 mismatches and 2 false alarms in 65 pairs. The
   false alarms are of a kind the measurement did not contain: a function
   cited by its first line, whose body the window does not reach.
+- The 6 citations of `dcfs/dir_cache_fs.cc:67-90`, run after the fix with the
+  new default (the stronger model screening, then confirming; their results
+  are the last 6 rows of the results file): 2 `supports` (`fs/open.c:816-818`
+  and `fs/open.c:57`) and 4 `cannot tell`, of which the stronger model
+  confirmed 1 and rejected 3. The confirmed one is `fs/posix_acl.c:611`, the
+  signature of `posix_acl_chmod`, cited for what the function does: a false
+  alarm of the same kind as `fs/proc/base.c:2660` above. The tree is now 71
+  pairs and 5 confirmed: 2 mismatches and 3 false alarms.
 - The 24 `supports` answers were not read; on the labelled set totoro's
   `supports` was right for 5 of 6.

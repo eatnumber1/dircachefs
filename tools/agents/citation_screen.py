@@ -76,7 +76,11 @@ HASH_COMMENT_EXTENSIONS = (".py", ".sh", ".bazel", ".bzl")
 PATH_LINE = re.compile(
     r"(?<![\w/.+-])((?:[A-Za-z0-9_.+-]+/)+[A-Za-z0-9_.+-]+"
     r"\.[A-Za-z][A-Za-z0-9]*):(\d+)(?:-(\d+))?")
-VERSION = re.compile(r"(?<![\w.])v\d+\.\d+(?:\.\d+)?(?:-rc\d+)?(?![\w.])")
+# A version may end a sentence (`v7.3-rc7.)`), so a period not followed by a
+# digit may follow it; a `-` or a word character may not, or the optional
+# parts would backtrack to a shorter version.
+VERSION = re.compile(
+    r"(?<![\w.])v\d+\.\d+(?:\.\d+)?(?:-rc\d+)?(?![\w-]|\.\d)")
 MAN_HEADINGS = (
     "NAME|SYNOPSIS|DESCRIPTION|OPTIONS|RETURN VALUE|EXIT STATUS|ERRORS|"
     "ENVIRONMENT|FILES|VERSIONS|STANDARDS|HISTORY|NOTES|CAVEATS|BUGS|"
