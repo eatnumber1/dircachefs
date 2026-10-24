@@ -124,6 +124,8 @@ class InvariantChecker final : public ProtocolEvents {
   explicit InvariantChecker(int console_fd = -1);
   InvariantChecker(const InvariantChecker &) = delete;
   InvariantChecker &operator=(const InvariantChecker &) = delete;
+  InvariantChecker(InvariantChecker &&) = delete;
+  InvariantChecker &operator=(InvariantChecker &&) = delete;
   // Removes the update hook from the database it was attached to, which
   // must still be open.
   ~InvariantChecker() override;

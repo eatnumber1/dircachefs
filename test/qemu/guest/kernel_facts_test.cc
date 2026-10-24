@@ -1159,7 +1159,7 @@ class FactsEnvironment : public ::testing::Environment {
     uint64_t scanned = 0;
     for (std::string_view line : absl::StrSplit(vmstat, '\n')) {
       std::vector<std::string_view> kv = absl::StrSplit(line, ' ');
-      uint64_t n;
+      uint64_t n = 0;
       if (kv.size() == 2 &&
           (kv[0] == "pgscan_kswapd" || kv[0] == "pgscan_direct") &&
           absl::SimpleAtoi(kv[1], &n)) {

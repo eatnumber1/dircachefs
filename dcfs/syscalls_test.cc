@@ -399,7 +399,7 @@ TEST_F(SyscallsTest, NameToHandleAtRoundTrip) {
   absl::FixedArray<uint8_t> handle_buf(sizeof(file_handle) + MAX_HANDLE_SZ);
   auto *handle = reinterpret_cast<file_handle *>(handle_buf.data());
   handle->handle_bytes = MAX_HANDLE_SZ;
-  int mount_id;
+  int mount_id = 0;
   ASSERT_THAT(
       backing::NameToHandleAt(tmpdir_fd_, "test_file", *handle, mount_id, 0),
       IsOk());

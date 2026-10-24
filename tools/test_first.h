@@ -26,6 +26,12 @@ struct CommandResult {
 // be run.
 class CommandRunner {
  public:
+  // Copyable and movable: the fakes of test_first_test.cc are values.
+  CommandRunner() = default;
+  CommandRunner(const CommandRunner &) = default;
+  CommandRunner &operator=(const CommandRunner &) = default;
+  CommandRunner(CommandRunner &&) = default;
+  CommandRunner &operator=(CommandRunner &&) = default;
   virtual ~CommandRunner() = default;
   virtual absl::StatusOr<CommandResult> Run(
       std::span<const std::string> argv) = 0;

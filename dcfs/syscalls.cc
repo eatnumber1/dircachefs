@@ -511,14 +511,14 @@ absl::StatusOr<FileDescriptor> openat(int dirfd, std::string_view pathname,
 }
 
 absl::StatusOr<struct statvfs> fstatvfs(int fd) {
-  struct statvfs buf;
+  struct statvfs buf{};
   int ret = ::fstatvfs(fd, &buf);
   if (ret == -1) return ErrnoToStatus(errno, "fstatvfs");
   return buf;
 }
 
 absl::StatusOr<struct stat> fstat(int fd) {
-  struct stat buf;
+  struct stat buf{};
   int ret = ::fstat(fd, &buf);
   if (ret == -1) return ErrnoToStatus(errno, "fstat");
   return buf;
@@ -527,7 +527,7 @@ absl::StatusOr<struct stat> fstat(int fd) {
 absl::StatusOr<struct stat> fstatat(int dirfd, std::string_view pathname,
                                     int flags) {
   std::string pathname_str(pathname);
-  struct stat buf;
+  struct stat buf{};
   int ret = ::fstatat(dirfd, pathname_str.c_str(), &buf, flags);
   if (ret == -1) return ErrnoToStatus(errno, "fstatat");
   return buf;
@@ -568,14 +568,14 @@ absl::StatusOr<off_t> lseek(int fd, off_t offset, int whence) {
 absl::StatusOr<struct statx> statx(int dirfd, std::string_view path, int flags,
                                    unsigned int mask) {
   std::string path_str(path);
-  struct statx buf;
+  struct statx buf{};
   int ret = ::statx(dirfd, path_str.c_str(), flags, mask, &buf);
   if (ret == -1) return ErrnoToStatus(errno, "statx");
   return buf;
 }
 
 absl::StatusOr<struct statfs> fstatfs(int fd) {
-  struct statfs buf;
+  struct statfs buf{};
   int ret = ::fstatfs(fd, &buf);
   if (ret == -1) return ErrnoToStatus(errno, "fstatfs");
   return buf;

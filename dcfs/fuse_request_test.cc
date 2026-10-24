@@ -135,6 +135,10 @@ std::vector<int> &ErrnoReplies() {
 class ErrorCapture : public absl::LogSink {
  public:
   ErrorCapture() { absl::AddLogSink(this); }
+  ErrorCapture(const ErrorCapture &) = delete;
+  ErrorCapture &operator=(const ErrorCapture &) = delete;
+  ErrorCapture(ErrorCapture &&) = delete;
+  ErrorCapture &operator=(ErrorCapture &&) = delete;
   ~ErrorCapture() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() >= absl::LogSeverity::kError) {

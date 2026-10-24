@@ -128,7 +128,7 @@ int64_t CountVmInstructions(sqlite3::Connection &db, Fn &&fn) {
         return 0;
       },
       &count);
-  fn();
+  std::forward<Fn>(fn)();
   sqlite3_progress_handler(db.Get(), 0, nullptr, nullptr);
   return count;
 }

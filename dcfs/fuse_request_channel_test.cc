@@ -252,6 +252,10 @@ TEST(FuseRequestChannelTest, ReplyErrnoPreservesWriteFailureErrno) {
 class ErrorCapture : public absl::LogSink {
  public:
   ErrorCapture() { absl::AddLogSink(this); }
+  ErrorCapture(const ErrorCapture &) = delete;
+  ErrorCapture &operator=(const ErrorCapture &) = delete;
+  ErrorCapture(ErrorCapture &&) = delete;
+  ErrorCapture &operator=(ErrorCapture &&) = delete;
   ~ErrorCapture() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() >= absl::LogSeverity::kError) {
@@ -265,6 +269,10 @@ class ErrorCapture : public absl::LogSink {
 class WarningCapture : public absl::LogSink {
  public:
   WarningCapture() { absl::AddLogSink(this); }
+  WarningCapture(const WarningCapture &) = delete;
+  WarningCapture &operator=(const WarningCapture &) = delete;
+  WarningCapture(WarningCapture &&) = delete;
+  WarningCapture &operator=(WarningCapture &&) = delete;
   ~WarningCapture() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() >= absl::LogSeverity::kWarning) {

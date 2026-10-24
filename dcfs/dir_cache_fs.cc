@@ -1795,7 +1795,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // mode each one asks for (see BackingFile's comment): reuse it if some
   // other open of `id` is already outstanding, else create it fresh.
   auto backing_it = backing_files_.find(id);
-  int backing_id;
+  int backing_id = 0;
   bool writable = (fi.flags & O_ACCMODE) != O_RDONLY;
   const bool shared = backing_it != backing_files_.end();
   if (!shared) {

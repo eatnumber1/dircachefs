@@ -57,6 +57,13 @@ absl::Status MakeSqliteStatus(int extended_code, std::string_view message) {
   return status;
 }
 
+// SQLITE_TRANSIENT: sqlite3.h defines it as a C-style cast of -1 to the
+// destructor type, the value that tells sqlite3_bind_text64 and
+// sqlite3_bind_blob64 to copy the bytes before they return.
+sqlite3_destructor_type Transient() {
+  return std::bit_cast<sqlite3_destructor_type>(intptr_t{-1});
+}
+
 }  // namespace
 
 absl::StatusCode Sqlite3ErrorCodeToCanonical(int err) {
@@ -202,7 +209,7 @@ absl::Status Statement::Bind(int index, std::string_view value) {
   static constexpr char kEmpty = '\0';
   const char *ptr = value.empty() ? &kEmpty : value.data();
   return StatusFromRc(sqlite3_bind_text64(stmt_, index, ptr, value.size(),
-                                          SQLITE_TRANSIENT, SQLITE_UTF8));
+                                          Transient(), SQLITE_UTF8));
 }
 
 absl::Status Statement::Bind(int index, std::span<const uint8_t> value) {
@@ -211,7 +218,7 @@ absl::Status Statement::Bind(int index, std::span<const uint8_t> value) {
   const void *ptr =
       value.empty() ? static_cast<const void *>(&kEmpty) : value.data();
   return StatusFromRc(
-      sqlite3_bind_blob64(stmt_, index, ptr, value.size(), SQLITE_TRANSIENT));
+      sqlite3_bind_blob64(stmt_, index, ptr, value.size(), Transient()));
 }
 
 absl::Status Statement::Bind(int index, std::nullopt_t) { return Null(index); }

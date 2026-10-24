@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
-#include <cstring>
 #include <string>
 #include <string_view>
 
@@ -136,7 +135,7 @@ absl::Status IoctlAllowingOPath(int fd, unsigned long request, void *arg) {
 }  // namespace
 
 absl::StatusOr<DeviceId> GetDeviceId(int fd) {
-  int64_t f_type;
+  int64_t f_type = 0;
   ASSIGN_OR_RETURN(f_type, GetFsType(fd));
 
   // Step 5.2 finding: btrfs does not support FS_IOC_GETFSUUID at all, on
@@ -150,23 +149,20 @@ absl::StatusOr<DeviceId> GetDeviceId(int fd) {
   // FS_IOC_GETFSUUID here rather than this filesystem going unsupported.
   DeviceId id;
   if (f_type == BTRFS_SUPER_MAGIC) {
-    struct btrfs_ioctl_fs_info_args fs_info;
-    std::memset(&fs_info, 0, sizeof(fs_info));
+    struct btrfs_ioctl_fs_info_args fs_info{};
     RETURN_IF_ERROR(IoctlAllowingOPath(fd, BTRFS_IOC_FS_INFO, &fs_info))
         << "BTRFS_IOC_FS_INFO";
     static_assert(sizeof(fs_info.fsid) == 16);
     absl::c_copy(fs_info.fsid, id.uuid.begin());
 
-    struct btrfs_ioctl_get_subvol_info_args args;
-    std::memset(&args, 0, sizeof(args));
+    struct btrfs_ioctl_get_subvol_info_args args{};
     RETURN_IF_ERROR(IoctlAllowingOPath(fd, BTRFS_IOC_GET_SUBVOL_INFO, &args))
         << "BTRFS_IOC_GET_SUBVOL_INFO";
     id.subvol_id = args.treeid;
     return id;
   }
 
-  struct fsuuid2 fsuuid;
-  std::memset(&fsuuid, 0, sizeof(fsuuid));
+  struct fsuuid2 fsuuid{};
 
   if (absl::Status status = IoctlAllowingOPath(fd, FS_IOC_GETFSUUID, &fsuuid);
       !status.ok()) {

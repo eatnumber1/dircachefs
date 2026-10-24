@@ -109,6 +109,10 @@ std::string Info(int minor) {
 class WarningCount : public absl::LogSink {
  public:
   WarningCount() { absl::AddLogSink(this); }
+  WarningCount(const WarningCount &) = delete;
+  WarningCount &operator=(const WarningCount &) = delete;
+  WarningCount(WarningCount &&) = delete;
+  WarningCount &operator=(WarningCount &&) = delete;
   ~WarningCount() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() >= absl::LogSeverity::kWarning) ++count;
@@ -408,6 +412,10 @@ TEST(OwnerHoldsTest, OnlyTheOwnerHoldingTheLock) {
 class LogText : public absl::LogSink {
  public:
   LogText() { absl::AddLogSink(this); }
+  LogText(const LogText &) = delete;
+  LogText &operator=(const LogText &) = delete;
+  LogText(LogText &&) = delete;
+  LogText &operator=(LogText &&) = delete;
   ~LogText() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     absl::StrAppend(&text, entry.text_message(), "\n");

@@ -47,6 +47,14 @@
 #   performance-enum-size: no rule of ours; shrinking an enum's underlying type changes layout for no measured gain.
 #   modernize-use-std-format: style 1.2 formats with absl::StrFormat, StrCat and PrintF, not std::format.
 #   modernize-avoid-c-arrays: the arrays are the shapes of kernel and libfuse structures (uuid[16], name[256]) and buffers handed to syscalls; style 1.2 asks for absl::FixedArray only where the size is known when the buffer is made.
+#   cppcoreguidelines-c-copy-assignment-signature: alias of misc-unconventional-assign-operator, enabled
+#   cppcoreguidelines-explicit-virtual-functions: alias of modernize-use-override, enabled
+#   cppcoreguidelines-macro-to-enum: alias of modernize-macro-to-enum, enabled
+#   cppcoreguidelines-narrowing-conversions: alias of bugprone-narrowing-conversions, enabled
+#   cppcoreguidelines-noexcept-destructor: alias of performance-noexcept-destructor, enabled
+#   cppcoreguidelines-noexcept-move-operations: alias of performance-noexcept-move-constructor, enabled
+#   cppcoreguidelines-noexcept-swap: alias of performance-noexcept-swap, enabled
+#   cppcoreguidelines-use-default-member-init: alias of modernize-use-default-member-init, enabled
 Checks: >
   -*,
   google-*,
@@ -63,20 +71,17 @@ Checks: >
   cppcoreguidelines-avoid-capturing-lambda-coroutines,
   cppcoreguidelines-avoid-magic-numbers,
   cppcoreguidelines-avoid-reference-coroutine-parameters,
-  cppcoreguidelines-c-copy-assignment-signature,
-  cppcoreguidelines-explicit-virtual-functions,
+  cppcoreguidelines-init-variables,
   cppcoreguidelines-interfaces-global-init,
-  cppcoreguidelines-macro-to-enum,
   cppcoreguidelines-misleading-capture-default-by-value,
-  cppcoreguidelines-narrowing-conversions,
+  cppcoreguidelines-missing-std-forward,
   cppcoreguidelines-no-suspend-with-lock,
-  cppcoreguidelines-noexcept-destructor,
-  cppcoreguidelines-noexcept-move-operations,
-  cppcoreguidelines-noexcept-swap,
   cppcoreguidelines-prefer-member-initializer,
+  cppcoreguidelines-pro-type-cstyle-cast,
+  cppcoreguidelines-pro-type-member-init,
   cppcoreguidelines-rvalue-reference-param-not-moved,
   cppcoreguidelines-slicing,
-  cppcoreguidelines-use-default-member-init,
+  cppcoreguidelines-special-member-functions,
   cppcoreguidelines-virtual-class-destructor,
   fuchsia-header-anon-namespaces,
   -abseil-unchecked-statusor-access,
@@ -99,7 +104,15 @@ Checks: >
   -modernize-use-ranges,
   -performance-enum-size,
   -modernize-use-std-format,
-  -modernize-avoid-c-arrays
+  -modernize-avoid-c-arrays,
+  -cppcoreguidelines-c-copy-assignment-signature,
+  -cppcoreguidelines-explicit-virtual-functions,
+  -cppcoreguidelines-macro-to-enum,
+  -cppcoreguidelines-narrowing-conversions,
+  -cppcoreguidelines-noexcept-destructor,
+  -cppcoreguidelines-noexcept-move-operations,
+  -cppcoreguidelines-noexcept-swap,
+  -cppcoreguidelines-use-default-member-init
 WarningsAsErrors: '*'
 HeaderFilterRegex: '^(\./)?(dcfs|tools|bench|test/qemu/guest)/'
 CheckOptions:

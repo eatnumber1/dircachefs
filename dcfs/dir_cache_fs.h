@@ -100,6 +100,10 @@ class DirCacheFS : private events::Bookkeeping {
   // its own set of inodes with a writable open outstanding.
   DirCacheFS(Context &ctx, const Options &opts);
   ~DirCacheFS() override;
+  DirCacheFS(const DirCacheFS &) = delete;
+  DirCacheFS &operator=(const DirCacheFS &) = delete;
+  DirCacheFS(DirCacheFS &&) = delete;
+  DirCacheFS &operator=(DirCacheFS &&) = delete;
 
   // The Context it serves from (fuse_ops.cc reaches the protocol events,
   // Context::events, through it).
@@ -686,7 +690,7 @@ class DirCacheFS : private events::Bookkeeping {
   // because they act at a specific open's close/sync time, and Release()
   // uses it to maintain BackingFile::writable_refs.
   struct OpenFile {
-    InodeId ino;
+    InodeId ino = 0;
     bool writable = false;
   };
 

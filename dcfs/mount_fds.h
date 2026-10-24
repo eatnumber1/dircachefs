@@ -31,6 +31,7 @@ class MountFds {
   MountFds(const MountFds &) = delete;
   MountFds &operator=(MountFds &&) = default;
   MountFds &operator=(const MountFds &) = delete;
+  ~MountFds() = default;
 
   // Adds `fd` as the mount fd for `id`. Returns AlreadyExists if `id` is
   // already present.

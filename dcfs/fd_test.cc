@@ -139,7 +139,7 @@ TEST(FileDescriptorTest, DefaultDestructorDoesNotClosePreviouslyReleasedFd) {
   const int tmp_fd = OpenTmpdir();
   ASSERT_GE(tmp_fd, 0);
 
-  int released_fd;
+  int released_fd = -1;
   {
     FileDescriptor fd(tmp_fd);
     released_fd = std::move(fd).Release();

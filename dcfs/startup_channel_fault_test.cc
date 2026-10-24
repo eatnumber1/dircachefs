@@ -49,6 +49,10 @@ bool g_setsid_fails = false;
 class ErrorLinesTo : public absl::LogSink {
  public:
   explicit ErrorLinesTo(int fd) : fd_(fd) { absl::AddLogSink(this); }
+  ErrorLinesTo(const ErrorLinesTo &) = delete;
+  ErrorLinesTo &operator=(const ErrorLinesTo &) = delete;
+  ErrorLinesTo(ErrorLinesTo &&) = delete;
+  ErrorLinesTo &operator=(ErrorLinesTo &&) = delete;
   ~ErrorLinesTo() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() < absl::LogSeverity::kError) return;

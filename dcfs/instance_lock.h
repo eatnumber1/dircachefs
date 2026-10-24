@@ -61,6 +61,9 @@ class InstanceLock {
 
   InstanceLock(InstanceLock &&) = default;
   InstanceLock &operator=(InstanceLock &&) = default;
+  InstanceLock(const InstanceLock &) = delete;
+  InstanceLock &operator=(const InstanceLock &) = delete;
+  ~InstanceLock() = default;
 
   // Lets go of the lock now, at the end of a clean shutdown.
   absl::Status Release() &&;

@@ -31,6 +31,8 @@ class ThreadWithoutCapFsetid {
   }
   ThreadWithoutCapFsetid(const ThreadWithoutCapFsetid &) = delete;
   ThreadWithoutCapFsetid &operator=(const ThreadWithoutCapFsetid &) = delete;
+  ThreadWithoutCapFsetid(ThreadWithoutCapFsetid &&) = delete;
+  ThreadWithoutCapFsetid &operator=(ThreadWithoutCapFsetid &&) = delete;
   ~ThreadWithoutCapFsetid() {
     done_.Notify();
     thread_.join();

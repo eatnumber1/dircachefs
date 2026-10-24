@@ -475,7 +475,6 @@ dcfs/sqlite.cc|Connection::RunTransaction|happy_path_nested|1
 dcfs/sqlite.cc|Connection::~Connection|bugprone-exception-escape|1
 dcfs/sqlite.cc|MakeSqliteStatus|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/sqlite.cc|Sqlite3ErrorCodeToCanonical|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/sqlite.cc|Statement::Bind|performance-no-int-to-ptr|2
 dcfs/sqlite.cc|Statement::Step|const_local_value|2
 dcfs/sqlite.cc|Statement::Step|readability-avoid-nested-conditional-operator|1
 # value_type: the member type name std traits expect.

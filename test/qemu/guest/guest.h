@@ -90,6 +90,8 @@ class DcfsMount {
   ~DcfsMount();
   DcfsMount(const DcfsMount &) = delete;
   DcfsMount &operator=(const DcfsMount &) = delete;
+  DcfsMount(DcfsMount &&) = delete;
+  DcfsMount &operator=(DcfsMount &&) = delete;
 
   // `umount` of the mountpoint, then waits for the daemon to exit; its exit
   // status must be 0. An error if the daemon is already gone.

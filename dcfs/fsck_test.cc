@@ -458,6 +458,8 @@ class StandInPrograms {
   StandInPrograms() = default;
   StandInPrograms(const StandInPrograms &) = delete;
   StandInPrograms &operator=(const StandInPrograms &) = delete;
+  StandInPrograms(StandInPrograms &&) = delete;
+  StandInPrograms &operator=(StandInPrograms &&) = delete;
   ~StandInPrograms() {
     for (const std::string &path : installed_) {
       backing::Unlinkat(AT_FDCWD, path, 0).IgnoreError();
@@ -494,6 +496,10 @@ class StandInPrograms {
 // The text of the ERROR lines logged while it lives.
 struct ErrorLines : public absl::LogSink {
   ErrorLines() { absl::AddLogSink(this); }
+  ErrorLines(const ErrorLines &) = delete;
+  ErrorLines &operator=(const ErrorLines &) = delete;
+  ErrorLines(ErrorLines &&) = delete;
+  ErrorLines &operator=(ErrorLines &&) = delete;
   ~ErrorLines() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() == absl::LogSeverity::kError) {

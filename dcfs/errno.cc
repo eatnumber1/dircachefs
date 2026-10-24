@@ -282,7 +282,7 @@ const absl::flat_hash_map<std::string, int> &NameToErrnoTable() {
 absl::StatusOr<int> ErrorNameToErrno(std::string_view error_name) {
   if (std::string_view en = error_name;
       absl::ConsumePrefix(&en, "UNKNOWN (") && absl::ConsumeSuffix(&en, ")")) {
-    int err;
+    int err = 0;
     if (absl::SimpleAtoi(en, &err)) return err;
   }
 

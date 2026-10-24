@@ -3607,6 +3607,10 @@ TEST_F(ClockTest, ThePeriodicDurablePointComesAfterTheReply) {
 class AllLogCapture : public absl::LogSink {
  public:
   AllLogCapture() { absl::AddLogSink(this); }
+  AllLogCapture(const AllLogCapture &) = delete;
+  AllLogCapture &operator=(const AllLogCapture &) = delete;
+  AllLogCapture(AllLogCapture &&) = delete;
+  AllLogCapture &operator=(AllLogCapture &&) = delete;
   ~AllLogCapture() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     lines.emplace_back(entry.log_severity(), std::string(entry.text_message()));
@@ -3633,6 +3637,10 @@ class ScopedVerbosity {
  public:
   explicit ScopedVerbosity(int level)
       : saved_(absl::SetGlobalVLogLevel(level)) {}
+  ScopedVerbosity(const ScopedVerbosity &) = delete;
+  ScopedVerbosity &operator=(const ScopedVerbosity &) = delete;
+  ScopedVerbosity(ScopedVerbosity &&) = delete;
+  ScopedVerbosity &operator=(ScopedVerbosity &&) = delete;
   ~ScopedVerbosity() { absl::SetGlobalVLogLevel(saved_); }
 
  private:
@@ -4685,6 +4693,10 @@ TEST(DefaultMaxHeldFdsTest, LeavesAReserve) {
 class WarningCapture : public absl::LogSink {
  public:
   WarningCapture() { absl::AddLogSink(this); }
+  WarningCapture(const WarningCapture &) = delete;
+  WarningCapture &operator=(const WarningCapture &) = delete;
+  WarningCapture(WarningCapture &&) = delete;
+  WarningCapture &operator=(WarningCapture &&) = delete;
   ~WarningCapture() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() >= absl::LogSeverity::kWarning) {

@@ -45,6 +45,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -305,6 +306,12 @@ class Bookkeeping {
     int writable_refs = 0;  // ... that may write
   };
 
+  // Copyable and movable: testonly::FakeBookkeeping, a value, derives from it.
+  Bookkeeping() = default;
+  Bookkeeping(const Bookkeeping &) = default;
+  Bookkeeping &operator=(const Bookkeeping &) = default;
+  Bookkeeping(Bookkeeping &&) = default;
+  Bookkeeping &operator=(Bookkeeping &&) = default;
   virtual ~Bookkeeping() = default;
 
   // The kernel's lookups dcfs counted for `id` (DirCacheFS::lookups_);
@@ -409,6 +416,8 @@ class ProtocolEvents {
   ProtocolEvents() = default;
   ProtocolEvents(const ProtocolEvents &) = delete;
   ProtocolEvents &operator=(const ProtocolEvents &) = delete;
+  ProtocolEvents(ProtocolEvents &&) = delete;
+  ProtocolEvents &operator=(ProtocolEvents &&) = delete;
   virtual ~ProtocolEvents() = default;
 
   // --- Frames ---------------------------------------------------------
@@ -797,6 +806,8 @@ class RequestScope {
   }
   RequestScope(const RequestScope &) = delete;
   RequestScope &operator=(const RequestScope &) = delete;
+  RequestScope(RequestScope &&) = delete;
+  RequestScope &operator=(RequestScope &&) = delete;
   ~RequestScope() { ev_.RequestEnd(ctx_, status_); }
 
   // Records the status the request replied, and returns it.
@@ -821,10 +832,12 @@ class Scope {
         void (ProtocolEvents::*end)(Context &, const absl::Status &),
         Args &&...args)
       : ev_(ev), ctx_(ctx), end_(end) {
-    (ev_.*begin)(ctx_, static_cast<Args &&>(args)...);
+    (ev_.*begin)(ctx_, std::forward<Args>(args)...);
   }
   Scope(const Scope &) = delete;
   Scope &operator=(const Scope &) = delete;
+  Scope(Scope &&) = delete;
+  Scope &operator=(Scope &&) = delete;
   ~Scope() { (ev_.*end_)(ctx_, status_); }
 
   // Records the frame's result, and returns it.

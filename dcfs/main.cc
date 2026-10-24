@@ -288,6 +288,10 @@ struct MountRequest {
 class LastErrorSink : public absl::LogSink {
  public:
   LastErrorSink() { absl::AddLogSink(this); }
+  LastErrorSink(const LastErrorSink &) = delete;
+  LastErrorSink &operator=(const LastErrorSink &) = delete;
+  LastErrorSink(LastErrorSink &&) = delete;
+  LastErrorSink &operator=(LastErrorSink &&) = delete;
   ~LastErrorSink() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() >= absl::LogSeverity::kError) {

@@ -94,7 +94,7 @@ bool DcfsProcess::Start(const std::string &dcfs, const std::string &src,
 bool DcfsProcess::WaitMounted(int seconds) {
   for (int i = 0; i < seconds * kPollsPerSecond; ++i) {
     if (IsMounted(mnt_)) return true;
-    int status;
+    int status = 0;
     absl::StatusOr<pid_t> reaped =
         dcfs::syscalls::waitpid(pid_, &status, WNOHANG);
     if (reaped.ok() && *reaped == pid_) {
@@ -109,7 +109,7 @@ bool DcfsProcess::WaitMounted(int seconds) {
 void DcfsProcess::Stop() {
   if (pid_ <= 0) return;
   dcfs::syscalls::kill(pid_, SIGTERM).IgnoreError();
-  int status;
+  int status = 0;
   dcfs::syscalls::waitpid(pid_, &status, 0).IgnoreError();
   pid_ = -1;
   if (IsMounted(mnt_)) {
@@ -120,7 +120,7 @@ void DcfsProcess::Stop() {
 void DcfsProcess::Crash() {
   if (pid_ <= 0) return;
   dcfs::syscalls::kill(pid_, SIGKILL).IgnoreError();
-  int status;
+  int status = 0;
   dcfs::syscalls::waitpid(pid_, &status, 0).IgnoreError();
   pid_ = -1;
   dcfs::backing::Umount2(mnt_, MNT_DETACH).IgnoreError();

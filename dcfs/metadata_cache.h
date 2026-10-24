@@ -504,6 +504,7 @@ class Mutation {
   Mutation(Mutation &&other) noexcept;
   Mutation &operator=(Mutation &&other) = delete;
   Mutation(const Mutation &) = delete;
+  Mutation &operator=(const Mutation &) = delete;
   ~Mutation();
 
   // Whether this mutation's phase 3 may write `id`'s records itself (see

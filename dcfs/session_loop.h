@@ -41,6 +41,10 @@ class SessionLoop final : public Interrupts {
   // Not owned; must outlive this.
   explicit SessionLoop(struct fuse_session *se);
   ~SessionLoop() override;
+  SessionLoop(const SessionLoop &) = delete;
+  SessionLoop &operator=(const SessionLoop &) = delete;
+  SessionLoop(SessionLoop &&) = delete;
+  SessionLoop &operator=(SessionLoop &&) = delete;
 
   // fuse_session_loop: serves requests until the session exits or the
   // device is gone (OK), or until something stops it: a refused FUSE_INIT

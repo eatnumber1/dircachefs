@@ -25,6 +25,8 @@ class Interrupts {
   Interrupts() = default;
   Interrupts(const Interrupts &) = delete;
   Interrupts &operator=(const Interrupts &) = delete;
+  Interrupts(Interrupts &&) = delete;
+  Interrupts &operator=(Interrupts &&) = delete;
   virtual ~Interrupts() = default;
 
   // The FUSE request `req` begins and ends being served (fuse_ops.cc's

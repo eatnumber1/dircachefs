@@ -24,8 +24,9 @@ States:
   `//tools:style_checks_test`) are fixed, in a later slice.
 - `off`: not appropriate for dcfs, with the reason.
 
-Counts: 604 listed; 320 enabled before this slice; 338 enabled now (19 named,
-319 by glob); 5 to enable with findings; 261 off with a reason.
+Counts: 604 listed; 320 enabled before slice 25.73a; 343 enabled after 25.73b's
+five checks; 335 enabled now (16 named, 319 by glob); 0 to enable with
+findings; 269 off with a reason.
 
 Slice 25.72a (russ, 2026-10-20: "turn on
 cppcoreguidelines-avoid-magic-numbers with the smaller list (0, 1, and 2)")
@@ -39,6 +40,15 @@ no findings today was enabled when it suits dcfs: the cppcoreguidelines-*
 checks for coroutines, virtual functions, member initialisation, move
 operations and slicing, and fuchsia-header-anon-namespaces (Google style: no
 unnamed namespace in a header).
+
+Slice 25.73b fixed the findings of the five `to enable` checks and enabled
+them. It also turned off the eight cppcoreguidelines-* checks that only alias
+a check enabled under its primary name, so that each finding is reported once
+(clang-tidy prints both names when both are on, as in
+`[cppcoreguidelines-macro-to-enum,modernize-macro-to-enum]`):
+c-copy-assignment-signature, explicit-virtual-functions, macro-to-enum,
+narrowing-conversions, noexcept-destructor, noexcept-move-operations,
+noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 
 | Check | State | Reason |
 |---|---|---|
@@ -366,20 +376,20 @@ unnamed namespace in a header).
 | `cppcoreguidelines-avoid-magic-numbers` | enabled | |
 | `cppcoreguidelines-avoid-non-const-global-variables` | off | The findings are absl flags and the globals the --wrap fakes of tests read; a C symbol cannot take context. |
 | `cppcoreguidelines-avoid-reference-coroutine-parameters` | enabled |  |
-| `cppcoreguidelines-c-copy-assignment-signature` | enabled |  |
-| `cppcoreguidelines-explicit-virtual-functions` | enabled |  |
-| `cppcoreguidelines-init-variables` | to enable, 10 findings |  |
+| `cppcoreguidelines-c-copy-assignment-signature` | off | alias of misc-unconventional-assign-operator, enabled |
+| `cppcoreguidelines-explicit-virtual-functions` | off | alias of modernize-use-override, enabled |
+| `cppcoreguidelines-init-variables` | enabled |  |
 | `cppcoreguidelines-interfaces-global-init` | enabled |  |
-| `cppcoreguidelines-macro-to-enum` | enabled |  |
+| `cppcoreguidelines-macro-to-enum` | off | alias of modernize-macro-to-enum, enabled |
 | `cppcoreguidelines-macro-usage` | enabled |  |
 | `cppcoreguidelines-misleading-capture-default-by-value` | enabled |  |
-| `cppcoreguidelines-missing-std-forward` | to enable, 2 findings |  |
-| `cppcoreguidelines-narrowing-conversions` | enabled |  |
+| `cppcoreguidelines-missing-std-forward` | enabled |  |
+| `cppcoreguidelines-narrowing-conversions` | off | alias of bugprone-narrowing-conversions, enabled |
 | `cppcoreguidelines-no-malloc` | off | The findings free the malloc-owned buffers libfuse hands out (struct fuse_buf mem) and wrap the libc calls. |
 | `cppcoreguidelines-no-suspend-with-lock` | enabled |  |
-| `cppcoreguidelines-noexcept-destructor` | enabled |  |
-| `cppcoreguidelines-noexcept-move-operations` | enabled |  |
-| `cppcoreguidelines-noexcept-swap` | enabled |  |
+| `cppcoreguidelines-noexcept-destructor` | off | alias of performance-noexcept-destructor, enabled |
+| `cppcoreguidelines-noexcept-move-operations` | off | alias of performance-noexcept-move-constructor, enabled |
+| `cppcoreguidelines-noexcept-swap` | off | alias of performance-noexcept-swap, enabled |
 | `cppcoreguidelines-non-private-member-variables-in-classes` | off | Same finding as misc-non-private-member-variables-in-classes (off). |
 | `cppcoreguidelines-owning-memory` | off | Needs the GSL gsl::owner type; Google style uses std::unique_ptr and Abseil instead. |
 | `cppcoreguidelines-prefer-member-initializer` | enabled |  |
@@ -388,16 +398,16 @@ unnamed namespace in a header).
 | `cppcoreguidelines-pro-bounds-constant-array-index` | off | Bounds-profile rule for the GSL span type; no rule of ours. |
 | `cppcoreguidelines-pro-bounds-pointer-arithmetic` | off | Bounds-profile rule for the GSL span type; the syscall layer walks dirent and xattr buffers. |
 | `cppcoreguidelines-pro-type-const-cast` | off | The two findings drop const where a C API (execve argv) takes char* it does not write. |
-| `cppcoreguidelines-pro-type-cstyle-cast` | to enable, 2 findings |  |
-| `cppcoreguidelines-pro-type-member-init` | to enable, 9 findings |  |
+| `cppcoreguidelines-pro-type-cstyle-cast` | enabled |  |
+| `cppcoreguidelines-pro-type-member-init` | enabled |  |
 | `cppcoreguidelines-pro-type-reinterpret-cast` | off | The syscall layer reads kernel structures out of byte buffers (file_handle, dirent, fuse_buf). |
 | `cppcoreguidelines-pro-type-static-cast-downcast` | off | Google style allows a static_cast down a hierarchy whose dynamic type is known; the findings are tests that know it. |
 | `cppcoreguidelines-pro-type-union-access` | off | No rule of ours; unions are kernel and libfuse structure shapes. |
 | `cppcoreguidelines-pro-type-vararg` | off | open(2), fcntl(2), ioctl(2) and syscall(2) are variadic; the syscall layer calls them. |
 | `cppcoreguidelines-rvalue-reference-param-not-moved` | enabled |  |
 | `cppcoreguidelines-slicing` | enabled |  |
-| `cppcoreguidelines-special-member-functions` | to enable, 26 findings |  |
-| `cppcoreguidelines-use-default-member-init` | enabled |  |
+| `cppcoreguidelines-special-member-functions` | enabled |  |
+| `cppcoreguidelines-use-default-member-init` | off | alias of modernize-use-default-member-init, enabled |
 | `cppcoreguidelines-use-enum-class` | off | No rule of ours; the enums mirror kernel and libfuse constants. |
 | `cppcoreguidelines-virtual-class-destructor` | enabled |  |
 | `darwin-avoid-spinlock` | off | Apple platform rules; dcfs runs on Linux only. |
@@ -440,7 +450,7 @@ unnamed namespace in a header).
 | `hicpp-function-size` | off | Alias of readability-function-size (enabled). |
 | `hicpp-ignored-remove-result` | off | Alias of bugprone-unused-return-value (enabled). |
 | `hicpp-invalid-access-moved` | off | Alias of bugprone-use-after-move (enabled). |
-| `hicpp-member-init` | off | Alias of cppcoreguidelines-pro-type-member-init (to enable). |
+| `hicpp-member-init` | off | Alias of cppcoreguidelines-pro-type-member-init (enabled). |
 | `hicpp-move-const-arg` | off | Alias of performance-move-const-arg (enabled). |
 | `hicpp-multiway-paths-covered` | off | No rule of ours against a switch with one or two paths; a switch on an errno or enum reads well. |
 | `hicpp-named-parameter` | off | Alias of readability-named-parameter (off). |
@@ -450,7 +460,7 @@ unnamed namespace in a header).
 | `hicpp-no-malloc` | off | Alias of cppcoreguidelines-no-malloc (off, see its reason). |
 | `hicpp-noexcept-move` | off | Alias of performance-noexcept-move-constructor (enabled). |
 | `hicpp-signed-bitwise` | off | Syscall flags, mode bits and errno values are int in the kernel interface; the syscall layer masks them. |
-| `hicpp-special-member-functions` | off | Alias of cppcoreguidelines-special-member-functions (to enable). |
+| `hicpp-special-member-functions` | off | Alias of cppcoreguidelines-special-member-functions (enabled). |
 | `hicpp-static-assert` | off | Alias of misc-static-assert (enabled). |
 | `hicpp-undelegated-constructor` | off | Alias of bugprone-undelegated-constructor (enabled). |
 | `hicpp-uppercase-literal-suffix` | off | Alias of readability-uppercase-literal-suffix (off). |
