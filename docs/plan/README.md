@@ -122,6 +122,23 @@ M0, gates (about a week, lane T; nothing here needs a feature):
 0e. 25.116 parse, don't validate: inventory the input boundaries, then convert
     them in slices of about 800 lines (russ, 2026-10-24: "I like your fourth
     measure of parse, don't validate. Let's get that one in too."). Queued.
+0f. 25.117 model choice by expected cost (russ approved 2026-10-24: "queue
+    the cost model"; F51): slices a and b merged 2026-10-24 (fc20e2ca) and
+    slice d merged (454a2d56, the dashboard's cost-model section russ asked
+    for); slice c (routing by expected cost in `model_chain.py pick`) next —
+    its dependency 25.124 (F8) merged 2026-10-24 — then slice e, the fix
+    slice for the post-merge shadow findings. Queued.
+0g. 25.120 the foreman review path (the routing survey's recommendations
+    2, 4 and 7; F52 decided, F56): dispatched as foreman 25.120 in
+    lanes/lane-1 on Go; the Go week ran out mid-run 2026-10-24, so it
+    reruns at the Go reset Sun 2026-10-25 17:00 PDT (F73). Queued.
+0h. 25.121 and 25.122 from the perf spike (russ asked for the spike):
+    25.121, at the head of the tooling work (before 11g's 25.72-25.74),
+    caps concurrent Bazel builds host-wide and shares the repository cache
+    and extracted toolchain; 25.122 (corrected 2026-10-24: test_first.cc
+    already selects targets, so Bazel's cache already skips the rest in a
+    warm lane) runs only the changed test targets at --first. Tests first.
+    Queued.
 1. 25.48 foreman single mode: cheaper labour from the first day; no
    prerequisite. Done 2026-10-19 (fa037f4a..1565b72d).
 2. 25.49 items 2-4: done 2026-10-19 (1887e3ea..fe4f9953): subagents

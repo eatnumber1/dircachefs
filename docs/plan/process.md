@@ -66,6 +66,21 @@ process (its waves and file ownership table) is in `history.md`.
    create a new checkout per step. (Not the agent tool's automatic
    worktree isolation: on russ's machine it picked the home-directory
    dotfiles repository and triggered ssh prompts.)
+Dispatch every job into one of the eight lanes
+(`~/Sources/dircachefs/lanes/lane-1` to `lane-8`, set up with
+`tools/agents/setup_lane.py`) or into a clone kept warm for the purpose;
+never a fresh clone per job (the orchestrator's ruling, 2026-10-24, from
+the perf spike russ asked for, `docs/plan/notes/perf-spike-2026-10-24.md`;
+AGENTS.md already sends each agent to a lane — this rule sends each
+dispatch to one too). A fresh clone has a new Bazel output base and pays
+twice: it re-extracts the 2.1 GB LLVM toolchain (15 copies, 31.5 GB,
+across the spike's 12-hour window) and re-analyzes with an empty Skyframe
+cache, up to 104 minutes on lane-25.97 — 7.5 hours of analysis across the
+window's clones — on a host already at 84% CPU pressure from 15
+concurrent Bazel servers on 8 cores, with 1,859 test runs flagged
+`[load-starved]`. The spike's other causes are queued, not ruled here:
+orchestrator idle latency (its cause 2) is F44, rate limits (its cause 3)
+are 25.117 and the meters.
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08

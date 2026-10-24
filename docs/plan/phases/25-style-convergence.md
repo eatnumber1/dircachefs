@@ -4571,6 +4571,13 @@ if this one earns its keep: tests whose assertions do not check what their
 name says (test-gap is the largest finding category), and comments that
 say what instead of why.
 
+Amended 2026-10-24 (the routing survey's recommendation 8, adopted; F52):
+memoize the screen's per-citation answers by exact content hash (SHA-256
+over the prompt template's version, the cited source's bytes and the
+claim sentence), so a second round re-verifies only the citations the new
+diff touched; exact match only — no semantic cache, which would guess
+about code.
+
 ## 25.107 Survivors in a step's code answered before merge (russ, 2026-10-24)
 
 From the 25.71 survey's first recommendation (adopted; decisions in
@@ -4689,6 +4696,16 @@ Owner: not yet assigned. Dependencies: none stated at queue time. *Test:*
 test first. A fixture worker below the threshold keeps running; one above it
 is stopped at a commit and resumed as a new slice (each fails first).
 
+Amended 2026-10-24 (the routing survey's recommendation 3, adopted; F52):
+the same mechanism truncates tool output deterministically where it is
+produced and masks observations in long worker sessions — a passing target
+answers in one summary line, a failing one keeps its failing block.
+Failure lines are never truncated: an observation mask that hides a
+failure signal makes the agent repeat failed approaches (the
+trajectory-elongation the survey cites, Lindenbauer et al.). Mask at the
+moment an observation is produced or at a slice boundary, never by
+rewriting an earlier turn, so the prefix cache survives.
+
 ## 25.113 Standard-library hardening in test builds (russ, 2026-10-24)
 
 russ, 2026-10-24: "Also agreed to add standard-library hardening in test
@@ -4738,6 +4755,13 @@ budget.
 (d) Measure it with 25.111: tokens per dispatch and duplicate or
 reinvented-helper findings, before and after.
 
+Amended 2026-10-24 (the routing survey's recommendation 5, adopted; F52):
+briefs also carry an AST skeleton of each touched file (signatures, bodies
+elided) and the symbol slices around the step's targets, as Agentless does
+— about 2.3x-3.6x cheaper per issue than SWE-agent on SWE-bench Lite (the
+survey's fact-check corrected the draft's 4x-8x). The worker keeps the
+Read tool for full bodies when a skeleton is not enough.
+
 Owner: not yet assigned. Dependencies: 25.27a for (a) and (b); 25.111 for
 (d); F40 for (c). *Test:* a fixture header's function appears in the
 catalogue with its signature and target, and a stale checked-in copy fails
@@ -4763,6 +4787,149 @@ boundary, through a constructor or factory that rejects bad input
    clang-query matcher.
 
 Owner: not yet assigned. Dependencies: none stated at queue time.
+
+## 25.117 Model choice by expected cost to the outcome (russ, 2026-10-24)
+
+russ approved 2026-10-24: "queue the cost model" (the spec lived in
+follow-ups F50 and F51 until this entry landed; F51: "Let's prioritize the
+cost model. If we burn through credits before we have it, we may end up in
+a bad state."). A model is chosen by its expected cost to the outcome, not
+by a fixed chain order: "we still want ... lowest cost to a merge, or for
+a researcher lowest cost to useful research completed ... As the perishable
+quota approaches its expiration date, its effective price decreases,
+reaching zero at the moment of expiration" (russ, 2026-10-24). Survey
+first: the routing literature survey
+(`docs/plan/notes/routing-survey-2026-10-24.md`, F52, fact-checked) is the
+prior art on routing and cascades (FrugalGPT, RouteLLM and the rest); its
+eight recommendations are adopted where they fit (25.120 names the places).
+
+- **Slice a (merged 2026-10-24, fc20e2ca).** `cost_model.py data`: per role
+  (worker, fix, review, survey, clerk) and per answering model, over a
+  window: jobs, tokens, the pool-percent used per dispatch (foreman's
+  usage.before/after, through `quota_share`, so an agy review on Argon
+  counts against Argon), dollars for paid rows that record a cost, list
+  price for Claude sessions, and outcomes — workers: merged, fix rounds;
+  reviewers: findings by severity and how many were fixed — from
+  `docs/plan/dispatch-ledger.tsv` and `docs/plan/review-findings.tsv`.
+  Unmeasured cells stay unmeasured.
+- **Slice b (merged 2026-10-24, fc20e2ca).** `pool_price`, the pool price
+  function, demand-aware: the price of one more point of a pool now, from
+  what remains, the time to its reset and the forecast demand (the queue's
+  remaining steps times the measured cost per merged step and the recent
+  merge rate). Quota left beyond the forecast demand before the reset
+  costs nothing; the price falls to zero at the reset; a pool at its limit
+  is unavailable; paid API keeps its dollar price (an exchange rate from
+  russ's budgets, capped at a replacement price of 1). The survey's
+  scarcity-ratio formula (its section 4.3) is the starting point.
+- **Slice d (merged 2026-10-24, 454a2d56).** `cost_model.py plan` (which
+  queued steps to dispatch now, on which pool) and the dashboard's
+  cost-model section, per pool: spending over time against its target
+  line, the forecast at reset, the price now and its curve falling to
+  zero, and which model and pool `pick` chooses per role, with the models
+  passed over and why.
+- **Slice c (queued; waits on 25.124 (F8), which merged).**
+  `model_chain.py pick` minimizes expected cost to the outcome under hard
+  constraints: fit from the trials; never silently down; the deciding
+  reviewer from a different model family than the author (russ agreed,
+  2026-10-24). The chain file is reduced to the fit set per role, and
+  today's fixed order is kept as a fallback until the priced choice proves
+  out. A deterministic difficulty pre-router (light versus heavy
+  implementer) is a feature here, but only after slice a's data shows it
+  pays.
+- **Slice e (queued).** The fix slice for the post-merge shadow findings
+  (Argon's rows of 2026-10-24 in `review-findings.tsv`: 25.111's four,
+  25.117 a+b's six, 25.117d's three). Sub-orchestrator-1.
+
+Tests first (each merged slice's tests failed at its tests-only commit).
+
+## 25.120 The foreman review path costs less (routing survey, 2026-10-24)
+
+Decisions on the routing survey's eight recommendations (F52; the
+orchestrator decided 2026-10-24, russ informed; russ agreed to all eight
+the same day: "I agree with your recommendations"). Where each went:
+
+1. Perishable-quota shadow pricing: 25.117 slice b (merged); the survey's
+   formula (its section 4.3) is that slice's starting point.
+2. agy reviews receive a precomputed diff and the filtered rules in one
+   turn, as claude reviews already do: this step.
+3. Deterministic truncation of tool output and masking of observations in
+   long worker sessions: 25.112 (amended), never truncating failure lines.
+4. A verifier cascade: the Bazel build and
+   `bazel test --config=fast //tools/...` must pass before any LLM review
+   or escalation is spent: this step.
+5. An AST skeleton and symbol-slice localization in briefs: 25.115
+   (amended), citing Agentless at about 2.3x-3.6x cheaper than SWE-agent
+   (corrected from the draft's 4x-8x).
+6. A deterministic difficulty pre-router (light versus heavy implementer):
+   a feature of 25.117 slice c, after slice a's data shows it pays.
+7. Prompt prefixes kept stable (rules and brief first, the varying part
+   last) so cache reads hit: this step.
+8. Content-hash memoization of decomposed small-model checks: 25.106
+   (amended).
+
+The step, for the foreman review path (M0, after 25.118, which merged
+4eac4e30..504d7f01). (2) `run_review` gets the diff
+`_collect_diff_for_prompt` already builds for claude reviews, within its
+diff budget, and 25.68's filtered rules, so an agy review is one turn with
+no tool loop of its own. (4) foreman runs the Bazel build and
+`bazel test --config=fast //tools/...` itself; a failure goes back to the
+worker as a fix round, and no reviewer token or escalation is spent on a
+commit that fails the deterministic gate. (7) prompt prefixes are stable:
+rules and brief first, the varying part last, so consecutive dispatches
+hit the cache (reads at 0.1x against creation at 1.25x).
+
+Tests first. Measure each with 25.111 before and after. Runs as foreman
+25.120 in lanes/lane-1 on Go (F56); the Go week ran out mid-run
+2026-10-24 ~11:00 PDT, so it reruns at the Go reset, Sun 2026-10-25 17:00
+PDT (F73).
+
+## 25.121 One host-wide cap on Bazel builds; a shared toolchain (2026-10-24)
+
+From the perf spike
+(`docs/plan/notes/perf-spike-2026-10-24.md`; orchestrator decisions,
+2026-10-24, russ asked for the spike). At the head of the tooling work.
+The spike's 12-hour window found 15 Bazel servers on 8 cores at once, CPU
+pressure at 84% (`/proc/pressure/cpu`, some avg60 84.36), and 1,859 test
+runs flagged `[load-starved]` in the testlogs.
+
+1. A `tools/bazel` wrapper (bazelisk runs `%workspace%/tools/bazel`) takes
+   one of N host-wide slots, via `flock` on slot files under
+   `~/.cache/dcfs`, before any build, test, run or coverage, and waits in
+   the foreground. N is measured and cited in the wrapper
+   (`rule-numbers-cite-their-source`); the spike's 15 servers on 8 cores
+   is the figure to beat.
+2. Bazel's repository cache and the extracted LLVM toolchain are shared
+   across output bases, keyed by the pin's hash as CI does (26.16b), so a
+   new output base does not re-extract 2.1 GB (the spike found 15 copies,
+   31.5 GB, about 1.8 hours of extraction CPU).
+
+*Test:* test first: with every slot held by fakes, a build waits and then
+runs; `bazel query` and other non-building commands take no slot (each
+fails first).
+
+Owner: not yet assigned.
+
+## 25.122 Only the changed test targets run at --first (2026-10-24, corrected)
+
+The spike's first wording of this step ("test_first_tool judges only the
+targets a slice can affect") was a misdiagnosis taken from the spike
+without checking: `tools/test_first.cc` already selects targets — the
+tests owning the changed files and the tests of changed packages
+(`Query`, about lines 600-640) — and runs plain `bazel test` (about lines
+248-256), so Bazel's cache already skips unaffected tests in a warm lane
+(russ pointed this out, 2026-10-24). The real costs are elsewhere: a
+slice touching a shared input legitimately invalidates every test that
+reads it, twice (24.2 changed `boot.sh`, which every QEMU test reads),
+and CPU starvation, which is 25.121.
+
+So: at the `--first` commit, run only the test targets whose own test
+sources changed in the tests-only commit; the rest only need to pass at
+`--last`. Measure the saving on 25.104's and 24.2's history checks before
+and after. *Test:* test first: a fixture branch whose tests-only commit
+touches one test's sources runs only that target at `--first` and the
+full selected set at `--last` (fails first).
+
+Owner: not yet assigned.
 
 ## 25.124 Model chains name the foreman backends (foreman-2, 2026-10-24)
 

@@ -18,6 +18,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/lane-clones.md),
   [AGENTS.md](/docs/rules/agents/cd-into-lane.md),
   [AGENTS.md](/docs/rules/agents/lane-checkouts.md)
+- Dispatch into the eight lanes through setup_lane.py, or into a kept warm
+  clone; never a fresh clone per job.
+  [process](/docs/rules/process/warm-lanes-only.md)
 - Dispatch, report, review and merge procedure.
   [process](/docs/rules/process/dispatch-prompt.md),
   [process](/docs/rules/process/agent-report.md),

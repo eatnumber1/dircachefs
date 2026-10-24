@@ -27,6 +27,7 @@ process (its waves and file ownership table) is in `history.md`.
 ## A step, start to finish
 
 <!-- rules: lane-clones -->
+<!-- rules: warm-lanes-only -->
 <!-- rules: dispatch-prompt -->
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
