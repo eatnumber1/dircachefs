@@ -131,21 +131,37 @@ fetch of both pages was denied in this session. What they do here was observed
 
 ## Recommendation
 
-Run it on the tree, `dcfs/`, with the pipeline as built (totoro, then the
-stronger model's confirmation), and read the result as a floor.
+The pipeline is the stronger model alone as the screen, then its own
+confirmation of every doubt (`citation_screen.py screen` with no `--model`).
+Totoro screens first only with `--model totoro/qwen3.5-9b`. Read the result as
+a floor. The orchestrator ruled this on 2026-10-24 from the measured table
+above, not from a new run.
 
-- Cost is small: about 65 pairs in `dcfs/`, a pair every 20 seconds, the
-  stronger model on the Go subscription that is to be spent anyway.
-- Every flagged citation that survives confirmation is worth a look: 0 false
-  alarms in 19 right ones on the labelled set, and 4 confirmed in 65 pairs on
-  the tree (2 mismatches, 2 false alarms), so the reading cost is small.
-- It is a floor: it misses a wrong citation that the shown window covers, and
-  a claim that is partly supported (2 of 4 real errors here). A clean result
-  does not say the tree's citations are right.
-- Where the stronger model's calls matter more than totoro's use, the stronger
-  model alone found all 19 here at the price of every pair going to it. If a
-  later round wants the recall, drop totoro's stage or show only the cited line
-  and 2 lines around it in the window; neither is tried here.
+Why, from the table:
+
+- Totoro as the first screen hid a real wrong citation (row 169, a miss in the
+  "Totoro, then the stronger model's confirmation" row: 17 hits of 19, against
+  19 of 19 for the stronger model alone) and spared the stronger model only 6
+  of 38 pairs (it sent 32, 84%).
+- The stronger model alone, then its own confirmation, found 19 of 19 wrong
+  citations with 1 false alarm in 19 right ones. Totoro's filter saves almost
+  nothing and costs recall.
+- The stronger model runs on the OpenCode Go subscription, which has to be
+  spent before it resets anyway, so sending it every pair costs nothing that
+  would otherwise be kept.
+
+It is still a floor: the window shows 3 lines before and 8 after the cited
+ones, so it misses a wrong citation that the window covers (up to 8 lines off;
+row 97's stale line 360 against 366 was rejected for that reason), and a
+claim that is partly supported. A clean result does not say the tree's
+citations are right. A later round that wants fewer misses can show only the
+cited line and 2 lines around it, or the whole function; neither is tried
+here.
+
+The tree run below used the earlier pipeline (totoro, then the confirmation),
+the second row of the first table. It was not rerun with
+the new default: a rerun is about 65 stronger-model calls and its result
+would not change the ruling. Its follow-ups, F62 and F63, stand.
 
 The run on `dcfs/` is the last section; the follow-up rows it produced are
 F62 and F63 in `docs/plan/followups.tsv` (owner foreman, not fixed in this
@@ -154,7 +170,8 @@ step).
 ## The run on `dcfs/`
 
 `citation_screen.py screen --repo . --kernel-tree ~/Sources/linux ... dcfs`,
-the same configuration as the measurement; results in
+the configuration of the "Totoro, then the stronger model's confirmation" row
+(the pipeline before the ruling above); results in
 `citation-screen-results-tree-2026-10-24.jsonl` (the cited lines left out).
 
 - 72 citations found in `dcfs/`: 65 pairs (64 kernel at v7.3-rc7, 1 man page)

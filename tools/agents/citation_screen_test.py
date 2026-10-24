@@ -656,8 +656,9 @@ class ResumeTest(unittest.TestCase):
             out = os.path.join(root, "out.jsonl")
             arguments = ["screen", "--kernel-tree", kernel,
                          "--kernel-version", "v7.3-rc7", "--labels", labels,
-                         "--confirm-model", "chain/model", "--transport",
-                         "opencode", "--output", out]
+                         "--model", "screen/model", "--confirm-model",
+                         "chain/model", "--transport", "opencode",
+                         "--output", out]
             asked = []
 
             def ask(model, prompt):
@@ -685,6 +686,68 @@ class ResumeTest(unittest.TestCase):
                 self.assertEqual(
                     [json.loads(line)["origin"] for line in f],
                     ["a.cc:10", "a.cc:20"])
+
+
+class DefaultPipelineTest(unittest.TestCase):
+    """The default is the stronger model alone, then its own confirmation.
+
+    The orchestrator's ruling of 2026-10-24 from the measured table
+    (docs/plan/notes/citation-screen-2026-10-24.md): totoro as the first
+    screen hid a wrong citation and spared the stronger model 6 of 38 pairs.
+    """
+
+    def run_screen(self, extra, chain="chain/model"):
+        with tempfile.TemporaryDirectory() as root:
+            kernel = os.path.join(root, "linux")
+            write(kernel, "fs/namei.c", numbered(1, 100))
+            row = {"kind": "kernel", "source": "fs/namei.c",
+                   "version": "v7.3-rc7", "first": 10, "last": 10,
+                   "heading": None, "claim": "claim 10",
+                   "origin": "a.cc:10", "label": "right"}
+            labels = write(root, "labels.jsonl", json.dumps(row) + "\n")
+            out = os.path.join(root, "out.jsonl")
+            calls = []
+
+            def ask(model, prompt):
+                calls.append(("opencode", model))
+                return "does not\nwrong" if len(calls) == 1 else (
+                    "confirmed\nreally")
+
+            def http(model, prompt):
+                calls.append(("http", model))
+                return "does not\nwrong"
+
+            with mock.patch.object(citation_screen, "opencode_ask", ask), \
+                    mock.patch.object(citation_screen, "http_ask", http), \
+                    mock.patch.object(citation_screen, "chain_model",
+                                      lambda: chain):
+                status = citation_screen.main([
+                    "screen", "--kernel-tree", kernel, "--kernel-version",
+                    "v7.3-rc7", "--labels", labels, "--output", out] + extra)
+            results = []
+            if os.path.exists(out):
+                with open(out, encoding="utf-8") as f:
+                    results = [json.loads(line) for line in f]
+        return status, calls, results
+
+    def test_default_asks_the_chain_model_to_screen_and_to_confirm(self):
+        status, calls, results = self.run_screen([])
+        self.assertEqual(status, 0)
+        self.assertEqual(calls, [("opencode", "chain/model"),
+                                 ("opencode", "chain/model")])
+        self.assertEqual(results[0]["confirm"], "confirmed")
+
+    def test_totoro_screens_first_only_when_asked_for(self):
+        status, calls, results = self.run_screen(
+            ["--model", "totoro/qwen3.5-9b"])
+        self.assertEqual(status, 0)
+        self.assertEqual(calls, [("http", "totoro/qwen3.5-9b"),
+                                 ("opencode", "chain/model")])
+
+    def test_no_chain_model_and_no_model_is_an_error(self):
+        status, calls, results = self.run_screen([], chain=None)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
-"""Totoro screens cited lines against their comments (plan step 25.106).
+"""Screens cited lines against their comments (plan step 25.106).
 
 25.45's checker shows that a cited kernel line exists, not that it says what
 the comment claims. This script finds the comments that cite a source with a
 location, fetches the cited lines from sources available offline, and asks
-totoro (the local 9B model, docs/plan/notes/citation-screen-2026-10-24.md)
-one closed question per citation: do these lines support the claim? Every
-answer other than `supports` goes to the first available model of the
-dcfs-reviewer chain to confirm or reject.
+the first available model of the dcfs-reviewer chain one closed question per
+citation: do these lines support the claim? Every answer other than
+`supports` goes to the same model to confirm or reject. Totoro (the local 9B
+model) screens first only with `--model totoro/qwen3.5-9b`: on the measured
+set it hid a wrong citation and spared the stronger model 6 of 38 pairs
+(docs/plan/notes/citation-screen-2026-10-24.md, "Recommendation").
 
 Citation forms (a comment is a `//` or `#` block, joined into one line):
   - kernel `path:LINE` or `path:FIRST-LAST` with a version tag such as
@@ -59,7 +61,6 @@ CLI_DIRECTORY = "/tmp/opencode/cli"
 OPENCODE_CONFIG = os.path.expanduser("~/.config/opencode/opencode.json")
 # Two lines: a verdict and one line of reason.
 MAX_ANSWER_TOKENS = 300
-DEFAULT_SCREEN_MODEL = "totoro/qwen3.5-9b"
 
 VERDICTS = ("supports", "does not", "cannot tell")
 CONFIRMATIONS = ("confirmed", "rejected")
@@ -728,11 +729,16 @@ def main(argv):
     pairs_cmd.add_argument("--output")
     screen_cmd = commands.add_parser("screen", help="ask the models")
     add_source_arguments(screen_cmd)
-    screen_cmd.add_argument("--model", default=DEFAULT_SCREEN_MODEL)
+    screen_cmd.add_argument(
+        "--model",
+        help="the screening model (default: the first line of the "
+        "dcfs-reviewer chain, as for --confirm-model); "
+        "`totoro/qwen3.5-9b` screens first as the measurement's cheap stage")
     screen_cmd.add_argument(
         "--transport", choices=("http", "opencode"), default="http",
-        help="how totoro is called: its llama.cpp endpoint with a token "
-        "limit (default), or `opencode run --agent closed-book`")
+        help="how totoro is called, when --model names it: its llama.cpp "
+        "endpoint with a token limit (default), or `opencode run --agent "
+        "closed-book`")
     screen_cmd.add_argument("--confirm-model",
                             help="default: the dcfs-reviewer chain's pick")
     screen_cmd.add_argument("--output", required=True)
@@ -769,6 +775,11 @@ def main(argv):
         write_jsonl((dataclasses.asdict(p) for p in pairs), args.output)
         return 0
     confirm_model = args.confirm_model or chain_model()
+    screen_model = args.model or confirm_model
+    if screen_model is None:
+        sys.stderr.write("no model: the dcfs-reviewer chain has none "
+                         "available and --model is not given\n")
+        return 1
     if args.resume and os.path.exists(args.output):
         done = {pair_key(r) for r in load_jsonl(args.output)}
         pairs = [p for p in pairs if pair_key(dataclasses.asdict(p))
@@ -778,7 +789,7 @@ def main(argv):
         def sink(result):
             out.write(json.dumps(result, sort_keys=True) + "\n")
             out.flush()
-        screen(pairs, make_ask(args.transport), args.model, confirm_model,
+        screen(pairs, make_ask(args.transport), screen_model, confirm_model,
                sink)
     return 0
 

@@ -1821,12 +1821,14 @@ python3 -I tools/agents/opencode_go.py [--db PATH]
 
 ## citation_screen
 
-Totoro screens cited lines against their comments (plan step 25.106). 25.45's
+A model screens cited lines against their comments (plan step 25.106). 25.45's
 checker shows that a cited kernel line exists, not that it says what the
 comment claims; this tool pairs each comment's claim with the cited lines and
-asks the small local model (Qwen 3.5 9B on totoro, `OPENCODE.local.md`,
-"Totoro") one closed question per pair. What it found, and whether it is worth
-running on the tree, is `docs/plan/notes/citation-screen-2026-10-24.md`.
+asks the first model of the dcfs-reviewer chain one closed question per pair,
+then the same model to confirm each doubt. The small local model (Qwen 3.5 9B
+on totoro, `OPENCODE.local.md`, "Totoro") can screen first instead, with
+`--model totoro/qwen3.5-9b`. What the runs found, and why the chain model alone
+is the default, is `docs/plan/notes/citation-screen-2026-10-24.md`.
 
 ```bash
 python3 -I tools/agents/citation_screen.py COMMAND ...
@@ -1847,21 +1849,24 @@ python3 -I tools/agents/citation_screen.py COMMAND ...
   Skipped, and counted: a kernel path with no version, a tag the tree lacks, a
   file or line the source lacks, a man page or section that is not installed,
   and no kernel tree given.
-- `screen` takes the arguments of `pairs` and also `--model` (default
-  `totoro/qwen3.5-9b`), `--confirm-model` (default: the first line of
-  `python3 -I tools/agents/model_chain.py pick dcfs-reviewer`) and `--output`
+- `screen` takes the arguments of `pairs` and also `--confirm-model` (default:
+  the first line of
+  `python3 -I tools/agents/model_chain.py pick dcfs-reviewer`), `--model` (the
+  screening model; default: the confirming model, so one model screens and
+  confirms, and with none available the command stops) and `--output`
   (required; one result per line, written as each is made; `--resume` skips
   what the file holds and adds to it). Each prompt is closed-book and gets the
   claim and the numbered cited lines (3 before and 8 after, at most 40), and
   ends with `/no_think`, Qwen's switch for its thinking. The answer is two
   lines: `supports`, `does not` or `cannot tell`, then a reason. The parse is
   strict: anything else, a timeout or an error is `cannot tell`.
-  `--transport http` (the default) calls totoro's llama.cpp endpoint (the URL
-  and key file are the `totoro` provider of `~/.config/opencode/opencode.json`)
-  with a limit of 300 tokens and `enable_thinking` off. `--transport opencode`
-  runs `opencode run --format json --agent closed-book` from
-  `/tmp/opencode/cli` (`OPENCODE.local.md`, "CLI runs"), which sets no token
-  limit, and on a timeout interrupts the session. Both have a 10-minute limit.
+  `--transport http` (the default; it matters only for `--model totoro/...`)
+  calls totoro's llama.cpp endpoint (the URL and key file are the `totoro`
+  provider of `~/.config/opencode/opencode.json`) with a limit of 300 tokens
+  and `enable_thinking` off. `--transport opencode` runs
+  `opencode run --format json --agent closed-book` from `/tmp/opencode/cli`
+  (`OPENCODE.local.md`, "CLI runs"), which sets no token limit, and on a
+  timeout interrupts the session. Both have a 10-minute limit.
   The confirming model is always called through opencode. Every answer but
   `supports` goes to the confirming model, which answers `confirmed` (the lines
   do not support the claim) or `rejected`; a model error there is
