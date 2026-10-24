@@ -2190,8 +2190,8 @@ def cost_lines(state):
     lines = ["  from " + ", ".join(cost["sources"])]
     for st in cost["steps"]:
         lines.append("  %s  %s  %s  %s  %s" % (
-            step_text(state, st["step"]), rounds_text(st["rounds"]), money(st["cost_usd"]),
-            week_text(st), ", ".join(st["models"])))
+            step_text(state, st["step"]), rounds_text(st["rounds"]),
+            money(st["cost_usd"]), week_text(st), ", ".join(st["models"])))
     lines.append("  " + week_per_step_text(week))
     lines += ["  " + week_window_text(w) for w in week["windows"]]
     for g in cost["groups"]:
