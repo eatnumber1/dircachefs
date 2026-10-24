@@ -11,3 +11,4 @@ F9	2026-10-23	whoever runs 24.2	24.2 resumed	reuse ~/.cache/dcfs/patches/24.2-al
 F10	2026-10-23	orchestrator	any requested work completes	tell russ when something he asked for finishes, without being asked	standing
 F11	2026-10-23	sub-orchestrator	25.99 merged	add to docs/rules/checklist-orchestrator.md: were docs/plan/followups.tsv rows read, added and closed; did every recommendation get a decision	open
 F12	2026-10-23	sub-orchestrator	next dashboard step	the dashboard shows open follow-ups by owner, and the sub-orchestrator briefs name the file	open
+F13	2026-10-23	sub-orchestrator	next sub-orchestrator brief	25.104 (the cache survives a poisoned shutdown: tests) has an owner	open
