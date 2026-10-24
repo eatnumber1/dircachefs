@@ -331,8 +331,6 @@ dcfs/fuse_request_channel_test.cc|TEST|const_local_value|1
 dcfs/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|6
 dcfs/fuse_request_test.cc|TEST|const_local_value|1
 dcfs/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/instance_lock.cc|FlockHolder|cppcoreguidelines-avoid-magic-numbers|4
-dcfs/instance_lock.cc|LockDevice|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|OpenCache|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/log_open_flags_test.cc|TEST|const_local_value|1
 dcfs/main.cc|ABSL_FLAG|misc-use-internal-linkage|6
