@@ -4805,7 +4805,7 @@ whose citations hold passes; `//tools:repo_shape_self_check_test`: a note
 with no fact-check line, or one by the same family, fails; model_chain
 accepts the two new roles (each fails first).
 
-## 25.126 foreman wakes the orchestrator when a run ends (foreman-2, 2026-10-24)
+## 25.127 foreman wakes the orchestrator when a run ends (foreman-2, 2026-10-24)
 
 Follow-up F44. 25.110's foreman finished at 01:41 on 2026-10-24 and sat an
 hour unnoticed: the OpenCode orchestrator that started it was gone, and the
