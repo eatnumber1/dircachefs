@@ -1,0 +1,144 @@
+{
+  "info": {
+    "id": "ses_e928252eaffe04FoU3yquumzLe",
+    "projectID": "34774dd622309e72e5b4cf7d5a0295a9f248901d",
+    "model": {
+      "id": "claude-haiku-5-5",
+      "providerID": "opencode-go",
+      "variant": "default"
+    },
+    "cost": 0.00030824,
+    "tokens": {
+      "input": 560,
+      "output": 115,
+      "reasoning": 37,
+      "cache": {
+        "read": 14749,
+        "write": 230
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1792838316586,
+      "updated": 1792838322217,
+      "idle": 1792838322293
+    },
+    "title": "Reading /etc/hostname and printing JOB-COMPLETE",
+    "location": {
+      "directory": "/tmp/f49probe/ok"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_16d7db31d001KjzYa49UOdQHay",
+      "time": {
+        "created": 1792838319026
+      },
+      "text": "Use the read tool on /etc/hostname. If the call is refused, do not retry it. Then finish by printing JOB-COMPLETE on its own line as the last thing you say.\n",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_16d7dbcc7001KUqB8FKjy1RySe",
+      "time": {
+        "created": 1792838319452,
+        "streamed": 1792838320537,
+        "completed": 1792838320565
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "opencode-go",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "toolu_01215Bjtf2YuW5r6hjqyBnMh",
+          "name": "read",
+          "executed": false,
+          "state": {
+            "status": "error",
+            "input": {
+              "path": "/etc/hostname"
+            },
+            "error": {
+              "type": "permission.rejected",
+              "message": "Permission denied: external_directory"
+            }
+          },
+          "time": {
+            "created": 1792838320386,
+            "ran": 1792838320467,
+            "completed": 1792838320557
+          }
+        }
+      ],
+      "finish": "tool-calls",
+      "rawFinish": "tool_use",
+      "cost": 0.000115125,
+      "tokens": {
+        "input": 4,
+        "output": 51,
+        "reasoning": 0,
+        "cache": {
+          "read": 7310,
+          "write": 129
+        }
+      }
+    },
+    {
+      "id": "msg_16d7dc20a0013Y0rf9t0zP81BQ",
+      "time": {
+        "created": 1792838320777,
+        "streamed": 1792838322139,
+        "completed": 1792838322217
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "opencode-go",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "",
+          "native": {
+            "signature": "CAQSiQYKEAgTGAI4AUIIdGhpbmtpbmcSDErxzPubVYdwZWPmBRoMi6iiEzwk9dqXd/mLIjAZOV6BGDZ8vhc/p3hkbqsL+mpOVtJx3WJW8oBz9+CZWRRREGNyaB+VGXrFMNfIbmAqpgW4dvSGVHWZVRyr1aQTp3ovJbOHki4orwKHecUf2IGYBF3moHA06zL+EbLo1Z/8hJ1Cwas+dWQT4sX+ipaaItoHLIHMpR7Z/HqtvlOV6cocbCRLftZe/Nqwbu+9yQJo5OGRS+ITFDhqs1bmtAdAL/5avqb6T4MXxWAGv4OwxGyrOGaSv02wtFoXD1cj09LvXemB+5HgAjBAFaoCkzYOpxh5oh8jBMlP3mdwRDrbxRT4YmOjCfPNWqActZukxOX7VRhAb5uNQiYQhhi3n9k/RFn4NkJix0NFH00FsgndF56/Faj3mVh1Q0Ib/JhJFEuja19Qa0IVzsb0MYt64f7B2IEjbwVZky0DYGZBkLDILrikbGSRaX2CT+5eUMWSeDbjtBtx3uAz8keT0FZINMqBcPnCRQsONNsqDYd2Q9Z58yO1IzPgofm6HHlBpb6Wizcj+nJsVhY5ZGdmmpK3WvLvR6EX3k1YnlVsvJOg1CJenwhkynVcBgE12qYCiOcid5YD/0d2e8oigwmthDndw+jcAu3HYiqA67TzlLWc4Ug/Gb2DlRrdrWIe3uUk0O8+gaTX0MOpQNDmEhQxwSUzYFJVULkEAKZA0AiyqudTKsCxlor4Jztx9Hjmh7iKC9WHC6gdvjI9FWzK5XdYKL36BPIgQsfjf8SBsMcr34NBU55fC0sbzttxFDQL6vT26xr6TceqSM9jasKjEuIX15CdyOydVdpBakWCjO3nUn8vj9Ewxwdrq4s5nep2WnL4+R2eAgkC0+Oir+c1Pa5Yjh5AmIMIS8WB/hfRCxRJcTK+A7KX9gDAbK8Kc4KIv5XGJekJFLWYBqC7Pj48eazbQUqbAwFlnHeMfC/UOH6/38KzttCJVbY4QoWYGDbXGpiISjGkPtW0G0SCADcm8FcYAQ=="
+          },
+          "time": {
+            "created": 1792838321794,
+            "completed": 1792838321863
+          }
+        },
+        {
+          "type": "text",
+          "text": "The read of `/etc/hostname` was refused with a permission error (`external_directory`), so I did not retry it.\n\nJOB-COMPLETE"
+        }
+      ],
+      "finish": "stop",
+      "rawFinish": "end_turn",
+      "cost": 0.000130215,
+      "tokens": {
+        "input": 2,
+        "output": 49,
+        "reasoning": 37,
+        "cache": {
+          "read": 7439,
+          "write": 101
+        }
+      }
+    },
+    {
+      "id": "msg_16d7dc86c001vtNk3kH7hOtuSN",
+      "time": {
+        "created": 1792838322293
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

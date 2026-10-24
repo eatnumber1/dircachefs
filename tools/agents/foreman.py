@@ -20,6 +20,15 @@ and --compact-above compacts the session at the pause points. The quota
 guard reads the Claude subscription's weekly meter (claude_usage.py) for
 every claude session and the Gemini meter for agy ones, each against
 --min-weekly-pct. It needs claude CLI 2.1.259 or later (--permission-prompts).
+
+The OpenCode CLI is a third backend (--backend opencode, or a provider/model
+name such as opencode-go/claude-haiku-5-5), so a foreman run can spend the
+OpenCode Go plan and the free models. Each turn is one `opencode run` on a
+private server with the prompt on stdin, the events as JSON, and a fixed
+permission allowlist in OPENCODE_CONFIG_CONTENT (never --auto); the fix
+rounds of an orchestrated run continue the worker's session. The quota guard
+reads the Go windows (opencode_go.py) for opencode-go/* models. Models of
+the paid anthropic and google providers are refused.
 """
 
 import argparse
@@ -34,6 +43,11 @@ import subprocess
 import sys
 import tempfile
 import time
+
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import model_chain  # noqa: E402
+import opencode_go  # noqa: E402
 
 DEFAULT_MODEL = "gemini-3.8-flash-medium"
 # Refuse to start only when the Gemini weekly pool is effectively empty (a
@@ -54,13 +68,36 @@ CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 # https://code.claude.com/docs/en/permission-modes, "Auto-approve file edits
 # with acceptEdits mode"); "Bash" here allows every command, so Bash is not
 # confined to the lane, as agy's --dangerously-skip-permissions is not.
-CLAUDE_WRITE_TOOLS = "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit"
+# WebFetch and WebSearch are in it too (russ, 2026-10-24, via the
+# orchestrator): with Bash unconfined, refusing them bought no safety, and
+# it failed two workers on 2026-10-24.
+CLAUDE_WRITE_TOOLS = (
+    "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch")
+# What a plan-mode run may call: plan mode refuses a tool not allowed in
+# advance when there is no one to ask, so the web tools are named here too.
+CLAUDE_READ_ONLY_TOOLS = "Read,Glob,Grep,WebFetch,WebSearch"
 # Tools through which a Claude session starts a subagent.
 CLAUDE_SUBAGENT_TOOLS = ("Task", "Agent")
-CLAUDE_LEDGER_AGENT = "claude-cli"
 # Review model for claude reviews when --review-model is not given (russ,
 # 2026-10-23, the 25.93 job: "--review-model (default haiku)").
 DEFAULT_CLAUDE_REVIEW_MODEL = "haiku"
+
+OPENCODE_LEDGER_AGENT = "opencode"
+LEDGER_AGENTS = {"agy": "agy", "claude": "claude-cli",
+                 "opencode": OPENCODE_LEDGER_AGENT}
+# Providers whose models bill an API account that is empty until 2026-11-07
+# (russ's brief of 2026-10-24): a foreman run never selects them through
+# opencode.
+PAID_API_PROVIDERS = ("anthropic", "google")
+# What opencode may do without asking is OPENCODE_CONFIG_CONTENT's
+# `permission` (never `opencode run --auto`, "Auto-approve permissions that
+# are not explicitly denied"). Its rules are from live probes of opencode
+# 2.1.2 on 2026-10-24, recorded in testdata/opencode_run_*.jsonl and set out
+# in tools/agents/README.md, "OpenCode backend". `execute` (a JavaScript
+# runtime that fetched a web page in a probe) and `task` are denied with the
+# web tools, as the claude backend did not allow them.
+OPENCODE_DENIED = ("webfetch", "websearch", "task", "execute", "question")
+OPENCODE_READ_TOOLS = ("read", "grep", "glob", "list")
 
 # The history checks of a step branch (25.95), run in the lane. Their names are
 # what summary.md and the fix prompt call them.
@@ -165,10 +202,15 @@ def parse_stream_usage(jsonl_path):
 
 
 def choose_backend(backend, model):
-    """Returns "agy" or "claude": backend as given, or by the model name."""
+    """Returns "agy", "claude" or "opencode": backend as given, or by model.
+
+    A provider/model name is opencode's; the others have no slash.
+    """
     if backend != "auto":
         return backend
     name = model.split("[")[0]
+    if "/" in name:
+        return "opencode"
     if name in CLAUDE_MODEL_ALIASES or name.startswith("claude-"):
         return "claude"
     return "agy"
@@ -337,6 +379,200 @@ def usage_from_claude_events(events):
     return usage
 
 
+def provider_of(model):
+    """Returns the provider of a provider/model#variant name."""
+    return model.split("/", 1)[0]
+
+
+def paid_api_refusal(model):
+    """Returns why an opencode model must not run, or None.
+
+    A name without a provider cannot be routed, and the paid API providers
+    are not for foreman to spend.
+    """
+    if "/" not in model:
+        return (f"model {model!r} is not provider/model, which the opencode "
+                "backend needs (for example opencode-go/claude-haiku-5-5)")
+    provider = provider_of(model)
+    if provider.lower() in PAID_API_PROVIDERS:
+        return (f"model {model} is on the {provider} provider, a paid API "
+                "account that foreman never spends through opencode")
+    return None
+
+
+def opencode_config(read_only):
+    """Returns OPENCODE_CONFIG_CONTENT: the fixed permissions of a run.
+
+    See OPENCODE_DENIED for the source of the rules. A write run may edit and
+    run shell commands, and read only inside its directory; a read-only run
+    may read anywhere, as the go-feeder's ro-review agent does, and edit and
+    run nothing.
+    """
+    permission = {"*": "ask"}
+    permission.update({tool: "allow" for tool in OPENCODE_READ_TOOLS})
+    permission.update({tool: "deny" for tool in OPENCODE_DENIED})
+    if read_only:
+        permission.update(
+            external_directory="allow", edit="deny", bash="deny")
+    else:
+        permission.update(
+            external_directory="deny", edit="allow", bash="allow")
+    return json.dumps({"permission": permission})
+
+
+def opencode_command(opencode_bin, model, session=None):
+    """Returns the argument vector of one `opencode run`; the prompt is stdin.
+
+    Source: `opencode run --help` (opencode 2.1.2): --standalone runs a
+    private server instead of the background service, so the run reads the
+    OPENCODE_CONFIG_CONTENT it is given and the CLI exits when the session
+    is idle; --format json prints the events; --session continues a session.
+    """
+    cmd = [opencode_bin, "run", "--standalone", "--format", "json",
+           "--model", model]
+    if session:
+        cmd += ["--session", session]
+    return cmd
+
+
+def opencode_denials(events):
+    """Returns one line per tool call opencode refused, in order.
+
+    A call a "deny" rule stops has the error `Permission denied: KEY`, and
+    one that would have asked has `This non-interactive run cannot ask the
+    user for permission` (both in testdata/opencode_run_refused.jsonl and
+    the probe of 2026-10-24); either is a tool_use event with status error.
+    """
+    denials = []
+    for data in events:
+        if data.get("type") != "tool_use":
+            continue
+        part = data.get("part") or {}
+        state = part.get("state") or {}
+        error = state.get("error")
+        if state.get("status") != "error" or not isinstance(error, str):
+            continue
+        if (error.startswith("Permission denied")
+                or "cannot ask the user for permission" in error):
+            denials.append(describe_denial({
+                "tool_name": part.get("tool"),
+                "tool_input": state.get("input"),
+            }))
+    return denials
+
+
+def opencode_error(events):
+    """Returns (description, message, retry_after_ms) of the first error.
+
+    None when no event is an error. The description names the error type
+    and is what a failed run says; the message is the provider's, for
+    model_chain.py from-error. The event is
+    {"type": "error", "error": {"type", "message", ...}}
+    (testdata/opencode_run_error.jsonl); a provider error also carries
+    status and retryAfterMs, which the survey in
+    docs/plan/notes/25.90-survey-2026-10-22.md read in the binary.
+    """
+    for data in events:
+        if data.get("type") == "error":
+            error = data.get("error") or {}
+            message = error.get("message") or "no message"
+            return (f"opencode error {error.get('type', 'unknown')}: "
+                    f"{message}", message, error.get("retryAfterMs"))
+    return None
+
+
+def opencode_session_id(events):
+    """Returns the session the events belong to, or None."""
+    for data in events:
+        if data.get("sessionID"):
+            return data["sessionID"]
+    return None
+
+
+def opencode_model_name(model):
+    """Returns provider/model[#variant] of an export's info.model."""
+    name = f"{model['providerID']}/{model['id']}"
+    variant = model.get("variant")
+    return name if variant in (None, "", "default") else f"{name}#{variant}"
+
+
+def usage_from_opencode(events, export, requested_model):
+    """Returns the SessionUsage of one opencode turn.
+
+    events are the turn's `--format json` events. export is the session's
+    `opencode session export` document, or None: the events carry a
+    step_finish per step with its tokens, but the recorded runs sometimes
+    end without the last one (testdata/opencode_run_no_step_finish.jsonl),
+    so without the export the counts and the cost are unknown, not partial.
+    The export's assistant messages carry the same fields (input, output,
+    reasoning, cache.read, cache.write; cost); its info.tokens also holds
+    the call that titles the session (552 input in the ok recording, of
+    which 6 are the run's), so the messages are summed, not info. The
+    export covers the whole session: the caller takes the difference of two
+    turns. Output excludes reasoning in the recordings (a step with 21
+    output and 59 reasoning), so reasoning is added to the output, as
+    thinking is part of output_tokens everywhere else.
+    """
+    usage = SessionUsage(
+        backend="opencode", model=requested_model,
+        requested_model=requested_model)
+    usage.permission_denials = opencode_denials(events)
+    stamps = [d["timestamp"] for d in events if "timestamp" in d]
+    if stamps:
+        usage.duration_s = (max(stamps) - min(stamps)) / 1000
+    if export is None:
+        usage.counts = {k: None for k in COUNT_KEYS}
+        usage.cache_creation_tokens = None
+        usage.cost_usd = None
+        return usage
+    totals = {"in": 0, "out": 0, "think": 0, "read": 0, "write": 0}
+    cost = 0.0
+    for message in export.get("messages") or []:
+        if message.get("type") != "assistant":
+            continue
+        tokens = message.get("tokens") or {}
+        cache = tokens.get("cache") or {}
+        totals["in"] += tokens.get("input", 0)
+        totals["out"] += tokens.get("output", 0) + tokens.get("reasoning", 0)
+        totals["think"] += tokens.get("reasoning", 0)
+        totals["read"] += cache.get("read", 0)
+        totals["write"] += cache.get("write", 0)
+        cost += message.get("cost", 0)
+    model = (export.get("info") or {}).get("model")
+    if model:
+        usage.model = opencode_model_name(model)
+    usage.counts = {
+        "input_tokens": totals["in"],
+        "output_tokens": totals["out"],
+        "thinking_tokens": totals["think"],
+        "cache_read_tokens": totals["read"],
+        "total_tokens": totals["in"] + totals["out"],
+    }
+    usage.cache_creation_tokens = totals["write"]
+    usage.cost_usd = cost
+    return usage
+
+
+def turn_after(usage, before):
+    """Returns usage less before, the same session's earlier totals.
+
+    before is a SessionUsage with the session's totals so far, or None for a
+    session's first turn. A figure unknown in either is unknown in the turn.
+    """
+    if before is None:
+        return usage
+
+    def minus(now, then):
+        return None if now is None or then is None else now - then
+
+    usage.counts = {k: minus(usage.counts[k], before.counts[k])
+                    for k in COUNT_KEYS}
+    usage.cache_creation_tokens = minus(
+        usage.cache_creation_tokens, before.cache_creation_tokens)
+    usage.cost_usd = minus(usage.cost_usd, before.cost_usd)
+    return usage
+
+
 def parse_review_json(text):
     """Returns the JSON object agy printed in text, or None."""
     try:
@@ -344,6 +580,12 @@ def parse_review_json(text):
     except ValueError:
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def session_backend(record):
+    """Returns the backend of a tokens.json session record."""
+    return record.get("backend") or (
+        "claude" if "cost_usd" in record else "agy")
 
 
 def add_session(sessions, role, name, model, usage):
@@ -356,7 +598,9 @@ def add_session(sessions, role, name, model, usage):
         "subagent_calls": usage.subagent_calls,
         "duration_s": usage.duration_s,
     }
-    if usage.backend == "claude":
+    if usage.backend in ("claude", "opencode"):
+        if usage.backend == "opencode":
+            record["backend"] = "opencode"
         record["requested_model"] = usage.requested_model or model
         record["cache_creation_tokens"] = usage.cache_creation_tokens
         record["cost_usd"] = usage.cost_usd
@@ -478,7 +722,7 @@ def rate_limit_lines(tokens):
 
 def record_ledger_row(
     step, model, mode, tokens, rounds, error, environ, parent=None,
-    claude=False, effort=None, requested=None, review_models=(),
+    backend="agy", effort=None, requested=None, review_models=(),
 ):
     """Adds this run's dispatch-ledger row through dashboard_lanes.py.
 
@@ -486,7 +730,10 @@ def record_ledger_row(
     left empty, never written as 0; model is what answered, requested what
     --model asked for. review_models are the models reviews of a claude row
     asked for, when they are not requested: the row's model is the worker's.
+    backend is "agy", "claude" or "opencode"; the last two have a cost and a
+    cache-creation count, and requested is what --model asked for.
     """
+    counted = backend != "agy"
     total = tokens["total"]
     breakdown = "; ".join(
         f"{s['name']}={shown(s['usage']['total_tokens'])}"
@@ -496,8 +743,8 @@ def record_ledger_row(
     def column(count):
         return "" if count is None else count
 
-    # Cache creation is input too; only Claude sessions have any.
-    created = total.get("cache_creation_tokens", 0) if claude else 0
+    # Cache creation is input too; only claude and opencode sessions have any.
+    created = total.get("cache_creation_tokens", 0) if counted else 0
     # Cache reads are part of tokens, as in the dashboard's rows for Claude
     # subagents.
     parts = [total["total_tokens"], total["cache_read_tokens"], created]
@@ -505,7 +752,7 @@ def record_ledger_row(
     if parent:
         notes += f"parent={parent}; "
     notes += breakdown
-    if claude:
+    if counted:
         cost = total["cost_usd"]
         notes += f"; cost_usd={'unknown' if cost is None else round(cost, 4)}"
         notes += f"; requested={requested}"
@@ -521,7 +768,7 @@ def record_ledger_row(
         "ledger",
         "add",
         f"step={step}",
-        f"agent={CLAUDE_LEDGER_AGENT if claude else 'agy'}",
+        f"agent={LEDGER_AGENTS[backend]}",
         f"model={model}",
         f"tokens={column(sum_known(parts))}",
         f"duration_s={round(sum(s['duration_s'] for s in tokens['sessions']))}",
@@ -531,7 +778,7 @@ def record_ledger_row(
         f"rounds={rounds}",
         f"notes={notes}",
     ]
-    if claude:
+    if counted:
         cmd.append(f"cache_creation_tokens={column(created)}")
         if effort:
             cmd.append(f"effort={effort}")
@@ -642,6 +889,37 @@ def quota_refusal(usage_text, min_weekly_pct):
     return None
 
 
+def go_text(status):
+    """Returns the Go plan's windows as usage.before / usage.after show them."""
+    return "\n".join(opencode_go.format_windows(status)) + "\n"
+
+
+def go_quota_refusal(status, min_weekly_pct):
+    """Returns why a run on the Go plan must not start, or None.
+
+    The five-hour and week windows gate a run (russ's brief of
+    2026-10-24; the month window is not checked): one that is used up, or
+    a week with less than min_weekly_pct left. A used-up window is refused
+    at any min_weekly_pct above 0.
+    """
+    if min_weekly_pct <= 0:
+        return None
+    for name in ("fiveHour", "week"):
+        window = status.windows[name]
+        if window.used_up:
+            resets = (f", resets {model_chain.format_time(window.resets)}"
+                      if window.resets else "")
+            return (f"{model_chain.GO_PROVIDER} "
+                    f"{opencode_go.WINDOW_LABELS[name]} window used up"
+                    f"{resets}; not starting.")
+    left = int(100 - status.windows["week"].percent)
+    if left < min_weekly_pct:
+        return (f"OpenCode Go week has {left}% left, under --min-weekly-pct "
+                f"{min_weekly_pct}: the plan is too low for this job; "
+                "not starting.")
+    return None
+
+
 def default_claude_usage_cmd(agents_dir):
     """Returns the command that prints the Claude subscription's /usage panel.
 
@@ -745,8 +1023,9 @@ def claude_command(claude_bin, model, effort, read_only):
     mode, which edits nothing. A write job runs in acceptEdits mode, whose
     file edits are confined to the working directory (the lane), and with no
     one to answer a prompt (--permission-prompts none) a call that is not
-    allowed in advance is refused instead of hanging; CLAUDE_WRITE_TOOLS is
-    what is allowed in advance. There is no --dangerously-skip-permissions.
+    allowed in advance is refused instead of hanging; CLAUDE_WRITE_TOOLS (or
+    CLAUDE_READ_ONLY_TOOLS in plan mode) is what is allowed in advance.
+    There is no --dangerously-skip-permissions.
     """
     cmd = [
         claude_bin,
@@ -766,8 +1045,8 @@ def claude_command(claude_bin, model, effort, read_only):
     else:
         cmd += ["--permission-mode", "acceptEdits"]
     cmd += ["--permission-prompts", "none"]
-    if not read_only:
-        cmd += ["--allowedTools", CLAUDE_WRITE_TOOLS]
+    cmd += ["--allowedTools",
+            CLAUDE_READ_ONLY_TOOLS if read_only else CLAUDE_WRITE_TOOLS]
     return cmd
 
 
@@ -998,6 +1277,155 @@ def run_claude_session(
     except BaseException:
         session.kill()
         raise
+
+
+def report_availability(model_chain_cmd, model, message, retry_after_ms,
+                        environ=os.environ):
+    """Asks model_chain.py from-error to classify a failed run's error.
+
+    An availability error (a usage limit, a rate limit) marks the model, or
+    its provider, so that the next `pick` skips it; the run is over either
+    way, with no retry. What the tool says goes to stderr, and it never
+    fails the run.
+    """
+    cmd = list(model_chain_cmd) + ["from-error", "--model", model]
+    if retry_after_ms:
+        cmd += ["--retry-after-ms", str(retry_after_ms)]
+    cmd += ["--", message]
+    try:
+        res = subprocess.run(
+            cmd, env=environ, capture_output=True, text=True)
+    except OSError as e:
+        print(f"foreman: availability: {e}", file=sys.stderr)
+        return
+    said = (res.stdout + res.stderr).strip()
+    if said:
+        print(f"foreman: availability: {said}", file=sys.stderr)
+
+
+def read_opencode_export(opencode_bin, session, lane, environ=os.environ):
+    """Returns the session's `opencode session export` document, or None."""
+    try:
+        res = subprocess.run(
+            [opencode_bin, "session", "export", "--standalone", session],
+            cwd=lane, env=environ, capture_output=True, text=True)
+        if res.returncode != 0:
+            print(f"foreman: opencode session export: exit {res.returncode}: "
+                  f"{res.stderr.strip()}", file=sys.stderr)
+            return None
+        document = json.loads(res.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError) as e:
+        print(f"foreman: opencode session export: {e}", file=sys.stderr)
+        return None
+    return document if isinstance(document, dict) else None
+
+
+@dataclasses.dataclass
+class OpencodeTurn:
+    """What one `opencode run` did: events, text, session and verdict."""
+
+    ok: bool
+    error: str | None
+    session: str | None
+    events: list
+    text: str
+
+
+def run_opencode(
+    opencode_bin, model, prompt, out_jsonl_path, out_txt_path, lane,
+    read_only=False, session=None, complete=True, model_chain_cmd=(),
+    environ=os.environ,
+):
+    """Runs one turn: `opencode run` with the prompt on stdin, to its exit.
+
+    stdin is closed after the prompt, and the CLI, on a private server,
+    exits when the session is idle, so the session ends with the turn (the
+    live runs of 2026-10-24 all exited 0 at the idle). The events go to
+    out_jsonl_path, the text parts to out_txt_path. With complete, the turn
+    must have a text line that is exactly JOB-COMPLETE. An error event or a
+    nonzero exit fails it; the error is then handed to model_chain.py
+    from-error, whatever the model.
+    """
+    env = dict(environ)
+    env["OPENCODE_CONFIG_CONTENT"] = opencode_config(read_only)
+    err_path = os.path.splitext(out_jsonl_path)[0] + ".err"
+    with open(err_path, "w", encoding="utf-8") as err_f:
+        proc = subprocess.Popen(
+            opencode_command(opencode_bin, model, session),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=err_f,
+            text=True,
+            cwd=lane,
+            env=env,
+            bufsize=1,
+        )
+    try:
+        proc.stdin.write(prompt)
+    except BrokenPipeError:
+        # The CLI exited without reading (it rejected a flag, say); its exit
+        # code and stderr are reported below.
+        pass
+    close_stdin(proc)
+    events = []
+    text = ""
+    saw_job_complete = False
+    try:
+        with open(out_jsonl_path, "w", encoding="utf-8") as jsonl_f, open(
+            out_txt_path, "w", encoding="utf-8"
+        ) as txt_f:
+            for line in proc.stdout:
+                jsonl_f.write(line)
+                jsonl_f.flush()
+                line_str = line.strip()
+                if not line_str:
+                    continue
+                try:
+                    data = json.loads(line_str)
+                except json.JSONDecodeError:
+                    print(f"foreman: undecodable opencode event: {line_str}",
+                          file=sys.stderr)
+                    continue
+                events.append(data)
+                if data.get("type") != "text":
+                    continue
+                part = (data.get("part") or {}).get("text") or ""
+                if not part:
+                    continue
+                part = part if part.endswith("\n") else part + "\n"
+                txt_f.write(part)
+                txt_f.flush()
+                text += part
+                saw_job_complete = has_job_complete_line(text)
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        proc.stdout.close()
+    code = proc.wait()
+    with open(err_path, "r", encoding="utf-8", errors="replace") as f:
+        stderr_text = f.read().strip()
+    failure = opencode_error(events)
+    availability = None
+    if failure:
+        error = failure[0]
+        availability = (failure[1], failure[2])
+    elif code != 0:
+        error = (f"opencode exited with code {code}"
+                 + (f": {stderr_text}" if stderr_text else ""))
+        if stderr_text:
+            availability = (stderr_text, None)
+    elif complete and not saw_job_complete:
+        error = f"opencode ended without JOB-COMPLETE (code {code})"
+    else:
+        error = None
+    if availability:
+        report_availability(
+            model_chain_cmd, model, availability[0], availability[1], environ)
+    return OpencodeTurn(
+        ok=error is None, error=error, session=opencode_session_id(events),
+        events=events, text=text)
 
 
 def parse_token_count(number, suffix):
@@ -1498,6 +1926,65 @@ def run_claude_review(
     return True, None, text, is_clean, usage
 
 
+def run_opencode_review(
+    opencode_bin,
+    review_model,
+    base,
+    worker_prompt,
+    out_review_path,
+    lane,
+    environ=os.environ,
+    git_bin="git",
+    model_chain_cmd=(),
+):
+    """Runs a read-only review as a one-shot `opencode run` in the lane.
+
+    As run_claude_review does: the diff is taken here, by git_bin, and goes
+    in the prompt on stdin with the reviewer checklist; the run has the
+    read-only permissions, so a tool it was refused fails the review, as do
+    a diff that cannot be taken, nothing to review, untracked files, an
+    error, a nonzero exit and a reply with no text (never NONE). The review
+    text goes to out_review_path and the events beside it, as review1.jsonl.
+    Returns (ok, error, text, is_clean, usage), as run_review does.
+    """
+    usage = SessionUsage(
+        model=review_model, backend="opencode", requested_model=review_model)
+    diff, diff_error = take_review_diff(git_bin, lane, base, environ)
+    if diff_error:
+        return fail_review(out_review_path, diff_error, usage)
+    checklist, checklist_error = read_reviewer_checklist(lane)
+    if checklist_error:
+        return fail_review(out_review_path, checklist_error, usage)
+    review_prompt = build_review_prompt(
+        f"In the dcfs repository at {lane}", f"git -C {lane}", base,
+        worker_prompt, checklist, diff=diff)
+    try:
+        turn = run_opencode(
+            opencode_bin, review_model, review_prompt,
+            os.path.splitext(out_review_path)[0] + ".jsonl", out_review_path,
+            lane, read_only=True, complete=False,
+            model_chain_cmd=model_chain_cmd, environ=environ)
+    except OSError as e:
+        return fail_review(out_review_path, f"review failed to run: {e}",
+                           usage)
+    export = (read_opencode_export(opencode_bin, turn.session, lane, environ)
+              if turn.session else None)
+    usage = usage_from_opencode(turn.events, export, review_model)
+    if not turn.ok:
+        return fail_review(out_review_path, turn.error, usage)
+    if usage.permission_denials:
+        return fail_review(
+            out_review_path,
+            "review opencode had permission denials, so it may not have "
+            "seen everything: " + "; ".join(usage.permission_denials),
+            usage)
+    if not turn.text.strip():
+        return fail_review(
+            out_review_path, "review opencode result has no text", usage)
+    is_clean = any(line.strip() == "NONE" for line in turn.text.splitlines())
+    return True, None, turn.text, is_clean, usage
+
+
 def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
                        environ=os.environ):
     """Runs the history checks on the commits above base, in the lane.
@@ -1688,7 +2175,7 @@ def generate_summary(
             for d in s.get("permission_denials", [])
         ]
         if denials:
-            lines.extend(["", "## permission denials (calls claude refused)"])
+            lines.extend(["", "## permission denials (calls the CLI refused)"])
             lines.extend(f"- {d}" for d in denials)
 
     summary_content = "\n".join(lines) + "\n"
@@ -1732,8 +2219,11 @@ def run_foreman(
     history_check=True,
     bash_bin="bash",
     bazel_bin="bazel",
+    opencode_bin="opencode",
+    go_meter=None,
+    model_chain_cmd=None,
 ):
-    """Runs one queued step end to end on Gemini or Claude in a lane.
+    """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
     Before touching the lane it reads the usage meters and, when a weekly
     pool is under min_weekly_pct (0 turns the check off) or unreadable,
@@ -1745,11 +2235,24 @@ def run_foreman(
     in lane changes (it is only the working directory, and branch is unused),
     and the worker's final text is saved as report.md.
 
-    backend is "agy", "claude" or "auto" (by the model name). A claude worker
-    is one held-open session: the fix rounds continue it with the findings.
-    review_backend is "agy" (the default) or "claude" (a one-shot plan-mode
+    backend is "agy", "claude", "opencode" or "auto" (by the model name). A
+    claude worker is one held-open session: the fix rounds continue it with
+    the findings. An opencode worker is one `opencode run` per turn, and a
+    fix round runs in the worker's session. Its model is provider/model
+    (opencode-go/... or a free model; the paid anthropic and google
+    providers are refused, exit 2). go_meter returns the Go plan's
+    opencode_go.GoStatus or raises GoMeterError (default: read the console);
+    for an opencode-go/* model it is read before and after the run, and the
+    run is refused (exit 2) when the five-hour or week window is used up or
+    the week has less than min_weekly_pct left. model_chain_cmd runs
+    model_chain.py (default: beside this file) on a failed opencode run's
+    error, to mark the model unavailable.
+    review_backend is "agy" (the default), "claude" (a one-shot plan-mode
     claude -p on review_model, default haiku, run in the main repository, a
-    directory claude trusts; see default_main_repo). The Claude weekly quota
+    directory claude trusts; see default_main_repo) or "opencode" (a
+    one-shot read-only `opencode run` in the lane; review_model is
+    required unless the worker is opencode, whose model it then defaults
+    to). The Claude weekly quota
     is read through claude_usage_cmd (default: claude_usage.py in agents_dir)
     when any session is claude's, and agy's Gemini meter when any is agy's;
     min_weekly_pct applies to each, and 0 skips the Claude meter altogether.
@@ -1768,6 +2271,7 @@ def run_foreman(
     """
     backend = choose_backend(backend, model)
     claude = backend == "claude"
+    opencode = backend == "opencode"
     if single:
         mode = "read-only" if read_only else "single"
     else:
@@ -1777,11 +2281,20 @@ def run_foreman(
         compact_above = None
     claude_reviews = mode == "orchestrator" and review_backend == "claude"
     agy_reviews = mode == "orchestrator" and review_backend == "agy"
+    opencode_reviews = mode == "orchestrator" and review_backend == "opencode"
     if not review_model:
         if review_backend == "claude":
             review_model = DEFAULT_CLAUDE_REVIEW_MODEL
+        elif review_backend == "opencode" and opencode:
+            review_model = model
+        elif review_backend == "opencode":
+            if opencode_reviews:
+                print("foreman: --review-backend opencode needs "
+                      "--review-model PROVIDER/MODEL when the worker is not "
+                      "opencode; not starting.", file=sys.stderr)
+                return 2
         else:
-            review_model = DEFAULT_MODEL if claude else model
+            review_model = DEFAULT_MODEL if backend != "agy" else model
     if not out_dir:
         out_dir = default_out_dir(step, environ=environ)
 
@@ -1797,23 +2310,68 @@ def run_foreman(
             environ=environ,
         )
 
-    def read_meters():
-        # Claude's panel first, then Gemini's; each only if a session of
-        # that backend will run.
-        claude_text = read_claude_meter() if claude or claude_reviews else ""
-        agy_text = (
-            read_usage(agy_bin, lane, environ=environ)
-            if not claude or agy_reviews else ""
-        )
-        return claude_text, agy_text
+    opencode_models = []
+    if opencode:
+        opencode_models.append(model)
+    if opencode_reviews:
+        opencode_models.append(review_model)
+    for name in opencode_models:
+        refusal = paid_api_refusal(name)
+        if refusal:
+            print(f"foreman: {refusal}; not starting.", file=sys.stderr)
+            return 2
+    go_models = [m for m in opencode_models
+                 if provider_of(m) == model_chain.GO_PROVIDER]
+    uses_claude = claude or claude_reviews
+    uses_agy = backend == "agy" or agy_reviews
 
-    claude_text, agy_text = read_meters()
-    ub = claude_text + agy_text
+    def read_go_meter():
+        """Returns (text, why not to start) for the Go plan's windows."""
+        if min_weekly_pct <= 0 or not go_models:
+            return "", None
+        read = go_meter or (lambda: opencode_go.read_status(
+            opencode_go.db_path(environ.get("HOME", "/"))))
+        try:
+            status = read()
+        except opencode_go.GoMeterError as e:
+            why = str(e)
+        except Exception as e:
+            # Only the type: the text of a standard-library error may quote
+            # the credential (model_chain.GoGate does the same).
+            why = type(e).__name__
+        else:
+            return (go_text(status),
+                    go_quota_refusal(status, min_weekly_pct))
+        return f"usage meter failed: {why}\n", (
+            f"cannot read the OpenCode Go meter ({why}); the plan is taken "
+            "to be too low for this job; not starting.")
+
+    def read_claude_meter():
+        if min_weekly_pct <= 0:
+            return ""
+        return read_claude_usage(
+            claude_usage_cmd or default_claude_usage_cmd(agents_dir),
+            default_main_repo(environ),
+            environ=environ,
+        )
+
+    def read_meters():
+        # Claude's panel first, then Gemini's, then the Go windows; each only
+        # if a session of that backend will run.
+        claude_text = read_claude_meter() if uses_claude else ""
+        agy_text = (
+            read_usage(agy_bin, lane, environ=environ) if uses_agy else "")
+        go_text_, go_refusal = read_go_meter()
+        return claude_text, agy_text, go_text_, go_refusal
+
+    claude_text, agy_text, go_meter_text, go_refusal = read_meters()
+    ub = claude_text + agy_text + go_meter_text
     refusals = []
-    if claude or claude_reviews:
+    if uses_claude:
         refusals.append(claude_quota_refusal(claude_text, min_weekly_pct))
-    if not claude or agy_reviews:
+    if uses_agy:
         refusals.append(quota_refusal(agy_text, min_weekly_pct))
+    refusals.append(go_refusal)
     refusal = next((r for r in refusals if r), None)
     if refusal:
         print(f"foreman: {refusal}", file=sys.stderr)
@@ -1846,9 +2404,14 @@ def run_foreman(
     # turn's own cost is the difference.
     cost_so_far = 0.0
     claude_session = None
+    # The opencode worker's session, and its totals after the last turn.
+    opencode_session = None
+    opencode_so_far = None
+    chain_cmd = model_chain_cmd or [
+        sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
 
     def finish(error=None):
-        ua = "".join(read_meters())
+        ua = "".join(read_meters()[:3])
         with open(os.path.join(out_dir, "usage.after"), "w",
                   encoding="utf-8") as f:
             f.write(ua)
@@ -1864,30 +2427,29 @@ def run_foreman(
             history=history,
         )
         # One ledger row per backend that ran, the worker's first.
-        claude_sessions = [s for s in sessions if "cost_usd" in s]
-        agy_sessions = [s for s in sessions if "cost_usd" not in s]
-        groups = [(True, claude_sessions), (False, agy_sessions)]
-        if not claude:
-            groups.reverse()
+        order = [backend] + [b for b in ("claude", "opencode", "agy")
+                             if b != backend]
         rows = 0
-        for is_claude, group in groups:
+        for row_backend in order:
+            group = [s for s in sessions if session_backend(s) == row_backend]
             if not group:
                 continue
-            worker_side = is_claude == claude
-            if is_claude:
-                row_model = group[0]["model"]
-            else:
+            worker_side = row_backend == backend
+            if row_backend == "agy":
                 row_model = model if worker_side else review_model
+            else:
+                row_model = group[0]["model"]
             row_requested = model if worker_side else review_model
             other_reviews = sorted({
                 s["requested_model"] for s in group
                 if s["role"] == "review"
                 and s["requested_model"] != row_requested
-            }) if is_claude else []
+            }) if row_backend != "agy" else []
             record_ledger_row(
                 step, row_model, mode, build_tokens(group),
                 rounds if rows == 0 else 0, error, environ, parent=parent,
-                claude=is_claude, effort=effort if worker_side else None,
+                backend=row_backend,
+                effort=effort if worker_side else None,
                 requested=row_requested, review_models=other_reviews,
             )
             rows += 1
@@ -1931,6 +2493,8 @@ def run_foreman(
                 print(f"foreman: claude refused a call: {denial}",
                       file=sys.stderr)
             return ok, err
+        if opencode:
+            return run_opencode_session(role, name, prompt)
         ok, err = run_stream_session(
             agy_bin=agy_bin,
             model=model,
@@ -1948,8 +2512,44 @@ def run_foreman(
         )
         return ok, err
 
+    def run_opencode_session(role, name, prompt):
+        """Runs a turn of the opencode worker; later turns continue it."""
+        nonlocal opencode_session, opencode_so_far
+        turn = run_opencode(
+            opencode_bin, model, prompt + COMPLETION_INSTRUCTION,
+            os.path.join(out_dir, f"{name}.jsonl"),
+            os.path.join(out_dir, f"{name}.out"), lane,
+            read_only=read_only, session=opencode_session,
+            model_chain_cmd=chain_cmd, environ=environ)
+        opencode_session = turn.session or opencode_session
+        export = (read_opencode_export(
+            opencode_bin, opencode_session, lane, environ)
+            if opencode_session else None)
+        usage = usage_from_opencode(turn.events, export, model)
+        # The export is the session so far; this turn is the difference.
+        totals = dataclasses.replace(usage)
+        usage = turn_after(usage, opencode_so_far)
+        opencode_so_far = totals
+        add_session(sessions, role, name, model, usage)
+        for denial in usage.permission_denials:
+            print(f"foreman: opencode refused a call: {denial}",
+                  file=sys.stderr)
+        return turn.ok, turn.error
+
     def run_one_review(r):
         out_review = os.path.join(out_dir, f"review{r}.out")
+        if opencode_reviews:
+            return run_opencode_review(
+                opencode_bin=opencode_bin,
+                review_model=review_model,
+                base=base,
+                worker_prompt=worker_prompt,
+                out_review_path=out_review,
+                lane=lane,
+                environ=environ,
+                git_bin=git_bin,
+                model_chain_cmd=chain_cmd,
+            )
         if claude_reviews:
             return run_claude_review(
                 claude_bin=claude_bin,
@@ -2070,7 +2670,7 @@ def run_foreman(
                 "fix", f"fix{r}",
                 build_fix_prompt(
                     branch, fix_findings(rev_text, is_clean, failed),
-                    worker_prompt, continued=claude))
+                    worker_prompt, continued=claude or opencode))
             if not fix_ok:
                 return fix_err
             failed, err = check_history(f"after fix{r}")
@@ -2136,10 +2736,12 @@ def main(argv):
     )
     parser.add_argument(
         "--review-backend",
-        choices=("agy", "claude"),
+        choices=("agy", "claude", "opencode"),
         default=None,
-        help="Which CLI runs the review rounds: agy (default) or claude (a "
-        "one-shot plan-mode claude -p on --review-model, default haiku)",
+        help="Which CLI runs the review rounds: agy (default), claude (a "
+        "one-shot plan-mode claude -p on --review-model, default haiku) or "
+        "opencode (a one-shot read-only opencode run on --review-model, a "
+        "provider/model; required unless the worker is opencode)",
     )
     parser.add_argument(
         "--compact-above",
@@ -2178,11 +2780,13 @@ def main(argv):
     )
     parser.add_argument(
         "--backend",
-        choices=("auto", "agy", "claude"),
+        choices=("auto", "agy", "claude", "opencode"),
         default="auto",
-        help="Which CLI runs the job: agy (Gemini) or claude (the Claude Code "
-        "CLI); auto picks claude for a Claude "
-        "model name (haiku, sonnet, opus, fable, claude-*) and agy otherwise",
+        help="Which CLI runs the job: agy (Gemini), claude (the Claude Code "
+        "CLI) or opencode (the OpenCode CLI, with a provider/model such as "
+        "opencode-go/claude-haiku-5-5); auto picks opencode for a "
+        "provider/model name, claude for a Claude model name (haiku, sonnet, "
+        "opus, fable, claude-*) and agy otherwise",
     )
     parser.add_argument(
         "--effort",
@@ -2194,6 +2798,17 @@ def main(argv):
         "--claude-bin",
         default="claude",
         help="claude binary path (default: claude)",
+    )
+    parser.add_argument(
+        "--opencode-bin",
+        default="opencode",
+        help="opencode binary path (default: opencode)",
+    )
+    parser.add_argument(
+        "--model-chain-cmd",
+        default=None,
+        help="Command that runs model_chain.py, used on a failed opencode "
+        "run's error (default: python3 -I model_chain.py beside this file)",
     )
     parser.add_argument(
         "--claude-usage-cmd",
@@ -2219,7 +2834,9 @@ def main(argv):
         type=int,
         default=DEFAULT_MIN_WEEKLY_PCT,
         help="Refuse to start when the weekly pool (Gemini; for the claude "
-        "backend the Claude subscription's all-models weekly quota) has less "
+        "backend the Claude subscription's all-models weekly quota; for "
+        "opencode-go/* models the Go plan's week, which is refused too when "
+        "it or the five-hour window is used up) has less "
         f"than this percent left; 0 skips the check (default: "
         f"{DEFAULT_MIN_WEEKLY_PCT})",
     )
@@ -2234,6 +2851,13 @@ def main(argv):
     backend = choose_backend(args.backend, args.model)
     if args.effort and backend != "claude":
         parser.error("--effort needs the claude backend")
+    if backend == "opencode" and "/" not in args.model:
+        parser.error("--backend opencode needs --model PROVIDER/MODEL, for "
+                     "example opencode-go/claude-haiku-5-5")
+    if (args.review_backend == "opencode" and backend != "opencode"
+            and not args.review_model and not args.single):
+        parser.error("--review-backend opencode needs --review-model "
+                     "PROVIDER/MODEL when the worker is not opencode")
     if args.read_only and not args.single:
         parser.error("--read-only requires --single")
     if args.single and args.review_model:
@@ -2277,6 +2901,9 @@ def main(argv):
         review_backend=args.review_backend,
         compact_above=args.compact_above,
         history_check=not args.no_history_check,
+        opencode_bin=args.opencode_bin,
+        model_chain_cmd=(shlex.split(args.model_chain_cmd)
+                         if args.model_chain_cmd else None),
     )
     refresh_dashboard(
         shlex.split(args.dashboard_cmd) if args.dashboard_cmd

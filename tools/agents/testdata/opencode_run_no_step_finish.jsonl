@@ -1,0 +1,2 @@
+{"type":"step_start","timestamp":1792837856449,"sessionID":"ses_e92897113ffe1Fyg3ugBkpibHc","part":{"id":"prt_16d76acc1001o0l65983sjEDER","sessionID":"ses_e92897113ffe1Fyg3ugBkpibHc","messageID":"msg_16d76a80a001AUliP6dzLL9omX","type":"step-start"}}
+{"type":"text","timestamp":1792837856681,"sessionID":"ses_e92897113ffe1Fyg3ugBkpibHc","part":{"id":"prt_16d76acee001BM2yRkHVdD7FRG","sessionID":"ses_e92897113ffe1Fyg3ugBkpibHc","messageID":"msg_16d76a80a001AUliP6dzLL9omX","type":"text","text":"PONG\nJOB-COMPLETE","time":{"start":1792837856506,"end":1792837856681}}}

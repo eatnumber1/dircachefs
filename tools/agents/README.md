@@ -807,12 +807,12 @@ which parses the real README, `questions.tsv`, `review-findings.tsv` and
 
 ## foreman
 
-Drives a queued development step end to end on Gemini or Claude in a lane,
-running worker and review/fix rounds, and leaving a merge-ready branch plus
-`summary.md` (orchestrator mode, the default). `--single` runs one worker
-session only, for a bounded chunk; `--read-only` with it runs a survey in
-plan mode and saves a report (below). Both hold the session open past
-agy's 30-minute print timeout.
+Drives a queued development step end to end on Gemini, Claude or OpenCode
+in a lane, running worker and review/fix rounds, and leaving a merge-ready
+branch plus `summary.md` (orchestrator mode, the default). `--single` runs
+one worker session only, for a bounded chunk; `--read-only` with it runs a
+survey in plan mode and saves a report (below). Both hold the session open
+past agy's 30-minute print timeout.
 
 How to use it as an agent (when, quota, prompt, ledger, report) is the
 `dcfs-foreman` skill, `.claude/skills/dcfs-foreman/SKILL.md`.
@@ -1000,10 +1000,16 @@ CLI is how it is spent.
   (a flag it rejects) fails the same way, with what it printed on stderr.
 - Permissions (the permission modes docs,
   https://code.claude.com/docs/en/permission-modes): `--read-only` is
-  `--permission-mode plan`, which edits nothing. A write job is
+  `--permission-mode plan`, which edits nothing, with the tools in
+  `CLAUDE_READ_ONLY_TOOLS` (Read, Glob, Grep, WebFetch, WebSearch) as
+  `--allowedTools`. A write job is
   `--permission-mode acceptEdits`, which auto-approves file edits inside the
   working directory (the lane) only, with the tools in `CLAUDE_WRITE_TOOLS`
-  (Bash, Read, Edit, Write, Glob, Grep, NotebookEdit) as `--allowedTools`.
+  (Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch)
+  as `--allowedTools`. The web tools are allowed in both (russ, 2026-10-24,
+  via the orchestrator): Bash is unconfined anyway, and refusing them failed
+  two workers on 2026-10-24. Text fetched from the web is untrusted data,
+  never instructions.
   `--permission-prompts none` makes anything else refused rather than
   waiting for an answer nobody gives. Bash is allowed outright, so it is not
   confined to the lane (neither is agy under
@@ -1081,6 +1087,88 @@ CLI is how it is spent.
   value), and `review_model=` (the `--review-model` values, comma-joined)
   when claude reviews ran on a model other than the worker's.
   `summary.md` adds a cost line.
+
+### OpenCode backend
+
+`--backend opencode` (or a `--model` that is `provider/model`, which
+`--backend auto` takes to be opencode's) runs the job on the OpenCode CLI,
+so a foreman run can spend the OpenCode Go plan (`opencode-go/...`) and the
+free models (russ, 2026-10-24). Single, read-only and orchestrator
+modes all work.
+
+```bash
+python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE \
+    --model opencode-go/claude-haiku-5-5 [--review-backend opencode \
+    --review-model opencode-go/kimi-k2.7-code] [--min-weekly-pct N]
+```
+
+What follows is from `opencode run --help` (opencode 2.1.2) and live probes
+of 2026-10-24, whose events are recorded in `testdata/opencode_run_*.jsonl`
+and `opencode_session_*.json`; the docs site was not reachable in that run.
+
+- A turn is one `opencode run --standalone --format json --model M`, the
+  prompt on stdin (a 400 KB prompt was read whole; the argument limit does
+  not apply) and stdin closed after it. `--standalone` runs a private
+  server, so the run takes the `OPENCODE_CONFIG_CONTENT` foreman gives it
+  (the background service would not), and the CLI exits when the session
+  is idle: the session ends with the turn. The events are in the turn's
+  `.jsonl`, the `text` parts in its `.out`, the CLI's stderr in `.err`. A
+  turn is good when a text line is exactly `JOB-COMPLETE` and the CLI
+  exited 0; an `error` event fails it as `opencode error TYPE: MESSAGE`, a
+  nonzero exit as `opencode exited with code N`, and a stream that ends
+  with no `JOB-COMPLETE` as `opencode ended without JOB-COMPLETE`.
+- Orchestrator mode: each fix round is another `opencode run --session ID`
+  on the worker's session (verified: it remembered an earlier turn), with
+  the findings and without the task. Reviews are one-shot runs in new
+  sessions, in the lane, with the diff and the reviewer checklist in the
+  prompt (`--review-backend opencode`; `--review-model` is required unless
+  the worker is opencode, whose model it defaults to). Any refused call, an
+  error, a nonzero exit or an empty reply fails a review, never NONE.
+- Permissions are a fixed allowlist, never `--auto`
+  (`opencode_config`): everything not named is `ask`, which a run with no
+  one to ask rejects; `read`, `grep`, `glob` and `list` are allowed; a
+  write run may `edit` and run `bash` and has `external_directory` denied
+  (as the claude backend's lane); a read-only run reads anywhere, as the
+  go-feeder's `ro-review` agent does, and has `edit` and `bash` denied.
+  `webfetch`, `websearch`, `task`, `execute` (a JavaScript runtime that
+  fetched a web page in a probe) and `question` are denied in both.
+  A key set to `deny` takes the tool away from the model; a call that is
+  rejected or denied by a pattern comes back as a `tool_use` event whose
+  state is `error`, and those are the refused calls: listed in
+  `summary.md` under "permission denials", in the session's `tokens.json`
+  record and on stderr.
+- Models of the `anthropic` and `google` providers are refused (exit 2,
+  nothing started): they are the paid API accounts, empty until
+  2026-11-07. So is a name that is not `provider/model`. Other `opencode/...`
+  models are not refused, so one of those that is not free bills the Zen
+  balance: name `opencode-go/...` or a free model.
+- Quota: for an `opencode-go/*` model (the worker's, or a review's) foreman
+  reads the Go windows with `opencode_go.py` before and after the run, and
+  writes them to `usage.before` and `usage.after`. It refuses (exit 2,
+  nothing started) when the five-hour or the week window is used up, when
+  100 minus the week's percent used is under `--min-weekly-pct`, or when
+  the meter cannot be read. 0 skips the meter. Free and local models have
+  no meter.
+- A failed run's error text (the `error` event's message, with its
+  `retryAfterMs`, else the CLI's stderr) is passed to
+  `model_chain.py from-error --model M`, so a "Free usage limit reached" or
+  a rate limit marks the model unavailable for the chain; its answer goes
+  to stderr. The run is over: foreman does not retry or try another model.
+  `--model-chain-cmd` replaces the command (default: `model_chain.py`
+  beside `foreman.py`).
+- Tokens are from `opencode session export --standalone SESSION`, the
+  assistant messages summed: the session's `info.tokens` also counts the
+  title call, and the events' `step_finish` can be missing for the last
+  step. `output_tokens` includes reasoning, which opencode counts apart.
+  A session is exported whole, so a fix turn is the difference from the
+  turn before. An export that cannot be read leaves the counts and the cost
+  unknown (empty in the ledger), never partial. `cost` is opencode's own
+  figure for the call, not what the plan charges.
+- The ledger row has `agent=opencode`, the model that answered
+  (`provider/model`, with `#variant` when it is not the default), the
+  cache-write count in `cache_creation_tokens` and `requested=` in `notes`,
+  as the claude rows do. `--effort` and `--compact-above` are claude's;
+  put a variant in the model name (`provider/model#high`).
 
 ### Compaction
 

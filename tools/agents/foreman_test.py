@@ -2,6 +2,7 @@
 """Unit tests for foreman.py (Gemini lane foreman)."""
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -16,6 +17,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes
 import foreman
+import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
 
@@ -1661,7 +1663,9 @@ class ClaudeBackendTest(unittest.TestCase):
                 "--model", "sonnet",
                 "--permission-mode", "acceptEdits",
                 "--permission-prompts", "none",
-                "--allowedTools", "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit",
+                "--allowedTools",
+                "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,"
+                "WebSearch",
             ],
         )
         self.assertNotIn("--dangerously-skip-permissions", cmd)
@@ -1673,7 +1677,10 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
         self.assertEqual(cmd[cmd.index("--model") + 1], "opus")
         self.assertNotIn("acceptEdits", cmd)
-        self.assertNotIn("--allowedTools", cmd)
+        # Plan mode refuses a call it is not allowed in advance, so the web
+        # tools are allowed with the read-only ones (russ, 2026-10-24).
+        self.assertEqual(cmd[cmd.index("--allowedTools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
         self.assertNotIn("--dangerously-skip-permissions", cmd)
 
     def test_backend_is_chosen_by_model_name(self):
@@ -3126,6 +3133,811 @@ class ClaudeBackendTest(unittest.TestCase):
             "s", self.lane, "b", self.prompt_file, "--single",
             "--model", "haiku", "--no-history-check"])
         self.assertIn("--no-history-check has no effect with --single", err)
+
+
+FAKE_OPENCODE_SCRIPT = """#!/usr/bin/env python3
+# Stands in for `opencode run` and `opencode session export`. It logs every
+# call (argv, cwd, the OPENCODE_CONFIG_CONTENT it got, the prompt on stdin) to
+# FAKE_OPENCODE_LOG. FAKE_OPENCODE_MODE picks what a run does; the events are
+# written in the shapes recorded in testdata/opencode_run_*.jsonl.
+import json
+import os
+import subprocess
+import sys
+
+args = sys.argv[1:]
+mode = os.environ.get("FAKE_OPENCODE_MODE", "ok")
+state_path = os.environ["FAKE_OPENCODE_STATE"]
+
+
+def log(entry):
+    with open(os.environ["FAKE_OPENCODE_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\\n")
+
+
+def load():
+    if os.path.exists(state_path):
+        with open(state_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"sessions": {}, "reviews": 0}
+
+
+def emit(event):
+    sys.stdout.write(json.dumps(event) + "\\n")
+    sys.stdout.flush()
+
+
+if args[:2] == ["session", "export"]:
+    log({"export": args})
+    if mode == "export_fails":
+        sys.stderr.write("session not found\\n")
+        sys.exit(1)
+    if os.environ.get("FAKE_OPENCODE_EXPORT_FILE"):
+        with open(os.environ["FAKE_OPENCODE_EXPORT_FILE"], "r",
+                  encoding="utf-8") as f:
+            sys.stdout.write(f.read())
+        sys.exit(0)
+    messages = load()["sessions"].get(args[-1])
+    if messages is None:
+        sys.stderr.write("session not found\\n")
+        sys.exit(1)
+    json.dump({
+        "info": {"id": args[-1], "tokens": {"input": 99999},
+                 "model": {"id": "fake-model", "providerID": "opencode-go",
+                           "variant": "default"}},
+        "messages": [{"type": "user", "text": "p"}] + [
+            {"type": "assistant", "cost": 0.01, "tokens": t}
+            for t in messages
+        ] + [{"type": "idle", "outcome": "succeeded"}],
+    }, sys.stdout)
+    sys.exit(0)
+
+prompt = sys.stdin.read()
+config = os.environ.get("OPENCODE_CONFIG_CONTENT", "")
+log({"args": args, "cwd": os.getcwd(), "config": config, "stdin": prompt})
+if args[0] != "run" or "--auto" in args or "--model" not in args:
+    sys.stderr.write("fake_opencode: bad arguments\\n")
+    sys.exit(9)
+state = load()
+if "--session" in args:
+    sid = args[args.index("--session") + 1]
+else:
+    sid = "ses_fake%d" % (len(state["sessions"]) + 1)
+review = prompt.startswith("Read-only review")
+permission = json.loads(config)["permission"] if config else {}
+if not review and permission.get("edit") == "allow" \\
+        and not os.environ.get("FAKE_OPENCODE_NO_COMMIT"):
+    with open("worker.txt", "a", encoding="utf-8") as f:
+        f.write("worked\\n")
+    subprocess.run(["git", "add", "-A"], check=True)
+    subprocess.run(["git", "commit", "-qm", "worker"], check=True)
+
+if os.environ.get("FAKE_OPENCODE_EVENTS_FILE"):
+    with open(os.environ["FAKE_OPENCODE_EVENTS_FILE"], "r",
+              encoding="utf-8") as f:
+        sys.stdout.write(f.read())
+    sys.exit(int(os.environ.get("FAKE_OPENCODE_EXIT", "0")))
+
+base = {"timestamp": 1792838000000, "sessionID": sid}
+if mode == "crash":
+    sys.stderr.write("boom: Free usage limit reached\\n")
+    sys.exit(1)
+if mode == "garbage":
+    sys.stdout.write("this is not json\\n")
+    sys.stdout.flush()
+emit(dict(base, type="step_start", part={"type": "step-start"}))
+if mode == "error":
+    emit(dict(base, type="error", error={
+        "type": "provider.rate-limit", "message": "Rate limit reached",
+        "status": 429, "retryAfterMs": 60000}))
+    sys.exit(1)
+if review:
+    texts = os.environ.get("FAKE_OPENCODE_REVIEWS", "NONE").split("|")
+    answer = texts[min(state["reviews"], len(texts) - 1)]
+    state["reviews"] += 1
+elif mode == "no_complete":
+    answer = "Not done yet."
+else:
+    answer = "Work is done.\\nJOB-COMPLETE"
+tokens = {"input": 10, "output": 20, "reasoning": 5,
+          "cache": {"read": 100, "write": 7}}
+state["sessions"].setdefault(sid, []).append(tokens)
+with open(state_path, "w", encoding="utf-8") as f:
+    json.dump(state, f)
+emit(dict(base, type="text", timestamp=1792838003000,
+          part={"type": "text", "text": answer}))
+emit(dict(base, type="step_finish", timestamp=1792838004000,
+          part={"type": "step-finish", "reason": "stop", "cost": 0.01,
+                "tokens": tokens}))
+sys.exit(3 if mode == "exit3" else 0)
+"""
+
+
+FAKE_MODEL_CHAIN_SCRIPT = """#!/usr/bin/env python3
+import json
+import os
+import sys
+
+with open(os.environ["FAKE_CHAIN_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+sys.stdout.write("exhausted opencode until tomorrow: fake\\n")
+"""
+
+
+def go_status(five_hour=10, week=10, month=10):
+    """An opencode_go.GoStatus with each window used this many percent."""
+    when = datetime.datetime(2026, 10, 26, tzinfo=datetime.timezone.utc)
+    return opencode_go.GoStatus(windows={
+        name: opencode_go.Window(name, used, 100, when, when)
+        for name, used in (("fiveHour", five_hour), ("week", week),
+                           ("month", month))
+    })
+
+
+GO_HAIKU = "opencode-go/claude-haiku-5-5"
+FREE_MODEL = "opencode/glm-5.3-flash-free"
+
+
+class OpencodeBackendTest(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repos_dir = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.repos_dir.cleanup)
+        main_repo = os.path.join(cls.repos_dir.name, "main_repo")
+        lane = os.path.join(cls.repos_dir.name, "lane")
+        os.makedirs(main_repo)
+        os.makedirs(lane)
+        for repo in (main_repo, lane):
+            cls._git(repo, ["init", "-b", "main"])
+            cls._git(repo, ["config", "user.email", "test@example.com"])
+            cls._git(repo, ["config", "user.name", "Test User"])
+        with open(os.path.join(main_repo, "hello.txt"), "w") as f:
+            f.write("hello\n")
+        cls._git(main_repo, ["add", "hello.txt"])
+        cls._git(main_repo, ["commit", "-m", "initial commit"])
+        commit_checklists(cls._git, main_repo)
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.root = self.temp_dir.name
+        self.main_repo = os.path.join(self.root, "main_repo")
+        self.lane = os.path.join(self.root, "lane")
+        for name in ("main_repo", "lane"):
+            shutil.copytree(os.path.join(self.repos_dir.name, name),
+                            os.path.join(self.root, name))
+        self.fake_opencode = self._script("fake_opencode.py",
+                                          FAKE_OPENCODE_SCRIPT)
+        self.fake_chain = self._script("fake_chain.py",
+                                       FAKE_MODEL_CHAIN_SCRIPT)
+        self.fake_history = self._script("fake_history.py",
+                                         FAKE_HISTORY_SCRIPT)
+        self.prompt_file = os.path.join(self.root, "prompt.txt")
+        with open(self.prompt_file, "w", encoding="utf-8") as f:
+            f.write("Test task prompt\n")
+        self.out_dir = os.path.join(self.root, "out")
+        self.log_file = os.path.join(self.root, "opencode.log")
+        self.chain_log = os.path.join(self.root, "chain.log")
+        self.meter_reads = 0
+
+    def _script(self, name, body):
+        path = os.path.join(self.root, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        return path
+
+    @staticmethod
+    def _git(cwd, args):
+        subprocess.run(["git"] + args, cwd=cwd, check=True, capture_output=True)
+
+    def _meter(self, status=None, error=None):
+        def read():
+            self.meter_reads += 1
+            if error:
+                raise opencode_go.GoMeterError(error)
+            return status or go_status()
+        return read
+
+    def _run(self, env=None, stderr=None, **kwargs):
+        environ = {
+            "DCFS_MAIN_REPO": self.main_repo,
+            "DCFS_DASHBOARD_DIR": os.path.join(self.root, "dashboard"),
+            "FAKE_OPENCODE_LOG": self.log_file,
+            "FAKE_OPENCODE_STATE": os.path.join(self.root, "opencode.state"),
+            "FAKE_CHAIN_LOG": self.chain_log,
+            "FAKE_HISTORY_LOG": os.path.join(self.root, "history.log"),
+            "FAKE_HISTORY_STATE": os.path.join(self.root, "history.state"),
+        }
+        environ.update(env or {})
+        params = dict(
+            step="25.118",
+            lane=self.lane,
+            branch="step-opencode",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            backend="opencode",
+            model=GO_HAIKU,
+            opencode_bin=self.fake_opencode,
+            go_meter=self._meter(),
+            model_chain_cmd=[self.fake_chain],
+            single=True,
+            environ=environ,
+        )
+        params.update(kwargs)
+        if not params["single"]:
+            params.setdefault("bash_bin", self.fake_history)
+            params.setdefault("bazel_bin", self.fake_history)
+            params.setdefault("review_backend", "opencode")
+        with contextlib.redirect_stderr(stderr or io.StringIO()):
+            return foreman.run_foreman(**params)
+
+    def _orchestrate(self, **kwargs):
+        kwargs.setdefault("single", False)
+        return self._run(**kwargs)
+
+    def _calls(self):
+        if not os.path.exists(self.log_file):
+            return []
+        with open(self.log_file, "r", encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def _runs(self):
+        return [c for c in self._calls() if "args" in c]
+
+    def _chain_calls(self):
+        if not os.path.exists(self.chain_log):
+            return []
+        with open(self.chain_log, "r", encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def _tokens(self):
+        with open(os.path.join(self.out_dir, "tokens.json"), "r") as f:
+            return json.load(f)
+
+    def _out(self, name):
+        with open(os.path.join(self.out_dir, name), "r", encoding="utf-8") as f:
+            return f.read()
+
+    def _ledger_rows(self):
+        path = os.path.join(self.main_repo, "docs", "plan",
+                            "dispatch-ledger.tsv")
+        with open(path, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        header = lines[0].split("\t")
+        return [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+
+    def _recorded(self, name):
+        return os.path.join(TESTDATA, name)
+
+    def _replay(self, events, export=None, exit_code=0):
+        env = {"FAKE_OPENCODE_EVENTS_FILE": self._recorded(events),
+               "FAKE_OPENCODE_EXIT": str(exit_code)}
+        if export:
+            env["FAKE_OPENCODE_EXPORT_FILE"] = self._recorded(export)
+        return env
+
+    # The command and its permissions.
+
+    def test_backend_is_chosen_by_the_providers_slash(self):
+        self.assertEqual(foreman.choose_backend("auto", GO_HAIKU), "opencode")
+        self.assertEqual(foreman.choose_backend("auto", FREE_MODEL),
+                         "opencode")
+        self.assertEqual(foreman.choose_backend("opencode", "x/y"), "opencode")
+        self.assertEqual(foreman.choose_backend("auto", "claude-haiku-5-5"),
+                         "claude")
+        self.assertEqual(foreman.choose_backend("auto", "argon"), "agy")
+
+    def test_command_runs_a_private_server_in_json_and_never_auto(self):
+        cmd = foreman.opencode_command("opencode", GO_HAIKU)
+        self.assertEqual(cmd, [
+            "opencode", "run", "--standalone", "--format", "json",
+            "--model", GO_HAIKU])
+        self.assertNotIn("--auto", cmd)
+        resumed = foreman.opencode_command("opencode", GO_HAIKU, "ses_1")
+        self.assertEqual(resumed[-2:], ["--session", "ses_1"])
+
+    def test_write_permissions_are_a_fixed_allowlist(self):
+        perm = json.loads(foreman.opencode_config(read_only=False))[
+            "permission"]
+        # Anything not named is asked, and a non-interactive run rejects it.
+        self.assertEqual(perm["*"], "ask")
+        for tool in ("read", "grep", "glob", "edit", "bash"):
+            self.assertEqual(perm[tool], "allow", tool)
+        for tool in ("webfetch", "websearch", "task", "execute",
+                     "external_directory"):
+            self.assertEqual(perm[tool], "deny", tool)
+
+    def test_read_only_permissions_cannot_edit_or_run_commands(self):
+        perm = json.loads(foreman.opencode_config(read_only=True))[
+            "permission"]
+        self.assertEqual(perm["*"], "ask")
+        for tool in ("read", "grep", "glob", "external_directory"):
+            self.assertEqual(perm[tool], "allow", tool)
+        for tool in ("edit", "bash", "execute", "task", "webfetch"):
+            self.assertEqual(perm[tool], "deny", tool)
+
+    def test_paid_api_providers_are_refused_by_name(self):
+        for model in ("anthropic/claude-haiku-5-5", "google/gemini-3.8-flash",
+                      "Anthropic/x#high"):
+            self.assertIn("paid API", foreman.paid_api_refusal(model), model)
+        for model in (GO_HAIKU, FREE_MODEL, "yubaba/qwen3.8-27b"):
+            self.assertIsNone(foreman.paid_api_refusal(model), model)
+
+    # What the recordings say.
+
+    def _events(self, name):
+        with open(self._recorded(name), "r", encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def _export(self, name):
+        with open(self._recorded(name), "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_a_recorded_run_and_its_export_become_usage(self):
+        usage = foreman.usage_from_opencode(
+            self._events("opencode_run_ok.jsonl"),
+            self._export("opencode_session_ok.json"), GO_HAIKU)
+        self.assertEqual(usage.backend, "opencode")
+        self.assertEqual(usage.model, GO_HAIKU)
+        self.assertEqual(usage.requested_model, GO_HAIKU)
+        # The two assistant messages; the export's own session total also
+        # holds the title call (552 input, 94 output). Reasoning is not in
+        # the recorded output count, so it is added to it.
+        self.assertEqual(usage.counts, {
+            "input_tokens": 6, "output_tokens": 141, "thinking_tokens": 59,
+            "cache_read_tokens": 14735, "total_tokens": 147})
+        self.assertEqual(usage.cache_creation_tokens, 216)
+        self.assertAlmostEqual(usage.cost_usd, 0.00024545)
+        self.assertAlmostEqual(usage.duration_s, 2.324)
+        self.assertEqual(usage.permission_denials, [])
+
+    def test_a_run_without_an_export_has_unknown_counts(self):
+        usage = foreman.usage_from_opencode(
+            self._events("opencode_run_no_step_finish.jsonl"), None, GO_HAIKU)
+        self.assertEqual(set(usage.counts.values()), {None})
+        self.assertIsNone(usage.cache_creation_tokens)
+        self.assertIsNone(usage.cost_usd)
+        self.assertEqual(usage.model, GO_HAIKU)
+
+    def test_a_denied_call_is_listed_as_a_refused_call(self):
+        usage = foreman.usage_from_opencode(
+            self._events("opencode_run_refused.jsonl"),
+            self._export("opencode_session_refused.json"), GO_HAIKU)
+        self.assertEqual(usage.permission_denials,
+                         ['read {"path": "/etc/hostname"}'])
+
+    def test_a_call_rejected_for_want_of_an_answer_is_listed_too(self):
+        event = {"type": "tool_use", "part": {
+            "tool": "shell", "state": {
+                "status": "error", "input": {"command": "ls"},
+                "error": "This non-interactive run cannot ask the user for "
+                         "permission, so the request was rejected. Continue "
+                         "without this action."}}}
+        failed = {"type": "tool_use", "part": {
+            "tool": "read", "state": {
+                "status": "error", "input": {"path": "/nope"},
+                "error": "File not found: /nope"}}}
+        usage = foreman.usage_from_opencode([event, failed], None, GO_HAIKU)
+        self.assertEqual(usage.permission_denials, ['shell {"command": "ls"}'])
+
+    # Single runs.
+
+    def test_a_read_only_run_on_a_recorded_session(self):
+        env = self._replay("opencode_run_ok.jsonl", "opencode_session_ok.json")
+        self.assertEqual(self._run(read_only=True, branch=None, env=env), 0)
+        run = self._runs()[0]
+        self.assertEqual(run["args"], [
+            "run", "--standalone", "--format", "json", "--model", GO_HAIKU])
+        self.assertEqual(run["cwd"], self.lane)
+        self.assertIn("Test task prompt", run["stdin"])
+        self.assertTrue(run["stdin"].rstrip().endswith(
+            foreman.COMPLETION_INSTRUCTION.strip()))
+        self.assertNotIn("checklist-coder", run["stdin"])
+        perm = json.loads(run["config"])["permission"]
+        self.assertEqual(perm["edit"], "deny")
+        self.assertEqual(self._out("report.md"),
+                         "The file contains: alpha\n\n")
+        self.assertEqual(self._out("worker.out"),
+                         "The file contains: alpha\n\nJOB-COMPLETE\n")
+        self.assertNotIn("step-opencode", self._out("summary.md"))
+        session = self._tokens()["sessions"][0]
+        self.assertEqual(session["role"], "single")
+        self.assertEqual(session["model"], GO_HAIKU)
+        self.assertEqual(session["usage"]["total_tokens"], 147)
+        self.assertEqual(session["cache_creation_tokens"], 216)
+        self.assertEqual(self._tokens()["total"]["total_tokens"], 147)
+        # The export of the session the events named, on a private server.
+        export = [c for c in self._calls() if "export" in c][0]["export"]
+        self.assertEqual(export[:3], ["session", "export", "--standalone"])
+        self.assertEqual(export[-1], "ses_e9282b164ffehZqQrva5FbVYaU")
+
+    def test_a_write_run_sets_up_the_branch_and_may_edit(self):
+        self.assertEqual(self._run(), 0)
+        run = self._runs()[0]
+        perm = json.loads(run["config"])["permission"]
+        self.assertEqual(perm["edit"], "allow")
+        self.assertEqual(perm["bash"], "allow")
+        self.assertNotIn("--auto", run["args"])
+        self.assertIn("docs/rules/checklist-coder.md", run["stdin"])
+        self.assertTrue(os.path.exists(os.path.join(self.lane, "hello.txt")))
+        self.assertIn("worker", self._out("summary.md"))
+        self.assertEqual(self._out("worker.out").strip().splitlines()[-1],
+                         "JOB-COMPLETE")
+
+    def test_refused_calls_are_in_the_summary_and_the_tokens(self):
+        env = self._replay("opencode_run_refused.jsonl",
+                           "opencode_session_refused.json")
+        stderr = io.StringIO()
+        self.assertEqual(self._run(read_only=True, branch=None, env=env,
+                                   stderr=stderr), 0)
+        summary = self._out("summary.md")
+        self.assertIn("## permission denials", summary)
+        self.assertIn('- read {"path": "/etc/hostname"}', summary)
+        self.assertEqual(self._tokens()["sessions"][0]["permission_denials"],
+                         ['read {"path": "/etc/hostname"}'])
+        self.assertIn("opencode refused a call", stderr.getvalue())
+
+    def test_a_run_with_no_refusal_has_no_denial_section(self):
+        self.assertEqual(self._run(), 0)
+        self.assertNotIn("permission denials", self._out("summary.md"))
+
+    def test_the_ledger_row_is_opencodes(self):
+        self.assertEqual(self._run(parent="25.100"), 0)
+        rows = self._ledger_rows()
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["agent"], "opencode")
+        self.assertEqual(row["model"], "opencode-go/fake-model")
+        self.assertEqual(row["step"], "25.118")
+        # 10 input + 25 output (reasoning is part of it), 100 cache read,
+        # 7 cache written.
+        self.assertEqual(row["input_tokens"], "10")
+        self.assertEqual(row["output_tokens"], "25")
+        self.assertEqual(row["cache_read_tokens"], "100")
+        self.assertEqual(row["cache_creation_tokens"], "7")
+        self.assertEqual(row["tokens"], "142")
+        self.assertEqual(
+            row["notes"],
+            "foreman mode=single; parent=25.100; worker=35; cost_usd=0.01; "
+            f"requested={GO_HAIKU}")
+
+    def test_usage_before_and_after_are_the_go_windows(self):
+        self.assertEqual(self._run(), 0)
+        for name in ("usage.before", "usage.after"):
+            text = self._out(name)
+            self.assertIn("five-hour", text)
+            self.assertIn("week", text)
+            self.assertIn("10.0% used", text)
+        self.assertEqual(self.meter_reads, 2)
+        self.assertIn("## quota before / after", self._out("summary.md"))
+
+    def test_a_free_model_has_no_meter(self):
+        self.assertEqual(self._run(model=FREE_MODEL,
+                                   go_meter=self._meter(error="no")), 0)
+        self.assertEqual(self.meter_reads, 0)
+        self.assertEqual(self._out("usage.before"), "")
+
+    def test_the_cli_exit_code_fails_a_run_that_said_job_complete(self):
+        self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "exit3"}), 1)
+        self.assertIn("opencode exited with code 3", self._out("summary.md"))
+
+    def test_a_run_that_ends_without_job_complete_fails(self):
+        self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "no_complete"}),
+                         1)
+        self.assertIn("opencode ended without JOB-COMPLETE",
+                      self._out("summary.md"))
+        self.assertEqual(len(self._runs()), 1)
+
+    def test_an_error_event_fails_the_run_and_is_classified_once(self):
+        self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "error"}), 1)
+        summary = self._out("summary.md")
+        self.assertIn("opencode error provider.rate-limit: Rate limit reached",
+                      summary)
+        self.assertEqual(len(self._runs()), 1, "no retry")
+        self.assertEqual(self._chain_calls(), [[
+            "from-error", "--model", GO_HAIKU, "--retry-after-ms", "60000",
+            "--", "Rate limit reached"]])
+        self.assertIn("; failed", self._ledger_rows()[0]["notes"])
+
+    def test_a_free_usage_limit_is_availability_and_stops(self):
+        env = self._replay("opencode_run_free_limit.jsonl", exit_code=1)
+        stderr = io.StringIO()
+        self.assertEqual(self._run(model=FREE_MODEL, env=env, stderr=stderr),
+                         1)
+        self.assertEqual(len(self._runs()), 1, "no retry")
+        calls = self._chain_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:5], [
+            "from-error", "--model", FREE_MODEL, "--retry-after-ms",
+            "120000"])
+        self.assertIn("Free usage limit reached", calls[0][-1])
+        self.assertIn("exhausted opencode until tomorrow", stderr.getvalue())
+
+    def test_a_provider_error_the_chain_does_not_know_is_still_reported(self):
+        env = self._replay("opencode_run_error.jsonl", exit_code=1)
+        self.assertEqual(self._run(env=env), 1)
+        self.assertIn("Model unavailable: nonprov/x", self._out("summary.md"))
+        self.assertEqual(self._chain_calls()[0][:3],
+                         ["from-error", "--model", GO_HAIKU])
+        self.assertNotIn("--retry-after-ms", self._chain_calls()[0])
+
+    def test_a_missing_export_leaves_the_counts_unknown(self):
+        self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "ok",
+                                        "FAKE_OPENCODE_EXPORT_FILE":
+                                        "/nonexistent/export.json"}), 0)
+        usage = self._tokens()["sessions"][0]["usage"]
+        self.assertIsNone(usage["output_tokens"])
+        self.assertIsNone(usage["total_tokens"])
+        self.assertIn("unknown", self._out("summary.md"))
+        self.assertEqual(self._ledger_rows()[0]["tokens"], "")
+
+    # The quota guard.
+
+    def _refused(self, status=None, error=None, **kwargs):
+        stderr = io.StringIO()
+        ret = self._run(go_meter=self._meter(status, error), stderr=stderr,
+                        **kwargs)
+        self.assertEqual(ret, 2)
+        self.assertEqual(self._calls(), [], "nothing started")
+        self.assertFalse(os.path.exists(self.out_dir))
+        self.assertFalse(
+            os.path.exists(os.path.join(self.lane, "hello.txt")))
+        return stderr.getvalue()
+
+    def test_a_used_up_five_hour_window_refuses(self):
+        err = self._refused(go_status(five_hour=100))
+        self.assertIn("five-hour window used up", err)
+        self.assertIn("not starting", err)
+
+    def test_a_used_up_week_refuses(self):
+        self.assertIn("week window used up", self._refused(go_status(week=100)))
+
+    def test_a_week_under_min_weekly_pct_refuses(self):
+        err = self._refused(go_status(week=97), min_weekly_pct=5)
+        self.assertIn("3% left", err)
+        self.assertIn("--min-weekly-pct 5", err)
+
+    def test_a_week_with_exactly_the_minimum_left_starts(self):
+        self.assertEqual(
+            self._run(go_meter=self._meter(go_status(week=97)),
+                      min_weekly_pct=3), 0)
+
+    def test_the_month_window_is_not_checked(self):
+        self.assertEqual(
+            self._run(go_meter=self._meter(go_status(month=100))), 0)
+
+    def test_an_unreadable_meter_refuses(self):
+        err = self._refused(error="HTTP 500")
+        self.assertIn("cannot read the OpenCode Go meter", err)
+        self.assertIn("HTTP 500", err)
+
+    def test_zero_min_weekly_pct_skips_the_meter(self):
+        self.assertEqual(
+            self._run(go_meter=self._meter(go_status(five_hour=100)),
+                      min_weekly_pct=0), 0)
+        self.assertEqual(self.meter_reads, 0)
+
+    def test_a_paid_api_model_is_refused_with_nothing_started(self):
+        for model in ("anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"):
+            err = self._refused(model=model)
+            self.assertIn(model, err)
+            self.assertIn("paid API", err)
+        self.assertEqual(self.meter_reads, 0)
+
+    def test_a_model_without_a_provider_is_refused(self):
+        err = self._refused(model="haiku")
+        self.assertIn("provider/model", err)
+
+    # Orchestrator mode.
+
+    def test_a_worker_and_a_clean_review(self):
+        self.assertEqual(self._orchestrate(), 0)
+        runs = self._runs()
+        self.assertEqual(len(runs), 2)
+        review = runs[1]
+        self.assertEqual(review["cwd"], self.lane)
+        self.assertTrue(review["stdin"].startswith("Read-only review"))
+        self.assertIn("+worked", review["stdin"])
+        self.assertIn("Reviewer checklist", review["stdin"])
+        self.assertNotIn("--session", review["args"])
+        perm = json.loads(review["config"])["permission"]
+        self.assertEqual((perm["edit"], perm["bash"]), ("deny", "deny"))
+        self.assertEqual(self._out("review1.out").strip(), "NONE")
+        self.assertTrue(
+            os.path.exists(os.path.join(self.out_dir, "review1.jsonl")))
+        sessions = self._tokens()["sessions"]
+        self.assertEqual([s["role"] for s in sessions], ["worker", "review"])
+        rows = self._ledger_rows()
+        self.assertEqual([r["agent"] for r in rows], ["opencode"])
+        self.assertEqual(rows[0]["rounds"], "1")
+        self.assertIn("worker=35; review1=35", rows[0]["notes"])
+
+    def test_findings_go_to_a_fix_turn_of_the_workers_session(self):
+        env = {"FAKE_OPENCODE_REVIEWS":
+               "lane/x.py:1 — rule — defect — fix|NONE"}
+        self.assertEqual(self._orchestrate(env=env), 0)
+        runs = self._runs()
+        self.assertEqual(len(runs), 4)
+        self.assertNotIn("--session", runs[0]["args"])
+        fix = runs[2]
+        self.assertEqual(fix["args"][-2:], ["--session", "ses_fake1"])
+        self.assertIn("lane/x.py:1", fix["stdin"])
+        self.assertIn("A review of your work", fix["stdin"])
+        self.assertEqual(self._ledger_rows()[0]["rounds"], "2")
+        sessions = self._tokens()["sessions"]
+        self.assertEqual([s["role"] for s in sessions],
+                         ["worker", "review", "fix", "review"])
+        # The export totals the whole session; a turn is its own part.
+        self.assertEqual([s["usage"]["input_tokens"] for s in sessions],
+                         [10, 10, 10, 10])
+
+    def test_a_worker_that_fails_stops_before_any_review(self):
+        self.assertEqual(
+            self._orchestrate(env={"FAKE_OPENCODE_MODE": "no_complete"}), 1)
+        self.assertEqual(len(self._runs()), 1)
+
+    def test_a_review_error_fails_the_run(self):
+        self.assertEqual(
+            self._orchestrate(env={"FAKE_OPENCODE_REVIEWS": ""}), 1)
+        self.assertIn("review", self._out("summary.md"))
+
+    def test_a_review_of_nothing_fails(self):
+        env = {"FAKE_OPENCODE_NO_COMMIT": "1"}
+        self.assertEqual(self._orchestrate(env=env), 1)
+        self.assertIn("nothing to review", self._out("summary.md"))
+        self.assertEqual(len(self._runs()), 1)
+
+    def test_reviews_on_another_go_model_use_one_meter_read_each_side(self):
+        self.assertEqual(
+            self._orchestrate(review_model="opencode-go/kimi-k2.7-code"), 0)
+        self.assertEqual(self.meter_reads, 2)
+        runs = self._runs()
+        self.assertEqual(runs[1]["args"][runs[1]["args"].index("--model") + 1],
+                         "opencode-go/kimi-k2.7-code")
+
+    def test_the_opencode_review_needs_a_model_when_the_worker_is_not_opencode(
+            self):
+        err = io.StringIO()
+        ret = self._run(single=False, backend="claude", model="haiku",
+                        review_backend="opencode", stderr=err)
+        self.assertEqual(ret, 2)
+        self.assertIn("--review-model", err.getvalue())
+
+    def test_a_paid_api_review_model_is_refused_before_any_work(self):
+        err = self._refused(single=False,
+                            review_model="google/gemini-3.8-flash")
+        self.assertIn("paid API", err)
+
+    def test_a_crash_with_only_stderr_is_classified_from_stderr(self):
+        self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "crash"}), 1)
+        self.assertIn("opencode exited with code 1: boom: Free usage limit",
+                      self._out("summary.md"))
+        self.assertEqual(self._chain_calls(), [[
+            "from-error", "--model", GO_HAIKU, "--",
+            "boom: Free usage limit reached"]])
+
+    def test_an_undecodable_line_is_reported_and_skipped(self):
+        stderr = io.StringIO()
+        self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "garbage"},
+                                   stderr=stderr), 0)
+        self.assertIn("undecodable opencode event: this is not json",
+                      stderr.getvalue())
+
+    def test_a_broken_chain_command_does_not_fail_the_run_report(self):
+        stderr = io.StringIO()
+        self.assertEqual(
+            self._run(env={"FAKE_OPENCODE_MODE": "error"}, stderr=stderr,
+                      model_chain_cmd=["/nonexistent/model_chain"]), 1)
+        self.assertIn("foreman: availability:", stderr.getvalue())
+
+    def test_a_meter_that_breaks_unexpectedly_says_only_its_type(self):
+        def broken():
+            raise RuntimeError("Bearer s3cret")
+        stderr = io.StringIO()
+        self.assertEqual(self._run(go_meter=broken, stderr=stderr), 2)
+        self.assertIn("RuntimeError", stderr.getvalue())
+        self.assertNotIn("s3cret", stderr.getvalue())
+
+    def test_the_default_meter_reads_the_console_with_the_home_credential(self):
+        with mock.patch.object(opencode_go, "read_status",
+                               return_value=go_status()) as read:
+            ret = self._run(go_meter=None, env={"HOME": "/home/x"})
+        self.assertEqual(ret, 0)
+        self.assertEqual(read.call_args.args[0],
+                         opencode_go.db_path("/home/x"))
+
+    def test_the_default_chain_command_is_model_chain_beside_foreman(self):
+        # No fake: the real model_chain.py runs and finds no chain file.
+        stderr = io.StringIO()
+        ret = self._run(env={"FAKE_OPENCODE_MODE": "error",
+                             "HOME": self.root,
+                             "DCFS_MODEL_AVAILABILITY":
+                             os.path.join(self.root, "marks.json")},
+                        model_chain_cmd=None, stderr=stderr)
+        self.assertEqual(ret, 1)
+        self.assertIn("foreman: availability: ", stderr.getvalue())
+
+    def test_an_export_that_is_not_an_object_is_unknown(self):
+        for body in ("[1]", "not json"):
+            script = self._script(
+                "export.py", "#!/usr/bin/env python3\nprint(%r)\n" % body)
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertIsNone(foreman.read_opencode_export(
+                    script, "ses_1", self.lane))
+
+    def test_a_missing_binary_has_no_export(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(foreman.read_opencode_export(
+                "/nonexistent/opencode", "ses_1", self.lane))
+
+    def test_a_variant_is_part_of_the_answering_model(self):
+        model = {"providerID": "opencode-go", "id": "kimi", "variant": "high"}
+        self.assertEqual(foreman.opencode_model_name(model),
+                         "opencode-go/kimi#high")
+
+    def test_a_turn_with_unknown_totals_stays_unknown(self):
+        before = foreman.usage_from_opencode([], None, GO_HAIKU)
+        now = foreman.usage_from_opencode(
+            [], self._export("opencode_session_ok.json"), GO_HAIKU)
+        turn = foreman.turn_after(now, before)
+        self.assertIsNone(turn.counts["total_tokens"])
+        self.assertIsNone(turn.cost_usd)
+
+    # The command line.
+
+    def _parse_error(self, argv):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as raised:
+                foreman.main(argv)
+        self.assertEqual(raised.exception.code, 2)
+        return stderr.getvalue()
+
+    def test_main_passes_the_backend_and_the_binaries(self):
+        argv = ["25.118", self.lane, "br", self.prompt_file, "--backend",
+                "opencode", "--model", GO_HAIKU, "--opencode-bin", "oc",
+                "--review-backend", "opencode", "--review-model",
+                "opencode-go/kimi-k2.7-code", "--model-chain-cmd", "mc x"]
+        with mock.patch.object(foreman, "run_foreman",
+                               return_value=0) as run:
+            with mock.patch.object(foreman, "refresh_dashboard"):
+                self.assertEqual(foreman.main(argv), 0)
+        kwargs = run.call_args.kwargs
+        self.assertEqual(kwargs["backend"], "opencode")
+        self.assertEqual(kwargs["opencode_bin"], "oc")
+        self.assertEqual(kwargs["review_backend"], "opencode")
+        self.assertEqual(kwargs["review_model"], "opencode-go/kimi-k2.7-code")
+        self.assertEqual(kwargs["model_chain_cmd"], ["mc", "x"])
+
+    def test_main_picks_opencode_for_a_provider_model(self):
+        argv = ["25.118", self.lane, self.prompt_file, "--single",
+                "--read-only", "--model", FREE_MODEL]
+        with mock.patch.object(foreman, "run_foreman",
+                               return_value=0) as run:
+            with mock.patch.object(foreman, "refresh_dashboard"):
+                foreman.main(argv)
+        self.assertEqual(run.call_args.kwargs["backend"], "opencode")
+
+    def test_effort_and_compaction_are_not_opencodes(self):
+        base = ["s", self.lane, "b", self.prompt_file, "--backend", "opencode",
+                "--model", GO_HAIKU]
+        self.assertIn("--effort needs the claude backend",
+                      self._parse_error(base + ["--effort", "high"]))
+        self.assertIn("--compact-above needs the claude backend",
+                      self._parse_error(base + ["--compact-above", "50"]))
+
+    def test_the_opencode_backend_needs_a_provider_model(self):
+        err = self._parse_error([
+            "s", self.lane, "b", self.prompt_file, "--backend", "opencode"])
+        self.assertIn("--model PROVIDER/MODEL", err)
+
+    def test_the_opencode_review_backend_needs_a_review_model(self):
+        err = self._parse_error([
+            "s", self.lane, "b", self.prompt_file, "--model", "haiku",
+            "--review-backend", "opencode"])
+        self.assertIn("--review-backend opencode needs --review-model", err)
 
 
 if __name__ == "__main__":

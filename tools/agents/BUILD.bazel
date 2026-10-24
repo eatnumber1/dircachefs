@@ -129,6 +129,7 @@ py_test(
     deps = [
         ":dashboard_lanes_lib",
         ":foreman_lib",
+        ":opencode_go_lib",
     ],
 )
 

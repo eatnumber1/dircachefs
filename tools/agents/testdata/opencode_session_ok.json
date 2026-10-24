@@ -1,0 +1,149 @@
+{
+  "info": {
+    "id": "ses_e9282b164ffehZqQrva5FbVYaU",
+    "projectID": "34774dd622309e72e5b4cf7d5a0295a9f248901d",
+    "model": {
+      "id": "claude-haiku-5-5",
+      "providerID": "opencode-go",
+      "variant": "default"
+    },
+    "cost": 0.00030605,
+    "tokens": {
+      "input": 552,
+      "output": 94,
+      "reasoning": 59,
+      "cache": {
+        "read": 14735,
+        "write": 216
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1792838296801,
+      "updated": 1792838304709,
+      "idle": 1792838304750
+    },
+    "title": "Reading note.txt and reporting its content",
+    "location": {
+      "directory": "/tmp/f49probe/ok"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_16d7d658a001J8xBqvk7b4HmhW",
+      "time": {
+        "created": 1792838300334
+      },
+      "text": "Read note.txt in the current directory and report its content in one line, then print JOB-COMPLETE on its own line as the last thing you say.\n",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_16d7d739f0011Z1OT5BK4UpZwv",
+      "time": {
+        "created": 1792838300877,
+        "streamed": 1792838302923,
+        "completed": 1792838302978
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "opencode-go",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "toolu_01T7nZWTFBt1NAmiiBfJw8Hk",
+          "name": "read",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "path": "/tmp/f49probe/ok/note.txt"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Read file /tmp/f49probe/ok/note.txt, lines 1-1\n1: alpha"
+              }
+            ],
+            "metadata": {
+              "truncated": false
+            }
+          },
+          "time": {
+            "created": 1792838302487,
+            "ran": 1792838302849,
+            "completed": 1792838302955
+          }
+        }
+      ],
+      "finish": "tool-calls",
+      "rawFinish": "tool_use",
+      "cost": 0.000118375,
+      "tokens": {
+        "input": 4,
+        "output": 61,
+        "reasoning": 0,
+        "cache": {
+          "read": 7310,
+          "write": 115
+        }
+      }
+    },
+    {
+      "id": "msg_16d7d7d88001L8lCSQtbQ0kcgM",
+      "time": {
+        "created": 1792838303345,
+        "streamed": 1792838304684,
+        "completed": 1792838304709
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "opencode-go",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "",
+          "native": {
+            "signature": "CAQSyAYKEAgTGAI4AUIIdGhpbmtpbmcSDFoR2B9PvyBOhasgmRoMi79XBgBwnU6mzJBgIjBzGyGL747J9lBjrm1gC9mN+4sxZWHjlKGz3V2Qv8Qwd3BZJ5XC9O7R/UafAD6X3G8q5QXGmTa5FyR+gnpxflsAmuwv2wWf1QA33EzwyRofl/IuEv+UyHmy7l5gFcJXtsDQnTBF82xwqFirZgDhST+UTDMW0wFw9OPMn4QaDfhneQjgsEMavFE0WQ/Swh7EZE4qicH1uBw5Yr1r6NLinWLVEoGU0vYF0lgQ3SN7ZJFI1Lo2czpGHBVNTZVc+VYt+IdwMO/8FfBawQ5Y2MO6uQMhZqFe/39ddNT+wR0MvHz/CD7f4fgTA+NFTtoAy8s1bFejE+gBlGeWDy0QrHYpYMSIjD+mQaVsDjZp2jCJON9javZAu/qfP1zrOfNNbn+ZCTqvRO9U7tjzTFHma/6//ZHqDscvSDt5qVSKJRZRASdwPK8HncEbdrgQ4yBiepGoRdeTfUHbAVtLTqrf0eq25QKN8YNVXtrDgPHJ9eWTaBwZybLUvOWfAxnV7ioCF5UmgLt+aNQ6qzr6OMP235TsoF7jA8kYg02SQdUN7SdZ9FxcowdhPah3dSf3F89Ii+Z4G9oBN5FN9Yf7lSDJIUm7oNL6XSvQ3kwpvGgPmtnS17ygLDX1gldIlhuzl0KUmNvNqMOgHEzD97TcqbcHA07sK8EF71bgsiFcWB8buMEqExoPsrOlE4631gxKEbeUPZYvNfhoLFriHTfdQlCRwyHAiVcW4FyLqb+qFX9owtTu5FXvVGhMuzJgNQrAiAiSyLrGbKHOGyOIYH4DBKkfyCdl0UyovzafYLXb1i8U9vv2nh7kvLqCOJhyzLfRq2pTNfvK8AJ7/ZNbRhdVJPXK2/lJZichqeFjxaqRmb8X/jroYEw6u82HnsYC46ePwb0lOQNICcw1XvWOFcvaNf9y50Nysd/4dxMa86kXvbUqeEoUH04iUN8pevMDr1p81v35Qa5f3ZkpHurVE6opjmILyp7PiLSs+GVq4L3CmxHPGzWCudV4K/yGhIimAyIx4DV2H0sQg1ALPa7igALzfvWGMmoJ9PsmoeI+hWdkf/cYAQ=="
+          },
+          "time": {
+            "created": 1792838304364,
+            "completed": 1792838304545
+          }
+        },
+        {
+          "type": "text",
+          "text": "The file contains: alpha\n\nJOB-COMPLETE"
+        }
+      ],
+      "finish": "stop",
+      "rawFinish": "end_turn",
+      "cost": 0.000127075,
+      "tokens": {
+        "input": 2,
+        "output": 21,
+        "reasoning": 59,
+        "cache": {
+          "read": 7425,
+          "write": 101
+        }
+      }
+    },
+    {
+      "id": "msg_16d7d83ee0012CDmiGVfyORN1h",
+      "time": {
+        "created": 1792838304750
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

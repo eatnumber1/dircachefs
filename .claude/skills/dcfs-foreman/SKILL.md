@@ -33,6 +33,17 @@ fails the run (foreman ends the session so the CLI exits), and calls the CLI
 refused are listed in `summary.md` and on stderr: read them, a job that
 "succeeded" may not have done what you asked.
 
+**OpenCode backend.** `--backend opencode`, or any `provider/model` name
+(`--model opencode-go/claude-haiku-5-5`), spends the OpenCode Go plan or a
+free model. Foreman reads the Go windows first and refuses (exit 2) when
+the five-hour or week window is used up or the week is under
+`--min-weekly-pct`; a failed run's error goes to `model_chain.py from-error`
+and the run is not retried. Models of the anthropic and google providers are
+refused. Reviews: `--review-backend opencode` with a `--review-model`
+such as `opencode-go/...`. Permissions are a fixed allowlist, and refused
+calls are listed in `summary.md` like claude's. Details:
+`tools/agents/README.md`, "OpenCode backend".
+
 **Claude in orchestrator mode.** Omit `--single` with a Claude model for a
 whole step on the subscription. Reviews stay on agy unless you pass
 `--review-backend claude`: a one-shot plan-mode `claude -p` on
