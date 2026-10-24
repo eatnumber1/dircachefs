@@ -1,19 +1,19 @@
 id	date	owner	trigger	what	status
 F1	2026-10-23	orchestrator	25.71 fact-check merged	triage the survey's five recommendations (docs/plan/notes/harness-survey-2026-10-22.md section 2) into plan entries or written rejections	open
-F2	2026-10-23	sub-orchestrator	next sub-orchestrator brief	25.103 (no char * outside the libc calls) has an owner and runs on agy	open
-F3	2026-10-23	sub-orchestrator	next sub-orchestrator brief	sub-orchestrators work from the plan's whole queue, not only M0	open
-F4	2026-10-23	sub-orchestrator-2	25.101 merged	the dashboard's waiting-on-russ fix lands (part of 25.101)	open
-F5	2026-10-23	orchestrator	next sub-orchestrator brief	record escapes: a later finding naming an earlier merged step is recorded against that step's reviewers	open
+F2	2026-10-23	foreman-2	next foreman brief	25.103 (no char * outside the libc calls) has an owner and runs on agy	open: in foreman-2's queue
+F3	2026-10-23	foreman-2	next foreman brief	foremans work from the plan's whole queue, not only M0	open: in foreman-2's queue
+F4	2026-10-23	foreman-2	25.101 merged	the dashboard's waiting-on-russ fix lands (part of 25.101)	done: 25.101 merged (foreman-2, 2026-10-23)
+F5	2026-10-23	orchestrator	next foreman brief	record escapes: a later finding naming an earlier merged step is recorded against that step's reviewers	open
 F6	2026-10-23	feeder	feeder restart	a monthly canary of fixed known-answer prompts on the models in use	open
 F7	2026-10-23	orchestrator	25.97 merged	feed totoro 25.72's sites through site_edit.py	held: first batch unusable, see F17
 F8	2026-10-23	orchestrator	next plan pass	model_chain.py names foreman backends (Max, agy), survey in docs/plan/notes/model-chain-backends-2026-10-22.md	open
 F9	2026-10-23	whoever runs 24.2	24.2 resumed	reuse ~/.cache/dcfs/patches/24.2-alpine-v3.22-lane-1.patch (an earlier agent's MODULE.bazel edit)	open
 F10	2026-10-23	orchestrator	any requested work completes	tell russ when something he asked for finishes, without being asked	standing
-F11	2026-10-23	sub-orchestrator	25.99 merged	add to docs/rules/checklist-orchestrator.md: were docs/plan/followups.tsv rows read, added and closed; did every recommendation get a decision	open
-F12	2026-10-23	sub-orchestrator	next dashboard step	the dashboard shows open follow-ups by owner, and the sub-orchestrator briefs name the file	open
-F13	2026-10-23	sub-orchestrator	next sub-orchestrator brief	25.104 (a setfsuid restore failure: tested) has an owner	open
-F14	2026-10-23	sub-orchestrator	25.99 merged	docs/rules/checklist-orchestrator.md asks: did every claim about the code cite what was read, and was the evidence against each proposed or withdrawn step searched for (rule-check-before-claiming)	open
-F15	2026-10-23	sub-orchestrator	next sub-orchestrator brief	25.105 (every branch covered; poison branches tested, never exempt) has an owner, after 25.104	open
-F16	2026-10-23	sub-orchestrator	25.105 merged	burn down 25.105's seeded list of untaken branches, one subsystem per step, until it is empty	open
-F17	2026-10-23	sub-orchestrator	next sub-orchestrator brief	25.97b: site_edit's magic-number prompt (tools/agents/site_edit.py:259) says 'named kLikeThis' and invites '// Source unknown', and totoro copied both into dcfs/escape.cc (uncommitted, lane-5 branch feeder-totoro, not to merge); a stronger model decides each site's name and cited source, totoro only applies it; and the driver sets PWD when it starts opencode	open
+F11	2026-10-23	foreman-2	25.99 merged	add to docs/rules/checklist-orchestrator.md: were docs/plan/followups.tsv rows read, added and closed; did every recommendation get a decision	open: in foreman-2's queue, with 25.99
+F12	2026-10-23	foreman	next dashboard step	the dashboard shows open follow-ups by owner, and the foreman briefs name the file	open
+F13	2026-10-23	foreman-2	next foreman brief	25.104 (a setfsuid restore failure: tested) has an owner	open: in foreman-2's queue
+F14	2026-10-23	foreman-2	25.99 merged	docs/rules/checklist-orchestrator.md asks: did every claim about the code cite what was read, and was the evidence against each proposed or withdrawn step searched for (rule-check-before-claiming)	open: in foreman-2's queue, with 25.99
+F15	2026-10-23	foreman-2	next foreman brief	25.105 (every branch covered; poison branches tested, never exempt) has an owner, after 25.104	open: in foreman-2's queue
+F16	2026-10-23	foreman	25.105 merged	burn down 25.105's seeded list of untaken branches, one subsystem per step, until it is empty	open
+F17	2026-10-23	foreman-2	next foreman brief	25.97b: site_edit's magic-number prompt (tools/agents/site_edit.py:259) says 'named kLikeThis' and invites '// Source unknown', and totoro copied both into dcfs/escape.cc (uncommitted, lane-5 branch feeder-totoro, not to merge); a stronger model decides each site's name and cited source, totoro only applies it; and the driver sets PWD when it starts opencode	open: in foreman-2's queue
 F18	2026-10-23	orchestrator	russ turns yubaba back on	model_chain.py clear yubaba; rerun what the shutdown cut: the feeder's 25.72 survey, and any of the three yubaba subagents (25.71 fact-check, follow-ups backfill, review-findings relabel) that did not report	open

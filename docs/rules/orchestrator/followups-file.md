@@ -18,7 +18,8 @@ Every promise, deferral or "after X, do Y" goes into
 moment it is made, instead of being remembered (russ, 2026-10-23: "put in
 processes so you don't have to always remember everything"). The
 orchestrator reads the file at the start of every session and before
-ending a turn; a sub-orchestrator works the rows that name it and closes
-them with the merge hash. A report that recommends something (a survey, a
-review) ends with a decision on each recommendation, recorded in the
-report and, when adopted, as a plan entry.
+ending a turn; a foreman (a `foreman.py` session that runs steps, once
+called a sub-orchestrator; russ, 2026-10-23) works the rows that name it
+and closes them with the merge hash. A report that recommends something
+(a survey, a review) ends with a decision on each recommendation,
+recorded in the report and, when adopted, as a plan entry.
