@@ -924,16 +924,17 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 A run can end long after the session that started it, and that session may be
 gone (follow-up F44: 25.110's foreman finished and sat an hour unnoticed). So
 every run, single, read-only and orchestrator mode alike, ends by calling the
-wake script, as `sweeps` does (`wake_orchestrator`, below):
+wake script, as `sweeps` does (the `wake_orchestrator` tool, below):
 
 ```
 ~/.config/dcfs/wake-orchestrator.sh "STEP finished: VERDICT; summary PATH"
 ```
 
 `VERDICT` is on one line: `done` (exit 0); `failed: ERROR` (exit 1, the error
-that `summary.md` has under "error"); or `refused: REASON` (exit 2: a weekly
+that `summary.md` has under "error"); `refused: REASON` (exit 2: a weekly
 pool under `--min-weekly-pct` or unreadable, a model that foreman never
-spends, or a missing `--review-model`). `PATH` is `summary.md` in `--out`. A
+spends, or a missing `--review-model`); or `crashed: TYPE: MESSAGE` (an uncaught
+exception, below). `PATH` is `summary.md` in `--out`. A
 refusal writes none, as it touches no `--out` directory (above), so there the
 path only says where it would be and the reason is in the message and on
 stderr.
@@ -944,11 +945,13 @@ stderr.
   tests give a fake, so no test wakes anyone.
 - A missing or failing script is reported on stderr, in a line that starts
   `foreman: wake orchestrator:`, and never changes foreman's exit status.
-  There is no retry: a wake that did not arrive is in the log of
-  `wake_orchestrator`.
+  There is no retry. A missing script leaves only the stderr line; when the
+  script runs but delivery fails, `~/.cache/dcfs/wake-orchestrator.log` has
+  it.
 - An interrupt (Ctrl-C) wakes nobody: whoever pressed it knows. A crash of
-  foreman itself (an uncaught exception) does not wake either; its traceback
-  is on the caller's stderr.
+  foreman itself (an uncaught exception) wakes with the verdict
+  `crashed: TYPE: MESSAGE` and then raises as before, so the traceback is on
+  the caller's stderr.
 - A usage error (a refused flag combination) exits before any run and wakes
   nobody: the caller is still there.
 

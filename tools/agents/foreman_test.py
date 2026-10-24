@@ -75,21 +75,16 @@ def wake_messages(wake_path):
 
 
 _HOME = tempfile.TemporaryDirectory()
-_REAL_HOME = os.environ.get("HOME")
 
 
-def setUpModule():
-    # foreman.main wakes the orchestrator through
-    # ~/.config/dcfs/wake-orchestrator.sh unless a test names another
-    # command; no test may reach russ's real one, so HOME has none.
-    os.environ["HOME"] = _HOME.name
+def fake_environ(**extra):
+    """The environment of a foreman.main call: this process's, with a HOME
+    that has no ~/.config/dcfs/wake-orchestrator.sh, so no test reaches
+    russ's real one, plus extra."""
+    return dict(os.environ, HOME=_HOME.name, **extra)
 
 
 def tearDownModule():
-    if _REAL_HOME is None:
-        del os.environ["HOME"]
-    else:
-        os.environ["HOME"] = _REAL_HOME
     _HOME.cleanup()
 
 
@@ -1009,7 +1004,7 @@ class ForemanTest(unittest.TestCase):
                 "--min-weekly-pct", "90", "--out", self.out_dir,
                 "--agy-bin", self.fake_agy_path, "br", self.prompt_file,
                 "--dashboard-cmd", write_fake_dashboard(self.root),
-            ])
+            ], fake_environ())
         self.assertEqual(ret, 2)
         self.assertIn("--min-weekly-pct 90", stderr.getvalue())
 
@@ -1083,19 +1078,13 @@ class ForemanTest(unittest.TestCase):
                                                      "report.md")))
 
     def test_main_read_only_form_saves_report(self):
-        with mock.patch.dict(
-            os.environ,
-            {
-                "DCFS_MAIN_REPO": self.main_repo,
-                "DCFS_DASHBOARD_DIR": self.dashboard,
-            },
-        ):
-            ret = foreman.main([
-                "25.96", self.lane, self.prompt_file, "--single", "--read-only",
-                "--out", self.out_dir, "--agy-bin", self.fake_agy_path,
-                "--git-bin", os.path.join(self.root, "no-such-git"),
-                "--dashboard-cmd", write_fake_dashboard(self.root),
-            ])
+        ret = foreman.main([
+            "25.96", self.lane, self.prompt_file, "--single", "--read-only",
+            "--out", self.out_dir, "--agy-bin", self.fake_agy_path,
+            "--git-bin", os.path.join(self.root, "no-such-git"),
+            "--dashboard-cmd", write_fake_dashboard(self.root),
+        ], fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                        DCFS_DASHBOARD_DIR=self.dashboard))
         self.assertEqual(ret, 0)
         self.assertTrue(os.path.exists(os.path.join(self.out_dir, "report.md")))
 
@@ -1108,11 +1097,10 @@ class ForemanTest(unittest.TestCase):
             "--dashboard-cmd", dashboard_cmd,
         ]
         stderr = io.StringIO()
-        with mock.patch.dict(os.environ, {
-                "DCFS_MAIN_REPO": self.main_repo,
-                "DCFS_DASHBOARD_DIR": self.dashboard}), \
-                contextlib.redirect_stderr(stderr):
-            return foreman.main(argv), stderr.getvalue()
+        environ = fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                               DCFS_DASHBOARD_DIR=self.dashboard)
+        with contextlib.redirect_stderr(stderr):
+            return foreman.main(argv, environ), stderr.getvalue()
 
     def test_a_finished_run_refreshes_the_dashboard(self):
         fake = write_fake_dashboard(self.root)
@@ -1171,11 +1159,11 @@ class ForemanTest(unittest.TestCase):
         if read_only:
             argv += ["--git-bin", os.path.join(self.root, "no-such-git")]
         stderr = io.StringIO()
-        with mock.patch.dict(os.environ, dict(env or {}, **{
-                "DCFS_MAIN_REPO": self.main_repo,
-                "DCFS_DASHBOARD_DIR": self.dashboard})), \
-                contextlib.redirect_stderr(stderr):
-            return foreman.main(argv), stderr.getvalue()
+        environ = fake_environ(
+            DCFS_MAIN_REPO=self.main_repo, DCFS_DASHBOARD_DIR=self.dashboard,
+            **(env or {}))
+        with contextlib.redirect_stderr(stderr):
+            return foreman.main(argv, environ), stderr.getvalue()
 
     def _summary_path(self):
         return os.path.join(self.out_dir, "summary.md")
@@ -1267,15 +1255,34 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(wake_messages(wake)[0], "--loud")
 
     def test_the_wake_follows_the_dashboard_refresh(self):
-        order = []
-        with mock.patch.object(
-                foreman, "refresh_dashboard",
-                side_effect=lambda *a, **k: order.append("dashboard")), \
-                mock.patch.object(
-                    foreman, "wake_orchestrator",
-                    side_effect=lambda *a, **k: order.append("wake")):
-            self._main_wake(write_fake_wake(self.root))
-        self.assertEqual(order, ["dashboard", "wake"])
+        order = os.path.join(self.root, "order.log")
+        dashboard = os.path.join(self.root, "order_dashboard.sh")
+        wake = os.path.join(self.root, "order_wake.sh")
+        for path, word in ((dashboard, "dashboard"), (wake, "wake")):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\necho {word} >> {order}\n")
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        argv = [
+            "25.96", self.lane, self.prompt_file, "--single", "--read-only",
+            "--out", self.out_dir, "--agy-bin", self.fake_agy_path,
+            "--git-bin", os.path.join(self.root, "no-such-git"),
+            "--dashboard-cmd", dashboard, "--wake-cmd", wake,
+        ]
+        foreman.main(argv, fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                                        DCFS_DASHBOARD_DIR=self.dashboard))
+        with open(order, encoding="utf-8") as f:
+            self.assertEqual(f.read().split(), ["dashboard", "wake"])
+
+    def test_an_uncaught_exception_wakes_the_orchestrator_and_propagates(self):
+        wake = write_fake_wake(self.root)
+        with mock.patch.object(foreman, "run_foreman",
+                               side_effect=ValueError("bad\nthing")), \
+                self.assertRaises(ValueError):
+            self._main_wake(wake)
+        (message,) = wake_messages(wake)
+        self.assertRegex(
+            message, "^25.96 finished: crashed: ValueError: bad thing; "
+            "summary " + re.escape(self._summary_path()) + "$")
 
     def test_default_wake_command_is_the_script_in_the_home(self):
         self.assertEqual(
@@ -2145,7 +2152,7 @@ class ClaudeBackendTest(unittest.TestCase):
             "--out", self.out_dir, "--claude-bin", self.fake_claude,
             "--claude-usage-cmd", self.fake_usage,
             "--dashboard-cmd", write_fake_dashboard(self.root),
-        ])
+        ], fake_environ())
         self.assertEqual(ret, 2)  # 60% left, under 90.
 
     def test_default_usage_command_runs_claude_usage_py_in_agents_dir(self):
@@ -3076,18 +3083,16 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(len(self._messages()), 1)
 
     def test_main_runs_claude_in_orchestrator_mode(self):
-        with mock.patch.dict(os.environ, {
-                "DCFS_MAIN_REPO": self.main_repo,
-                "DCFS_DASHBOARD_DIR": self.dashboard,
-                "FAKE_CLAUDE_LOG": self.log_file}):
-            ret = foreman.main([
-                "25.93", self.lane, "br", self.prompt_file,
-                "--model", "sonnet", "--review-backend", "claude",
-                "--review-model", "haiku", "--compact-above", "50",
-                "--out", self.out_dir, "--claude-bin", self.fake_claude,
-                "--claude-usage-cmd", self.fake_usage, "--no-history-check",
-                "--dashboard-cmd", write_fake_dashboard(self.root),
-            ])
+        ret = foreman.main([
+            "25.93", self.lane, "br", self.prompt_file,
+            "--model", "sonnet", "--review-backend", "claude",
+            "--review-model", "haiku", "--compact-above", "50",
+            "--out", self.out_dir, "--claude-bin", self.fake_claude,
+            "--claude-usage-cmd", self.fake_usage, "--no-history-check",
+            "--dashboard-cmd", write_fake_dashboard(self.root),
+        ], fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                        DCFS_DASHBOARD_DIR=self.dashboard,
+                        FAKE_CLAUDE_LOG=self.log_file))
         self.assertEqual(ret, 0)
         self.assertEqual(self._tokens()["sessions"][1]["role"], "review")
         self.assertEqual(len(self._tokens()["context"]), 1)

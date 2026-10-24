@@ -2410,9 +2410,10 @@ def run_foreman(
     the week has less than min_weekly_pct left. model_chain_cmd runs
     model_chain.py (default: beside this file) on a failed opencode run's
     error, to mark the model unavailable.
-    outcome, when given, is a dict that gets "verdict" (done, failed: or
-    refused: and why, on one line) and "summary" (the path summary.md has,
-    or would have: a refusal writes none) at every return, for
+    outcome, when given, is a dict that gets "verdict" (one line: "done",
+    "failed: ERROR" or "refused: REASON"; main adds "crashed: TYPE:
+    MESSAGE" for an uncaught exception) and "summary" (the path summary.md
+    has, or would have: a refusal writes none) at every return, for
     wake_orchestrator.
     review_backend is "agy" (the default), "claude" (a one-shot plan-mode
     claude -p on review_model, default haiku, run in the main repository, a
@@ -2895,7 +2896,19 @@ def whole_percent(text):
     return value
 
 
-def main(argv):
+def finish(args, outcome, environ):
+    """Refreshes the dashboard, then wakes the orchestrator, at a run's end."""
+    refresh_dashboard(
+        shlex.split(args.dashboard_cmd) if args.dashboard_cmd
+        else default_dashboard_cmd(os.path.dirname(os.path.abspath(__file__))),
+        environ)
+    wake_orchestrator(
+        shlex.split(args.wake_cmd) if args.wake_cmd
+        else default_wake_cmd(environ),
+        args.step, outcome, environ)
+
+
+def main(argv, environ=os.environ):
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -3075,39 +3088,44 @@ def main(argv):
         branch, prompt_file = args.rest
 
     outcome = {}
-    code = run_foreman(
-        step=args.step,
-        lane=args.lane,
-        branch=branch,
-        prompt_file=prompt_file,
-        model=args.model,
-        review_model=args.review_model,
-        out_dir=args.out,
-        agy_bin=args.agy_bin,
-        git_bin=args.git_bin,
-        single=args.single,
-        read_only=args.read_only,
-        parent=args.parent,
-        min_weekly_pct=args.min_weekly_pct,
-        backend=backend,
-        effort=args.effort,
-        claude_bin=args.claude_bin,
-        claude_usage_cmd=(shlex.split(args.claude_usage_cmd)
-                          if args.claude_usage_cmd else None),
-        review_backend=args.review_backend,
-        compact_above=args.compact_above,
-        history_check=not args.no_history_check,
-        opencode_bin=args.opencode_bin,
-        model_chain_cmd=(shlex.split(args.model_chain_cmd)
-                         if args.model_chain_cmd else None),
-        outcome=outcome,
-    )
-    refresh_dashboard(
-        shlex.split(args.dashboard_cmd) if args.dashboard_cmd
-        else default_dashboard_cmd(os.path.dirname(os.path.abspath(__file__))))
-    wake_orchestrator(
-        shlex.split(args.wake_cmd) if args.wake_cmd else default_wake_cmd(),
-        args.step, outcome)
+    try:
+        code = run_foreman(
+            step=args.step,
+            lane=args.lane,
+            branch=branch,
+            prompt_file=prompt_file,
+            model=args.model,
+            review_model=args.review_model,
+            out_dir=args.out,
+            agy_bin=args.agy_bin,
+            git_bin=args.git_bin,
+            single=args.single,
+            read_only=args.read_only,
+            parent=args.parent,
+            min_weekly_pct=args.min_weekly_pct,
+            backend=backend,
+            effort=args.effort,
+            claude_bin=args.claude_bin,
+            claude_usage_cmd=(shlex.split(args.claude_usage_cmd)
+                              if args.claude_usage_cmd else None),
+            review_backend=args.review_backend,
+            compact_above=args.compact_above,
+            history_check=not args.no_history_check,
+            opencode_bin=args.opencode_bin,
+            model_chain_cmd=(shlex.split(args.model_chain_cmd)
+                             if args.model_chain_cmd else None),
+            outcome=outcome,
+            environ=environ,
+        )
+    except Exception as e:
+        reason = " ".join(f"{type(e).__name__}: {e}".split())
+        outcome["verdict"] = f"crashed: {reason}"
+        outcome["summary"] = os.path.join(
+            args.out or default_out_dir(args.step, environ=environ),
+            "summary.md")
+        finish(args, outcome, environ)
+        raise
+    finish(args, outcome, environ)
     return code
 
 
