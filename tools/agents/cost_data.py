@@ -14,7 +14,8 @@ model, over a window: the jobs, their tokens, the percent of each pool's week
 API rows, and the outcomes (workers: merged or not and fix rounds; reviewers:
 findings by severity and how many were later fixed). A figure nobody measured
 is None in the JSON and the word "unmeasured" in the text, never 0. `plan`
-puts each weekly pool against its target line and prices it to its reset.
+puts each weekly pool's reserve and spend forecast beside its price to its
+reset.
 
 A job is one foreman session (tokens.json under the foreman runs) or, where
 a ledger row has no such run, one ledger row. The readings are
@@ -30,6 +31,7 @@ import sys
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cost_reserve  # noqa: E402
 import dashboard_base as base  # noqa: E402
 import dashboard_lanes as lanes  # noqa: E402
 import model_chain  # noqa: E402
@@ -129,8 +131,23 @@ PLAN_NOTES = [
     "forecast = points used now + the queue's demand before the reset; the "
     "price curve holds the points left at the reading, so it is the price if "
     "nothing more is spent before the reset",
-    "the target line runs from the last reset (0%) to 100% at the next",
+    "reserve = min(queue steps, merge rate x days to reset) x points per "
+    "deciding review on the pool, kept for deciding reviews until the reset; "
+    "free = remaining - reserve (cost_reserve.py). A job that is not a "
+    "deciding review may not dip into the reserve; a deciding review is "
+    "refused only by an empty pool. The five-hour window is checked by "
+    "foreman at the moment of use and is not in the gate shown here",
+    "the spend forecast carries the spend rate of the last six hours to "
+    "the reset, and ends where it falls to the reserve",
 ]
+# The free, rate-limited pools whose idle hours are lost for good (russ and
+# the orchestrator, 2026-10-24: "nvidia, cloudflare, yubaba"); the
+# cloudflare pool is Workers AI (model_chains.toml, [providers]). Counted by
+# the provider of a ledger row's model.
+FREE_RATE_LIMITED = ("nvidia", "cloudflare-workers-ai", "yubaba")
+# The last day, in hourly bins.
+BUSY_HOURS = 24
+HOUR = datetime.timedelta(hours=1)
 
 
 @dataclasses.dataclass
@@ -587,12 +604,35 @@ def price_curve(pool, entry, now, queue_steps, merge_rate, drawn):
     return curve
 
 
-def pool_plan(pool, entry, readings, now, queue_steps, merge_rate, drawn):
+def reserve_curve(entry, now):
+    """The reserve at equal steps from `now` to the entry's reset, falling to
+    0 there; [] for a pool with no reading or whose window has ended."""
+    if entry["reserve_pct"] is None:
+        return []
+    resets = base.parse_time(entry["resets"])
+    return [{"when": base.fmt(when),
+             "reserve_pct": cost_reserve.reserve_at(entry, when)}
+            for when in (now + (resets - now) * step / CURVE_SAMPLES
+                         for step in range(CURVE_SAMPLES + 1))]
+
+
+def spend_forecast(reserve, spent, now):
+    """cost_reserve.forecast at the pool's recent spend rate, or None where
+    there is no rate or nothing to forecast."""
+    rate = cost_reserve.burn_rate(spent, now)
+    if rate is None:
+        return None
+    return cost_reserve.forecast(reserve, rate, now)
+
+
+def pool_plan(pool, entry, readings, now, queue_steps, merge_rate, drawn,
+              reserve):
     """One pool against its target line: where it stands, where the queue's
     demand takes it by the reset, and what a point costs on the way."""
     elapsed = base.elapsed_pct(pool, now)
     used = pool.get("used_pct")
     demand = entry["demand_pct"]
+    spent = spent_points(pool, readings, now)
     windowed = pool.get("window_start") and pool.get("resets")
     start = end = None
     if windowed:
@@ -604,7 +644,7 @@ def pool_plan(pool, entry, readings, now, queue_steps, merge_rate, drawn):
         "read_at": pool.get("read_at"), "elapsed_pct": elapsed,
         "gap_pct": None if used is None or elapsed is None
         else used - elapsed,
-        "spent": spent_points(pool, readings, now),
+        "spent": spent,
         "target": [{"when": start, "pct": 0.0}, {"when": end, "pct": 100.0}]
         if windowed else [],
         "forecast_pct": None if demand is None or used is None
@@ -614,7 +654,9 @@ def pool_plan(pool, entry, readings, now, queue_steps, merge_rate, drawn):
         "days_to_reset": entry["days_to_reset"], "price": entry["price"],
         "unit": entry["unit"], "reason": entry["reason"],
         "curve": price_curve(pool, entry, now, queue_steps, merge_rate,
-                             drawn)}
+                             drawn),
+        "reserve": reserve, "reserve_curve": reserve_curve(reserve, now),
+        "spend_forecast": spend_forecast(reserve, spent, now)}
 
 
 def blocked_why(model, avail, now, stopped, deciding=True):
@@ -737,29 +779,38 @@ def role_picks(chains, avail, now, pools, prices, facts):
 
 
 def plan(pools, now, readings, queue_steps, merge_rate, drawn, chains, avail,
-         notes=(), role_costs=()):
+         notes=(), role_costs=(), jobs=(), busy=None):
     """The cost model laid out for a person: {"now", "sources", "forecast",
-    "pools", "facts", "picks", "notes"}.
+    "pools", "free_pools", "facts", "picks", "notes"}.
 
     `pools` are state.json's pool rows, `readings` dashboard.week_readings's
     {pool: (resets, readings)}, `chains` and `avail` the model chains and
     their availability marks (None `chains` leaves `picks` and `facts`
-    empty), `role_costs` that of `build`; the rest is `pool_price.price`'s.
-    Only the weekly and monthly pools are planned: the others cap use and
-    carry no price. `facts` is what `model_chain.py pick` reads from the
-    dashboard's state: for each role, each entry's pool, price and cost.
+    empty), `role_costs` that of `build`; `jobs` are `recent_jobs`', for the
+    points per review and per job, and `busy` `free_pool_busy`'s rows (None:
+    none); the rest is `pool_price.price`'s. Only the weekly and monthly
+    pools are planned: the others cap use and carry no price. Each pool
+    carries its `reserve` (cost_reserve.reserve), the `reserve_curve` to its
+    reset and the `spend_forecast`. `facts` is what `model_chain.py pick`
+    reads from the dashboard's state: for each role, each entry's pool, price
+    and cost.
     """
     priced = pool_price.price(pools, now, queue_steps, merge_rate, drawn)
     prices = {e["label"]: e for e in priced["pools"]}
     planned = [
         pool_plan(pool, prices[pool["name"]],
                   readings.get(pool["name"], (None, []))[1], now,
-                  queue_steps, merge_rate, drawn)
+                  queue_steps, merge_rate, drawn,
+                  cost_reserve.reserve(
+                      pool, now, queue_steps, merge_rate,
+                      cost_reserve.review_points(jobs, pool["name"]),
+                      cost_reserve.job_points(jobs, pool["name"])))
         for pool in pools if pool["kind"] in pool_price.PRICED_KINDS]
     facts = {} if chains is None else chain_facts(chains, prices, role_costs)
     return {
         "now": base.fmt(now), "sources": PLAN_SOURCES,
         "forecast": priced["forecast"], "pools": planned, "facts": facts,
+        "free_pools": [] if busy is None else busy,
         "picks": [] if chains is None else role_picks(
             chains, avail, now, pools, prices, facts),
         "notes": list(dict.fromkeys(
@@ -913,3 +964,33 @@ def demand(ledger, runs, readings, merged, now, days, readme, notes=()):
                          % path)
     return (queue, count / days, data["per_merged_step"]["pools"], notes,
             data["role_costs"])
+
+
+def free_pool_busy(ledger, now):
+    """How busy each free, rate-limited pool was in the last BUSY_HOURS hours.
+
+    One entry per FREE_RATE_LIMITED provider: {"provider", "hours", "jobs",
+    "idle_hours"}, `hours` the hourly bins [{"start", "jobs", "tokens"}] from
+    BUSY_HOURS before the end of the hour of `now` to that end. A job is a
+    ledger row whose model is of the provider, in the hour it was dispatched;
+    a row with only a date has no hour and is left out. Work the ledger does
+    not record (cf_daily.sh) is not counted.
+    """
+    end = now.replace(minute=0, second=0, microsecond=0) + HOUR
+    start = end - BUSY_HOURS * HOUR
+    pools = {name: [{"start": base.fmt(start + k * HOUR), "jobs": 0,
+                     "tokens": 0} for k in range(BUSY_HOURS)]
+             for name in FREE_RATE_LIMITED}
+    for row in ledger:
+        provider = row["model"].split("/", 1)[0].strip().lower()
+        if provider not in pools or "T" not in row["dispatched"]:
+            continue
+        slot = (base.parse_time(row["dispatched"]) - start) // HOUR
+        if 0 <= slot < BUSY_HOURS:
+            pools[provider][slot]["jobs"] += 1
+            pools[provider][slot]["tokens"] += base.as_int(
+                row.get("tokens", "")) or 0
+    return [{"provider": name, "hours": hours,
+             "jobs": sum(h["jobs"] for h in hours),
+             "idle_hours": sum(1 for h in hours if not h["jobs"])}
+            for name, hours in pools.items()]

@@ -8,8 +8,9 @@
 
 `data` is the cost per role and model (cost_data.build), `price` what one more
 unit of use costs in each pool now (pool_price.py) and `plan` each weekly pool
-against its target line with its forecast and price to the reset and each
-role's pick (cost_data.plan; the dashboard charts it). `reserve` is what a
+with its reserve, its spend forecast and its price to the reset, how busy the
+free pools were and each role's pick (cost_data.plan; the dashboard charts
+it). `reserve` is what a
 weekly pool keeps for deciding reviews until its reset and what is free to
 spend (cost_reserve.py); its exit status is 0 where any job may spend, 10
 where only deciding reviews may and 11 where nothing may. The JSON is the input
@@ -168,8 +169,21 @@ def run_price(args, env, root, now, environ, err):
     return pool_price.price(pools, now, queue, rate, drawn, notes)
 
 
+def demand_and_jobs(env, root, now, days):
+    """(ledger, readings, demanded, jobs): cost_data.demand (`demanded`)
+    and cost_data.recent_jobs over the inputs of the repository at `root`,
+    read once."""
+    ledger, _, runs, readings, notes = read_inputs(env, root, findings=False)
+    demanded = cost_data.demand(
+        ledger, runs, readings, merged_steps(root, ledger), now, days,
+        readme_of(root), notes)
+    jobs = cost_data.recent_jobs(ledger, runs, readings, now, days, notes)
+    return ledger, readings, demanded, jobs
+
+
 def run_plan(args, env, root, now, environ, err):
-    """The result of `plan`: the state's weekly pools against their lines."""
+    """The result of `plan`: the state's weekly pools, their reserve and
+    forecast, and each role's pick."""
     pools = state_pools(args.state or env.path("state.json"))
     plan_env = env_for(root, environ, err)
     try:
@@ -177,10 +191,12 @@ def run_plan(args, env, root, now, environ, err):
                                               plan_env.availability)
     except model_chain.ChainError as e:
         raise UsageError(str(e)) from e
-    (queue, rate, drawn, notes, role_costs), readings = demand_of(
+    ledger, readings, demanded, jobs = demand_and_jobs(
         plan_env, root, now, args.days)
+    queue, rate, drawn, notes, role_costs = demanded
     return cost_data.plan(pools, now, readings, queue, rate, drawn, chains,
-                          avail, notes, role_costs)
+                          avail, notes, role_costs, jobs=jobs,
+                          busy=cost_data.free_pool_busy(ledger, now))
 
 
 def go_week_row(read_meter):
@@ -215,18 +231,12 @@ def run_reserve(args, env, root, now, environ, err, read_meter):
         pool = next((p for p in pools if p["name"] == args.pool), None)
         if pool is None:
             raise UsageError("the state has no pool %r" % args.pool)
-    plan_env = env_for(root, environ, err)
-    ledger, _, runs, readings, notes = read_inputs(
-        plan_env, root, findings=False)
-    queue, rate, _, notes, _ = cost_data.demand(
-        ledger, runs, readings, merged_steps(root, ledger), now, args.days,
-        readme_of(root), notes)
-    jobs = cost_data.recent_jobs(ledger, runs, readings, now, args.days,
-                                 notes)
+    _, _, (queue, rate, _, notes, _), jobs = demand_and_jobs(
+        env_for(root, environ, err), root, now, args.days)
     entry = cost_reserve.reserve(
         pool, now, queue, rate, cost_reserve.review_points(jobs, args.pool),
         cost_reserve.job_points(jobs, args.pool), five)
-    entry["notes"] += notes
+    entry["notes"] = list(dict.fromkeys(entry["notes"] + notes))
     return entry
 
 

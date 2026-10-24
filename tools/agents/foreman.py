@@ -1056,8 +1056,8 @@ def go_quota_refusal(status, min_weekly_pct):
 
 
 # At most this many opencode-go foreman jobs run at once (russ and the
-# orchestrator, 2026-10-24, the 25.128 brief: "cap concurrent opencode-go
-# foreman jobs at 2"); one more is refused, whatever it is.
+# orchestrator, 2026-10-24: "cap concurrent opencode-go foreman jobs at 2");
+# one more is refused, whatever it is.
 GO_MAX_JOBS = 2
 # How long a refusal for the cap marks the model. Nothing says when a running
 # job ends, so the mark is as long as OpenCode's own longest retry delay

@@ -759,18 +759,30 @@ for what, cost per merged step.
   readings). Merged is the cost panel's: a ledger row whose verdict says
   merged. A row belongs to the step it names as `parent=` in its notes, else
   to its own, in the merged list and in the pool's tokens alike.
-- **Cost model: spending against the line**: for each weekly and monthly pool
-  (`cost_model.py plan`, below), two small charts and a table. The first draws
-  the pool's spending through the meter readings of its window (solid) against
-  its target line (dashed), which runs from the last reset to 100% at the next,
-  and the forecast at the reset (dotted), the points used plus the queue's
-  demand; a forecast past 100 stretches the axis. The second draws the pool's
-  price from now to the reset (`pool_price.py`), falling to zero there, if
-  nothing more is spent. The table has the same numbers (used, the line now,
-  the gap to it, the forecast, the price, the days to the reset) and says why a
-  pool with no reading or no cost data has no chart. A series is told apart by
-  its stroke and its legend, not by colour alone; the text view prints the
-  same lines, with the price at five points of the way to the reset.
+- **Cost model: reserve and free to spend** (plan step 25.128; it replaces
+  "spending against the line", because an even pace is not the target: a
+  perishable pool is spent fully before its reset, in bursts if need be, and
+  what must not happen is running out of what only it can do): for each weekly
+  pool (`cost_model.py plan` and `reserve`, below) a table with the points
+  remaining now, the reserve and what it is for (deciding reviews until the
+  reset, from N expected merges x the points per review, and whether that
+  figure is measured or the default), what is free (remaining less the
+  reserve), the days to the reset, the price and the gate's state: `open`,
+  `reviews only` (nothing is free) or `closed` (used up, or no reading). The
+  first chart draws the points remaining through the meter readings of the
+  window (solid) against the reserve from now to the reset (dashed), which
+  falls to 0 there, and the spend forecast (dotted): the rate of the last six
+  hours carried on from now to where the remaining points would fall to the
+  reserve (a ring), or to the reset, where what is left lapses unspent. The
+  second draws the pool's price from now to the reset (`pool_price.py`),
+  falling to zero there, if nothing more is spent. A pool with no reading has
+  no chart and says why. Below, a row for each free, rate-limited pool
+  (nvidia, cloudflare-workers-ai, yubaba): a bar chart of the jobs started
+  in each of the last 24 hours, from the ledger's rows (work it does not
+  record is not counted), because idle hours there are lost for good. A series
+  is told apart by its stroke and its legend, not by colour alone; the text
+  view prints the same lines, with the price at five points of the way to the
+  reset and a digit an hour for the free pools.
 - **Cost model: which pool each role draws**: for each role with a chain, the
   model `model_chain.py pick` answers now, the pool that model draws and its
   price, with the models passed over (a mark, or a paused or exhausted pool),
@@ -1739,9 +1751,10 @@ The tests are `//tools/agents:pool_price_test`.
 
 ### plan
 
-Each weekly and monthly pool against its target line, and each role's pick
-(`cost_model.py`; plan step 25.117 slice d; the dashboard's two cost-model
-panels draw it):
+Each weekly and monthly pool with its reserve, its price and its spend
+forecast, how busy the free pools were, and each role's pick (`cost_model.py`;
+plan step 25.117 slice d, the reserve and the busy rows 25.128; the dashboard's
+two cost-model panels draw it):
 
 ```bash
 python3 -I tools/agents/cost_model.py plan [--days N] [--state FILE] [--json]
@@ -1749,17 +1762,25 @@ python3 -I tools/agents/cost_model.py plan [--days N] [--state FILE] [--json]
 
 It reads what `price` reads, and the model chains and their availability marks,
 and prints a line per pool or, with `--json`, `now`, `forecast`, `pools`,
-`picks` and `notes`. The dashboard's refresh collects the same as the `plan`
-section of `state.json` (`dashboard.collect_plan`, over `cost_data.plan`);
-there the steps that landed on main are the week's commits of the `landed`
-section, so the refresh does not read all of git.
+`free_pools`, `picks` and `notes`. The dashboard's refresh collects the same
+as the `plan` section of `state.json` (`dashboard.collect_plan`, over
+`cost_data.plan`); there the steps that landed on main are the week's commits
+of the `landed` section, so the refresh does not read all of git.
 
 Per pool:
 
-- `target`: the line, from the window's start (0%) to its reset (100%).
-  `elapsed_pct` is where the line stands now and `gap_pct` is `used_pct` less
-  it: positive, the pool is ahead of the line (spending faster than the plan
-  to use it fully); negative, behind (points that will lapse unspent).
+- `reserve`, `reserve_curve` and `spend_forecast` (25.128): the pool's
+  `cost_reserve.reserve` (below, "reserve": what it keeps for deciding
+  reviews, what is free, its gate state), the reserve at the same twelve
+  steps as the price curve, from now to the reset where it is 0, and
+  `cost_reserve.forecast` at the spend rate of the last six hours
+  (`burn_rate`): `points` from now to where the remaining points fall to the
+  reserve (`crosses`) or else to the reset, `null` where there is no rate (one
+  reading, or none in the last six hours' reach) or nothing left.
+- `target`, `elapsed_pct` and `gap_pct`: the even-pace line from the window's
+  start (0%) to its reset (100%), where it stands now and `used_pct` less it.
+  The dashboard no longer draws or prints them: an even pace is not the target
+  of a perishable pool (25.128).
 - `spent`: the points of the pool's window, oldest first: the window's start
   (0), each meter reading in the window (`dashboard.week_readings`: the Claude
   week's are `budget.json`, the others' the saved panels, `quota.json` and the
@@ -1781,10 +1802,19 @@ Per pool:
 `per_merge_why` where a figure is `None`. `model_chain.py pick` reads this
 section of `state.json`; the dashboard's refresh is what writes it.
 
+`free_pools` has one entry for each of nvidia, cloudflare-workers-ai and
+yubaba, the free, rate-limited pools whose idle hours are lost for good
+(`cost_data.free_pool_busy`): `hours`, 24 hourly bins from 24 hours before the
+end of the current hour, each with the `jobs` and `tokens` of the ledger rows
+dispatched in it by a model of that provider (a row with only a date has no
+hour and is left out; work the ledger does not record, such as `cf_daily.sh`,
+is not counted), and the totals `jobs` and `idle_hours`.
+
 `picks` has, for each role with a chain, `model` (the model `pick` would
-answer, by `pick_cost.choose` over the entries not covered by a mark and whose
-provider's pool is not paused or exhausted, as `dashboard.collect_chains` reads
-them; `None` if every model is blocked), its `pool` (a weekly pool,
+answer, by `pick_cost.choose` over the entries not covered by a mark (for a
+role that is not a deciding reviewer, a `PROVIDER@non-deciding` mark too) and
+whose provider's pool is not paused or exhausted, as `dashboard.collect_chains`
+reads them; `None` if every model is blocked), its `pool` (a weekly pool,
 `paid:PROVIDER` or `unpooled` for a free or local model), the pool's `price`
 and `unit`, the entry's `cost` (`price x per_merge`), `why`, `candidates` (the
 rows of `pick --explain`: `entry`, `tier`, `pool`, `price`, `per_merge`,
@@ -1794,9 +1824,9 @@ console's windows, which it reads over the network; the plan does not, so a Go
 model whose window is used up shows as the pick here while `pick` passes over
 it.
 
-The tests are `//tools/agents:cost_model_test` (`PlanPoolTest`, `PicksTest`,
-`FactsTest`, `TieredPicksTest`, `PlanCommandTest`) and, for the page and the
-text view,
+The tests are `//tools/agents:cost_model_test` (`PlanPoolTest`,
+`ReservePlanTest`, `FreePoolBusyTest`, `PicksTest`, `FactsTest`,
+`TieredPicksTest`, `PlanCommandTest`) and, for the page and the text view,
 `//tools/agents:dashboard_test`.
 
 ### reserve

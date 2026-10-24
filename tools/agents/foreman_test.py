@@ -4160,7 +4160,7 @@ class OpencodeBackendTest(unittest.TestCase):
                       min_weekly_pct=0), 0)
         self.assertEqual(self.meter_reads, 0)
 
-    # The reserve gate (25.128).
+    # The reserve gate.
 
     def _reserve_env(self, entry=None, text=None, code=None):
         """The environment that makes fake_reserve answer `entry`."""
@@ -4216,6 +4216,14 @@ class OpencodeBackendTest(unittest.TestCase):
                                     "2026-10-24T02:24:00Z", "--reason"])
         self.assertIn("reserved for deciding reviews", call[5])
         self.assertEqual(call[6:], ["--non-deciding-only"])
+
+    def test_a_five_hour_window_with_no_reset_time_is_marked_for_five_hours(
+            self):
+        five = {"pct": 96.0, "resets": None}
+        self._gate_refused(reserve_entry(10.0, five))
+        call, = self._chain_calls()
+        self.assertEqual(call[:4], ["exhausted", "opencode-go", "--until",
+                                    "2026-10-24T05:00:00Z"])
 
     def test_the_gate_reads_the_reserve_of_the_go_week_from_the_main_repo(self):
         self.assertEqual(self._gated(reserve_entry(70.0)), 0)
@@ -4348,10 +4356,11 @@ class OpencodeBackendTest(unittest.TestCase):
         other = ["python3", "-I", "/x/dashboard.py", "--model",
                  "opencode-go/kimi-k3"]
         mine = ["bash", "-c", "foreman.py opencode-go/kimi-k3"]
+        bare = ["python3", "-I", "/x/foreman.py", "25.1", "--model"]
         extra = [own, ("self", RUNNING_GO), ("2000", None)]
         self.assertEqual(
             self._gated(reserve_entry(10.0), proc_root=self._proc(
-                wrapped, free, other, mine, RUNNING_GO, extra=extra)), 0)
+                wrapped, free, other, mine, bare, RUNNING_GO, extra=extra)), 0)
 
     def test_the_default_proc_is_the_real_one(self):
         self.assertIsInstance(

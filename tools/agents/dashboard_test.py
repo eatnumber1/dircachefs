@@ -3096,6 +3096,54 @@ class PlanCollectTest(Fixture):
         self.assertAlmostEqual(claude["price"], 2 / 7 * days * 20 / 93)
         self.assertEqual(claude["curve"][-1]["price"], 0.0)
 
+    def test_a_pool_without_review_rows_keeps_no_reserve(self):
+        reserve = self.claude(self.plan())["reserve"]
+        self.assertAlmostEqual(reserve["remaining_pct"], 93.0)
+        self.assertEqual(reserve["review"]["source"], "none")
+        self.assertEqual(reserve["reserve_pct"], 0.0)
+        self.assertEqual(reserve["state"], "open")
+        self.assertEqual(len(self.claude(self.plan())["reserve_curve"]), 13)
+
+    def test_the_reviews_of_the_ledger_set_the_points_per_review(self):
+        # Three reviews of 500,000 tokens on top of the two steps' 2,000,000
+        # make 3,500,000 tokens in the week that peaked at 40%: 40 / 3.5
+        # points per million tokens, so 40 / 7 points a review.
+        reviews = [dict(id="r%d" % n, step="25.%d" % n,
+                        dispatched="2026-10-21", tokens=500000,
+                        task_class="review", agent="dcfs-reviewer",
+                        model="claude-sonnet-5-5") for n in range(3, 6)]
+        self.plan_file("dispatch-ledger.tsv", ledger_text(
+            dict(id="a", step="25.1", dispatched="2026-10-21",
+                 tokens=1000000, verdict="merged", **self.CLAUDE),
+            dict(id="b", step="25.2", dispatched="2026-10-21",
+                 tokens=1000000, verdict="merged", **self.CLAUDE),
+            *reviews))
+        reserve = self.claude(self.plan())["reserve"]
+        self.assertEqual(reserve["review"]["source"], "measured")
+        self.assertEqual(reserve["review"]["measured"], 3)
+        self.assertAlmostEqual(reserve["review"]["points"], 40 / 7)
+        merges = 2 / 7 * (2 + 20 / 24)
+        self.assertAlmostEqual(reserve["expected_merges"], merges)
+        self.assertAlmostEqual(reserve["reserve_pct"], merges * 40 / 7)
+
+    def test_a_reading_older_than_the_lookback_gives_no_spend_rate(self):
+        # The last reading (7%, 10-26T10:00Z) is 26 hours old at 10-27T12:00Z,
+        # so it is also the last reading at least six hours old: there is no
+        # interval to take a rate over.
+        self.assertIsNone(self.claude(self.plan())["spend_forecast"])
+
+    def test_the_free_pools_are_counted_from_the_ledger(self):
+        self.plan_file("dispatch-ledger.tsv", ledger_text(
+            dict(id="n", step="25.9", dispatched="2026-10-27T11:15:00Z",
+                 tokens=500, agent="opencode",
+                 model="nvidia/z-ai/glm-5.3-flash")))
+        busy = self.plan()["free_pools"]
+        nvidia = next(p for p in busy if p["provider"] == "nvidia")
+        self.assertEqual(nvidia["hours"][-2]["jobs"], 1)
+        self.assertEqual(nvidia["jobs"], 1)
+        self.assertEqual([p["provider"] for p in busy],
+                         ["nvidia", "cloudflare-workers-ai", "yubaba"])
+
     def test_the_pick_of_each_role_with_a_chain_is_listed(self):
         picks = self.plan()["picks"]
         self.assertEqual([p["role"] for p in picks], ["dcfs-mechanical"])
@@ -3166,6 +3214,20 @@ class PlanCollectTest(Fixture):
         self.assertAlmostEqual(plan["forecast"]["merge_rate"], 2 / 7)
 
 
+def reserve_entry(pool, state, remaining, reserve, resets, days, merges,
+                  points, source, measured, why=None):
+    """The cost_reserve entry a plan pool carries, as the renderer reads it."""
+    figure = {"points": points, "source": source, "measured": measured,
+              "why": "%d of 3 reviews measured on %s" % (measured, pool)}
+    return {
+        "pool": pool, "state": state, "why": why, "resets": resets,
+        "days_to_reset": days, "remaining_pct": remaining,
+        "reserve_pct": reserve,
+        "free_pct": None if remaining is None else max(
+            0.0, remaining - reserve),
+        "expected_merges": merges, "review": figure, "notes": []}
+
+
 def plan_pool_row(pool, start, resets, used, **extra):
     """One pool of the plan section; the rest is the pool with no reading."""
     row = {
@@ -3176,9 +3238,21 @@ def plan_pool_row(pool, start, resets, used, **extra):
                                 {"when": resets, "pct": 100.0}],
         "forecast_pct": None, "demand_pct": None, "steps_by_reset": None,
         "remaining_pct": None, "days_to_reset": None, "price": None,
-        "unit": "pp per pp", "reason": None, "curve": []}
+        "unit": "pp per pp", "reason": None, "curve": [],
+        "reserve": reserve_entry(
+            pool, "closed", None, None, resets, None, None, None, "none", 0,
+            why="no reading of the pool"),
+        "reserve_curve": [], "spend_forecast": None}
     row.update(extra)
     return row
+
+
+def reserve_curve(resets, values):
+    """The reserve at equal steps from NOW to `resets`, as the plan samples
+    it."""
+    end = base.parse_time(resets)
+    return [{"when": base.fmt(NOW + (end - NOW) * k / (len(values) - 1)),
+             "reserve_pct": value} for k, value in enumerate(values)]
 
 
 def plan_curve(resets, prices):
@@ -3188,19 +3262,46 @@ def plan_curve(resets, prices):
              "price": price} for k, price in enumerate(prices)]
 
 
+def busy_hours(**jobs_at):
+    """24 hourly bins from 2026-10-22T13:00Z; `h5=3` is 3 jobs in bin 5."""
+    start = datetime.datetime(2026, 10, 22, 13, tzinfo=UTC)
+    hours = []
+    for k in range(24):
+        n = jobs_at.get("h%d" % k, 0)
+        hours.append({"start": base.fmt(start + datetime.timedelta(hours=k)),
+                      "jobs": n, "tokens": 1000 * n})
+    return hours
+
+
+def busy_pool(provider, **jobs_at):
+    hours = busy_hours(**jobs_at)
+    return {"provider": provider, "hours": hours,
+            "jobs": sum(h["jobs"] for h in hours),
+            "idle_hours": sum(1 for h in hours if not h["jobs"])}
+
+
 def sample_plan():
     """The plan section at NOW (2026-10-23T12:00Z), four pools.
 
     The Claude week began 10-23T08:00Z and resets 10-30T08:00Z (168 hours, 4
-    gone: the line is at 2.38%), 40% used, 70% forecast, price 0.48 falling
-    by 0.04 a twelfth of the way to the reset. The Gemini week has no reading.
-    The Argon week is exhausted. The Go week is forecast to 130%.
+    gone), 40% used, so 60% remains; 3 steps are queued and 0.6 merge a day,
+    so 3 merges are expected before the reset, 4 points a review measured on
+    4 reviews: a reserve of 12 and 48 free, and the price 0.48 falling by
+    0.04 a twelfth of the way to the reset. At 10 points a day it would
+    cross the reserve on 10-28T12:00Z with 20% left. The Gemini week has no
+    reading. The Argon week is exhausted (closed). The Go week, 50% used and
+    resetting in 2.5 days, expects 1.5 merges at the default 7.2 points a
+    review: a reserve of 10.8 and 39.2 free; at 11.1 points a day it is
+    still 22.2% at the reset.
     """
     return {
         "now": NOW_ISO,
         "sources": ["docs/plan/dispatch-ledger.tsv", "docs/plan/README.md",
                     "~/.cache/dcfs-dashboard/budget.json"],
-        "forecast": {"queue_steps": 5, "merge_rate": 0.5},
+        "forecast": {"queue_steps": 3, "merge_rate": 0.6},
+        "free_pools": [busy_pool("nvidia", h5=3, h6=1, h23=2),
+                       busy_pool("cloudflare-workers-ai"),
+                       busy_pool("yubaba", h0=1, h12=4)],
         "pools": [
             plan_pool_row(
                 "Claude week", "2026-10-23T08:00:00Z", "2026-10-30T08:00:00Z",
@@ -3212,7 +3313,18 @@ def sample_plan():
                 forecast_pct=70.0, demand_pct=30.0, steps_by_reset=3.0,
                 remaining_pct=60.0, days_to_reset=6.8333, price=0.48,
                 curve=plan_curve("2026-10-30T08:00:00Z", [
-                    round(0.48 - 0.04 * k, 2) for k in range(13)])),
+                    round(0.48 - 0.04 * k, 2) for k in range(13)]),
+                reserve=reserve_entry(
+                    "Claude week", "open", 60.0, 12.0, "2026-10-30T08:00:00Z",
+                    6.8333, 3.0, 4.0, "measured", 4),
+                reserve_curve=reserve_curve(
+                    "2026-10-30T08:00:00Z", [12.0 - k for k in range(13)]),
+                spend_forecast={
+                    "rate_pct_per_day": 10.0,
+                    "points": [{"when": NOW_ISO, "remaining_pct": 60.0},
+                               {"when": "2026-10-28T12:00:00Z",
+                                "remaining_pct": 20.0}],
+                    "crosses": "2026-10-28T12:00:00Z", "across_now": False}),
             plan_pool_row(
                 "Gemini week", "2026-10-24T03:07:32Z", "2026-10-31T03:07:32Z",
                 None, status="no reading", reason="no reading of the pool"),
@@ -3224,7 +3336,13 @@ def sample_plan():
                        {"when": "2026-10-23T12:00:00Z", "used_pct": 100}],
                 remaining_pct=0, days_to_reset=4.5, price=1.0,
                 reason="the pool is exhausted: priced as its replacement",
-                curve=plan_curve("2026-10-28T00:00:00Z", [1.0] * 12 + [0.0])),
+                curve=plan_curve("2026-10-28T00:00:00Z", [1.0] * 12 + [0.0]),
+                reserve=reserve_entry(
+                    "Gemini 4 Argon week", "closed", 0.0, 0.0,
+                    "2026-10-28T00:00:00Z", 4.5, 2.0, None, "none", 0,
+                    why="the pool is used up"),
+                reserve_curve=reserve_curve(
+                    "2026-10-28T00:00:00Z", [0.0] * 13)),
             plan_pool_row(
                 "OpenCode Go week", "2026-10-19T00:00:00Z",
                 "2026-10-26T00:00:00Z", 50, elapsed_pct=100 * 4.5 / 7,
@@ -3233,7 +3351,19 @@ def sample_plan():
                        {"when": "2026-10-23T12:00:00Z", "used_pct": 50}],
                 forecast_pct=130.0, demand_pct=80.0, steps_by_reset=2.5,
                 remaining_pct=50.0, days_to_reset=2.5, price=1.0,
-                curve=plan_curve("2026-10-26T00:00:00Z", [1.0] * 12 + [0.0]))],
+                curve=plan_curve("2026-10-26T00:00:00Z", [1.0] * 12 + [0.0]),
+                reserve=reserve_entry(
+                    "OpenCode Go week", "open", 50.0, 10.8,
+                    "2026-10-26T00:00:00Z", 2.5, 1.5, 7.2, "default", 0),
+                reserve_curve=reserve_curve(
+                    "2026-10-26T00:00:00Z",
+                    [round(10.8 - 0.9 * k, 1) for k in range(13)]),
+                spend_forecast={
+                    "rate_pct_per_day": 11.1,
+                    "points": [{"when": NOW_ISO, "remaining_pct": 50.0},
+                               {"when": "2026-10-26T00:00:00Z",
+                                "remaining_pct": 22.2}],
+                    "crosses": None, "across_now": False})],
         "picks": [
             {"role": "dcfs-mechanical", "model": "opencode-go/claude-haiku-5-5",
              "pool": "OpenCode Go week", "unit": "pp per pp", "price": 1.0,
@@ -3430,6 +3560,21 @@ def sample_state():
             "notes": ["OpenCode Go: ledger rows carry no cost"]},
         "plan": sample_plan(),
     }
+
+
+def ended_window(state):
+    """The Claude week's reading is of a window that has ended: the
+    reserve has a remaining figure and no reserve, as cost_reserve makes
+    it."""
+    row = state["plan"]["pools"][0]
+    row["reserve"].update(
+        state="closed", reserve_pct=None, free_pct=None,
+        expected_merges=None,
+        why="the reading is of a window that has ended; read the pool "
+        "again")
+    row["reserve_curve"] = []
+    row["spend_forecast"] = None
+    return row
 
 
 class RenderTest(unittest.TestCase):
@@ -3660,31 +3805,92 @@ class RenderTest(unittest.TestCase):
         self.assertIn("(0.01% per million)", text)
         self.assertRegex(text, r"Claude week 0\.046%,")
 
-    def test_the_plan_places_each_pool_against_its_line(self):
+    def test_the_plan_gives_each_pool_its_reserve_and_what_is_free(self):
         text = self.text()
-        self.assertIn("Cost model: spending against the line", text)
+        self.assertIn("Cost model: reserve and free to spend", text)
+        self.assertNotIn("against the line", text)
         self.assertIn("docs/plan/README.md", text)
-        self.assertRegex(text, r"Claude week\s+under\s+used 40%, line 2%, "
-                         r"38 points above the line")
-        self.assertRegex(text, r"Gemini 4 Argon week\s+exhausted\s+used 100%, "
-                         r"line 36%, 64 points above the line")
+        self.assertRegex(
+            text, r"Claude week\s+open\s+remaining 60%, reserve 12% for "
+            r"deciding reviews until the reset \(3\.0 expected merges x 4 "
+            r"points per review, measured on 4 reviews\), free 48%")
+        self.assertRegex(
+            text, r"OpenCode Go week\s+open\s+remaining 50%, reserve 10\.8% "
+            r"for deciding reviews until the reset \(1\.5 expected merges x "
+            r"7\.2 points per review, the default: only 0 measured\), "
+            r"free 39\.2%")
 
-    def test_the_plan_gives_the_forecast_and_the_price_falling_to_zero(self):
+    def test_the_plan_gives_the_time_to_reset_and_the_price(self):
         text = self.text()
-        self.assertRegex(text, r"forecast 70% at the reset in 6\.8 days")
+        self.assertRegex(text, r"resets in 6\.8 days, price 0\.48")
         self.assertIn("price 0.48 -> 0.36 -> 0.24 -> 0.12 -> 0.00", text)
 
-    def test_a_forecast_past_the_whole_pool_says_so(self):
-        text = self.text()
-        self.assertRegex(text, r"forecast 130% at the reset.*more than the "
-                         r"pool holds")
-        self.assertNotRegex(text, r"forecast 70%.*more than the pool holds")
+    def test_the_plan_says_where_the_spending_would_cross_the_reserve(self):
+        self.assertRegex(
+            self.text(), r"at 10 points a day it would cross the reserve on "
+            r"2026-10-28T12:00:00Z")
 
-    def test_a_pool_that_cannot_be_forecast_says_why(self):
+    def test_a_pool_that_would_not_reach_the_reserve_says_what_lapses(self):
+        self.assertRegex(
+            self.text(), r"at 11\.1 points a day it would still hold 22\.2% "
+            r"at the reset, which lapses unspent")
+
+    def test_a_pool_already_across_the_reserve_says_so(self):
+        state = sample_state()
+        row = state["plan"]["pools"][3]
+        row["reserve"].update(state="reviews only", free_pct=0.0,
+                              why="nothing is free")
+        row["spend_forecast"].update(crosses=NOW_ISO, across_now=True)
+        text = self.text(state)
+        self.assertRegex(text, r"OpenCode Go week\s+reviews only\s+remaining")
+        self.assertRegex(text, r"free 0%; nothing is free")
+        self.assertIn("already across the reserve: only deciding reviews "
+                      "may spend", text)
+
+    def test_a_pool_whose_window_has_ended_says_so_in_the_text(self):
+        state = sample_state()
+        ended_window(state)
+        self.assertRegex(self.text(state), r"Claude week\s+closed\s+the "
+                         r"reading is of a window that has ended")
+
+    def test_only_the_weekly_pools_keep_a_reserve(self):
+        state = sample_state()
+        monthly = dict(state["plan"]["pools"][0], pool="OpenCode Go",
+                       kind="monthly")
+        state["plan"]["pools"].append(monthly)
+        self.assertNotRegex(self.text(state), r"(?m)^  OpenCode Go {2,}")
+        self.assertNotIn("<td>OpenCode Go</td>",
+                         dashboard.render_html(state, UTC))
+
+    def test_a_pool_with_no_spend_rate_says_so(self):
+        state = sample_state()
+        state["plan"]["pools"][0]["spend_forecast"] = None
+        self.assertIn("no spend rate yet", self.text(state))
+
+    def test_a_pool_that_cannot_be_planned_says_why(self):
         text = self.text()
-        self.assertRegex(text, r"Gemini week\s+no reading\s+no reading of "
-                         r"the pool")
-        self.assertRegex(text, r"no forecast: the pool is exhausted")
+        self.assertRegex(text, r"Gemini week\s+closed\s+no reading of the "
+                         r"pool")
+        self.assertRegex(text, r"Gemini 4 Argon week\s+closed\s+remaining 0%,"
+                         r" reserve 0% for deciding reviews until the reset "
+                         r"\(no reserve is kept: 0 of 3 reviews measured on "
+                         r"Gemini 4 Argon week\), free 0%; the pool is used "
+                         r"up")
+
+    def test_the_free_pools_show_how_busy_each_was_each_hour(self):
+        text = self.text()
+        self.assertIn("jobs started per hour over the last day", text)
+        self.assertRegex(text, r"nvidia\s+6 jobs, 21 of 24 hours idle\s+"
+                         r"\.{5}31\.{16}2\b")
+        self.assertRegex(text, r"(?m)cloudflare-workers-ai\s+0 jobs, 24 of 24 "
+                         r"hours idle\s+\.{24}$")
+        self.assertRegex(text, r"yubaba\s+5 jobs, 22 of 24 hours idle\s+"
+                         r"1\.{11}4\.{11}")
+
+    def test_an_hour_of_ten_or_more_jobs_is_a_plus(self):
+        state = sample_state()
+        state["plan"]["free_pools"] = [busy_pool("nvidia", h0=12)]
+        self.assertRegex(self.text(state), r"nvidia\s+12 jobs.*\s\+\.{23}")
 
     def test_the_picks_name_the_pool_each_role_draws_and_why(self):
         text = self.text()
@@ -3720,12 +3926,6 @@ class RenderTest(unittest.TestCase):
             pick.pop("candidates", None)
         self.assertIn("dcfs-mechanical", self.text(state))
 
-    def test_a_pool_within_half_a_point_of_its_line_is_on_it(self):
-        state = sample_state()
-        state["plan"]["pools"][0]["gap_pct"] = 0.4
-        self.assertRegex(self.text(state), r"Claude week\s+under\s+used 40%, "
-                         r"line 2%, on the line;")
-
     def test_a_paid_pools_price_is_in_points_per_dollar(self):
         state = sample_state()
         state["plan"]["picks"][0].update(price=2.14, unit="pp per usd")
@@ -3734,8 +3934,8 @@ class RenderTest(unittest.TestCase):
     def test_the_plan_is_marked_stale_when_its_collector_failed(self):
         state = sample_state()
         state["stale"].append("plan")
-        self.assertRegex(self.text(state), r"Cost model: spending against "
-                         r"the line\s+\[stale")
+        self.assertRegex(self.text(state), r"Cost model: reserve and free to "
+                         r"spend\s+\[stale")
 
     def test_a_state_without_a_plan_still_renders(self):
         state = sample_state()
@@ -3882,7 +4082,7 @@ class RenderHtmlTest(unittest.TestCase):
                       "Servers", "Paid credit", "Merged and CI", "Findings",
                       "Ledger anomalies", "Chains",
                       "Which model is fit for what", "Cost per merged step",
-                      "Cost model: spending against the line",
+                      "Cost model: reserve and free to spend",
                       "Cost model: which pool each role draws",
                       "Being worked on", "Next", "Landed in the last 7 days",
                       "Milestones"):
@@ -3948,62 +4148,91 @@ class RenderHtmlTest(unittest.TestCase):
 
     def test_the_cost_model_panels_are_on_the_page(self):
         page = self.html()
-        self.assertIn("<h2>Cost model: spending against the line", page)
+        self.assertIn("<h2>Cost model: reserve and free to spend", page)
+        self.assertNotIn("against the line", page)
         self.assertIn("<h2>Cost model: which pool each role draws", page)
         self.assertIn("docs/plan/README.md", page)
 
-    def test_each_pool_with_a_reading_has_a_spend_chart_and_a_price_chart(
+    def test_each_pool_with_a_reading_has_a_reserve_chart_and_a_price_chart(
             self):
         page = self.html()
-        self.assertEqual(page.count('<svg class="chart spend"'), 3)
+        self.assertEqual(page.count('<svg class="chart reserve"'), 3)
         self.assertEqual(page.count('<svg class="chart price"'), 3)
         # No reading: no chart, and the table says why.
         self.assertNotIn('data-pool="Gemini week"', page)
         self.assertIn("no reading of the pool", page)
 
-    def test_the_target_line_runs_from_the_last_reset_to_the_next(self):
-        svg = self.svg("Claude week", "spend")
-        left, right = dashboard.CHART_LEFT, dashboard.CHART_RIGHT
-        self.assertEqual(self.points(svg, "target"), "%.1f,%.1f %.1f,%.1f" % (
-            left, dashboard.CHART_BOTTOM, right, dashboard.CHART_TOP))
+    def test_there_is_no_target_line(self):
+        svg = self.svg("Claude week", "reserve")
+        self.assertNotIn('class="target"', svg)
+        self.assertNotIn('class="spent"', svg)
 
-    def test_the_spending_is_drawn_through_the_readings_of_the_window(self):
-        svg = self.svg("Claude week", "spend")
+    def test_the_remaining_points_are_drawn_through_the_readings(self):
+        svg = self.svg("Claude week", "reserve")
         start, resets = "2026-10-23T08:00:00Z", "2026-10-30T08:00:00Z"
-        want = " ".join(self.spot(when, start, resets, pct, 100) for when, pct
-                        in (("2026-10-23T08:00:00Z", 0),
-                            ("2026-10-23T10:00:00Z", 25),
-                            ("2026-10-23T12:00:00Z", 40)))
-        self.assertEqual(self.points(svg, "spent"), want)
-        self.assertEqual(want, "40.0,124.0 43.1,96.0 46.2,79.2")
+        want = " ".join(self.spot(when, start, resets, left, 100) for when, left
+                        in (("2026-10-23T08:00:00Z", 100),
+                            ("2026-10-23T10:00:00Z", 75),
+                            ("2026-10-23T12:00:00Z", 60)))
+        self.assertEqual(self.points(svg, "remaining"), want)
+        self.assertEqual(want, "40.0,12.0 43.1,40.0 46.2,56.8")
 
-    def test_the_forecast_runs_from_now_to_the_reset(self):
-        svg = self.svg("Claude week", "spend")
-        self.assertIn('<line class="forecast" x1="46.2" y1="79.2" '
-                      'x2="300.0" y2="45.6"', svg)
-        self.assertIn('<circle class="forecast-end" cx="300.0" cy="45.6"', svg)
-        self.assertIn('<circle class="now" cx="46.2" cy="79.2"', svg)
+    def test_the_reserve_is_drawn_from_now_and_falls_to_zero_at_the_reset(
+            self):
+        svg = self.svg("Claude week", "reserve")
+        points = self.points(svg, "reserve").split()
+        self.assertEqual(len(points), 13)
+        self.assertEqual(points[0], "46.2,110.6")
+        self.assertEqual(points[-1], "300.0,124.0")
 
-    def test_a_forecast_past_100_rescales_the_chart_and_keeps_the_line(self):
-        svg = self.svg("OpenCode Go week", "spend")
-        # The axis runs to 130; the line still ends at 100.
-        self.assertEqual(self.points(svg, "target").split()[-1],
-                         "300.0,37.8")
-        self.assertIn('<circle class="forecast-end" cx="300.0" cy="12.0"',
-                      svg)
+    def test_the_forecast_runs_from_now_to_where_it_crosses_the_reserve(self):
+        svg = self.svg("Claude week", "reserve")
+        self.assertIn('<line class="forecast" x1="46.2" y1="56.8" '
+                      'x2="231.9" y2="101.6"', svg)
+        self.assertIn('<circle class="cross" cx="231.9" cy="101.6" r="4"', svg)
+        self.assertIn('<circle class="now" cx="46.2" cy="56.8"', svg)
+
+    def test_a_forecast_that_never_crosses_runs_to_the_reset(self):
+        svg = self.svg("OpenCode Go week", "reserve")
+        # 22.2% are left at the reset: lost unspent.
+        self.assertIn('<line class="forecast" x1="', svg)
+        self.assertIn('x2="300.0" y2="99.1"', svg)
+        self.assertIn('<circle class="forecast-end" cx="300.0" cy="99.1"', svg)
+        self.assertNotIn('class="cross"', svg)
 
     def test_a_pool_with_one_reading_is_a_point_not_a_line(self):
         state = sample_state()
         state["plan"]["pools"][0]["spent"] = [
             {"when": "2026-10-23T12:00:00Z", "used_pct": 40}]
-        svg = self.svg("Claude week", "spend", state)
-        self.assertNotIn('<polyline class="spent"', svg)
-        self.assertIn('<circle class="now" cx="46.2" cy="79.2"', svg)
+        svg = self.svg("Claude week", "reserve", state)
+        self.assertNotIn('<polyline class="remaining"', svg)
+        self.assertIn('<circle class="now" cx="46.2" cy="56.8"', svg)
+
+    def test_a_pool_whose_window_has_ended_has_no_reserve_chart(self):
+        state = sample_state()
+        ended_window(state)
+        page = self.html(state)
+        self.assertNotIn('class="chart reserve" data-pool="Claude week"',
+                         page)
+        self.assertIn("the reading is of a window that has ended", page)
+        self.assertEqual(page.count('<svg class="chart reserve"'), 2)
+
+    def test_a_pool_with_no_window_draws_no_reserve_chart(self):
+        state = sample_state()
+        state["plan"]["pools"][0]["window_start"] = None
+        self.assertEqual(self.html(state).count(
+            '<svg class="chart reserve"'), 2)
 
     def test_a_pool_that_cannot_be_forecast_draws_no_forecast(self):
-        svg = self.svg("Gemini 4 Argon week", "spend")
+        svg = self.svg("Gemini 4 Argon week", "reserve")
         self.assertNotIn('class="forecast', svg)
+        self.assertNotIn('class="cross"', svg)
         self.assertIn('<circle class="now"', svg)
+
+    def test_the_axis_stays_at_100_whatever_the_forecast(self):
+        svg = self.svg("OpenCode Go week", "reserve")
+        self.assertIn(">100%<", svg)
+        self.assertNotIn(">130%<", svg)
 
     def test_the_price_curve_falls_to_zero_at_the_reset(self):
         svg = self.svg("Claude week", "price")
@@ -4022,17 +4251,30 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertEqual(points[-1], "300.0,124.0")
 
     def test_a_chart_is_labelled_for_a_reader_who_cannot_see_it(self):
-        spend = self.svg("Claude week", "spend")
-        self.assertIn('role="img" aria-label="Claude week: 40% used, the line '
-                      'is at 2.4%, forecast 70% at the reset"', spend)
-        self.assertIn("<title>Claude week: 40% used", spend)
+        reserve = self.svg("Claude week", "reserve")
+        self.assertIn(
+            'role="img" aria-label="Claude week: 60% remaining, 12% reserved '
+            'for deciding reviews, 48% free, would cross the reserve on '
+            '2026-10-28T12:00:00Z"', reserve)
+        self.assertIn("<title>Claude week: 60% remaining", reserve)
+        go = self.svg("OpenCode Go week", "reserve")
+        self.assertIn("39.2% free, would still hold 22.2% at the reset", go)
+        argon = self.svg("Gemini 4 Argon week", "reserve")
+        self.assertIn("0% free, no spend forecast", argon)
         price = self.svg("Claude week", "price")
         self.assertIn('aria-label="Claude week price: 0.48 now, falling to 0 '
                       'at the reset"', price)
 
+    def test_a_pool_already_across_the_reserve_is_labelled_so(self):
+        state = sample_state()
+        state["plan"]["pools"][3]["spend_forecast"].update(
+            crosses=NOW_ISO, across_now=True)
+        svg = self.svg("OpenCode Go week", "reserve", state)
+        self.assertIn("39.2% free, already across the reserve", svg)
+
     def test_a_series_is_never_told_apart_by_colour_alone(self):
-        svg = self.svg("Claude week", "spend")
-        for word in (">line<", ">spent<", ">forecast 70%<"):
+        svg = self.svg("Claude week", "reserve")
+        for word in (">remaining<", ">reserve<", ">forecast<"):
             self.assertIn(word, svg)
         self.assertIn("stroke-dasharray", dashboard.PAGE_CSS)
 
@@ -4044,10 +4286,63 @@ class RenderHtmlTest(unittest.TestCase):
 
     def test_the_table_view_has_the_numbers_each_chart_draws(self):
         page = self.html()
-        for cell in ("40", "2.4", "+37.6", "70", "0.48"):
+        for cell in ("60", "12", "48", "6.8", "0.48", "50", "10.8", "39.2",
+                     "2.5"):
             self.assertIn('<td class="num">%s</td>' % cell, page)
         self.assertRegex(page, r"Claude week</td><td><span class=\"chip "
-                         r"status-under\">under</span>")
+                         r"status-open\">open</span>")
+
+    def test_the_gate_state_is_a_chip_open_reviews_only_or_closed(self):
+        state = sample_state()
+        state["plan"]["pools"][3]["reserve"].update(
+            state="reviews only", why="nothing is free")
+        page = self.html(state)
+        for css, word in (("open", "open"), ("closed", "closed"),
+                          ("reviews-only", "reviews only")):
+            self.assertIn('<span class="chip status-%s">%s</span>'
+                          % (css, word), page)
+            self.assertIn(".status-%s" % css, dashboard.PAGE_CSS)
+
+    def test_the_table_says_what_the_reserve_is_for(self):
+        page = self.html()
+        self.assertIn("deciding reviews until the reset: 3.0 expected "
+                      "merges x 4 points per review (measured on 4 reviews)",
+                      page)
+        self.assertIn("the default: only 0 measured", page)
+        self.assertIn("the pool is used up", page)
+
+    def test_the_free_pools_have_a_chart_of_jobs_per_hour(self):
+        page = self.html()
+        self.assertEqual(page.count('<svg class="chart busy"'), 3)
+        self.assertIn("Free pools: jobs started per hour over the last day",
+                      page)
+        self.assertIn("idle hours here are lost for good", page)
+
+    def test_a_busy_chart_has_a_bar_for_each_hour_with_jobs(self):
+        svg = self.svg("nvidia", "busy")
+        self.assertEqual(svg.count('class="busy-bar"'), 3)
+        self.assertEqual(svg.count('class="idle-bar"'), 21)
+        # Hour 5 has the most jobs (3) and so the full height; hour 6, a
+        # third of it.
+        self.assertIn('<rect class="busy-bar" x="95.2" y="12.0" width="8.8" '
+                      'height="112.0"', svg)
+        self.assertIn('<rect class="busy-bar" x="106.0" y="86.7" width="8.8" '
+                      'height="37.3"', svg)
+
+    def test_an_idle_pool_has_only_idle_bars(self):
+        svg = self.svg("cloudflare-workers-ai", "busy")
+        self.assertEqual(svg.count('class="busy-bar"'), 0)
+        self.assertEqual(svg.count('class="idle-bar"'), 24)
+
+    def test_a_busy_chart_is_labelled_and_has_a_table(self):
+        svg = self.svg("nvidia", "busy")
+        self.assertIn('aria-label="nvidia: 6 jobs in the last 24 hours, 21 of '
+                      '24 hours idle"', svg)
+        self.assertIn(">24 hours ago<", svg)
+        self.assertIn(">now<", svg)
+        page = self.html()
+        self.assertRegex(page, r"nvidia</td><td class=\"num\">6</td>"
+                         r"<td class=\"num\">21</td>")
 
     def test_the_picks_table_names_the_pool_the_price_and_the_reason(self):
         page = self.html()

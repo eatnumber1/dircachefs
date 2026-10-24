@@ -18,6 +18,7 @@ import unittest
 import cost_data
 import cost_model
 import cost_reserve
+import dashboard_base as base
 import opencode_go
 
 UTC = datetime.timezone.utc
@@ -156,6 +157,20 @@ class ReserveTest(unittest.TestCase):
         self.assertIn("five-hour", got["why"])
         self.assertEqual(got["closed_until"], "2026-10-24T03:00:00Z")
 
+    def test_a_five_hour_window_with_no_reset_time_holds_for_five_hours(self):
+        five = {"pct": 96.0, "resets": None}
+        got = reserve_of(five_hour=five)
+        self.assertEqual(got["closed_until"], "2026-10-24T05:00:00Z")
+        self.assertEqual(cost_reserve.gate(got, True)["until"],
+                         "2026-10-24T05:00:00Z")
+
+    def test_a_pool_with_no_reading_or_reset_holds_for_five_hours(self):
+        got = cost_reserve.reserve(
+            {"name": GO_WEEK, "used_pct": None}, NOW, 10, 2.0, REVIEW, JOB)
+        self.assertEqual(got["closed_until"], "2026-10-24T05:00:00Z")
+        self.assertEqual(cost_reserve.gate(got, False)["until"],
+                         "2026-10-24T05:00:00Z")
+
     def test_the_five_hour_window_just_under_95_percent_does_not(self):
         five = {"pct": 94.9, "resets": "2026-10-24T03:00:00Z"}
         self.assertEqual(reserve_of(five_hour=five)["state"],
@@ -239,6 +254,153 @@ class TextTest(unittest.TestCase):
                        why="1 of 3 reviews measured; default 7.2")
         text = cost_reserve.render_text(reserve_of(70.0, review=default))
         self.assertIn("1 of 3 reviews measured", text)
+
+
+def spent(*points):
+    """pool-row readings from (hours before NOW, used percent)."""
+    return [{"when": base.fmt(NOW - datetime.timedelta(hours=h)),
+             "used_pct": used} for h, used in points]
+
+
+class ReserveAtTest(unittest.TestCase):
+    """The reserve over time: it falls to 0 at the reset."""
+
+    def test_it_falls_by_the_merges_expected_in_the_time_that_is_gone(self):
+        entry = reserve_of(70.0)
+        day = datetime.timedelta(days=1)
+        self.assertAlmostEqual(cost_reserve.reserve_at(entry, NOW), 20.0)
+        self.assertAlmostEqual(cost_reserve.reserve_at(entry, NOW + day), 10.0)
+        self.assertEqual(cost_reserve.reserve_at(
+            entry, NOW + 2 * day), 0.0)
+
+    def test_it_is_nothing_after_the_reset(self):
+        entry = reserve_of(70.0)
+        late = NOW + datetime.timedelta(days=3)
+        self.assertEqual(cost_reserve.reserve_at(entry, late), 0.0)
+
+    def test_the_queue_caps_it_until_the_merges_left_fall_under_the_queue(self):
+        entry = reserve_of(70.0, queue_steps=3)
+        day = datetime.timedelta(days=1)
+        self.assertAlmostEqual(cost_reserve.reserve_at(entry, NOW), 15.0)
+        self.assertAlmostEqual(cost_reserve.reserve_at(entry, NOW + day), 10.0)
+
+    def test_a_pool_with_no_review_figure_keeps_nothing_at_any_time(self):
+        none = {"points": None, "measured": 0, "source": "none", "why": "x"}
+        entry = reserve_of(70.0, review=none)
+        self.assertEqual(cost_reserve.reserve_at(entry, NOW), 0.0)
+
+    def test_it_agrees_with_the_reserve_made_at_that_time(self):
+        later = NOW + datetime.timedelta(hours=12)
+        entry = cost_reserve.reserve(pool(70.0), later, 10, 2.0, REVIEW, JOB)
+        self.assertAlmostEqual(
+            cost_reserve.reserve_at(reserve_of(70.0), later),
+            entry["reserve_pct"])
+
+
+class BurnRateTest(unittest.TestCase):
+    """The spend rate: points a day over the last six hours."""
+
+    def test_it_is_the_rise_since_the_reading_six_hours_ago(self):
+        rate = cost_reserve.burn_rate(spent((12, 50), (6, 58), (0, 70)), NOW)
+        self.assertAlmostEqual(rate, (70 - 58) / 0.25)
+
+    def test_the_reading_before_the_lookback_is_the_baseline(self):
+        # No reading at six hours: the last one before it, 72 hours ago.
+        rate = cost_reserve.burn_rate(spent((72, 0), (2, 65), (0, 70)), NOW)
+        self.assertAlmostEqual(rate, 70 / 3)
+
+    def test_a_window_younger_than_the_lookback_starts_at_its_first_reading(
+            self):
+        rate = cost_reserve.burn_rate(spent((2, 65), (0, 70)), NOW)
+        self.assertAlmostEqual(rate, 5 / (2 / 24))
+
+    def test_one_reading_is_no_rate(self):
+        self.assertIsNone(cost_reserve.burn_rate(spent((0, 70)), NOW))
+        self.assertIsNone(cost_reserve.burn_rate([], NOW))
+
+    def test_a_last_reading_older_than_the_lookback_is_its_own_baseline(self):
+        # The rate is taken over the readings, not up to now: with the last
+        # one 26 hours old there is no interval.
+        self.assertIsNone(cost_reserve.burn_rate(
+            spent((50, 5), (26, 7)), NOW))
+
+    def test_a_rate_never_falls_below_zero(self):
+        rate = cost_reserve.burn_rate(spent((8, 72), (0, 70)), NOW)
+        self.assertEqual(rate, 0.0)
+
+
+class ForecastTest(unittest.TestCase):
+    """Where the remaining points would go at a spend rate, and where they
+    cross the reserve. The reserve falls 10 points a day from 20 (4 merges x
+    5 points over 2 days); 30 points remain."""
+
+    def forecast(self, rate, used_pct=70.0):
+        return cost_reserve.forecast(reserve_of(used_pct), rate, NOW)
+
+    def test_a_rate_over_the_reserves_fall_crosses_it(self):
+        # 30 - 20x = 20 - 10x at x = 1 day, where 10 points are left.
+        got = self.forecast(20.0)
+        self.assertEqual(got["crosses"], "2026-10-25T00:00:00Z")
+        self.assertEqual(got["points"][0], {"when": "2026-10-24T00:00:00Z",
+                                            "remaining_pct": 30.0})
+        self.assertEqual(got["points"][-1]["when"], "2026-10-25T00:00:00Z")
+        self.assertAlmostEqual(got["points"][-1]["remaining_pct"], 10.0)
+        self.assertEqual(got["rate_pct_per_day"], 20.0)
+
+    def test_across_now_does_not_depend_on_the_clock_having_a_fraction(self):
+        # With microseconds in `now` the rounded crossing and the truncated
+        # first point are different strings; across_now is still true.
+        now = NOW + datetime.timedelta(microseconds=700000)
+        got = cost_reserve.forecast(reserve_of(85.0), 1.0, now)
+        self.assertTrue(got["across_now"])
+        self.assertNotEqual(got["crosses"], got["points"][0]["when"])
+
+    def test_a_pool_with_something_free_is_not_across_now(self):
+        self.assertFalse(self.forecast(20.0)["across_now"])
+
+    def test_a_rate_under_the_reserves_fall_never_does(self):
+        # 5 points a day: 20 are left at the reset, and lost.
+        got = self.forecast(5.0)
+        self.assertIsNone(got["crosses"])
+        self.assertEqual(got["points"][-1], {"when": RESETS,
+                                             "remaining_pct": 20.0})
+
+    def test_no_spending_keeps_what_is_left_to_the_reset(self):
+        got = self.forecast(0.0)
+        self.assertIsNone(got["crosses"])
+        self.assertEqual(got["points"][-1], {"when": RESETS,
+                                             "remaining_pct": 30.0})
+
+    def test_a_pool_with_nothing_free_is_across_the_reserve_now(self):
+        got = self.forecast(1.0, used_pct=80.0)
+        self.assertEqual(got["crosses"], "2026-10-24T00:00:00Z")
+        self.assertTrue(got["across_now"])
+        self.assertEqual(len(got["points"]), 2)
+
+    def test_the_queue_cap_bends_the_reserve_and_the_crossing_follows(self):
+        # Queue 3: the reserve is 15 until 1.5 days are left (x = 0.5), then
+        # falls 10 a day. 30 - 20x = 15 would be x = 0.75, after the bend, so
+        # it is 30 - 20x = 20 - 10x again: x = 1 day.
+        entry = reserve_of(70.0, queue_steps=3)
+        got = cost_reserve.forecast(entry, 20.0, NOW)
+        self.assertEqual(got["crosses"], "2026-10-25T00:00:00Z")
+
+    def test_a_crossing_between_two_samples_is_found_between_them(self):
+        # 30 - 40x = 20 - 10x at x = 1/3 day: 8 hours on.
+        got = self.forecast(40.0)
+        self.assertEqual(got["crosses"], "2026-10-24T08:00:00Z")
+
+    def test_a_pool_that_has_no_reading_has_no_forecast(self):
+        self.assertIsNone(cost_reserve.forecast(
+            reserve_of(used_pct=None), 5.0, NOW))
+
+    def test_a_reading_of_a_window_that_has_ended_has_no_forecast(self):
+        self.assertIsNone(cost_reserve.forecast(
+            reserve_of(resets="2026-10-23T00:00:00Z"), 5.0, NOW))
+
+    def test_a_used_up_pool_has_no_forecast(self):
+        self.assertIsNone(cost_reserve.forecast(
+            reserve_of(used_pct=100.0), 5.0, NOW))
 
 
 def go_status(week_pct=50.0, five_pct=10.0):
@@ -335,6 +497,54 @@ class ReserveCommandTest(unittest.TestCase):
         self.assertAlmostEqual(got["remaining_pct"], 1.0)
         self.assertEqual(got["review"]["source"], "none")
         self.assertEqual(code, 0)
+
+    def test_a_pool_with_no_reading_is_closed_and_says_why(self):
+        self.set_used("Claude week", None)
+        code, out, _ = self.run_main("Claude week")
+        self.assertEqual(code, 11)
+        self.assertIn("closed", out)
+        self.assertIn("no reading of the pool", out)
+
+    def test_a_pool_missing_from_the_state_is_a_usage_error(self):
+        path = os.path.join(self.dash, "state.json")
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+        state["pools"] = [p for p in state["pools"]
+                          if p["name"] != "Claude week"]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        code, _, err = self.run_main("Claude week")
+        self.assertEqual(code, 2)
+        self.assertIn("Claude week", err)
+
+    def test_a_reading_of_a_window_that_has_ended_prints_why_and_exits_11(
+            self):
+        path = os.path.join(self.dash, "state.json")
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+        next(p for p in state["pools"] if p["name"] == "Claude week")[
+            "resets"] = "2026-10-23T00:00:00Z"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        code, out, err = self.run_main("Claude week")
+        self.assertEqual((code, err), (11, ""))
+        self.assertIn("closed", out)
+        self.assertIn("window that has ended", out)
+
+    def test_a_five_hour_window_with_no_reset_time_still_closes_the_gate(
+            self):
+        def window(name, pct, resets):
+            return opencode_go.Window(name, int(pct * 1000), 100000, None,
+                                      resets)
+        week = datetime.datetime(2026, 10, 26, tzinfo=UTC)
+        status = opencode_go.GoStatus({
+            "fiveHour": window("fiveHour", 96.0, None),
+            "week": window("week", 10.0, week),
+            "month": window("month", 1.0, week)})
+        code, out, _ = self.run_main(GO_WEEK, "--json", status=status)
+        self.assertEqual(code, 11)
+        self.assertEqual(json.loads(out)["closed_until"],
+                         "2026-10-24T05:00:00Z")
 
     def test_a_meter_that_cannot_be_read_is_a_usage_error(self):
         def broken():

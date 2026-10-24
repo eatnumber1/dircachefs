@@ -1880,12 +1880,13 @@ def collect_landed(env, state):
 
 
 EMPTY_PLAN = {"sources": [], "pools": [], "facts": {}, "picks": [],
-              "notes": [],
+              "notes": [], "free_pools": [],
               "forecast": {"queue_steps": None, "merge_rate": None}}
 
 
 def collect_plan(env, state):
-    """Each weekly pool against its target line, and each role's pick.
+    """Each weekly pool's reserve and forecast, how busy the free pools were,
+    and each role's pick.
 
     cost_data.plan makes it from the pools this refresh has read, the ledger,
     the meters and the plan's Queue. The steps that landed on main in the
@@ -1913,8 +1914,11 @@ def collect_plan(env, state):
     except model_chain.ChainError as e:
         chains = avail = None
         notes.append("%s; no role's pick is shown" % e)
+    jobs = cost_data.recent_jobs(ledger, runs, readings, now,
+                                 pool_price.DEFAULT_WINDOW_DAYS, notes)
     return cost_data.plan(state["pools"], now, readings, queue, rate, drawn,
-                          chains, avail, notes, role_costs)
+                          chains, avail, notes, role_costs, jobs=jobs,
+                          busy=cost_data.free_pool_busy(ledger, now))
 
 
 # ---- refresh ---------------------------------------------------------------
@@ -2158,8 +2162,7 @@ def render_text(state, tz):
     out += ["", "Quota per merged step" + stale_mark(state, "share")]
     out += share_lines(state)
     plan = state.get("plan", EMPTY_PLAN)
-    out += ["", "Cost model: spending against the line"
-            + stale_mark(state, "plan")]
+    out += ["", PLAN_TITLE + stale_mark(state, "plan")]
     out += plan_lines(plan)
     out += ["", "Cost model: which pool each role draws"
             + stale_mark(state, "plan")]
@@ -2346,6 +2349,22 @@ def price_text(price, unit):
     return "price %.2f%s" % (price, " per $" if unit == "pp per usd" else "")
 
 
+PLAN_TITLE = "Cost model: reserve and free to spend"
+
+
+def reserve_basis(entry):
+    """(expected merges x points per review, where the points came from) of
+    a pool's reserve in words, or None where no reserve is kept."""
+    review = entry["review"]
+    if review["points"] is None:
+        return None
+    product = "%.1f expected merges x %s points per review" % (
+        entry["expected_merges"], pct_text(review["points"]))
+    if review["source"] == "measured":
+        return product, "measured on %d reviews" % review["measured"]
+    return product, "the default: only %d measured" % review["measured"]
+
+
 def curve_text(curve):
     """The price at five evenly spaced samples, now to the reset."""
     last = len(curve) - 1
@@ -2353,32 +2372,69 @@ def curve_text(curve):
                        for i in range(5))
 
 
+def spend_forecast_line(forecast):
+    if forecast is None:
+        return "      no spend rate yet"
+    rate = pct_text(forecast["rate_pct_per_day"])
+    if forecast["across_now"]:
+        return ("      already across the reserve: only deciding reviews may "
+                "spend")
+    if forecast["crosses"]:
+        return ("      at %s points a day it would cross the reserve on %s"
+                % (rate, forecast["crosses"]))
+    return ("      at %s points a day it would still hold %s%% at the reset, "
+            "which lapses unspent" % (
+                rate, pct_text(forecast["points"][-1]["remaining_pct"])))
+
+
 def plan_pool_lines(p):
-    head = "  %-22s %-12s" % (p["pool"], p["status"])
-    if p["used_pct"] is None:
-        return [head + (p["reason"] or "no reading")]
-    parts = ["used %s%%" % pct_text(p["used_pct"])]
-    if p["elapsed_pct"] is not None:
-        gap = p["gap_pct"]
-        parts.append("line %.0f%%" % p["elapsed_pct"])
-        parts.append("on the line" if round(gap) == 0 else
-                     "%.0f points %s the line" % (
-                         abs(gap), "above" if gap > 0 else "below"))
-    text = head + ", ".join(parts)
-    if p["forecast_pct"] is None:
-        text += "; no forecast" + (": %s" % p["reason"] if p["reason"]
-                                   else "")
-    else:
-        text += "; forecast %s%% at the reset" % pct_text(p["forecast_pct"])
-        if p["days_to_reset"] is not None:
-            text += " in %.1f days" % p["days_to_reset"]
-        if p["forecast_pct"] > 100:
-            text += " (more than the pool holds)"
-    lines = [text]
+    reserve = p["reserve"]
+    head = "  %-22s %-13s" % (p["pool"], reserve["state"])
+    # No reserve is made for a pool with no reading or whose reading is of a
+    # window that has ended.
+    if reserve["reserve_pct"] is None:
+        return [head + reserve["why"]]
+    basis = reserve_basis(reserve)
+    kept = ("%s, %s" % basis if basis
+            else "no reserve is kept: " + reserve["review"]["why"])
+    text = head + ("remaining %s%%, reserve %s%% for deciding reviews until "
+                   "the reset (%s), free %s%%" % (
+                       pct_text(reserve["remaining_pct"]),
+                       pct_text(reserve["reserve_pct"]), kept,
+                       pct_text(reserve["free_pct"])))
+    if reserve["state"] != "open":
+        text += "; " + reserve["why"]
+    lines = [text, "      resets in %.1f days, %s" % (
+        reserve["days_to_reset"], price_text(p["price"], p["unit"])),
+        spend_forecast_line(p["spend_forecast"])]
     if p["curve"]:
         lines.append("      price %s at the reset, if nothing more is spent"
                      % curve_text(p["curve"]))
     return lines
+
+
+def busy_digits(hours):
+    """One character an hour: . for none, the count to 9, + for more."""
+    return "".join("." if not h["jobs"] else
+                   str(h["jobs"]) if h["jobs"] < 10 else "+" for h in hours)
+
+
+def free_pool_lines(free_pools):
+    lines = ["  Free pools, jobs started per hour over the last day (idle "
+             "hours there are lost for good):"]
+    for f in free_pools:
+        lines.append("    %-22s %-34s %s" % (
+            f["provider"], "%d jobs, %d of %d hours idle" % (
+                f["jobs"], f["idle_hours"], len(f["hours"])),
+            busy_digits(f["hours"])))
+    return lines
+
+
+def weekly_pools(plan):
+    """The plan's weekly pools: the perishable ones, which keep a reserve.
+    The monthly pool is planned and priced but is not spent down by the
+    week."""
+    return [p for p in plan["pools"] if p["kind"] == "weekly"]
 
 
 def plan_lines(plan):
@@ -2388,10 +2444,12 @@ def plan_lines(plan):
         lines.append("  demand: %s queue steps left, %.2f merged steps a day"
                      % ("unknown" if forecast["queue_steps"] is None
                         else forecast["queue_steps"], forecast["merge_rate"]))
-    for p in plan["pools"]:
+    for p in weekly_pools(plan):
         lines += plan_pool_lines(p)
-    if not plan["pools"]:
+    if not weekly_pools(plan):
         lines.append("  (no weekly pool)")
+    if plan["free_pools"]:
+        lines += free_pool_lines(plan["free_pools"])
     return lines + ["  note: %s" % n for n in plan["notes"]]
 
 
@@ -2530,12 +2588,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   border: 1px solid var(--border); border-radius: 0.7rem; font-size: 0.85em; }
 .chip::before { margin-right: 0.3rem; color: var(--muted); }
 .status-on-track::before, .status-ok::before, .status-available::before,
-  .status-unused::before { content: "\2713"; color: var(--good); }
-.status-under::before { content: "\25BC"; color: var(--warning); }
+  .status-unused::before, .status-open::before {
+  content: "\2713"; color: var(--good); }
+.status-under::before, .status-reviews-only::before {
+  content: "\25BC"; color: var(--warning); }
 .status-over::before, .status-near::before { content: "\25B2";
   color: var(--serious); }
-.status-cannot-finish::before, .status-exhausted::before {
-  content: "\2715"; color: var(--critical); }
+.status-cannot-finish::before, .status-exhausted::before,
+  .status-closed::before { content: "\2715"; color: var(--critical); }
 .status-paused::before, .status-spent::before { content: "\2016"; }
 .status-unmetered::before, .status-no-reading::before,
   .status-reset-passed::before, .status-no-window::before { content: "?"; }
@@ -2558,19 +2618,22 @@ figure.plan { margin: 0.4rem 0 0.8rem; }
 figure.plan figcaption { font-weight: 600; margin-bottom: 0.2rem; }
 svg.chart { width: 20rem; max-width: 100%; height: auto; }
 svg.chart .grid { stroke: var(--grid); stroke-width: 1; }
-svg.chart .target { fill: none; stroke: var(--muted); stroke-width: 2;
+svg.chart .reserve { fill: none; stroke: var(--muted); stroke-width: 2;
   stroke-dasharray: 6 4; }
-svg.chart .spent, svg.chart .price-curve { fill: none; stroke: var(--ink);
+svg.chart .remaining, svg.chart .price-curve { fill: none; stroke: var(--ink);
   stroke-width: 2; }
 svg.chart .forecast { stroke: var(--ink-2); stroke-width: 2;
   stroke-dasharray: 2 3; }
-svg.chart .key-target { stroke: var(--muted); stroke-width: 2;
+svg.chart .key-reserve { stroke: var(--muted); stroke-width: 2;
   stroke-dasharray: 6 4; }
-svg.chart .key-spent { stroke: var(--ink); stroke-width: 2; }
+svg.chart .key-remaining { stroke: var(--ink); stroke-width: 2; }
 svg.chart .key-forecast { stroke: var(--ink-2); stroke-width: 2;
   stroke-dasharray: 2 3; }
 svg.chart .now, svg.chart .forecast-end { fill: var(--ink);
   stroke: var(--panel); stroke-width: 2; }
+svg.chart .cross { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
+svg.chart .busy-bar { fill: var(--ink-2); }
+svg.chart .idle-bar { fill: var(--muted); }
 svg.chart text { fill: var(--ink-2); font-size: 10px; }
 #product { display: none; }
 #product:target { display: block; }
@@ -3043,42 +3106,59 @@ def h_key(entries):
     return "".join(out)
 
 
-def h_spend_chart(p):
-    """The pool's spending against its target line, and its forecast."""
+def reserve_label(p):
+    """What the reserve chart says to a reader who cannot see it."""
+    reserve = p["reserve"]
+    label = ("%s: %s%% remaining, %s%% reserved for deciding reviews, %s%% "
+             "free" % (p["pool"], pct_text(reserve["remaining_pct"]),
+                       pct_text(reserve["reserve_pct"]),
+                       pct_text(reserve["free_pct"])))
+    forecast = p["spend_forecast"]
+    if forecast is None:
+        return label + ", no spend forecast"
+    if forecast["across_now"]:
+        return label + ", already across the reserve"
+    if forecast["crosses"]:
+        return label + ", would cross the reserve on " + forecast["crosses"]
+    return label + ", would still hold %s%% at the reset" % pct_text(
+        forecast["points"][-1]["remaining_pct"])
+
+
+def h_reserve_chart(p):
+    """The pool's remaining points over its window against the reserve,
+    which falls to 0 at the reset, and the spend forecast."""
     start = base.parse_time(p["window_start"])
     end = base.parse_time(p["resets"])
-    spent = [(base.parse_time(q["when"]), q["used_pct"]) for q in p["spent"]]
-    forecast = p["forecast_pct"]
-    top = max([100.0, forecast or 0.0] + [v for _, v in spent])
+    left = [(base.parse_time(q["when"]), 100.0 - q["used_pct"])
+            for q in p["spent"]]
 
     def at(when, value):
-        return chart_point(when, start, end, value, top)
-    now = at(*spent[-1])
-    body = h_grid(top, [(0, "0%"), (100, "100%")])
+        return chart_point(when, start, end, value, 100.0)
+    now = at(*left[-1])
+    body = h_grid(100.0, [(0, "0%"), (100, "100%")])
     body += h_text(CHART_LEFT, CHART_DATES_Y, start.strftime("%m-%d"))
     body += h_text(CHART_RIGHT, CHART_DATES_Y,
                    end.strftime("%m-%d") + " reset", "end")
-    body += '<polyline class="target" points="%s"/>' % chart_points(
-        at(base.parse_time(q["when"]), q["pct"]) for q in p["target"])
-    if len(spent) > 1:
-        body += '<polyline class="spent" points="%s"/>' % chart_points(
-            at(*q) for q in spent)
-    label = "%s: %s%% used" % (p["pool"], pct_text(p["used_pct"]))
-    if p["elapsed_pct"] is not None:
-        label += ", the line is at %s%%" % pct_text(p["elapsed_pct"])
-    keys = [("target", "line"), ("spent", "spent")]
-    if forecast is None:
-        label += ", no forecast"
-    else:
-        reach = at(end, forecast)
+    if len(left) > 1:
+        body += '<polyline class="remaining" points="%s"/>' % chart_points(
+            at(*q) for q in left)
+    body += '<polyline class="reserve" points="%s"/>' % chart_points(
+        at(base.parse_time(q["when"]), q["reserve_pct"])
+        for q in p["reserve_curve"])
+    keys = [("remaining", "remaining"), ("reserve", "reserve")]
+    forecast = p["spend_forecast"]
+    if forecast is not None:
+        first, last = (at(base.parse_time(q["when"]), q["remaining_pct"])
+                       for q in (forecast["points"][0],
+                                 forecast["points"][-1]))
         body += ('<line class="forecast" x1="%.1f" y1="%.1f" x2="%.1f" '
-                 'y2="%.1f"/>' % (now + reach))
-        body += '<circle class="forecast-end" cx="%.1f" cy="%.1f" r="4"/>' % (
-            reach)
-        label += ", forecast %s%% at the reset" % pct_text(forecast)
-        keys.append(("forecast", "forecast %s%%" % pct_text(forecast)))
+                 'y2="%.1f"/>' % (first + last))
+        body += '<circle class="%s" cx="%.1f" cy="%.1f" r="4"/>' % (
+            ("cross" if forecast["crosses"] else "forecast-end",) + last)
+        keys.append(("forecast", "forecast"))
     body += '<circle class="now" cx="%.1f" cy="%.1f" r="4"/>' % now
-    return h_chart("spend", p["pool"], label, body + h_key(keys))
+    return h_chart("reserve", p["pool"], reserve_label(p),
+                   body + h_key(keys))
 
 
 def h_price_chart(p):
@@ -3103,41 +3183,101 @@ def h_price_chart(p):
 
 def h_pool_charts(p):
     charts = ""
-    if p["spent"] and p["target"]:
-        charts += h_spend_chart(p)
+    if (p["spent"] and p["reserve"]["reserve_pct"] is not None
+            and p["window_start"] and p["resets"]):
+        charts += h_reserve_chart(p)
     if p["curve"]:
         charts += h_price_chart(p)
     if not charts:
         return ""
     return '<figure class="plan"><figcaption>%s %s</figcaption>%s</figure>' % (
-        esc(p["pool"]), h_chip(p["status"]), charts)
+        esc(p["pool"]), h_chip(p["reserve"]["state"]), charts)
+
+
+def h_busy_chart(f):
+    """A free pool's jobs started in each hour of the last day: a bar per
+    hour with jobs, a stub per idle hour."""
+    top = max(1, max(h["jobs"] for h in f["hours"]))
+    slot = (CHART_RIGHT - CHART_LEFT) / len(f["hours"])
+    body = h_grid(float(top), [(0, "0"), (top, str(top))])
+    for k, hour in enumerate(f["hours"]):
+        x = CHART_LEFT + k * slot + 1
+        if hour["jobs"]:
+            height = hour["jobs"] / top * (CHART_BOTTOM - CHART_TOP)
+            body += ('<rect class="busy-bar" x="%.1f" y="%.1f" width="%.1f" '
+                     'height="%.1f"/>' % (x, CHART_BOTTOM - height, slot - 2,
+                                          height))
+        else:
+            body += ('<rect class="idle-bar" x="%.1f" y="%.1f" width="%.1f" '
+                     'height="2"/>' % (x, CHART_BOTTOM - 2, slot - 2))
+    body += h_text(CHART_LEFT, CHART_DATES_Y, "%d hours ago" % len(f["hours"]))
+    body += h_text(CHART_RIGHT, CHART_DATES_Y, "now", "end")
+    label = "%s: %d jobs in the last %d hours, %d of %d hours idle" % (
+        f["provider"], f["jobs"], len(f["hours"]), f["idle_hours"],
+        len(f["hours"]))
+    return h_chart("busy", f["provider"], label, body)
+
+
+def h_free_pools(free_pools):
+    """The row of busy charts, and the table of what they draw."""
+    if not free_pools:
+        return ""
+    charts = "".join(h_busy_chart(f) for f in free_pools)
+    rows = [[esc(f["provider"]), str(f["jobs"]), str(f["idle_hours"])]
+            for f in free_pools]
+    return ('<figure class="plan"><figcaption>Free pools: jobs started per '
+            'hour over the last day</figcaption><p class="note">The pools '
+            'are free and rate limited, so idle hours here are lost for '
+            'good. Jobs are the ledger\'s rows: work it does not record is '
+            'not counted.</p><div class="charts">%s</div>%s</figure>' % (
+                charts, h_table(["pool", "jobs", "idle hours"], rows,
+                                numeric={1, 2})))
+
+
+def reserve_cell(reserve):
+    """What the reserve is for, and why it is not kept or the gate not open."""
+    basis = reserve_basis(reserve)
+    text = ("deciding reviews until the reset: %s (%s)" % basis if basis
+            else "no reserve is kept: " + reserve["review"]["why"])
+    if reserve["state"] != "open":
+        text += "; " + reserve["why"]
+    return esc(text)
 
 
 def h_plan(state):
     plan = state.get("plan", EMPTY_PLAN)
-    rows = [[esc(p["pool"]), h_chip(p["status"]),
-             "" if p["used_pct"] is None else pct_text(p["used_pct"]),
-             "" if p["elapsed_pct"] is None else pct_text(p["elapsed_pct"]),
-             "" if p["gap_pct"] is None else "%+.1f" % p["gap_pct"],
-             "" if p["forecast_pct"] is None
-             else pct_text(p["forecast_pct"]),
-             "" if p["price"] is None else "%.2f" % p["price"],
-             "" if p["days_to_reset"] is None
-             else "%.1f" % p["days_to_reset"], esc(p["reason"] or "")]
-            for p in plan["pools"]]
-    body = ('<p class="note">Each pool\'s spending (solid) against its target '
-            'line (dashed), which runs from the last reset to 100% at the '
-            'next; the dotted line goes on to the forecast at the reset, '
-            'the queue\'s demand on top of what is spent. The second chart is '
-            'the pool\'s price falling to zero at the reset, if nothing more '
-            'is spent.</p>')
-    charts = "".join(h_pool_charts(p) for p in plan["pools"])
+    rows = []
+    for p in weekly_pools(plan):
+        reserve = p["reserve"]
+        if reserve["reserve_pct"] is None:
+            rows.append([esc(p["pool"]), h_chip(reserve["state"]), "", "", "",
+                         "", "", esc(reserve["why"])])
+            continue
+        rows.append([
+            esc(p["pool"]), h_chip(reserve["state"]),
+            pct_text(reserve["remaining_pct"]),
+            pct_text(reserve["reserve_pct"]), pct_text(reserve["free_pct"]),
+            "%.1f" % reserve["days_to_reset"],
+            "" if p["price"] is None else "%.2f" % p["price"],
+            reserve_cell(reserve)])
+    body = ('<p class="note">A pool that resets unspent is lost, so it is '
+            'spent fully and in bursts. What must not happen is running out '
+            'of what only it can do: the deciding reviewer is of another '
+            'family than the author. So each pool keeps a reserve for '
+            'deciding reviews until its reset, and the rest is free. The '
+            'chart is the points remaining (solid) against that reserve '
+            '(dashed), which falls to 0 at the reset; the dotted line carries '
+            'the spend rate of the last hours on, to where it would cross '
+            'the reserve. The second chart is the pool\'s price falling to '
+            'zero at the reset, if nothing more is spent.</p>')
+    charts = "".join(h_pool_charts(p) for p in weekly_pools(plan))
     body += '<div class="charts">%s</div>' % charts if charts else ""
-    body += (h_table(["pool", "status", "used %", "line now %",
-                      "vs line (points)", "forecast at reset %", "price",
-                      "reset in (days)", ""], rows, numeric=set(range(2, 8)))
+    body += (h_table(["pool", "gate", "remaining %", "reserve %", "free %",
+                      "reset in (days)", "price", "reserve for"], rows,
+                     numeric=set(range(2, 7)))
              if rows else h_empty("no weekly pool"))
-    return h_panel("Cost model: spending against the line", state, "plan",
+    body += h_free_pools(plan["free_pools"])
+    return h_panel(PLAN_TITLE, state, "plan",
                    body + h_notes(plan["notes"]), plan["sources"])
 
 

@@ -42,9 +42,9 @@ OPEN = "open"
 REVIEWS_ONLY = "reviews only"
 CLOSED = "closed"
 # The exit status of `cost_model.py reserve`, for a script to test (russ and
-# the orchestrator, 2026-10-24, the 25.128 brief: "0 = may spend, 10 = only
-# deciding reviews, 11 = nothing"). 10 is also what go-feeder's drive.sh
-# exits on a usage limit, so it reads the same there.
+# the orchestrator, 2026-10-24: "0 = may spend, 10 = only deciding reviews,
+# 11 = nothing"). 10 is also what go-feeder's drive.sh exits on a usage
+# limit, so it reads the same there.
 EXIT_OPEN = 0
 EXIT_REVIEWS_ONLY = 10
 EXIT_CLOSED = 11
@@ -64,17 +64,33 @@ MIN_MEASURED = 3
 # work in those minutes is counted in, which makes it an upper figure.
 DEFAULT_REVIEW_POINTS = 7.2
 # Points of the Go week one session that is not a review drew. Measured on
-# 2026-10-24: the claude-haiku-5-5 worker of 25.119 (726,150 tokens, ledger
+# 2026-10-24: a claude-haiku-5-5 worker (726,150 tokens, ledger
 # row of 15:06:05Z) with the meter at 62.1% at 15:03:05Z and 63.5% at
 # 15:06:07Z, the only Go work in those minutes.
 DEFAULT_JOB_POINTS = 1.4
 DEFAULT_POINTS = {
-    GO_POOL: {"review": DEFAULT_REVIEW_POINTS,
-                          "job": DEFAULT_JOB_POINTS}}
+    GO_POOL: {
+        "review": DEFAULT_REVIEW_POINTS,
+        "job": DEFAULT_JOB_POINTS,
+    },
+}
 # The five-hour window is full enough to refuse every job at this percent
-# (russ and the orchestrator, 2026-10-24, the 25.128 brief: "refuse when it's
-# at 95% or more").
+# (russ and the orchestrator, 2026-10-24: "refuse when it's at 95% or
+# more").
 FIVE_HOUR_CLOSED_PCT = 95.0
+# The spend rate is the rise of the pool over the last six hours of readings:
+# short enough to follow a burst, long enough to hold several of the meter's
+# readings (a chosen display bound with no outside source; the Go meter was
+# read about every 16 minutes on 2026-10-24).
+RATE_LOOKBACK = datetime.timedelta(hours=6)
+# The forecast looks for the crossing at this many equal steps from now to the
+# reset: hourly over the Go week's two days, finer than the chart can draw.
+FORECAST_STEPS = 48
+# How long a closed gate holds when the time it reopens is not known (a
+# five-hour window that has not begun has no reset time, and a pool with no
+# reading has none): the length of the Go plan's shortest window, named
+# "fiveHour" (opencode_go.WINDOWS). The gate is read again after it.
+UNKNOWN_REOPEN = datetime.timedelta(hours=5)
 
 
 def pct_text(value):
@@ -117,6 +133,26 @@ def job_points(jobs, pool):
     return points(_figures(jobs, pool, False), default, "jobs", pool)
 
 
+def merges_at(entry, when):
+    """The merges expected from `when` to the entry's reset: the merge rate
+    times the days left, at most the steps the queue has."""
+    days = max(0.0, (base.parse_time(entry["resets"]) - when) / DAY)
+    merges = entry["merge_rate"] * days
+    if entry["queue_steps"] is not None:
+        merges = min(entry["queue_steps"], merges)
+    return merges
+
+
+def reserve_at(entry, when):
+    """The points the entry's pool keeps for deciding reviews at `when`: the
+    expected merges from then to the reset times the points per review,
+    never more than the pool holds; 0 where there is no figure per review."""
+    points = entry["review"]["points"]
+    if points is None:
+        return 0.0
+    return min(pool_price.POOL_POINTS, merges_at(entry, when) * points)
+
+
 def reserve(pool, now, queue_steps, merge_rate, review, job, five_hour=None):
     """One pool's reserve and gate at `now`.
 
@@ -136,7 +172,8 @@ def reserve(pool, now, queue_steps, merge_rate, review, job, five_hour=None):
         "expected_merges": None, "queue_steps": queue_steps,
         "merge_rate": merge_rate, "review": review, "job": job,
         "five_hour": five_hour, "state": CLOSED, "why": None,
-        "closed_until": resets, "notes": notes}
+        "closed_until": resets or base.fmt(now + UNKNOWN_REOPEN),
+        "notes": notes}
     if out["used_pct"] is None or not resets:
         out["why"] = "no reading of the pool"
         return out
@@ -150,17 +187,11 @@ def reserve(pool, now, queue_steps, merge_rate, review, job, five_hour=None):
     if queue_steps is None:
         notes.append("the queue could not be read, so the expected merges "
                      "are not capped by it")
-    merges = merge_rate * days_left
-    if queue_steps is not None:
-        merges = min(queue_steps, merges)
-    out["expected_merges"] = merges
+    out["expected_merges"] = merges_at(out, now)
     if review["points"] is None:
         notes.append("no reserve is kept: " + review["why"])
-        out["reserve_pct"] = 0.0
-    else:
-        # A pool holds 100 points, so it can keep no more than that.
-        out["reserve_pct"] = min(pool_price.POOL_POINTS,
-                                 merges * review["points"])
+    # A pool holds 100 points, so it can keep no more than that.
+    out["reserve_pct"] = reserve_at(out, now)
     if job["points"] is None:
         notes.append("a job is taken to cost nothing: " + job["why"])
     out["free_pct"] = max(0.0, out["remaining_pct"] - out["reserve_pct"])
@@ -171,7 +202,8 @@ def reserve(pool, now, queue_steps, merge_rate, review, job, five_hour=None):
         out["why"] = ("the five-hour window is at %s%%, %s%% or more"
                       % (pct_text(five_hour["pct"]),
                          pct_text(FIVE_HOUR_CLOSED_PCT)))
-        out["closed_until"] = five_hour["resets"]
+        out["closed_until"] = (five_hour["resets"]
+                               or base.fmt(now + UNKNOWN_REOPEN))
     elif out["free_pct"] <= 0:
         out["state"] = REVIEWS_ONLY
         out["why"] = ("nothing is free: the reserve keeps the %s points "
@@ -180,6 +212,83 @@ def reserve(pool, now, queue_steps, merge_rate, review, job, five_hour=None):
     else:
         out["state"] = OPEN
     return out
+
+
+def burn_rate(spent, now):
+    """The points a day the pool has been spending, or None.
+
+    `spent` is [{"when", "used_pct"}], oldest first (cost_data.spent_points).
+    The rate is the rise from the last reading at least RATE_LOOKBACK old
+    (else the first) to the last reading, over the time between them: None
+    where that is no time, as with one reading or a last reading older than
+    the lookback. It never falls below 0.
+    """
+    if len(spent) < 2:
+        return None
+    last = spent[-1]
+    cutoff = now - RATE_LOOKBACK
+    older = [p for p in spent if base.parse_time(p["when"]) <= cutoff]
+    first = older[-1] if older else spent[0]
+    days = (base.parse_time(last["when"])
+            - base.parse_time(first["when"])) / DAY
+    if days <= 0:
+        return None
+    return max(0.0, (last["used_pct"] - first["used_pct"]) / days)
+
+
+def nearest_second(when):
+    """`when` as an ISO time rounded to the nearest second: base.fmt
+    truncates (strftime drops the microseconds), and a crossing found by
+    interpolation lies a hair under a whole second as often as over it."""
+    return base.fmt(when + datetime.timedelta(seconds=0.5))
+
+
+def forecast(entry, rate, now):
+    """Where the pool's remaining points go at `rate` points a day, and the
+    first time they fall to the reserve.
+
+    {"rate_pct_per_day", "points", "crosses", "across_now"}: `points` are the
+    start (now) and the end, the crossing or else the reset; `crosses` an ISO
+    time, or None where the remaining points stay over the reserve to the
+    reset (and what is left then lapses unspent). None for a pool with
+    nothing left, no reading, or a reading of a window that has ended (no
+    reserve is made).
+    Found at FORECAST_STEPS equal steps, the crossing inside the step by
+    linear interpolation (both curves are straight inside a step but for the
+    bend where the queue stops capping the reserve).
+    """
+    if not entry["remaining_pct"] or entry["reserve_pct"] is None:
+        return None
+    resets = base.parse_time(entry["resets"])
+    left_now = entry["remaining_pct"]
+
+    def left(when):
+        return max(0.0, left_now - rate * (when - now) / DAY)
+
+    def gap(when):
+        return left(when) - reserve_at(entry, when)
+
+    before, before_gap = now, gap(now)
+    crossing = now if before_gap <= 0 else None
+    for step in range(1, FORECAST_STEPS + 1):
+        if crossing is not None:
+            break
+        when = now + (resets - now) * step / FORECAST_STEPS
+        after_gap = gap(when)
+        if after_gap <= 0:
+            crossing = before + (when - before) * (
+                before_gap / (before_gap - after_gap))
+        before, before_gap = when, after_gap
+    end = resets if crossing is None else crossing
+    return {
+        "rate_pct_per_day": rate,
+        "points": [{"when": base.fmt(now), "remaining_pct": left_now},
+                   {"when": nearest_second(end), "remaining_pct": left(end)}],
+        "crosses": None if crossing is None else nearest_second(crossing),
+        # Whether it is across the reserve at `now` itself: the strings of
+        # `crosses` and the first point are rounded differently and cannot be
+        # compared for it.
+        "across_now": gap(now) <= 0}
 
 
 def exit_status(entry):
@@ -230,7 +339,9 @@ def gate(entry, deciding):
 def render_text(entry):
     """The reserve as the command prints it."""
     lines = ["%s: %s" % (entry["pool"], entry["state"])]
-    if entry["remaining_pct"] is None:
+    # No reserve is made for a pool with no reading or whose reading is of a
+    # window that has ended.
+    if entry["reserve_pct"] is None:
         return "\n".join(lines + ["  " + entry["why"]]) + "\n"
     review = entry["review"]
     lines += [

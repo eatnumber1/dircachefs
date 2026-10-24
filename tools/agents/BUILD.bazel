@@ -562,6 +562,7 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cost_reserve_lib",
         ":dashboard_base_lib",
         ":dashboard_lanes_lib",
         ":model_chain_lib",
@@ -650,6 +651,7 @@ py_test(
         ":cost_data_lib",
         ":cost_model_lib",
         ":cost_reserve_lib",
+        ":dashboard_base_lib",
         ":opencode_go_lib",
     ],
 )

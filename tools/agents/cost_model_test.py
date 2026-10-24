@@ -707,7 +707,8 @@ def plan_pools():
 
 
 def plan_of(pools=None, now=PLAN_NOW, queue_steps=5, merge_rate=1.0,
-            readings=None, marks=None, chains=CHAINS, role_costs=()):
+            readings=None, marks=None, chains=CHAINS, role_costs=(),
+            jobs=(), busy=None):
     """cost_data.plan over the pool_price fixture and CHAINS."""
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "model_availability.json")
@@ -719,7 +720,7 @@ def plan_of(pools=None, now=PLAN_NOW, queue_steps=5, merge_rate=1.0,
         copy.deepcopy(PLAN_READINGS if readings is None else readings),
         queue_steps, merge_rate, copy.deepcopy(PLAN_DRAWN),
         model_chain.parse_chains(chains, "chains.toml"), avail,
-        role_costs=list(role_costs))
+        role_costs=list(role_costs), jobs=jobs, busy=busy)
 
 
 def plan_pool(result, name):
@@ -911,6 +912,192 @@ class PlanPoolTest(unittest.TestCase):
         self.assertIsNone(claude["forecast_pct"])
         self.assertIn("queue", claude["reason"])
         self.assertEqual(claude["curve"], [])
+
+
+class Figure:
+    """The parts of a cost_data.Job the reserve reads."""
+
+    def __init__(self, pool_name, role, pct):
+        self.pool, self.role, self.pct = pool_name, role, pct
+
+
+class ReservePlanTest(unittest.TestCase):
+    """The reserve of each pool in the plan, at 2026-10-24T00:00Z.
+
+    The Go week (10% used) resets in 2 days. Five steps are queued and one
+    merges a day, so 2 merges are expected: at the cited default of 7.2
+    points a deciding review that is a reserve of 14.4, with 90 - 14.4 =
+    75.6 free.
+    """
+
+    GO = "OpenCode Go week"
+
+    def go(self, **kwargs):
+        return plan_pool(plan_of(**kwargs), self.GO)
+
+    def test_the_reserve_is_expected_merges_times_points_per_review(self):
+        reserve = self.go()["reserve"]
+        self.assertAlmostEqual(reserve["expected_merges"], 2.0)
+        self.assertAlmostEqual(reserve["remaining_pct"], 90.0)
+        self.assertAlmostEqual(reserve["reserve_pct"], 14.4)
+        self.assertAlmostEqual(reserve["free_pct"], 75.6)
+        self.assertEqual(reserve["state"], "open")
+        self.assertEqual(reserve["review"]["source"], "default")
+
+    def test_measured_reviews_replace_the_default(self):
+        jobs = [Figure(self.GO, "review", p) for p in (2.0, 4.0, 9.0)]
+        reserve = self.go(jobs=jobs)["reserve"]
+        self.assertEqual(reserve["review"]["source"], "measured")
+        self.assertAlmostEqual(reserve["reserve_pct"], 10.0)
+
+    def test_a_pool_with_less_free_than_nothing_is_reviews_only(self):
+        pools = pool_changed(self.GO, used_pct=95)
+        reserve = plan_pool(plan_of(pools), self.GO)["reserve"]
+        self.assertEqual(reserve["state"], "reviews only")
+        self.assertEqual(reserve["free_pct"], 0.0)
+
+    def test_a_used_up_pool_is_closed(self):
+        pools = pool_changed(self.GO, used_pct=100)
+        reserve = plan_pool(plan_of(pools), self.GO)["reserve"]
+        self.assertEqual(reserve["state"], "closed")
+
+    def test_a_pool_with_no_reading_is_closed_and_says_why(self):
+        pools = pool_changed(self.GO, used_pct=None)
+        reserve = plan_pool(plan_of(pools), self.GO)["reserve"]
+        self.assertEqual(reserve["state"], "closed")
+        self.assertIn("no reading", reserve["why"])
+
+    def test_a_pool_with_no_review_figure_keeps_no_reserve(self):
+        reserve = plan_pool(plan_of(), "Claude week")["reserve"]
+        self.assertEqual(reserve["review"]["source"], "none")
+        self.assertEqual(reserve["reserve_pct"], 0.0)
+        self.assertEqual(reserve["state"], "open")
+
+    def test_the_reserve_curve_falls_to_zero_at_the_reset(self):
+        curve = self.go()["reserve_curve"]
+        self.assertEqual(len(curve), cost_data.CURVE_SAMPLES + 1)
+        self.assertEqual(curve[0], {"when": "2026-10-24T00:00:00Z",
+                                    "reserve_pct": 14.4})
+        # Halfway there is one day, one merge, 7.2 points.
+        self.assertEqual(curve[6]["when"], "2026-10-25T00:00:00Z")
+        self.assertAlmostEqual(curve[6]["reserve_pct"], 7.2)
+        self.assertEqual(curve[-1], {"when": "2026-10-26T00:00:00Z",
+                                     "reserve_pct": 0.0})
+
+    def test_a_reading_of_a_window_that_has_ended_keeps_no_reserve(self):
+        pools = pool_changed(self.GO, resets="2026-10-23T00:00:00Z")
+        row = plan_pool(plan_of(pools), self.GO)
+        self.assertEqual(row["reserve"]["state"], "closed")
+        self.assertIsNone(row["reserve"]["reserve_pct"])
+        self.assertIn("ended", row["reserve"]["why"])
+        self.assertEqual(row["reserve_curve"], [])
+        self.assertIsNone(row["spend_forecast"])
+
+    def test_a_pool_with_no_reading_has_no_curve(self):
+        pools = pool_changed(self.GO, used_pct=None)
+        self.assertEqual(plan_pool(plan_of(pools), self.GO)["reserve_curve"],
+                         [])
+
+    def test_the_spend_forecast_is_the_recent_rate_to_the_crossing(self):
+        # 50% at noon the day before, 90% now: 80 points a day. 10 are left
+        # and 14.4 are reserved: across the reserve now.
+        readings = {quota_share.GO_WEEK: ("2026-10-26T00:00:00Z", [
+            {"when": "2026-10-23T12:00:00Z", "actual": 50}])}
+        pools = pool_changed(self.GO, used_pct=90)
+        row = plan_pool(plan_of(pools, readings=readings), self.GO)
+        self.assertAlmostEqual(row["spend_forecast"]["rate_pct_per_day"], 80.0)
+        self.assertEqual(row["spend_forecast"]["crosses"],
+                         "2026-10-24T00:00:00Z")
+
+    def test_a_slow_rate_runs_to_the_reset(self):
+        # The Claude week: 30% at noon on the 22nd, 40% now, 10 in 1.5 days.
+        # No reserve, 60 left: 20 points are spent by the reset, 40 are lost.
+        row = plan_pool(plan_of(), "Claude week")
+        forecast = row["spend_forecast"]
+        self.assertAlmostEqual(forecast["rate_pct_per_day"], 10 / 1.5)
+        self.assertIsNone(forecast["crosses"])
+        self.assertEqual(forecast["points"][-1]["when"],
+                         "2026-10-27T00:00:00Z")
+        self.assertAlmostEqual(forecast["points"][-1]["remaining_pct"], 40.0)
+
+    def test_a_pool_with_no_rate_has_no_spend_forecast(self):
+        pools = pool_changed(self.GO, window_start=None)
+        row = plan_pool(plan_of(pools), self.GO)
+        self.assertIsNone(row["spend_forecast"])
+
+    def test_the_notes_say_what_the_reserve_is_for(self):
+        notes = plan_of()["notes"]
+        self.assertTrue(any("reserve" in n and "deciding reviews" in n
+                            for n in notes), notes)
+
+
+class FreePoolBusyTest(unittest.TestCase):
+    """How busy the free, rate-limited pools were in the day to 12:30 on
+    2026-10-24: 24 hours from 13:00 on the 23rd to 13:00 on the 24th."""
+
+    NOW = datetime.datetime(2026, 10, 24, 12, 30, tzinfo=UTC)
+
+    def busy(self, *rows):
+        return cost_data.free_pool_busy(list(rows), self.NOW)
+
+    def pool(self, result, provider):
+        return next(p for p in result if p["provider"] == provider)
+
+    def row(self, when, model, tokens="1000"):
+        return ledger_row(dispatched=when, model=model, tokens=tokens)
+
+    def test_the_three_free_pools_are_listed_with_24_hours_each(self):
+        result = self.busy()
+        self.assertEqual([p["provider"] for p in result],
+                         ["nvidia", "cloudflare-workers-ai", "yubaba"])
+        for pool_ in result:
+            self.assertEqual(len(pool_["hours"]), 24)
+            self.assertEqual(pool_["hours"][0]["start"],
+                             "2026-10-23T13:00:00Z")
+            self.assertEqual(pool_["hours"][-1]["start"],
+                             "2026-10-24T12:00:00Z")
+
+    def test_a_job_is_counted_in_the_hour_it_was_dispatched(self):
+        result = self.busy(
+            self.row("2026-10-24T12:10:00Z", "nvidia/z-ai/glm-5.3-flash"),
+            self.row("2026-10-24T12:20:00Z", "nvidia/z-ai/glm-5.3-flash",
+                     "500"),
+            self.row("2026-10-23T13:00:00Z", "nvidia/x"))
+        nvidia = self.pool(result, "nvidia")
+        self.assertEqual(nvidia["hours"][-1]["jobs"], 2)
+        self.assertEqual(nvidia["hours"][-1]["tokens"], 1500)
+        self.assertEqual(nvidia["hours"][0]["jobs"], 1)
+        self.assertEqual(nvidia["jobs"], 3)
+        self.assertEqual(nvidia["idle_hours"], 22)
+
+    def test_an_idle_pool_is_idle_every_hour(self):
+        yubaba = self.pool(self.busy(), "yubaba")
+        self.assertEqual((yubaba["jobs"], yubaba["idle_hours"]), (0, 24))
+
+    def test_a_job_before_the_day_or_of_another_provider_is_not_counted(self):
+        result = self.busy(
+            self.row("2026-10-23T12:59:59Z", "yubaba/qwen3.8-27b#medium"),
+            self.row("2026-10-24T11:00:00Z", "opencode-go/kimi-k3"),
+            self.row("2026-10-24T11:00:00Z", "opencode/big-pickle#default"))
+        self.assertEqual({p["jobs"] for p in result}, {0})
+
+    def test_a_row_with_only_a_date_has_no_hour_and_is_left_out(self):
+        result = self.busy(self.row("2026-10-24", "yubaba/qwen3.8-27b"))
+        self.assertEqual(self.pool(result, "yubaba")["jobs"], 0)
+
+    def test_the_provider_is_matched_in_lower_case(self):
+        result = self.busy(self.row("2026-10-24T11:00:00Z", "NVIDIA/x"))
+        self.assertEqual(self.pool(result, "nvidia")["jobs"], 1)
+
+    def test_a_job_with_no_token_count_adds_no_tokens(self):
+        result = self.busy(self.row("2026-10-24T11:00:00Z", "nvidia/x", ""))
+        hour = self.pool(result, "nvidia")["hours"][-2]
+        self.assertEqual((hour["jobs"], hour["tokens"]), (1, 0))
+
+    def test_the_plan_carries_the_busy_rows(self):
+        busy = self.busy()
+        self.assertEqual(plan_of(busy=busy)["free_pools"], busy)
+        self.assertEqual(plan_of()["free_pools"], [])
 
 
 class PicksTest(unittest.TestCase):
@@ -1406,8 +1593,9 @@ class PlanCommandTest(unittest.TestCase):
         self.assertEqual(code, 0)
         line = next(line for line in out.splitlines()
                     if line.lstrip().startswith("Claude week"))
-        self.assertIn("used 40%", line)
-        self.assertIn("forecast 55.4%", line)
+        self.assertIn("open", line)
+        self.assertIn("remaining 60%", line)
+        self.assertIn("free 60%", line)
         self.assertIn("dcfs-mechanical", out)
         self.assertIn("chain order", out)
 
