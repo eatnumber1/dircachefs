@@ -902,3 +902,9 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	dead-code		tools/agents/opencode_go.py	read_credential has an unreachable TypeError branch	no	open
 2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	status-handling		tools/agents/opencode_go.py	an HTTPError 401 gives no hint what to do	no	open
 2026-10-24	25.110	1	dcfs-reviewer/claude-sonnet-5-5/default	nit	style-other		tools/agents/model_chain_test.py	method spacing in the Go block	no	open
+2026-10-24	25.97b	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.6a	tools/agents/site_edit.py:67	the SITE_TIMEOUT_SECONDS comment says the site is skipped, "never retried", but the next decide asks a timed-out or failed site again (README); scope the claim to one invocation	no	open
+2026-10-24	25.97b	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.9	tools/agents/site_edit.py:340	load_decisions and counts_line (:916) have no docstring while their siblings do	no	open
+2026-10-24	25.97b	1	deepseek-shadow	should	comment-accuracy	docs/style.md test comments	tools/agents/site_edit_test.py:2	the test module docstring cites plan steps 25.97 and 25.97b; a test comment has no step number	could	open
+2026-10-24	25.97b	1	deepseek-shadow	should	style-other		tools/agents/README.md:1481	claimed "judgement" is the wrong spelling: false positive, the repository writes "judgement" (docs/style.md and a dozen rule files)	no	declined
+2026-10-24	25.97b	1	deepseek-shadow	should	style-other		tools/agents/site_edit.py:277	claimed a local `named` shadows a module-level helper `named()`: false positive, the file defines no such helper	no	declined
+2026-10-24	25.97b	1	deepseek-shadow	nit	style-other		tools/agents/site_edit_test.py:1026	claimed a side effect inside a boolean expression: false positive, the test uses a plain `if os.path.exists(...)`	no	declined
