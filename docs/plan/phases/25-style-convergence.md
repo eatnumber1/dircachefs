@@ -5152,3 +5152,28 @@ Owner: dcfs-implementer (Claude through foreman).
 after the worker's turn (as in 25.105's recording): the next message still gets
 its own answer, the fix round runs, and the extra turn is in the session's
 record (fails first).
+
+## 25.134 An opencode worker runs in its lane (foreman-2, 2026-10-24)
+
+Follow-up F89 (and F113). `run_opencode` in `tools/agents/foreman.py` starts
+`opencode run` with `cwd` set to the lane but `PWD` inherited from whoever
+launched foreman, and `opencode run`, a client of a background service, takes
+the session's directory from `PWD` (the fault 25.97b fixed in `site_edit.py`).
+So the worker runs in the launching checkout: on 2026-10-24 two Sol runs saw
+`/tmp/opencode/sub-orch-2-lane` instead of their lanes, and a 25.129 run
+started from `~/Sources/dircachefs` cherry-picked six commits onto main.
+
+1. `opencode_env` (or the call) sets `PWD` to the lane, for workers, fix
+   rounds and reviews alike.
+2. foreman refuses to go on when the opencode session's directory is not the
+   lane: read the directory the session reports (the session export or the
+   stream's first event, whichever records it; cite the recorded event), and
+   fail the run with both paths if they differ, so the fault cannot come back
+   silently.
+
+Owner: dcfs-implementer (opencode through foreman), with a deciding review by
+another model family.
+
+*Test:* `//tools/agents:foreman_test` with the fake opencode: the command's
+environment has `PWD` equal to the lane; a fake whose session reports another
+directory fails the run with both paths (each fails first).
