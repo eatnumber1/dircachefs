@@ -248,9 +248,11 @@ absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id);
 struct XattrBytes {
   size_t length = 0;
   std::string bytes;
-
-  bool operator==(const XattrBytes &) const = default;
 };
+
+// The bytes of a listxattr(2) answer for `names`: sorted, each followed by a
+// NUL.
+std::string XattrListBytes(std::vector<std::string> names);
 
 // All extended attributes of `id` as (name, value), read from the backing
 // filesystem; empty if the filesystem does not support xattrs. The list and
@@ -335,10 +337,9 @@ using XattrReadBack = absl::StatusOr<std::optional<std::string>>;
 // other special file -- which cannot be safely reopened for a real fd, and
 // which fsetxattr/fremovexattr reject as an O_PATH fd regardless -- goes
 // through SetXattrOPath/RemoveXattrOPath instead, following the magic
-// link the same way the reads of xattrs do. The
-// kernel itself rejects a "user." xattr on a symlink or special file with
-// EPERM; that happens inside the real syscall here and needs no special
-// casing.
+// link the same way the reads of xattrs do. The kernel itself rejects a
+// "user." xattr on a symlink or special file with EPERM; that happens inside
+// the real syscall here and needs no special casing.
 //
 // The setxattr/removexattr itself runs as `caller` (AsCaller): the kernel
 // checks the user.* write permission and, for an ACL, clears setgid from

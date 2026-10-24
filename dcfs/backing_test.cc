@@ -73,6 +73,13 @@ int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
 namespace dcfs::backing {
 namespace {
 
+// The xattr the fixture sets on "file" ("user.test" = "value"): the bytes of
+// its value, of the list holding its name (NUL-terminated), and a buffer that
+// holds either with room to spare.
+constexpr size_t kUserTestValueBytes = sizeof("value") - 1;
+constexpr size_t kUserTestListBytes = sizeof("user.test");
+constexpr size_t kRoomyBuffer = 64;
+
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
@@ -583,21 +590,22 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
   if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                        Openat(AT_FDCWD, Path("file"), O_PATH));
-  EXPECT_THAT(ListXattrsFdSized(file, 64),
+  EXPECT_THAT(ListXattrsFdSized(file, kRoomyBuffer),
               IsOkAndHolds(AllOf(
-                  Field(&XattrBytes::length, 10u),
-                  Field(&XattrBytes::bytes, std::string("user.test\0", 10)))));
-  EXPECT_THAT(
-      ReadXattrFdSized(file, "user.test", 5),
-      IsOkAndHolds(Optional(AllOf(Field(&XattrBytes::length, 5u),
-                                  Field(&XattrBytes::bytes, "value")))));
+                  Field(&XattrBytes::length, kUserTestListBytes),
+                  Field(&XattrBytes::bytes,
+                        std::string("user.test\0", kUserTestListBytes)))));
+  EXPECT_THAT(ReadXattrFdSized(file, "user.test", kUserTestValueBytes),
+              IsOkAndHolds(Optional(
+                  AllOf(Field(&XattrBytes::length, kUserTestValueBytes),
+                        Field(&XattrBytes::bytes, "value")))));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor link,
                        Openat(AT_FDCWD, Path("link"), O_PATH | O_NOFOLLOW));
-  EXPECT_THAT(ListXattrsFdSized(link, 64),
+  EXPECT_THAT(ListXattrsFdSized(link, kRoomyBuffer),
               IsOkAndHolds(Field(&XattrBytes::length, 0u)));
-  EXPECT_THAT(ReadXattrFdSized(link, "user.test", 5),
-              IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ReadXattrFdSized(link, "user.test", kUserTestValueBytes),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
 // A size of 0 asks for the length alone, room too small is ERANGE, and a name
@@ -607,15 +615,19 @@ TEST_F(BackingTest, XattrsAreReadIntoTheRoomOffered) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                        Openat(AT_FDCWD, Path("file"), O_PATH));
   EXPECT_THAT(ReadXattrFdSized(file, "user.test", 0),
-              IsOkAndHolds(Optional(AllOf(Field(&XattrBytes::length, 5u),
-                                          Field(&XattrBytes::bytes, "")))));
-  EXPECT_EQ(ErrnoOf(ReadXattrFdSized(file, "user.test", 4).status()), ERANGE);
-  EXPECT_THAT(ReadXattrFdSized(file, "user.absent", 5),
-              IsOkAndHolds(std::nullopt));
+              IsOkAndHolds(Optional(
+                  AllOf(Field(&XattrBytes::length, kUserTestValueBytes),
+                        Field(&XattrBytes::bytes, "")))));
+  EXPECT_EQ(ErrnoOf(ReadXattrFdSized(file, "user.test", kUserTestValueBytes - 1)
+                        .status()),
+            ERANGE);
+  EXPECT_THAT(ReadXattrFdSized(file, "user.absent", kUserTestValueBytes),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(ListXattrsFdSized(file, 0),
-              IsOkAndHolds(AllOf(Field(&XattrBytes::length, 10u),
+              IsOkAndHolds(AllOf(Field(&XattrBytes::length, kUserTestListBytes),
                                  Field(&XattrBytes::bytes, ""))));
-  EXPECT_EQ(ErrnoOf(ListXattrsFdSized(file, 9).status()), ERANGE);
+  EXPECT_EQ(ErrnoOf(ListXattrsFdSized(file, kUserTestListBytes - 1).status()),
+            ERANGE);
 }
 
 TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {

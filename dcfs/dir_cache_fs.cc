@@ -27,6 +27,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/log/vlog_is_on.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
@@ -631,13 +632,36 @@ void DirCacheFS::NoteXattrRemoved(InodeId id, std::string_view name) {
   it->second.capability_removed = true;
 }
 
+namespace {
+
+// Whether `status` is a read of an xattr that raced with a writer: ERANGE
+// from a sizing and a read that disagree (getxattr(2)). An ordinary writer
+// causes it, so it is not logged as an error.
+bool IsXattrRace(const absl::Status &status) {
+  return GetErrnoFromStatus(status).value_or(0) == ERANGE;
+}
+
+// Says, if verbose logging is on, that an xattr read raced a writer and
+// stays unknown. A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style
+// check counts a VLOG as a const local (tools/style_checks_allow.txt).
+void NoteXattrRace(std::string_view op, InodeId id, std::string_view name) {
+  if (VLOG_IS_ON(1)) {
+    LOG(INFO) << op << ": xattr " << EscapeBytes(name) << " of inode " << id
+              << " changed while it was read, leaving it unknown";
+  }
+}
+
+}  // namespace
+
 void DirCacheFS::ResolveSideEffectXattrs(
     InodeId id, std::span<const std::string_view> names,
     absl::optional_ref<const FileDescriptor> fd, std::string_view op) {
   for (std::string_view name : names) {
     absl::Status status = backing::RefreshXattr(ctx_, id, name, fd).status();
     // NotFound: the row is gone (invalidated meanwhile); nothing to record.
-    if (!status.ok() && !absl::IsNotFound(status)) {
+    if (IsXattrRace(status)) {
+      NoteXattrRace(op, id, name);
+    } else if (!status.ok() && !absl::IsNotFound(status)) {
       LOG(ERROR) << op << ": could not read xattr " << EscapeBytes(name)
                  << " of inode " << id
                  << " back, leaving it unknown: " << status;
@@ -2652,7 +2676,9 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
   // ACL, mode) change setxattr(2) causes (phase 1 marked the attributes
   // unknown for it, above). If the read-back failed, `name` stays unknown.
   // Also left unknown if another mutation of `id` overlapped this one.
-  if (!stored->ok()) {
+  if (IsXattrRace(stored->status())) {
+    NoteXattrRace("Setxattr", id, name);
+  } else if (!stored->ok()) {
     LOG(ERROR) << "Setxattr: could not read xattr " << EscapeBytes(name)
                << " of inode " << id
                << " back, leaving it unknown: " << stored->status();
@@ -2759,11 +2785,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
                      backing::ResolveXattrListForClient(ctx_, id, size));
     return ReplyXattr(req, size, read.length, read.bytes);
   }
-  std::string buf;
-  for (const std::string &name : *names) {
-    buf.append(name);
-    buf.push_back('\0');
-  }
+  std::string buf = backing::XattrListBytes(*std::move(names));
   return ReplyXattr(req, size, buf.size(), buf);
 }
 

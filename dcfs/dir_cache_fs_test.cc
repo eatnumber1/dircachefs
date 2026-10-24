@@ -40,6 +40,8 @@
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
+#include <linux/limits.h>
+#include <linux/posix_acl.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/resource.h>
@@ -8165,7 +8167,7 @@ TEST_F(DirCacheFSTest, ListxattrOfAnUnknownSetFillsTheCacheAndAnswersFromIt) {
 
   Calls() = XattrCalls();
   std::string_view names("user.a\0", sizeof("user.a"));
-  EXPECT_EQ(Listxattr(f, 3).error, -ERANGE);
+  EXPECT_EQ(Listxattr(f, names.size() - 1).error, -ERANGE);
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, names.size()));
   EXPECT_THAT(cache::ListXattrs(ctx_, f),
               IsOkAndHolds(::testing::Optional(ElementsAre("user.a"))));
@@ -8235,10 +8237,12 @@ TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
   EXPECT_EQ(Getxattr(f, "user.absent", 2).error, -ENODATA);
 
   Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Listxattr(f)), 7u);
-  EXPECT_EQ(Listxattr(f, 6).error, -ERANGE);
-  EXPECT_EQ(Listxattr(f, 7).payload, std::string_view("user.k\0", 7));
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, 6u, 7u));
+  constexpr size_t kListBytes = sizeof("user.k");  // The name and its NUL.
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), kListBytes);
+  EXPECT_EQ(Listxattr(f, kListBytes - 1).error, -ERANGE);
+  EXPECT_EQ(Listxattr(f, kListBytes).payload,
+            std::string_view("user.k\0", kListBytes));
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kListBytes - 1, kListBytes));
   EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
 }
 
@@ -8282,11 +8286,207 @@ TEST_F(DirCacheFSTest, ALookupWhoseListGrowsWhileItIsReadLeavesXattrsUnknown) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   EXPECT_EQ(lookup.error, 0);
   EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, 7u));
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, sizeof("user.a")));
   InodeId f = static_cast<InodeId>(entry.nodeid);
   EXPECT_THAT(cache::ListXattrs(ctx_, f),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_EQ(XattrSizeIn(Listxattr(f)), 14u);
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), 2 * sizeof("user.a"));
+}
+
+// The names of a listxattr answer, whatever order the backing keeps them in.
+std::vector<std::string> XattrNamesIn(std::string_view list) {
+  std::vector<std::string> names;
+  for (std::string_view name : absl::StrSplit(list, '\0')) {
+    if (!name.empty()) names.emplace_back(name);
+  }
+  return names;
+}
+
+// A buffer far bigger than any xattr of these tests, for a client that "asks
+// again" after a race, or asks big enough in the first place.
+constexpr size_t kRoomyXattrBuffer = 64;
+
+// A client whose buffer fits the value that a writer made of it after the
+// refresh's sizing gets the value: its own size reaches the backing, not the
+// sizing the refresh saw (1), as natively, where a program that offers a big
+// enough buffer reads it whatever it was at the sizing.
+TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
+  WriteFile(Path("f"));
+  uint8_t small[] = {'v'};
+  uint8_t grown[] = {'v', 'v'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", small, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  Reply reply = Getxattr(f, "user.k", kRoomyXattrBuffer);
+  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_EQ(reply.payload, "vv");
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, kRoomyXattrBuffer));
+  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A client that only asks for the length gets the length the backing has
+// after the race, from its own sizing.
+TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesAnswersALengthRequest) {
+  WriteFile(Path("f"));
+  uint8_t small[] = {'v'};
+  uint8_t grown[] = {'v', 'v'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", small, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  Reply reply = Getxattr(f, "user.k");
+  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
+  EXPECT_EQ(XattrSizeIn(reply), sizeof(grown));
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, 0u));
+}
+
+// As for the value: a big enough buffer gets the whole list after the race.
+TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
+  WriteFile(Path("f"));
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.a", v, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ListxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.b", v, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  Reply reply = Listxattr(f, kRoomyXattrBuffer);
+  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_THAT(XattrNamesIn(reply.payload),
+              UnorderedElementsAre("user.a", "user.b"));
+  EXPECT_THAT(Calls().listxattr,
+              ElementsAre(0u, sizeof("user.a"), kRoomyXattrBuffer));
+  EXPECT_THAT(cache::ListXattrs(ctx_, f),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// And a request for the length gets the length of both names.
+TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesAnswersALengthRequest) {
+  WriteFile(Path("f"));
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(backing::Setxattr(Path("f"), "user.a", v, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ListxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("f"), "user.b", v, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  Reply reply = Listxattr(f);
+  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
+  EXPECT_EQ(XattrSizeIn(reply), 2 * sizeof("user.a"));
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, sizeof("user.a"), 0u));
+}
+
+// Linking a closed O_TMPFILE file back into a name (LinkRemoved) reads its
+// xattrs whole to record them (RecordRelinked). A value that grows between
+// the sizing and the read makes that ERANGE, which a link does not answer on
+// the backing: the link succeeds and the xattrs stay unknown until a client's
+// own request resolves them.
+TEST_F(DirCacheFSTest, ALinkWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Setxattr(tmp.id, "user.k", "v").error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
+  // The file has no name: the test reaches it by the descriptor DirCacheFS
+  // holds on it (a link in /proc/self/fd to "<source>/#<inode> (deleted)").
+  std::string held;
+  absl::StatusOr<std::vector<std::string>> fds =
+      testonly::ListDirectory("/proc/self/fd");
+  ASSERT_THAT(fds, IsOk());
+  for (const std::string &fd : *fds) {
+    char link[PATH_MAX];
+    absl::StatusOr<size_t> length = backing::Readlinkat(
+        AT_FDCWD, absl::StrCat("/proc/self/fd/", fd), link, sizeof(link));
+    if (!length.ok()) continue;  // The listing's own descriptor is gone.
+    std::string_view target(link, *length);
+    if (absl::StartsWith(target, Path("")) &&
+        absl::EndsWith(target, " (deleted)")) {
+      held = absl::StrCat("/proc/self/fd/", fd);
+    }
+  }
+  ASSERT_FALSE(held.empty()) << "no descriptor on the removed file";
+  uint8_t grown[] = {'v', 'v'};
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(held, "user.k", grown, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  EXPECT_EQ(Link(tmp.id, kRootInode, "g").error, 0);
+  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
+  // One sizing and one read, the last of them ERANGE: no second sizing.
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u));
+  EXPECT_THAT(cache::GetXattr(ctx_, tmp.id, "user.k"),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(cache::ListXattrs(ctx_, tmp.id),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  Reply value = Getxattr(tmp.id, "user.k", kRoomyXattrBuffer);
+  EXPECT_EQ(value.error, 0);
+  EXPECT_EQ(value.payload, "vv");
+}
+
+// A create can carry an xattr: a file made in a directory with a default ACL
+// has the access ACL that gives it (system.posix_acl_access). A name added
+// between the sizing and the read of its list makes the read ERANGE, which a
+// create does not answer on the backing: the create succeeds and the new
+// file's xattrs stay unknown (RecordNewChild).
+TEST_F(DirCacheFSTest, ACreateWhoseInheritedXattrsGrowLeavesThemUnknown) {
+  ASSERT_THAT(backing::Mkdirat(AT_FDCWD, Path("d"), 0755), IsOk());
+  // POSIX ACL xattr, version 2: (tag, perm, id) entries of u16, u16, u32.
+  // ACL_USER_OBJ, ACL_USER (uid 0), ACL_GROUP_OBJ, ACL_MASK, ACL_OTHER: the
+  // named user makes it more than the mode, so a file made here inherits it.
+  constexpr uint8_t kUndefinedId = 0xff;  // ACL_UNDEFINED_ID, all four bytes.
+  constexpr uint8_t kReadWriteExecute = 7;
+  constexpr size_t kIdBytes = 4;
+  std::vector<uint8_t> acl = {2, 0, 0, 0};
+  auto entry = [&acl](int tag, uint8_t id_byte) {
+    acl.insert(acl.end(), {static_cast<uint8_t>(tag), 0, kReadWriteExecute, 0});
+    acl.insert(acl.end(), kIdBytes, id_byte);
+  };
+  entry(ACL_USER_OBJ, kUndefinedId);
+  entry(ACL_USER, 0);
+  entry(ACL_GROUP_OBJ, kUndefinedId);
+  entry(ACL_MASK, kUndefinedId);
+  entry(ACL_OTHER, kUndefinedId);
+  ASSERT_THAT(backing::Setxattr(Path("d"), "system.posix_acl_default", acl, 0),
+              IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  uint8_t v[] = {'v'};
+  ListxattrSizedHook() = [&] {
+    EXPECT_THAT(backing::Setxattr(Path("d/new"), "user.b", v, 0), IsOk());
+  };
+
+  Calls() = XattrCalls();
+  Created created = Create(d, "new", O_RDWR | O_CREAT | O_EXCL);
+  EXPECT_EQ(created.reply.error, 0);
+  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
+  // One sizing, and one read of the inherited name: ERANGE once the hook ran.
+  EXPECT_THAT(Calls().listxattr,
+              ElementsAre(0u, sizeof("system.posix_acl_access")));
+  EXPECT_THAT(cache::ListXattrs(ctx_, created.id),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(XattrNamesIn(Listxattr(created.id, kRoomyXattrBuffer).payload),
+              UnorderedElementsAre("system.posix_acl_access", "user.b"));
 }
 
 // A setxattr reads the value back to record what the backing stored. A

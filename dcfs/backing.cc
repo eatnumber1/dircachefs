@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_set.h"
@@ -159,6 +160,13 @@ std::vector<std::string> SplitXattrList(std::string_view buf) {
     pos = end + 1;
   }
   return result;
+}
+
+// Whether `status` says the filesystem has no xattrs at all: ENOTSUP, which
+// glibc defines as EOPNOTSUPP on Linux (bits/errno.h: `# define ENOTSUP
+// EOPNOTSUPP`), so one comparison is both.
+bool IsXattrUnsupported(const absl::Status &status) {
+  return ErrnoOf(status) == ENOTSUP;
 }
 
 // One listxattr(2) on the object `fd` refers to, into a buffer of `size` bytes
@@ -479,8 +487,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
   std::vector<std::pair<std::string, std::string>> xattrs;
   absl::StatusOr<std::vector<std::string>> names = ListXattrNamesWhole(fd);
   if (!names.ok()) {
-    int err = ErrnoOf(names.status());
-    if (err == ENOTSUP || err == EOPNOTSUPP) return xattrs;
+    if (IsXattrUnsupported(names.status())) return xattrs;
     return names.status();
   }
   for (std::string &name : *names) {
@@ -1248,9 +1255,16 @@ namespace {
 // Whether `status` says the object has no such xattr: ENODATA, or
 // ENOTSUP/EOPNOTSUPP, a filesystem without xattrs (as XattrsOf).
 bool IsNoSuchXattr(const absl::Status &status) {
-  // ENOTSUP is EOPNOTSUPP on Linux.
-  int err = ErrnoOf(status);
-  return err == ENODATA || err == ENOTSUP;
+  return ErrnoOf(status) == ENODATA || IsXattrUnsupported(status);
+}
+
+// `open_fd` if given, else an O_PATH fd on `id` kept alive in `opened`.
+absl::StatusOr<const FileDescriptor *absl_nonnull> XattrFdOf(
+    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> open_fd,
+    std::optional<FileDescriptor> &opened) {
+  if (open_fd.has_value()) return &*open_fd;
+  ASSIGN_OR_RETURN(opened, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
+  return &*opened;
 }
 
 // Xattr `name` of the object `fd` (any fd, including O_PATH) refers to, read
@@ -1273,12 +1287,10 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
     absl::optional_ref<const FileDescriptor> open_fd) {
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
   std::optional<FileDescriptor> opened;
-  if (!open_fd.has_value()) {
-    ASSIGN_OR_RETURN(opened, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  }
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                   XattrFdOf(ctx, id, open_fd, opened));
   BackingCall(ctx, "XattrOf");
-  ASSIGN_OR_RETURN(std::optional<std::string> value,
-                   XattrOf(open_fd.has_value() ? *open_fd : *opened, name));
+  ASSIGN_OR_RETURN(std::optional<std::string> value, XattrOf(*fd, name));
   ASSIGN_OR_RETURN(
       bool filled,
       cache::FillXattr(ctx, snapshot, id, name,
@@ -1296,11 +1308,10 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd) {
   std::optional<FileDescriptor> opened;
-  if (!open_fd.has_value()) {
-    ASSIGN_OR_RETURN(opened, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  }
-  BackingCall(ctx, "XattrOf");
-  return ReadXattrFdSized(open_fd.has_value() ? *open_fd : *opened, name, size);
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                   XattrFdOf(ctx, id, open_fd, opened));
+  BackingCall(ctx, "ReadXattrFdSized");
+  return ReadXattrFdSized(*fd, name, size);
 }
 
 absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
@@ -1316,6 +1327,16 @@ absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
   return ReadXattrSized(ctx, id, name, size, open_fd);
 }
 
+std::string XattrListBytes(std::vector<std::string> names) {
+  absl::c_sort(names);
+  std::string bytes;
+  for (const std::string &name : names) {
+    bytes.append(name);
+    bytes.push_back('\0');
+  }
+  return bytes;
+}
+
 absl::StatusOr<XattrBytes> ResolveXattrListForClient(Context &ctx, InodeId id,
                                                      size_t size) {
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
@@ -1326,12 +1347,8 @@ absl::StatusOr<XattrBytes> ResolveXattrListForClient(Context &ctx, InodeId id,
   }
   std::vector<std::string> names;
   for (auto &[name, value] : *xattrs) names.push_back(std::move(name));
-  absl::c_sort(names);
   XattrBytes list;
-  for (const std::string &name : names) {
-    list.bytes.append(name);
-    list.bytes.push_back('\0');
-  }
+  list.bytes = XattrListBytes(std::move(names));
   list.length = list.bytes.size();
   return list;
 }
@@ -1339,7 +1356,7 @@ absl::StatusOr<XattrBytes> ResolveXattrListForClient(Context &ctx, InodeId id,
 absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx, InodeId id,
                                            size_t size) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  BackingCall(ctx, "XattrsOf");
+  BackingCall(ctx, "ListXattrsFdSized");
   return ListXattrsFdSized(fd, size);
 }
 
@@ -2190,8 +2207,7 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
   absl::StatusOr<XattrBytes> read = ListXattrOPath(fd, size);
   if (!read.ok()) {
     // A filesystem without xattrs has no names (as XattrsOf).
-    int err = ErrnoOf(read.status());
-    if (err == ENOTSUP || err == EOPNOTSUPP) return XattrBytes();
+    if (IsXattrUnsupported(read.status())) return XattrBytes();
     return read.status();
   }
   return *std::move(read);
@@ -2210,9 +2226,10 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
 
 absl::StatusOr<std::vector<gid_t>> GetGroups() {
   // Counted once and read once: getgroups(2) fails with EINVAL if the list
-  // has grown past the buffer, which another thread cannot make happen (the
-  // list is per thread), so a fake is the only way to reach it and it is
-  // reported as it is.
+  // has grown past the buffer, which only this thread's own credential change
+  // can make happen (getgroups(2), "C library/kernel differences": at the
+  // kernel level the group list is a per-thread attribute), and none runs
+  // here, so it is reported as it is.
   ASSIGN_OR_RETURN(int n, syscalls::getgroups(0, nullptr));
   absl::FixedArray<gid_t> groups(n);
   ASSIGN_OR_RETURN(int got, syscalls::getgroups(n, groups.data()));

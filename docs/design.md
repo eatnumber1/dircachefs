@@ -2857,7 +2857,7 @@ contents bypass the cache.
 
 - **Per-name states.** Each name is present (with a value), absent or
   unknown, as described in [the schema](#the-schema). `getxattr` of an
-  unknown name resolves just that name with one backing `getxattr`;
+  unknown name resolves just that name with a sizing `getxattr` and a read;
   `listxattr` needs the whole set known and refreshes it with one
   `listxattr` plus a `getxattr` per name otherwise. A refresh sizes each
   value and the list once and reads it once, and answers the client from
@@ -2866,7 +2866,9 @@ contents bypass the cache.
   and the read of a refresh, the read is `ERANGE`: nothing is recorded, the
   name or the set stays unknown, and the client's own request is passed
   through to the backing once with its size, whose answer (`ERANGE`
-  included) the client gets; there is no retry.
+  included) the client gets; there is no retry. A lookup, create or link
+  whose read of the new object's xattrs gets `ERANGE` succeeds and leaves
+  that object's xattrs unknown, for a client's own request to resolve.
 - **Setxattr and removexattr** mark only their own name unknown in phase 1
   (and the attributes, since ctime changes). After a successful
   `setxattr`, phase 3 reads the value back through the same object and
