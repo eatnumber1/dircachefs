@@ -1562,7 +1562,16 @@ def one_shot_review():
             {"tool_name": "Bash", "tool_use_id": "t1",
              "tool_input": {"command": "git diff"}}])
     else:
-        result(result=text_out)
+        if review_mode == "haiku_plan_upgrade":
+            # Claude CLI 2.1.302: D2r/Yre upgrades the haiku alias in plan
+            # mode, even with --model haiku. Its modelUsage is authoritative.
+            model = args[args.index("--model") + 1]
+            mode = args[args.index("--permission-mode") + 1]
+            answered = ("claude-sonnet-5-5" if model == "haiku"
+                        and mode == "plan" else "claude-haiku-5-5")
+            result(result=text_out, modelUsage={answered: {}})
+        else:
+            result(result=text_out)
     sys.exit(0)
 
 
@@ -2464,7 +2473,7 @@ class ClaudeBackendTest(unittest.TestCase):
             "cost_usd=1.0; requested=haiku",
         )
 
-    def test_a_claude_review_is_a_plan_mode_one_shot_in_the_main_repo(self):
+    def test_a_claude_review_is_a_read_only_one_shot_in_the_main_repo(self):
         self.assertEqual(
             self._orchestrate(review_model="sonnet", effort="low"), 0)
         reviews = [c for c in self._session_calls()
@@ -2478,24 +2487,36 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("+worked", prompt, "the worker's commit")
         self.assertEqual(review[review.index("--model") + 1], "sonnet")
         self.assertEqual(
-            review[review.index("--permission-mode") + 1], "plan")
+            review[review.index("--permission-mode") + 1], "dontAsk")
         self.assertEqual(
             review[review.index("--output-format") + 1], "json")
         self.assertEqual(
             review[review.index("--permission-prompts") + 1], "none")
         self.assertEqual(review[review.index("--add-dir") + 1], self.lane)
         self.assertNotIn("--effort", review)
-        self.assertNotIn("--allowedTools", review)
+        self.assertEqual(review[review.index("--tools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
+        self.assertEqual(review[review.index("--allowedTools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
+        self.assertIn("--strict-mcp-config", review)
         with open(self.cwds_file, "r", encoding="utf-8") as f:
             self.assertEqual(
                 [os.path.realpath(line.strip().strip('"')) for line in f],
                 [os.path.realpath(self.main_repo)])
 
-    def test_a_review_on_another_model_is_named_in_the_ledger_notes(self):
+    def test_a_review_on_another_model_has_its_own_ledger_row(self):
         self.assertEqual(
             self._orchestrate(model="sonnet", review_model="haiku"), 0)
-        self.assertIn("requested=sonnet; review_model=haiku",
-                      self._ledger_rows()[0]["notes"])
+        rows = self._ledger_rows()
+        self.assertEqual(len(rows), 2)
+        self.assertIn("worker=2200", rows[0]["notes"])
+        self.assertIn("requested=sonnet", rows[0]["notes"])
+        self.assertIn("review1=2200", rows[1]["notes"])
+        self.assertIn("requested=haiku", rows[1]["notes"])
+        self.assertEqual([r["model"] for r in rows],
+                         ["claude-fake-1", "claude-fake-1"])
+        self.assertEqual([r["rounds"] for r in rows], ["1", "0"])
+        self.assertEqual([r["tokens"] for r in rows], ["11500", "11500"])
 
     def test_a_review_on_the_workers_model_is_not_named(self):
         self.assertEqual(
@@ -2507,6 +2528,51 @@ class ClaudeBackendTest(unittest.TestCase):
         reviews = [c for c in self._session_calls()
                    if "--input-format" not in c]
         self.assertEqual(reviews[0][reviews[0].index("--model") + 1], "haiku")
+
+    def _haiku_review_preserves_model(self, backend, model):
+        fake_agy = self._script("fake_agy.py", FAKE_AGY_SCRIPT)
+        fake_opencode = self._script("fake_opencode.py", FAKE_OPENCODE_SCRIPT)
+        env = {
+            "FAKE_CLAUDE_REVIEW_MODE": "haiku_plan_upgrade",
+            "FAKE_AGY_COMMIT": "1",
+            "FAKE_OPENCODE_LOG": os.path.join(self.root, "opencode.log"),
+            "FAKE_OPENCODE_STATE": os.path.join(self.root, "opencode.state"),
+        }
+        self.assertEqual(self._orchestrate(
+            backend=backend, model=model, review_model="haiku", env=env,
+            agy_bin=fake_agy, opencode_bin=fake_opencode,
+            min_weekly_pct=0), 0)
+        reviews = [c for c in self._session_calls()
+                   if "--input-format" not in c]
+        self.assertEqual(len(reviews), 1)
+        review = reviews[0]
+        self.assertEqual(review[review.index("--model") + 1], "haiku")
+        session = self._tokens()["sessions"][-1]
+        self.assertEqual(session["requested_model"], "haiku")
+        self.assertEqual(session["model"], "claude-haiku-5-5")
+        with open(os.path.join(self.out_dir, "review1.json"),
+                  encoding="utf-8") as f:
+            self.assertEqual(session["model"],
+                             "+".join(json.load(f)["modelUsage"]))
+        row = next(r for r in reversed(self._ledger_rows())
+                   if r["agent"] == "claude-cli")
+        self.assertEqual(row["model"], "claude-haiku-5-5")
+        self.assertEqual(review[review.index("--permission-mode") + 1],
+                         "dontAsk")
+        self.assertEqual(review[review.index("--tools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
+        self.assertEqual(review[review.index("--allowedTools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
+        self.assertIn("--strict-mcp-config", review)
+
+    def test_haiku_review_of_agy_worker_preserves_model(self):
+        self._haiku_review_preserves_model("agy", "gemini-fake")
+
+    def test_haiku_review_of_claude_worker_preserves_model(self):
+        self._haiku_review_preserves_model("claude", "sonnet")
+
+    def test_haiku_review_of_opencode_worker_preserves_model(self):
+        self._haiku_review_preserves_model("opencode", "openai/gpt-6.1-sol")
 
     def test_findings_go_back_to_the_same_claude_session(self):
         self.assertEqual(self._orchestrate(env=self._defects()), 0)
