@@ -1578,6 +1578,27 @@ class QuotaCommandTest(Fixture):
             weeks = [r for r in json.load(f) if r["pool"] == "Claude week"]
         self.assertEqual([r["used_pct"] for r in weeks], [80])
 
+    def test_small_falls_survive_quota_and_history_cleanup(self):
+        # Russ's agy falls were 1 point (2026-10-24); the requested
+        # tolerance is 2 points, not permission to accept larger misreads.
+        os.makedirs(self.dash, exist_ok=True)
+        for peak in (58, 59):
+            with self.subTest(peak=peak):
+                self.write(self.env.path("budget.json"), json.dumps([
+                    self.budget_row("2026-10-17T07:00:00Z", peak),
+                    self.budget_row("2026-10-17T08:00:00Z", 57),
+                ]))
+                budget, err = self.run_quota()
+                self.assertEqual([r["actual"] for r in budget], [peak, 57, 57])
+                self.assertIn("Claude week", err)
+                self.assertIn("fell by %d points" % (peak - 57), err)
+                self.assertNotIn("refused", err)
+                self.assertNotIn("dropped", err)
+                with open(self.env.path("quota.json"), encoding="utf-8") as f:
+                    week = next(r for r in json.load(f)
+                                if r["pool"] == "Claude week")
+                self.assertEqual(week["used_pct"], 57)
+
     def test_window_starts_exactly_seven_days_before_the_reset(self):
         os.makedirs(self.dash, exist_ok=True)
         for when, actuals in (("2026-10-16T08:00:00Z", [95]),
@@ -2898,4 +2919,3 @@ class OrchestratorSessionTest(Fixture):
 
 if __name__ == "__main__":
     unittest.main()
-

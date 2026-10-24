@@ -570,7 +570,7 @@ class CollectPoolsTest(Fixture):
         self.write(os.path.join(self.dash, "pools_history.json"),
                    json.dumps(history))
         self.write(os.path.join(self.runs, "a", "usage.after"),
-                   claude_panel(1, 3), age=HOUR)
+                   claude_panel(1, 2), age=HOUR)
         state = dashboard.refresh(self.env)
         self.assertEqual(self.pool(state, "Claude week")["used_pct"], 5)
         self.assertTrue(any("refused" in e for e in state["errors"]),
@@ -578,6 +578,46 @@ class CollectPoolsTest(Fixture):
         with open(os.path.join(self.dash, "pools_history.json"),
                   encoding="utf-8") as f:
             self.assertEqual(json.load(f), history)
+
+    def test_small_weekly_falls_are_recorded_with_a_pool_note(self):
+        # Russ saw agy's 56 -> 55 and 63 -> 62 on 2026-10-24. The
+        # requested 2-point tolerance leaves one point beyond those falls.
+        for previous, used in ((56, 55), (63, 62), (63, 61)):
+            with self.subTest(previous=previous, used=used):
+                name = "Gemini 4 Argon week"
+                reset = "2026-10-30T08:00:00Z"
+                self.write(self.pools_path, pool_toml(dict(
+                    name=name, kind="weekly", meter="agy",
+                    reading="Gemini week")))
+                self.write(os.path.join(self.dash, "pools_history.json"),
+                           json.dumps([{"pool": name, "when": iso(2 * HOUR),
+                                        "used_pct": previous,
+                                        "resets": reset}]))
+                self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+                    {"pool": "Gemini week", "used_pct": used,
+                     "resets": reset}]), age=HOUR)
+                state = dashboard.refresh(self.env)
+                pool = self.pool(state, name)
+                self.assertEqual(pool["used_pct"], used)
+                self.assertIn(name, pool["note"])
+                self.assertIn("fell by %d points" % (previous - used),
+                              pool["note"])
+                self.assertFalse(any("refused" in e for e in state["errors"]))
+                with open(os.path.join(self.dash, "pools_history.json"),
+                          encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)[-1]["used_pct"], used)
+
+    def test_a_large_agy_fall_names_the_pool_not_claude(self):
+        name = "Gemini 4 Argon week"
+        reading = {"used_pct": 60, "resets": "2026-10-30T08:00:00Z"}
+        history = [{"when": iso(HOUR), "used_pct": 63,
+                    "resets": reading["resets"]}]
+        state = {"errors": []}
+        got = dashboard.vet_reading(self.env, state, weekly(name), reading,
+                                    history)
+        self.assertEqual(got["used_pct"], 63)
+        self.assertIn(name, state["errors"][0])
+        self.assertNotIn("Claude", state["errors"][0])
 
     def test_an_accepted_reading_joins_the_history_once(self):
         self.write(os.path.join(self.runs, "a", "usage.after"),

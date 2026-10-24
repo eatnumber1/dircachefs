@@ -617,17 +617,16 @@ def newest_reading(candidates, row_name):
 
 
 def vet_reading(env, state, pool, reading, history):
-    """The reading to judge: the new one, or the last good one if it fell.
-
-    A weekly figure never falls before its reset, so a lower one is a
-    misread meter (dashboard_lanes.week_reading_ok).
-    """
+    """Keeps small falls with a note; replaces larger misreads with history."""
     if pool["kind"] not in ("weekly", "monthly") or reading is None:
         return reading
     err = io.StringIO()
     budget = [{"when": h["when"], "actual": h["used_pct"]} for h in history]
     if lanes.week_reading_ok(budget, reading,
-                             dataclasses.replace(env, stderr=err)):
+                             dataclasses.replace(env, stderr=err),
+                             pool=pool["name"]):
+        if err.getvalue():
+            return dict(reading, note=" ".join(err.getvalue().split()))
         return reading
     state["errors"].append("pools: %s" % " ".join(err.getvalue().split()))
     if not history:
@@ -833,6 +832,9 @@ def collect_pools(env, state):
         row = judge_pool(pool, reading, mine, marks.get(pool.get("mark")), now)
         if reading is not None:
             row["source"] = reading["source"]
+            if reading.get("note") and pool["kind"] != "credit":
+                row["note"] = " ".join(
+                    filter(None, (row["note"], reading["note"])))
         elif pool["meter"] == "availability_mark":
             row.update(source="model_availability.json", read_at=marks_read)
         rows.append(row)

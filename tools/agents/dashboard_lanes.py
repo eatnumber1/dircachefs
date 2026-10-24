@@ -637,19 +637,20 @@ def window_peak(budget, resets, window):
     return max(peaks, default=None)
 
 
-def drop_regressions(budget, resets, env):
-    """Drops readings lower than an earlier one in the same weekly window.
+# Russ saw 1-point agy falls on 2026-10-24 (56 -> 55, 63 -> 62) and
+# requested 2 points of tolerance while still refusing larger misreads.
+WEEK_FALL_TOLERANCE = 2
 
-    Weekly usage never decreases until the window resets, so such a row is a
-    misread of the meter.
-    """
+
+def drop_regressions(budget, resets, env):
+    """Drops falls beyond the tolerance in the same weekly window."""
     kept = []
     for row in budget:
         actual = row.get("actual")
         window = row_window(row, resets)
         if actual is not None and window is not None:
             peak = window_peak(kept, resets, window)
-            if peak is not None and actual < peak:
+            if peak is not None and peak - actual > WEEK_FALL_TOLERANCE:
                 env.stderr.write(
                     "dashboard_lanes: dropped Claude week %d%% at %s: "
                     "lower than %d%% earlier in its window\n"
@@ -660,16 +661,24 @@ def drop_regressions(budget, resets, env):
     return kept
 
 
-def week_reading_ok(budget, reading, env):
-    """False, and says so, if the reading is below its window's peak."""
+def week_reading_ok(budget, reading, env, pool="Claude week"):
+    """Refuses large falls; notes accepted small falls from the window peak."""
     window = week_window(env.current_time(), reading["resets"])
     peak = window_peak(budget, reading["resets"], window)
     if peak is None or reading["used_pct"] >= peak:
         return True
+    fall = peak - reading["used_pct"]
+    if fall <= WEEK_FALL_TOLERANCE:
+        env.stderr.write(
+            "dashboard_lanes: note: %s fell by %g points from %g%% to %g%% "
+            "before its reset at %s\n"
+            % (pool, fall, peak, reading["used_pct"], reading["resets"])
+        )
+        return True
     env.stderr.write(
-        "dashboard_lanes: refused Claude week %d%%: lower than %d%% already "
+        "dashboard_lanes: refused %s %g%%: lower than %g%% already "
         "recorded before its reset at %s\n"
-        % (reading["used_pct"], peak, reading["resets"])
+        % (pool, reading["used_pct"], peak, reading["resets"])
     )
     return False
 
