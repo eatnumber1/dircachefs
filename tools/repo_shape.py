@@ -98,9 +98,10 @@ Each function takes the root of a source tree and returns a list of problems
   only shrinks (step 25.45);
 - checklists: the end-of-work checklists docs/rules/checklist-coder.md,
   -reviewer.md and -orchestrator.md have 8 to 13 questions each, every
-  question links to a rule file that exists (repo-absolute, no anchor), and
-  docs/plan/orchestrator.md names the orchestrator's checklist and the
-  statistics rule (step 25.99);
+  question starts with Is, Does, Did, Do, Are, Was or Were and links to a
+  rule file that exists (repo-absolute, no anchor), and
+  docs/plan/orchestrator.md names the orchestrator's checklist
+  (step 25.99);
 - checklist_briefs (pending, see PENDING_CHECKS): every agent brief
   (.claude/agents and .opencode/agents) names the checklist of its role;
 - waiting_loops (pending): in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
@@ -108,9 +109,10 @@ Each function takes the root of a source tree and returns a list of problems
   a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
   unless it carries the approval comment ("retry loop approved, russ,
   YYYY-MM-DD: ...") or an "unknowable:" comment naming the source that shows
-  the behaviour has no authoritative model; a sleep in a guest script that
-  tools/repo_shape_sleeps.txt counts is that list's (it only shrinks) and is
-  not reported again (step 25.99).
+  the behaviour has no authoritative model, or, if it only sleeps, a
+  "cannot signal:" comment saying what cannot signal; a sleep in a guest
+  script that tools/repo_shape_sleeps.txt counts is that list's (it only
+  shrinks) and is not reported again (step 25.99).
 
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check
 in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
@@ -1877,12 +1879,22 @@ WAITING_LOOPS_FIX = (
     "wait on the event instead; a loop that must stay says why in a comment "
     "on it: 'retry loop approved, russ, YYYY-MM-DD: why' (russ's words) or "
     "'unknowable: the source that shows no authoritative model exists' "
-    "(docs/style.md 1.12)")
+    "(docs/style.md 1.12), and a sleep for something that cannot signal "
+    "says so: 'cannot signal: what, and what the interval bounds' "
+    "(docs/style.md 1.11)")
 SLEEPS = "sleeps (a timer)"
 COUNTS = "counts attempts (a retry budget)"
 APPROVED_RE = re.compile(r"retry loop approved,\s*russ,\s*20\d\d-\d\d-\d\d")
 UNKNOWABLE_RE = re.compile(r"\bunknowable:\s*\S")
+CANNOT_SIGNAL_RE = re.compile(r"\bcannot signal:\s*\S")
 ATTEMPT_WORDS = frozenset({"attempt", "attempts", "retry", "retries", "tries"})
+# Every sleep call and attempt name has one of these in its text, whatever its
+# case (`tries` only at a word start, so `entries` does not match): a file
+# without any has no loop to report and its loops are not looked at.
+WAITING_WORDS_RE = re.compile(
+    r"(?i:sleep|attempt|retr(?:y|ies))|(?<![a-z])(?:[Tt]ries|TRIES)")
+# One word of a camelCase or snake_case identifier: `kMaxAttempts` is k, Max,
+# Attempts; a digit stays with its word.
 WORD_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
 IDENTIFIER_RE = re.compile(r"[A-Za-z_]\w*")
 SHELL_INIT = "test/qemu/guest/init"
@@ -1892,10 +1904,16 @@ CXX_SLEEP_RE = re.compile(
 CXX_LOOP_RE = re.compile(r"\b(for|while|do)\b")
 CXX_COUNTING_RE = re.compile(r"[<>]=?|==|!=|\+\+|--")
 SHELL_COMPARISON_RE = re.compile(r"-lt|-le|-gt|-ge|-eq|-ne|[<>]|==|!=")
+# A loop keyword or `sleep` in command position: after the start of a line or
+# one of ; & | ( { ` and before a word end, so `echo sleep` and `asleep` are
+# not events.
 SHELL_EVENT_RE = re.compile(
     r"(?:^|(?<=[\s;&|({`]))(while|until|for|select|do|done|sleep)"
     r"(?=[\s\"';&|)}`]|$)")
 SHELL_COMMAND_START = (";", "&", "|", "(", "{", "`")
+# Words after which a command starts, so `then sleep 1` and `! sleep 1` count
+# although the word before `sleep` is not a separator; `!` and `{` are the
+# two that are words rather than letters.
 SHELL_COMMAND_WORDS = frozenset({"then", "else", "elif", "do", "!", "{"})
 
 
@@ -1906,14 +1924,18 @@ def attempt_name(identifier):
                for word in WORD_RE.findall(identifier))
 
 
-def excused(comments, first, last):
+def excused(comments, first, last, sleeps_only):
     """Whether the loop on lines first..last carries the approval or an
-    unknowable comment: inside it (the header, or the body above the sleep it
-    explains) or in the comment lines directly above it. `comments` is
+    unknowable comment, or (when it only sleeps) a cannot-signal comment:
+    inside it (the header, or the body above the sleep it explains) or in the
+    comment lines directly above it. `comments` is
     {line: (text, the line holds nothing else)}."""
+    forms = [APPROVED_RE, UNKNOWABLE_RE]
+    if sleeps_only:
+        forms.append(CANNOT_SIGNAL_RE)
+
     def form(line):
-        text = comments[line][0]
-        return APPROVED_RE.search(text) or UNKNOWABLE_RE.search(text)
+        return any(f.search(comments[line][0]) for f in forms)
 
     if any(form(n) for n in range(first, last + 1) if n in comments):
         return True
@@ -1925,54 +1947,67 @@ def excused(comments, first, last):
     return False
 
 
+def call_name(call):
+    """The name a call calls: `sleep` for `sleep()` and for `time.sleep()`."""
+    return getattr(call.func, "id", None) or getattr(call.func, "attr", None)
+
+
+def node_names(node):
+    """The names and attributes read or written anywhere under node."""
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name):
+            yield n.id
+        elif isinstance(n, ast.Attribute):
+            yield n.attr
+
+
+def own_nodes(body):
+    """The nodes of a loop body that belong to it: those of a nested loop,
+    function or class are left out (the innermost loop claims them)."""
+    stack = list(body)
+    while stack:
+        n = stack.pop()
+        yield n
+        if not isinstance(n, (ast.For, ast.AsyncFor, ast.While,
+                              ast.FunctionDef, ast.AsyncFunctionDef,
+                              ast.Lambda, ast.ClassDef)):
+            stack.extend(ast.iter_child_nodes(n))
+
+
+def python_sleeps(loop):
+    """Whether the own body of the loop calls a function named sleep."""
+    return any(isinstance(n, ast.Call) and call_name(n) == "sleep"
+               for n in own_nodes(loop.body + loop.orelse))
+
+
+def python_counts_attempts(loop):
+    """Whether a while compares an attempt-named variable, or a for runs
+    over range or count with one."""
+    if isinstance(loop, ast.While):
+        return any(isinstance(n, ast.Compare) and
+                   any(attempt_name(w) for w in node_names(n))
+                   for n in ast.walk(loop.test))
+    return (isinstance(loop.iter, ast.Call) and
+            call_name(loop.iter) in ("range", "count") and
+            any(attempt_name(w) for w in
+                list(node_names(loop.target)) + list(node_names(loop.iter))))
+
+
 def python_loops(text):
     """[(line, last line, reasons)] of the loops of Python source,
     from the ast: the loops whose own body (not a nested loop's, nor a nested
     function's) calls a function named sleep, or that count attempts (a while
     whose test compares an attempt-named variable; a for over range or
-    itertools.count with one). Raises SyntaxError."""
+    count with one). Raises SyntaxError."""
+    tree = ast.parse(text)
+    if not WAITING_WORDS_RE.search(text):
+        return []
     found = []
-
-    def names(node):
-        for n in ast.walk(node):
-            if isinstance(n, ast.Name):
-                yield n.id
-            elif isinstance(n, ast.Attribute):
-                yield n.attr
-
-    def own(body):
-        stack = list(body)
-        while stack:
-            n = stack.pop()
-            yield n
-            if not isinstance(n, (ast.For, ast.AsyncFor, ast.While,
-                                  ast.FunctionDef, ast.AsyncFunctionDef,
-                                  ast.Lambda, ast.ClassDef)):
-                stack.extend(ast.iter_child_nodes(n))
-
-    for node in ast.walk(ast.parse(text)):
+    for node in ast.walk(tree):
         if not isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
             continue
-        reasons = []
-        if any(isinstance(n, ast.Call) and
-               (getattr(n.func, "id", None) == "sleep" or
-                getattr(n.func, "attr", None) == "sleep")
-               for n in own(node.body + node.orelse)):
-            reasons.append(SLEEPS)
-        if isinstance(node, ast.While):
-            counted = any(
-                isinstance(n, ast.Compare) and any(
-                    attempt_name(w) for w in names(n))
-                for n in ast.walk(node.test))
-        else:
-            counted = (
-                isinstance(node.iter, ast.Call) and
-                (getattr(node.iter.func, "id", None) == "range" or
-                 getattr(node.iter.func, "attr", None) == "count") and
-                any(attempt_name(w) for w in
-                    list(names(node.target)) + list(names(node.iter))))
-        if counted:
-            reasons.append(COUNTS)
+        reasons = ([SLEEPS] if python_sleeps(node) else []) + (
+            [COUNTS] if python_counts_attempts(node) else [])
         if reasons:
             found.append((node.lineno, node.end_lineno, reasons))
     return sorted(found)
@@ -1994,6 +2029,9 @@ def shell_code_lines(text):
         while pos < len(line):
             char = line[pos]
             if char == "\\" and quote != "'":
+                # A backslash and the character it escapes become two blanks
+                # (one at the end of the line), so an escaped quote opens
+                # no string.
                 out.append("  "[:len(line) - pos])
                 pos += 2
                 continue
@@ -2014,6 +2052,8 @@ def shell_loops(text):
     a while, until, for or select whose own body (not a nested loop's) runs
     sleep, or whose header counts attempts (a comparison of an attempt-named
     variable, or `for attempt in ...`)."""
+    if not WAITING_WORDS_RE.search(text):
+        return []
     stack = []
     found = []
     for number, (raw, line) in enumerate(shell_code_lines(text), 1):
@@ -2086,6 +2126,33 @@ def statement_end(code, start):
     return len(code)
 
 
+def cxx_loop_shape(code, match):
+    """(header, body start, end, the `while` of a do-while's tail or None)
+    of the for, while or do at `match`, or None for a `for` or `while` with
+    no parenthesis."""
+    if match.group(1) == "do":
+        body = match.end()
+        while code[body].isspace():
+            body += 1
+        end = (matching(code, body, "{", "}") if code[body] == "{"
+               else statement_end(code, body))
+        tail = re.compile(r"\s*(while)\s*\(").match(code, end + 1)
+        if not tail:
+            return "", body, end, None
+        return (code[tail.end():matching(code, tail.end() - 1, "(", ")")],
+                body, end, tail.start(1))
+    paren = re.compile(r"\s*\(").match(code, match.end())
+    if not paren:
+        return None
+    close = matching(code, paren.end() - 1, "(", ")")
+    body = close + 1
+    while body < len(code) and code[body].isspace():
+        body += 1
+    end = (matching(code, body, "{", "}") if body < len(code) and
+           code[body] == "{" else statement_end(code, body))
+    return code[paren.end():close], body, end, None
+
+
 def cxx_loops(text):
     """[(line, last line, reasons)] of the loops of C or C++ source:
     a for, while or do whose own body (the innermost loop around a call
@@ -2093,36 +2160,19 @@ def cxx_loops(text):
     attempt-named identifier compared or stepped). A scan of the text with
     comments and strings blanked (code_only): the clang-query matchers see no
     comments, and the approval is a comment."""
+    if not WAITING_WORDS_RE.search(text):
+        return []
     code = code_only(text)
     loops = []
     tails = set()
     for match in CXX_LOOP_RE.finditer(code):
-        if match.start() in tails:
+        shape = None if match.start() in tails else cxx_loop_shape(
+            code, match)
+        if shape is None:
             continue
-        word = match.group(1)
-        header = ""
-        if word == "do":
-            body = match.end()
-            while code[body].isspace():
-                body += 1
-            end = (matching(code, body, "{", "}") if code[body] == "{"
-                   else statement_end(code, body))
-            tail = re.compile(r"\s*(while)\s*\(").match(code, end + 1)
-            if tail:
-                tails.add(tail.start(1))
-                header = code[tail.end():matching(code, tail.end() - 1,
-                                                  "(", ")")]
-        else:
-            paren = re.compile(r"\s*\(").match(code, match.end())
-            if not paren:
-                continue
-            close = matching(code, paren.end() - 1, "(", ")")
-            header = code[paren.end():close]
-            body = close + 1
-            while body < len(code) and code[body].isspace():
-                body += 1
-            end = (matching(code, body, "{", "}") if body < len(code) and
-                   code[body] == "{" else statement_end(code, body))
+        header, body, end, tail = shape
+        if tail is not None:
+            tails.add(tail)
         loops.append({
             "start": match.start(), "body": body, "end": end,
             "reasons": [COUNTS] if (
@@ -2153,14 +2203,18 @@ def waiting_loop_scan(path, text):
     else:
         return None
     loops, comment_lines_of = scan
-    return loops(text), {number: (piece, alone) for number, piece, alone in
-                         comment_lines_of(text)}
+    found = loops(text)
+    if not found:
+        return [], {}
+    return found, {number: (piece, alone) for number, piece, alone in
+                   comment_lines_of(text)}
 
 
 def waiting_loops(root, tracked=None):
     """A loop that sleeps or counts attempts is a timer or a retry budget
     (docs/style.md 1.11 and 1.12): reported unless it carries the approval
-    comment or an `unknowable:` comment. A sleep in a guest script that
+    comment or an `unknowable:` comment, or, when it only sleeps, a
+    `cannot signal:` comment. A sleep in a guest script that
     tools/repo_shape_sleeps.txt counts belongs to that list, which only
     shrinks and which guest_sleeps keeps from growing; it is not reported
     again, but a retry budget in the same script is. An unmodified carried
@@ -2184,7 +2238,8 @@ def waiting_loops(root, tracked=None):
         for line, last, reasons in loops:
             if path in listed:
                 reasons = [r for r in reasons if r != SLEEPS]
-            if reasons and not excused(comments, line, last):
+            if reasons and not excused(comments, line, last,
+                                       COUNTS not in reasons):
                 problems.append(problem(
                     "%s:%d" % (path, line), "loop " + " and ".join(reasons),
                     WAITING_LOOPS_FIX, WAITING_LOOPS_ANCHOR))
@@ -2197,20 +2252,60 @@ CHECKLIST_ROLES = ("coder", "reviewer", "orchestrator")
 CHECKLIST_QUESTIONS = (8, 13)
 AGENT_BRIEF_DIRS = (".claude/agents", ".opencode/agents")
 ORCHESTRATOR_NOTES = "docs/plan/orchestrator.md"
-STATISTICS_RULE = "docs/rules/style/no-statistics-on-the-knowable.md"
 QUESTION_RE = re.compile(r"^\d+\.\s")
+# The openings that make a question one a yes answers well, so that a no is
+# a finding on every question of every checklist.
+YES_NO_OPENINGS = ("Is", "Does", "Did", "Do", "Are", "Was", "Were")
+YES_NO_RE = re.compile(r"^\d+\.\s+(?:%s)\s" % "|".join(YES_NO_OPENINGS))
 
 
 def checklist_path(role):
     return "%s/checklist-%s.md" % (CHECKLIST_DIR, role)
 
 
+def checklist_questions(text):
+    """[[the lines of a question]] of a checklist: a numbered line and the
+    lines that follow it; the text before the first question is none."""
+    questions = []
+    for line in text.splitlines():
+        if QUESTION_RE.match(line):
+            questions.append([])
+        if questions:
+            questions[-1].append(line)
+    return questions
+
+
+def checklist_link_problems(path, number, lines, rules):
+    """The problems of question `number` of the checklist at `path`: it
+    links no rule, or a link that is not a repo-absolute rule file."""
+    problems = []
+    links = INLINE_LINK_RE.findall(" ".join(lines))
+    if not links:
+        problems.append(problem(
+            path, "question %d links to no rule" % number,
+            "link the rule file the question checks", CHECKLIST_ANCHOR))
+    for link in links:
+        if not link.startswith("/"):
+            why = "with a relative path"
+        elif "#" in link:
+            why = "with an anchor, but a rule is a file"
+        elif link.lstrip("/") not in rules:
+            why = "which is not a rule file"
+        else:
+            continue
+        problems.append(problem(
+            path, "links to %s, %s" % (link, why),
+            "use the repo-absolute link of an existing rule file, "
+            "/docs/rules/<topic>/NAME.md", CHECKLIST_ANCHOR))
+    return problems
+
+
 def checklists(root):
     """The end-of-work checklists (step 25.99): one file per role under
-    docs/rules/, 8 to 13 numbered questions each, every question linking to
-    the rule file it checks by a repo-absolute link, and no link to an
-    anchor (a rule is a file). The orchestrator notes name the orchestrator
-    checklist and the statistics rule."""
+    docs/rules/, 8 to 13 numbered questions each, every question a yes or no
+    question, linking to the rule file it checks by a repo-absolute link, and
+    no link to an anchor (a rule is a file). The orchestrator notes name the
+    orchestrator checklist."""
     problems = []
     rules = set(rule_files(root))
     for role in CHECKLIST_ROLES:
@@ -2222,12 +2317,7 @@ def checklists(root):
                 "the rule file it checks" % ((role,) + CHECKLIST_QUESTIONS),
                 CHECKLIST_ANCHOR))
             continue
-        questions = []
-        for line in read(root, path).splitlines():
-            if QUESTION_RE.match(line):
-                questions.append([])
-            if questions:
-                questions[-1].append(line)
+        questions = checklist_questions(read(root, path))
         low, high = CHECKLIST_QUESTIONS
         if not low <= len(questions) <= high:
             problems.append(problem(
@@ -2236,33 +2326,20 @@ def checklists(root):
                 "keep the list short enough to be read at the end of work",
                 CHECKLIST_ANCHOR))
         for number, lines in enumerate(questions, 1):
-            links = INLINE_LINK_RE.findall(" ".join(lines))
-            if not links:
+            if not YES_NO_RE.match(lines[0]):
                 problems.append(problem(
-                    path, "question %d links to no rule" % number,
-                    "link the rule file the question checks",
-                    CHECKLIST_ANCHOR))
-            for link in links:
-                if not link.startswith("/"):
-                    why = "with a relative path"
-                elif "#" in link:
-                    why = "with an anchor, but a rule is a file"
-                elif link.lstrip("/") not in rules:
-                    why = "which is not a rule file"
-                else:
-                    continue
-                problems.append(problem(
-                    path, "links to %s, %s" % (link, why),
-                    "use the repo-absolute link of an existing rule file, "
-                    "/docs/rules/<topic>/NAME.md", CHECKLIST_ANCHOR))
-    notes = read(root, *ORCHESTRATOR_NOTES.split("/"))
-    for want in (checklist_path("orchestrator"), STATISTICS_RULE):
-        if want not in notes:
-            problems.append(problem(
-                ORCHESTRATOR_NOTES, "does not name %s" % want,
-                "point the orchestrator at its checklist and at the "
-                "statistics rule in docs/rules/orchestrator/_sections.md",
-                CHECKLIST_ANCHOR))
+                    path, "question %d does not start with %s or %s" % (
+                        number, ", ".join(YES_NO_OPENINGS[:-1]),
+                        YES_NO_OPENINGS[-1]),
+                    "ask it so that a yes is the good answer: a no is a "
+                    "finding on every question", CHECKLIST_ANCHOR))
+            problems += checklist_link_problems(path, number, lines, rules)
+    want = checklist_path("orchestrator")
+    if want not in read(root, *ORCHESTRATOR_NOTES.split("/")):
+        problems.append(problem(
+            ORCHESTRATOR_NOTES, "does not name %s" % want,
+            "point the orchestrator at its checklist in "
+            "docs/rules/orchestrator/_sections.md", CHECKLIST_ANCHOR))
     return problems
 
 
@@ -2309,12 +2386,11 @@ CHECKS = (
 # the check reports: a gate that is red from the start is ignored. The change
 # that clears the last site moves the check into CHECKS; the self-check test
 # fails once the real tree is clean, to say so.
-# - waiting_loops reports seven sites: five retry loops of dcfs/ that russ
-#   ruled out (the plan's 25.10 entry), the syslog-marker wait of
-#   test/qemu/guest/xfstests.sh and the mount wait of tools/smoke_readonly.sh.
-# - checklist_briefs reports the six .claude/agents briefs, which name no
-#   checklist yet: those files are protected, so the maintainer adds the
-#   pointer (the plan's 25.99 entry gives the text) and moves the check.
+# - waiting_loops: the retry loops russ ruled out on 2026-10-10 and the
+#   waits no comment excuses yet; the pending-check test reports the sites.
+# - checklist_briefs: the protected .claude/agents briefs; the maintainer adds
+#   the pointer (the "end-of-work checklists" entry of
+#   docs/plan/phases/25-style-convergence.md gives the text).
 PENDING_CHECKS = (waiting_loops, checklist_briefs)
 
 

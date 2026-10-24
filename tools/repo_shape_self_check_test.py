@@ -36,7 +36,7 @@ def checklist(items=8, link=CHECKLIST_RULE):
     """A checklist file: a title and `items` numbered questions, each with a
     link to the rule file it checks."""
     return "# Checklist\n\n" + "".join(
-        "%d. Question %d? [rule](%s)\n" % (n, n, link)
+        "%d. Is question %d fine? [rule](%s)\n" % (n, n, link)
         for n in range(1, items + 1))
 
 
@@ -1087,6 +1087,13 @@ class WaitingLoopsTest(unittest.TestCase):
         self.assertIn("loop sleeps (a timer) and counts attempts (a retry "
                       "budget); fix: ", problem)
 
+    def test_a_for_over_an_imported_count_with_an_attempt_is_reported(self):
+        problem = self.one(
+            "tools/a.py",
+            "from itertools import count\n"
+            "for attempt in count():\n    work()\n")
+        self.assertIn("loop counts attempts (a retry budget)", problem)
+
     def test_other_python_loops_are_not_reported(self):
         self.assertEqual([], self.loops({"tools/a.py": (
             "import time\n"
@@ -1136,6 +1143,47 @@ class WaitingLoopsTest(unittest.TestCase):
         for name, text in excused.items():
             with self.subTest(name=name):
                 self.assertEqual([], self.loops({"tools/a.py": text}))
+
+    def test_a_cannot_signal_comment_excuses_a_loop_that_sleeps(self):
+        loop = "while True:\n    time.sleep(1)\n"
+        why = "a stall is no event; the interval bounds how stale it is"
+        excused = {
+            "above": "# cannot signal: %s\n" % why + loop,
+            "on the header": (
+                "while True:  # cannot signal: %s\n    time.sleep(1)\n" %
+                why),
+            "inside, above the sleep": (
+                "while True:\n    # cannot signal: %s\n"
+                "    time.sleep(1)\n" % why),
+        }
+        for name, text in excused.items():
+            with self.subTest(name=name):
+                self.assertEqual([], self.loops({"tools/a.py": text}))
+        self.assertEqual([], self.loops({
+            "tools/a.sh": "# cannot signal: %s\nwhile :; do sleep 1; done\n"
+            % why}))
+        self.assertEqual([], self.loops({
+            "dcfs/a.cc": "// cannot signal: %s\n"
+            "while (true) { sleep(1); }\n" % why}))
+
+    def test_a_cannot_signal_comment_never_excuses_counting_attempts(self):
+        why = "# cannot signal: the server has no event\n"
+        for path, text in {
+            "tools/a.py": why + "while attempts < 3:\n    work()\n",
+            "tools/b.py": why + (
+                "while attempts < 3:\n    time.sleep(1)\n"),
+            "tools/a.sh": why +
+            'while [ "$tries" -lt 3 ]; do sleep 1; done\n',
+            "dcfs/a.cc": why.replace("#", "//") +
+            "for (int attempt = 0; attempt < 3; ++attempt) { f(); }\n",
+        }.items():
+            with self.subTest(path=path):
+                self.assertEqual(1, len(self.loops({path: text})))
+
+    def test_a_cannot_signal_comment_needs_a_reason(self):
+        loop = "while True:\n    time.sleep(1)\n"
+        self.assertEqual(1, len(self.loops({
+            "tools/a.py": "# cannot signal:\n" + loop})))
 
     def test_a_comment_that_is_not_the_form_does_not_excuse_a_loop(self):
         loop = "while True:\n    time.sleep(1)\n"
@@ -1369,7 +1417,7 @@ class ChecklistsTest(unittest.TestCase):
 
     def test_a_question_without_a_rule_link_is_reported(self):
         problems = self.coder(
-            checklist() + "9. A question that checks nothing?\n")
+            checklist() + "9. Is nothing checked?\n")
         self.assertEqual(1, len(problems), problems)
         self.assertIn("docs/rules/checklist-coder.md: question 9 links to "
                       "no rule", problems[0])
@@ -1395,34 +1443,46 @@ class ChecklistsTest(unittest.TestCase):
         ):
             with self.subTest(link=link):
                 problems = self.coder(
-                    checklist(7) + "8. Q? [r](%s)\n" % link)
+                    checklist(7) + "8. Is it? [r](%s)\n" % link)
                 self.assertEqual(1, len(problems), problems)
                 self.assertIn("links to %s, %s" % (link, why), problems[0])
 
     def test_a_link_on_a_later_line_of_a_question_counts(self):
         self.assertEqual([], self.coder(
-            checklist(7) + "8. A long question\n"
-            "   that goes on?\n   [rule](%s)\n" % CHECKLIST_RULE))
+            checklist(7) + "8. Is a long question\n"
+            "   going on?\n   [rule](%s)\n" % CHECKLIST_RULE))
+
+    def test_a_question_must_be_answerable_by_yes_or_no(self):
+        for opening in ("Is", "Does", "Did", "Do", "Are", "Was", "Were"):
+            with self.subTest(opening=opening):
+                self.assertEqual([], self.coder(
+                    checklist(7) + "8. %s it so? [r](%s)\n" %
+                    (opening, CHECKLIST_RULE)))
+        for text in ("What does it do?", "For each file, is it so?",
+                     "Isolate the file.", "Done it?"):
+            with self.subTest(text=text):
+                problems = self.coder(
+                    checklist(7) + "8. %s [r](%s)\n" % (text, CHECKLIST_RULE))
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("question 8 does not start with Is, Does, Did,"
+                              " Do, Are, Was or Were", problems[0])
 
     def test_a_text_before_the_first_question_is_not_a_question(self):
         self.assertEqual([], self.coder(
             "# Title\n\nSee [the rule](/docs/gone.md).\n\n" + checklist()))
 
-    def test_the_orchestrator_notes_must_name_the_checklist_and_statistics(
-            self):
-        for text, missing in (
-            ("# Orchestrator\n[s](/docs/rules/style/"
-             "no-statistics-on-the-knowable.md)\n",
-             "docs/rules/checklist-orchestrator.md"),
-            ("# Orchestrator\ndocs/rules/checklist-orchestrator.md\n",
-             "docs/rules/style/no-statistics-on-the-knowable.md"),
-        ):
-            with self.subTest(missing=missing):
-                write(self.root, "docs/plan/orchestrator.md", text)
-                problems = repo_shape.checklists(self.root)
-                self.assertEqual(1, len(problems), problems)
-                self.assertIn("docs/plan/orchestrator.md: does not name "
-                              + missing, problems[0])
+    def test_the_orchestrator_notes_must_name_the_checklist(self):
+        write(self.root, "docs/plan/orchestrator.md", "# Orchestrator\n")
+        problems = repo_shape.checklists(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/plan/orchestrator.md: does not name "
+                      "docs/rules/checklist-orchestrator.md", problems[0])
+
+    def test_the_orchestrator_notes_need_not_name_the_statistics_rule(self):
+        # Orchestrator question 3 asks it; the notes do not restate a rule.
+        write(self.root, "docs/plan/orchestrator.md",
+              "# Orchestrator\ndocs/rules/checklist-orchestrator.md\n")
+        self.assertEqual([], repo_shape.checklists(self.root))
 
 
 class ChecklistBriefsTest(unittest.TestCase):

@@ -7,6 +7,10 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
+## Working in this repository
+
+- [End-of-work checklists](/docs/rules/agents/end-of-work-checklists.md)
+
 ## Goals and non-goals
 
 - [No backcompat](/docs/rules/design/no-backcompat.md)

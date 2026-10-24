@@ -25,11 +25,7 @@ does not pass a `model` override, so the type's model and effort apply.
 
 Before a dispatch, again before a merge and before you end a turn, run
 `docs/rules/checklist-orchestrator.md`
-([rule](/docs/rules/agents/end-of-work-checklists.md)). Every dispatch that
-touches a limit, a quota or a probe also falls under the code index's
-statistics rule:
-[no statistical methods on things which can be known](/docs/rules/style/no-statistics-on-the-knowable.md)
-(`docs/rules/index-code.md`).
+([rule](/docs/rules/agents/end-of-work-checklists.md)).
 
 <!-- rules: orchestrator-delegates -->
 

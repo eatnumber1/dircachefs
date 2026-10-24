@@ -9,12 +9,11 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    run show them failing on the unchanged code, with no test weakened?
    [test first](/docs/rules/style/test-first.md),
    [reviewed slices](/docs/rules/process/reviewed-slices.md)
-2. Does the diff add a timer, a sleep or a retry loop?
+2. Is the diff free of any timer, sleep or retry loop?
    [no timers](/docs/rules/style/no-timers.md),
    [no retry loops](/docs/rules/style/no-retry-loops.md)
-3. Is every fact the diff assumes fixed pinned by a test, is every fact that
-   varies read at the moment of use, and is a statistical method used only on
-   what has no documentation and no source?
+3. Does the diff keep to the rule against statistical methods on what can be
+   known?
    [no statistics on the
    knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
 4. Did the author read the docs of each new tool, flag, API or library, and
@@ -26,8 +25,8 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    [no echo docstrings](/docs/rules/style/no-echo-docstrings.md),
    [no step
    numbers](/docs/rules/style/no-step-numbers-in-comments.md)
-6. For each operation the diff touches, what does the backing do, and for
-   each branch it adds, which input reaches it?
+6. Is the backing's behaviour known for each operation the diff touches, and
+   does each branch it adds have a named input that reaches it?
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
    [reachable cause](/docs/rules/style/reachable-cause.md)
 7. Does one way to do each thing remain, and does every bound or limit cite

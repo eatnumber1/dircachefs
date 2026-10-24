@@ -4332,22 +4332,31 @@ then redone on the rule files; follow-ups F11 and F14 are part of it.
    `AGENTS.md` carries it; `index-process.md` lists it through its front
    matter). The text of the loop check that the first version put in
    `docs/style.md` is the last bullet of `docs/rules/style/no-retry-loops.md`.
-   The orchestrator notes' pointer to the checklist (and to the code index's
-   statistics rule) is in `docs/rules/orchestrator/_sections.md`.
+   The orchestrator notes' pointer to the checklist is in
+   `docs/rules/orchestrator/_sections.md`; the statistics rule is orchestrator
+   question 3, not repeated in the notes. A question names the rule's subject
+   in one clause (coder question 3 is "Does your code keep to the rule against
+   statistical methods on what can be known?"); the rule's exceptions, lists
+   and thresholds stay in the rule file.
    `bazel run //tools:rules_gen -- --write` wrote `AGENTS.md`,
    `docs/style.md`, `docs/plan/orchestrator.md`, the authors' guide and
    `index-process.md`; none was edited by hand.
 3. **Wiring.** foreman appends the lane's `docs/rules/checklist-reviewer.md`
    to its agy and claude review prompts, after the task and before the diff
-   (a lane without the file fails the review, never `NONE`), and tells a
+   (a lane without the file fails the review, never `NONE`) and, after the
+   checklist, "Answer only the questions the diff and the task let you
+   answer; a question you cannot answer from them is not a finding. The
+   reply format above wins over the checklist's." (a diff-only reviewer
+   cannot run commands, so some questions are not its to answer), and tells a
    writing worker, in the first prompt and in each fix round, to run
    `docs/rules/checklist-coder.md` before its report
    (`tools/agents/README.md`, "foreman"). Each `.opencode/agents/*.md` says
    when to run its checklist. `tools/repo_shape.py` has two checks:
    `checklists` (in `CHECKS`) checks that the three files exist, have 8 to 13
-   questions, that every link of a question is a repo-absolute link to a rule
-   file that exists, with no anchor, and that the orchestrator notes name
-   the orchestrator's checklist and the statistics rule; `checklist_briefs`
+   questions, that each starts with Is, Does, Did, Do, Are, Was or Were (a
+   no is the finding on every question), that every link of a question is a
+   repo-absolute link to a rule file that exists, with no anchor, and that
+   the orchestrator notes name the orchestrator's checklist; `checklist_briefs`
    (in `PENDING_CHECKS`) checks that every brief in `.claude/agents` and
    `.opencode/agents` names the checklist of its role (the reviewers' the
    reviewer checklist, any other the coder checklist).
@@ -4387,7 +4396,11 @@ then redone on the rule files; follow-ups F11 and F14 are part of it.
    shell and C and C++ (scanned; the mechanism is named in
    `docs/rules/style/no-retry-loops.md`), a loop that sleeps or counts
    attempts is reported unless a comment in it or directly above it says
-   `retry loop approved, russ, YYYY-MM-DD` or `unknowable: SOURCE`. Prior art:
+   `retry loop approved, russ, YYYY-MM-DD`, `unknowable: SOURCE` (a retry or
+   backoff against something with no documentation or source) or, for a loop
+   that sleeps and never for one that counts attempts, `cannot signal: WHAT`
+   and what the interval bounds (the timeout `docs/rules/style/no-timers.md`
+   permits where the thing waited for cannot signal). Prior art:
    the identifier ban proposed in 25.10 item 3 (`kAttempts` and friends in
    `dcfs/`) is a subset of this and is not built separately; `guest_sleeps`
    counts bare sleeps per file but does not see loops or retry budgets.
@@ -4404,8 +4417,10 @@ then redone on the rule files; follow-ups F11 and F14 are part of it.
    site below moves it into `CHECKS`.
    Sites found when the check landed (eight, on 2026-10-23), and what became
    of each:
-   - `tools/agents/gemini_watchdog.py` (poll): annotated `unknowable:`, the
-     reason `docs/rules/style/timers-host-tools.md` already gives.
+   - `tools/agents/gemini_watchdog.py` (poll): annotated `cannot signal:`, the
+     reason `docs/rules/style/timers-host-tools.md` already gives (first
+     written as `unknowable:`, which is for a retry against something with
+     no documentation or source, and is not this case).
    - `dcfs/backing.cc` `ListXattrOPath` and `GetXattrOPath`, and
      `dcfs/dir_cache_fs.cc` unlink, rename and readdir (five `attempt`
      loops): russ ruled on 2026-10-10 that they go (25.10a and 25.10b), so

@@ -6,16 +6,14 @@ before you report, or the report says why not. The rules live where the
 links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 
 1. Did a test that fails on the unchanged code come first, with the failure
-   shown, no test weakened, and each test run in a QEMU guest unless it needs
-   neither root nor the kernel?
+   shown and no test weakened, and do the tests run in QEMU guests?
    [test first](/docs/rules/style/test-first.md),
    [tests in QEMU](/docs/rules/style/tests-in-qemu.md)
 2. Did you read the docs of every tool, flag, API or library new to this
    repository before using it, and cite what you read where you use it?
    [read the docs](/docs/rules/agents/read-the-docs.md)
-3. Is every fact the code assumes fixed pinned by a test that fails when it
-   stops holding, is every fact that varies read at the moment of use, and is
-   a statistical method used only on what has no documentation and no source?
+3. Does your code keep to the rule against statistical methods on what can
+   be known?
    [no statistics on the
    knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
 4. Is there no timer, sleep or retry loop in what you added?
@@ -29,12 +27,11 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 6. Does every bound, limit or size constant say where its value comes from?
    [numbers cite their
    source](/docs/rules/style/numbers-cite-their-source.md)
-7. For each operation you touched, did you ask what the backing does, and for
-   each branch you added, can you name the input that reaches it?
+7. Did you ask what the backing does for each operation you touched, and can
+   you name the input that reaches each branch you added?
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
    [reachable cause](/docs/rules/style/reachable-cause.md)
-8. Did you read `docs/abseil-utilities.md` before writing string, container,
-   function-object or status code?
+8. Did you read `docs/abseil-utilities.md` before writing code it covers?
    [reach for Abseil](/docs/rules/style/reach-for-abseil.md)
 9. Is the new code covered, error paths included, and the coverage baseline
    untouched or higher?

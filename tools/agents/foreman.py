@@ -1229,6 +1229,9 @@ def build_review_prompt(
         f"\n\nTASK:\n{worker_prompt}"
         "\n\nREVIEWER CHECKLIST (answer each question before your verdict; "
         f"a no is a finding):\n{checklist}"
+        "\n\nAnswer only the questions the diff and the task let you answer; "
+        "a question you cannot answer from them is not a finding. The reply "
+        "format above wins over the checklist's."
     )
     if diff is None:
         return (
@@ -1297,6 +1300,14 @@ def take_review_diff(git_bin, lane, base, environ=os.environ):
     return (committed, uncommitted), None
 
 
+def fail_review(out_review_path, error, usage):
+    """Writes the error to out_review_path as the review text and returns
+    the failed review (ok, error, text, is_clean, usage): never NONE."""
+    with open(out_review_path, "w", encoding="utf-8") as f:
+        f.write(error + "\n")
+    return False, error, "", False, usage
+
+
 def run_review(
     agy_bin,
     review_model,
@@ -1314,9 +1325,7 @@ def run_review(
     checklist, checklist_error = read_reviewer_checklist(lane)
     usage = SessionUsage(model=review_model)
     if checklist_error:
-        with open(out_review_path, "w", encoding="utf-8") as f:
-            f.write(checklist_error + "\n")
-        return False, checklist_error, "", False, usage
+        return fail_review(out_review_path, checklist_error, usage)
     review_prompt = build_review_prompt(
         "In the current directory (the dcfs repository)", "git", base,
         worker_prompt, checklist)
@@ -1400,14 +1409,10 @@ def run_claude_review(
     usage = SessionUsage(model=review_model, backend="claude")
     diff, diff_error = take_review_diff(git_bin, lane, base, environ)
     if diff_error:
-        with open(out_review_path, "w", encoding="utf-8") as f:
-            f.write(diff_error + "\n")
-        return False, diff_error, "", False, usage
+        return fail_review(out_review_path, diff_error, usage)
     checklist, checklist_error = read_reviewer_checklist(lane)
     if checklist_error:
-        with open(out_review_path, "w", encoding="utf-8") as f:
-            f.write(checklist_error + "\n")
-        return False, checklist_error, "", False, usage
+        return fail_review(out_review_path, checklist_error, usage)
     review_prompt = build_review_prompt(
         f"In the dcfs repository at {lane}", f"git -C {lane}", base,
         worker_prompt, checklist, diff=diff)

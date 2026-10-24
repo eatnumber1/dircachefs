@@ -7,9 +7,8 @@ first, or goes to russ as a question. The rules live where the links go; the
 
 Before dispatching:
 
-1. Is this work for a subagent, and does the prompt carry what the dispatch
-   rule lists (lane, branch, subject prefix, step text, done criteria and
-   delegation lane)?
+1. Is this work for a subagent, and does the prompt carry everything the
+   dispatch rule lists?
    [orchestrator
    delegates](/docs/rules/orchestrator/orchestrator-delegates.md),
    [dispatch prompt](/docs/rules/process/dispatch-prompt.md)
@@ -23,13 +22,13 @@ Before dispatching:
    [rules are homed once](/docs/rules/agents/rules-homed-once.md),
    [no statistics on the
    knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
-4. For a new tool or check, did the brief name the mechanism, the prior art
+4. Did the brief for a new tool or check name the mechanism, the prior art
    and why a more authoritative one does not fit?
    [survey and name the
    mechanism](/docs/rules/process/survey-and-name-mechanism.md),
    [mechanical first](/docs/rules/process/mechanical-first.md)
-5. Does anything in the brief or the plan entry ask for a timer or a retry
-   loop?
+5. Are the brief and the plan entry free of a request for a timer or a
+   retry loop?
    [no timers](/docs/rules/style/no-timers.md),
    [no retry loops](/docs/rules/style/no-retry-loops.md)
 6. Did every claim about the code, the tests or the plan that the brief, the

@@ -314,7 +314,7 @@ def run_watchdog(brain_dir, parent_id, status_file,
             f"updated {status_file}")
       break
 
-    # unknowable: a stall is the absence of activity in the harness's
+    # cannot signal: a stall is the absence of activity in the harness's
     # transcript files, which no event reports
     # (docs/rules/style/timers-host-tools.md names this poll); the interval
     # bounds how stale the status file may be.

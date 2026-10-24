@@ -428,8 +428,8 @@ class ForemanTest(unittest.TestCase):
         self.assertNotIn("Coder checklist", prompt)
 
     def test_the_agy_review_fails_when_the_lane_has_no_reviewer_checklist(self):
-        self._git(self.main_repo, ["rm", "-q", "docs/rules/checklist-"
-                                   "reviewer.md"])
+        self._git(self.main_repo, ["rm", "-q", os.path.join(
+            "docs", "rules", "checklist-reviewer.md")])
         self._git(self.main_repo, ["commit", "-qm", "no checklist"])
         ret = foreman.run_foreman(
             step="test-step",
@@ -2411,12 +2411,6 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertFalse(is_clean)
         self.assertIn("docs/rules/checklist-reviewer.md", err)
         self.assertFalse(os.path.exists(self.prompts_file), "no review ran")
-
-    def test_the_review_checklist_is_read_from_the_file_not_the_source(self):
-        with open(foreman.__file__, encoding="utf-8") as f:
-            source = f.read()
-        self.assertNotIn("Does every comment name its source", source)
-        self.assertIn("checklist-reviewer.md", source)
 
     def test_a_worker_is_told_to_run_the_coder_checklist_before_its_report(
             self):
