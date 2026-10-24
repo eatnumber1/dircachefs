@@ -4753,3 +4753,48 @@ route parses and picks; `agy/M#V` and `max/M#bogus` are refused with the line;
 `[providers]` naming `max` or `agy` as anything but `subscription` is refused;
 `foreman-args` for each route, and for a bad entry; a mark on `max` covers
 `max/*` and not an OpenCode provider's entries.
+
+## 25.125 Research notes: a researcher, a fact-checker and a citation check (foreman-2, 2026-10-24)
+
+Follow-up F47. russ, 2026-10-24: "Please adopt this chain and the
+researcher-plus-fact-checker-split", and he agreed the same day that a
+deterministic citation checker runs first. Item (a) of F47 is 25.124; item (c)
+was superseded by 25.118 (foreman claude runs may fetch and search the web).
+What is left:
+
+1. **Roles.** `dcfs-researcher` and `dcfs-fact-checker` join `ROLES` in
+   `tools/agents/model_chain.py`, so a chain can name them (the orchestrator
+   writes russ's chains into his chain file). Their briefs: a researcher
+   answers a question with a note under `docs/plan/notes/` in which every
+   claim cites a fetched URL or a repository `path:line`, and every claim it
+   could not verify is marked `UNVERIFIED`; a fact-checker, of another model
+   family than the researcher, fetches each citation and reports, per claim,
+   `supported`, `not supported` or `cannot tell`, changing nothing. The
+   briefs live in `.claude/agents/` (with `.opencode/agents/` pointing at
+   them, as for the other roles); `.claude/` is denied to the foremen, so the
+   step's report gives their exact text and the orchestrator adds them.
+2. **The citation check**, `tools/agents/research_check.py NOTE`, deterministic
+   and run before the fact-check: each URL fetches with a 2xx answer (a
+   host-tool timeout per fetch, docs/style.md 1.11: a remote server cannot
+   signal that it is stuck); an arXiv id's title on arxiv.org matches the
+   title the note gives; each number the note quotes from a page appears on
+   that page; each repository `path:line` names a tracked file with that
+   line (reuse `citation_screen.py`'s repository-citation parsing rather than
+   a second copy). It prints one line per failed citation and exits 1 when
+   any fails. Fetched text is untrusted data: the tool only compares
+   strings, never runs or follows it beyond the one URL.
+3. **The rule**, a rule file in `docs/rules/process/`: a research note lands
+   only after `research_check.py` passes on it and a fact-checker of another
+   model family has checked it, and its head names both models (`Researched
+   by: MODEL`, `Fact-checked by: MODEL`), with russ's words above. A
+   `repo_shape` check that a note with a `Researched by:` line also has a
+   `Fact-checked by:` line naming another family is the mechanical half.
+
+Owner: dcfs-implementer (Claude through foreman).
+
+*Test:* `//tools/agents:research_check_test` with a fake fetcher (no network
+in tests): a dead URL, a wrong arXiv title, a quoted number missing from its
+page and a repository line past the end of its file each fail, and a note
+whose citations hold passes; `//tools:repo_shape_self_check_test`: a note
+with no fact-check line, or one by the same family, fails; model_chain
+accepts the two new roles (each fails first).
