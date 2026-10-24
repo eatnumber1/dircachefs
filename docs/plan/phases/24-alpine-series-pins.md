@@ -169,3 +169,43 @@ Order: M4 (release candidate), after 24.2 and 25.45 item 1. *Test:* the
 job's selection of the kernel, given a fixture APKINDEX, picks the newest
 release, and a kernel-facts failure in the job is reported with the
 release named (each fails first). Fit: dcfs-investigator (kernel and CI).
+
+## 24.4 A restart after an ext4 shutdown serves what the backing lacks
+
+Orchestrator's step (2026-10-24). Found by 24.2 on Alpine v3.22's 6.12 kernel
+(`step-24.2`, cc8dbbd2): `fault_shutdown_test_ext4` fails. After the backing
+ext4 is shut down, the restart recovers 0 dirty rows and the served tree differs
+from the backing (`logflush/a/done` served at 5 bytes, the backing file empty).
+That breaks behave-like-the-backing: dcfs must never serve what the backing
+lacks. The investigator's reading, unconfirmed: ext4's `syncfs` after a shutdown
+returns success before 6.15, so a sync point clears the dirty set (see
+`docs/design.md`, "A filesystem that went read-only by itself"). Orchestrator's
+decision (2026-10-24): fix before 24.2 merges. Say whether newer kernels are
+affected too, or whether 6.12 only exposes the bug. *Test:* first, on the 6.12
+tier, a test that fails on today's code; a native test of the mechanism where
+one can be written. Fit: dcfs-protocol.
+
+## 24.5 fault_cache_test's sync-error-still-serves on 6.12
+
+Orchestrator's step (2026-10-24). Found by 24.2 on 6.12: `fault_cache_test` on
+ext4 and btrfs fails its `sync-error-still-serves` case. When the cache disk
+fails, `ls` gets `ECONNABORTED`, and the checking build logs
+`invariant-checker: a check could not run` with
+`INTERNAL: database disk image is malformed` (SQLITE_CORRUPT rather than EIO).
+Classify it (dcfs bug, test assumption or kernel difference) and fix it before
+24.2 merges; say whether newer kernels are affected too. *Test:* the failing
+case on the 6.12 tier first. Fit: dcfs-protocol.
+
+## 24.6 The umount helper's signal on 6.12
+
+Orchestrator's step (2026-10-24). Found by 24.2 on 6.12: `umount_helper.cc`
+decides whether an unmount ended the superblock from `st_nlink == 0` on the held
+fusectl connection directory. On 6.12 the entry vanishes after the last unmount
+but its nlink stays nonzero, so the helper logs "is still mounted elsewhere ...
+not waiting" and never waits for its daemon: `crashed_daemon_test` (3 cases),
+`mount_dcfs_test` (`umount-helper-waits-for-the-daemon`, `-then-mount-at-once`,
+`-last-copy-waits`, `-through-a-symlink-as-umount-fuse`) and xfstests
+`generic/464` on ext4 ("Cache database ... in use by another dcfs process")
+fail. Find a signal 6.12 does give, pin it in `kernel_facts_test` with its
+kernel citation, and never fall back to timing. Fix before 24.2 merges. *Test:*
+the failing cases on the 6.12 tier first. Fit: dcfs-implementer.
