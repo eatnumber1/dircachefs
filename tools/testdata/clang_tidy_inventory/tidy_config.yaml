@@ -1,0 +1,6 @@
+Checks: >
+  -*,
+  abseil-*,
+  bugprone-*,
+  google-build-using-namespace
+WarningsAsErrors: '*'

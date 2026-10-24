@@ -12,12 +12,17 @@
 # Abseil rules of docs/style.md 1.2 (abseil-*), and the correctness and
 # readability groups of step 7.5. Not enabled: cppcoreguidelines-* (not our
 # guide) except cppcoreguidelines-macro-usage (docs/style.md
-# rule-macros-discouraged), llvm-*, fuchsia-*, hicpp-*, altera-*, android-*,
+# rule-macros-discouraged) and the few named in Checks below, llvm-*, fuchsia-*
+# (except fuchsia-header-anon-namespaces), hicpp-*, altera-*, android-*,
 # boost-*, mpi-*, objc-*, openmp-*, zircon-*, linuxkernel-* (other projects'
 # rules), and
 # clang-analyzer-*: the path-sensitive analyzer takes minutes per test file
 # (fsck_test.cc: 120 s of 140 s, dir_cache_fs_test.cc over 20 min), which does
 # not belong in a test of tier small.
+#
+# The inventory docs/plan/notes/clang-tidy-inventory-2026-10-23.md gives the
+# state of every check the pinned clang-tidy lists, and a reason for each one
+# left off.
 #
 # Denied, each with its reason (tools/style_checks.py checks that every
 # denied check has a line here, `#   check: reason`):
@@ -55,6 +60,24 @@ Checks: >
   portability-*,
   readability-*,
   cppcoreguidelines-macro-usage,
+  cppcoreguidelines-avoid-capturing-lambda-coroutines,
+  cppcoreguidelines-avoid-reference-coroutine-parameters,
+  cppcoreguidelines-c-copy-assignment-signature,
+  cppcoreguidelines-explicit-virtual-functions,
+  cppcoreguidelines-interfaces-global-init,
+  cppcoreguidelines-macro-to-enum,
+  cppcoreguidelines-misleading-capture-default-by-value,
+  cppcoreguidelines-narrowing-conversions,
+  cppcoreguidelines-no-suspend-with-lock,
+  cppcoreguidelines-noexcept-destructor,
+  cppcoreguidelines-noexcept-move-operations,
+  cppcoreguidelines-noexcept-swap,
+  cppcoreguidelines-prefer-member-initializer,
+  cppcoreguidelines-rvalue-reference-param-not-moved,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-use-default-member-init,
+  cppcoreguidelines-virtual-class-destructor,
+  fuchsia-header-anon-namespaces,
   -abseil-unchecked-statusor-access,
   -modernize-use-trailing-return-type,
   -readability-identifier-length,

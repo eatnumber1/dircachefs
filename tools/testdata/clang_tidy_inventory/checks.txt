@@ -1,0 +1,5 @@
+Enabled checks:
+    abseil-string-find-startswith
+    bugprone-use-after-move
+    google-build-using-namespace
+    objc-assert-equals

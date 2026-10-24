@@ -1004,6 +1004,39 @@ py_test(
     ],
 )
 
+py_library(
+    name = "clang_tidy_inventory_lib",
+    srcs = ["clang_tidy_inventory.py"],
+    imports = ["."],
+)
+
+# docs/plan/notes/clang-tidy-inventory-2026-10-23.md has a row for every check
+# the pinned clang-tidy lists and for no other, each in the state .clang-tidy
+# gives it (the pinned clang-tidy itself lists them), and the check refuses
+# the known-bad tables of testdata/clang_tidy_inventory.
+py_test(
+    name = "clang_tidy_inventory_test",
+    size = "small",
+    srcs = ["clang_tidy_inventory_test.py"],
+    args = [
+        "tidy=$(rootpath @dcfs_llvm//:bin/clang-tidy)",
+        "table=$(rootpath //:docs/plan/notes/clang-tidy-inventory-2026-10-23.md)",
+        "config=$(rootpath //:.clang-tidy)",
+        "fixtures=tools/testdata/clang_tidy_inventory",
+    ],
+    data = [
+        "//:.clang-tidy",
+        "//:docs/plan/notes/clang-tidy-inventory-2026-10-23.md",
+        "@dcfs_llvm//:bin/clang-tidy",
+        "@dcfs_llvm//:lib/libgcc_s.so.1",
+        "@dcfs_llvm//:lib/libstdc++.so.6",
+        "@dcfs_llvm//:lib/libz.so.1",
+    ] + glob(["testdata/clang_tidy_inventory/*"]),
+    main = "clang_tidy_inventory_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":clang_tidy_inventory_lib"],
+)
+
 # The approved macros (docs/style.md 1.2, rule-macros-discouraged): the list
 # and the two .clang-tidy regexes made from it.
 # The C++ sources of tools/ itself (the matchers' fixtures, which hold
