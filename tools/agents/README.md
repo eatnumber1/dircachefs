@@ -1178,8 +1178,11 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   title call, and the events' `step_finish` can be missing for the last
   step. `output_tokens` includes reasoning, which opencode counts apart.
   A session is exported whole, so a fix turn is the difference from the
-  turn before. An export that cannot be read leaves the counts and the cost
-  unknown (empty in the ledger), never partial. `cost` is opencode's own
+  turn before. An export that cannot be read, has no assistant message or
+  has a message without every token figure (null is not zero) leaves the
+  counts and the cost unknown (empty in the ledger), never partial; so does
+  a review that fails before it runs and a turn that dies before it names
+  a session. A message with no cost leaves only the cost unknown. `cost` is opencode's own
   figure for the call, not what the plan charges.
 - The ledger row has `agent=opencode`, the model that answered
   (`provider/model`, with `#variant` when it is not the default), the

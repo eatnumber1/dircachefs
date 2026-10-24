@@ -554,10 +554,29 @@ def opencode_session_id(events):
 
 
 def opencode_model_name(model):
-    """Returns provider/model[#variant] of an export's info.model."""
-    name = f"{model['providerID']}/{model['id']}"
+    """Returns provider/model[#variant] of an export's info.model, or None.
+
+    None when the model is not an object with a providerID and an id that
+    are non-empty strings: the caller keeps the model it asked for.
+    """
+    if not isinstance(model, dict):
+        return None
+    provider, model_id = model.get("providerID"), model.get("id")
+    if not (isinstance(provider, str) and provider
+            and isinstance(model_id, str) and model_id):
+        return None
+    name = f"{provider}/{model_id}"
     variant = model.get("variant")
-    return name if variant in (None, "", "default") else f"{name}#{variant}"
+    if not isinstance(variant, str) or variant in ("", "default"):
+        return name
+    return f"{name}#{variant}"
+
+
+def number(value):
+    """Returns value if it is a number (not a bool), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
 
 
 def usage_from_opencode(events, export, requested_model):
@@ -568,6 +587,9 @@ def usage_from_opencode(events, export, requested_model):
     step_finish per step with its tokens, but the recorded runs sometimes
     end without the last one (testdata/opencode_run_no_step_finish.jsonl),
     so without the export the counts and the cost are unknown, not partial.
+    They are unknown too when the export has no assistant message, or one
+    without every token figure (a null or missing field is not a zero), and
+    the cost is unknown when any assistant message has none.
     The export's assistant messages carry the same fields (input, output,
     reasoning, cache.read, cache.write; cost); its info.tokens also holds
     the call that titles the session (552 input in the ok recording, of
@@ -581,30 +603,47 @@ def usage_from_opencode(events, export, requested_model):
         backend="opencode", model=requested_model,
         requested_model=requested_model)
     usage.permission_denials = opencode_denials(events)
-    stamps = [d["timestamp"] for d in events if "timestamp" in d]
+    stamps = [d["timestamp"] for d in events
+              if number(d.get("timestamp")) is not None]
     if stamps:
         usage.duration_s = (max(stamps) - min(stamps)) / 1000
-    if export is None:
+    totals = {"in": 0, "out": 0, "think": 0, "read": 0, "write": 0}
+    cost = 0.0
+    assistants = 0
+    complete = cost_complete = True
+    for message in (export or {}).get("messages") or []:
+        if not isinstance(message, dict) or message.get("type") != "assistant":
+            continue
+        assistants += 1
+        tokens = message.get("tokens")
+        tokens = tokens if isinstance(tokens, dict) else {}
+        cache = tokens.get("cache")
+        cache = cache if isinstance(cache, dict) else {}
+        figures = [number(tokens.get("input")), number(tokens.get("output")),
+                   number(tokens.get("reasoning")), number(cache.get("read")),
+                   number(cache.get("write"))]
+        if None in figures:
+            complete = False
+        else:
+            totals["in"] += figures[0]
+            totals["out"] += figures[1] + figures[2]
+            totals["think"] += figures[2]
+            totals["read"] += figures[3]
+            totals["write"] += figures[4]
+        if number(message.get("cost")) is None:
+            cost_complete = False
+        else:
+            cost += message["cost"]
+    info = (export or {}).get("info")
+    name = opencode_model_name(info.get("model") if isinstance(info, dict)
+                               else None)
+    if name:
+        usage.model = name
+    if not (assistants and complete):
         usage.counts = {k: None for k in COUNT_KEYS}
         usage.cache_creation_tokens = None
         usage.cost_usd = None
         return usage
-    totals = {"in": 0, "out": 0, "think": 0, "read": 0, "write": 0}
-    cost = 0.0
-    for message in export.get("messages") or []:
-        if message.get("type") != "assistant":
-            continue
-        tokens = message.get("tokens") or {}
-        cache = tokens.get("cache") or {}
-        totals["in"] += tokens.get("input", 0)
-        totals["out"] += tokens.get("output", 0) + tokens.get("reasoning", 0)
-        totals["think"] += tokens.get("reasoning", 0)
-        totals["read"] += cache.get("read", 0)
-        totals["write"] += cache.get("write", 0)
-        cost += message.get("cost", 0)
-    model = (export.get("info") or {}).get("model")
-    if model:
-        usage.model = opencode_model_name(model)
     usage.counts = {
         "input_tokens": totals["in"],
         "output_tokens": totals["out"],
@@ -613,7 +652,7 @@ def usage_from_opencode(events, export, requested_model):
         "total_tokens": totals["in"] + totals["out"],
     }
     usage.cache_creation_tokens = totals["write"]
-    usage.cost_usd = cost
+    usage.cost_usd = cost if cost_complete else None
     return usage
 
 
@@ -2012,8 +2051,9 @@ def run_opencode_review(
     text goes to out_review_path and the events beside it, as review1.jsonl.
     Returns (ok, error, text, is_clean, usage), as run_review does.
     """
-    usage = SessionUsage(
-        model=review_model, backend="opencode", requested_model=review_model)
+    # Unknown until a run's export says otherwise: a review that fails before
+    # it runs used no tokens that anyone measured.
+    usage = usage_from_opencode([], None, review_model)
     diff, diff_error = take_review_diff(git_bin, lane, base, environ)
     if diff_error:
         return fail_review(out_review_path, diff_error, usage)
@@ -2600,16 +2640,21 @@ def run_foreman(
             add_session(sessions, role, name, model,
                         usage_from_opencode([], None, model))
             return False, f"opencode failed to run: {e}"
-        opencode_session = turn.session or opencode_session
-        export = (read_opencode_export(
-            opencode_bin, opencode_session, lane, environ)
-            if opencode_session else None)
+        # A turn that died before its first event names no session: its
+        # usage is unknown, and the session's earlier totals stand. Reading
+        # the earlier session's export would give a difference of zero.
+        export = None
+        if turn.session:
+            opencode_session = turn.session
+            export = read_opencode_export(
+                opencode_bin, opencode_session, lane, environ)
         usage = usage_from_opencode(turn.events, export, model)
         forbidden = forbidden_answer_error(export, model)
-        # The export is the session so far; this turn is the difference.
-        totals = dataclasses.replace(usage)
-        usage = turn_after(usage, opencode_so_far)
-        opencode_so_far = totals
+        if turn.session:
+            # The export is the session so far; this turn is the difference.
+            totals = dataclasses.replace(usage)
+            usage = turn_after(usage, opencode_so_far)
+            opencode_so_far = totals
         add_session(sessions, role, name, model, usage)
         for denial in usage.permission_denials:
             print(f"foreman: opencode refused a call: {denial}",

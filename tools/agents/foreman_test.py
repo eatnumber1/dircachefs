@@ -3222,6 +3222,9 @@ if os.environ.get("FAKE_OPENCODE_EVENTS_FILE"):
     sys.exit(int(os.environ.get("FAKE_OPENCODE_EXIT", "0")))
 
 base = {"timestamp": 1792838000000, "sessionID": sid}
+if mode == "crash_resume" and "--session" in args:
+    sys.stderr.write("boom: the resumed turn died\\n")
+    sys.exit(1)
 if mode == "crash":
     sys.stderr.write("boom: Free usage limit reached\\n")
     sys.exit(1)
@@ -3588,6 +3591,83 @@ class OpencodeBackendTest(unittest.TestCase):
         usage = foreman.usage_from_opencode([event, failed], None, GO_HAIKU)
         self.assertEqual(usage.permission_denials, ['shell {"command": "ls"}'])
 
+    def _unknown(self, usage):
+        self.assertEqual(set(usage.counts.values()), {None})
+        self.assertIsNone(usage.cache_creation_tokens)
+        self.assertIsNone(usage.cost_usd)
+
+    def test_an_export_without_assistant_messages_has_unknown_counts(self):
+        for export in ({}, {"messages": []},
+                       {"messages": [{"type": "user"}, {"type": "idle"}]}):
+            self._unknown(foreman.usage_from_opencode([], export, GO_HAIKU))
+
+    def test_an_assistant_message_without_tokens_leaves_counts_unknown(self):
+        export = {"messages": [{"type": "assistant", "cost": 0.1}]}
+        usage = foreman.usage_from_opencode([], export, GO_HAIKU)
+        self.assertEqual(set(usage.counts.values()), {None})
+        self.assertIsNone(usage.cache_creation_tokens)
+
+    def test_null_fields_in_an_export_do_not_raise(self):
+        tokens = {"input": 4, "output": 6, "reasoning": 0,
+                  "cache": {"read": 1, "write": 2}}
+        for field, value in (("input", None), ("output", "7"),
+                             ("reasoning", None), ("cache", None),
+                             ("cache", {"read": None, "write": 2})):
+            bad = dict(tokens, **{field: value})
+            export = {"messages": [{"type": "assistant", "cost": 0.1,
+                                    "tokens": bad}]}
+            usage = foreman.usage_from_opencode([], export, GO_HAIKU)
+            self.assertEqual(set(usage.counts.values()), {None},
+                             (field, value))
+        export = {"messages": [{"type": "assistant", "cost": None,
+                                "tokens": tokens}]}
+        usage = foreman.usage_from_opencode([], export, GO_HAIKU)
+        self.assertIsNone(usage.cost_usd)
+        self.assertEqual(usage.counts["input_tokens"], 4)
+        self.assertEqual(usage.counts["output_tokens"], 6)
+
+    def test_a_null_timestamp_does_not_raise(self):
+        events = [{"type": "text", "timestamp": None},
+                  {"type": "text", "timestamp": 5}]
+        usage = foreman.usage_from_opencode(events, None, GO_HAIKU)
+        self.assertEqual(usage.duration_s, 0.0)
+
+    def test_an_incomplete_answering_model_keeps_the_requested_one(self):
+        for model in ({"providerID": "opencode-go"}, {"id": "x"}, "x/y",
+                      {"providerID": None, "id": "x"}, []):
+            export = {"info": {"model": model}, "messages": []}
+            usage = foreman.usage_from_opencode([], export, GO_HAIKU)
+            self.assertEqual(usage.model, GO_HAIKU, model)
+            self.assertIsNone(foreman.opencode_model_name(model), model)
+
+    def test_a_review_that_cannot_start_has_unknown_usage(self):
+        commit_checklists(self._git, self.lane)
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.lane, check=True,
+            capture_output=True, text=True).stdout.strip()
+        # Nothing to review: before any opencode run.
+        ok, error, _, _, usage = self._review(head)
+        self.assertFalse(ok)
+        self.assertIn("nothing to review", error)
+        self._unknown(usage)
+        base = self._review_base(checklists=False)
+        ok, error, _, _, usage = self._review(
+            base, opencode_bin="/nonexistent/opencode")
+        self.assertIn("review failed to run", error)
+        self._unknown(usage)
+
+    def test_a_fix_turn_that_dies_with_no_session_has_unknown_usage(self):
+        env = {"FAKE_OPENCODE_MODE": "crash_resume",
+               "FAKE_OPENCODE_REVIEWS": "lane/x.py:1 — rule — defect — fix"}
+        self.assertEqual(self._orchestrate(env=env), 1)
+        sessions = self._tokens()["sessions"]
+        self.assertEqual([s["role"] for s in sessions],
+                         ["worker", "review", "fix"])
+        self.assertEqual(set(sessions[2]["usage"].values()), {None})
+        self.assertEqual(sessions[0]["usage"]["input_tokens"], 10)
+        self.assertIn("opencode exited with code 1", self._out("summary.md"))
+        self.assertEqual(len(self._ledger_rows()), 1)
+
     # Single runs.
 
     def test_a_read_only_run_on_a_recorded_session(self):
@@ -3846,9 +3926,10 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._run(env=env), 1)
         self.assertIn("answered by anthropic", self._out("summary.md"))
 
-    def _review_base(self):
+    def _review_base(self, checklists=True):
         """Commits a change in the lane; returns the commit before it."""
-        commit_checklists(self._git, self.lane)
+        if checklists:
+            commit_checklists(self._git, self.lane)
         base = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=self.lane, check=True,
             capture_output=True, text=True).stdout.strip()
