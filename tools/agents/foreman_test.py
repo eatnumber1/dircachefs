@@ -1354,9 +1354,9 @@ if mode == "turn_ends":
     sys.stdin.read()
     sys.exit(0)
 if mode in ("background_running", "background_done"):
-    # The events of a recorded turn (25.101's worker.jsonl): a Bash call
-    # moved to the background, the list of running tasks, and a turn that
-    # ends while waiting for it.
+    # Written in the shape of the events a foreman worker's stream recorded
+    # on 2026-10-23: a Bash call moved to the background, the list of
+    # running tasks, and a turn that ends while waiting for it.
     task = {"task_id": "b1", "run_id": "r1", "task_type": "local_bash",
             "description": "bazel test --config=fast //tools/..."}
     emit({"type": "system", "subtype": "task_started", "task_id": "b1",
