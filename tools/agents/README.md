@@ -2247,6 +2247,59 @@ python3 -I tools/agents/opencode_go.py [--db PATH]
   on a temporary SQLite file with OpenCode's `credential` schema; the HTTP call
   is injected, so nothing in Bazel reaches the network.
 
+## codex_meter
+
+Reads the ChatGPT Plus usage meter (plan step 25.142, follow-up F76): the plan's
+five-hour and weekly windows, each with the percent used and its reset, plus the
+plan, whether use is allowed and whether a limit is reached. OpenCode shows no
+such meter for the `openai/*` models. Nothing calls it yet: the dashboard and
+the reserve gate (25.128) are not wired to it.
+
+```bash
+python3 -I tools/agents/codex_meter.py [--db PATH] [--json]
+```
+
+- It takes the active `openai` credential from OpenCode's database,
+  `~/.local/share/opencode/opencode.db` (`--db`), opened read-only, and sends
+  `GET https://chatgpt.com/backend-api/wham/usage` with the bearer token,
+  `ChatGPT-Account-Id` (the credential's `metadata.accountID`) and the user
+  agent `codex-cli`, and follows no redirect, since the headers would go with
+  it. The request is a plain GET: it makes no model call and spends no quota.
+  The endpoint, headers and payload are the ones the Codex client reads for
+  `/status` (`openai/codex`, in `codex-rs/backend-client/src/client/`
+  the file `rate_limit_resets.rs` and in `codex-rs/backend-client/src/` the
+  file `client.rs`, and the OpenAPI models in
+  `codex-rs/codex-backend-openapi-models/src/models/`), and one live read on
+  2026-10-24.
+- Only a credential made by OpenCode's `chatgpt-headless` or `chatgpt-browser`
+  login works. The `chatgpt-token-sharing` login sends its token to
+  `api.openai.com/v1`, holds no account id, and got HTTP 401 from this
+  endpoint; `api.openai.com/v1/models` and `/v1/responses` returned no usage
+  headers or events for it (2026-10-24), so it has no meter. That credential
+  is an error naming its method and the fix.
+- The token and the account id are never printed, logged or stored: not in the
+  output, not in an error, not in a repr. A failure is one line,
+  `codex_meter: REASON`, exit 1, with the HTTP status or the transport's reason.
+- An expired token (the credential's `expires`, milliseconds) is an error
+  naming when it expired, and no request is made. The tool never refreshes
+  it: OpenCode owns the refresh token, and refreshing twice would invalidate
+  the one it holds. A 401 with an unexpired token says chatgpt.com refused it.
+- A response of another shape (a field missing or of another type, a missing
+  window) is an error naming the field, not a guess. Fields it does not read
+  may be added.
+- The output is the plan line and a line per window,
+  `five-hour   6.0% used  resets 2026-10-24T23:24:24Z`; `--json` prints one
+  object, `plan_type`, `allowed`, `limit_reached` and `windows` keyed
+  `primary` (five-hour) and `secondary` (week), each with `label`,
+  `used_percent`, `window_seconds` and `resets_at`. `read_status`,
+  `format_windows` and `main` have the signatures `opencode_go.py`'s have, with
+  an added `now` (seconds since the epoch) for the expiry check.
+- `testdata/codex_wham_usage.json` is a response recorded on 2026-10-24 with
+  the user id, account id, email and credit balance replaced; it has no token.
+  The tests (`//tools/agents:codex_meter_test`) run the parsing on it and the
+  credential on a temporary SQLite file with OpenCode's `credential` schema;
+  the HTTP call is injected, so nothing in Bazel reaches the network.
+
 ## citation_screen
 
 A model screens cited lines against their comments (plan step 25.106). 25.45's

@@ -29,6 +29,7 @@ from /wham/usage on 2026-10-24.
 Run `python3 -I tools/agents/codex_meter.py` to print the windows.
 """
 
+import argparse
 import dataclasses
 import datetime
 import http.client
@@ -36,6 +37,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -299,3 +301,65 @@ def fetch_status(credential, urlopen=None, now=None):
 def read_status(path, urlopen=None, now=None):
     """The CodexStatus now, with the credential from the database at `path`."""
     return parse_status(fetch_status(read_credential(path), urlopen, now))
+
+
+def format_windows(status):
+    """One line per window: its label, percent used and when it resets."""
+    return ["%-9s %5.1f%% used  resets %s" % (
+        window.label, window.used_percent, _utc(window.resets.timestamp()))
+            for window in status.windows.values()]
+
+
+def format_plan(status):
+    return "plan %s: %s, limit %s" % (
+        status.plan_type, "allowed" if status.allowed else "not allowed",
+        "reached" if status.limit_reached else "not reached")
+
+
+def status_json(status):
+    """The status as a JSON-ready dict, windows keyed by their name."""
+    return {
+        "plan_type": status.plan_type,
+        "allowed": status.allowed,
+        "limit_reached": status.limit_reached,
+        "windows": {
+            name: {
+                "label": window.label,
+                "used_percent": window.used_percent,
+                "window_seconds": window.window_seconds,
+                "resets_at": _utc(window.resets.timestamp()),
+            } for name, window in status.windows.items()},
+    }
+
+
+def main(argv, stdout=None, stderr=None, urlopen=None, environ=None,
+         now=None):
+    """Prints the plan and its windows; returns the exit code."""
+    out = stdout or sys.stdout
+    err = stderr or sys.stderr
+    environ = os.environ if environ is None else environ
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument(
+        "--db", help="OpenCode's database (default: under $HOME)")
+    parser.add_argument(
+        "--json", action="store_true", help="print one JSON object")
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as e:
+        return e.code
+    path = args.db or db_path(environ.get("HOME", "/"))
+    try:
+        status = read_status(path, urlopen, now)
+    except CodexMeterError as e:
+        err.write("codex_meter: %s\n" % e)
+        return 1
+    if args.json:
+        out.write(json.dumps(status_json(status), indent=2) + "\n")
+    else:
+        out.write("\n".join([format_plan(status)] + format_windows(status))
+                  + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

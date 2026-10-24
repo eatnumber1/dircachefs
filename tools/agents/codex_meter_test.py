@@ -575,5 +575,87 @@ class ReadStatusTest(CredentialDb):
             "/home/someone/.local/share/opencode/opencode.db")
 
 
+class MainTest(CredentialDb):
+    """The command line prints the windows, for a manual check."""
+
+    def run_main(self, *args, urlopen=None, environ=None):
+        out, err = io.StringIO(), io.StringIO()
+        code = codex_meter.main(
+            list(args), stdout=out, stderr=err,
+            urlopen=urlopen or FakeUrlopen(), environ=environ or {}, now=NOW)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_it_prints_the_plan_and_each_window_with_its_use_and_reset(self):
+        self.add_chatgpt()
+        code, out, err = self.run_main("--db", self.db)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(), [
+            "plan plus: allowed, limit not reached",
+            "five-hour   6.0% used  resets 2026-10-24T23:24:24Z",
+            "week        1.0% used  resets 2026-10-31T18:24:24Z",
+        ])
+
+    def test_a_reached_limit_is_printed(self):
+        self.add_chatgpt()
+        status = recorded()
+        status["rate_limit"].update(allowed=False, limit_reached=True)
+        code, out, _ = self.run_main(
+            "--db", self.db, urlopen=FakeUrlopen(json.dumps(status)))
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[0],
+                         "plan plus: not allowed, limit reached")
+
+    def test_json_prints_the_same_figures_as_one_object(self):
+        self.add_chatgpt()
+        code, out, err = self.run_main("--db", self.db, "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {
+            "plan_type": "plus",
+            "allowed": True,
+            "limit_reached": False,
+            "windows": {
+                "primary": {
+                    "label": "five-hour",
+                    "used_percent": 6,
+                    "window_seconds": 18000,
+                    "resets_at": "2026-10-24T23:24:24Z",
+                },
+                "secondary": {
+                    "label": "week",
+                    "used_percent": 1,
+                    "window_seconds": 604800,
+                    "resets_at": "2026-10-31T18:24:24Z",
+                },
+            },
+        })
+
+    def test_it_never_prints_the_token_or_the_account(self):
+        self.add_chatgpt()
+        for args in (("--db", self.db), ("--db", self.db, "--json")):
+            code, out, err = self.run_main(*args)
+            for text in (out, err):
+                self.assertNotIn(TOKEN, text)
+                self.assertNotIn(ACCOUNT, text)
+
+    def test_a_failure_is_one_line_on_stderr_and_exit_1(self):
+        self.add_chatgpt()
+        error = urllib.error.HTTPError(URL, 503, "x", {}, io.BytesIO(b""))
+        for args in (("--db", self.db), ("--db", self.db, "--json")):
+            code, out, err = self.run_main(
+                *args, urlopen=FakeUrlopen(error=error))
+            self.assertEqual((code, out), (1, ""))
+            self.assertEqual(err, "codex_meter: wham usage: HTTP 503\n")
+
+    def test_the_database_defaults_to_the_one_under_home(self):
+        code, _, err = self.run_main(environ={"HOME": os.path.dirname(self.db)})
+        self.assertEqual(code, 1)
+        self.assertIn(".local/share/opencode/opencode.db", err)
+
+    def test_an_unknown_flag_is_a_usage_error(self):
+        with unittest.mock.patch("sys.stderr", io.StringIO()):
+            code, out, _ = self.run_main("--nope")
+        self.assertEqual((code, out), (2, ""))
+
+
 if __name__ == "__main__":
     unittest.main()
