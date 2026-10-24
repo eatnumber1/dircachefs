@@ -2229,8 +2229,12 @@ Commands:
   source (each row says where its text comes from): the free usage cap
   (provider, to the next UTC midnight), "Credit balance is too low"
   (provider, until cleared), "Invalid API Key" (provider, one hour: OpenCode
-  prints it for client faults too) and HTTP 429 or `RESOURCE_EXHAUSTED` (the
-  model, one hour, a guess unless the error has a reset time). `N` is the
+  prints it for client faults too), OpenCode Go's "Go usage limit exceeded"
+  (the provider, until the reset of the window the console's meter shows
+  used up -- the five-hour window, else the week; five hours when the meter
+  cannot be read; the meter, `opencode_go` below, is read once, and only
+  for this row's text) and HTTP 429 or `RESOURCE_EXHAUSTED` (the model,
+  one hour, a guess unless the error has a reset time). `N` is the
   `retryAfterMs` of OpenCode's structured error, present when the provider
   sent `Retry-After` or `retry-after-ms`; only the 429 row reads it: a
   positive `N` marks the model for `N` milliseconds, at most 15 minutes, and
@@ -2355,8 +2359,9 @@ The tests are `//tools/agents:model_chain_test` (`CostPickTest`,
 
 Reads the OpenCode Go usage meter: what each of the plan's
 three windows (five-hour, week, month) has used, its limit and when it resets.
-`dashboard.py` shows the windows and `model_chain.py pick` skips a used-up Go
-entry with it.
+`dashboard.py` shows the windows, `model_chain.py pick` skips a used-up Go
+entry with it, and `model_chain.py from-error` marks the provider until the
+used-up window's reset when OpenCode refuses with "Go usage limit exceeded".
 
 ```bash
 python3 -I tools/agents/opencode_go.py [--db PATH]

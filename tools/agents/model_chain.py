@@ -19,7 +19,9 @@ command `foreman-args ENTRY` prints the foreman flags for an entry.
 A chain entry of the `opencode-go` provider is also skipped by `pick` while a
 window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
 console at that moment (opencode_go.py); when the meter cannot be read, `pick`
-says why on stderr and goes by the marks alone.
+says why on stderr and goes by the marks alone. `from-error` reads the same
+meter for the plan's own quota refusal, and marks the provider until the
+used-up window's reset.
 
 The cost figures `pick` weighs are the dashboard's, cached in its state.json
 (`plan.facts`); when they cannot be read `pick` says so on stderr and goes by
@@ -98,6 +100,14 @@ HOUR = datetime.timedelta(hours=1)
 # Retry-After still marks the model only that long, and a new failure
 # re-marks it.
 MAX_RETRY_AFTER_MS = 15 * 60 * 1000
+# The Go quota refusal names no window, and the meter can be unreadable just
+# when the plan is exhausted, so the mark needs a wait of its own: the
+# five-hour window is the plan's shortest (opencode_go.py, WINDOWS) and the
+# first to run out, and it ends five hours after it began, so a used-up one
+# never has five hours left to its reset: +5h is at or past it. A longer
+# window that is really the one used up makes the mark end early and the
+# next refusal re-mark, as the 429 row's hour already does.
+GO_FALLBACK = datetime.timedelta(hours=5)
 
 ErrorPattern = collections.namedtuple(
     "ErrorPattern",
@@ -108,9 +118,10 @@ ErrorClass = collections.namedtuple("ErrorClass", ["scope", "until", "reason"])
 
 # One table of the error messages that mean "this model or provider cannot be
 # used now". `until` is "midnight" (next UTC midnight), "cleared" (until the
-# user clears it) or a timedelta. `uses_retry_after` lets the provider's own
-# wait, when the error carries one, replace a timedelta. The first matching
-# row wins.
+# user clears it), "go-reset" (the reset of the Go window the meter shows
+# used up) or a timedelta. `uses_retry_after` lets the provider's own wait,
+# when the error carries one, replace a timedelta. The first matching row
+# wins.
 ERROR_PATTERNS = (
     ErrorPattern(
         re.compile(r"free usage limit reached", re.I),
@@ -124,6 +135,21 @@ ERROR_PATTERNS = (
         'OpenCode, "Free usage limit reached", as reported by OpenCode on '
         "2026-10-21 (maintainer's report); docs/plan/log.md, 2026-10-21, "
         "clerk batch 61: the free models share one daily cap per account",
+    ),
+    ErrorPattern(
+        re.compile(r"go usage limit exceeded", re.I),
+        "provider",
+        "go-reset",
+        "Go usage limit exceeded",
+        # OpenCode's own quota error for the Go plan (the error event's type
+        # is provider.quota), as foreman 25.120 and 25.119b reported it on
+        # 2026-10-24 (docs/plan/followups.tsv, F67). The error names no
+        # window and carries no reset time: Go's inference responses have no
+        # usage headers, even on a 429 (opencode_go.py), so the reset is read
+        # from the console's meter when the refusal is classified.
+        'opencode error provider.quota: Go usage limit exceeded; foreman '
+        "25.120 and 25.119b, 2026-10-24 (docs/plan/followups.tsv, F67); "
+        "the windows: opencode_go.py",
     ),
     ErrorPattern(
         re.compile(r"credit balance is too low", re.I),
@@ -623,12 +649,40 @@ def describe_mark(key, mark):
     return f"{key} {when} ({mark['reason']})"
 
 
-def classify_error(text, now, retry_after_ms=None):
+def go_window_reset(read, now):
+    """The reset time the Go quota refusal marks, from the meter.
+
+    The five-hour window's reset when that window is used up, else the
+    week's: the refusal names no window, so the shortest window is asked
+    first and the week stands for the rest. A meter that cannot be read
+    (or is not given) leaves the reset unknown, so GO_FALLBACK stands in.
+    A meter that shows no window used up means the refusal is stale; the
+    week's reset is marked anyway, and `clear` lifts the mark once the
+    meter shows room again.
+    """
+    if read is None:
+        return now + GO_FALLBACK
+    try:
+        status = read()
+    except Exception:
+        # The reader is the one pick's Go gate also uses, and it may break
+        # in ways GoMeterError does not name; the mark must not fail with
+        # it (GoGate.blocking catches just as widely).
+        return now + GO_FALLBACK
+    five = status.windows["fiveHour"]
+    if five.used_up:
+        return five.resets
+    return status.windows["week"].resets
+
+
+def classify_error(text, now, retry_after_ms=None, go_meter=None):
     """Returns an ErrorClass for an availability error message, else None.
 
     `retry_after_ms` is OpenCode's retryAfterMs, if the error had one. A row
     that uses it marks until now plus that wait, capped; a zero or negative
-    wait is not a reset time, so the row's own time stands.
+    wait is not a reset time, so the row's own time stands. `go_meter` is
+    the Go meter reader (main's); the Go row reads it for the reset of the
+    window the refusal used up (go_window_reset).
     """
     for pattern in ERROR_PATTERNS:
         if pattern.regex.search(text):
@@ -636,6 +690,8 @@ def classify_error(text, now, retry_after_ms=None):
                 until = next_utc_midnight(now)
             elif pattern.until == "cleared":
                 until = None
+            elif pattern.until == "go-reset":
+                until = go_window_reset(go_meter, now)
             elif pattern.uses_retry_after and (retry_after_ms or 0) > 0:
                 wait_ms = min(retry_after_ms, MAX_RETRY_AFTER_MS)
                 until = now + datetime.timedelta(milliseconds=wait_ms)
@@ -891,8 +947,8 @@ def cmd_foreman_args(args, out, err):
     return EXIT_OK
 
 
-def cmd_from_error(args, chains, avail, now, out):
-    found = classify_error(args.text, now, args.retry_after_ms)
+def cmd_from_error(args, chains, avail, now, out, go_meter):
+    found = classify_error(args.text, now, args.retry_after_ms, go_meter)
     if found is None:
         out.write("not an availability error\n")
         return EXIT_NOTHING_MARKED
@@ -1012,7 +1068,7 @@ def main(
             )
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
-        return cmd_from_error(args, chains, avail, now, out)
+        return cmd_from_error(args, chains, avail, now, out, go_meter)
     except ChainError as e:
         err.write(f"{e}\n")
         return EXIT_ERROR

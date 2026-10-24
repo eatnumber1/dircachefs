@@ -512,6 +512,8 @@ class ModelChainTest(unittest.TestCase):
     def test_from_error_classification(self):
         midnight = "2026-10-22T00:00:00Z"
         hour = "2026-10-21T13:00:00Z"
+        # The Go refusal with no meter to read falls back to five hours.
+        five_hours = "2026-10-21T17:00:00Z"
         cases = [
             ("Free usage limit reached", "provider", midnight),
             ("Error: Invalid API Key", "provider", hour),
@@ -529,6 +531,11 @@ class ModelChainTest(unittest.TestCase):
                 "Your credit balance is too low to access the Anthropic API",
                 "provider",
                 None,
+            ),
+            (
+                "opencode error provider.quota: Go usage limit exceeded",
+                "provider",
+                five_hours,
             ),
         ]
         for text, scope, until in cases:
@@ -594,6 +601,9 @@ class ModelChainTest(unittest.TestCase):
         for text, until in (
             ("Free usage limit reached", "2026-10-22T00:00:00Z"),
             ("Invalid API Key", "2026-10-21T13:00:00Z"),
+            # The Go row reads the meter, not the error's own wait; with no
+            # meter it falls back to five hours either way.
+            ("Go usage limit exceeded", "2026-10-21T17:00:00Z"),
         ):
             with self.subTest(text=text):
                 found = model_chain.classify_error(text, NOW, 60000)
@@ -1021,6 +1031,93 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
         self.assertIn("cannot read the Go meter", err)
         self.assertIn("opencode.db", err)
+
+    # from-error and the Go plan's own quota refusal: the refusal was
+    # classified "not an availability error", so opencode-go was never
+    # marked and pick fell back nowhere.
+
+    def test_from_error_go_quota_marks_the_provider_until_the_reset(self):
+        # The refusal names no window; the mark runs until the reset of the
+        # used-up window the meter shows: the five-hour window if it is used
+        # up, else the week's.
+        for five, week, until in (
+            (1.0, 0.5, "2026-10-24T12:26:58Z"),
+            (0.1, 1.0, "2026-10-26T00:00:00Z"),
+            (1.0, 1.0, "2026-10-24T12:26:58Z"),
+        ):
+            with self.subTest(five=five, week=week):
+                self.serve(self.go_status(five=five, week=week))
+                code, out, _ = self.run_tool(
+                    "from-error",
+                    "--model",
+                    "opencode-go/kimi-k3.1-pro",
+                    "opencode error provider.quota: Go usage limit exceeded",
+                )
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    out,
+                    "exhausted opencode-go until %s: Go usage limit exceeded\n"
+                    % until,
+                )
+        # The mark is what pick now skips on, so the chain falls back.
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", chains=self.go_chains())
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertIn(
+            "opencode-go/glm#high (opencode-go until 2026-10-24T12:26:58Z "
+            "(Go usage limit exceeded))",
+            err,
+        )
+
+    def test_from_error_go_quota_without_model_only_classifies(self):
+        self.serve(self.go_status(week=1.0))
+        code, out, _ = self.run_tool(
+            "from-error",
+            "opencode error provider.quota: Go usage limit exceeded",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("would exhaust (provider) until 2026-10-26T00:00:00Z",
+                      out)
+        self.assertIn("(pass --model to mark)", out)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_from_error_go_quota_with_an_unreadable_meter(self):
+        def refused():
+            raise opencode_go.GoMeterError("Go status: HTTP 503")
+
+        def broken():
+            # An exception whose text may quote the credential, as
+            # http.client's does (pick's Go gate prints only its type), must
+            # not reach the output either.
+            raise ValueError("Invalid header value b'Bearer SECRET'")
+
+        for reader in (refused, broken):
+            with self.subTest(reader=reader.__name__):
+                self.go_meter = reader
+                code, out, _ = self.run_tool(
+                    "from-error", "--model", "opencode-go/glm#high",
+                    "Go usage limit exceeded",
+                )
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    out,
+                    "exhausted opencode-go until 2026-10-21T17:00:00Z: "
+                    "Go usage limit exceeded\n",
+                )
+                self.assertNotIn("SECRET", out)
+
+    def test_from_error_reads_the_meter_only_for_the_go_quota_text(self):
+        self.serve(self.go_status(week=1.0))
+        code, _, _ = self.run_tool(
+            "from-error", "--model", "pa/mid#medium", "HTTP 429")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.go_meter_calls, 0)
+        code, _, _ = self.run_tool(
+            "from-error", "--model", "opencode-go/glm#high",
+            "Go usage limit exceeded",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(self.go_meter_calls, 1)
 
 
 # A role with tiers is chosen by expected cost: `price x per_merge` pool
