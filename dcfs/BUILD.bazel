@@ -1611,7 +1611,7 @@ TRACE_GROUP_A = [
 ]
 
 TRACE_GROUP_B = [
-    "DirCacheFSTest.ReaddirGivesUpWhileItsDirectoryKeepsChanging",
+    "DirCacheFSTest.ReaddirGivesUpWhenItsListingCannotBeRecorded",
     "RenameStaleSourceTest.*",
     "DirCacheFSTest.TraceScenarioMkdirDuringSync",
     "DirCacheFSTest.DestroyLetsGoOfEveryNodeid",

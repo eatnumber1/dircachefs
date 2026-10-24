@@ -2171,10 +2171,18 @@ TEST_F(DirCacheFSTest, UnlinkGivesUpWhileItsParentKeepsChanging) {
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("d/a")), IsOk());
 }
 
-// A readdir of an incomplete directory populates it three times, and a
-// mkdir in it runs during each population (after its fill snapshot), so no
-// listing can be recorded: EAGAIN.
-TEST_F(DirCacheFSTest, ReaddirGivesUpWhileItsDirectoryKeepsChanging) {
+class RetryCounter final : public ProtocolEvents {
+ public:
+  void MutationAborted(Context &, events::IdsFn) override { ++aborted; }
+  void PopulateStarted(Context &, events::Ino) override { ++populations; }
+  int aborted = 0;
+  int populations = 0;
+};
+
+// A readdir of an incomplete directory populates it once, and a mkdir in it
+// runs during that population (after its fill snapshot), so the listing
+// cannot be recorded: EAGAIN, without populating it again.
+TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   Start();
@@ -2184,15 +2192,46 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhileItsDirectoryKeepsChanging) {
 
   StartTrace();
   int mkdirs = 0;
-  MutateDuringFills(3, [&](int i) {
+  MutateDuringFills(1, [&](int i) {
     EXPECT_EQ(Mkdir(d, absl::StrCat("m", i)).first.error, 0);
     ++mkdirs;
   });
+  RetryCounter counter;
+  observers_->Add(&counter);
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EAGAIN);
-  EXPECT_EQ(mkdirs, 3);
+  observers_->Remove(&counter);
+  EXPECT_EQ(mkdirs, 1);
+  EXPECT_EQ(counter.populations, 1);
   // Nothing in flight any more: now it is listed.
-  EXPECT_THAT(List(d, true), IsOkAndHolds(UnorderedElementsAre(
-                                 ".", "..", "a", "m1", "m2", "m3")));
+  EXPECT_THAT(List(d, true),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "m1")));
+}
+
+// With nothing else running, one population of an incomplete directory is
+// recorded and serves the readdir: between the population's snapshot and
+// its commit only another request could move the directory's guard or its
+// epoch. A child's guard event in it does not count: recording the row of
+// a file that is open touches the file's guard, not the directory's.
+TEST_F(DirCacheFSTest, ReaddirOfAnIncompleteDirectoryPopulatesItOnce) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId a, Id("a", d));
+  auto [opened, fh] = Open(a, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    ASSERT_THAT(cache::MarkDirComplete(ctx_, d, false), IsOk());
+    RetryCounter counter;
+    observers_->Add(&counter);
+    EXPECT_THAT(List(d, plus),
+                IsOkAndHolds(UnorderedElementsAre(".", "..", "a")));
+    observers_->Remove(&counter);
+    EXPECT_EQ(counter.populations, 1);
+  }
+  EXPECT_EQ(Release(a, fh).error, 0);
 }
 
 // The common requests in a directory, one at a time: lookups (served, and
