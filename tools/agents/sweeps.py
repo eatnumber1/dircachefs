@@ -23,7 +23,8 @@ report. A job's findings go into summary.md and the clerk queue, and the
 orchestrator is woken with the summary's path.
 
 --dry-run lists what would run and be done, and takes no action. (Proving a
-branch or a clone is merged fetches main's objects into it; no ref moves.)
+branch in a lane or a clone is merged fetches main's objects into it, without
+writing FETCH_HEAD; no ref moves, and the main checkout is not fetched into.)
 """
 
 import argparse
@@ -36,6 +37,11 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, HERE)
+import dashboard_lanes  # noqa: E402
+import setup_lane  # noqa: E402
+
 STEP = "25.69"
 # Foreman refuses to start below this much weekly Gemini quota. The README
 # gives its default as 1 (tools/agents/README.md, "--min-weekly-pct"); a sweep
@@ -99,6 +105,7 @@ class Config:
     out_root: str
     wake_script: str
     today: str
+    env: object = None  # dashboard_lanes.Env: running.json and the lanes
 
     @classmethod
     def from_home(cls, home, today=None):
@@ -115,6 +122,7 @@ class Config:
             wake_script=os.path.join(home, ".config", "dcfs",
                                      "wake-orchestrator.sh"),
             today=today or datetime.date.today().isoformat(),
+            env=dashboard_lanes.Env.from_environ(os.environ),
         )
 
 
@@ -168,8 +176,44 @@ def git(host, repo, *args):
 
 
 def fetch_main(host, repo, main_repo):
-    """Fetches main's objects into repo (no ref moves); FETCH_HEAD is main."""
-    return git(host, repo, "fetch", "--quiet", main_repo, "main")[0] == 0
+    """Fetches main's objects into repo: no ref moves, no FETCH_HEAD.
+
+    Returns "" or why it failed. `--no-write-fetch-head` is in `git fetch`'s
+    manual (git 2.29 and later): another agent's FETCH_HEAD stays as it was.
+    """
+    rc, _, err = host.run(["git", "fetch", "--quiet", "--no-write-fetch-head",
+                           main_repo, "main"], cwd=repo)
+    return "" if rc == 0 else (err.strip() or "git fetch exited %d" % rc)
+
+
+# A repository in one of these states holds work that git has not recorded as
+# a branch yet (git-rebase, git-merge, git-cherry-pick manuals).
+OPERATION_MARKERS = ("rebase-merge", "rebase-apply", "MERGE_HEAD",
+                     "CHERRY_PICK_HEAD")
+
+
+def operation_in_progress(host, repo):
+    """The marker of a rebase, merge or cherry-pick in repo, or "" if none.
+
+    When git cannot say where its directory is, the answer is "unknown".
+    """
+    rc, git_dir = git(host, repo, "rev-parse", "--absolute-git-dir")
+    if rc != 0:
+        return "unknown (no git directory)"
+    for marker in OPERATION_MARKERS:
+        if os.path.exists(os.path.join(git_dir, marker)):
+            return marker
+    return ""
+
+
+def lane_busy(config, host, lane):
+    """Why the lane is in use (an agent on it, or a process), or ""."""
+    recorded = setup_lane.recorded_agents(config.env, lane)
+    if recorded:
+        return "; ".join(recorded)
+    if in_use(host.processes(), lane):
+        return "a running process"
+    return ""
 
 
 class Plan:
@@ -199,6 +243,24 @@ def remove_tree(path):
     return ""
 
 
+def delete_branch(config, host, path, name, is_lane, branch, sha):
+    """Deletes branch only if it is still at sha and nothing uses the repo.
+
+    Nothing may have changed since the plan: an agent can start in the lane,
+    start a rebase or move the branch while the sweep runs. `update-ref -d
+    REF OLD` deletes only when REF still has the value OLD (git-update-ref).
+    """
+    busy = lane_busy(config, host, path) if is_lane else ""
+    busy = busy or operation_in_progress(host, path)
+    if busy:
+        return "%s:%s is in use now: %s" % (name, branch, busy)
+    current = git(host, path, "symbolic-ref", "--short", "-q", "HEAD")[1]
+    if branch == current:
+        return "%s:%s is checked out now" % (name, branch)
+    return failure(git(host, path, "update-ref", "-d", "refs/heads/" + branch,
+                       sha)[0], "git update-ref -d refs/heads/%s" % branch)
+
+
 def plan_branches(config, host, plan):
     repos = [("main checkout", config.repo, False)]
     if os.path.isdir(config.lanes_root):
@@ -206,23 +268,37 @@ def plan_branches(config, host, plan):
             path = os.path.join(config.lanes_root, name)
             if os.path.exists(os.path.join(path, ".git")):
                 repos.append((name, path, True))
-    processes = host.processes()
+    rc, main_sha = git(host, config.repo, "rev-parse", "--verify",
+                       "refs/heads/main")
     for name, path, is_lane in repos:
-        rc, out = git(host, path, "for-each-ref", "--format=%(refname:short)",
-                      "refs/heads/step-*")
-        if rc != 0 or not out:
+        rc_refs, out = git(host, path, "for-each-ref",
+                           "--format=%(objectname) %(refname:short)",
+                           "refs/heads/step-*")
+        if rc_refs != 0 or not out:
             continue
-        # Another agent's shell sits in its lane: touch none of it.
-        if is_lane and in_use(processes, path):
-            plan.leave(path, "lane in use by a running process")
+        # Another agent's shell sits in its lane: touch none of it. The main
+        # checkout always has the orchestrator in it, so it has no such test;
+        # its branches go only if they are checked out nowhere and still at
+        # the sha seen here (delete_branch).
+        busy = lane_busy(config, host, path) if is_lane else ""
+        busy = busy or operation_in_progress(host, path)
+        if busy:
+            plan.leave(path, "in use: " + busy)
             continue
-        fetched = fetch_main(host, path, config.repo)
+        if rc != 0:
+            plan.leave(path, "cannot read main's tip in the main checkout")
+            continue
+        if is_lane:
+            error = fetch_main(host, path, config.repo)
+            if error:
+                plan.leave(path, "cannot fetch main to compare: " + error)
+                continue
         _, current = git(host, path, "symbolic-ref", "--short", "-q", "HEAD")
-        for branch in out.split():
+        for line in out.splitlines():
+            sha, branch = line.split(" ", 1)
             where = "%s:%s" % (name, branch)
-            on_main = fetched and host.run(
-                ["git", "merge-base", "--is-ancestor", branch, "FETCH_HEAD"],
-                cwd=path)[0] == 0
+            on_main = host.run(["git", "merge-base", "--is-ancestor", sha,
+                                main_sha], cwd=path)[0] == 0
             if branch == current:
                 plan.leave(where, "checked out")
             elif not on_main:
@@ -230,9 +306,8 @@ def plan_branches(config, host, plan):
                 plan.leave(where, "tip is not an ancestor of main")
             else:
                 plan.act("delete branch %s (its step is on main)" % where,
-                         lambda p=path, b=branch: failure(
-                             git(host, p, "branch", "-D", b)[0],
-                             "git branch -D %s" % b))
+                         lambda p=path, n=name, l=is_lane, b=branch, h=sha:
+                         delete_branch(config, host, p, n, l, b, h))
 
 
 def plan_clones(config, host, plan):
@@ -240,6 +315,8 @@ def plan_clones(config, host, plan):
     if not os.path.isdir(base):
         return
     processes = host.processes()
+    main_sha = git(host, config.repo, "rev-parse", "--verify",
+                   "refs/heads/main")[1]
     for name in sorted(os.listdir(base)):
         path = os.path.join(base, name)
         # A symlink could lead out of /tmp/opencode; only real children go.
@@ -254,10 +331,10 @@ def plan_clones(config, host, plan):
             plan.leave(path, "uncommitted changes, or git status failed")
         elif stash:
             plan.leave(path, "has a stash")
-        elif not fetch_main(host, path, config.repo):
+        elif fetch_main(host, path, config.repo):
             plan.leave(path, "cannot fetch main to compare")
         elif git(host, path, "rev-list", "--branches", "--tags", "HEAD",
-                 "--not", "FETCH_HEAD") != (0, ""):
+                 "--not", main_sha) != (0, ""):
             plan.leave(path, "has commits main lacks")
         else:
             plan.act("remove clone %s (no process, clean, main has it)" % path,

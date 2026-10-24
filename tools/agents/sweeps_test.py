@@ -3,8 +3,10 @@
 repositories and directories are real ones under a temporary HOME."""
 
 import io
+import json
 import os
 import subprocess
+import time
 import unittest
 
 import lane_fixture
@@ -31,12 +33,15 @@ class FakeHost:
         self.foreman_rc = 0
         self.reports = dict(SEEDED)
         self.shutdown_rc = 0
+        self.failing_git = set()  # git subcommands that exit 1
 
     def processes(self):
         return list(self.processes_)
 
     def run(self, argv, cwd=None):
         if argv[0] == "git":
+            if self.failing_git & set(argv):
+                return 1, "", "forced failure"
             done = subprocess.run(argv, cwd=cwd, capture_output=True,
                                   text=True, check=False,
                                   env={**os.environ,
@@ -85,6 +90,7 @@ class SweepsTest(lane_fixture.LaneFixture):
             scratchpads=[self.scratch],
             out_root=os.path.join(self.home, ".cache", "dcfs", "sweeps"),
             wake_script="/wake.sh", today="2026-10-24")
+        self.config.env = self.env
 
     def sweep(self, which, dry_run=False):
         out = io.StringIO()
@@ -99,6 +105,22 @@ class SweepsTest(lane_fixture.LaneFixture):
 
     def foremen(self):
         return self.host.commands("foreman.py")
+
+    def plan(self):
+        return sweeps.stale_state(self.config, self.host, time.time())
+
+    def run_actions(self, plan):
+        """Runs what the plan decided, as run_set does; returns the results."""
+        return [function() for _, function in plan.actions]
+
+    def record_agent(self, lane="lane-3"):
+        lane_fixture.write(os.path.join(self.dashboard, "running.json"),
+                           json.dumps({"a1": {"lane": lane,
+                                              "subagent_type": "dcfs-mechanical"}}))
+
+    def merged_lane_branch(self, name="step-1.1"):
+        lane_fixture.git(self.lane, "fetch", "-q", "origin", "main")
+        lane_fixture.git(self.lane, "branch", "-f", name, "FETCH_HEAD")
 
     # Launching the sweeps.
 
@@ -257,6 +279,117 @@ class SweepsTest(lane_fixture.LaneFixture):
 
         self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
         self.assertIn("lane-3", self.summary("daily"))
+
+    def test_leaves_a_lane_the_dashboard_has_an_agent_on(self):
+        self.merged_lane_branch()
+        self.record_agent()
+
+        self.sweep("daily")
+
+        self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
+        self.assertIn("lane-3", self.summary("daily"))
+
+    def test_leaves_a_repository_in_the_middle_of_a_git_operation(self):
+        for marker, is_dir in ((".git/rebase-merge", True),
+                               (".git/rebase-apply", True),
+                               (".git/MERGE_HEAD", False),
+                               (".git/CHERRY_PICK_HEAD", False)):
+            with self.subTest(marker):
+                lane_fixture.git(self.main, "branch", "-f", "step-1.1", "main")
+                self.merged_lane_branch()
+                for repo in (self.main, self.lane):
+                    path = os.path.join(repo, marker)
+                    if is_dir:
+                        os.makedirs(path)
+                    else:
+                        lane_fixture.write(path, "0" * 40 + "\n")
+
+                self.sweep("daily")
+
+                self.assertIn("step-1.1", lane_fixture.git(self.main, "branch"))
+                self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
+                for repo in (self.main, self.lane):
+                    path = os.path.join(repo, marker)
+                    if is_dir:
+                        os.rmdir(path)
+                    else:
+                        os.remove(path)
+
+    def test_dry_run_and_a_run_leave_the_main_checkouts_fetch_head_alone(self):
+        lane_fixture.git(self.main, "branch", "step-1.1")
+        fetch_head = os.path.join(self.main, ".git", "FETCH_HEAD")
+
+        self.sweep("daily", dry_run=True)
+        self.assertFalse(os.path.exists(fetch_head))
+        self.sweep("daily")
+
+        self.assertFalse(os.path.exists(fetch_head))
+        self.assertNotIn("step-1.1", lane_fixture.git(self.main, "branch"))
+
+    def test_the_main_checkout_is_judged_against_its_own_main_branch(self):
+        lane_fixture.git(self.main, "branch", "step-1.1")
+        lane_fixture.git(self.main, "checkout", "-q", "-b", "step-9.9")
+        lane_fixture.commit(self.main, "9.9: work")
+        self.host.failing_git = {"fetch"}
+
+        self.sweep("daily")
+
+        branches = lane_fixture.git(self.main, "branch")
+        self.assertNotIn("step-1.1", branches)
+        self.assertIn("step-9.9", branches)
+
+    def test_a_failed_fetch_in_a_lane_is_its_own_reason(self):
+        self.merged_lane_branch()
+        self.host.failing_git = {"fetch"}
+
+        self.sweep("daily")
+
+        self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
+        text = self.summary("daily")
+        self.assertIn("cannot fetch main", text)
+        self.assertNotIn("not an ancestor", text)
+
+    def test_a_branch_that_moved_after_the_plan_is_not_deleted(self):
+        self.merged_lane_branch()
+        plan = self.plan()
+        tree = lane_fixture.git(self.lane, "rev-parse", "HEAD^{tree}")
+        head = lane_fixture.git(self.lane, "rev-parse", "HEAD")
+        moved = lane_fixture.git(self.lane, "commit-tree", tree, "-p", head,
+                                 "-m", "9.9: new work")
+        lane_fixture.git(self.lane, "update-ref", "refs/heads/step-1.1", moved)
+
+        results = self.run_actions(plan)
+
+        self.assertEqual(lane_fixture.git(
+            self.lane, "rev-parse", "refs/heads/step-1.1"), moved)
+        self.assertTrue(all(results), results)
+
+    def test_a_lane_that_became_active_after_the_plan_is_left(self):
+        self.merged_lane_branch()
+        plan = self.plan()
+        self.host.processes_ = [proc(7, "claude", self.lane)]
+
+        self.run_actions(plan)
+
+        self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
+
+    def test_a_lane_recorded_after_the_plan_is_left(self):
+        self.merged_lane_branch()
+        plan = self.plan()
+        self.record_agent()
+
+        self.run_actions(plan)
+
+        self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
+
+    def test_a_lane_in_a_rebase_after_the_plan_is_left(self):
+        self.merged_lane_branch()
+        plan = self.plan()
+        os.makedirs(os.path.join(self.lane, ".git", "rebase-merge"))
+
+        self.run_actions(plan)
+
+        self.assertIn("step-1.1", lane_fixture.git(self.lane, "branch"))
 
     def test_removes_only_finished_clones(self):
         def clone(name):

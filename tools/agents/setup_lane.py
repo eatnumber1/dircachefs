@@ -59,15 +59,20 @@ def self_and_ancestors(env):
     return pids
 
 
-def working_in(env, lane_dir):
-    """Descriptions of what works in the lane: agents, then processes."""
+def recorded_agents(env, lane_dir):
+    """Descriptions of the agents the dashboard has recorded on the lane."""
     lane = os.path.basename(lane_dir)
-    found = [
+    return [
         "%s (recorded by the dashboard)" % record.get("subagent_type", "agent")
         for record in dashboard_lanes.load_json(
             env.path("running.json"), {}).values()
         if record.get("lane") == lane
     ]
+
+
+def working_in(env, lane_dir):
+    """Descriptions of what works in the lane: agents, then processes."""
+    found = recorded_agents(env, lane_dir)
     ignored = self_and_ancestors(env)
     root = os.path.realpath(lane_dir)
     for entry in sorted(os.listdir(env.proc_root)):
