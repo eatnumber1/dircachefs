@@ -27,6 +27,10 @@ read that section of the guide). A pinned Google section prints with
 `bazel run //tools:google_stubs -- <guide>#<anchor>`. Run the reviewer
 checklist in `docs/abseil-utilities.md` section 3 on every diff.
 
+Before you give your verdict, run `docs/rules/checklist-reviewer.md` on
+the diff (`docs/rules/agents/end-of-work-checklists.md`); a no is a
+finding.
+
 Report findings ranked by severity, each with file:line, the concrete
 failure scenario, and a suggested fix. Separate what you verified from what
 you suspect. Say plainly when you found nothing.

@@ -102,7 +102,7 @@ Each function takes the root of a source tree and returns a list of problems
   rule file that exists (repo-absolute, no anchor), and
   docs/plan/orchestrator.md names the orchestrator's checklist
   (step 25.99);
-- checklist_briefs (pending, see PENDING_CHECKS): every agent brief
+- checklist_briefs: every agent brief
   (.claude/agents and .opencode/agents) names the checklist of its role;
 - waiting_loops (pending): in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
   the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
@@ -2347,7 +2347,7 @@ def checklists(root):
 def checklist_briefs(root):
     """Each agent brief (.claude/agents and .opencode/agents) names the
     checklist of its role: a reviewer's the reviewer checklist, any other
-    brief the coder checklist (step 25.99). Pending: see PENDING_CHECKS."""
+    brief the coder checklist (step 25.99)."""
     problems = []
     for directory in AGENT_BRIEF_DIRS:
         folder = os.path.join(root, directory)
@@ -2381,7 +2381,7 @@ CHECKS = (
     scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
-    stub_audience, stub_source_anchor, checklists)
+    stub_audience, stub_source_anchor, checklists, checklist_briefs)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change
@@ -2389,10 +2389,7 @@ CHECKS = (
 # fails once the real tree is clean, to say so.
 # - waiting_loops: the retry loops russ ruled out on 2026-10-10 and the
 #   waits no comment excuses yet; the pending-check test reports the sites.
-# - checklist_briefs: the protected .claude/agents briefs; the maintainer adds
-#   the pointer (the "end-of-work checklists" entry of
-#   docs/plan/phases/25-style-convergence.md gives the text).
-PENDING_CHECKS = (waiting_loops, checklist_briefs)
+PENDING_CHECKS = (waiting_loops,)
 
 
 def all_problems(root):

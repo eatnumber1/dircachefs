@@ -40,6 +40,10 @@ def checklist(items=8, link=CHECKLIST_RULE):
         for n in range(1, items + 1))
 
 
+# What an agent brief says so that checklist_briefs passes.
+CODER_CHECKLIST = "Run `docs/rules/checklist-coder.md` before you report.\n"
+
+
 def good_tree(root):
     write(root, "third_party/pin/README.md")
     write(root, "test/qemu/BUILD.bazel",
@@ -84,11 +88,15 @@ def good_tree(root):
     write(root, "docs/plan/orchestrator.md", "# Orchestrator\n")
     write(root, "CLAUDE.md", "# Claude\n")
     write(root, "OPENCODE.md", "# OpenCode\n")
-    write(root, ".claude/agents/dcfs-x.md", "---\nname: dcfs-x\n---\nA role.\n")
+    # The file the briefs name, so that agent_rule_indexes finds it.
+    write(root, "docs/rules/checklist-coder.md")
+    write(root, ".claude/agents/dcfs-x.md",
+          "---\nname: dcfs-x\n---\nA role.\n" + CODER_CHECKLIST)
     write(root, "tools/repo_shape_attributions.txt",
           "# known\n.claude/agents/dcfs-known.md 1 | role-only: a fixture\n")
     write(root, ".claude/agents/dcfs-known.md",
-          "Why this role exists (russ, 2026-10-16: the pre-commit review).\n")
+          "Why this role exists (russ, 2026-10-16: the pre-commit review).\n"
+          + CODER_CHECKLIST)
     write(root, "docs/rules/index-style.md", "# Index of style rules\n")
     write(root, "AGENTS.md",
           "# Rules\n\n| Task | Read |\n|---|---|\n"
@@ -1637,18 +1645,22 @@ class RepoShapeCliTest(unittest.TestCase):
               "while True:\n    time.sleep(1)\n")
         self.assertEqual((0, ""), self.run_cli())
 
-    def test_a_brief_without_its_checklist_is_not_yet_a_failure(self):
-        # checklist_briefs is pending until the .claude/agents briefs name
-        # their checklist; when it is registered this fails.
+    def test_a_brief_without_its_checklist_fails(self):
         write(self.root, ".opencode/agents/dcfs-x.md", "A role.\n")
-        self.assertEqual((0, ""), self.run_cli())
-
-    def test_a_missing_checklist_fails(self):
-        os.remove(os.path.join(self.root, "docs/rules/checklist-coder.md"))
         code, out = self.run_cli()
         self.assertEqual(1, code)
         self.assertEqual(1, len(out.splitlines()), out)
-        self.assertIn("docs/rules/checklist-coder.md: does not exist; fix: ",
+        self.assertIn(".opencode/agents/dcfs-x.md: does not name "
+                      "docs/rules/checklist-coder.md", out)
+
+    def test_a_missing_checklist_fails(self):
+        # The fixture briefs name the coder checklist only, so removing the
+        # reviewer's leaves the one problem line of `checklists`.
+        os.remove(os.path.join(self.root, "docs/rules/checklist-reviewer.md"))
+        code, out = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual(1, len(out.splitlines()), out)
+        self.assertIn("docs/rules/checklist-reviewer.md: does not exist; fix: ",
                       out)
         self.assertIn("; see docs/rules/agents/end-of-work-checklists.md",
                       out)

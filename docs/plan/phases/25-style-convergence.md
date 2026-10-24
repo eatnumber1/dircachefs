@@ -4372,21 +4372,22 @@ then redone on the rule files; follow-ups F11 and F14 are part of it.
    cannot run commands, so some questions are not its to answer), and tells a
    writing worker, in the first prompt and in each fix round, to run
    `docs/rules/checklist-coder.md` before its report
-   (`tools/agents/README.md`, "foreman"). Each `.opencode/agents/*.md` says
-   when to run its checklist. `tools/repo_shape.py` has two checks:
+   (`tools/agents/README.md`, "foreman"). Each `.opencode/agents/*.md`
+   (and, since 25.99c, `.claude/agents/*.md`) says when to run its
+   checklist. `tools/repo_shape.py` has two checks:
    `checklists` (in `CHECKS`) checks that the three files exist, have 8 to 13
    questions, that each starts with Is, Does, Did, Do, Are, Was or Were (a
    no is the finding on every question), that every link of a question is a
    repo-absolute link to a rule file that exists, with no anchor, and that
    the orchestrator notes name the orchestrator's checklist; `checklist_briefs`
-   (in `PENDING_CHECKS`) checks that every brief in `.claude/agents` and
-   `.opencode/agents` names the checklist of its role (the reviewers' the
-   reviewer checklist, any other the coder checklist).
-   **Pending: the `.claude/agents/*.md` briefs.** Those files are protected,
-   so this step did not edit them and `checklist_briefs` is not in `CHECKS`
-   (it would be red from the start). The maintainer adds the text below to
-   each file; the self-check test fails once the real tree is clean, and the
-   change that adds the text moves `checklist_briefs` into `CHECKS`. In
+   (in `CHECKS` since step 25.99c) checks that every brief in
+   `.claude/agents` and `.opencode/agents` names the checklist of its role
+   (the reviewers' the reviewer checklist, any other the coder checklist).
+   **The `.claude/agents/*.md` briefs.** Those files are protected, so this
+   step did not edit them and `checklist_briefs` was not in `CHECKS` (it
+   would have been red from the start). The maintainer added the text below
+   to each file in step 25.99c (follow-up F20), which moved
+   `checklist_briefs` into `CHECKS`. In
    `dcfs-implementer.md`, `dcfs-investigator.md`, `dcfs-mechanical.md` and
    `dcfs-protocol.md`, as a new paragraph after the one that begins "Before
    anything else, read `AGENTS.md`" and before the `docs/style.md` paragraph:
@@ -4411,9 +4412,9 @@ then redone on the rule files; follow-ups F11 and F14 are part of it.
        (`docs/rules/agents/end-of-work-checklists.md`); a no is a finding.
 
    Decision with its alternative: split `checklists` in two (the briefs part
-   pending, the rest running now); the alternative, the whole check pending,
-   would leave the files, the question counts and the links unguarded for as
-   long as the briefs are unedited.
+   pending until 25.99c, the rest running at once); the alternative, the
+   whole check pending, would have left the files, the question counts and
+   the links unguarded for as long as the briefs were unedited.
 4. **Loop check**, `repo_shape.py` `waiting_loops`: in Python (the `ast`),
    shell and C and C++ (scanned; the mechanism is named in
    `docs/rules/style/no-retry-loops.md`), a loop that sleeps or counts

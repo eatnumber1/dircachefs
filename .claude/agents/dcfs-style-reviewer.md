@@ -73,8 +73,9 @@ if a careful reader with the whole guide in front of them decides it: the code,
 the alternatives as code, your lean and why, and the sentence each answer adds.
 Keep the count low; five sharp questions beat twenty.
 
-Run the reviewer checklist in `docs/abseil-utilities.md` section 3 on every
-diff.
+Run the reviewer checklist in `docs/abseil-utilities.md` section 3 on
+every diff, and before your verdict `docs/rules/checklist-reviewer.md`
+(`docs/rules/agents/end-of-work-checklists.md`); a no is a finding.
 
 End every report with the findings block `docs/plan/process.md` describes
 (rule "Track review findings so trends show").
