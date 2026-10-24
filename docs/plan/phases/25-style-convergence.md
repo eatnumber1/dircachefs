@@ -4215,3 +4215,60 @@ a reason, passes; a listed branch now taken fails until its row is
 removed (the list shrinks); an exemption of a poisoning branch fails (each
 fails first). Fit: dcfs-implementer (tools), then dcfs-protocol for the
 poison tests.
+
+## 25.97b site_edit: a stronger model decides (sub-orchestrator, 2026-10-23)
+
+Follow-up F17 (`docs/plan/followups.tsv`). The magic-number prompt of 25.97
+(`build_prompt` in `tools/agents/site_edit.py`, the TASK paragraph) asks the
+small model to choose a constant's name ("named kLikeThis") and its source,
+and offers `// Source unknown: ` when the function does not show one. totoro's
+first batch copied both: constants named like the placeholder and comments
+that cite nothing, which `rule-numbers-cite-their-source` calls a defect (the
+batch was left uncommitted in lane-5, branch `feeder-totoro`, and is not to be
+merged). Choosing a name and finding a source is judgement; totoro is good at
+the one-site edit only (25.97). So the two are split:
+
+1. **Decide.** A new command, `site_edit.py decide --limit N PATH...`, lists
+   the sites as `sites` does and asks a decider, one site at a time, for a
+   decision: the constant's name (Google style `kName`, saying what the value
+   is) and the comment that cites its source as the rule allows (a kernel or
+   man-page contract at its source, a measurement, or russ's ruling); or that
+   the site needs no constant, with the reason; or that no source can be
+   cited, with what is missing. The decider is the first available model of
+   the `dcfs-reviewer` chain (`model_chain.py`, used as a library, not a
+   copied list), run with `opencode run --agent ro-review` (reads the
+   workspace, edits nothing) from `/tmp/opencode/cli`; an exhausted chain
+   stops the command with `pick`'s message, never a weaker model. (A Max
+   decider through the claude CLI waits on F8: the chain file cannot name a
+   foreman backend yet.) The answer has a fixed format that the driver
+   parses; one it cannot parse is recorded as `undecided` and the site is
+   skipped. Each decision is appended to
+   `~/.cache/dcfs/site-edit/RULE.decisions.jsonl`
+   with the site's file, function, literal and the text of its line, which is
+   how `run` finds it again after edits move the lines.
+2. **Apply.** `run` asks the small model only about sites that have a
+   decision with a name, and its prompt gives that name and comment verbatim:
+   "replace the literal with NAME, declared `constexpr` just above the first
+   statement that uses it, with exactly this comment above it". The prompt
+   no longer says "kLikeThis" or "Source unknown". `apply` also rejects an
+   answer whose added lines do not hold the given comment and a declaration
+   of the given name, or that leave the literal at the site. A site whose
+   decision is "no constant" or "no source" is never sent to the small model;
+   both stay in the decisions ledger for the orchestrator to triage (an
+   exemption needs a rule; a missing source needs a reader).
+3. **PWD.** `run_model` starts `opencode` with `cwd` set but `PWD` inherited
+   from the driver, so `opencode run`, which talks to a background service,
+   resolves the caller's directory rather than `/tmp/opencode/cli` and its
+   closed-book agent. The driver sets `PWD` to the directory it runs the model
+   in, for the decider and the small model alike.
+
+Documented in `tools/agents/README.md`, "site_edit". Owner: dcfs-implementer
+(Claude through foreman).
+
+*Test:* `//tools/agents:site_edit_test`, fakes for the decider, the small
+model and the chain (each fails first): `decide` records a name, a no-constant
+and a no-source decision, and an unparsable answer as `undecided`; an
+exhausted chain stops it; `run` skips a site with no decision or a nameless
+one; the small model's prompt holds the given name and comment and neither
+"kLikeThis" nor "Source unknown"; `apply` rejects an answer missing the given
+comment or name; the model command sees `PWD` equal to its working directory.
