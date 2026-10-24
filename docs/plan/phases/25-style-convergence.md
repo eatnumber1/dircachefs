@@ -4717,11 +4717,12 @@ means that route's pool and nothing else.
    effort levels. `pick` prints the entry as today.
 2. A new command, `foreman-args ENTRY`, prints the foreman flags for an
    entry, one per line pair, so the dispatcher passes them without
-   translating by hand: `max/M#E` gives `--backend claude --model M
-   --effort E`; `agy/M` gives `--backend agy --model M`; any other
-   `provider/model#variant` gives `--backend opencode --model
-   provider/model#variant` (whatever form 25.118's backend takes; if it takes
-   the variant apart, follow it). A bad entry exits 2 with why.
+   translating by hand: `max/M#E` gives
+   `--backend claude --model M --effort E`; `agy/M` gives
+   `--backend agy --model M`; any other `provider/model#variant` gives
+   `--backend opencode --model provider/model#variant` (whatever form
+   25.118's backend takes; if it takes the variant apart, follow it). A bad
+   entry exits 2 with why.
 3. The weekly pools: a provider kind `subscription` for `max` and `agy` in
    `[providers]`; the orchestrator marks a route exhausted by hand
    (`exhausted max --until WHEN`) from foreman's meter reading, as the survey's
