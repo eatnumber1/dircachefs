@@ -3818,6 +3818,18 @@ class OpencodeBackendTest(unittest.TestCase):
             "from-error", "--model", GO_HAIKU, "--",
             "boom: Free usage limit reached"]])
 
+    def test_a_binary_that_cannot_start_fails_the_run_with_a_summary(self):
+        for path in ("/nonexistent/opencode", self.prompt_file):
+            out = os.path.join(self.out_dir, os.path.basename(path))
+            self.assertEqual(
+                self._run(opencode_bin=path, out_dir=out), 1, path)
+            with open(os.path.join(out, "summary.md"), encoding="utf-8") as f:
+                self.assertIn("opencode failed to run", f.read())
+        rows = self._ledger_rows()
+        self.assertEqual(len(rows), 2)
+        self.assertIn("; failed", rows[0]["notes"])
+        self.assertEqual(rows[0]["tokens"], "")
+
     def test_an_undecodable_line_is_reported_and_skipped(self):
         stderr = io.StringIO()
         self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "garbage"},

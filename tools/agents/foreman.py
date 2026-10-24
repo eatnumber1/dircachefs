@@ -2515,12 +2515,19 @@ def run_foreman(
     def run_opencode_session(role, name, prompt):
         """Runs a turn of the opencode worker; later turns continue it."""
         nonlocal opencode_session, opencode_so_far
-        turn = run_opencode(
-            opencode_bin, model, prompt + COMPLETION_INSTRUCTION,
-            os.path.join(out_dir, f"{name}.jsonl"),
-            os.path.join(out_dir, f"{name}.out"), lane,
-            read_only=read_only, session=opencode_session,
-            model_chain_cmd=chain_cmd, environ=environ)
+        try:
+            turn = run_opencode(
+                opencode_bin, model, prompt + COMPLETION_INSTRUCTION,
+                os.path.join(out_dir, f"{name}.jsonl"),
+                os.path.join(out_dir, f"{name}.out"), lane,
+                read_only=read_only, session=opencode_session,
+                model_chain_cmd=chain_cmd, environ=environ)
+        except OSError as e:
+            # The CLI never started (a missing or non-executable binary):
+            # the run still ends in summary.md, tokens.json and a ledger row.
+            add_session(sessions, role, name, model,
+                        usage_from_opencode([], None, model))
+            return False, f"opencode failed to run: {e}"
         opencode_session = turn.session or opencode_session
         export = (read_opencode_export(
             opencode_bin, opencode_session, lane, environ)
