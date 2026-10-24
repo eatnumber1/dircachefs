@@ -6,6 +6,7 @@ import datetime
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -40,6 +41,56 @@ def write_fake_dashboard(root, fail=False):
         with open(path + ".fail", "w", encoding="utf-8"):
             pass
     return path
+
+
+FAKE_WAKE_SCRIPT = """#!/bin/sh
+printf '%s\\n' "$@" >> "$0.log"
+if [ -f "$0.fail" ]; then
+    echo "wake: boom" >&2
+    exit 1
+fi
+"""
+
+
+def write_fake_wake(root, fail=False):
+    """A stand-in for wake-orchestrator.sh that logs each call's arguments,
+    one per line; returns its path."""
+    path = os.path.join(root, "fake_wake.sh")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(FAKE_WAKE_SCRIPT)
+    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+    if fail:
+        with open(path + ".fail", "w", encoding="utf-8"):
+            pass
+    return path
+
+
+def wake_messages(wake_path):
+    """The message of each call to the fake wake script at wake_path."""
+    try:
+        with open(wake_path + ".log", encoding="utf-8") as f:
+            return f.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+_HOME = tempfile.TemporaryDirectory()
+_REAL_HOME = os.environ.get("HOME")
+
+
+def setUpModule():
+    # foreman.main wakes the orchestrator through
+    # ~/.config/dcfs/wake-orchestrator.sh unless a test names another
+    # command; no test may reach russ's real one, so HOME has none.
+    os.environ["HOME"] = _HOME.name
+
+
+def tearDownModule():
+    if _REAL_HOME is None:
+        del os.environ["HOME"]
+    else:
+        os.environ["HOME"] = _REAL_HOME
+    _HOME.cleanup()
 
 
 REVIEWER_CHECKLIST = (
@@ -1102,6 +1153,134 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(
             foreman.default_dashboard_cmd("/a"),
             [sys.executable, "-I", "/a/dashboard.py"])
+
+    def _main_wake(self, wake_cmd, read_only=True, agy_bin=None, extra=(),
+                   env=None):
+        """Runs main with the fake dashboard and wake_cmd; returns (exit
+        status, stderr). A read-only run is step 25.96 on the DIR argument;
+        otherwise an orchestrator run of 25.96 on branch step-25.96."""
+        argv = ["25.96", self.lane]
+        argv += ([self.prompt_file, "--single", "--read-only"] if read_only
+                 else ["step-25.96", self.prompt_file])
+        argv += [
+            "--out", self.out_dir,
+            "--agy-bin", agy_bin or self.fake_agy_path,
+            "--dashboard-cmd", write_fake_dashboard(self.root),
+            "--wake-cmd", wake_cmd,
+        ] + list(extra)
+        if read_only:
+            argv += ["--git-bin", os.path.join(self.root, "no-such-git")]
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ, dict(env or {}, **{
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard})), \
+                contextlib.redirect_stderr(stderr):
+            return foreman.main(argv), stderr.getvalue()
+
+    def _summary_path(self):
+        return os.path.join(self.out_dir, "summary.md")
+
+    def test_a_finished_run_wakes_the_orchestrator_once(self):
+        wake = write_fake_wake(self.root)
+        ret, _ = self._main_wake(wake, read_only=False)
+        self.assertEqual(ret, 0)
+        self.assertEqual(
+            wake_messages(wake),
+            ["25.96 finished: done; summary " + self._summary_path()])
+
+    def test_a_failed_run_wakes_the_orchestrator_once(self):
+        wake = write_fake_wake(self.root)
+        ret, _ = self._main_wake(
+            wake, env={"FAKE_AGY_STREAM_MODE": "exit_early"})
+        self.assertEqual(ret, 1)
+        (message,) = wake_messages(wake)
+        self.assertRegex(
+            message, "^25.96 finished: failed: .+; summary "
+            + re.escape(self._summary_path()) + "$")
+
+    def test_a_quota_refusal_wakes_the_orchestrator_once(self):
+        wake = write_fake_wake(self.root)
+        ret, err = self._main_wake(wake, extra=["--min-weekly-pct", "90"])
+        self.assertEqual(ret, 2)
+        self.assertIn("--min-weekly-pct 90", err)
+        (message,) = wake_messages(wake)
+        self.assertRegex(
+            message, "^25.96 finished: refused: .*--min-weekly-pct 90.*; "
+            "summary " + re.escape(self._summary_path()) + "$")
+
+    def test_a_refusal_of_the_model_wakes_the_orchestrator_once(self):
+        wake = write_fake_wake(self.root)
+        ret, _ = self._main_wake(
+            wake, extra=["--backend", "opencode", "--model",
+                         "anthropic/claude-haiku-5-5"])
+        self.assertEqual(ret, 2)
+        (message,) = wake_messages(wake)
+        self.assertRegex(message, "^25.96 finished: refused: ")
+
+    def test_a_multi_line_reason_is_one_line_of_the_verdict(self):
+        outcome = {}
+        with mock.patch.object(foreman, "quota_refusal",
+                               return_value="pool low:\n  3% left"):
+            self.assertEqual(self._run_read_only(outcome=outcome), 2)
+        self.assertEqual(outcome["verdict"], "refused: pool low: 3% left")
+        self.assertEqual(outcome["summary"], self._summary_path())
+
+    def test_an_interrupt_wakes_nobody(self):
+        wake = write_fake_wake(self.root)
+        with mock.patch.object(foreman, "run_foreman",
+                               side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self._main_wake(wake)
+        self.assertEqual(wake_messages(wake), [])
+
+    def test_a_missing_wake_script_leaves_the_status_of_a_finished_run(self):
+        ret, err = self._main_wake(
+            os.path.join(self.root, "no-such-wake"), read_only=False)
+        self.assertEqual(ret, 0)
+        self.assertIn("foreman: wake orchestrator:", err)
+        self.assertIn("no-such-wake", err)
+
+    def test_a_missing_wake_script_leaves_the_status_of_a_failed_run(self):
+        ret, err = self._main_wake(
+            os.path.join(self.root, "no-such-wake"),
+            env={"FAKE_AGY_STREAM_MODE": "exit_early"})
+        self.assertEqual(ret, 1)
+        self.assertIn("foreman: wake orchestrator:", err)
+
+    def test_a_missing_wake_script_leaves_the_status_of_a_refusal(self):
+        ret, err = self._main_wake(
+            os.path.join(self.root, "no-such-wake"),
+            extra=["--min-weekly-pct", "90"])
+        self.assertEqual(ret, 2)
+        self.assertIn("foreman: wake orchestrator:", err)
+
+    def test_a_failing_wake_script_is_reported_and_leaves_the_status(self):
+        wake = write_fake_wake(self.root, fail=True)
+        ret, err = self._main_wake(wake)
+        self.assertEqual(ret, 0)
+        self.assertIn("foreman: wake orchestrator: exit 1", err)
+        self.assertIn("boom", err)
+
+    def test_the_wake_command_takes_arguments(self):
+        wake = write_fake_wake(self.root)
+        self._main_wake(wake + " --loud")
+        self.assertEqual(wake_messages(wake)[0], "--loud")
+
+    def test_the_wake_follows_the_dashboard_refresh(self):
+        order = []
+        with mock.patch.object(
+                foreman, "refresh_dashboard",
+                side_effect=lambda *a, **k: order.append("dashboard")), \
+                mock.patch.object(
+                    foreman, "wake_orchestrator",
+                    side_effect=lambda *a, **k: order.append("wake")):
+            self._main_wake(write_fake_wake(self.root))
+        self.assertEqual(order, ["dashboard", "wake"])
+
+    def test_default_wake_command_is_the_script_in_the_home(self):
+        self.assertEqual(
+            foreman.default_wake_cmd({"HOME": "/h"}),
+            ["/h/.config/dcfs/wake-orchestrator.sh"])
 
     def test_default_mode_has_no_plan_flag_on_the_worker(self):
         log_file = os.path.join(self.root, "agy_args.log")
@@ -3121,7 +3300,8 @@ class ClaudeBackendTest(unittest.TestCase):
     def test_main_takes_no_history_check(self):
         argv = ["25.95", self.lane, "br", self.prompt_file, "--model", "haiku"]
         with mock.patch.object(foreman, "run_foreman",
-                               return_value=0) as run:
+                               return_value=0) as run, \
+                mock.patch.object(foreman, "wake_orchestrator"):
             self.assertEqual(foreman.main(argv), 0)
             self.assertEqual(foreman.main(argv + ["--no-history-check"]), 0)
         self.assertEqual(
@@ -4212,7 +4392,8 @@ class OpencodeBackendTest(unittest.TestCase):
                 "opencode-go/kimi-k2.7-code", "--model-chain-cmd", "mc x"]
         with mock.patch.object(foreman, "run_foreman",
                                return_value=0) as run:
-            with mock.patch.object(foreman, "refresh_dashboard"):
+            with mock.patch.object(foreman, "refresh_dashboard"), \
+                    mock.patch.object(foreman, "wake_orchestrator"):
                 self.assertEqual(foreman.main(argv), 0)
         kwargs = run.call_args.kwargs
         self.assertEqual(kwargs["backend"], "opencode")
@@ -4226,7 +4407,8 @@ class OpencodeBackendTest(unittest.TestCase):
                 "--read-only", "--model", FREE_MODEL]
         with mock.patch.object(foreman, "run_foreman",
                                return_value=0) as run:
-            with mock.patch.object(foreman, "refresh_dashboard"):
+            with mock.patch.object(foreman, "refresh_dashboard"), \
+                    mock.patch.object(foreman, "wake_orchestrator"):
                 foreman.main(argv)
         self.assertEqual(run.call_args.kwargs["backend"], "opencode")
 

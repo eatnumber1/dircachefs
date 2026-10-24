@@ -1077,6 +1077,41 @@ def refresh_dashboard(dashboard_cmd, environ=os.environ):
         )
 
 
+def default_wake_cmd(environ=os.environ):
+    """Returns the command that wakes the orchestrator: russ's script.
+
+    The script is russ's machine configuration, outside the repository (see
+    "wake_orchestrator" in tools/agents/README.md); it holds the one place
+    that names the current orchestrator, so foreman only runs it.
+    """
+    return [os.path.join(environ.get("HOME") or os.path.expanduser("~"),
+                         ".config", "dcfs", "wake-orchestrator.sh")]
+
+
+def wake_orchestrator(wake_cmd, step, outcome, environ=os.environ):
+    """Tells the orchestrator the run is over; never changes the run's status.
+
+    Whichever session started the run may be gone by the time it ends, so
+    a run's end calls the wake script with the message
+    `STEP finished: VERDICT; summary PATH`. A script that is missing or
+    fails is only reported on stderr.
+    """
+    message = (f"{step} finished: {outcome['verdict']}; "
+               f"summary {outcome['summary']}")
+    try:
+        res = subprocess.run(
+            wake_cmd + [message], env=environ, capture_output=True, text=True)
+    except OSError as e:
+        print(f"foreman: wake orchestrator: {e}", file=sys.stderr)
+        return
+    if res.returncode != 0:
+        print(
+            f"foreman: wake orchestrator: exit {res.returncode}: "
+            f"{res.stderr.strip()}",
+            file=sys.stderr,
+        )
+
+
 def read_claude_usage(usage_cmd, cwd, timeout=90, environ=os.environ):
     """Returns the /usage panel text, run in cwd (a directory claude trusts)."""
     try:
@@ -2349,6 +2384,7 @@ def run_foreman(
     opencode_bin="opencode",
     go_meter=None,
     model_chain_cmd=None,
+    outcome=None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -2374,6 +2410,10 @@ def run_foreman(
     the week has less than min_weekly_pct left. model_chain_cmd runs
     model_chain.py (default: beside this file) on a failed opencode run's
     error, to mark the model unavailable.
+    outcome, when given, is a dict that gets "verdict" (done, failed: or
+    refused: and why, on one line) and "summary" (the path summary.md has,
+    or would have: a refusal writes none) at every return, for
+    wake_orchestrator.
     review_backend is "agy" (the default), "claude" (a one-shot plan-mode
     claude -p on review_model, default haiku, run in the main repository, a
     directory claude trusts; see default_main_repo) or "opencode" (a
@@ -2401,6 +2441,15 @@ def run_foreman(
     opencode = backend == "opencode"
     if opencode:
         model = model.strip()
+
+    def end(code, verdict):
+        if outcome is not None:
+            outcome["verdict"] = " ".join(verdict.split())
+            outcome["summary"] = os.path.join(
+                out_dir or default_out_dir(step, environ=environ),
+                "summary.md")
+        return code
+
     if single:
         mode = "read-only" if read_only else "single"
     else:
@@ -2418,10 +2467,11 @@ def run_foreman(
             review_model = model
         elif review_backend == "opencode":
             if opencode_reviews:
-                print("foreman: --review-backend opencode needs "
-                      "--review-model PROVIDER/MODEL when the worker is not "
-                      "opencode; not starting.", file=sys.stderr)
-                return 2
+                why = ("--review-backend opencode needs --review-model "
+                       "PROVIDER/MODEL when the worker is not opencode; "
+                       "not starting.")
+                print(f"foreman: {why}", file=sys.stderr)
+                return end(2, f"refused: {why}")
         else:
             review_model = DEFAULT_MODEL if backend != "agy" else model
     if opencode_reviews:
@@ -2441,7 +2491,7 @@ def run_foreman(
         refusal = paid_api_refusal(name)
         if refusal:
             print(f"foreman: {refusal}; not starting.", file=sys.stderr)
-            return 2
+            return end(2, f"refused: {refusal}")
     go_models = [m for m in opencode_models
                  if provider_of(m).strip().lower() == model_chain.GO_PROVIDER]
     uses_claude = claude or claude_reviews
@@ -2497,7 +2547,7 @@ def run_foreman(
     refusal = next((r for r in refusals if r), None)
     if refusal:
         print(f"foreman: {refusal}", file=sys.stderr)
-        return 2
+        return end(2, f"refused: {refusal}")
 
     os.makedirs(out_dir, exist_ok=True)
 
@@ -2575,7 +2625,7 @@ def run_foreman(
                 requested=row_requested, review_models=other_reviews,
             )
             rows += 1
-        return 1 if error else 0
+        return end(1, f"failed: {error}") if error else end(0, "done")
 
     def run_session(role, name, prompt):
         nonlocal cost_so_far, claude_session
@@ -2961,6 +3011,14 @@ def main(argv):
         "beside this file)",
     )
     parser.add_argument(
+        "--wake-cmd",
+        default=None,
+        help="Command that takes a message and wakes the orchestrator, run "
+        "once when the run ends, after the dashboard refresh, on every exit "
+        "but an interrupt; its failure is only reported (default: "
+        "~/.config/dcfs/wake-orchestrator.sh)",
+    )
+    parser.add_argument(
         "--parent",
         default=None,
         help="Step of the subagent delegating this run, recorded in the "
@@ -3016,6 +3074,7 @@ def main(argv):
             parser.error("expected branch and prompt_file after the lane")
         branch, prompt_file = args.rest
 
+    outcome = {}
     code = run_foreman(
         step=args.step,
         lane=args.lane,
@@ -3041,10 +3100,14 @@ def main(argv):
         opencode_bin=args.opencode_bin,
         model_chain_cmd=(shlex.split(args.model_chain_cmd)
                          if args.model_chain_cmd else None),
+        outcome=outcome,
     )
     refresh_dashboard(
         shlex.split(args.dashboard_cmd) if args.dashboard_cmd
         else default_dashboard_cmd(os.path.dirname(os.path.abspath(__file__))))
+    wake_orchestrator(
+        shlex.split(args.wake_cmd) if args.wake_cmd else default_wake_cmd(),
+        args.step, outcome)
     return code
 
 

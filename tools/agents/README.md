@@ -914,6 +914,43 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 - `--out DIR`: output directory where `.jsonl`, `.out`, usage readings,
   `summary.md`, `tokens.json` and (read-only mode) `report.md` are saved
   (default: scratchpad foreman directory or `/tmp/foreman/<step>`).
+- `--wake-cmd CMD`: the command that wakes the orchestrator when the run ends
+  (default: `~/.config/dcfs/wake-orchestrator.sh`, see "Waking the
+  orchestrator", below). It is split like a shell command line and takes the
+  message as its last argument.
+
+### Waking the orchestrator
+
+A run can end long after the session that started it, and that session may be
+gone (follow-up F44: 25.110's foreman finished and sat an hour unnoticed). So
+every run, single, read-only and orchestrator mode alike, ends by calling the
+wake script, as `sweeps` does (`wake_orchestrator`, below):
+
+```
+~/.config/dcfs/wake-orchestrator.sh "STEP finished: VERDICT; summary PATH"
+```
+
+`VERDICT` is on one line: `done` (exit 0); `failed: ERROR` (exit 1, the error
+that `summary.md` has under "error"); or `refused: REASON` (exit 2: a weekly
+pool under `--min-weekly-pct` or unreadable, a model that foreman never
+spends, or a missing `--review-model`). `PATH` is `summary.md` in `--out`. A
+refusal writes none, as it touches no `--out` directory (above), so there the
+path only says where it would be and the reason is in the message and on
+stderr.
+
+- It is called once, after the dashboard refresh, so the dashboard is current
+  when the orchestrator wakes.
+- The target stays in the script (F38): `--wake-cmd` replaces it, and the
+  tests give a fake, so no test wakes anyone.
+- A missing or failing script is reported on stderr, in a line that starts
+  `foreman: wake orchestrator:`, and never changes foreman's exit status.
+  There is no retry: a wake that did not arrive is in the log of
+  `wake_orchestrator`.
+- An interrupt (Ctrl-C) wakes nobody: whoever pressed it knows. A crash of
+  foreman itself (an uncaught exception) does not wake either; its traceback
+  is on the caller's stderr.
+- A usage error (a refused flag combination) exits before any run and wakes
+  nobody: the caller is still there.
 
 ### Claude backend
 

@@ -1471,7 +1471,9 @@ class ForemanInteropTest(unittest.TestCase):
         argv = ["step", "/lane", "branch", "/prompt", *self.flags(entry)]
         with mock.patch.object(
             foreman, "run_foreman", return_value=0
-        ) as run, mock.patch.object(foreman, "refresh_dashboard"):
+        ) as run, mock.patch.object(
+            foreman, "refresh_dashboard"
+        ), mock.patch.object(foreman, "wake_orchestrator"):
             self.assertEqual(foreman.main(argv), 0)
         return run.call_args.kwargs
 
