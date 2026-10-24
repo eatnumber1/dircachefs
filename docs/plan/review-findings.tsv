@@ -929,3 +929,8 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/google/cpp-write-short-functions.md	dcfs/dir_cache_fs_test.cc:7629	helper about 44 lines	no	fixed 6905708e
 2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/extend-or-new-test.md	dcfs/BUILD.bazel:1465	question: own target for PoisonedBackingTest	no	decided: keep (orchestrator)
 2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/block-comments-argument-names.md	dcfs/dir_cache_fs_test.cc:7709	question: bare positional ids	no	decided: LeftAt struct (orchestrator)
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	test-shape	docs/rules/style/test-first.md	tools/repo_shape_self_check_test.py:1656	test_a_missing_checklist_fails dropped its CLI exit-code assertions and duplicated ChecklistsTest	no	fixed efb8419d
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/prose-style.md	docs/plan/phases/25-style-convergence.md:4400	stale "pending/now" and ".opencode only" sentences after 25.99c	no	fixed efb8419d
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/rules/style/commit-subject.md	fe1a03d4,f72979b4:subject	subjects lacked the area	could	fixed efb8419d
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/rules/style/commit-body.md	f72979b4:body	body quoted no passing run	no	fixed efb8419d
+2026-10-24	25.99c	2	dcfs-style-reviewer/claude-sonnet-5-5/high	none				clean review	no	merged efb8419d
