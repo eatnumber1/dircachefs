@@ -1037,8 +1037,8 @@ class DecideTest(SiteEditTest):
         }
         for label, answer in answers.items():
             with self.subTest(label):
-                os.path.exists(self.decisions_path) and os.unlink(
-                    self.decisions_path)
+                if os.path.exists(self.decisions_path):
+                    os.unlink(self.decisions_path)
                 rows = self.decide([self.site(7)], FakeModel([answer]))
                 self.assertEqual(rows[0]["decision"], "undecided")
                 self.assertEqual(rows[0].get("name"), None)

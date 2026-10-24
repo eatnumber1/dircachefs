@@ -275,15 +275,15 @@ def parse_decision(answer):
     if not lines:
         return undecided("the answer is empty")
     head, rest = lines[0], lines[1:]
-    named = NAME_ANSWER.match(head)
-    if named:
+    match = NAME_ANSWER.match(head)
+    if match:
         if not rest:
             return undecided("the name has no comment lines below it")
         bad = [line for line in rest if not COMMENT_LINE.match(line)]
         if bad:
             return undecided(
                 "%r below the name is not a `// ` comment line" % bad[0])
-        return Decision("name", named.group(1), tuple(rest), "")
+        return Decision("name", match.group(1), tuple(rest), "")
     for kind, prefix in (("no-constant", NO_CONSTANT_ANSWER),
                          ("no-source", NO_SOURCE_ANSWER)):
         if head.startswith(prefix):
@@ -402,21 +402,21 @@ comment that cites nothing real is worse than none.
     }
 
 
-def named(decision, site):
-    """The decision's name and comment lines; SiteError if it names no
-    constant."""
-    if decision["decision"] != "name":
+def name_and_comment(decided, site):
+    """The name and comment lines of a decisions-ledger row; SiteError if it
+    names no constant."""
+    if decided["decision"] != "name":
         raise SiteError("%s:%d: the decision has no name (it is %s)" % (
-            site["file"], site["line"], decision["decision"]))
-    return decision["name"], decision["comment"]
+            site["file"], site["line"], decided["decision"]))
+    return decided["name"], decided["comment"]
 
 
-def build_prompt(rule, site, decision):
+def build_prompt(rule, site, decided):
     """The closed-book prompt for one decided site."""
     if site["function"] is None:
         raise SiteError("%s:%d: the site has no enclosing function" % (
             site["file"], site["line"]))
-    name, comment = named(decision, site)
+    name, comment = name_and_comment(decided, site)
     where = "lines %d to %d of %s" % (
         site["first_line"], site["last_line"], site["file"])
     return """\
@@ -563,11 +563,11 @@ def literal_pattern(literal):
     return re.compile(r"(?<![\w.])%s(?![\w.])" % re.escape(literal))
 
 
-def check_decision(site, hunks, decision):
+def check_decision(site, hunks, decided):
     """Raises Rejected unless the lines the diff adds hold the decision: the
     declaration of the name, the comment directly above it, and no literal
     left where the site was."""
-    name, comment = named(decision, site)
+    name, comment = name_and_comment(decided, site)
     added = [text for hunk in hunks for kind, text in hunk.lines
              if kind == "+"]
     declaration = re.compile(
@@ -590,16 +590,12 @@ def check_decision(site, hunks, decision):
                        "line %d" % (site["literal"], site["line"]))
 
 
-def apply_answer(site, answer, workspace, decision):
+def apply_answer(site, answer, workspace, decided):
     """Applies a model's answer to the site's function, or raises Rejected.
     Only the lines of that function in the site's file change; the lines the
     answer adds must hold the decision's comment and declaration."""
     if site["function"] is None:
         raise Rejected("the site has no enclosing function")
-    try:
-        named(decision, site)
-    except SiteError as error:
-        raise Rejected(str(error)) from error
     path, hunks = parse_diff(extract_diff(answer))
     if path != site["file"]:
         raise Rejected("the diff is for %s, the site is in %s" % (
@@ -617,7 +613,10 @@ def apply_answer(site, answer, workspace, decision):
     if site["line"] - first not in removed:
         raise Rejected("the diff does not change line %d, the site's line" %
                        site["line"])
-    check_decision(site, hunks, decision)
+    try:
+        check_decision(site, hunks, decided)
+    except SiteError as error:
+        raise Rejected(str(error)) from error
     new = "\n".join(body) + ("\n" if current.endswith("\n") else "")
     with open(os.path.join(workspace, site["file"]), "w", encoding="utf-8",
               newline="") as f:
@@ -651,28 +650,27 @@ def model_argv(model, prompt, agent=AGENT):
     return ["opencode", "run", "--agent", agent, "--model", model, prompt]
 
 
-def failure_of(result, timeout):
-    """("timeout" or "failed", reason) when the model command gave no answer,
-    else None."""
+def failure_of(result, timeout, failed):
+    """(kind, reason) when the model command gave no answer: kind is
+    "timeout", or `failed` for a command that exited non-zero; else None."""
     if result.timed_out:
         return "timeout", "no answer in %g s" % timeout
     if result.returncode != 0:
         tail = result.stderr.strip().splitlines()
-        return "failed", "exit %d: %s" % (
+        return failed, "exit %d: %s" % (
             result.returncode, tail[-1] if tail else "no error output")
     return None
 
 
-def attempt(rule, site, decision, model, workspace, model_runner, timeout):
+def attempt(rule, site, decided, model, workspace, model_runner, timeout):
     """(outcome, reason) of asking the model for one site."""
-    prompt = build_prompt(rule, site, decision)
+    prompt = build_prompt(rule, site, decided)
     result = model_runner(model_argv(model, prompt), OPENCODE_DIR, timeout)
-    failure = failure_of(result, timeout)
+    failure = failure_of(result, timeout, "model-failed")
     if failure:
-        kind, reason = failure
-        return ("timeout" if kind == "timeout" else "model-failed"), reason
+        return failure
     try:
-        apply_answer(site, result.stdout, workspace, decision)
+        apply_answer(site, result.stdout, workspace, decided)
     except Rejected as rejection:
         return "rejected", str(rejection)
     return "applied", ""
@@ -683,12 +681,9 @@ def ask_decider(rule, site, decider, workspace, model_runner, timeout):
     prompt = build_decision_prompt(rule, site, workspace)
     result = model_runner(
         model_argv(decider, prompt, DECIDER_AGENT), OPENCODE_DIR, timeout)
-    failure = failure_of(result, timeout)
+    failure = failure_of(result, timeout, "decider-failed")
     if failure:
-        kind, reason = failure
-        return Decision(
-            "timeout" if kind == "timeout" else "decider-failed", None, (),
-            reason), result.stdout
+        return Decision(failure[0], None, (), failure[1]), result.stdout
     return parse_decision(result.stdout), result.stdout
 
 
@@ -730,23 +725,23 @@ def run_batch(rule, sites, decisions, model, limit, workspace, ledger,
             "line": site["line"], "column": site["column"],
             "literal": site["literal"], "function": site["function"],
         }
-        decision = find_decision(decisions, site)
+        decided = find_decision(decisions, site)
         if site["function"] is None:
             row.update(outcome="no-function", reason="outside any function")
         elif (site["file"], site["first_line"], site["last_line"]) in edited:
             row.update(outcome="deferred", reason=(
                 "same function as an applied edit; list the sites again"))
-        elif decision is None:
+        elif decided is None:
             row.update(outcome="no-decision", reason=(
                 "no decision for this site; run decide"))
-        elif decision["decision"] != "name":
+        elif decided["decision"] != "name":
             row.update(outcome="no-name", reason="the decision is %s: %s" % (
-                decision["decision"], decision["reason"]))
+                decided["decision"], decided["reason"]))
         else:
             tried += 1
             started = now()
             outcome, reason = attempt(
-                rule, site, decision, model, workspace, model_runner, timeout)
+                rule, site, decided, model, workspace, model_runner, timeout)
             row.update(outcome=outcome, reason=reason)
             if outcome == "applied":
                 edited.add((site["file"], site["first_line"],
@@ -768,7 +763,8 @@ def decide_batch(rule, sites, decider, limit, workspace, path, model_runner,
     already has a final decision (a name, no constant, no source) is left as
     it is; one with none, or whose answer did not parse, timed out or failed,
     is asked. A site that has no function is recorded and not asked (it does
-    not count toward `limit`). Nothing is retried."""
+    not count toward `limit`). Nothing is retried within a call; the next
+    call asks the open sites again."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     known = load_decisions(path)
     rows = []
@@ -889,11 +885,11 @@ def decision_of(site, path, env):
     if site["function"] is None:
         return None
     path = path or default_decisions(site["rule"], env.environ)
-    decision = find_decision(load_decisions(path), site)
-    if decision is None:
+    decided = find_decision(load_decisions(path), site)
+    if decided is None:
         raise SiteError("%s:%d: no decision in %s; run decide" % (
             site["file"], site["line"], path))
-    return decision
+    return decided
 
 
 def pick_decider(env):
@@ -968,6 +964,30 @@ def build_parser():
     return parser
 
 
+def decide_command(rule, sites, decider, limit, workspace, decisions, env,
+                   status):
+    """Runs `decide`, prints its counts and returns `status`."""
+    rows = decide_batch(rule, sites, decider, limit, workspace, decisions,
+                        env.model, env.now)
+    print(counts_line(rows, "decision", (
+        "name", "no-constant", "no-source", "undecided", "timeout",
+        "decider-failed", "no-function"), "decisions", decisions),
+          file=env.stdout)
+    return status
+
+
+def run_command(rule, sites, decisions, model, limit, workspace, ledger, env,
+                status):
+    """Runs `run`, prints its counts and returns `status`."""
+    rows = run_batch(rule, sites, load_decisions(decisions), model, limit,
+                     workspace, ledger, env.model, env.now)
+    print(counts_line(rows, "outcome", (
+        "applied", "rejected", "timeout", "model-failed", "no-function",
+        "deferred", "no-decision", "no-name"), "ledger", ledger),
+          file=env.stdout)
+    return status
+
+
 def main(argv, env=None):
     env = env or real_env()
     args = build_parser().parse_args(argv)
@@ -981,8 +1001,8 @@ def main(argv, env=None):
     if args.command == "prompt":
         site = read_site(args.site, env)
         try:
-            decision = decision_of(site, args.decisions, env)
-            print(build_prompt(RULES[site["rule"]], site, decision),
+            decided = decision_of(site, args.decisions, env)
+            print(build_prompt(RULES[site["rule"]], site, decided),
                   file=env.stdout)
         except SiteError as error:
             print("site_edit: %s" % error, file=env.stderr)
@@ -1018,21 +1038,13 @@ def main(argv, env=None):
         return status
     decisions = args.decisions or default_decisions(rule.name, env.environ)
     if args.command == "decide":
-        rows = decide_batch(rule, sites, decider, args.limit, workspace,
-                            decisions, env.model, env.now)
-        print(counts_line(rows, "decision", (
-            "name", "no-constant", "no-source", "undecided", "timeout",
-            "decider-failed", "no-function"), "decisions", decisions),
-              file=env.stdout)
-        return status
+        return decide_command(
+            rule, sites, decider, args.limit, workspace, decisions, env,
+            status)
     ledger = args.ledger or default_ledger(rule.name, env.environ)
-    rows = run_batch(rule, sites, load_decisions(decisions), args.model,
-                     args.limit, workspace, ledger, env.model, env.now)
-    print(counts_line(rows, "outcome", (
-        "applied", "rejected", "timeout", "model-failed", "no-function",
-        "deferred", "no-decision", "no-name"), "ledger", ledger),
-          file=env.stdout)
-    return status
+    return run_command(
+        rule, sites, decisions, args.model, args.limit, workspace, ledger,
+        env, status)
 
 
 if __name__ == "__main__":

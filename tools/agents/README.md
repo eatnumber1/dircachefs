@@ -1520,17 +1520,17 @@ A site is one finding of a rule. The only rule today is `magic-numbers`
   source, and the answer format. The answer is exactly one of three forms, and
   nothing around it but blank lines:
 
-  ```
+  ```text
   name: kName
   // The value and where it comes from.
   // More comment lines, each starting with "// ".
   ```
 
-  ```
+  ```text
   no constant: REASON
   ```
 
-  ```
+  ```text
   no source: WHAT IS MISSING
   ```
 
@@ -1575,11 +1575,12 @@ A site is one finding of a rule. The only rule today is `magic-numbers`
   do; after an applied edit, the other sites of that function are recorded as
   `deferred` (their text is stale: run again) and a site outside any function
   is recorded as `no-function`. A site with no decision is recorded as
-  `no-decision` and one whose decision is no-constant, no-source or undecided
-  as `no-name`: neither is sent to the model, and each stays in the decisions
-  ledger for the orchestrator to triage (an exemption needs a rule; a missing
-  source needs a reader). None of these three counts toward N. A timeout, a
-  failed command or a rejected answer skips the site: nothing is retried.
+  `no-decision` and any decision that is not a name as `no-name`: neither
+  is sent to the model, and each stays in the decisions ledger for the
+  orchestrator to triage (an exemption needs a rule; a missing source needs a
+  reader). None of these four (`deferred`, `no-function`, `no-decision`,
+  `no-name`) counts toward N. A timeout, a failed command or a rejected answer
+  skips the site: nothing is retried.
   Prints one line of counts per outcome.
 - `verify [--base REV] [--config NAME]` runs
   `bazel test --config=NAME //pkg:all` for the package of every C++ file
