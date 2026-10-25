@@ -11,6 +11,27 @@
 // What it checks, and where (each check's name is what a violation
 // reports):
 //
+//  At every phase 1 of a mutation (MutationBegun):
+//   no-phase-1-refusal  an unlink's, rmdir's or rename's phase 1 finds the
+//       entries of each directory it changes as they were when the request
+//       began: no mutation that changes that directory's entries began or
+//       ended since, and none is in flight. The kernel holds those
+//       directories' locks from before it sends the request until dcfs
+//       replies (Linux v7.3-rc7 fs/namei.c: filename_unlinkat :5729 and
+//       filename_rmdir :5594 through start_dirop's inode_lock_nested
+//       :2947; a rename's __start_renaming :6330 through lock_rename
+//       :3811), and every change of a directory's entries takes its lock
+//       (a create's filename_create :5121), so what the request's resolve
+//       found is what the names hold at its phase 1, and phase 1 verifies
+//       nothing (cache::BeginRemove). What takes none of those locks may
+//       come in between: an open, a release, a write, a setattr of the
+//       child, or a rename of a parent directory in its own parent
+//       (vfs_rename locks a moved directory only between two parents,
+//       :6185). A change of a directory's entries is the phase 1 of a
+//       create, mknod, mkdir, symlink, link, unlink, rmdir or rename that
+//       names it as a parent, until its end; a mutation begun outside any
+//       request (a test's own) is one of every inode it names.
+//
 //  At every backing syscall (BackingCall):
 //   no-transaction-at-backing-call  no transaction is open on the cache
 //       database and no statement is part way through its rows (a read
@@ -151,6 +172,9 @@ class InvariantChecker final : public ProtocolEvents {
   void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) override;
   void ChildRowRecorded(Context &ctx, events::Ino dir, events::Ino child,
                         bool filled, bool created) override;
+  // The no-phase-1-refusal check and the entries clocks it reads.
+  void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) override;
+  void MutationEnded(Context &ctx, events::IdsFn ids) override;
 
   // Every statement the checker runs starts with this comment, so that the
   // cost counter (testonly/cost_counter.h) leaves the checker's own steps
@@ -204,7 +228,31 @@ class InvariantChecker final : public ProtocolEvents {
     std::vector<InodeId> ids;
     // What it forgot of each nodeid so far (Forgetting).
     absl::flat_hash_map<InodeId, uint64_t> forgotten;
+    // The directories whose entries its first mutation changes, until that
+    // begins (see EntriesDirs).
+    std::vector<InodeId> parents;
+    // An unlink's, rmdir's or rename's: each parent's entries clock when it
+    // began, until its phase 1 (no-phase-1-refusal).
+    std::vector<std::pair<InodeId, uint64_t>> resolved;
   };
+  // The changes of one directory's entries (no-phase-1-refusal).
+  struct Entries {
+    uint64_t clock = 0;  // the number of them that began or ended
+    int in_flight = 0;
+  };
+  // A mutation in flight: its inodes, sorted, and the directories whose
+  // entries it changes.
+  struct InFlight {
+    std::vector<InodeId> ids;
+    std::vector<InodeId> dirs;
+  };
+
+  // The directories of `ids` (sorted) whose entries a mutation of them
+  // changes, by the request it begins in (see the top of this file): a
+  // request's first mutation is its phase 1.
+  std::vector<InodeId> EntriesDirs(std::span<const InodeId> ids) const;
+  // no-phase-1-refusal, at the innermost request's first phase 1.
+  absl::Status CheckPhase1(const Frame &frame) const;
 
   // The per-inode checks of `id`: its row's columns if `row_changed`, and
   // what being open for writing or durably dirty requires.
@@ -279,6 +327,10 @@ class InvariantChecker final : public ProtocolEvents {
   // The inodes open (for writing or not) when the run started (see
   // CheckRunStarting).
   absl::flat_hash_set<InodeId> stale_opens_;
+  // no-phase-1-refusal's state: each directory's entries changes, and the
+  // mutations in flight. A run starts with none (CheckRunStarting).
+  absl::flat_hash_map<InodeId, Entries> entries_;
+  std::vector<InFlight> in_flight_;
   // The rows changed since the last check, by table (rowids; an inode's,
   // a stub's and a dirty row's rowid is its id).
   absl::flat_hash_set<int64_t> inodes_;

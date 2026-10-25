@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/testonly/invariant_checker.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -52,6 +54,45 @@ constexpr std::string_view kOpenFile = "open-file";
 constexpr std::string_view kLookupCount = "lookup-count";
 constexpr std::string_view kHeldFds = "held-fds";
 constexpr std::string_view kRemovedRecord = "removed-record";
+constexpr std::string_view kNoPhase1Refusal = "no-phase-1-refusal";
+
+// The directories whose entries `request` changes: its parents.
+std::vector<InodeId> ParentsOf(const events::Request &request) {
+  auto ino = static_cast<InodeId>(request.ino);
+  auto newparent = static_cast<InodeId>(request.newparent);
+  switch (request.op) {
+    case events::Op::kMknod:
+    case events::Op::kMkdir:
+    case events::Op::kSymlink:
+    case events::Op::kCreate:
+    case events::Op::kUnlink:
+    case events::Op::kRmdir:
+      return {ino};
+    case events::Op::kRename:
+      return ino == newparent ? std::vector<InodeId>{ino}
+                              : std::vector<InodeId>{ino, newparent};
+    case events::Op::kLink:
+    case events::Op::kLinkTmpfile:
+      return {newparent};
+    default:
+      return {};
+  }
+}
+
+// Whether no-phase-1-refusal checks the phase 1 of an `op`.
+bool ChecksPhase1(events::Op op) {
+  return op == events::Op::kUnlink || op == events::Op::kRmdir ||
+         op == events::Op::kRename;
+}
+
+// A mutation's inodes, sorted, each once.
+std::vector<InodeId> SortedIds(events::IdsFn ids) {
+  std::vector<InodeId> out;
+  ids([&](events::Ino id) { out.push_back(static_cast<InodeId>(id)); });
+  std::ranges::sort(out);
+  out.erase(std::ranges::unique(out).begin(), out.end());
+  return out;
+}
 
 // "Some attribute column is NULL", for an inodes row.
 inline constexpr auto kAttrMissing = FixedString(
@@ -364,6 +405,12 @@ void InvariantChecker::CheckRequestBegin(Context &ctx,
   Frame frame{.op = request.op, .nodeid = static_cast<uint64_t>(request.ino)};
   if (request.ino != 0) frame.ids.push_back(request.ino);
   if (request.newparent != 0) frame.ids.push_back(request.newparent);
+  frame.parents = ParentsOf(request);
+  if (ChecksPhase1(request.op)) {
+    for (InodeId dir : frame.parents) {
+      frame.resolved.emplace_back(dir, entries_[dir].clock);
+    }
+  }
   frames_.push_back(std::move(frame));
 }
 
@@ -408,6 +455,73 @@ void InvariantChecker::ChildRowRecorded(Context &ctx, events::Ino dir,
   if (!status.ok()) Fail(status);
 }
 
+std::vector<InodeId> InvariantChecker::EntriesDirs(
+    std::span<const InodeId> ids) const {
+  if (frames_.empty()) return {ids.begin(), ids.end()};
+  std::vector<InodeId> dirs;
+  for (InodeId dir : frames_.back().parents) {
+    if (std::ranges::binary_search(ids, dir)) dirs.push_back(dir);
+  }
+  return dirs;
+}
+
+absl::Status InvariantChecker::CheckPhase1(const Frame &frame) const {
+  for (const auto &[dir, clock] : frame.resolved) {
+    auto it = entries_.find(dir);
+    if (it == entries_.end()) continue;
+    const Entries &now = it->second;
+    if (now.in_flight != 0) {
+      return Violation(kNoPhase1Refusal, "the entries of directory ", dir,
+                       " are changing (", now.in_flight,
+                       " in flight) at the phase 1");
+    }
+    if (now.clock != clock) {
+      return Violation(kNoPhase1Refusal, "the entries of directory ", dir,
+                       " changed between the request's start and its phase 1 (",
+                       now.clock - clock, " changes began or ended)");
+    }
+  }
+  return absl::OkStatus();
+}
+
+void InvariantChecker::MutationBegun(Context &ctx, events::IdsFn ids,
+                                     bool /*synced*/) {
+  Attach(ctx);
+  std::vector<InodeId> sorted = SortedIds(ids);
+  std::vector<InodeId> dirs = EntriesDirs(sorted);
+  if (!frames_.empty()) {
+    Frame &frame = frames_.back();
+    if (!frame.resolved.empty()) {
+      FailIfNotOk(CheckPhase1(frame));
+      frame.resolved.clear();
+    }
+    frame.parents.clear();
+  }
+  for (InodeId dir : dirs) {
+    Entries &entries = entries_[dir];
+    ++entries.clock;
+    ++entries.in_flight;
+  }
+  in_flight_.push_back(
+      InFlight{.ids = std::move(sorted), .dirs = std::move(dirs)});
+}
+
+void InvariantChecker::MutationEnded(Context &ctx, events::IdsFn ids) {
+  Attach(ctx);
+  std::vector<InodeId> sorted = SortedIds(ids);
+  // The latest begun of those with these inodes: mutations nest as the
+  // requests they begin in do. None is a crashed run's (CheckRunStarting).
+  auto it = std::ranges::find(std::views::reverse(in_flight_), sorted,
+                              &InFlight::ids);
+  if (it == std::views::reverse(in_flight_).end()) return;
+  for (InodeId dir : it->dirs) {
+    Entries &entries = entries_[dir];
+    ++entries.clock;
+    --entries.in_flight;
+  }
+  in_flight_.erase(std::next(it).base());
+}
+
 void InvariantChecker::CheckRunStarting(Context &ctx) {
   Attach(ctx);
   // A run starts with no open file: main.cc makes the DirCacheFS after
@@ -415,6 +529,9 @@ void InvariantChecker::CheckRunStarting(Context &ctx) {
   // for a crash, whose opens are the crashed run's, not this one's: they
   // are left out until they are released.
   stale_opens_.clear();
+  // Nor any mutation: the crashed run's never end in this one.
+  entries_.clear();
+  in_flight_.clear();
   if (ctx.open_for_write != nullptr) {
     for (InodeId id : *ctx.open_for_write) stale_opens_.insert(id);
   }
