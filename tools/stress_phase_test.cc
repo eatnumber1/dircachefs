@@ -3,18 +3,18 @@
 
 #include <fcntl.h>
 #include <sys/resource.h>
-#include <sys/stat.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -32,7 +32,13 @@ absl::Status WriteFile(const std::string &path, std::string_view bytes) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
-  return backing::Write(fd, bytes.data(), bytes.size()).status();
+  ASSIGN_OR_RETURN(size_t written,
+                   backing::Write(fd, bytes.data(), bytes.size()));
+  if (written != bytes.size()) {
+    return InternalErrorBuilder() << "short fixture write to " << path << ": "
+                                  << written << " of " << bytes.size();
+  }
+  return absl::OkStatus();
 }
 
 TEST(StressFilesTest, RejectsShortFixtureWrites) {
