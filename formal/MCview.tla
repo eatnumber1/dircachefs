@@ -18,7 +18,7 @@ FSnapNotAhead == \A p \in Procs : ps[p].fsnap <= fm.seq
 ViewNoFSnap == <<bCur, bSeq,
           IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
           {CrashImage(s) : s \in dbOpts},
-          mode, seq, inflight, durableD, running,
+          mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(ps[q])], servedWrong,
           fm, stamp, muts, crashes>>
 
@@ -26,7 +26,7 @@ ViewNoFSnap == <<bCur, bSeq,
 ViewFSnapRawSeq == <<bCur, bSeq,
           IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
           {CrashImage(s) : s \in dbOpts},
-          mode, seq, inflight, durableD, running,
+          mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
           fm, stamp, muts, crashes>>
 
@@ -34,19 +34,19 @@ ViewFSnapRawSeq == <<bCur, bSeq,
 ViewNoIdle == <<bCur, bSeq,
           IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
           {CrashImage(s) : s \in dbOpts},
-          mode, seq, inflight, durableD, running,
+          mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> FSnapView(ps[q])], servedWrong,
           [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
 
 \* Only FSnapView and the zeroed clock: no IdleView, no CrashImage.
 ViewOnlyFSnap == <<bCur, bSeq, dbCur, dbOpts,
-          mode, seq, inflight, durableD, running,
+          mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> FSnapView(ps[q])], servedWrong,
           [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
 
 \* Without CrashImage: the database states as they are.
 ViewNoImage == <<bCur, bSeq, dbCur, dbOpts,
-          mode, seq, inflight, durableD, running,
+          mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
           [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
 =============================================================================

@@ -191,7 +191,13 @@ One switch says how much the environment serializes:
   per-directory lock because dcfs does not request
   `FUSE_CAP_PARALLEL_DIROPS`), but not across a getattr or an fsync. TRUE in
   the main configurations, because that is true today and stays true under
-  coroutines; `MC_nolock.cfg` checks the model without it.
+  coroutines; `MC_nolock.cfg` checks the model without it. Some guard
+  events of D hold no lock of D even with it (`UnlockedDKinds`): a rename
+  of D within its parent (`vfs_rename` locks a moved directory only when
+  it changes parent) and the prune of the fill guards (`Prune`, at
+  `FillGuards::max_touched` entries, by any other inode's guard event);
+  `MC_phase1.cfg` adds them. So does a kernel's open, release or read of
+  a file, and its setattr (F's requests).
 
 **Abstractions**, each chosen because the protocol property does not depend
 on the detail:
@@ -272,9 +278,12 @@ on the detail:
   object's attributes (at least `nlink`) and `attrValid`, more than one
   link per object, and the unlink's phase 1 and phase 3 on the resolved
   object, which multiplies the database states (and every crash-state set)
-  by the objects' attribute states. The verification itself is modelled
-  (`U1`, as `R1`), so that the model allows what the code does (retries,
-  `EAGAIN`); `dir_cache_fs_test` checks the interleaving
+  by the objects' attribute states. Under the kernel's lock that gap is
+  closed by the lock: no change of D's entries can come between the
+  resolve and phase 1, so the code verifies nothing there
+  (`NotRefusedUnderTheLock`); the model keeps the test (`Phase1Verifies`,
+  of D's entries clock `eseq`) for the configurations without the lock,
+  where it replies `EAGAIN`; `dir_cache_fs_test` checks the interleaving
   (`UnlinkMarksWhatItRemovesUnknown`).
 - Not modelled: xattr values (an xattr change of D is an attribute change:
   it changes D's ctime), files' attributes (a file's attribute change, a
@@ -369,12 +378,12 @@ prints. A request's first step runs inside `Arrive`.
 | `AttrChangeSyscall` | Phase 2: the syscall changes D's attributes (never fails in the model) | Phase 2 | `backing::SetAttr`, `SetXattr`, `RemoveXattr`, `IoctlFd` |
 | `AttrChangePhase3` | `Mutation::End` (`AttrChangeEnd`; no record of its own), then the refresh's fill snapshot | Phase 3 (refreshes only) | `Mutation::End` |
 | `AttrChangeStat`, `AttrChangeFill` | The refresh of D's attributes as a fill, then the reply | Phase 3 | `backing::RefreshAttrs`, `RefreshAttrsFromFd` |
-| `UnlinkPhase1` | After resolving the name (from a fill snapshot, `rsnap`): `ENOENT`, or verify that no mutation of D began or ended since the snapshot and none is in flight; if so, phase 1 (name and D's attributes unknown, D dirty); if not, resolve again (at most 3 times, then `EAGAIN`) | Phase 1 | `DirCacheFS::RemoveChild`, `cache::BeginRemove` (`resolved`) |
+| `UnlinkPhase1` | After resolving the name: `ENOENT`, or phase 1 (name and D's attributes unknown, D dirty). Without the kernel's lock only, `EAGAIN` instead if a change of D's entries began or ended since the request arrived (`rsnap`, of `eseq`) or is in flight (`Phase1Verifies`); the code has no such branch | Phase 1 | `DirCacheFS::RemoveChild`, `cache::BeginRemove` |
 | `UnlinkSyscall` | unlinkat; `ENOENT` if gone | Phase 2 | `backing::UnlinkAt` |
 | `UnlinkPhase3` | Name absent if `Owns(D)`; `End` | Phase 3 | `cache::SetNegative`, `Mutation::Owns` |
 | `UnlinkStat`, `UnlinkFill`, `UnlinkFailed` | As for create | | `backing::RefreshAttrs`, `ReresolveAfterFailure` |
-| `RenameResolveDst` | After resolving the source (the resolve began with a fill snapshot, `rsnap`): `ENOENT`, or resolve the destination | | `DirCacheFS::Rename` |
-| `RenamePhase1` | Verify that no mutation of D began or ended since the snapshot taken before the source was resolved, and none is in flight; if so, both names and D's attributes unknown, D dirty; if not, resolve both names again (at most 3 times, then `EAGAIN`) | Phase 1 | `cache::BeginRename` (`resolved`), `DirCacheFS::Rename` |
+| `RenameResolveDst` | After resolving the source: `ENOENT`, or resolve the destination | | `DirCacheFS::Rename` |
+| `RenamePhase1` | Both names and D's attributes unknown, D dirty. Without the kernel's lock only, `EAGAIN` instead where `Phase1Verifies` fails, as in `UnlinkPhase1` (`BugRenameStaleSource`: never) | Phase 1 | `cache::BeginRename`, `DirCacheFS::Rename` |
 | `RenameSyscall` | renameat2: moves whatever the source name holds now | Phase 2 | `backing::RenameAt` |
 | `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent; `End` | Phase 3 | `Rename`'s phase-3 transaction |
 | `RenameStat`, `RenameFill`, `RenameFailed`, `RenameFailed2` | As for create (a failure re-resolves both names) | | `RefreshAfterRename`, `ReresolveAfterFailure` |
@@ -773,12 +782,13 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 
 | Configuration | Test (tier) | Bounds | States | Time |
 |---|---|---|---|---|
-| `MC_small.cfg` | `small_test` (medium) | 2 names, 2 slots, 2 mutations, 1 crash, kernel lock, all request kinds (the attribute change included, step 12.11), all invariants, the three effect-point properties (step 12.7; also in `MC_recovery.cfg`, `MC_liveness.cfg` and `MC_interrupt.cfg`, and in `Trace.cfg`: every recorded trace is checked for them) and `ReplyObservable` (step 12.7b; also in `MC_recovery.cfg`, `MC_large.cfg`, `MC_nolock.cfg`, every `MC_interrupt*.cfg` and `Trace.cfg`) | 1,869,733 | 6.1 min at load 19 (4.2 min before; 12 min at load 13 for 1,479,307, 2026-10-08) |
+| `MC_small.cfg` | `small_test` (medium) | 2 names, 2 slots, 2 mutations, 1 crash, kernel lock, all request kinds (the attribute change included, step 12.11), all invariants, the three effect-point properties (step 12.7; also in `MC_recovery.cfg`, `MC_liveness.cfg` and `MC_interrupt.cfg`, and in `Trace.cfg`: every recorded trace is checked for them) and `ReplyObservable` (step 12.7b; also in `MC_recovery.cfg`, `MC_large.cfg`, `MC_nolock.cfg`, every `MC_interrupt*.cfg` and `Trace.cfg`), and `NotRefusedUnderTheLock` | 1,942,244 (1,869,733 before D's entries clock `eseq`) | 7 min at load 14 (2026-10-25; 6.1 min at load 19 for 1,869,733; 12 min at load 13 for 1,479,307, 2026-10-08) |
+| `MC_phase1.cfg` | `phase1_test` (medium) | 2 names, 2 slots, 2 mutations, no crash, kernel lock; unlinks and renames with the guard events that hold no lock of D (`UnlockedDKinds`, F's opens, releases and setattrs); `NotRefusedUnderTheLock` (also in `MC_small.cfg`, with every kind that holds the lock), all invariants of D and F and the four action properties | 730,599 | ~3 min at load 7 (2026-10-25) |
 | `MC_recovery.cfg` | `recovery_test` (medium) | 1 name, 1 slot, 2 mutations, 2 crashes (one can come during the recovery of a dirty database: steps 12.6, 12.6b), all request kinds, all invariants and properties | 42,479 | ~12 s |
 | `MC_liveness.cfg` | `liveness_test` (medium) | as small with 1 slot, no VIEW; plus `RecoveryTerminates`. It checks the invariants, the three effect-point properties and `RecoveryTerminates` (TLC reads both of its `PROPERTIES` sections), but not `ReplyObservable`: the reply ghost is off (`RecordReply <- ForgetReply`), since without a VIEW the idle slot's last reply tripled the states (338,790) | 244,552 | ~2 min |
 | `MC_large.cfg` | `large_test` (large) | 3 mutations, 2 crashes; `ReplyObservable` | 10,239,570 | ~20 min unloaded (CI 634 s on 2026-10-08 before step 12.6b's daemon crash; 27 min alone at load 11 without `ReplyObservable`, 64 min with it at load 9-12, 2026-10-08) |
-| `MC_nolock.cfg` | `nolock_test` (large) | as small without the kernel lock; the three effect-point properties (since step 12.12a) and `ReplyObservable` (lookups and listings overlap mutations here) | 8,224,822 | ~6 min unloaded (CI 506 s before step 12.6b's daemon crash, for 6.37M states; 19 min alone at load 11, 2026-10-08) |
-| `MC_nolock_small.cfg` | `nolock_small_test` (medium) | step 12.12a (the audit's G4): as nolock with no crash and only `NolockGuardRequests` (lookups, listings, creates, unlinks, renames), so that `Mutation::Owns`, the phase-1 verification and the fill guards meeting a mutation bite before the large tier (`known_bug_rename_stale_source_nolock_small_test` finds R4 in these bounds); all invariants and the four action properties | 350,330 (343,294 on the earlier base) | 51 s at load 19 (2026-10-18; ~1.5 min at load 8-14, 2026-10-10); with every kind but readdirplus 1,990,812 (6 min), with sync points added 1,185,567 |
+| `MC_nolock.cfg` | `nolock_test` (large) | as small without the kernel lock; the three effect-point properties (since step 12.12a) and `ReplyObservable` (lookups and listings overlap mutations here) | 5,135,486 (8,224,822 while phase 1 retried) | 24 min at load 20-40 (2026-10-25); ~6 min unloaded (CI 506 s before step 12.6b's daemon crash, for 6.37M states; 19 min alone at load 11, 2026-10-08) |
+| `MC_nolock_small.cfg` | `nolock_small_test` (medium) | step 12.12a (the audit's G4): as nolock with no crash and only `NolockGuardRequests` (lookups, listings, creates, unlinks, renames), so that `Mutation::Owns`, the phase-1 test and the fill guards meeting a mutation bite before the large tier (`known_bug_rename_stale_source_nolock_small_test` finds R4 in these bounds); all invariants, the four action properties and `RefusedOnlyForAnOverlap` | 212,726 (350,330 while phase 1 retried; 343,294 on the earlier base) | 58 s at load 7-14 (2026-10-25; 51 s at load 19, 2026-10-18); with every kind but readdirplus 1,990,812 (6 min), with sync points added 1,185,567 (both while phase 1 retried) |
 | `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 757,278 (547,645 before step 25.28b; 280,869 before step 22.5; 1,134,929 with arrival anywhere and round 1's interruption points) | ~2 min at load 2, 3.4 min at load 60 (2026-10-18) |
 | `MC_long_names.cfg` | `long_names_test` (medium) | as small with `LongNames = {"b"}`, 1 mutation | 535,805 (429,426 on the earlier base) | 1.8 min at load 19 (2026-10-18) |
 | `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 1,755,235 (892,708; 3,908,815 with arrival anywhere) | 18.9 min at load 65 (2026-10-18) |
@@ -864,6 +874,7 @@ FALSE in the real configurations.
 | `interruption_point_removed_unlink` | not historical (step 22.5): the interruption point before an unlink's syscall deleted (`InterruptPcs <- InterruptPcsWithoutUnlink`); unseen while the bound was 2 for every kind | `InterruptBound` | an unlink resolves its name, phase 1; its interrupt arrives; it takes its syscall and the refresh of D's attributes: 2, an unlink's `Run` being 1 |
 | `interrupt_ignored` | not historical (step 22.5): interruption points that never see the interrupt (`Sees <- SeesNothing`): Phase 22's model, whose `Interrupt` was a step that may happen; no `VIEW` | `InterruptActedOn` (temporal) | a lookup lists D; its interrupt arrives before the listing's commit (`PD_commit`, an interruption point); it commits and replies its answer, never `EINTR` |
 | `interrupt_not_replied` | not historical (step 22.5): an interruption point that stops the request, which never replies (`InterruptReplies <- InterruptNeverReplies`; the kernel waits for a reply even for a SIGKILLed caller); deadlock checking off (`CHECK_DEADLOCK FALSE`): every request can end up stuck, getattrs included since 22.5 made their refreshes interruption points; no `VIEW` | `InterruptedReplies` (temporal) | a create's phase 1; its interrupt arrives; at its interruption point it has no step left, while getattrs go on in the other slot |
+| `phase1_reads_every_guard_event` | The phase-1 verification an unlink and a rename had (every guard event of D since the resolve, none in flight; `ResolveSnapshot <- GuardSnapshot`, `Phase1Verifies <- Phase1VerifiesGuards`); with the kernel lock | `NotRefusedUnderTheLock` | an unlink of `a` resolves it; a rename of D within its parent begins (no lock of D); the unlink's phase 1 replies `EAGAIN` though `a` holds what it resolved |
 | `attr_change_end_skipped` | 8.2's mutation survivors (step 12.11): a deleted `Mutation::End` after an attribute change (`AttrChangeEnd <- AttrChangeEndSkipped`) | `GuardsBalanced` | an attribute change of D: phase 1, its syscall; its end leaves `FillGuards::inflight` raised with no request in flight (its refresh, and every later fill of D, is then refused) |
 | `borndirty_*` | step 23.11 | `CrashSafe` | see [Born-dirty create](#born-dirty-create-step-2311) |
 | `sync_by_file_fsync` | not historical (step 12.8): a sync point after FSYNC (`FsyncSyncPoint <- Yes`; since step 25.28b an FSYNC runs no `syncfs`) whose only barrier is the file's fsync (`SyncBarrier <- FsyncOnly`), under the `"ext4"` regime (`MClitmus.tla`'s implied-directory-fsync program) | `CrashSafe` | create f: phase 1, its syscall, phase 3 (f recorded present); write f; FSYNC of f: its fsync makes f's data durable, not its entry in D (Ferrite's Definition 7), and `ClearDirty` takes D out of the dirty set: a power loss may now lose the create while the database says f is present and recovery has nothing to forget. Under `"seq"` the same configuration finds nothing |
@@ -944,11 +955,20 @@ new finding goes the same way.
   was not recorded (a concurrent rename was in flight) was stale once that
   rename ended, and phase 3 recorded the old object under the new name (in
   the code, `LinkDentry` then failed if the old object's row was gone, but
-  not if it had another link). Now `cache::BeginRename` verifies, in phase
-  1's transaction, that no mutation of the inodes the rename names began or
-  ended since a snapshot taken before the resolve, or is in flight, and
-  `Rename` resolves again if one did (`R1` in the model). `MC_nolock.cfg`
-  includes rename (the finding's configuration).
+  not if it had another link). R4 made `cache::BeginRename` verify, in
+  phase 1's transaction, that no mutation of the inodes the rename names
+  began or ended since a snapshot taken before the resolve, or is in
+  flight, and `Rename` resolve again if one did. Only a change of the
+  names' bindings can make the resolve stale, a change of D's entries,
+  and the kernel's lock on D excludes those while the rename is
+  outstanding; the verification refused for any other guard event of the
+  inodes (a writable open's release, a rename of D within its parent, a
+  prune), which no backing filesystem refuses an unlink or a rename for.
+  So the code verifies nothing now (`NotRefusedUnderTheLock`,
+  `known_bug_phase1_reads_every_guard_event_test`); the model keeps a
+  test of D's entries alone for the configurations without the lock (`R1`,
+  `Phase1Verifies`). `MC_nolock.cfg` includes rename (the finding's
+  configuration).
 
 In `instance.tla` (step 12.30), against step 26.46's design:
 

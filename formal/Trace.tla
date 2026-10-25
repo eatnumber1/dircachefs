@@ -239,7 +239,7 @@ TraceInit ==
     \* clock moved since: seq 1, snap 0), so its clear keeps the row's mark
     \* and empties Context::dirty.durable.
     /\ seq = (IF InSync THEN 1 ELSE 0)
-    /\ inflight = 0 /\ durableD = HDB.durable /\ running = None
+    /\ inflight = 0 /\ eseq = 0 /\ durableD = HDB.durable /\ running = None
     /\ ps = [p \in Procs |->
                IF InSync /\ p = Header.sync_p
                THEN NewReq("sync", None, None, "S2", None, None, FALSE)
@@ -287,13 +287,15 @@ ArriveAs(p, k, n, m) ==
               /\ LockFree(KernelDirLock)
               /\ muts < MaxMutations /\ muts' = muts + 1
               /\ LKFrom(p, [NewReq("unlink", n, None, "LK", n, "U1",
-                                   KernelDirLock) EXCEPT !.rsnap = seq])
+                                   KernelDirLock)
+                               EXCEPT !.rsnap = ResolveSnapshot])
          [] k = "rename" ->
               /\ LockFree(KernelDirLock)
               /\ muts < MaxMutations /\ muts' = muts + 1
               /\ n # m
               /\ LKFrom(p, [NewReq("rename", n, m, "LK", n, "R0",
-                                   KernelDirLock) EXCEPT !.rsnap = seq])
+                                   KernelDirLock)
+                               EXCEPT !.rsnap = ResolveSnapshot])
          [] k = "attrchange" ->
               /\ LockFree(KernelDirLock)
               /\ muts < MaxMutations /\ muts' = muts + 1
@@ -319,7 +321,7 @@ GetattrWhole ==
     /\ IF inflight = 0
        THEN Commit([dbCur EXCEPT !.attrValid = TRUE, !.attr = bCur.ver], FALSE)
        ELSE UnchangedDB
-    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, durableD, fm, running,
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, fm, running,
                    ps, servedWrong, stamp, muts, crashes>>
 
 -----------------------------------------------------------------------------

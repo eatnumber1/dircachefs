@@ -26,6 +26,11 @@ AllButRenameAndReaddirplus == AllRequests \ {"rename", "readdirplus"}
 \* without the kernel's lock (lookups and listings that meet a mutation,
 \* Mutation::Owns, the phase-1 verification of an unlink or a rename).
 NolockGuardRequests == {"lookup", "readdir", "create", "unlink", "rename"}
+\* MC_phase1: the unlink and the rename with the guard events of D and F
+\* that hold no lock of D (UnlockedDKinds, the kernel's opens and releases
+\* of F, F's setattr). MC_small has those that hold it.
+Phase1Requests == {"unlink", "rename", "fopen", "frelease", "fset"}
+                      \cup UnlockedDKinds
 
 (***************************************************************************)
 (* View: what TLC uses to tell states apart (the VIEW in a .cfg). Two      *)
@@ -115,7 +120,7 @@ NoCacheDurable == FALSE
 View == <<bCur, bSeq,
           IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
           {CrashImage(s) : s \in dbOpts},
-          mode, seq, inflight, durableD, running,
+          mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
           [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
 =============================================================================

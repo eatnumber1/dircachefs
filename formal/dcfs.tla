@@ -82,12 +82,22 @@ DataKinds == {"write", "fsync", "fsyncdir"}
 \* fsync and the cache's durable point (step 25.28b: sync points that run no
 \* syncfs).
 SyncKinds == {"sync", "fsync", "fsyncdir"}
+\* The guard events of D that the kernel does not exclude by D's lock
+\* (EntriesKinds below; NotRefusedUnderTheLock): "drename", a rename of D
+\* itself within its parent (cache::BeginRename marks D's attributes
+\* unknown and is in flight on D; vfs_rename locks a moved directory only
+\* when it changes parent), and "prune", the prune of the fill guards
+\* (Touch of any other inode, at FillGuards::max_touched entries), which
+\* raises the floor under every snapshot of D and F. Not in AllKinds: the
+\* configurations without them keep their state spaces.
+UnlockedDKinds == {"drename", "prune"}
 Regimes == {"seq", "metaprefix", "ext4"}
 
 ASSUME /\ LongNames \subseteq Names
        /\ Names # {} /\ IsFiniteSet(Names) /\ Names \cap {"F@D", "F#"} = {}
        /\ Procs # {} /\ IsFiniteSet(Procs)
        /\ Requests \subseteq AllKinds \cup FileKinds \cup DataKinds
+                              \cup UnlockedDKinds
        /\ Reorder \in Regimes /\ DirFsyncPersistsFiles \in BOOLEAN
        /\ MaxMutations \in Nat /\ MaxCrashes \in Nat
        /\ \A b \in {KernelDirLock, Interrupts, BugPhase1NotDurable,
@@ -205,6 +215,8 @@ VARIABLES
     mode,        \* the daemon: "up" serving, "down", or a start/stop step
     seq,         \* FillGuards::seq (D is the only inode tracked: README)
     inflight,    \* FillGuards::inflight[D]
+    eseq,        \* the clock of D's entries: advanced by the phase 1 and the
+                 \* end of each mutation that changes them (see EntriesKinds)
     durableD,    \* D \in Context::dirty.durable
     running,     \* the request running code between two syscalls, or None
     ps,          \* per request slot: what it is doing (see IdleProc)
@@ -214,7 +226,7 @@ VARIABLES
     muts,        \* mutations started so far (for the MaxMutations bound)
     crashes      \* crashes so far (for the MaxCrashes bound)
 
-vars == <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, durableD,
+vars == <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
           running, ps, servedWrong, fm, stamp, muts, crashes>>
 
 \* F (step 23.8): `opens`, the kernel's open files of F (only through one
@@ -236,10 +248,9 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* `esnap` a fill's FillSnapshot and D's epoch at that time (`snap`: also a
 \* sync point's BeginSync snapshot); `rd*` what a
 \* syscall read; `mseq` the seq of the mutation's phase 1 (Mutation::Owns);
-\* `src` a rename's resolved source, `rsnap` the FillSnapshot a rename or
-\* unlink took before it resolved its names; `attempts` whether a readdir
-\* populated (1), or how many times a rename's or unlink's phase 1 found
-\* its resolve stale; `was` the pre-phase-1
+\* `src` a rename's resolved source, `rsnap` D's entries clock when a
+\* rename or unlink arrived (ResolveSnapshot); `attempts` whether a readdir
+\* populated (1); `was` the pre-phase-1
 \* completeness (BugRestoreComplete only). Fields are reset once used, so
 \* that slots doing the same thing are the same state.
 \*
@@ -270,7 +281,7 @@ TypeOK ==
     /\ bSeq[Len(bSeq)] = bCur
     /\ dbCur \in DBStates /\ dbOpts \subseteq DBStates /\ dbCur \in dbOpts
     /\ mode \in Modes
-    /\ seq \in Nat /\ inflight \in Nat /\ durableD \in BOOLEAN
+    /\ seq \in Nat /\ inflight \in Nat /\ eseq \in Nat /\ durableD \in BOOLEAN
     /\ running \in Procs \cup {None}
     /\ \A p \in Procs : ps[p].locked \in BOOLEAN
     /\ Cardinality({p \in Procs : ps[p].locked}) <= 1
@@ -515,6 +526,32 @@ Remember(r, b2) == [r EXCEPT !.win = r.win \cup (BAns(r, bCur) \ BAns(r, b2))]
 CanFill(s) == BugUnguardedFills \/ (inflight = 0 /\ seq <= s)
 Owns(r) == inflight = 1 /\ seq = r.mseq
 
+(* D's entries: what a name of D holds changes only by a mutation that     *)
+(* changes D's entries, one of EntriesKinds (cache::MarkUnknown of D: its  *)
+(* BeginCreate, BeginRemove, BeginRename and BeginLink). `eseq` is their   *)
+(* clock, as `seq` is every guard event's; an attribute change of D, a      *)
+(* rename of D itself in its parent ("drename") and a prune of the guards  *)
+(* ("prune") move `seq` and not `eseq`. With KernelDirLock the kernel     *)
+(* holds D's lock across each of EntriesKinds, so none of them begins or   *)
+(* ends while an unlink or a rename of D resolves its names: what it       *)
+(* resolved is what the names hold at its phase 1 (NotRefusedUnderTheLock). *)
+EntriesKinds == {"create", "linkcreate", "unlink", "rename", "fcreate"}
+EntriesInFlight ==
+    \E q \in Procs : ps[q].mseq # 0 /\ ps[q].kind \in EntriesKinds
+\* What an unlink or a rename records at its arrival (`rsnap`), and its
+\* phase 1's test of it (U1, R1): no change of D's entries began or ended
+\* since, and none is in flight. The code has no such test: it relies on the
+\* kernel's lock, under which the test always holds (NotRefusedUnderTheLock);
+\* the model keeps it for the configurations without the lock, a dcfs that
+\* would need it, where it stops what rename_stale_source would make of an
+\* overlap. known_bugs/phase1_reads_every_guard_event overrides both with
+\* the old test, of every guard event of D.
+ResolveSnapshot == eseq
+Phase1Verifies(r) == ~EntriesInFlight /\ eseq <= r.rsnap
+\* Not the code: the test of every guard event of D, as CanFill's.
+GuardSnapshot == seq
+Phase1VerifiesGuards(r) == inflight = 0 /\ seq <= r.rsnap
+
 -----------------------------------------------------------------------------
 (* Request steps. A step runs only while no other request is between two  *)
 (* syscalls (`running`): a step that ends just before a syscall releases   *)
@@ -612,7 +649,7 @@ NoServe == UNCHANGED servedWrong
 
 UnchangedBacking == UNCHANGED <<bCur, bSeq>>
 UnchangedDB == UNCHANGED <<dbCur, dbOpts>>
-UnchangedGuards == UNCHANGED <<seq, inflight, durableD, fm>>
+UnchangedGuards == UNCHANGED <<seq, inflight, eseq, durableD, fm>>
 
 (***************************************************************************)
 (* backing::LookupOrPopulate(D, r.lk), then continue at r.cont with the   *)
@@ -845,22 +882,28 @@ MarkAbsentEarly(d, names, attrs) ==
 \* One transaction, committed durably (kSync: a WAL fsync) unless D is
 \* already durably dirty since the last sync point (the fast path, which
 \* commits at normal durability). Then the mutation is in flight on D
-\* (RegisterMutation). The caller records mseq = seq + 1.
+\* (RegisterMutation). The caller records mseq = seq + 1. A mutation that
+\* names names of D changes D's entries (`eseq`); one that names none (an
+\* attribute change, a rename of D itself) does not.
 BeginMutation(names, attrs) ==
     LET sync == ~durableD /\ ~BugPhase1NotDurable
     IN /\ Commit(MarkUnknown(dbCur, names, attrs), sync)
        /\ durableD' = (durableD \/ sync)
        /\ seq' = seq + 1
        /\ inflight' = inflight + 1
+       /\ eseq' = IF names # {} THEN eseq + 1 ELSE eseq
        /\ UNCHANGED fm
 
-\* Mutation::End: no longer in flight.
-EndMutation == seq' = seq + 1 /\ inflight' = inflight - 1
-               /\ UNCHANGED <<durableD, fm>>
+\* Mutation::End: no longer in flight. `entries`: the mutation changes D's
+\* entries.
+EndMutation(entries) ==
+    /\ seq' = seq + 1 /\ inflight' = inflight - 1
+    /\ eseq' = IF entries THEN eseq + 1 ELSE eseq
+    /\ UNCHANGED <<durableD, fm>>
 \* Mutation::End of F's own mutation (a setattr of F, FSetFrom: after its
 \* syscall, or at its interruption point).
 FEndMutation == /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1]
-                /\ UNCHANGED <<seq, inflight, durableD>>
+                /\ UNCHANGED <<seq, inflight, eseq, durableD>>
 
 \* BugRestoreComplete: the old phase 3's "MarkDirComplete(parent, true) if it
 \* was complete before phase 1", applied to `d`.
@@ -925,11 +968,12 @@ CRec(p) ==
            n == r.n
            o == r.rdObj
        IN IF o = NoObj
-          THEN UnchangedDB /\ EndMutation /\ Reply(p, r, Rep("ENOENT", {}))
+          THEN UnchangedDB /\ EndMutation(TRUE)
+               /\ Reply(p, r, Rep("ENOENT", {}))
           ELSE /\ Commit(Restore(r, IF Owns(r)
                                     THEN [dbCur EXCEPT !.dent[n] = o]
                                     ELSE dbCur), FALSE)
-               /\ EndMutation
+               /\ EndMutation(TRUE)
                /\ Syscall(p, [r EXCEPT !.pc = "C_stat", !.snap = seq + 1,
                                        !.mseq = 0, !.rdObj = NoObj,
                                        !.was = FALSE])
@@ -939,7 +983,7 @@ CRec(p) ==
 \* LookupOrPopulate of the name); the syscall's error is replied.
 Fail(p, label, name, cont) ==
     /\ At(p, label)
-    /\ EndMutation
+    /\ EndMutation(TRUE)
     /\ Then(p, [ps[p] EXCEPT !.pc = "LK", !.lk = name, !.cont = cont,
                              !.mseq = 0, !.was = FALSE])
     /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
@@ -969,11 +1013,11 @@ ASys(p) ==
 
 \* The end of an attribute change: Mutation::End (known_bugs/
 \* attr_change_end_skipped overrides it with AttrChangeEndSkipped).
-AttrChangeEnd == EndMutation
+AttrChangeEnd == EndMutation(FALSE)
 \* Not the code: an attribute change that never Ends (8.2's mutation
 \* survivors: a deleted Mutation::End after copy_file_range, fallocate,
 \* setattr), its guard left raised.
-AttrChangeEndSkipped == UNCHANGED <<seq, inflight, durableD, fm>>
+AttrChangeEndSkipped == UNCHANGED <<seq, inflight, eseq, durableD, fm>>
 
 \* Mutation::End, then the refresh (RefreshAttrs, RefreshAttrsFromFd): its
 \* fill snapshot, taken right after the End, then OpenNode and statx.
@@ -987,30 +1031,21 @@ A3(p) ==
 
 \* After resolving the name: ENOENT, or phase 1 (cache::BeginRemove: the
 \* name and D's attributes unknown, D dirty), then the unlinkat syscall.
-\* As in R1, phase 1's transaction first verifies that no mutation of D
-\* began or ended since the snapshot taken before the resolve (`rsnap`),
-\* and none is in flight; if one did, nothing is written and the name is
-\* resolved again from a new snapshot, at most 3 times in all (then
-\* EAGAIN). In the code the check protects the resolved child's records
-\* (phase 1 marks them unknown, the unlinkat removes whatever the name
-\* holds); child records are not modelled, so here it only keeps the
-\* model's behaviors (retries, EAGAIN) those of the code.
+\* The code's phase 1 cannot refuse: with the kernel's lock no change of
+\* D's entries overlaps the resolve (Phase1Verifies, NotRefusedUnderTheLock).
+\* Without the lock the model replies EAGAIN where Phase1Verifies fails,
+\* writing nothing.
 U1(p) ==
     /\ At(p, "U1")
     /\ LET r == ps[p] IN
        IF r.res.k = "neg"
        THEN /\ Reply(p, r, Rep("ENOENT", {r.res}))
             /\ UnchangedDB /\ UnchangedGuards
-       ELSE IF inflight = 0 /\ seq <= r.rsnap
+       ELSE IF Phase1Verifies(r)
        THEN /\ BeginMutation({r.n}, TRUE)
-            /\ Syscall(p, [InFlight(r, "U_sys") EXCEPT !.rsnap = 0,
-                                                       !.attempts = 0])
+            /\ Syscall(p, [InFlight(r, "U_sys") EXCEPT !.rsnap = 0])
        ELSE /\ UnchangedDB /\ UnchangedGuards
-            /\ IF r.attempts < 2
-               THEN Then(p, [r EXCEPT !.pc = "LK", !.lk = r.n, !.cont = "U1",
-                                      !.rsnap = seq, !.res = NoRes,
-                                      !.attempts = r.attempts + 1])
-               ELSE Reply(p, r, Rep("EAGAIN", {}))
+            /\ Reply(p, r, Rep("EAGAIN", {}))
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 2: unlinkat(D, name): ENOENT if the name is gone.
@@ -1035,7 +1070,7 @@ U3(p) ==
        /\ Commit(Restore(r, IF Owns(r)
                             THEN [dbCur EXCEPT !.dent[r.n] = Absent]
                             ELSE dbCur), FALSE)
-       /\ EndMutation
+       /\ EndMutation(TRUE)
        /\ Syscall(p, [r EXCEPT !.pc = "U_stat", !.snap = seq + 1, !.mseq = 0,
                                !.was = FALSE])
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
@@ -1053,28 +1088,20 @@ R0(p) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* Phase 1 (cache::BeginRename): first the verification, in its
-\* transaction: no mutation of D began or ended since the snapshot taken
-\* before the source was resolved (`rsnap`), and none is in flight
-\* (CanFill's test). If it holds, both names and D's attributes unknown, D
-\* dirty, then renameat2. If not, nothing is written and the rename
-\* resolves both names again from a new snapshot, at most 3 times in all
-\* (then EAGAIN). BugRenameStaleSource: no verification (finding
-\* rename_stale_source).
+\* Phase 1 (cache::BeginRename): both names and D's attributes unknown, D
+\* dirty, then renameat2. As in U1, the code's cannot refuse; without the
+\* lock the model replies EAGAIN where Phase1Verifies fails.
+\* BugRenameStaleSource: no test, even without the lock (finding
+\* rename_stale_source: phase 3 links the source it resolved under the new
+\* name, which another rename moved meanwhile).
 R1(p) ==
     /\ At(p, "R1")
     /\ LET r == ps[p] IN
-       IF BugRenameStaleSource \/ (inflight = 0 /\ seq <= r.rsnap)
+       IF BugRenameStaleSource \/ Phase1Verifies(r)
        THEN /\ BeginMutation({r.n, r.m}, TRUE)
-            /\ Syscall(p, [InFlight(r, "R_sys") EXCEPT !.rsnap = 0,
-                                                       !.attempts = 0])
+            /\ Syscall(p, [InFlight(r, "R_sys") EXCEPT !.rsnap = 0])
        ELSE /\ UnchangedDB /\ UnchangedGuards
-            /\ IF r.attempts < 2
-               THEN Then(p, [r EXCEPT !.pc = "LK", !.lk = r.n, !.cont = "R0",
-                                      !.rsnap = seq, !.src = NoObj,
-                                      !.res = NoRes,
-                                      !.attempts = r.attempts + 1])
-               ELSE Reply(p, r, Rep("EAGAIN", {}))
+            /\ Reply(p, r, Rep("EAGAIN", {}))
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 2: renameat2(D, n, D, m): moves whatever n names now over m;
@@ -1104,7 +1131,7 @@ R3(p) ==
                             THEN [dbCur EXCEPT !.dent[r.m] = r.src,
                                                !.dent[r.n] = Absent]
                             ELSE dbCur), FALSE)
-       /\ EndMutation
+       /\ EndMutation(TRUE)
        /\ Syscall(p, [r EXCEPT !.pc = "R_stat", !.snap = seq + 1, !.mseq = 0,
                                !.src = NoObj, !.was = FALSE])
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
@@ -1169,7 +1196,7 @@ S2(p) ==
     /\ durableD' = FALSE
     /\ fm' = [fm EXCEPT !.durable = SyncKeepsDurable /\ @, !.expired = FALSE]
     /\ Reply(p, ps[p], Rep("ok", {}))
-    /\ UnchangedBacking /\ UNCHANGED <<seq, inflight, servedWrong, stamp>>
+    /\ UnchangedBacking /\ UNCHANGED <<seq, inflight, eseq, servedWrong, stamp>>
 
 \* The periodic sync point's durable point of the cache (step 25.28b,
 \* DirCacheFS::MakeCacheDurable: an fsync of its WAL): every commit so far
@@ -1181,8 +1208,8 @@ S2(p) ==
 CacheDurable ==
     /\ mode = "up" /\ running = None
     /\ dbOpts' = {dbCur}
-    /\ UNCHANGED <<bCur, bSeq, dbCur, mode, seq, inflight, durableD, running,
-                   ps, servedWrong, fm, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, mode, seq, inflight, eseq, durableD,
+                   running, ps, servedWrong, fm, stamp, muts, crashes>>
 
 (***************************************************************************)
 (* The kernel's FSYNC of the file a name of D holds ("fsync") and its      *)
@@ -1303,8 +1330,8 @@ CanArriveWhereItMatters(p) ==
 InterruptArrives(p) ==
     /\ CanArrive(p)
     /\ ps' = [ps EXCEPT ![p].intr = TRUE]
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, durableD,
-                   running, servedWrong, fm, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, running, servedWrong, fm, stamp, muts, crashes>>
 
 \* Putting a rename's source name back (the only resolved name the model
 \* keeps past phase 1): what cancelling the mutation would do.
@@ -1328,7 +1355,7 @@ InterruptFrom(p, r) ==
     /\ LET mutating == r.mseq # 0
            undo == mutating /\ (BugInterruptUndo \/ r.pc \in AfterSyscallPcs)
        IN /\ IF BugInterruptLeaksGuard THEN UnchangedGuards
-             ELSE IF mutating THEN EndMutation
+             ELSE IF mutating THEN EndMutation(r.kind \in EntriesKinds)
              ELSE IF r.pc = "FS_sys" THEN FEndMutation
              ELSE UnchangedGuards
           /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE) ELSE UnchangedDB
@@ -1362,13 +1389,26 @@ Interrupt(p) == Sees(ps[p]) /\ InterruptFrom(p, ps[p])
 \* it always did: it changes nothing then.)
 SyncDriven == dbCur.dirty \/ dbCur.fDirty # "atime" \/ fm.expired
 
+\* The prune of the fill guards (Touch, at FillGuards::max_touched
+\* entries), by a guard event of some inode the model does not hold, under
+\* no lock of D's: `touched` cleared and the floor raised, so every
+\* snapshot taken before is stale (CanFill, CanFillF) and no mutation in
+\* flight Owns D any more (Mutation::Owns finds no `touched` entry).
+Prune ==
+    /\ "prune" \in Requests /\ mode = "up" /\ running = None
+    /\ muts < MaxMutations
+    /\ muts' = muts + 1
+    /\ seq' = seq + 1 /\ fm' = [fm EXCEPT !.seq = @ + 1]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, inflight, eseq,
+                   durableD, running, ps, servedWrong, stamp, crashes>>
+
 \* Time passes: F's atime-only row reaches the dirtytime expiry.
 AtimeExpiry ==
     /\ mode = "up" /\ running = None
     /\ dbCur.fDirty = "atime" /\ ~fm.expired
     /\ fm' = [fm EXCEPT !.expired = TRUE]
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, durableD,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, running, ps, servedWrong, stamp, muts, crashes>>
 
 \* cache::CanFill for F.
 CanFillF(s) == fm.inflight = 0 /\ fm.seq <= s
@@ -1382,7 +1422,7 @@ ServeF(v) ==
     servedWrong' = (servedWrong \/ v > bCur.f \/ v < bCur.fs \/ ~bCur.fn
                                 \/ (v # bCur.f /\ ~fm.lost))
 
-UnchangedD == UNCHANGED <<seq, inflight, durableD>>
+UnchangedD == UNCHANGED <<seq, inflight, eseq, durableD>>
 
 \* An F request (slot state r) replies. Its answer (F's attributes) is not
 \* one of the reply ghost's (ReplyObservable checks D's); ServeF and
@@ -1411,8 +1451,8 @@ FRead ==
     /\ mode = "up" /\ running = None /\ fm.opens > 0 /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
-    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, durableD, fm, running, ps,
-                   servedWrong, fm, crashes>>
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, fm,
+                   running, ps, servedWrong, fm, crashes>>
 
 \* backing::FillHeldAttrs, given what its statx read (r.rdVer, its snapshot
 \* r.fsnap): nothing if the row has exactly that; else, in one transaction,
@@ -1566,7 +1606,7 @@ FCreateFrom(p, r) ==
     IN /\ Commit([MarkUnknown(dbCur, {}, TRUE) EXCEPT !.fDent = "unknown"],
                  sync)
        /\ durableD' = (durableD \/ sync)
-       /\ seq' = seq + 1 /\ inflight' = inflight + 1
+       /\ seq' = seq + 1 /\ inflight' = inflight + 1 /\ eseq' = eseq + 1
        /\ UNCHANGED fm
        /\ Syscall(p, InFlight(r, "FC_sys"))
        /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
@@ -1612,9 +1652,10 @@ FCRec(p) ==
           THEN /\ Commit(row, FALSE)
                /\ Then(p, [r EXCEPT !.pc = "FC_mark",
                                      !.fheld = BornHere(r)])
-               /\ UNCHANGED <<seq, inflight, durableD, fm>>
+               /\ UNCHANGED <<seq, inflight, eseq, durableD, fm>>
           ELSE /\ Commit([row EXCEPT !.fDirty = "mut"], FALSE)
                /\ seq' = seq + 1 /\ inflight' = inflight - 1
+               /\ eseq' = eseq + 1
                /\ fm' = [fm EXCEPT !.durable = @ \/ (BornDurable
                                                      /\ BornHere(r))]
                /\ UNCHANGED durableD
@@ -1623,7 +1664,7 @@ FCRec(p) ==
 FCMark(p) ==
     /\ At(p, "FC_mark")
     /\ Commit([dbCur EXCEPT !.fDirty = "mut"], FALSE)
-    /\ seq' = seq + 1 /\ inflight' = inflight - 1
+    /\ seq' = seq + 1 /\ inflight' = inflight - 1 /\ eseq' = eseq + 1
     \* (`fheld` carries BornHere from the first transaction.)
     /\ fm' = [fm EXCEPT !.durable = @ \/ (BornDurable /\ ps[p].fheld)]
     /\ UNCHANGED durableD
@@ -1639,7 +1680,7 @@ FCMark(p) ==
 Phase3CanFail == FALSE
 FCRecFailed(p) ==
     /\ Phase3CanFail /\ At(p, "FC_rec")
-    /\ EndMutation
+    /\ EndMutation(TRUE)
     /\ Reply(p, ps[p], Rep("EEXIST", {}))
     /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -1647,7 +1688,7 @@ FCRecFailed(p) ==
 \* F's dentry unknown: no re-resolve).
 FCFail(p) ==
     /\ At(p, "FC_fail")
-    /\ EndMutation
+    /\ EndMutation(TRUE)
     /\ FReply(p, ps[p])
     /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -1752,18 +1793,27 @@ Arrive(p) ==
           /\ \E n \in Names :
                /\ ArriveAllowed("unlink", n, None)
                /\ LKFrom(p, [NewReq("unlink", n, None, "LK", n, "U1",
-                                    KernelDirLock) EXCEPT !.rsnap = seq])
+                                    KernelDirLock)
+                                EXCEPT !.rsnap = ResolveSnapshot])
        \/ /\ "rename" \in Requests /\ LockFree(KernelDirLock)
           /\ muts < MaxMutations /\ muts' = muts + 1
           /\ \E n, m \in Names :
                /\ n # m /\ ArriveAllowed("rename", n, m)
                /\ LKFrom(p, [NewReq("rename", n, m, "LK", n, "R0",
-                                    KernelDirLock) EXCEPT !.rsnap = seq])
+                                    KernelDirLock)
+                                EXCEPT !.rsnap = ResolveSnapshot])
        \/ /\ "attrchange" \in Requests /\ LockFree(KernelDirLock)
           /\ muts < MaxMutations /\ muts' = muts + 1
           /\ ArriveAllowed("attrchange", None, None)
           /\ A1From(p, NewReq("attrchange", None, None, "A1", None, None,
                               KernelDirLock))
+       \* A rename of D within its parent: under the parent's lock, not D's.
+       \* As an attribute change of D to the cache (cache::BeginRename's
+       \* source), with no name of D.
+       \/ /\ "drename" \in Requests
+          /\ muts < MaxMutations /\ muts' = muts + 1
+          /\ ArriveAllowed("drename", None, None)
+          /\ A1From(p, NewReq("drename", None, None, "A1", None, None, FALSE))
        \/ /\ "sync" \in Requests /\ SyncDriven
           /\ ArriveAllowed("sync", None, None)
           /\ S1From(p, NewReq("sync", None, None, "S1", None, None, FALSE))
@@ -1890,7 +1940,8 @@ FileLookupCommit(p) == FLCommit(p) /\ F
 
 \* The daemon's memory is gone: no request, no guard, no durable-set entry.
 ResetMemory ==
-    /\ seq' = 0 /\ inflight' = 0 /\ durableD' = FALSE /\ running' = None
+    /\ seq' = 0 /\ inflight' = 0 /\ eseq' = 0 /\ durableD' = FALSE
+    /\ running' = None
     /\ ps' = [p \in Procs |-> IdleProc]
 
 \* A crash at any moment. A kernel crash or a power loss: each disk
@@ -1931,7 +1982,7 @@ Crash ==
 \* succeeds once the umount helper has returned).
 Restart ==
     /\ mode = "down" /\ mode' = "recover"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, durableD, fm,
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, fm,
                    running, ps, servedWrong, stamp, muts, crashes>>
 
 \* cache::RecoverDirty, one transaction at normal durability: for a dirty
@@ -1982,7 +2033,7 @@ Recover ==
                     EXCEPT !.dirty = dbCur.dirty, !.fDirty = dbCur.fDirty],
                 FALSE)
     /\ mode' = "start"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, durableD, fm, running, ps,
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, fm, running, ps,
                    servedWrong, stamp, muts, crashes>>
 
 \* StartRun's last transaction, kSync: clean_shutdown = 0 (and the boot id).
@@ -1991,7 +2042,7 @@ StartRun ==
     /\ mode = "start"
     /\ Commit([dbCur EXCEPT !.clean = FALSE], TRUE)
     /\ mode' = "probe"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, durableD, fm, running, ps,
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, fm, running, ps,
                    servedWrong, stamp, muts, crashes>>
 
 \* Not the code (known_bugs/recover_clears_dirty_first, and trace
@@ -2005,19 +2056,19 @@ RecoverClearsDirtyFirst ==
     \/ /\ mode = "recover" /\ dbCur.dirty
        /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
        /\ mode' = "recover2"
-       /\ UNCHANGED <<bCur, bSeq, seq, inflight, durableD, fm, running, ps,
-                      servedWrong, stamp, muts, crashes>>
+       /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, fm, running,
+                      ps, servedWrong, stamp, muts, crashes>>
     \/ /\ mode = "recover" /\ ~dbCur.dirty
        /\ mode' = "start"
-       /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, durableD,
+       /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD,
                       fm, running, ps, servedWrong, stamp, muts, crashes>>
     \/ /\ mode = "recover2"
        /\ LET d == [dbCur EXCEPT !.dirty = TRUE] IN
             \E forget \in SUBSET PresentNames(RecoverDirty(d)) :
               Commit(RecoverForgetting(d, forget), FALSE)
        /\ mode' = "start"
-       /\ UNCHANGED <<bCur, bSeq, seq, inflight, durableD, fm, running, ps,
-                      servedWrong, stamp, muts, crashes>>
+       /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, fm, running,
+                      ps, servedWrong, stamp, muts, crashes>>
 
 \* backing::Startup, after InitRoot: the probe of the recovered rows
 \* (ProbeRecoveredRows, not modelled for D) ends; the rows stay dirty until
@@ -2038,7 +2089,7 @@ ProbesDone ==
                                  !.fDent = IF @ = "present" THEN "unknown"
                                            ELSE @], FALSE)
        ELSE UnchangedDB
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, durableD, fm,
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, fm,
                    running, ps, servedWrong, stamp, muts, crashes>>
 
 \* Not the code (known_bugs/recovery_clears_dirty): the start takes the
@@ -2049,7 +2100,7 @@ ProbesDoneClearing ==
     /\ mode = "probe"
     /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
     /\ mode' = "up"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, durableD, fm, running, ps,
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, fm, running, ps,
                    servedWrong, stamp, muts, crashes>>
 
 \* Unmount: the session loop has stopped, no request is in flight. (With F
@@ -2061,28 +2112,28 @@ BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
     /\ fm.held = 0
     /\ mode' = "stop_sync"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, durableD, fm,
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, fm,
                    running, ps, servedWrong, stamp, muts, crashes>>
 
 \* FinishRun: a sync point (syncfs, then ClearDirty) ...
 StopSync ==
     /\ mode = "stop_sync" /\ bSeq' = Syncfs /\ mode' = "stop_clear"
-    /\ UNCHANGED <<bCur, dbCur, dbOpts, seq, inflight, durableD, fm, running, ps,
-                   servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, dbCur, dbOpts, seq, inflight, eseq, durableD, fm,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 StopClear ==
     /\ mode = "stop_clear"
     /\ Commit([dbCur EXCEPT !.dirty = FALSE, !.fDirty = "no"], FALSE)
     /\ durableD' = FALSE /\ mode' = "stop_ckpt"
     /\ fm' = [fm EXCEPT !.durable = FALSE]
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, running, ps, servedWrong,
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, running, ps, servedWrong,
                    stamp, muts, crashes>>
 
 \* ... a TRUNCATE checkpoint (everything committed is now durable) ...
 StopCkpt ==
     /\ mode = "stop_ckpt" /\ dbOpts' = {dbCur} /\ mode' = "stop_flag"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, durableD, fm, running, ps,
-                   servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, eseq, durableD, fm,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 \* ... and clean_shutdown = 1, kSync (the dirty set is empty: no writable
 \* opens are modelled). The process exits.
@@ -2112,7 +2163,8 @@ Init ==
                 fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no"]
     /\ dbOpts = {dbCur}
     /\ mode = "up"
-    /\ seq = 0 /\ inflight = 0 /\ durableD = FALSE /\ running = None
+    /\ seq = 0 /\ inflight = 0 /\ eseq = 0 /\ durableD = FALSE
+    /\ running = None
     /\ ps = [p \in Procs |-> IdleProc]
     /\ servedWrong = FALSE
     /\ fm = NoF
@@ -2156,7 +2208,7 @@ RequestStep(p) ==
 
 Next ==
     \/ \E p \in Procs : Arrive(p) \/ RequestStep(p) \/ InterruptArrives(p)
-    \/ FRead \/ AtimeExpiry \/ CacheDurable
+    \/ FRead \/ AtimeExpiry \/ CacheDurable \/ Prune
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
@@ -2542,6 +2594,29 @@ FsyncedCacheDurable ==
          (Serving /\ ps[p].pc = "Y_reply" /\ ps'[p].pc = "idle")
            => dbOpts' = {dbCur'}]_vars
 
+\* An unlink's or rename's phase 1 replies EAGAIN, writing nothing.
+Refused(p) ==
+    /\ Serving /\ ps[p].pc \in {"U1", "R1"} /\ ps'[p].pc = "idle"
+    /\ ps'[p].rep.e = "EAGAIN"
+
+\* Without the kernel's lock, only where a change of D's entries began or
+\* ended since the request arrived, or is in flight: never for a guard
+\* event of D that leaves its names as they were (an attribute change, a
+\* rename of D, a prune). Checked in MC_nolock_small.cfg.
+RefusedOnlyForAnOverlap ==
+    [][\A p \in Procs :
+         Refused(p) => (EntriesInFlight \/ eseq > ps[p].rsnap)]_vars
+
+\* With the kernel's lock, an unlink or rename is never refused: what it
+\* resolved is what its names hold at its phase 1, whatever else runs
+\* (the request kinds that hold no lock of D among them: UnlockedDKinds,
+\* the kernel's opens, releases and reads of F). So the code's phase 1
+\* has nothing to verify. Checked in MC_small.cfg and MC_phase1.cfg;
+\* known_bugs/phase1_reads_every_guard_event, the verification of every
+\* guard event of D that the code had, violates it.
+NotRefusedUnderTheLock ==
+    [][KernelDirLock => \A p \in Procs : ~Refused(p)]_vars
+
 \* Recovery always terminates: the daemon always gets back to serving.
 RecoveryTerminates == (mode # "up") ~> (mode = "up")
 
@@ -2553,8 +2628,8 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 \* arrives (the Interrupt section above lists each run).
 Run(kind) ==
     CASE kind = "create" -> 2
-      [] kind \in {"linkcreate", "unlink", "rename", "attrchange", "fcreate",
-                   "fset", "frelease", "readdirplus"} -> 1
+      [] kind \in {"linkcreate", "unlink", "rename", "attrchange", "drename",
+                   "fcreate", "fset", "frelease", "readdirplus"} -> 1
       [] OTHER -> 0
 
 \* The bound, counted in work: after its interrupt arrives, a request takes

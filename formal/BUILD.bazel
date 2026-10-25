@@ -17,8 +17,9 @@ MODEL = [
 
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
-# 1,869,733 distinct states since step 25.28b's durable point
-# (1,479,307 since step 12.11's attribute change); at about 80 us per
+# 1,942,244 distinct states since D's entries clock (eseq; 1,869,733
+# since step 25.28b's durable point, 1,479,307 since step 12.11's
+# attribute change), 7 min at load 14 (2026-10-25); at about 80 us per
 # state on the CI runner that is about 150 s, but 12 min alone at load 13
 # on russ's machine (4.7 min at load 7-12, 2026-10-17), past "moderate"'s
 # 300 s. The others stay "moderate": recovery 42,479 states (12 s at load
@@ -50,14 +51,27 @@ tlc_test(
 # Step 12.12a (the audit's G4): without the kernel's lock, small enough for
 # the medium tier (no crash), so that Mutation::Owns, the phase-1
 # verification and the fill guards of lookups and listings meeting a
-# mutation are checked before the large tier: 350,330 distinct states,
-# about 60 s at load 7-12 (2026-10-17; 343,294 before step 25.28b).
+# mutation are checked before the large tier: 212,726 distinct states,
+# 58 s at load 7-14 (2026-10-25; 350,330 while phase 1 retried).
 tlc_test(
     name = "nolock_small_test",
     resources = "default",
     size = "medium",
     timeout = "long",
     config = "MC_nolock_small.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
+# An unlink's or rename's phase 1 is never refused under the kernel's lock,
+# with every guard event of D or F that holds no lock of D: 730,599
+# distinct states, about 3 min at load 7 (2026-10-25).
+tlc_test(
+    name = "phase1_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_phase1.cfg",
     spec = "MC.tla",
     srcs = ["dcfs.tla"],
 )
@@ -451,6 +465,9 @@ KNOWN_BUGS = {
     "borndirty_recover_keeps_file": "Invariant CrashSafe is violated",
     # The audit's G17: a skipped End of F's setattr leaves F's guard raised.
     "file_setattr_end_skipped": "Invariant GuardsBalanced is violated",
+    # The phase-1 verification of every guard event of D that an unlink and
+    # a rename had: it refuses under the kernel's lock.
+    "phase1_reads_every_guard_event": "Action property NotRefusedUnderTheLock is violated",
 }
 
 # Step 12.12a: R4's finding in MC_nolock_small's bounds (medium).
