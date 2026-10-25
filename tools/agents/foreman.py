@@ -161,9 +161,10 @@ SUBJECTS_SCRIPT = ".github/ci/commit_subjects.sh"
 TEST_FIRST_TARGET = "//tools:test_first_tool"
 # The one directory whose files alone make a slice plan-only: a plan
 # revision changes no code, so it has no test to run first, and
-# test_first_tool would reject its first commit as "not a test file". No
-# other tree qualifies (docs/rules/style/test-first.md): a slice touching
-# code needs a test at its first commit.
+# test_first_tool would reject the slice's first commit as "not a test
+# file" (tools/test_first.cc, AddChange). Its IsTestFile already accepts
+# every test tree, so they need no exemption, and a first commit that
+# touches any other file is rejected, so no other tree belongs here.
 PLAN_DIR = "docs/plan/"
 
 # The end-of-work checklists (AGENTS.md, rule-end-of-work-checklists). The
@@ -2436,47 +2437,50 @@ def plan_only_slice(git_bin, lane, commits, environ=os.environ):
 
     Each commit's files are what `git diff-tree` lists for it alone, the
     command and reading of a commit of test_first_tool's ChangedFiles
-    (tools/test_first.cc): a diff against the first parent, `--root` so a
-    first commit diffs against the NULL tree (git diff-tree, "equivalent to
-    a diff against the NULL tree"). A merge lists no files there (git
-    diff-tree shows a merge's differences only with -m, -c or --cc), so a
-    slice holding a merge is not plan-only however plan-like its other
-    commits look: the merge can land code no commit of the slice lists. A
-    slice that touches no file at all is not plan-only: test_first_tool
-    rejects it ("the first commit touches no file") and nothing here says
-    otherwise. Anything git cannot list keeps the check on too: a missed
-    skip fails the run as it did before the skip existed, a wrong one
-    would hide a failing check.
+    (tools/test_first.cc): `-r` recurses into sub-trees and `--no-renames`
+    turns rename detection off even when configuration enables it (git
+    diff-tree), so a rename arrives as a delete and an add as ChangedFiles
+    reads it; `--root` so a first commit diffs against the NULL tree (git
+    diff-tree, "equivalent to a diff against the NULL tree"). A merge
+    lists no files there (git diff-tree shows a merge's differences only
+    with -m, -c or --cc), so a slice holding a merge is not plan-only
+    however plan-like its other commits look: the merge can land code no
+    commit of the slice lists. A slice that touches no file at all is not
+    plan-only: test_first_tool rejects it ("the first commit touches no
+    file") and nothing here says otherwise. Anything git cannot answer
+    keeps the check on too: a missed skip fails the run as it did before
+    the skip existed, a wrong one would hide a failing check.
     """
     try:
+        # One "<commit> <parent>..." line per given commit, ancestors not
+        # traversed (git rev-list, --parents, --no-walk).
         res = subprocess.run(
             [git_bin, "-C", lane, "rev-list", "--parents",
              "--no-walk=unsorted"] + commits,
             env=environ, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, errors="replace")
-    except (subprocess.SubprocessError, OSError):
-        return False
-    if res.returncode != 0:
-        return False
-    for line in res.stdout.splitlines():
-        # rev-list --parents prints "<commit> <parent>..." (git rev-list,
-        # --parents): a third name is a second parent, a merge, whose files
-        # git diff-tree does not list.
-        if len(line.split()) > 2:
+        if res.returncode != 0:
             return False
-    files = []
-    for commit in commits:
-        try:
+        for line in res.stdout.splitlines():
+            # A third name is a second parent, a merge, whose files git
+            # diff-tree does not list.
+            if len(line.split()) > 2:
+                return False
+        files = []
+        for commit in commits:
             res = subprocess.run(
                 [git_bin, "-C", lane, "diff-tree", "--no-commit-id",
                  "--name-only", "-r", "--no-renames", "--root", commit],
                 env=environ, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, errors="replace")
-        except (subprocess.SubprocessError, OSError):
-            return False
-        if res.returncode != 0:
-            return False
-        files.extend(res.stdout.split())
+            if res.returncode != 0:
+                return False
+            files.extend(res.stdout.split())
+    except (subprocess.SubprocessError, OSError):
+        # git_bin itself could not start (rev-list is its first launch
+        # here: a git_bin path with no git reaches this); a git that
+        # starts but cannot answer fails its returncode check above.
+        return False
     return bool(files) and all(f.startswith(PLAN_DIR) for f in files)
 
 

@@ -3523,6 +3523,17 @@ class ClaudeBackendTest(unittest.TestCase):
             "#!/usr/bin/env python3\nimport sys\nsys.exit(1)\n")
         self.assertFalse(
             foreman.plan_only_slice(failing_git, self.lane, [commit]),
+            "git that cannot answer rev-list keeps the check on")
+        listless_git = self._script(
+            "listless_git.py",
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "if 'rev-list' in sys.argv:\n"
+            "    print(sys.argv[-1])\n"
+            "    sys.exit(0)\n"
+            "sys.exit(1)\n")
+        self.assertFalse(
+            foreman.plan_only_slice(listless_git, self.lane, [commit]),
             "git that cannot list the files keeps the check on")
         self.assertFalse(
             foreman.plan_only_slice("/nonexistent/git", self.lane, [commit]),
