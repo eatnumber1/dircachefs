@@ -136,6 +136,8 @@ def qemu_cc_test(
     # "<device>:<fstype>": guest/init mounts the first disk as that type.
     disk0 = disks[0][0] + ":" + disks[0][1] if disks else "-"
     data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
+    data_pairs.append(
+        "__cost_attribution:$(location //test/qemu:cost_attribution)")
     dcfs_label = []
     if dcfs:
         dcfs_label = ["//dcfs:main_static_checked" if size in ("small", "medium") else "//dcfs:main_static"]
@@ -148,6 +150,7 @@ def qemu_cc_test(
             "@alpine_busybox//:root/bin/busybox.static",
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
+            "//test/qemu:cost_attribution",
             ":" + bin_name,
         ] + data + dcfs_label,
         outs = [initramfs_out],

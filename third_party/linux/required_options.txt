@@ -198,6 +198,10 @@ CONFIG_NET_NS=y
 # TMPFS_XATTR/TMPFS_POSIX_ACL, {EXT4,XFS,BTRFS}_*_POSIX_ACL are already
 # enabled above for other reasons.
 CONFIG_CGROUPS=y
+# cost_attribution resolves kprobe offsets from BTF and attributes bytes
+# with ext4 writeback tracepoints; unsupported accounting must fail closed.
+CONFIG_KPROBE_EVENTS=builtin
+CONFIG_DEBUG_INFO_BTF=builtin
 CONFIG_AUTOFS_FS=y
 CONFIG_SECCOMP=y
 CONFIG_SECCOMP_FILTER=y

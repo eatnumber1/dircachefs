@@ -1444,6 +1444,48 @@ say; its `syscr` and `syscw` are not counted, since `strace_op`'s counts of the
 daemon's syscalls (`syscall_budgets.txt`) are the budgets for those. The fsync
 counts of the traced operations stay there too (`sync`).
 
+**SQLite WAL-index exclusion (25.170).** The final `dcfs_write_bytes` excludes
+attributed ext4 data writes to basenames ending `-shm`; no other counter is
+normalized. russ (2026-10-24): "Since the -shm is not part of the SQLite
+user-visible contract, we can exclude it and set the budget to 561,152."
+[SQLite's WAL-format documentation](https://sqlite.org/walformat.html#shm)
+says the shm file "does not contain any database content and is not required
+to recover the database following a crash."
+
+The C++ `cost_attribution` helper enables `ext4_writepages`, `ext4_writepages_result` and
+`ext4_evict_inode`. Runtime-BTF-resolved kprobes supply the opened basename
+and the actual bio cgroup, device, flags and byte charge at
+`blk_cgroup_bio_start`. `cost_attribution` joins writeback and charging events
+by submitting thread and inode lifetime. It reads length-delimited binary
+records from `trace_pipe_raw`, using the kernel's event format metadata;
+newlines, quotes and arbitrary filename bytes cannot forge trace records.
+It ignores already-accounted split bios and never assigns shared filesystem
+metadata to an individual file.
+After the harness sync, tracing stops; lost events, missed probes or a total
+that does not reconcile with raw cgroup write bytes fail the run. No elapsed
+time or dirty-page count determines the subtraction. Interim operation
+readings from `cost_cgroup_io` remain raw; exclusion is finalized by
+`cost_report` only.
+
+The instance's per-CPU ring buffer holds 8192 KiB. Whatever a smaller buffer
+dropped would shorten the traced total against io.stat's wbytes, so the
+equality check against io.stat is the guard that the size suffices: the
+budget's runs (the forced and the normal one) reconciled at it.
+
+The guest's `/tmp/cost-file-writes` starts with raw and excluded byte totals,
+then records device, inode (or `-`), hex-encoded basename (or `<unattributed>`)
+and bytes per charged write. This is an attribution primitive for 25.175,
+not its per-budget report. Only ext4 data bios have inode attribution today;
+other filesystems' writes remain counted and unattributed.
+
+The backing-test probe forces `MS_SYNC` of just WAL-index page zero after the
+second `StartRun`, before teardown. Its failing-first raw count was 598016
+against the old 593920 budget. With attribution, the forced run measured
+598016 raw minus 36864 WAL-index bytes = 561152. Omitting only that forced
+sync for a normal-run measurement gave 593920 minus 32768 = 561152; the
+committed test retains the forced sync. This does not identify the cause of
+the historical unforced extra page or establish invariance of other writes.
+
 `guest/io_budgets.txt` has the same format as the others and no tolerance: the
 counts that are exact are held exactly, and each budget is the highest count
 seen plus the spread seen, so those that move are not flaky. The one exception

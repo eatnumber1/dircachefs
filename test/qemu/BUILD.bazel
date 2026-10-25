@@ -120,6 +120,7 @@ config_setting(
         "@xfstests//:fsx",
         "@xfstests//:replay-log",  # step 12.14
         ":crash_states",  # step 12.14
+        ":cost_attribution",
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
         "@alpine_dmsetup//:root",  # step 11.1: /sbin/dmsetup and libdevmapper
@@ -146,6 +147,59 @@ config_setting(
     ("initramfs", "//dcfs:main_static"),
     ("initramfs_checked", "//dcfs:main_static_checked"),
 ]]
+
+cc_library(
+    name = "cost_attribution_lib",
+    testonly = 1,
+    srcs = ["cost_attribution.cc", "cost_trace.cc"],
+    hdrs = ["cost_attribution.h", "cost_trace.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:statusor",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "cost_attribution",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["cost_attribution_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        ":cost_attribution_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "cost_attribution_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cost_attribution_test.cc", "cost_trace_test.cc"],
+    deps = [
+        ":cost_attribution_lib",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
 
 # Step 12.14: reads dm-log-writes logs, writes a chosen subset of a log's
 # entries to a device, cuts and forges SQLite WAL files and fingerprints the

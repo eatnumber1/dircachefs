@@ -56,9 +56,7 @@ cost_sum_disk_stats() {
 
 # cost_disk_counts: the disks' counters now, as cost_sum_disk_stats prints them.
 cost_disk_counts() {
-	for cdc_dir in $(cost_disks); do
-		cat "$cdc_dir/stat"
-	done | cost_sum_disk_stats
+	/bin/cost_attribution counts "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}"
 }
 
 # cost_disk_delta BEFORE AFTER: two cost_disk_counts, as the I/O of the test in
@@ -83,9 +81,7 @@ cost_cgroup_io() {
 # page cache are the test's I/O too, and happen at a moment that depends on
 # nothing but the sync). COST_DISKS_BEFORE is cost_disk_counts at the start.
 cost_report() {
-	sync
-	cost_devs=$(for cr_dir in $(cost_disks); do cat "$cr_dir/dev"; done)
-	echo "COST cpu_us=$(cost_cpu_us) $(cost_disk_delta "$COST_DISKS_BEFORE" "$(cost_disk_counts)") $(cost_cgroup_io "$cost_devs")"
+	/bin/cost_attribution report "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}" "$COST_DISKS_BEFORE"
 }
 
 # cost_field NAME WORDS...: the value of NAME in words of name=value.

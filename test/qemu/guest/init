@@ -465,7 +465,7 @@ if [ -f /test/run ]; then
   COST_DISKS_BEFORE=$(cost_disk_counts)
   $COST_EXEC /test/run $(cat /test/args 2>/dev/null)
   rc=$?
-  cost_report
+  cost_report || rc=1
   dump_profraw
   mem_report
   echo "DCFS-TEST-EXIT=$rc"
@@ -703,7 +703,7 @@ else
   rc=$?
 fi
 
-cost_report
+cost_report || rc=1
 dump_profraw
 mem_report
 if [ "$rc" -eq 0 ]; then
