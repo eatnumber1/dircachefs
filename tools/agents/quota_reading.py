@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""One reading of Claude's and agy's usage meters, printed together.
+"""One reading of the usage meters, printed together.
 
     bazel run //tools/agents:quota_reading
 
 Prints one line per pool, "POOL: N% used, resets TIME", for Claude's session
-and weekly meters (claude_usage.py) and agy's pools (`agy -p /usage`, which
-process.md names as the one to use). A pool whose meter could not be read, or
-whose panel has no row for it, prints "POOL: unreadable": a reading is never
+and weekly meters (claude_usage.py), agy's pools (`agy -p /usage`, which
+process.md names as the one to use), the ChatGPT Plus windows
+(codex_meter.py --json) and the OpenCode Go windows (opencode_go.py, text
+only: it has no --json flag). A pool whose meter could not be read, or whose
+panel has no row for it, prints "POOL: unreadable": a reading is never
 guessed or carried over, and a panel that did not draw completely is not 0%.
+A Go window that has not started prints "not started" instead of a reset.
 The reason for a failed meter is on stderr. Exit status 1 if any pool is
 unreadable. It writes no dashboard file: dashboard_lanes.py `quota` records
 readings, from the same readers.
@@ -43,12 +46,25 @@ def read_quota(env):
     rows.update(parse(
         dashboard_lanes.parse_agy_usage,
         dashboard_lanes.read_agy_meter(env, runner), env))
+    rows.update(parse(
+        dashboard_lanes.parse_codex_usage,
+        dashboard_lanes.read_codex_meter(env, runner), env))
+    rows.update(parse(
+        dashboard_lanes.parse_go_usage,
+        dashboard_lanes.read_go_meter(env, runner), env))
     lines = []
     for pool in dashboard_lanes.POOL_ORDER:
         row = rows.get(pool)
-        lines.append("%s: unreadable" % pool if row is None else
-                     "%s: %d%% used, resets %s"
-                     % (pool, row["used_pct"], row["resets"]))
+        if row is None:
+            lines.append("%s: unreadable" % pool)
+        elif row["resets"] is None:
+            # %g: the new meters' percents are floats (12.3), the old ones
+            # ints; %g prints both as the meters do, %d would truncate.
+            lines.append("%s: %g%% used, not started"
+                         % (pool, row["used_pct"]))
+        else:
+            lines.append("%s: %g%% used, resets %s"
+                         % (pool, row["used_pct"], row["resets"]))
     return lines, all(pool in rows for pool in dashboard_lanes.POOL_ORDER)
 
 

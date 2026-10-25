@@ -382,6 +382,11 @@ POOL_ORDER = [
     "agy Claude/GPT week",
     "agy Claude/GPT five-hour",
     "Gemini 4 Argon week",
+    "ChatGPT Plus five-hour",
+    "ChatGPT Plus week",
+    "OpenCode Go five-hour",
+    "OpenCode Go week",
+    "OpenCode Go month",
 ]
 
 
@@ -564,6 +569,49 @@ def parse_agy_usage(text):
     return rows
 
 
+def parse_codex_usage(text):
+    """The ChatGPT Plus rows of codex_meter.py's --json object.
+
+    The windows are keyed by name, five-hour first (codex_meter's
+    WINDOWS order); a window the response lacks is a KeyError.
+    """
+    status = json.loads(text)
+    rows = []
+    for name in ("primary", "secondary"):
+        window = status["windows"][name]
+        rows.append({
+            "pool": "ChatGPT Plus %s" % window["label"],
+            "used_pct": float(window["used_percent"]),
+            "resets": window["resets_at"],
+        })
+    return rows
+
+
+# One opencode_go.py window line: its label, percent used and either a
+# reset or "not started" (a five-hour window that has not begun).
+GO_WINDOW_RE = re.compile(
+    r"^(\S+)\s+(\d+\.\d)% used\s+(?:resets (\S+)|not started)$")
+
+
+def parse_go_usage(text):
+    """The OpenCode Go rows of opencode_go.py's window lines.
+
+    opencode_go has no --json flag; its text is the windows. A window
+    that has not started has no reset (resets None).
+    """
+    rows = []
+    for line in text.splitlines():
+        m = GO_WINDOW_RE.match(line)
+        if not m:
+            continue
+        rows.append({
+            "pool": "OpenCode Go %s" % m.group(1),
+            "used_pct": float(m.group(2)),
+            "resets": m.group(3),
+        })
+    return rows
+
+
 def run_meter(cmd, runner, env, **kwargs):
     cmd_name = " ".join(cmd)
     try:
@@ -710,10 +758,51 @@ def read_agy_meter(env, runner):
     )
 
 
+def read_codex_meter(env, runner):
+    """The JSON of codex_meter.py's ChatGPT Plus status; None if failed.
+
+    The meter's stderr names the status or the transport's reason, never
+    the request: it holds the token (codex_meter's fetch_status), so the
+    one-line note run_meter prints from it is safe.
+    """
+    return run_meter(
+        ["python3", "-I", "tools/agents/codex_meter.py", "--json"],
+        runner,
+        env,
+        cwd=env.main_repo,
+        timeout=90,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def read_go_meter(env, runner):
+    """The text of opencode_go.py's windows; None if it could not be read.
+
+    opencode_go has no --json flag; its text is the windows. Its stderr
+    names the status or the transport's reason, never the request: it
+    holds the token, so the one-line note run_meter prints from it is
+    safe.
+    """
+    return run_meter(
+        ["python3", "-I", "tools/agents/opencode_go.py"],
+        runner,
+        env,
+        cwd=env.main_repo,
+        timeout=90,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
     claude_out = read_claude_meter(env, runner)
     agy_out = read_agy_meter(env, runner)
+    codex_out = read_codex_meter(env, runner)
+    go_out = read_go_meter(env, runner)
 
     existing = load_json(env.path("quota.json"), [])
     by_pool = {r["pool"]: r for r in existing if "pool" in r}
@@ -740,6 +829,20 @@ def quota(env):
                 by_pool[r["pool"]] = r
         except (ValueError, KeyError, IndexError) as e:
             env.stderr.write("dashboard_lanes: parse agy: %r\n" % e)
+
+    if codex_out is not None:
+        try:
+            for r in parse_codex_usage(codex_out):
+                by_pool[r["pool"]] = r
+        except (ValueError, KeyError, IndexError) as e:
+            env.stderr.write("dashboard_lanes: parse codex_meter: %r\n" % e)
+
+    if go_out is not None:
+        try:
+            for r in parse_go_usage(go_out):
+                by_pool[r["pool"]] = r
+        except (ValueError, KeyError, IndexError) as e:
+            env.stderr.write("dashboard_lanes: parse opencode_go: %r\n" % e)
 
     ordered_rows = []
     for p in POOL_ORDER:

@@ -2,6 +2,7 @@
 """Tests for quota_reading, run against fake meters (no claude, no agy)."""
 
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -27,6 +28,30 @@ AGY_PANEL = (
     "2026-10-18T02:20:58Z\n"
     "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t28%\t2026-10-24T03:46:13Z\n"
 )
+CODEX_PANEL = json.dumps({
+    "plan_type": "plus",
+    "allowed": True,
+    "limit_reached": False,
+    "windows": {
+        "primary": {
+            "label": "five-hour",
+            "used_percent": 12.5,
+            "window_seconds": 18000,
+            "resets_at": "2026-10-17T20:00:00Z",
+        },
+        "secondary": {
+            "label": "week",
+            "used_percent": 34.0,
+            "window_seconds": 604800,
+            "resets_at": "2026-10-24T15:00:00Z",
+        },
+    },
+})
+GO_PANEL = (
+    "five-hour  12.3% used  resets 2026-10-17T20:00:00Z\n"
+    "week       45.6% used  resets 2026-10-24T15:00:00Z\n"
+    "month      78.9% used  resets 2026-11-01T00:00:00Z\n"
+)
 
 
 class MeterFixture(unittest.TestCase):
@@ -44,11 +69,20 @@ class MeterFixture(unittest.TestCase):
         self.env.stderr = io.StringIO()
         self.claude = CLAUDE_PANEL
         self.agy = AGY_PANEL
+        self.codex = CODEX_PANEL
+        self.go = GO_PANEL
         self.env.runner = self.runner
 
     def runner(self, cmd, **kwargs):
         """The meter named by cmd: its text, or the failure it is set to."""
-        text = self.claude if cmd[0] == "python3" else self.agy
+        if cmd == ["python3", "-I", "tools/agents/codex_meter.py", "--json"]:
+            text = self.codex
+        elif cmd == ["python3", "-I", "tools/agents/opencode_go.py"]:
+            text = self.go
+        elif cmd[0] == "python3":
+            text = self.claude
+        else:
+            text = self.agy
         if isinstance(text, Exception):
             raise text
         return subprocess.CompletedProcess(cmd, 0, stdout=text, stderr="")
@@ -68,6 +102,21 @@ class QuotaReadingTest(MeterFixture):
                       text)
         self.assertIn(
             "Gemini week: 58% used, resets 2026-10-24T03:07:32Z", text)
+        self.assertIn(
+            "ChatGPT Plus five-hour: 12.5% used, "
+            "resets 2026-10-17T20:00:00Z", text)
+        self.assertIn(
+            "ChatGPT Plus week: 34% used, resets 2026-10-24T15:00:00Z",
+            text)
+        self.assertIn(
+            "OpenCode Go five-hour: 12.3% used, "
+            "resets 2026-10-17T20:00:00Z", text)
+        self.assertIn(
+            "OpenCode Go week: 45.6% used, resets 2026-10-24T15:00:00Z",
+            text)
+        self.assertIn(
+            "OpenCode Go month: 78.9% used, resets 2026-11-01T00:00:00Z",
+            text)
         self.assertNotIn("unreadable", text)
 
     def test_marks_claude_unreadable_when_its_meter_fails(self):
@@ -106,6 +155,41 @@ class QuotaReadingTest(MeterFixture):
         self.assertFalse(complete)
         self.assertIn("Gemini 4 Argon week: unreadable", text)
         self.assertIn("agy Claude/GPT week: 56% used", text)
+
+    def test_marks_plus_unreadable_when_its_meter_fails(self):
+        self.codex = subprocess.CalledProcessError(
+            1, "python3 -I tools/agents/codex_meter.py --json")
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("ChatGPT Plus five-hour: unreadable", text)
+        self.assertIn("ChatGPT Plus week: unreadable", text)
+        self.assertIn("OpenCode Go week: 45.6% used", text)
+        self.assertIn("Claude week: 57% used", text)
+
+    def test_marks_go_unreadable_when_its_meter_fails(self):
+        self.go = subprocess.CalledProcessError(
+            1, "python3 -I tools/agents/opencode_go.py")
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("OpenCode Go five-hour: unreadable", text)
+        self.assertIn("OpenCode Go week: unreadable", text)
+        self.assertIn("OpenCode Go month: unreadable", text)
+        self.assertIn("ChatGPT Plus week: 34% used", text)
+
+    def test_not_started_go_window_prints_not_started(self):
+        self.go = ("five-hour   0.0% used  not started\n"
+                   "week       45.6% used  resets 2026-10-24T15:00:00Z\n"
+                   "month      78.9% used  resets 2026-11-01T00:00:00Z\n")
+
+        text, complete = self.read()
+
+        self.assertTrue(complete)
+        self.assertIn("OpenCode Go five-hour: 0% used, not started", text)
+        self.assertNotIn("resets None", text)
 
     def test_reads_only_and_writes_no_dashboard_file(self):
         self.read()

@@ -161,8 +161,9 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   orchestrator runs it with the names the Stop hook's reason gives, after
   uploading those datasets.
 - `show`: prints the table.
-- `quota`: runs the usage meters (claude_usage.py and agy /usage), writes
-  `quota.json`, appends Claude week to `budget.json`, and refreshes `ci.json`.
+- `quota`: runs the usage meters (claude_usage.py, agy /usage,
+  codex_meter.py --json and opencode_go.py), writes `quota.json`, appends
+  Claude week to `budget.json`, and refreshes `ci.json`.
 - `plan`: regenerates `plan.json`, the plan census, from `docs/plan` in the
   main checkout, whether or not main moved (`stop` does it when main's HEAD
   differs from `plan.head`). A row is
@@ -326,15 +327,16 @@ python3 -I tools/agents/dashboard_lanes.py ledger add [ID] field=value ...
 A failure to write the ledger never fails a hook (exits 0 with at most one
 stderr line).
 
-The `quota` command runs the external usage meters for Claude Code and `agy`
-(`claude_usage.py` in the main checkout with a 90 s timeout and
-`agy -p /usage` with a 120 s timeout), records pool limits and reset
-timestamps in `quota.json`, and appends the Claude week usage entry to
-`budget.json`. The `stop` hook launches the detached `quota` reader in the
-background at most once per hour when checking for dashboard changes. This is
-an approved timer exception (approved by russ, 2026-10-17: credits are spent out
-of band, so the meters can only be known by reading them). If a meter fails or
-times out, previous rows are kept and the failure is reported to stderr.
+The `quota` command runs the external usage meters for Claude Code, `agy`,
+ChatGPT Plus and OpenCode Go: `claude_usage.py`, `codex_meter.py --json` and
+`opencode_go.py` in the main checkout (90 s timeout each) and
+`agy -p /usage` (120 s timeout). It records pool limits and reset timestamps
+in `quota.json`, and appends the Claude week usage entry to `budget.json`.
+The `stop` hook launches the detached `quota` reader in the background at most
+once per hour when checking for dashboard changes. This is an approved timer
+exception (approved by russ, 2026-10-17: credits are spent out of band, so the
+meters can only be known by reading them). If a meter fails or times out,
+previous rows are kept and the failure is reported to stderr.
 
 State is in `$DCFS_DASHBOARD_DIR` (default `~/.cache/dcfs-dashboard/`):
 `running.json`, `finished.json`, `lanes.json`, `uploaded.sha256`,
@@ -496,7 +498,7 @@ other error is not skipped and fails the tool. The tests are
 
 ## quota_reading
 
-One reading of the two weekly meters, printed together:
+One reading of the usage meters, printed together:
 
 ```
 bazel run //tools/agents:quota_reading
@@ -504,16 +506,19 @@ bazel run //tools/agents:quota_reading
 
 For each pool of `dashboard_lanes.POOL_ORDER` it prints
 `POOL: N% used, resets TIME` or `POOL: unreadable`: Claude's session and week
-(`claude_usage.py`) and agy's pools (`agy -p /usage`; process.md names `/usage`
-the one to use, and `/quota` printed the same pools). A meter that fails, or a
+(`claude_usage.py`), agy's pools (`agy -p /usage`; process.md names `/usage`
+the one to use, and `/quota` printed the same pools), the ChatGPT Plus
+windows (`codex_meter.py --json`) and the OpenCode Go windows
+(`opencode_go.py`, text only: it has no --json flag). A meter that fails, or a
 panel that lacks a pool, marks that pool unreadable; it never guesses, never
-carries over an earlier reading and never reads a partial panel as 0%. The
+carries over an earlier reading and never reads a partial panel as 0%. A Go
+window that has not started prints `not started` instead of a reset. The
 reason is on stderr. Exit status 1 if any pool is unreadable, else 0. It
 writes no dashboard file: `dashboard_lanes.py quota` records readings, with
-the same readers (`read_claude_meter`, `read_agy_meter`) and the same
-parsers. The partial-capture fix the plan queued for that command (a reading
-that does not parse is skipped, never recorded as 0) is in
-`parse_claude_usage`, tested by
+the same readers (`read_claude_meter`, `read_agy_meter`, `read_codex_meter`,
+`read_go_meter`) and the same parsers. The partial-capture fix the plan queued
+for that command (a reading that does not parse is skipped, never recorded as
+0) is in `parse_claude_usage`, tested by
 `test_parse_claude_usage_partial_panel_has_no_week_row`. The tests are
 `//tools/agents:quota_reading_test`.
 

@@ -1476,6 +1476,12 @@ class UsageParsersTest(unittest.TestCase):
         self.assertEqual(rows[0]["used_pct"], 0.0)
         self.assertIsNone(rows[0]["resets"])
 
+    def test_parse_go_usage_skips_lines_that_are_not_windows(self):
+        rows = dashboard_lanes.parse_go_usage(
+            "plan go: allowed, limit not reached\n" + GO_USAGE_FIXTURE
+        )
+        self.assertEqual(len(rows), 3)
+
     def test_parse_claude_usage_ignores_model_specific_week(self):
         env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
         env.now = lambda: "2026-10-17T15:00:00Z"
@@ -1714,6 +1720,21 @@ class QuotaCommandTest(Fixture):
         lines = [l for l in err.getvalue().splitlines() if l.strip()]
         self.assertEqual(len(lines), 1)
         self.assertIn("opencode_go.py", lines[0])
+
+    def test_unparseable_plus_output_is_noted_and_drops_its_rows(self):
+        self.codex_output = "not json"
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        self.assertNotIn("ChatGPT Plus five-hour", pools)
+        self.assertNotIn("ChatGPT Plus week", pools)
+        self.assertIn("Claude week", pools)
+        self.assertIn("OpenCode Go week", pools)
+        self.assertIn("parse codex_meter", err.getvalue())
 
     def run_quota(self):
         err = io.StringIO()
