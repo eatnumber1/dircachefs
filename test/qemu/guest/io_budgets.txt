@@ -70,7 +70,7 @@
 //dcfs:backing_test dcfs_reads 43   # observed 43..43
 //dcfs:backing_test dcfs_writes 103   # observed 95..99
 //dcfs:backing_test dcfs_read_bytes 173056   # observed 173056..173056
-//dcfs:backing_test dcfs_write_bytes 593920   # observed 593920..593920
+//dcfs:backing_test dcfs_write_bytes 561152   # observed 561152..561152; -shm excluded; russ 2026-10-24
 
 # //test/qemu:create_test_ext4 (15 runs; reads and writes: 20 runs)
 //test/qemu:create_test_ext4 reads 85   # observed 85..85
