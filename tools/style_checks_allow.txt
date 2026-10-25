@@ -269,11 +269,7 @@ dcfs/dir_cache_fs_test.cc|__wrap_open_by_handle_at|const_local_value|1
 dcfs/dir_cache_fs_test.cc|class FakeInterrupts final : public Interrupts {|misc-include-cleaner|1
 dcfs/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
 dcfs/errno.cc|NameToErrnoTable|misc-include-cleaner|5
-dcfs/escape.cc|AppendEscapedBytes|cppcoreguidelines-avoid-magic-numbers|4
-dcfs/escape.cc|AppendUnescapedBytes|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|1
-dcfs/escape.cc|AppendUnescapedBytes|readability-math-missing-parentheses|1
-dcfs/escape.cc|HexValue|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/escape_test.cc|HexForMessage|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/escape_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/escape_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|7

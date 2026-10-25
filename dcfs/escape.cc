@@ -12,10 +12,20 @@ namespace {
 
 constexpr char kHexDigits[] = "0123456789abcdef";
 
+// kHexDigits has 2^4 values per digit, so one digit uses four bits.
+constexpr int kNibbleBits = 4;
+
+// First printable ASCII byte, SPACE: ascii(7), DESCRIPTION, 040 octal.
+constexpr unsigned char kFirstPrintableAscii = 0x20;
+// Last printable ASCII byte, '~': ascii(7), DESCRIPTION, 176 octal.
+constexpr unsigned char kLastPrintableAscii = 0x7e;
+
 // The value of a lowercase hex digit, or -1.
 int HexValue(char c) {
+  // In kHexDigits above, 'a' follows the ten decimal digits.
+  constexpr int kHexLetterBase = 10;
   if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + kHexLetterBase;
   return -1;
 }
 
@@ -29,6 +39,8 @@ std::string EscapeBytes(std::string_view bytes) {
 }
 
 void AppendEscapedBytes(std::string_view bytes, std::string &out) {
+  // Select the low hex digit using the shared digit width.
+  constexpr int kNibbleMask = (1 << kNibbleBits) - 1;
   for (char ch : bytes) {
     unsigned char c = static_cast<unsigned char>(ch);
     switch (c) {
@@ -48,12 +60,12 @@ void AppendEscapedBytes(std::string_view bytes, std::string &out) {
         out += "\\t";
         break;
       default:
-        if (c >= 0x20 && c <= 0x7e) {
+        if (c >= kFirstPrintableAscii && c <= kLastPrintableAscii) {
           out += ch;
         } else {
           out += "\\x";
-          out += kHexDigits[c >> 4];
-          out += kHexDigits[c & 15];
+          out += kHexDigits[c >> kNibbleBits];
+          out += kHexDigits[c & kNibbleMask];
         }
     }
   }
@@ -67,11 +79,15 @@ std::optional<std::string> UnescapeBytes(std::string_view escaped) {
 }
 
 bool AppendUnescapedBytes(std::string_view escaped, std::string &out) {
+  // AppendEscapedBytes emits \xHH: from 'x', one marker plus two hex digits.
+  constexpr size_t kHexEscapeTailSize = 3;
   for (size_t i = 0; i < escaped.size(); ++i) {
     unsigned char c = static_cast<unsigned char>(escaped[i]);
     if (c != '\\') {
       // EscapeBytes never leaves these bytes bare.
-      if (c < 0x20 || c > 0x7e || c == '"') return false;
+      if (c < kFirstPrintableAscii || c > kLastPrintableAscii || c == '"') {
+        return false;
+      }
       out += escaped[i];
       continue;
     }
@@ -93,11 +109,11 @@ bool AppendUnescapedBytes(std::string_view escaped, std::string &out) {
         out += '\t';
         break;
       case 'x': {
-        if (escaped.size() - i < 3) return false;
+        if (escaped.size() - i < kHexEscapeTailSize) return false;
         int hi = HexValue(escaped[i + 1]);
         int lo = HexValue(escaped[i + 2]);
         if (hi < 0 || lo < 0) return false;
-        out += static_cast<char>(hi * 16 + lo);
+        out += static_cast<char>((hi << kNibbleBits) | lo);
         i += 2;
         break;
       }
