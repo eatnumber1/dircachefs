@@ -4,9 +4,11 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "absl/status/status_matchers.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -22,12 +24,64 @@ constexpr char kInstance[] = "/sys/kernel/tracing/instances/dcfs_cost";
 constexpr char kHelper[] = "/test/data/cost_attribution";
 
 TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
+  const char *cgroup = std::getenv("COST_CGROUP");
+  ASSERT_NE(cgroup, nullptr);
+  EXPECT_THAT(dcfs::testonly::RunCommand(
+      {"/bin/cost_report", "counts", cgroup, "", ""}), IsOk());
+  EXPECT_THAT(dcfs::testonly::RunCommand(
+      {"/bin/cost_report", "report", cgroup, "", "", "0 0 0 0 0"}), IsOk());
   EXPECT_THAT(
       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/bin/cost_attribution")
           .status(),
       absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
+      "/tmp/cost-attribution.sock").status(),
+      absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_OK_AND_ASSIGN(auto mounts, dcfs::testonly::ReadFileToString("/proc/mounts"));
+  EXPECT_FALSE(absl::StrContains(mounts, " tracefs "));
+}
+
+TEST(CostCollectionGuestTest, DuplicateAndStaleStartsFail) {
+  ASSERT_OK_AND_ASSIGN(auto device, dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(auto st, dcfs::backing::Fstatat(
+      dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  const std::vector<std::string> start = {kHelper, "start",
+      std::string(absl::StripAsciiWhitespace(device)), absl::StrCat(st.st_ino)};
+  ASSERT_THAT(dcfs::testonly::RunCommand(start), IsOk());
+  EXPECT_THAT(dcfs::testonly::RunCommand(start),
+      absl_testing::StatusIs(absl::StatusCode::kInternal));
+  ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto stale, dcfs::backing::Openat(dcfs::DirFd::Cwd(),
+      "/tmp/cost-attribution.sock", O_WRONLY | O_CREAT | O_EXCL, 0600));
+  EXPECT_THAT(dcfs::testonly::RunCommand(start),
+      absl_testing::StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(),
+      "/tmp/cost-attribution.sock", 0), IsOk());
+}
+
+TEST(CostCollectionGuestTest, FailedStartCleansUpBeforeAnotherStart) {
+  ASSERT_OK_AND_ASSIGN(auto device, dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(auto st, dcfs::backing::Fstatat(
+      dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  device = std::string(absl::StripAsciiWhitespace(device));
+  for (const bool early : {true, false}) {
+    // Invalid cgroup fails after mount; invalid buffer size fails after both
+    // probes and the instance exist. These are real command validation paths.
+    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "start", device,
+        early ? "invalid" : absl::StrCat(st.st_ino),
+        early ? "1" : "invalid"}),
+        absl_testing::StatusIs(absl::StatusCode::kInternal));
+    ASSERT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
+        "/tmp/cost-attribution.sock").status(),
+        absl_testing::StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
+        absl_testing::StatusIs(absl::StatusCode::kNotFound));
+    ASSERT_THAT(dcfs::testonly::RunCommand(
+        {kHelper, "start", device, absl::StrCat(st.st_ino)}), IsOk());
+    ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+  }
 }
 
 void WriteControl(const std::string &path, const std::string &value) {
