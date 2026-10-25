@@ -17,9 +17,8 @@ del sys.argv[1:4]
 
 class StressPhasesTest(unittest.TestCase):
     def test_fsx_runs_before_fsstress(self):
-        # Order excludes fsstress's space consumption, not other allocations.
-        # stress_random_test_xfs boots a newly formatted disk and checks that
-        # the real fsx -l 1048576 workload completes all 50000 operations.
+        # fsx must see the fresh filesystem's free space: fsstress's ENOSPC
+        # workload would consume it first.
         script = STRESS.read_text()
         self.assertLess(script.index('"$FSX" -N'),
                         script.index('"$FSSTRESS" -d'),
