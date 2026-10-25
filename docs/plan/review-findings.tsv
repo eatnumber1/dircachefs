@@ -1062,3 +1062,15 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-24	25.72	1	agy/gemini-3.8-flash/high	none			dcfs/instance_lock.cc	clean review: each constant checked against fs/locks.c and fs/proc_namespace.c at v7.3-rc7	no	merged ab46ffc3
 2026-10-24	25.72	1	foreman-review/claude-sonnet/default	none			dcfs/mount_dcfs.cc	clean review	no	merged 9af23705
 2026-10-24	25.72	1	agy/gemini-3.8-flash/high	none			dcfs/mount_dcfs.cc	clean review: each constant checked against fs/proc_namespace.c, proc_pid_mountinfo(5), mount(8), exit(3)	no	merged 9af23705
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	blocker	contract-claim	docs/rules/process/reviewed-slices.md	tools/agents/foreman.py:2947	57603b53 re-landed 25.162's review and ledger code inside 25.134 from a pre-review snapshot	could	fixed: dropped; 25.162 landed afa505fe
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	should	comment-accuracy	docs/rules/style/comments-name-source.md	tools/agents/foreman.py:2207	"pinned by the fake's haiku_plan_upgrade case" (57603b53)	checked	fixed: dropped with 57603b53
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	should	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:105	plan-mode comment on CLAUDE_READ_ONLY_TOOLS (57603b53)	could	fixed: dropped with 57603b53
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	should	test-gap	docs/rules/style/comments-name-source.md	tools/agents/foreman_test.py:1567	dontAsk rests on a synthetic fake (57603b53)	could	fixed: dropped with 57603b53
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	should	model-gap		tools/agents/foreman.py:1401	a read-only claude survey with --model haiku still runs plan mode and may be answered by Sonnet	no	declined: out of scope, the orchestrator's F130
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	should	test-gap		tools/agents/foreman_test.py:4373	the directory check is tested against the fake only	could	fixed 0d22e6ab (README says so)
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	nit	contract-claim		tools/agents/foreman.py:2363	unreadable export fails with "directory None"	could	fixed 0d22e6ab
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	nit	test-shape		tools/agents/foreman_test.py:4373	the inherited-PWD test set no PWD	could	fixed 0d22e6ab
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	nit	dead-code	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:912	record_ledger_row docstring (57603b53)	could	fixed: dropped with 57603b53
+2026-10-24	25.134	1	dcfs-reviewer/claude-haiku-5-5/default	nit	docs		.claude/skills/dcfs-foreman/SKILL.md:49	review called plan-mode (stale on main)	could	declined: 25.162's
+2026-10-24	25.134	2	foreman-review/claude-haiku/default	none				clean review	no	merged 0d22e6ab
+2026-10-24	25.72	1	foreman-review/claude-haiku/default	nit	style-other	docs/rules/style/numbers-cite-their-source.md	dcfs/escape.cc:43	kNibbleMask written as 15 beside kNibbleBits	no	fixed fe119805
