@@ -2512,6 +2512,9 @@ CHECKLIST_ANCHOR = "docs/rules/agents/end-of-work-checklists.md"
 CHECKLIST_DIR = "docs/rules"
 CHECKLIST_ROLES = ("coder", "reviewer", "orchestrator")
 CHECKLIST_QUESTIONS = (8, 13)
+ORCHESTRATOR_MOMENTS = (
+    "before-dispatch", "before-merge", "run-ended", "before-stop",
+    "before-asking-russ", "after-compaction", "end-of-turn")
 AGENT_BRIEF_DIRS = (".claude/agents", ".opencode/agents")
 ORCHESTRATOR_NOTES = "docs/plan/orchestrator.md"
 QUESTION_RE = re.compile(r"^\d+\.\s")
@@ -2541,7 +2544,7 @@ def checklist_questions(text):
     return questions
 
 
-def checklist_link_problems(path, number, lines, rules):
+def checklist_link_problems(path, number, lines, rules, followup_links=()):
     """The problems of question `number` of the checklist at `path`: it
     links no rule, or a link that is not a repo-absolute rule file."""
     problems = []
@@ -2551,6 +2554,8 @@ def checklist_link_problems(path, number, lines, rules):
             path, "question %d links to no rule" % number,
             "link the rule file the question checks", CHECKLIST_ANCHOR))
     for link in links:
+        if link in followup_links:
+            continue
         if not link.startswith("/"):
             why = "with a relative path"
         elif "#" in link:
@@ -2568,12 +2573,19 @@ def checklist_link_problems(path, number, lines, rules):
 
 def checklists(root):
     """The end-of-work checklists (step 25.99): one file per role under
-    docs/rules/, 8 to 13 numbered questions each, every question a yes or no
-    question, linking to the rule file it checks by a repo-absolute link, and
-    no link to an anchor (a rule is a file). The orchestrator notes name the
-    orchestrator checklist."""
+    docs/rules/, 8 to 13 questions for coder/reviewer, 1 to 13 per orchestrator
+    moment. Each question links a rule file or a pending follow-up row.
+    The orchestrator notes name the orchestrator checklist."""
     problems = []
     rules = set(rule_files(root))
+    followups = (read(root, "docs/plan/followups.tsv").splitlines()
+                 if os.path.exists(os.path.join(root,
+                                                "docs/plan/followups.tsv"))
+                 else [])
+    followup_links = {
+        "/docs/plan/followups.tsv#L%d" % number
+        for number, line in enumerate(followups, 1)
+        if re.match(r"^F\d+\t", line)}
     for role in CHECKLIST_ROLES:
         path = checklist_path(role)
         if not os.path.exists(os.path.join(root, path)):
@@ -2583,29 +2595,55 @@ def checklists(root):
                 "the rule file it checks" % ((role,) + CHECKLIST_QUESTIONS),
                 CHECKLIST_ANCHOR))
             continue
-        questions = checklist_questions(read(root, path))
-        low, high = CHECKLIST_QUESTIONS
-        if not low <= len(questions) <= high:
-            problems.append(problem(
-                path, "has %d questions, want %d to %d" %
-                (len(questions), low, high),
-                "keep the list short enough to be read at the end of work",
-                CHECKLIST_ANCHOR))
-        for number, lines in enumerate(questions, 1):
-            if not YES_NO_RE.match(lines[0]):
+        text = read(root, path)
+        if role == "orchestrator":
+            sections = re.split(r"(?m)^## ([^\n]+)\n", text)
+            names = sections[1::2]
+            if sorted(names) != sorted(ORCHESTRATOR_MOMENTS):
                 problems.append(problem(
-                    path, "question %d does not start with %s or %s" % (
-                        number, ", ".join(YES_NO_OPENINGS[:-1]),
-                        YES_NO_OPENINGS[-1]),
-                    "ask it so that a yes is the good answer: a no is a "
-                    "finding on every question", CHECKLIST_ANCHOR))
-            problems += checklist_link_problems(path, number, lines, rules)
+                    path, "does not have exactly the seven moment sections",
+                    "use before-dispatch, before-merge, run-ended, "
+                    "before-stop, "
+                    "before-asking-russ, after-compaction and end-of-turn",
+                    CHECKLIST_ANCHOR))
+            # A moment can be one question; retain the role list's upper bound.
+            lists = [(name, checklist_questions(body),
+                      (1, CHECKLIST_QUESTIONS[1]))
+                     for name, body in zip(names, sections[2::2])]
+        else:
+            lists = [(role, checklist_questions(text), CHECKLIST_QUESTIONS)]
+        for _name, questions, bounds in lists:
+            problems += checklist_question_problems(
+                path, questions, bounds, rules, followup_links)
     want = checklist_path("orchestrator")
     if want not in read(root, *ORCHESTRATOR_NOTES.split("/")):
         problems.append(problem(
             ORCHESTRATOR_NOTES, "does not name %s" % want,
             "point the orchestrator at its checklist in "
             "docs/rules/orchestrator/_sections.md", CHECKLIST_ANCHOR))
+    return problems
+
+
+def checklist_question_problems(path, questions, bounds, rules, followup_links):
+    """Apply the same question checks to a role or a moment section."""
+    problems = []
+    low, high = bounds
+    if not low <= len(questions) <= high:
+        problems.append(problem(
+            path, "has %d questions, want %d to %d" %
+            (len(questions), low, high),
+            "keep the list short enough to be read at the end of work",
+            CHECKLIST_ANCHOR))
+    for number, lines in enumerate(questions, 1):
+        if not YES_NO_RE.match(lines[0]):
+            problems.append(problem(
+                path, "question %d does not start with %s or %s" % (
+                    number, ", ".join(YES_NO_OPENINGS[:-1]),
+                    YES_NO_OPENINGS[-1]),
+                "ask it so that a yes is the good answer: a no is a "
+                "finding on every question", CHECKLIST_ANCHOR))
+        problems += checklist_link_problems(
+            path, number, lines, rules, followup_links)
     return problems
 
 

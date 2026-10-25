@@ -368,7 +368,8 @@ class ChecklistContextTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(bash_guard.checklist_moments(hook(command)),
                                  expected)
-        self.assertEqual(bash_guard.checklist_moments(hook("kill 1", tool="Edit")), [])
+        self.assertEqual(bash_guard.checklist_moments(
+            hook("kill 1", tool="Edit")), [])
         self.assertEqual(bash_guard.checklist_moments({"tool_name": "Bash"}), [])
 
     def test_context_is_json_on_stdout_without_a_permission_decision(self):
@@ -387,7 +388,14 @@ class ChecklistContextTest(unittest.TestCase):
         context = bash_guard.checklist_context(hook("kill 123"))
         self.assertIn("before-stop", context)
         self.assertIn("PIDs", context)
-        self.assertNotIn("## Before merge", context)
+        self.assertNotIn("Did the foreman's history check pass?", context)
+
+    def test_dispatch_and_merge_show_their_actual_questions(self):
+        context = bash_guard.checklist_context(hook(
+            "python3 tools/agents/foreman.py && tools/agents/merge_lane.py"))
+        self.assertIn("Is the lane's working tree clean?", context)
+        self.assertIn("Did the foreman's history check pass?", context)
+        self.assertNotIn("Are the target PIDs individually verified?", context)
 
     def test_no_context_and_missing_checklist_are_nonblocking(self):
         self.assertEqual(bash_guard.checklist_context(hook("echo hi")), "")

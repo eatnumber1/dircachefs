@@ -145,7 +145,12 @@ def add_checklists(root):
     it, and orchestrator notes that point at the orchestrator's."""
     add_rules(root)
     for role in ("coder", "reviewer", "orchestrator"):
-        write(root, "docs/rules/checklist-%s.md" % role, checklist())
+        text = checklist()
+        if role == "orchestrator":
+            text = "# Checklist\n\n" + "".join(
+                "## %s\n\n%s\n" % (moment, checklist(1))
+                for moment in repo_shape.ORCHESTRATOR_MOMENTS)
+        write(root, "docs/rules/checklist-%s.md" % role, text)
     write(root, "docs/plan/orchestrator.md",
           "# Orchestrator\n\nBefore a dispatch and a merge, run\n"
           "`docs/rules/checklist-orchestrator.md`; the statistics rule is\n"
@@ -1670,10 +1675,18 @@ class ChecklistsTest(unittest.TestCase):
     def test_each_moment_is_required_and_nonempty(self):
         text = self.moments()
         for broken in (text.replace("## before-stop", "## unknown"),
-                       text.replace("1. Is it fine? [rule](%s)" % CHECKLIST_RULE,
-                                    "", 1)):
+                       text + "## before-stop\n" + checklist(1),
+                       text.replace("1. Is it fine? [rule](%s)" %
+                                    CHECKLIST_RULE, "", 1)):
             write(self.root, "docs/rules/checklist-orchestrator.md", broken)
             self.assertTrue(repo_shape.checklists(self.root))
+
+    def test_each_moment_retains_the_short_list_upper_bound(self):
+        text = self.moments()
+        write(self.root, "docs/rules/checklist-orchestrator.md",
+              text.replace("## before-stop\n", "## before-stop\n" +
+                           checklist(13), 1))
+        self.assertTrue(repo_shape.checklists(self.root))
 
     def test_a_flat_orchestrator_list_misses_the_required_moments(self):
         write(self.root, "docs/rules/checklist-orchestrator.md", checklist())

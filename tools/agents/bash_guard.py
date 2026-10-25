@@ -5,7 +5,8 @@
 Claude Code runs this tool as a PreToolUse hook on Bash: it reads the hook's
 JSON on stdin and, for a command that breaks one of the rules below, exits 2
 with the reasons on stderr, which Claude Code shows to the agent instead of
-running the command. Anything else exits 0 and the call proceeds. See
+running the command. Anything else exits 0 and the call proceeds, with a
+moment checklist in stdout JSON for dispatch, merge and stop commands. See
 README.md in this directory for the hook configuration.
 
     rule-no-pkill-self        pkill/pgrep -f whose pattern matches the shell
@@ -438,7 +439,72 @@ def git_tree_is_dirty(path):
     return done.returncode == 0 and bool(done.stdout.strip())
 
 
-def main(stdin, stderr, environ):
+CHECKLIST_PATH = "docs/rules/checklist-orchestrator.md"
+
+
+def checklist_moments(hook):
+    """Select reminders for commands, not mentions in echo or message text."""
+    if hook.get("tool_name") != "Bash":
+        return []
+    tool_input = hook.get("tool_input")
+    command = (tool_input.get("command")
+               if isinstance(tool_input, dict) else None)
+    if not isinstance(command, str):
+        return []
+    moments = []
+    for simple in parse(command) or []:
+        name = name_of(simple)
+        args = args_of(simple) if name else []
+        executable = simple.words[command_index(simple.words)] if name else ""
+        script = executable
+        if name in ("python", "python3"):
+            if "-c" in args or "-m" in args:
+                continue
+            script = next((arg for arg in args if not arg.startswith("-")), "")
+        script = os.path.normpath(script)
+        moment = None
+        if script == "tools/agents/foreman.py" or script.endswith(
+                "/tools/agents/foreman.py"):
+            moment = "before-dispatch"
+        elif (script in ("merge_lane", "tools/agents/merge_lane.py",
+                         "tools/agents/merge_lane") or script.endswith(
+                             ("/tools/agents/merge_lane.py",
+                              "/tools/agents/merge_lane"))):
+            moment = "before-merge"
+        elif name in ("kill", "pkill"):
+            moment = "before-stop"
+        elif name == "opencode" and args[:1] == ["run"] and any(
+                arg == "--session" or arg.startswith("--session=")
+                for arg in args[1:]):
+            moment = "before-dispatch"
+        if moment and moment not in moments:
+            moments.append(moment)
+    return moments
+
+
+def checklist_context(hook, root=None):
+    moments = checklist_moments(hook)
+    if not moments:
+        return ""
+    if root is None:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.realpath(__file__))))
+    try:
+        with open(os.path.join(root, CHECKLIST_PATH), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return "Did you check %s (%s)? Checklist unavailable." % (
+            CHECKLIST_PATH, ", ".join(moments))
+    sections = re.split(r"(?m)^## ([^\n]+)\n", text)
+    bodies = dict(zip(sections[1::2], sections[2::2]))
+    return "\n\n".join(
+        "Did you check the %s checklist? (%s)\n%s" % (
+            moment, CHECKLIST_PATH,
+            bodies.get(moment, "Section unavailable.").strip())
+        for moment in moments)
+
+
+def main(stdin, stderr, environ, stdout=None):
     try:
         hook = json.load(stdin)
     except ValueError:
@@ -450,6 +516,14 @@ def main(stdin, stderr, environ):
                       environ.get("HOME", ""), git_tree_is_dirty)
     for refusal in refusals:
         stderr.write(refusal.message + "\n")
+    if not refusals:
+        context = checklist_context(hook)
+        if context:
+            # Claude Code hooks: PreToolUse decision control, additionalContext.
+            # https://code.claude.com/docs/en/hooks#pretooluse-decision-control
+            json.dump({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "additionalContext": context}},
+                stdout if stdout is not None else sys.stdout)
     return 2 if refusals else 0
 
 
