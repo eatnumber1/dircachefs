@@ -4,13 +4,14 @@ kind: local
 mechanized: none
 audience: [author, style-review]
 strength: rule
-section: 3
+section: third-party-unmodified
 order: 110
 layout: bullet
 title: Third-party dependencies stay unmodified
 index: style
 index_order: 576
 index_with: one-copy-of-each-library
+index_label: style 3
 ---
 
 In general, leave third-party dependencies unmodified (russ, 2026-10-24:

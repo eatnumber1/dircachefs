@@ -105,6 +105,8 @@ each.
 ## 3. Bazel
 
 <!-- rules: 3 -->
+<!-- rules: one-copy-of-each-library -->
+<!-- rules: third-party-unmodified -->
 
 ## 4. Shell
 

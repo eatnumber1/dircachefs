@@ -4,13 +4,14 @@ kind: local
 mechanized: none
 audience: [author, style-review]
 strength: rule
-section: 3
+section: one-copy-of-each-library
 order: 100
 layout: bullet
 title: One copy of each library
 index: style
 index_order: 575
 index_text: One copy of each library, at most (russ, 2026-10-24: "Our repository should have at most one copy of any library, to avoid diamond dependency problems like this"); it covers what the repository links or loads.
+index_label: style 3
 ---
 
 The repository has at most one copy of any library, to avoid diamond
