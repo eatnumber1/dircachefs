@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MIT
-"""Tests for claude_usage: the screen cleaning, the panel extraction and
-finding claude.
-
-The pty driver itself is not tested: it needs a logged-in claude CLI.
-"""
+"""Tests for panel parsing and serialized PTY reader lifetimes."""
 
 import contextlib
+import fcntl
 import io
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import claude_usage
 
@@ -92,5 +92,55 @@ class ClaudeProgramTest(unittest.TestCase):
         )
 
 
+class ReaderLockTest(unittest.TestCase):
+
+    def test_lock_spans_fork_and_reaping_and_is_released(self):
+        with tempfile.TemporaryDirectory() as home:
+            result = subprocess.run(
+                [sys.executable, __file__, "--reader-worker"],
+                env=dict(os.environ, HOME=home,
+                         PYTHONPATH=os.path.dirname(claude_usage.__file__)),
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Current session 12%", result.stdout)
+            with open(os.path.join(home, ".cache", "dcfs",
+                                   "claude-usage.lock"), "a") as guard:
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def reader_worker():
+    """Subprocess fixture: exercise main with an isolated HOME, not a new API."""
+    lock = os.path.join(os.environ["HOME"], ".cache", "dcfs",
+                        "claude-usage.lock")
+
+    def check_locked():
+        if not os.path.exists(lock):
+            raise AssertionError("reader forked without the usage lock")
+        with open(lock, "a") as guard:
+            try:
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+        raise AssertionError("reader lifetime is not locked")
+
+    def fork():
+        check_locked()
+        return 123, 456
+
+    def waitpid(pid, flags):
+        check_locked()
+        return pid, 0
+
+    with (mock.patch.object(claude_usage.pty, "fork", side_effect=fork),
+          mock.patch.object(claude_usage, "read_for", return_value=FIXTURE),
+          mock.patch.object(claude_usage.os, "write"),
+          mock.patch.object(claude_usage.os, "kill"),
+          mock.patch.object(claude_usage.os, "waitpid", side_effect=waitpid),
+          mock.patch.object(claude_usage.os, "close")):
+        return claude_usage.main(["--claude", sys.executable])
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--reader-worker"]:
+        sys.exit(reader_worker())
     unittest.main()

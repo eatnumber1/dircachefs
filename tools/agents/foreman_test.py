@@ -2184,6 +2184,13 @@ class ClaudeBackendTest(unittest.TestCase):
         meter = [c for c in self._calls() if c[0] == "usage"]
         self.assertEqual(meter[0], ["usage", "--cwd", self.main_repo])
 
+    def test_usage_lock_wait_has_no_subprocess_deadline(self):
+        result = subprocess.CompletedProcess([], 0, stdout="panel", stderr="")
+        with mock.patch.object(foreman.subprocess, "run", return_value=result) as run:
+            self.assertEqual(foreman.read_claude_usage(["meter"], self.main_repo),
+                             "panel")
+        self.assertIsNone(run.call_args.kwargs.get("timeout"))
+
     def test_main_takes_backend_flags(self):
         ret = foreman.main([
             "25.94", self.lane, "br", self.prompt_file, "--single",
