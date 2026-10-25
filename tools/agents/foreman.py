@@ -50,6 +50,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1449,6 +1450,61 @@ def close_stdin(proc):
         pass
 
 
+# The agent CLI children (the worker and review sessions) foreman waits on,
+# registered by start_child while they run. Each gets a process group of its
+# own, so a stop of foreman can reach the CLI and what it started.
+_running_children = []
+
+
+def start_child(*popen_args, **popen_kwargs):
+    """Runs subprocess.Popen for a child CLI, in a process group of its own.
+
+    start_new_session makes the child a session leader, so its group id is
+    its pid and one killpg reaches the CLI and everything it started. The
+    child stays registered after it exits; the stop handler ends only the
+    children whose waitpid (poll) says they are still alive.
+    """
+    proc = subprocess.Popen(
+        *popen_args, start_new_session=True, **popen_kwargs)
+    _running_children.append(proc)
+    return proc
+
+
+def stop_running_children(signum, frame):
+    """The SIGTERM and SIGINT handler of a real foreman run.
+
+    A stop reaches the foreman process alone and ends nothing it is waiting
+    on (the stop of 2026-10-24, russ: it "left `opencode run --standalone
+    ...` alive in its lane"), so the handler relays the signal: SIGTERM to
+    each child's process group, then waitpid for each child's exit, with no
+    timer (docs/rules/style/no-timers.md): a CLI that will not die keeps
+    foreman waiting, which the runner can end with SIGKILL. Foreman then
+    exits with the signal's status, 128 plus the signal number (bash
+    manual, "Exit Status", for a command terminated by signal N).
+    """
+    del frame  # the signal API passes it; the handler needs only the number
+    for proc in _running_children:
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                # A child that exits after the poll is a zombie, whose group
+                # still exists, so this is not expected from this flow; it
+                # is the same suppression followups.run_in_own_group gives
+                # its killpg, so that a half-ended child cannot turn the
+                # stop into a crash.
+                pass
+    for proc in _running_children:
+        proc.wait()
+    raise SystemExit(128 + signum)
+
+
+def install_stop_handlers():
+    """Puts stop_running_children on SIGTERM and SIGINT, for a real run."""
+    signal.signal(signal.SIGTERM, stop_running_children)
+    signal.signal(signal.SIGINT, stop_running_children)
+
+
 class ClaudeSession:
     """A held-open Claude stream-json session that takes several user messages.
 
@@ -1461,7 +1517,7 @@ class ClaudeSession:
 
     def __init__(self, claude_bin, model, effort, lane, read_only=False,
                  environ=os.environ, auto_compact_tokens=None):
-        self.proc = subprocess.Popen(
+        self.proc = start_child(
             claude_command(
                 claude_bin, model, effort, read_only, auto_compact_tokens),
             stdin=subprocess.PIPE,
@@ -1774,7 +1830,7 @@ def run_opencode(
     env = opencode_env(environ, lane, opencode_config(read_only, model))
     err_path = os.path.splitext(out_jsonl_path)[0] + ".err"
     with open(err_path, "w", encoding="utf-8") as err_f:
-        proc = subprocess.Popen(
+        proc = start_child(
             opencode_command(opencode_bin, model, session),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -1941,7 +1997,7 @@ def run_stream_session(
         + "\n"
     )
 
-    proc = subprocess.Popen(
+    proc = start_child(
         cmd,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -2193,7 +2249,7 @@ def run_review(
         "json",
     ]
     try:
-        res = subprocess.run(
+        proc = start_child(
             cmd,
             cwd=lane,
             env=environ,
@@ -2201,6 +2257,7 @@ def run_review(
             stderr=subprocess.PIPE,
             text=True,
         )
+        stdout, stderr = proc.communicate()
     except (subprocess.SubprocessError, OSError) as e:
         with open(out_review_path, "w", encoding="utf-8") as f:
             f.write(str(e))
@@ -2209,15 +2266,15 @@ def run_review(
     with open(
         os.path.splitext(out_review_path)[0] + ".json", "w", encoding="utf-8"
     ) as f:
-        f.write(res.stdout)
-    parsed = parse_review_json(res.stdout)
+        f.write(stdout)
+    parsed = parse_review_json(stdout)
     if parsed is None:
         with open(out_review_path, "w", encoding="utf-8") as f:
-            f.write(res.stdout + res.stderr)
+            f.write(stdout + stderr)
         return (
             False,
-            f"review output is not JSON (code {res.returncode})",
-            res.stdout,
+            f"review output is not JSON (code {proc.returncode})",
+            stdout,
             False,
             usage,
         )
@@ -2296,15 +2353,16 @@ def run_claude_review(
         lane,
     ]
     try:
-        res = subprocess.run(
+        proc = start_child(
             cmd,
-            input=review_prompt,
+            stdin=subprocess.PIPE,
             cwd=review_cwd,
             env=environ,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
+        stdout, stderr = proc.communicate(review_prompt)
     except (subprocess.SubprocessError, OSError) as e:
         with open(out_review_path, "w", encoding="utf-8") as f:
             f.write(str(e))
@@ -2313,15 +2371,15 @@ def run_claude_review(
     with open(
         os.path.splitext(out_review_path)[0] + ".json", "w", encoding="utf-8"
     ) as f:
-        f.write(res.stdout)
-    parsed = parse_review_json(res.stdout)
+        f.write(stdout)
+    parsed = parse_review_json(stdout)
     if parsed is None:
         with open(out_review_path, "w", encoding="utf-8") as f:
-            f.write(res.stdout + res.stderr)
+            f.write(stdout + stderr)
         return (
             False,
-            f"review output is not JSON (code {res.returncode})",
-            res.stdout,
+            f"review output is not JSON (code {proc.returncode})",
+            stdout,
             False,
             usage,
         )
@@ -2338,12 +2396,12 @@ def run_claude_review(
             False,
             usage,
         )
-    if res.returncode != 0:
+    if proc.returncode != 0:
         # The headless docs: a nonzero exit means the run failed, whatever
         # the result says.
         return (
             False,
-            f"review claude exited with code {res.returncode}",
+            f"review claude exited with code {proc.returncode}",
             text,
             False,
             usage,
@@ -3652,4 +3710,7 @@ def main(argv, environ=os.environ):
 
 
 if __name__ == "__main__":
+    # A stop must end the child foreman is waiting on before foreman itself
+    # exits (stop_running_children).
+    install_stop_handlers()
     sys.exit(main(sys.argv[1:]))
