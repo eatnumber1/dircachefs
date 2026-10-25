@@ -4433,6 +4433,11 @@ class RenderHtmlTest(unittest.TestCase):
         page = self.html()
         self.assertIn('class="chip status-fired-not-dispatched"', page)
 
+    def test_no_open_follow_up_says_so_on_the_page(self):
+        state = sample_state()
+        state["followups"] = {"fired": [], "open": [], "closed": 0}
+        self.assertIn("(no open follow-up)", self.html(state))
+
     def test_the_page_is_one_self_contained_file(self):
         page = self.html()
         self.assertTrue(page.startswith("<!DOCTYPE html>"))

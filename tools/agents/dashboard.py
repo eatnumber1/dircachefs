@@ -100,7 +100,19 @@ OPENCODE_TIMEOUT = 30
 # sending one message) took 10.6 to 11.5 s on 2026-10-24; 300 s is 26 times the
 # slowest.
 WAKE_TIMEOUT = 300
-EMPTY_FOLLOWUPS = {"fired": [], "waiting": {}}
+EMPTY_FOLLOWUPS = {"fired": [], "open": [], "closed": 0}
+# A row whose status starts with one of these words is closed: it stays off
+# the open list and is counted once (25.161, russ 2026-10-24: "status
+# starting done or closed"); a `standing` row stays listed.
+CLOSED_FOLLOWUP_WORDS = ("done", "closed")
+# How much of a row's `what` the open follow-ups panel quotes, ellipsis
+# included (25.161, russ 2026-10-24: "the first ~100 characters"); the wake
+# message keeps its own cut, followups.WHAT_CHARS.
+FOLLOWUP_WHAT_CHARS = 100
+# The state of a row whose trigger fired more than a day ago and that no
+# running foreman run names: the case russ wants the panel to catch
+# (25.161, 2026-10-24, after F106 sat undispatched for hours).
+NOT_DISPATCHED = "fired, not dispatched"
 
 FOREMAN_VALUE_FLAGS = {
     "--model", "--review-model", "--out", "--agy-bin", "--git-bin",
@@ -954,6 +966,7 @@ def parse_foreman_argv(argv):
         "backend": options.get("--backend", "auto"),
         "model": options.get("--model", ""),
         "effort": options.get("--effort", ""),
+        "parent": options.get("--parent", ""),
         "out": options.get("--out", ""),
     }
 
@@ -1212,7 +1225,7 @@ def collect_foremen(env, state):
         if proc:
             row.update(step=proc["step"], pid=proc["pid"],
                        started=proc["started"], model=proc["model"],
-                       backend=proc["backend"])
+                       backend=proc["backend"], parent=proc["parent"])
         elif done:
             first = lanes.read_text(
                 os.path.join(path, "summary.md")).split("\n", 1)[0]
@@ -1286,7 +1299,15 @@ def collect_waiting(env, state):
 
 
 def collect_followups(env, state):
-    """The open follow-ups whose trigger has fired, and the rest by owner.
+    """Every open follow-up with its state, and one count of the closed rows.
+
+    A row is closed when its status starts done or closed
+    (CLOSED_FOLLOWUP_WORDS); every other row is listed, `standing` included.
+    A row is in flight when a running foreman run names it (followup_names
+    against running_foreman_names); in flight wins over fired, and only a
+    fired row no run names and older than a day carries the NOT_DISPATCHED
+    flag, measured from the row's date: the only day a row carries, since a
+    merged: trigger's fire moment (the merge) is not recorded in it.
 
     Raises ValueError, naming the lines, for a followups.tsv that
     followups.parse finds malformed: the section keeps its last good value.
@@ -1299,15 +1320,56 @@ def collect_followups(env, state):
         subjects = git(env, env.main_repo,
                        *followups.MAIN_SUBJECTS_ARGS).splitlines()
     today = now_of(env).astimezone(lanes.local_timezone(env)).date()
-    hit = followups.fired(rows, subjects, today)
-    fired_ids = {row["id"] for row in hit}
-    waiting = {}
+    fired_ids = {row["id"] for row in followups.fired(rows, subjects, today)}
+    flight = running_foreman_names(state)
+    open_rows, closed = [], 0
     for row in rows:
-        if followups.is_open(row) and row["id"] not in fired_ids:
-            waiting[row["owner"]] = waiting.get(row["owner"], 0) + 1
+        if followups.status_word(row) in CLOSED_FOLLOWUP_WORDS:
+            closed += 1
+            continue
+        open_rows.append({
+            "id": row["id"], "date": row["date"], "owner": row["owner"],
+            "trigger": row["trigger"], "what": row["what"],
+            "state": followup_state(row, row["id"] in fired_ids, flight,
+                                    today)})
     return {"fired": [{k: row[k] for k in (
-                "id", "date", "owner", "trigger", "what")} for row in hit],
-            "waiting": dict(sorted(waiting.items()))}
+                "id", "date", "owner", "trigger", "what")}
+            for row in rows if row["id"] in fired_ids],
+            "open": open_rows, "closed": closed}
+
+
+def followup_names(row):
+    """The names a running run's step or parent can share with the row.
+
+    The row's id, and for a merged: trigger the step it waits on
+    (followups.parse_trigger); a date: or closed: trigger names no step.
+    """
+    names = {row["id"]}
+    kind, value = followups.parse_trigger(row["trigger"])
+    if kind == "merged":
+        names.add(value)
+    return names
+
+
+def running_foreman_names(state):
+    """The steps and parents of the foreman runs /proc shows running.
+
+    collect_foremen has already scanned /proc (COLLECTORS runs it first);
+    --parent is the delegating step foreman.py records for the run.
+    """
+    return {name
+            for run in state.get("foremen", []) if run["state"] == "running"
+            for name in (run.get("step"), run.get("parent")) if name}
+
+
+def followup_state(row, fired, flight, today):
+    """fired, in flight or waiting, NOT_DISPATCHED when fired and stale."""
+    if followup_names(row) & flight:
+        return "in flight"
+    if fired:
+        age = (today - datetime.date.fromisoformat(row["date"])).days
+        return NOT_DISPATCHED if age > 1 else "fired"
+    return "waiting"
 
 
 def wake_for_followups(env, state):
@@ -2268,8 +2330,8 @@ def render_text(state, tz):
     for e in state.get("errors", []):
         out.append("  ! %s" % e)
     out += ["", "== OPS ==", "",
-            "Follow-ups fired" + stale_mark(state, "followups")]
-    out += followup_lines(state)
+            "Open follow-ups" + stale_mark(state, "followups")]
+    out += followup_lines(state, now.astimezone(tz).date())
     out += ["", "Pools on track" + stale_mark(state, "pools")]
     out += pool_lines(state, now, tz)
     out += ["", "Waiting on russ" + stale_mark(state, "waiting")]
@@ -2311,31 +2373,38 @@ def render_text(state, tz):
     return "\n".join(out) + "\n"
 
 
-def by_owner(fired):
-    """The fired rows grouped by owner, owners sorted, file order kept."""
+def open_followups(section):
+    """The open rows grouped by owner, the orchestrator first, file order
+    kept, rows flagged not dispatched first in their group."""
     groups = {}
-    for row in fired:
+    for row in section.get("open", []):
         groups.setdefault(row["owner"], []).append(row)
-    return sorted(groups.items())
+    return [(owner,
+             sorted(groups[owner],
+                    key=lambda r: r["state"] != NOT_DISPATCHED))
+            for owner in sorted(groups, key=lambda o: (
+                o != followups.ORCHESTRATOR, o))]
 
 
-def waiting_text(waiting):
-    return "waiting on their triggers: " + ", ".join(
-        "%s %d" % kv for kv in sorted(waiting.items()))
+def followup_age(row, today):
+    """Whole days from the row's date to `today`."""
+    return (today - datetime.date.fromisoformat(row["date"])).days
 
 
-def followup_lines(state):
+def followup_lines(state, today):
     section = state.get("followups", EMPTY_FOLLOWUPS)
     lines = []
-    for owner, rows in by_owner(section["fired"]):
+    for owner, rows in open_followups(section):
         lines.append("  " + owner)
-        lines += ["    %-5s %-22s %s" % (
-            r["id"], r["trigger"], followups.shorten(r["what"]))
+        lines += ["    %-5s %2dd %-22s %-21s %s" % (
+            r["id"], followup_age(r, today), r["trigger"], r["state"],
+            followups.shorten(r["what"], FOLLOWUP_WHAT_CHARS))
             for r in rows]
     if not lines:
-        lines = ["  (nothing has fired)"]
-    if section["waiting"]:
-        lines.append("  " + waiting_text(section["waiting"]))
+        lines = ["  (no open follow-up)"]
+    closed = section.get("closed", 0)
+    if closed:
+        lines.append("  %d closed rows are not listed" % closed)
     return lines
 
 
@@ -2757,8 +2826,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .status-on-track::before, .status-ok::before, .status-available::before,
   .status-unused::before, .status-open::before {
   content: "\2713"; color: var(--good); }
-.status-under::before, .status-reviews-only::before {
+.status-under::before, .status-reviews-only::before,
+  .status-fired::before {
   content: "\25BC"; color: var(--warning); }
+.status-fired-not-dispatched::before { content: "!"; color: var(--critical); }
 .status-over::before, .status-near::before { content: "\25B2";
   color: var(--serious); }
 .status-cannot-finish::before, .status-exhausted::before,
@@ -2917,7 +2988,7 @@ def pct_text(value):
 
 def h_chip(status):
     return '<span class="chip status-%s">%s</span>' % (
-        esc(status.replace(" ", "-")), esc(status))
+        esc(status.replace(", ", "-").replace(" ", "-")), esc(status))
 
 
 def h_bar(pool, now):
@@ -2986,17 +3057,22 @@ def h_credit(state, now, tz):
             '<p>%s</p>' % esc(openrouter_line(state)))
 
 
-def h_followups(state):
+def h_followups(state, now, tz):
     section = state.get("followups", EMPTY_FOLLOWUPS)
-    rows = [[esc(owner), esc(r["id"]), esc(r["trigger"]), esc(r["what"]),
-             esc(r["date"])]
-            for owner, group in by_owner(section["fired"]) for r in group]
-    body = (h_table(["owner", "id", "trigger", "what", "added"], rows)
-            if rows else h_empty("nothing has fired"))
-    if section["waiting"]:
-        body += '\n<p class="sources">%s</p>' % esc(
-            waiting_text(section["waiting"]))
-    return h_panel("Follow-ups fired", state, "followups", body)
+    today = now.astimezone(tz).date()
+    rows = [[esc(owner), esc(r["id"]), "%dd" % followup_age(r, today),
+             esc(r["trigger"]),
+             esc(followups.shorten(r["what"], FOLLOWUP_WHAT_CHARS)),
+             h_chip(r["state"])]
+            for owner, group in open_followups(section) for r in group]
+    body = (h_table(["owner", "id", "age", "trigger", "what", "state"], rows,
+                    numeric=(2,))
+            if rows else h_empty("no open follow-up"))
+    closed = section.get("closed", 0)
+    if closed:
+        body += '\n<p class="sources">%d closed rows are not listed</p>' % (
+            closed)
+    return h_panel("Open follow-ups", state, "followups", body)
 
 
 def h_waiting(state):
@@ -3557,7 +3633,8 @@ def render_html(state, tz):
     errors = "".join('<p class="errors">! %s</p>' % esc(e)
                      for e in state.get("errors", []))
     ops = "\n".join([
-        h_followups(state), h_pools(state, now, tz), h_waiting(state),
+        h_followups(state, now, tz), h_pools(state, now, tz),
+        h_waiting(state),
         h_lanes(state, now),
         h_foremen(state, now), h_servers(state, now), h_credit(state, now, tz),
         h_merged(state, now), h_findings(state), h_ledger(state),

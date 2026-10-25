@@ -51,8 +51,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .status-on-track::before, .status-ok::before, .status-available::before,
   .status-unused::before, .status-open::before {
   content: "\2713"; color: var(--good); }
-.status-under::before, .status-reviews-only::before {
+.status-under::before, .status-reviews-only::before,
+  .status-fired::before {
   content: "\25BC"; color: var(--warning); }
+.status-fired-not-dispatched::before { content: "!"; color: var(--critical); }
 .status-over::before, .status-near::before { content: "\25B2";
   color: var(--serious); }
 .status-cannot-finish::before, .status-exhausted::before,
@@ -112,14 +114,15 @@ body:has(#product:target) #ops { display: none; }
 <p class="errors">! lanes: boom</p>
 <section id="ops">
 <article class="panel">
-<h2>Follow-ups fired</h2>
+<h2>Open follow-ups</h2>
 <table>
-<tr><th>owner</th><th>id</th><th>trigger</th><th>what</th><th>added</th></tr>
-<tr><td>foreman-2</td><td>F13</td><td>date:2026-10-23</td><td>give 25.104 an owner</td><td>2026-10-23</td></tr>
-<tr><td>orchestrator</td><td>F46</td><td>merged:25.110</td><td>show the Go windows on the live dashboard</td><td>2026-10-24</td></tr>
-<tr><td>orchestrator</td><td>F31</td><td>merged:25.106</td><td>merge 25.106</td><td>2026-10-24</td></tr>
+<tr><th>owner</th><th>id</th><th class="num">age</th><th>trigger</th><th>what</th><th>state</th></tr>
+<tr><td>orchestrator</td><td>F31</td><td class="num">2d</td><td>merged:25.106</td><td>merge 25.106</td><td><span class="chip status-fired-not-dispatched">fired, not dispatched</span></td></tr>
+<tr><td>orchestrator</td><td>F46</td><td class="num">0d</td><td>merged:25.110</td><td>show the Go windows on the live dashboard</td><td><span class="chip status-in-flight">in flight</span></td></tr>
+<tr><td>feeder</td><td>F6</td><td class="num">1d</td><td>feeder restart</td><td>a monthly canary of fixed known-answer prompts</td><td><span class="chip status-waiting">waiting</span></td></tr>
+<tr><td>foreman-2</td><td>F13</td><td class="num">1d</td><td>date:2026-10-23</td><td>give 25.104 an owner</td><td><span class="chip status-fired">fired</span></td></tr>
 </table>
-<p class="sources">waiting on their triggers: foreman-2 3, orchestrator 5</p>
+<p class="sources">5 closed rows are not listed</p>
 </article>
 <article class="panel">
 <h2>Pools on track</h2>

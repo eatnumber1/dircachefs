@@ -600,7 +600,7 @@ python3 -I tools/agents/dashboard.py show
   `errors`; nothing is retried. It reads files, `/proc` and a few commands
   (`git`, `opencode api get /api/session`) once. It starts no process that
   outlives it; the one command it may wait for is the orchestrator wake of
-  "Follow-ups fired" below.
+  "Open follow-ups" below.
 - `refresh --read-meters` also runs `claude_usage.py` (90 s deadline) and
   `agy -p /usage` (120 s) in the foreground. Without it the pools use the
   newest reading already on disk: the panels foreman records around each run
@@ -626,18 +626,24 @@ page's one script rewrites each "read N min ago" once, when the page loads,
 so an old page does not claim to be fresh. The panels added by 25.94b name
 their source files under their titles.
 
-**Ops**: follow-ups fired, pools on track, waiting on russ, lanes, foremen,
+**Ops**: open follow-ups, pools on track, waiting on russ, lanes, foremen,
 servers, paid credit, merged and CI, findings, ledger anomalies, chains, which
 model is fit for what, cost per merged step.
 
-- **Follow-ups fired** is the first Ops panel: the open rows of
-  `docs/plan/followups.tsv` whose trigger has fired (`followups.py`, below),
-  grouped by owner (owners sorted, rows in file order), each with its id,
-  trigger and text, and under them one line counting the open rows that have
-  not fired, per owner. A refresh that cannot read or parse the file keeps the
-  last good section, marks it stale and adds one `followups:` error naming the
-  lines. The refresh also wakes the orchestrator for the fired rows it owns,
-  once per row: see `followups`.
+- **Open follow-ups** is the first Ops panel: every row of
+  `docs/plan/followups.tsv` that is not closed (a status starting `done` or
+  `closed`; a `standing` row stays listed), grouped by owner (the
+  orchestrator first, then the owners sorted, rows in file order), each with
+  its id, age in days since its date, trigger, the first 100 characters of
+  its text (an ellipsis when cut) and a state: `fired` (its trigger has
+  fired), `in flight` (a running foreman run's step or `--parent` names the
+  row's step or id, which wins over `fired`) or `waiting`. A row fired for
+  more than a day, measured from its date, that no running run names is
+  flagged `fired, not dispatched` and sorts first in its group. The closed
+  rows are counted once under the table. A refresh that cannot read or parse
+  the file keeps the last good section, marks it stale and adds one
+  `followups:` error naming the lines. The refresh also wakes the
+  orchestrator for the fired rows it owns, once per row: see `followups`.
 - **Claude pools** (`Claude week`, `Claude session`) take the newest of the
   panel readings above and the `rate_limit` of every claude session foreman
   has run: its `seven_day` window is the week and its `five_hour` window the
@@ -2939,8 +2945,9 @@ For those owned by `orchestrator` and not yet attempted, it records their ids
 in `~/.cache/dcfs/followups-attempted.json` and then runs
 `~/.config/dcfs/wake-orchestrator.sh "MESSAGE"` once, naming the rows and
 quoting each row's `what` on one line, cut to 80 columns with its `...`
-included (`followups.shorten`, which the dashboard's terminal view uses as
-well; 80 is the repository's line width, `docs/rules/style/markdown-style.md`).
+included (`followups.shorten`; the wake message keeps the 80-column cut of
+the repository's line width, `docs/rules/style/markdown-style.md`, while the
+dashboard's open follow-ups panel cuts to 100, russ, 2026-10-24).
 A row is attempted once: a second refresh finds
 it recorded and runs nothing, whether the first attempt succeeded or not.
 Nothing fired, nothing new, a row of another owner, a section the refresh could
