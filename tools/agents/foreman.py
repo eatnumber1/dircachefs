@@ -545,9 +545,8 @@ def opencode_config(read_only, model):
 
     See OPENCODE_DENIED for the source of the rules. A write run may edit and
     run shell commands, and read inside its directory and approved external
-    trees; a read-only run
-    may read anywhere, as the go-feeder's ro-review agent does, and edit and
-    run nothing.
+    trees; a read-only run may read anywhere, as the go-feeder's ro-review
+    agent does, and edit and run nothing.
     """
     permission = {"*": "ask"}
     permission.update({tool: "allow" for tool in OPENCODE_READ_TOOLS})
