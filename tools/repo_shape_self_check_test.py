@@ -526,6 +526,13 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertIn("test/qemu/guest/new.sh: defines a function",
                       problems[0])
 
+    def test_a_function_defined_with_bashs_function_word_is_reported(self):
+        problems = self.thin_glue(
+            '. "$(dirname "$0")/lib.sh"\nfunction f {\n:\n}\nexec /bin/x\n')
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("test/qemu/guest/new.sh: defines a function",
+                      problems[0])
+
     def test_an_extensionless_new_guest_script_is_reported(self):
         write(self.root, "test/qemu/guest/newtool",
               "#!/bin/sh\nf() {\n:\n}\n")

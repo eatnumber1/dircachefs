@@ -406,12 +406,17 @@ def guest_shell_lines(root):
 # for lib.sh: a thin script gets its helpers from there.
 LIB_SH_SOURCED_RE = re.compile(
     r'^\s*\.\s+"\$\(dirname "\$0"\)/lib\.sh"', re.MULTILINE)
-# A function definition: `name() {`, with the brace on the same line or a
-# later one; bash's `function name` costs nothing to catch (the guest's
-# scripts are POSIX sh, which has no `function` word:
-# docs/rules/style/guest-scripts-busybox-sh.md).
+# A function definition: `name() {`, or bash's `function name` and
+# `function name()` with the parens dropped, the brace on the same line or a
+# later one. POSIX sh has no `function` word: the Shell Command Language
+# spec's grammar defines a function as `fname() compound_command`
+# (https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html,
+# 2.9.5 Function Definition); the guest's scripts are POSIX sh and the guest
+# has no bash (docs/rules/style/guest-scripts-busybox-sh.md), and a script
+# that defines a function by either spelling is not thin glue.
 FUNCTION_DEF_RE = re.compile(
-    r"^[ \t]*(?:function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)\s*\{",
+    r"^[ \t]*(?:function[ \t]+[A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\(\))?\s*\{"
+    r"|[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)\s*\{)",
     re.MULTILINE)
 # What would run a second command on a line: a separator, a subshell or a
 # command substitution. A redirection's target runs to the next separator or
@@ -434,8 +439,8 @@ def last_code_line(text):
 def ends_by_running_one_binary(text):
     """Whether a script's last code line runs one binary: an optional `exec`,
     then one absolute path (the guest installs its binaries at fixed paths:
-    lib.sh's DCFS=/bin/dcfs) with arguments and redirections, and nothing
-    that would run a second command."""
+    mkinitramfs.sh copies the dcfs binary to /bin/dcfs) with arguments and
+    redirections, and nothing that would run a second command."""
     line = REDIRECTION_RE.sub(" ", last_code_line(text))
     words = line.split()
     if words and words[0] == "exec":
