@@ -5133,3 +5133,19 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   from this lane; the row's named work and F131 are placed in 25.161.
   F120-F129 are absent from this checkout's followups.tsv; no invented
   entries or identifiers. Unnumbered rows retain their follow-up IDs.
+- 2026-10-25, 25.166 merge-ready, pending fast-forward to main:
+  final dcfs-reviewer/claude-haiku-5-5/low APPROVE in
+  .review/25.166-close-review-run/report.md; round 5 recorded.
+  Test-first ACCEPTED; gate prints only the reader failure, but direct
+  probes show both reader and foreman failures. Final presentation nit
+  ACCEPTED AS NONBLOCKING/declined: no behavior defect, no follow-up.
+  Dispatcher reports observing 87/87 fast-tools after rebase; this clerk
+  did not rerun Bazel. Affected tests: claude_usage_test, foreman_test and
+  model_chain_test; backing_test excluded by Bazel query.
+  F104 satisfied by implementation 9dfbffd1; F120/F121 remain open.
+  Recorded finish-commit reviews under 25.166e rounds 1/2 and final-doc
+  reviews under 25.166f rounds 1/2, with no duplicate existing rows.
+  Those logs name Haiku but not effort; default means unspecified here.
+  Generated-doc/hash allegations declined from regeneration/history
+  evidence, not silently treated as fixes. Summaries preserved; fields
+  normalized. Final invalid evidence category becomes commit-hygiene.

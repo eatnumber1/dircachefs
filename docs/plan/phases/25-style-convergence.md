@@ -5560,7 +5560,7 @@ after an evidence-chosen merge count. Agent-added checks may be retired
 by the orchestrator; russ's rules go to him with the numbers. Reuse C++
 machinery, not a new parallel Python harness checker.
 
-## 25.166 Reliable Claude meter without retries (H, open)
+## 25.166 Reliable Claude meter without retries (H, done)
 
 F104. Intermittent "usage panel not found" refuses otherwise runnable
 jobs. Find the cause, including colliding interactive reads. Serialize
@@ -5575,6 +5575,12 @@ deadline. Prefer fresh serialized readings to an age-validated cache or
 a coordination service; preserve unreadable-meter and real-quota refusals.
 Test lock lifetime and contention with process handshakes, not timing.
 Collision causation remains a hypothesis, not an established incident cause.
+
+Merge-ready on step-25.166f; pending fast-forward, not merged to main.
+Implementation: 9dfbffd1 (satisfies F104). Final Haiku review approved
+2026-10-25; test-first ACCEPTED, with both failures in direct probes.
+Dispatcher observed 87/87 fast-tools after rebase. F120/F121 remain open
+for dashboard outer deadlines/external cleanup and EOF handling.
 
 ## 25.167 Wakes return to the dispatcher (H, open)
 
