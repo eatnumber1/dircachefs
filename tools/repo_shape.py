@@ -29,8 +29,8 @@ Each function takes the root of a source tree and returns a list of problems
   any other file whose first line is a shell shebang, the guest's init
   among them) holds no more code lines than
   tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks
-  (F155: 25.170's worker grew cost_lib.sh by 127 lines, guest/init and
-  scripts/mkinitramfs.sh with it);
+  (docs/plan/followups.tsv, the 2026-10-25 no-new-shell row: a worker grew
+  cost_lib.sh by 127 lines, guest/init and scripts/mkinitramfs.sh with it);
 - new_guest_script_thin_glue: a guest script the guest-shell list does not
   name, whether its name ends in .sh or only in a shell shebang, sources
   lib.sh, defines no functions and ends by running one C++ binary
@@ -344,13 +344,16 @@ def listed_guest_shell(root):
 
 GUEST_SHELL_LINES_LIST = ("tools", "repo_shape_guest_shell_lines.txt")
 GUEST_SHELL_LINES_LIST_PATH = "/".join(GUEST_SHELL_LINES_LIST)
-# Both guest-shell checks enforce one rule (F155): no new shell logic in
-# guest code, a new script or an existing one.
+# Both guest-shell checks enforce one rule (docs/plan/followups.tsv, the
+# 2026-10-25 no-new-shell row): no new shell logic in guest code, a new
+# script or an existing one.
 THIN_GLUE_RULE = "docs/rules/style/new-guest-script-thin-glue.md"
-# A shell shebang: `#!` naming sh (bash, ash, dash, busybox sh among them) by
-# its interpreter word, so an extensionless shell file is counted too; a
-# python or awk shebang is not shell.
-SHELL_SHEBANG_RE = re.compile(r"(?:^|[/ \t])\w*sh(?:$|[ \t])")
+# A shell shebang: `#!` naming one of the shell interpreters (sh, bash, ash,
+# dash, ksh, zsh, busybox sh) by its whole word, so an extensionless shell
+# file is counted too; a python or awk shebang is not shell, and neither is
+# an interpreter whose name merely ends in sh (tclsh, wish are not shell).
+SHELL_SHEBANG_RE = re.compile(
+    r"\b(?:busybox[ \t]+sh|zsh|ksh|dash|ash|bash|sh)\b")
 
 
 def test_qemu_shell_files(root):
@@ -386,7 +389,8 @@ def guest_shell_lines(root):
     tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks:
     the shell of the guest tests moves to the C++ helpers of
     test/qemu/guest/guest.h, so no script grows, and a new one has no entry
-    to grow into (F155)."""
+    to grow into (docs/plan/followups.tsv, the 2026-10-25 no-new-shell
+    row)."""
     actual = {path: count_shell_code(read(root, *path.split("/")))
               for path in test_qemu_shell_files(root)}
     return compare_counts(

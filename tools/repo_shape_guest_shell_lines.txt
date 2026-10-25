@@ -1,6 +1,7 @@
-# The shell code of the guest tests, counted (F155, 2026-10-25: 25.170's
-# worker grew test/qemu/guest/cost_lib.sh by 127 lines, and guest/init and
-# scripts/mkinitramfs.sh with it, and no tool said a word).
+# The shell code of the guest tests, counted (docs/plan/followups.tsv, the
+# 2026-10-25 no-new-shell row: a worker grew test/qemu/guest/cost_lib.sh by
+# 127 lines, and guest/init and scripts/mkinitramfs.sh with it, and no tool
+# said a word).
 # tools/repo_shape.py: every shell file under test/qemu/ (every *.sh, and any
 # other file whose first line is a shell shebang, guest/init among them) may
 # hold no more code lines than its count here, and the count must equal the

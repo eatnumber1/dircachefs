@@ -455,6 +455,19 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
             "test/qemu/scripts/tool.py":
                 "#!/usr/bin/env python3\nprint('x')\n"}))
 
+    def test_an_interpreter_whose_name_ends_in_sh_is_not_shell(self):
+        self.assertEqual([], self.guest_lines({
+            "test/qemu/scripts/tool": "#!/usr/bin/tclsh\nputs [hi]\n",
+            "test/qemu/scripts/gui": "#!/usr/bin/wish\nbutton .b\n"}))
+
+    def test_a_busybox_sh_shebang_is_counted(self):
+        problems = self.guest_lines(
+            {"test/qemu/scripts/newtool": "#!/bin/busybox sh\necho hi\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(
+            "test/qemu/scripts/newtool: has 1 shell code line(s), 0 known",
+            problems[0])
+
     def test_a_shrunk_guest_script_demands_its_count_update(self):
         problems = self.guest_lines(
             {"test/qemu/guest/a.sh": '. "$(dirname "$0")/helper.sh"\n'})
