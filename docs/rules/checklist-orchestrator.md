@@ -48,7 +48,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 3. Are the affected tests clear of main's red tests?
    [broken main, F135](/docs/rules/process/broken-main-blocks-merges.md)
 4. Is the merge using the repository merge tool?
-   [merge_lane, F140](/docs/rules/process/merge-through-merge-lane.md),
+   [merge_lane, F110/F139](/docs/rules/process/merge-through-merge-lane.md),
    [repository tools](/docs/rules/process/repository-tools.md),
    [gated files](/docs/rules/process/russ-gated-files.md)
 5. Are the branch and merge hashes retained?
