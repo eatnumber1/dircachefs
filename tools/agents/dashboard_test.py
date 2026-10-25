@@ -996,6 +996,7 @@ class ForemanArgvTest(unittest.TestCase):
                 "/home/russ/.cache/dcfs/foreman-runs/25.94a").split()
         got = dashboard.parse_foreman_argv(argv)
         self.assertEqual(got["step"], "25.94")
+        self.assertEqual(got["parent"], "25.94")
         self.assertEqual(got["lane"],
                          "/home/russ/Sources/dircachefs/lanes/lane-5")
         self.assertEqual(got["branch"], "step-25.94a")
@@ -3583,15 +3584,30 @@ def sample_state():
                      "since": "2026-10-22", "where": "questions.tsv"}],
         "followups": {
             "fired": [
-                {"id": "F46", "date": "2026-10-24", "owner": "orchestrator",
+                {"id": "F46", "date": "2026-10-23", "owner": "orchestrator",
                  "trigger": "merged:25.110",
                  "what": "show the Go windows on the live dashboard"},
-                {"id": "F31", "date": "2026-10-24", "owner": "orchestrator",
+                {"id": "F31", "date": "2026-10-21", "owner": "orchestrator",
                  "trigger": "merged:25.106", "what": "merge 25.106"},
-                {"id": "F13", "date": "2026-10-23", "owner": "foreman-2",
+                {"id": "F13", "date": "2026-10-22", "owner": "foreman-2",
                  "trigger": "date:2026-10-23",
                  "what": "give 25.104 an owner"}],
-            "waiting": {"foreman-2": 3, "orchestrator": 5}},
+            "open": [
+                {"id": "F31", "date": "2026-10-21", "owner": "orchestrator",
+                 "trigger": "merged:25.106", "what": "merge 25.106",
+                 "state": "fired, not dispatched"},
+                {"id": "F46", "date": "2026-10-23", "owner": "orchestrator",
+                 "trigger": "merged:25.110",
+                 "what": "show the Go windows on the live dashboard",
+                 "state": "in flight"},
+                {"id": "F6", "date": "2026-10-22", "owner": "feeder",
+                 "trigger": "feeder restart",
+                 "what": "a monthly canary of fixed known-answer prompts",
+                 "state": "waiting"},
+                {"id": "F13", "date": "2026-10-22", "owner": "foreman-2",
+                 "trigger": "date:2026-10-23", "what": "give 25.104 an owner",
+                 "state": "fired"}],
+            "closed": 5},
         "titles": {
             "25.94": "25.94 Mission Control (russ)",
             "25.93": "25.93 foreman: kill sessions (russ, 2026-10-22)",
@@ -3732,8 +3748,9 @@ def ended_window(state):
 FOLLOWUPS_HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
 
 
-def followup(id_, trigger, owner="orchestrator", status="open", what="do it"):
-    return "\t".join([id_, "2026-10-22", owner, trigger, what, status]) + "\n"
+def followup(id_, trigger, owner="orchestrator", status="open", what="do it",
+             date="2026-10-22"):
+    return "\t".join([id_, date, owner, trigger, what, status]) + "\n"
 
 
 class FollowupsFixture(Fixture):
@@ -3757,6 +3774,17 @@ class FollowupsFixture(Fixture):
     def followups(self, *rows):
         self.plan_file("followups.tsv", FOLLOWUPS_HEADER + "".join(rows))
 
+    def running_run(self, step, parent=None):
+        """A foreman process /proc shows running, out in the runs directory."""
+        self.boot_time(NOW - datetime.timedelta(days=1))
+        live = os.path.join(self.runs, "live")
+        self.write(os.path.join(live, "worker.jsonl"), "{}", age=60)
+        argv = ["python3", "-I", "foreman.py", step, self.root, "step-x",
+                "/p.md", "--single", "--out", live]
+        if parent:
+            argv += ["--parent", parent]
+        self.make_process(11, argv, started_ticks=0)
+
     @property
     def wake_env(self):
         return dataclasses.replace(
@@ -3779,17 +3807,52 @@ class CollectFollowupsTest(FollowupsFixture):
             [dict(id="F1", date="2026-10-22", owner="orchestrator",
                   trigger="merged:25.71", what="triage")], fired)
 
-    def test_open_rows_that_have_not_fired_are_counted_by_owner(self):
+    def test_every_open_row_is_listed_with_a_state(self):
         self.followups(
-            followup("F1", "merged:25.71"),
-            followup("F2", "merged:25.72", owner="foreman-2"),
-            followup("F3", "free text", owner="foreman-2"),
-            followup("F4", "free text"),
-            followup("F5", "free text", status="done: abc"),
-            followup("F6", "free text", status="standing"))
+            followup("F1", "merged:25.71", what="triage"),
+            followup("F2", "merged:25.72"),
+            followup("F3", "free text", owner="foreman-2"))
         self.assertEqual(
-            {"foreman-2": 2, "orchestrator": 1},
-            dashboard.refresh(self.env)["followups"]["waiting"])
+            [{"id": "F1", "date": "2026-10-22", "owner": "orchestrator",
+              "trigger": "merged:25.71", "what": "triage", "state": "fired"},
+             {"id": "F2", "date": "2026-10-22", "owner": "orchestrator",
+              "trigger": "merged:25.72", "what": "do it", "state": "waiting"},
+             {"id": "F3", "date": "2026-10-22", "owner": "foreman-2",
+              "trigger": "free text", "what": "do it", "state": "waiting"}],
+            dashboard.refresh(self.env)["followups"]["open"])
+
+    def test_a_running_run_names_a_row_by_step_parent_or_id(self):
+        self.followups(
+            followup("F1", "merged:25.71", what="triage"),
+            followup("F2", "merged:25.72"),
+            followup("F3", "free text"))
+        self.running_run("25.71", parent="F3")
+        states = {r["id"]: r["state"]
+                  for r in dashboard.refresh(self.env)["followups"]["open"]}
+        self.assertEqual({"F1": "in flight", "F2": "waiting",
+                          "F3": "in flight"}, states)
+
+    def test_a_row_fired_over_a_day_without_a_run_is_flagged(self):
+        self.followups(
+            followup("F1", "merged:25.71", what="old", date="2026-10-20"),
+            followup("F2", "merged:25.71", what="fresh"),
+            followup("F3", "merged:25.71", what="running",
+                     date="2026-10-20"))
+        self.running_run("25.70", parent="F3")
+        states = {r["id"]: r["state"]
+                  for r in dashboard.refresh(self.env)["followups"]["open"]}
+        self.assertEqual({"F1": "fired, not dispatched", "F2": "fired",
+                          "F3": "in flight"}, states)
+
+    def test_closed_rows_are_counted_and_not_listed(self):
+        self.followups(
+            followup("F1", "free text", status="done: 25.71"),
+            followup("F2", "free text", status="closed"),
+            followup("F3", "free text", status="standing"),
+            followup("F4", "free text", status="open: in the queue"))
+        section = dashboard.refresh(self.env)["followups"]
+        self.assertEqual(2, section["closed"])
+        self.assertEqual(["F3", "F4"], [r["id"] for r in section["open"]])
 
     def test_git_is_asked_once_and_only_for_a_merged_row(self):
         self.followups(followup("F1", "merged:25.71"),
@@ -3928,40 +3991,47 @@ class RenderTest(unittest.TestCase):
 
     @staticmethod
     def follow_up_panel(text):
-        return text[text.index("Follow-ups fired"):
+        return text[text.index("Open follow-ups"):
                     text.index("Pools on track")]
 
-    def test_fired_follow_ups_come_first_grouped_by_owner(self):
+    def test_open_follow_ups_come_first_grouped_by_owner(self):
         text = self.text()
-        self.assertLess(text.index("Follow-ups fired"),
+        self.assertLess(text.index("Open follow-ups"),
                         text.index("Pools on track"))
         shown = self.follow_up_panel(text)
-        self.assertLess(shown.index("foreman-2"), shown.index("orchestrator"))
-        self.assertLess(shown.index("F13"), shown.index("F46"))
-        self.assertLess(shown.index("F46"), shown.index("F31"))
+        # The orchestrator's group first, then the other owners sorted.
+        self.assertLess(shown.index("orchestrator"), shown.index("feeder"))
+        self.assertLess(shown.index("feeder"), shown.index("foreman-2"))
+        # A row fired and not dispatched for over a day sorts first in its
+        # group; the file order keeps the rest.
+        self.assertLess(shown.index("F31"), shown.index("F46"))
+        self.assertLess(shown.index("F46"), shown.index("F13"))
+        self.assertRegex(shown, r"F31\s+2d\s+merged:25\.106")
         self.assertIn("merged:25.110", shown)
         self.assertIn("show the Go windows", shown)
-        self.assertIn("waiting on their triggers: foreman-2 3, orchestrator 5",
-                      shown)
+        self.assertIn("fired, not dispatched", shown)
+        self.assertIn("in flight", shown)
+        self.assertIn("waiting", shown)
+        self.assertIn("5 closed rows are not listed", shown)
 
     def test_a_long_follow_up_is_cut_by_followups_shorten(self):
         state = sample_state()
-        state["followups"]["fired"][0]["what"] = "x" * 200
+        state["followups"]["open"][0]["what"] = "x" * 200
         shown = self.follow_up_panel(self.text(state))
-        cut = "x" * followups.WHAT_CHARS
+        cut = "x" * dashboard.FOLLOWUP_WHAT_CHARS
         self.assertIn(cut[:-3] + "...", shown)
         self.assertNotIn(cut, shown)
 
-    def test_no_fired_follow_up_says_so(self):
+    def test_no_open_follow_up_says_so(self):
         state = sample_state()
-        state["followups"] = {"fired": [], "waiting": {"foreman-2": 3}}
+        state["followups"] = {"fired": [], "open": [], "closed": 0}
         shown = self.follow_up_panel(self.text(state))
-        self.assertIn("nothing has fired", shown)
+        self.assertIn("(no open follow-up)", shown)
 
     def test_a_state_from_before_follow_ups_still_renders(self):
         state = sample_state()
         del state["followups"]
-        self.assertIn("nothing has fired", self.text(state))
+        self.assertIn("(no open follow-up)", self.text(state))
 
     def test_ops_panels(self):
         text = self.text()
@@ -4349,14 +4419,19 @@ class RenderHtmlTest(unittest.TestCase):
     def test_the_page_matches_the_golden_file(self):
         self.assertEqual(self.html(), read_fixture("dashboard_golden.html"))
 
-    def test_fired_follow_ups_are_the_first_panel_of_ops(self):
+    def test_open_follow_ups_are_the_first_panel_of_ops(self):
         page = self.html()
-        first = page.index("<h2>Follow-ups fired")
+        first = page.index("<h2>Open follow-ups")
         self.assertLess(page.index('id="ops"'), first)
         self.assertLess(first, page.index("<h2>Pools on track"))
         panel = page[first:page.index("<h2>Pools on track")]
-        for text in ("F46", "F31", "F13", "foreman-2", "orchestrator"):
+        for text in ("F46", "F31", "F13", "foreman-2", "orchestrator",
+                     "fired, not dispatched", "5 closed rows are not listed"):
             self.assertIn(text, panel)
+
+    def test_a_row_not_dispatched_is_flagged(self):
+        page = self.html()
+        self.assertIn('class="chip status-fired-not-dispatched"', page)
 
     def test_the_page_is_one_self_contained_file(self):
         page = self.html()
