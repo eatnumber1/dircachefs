@@ -68,6 +68,15 @@ def good_tree(root):
           "# known\ntest/qemu/guest/lib.sh\ntest/qemu/guest/legacy.sh\n"
           "test/qemu/guest/a.sh\ntest/qemu/guest/helper.sh\n"
           "test/qemu/guest/shard_one.sh\ntest/qemu/wrapper_test.sh\n")
+    write(root, "tools/repo_shape_guest_shell_lines.txt",
+          "# known\n"
+          "test/qemu/guest/lib.sh 5\n"
+          "test/qemu/guest/legacy.sh 2\n"
+          "test/qemu/guest/a.sh 2\n"
+          "test/qemu/guest/helper.sh 0\n"
+          "test/qemu/guest/shard_one.sh 0\n"
+          "test/qemu/wrapper_test.sh 1\n"
+          "test/qemu/guest/init 0\n")
     write(root, "test/qemu/wrapper_test.sh", "exec true\n")
     write(root, "test/qemu/guest/a.sh",
           '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n')
@@ -399,6 +408,98 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         problems = repo_shape.no_new_guest_shell(self.root)
         self.assertEqual(1, len(problems))
         self.assertIn("wrapper_test.sh, which is gone", problems[0])
+
+    def guest_lines(self, edits):
+        for path, text in edits.items():
+            write(self.root, path, text)
+        return repo_shape.guest_shell_lines(self.root)
+
+    def test_a_grown_guest_script_is_reported(self):
+        problems = self.guest_lines({
+            "test/qemu/guest/a.sh":
+                '. "$(dirname "$0")/helper.sh"\n'
+                'disabled kernel-bug "why" check\necho grown\n'})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(
+            "test/qemu/guest/a.sh: has 3 shell code line(s), 2 known (the "
+            "list tools/repo_shape_guest_shell_lines.txt does not grow)",
+            problems[0])
+        self.assertIn("; see docs/rules/style/new-guest-script-thin-glue.md",
+                      problems[0])
+
+    def test_a_new_guest_script_has_no_lines_to_grow_into(self):
+        problems = self.guest_lines({"test/qemu/guest/new.sh": "echo hi\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(
+            "test/qemu/guest/new.sh: has 1 shell code line(s), 0 known",
+            problems[0])
+
+    def test_the_guest_init_is_ratcheted_with_the_scripts(self):
+        problems = self.guest_lines({"test/qemu/guest/init": "echo hi\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(
+            "test/qemu/guest/init: has 1 shell code line(s), 0 known",
+            problems[0])
+
+    def test_a_shrunk_guest_script_demands_its_count_update(self):
+        problems = self.guest_lines(
+            {"test/qemu/guest/a.sh": '. "$(dirname "$0")/helper.sh"\n'})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(
+            "tools/repo_shape_guest_shell_lines.txt: lists 2 for "
+            "test/qemu/guest/a.sh, which has 1 (the list only shrinks)",
+            problems[0])
+
+    def test_comment_and_blank_lines_are_not_shell_code(self):
+        self.assertEqual([], self.guest_lines({
+            "test/qemu/guest/a.sh":
+                '# SPDX-License-Identifier: MIT\n\n'
+                '. "$(dirname "$0")/helper.sh"\n\n'
+                '# why: the check is disabled\n'
+                'disabled kernel-bug "why" check\n'}))
+
+    def thin_glue(self, text):
+        write(self.root, "test/qemu/guest/new.sh", text)
+        return repo_shape.new_guest_script_thin_glue(self.root)
+
+    def test_a_new_guest_script_with_a_function_is_reported(self):
+        problems = self.thin_glue(
+            '. "$(dirname "$0")/lib.sh"\nf() {\n:\n}\nexec /bin/x\n')
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("test/qemu/guest/new.sh: defines a function",
+                      problems[0])
+        self.assertIn("fix: move the function into lib.sh, or write the "
+                      "test in C++", problems[0])
+
+    def test_a_new_guest_script_that_skips_lib_sh_is_reported(self):
+        problems = self.thin_glue("exec /bin/x\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("test/qemu/guest/new.sh: does not source lib.sh",
+                      problems[0])
+
+    def test_a_new_guest_script_that_ends_in_a_statement_is_reported(self):
+        problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\nexit 0\n')
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not end by running one binary", problems[0])
+        problems = self.thin_glue(
+            '. "$(dirname "$0")/lib.sh"\nexec /bin/x; echo done\n')
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not end by running one binary", problems[0])
+
+    def test_a_thin_new_guest_script_is_thin_glue(self):
+        self.assertEqual([], self.thin_glue(
+            '#!/bin/sh\n# SPDX-License-Identifier: MIT\n'
+            '. "$(dirname "$0")/lib.sh"\nexec /bin/x "$@" >log 2>&1\n'))
+
+    def test_a_listed_script_is_not_a_new_guest_script(self):
+        write(self.root, "test/qemu/guest/a.sh",
+              '. "$(dirname "$0")/helper.sh"\n'
+              'disabled kernel-bug "why" check\ngrown() {\n:\n}\n')
+        self.assertEqual([], repo_shape.new_guest_script_thin_glue(self.root))
+
+    def test_a_new_script_beside_the_guests_is_no_guest_script(self):
+        write(self.root, "test/qemu/scripts/new.sh", "f() {\n:\n}\n")
+        self.assertEqual([], repo_shape.new_guest_script_thin_glue(self.root))
 
     def test_missing_readme_is_reported(self):
         os.remove(os.path.join(self.root, "third_party/pin/README.md"))
@@ -2234,6 +2335,12 @@ MUTATIONS = {
     "guest_sleeps": lambda root: write(
         root, "test/qemu/guest/new.sh", "sleep 1\n"),
     "no_new_guest_shell": lambda root: write(root, "test/qemu/new.sh"),
+    "guest_shell_lines": lambda root: write(
+        root, "test/qemu/guest/a.sh",
+        '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n'
+        "echo grown\n"),
+    "new_guest_script_thin_glue": lambda root: write(
+        root, "test/qemu/guest/new.sh", "f() {\n:\n}\n"),
     "fixed_arrays": lambda root: write(
         root, "dcfs/new.cc", "void f(int n) {\n  std::vector<int> v(n);\n}\n"),
     "absl_prefixed_status_macros": lambda root: write(
