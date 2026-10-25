@@ -14,7 +14,9 @@ namespace dcfs::cost {
 using Layout = absl::flat_hash_map<std::string, uint32_t>;
 
 // Member byte offsets and enum values from the running kernel's BTF v1.
-absl::StatusOr<Layout> ReadLayout(std::string_view btf);
+// A module's split BTF uses the running vmlinux BTF as its base.
+absl::StatusOr<Layout> ReadLayout(std::string_view btf,
+                                  std::string_view base = {});
 
 struct Attribution {
   uint64_t raw_bytes = 0;
@@ -24,8 +26,6 @@ struct Attribution {
   std::string ledger;
 };
 
-// Regression-test check only: proves its ring overran. Not an accounting input.
-absl::Status CheckTraceStats(std::string_view stats);
 // Fail closed: a partial attribution must never reduce a budget counter.
 absl::Status CheckProbeProfile(std::string_view profile);
 absl::Status ReconcileWrites(const Attribution &result, uint64_t counted);

@@ -16,4 +16,4 @@
 //dcfs:fd_test_bin
 
 # guest-only BPF/perf syscall adapter; numbers never escape its syscall boundary
-//test/qemu:cost_attribution
+//test/qemu/cost_attribution:cost_attribution

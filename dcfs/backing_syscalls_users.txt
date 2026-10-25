@@ -29,7 +29,7 @@
 
 # the C++ guest tests (step 25.34): the helpers read and write files through the mount, and the ports do the removed-object syscalls; since step 26.46 every guest test is in the universe (//test/qemu:every_test)
 //test/qemu:caller_capabilities_test_bin
-//test/qemu:cost_attribution
+//test/qemu/cost_attribution:cost_attribution
 //test/qemu:cost_collection_test_bin
 //test/qemu:cost_report
 //test/qemu:guest

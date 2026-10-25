@@ -61,6 +61,7 @@ cc_library(
     name = "files",
     hdrs = ["files.h"],
     visibility = [
+        "//dcfs:cost_attribution_fd_package",
         "//bench:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
@@ -143,7 +144,7 @@ cc_library(
     name = "status_wire",
     srcs = ["status_wire.cc"],
     hdrs = ["status_wire.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = ["//test/qemu:__pkg__", "//dcfs:cost_attribution_fd_package"],
     deps = [
         ":status_wire_cc_proto",
         "//dcfs:status",

@@ -197,6 +197,7 @@ qemu_cc_test(
 cc_library(
     name = "status",
     visibility = [
+      ":cost_attribution_fd_package",
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools:__pkg__",
@@ -267,10 +268,18 @@ qemu_cc_test(
 # The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer
 # and the libc-boundary adapters depend on it, which dcfs/fd_raw_users.txt
 # pins (//tools:fd_raw_users_test).
+# Bazel package_group visibility is package-grained, not target-grained:
+# https://bazel.build/reference/be/functions#package_group. Isolate the BPF
+# adapter from other QEMU targets; fd_raw_users.txt remains the user pin.
+package_group(
+    name = "cost_attribution_fd_package",
+    packages = ["//test/qemu/cost_attribution"],
+)
+
 cc_library(
     name = "fd_raw",
     hdrs = ["fd_raw.h"],
-    visibility = ["//dcfs:__subpackages__", "//test/qemu:__pkg__"],
+    visibility = ["//dcfs:__subpackages__", ":cost_attribution_fd_package"],
 )
 
 # The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
@@ -437,6 +446,7 @@ cc_library(
     srcs = ["backing_syscalls.cc"],
     hdrs = ["backing_syscalls.h"],
     visibility = [
+      ":cost_attribution_fd_package",
       "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",

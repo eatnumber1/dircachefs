@@ -151,6 +151,7 @@ config_setting(
 cc_library(
     name = "cost_attribution_lib",
     testonly = 1,
+    visibility = ["//test/qemu/cost_attribution:__pkg__"],
     srcs = ["cost_attribution.cc"],
     hdrs = ["cost_attribution.h"],
     deps = [
@@ -196,40 +197,29 @@ qemu_cc_test(
     data = [":cost_attribution", ":cost_bpf_file_open.bin", ":cost_bpf_bio_queue.bin"],
     disks = [("vdb", "ext4", "32M")],
     deps = [
-        ":cost_attribution_lib",
         "//dcfs:backing_syscalls",
+        "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
 
-cc_binary(
+alias(
     name = "cost_attribution",
     testonly = 1,
     visibility = ["//visibility:public"],
-    srcs = ["cost_attribution_main.cc", "cost_bpf.h"],
-    features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    deps = [
-        ":cost_attribution_lib",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:fd_raw",
-        "//dcfs/testonly:status_wire",
-        "//dcfs/testonly:files",
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
+    actual = "//test/qemu/cost_attribution:cost_attribution",
+)
+
+exports_files(
+    ["cost_attribution_main.cc", "cost_bpf.h"],
+    visibility = ["//test/qemu/cost_attribution:__pkg__"],
 )
 
 # Raw instruction sections have only the documented map-FD placeholders;

@@ -125,10 +125,10 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
       pointer(bio, c->offsets[kBioEndIo]) != c->ext4_end_io)
     return 0;
   // fs/ext4/page-io.c io_submit_init_bio: ext4_end_bio's bi_private is
-  // ext4_io_end. ext4.h's invariant prefix is list_head, handle, inode:
-  // two list pointers plus one handle pointer precede inode on x86-64.
+  // ext4_io_end. Its inode offset comes from the loaded module's split BTF,
+  // so a changed ext4.h layout cannot silently attribute to a different key.
   key = identity(
-      pointer(pointer(bio, c->offsets[kBioPrivate]), 3 * sizeof(u64)), c);
+      pointer(pointer(bio, c->offsets[kBioPrivate]), c->offsets[kExt4IoEndInode]), c);
   add(&key, bytes);
   return 0;
 }

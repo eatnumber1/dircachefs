@@ -28,6 +28,7 @@ enum CostOffset {
   kAccountedBit,
   kDiscardOp,
   kMetadataBit,
+  kExt4IoEndInode,
   kOffsetCount
 };
 

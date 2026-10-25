@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+# Only this package may use dcfs's raw-FD adapter outside dcfs itself.
+cc_binary(
+    name = "cost_attribution",
+    testonly = 1,
+    visibility = ["//test/qemu:__pkg__"],
+    srcs = ["//test/qemu:cost_attribution_main.cc", "//test/qemu:cost_bpf.h"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        "//test/qemu:cost_attribution_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:fd_raw",
+        "//dcfs/testonly:status_wire",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+style_findings_here()

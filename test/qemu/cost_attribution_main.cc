@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <array>
@@ -38,6 +39,22 @@ constexpr std::string_view kInstance =
     "/sys/kernel/tracing/instances/dcfs_cost";
 constexpr char kSocket[] = "/tmp/cost-attribution.sock";
 using Maps = std::array<dcfs::FileDescriptor, 5>;
+
+struct TracingState {
+  bool mounted = false;
+  bool instance = false;
+  std::vector<std::string> probes;
+};
+
+void IncludeError(absl::Status &result, const absl::Status &error) {
+  if (error.ok()) return;
+  if (result.ok()) {
+    result = error;
+  } else {
+    result = absl::StatusBuilder(result)
+        << "; cleanup also failed: " << error.ToString();
+  }
+}
 
 // Documentation/bpf/maps.rst "Usage Notes" and include/uapi/linux/bpf.h's
 // command descriptions specify these syscall operations and object lifetime.
@@ -172,12 +189,15 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
                    std::string_view buffer_size, std::string_view directory,
                    Maps &maps, std::vector<dcfs::FileDescriptor> &events,
                    std::vector<dcfs::FileDescriptor> &programs,
-                   uint32_t entries) {
+                   TracingState &state, uint32_t entries) {
   RETURN_IF_ERROR(
       dcfs::backing::Mount("tracefs", kTracing, "tracefs", 0, nullptr));
+  state.mounted = true;
   ASSIGN_OR_RETURN(auto btf,
                    dcfs::testonly::ReadFileToString("/sys/kernel/btf/vmlinux"));
-  ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
+  ASSIGN_OR_RETURN(auto module_btf,
+      dcfs::testonly::ReadFileToString("/sys/kernel/btf/ext4"));
+  ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(module_btf, btf));
   CostConfig config = {};
   if (!absl::SimpleAtoi(cgroup, &config.cgroup))
     return dcfs::InvalidArgumentErrorBuilder() << "invalid cgroup id";
@@ -194,7 +214,7 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
       "kernfs_node.id",      "file.f_path",
       "dentry.d_name",       "qstr.name",
       "qstr.name",           "enum.BIO_CGROUP_ACCT",
-      "enum.REQ_OP_DISCARD", "enum.__REQ_META"};
+      "enum.REQ_OP_DISCARD", "enum.__REQ_META", "ext4_io_end.inode"};
   for (size_t i = 0; i < fields.size(); ++i) {
     if (!layout.contains(fields[i]))
       return dcfs::InvalidArgumentErrorBuilder()
@@ -241,10 +261,13 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
     RETURN_IF_ERROR(Update(maps[1], &encoded, &one));
   }
   for (std::string_view definition :
-       {"file_open security_file_open", "bio_queue blk_cgroup_bio_start"})
+       {"file_open security_file_open", "bio_queue blk_cgroup_bio_start"}) {
     RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
                           absl::StrCat("p:dcfs_cost/", definition), O_APPEND));
+    state.probes.emplace_back(definition.substr(0, definition.find(' ')));
+  }
   RETURN_IF_ERROR(dcfs::backing::Mkdirat(dcfs::DirFd::Cwd(), kInstance, 0755));
+  state.instance = true;
   if (!buffer_size.empty())
     RETURN_IF_ERROR(
         Write(absl::StrCat(kInstance, "/buffer_size_kb"), buffer_size));
@@ -325,13 +348,22 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
   return absl::OkStatus();
 }
 
-absl::Status CleanupTracing() {
-  RETURN_IF_ERROR(
-      dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kInstance, AT_REMOVEDIR));
-  for (std::string_view event : {"file_open", "bio_queue"})
-    RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
-                          absl::StrCat("-:dcfs_cost/", event), O_APPEND));
-  return dcfs::backing::Umount2(kTracing, 0);
+absl::Status CleanupTracing(const TracingState &state,
+                             std::vector<dcfs::FileDescriptor> &events) {
+  // Undo only successfully acquired resources, including partial Start.
+  // Close all perf FDs first so kprobe removal cannot see attached programs.
+  // A cleanup failure must not prevent attempts to release other resources.
+  absl::Status result;
+  for (auto &event : events)
+    if (event.valid()) IncludeError(result, event.Close());
+  if (state.instance)
+    IncludeError(result, dcfs::backing::Unlinkat(
+        dcfs::DirFd::Cwd(), kInstance, AT_REMOVEDIR));
+  for (const auto &event : state.probes)
+    IncludeError(result, Write(absl::StrCat(kTracing, "/kprobe_events"),
+        absl::StrCat("-:dcfs_cost/", event), O_APPEND));
+  if (state.mounted) IncludeError(result, dcfs::backing::Umount2(kTracing, 0));
+  return result;
 }
 
 absl::Status Signal(const dcfs::FileDescriptor &fd,
@@ -369,6 +401,45 @@ absl::Status Await(const dcfs::FileDescriptor &fd) {
   return status;
 }
 
+absl::Status Serve(int listener, dcfs::FileDescriptor &parent,
+                     dcfs::FileDescriptor &ready, std::string_view devices,
+                     std::string_view cgroup, std::string_view buffer,
+                     std::string_view directory, uint32_t entries) {
+  Maps maps;
+  TracingState state;
+  std::vector<dcfs::FileDescriptor> events;
+  std::vector<dcfs::FileDescriptor> programs;
+  dcfs::FileDescriptor client;
+  bool readiness_attempted = false;
+  const auto collect = [&]() -> absl::Status {
+    RETURN_IF_ERROR(parent.Close());
+    // A shell command substitution needs EOF on stdout after readiness;
+    // retaining that pipe in the resident child would block its caller.
+    if (close(STDOUT_FILENO) < 0)
+      return dcfs::ErrnoToStatus(errno, "close collector stdout");
+    RETURN_IF_ERROR(Start(devices, cgroup, buffer, directory,
+                          maps, events, programs, state, entries));
+    readiness_attempted = true;
+    RETURN_IF_ERROR(Signal(ready, absl::OkStatus()));
+    RETURN_IF_ERROR(ready.Close());
+    const int accepted = accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+    if (accepted < 0) return dcfs::ErrnoToStatus(errno, "accept collector finish");
+    client = dcfs::FdAccess::Wrap(accepted);
+    return Finish(maps, events, programs);
+  };
+  absl::Status result = collect();
+  IncludeError(result, CleanupTracing(state, events));
+  IncludeError(result, dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
+  // Failed setup is reported only after the entire window is gone. The next
+  // start cannot mistake its socket or trace resources for a live collector.
+  if (!readiness_attempted) {
+    IncludeError(result, Signal(ready, result));
+  } else if (client.valid()) {
+    IncludeError(result, Signal(client, result));
+  }
+  return result;
+}
+
 absl::Status Run(int argc, char **argv) {
   // socket(2), unix(7): a one-shot blocking control connection, not a reader
   // of trace events. The resident child owns perf FDs so finish can disable
@@ -380,66 +451,43 @@ absl::Status Run(int argc, char **argv) {
   address.sun_family = AF_UNIX;
   std::memcpy(address.sun_path, kSocket, sizeof(kSocket));
   if ((argc >= 4 && argc <= 6) && std::string_view(argv[1]) == "start") {
+    // The capacity bounds BPF map memory. histogram.rst §2 supplies the
+    // default 2048 entries; a smaller bound can fail closed on map exhaustion.
+    uint32_t entries = 2048;
+    if (argc == 6 && (!absl::SimpleAtoi(argv[5], &entries) || entries == 0))
+      return dcfs::InvalidArgumentErrorBuilder() << "invalid map capacity";
     auto existing = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kSocket);
-    if (existing.ok()) return absl::OkStatus();
+    if (existing.ok())
+      return dcfs::AlreadyExistsErrorBuilder() << "collector socket already exists: " << kSocket;
     if (!absl::IsNotFound(existing.status())) return existing.status();
-    if (bind(raw, reinterpret_cast<sockaddr *>(&address), sizeof(address)) <
-            0 ||
-        listen(raw, 1) < 0)
+    if (bind(raw, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0)
       return dcfs::ErrnoToStatus(errno, "listen for collector finish");
+    const auto setup_error = [&](int error, std::string_view operation) {
+      absl::Status result = dcfs::ErrnoToStatus(error, operation);
+      IncludeError(result, dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
+      return result;
+    };
+    if (listen(raw, 1) < 0) return setup_error(errno, "listen for collector finish");
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0)
-      return dcfs::ErrnoToStatus(errno, "collector readiness socketpair");
+      return setup_error(errno, "collector readiness socketpair");
     auto parent = dcfs::FdAccess::Wrap(pair[0]);
     auto child = dcfs::FdAccess::Wrap(pair[1]);
     const pid_t pid = fork();
-    if (pid < 0) return dcfs::ErrnoToStatus(errno, "fork collector");
+    if (pid < 0) return setup_error(errno, "fork collector");
     if (pid != 0) {
       RETURN_IF_ERROR(child.Close());
-      return Await(parent);
+      const auto status = Await(parent);
+      // waitpid(2): reap a failed collector before another start can allocate
+      // its replacement. A successful collector instead lives until finish.
+      if (!status.ok() && waitpid(pid, nullptr, 0) < 0)
+        return absl::StatusBuilder(status)
+            << "; " << dcfs::ErrnoToStatus(errno, "reap failed collector").ToString();
+      return status;
     }
-    RETURN_IF_ERROR(parent.Close());
-    // A shell command substitution waits for EOF on stdout. The resident
-    // collector must not keep that pipe open after reporting readiness.
-    if (close(STDOUT_FILENO) < 0)
-      return dcfs::ErrnoToStatus(errno, "close collector stdout");
-    Maps maps;
-    std::vector<dcfs::FileDescriptor> events;
-    std::vector<dcfs::FileDescriptor> programs;
     const std::string_view executable = argv[0];
-    // histogram.rst §2's default map size is a memory cap, never an
-    // adequacy assumption. The optional override exercises full-map failure.
-    uint32_t entries = 2048;
-    if (argc == 6 && (!absl::SimpleAtoi(argv[5], &entries) || entries == 0)) {
-      const absl::Status invalid = dcfs::InvalidArgumentErrorBuilder()
-                                   << "invalid map capacity";
-      RETURN_IF_ERROR(Signal(child, invalid));
-      return invalid;
-    }
-    const auto started = Start(argv[2], argv[3], argc >= 5 ? argv[4] : "",
-                               executable.substr(0, executable.rfind('/')),
-                               maps, events, programs, entries);
-    RETURN_IF_ERROR(Signal(child, started));
-    RETURN_IF_ERROR(started);
-    RETURN_IF_ERROR(child.Close());
-    const int accepted = accept4(raw, nullptr, nullptr, SOCK_CLOEXEC);
-    if (accepted < 0)
-      return dcfs::ErrnoToStatus(errno, "accept collector finish");
-    auto client = dcfs::FdAccess::Wrap(accepted);
-    const auto finished = Finish(maps, events, programs);
-    const auto cleanup = CleanupTracing();
-    RETURN_IF_ERROR(dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
-    absl::Status result = finished;
-    if (!cleanup.ok()) {
-      if (result.ok()) {
-        result = cleanup;
-      } else {
-        result = absl::StatusBuilder(result)
-                 << "; cleanup also failed: " << cleanup.ToString();
-      }
-    }
-    RETURN_IF_ERROR(Signal(client, result));
-    return result;
+    return Serve(raw, parent, child, argv[2], argv[3], argc >= 5 ? argv[4] : "",
+        executable.substr(0, executable.rfind('/')), entries);
   }
   if (argc >= 2 && std::string_view(argv[1]) == "finish") {
     if (connect(raw, reinterpret_cast<sockaddr *>(&address), sizeof(address)) <

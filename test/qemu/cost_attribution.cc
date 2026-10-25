@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,7 +12,6 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -50,9 +50,12 @@ absl::StatusOr<uint64_t> Number(std::string_view value) {
   return result;
 }
 
-}  // namespace
+struct BtfSections {
+  std::string_view types;
+  std::string_view strings;
+};
 
-absl::StatusOr<Layout> ReadLayout(std::string_view btf) {
+absl::StatusOr<BtfSections> Sections(std::string_view btf) {
   // BTF v1 header, kind IDs and record lengths:
   // https://www.kernel.org/doc/html/v6.18/bpf/btf.html#btf-type-and-string-encoding
   constexpr size_t kHeaderBytes = 24;
@@ -69,14 +72,49 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf) {
       strings_end > btf.size() || type_end > strings_start) {
     return InvalidArgumentErrorBuilder() << "BTF section out of bounds";
   }
-  std::string_view strings =
-      btf.substr(strings_start, strings_end - strings_start);
+  return BtfSections{btf.substr(type_start, type_end - type_start),
+                     btf.substr(strings_start, strings_end - strings_start)};
+}
+
+void AppendWord(std::string &out, uint32_t value) {
+  for (size_t byte = 0; byte < sizeof(value); ++byte)
+    out.push_back(static_cast<char>(value >> (byte * 8)));
+}
+
+}  // namespace
+
+absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
+  ASSIGN_OR_RETURN(auto sections, Sections(btf));
+  if (!base.empty()) {
+    ASSIGN_OR_RETURN(auto base_sections, Sections(base));
+    // Documentation/bpf/btf.rst, ".BTF.base section": split types follow
+    // the base IDs and share its string-offset namespace. Concatenate both
+    // tables without relocating IDs or names. sysfs supplies the module BTF
+    // already resolved against this running kernel, not a different build.
+    const size_t type_size = base_sections.types.size() + sections.types.size();
+    const size_t string_size = base_sections.strings.size() + sections.strings.size();
+    if (type_size > std::numeric_limits<uint32_t>::max() ||
+        string_size > std::numeric_limits<uint32_t>::max())
+      return InvalidArgumentErrorBuilder() << "combined BTF section exceeds u32";
+    std::string merged;
+    // BTF v1's six u32 header words: magic/version/flags, header length,
+    // type offset/length, string offset/length (btf.rst section 2.1).
+    for (uint32_t word : {0x0001eb9fU, 24U, 0U, static_cast<uint32_t>(type_size),
+                         static_cast<uint32_t>(type_size), static_cast<uint32_t>(string_size)})
+      AppendWord(merged, word);
+    absl::StrAppend(&merged, base_sections.types, sections.types,
+                    base_sections.strings, sections.strings);
+    return ReadLayout(merged);
+  }
+  const std::string_view strings = sections.strings;
+  btf = sections.types;
+  const size_t type_end = btf.size();
   absl::flat_hash_set<std::string_view> structures = {
       "file",     "inode",       "super_block",
       "bio",      "bvec_iter",   "block_device",
       "blkcg_gq", "blkcg",       "cgroup_subsys_state",
       "cgroup",   "kernfs_node", "path",
-      "dentry",   "qstr"};
+      "dentry",   "qstr", "ext4_io_end"};
   absl::flat_hash_set<std::string_view> enums = {
       "BIO_CGROUP_ACCT", "REQ_OP_DISCARD", "__REQ_META"};
   Layout result;
@@ -88,7 +126,7 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf) {
   absl::flat_hash_map<uint32_t, std::vector<Member>> aggregates;
   absl::flat_hash_map<std::string, uint32_t> roots;
   uint32_t id = 0;
-  size_t pos = type_start;
+  size_t pos = 0;
   while (pos < type_end) {
     ++id;
     // Every BTF type starts with three u32 words.
@@ -144,7 +182,7 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf) {
         ASSIGN_OR_RETURN(std::string_view name,
                          Name(strings, Word(btf, member)));
         uint32_t bits = Word(btf, member + 8);
-        // Only whole-byte, non-bitfield members can be kprobe fetchargs.
+        // Byte-offset probe reads cannot represent C bitfields.
         if (bits % 8 == 0 && (!(info >> 31) || !(bits >> 24))) {
           aggregates[id].push_back(
               {std::string(name), Word(btf, member + 4), bits / 8});
@@ -183,28 +221,6 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf) {
   for (const auto &[name, root] : roots)
     RETURN_IF_ERROR(flatten(flatten, root, name, 0, 0));
   return result;
-}
-
-absl::Status CheckTraceStats(std::string_view stats) {
-  // Documentation/trace/ftrace.rst: per_cpu/cpu*/stats loss counters.
-  absl::flat_hash_set<std::string_view> required = {"overrun", "commit overrun",
-                                                    "dropped events"};
-  for (std::string_view line : absl::StrSplit(stats, '\n')) {
-    size_t colon = line.find(':');
-    if (colon == std::string_view::npos) continue;
-    auto key = absl::StripAsciiWhitespace(line.substr(0, colon));
-    if (!required.erase(key)) continue;
-    ASSIGN_OR_RETURN(
-        auto value, Number(absl::StripAsciiWhitespace(line.substr(colon + 1))));
-    if (value != 0) {
-      return absl::StatusBuilder(absl::StatusCode::kDataLoss)
-             << "cost attribution lost trace events";
-    }
-  }
-  if (!required.empty()) {
-    return InvalidArgumentErrorBuilder() << "missing trace loss counters";
-  }
-  return absl::OkStatus();
 }
 
 absl::Status CheckProbeProfile(std::string_view profile) {
