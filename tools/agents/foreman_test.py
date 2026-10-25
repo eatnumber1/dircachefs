@@ -3462,6 +3462,33 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("- after worker: commit subjects ok; test first ok\n",
                       self._out("summary.md"))
 
+    def test_plan_only_slice_needs_files_it_can_list(self):
+        os.makedirs(os.path.join(self.lane, "docs", "plan"), exist_ok=True)
+        with open(os.path.join(self.lane, "docs", "plan", "revision.md"),
+                  "w", encoding="utf-8") as f:
+            f.write("plan\n")
+        self._git(self.lane, ["add", "-A"])
+        self._git(self.lane, ["commit", "-qm", "plan"])
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.lane, check=True,
+            capture_output=True, text=True).stdout.strip()
+        self.assertTrue(foreman.plan_only_slice("git", self.lane, [commit]),
+                        "a plan revision is plan-only")
+        silent_git = self._script(
+            "silent_git.py", "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n")
+        self.assertFalse(
+            foreman.plan_only_slice(silent_git, self.lane, [commit]),
+            "a slice that touches no file is not plan-only")
+        failing_git = self._script(
+            "failing_git.py",
+            "#!/usr/bin/env python3\nimport sys\nsys.exit(1)\n")
+        self.assertFalse(
+            foreman.plan_only_slice(failing_git, self.lane, [commit]),
+            "git that cannot list the files keeps the check on")
+        self.assertFalse(
+            foreman.plan_only_slice("/nonexistent/git", self.lane, [commit]),
+            "git that cannot start keeps the check on")
+
     def test_a_failed_history_check_goes_into_the_fix_round(self):
         env = {"FAKE_HISTORY_FAILS": "subjects=1"}
         self.assertEqual(self._orchestrate(env=env), 0)

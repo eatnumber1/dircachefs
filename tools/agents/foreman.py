@@ -159,6 +159,12 @@ OPENCODE_READ_TOOLS = ("read", "grep", "glob", "list")
 # what summary.md and the fix prompt call them.
 SUBJECTS_SCRIPT = ".github/ci/commit_subjects.sh"
 TEST_FIRST_TARGET = "//tools:test_first_tool"
+# The one directory whose files alone make a slice plan-only (25.171, F138): a
+# plan revision changes no code, so it has no test to run first, and
+# test_first_tool would reject its first commit as "not a test file". No other
+# tree qualifies (docs/rules/style/test-first.md): a slice touching code needs
+# a test at its first commit.
+PLAN_DIR = "docs/plan/"
 
 # The end-of-work checklists (AGENTS.md, rule-end-of-work-checklists). The
 # reviewer's is read from the lane and appended to every review prompt; the
@@ -2424,17 +2430,56 @@ def run_opencode_review(
     return True, None, turn.text, is_clean, usage
 
 
+def plan_only_slice(git_bin, lane, commits, environ=os.environ):
+    """Whether every file the commits above the base touch is under
+    docs/plan/.
+
+    Each commit's files are what `git diff-tree` lists for it alone, the
+    command and reading of a commit of test_first_tool's ChangedFiles
+    (tools/test_first.cc): a diff against the first parent, `--root` so a
+    first commit diffs against the NULL tree (git diff-tree, "equivalent to
+    a diff against the NULL tree"). A slice that touches no file at all is
+    not plan-only: test_first_tool rejects it ("the first commit touches no
+    file") and nothing here says otherwise. Anything git cannot list keeps
+    the check on too: a missed skip fails the run as it did before the skip
+    existed, a wrong one would hide a failing check.
+    """
+    files = []
+    for commit in commits:
+        try:
+            res = subprocess.run(
+                [git_bin, "-C", lane, "diff-tree", "--no-commit-id",
+                 "--name-only", "-r", "--no-renames", "--root", commit],
+                env=environ, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, errors="replace")
+        except (subprocess.SubprocessError, OSError):
+            return False
+        if res.returncode != 0:
+            return False
+        files.extend(res.stdout.split())
+    return bool(files) and all(f.startswith(PLAN_DIR) for f in files)
+
+
+def skipped_check(name, why):
+    """A check that did not run, with the reason: it renders as `name: why`."""
+    return {"name": name, "command": None, "exit_code": None, "ok": True,
+            "output": why}
+
+
 def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
                        environ=os.environ):
     """Runs the history checks on the commits above base, in the lane.
 
     Returns (results, skipped, error). results is a list of dicts with name,
-    command (a string), exit_code, ok and output (stdout and stderr, which
-    both carry the verdict); a check that exits nonzero is a finding, not an
-    error. skipped says why nothing ran (no commit above base). error says a
-    command could not be started or git failed, which the worker cannot fix.
-    The first commit above base is the one test_first_tool expects to hold
-    only tests.
+    command (a string; None for a check that did not run), exit_code, ok and
+    output (stdout and stderr, which both carry the verdict, or the reason a
+    check did not run); a check that exits nonzero is a finding, not an
+    error, and one that did not run is ok with its reason in output. skipped
+    says why nothing ran (no commit above base). error says a command could
+    not be started or git failed, which the worker cannot fix. The first
+    commit above base is the one test_first_tool expects to hold only tests;
+    a slice whose commits touch only docs/plan/ (a plan revision) has no
+    test to run first, so its check is skipped (plan_only_slice).
     """
     try:
         res = subprocess.run(
@@ -2450,12 +2495,16 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     commits = res.stdout.split()
     if not commits:
         return [], "no commit above the base", None
+    # A plan-only slice runs no test first (plan_only_slice); commit
+    # subjects still judges its commits.
+    plan_only = plan_only_slice(git_bin, lane, commits, environ)
     checks = [
         ("commit subjects", [bash_bin, SUBJECTS_SCRIPT, f"{base}..HEAD"]),
-        ("test first", [
-            bazel_bin, "run", TEST_FIRST_TARGET, "--",
-            f"--first={commits[0]}", "--last=HEAD"]),
     ]
+    if not plan_only:
+        checks.append(("test first", [
+            bazel_bin, "run", TEST_FIRST_TARGET, "--",
+            f"--first={commits[0]}", "--last=HEAD"]))
     results = []
     for name, cmd in checks:
         try:
@@ -2472,20 +2521,31 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
             "ok": res.returncode == 0,
             "output": res.stdout,
         })
+    if plan_only:
+        results.append(skipped_check("test first",
+                                     "not applicable, plan-only slice"))
     return results, None, None
+
+
+def history_verdict(r):
+    """One check's verdict line: `name ok`, `name: why` or
+    `name FAILED (exit N)`."""
+    if r["command"] is None:
+        return f"{r['name']}: {r['output']}"
+    if r["ok"]:
+        return f"{r['name']} ok"
+    return f"{r['name']} FAILED (exit {r['exit_code']})"
 
 
 def describe_history(results):
     """Returns the verdicts of one history check, for summary.md."""
-    return "; ".join(
-        f"{r['name']} ok" if r["ok"]
-        else f"{r['name']} FAILED (exit {r['exit_code']})"
-        for r in results)
+    return "; ".join(history_verdict(r) for r in results)
 
 
 def history_report(results):
     """Returns the commands, exit codes and output of one history check."""
     return "".join(
+        f"{history_verdict(r)}\n" if r["command"] is None else
         f"$ {r['command']}   (exit {r['exit_code']})\n{r['output']}"
         + ("" if r["output"].endswith("\n") else "\n")
         for r in results)
