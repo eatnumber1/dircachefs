@@ -197,6 +197,8 @@ class ReaderLockTest(unittest.TestCase):
                                       ("close", 456)])
                 if failure in ("missing-panel", "already-exited"):
                     self.assertIn("usage panel not found", error.getvalue())
+                if failure != "read":
+                    self.assertEqual(operations.now(), claude_usage.DEADLINE)
                 with open(os.path.join(home, ".cache", "dcfs",
                                        "claude-usage.lock"), "a") as guard:
                     fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -220,6 +222,10 @@ class FakeReaderOperations(claude_usage.ReaderOperations):
     def __init__(self, failure=None):
         self.failure = failure
         self.events = []
+        self.elapsed = 0.0
+
+    def now(self):
+        return self.elapsed
 
     def open(self, *args, **kwargs):
         if self.failure == "open":
@@ -238,10 +244,14 @@ class FakeReaderOperations(claude_usage.ReaderOperations):
         return 123, 456
 
     def read_for(self, fd, secs, buf):
+        self.elapsed += secs
+        # The reader's panel deadline must stop reads on the injected clock.
+        if self.elapsed > claude_usage.DEADLINE:
+            raise AssertionError("reader ignored the injected clock")
         if self.failure == "read":
             raise OSError("read failed")
         if self.failure in ("missing-panel", "reap", "already-exited"):
-            return b"Try What's contributing"
+            return b"Try"
         return b"Try" + FIXTURE
 
     def write(self, fd, data):
