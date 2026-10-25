@@ -441,6 +441,36 @@ def git_tree_is_dirty(path):
 
 CHECKLIST_PATH = "docs/rules/checklist-orchestrator.md"
 
+# Python options that take a separate value argument, so the value is not
+# the script (python(1): -W, -X, --check-hash-based-pycs).
+PYTHON_VALUE_OPTIONS = ("-W", "-X", "--check-hash-based-pycs")
+
+
+def python_script(args):
+    """The script of a python command: the first argument past the
+    interpreter options and their values, or None for -c/-m, which run code
+    or a module and have no script (bash_guard_test.py: Python option values
+    before the script, and the script/argument boundary)."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            i += 1
+            return args[i] if i < len(args) else None
+        if arg in PYTHON_VALUE_OPTIONS:
+            i += 2  # the option and its value
+            continue
+        if arg.startswith(PYTHON_VALUE_OPTIONS):
+            i += 1  # the value joined to the option, such as -Wignore
+            continue
+        if arg in ("-c", "-m") or arg.startswith(("-c", "-m")):
+            return None  # code or a module name, not a script
+        if arg.startswith("-"):
+            i += 1  # an option with no value
+            continue
+        return arg
+    return None
+
 
 def checklist_moments(hook):
     """Select reminders for commands, not mentions in echo or message text."""
@@ -458,9 +488,7 @@ def checklist_moments(hook):
         executable = simple.words[command_index(simple.words)] if name else ""
         script = executable
         if name in ("python", "python3"):
-            if "-c" in args or "-m" in args:
-                continue
-            script = next((arg for arg in args if not arg.startswith("-")), "")
+            script = python_script(args) or ""
         script = os.path.normpath(script)
         moment = None
         if script == "tools/agents/foreman.py" or script.endswith(
