@@ -411,9 +411,9 @@ LIB_SH_SOURCED_RE = re.compile(
 # later one. POSIX sh has no `function` word: the Shell Command Language
 # spec's grammar defines a function as `fname() compound_command`
 # (https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html,
-# 2.9.5 Function Definition); the guest's scripts are POSIX sh and the guest
-# has no bash (docs/rules/style/guest-scripts-busybox-sh.md), and a script
-# that defines a function by either spelling is not thin glue.
+# 2.9.5 Function Definition Command); the guest's scripts are POSIX sh and
+# the guest has no bash (docs/rules/style/guest-scripts-busybox-sh.md), and
+# a script that defines a function by either spelling is not thin glue.
 FUNCTION_DEF_RE = re.compile(
     r"^[ \t]*(?:function[ \t]+[A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\(\))?\s*\{"
     r"|[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)\s*\{)",
