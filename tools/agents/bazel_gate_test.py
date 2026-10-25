@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Weighted, crash-safe Bazel admission tests (step 25.179)."""
+"""Weighted, crash-safe Bazel admission tests."""
 
 import contextlib
 import fcntl
 import importlib
 import io
-import os
 import pathlib
 import signal
 import subprocess
@@ -73,10 +72,39 @@ class WeightTest(unittest.TestCase):
             actual = self.gate.weight(args, guest_check=lambda _: False)
             self.assertEqual(actual, 1)
 
-    def test_tools_wildcard_includes_small_qemu_tests(self):
+    def test_fast_tools_wildcard_is_light_without_a_guest_query(self):
+        def unexpected_query(targets):
+            self.fail("fast tools selection must not query guest metadata")
+
+        for config in (["--config=fast"], ["--config", "fast"]):
+            self.assertEqual(self.gate.weight(
+                ["test", *config, "//tools/..."],
+                guest_check=unexpected_query), 1)
+
+    def test_non_fast_tools_wildcard_checks_for_guests(self):
         self.assertEqual(self.gate.weight(
-            ["test", "--config=fast", "//tools/..."],
+            ["test", "//tools/..."],
             guest_check=lambda targets: True), 2)
+
+    def test_fast_tools_exception_does_not_discount_mixed_guest_selections(self):
+        for target in ("//dcfs:syscalls_test", "//formal:identity_test",
+                       "//test/qemu/...", "//tools:test_first_test"):
+            self.assertEqual(self.gate.weight(
+                ["test", "--config=fast", "//tools/...", target],
+                guest_check=lambda targets: True), 2)
+
+    def test_guard_and_wrapper_share_the_startup_option_definition(self):
+        self.assertIs(bash_guard.BAZEL_STARTUP_VALUES, self.gate.STARTUP_VALUES)
+
+    def test_native_client_cannot_spawn_a_server_with_the_lock_descriptors(self):
+        args = ["--nobatch", "build", "//tools/agents:bazel_gate_lib"]
+        native = self.gate.client_args(args, 1, bazelisk=False)
+        self.assertEqual(native[:3], ["--nobatch", "--batch", "build"])
+        launcher = self.gate.client_args(args, 1, bazelisk=True)
+        self.assertEqual(launcher[:2], ["--nobatch", "build"])
+        self.assertEqual(self.gate.client_args(["query", "//..."], 0,
+                                              bazelisk=False),
+                         ["query", "//..."])
 
     def test_query_is_unconfigured_bounded_and_failure_is_conservative(self):
         calls = []
