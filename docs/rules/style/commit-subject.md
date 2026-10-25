@@ -16,5 +16,6 @@ index_text: Commit subjects start with the plan step; the body says why and ends
 **Commit subject**: `N.M: area: what changed` for a plan step (`23.4:
 copy_file_range, the ioctl allowlist and O_TMPFILE`); `plan:`, `notes:`
 and `agents:` for orchestrator edits, notes and agent instructions,
-`tools:` for tool changes, and `style:` for a mechanical reformat (1.1).
+`tools:` for tool changes (russ's task request, 2026-10-25; the gate
+accepts it in 21112ec9), and `style:` for a mechanical reformat (1.1).
 No trailing period; about 72 columns (62 of 323 are longer).
