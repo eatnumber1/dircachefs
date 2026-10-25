@@ -51,11 +51,14 @@ TEST(StressFilesTest, RejectsShortFixtureWrites) {
   std::string path = absl::StrCat(testing::TempDir(), "/short");
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_FSIZE, tight), absl_testing::IsOk());
   absl::Status got = WriteFile(path, "hello");
-  ASSERT_THAT(syscalls::setrlimit(RLIMIT_FSIZE, *saved), absl_testing::IsOk());
+  // Restore before the asserts: an abort with the limit still at 2 bytes
+  // would fail every later test that writes more.
+  absl::Status restored = syscalls::setrlimit(RLIMIT_FSIZE, *saved);
   EXPECT_THAT(got, absl_testing::StatusIs(absl::StatusCode::kInternal));
   auto st = backing::Fstatat(DirFd::Cwd(), path);
   ASSERT_THAT(st, absl_testing::IsOk());
   EXPECT_EQ(st->st_size, tight.rlim_cur);
+  EXPECT_THAT(restored, absl_testing::IsOk());
 }
 
 TEST(StressFilesTest, RequiresBothSuccessfulReadsAndIdenticalBytes) {
