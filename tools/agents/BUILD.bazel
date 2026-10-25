@@ -30,7 +30,7 @@ py_test(
     deps = [":gemini_watchdog_lib"],
 )
 
-# Prints Claude Code's /usage panel (step 26.29). Tests use fake PTY
+# Prints Claude Code's /usage panel. Tests use fake PTY
 # operations; no logged-in CLI is needed. See README.md in this directory.
 py_library(
     name = "claude_usage_lib",

@@ -171,7 +171,7 @@ third_party/tlaplus/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 2
 third_party/xfstests/shim/glibc_strerror.c 1
 tools/BUILD.bazel 26
-tools/agents/BUILD.bazel 3
+tools/agents/BUILD.bazel 2
 tools/agents/dashboard_lanes.py 1
 tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
