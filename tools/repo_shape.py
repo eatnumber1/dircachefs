@@ -2598,6 +2598,11 @@ def checklists(root):
         text = read(root, path)
         if role == "orchestrator":
             sections = re.split(r"(?m)^## ([^\n]+)\n", text)
+            if checklist_questions(sections[0]):
+                problems.append(problem(
+                    path, "has a question before the first moment",
+                    "move every question into its moment section",
+                    CHECKLIST_ANCHOR))
             names = sections[1::2]
             if sorted(names) != sorted(ORCHESTRATOR_MOMENTS):
                 problems.append(problem(
