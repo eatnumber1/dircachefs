@@ -47,7 +47,7 @@ panel and exits.
 Run it from the repository root, with a logged-in `claude` on the `PATH`:
 
 ```
-timeout 90 python3 -I tools/agents/claude_usage.py
+python3 -I tools/agents/claude_usage.py
 ```
 
 `--cwd DIR` picks the checkout claude runs in (default: the current
@@ -57,12 +57,24 @@ dialog appears.
 - It prints the panel's lines, one per line, with runs of spaces collapsed.
 - The figures are approximate: they count this machine's local sessions only,
   not the account's usage elsewhere.
+- Each reader takes a blocking exclusive `flock` on
+  `~/.cache/dcfs/claude-usage.lock`, before starting the interactive CLI and
+  until it has killed and reaped the child and closed the PTY. Never delete
+  that file while readers may run: its inode is the shared lock identity.
+  This uses the same Python/Linux advisory primitive as the dashboard lock,
+  not a service or a retry. Python's `fcntl.flock` API documentation points
+  to [flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html).
 - It exits 1 with `usage panel not found` when the panel does not appear within
-  its own 60 s deadline. It kills `claude` before exiting; `timeout 90` is the
-  outer bound.
-- The screen cleaning and the panel extraction are tested
-  (`//tools/agents:claude_usage_test`, on a synthetic capture). The pty driver
-  is not: it needs a logged-in CLI. The `py_binary` target
+  its own 60 s deadline, starting after lock acquisition. Lock or I/O failures
+  also exit 1; none is an empty quota. Foreman has no outer meter deadline,
+  so healthy queued readers can wait. An external `timeout` includes queue
+  time and may still abort a queued read. Other callers with outer deadlines
+  retain that limitation. The collision explanation for F104 is a hypothesis;
+  serialization prevents overlap but does not establish the incident's cause.
+- Screen parsing, lock lifetime, failures and concurrent readers are tested
+  (`//tools/agents:claude_usage_test`, with synthetic panels and fake PTY
+  operations in separate processes); no logged-in CLI is needed. The
+  `py_binary` target
   `//tools/agents:claude_usage` runs the tool through Bazel too.
 
 Its waits are bounded deadlines, as `docs/style.md` 1.11 allows: the pty has no

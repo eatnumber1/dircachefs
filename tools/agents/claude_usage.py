@@ -10,13 +10,15 @@ The checkout claude runs in must already be trusted by claude, so that no
 trust dialog appears; the default is the current directory. Run it from the
 repository root, with a logged-in `claude` on PATH (or named by `--claude`):
 
-    timeout 90 python3 -I tools/agents/claude_usage.py
+    python3 -I tools/agents/claude_usage.py
 
-The hard bound is 90 s (the timeout above). The script exits 1 if the panel
-never appears, and kills claude before it exits.
+Readers serialize on ~/.cache/dcfs/claude-usage.lock. The panel deadline
+starts after acquiring the lock; the script exits 1 if the panel never
+appears, and kills and reaps claude before releasing the lock.
 """
 
 import argparse
+import fcntl
 import os
 import pty
 import re
@@ -26,7 +28,7 @@ import signal
 import sys
 import time
 
-# The deadline for the panel, inside the 90 s bound of the command above.
+# The panel deadline, excluding time waiting for another reader's lock.
 DEADLINE = 60.0
 # Cursor-forward moves, which become spaces.
 CSI = re.compile(rb"\x1b\[(\d*)C")
@@ -115,7 +117,7 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
-def main(argv):
+def main(argv, environ=os.environ):
     args = parse_args(argv)
     # The child's exec failure would only show as a panel that never
     # appears, after the whole deadline.
@@ -124,6 +126,22 @@ def main(argv):
             'claude_usage: claude not found (looked up as "%s")\n' % args.claude
         )
         return 1
+    home = environ.get("HOME") or os.path.expanduser("~")
+    lock = os.path.join(home, ".cache", "dcfs", "claude-usage.lock")
+    try:
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        # Python fcntl.flock docs: LOCK_EX waits for the other reader.
+        # Keep the inode: unlinking it would let readers lock different files.
+        with open(lock, "a", encoding="utf-8") as guard:
+            fcntl.flock(guard, fcntl.LOCK_EX)
+            return read_panel(args)
+    except OSError as e:
+        sys.stderr.write(f"claude_usage: {e}\n")
+        return 1
+
+
+def read_panel(args):
+    """Runs one CLI; the caller holds the usage lock until it is reaped."""
     start = time.time()
     pid, fd = pty.fork()
     if pid == 0:
@@ -145,7 +163,10 @@ def main(argv):
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        os.waitpid(pid, 0)
+        try:
+            os.waitpid(pid, 0)
+        finally:
+            os.close(fd)
     panel = extract_panel(clean(buf))
     if panel is None:
         sys.stderr.write("claude_usage: usage panel not found\n")

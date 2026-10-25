@@ -30,9 +30,8 @@ py_test(
     deps = [":gemini_watchdog_lib"],
 )
 
-# Prints Claude Code's /usage panel (step 26.29). The tests cover the screen
-# cleaning and the panel extraction; only the pty driver is untested, since it
-# needs a logged-in `claude` CLI. See README.md in this directory.
+# Prints Claude Code's /usage panel (step 26.29). Tests use fake PTY
+# operations; no logged-in CLI is needed. See README.md in this directory.
 py_library(
     name = "claude_usage_lib",
     srcs = ["claude_usage.py"],

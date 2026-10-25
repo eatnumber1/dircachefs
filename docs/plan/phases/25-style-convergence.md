@@ -5568,6 +5568,14 @@ with flock or reuse an age-checked cached reading; do not retry. A
 fake concurrent read/missing panel fails first, and stale cache cannot
 authorize a job. High priority because a meter failure blocks work.
 
+Selected mechanism: the existing Python/Linux blocking `flock` primitive
+under `~/.cache/dcfs`, held through child reaping and PTY closure. Start
+the panel deadline after acquisition; let foreman wait without an outer
+deadline. Prefer fresh serialized readings to an age-validated cache or
+a coordination service; preserve unreadable-meter and real-quota refusals.
+Test lock lifetime and contention with process handshakes, not timing.
+Collision causation remains a hypothesis, not an established incident cause.
+
 ## 25.167 Wakes return to the dispatcher (H, open)
 
 F105; next foreman change. A sub-orchestrator's completed job must wake

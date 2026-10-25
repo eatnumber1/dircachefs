@@ -2186,9 +2186,10 @@ class ClaudeBackendTest(unittest.TestCase):
 
     def test_usage_lock_wait_has_no_subprocess_deadline(self):
         result = subprocess.CompletedProcess([], 0, stdout="panel", stderr="")
-        with mock.patch.object(foreman.subprocess, "run", return_value=result) as run:
-            self.assertEqual(foreman.read_claude_usage(["meter"], self.main_repo),
-                             "panel")
+        with mock.patch.object(foreman.subprocess, "run",
+                               return_value=result) as run:
+            self.assertEqual(
+                foreman.read_claude_usage(["meter"], self.main_repo), "panel")
         self.assertIsNone(run.call_args.kwargs.get("timeout"))
 
     def test_main_takes_backend_flags(self):

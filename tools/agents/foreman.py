@@ -1300,18 +1300,17 @@ def wake_orchestrator(wake_cmd, step, outcome, environ=os.environ):
         )
 
 
-def read_claude_usage(usage_cmd, cwd, timeout=90, environ=os.environ):
+def read_claude_usage(usage_cmd, cwd, environ=os.environ):
     """Returns the /usage panel text, run in cwd (a directory claude trusts)."""
     try:
-        # 1.11: a bounded wait. The usage panel is drawn by a pty that gives
-        # no event for "drawn", and claude_usage.py itself bounds the wait at
-        # 90 s (its lines 13-15); timeout is a hang guard of that size.
+        # The meter bounds its PTY read after acquiring the shared lock.
+        # An outer deadline would also bound lock contention and refuse a
+        # healthy queued reader (see claude_usage in tools/agents/README.md).
         res = subprocess.run(
             list(usage_cmd) + ["--cwd", cwd],
             env=environ,
             capture_output=True,
             text=True,
-            timeout=timeout,
         )
     except (subprocess.SubprocessError, OSError) as e:
         return f"usage meter failed: {e}\n"
