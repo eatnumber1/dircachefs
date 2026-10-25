@@ -519,6 +519,33 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
             self.assertEqual(1, len(problems), problems)
             self.assertIn("does not end by running one binary", problems[0])
 
+    def test_a_backslash_continued_last_command_is_one_binary(self):
+        for last in ("exec /bin/x \\\n  --flag\n",
+                     "exec /bin/x \\\n  --flag \\\n  --other\n"):
+            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
+            self.assertEqual([], problems, problems)
+
+    def test_a_literal_trailing_backslash_does_not_continue(self):
+        # `\\` is a literal backslash (the last escapes the one before it):
+        # the newline still ends the command, and `--flag` would run as a
+        # second one.
+        problems = self.thin_glue(
+            '. "$(dirname "$0")/lib.sh"\nexec /bin/x arg\\\\\n--flag\n')
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not end by running one binary", problems[0])
+
+    def test_a_comment_on_a_continued_line_is_not_the_last_command(self):
+        problems = self.thin_glue(
+            '. "$(dirname "$0")/lib.sh"\nexec /bin/x \\\n# (see the README)\n')
+        self.assertEqual([], problems, problems)
+
+    def test_a_bare_continuation_line_adds_no_command(self):
+        # `\` alone joins an empty logical line: the comment on it ends it,
+        # and the script still ends by running one binary.
+        problems = self.thin_glue(
+            '. "$(dirname "$0")/lib.sh"\nexec /bin/x\n\\\n# note\n')
+        self.assertEqual([], problems, problems)
+
     def test_a_function_brace_on_the_next_line_is_reported(self):
         problems = self.thin_glue(
             '. "$(dirname "$0")/lib.sh"\nf()\n{\n:\n}\nexec /bin/x\n')

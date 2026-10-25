@@ -427,20 +427,52 @@ COMMAND_SECOND_RE = re.compile(r"[;|&`]|\$\(|[()]")
 
 
 def last_code_line(text):
-    """The last line of a script that is neither blank nor a comment."""
+    """The last logical code line: comments and blank lines skipped, and a
+    line that ends in an odd number of backslashes joined with the next --
+    an unquoted <backslash> before a <newline> removes both, so the command
+    continues on the next line (the POSIX Shell Command Language's 2.2.1
+    Escape Character, the page the FUNCTION_DEF_RE comment cites), and a
+    last command written across lines is still one command; an even count
+    leaves the newline (the last backslash escapes the one before it), and
+    a `#` that follows a continuation is a comment: the command ends before
+    it."""
     last = ""
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
-            last = stripped
-    return last
+    pending = ""
+    continuing = False
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if continuing:
+            if stripped.startswith("#"):
+                # The `#` of a continued line's comment starts a comment on
+                # the joined line: the command ends before it. A joined line
+                # that stayed empty (a bare `\`) is not code.
+                if pending:
+                    last = pending
+                pending = ""
+                continuing = False
+                continue
+            pending += stripped
+        elif not stripped or stripped.startswith("#"):
+            continue
+        else:
+            pending = stripped
+        if (len(raw) - len(raw.rstrip("\\"))) % 2 == 1:
+            pending = pending[:-1]
+            continuing = True
+        else:
+            if pending:
+                last = pending
+            pending = ""
+            continuing = False
+    return pending if continuing else last
 
 
 def ends_by_running_one_binary(text):
-    """Whether a script's last code line runs one binary: an optional `exec`,
-    then one absolute path (the guest installs its binaries at fixed paths:
-    mkinitramfs.sh copies the dcfs binary to /bin/dcfs) with arguments and
-    redirections, and nothing that would run a second command."""
+    """Whether a script's last logical code line runs one binary: an
+    optional `exec`, then one absolute path (the guest installs its
+    binaries at fixed paths: mkinitramfs.sh copies the dcfs binary to
+    /bin/dcfs) with arguments and redirections, and nothing that would run
+    a second command."""
     line = REDIRECTION_RE.sub(" ", last_code_line(text))
     words = line.split()
     if words and words[0] == "exec":
@@ -451,11 +483,15 @@ def ends_by_running_one_binary(text):
 
 def new_guest_script_thin_glue(root):
     """A new guest script (one tools/repo_shape_guest_shell.txt does not
-    list, and none of the named helpers of guest_scripts_used, `init`
-    among them) is thin glue: it sources lib.sh, defines no functions and
-    ends by running one C++ binary, whether its name ends in .sh or only in
-    a shell shebang. A known script is an old one; guest_shell_lines holds
-    its growth."""
+    list, and not one of NOT_TESTS, the basenames of the helpers and
+    wrappers the rule predates, `init` among them) is thin glue: it sources
+    lib.sh, defines no functions and ends by running one C++ binary,
+    whether its name ends in .sh or only in a shell shebang. A helper a
+    listed script sources is not exempt: it is new shell under test/qemu/
+    too (both this check and guest_shell_lines enforce the one no-new-shell
+    rule), and guest_shell_lines already holds a new file to zero lines --
+    this check reports it with the concrete fix. A known script is an old
+    one; guest_shell_lines holds its growth."""
     listed = listed_guest_shell(root)
     problems = []
     for path in test_qemu_shell_files(root):
