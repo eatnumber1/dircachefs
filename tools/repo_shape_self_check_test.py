@@ -1675,6 +1675,10 @@ class ChecklistsTest(unittest.TestCase):
             write(self.root, "docs/rules/checklist-orchestrator.md", broken)
             self.assertTrue(repo_shape.checklists(self.root))
 
+    def test_a_flat_orchestrator_list_misses_the_required_moments(self):
+        write(self.root, "docs/rules/checklist-orchestrator.md", checklist())
+        self.assertTrue(repo_shape.checklists(self.root))
+
     def test_moment_question_links_are_checked(self):
         text = self.moments()
         write(self.root, "docs/rules/checklist-orchestrator.md",
