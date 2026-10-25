@@ -597,7 +597,10 @@ def parse_go_usage(text):
     """The OpenCode Go rows of opencode_go.py's window lines.
 
     opencode_go has no --json flag; its text is the windows. A window
-    that has not started has no reset (resets None).
+    that has not started has no reset (resets None). A panel with no
+    window line at all (empty, or a changed format) raises ValueError
+    rather than returning no rows: a meter that exits 0 must not drop
+    its rows silently, so the caller notes it.
     """
     rows = []
     for line in text.splitlines():
@@ -609,6 +612,8 @@ def parse_go_usage(text):
             "used_pct": float(m.group(2)),
             "resets": m.group(3),
         })
+    if not rows:
+        raise ValueError("no window lines")
     return rows
 
 

@@ -180,6 +180,22 @@ class QuotaReadingTest(MeterFixture):
         self.assertIn("OpenCode Go month: unreadable", text)
         self.assertIn("ChatGPT Plus week: 34% used", text)
 
+    def test_marks_go_unreadable_when_its_panel_has_no_window_lines(self):
+        # The meter exits 0 but prints no window lines (empty, or a
+        # changed format): the pools are unreadable, with the reason
+        # on stderr.
+        self.go = ""
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("OpenCode Go five-hour: unreadable", text)
+        self.assertIn("OpenCode Go week: unreadable", text)
+        self.assertIn("OpenCode Go month: unreadable", text)
+        self.assertIn("ChatGPT Plus week: 34% used", text)
+        self.assertIn("quota_reading: unparseable meter",
+                      self.env.stderr.getvalue())
+
     def test_not_started_go_window_prints_not_started(self):
         self.go = ("five-hour   0.0% used  not started\n"
                    "week       45.6% used  resets 2026-10-24T15:00:00Z\n"

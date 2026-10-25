@@ -1696,7 +1696,8 @@ class QuotaCommandTest(Fixture):
         self.assertIn("OpenCode Go week", pools)
         self.assertIn("OpenCode Go month", pools)
         # The failure is one line naming the meter.
-        lines = [l for l in err.getvalue().splitlines() if l.strip()]
+        lines = [line for line in err.getvalue().splitlines()
+                 if line.strip()]
         self.assertEqual(len(lines), 1)
         self.assertIn("codex_meter.py", lines[0])
 
@@ -1717,7 +1718,8 @@ class QuotaCommandTest(Fixture):
         self.assertIn("ChatGPT Plus five-hour", pools)
         self.assertIn("ChatGPT Plus week", pools)
         # The failure is one line naming the meter.
-        lines = [l for l in err.getvalue().splitlines() if l.strip()]
+        lines = [line for line in err.getvalue().splitlines()
+                 if line.strip()]
         self.assertEqual(len(lines), 1)
         self.assertIn("opencode_go.py", lines[0])
 
@@ -1735,6 +1737,28 @@ class QuotaCommandTest(Fixture):
         self.assertIn("Claude week", pools)
         self.assertIn("OpenCode Go week", pools)
         self.assertIn("parse codex_meter", err.getvalue())
+
+    def test_go_meter_with_no_window_lines_is_noted_and_drops_its_rows(self):
+        # The meter exits 0 but prints no window lines (empty, or a
+        # changed format): the Go rows drop out with a one-line note.
+        self.go_output = ""
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        self.assertNotIn("OpenCode Go five-hour", pools)
+        self.assertNotIn("OpenCode Go week", pools)
+        self.assertNotIn("OpenCode Go month", pools)
+        self.assertIn("Claude week", pools)
+        self.assertIn("ChatGPT Plus week", pools)
+        # The note is one line naming the parser, not the meter command.
+        lines = [line for line in err.getvalue().splitlines()
+                 if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("parse opencode_go", lines[0])
 
     def run_quota(self):
         err = io.StringIO()
