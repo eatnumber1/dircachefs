@@ -474,7 +474,17 @@ py_test(
     timeout = "short",
     srcs = ["bazel_gate_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":bash_guard_lib"],
+    deps = [
+        ":bash_guard_lib",
+        ":bazel_gate_lib",
+    ],
+)
+
+py_library(
+    name = "bazel_gate_lib",
+    srcs = ["bazel_gate.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # PreToolUse hook on Bash that refuses the commands our process rules forbid.

@@ -548,6 +548,77 @@ for that command (a reading that does not parse is skipped, never recorded as
 `test_parse_claude_usage_partial_panel_has_no_week_row`. The tests are
 `//tools/agents:quota_reading_test`.
 
+## bazel_gate
+
+Weighted admission for heavy Bazel clients, shared by every lane (F180,
+step 25.179). Invoke it directly, not through `bazel run`:
+
+```bash
+python3 -I tools/agents/bazel_gate.py test --config=fast //tools/...
+python3 -I tools/agents/bazel_gate.py bazel build //dcfs:dcfs
+python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
+```
+
+The wrapper preserves startup options, program arguments after `run --`,
+exit status and signals. `build`, `test`, `run` and `coverage` take units;
+`query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
+
+**Budget:** the host has eight cores; lane `user.bazelrc` caps are four jobs,
+four local CPUs and two local test jobs. Two four-CPU invocations fit. Split
+each full slot into two two-CPU units: **four units total, two per full
+invocation, one per light invocation**. Builds are light. Agent-tool tests
+are host-only and light; other tools selections get one unconfigured query
+over `tests(set(TARGETS))`, filtering test launcher `srcs` for `run-qemu.sh`
+and formal test labels. It expands suites but traverses no dependency graph,
+does no configured analysis and builds nothing. An error costs full weight.
+No query is needed for obvious guest or agent-tool selections. Relative,
+external, target-pattern-file and unknown selections conservatively cost
+full weight, as do `//dcfs`, `//test/qemu` and `//formal` test runs. Filters
+are not used to discount a selection: `//tools/... --config=fast` still
+includes small QEMU tests, so it costs two units in this checkout, not one.
+
+Caps are appended after the caller's Bazel arguments (before `run --`):
+light invocations get `--jobs=2 --local_resources=cpu=2`, full invocations
+get four of each, and both get `--local_test_jobs=2`. Charging a light build
+less without reducing its four compiler jobs would admit sixteen jobs on
+eight cores. These are scheduler budgets, not OS CPU isolation; an arbitrary
+`bazel run` program can itself start work outside Bazel's scheduler. The
+wrapper does not rewrite Bazel invocations inside scripts or arbitrary
+programs, and the hook is not a security boundary.
+
+**Crash safety:** `/tmp/opencode/dcfs-bazel-slots/` is a fixed local shared
+directory, independent of lane, HOME or TMPDIR. `admission` serializes
+weighted acquisition, preventing partial-acquisition deadlock. A bounded
+nonblocking scan takes free `unit-0` through `unit-3` files; if insufficient,
+the caller holds admission and **blocks in flock** on occupied units in
+index order. There is no polling, timer or retry loop. This intentionally
+allows head-of-line blocking: a waiter can wait for an earlier occupied unit
+even if a later one becomes free. Already-admitted clients never need the
+admission mutex to exit.
+
+The wrapper execs the Bazel client with the acquired descriptors inheritable;
+there is no supervisor whose SIGKILL could release a running child's claim.
+Normal exit, exec failure, crashes and SIGKILL close descriptors; Linux
+releases each lock on the last close of its open file description. A process
+that deliberately inherits a descriptor can retain it until it too exits.
+The Bazel server is not the reservation owner: admission covers the client
+invocation, not an idle server's lifetime. **Never unlink or replace lock
+files or clean this directory while invocations may exist.** Empty files
+are not stale reservations and need no cleanup.
+
+Prior art: Linux [flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html)
+and Python [fcntl.flock](https://docs.python.org/3/library/fcntl.html#fcntl.flock),
+read before implementation; unlike a PID ledger or process-shared counter,
+the kernel owns cleanup after SIGKILL. The repository already uses flock
+for meter readers. A service or System V semaphore would add lifecycle or
+undo bookkeeping this file-descriptor primitive does not need. Query syntax
+is from the [Bazel query language](https://bazel.build/query/language#attr).
+Tests: `//tools/agents:bazel_gate_test`, with real locks, separate processes,
+pipe rendezvous and exec/SIGKILL coverage; no timing-based assertions.
+
+PSI admission and splitting the machine-load/quota rule remain F180 follow-up
+work, not part of this wrapper.
+
 ## bash_guard
 
 The hook also returns the matching section of
@@ -562,7 +633,7 @@ permission or introduce a refusal. Unrelated commands remain silent.
 The parser does not inspect shell strings, substitutions or here-documents.
 
 A PreToolUse hook on Bash (step 25.67, with 25.45 item 6) that refuses the
-commands five process rules forbid, before they run. Claude Code passes the
+commands the process rules forbid, before they run. Claude Code passes the
 tool call as JSON on stdin (`tool_name`, `tool_input.command`, `cwd`, which
 follows the shell's `cd`, and `agent_id` inside a subagent); a refusal is exit
 code 2 with the reasons on stderr, which Claude Code shows the agent; anything
@@ -571,6 +642,7 @@ session. Each message names the rule's anchor and gives the one-line fix.
 
 | Refused | Rule |
 |---|---|
+| heavy `bazel` or `bazelisk` invocation without `python3 -I tools/agents/bazel_gate.py` | F180, [`rule-parallelism-and-budget`](/docs/rules/process/parallelism-and-budget.md) |
 | `pkill -f` / `pgrep -f` whose pattern matches the command text (the shell's own command line) | [`rule-no-pkill-self`](/docs/rules/agents/no-pkill-self.md) |
 | a `bazel` command in the main checkout, run by a lane agent (a session whose project directory is a lane, or any subagent) | [`rule-cd-into-lane`](/docs/rules/agents/cd-into-lane.md) |
 | `bazel run` with `--config=fast` before `--` | [`rule-no-bazel-run-fast`](/docs/rules/process/no-bazel-run-fast.md) |
@@ -581,6 +653,10 @@ It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
 here-document, a `cd` into a variable, an invalid regex); it does not look
 inside `bash -c` strings. Polling loops and Docker without `sg docker` are not
 refused (russ, 2026-10-20). Registered in the checked-in `.claude/settings.json`:
+
+Wrapped Bazel commands still get the existing lane, run-fast and pipeline
+checks. Mentioning the wrapper in an `echo` does not authorize another
+command; query-only invocations do not require the wrapper.
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/bash_guard.py", "timeout": 10}]}]}}

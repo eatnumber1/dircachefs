@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Host-wide weighted admission for Bazel clients (step 25.179).
+
+Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.
+Only build/test/run/coverage reserve units.
+"""
+
+import argparse
+import contextlib
+import fcntl
+import os
+import pathlib
+import subprocess
+import sys
+
+
+HEAVY = frozenset(("build", "test", "run", "coverage"))
+# F180 and each lane's user.bazelrc: jobs=4, local_test_jobs=2, cpu=4;
+# host=8 cores. A full invocation reserves 4 CPUs: 8/4 = 2 full slots.
+# One unit is 2 CPUs (the host-test concurrency cap), so the budget is
+# 8/2 = 4 units and a full slot costs 4/2 = 2. Light builds must also be
+# capped to jobs=2 and cpu=2: merely charging them less while allowing four
+# compiler jobs would admit 16 jobs on 8 cores. Append caps after user flags.
+UNITS = 4
+FULL = 2
+CPUS_PER_UNIT = 2
+TEST_JOBS = 2
+# A single local, host-wide namespace, independent of cwd, lane, HOME and
+# TMPDIR. Never unlink these files: flock locks inodes, not pathnames.
+LOCK_DIRECTORY = pathlib.Path("/tmp/opencode/dcfs-bazel-slots")
+
+# Bazel command-line reference, startup options and target patterns:
+# https://bazel.build/reference/command-line-reference
+# https://bazel.build/run/build#specifying-build-targets
+STARTUP_VALUES = frozenset((
+    "--output_base", "--output_user_root", "--bazelrc", "--host_jvm_args",
+    "--server_javabase", "--max_idle_secs", "--connect_timeout_secs",
+    "--io_nice_level", "--install_base", "--invocation_policy"))
+OPTION_VALUES = frozenset((
+    "--config", "--test_arg", "--test_filter", "--test_tag_filters",
+    "--test_size_filters", "--test_timeout", "--jobs", "-j",
+    "--local_test_jobs", "--local_resources", "--define", "--copt",
+    "--linkopt", "--platforms", "--test_env", "--action_env"))
+
+
+def command_parts(argv):
+    """Returns the subcommand and its args, excluding run's program args."""
+    i = 0
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if argv[i] in STARTUP_VALUES else 1
+    if i >= len(argv):
+        return None, []
+    args = argv[i + 1:]
+    if argv[i] == "run" and "--" in args:
+        args = args[:args.index("--")]
+    return argv[i], args
+
+
+def weight(argv, guest_check=None):
+    """Classifies conservatively from argv, without loading a Bazel graph."""
+    command, args = command_parts(argv)
+    if command not in HEAVY:
+        return 0
+    if command == "build":
+        return 1
+    targets = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg.split("=", 1)[0] == "--target_pattern_file":
+            return FULL
+        if arg in OPTION_VALUES:
+            i += 2
+            continue
+        if not arg.startswith("-"):
+            targets.append(arg)
+        i += 1
+    # Agent tooling is host-only (tools/agents/BUILD.bazel). Other tools
+    # include QEMU tests even under --config=fast. Unknown patterns, suites
+    # outside tools, dcfs guest tests, test/qemu and formal TLC cost full.
+    # Do not infer lightness from --config=fast: it also selects guest tests.
+    tools = targets and all(
+        t.startswith(("//tools:", "//tools/")) and "/../" not in t
+        for t in targets)
+    if not tools:
+        return FULL
+    if all(t.startswith(("//tools/agents:", "//tools/agents/"))
+           for t in targets):
+        return 1
+    return 1 if guest_check is not None and not guest_check(targets) else FULL
+
+
+def tools_have_guests(executable, startup, targets, run=subprocess.run):
+    """One package-scoped, unconfigured query; no deps traversal or analysis.
+
+    tests() expands suites; srcs identifies QEMU's launcher even for an alias
+    or a suite in tools. A failed query is conservatively full weight.
+    Query language: https://bazel.build/query/language#attr
+    """
+    patterns = " ".join('"%s"' % t.replace("\\", "\\\\").replace('"', '\\"')
+                        for t in targets)
+    expression = ('let selected = tests(set(%s)) in '
+                  'attr(srcs, "run-qemu[.]sh", $selected) + '
+                  'filter("^//formal[:/]", $selected)') % patterns
+    done = run([executable] + startup + [
+        "query", "--output=label", "--noshow_progress", expression],
+               capture_output=True, text=True, check=False)
+    return done.returncode != 0 or bool(done.stdout.strip())
+
+
+def capped_args(argv, units):
+    cpus = units * CPUS_PER_UNIT
+    caps = ["--jobs=%d" % cpus, "--local_resources=cpu=%d" % cpus,
+            "--local_test_jobs=%d" % TEST_JOBS]
+    boundary = argv.index("--") if "--" in argv else len(argv)
+    return argv[:boundary] + caps + argv[boundary:]
+
+
+@contextlib.contextmanager
+def reserve(directory, units, flock=fcntl.flock):
+    """Reserves units; serializes acquisition so partial claims cannot deadlock.
+
+    A bounded scan is not a wait/retry loop. If insufficient units are free,
+    block on occupied files in index order under the admission mutex. This
+    deliberately permits head-of-line blocking rather than polling for any
+    free unit. All lock waits are blocking flock calls, with no timer.
+    """
+    if not 0 <= units <= UNITS:
+        raise ValueError("invalid Bazel slot weight: %s" % units)
+    if units == 0:
+        yield []
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    # flock(2): locks belong to open file descriptions, survive exec, and
+    # disappear on last close, including SIGKILL. Python fcntl.flock accepts
+    # an fd, raises OSError on failure and blocks without LOCK_NB.
+    # https://man7.org/linux/man-pages/man2/flock.2.html
+    # https://docs.python.org/3/library/fcntl.html#fcntl.flock
+    with contextlib.ExitStack() as stack:
+        held = []
+        with open(directory / "admission", "a", encoding="utf-8") as admission:
+            flock(admission.fileno(), fcntl.LOCK_EX)
+            occupied = []
+            for index in range(UNITS):
+                lock = stack.enter_context(open(
+                    directory / ("unit-%d" % index), "a", encoding="utf-8"))
+                try:
+                    flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    occupied.append(lock)
+                else:
+                    held.append(lock.fileno())
+                    if len(held) == units:
+                        break
+            for lock in occupied:
+                if len(held) == units:
+                    break
+                flock(lock.fileno(), fcntl.LOCK_EX)
+                held.append(lock.fileno())
+        yield held
+
+
+def main(argv, directory=LOCK_DIRECTORY):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("args", nargs=argparse.REMAINDER,
+                        help="[bazel|bazelisk] startup-options command args")
+    # REMAINDER permits Bazel startup options after an explicit executable.
+    # With an implicit executable, prepend it before argparse sees flags.
+    if argv and os.path.basename(argv[0]) not in ("bazel", "bazelisk"):
+        argv = ["bazel"] + argv
+    args = parser.parse_args(argv).args
+    if not args:
+        parser.error("a Bazel command is required")
+    executable, bazel_args = args[0], args[1:]
+    try:
+        command, _ = command_parts(bazel_args)
+        startup = bazel_args[:bazel_args.index(command)] if command else []
+        units = weight(
+            bazel_args, guest_check=lambda targets: tools_have_guests(
+                executable, startup, targets))
+        with reserve(directory, units) as descriptors:
+            # exec eliminates the supervisor/child crash gap. The Bazel client
+            # itself owns the claim; its exit status and signals are unchanged.
+            # Do not explicitly LOCK_UN: descendants can inherit the same OFD.
+            for fd in descriptors:
+                os.set_inheritable(fd, True)
+            os.execvp(executable, [executable] + (
+                capped_args(bazel_args, units) if units else bazel_args))
+    except OSError as error:
+        print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

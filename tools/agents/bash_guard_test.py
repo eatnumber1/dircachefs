@@ -26,12 +26,15 @@ MAIN_CHECKOUT = "rule-cd-into-lane"
 RUN_FAST = "rule-no-bazel-run-fast"
 RESET_HARD = "rule-no-reset-hard-dirty"
 PIPE_BAZEL = "rule-no-pipe-bazel"
-ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL]
+ADMISSION = "rule-parallelism-and-budget"
+ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION]
+GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
 
 # (command, rule it breaks)
 REFUSED = [
+    ("bazel test //tools/...", ADMISSION),
     ("pkill -f bazel", PKILL),
     ("pgrep -fa 'bazel test'", PKILL),
     ("pkill -9 -f dcfs_test", PKILL),
@@ -81,15 +84,15 @@ ALLOWED = [
     ("echo pkill -f bazel", False),
     ('pkill -f "bazel', False),
     ("kill 1234", False),
-    ("bazel test //dcfs:foo_test", False),
-    ("cd " + LANE + " && bazel test //dcfs:foo_test", False),
-    ("cd " + MAIN + "/lanes/lane-3 && bazel build //x", False),
-    ("cd /tmp/wt && bazel build //x", False),
-    ('cd "$SOMEWHERE" && bazel build //x', False),
-    ("bazel test --config=fast //tools/...", False),
-    ("bazel build --config=fast //...", False),
-    ("bazel run //tools:format", False),
-    ("bazel run //tools:test_first_tool -- --first=a --last=b "
+    (GATE + "test //dcfs:foo_test", False),
+    ("cd " + LANE + " && " + GATE + "test //dcfs:foo_test", False),
+    ("cd " + MAIN + "/lanes/lane-3 && " + GATE + "build //x", False),
+    ("cd /tmp/wt && " + GATE + "build //x", False),
+    ('cd "$SOMEWHERE" && ' + GATE + 'build //x', False),
+    (GATE + "test --config=fast //tools/...", False),
+    (GATE + "build --config=fast //...", False),
+    (GATE + "run //tools:format", False),
+    (GATE + "run //tools:test_first_tool -- --first=a --last=b "
      "--bazel_flag=--config=fast", False),
     ("git reset --hard", False),
     ("git reset --soft HEAD~1", True),
@@ -97,24 +100,25 @@ ALLOWED = [
     ("git stash && git reset --hard", True),
     ("git commit -am x && git reset --hard HEAD~1", True),
     ("git status", True),
-    ("bazel test //x | tail -1", False),
-    ("cd " + LANE + " && bazel test //x | tail -1", False),
+    (GATE + "test //x | tail -1", False),
+    ("cd " + LANE + " && " + GATE + "test //x | tail -1", False),
     ("echo a && bazel info | tail -1", False),
-    ("set -o pipefail && bazel test //x | tail -1 && git commit -m x", False),
-    ("set -eo pipefail; bazel test //x | tail -1 && ls", False),
-    ("bazel test //x && git commit -m x", False),
-    ("bazel test //x > /tmp/log 2>&1 && tail -5 /tmp/log", False),
-    ("bazel test //x | tee /tmp/log && ls", False),
-    ("bazel test //x | tail -1 || echo failed", False),
-    ("bazel test //x | tail -1; git commit -m x", False),
-    ("bazel test //x | tail -1; a && b", False),
-    ("bazel test //x | tail -1\nls && ls", False),
-    ("bazel test //x | tail -1 & ls && ls", False),
-    ("set -euo pipefail; bazel test //x | tail -1 && ls", False),
-    ("bazel test //x '|' tail -1 && ls", False),
-    ('bazel test //x "|" grep -1 && ls', False),
+    ("set -o pipefail && " + GATE + "test //x | tail -1 && git commit -m x",
+     False),
+    ("set -eo pipefail; " + GATE + "test //x | tail -1 && ls", False),
+    (GATE + "test //x && git commit -m x", False),
+    (GATE + "test //x > /tmp/log 2>&1 && tail -5 /tmp/log", False),
+    (GATE + "test //x | tee /tmp/log && ls", False),
+    (GATE + "test //x | tail -1 || echo failed", False),
+    (GATE + "test //x | tail -1; git commit -m x", False),
+    (GATE + "test //x | tail -1; a && b", False),
+    (GATE + "test //x | tail -1\nls && ls", False),
+    (GATE + "test //x | tail -1 & ls && ls", False),
+    ("set -euo pipefail; " + GATE + "test //x | tail -1 && ls", False),
+    (GATE + "test //x '|' tail -1 && ls", False),
+    (GATE + 'test //x "|" grep -1 && ls', False),
     ("echo ';' && git reset --hard", False),
-    ("bazel test //x | tail -1\ngit commit -m x", False),
+    (GATE + "test //x | tail -1\ngit commit -m x", False),
     ("cat log | grep bazel && ls", False),
     ("git log | head -3 && ls", False),
     ("cat <<EOF\nbazel test //x | tail -1 && ls\nEOF", False),
@@ -170,7 +174,7 @@ class RefusedTest(unittest.TestCase):
 
     def test_a_command_breaking_two_rules_is_refused_for_both(self):
         got = rules(decide("cd " + MAIN + " && bazel run --config=fast //x"))
-        self.assertEqual(got, sorted([MAIN_CHECKOUT, RUN_FAST]))
+        self.assertEqual(got, sorted([MAIN_CHECKOUT, RUN_FAST, ADMISSION]))
 
 
 class AllowedTest(unittest.TestCase):
@@ -194,12 +198,12 @@ class AllowedTest(unittest.TestCase):
 class MainCheckoutTest(unittest.TestCase):
 
     def test_other_lane_and_subdirectory_of_a_lane_are_allowed(self):
-        self.assertEqual(decide("bazel build //x", cwd=MAIN + "/lanes/lane-3"),
+        self.assertEqual(decide(GATE + "build //x", cwd=MAIN + "/lanes/lane-3"),
                          [])
-        self.assertEqual(decide("bazel build //x", cwd=LANE + "/dcfs"), [])
+        self.assertEqual(decide(GATE + "build //x", cwd=LANE + "/dcfs"), [])
 
     def test_a_subdirectory_of_the_main_checkout_is_refused(self):
-        self.assertEqual(rules(decide("bazel build //x", cwd=MAIN + "/dcfs")),
+        self.assertEqual(rules(decide(GATE + "build //x", cwd=MAIN + "/dcfs")),
                          [MAIN_CHECKOUT])
 
     def test_a_subagent_of_the_orchestrator_is_a_lane_agent(self):
@@ -209,15 +213,15 @@ class MainCheckoutTest(unittest.TestCase):
 
     def test_the_orchestrator_may_run_bazel_in_the_main_checkout(self):
         self.assertEqual(
-            decide("bazel test //x", cwd=MAIN, project=MAIN), [])
+            decide(GATE + "test //x", cwd=MAIN, project=MAIN), [])
 
     def test_a_subagent_in_its_lane_is_allowed(self):
         self.assertEqual(
-            decide("cd " + LANE + " && bazel test //x", cwd=MAIN,
+            decide("cd " + LANE + " && " + GATE + "test //x", cwd=MAIN,
                    project=MAIN, agent_id="a1"), [])
 
     def test_unknown_project_directory_is_allowed(self):
-        got = bash_guard.decide(hook("bazel test //x", cwd=MAIN), None, HOME,
+        got = bash_guard.decide(hook(GATE + "test //x", cwd=MAIN), None, HOME,
                                 lambda path: True)
         self.assertEqual(got, [])
 
@@ -321,7 +325,7 @@ class MainEntryTest(unittest.TestCase):
         self.assertIn(RUN_FAST, err)
 
     def test_an_allowed_command_exits_0_silently(self):
-        code, err = self.run_main(json.dumps(hook("bazel test //x")))
+        code, err = self.run_main(json.dumps(hook(GATE + "test //x")))
         self.assertEqual((code, err), (0, ""))
 
     def test_malformed_input_exits_0_with_one_line(self):
@@ -334,7 +338,7 @@ class MainEntryTest(unittest.TestCase):
     def test_no_project_directory_in_the_environment_is_allowed(self):
         err = io.StringIO()
         code = bash_guard.main(
-            io.StringIO(json.dumps(hook("bazel test //x", cwd=MAIN))), err,
+            io.StringIO(json.dumps(hook(GATE + "test //x", cwd=MAIN))), err,
             {"HOME": HOME})
         self.assertEqual((code, err.getvalue()), (0, ""))
 
@@ -453,9 +457,9 @@ class SelfCheckTest(unittest.TestCase):
         # their refused counterpart is refused on the same inputs.
         self.assertTrue(decide("git reset --hard", dirty=True))
         self.assertFalse(decide("git reset --hard", dirty=False))
-        self.assertTrue(decide("bazel test //x | tail -1 && ls"))
+        self.assertTrue(decide(GATE + "test //x | tail -1 && ls"))
         self.assertFalse(decide("set -o pipefail && "
-                                "bazel test //x | tail -1 && ls"))
+                                + GATE + "test //x | tail -1 && ls"))
 
 
 class RealDocsTest(unittest.TestCase):

@@ -16,6 +16,7 @@ README.md in this directory for the hook configuration.
     rule-no-reset-hard-dirty  git reset --hard on a tree with changes
     rule-no-pipe-bazel        bazel piped into tail, head or grep in an &&
                               chain without pipefail
+    rule-parallelism-and-budget heavy Bazel outside bazel_gate.py
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -39,6 +40,8 @@ RULE_FILE = {
     "rule-no-bazel-run-fast": "docs/rules/process/no-bazel-run-fast.md",
     "rule-no-reset-hard-dirty": "docs/rules/process/no-reset-hard-dirty.md",
     "rule-no-pipe-bazel": "docs/rules/process/no-pipe-bazel.md",
+    "rule-parallelism-and-budget":
+        "docs/rules/process/parallelism-and-budget.md",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -47,6 +50,15 @@ ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # Words that run the next word as the command.
 WRAPPERS = {"time", "command", "exec", "nohup", "env", "sudo", "!"}
 BAZELS = {"bazel", "bazelisk"}
+HEAVY_BAZEL = {"build", "test", "run", "coverage"}
+BAZEL_GATE = "tools/agents/bazel_gate.py"
+# Bazel command-line reference, startup options with separate values.
+# https://bazel.build/reference/command-line-reference#startup-options
+BAZEL_STARTUP_VALUES = {
+    "--output_base", "--output_user_root", "--bazelrc", "--host_jvm_args",
+    "--server_javabase", "--max_idle_secs", "--connect_timeout_secs",
+    "--io_nice_level", "--install_base", "--invocation_policy",
+}
 PAGERS = {"tail", "head", "grep"}
 # Subcommands that leave tracked files clean for a later `git reset --hard`;
 # `add`, `merge`, `pull` and the like leave the changes in the tree.
@@ -269,13 +281,31 @@ def bazel_command(simple):
     """Returns (command, arguments before `--`) of a bazel command line."""
     rest = args_of(simple)
     while rest and rest[0].startswith("-"):
-        rest = rest[1:]
+        rest = rest[2:] if rest[0] in BAZEL_STARTUP_VALUES else rest[1:]
     if not rest:
         return None, []
     args = rest[1:]
     if "--" in args:
         args = args[:args.index("--")]
     return rest[0], args
+
+
+def gated_bazel(simple):
+    """Returns the logical Bazel command inside our Python wrapper, or None."""
+    if name_of(simple) not in ("python", "python3"):
+        return None
+    args = args_of(simple)
+    script = python_script(args)
+    if not script or not names_tool(os.path.normpath(script), BAZEL_GATE):
+        return None
+    rest = args[args.index(script) + 1:]
+    if rest and os.path.basename(rest[0]) in BAZELS:
+        return Simple(rest, simple.op_before)
+    return Simple(["bazel"] + rest, simple.op_before)
+
+
+def is_bazel(simple):
+    return name_of(simple) in BAZELS or gated_bazel(simple) is not None
 
 
 def check_bazel_run_fast(simple):
@@ -360,7 +390,7 @@ def and_follows(following):
 
 
 def check_pipe_bazel(pipeline, following, pipefail_before):
-    bazel = [s for s in pipeline[:-1] if name_of(s) in BAZELS]
+    bazel = [s for s in pipeline[:-1] if is_bazel(s)]
     pager = [s for s in pipeline[1:] if name_of(s) in PAGERS]
     if not bazel or not pager or pipefail_before:
         return None
@@ -414,8 +444,15 @@ def decide(hook, project_dir, home, tree_is_dirty):
             cwd = resolve_cd(simple, cwd, home)
         elif name in ("pkill", "pgrep"):
             refusals.append(check_pgrep(simple, command))
-        elif name in BAZELS:
-            refusals.append(check_bazel_run_fast(simple))
+        elif is_bazel(simple):
+            wrapped = gated_bazel(simple)
+            logical = wrapped or simple
+            if wrapped is None and bazel_command(simple)[0] in HEAVY_BAZEL:
+                refusals.append(refuse(
+                    "rule-parallelism-and-budget",
+                    "heavy Bazel invocation without admission.",
+                    "use `python3 -I %s bazel ...`." % BAZEL_GATE))
+            refusals.append(check_bazel_run_fast(logical))
             if lane_agent and cwd is not None and in_main_checkout(cwd, main):
                 refusals.append(check_main_checkout(cwd, main, lane))
         elif name == "git":

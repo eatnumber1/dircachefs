@@ -37,7 +37,8 @@ class GuardTest(unittest.TestCase):
                     self.assertIn("tools/agents/bazel_gate.py", got[0].message)
 
     def test_queries_and_wrapped_commands_pass(self):
-        for verb in ("query", "cquery", "aquery", "info", "shutdown", "version"):
+        verbs = ("query", "cquery", "aquery", "info", "shutdown", "version")
+        for verb in verbs:
             self.assertEqual(self.decide("bazel " + verb), [])
         self.assertEqual(self.decide(WRAPPER + "test //tools/..."), [])
         self.assertEqual(self.decide(WRAPPER + "bazel test //tools/..."), [])
@@ -45,6 +46,9 @@ class GuardTest(unittest.TestCase):
     def test_a_mention_does_not_authorize_an_unwrapped_command(self):
         self.assertTrue(self.decide("echo '" + WRAPPER +
                                     "'; bazel test //tools/..."))
+
+    def test_split_startup_option_cannot_hide_a_heavy_command(self):
+        self.assertTrue(self.decide("bazel --output_base /x test //tools/..."))
 
     def test_wrapping_does_not_bypass_existing_guards(self):
         self.assertTrue(self.decide(WRAPPER + "run --config=fast //tools:x"))
@@ -57,15 +61,44 @@ class WeightTest(unittest.TestCase):
         self.gate = importlib.import_module("bazel_gate")
 
     def test_non_heavy_commands_are_free(self):
-        for verb in ("query", "cquery", "aquery", "info", "shutdown", "version"):
+        verbs = ("query", "cquery", "aquery", "info", "shutdown", "version")
+        for verb in verbs:
             self.assertEqual(self.gate.weight([verb, "//..."]), 0)
 
     def test_host_targets_and_builds_are_light(self):
-        for args in (["test", "--config=fast", "//tools/..."],
-                     ["test", "//tools:repo_shape_test", "//tools/agents/..."],
+        for args in (["test", "--config=fast", "//tools/agents/..."],
+                     ["test", "//tools/agents:bazel_gate_test"],
                      ["build", "//dcfs:dcfs"],
                      ["run", "//tools:repo_shape", "--", "//test/qemu/..."]):
-            self.assertEqual(self.gate.weight(args), 1)
+            actual = self.gate.weight(args, guest_check=lambda _: False)
+            self.assertEqual(actual, 1)
+
+    def test_tools_wildcard_includes_small_qemu_tests(self):
+        self.assertEqual(self.gate.weight(
+            ["test", "--config=fast", "//tools/..."],
+            guest_check=lambda targets: True), 2)
+
+    def test_query_is_unconfigured_bounded_and_failure_is_conservative(self):
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 1, "", "query failed")
+
+        self.assertTrue(self.gate.tools_have_guests(
+            "bazel", ["--output_base=/x"], ["//tools/..."], run=run))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:3], ["bazel", "--output_base=/x", "query"])
+        self.assertNotIn("deps(", calls[0][-1])
+        self.assertIn('tests(set("//tools/..."))', calls[0][-1])
+
+    def test_query_handles_guest_and_host_results(self):
+        for stdout, expected in (("", False), ("//tools:guest_test\n", True)):
+            def run(argv, **kwargs):
+                return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+            self.assertEqual(self.gate.tools_have_guests(
+                "bazel", [], ["//tools:some_test"], run=run), expected)
 
     def test_guests_mixed_relative_and_unknown_targets_are_full_weight(self):
         for target in ("//test/qemu/...", "//dcfs:syscalls_test",
@@ -74,13 +107,14 @@ class WeightTest(unittest.TestCase):
             self.assertEqual(self.gate.weight(["test", target]), 2)
             self.assertEqual(self.gate.weight(
                 ["coverage", "//tools/...", target]), 2)
-        self.assertEqual(self.gate.weight(["test", "--target_pattern_file=x"]), 2)
+        self.assertEqual(self.gate.weight(
+            ["test", "--target_pattern_file=x"]), 2)
         self.assertEqual(self.gate.weight(["test"]), 2)
 
     def test_startup_options_and_split_option_values(self):
         self.assertEqual(self.gate.weight(
             ["--output_base", "/x", "test", "--config", "fast",
-             "//tools/..."]), 1)
+             "//tools/agents/..."]), 1)
         self.assertEqual(self.gate.weight(
             ["test", "--test_arg", "//tools/...", "//dcfs:x_test"]), 2)
 
@@ -121,8 +155,8 @@ sys.path.insert(0, sys.argv[1])
 import bazel_gate
 def observed(fd, operation):
     if not operation & fcntl.LOCK_NB:
-        print("wait " + pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name,
-              flush=True)
+        name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
+        print("wait " + name, flush=True)
     return fcntl.flock(fd, operation)
 with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
                         flock=observed):
@@ -147,8 +181,9 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.assertEqual(child.wait(), 0)
 
     def test_third_full_invocation_waits_and_exit_releases(self):
-        first, second = self.start(2), self.start(2)
+        first = self.start(2)
         self.acquired(first)
+        second = self.start(2)
         self.acquired(second)
         third = self.start(2)
         self.assertEqual(third.stdout.readline().strip(), "wait admission")
@@ -158,6 +193,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(first)
+        self.assertEqual(third.stdout.readline().strip(), "wait unit-1")
         self.assertEqual(third.stdout.readline().strip(), "acquired")
         self.finish(second)
         self.finish(third)
@@ -170,6 +206,27 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
             children.append(child)
         for child in children:
             self.finish(child)
+
+    def test_one_full_and_two_light_invocations_share(self):
+        for units in (2, 1, 1):
+            child = self.start(units)
+            self.acquired(child)
+        for child in self.children:
+            self.finish(child)
+
+    def test_killing_a_waiter_releases_admission_and_partial_claims(self):
+        first = self.start(2)
+        self.acquired(first)
+        # The waiter can claim two free units but needs all four.
+        waiter = self.start(4)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
+        waiter.kill()
+        waiter.wait()
+        replacement = self.start(2)
+        self.acquired(replacement)
+        self.finish(replacement)
+        self.finish(first)
 
     def test_sigkill_releases_full_reservation(self):
         child = self.start(2)
@@ -189,6 +246,21 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         with self.gate.reserve(other, 0):
             pass
         self.assertFalse(other.exists())
+
+    def test_invalid_weights_and_lock_errors_do_not_leak(self):
+        for units in (-1, 5):
+            with self.assertRaises(ValueError):
+                with self.gate.reserve(self.directory, units):
+                    pass
+
+        def fail(fd, operation):
+            raise OSError("flock failed")
+
+        with self.assertRaisesRegex(OSError, "flock failed"):
+            with self.gate.reserve(self.directory, 1, flock=fail):
+                pass
+        with self.gate.reserve(self.directory, 4):
+            pass
 
     def test_exec_client_inherits_locks_and_its_death_releases_them(self):
         executable = self.directory.parent / "bazel"
@@ -217,6 +289,34 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
         child.wait()
         with self.gate.reserve(self.directory, 4):
             pass
+
+    def test_query_exec_takes_no_units_and_preserves_exit_status(self):
+        executable = self.directory.parent / "bazel"
+        executable.write_text(
+            "#!/usr/bin/python3\nimport sys\n"
+            "assert sys.argv[1:] == ['query', '//...']\nsys.exit(7)\n",
+            encoding="utf-8")
+        executable.chmod(0o755)
+        code = '''
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+sys.exit(bazel_gate.main([sys.argv[3], "query", "//..."],
+                         directory=pathlib.Path(sys.argv[2])))
+'''
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", code,
+             str(pathlib.Path(self.gate.__file__).parent), str(self.directory),
+             str(executable)], check=False)
+        self.assertEqual(done.returncode, 7)
+        self.assertFalse(self.directory.exists())
+
+    def test_missing_command_is_an_argparse_error(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:
+                self.gate.main([], directory=self.directory)
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(self.directory.exists())
 
     def test_exec_error_is_reported_and_releases(self):
         err = io.StringIO()
