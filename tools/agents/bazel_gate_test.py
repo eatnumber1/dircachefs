@@ -52,11 +52,19 @@ class GuardTest(unittest.TestCase):
     def test_jvm_profile_startup_value_cannot_hide_heavy_commands(self):
         self.assertTrue(self.decide(
             "bazel --host_jvm_profile /x test //dcfs:y"))
+        self.assertTrue(self.decide(
+            "bazel --host_jvm_profile /x query //dcfs:y"))
         self.assertEqual(self.decide(
-            "bazel --host_jvm_profile /x query //dcfs:y"), [])
+            "bazel --host_jvm_profile=/x query //dcfs:y"), [])
 
     def test_unknown_commands_require_admission(self):
         self.assertTrue(self.decide("bazel future-command //dcfs:y"))
+
+    def test_unknown_startup_value_cannot_impersonate_a_free_command(self):
+        for value in ("query", "info", "version", "build"):
+            with self.subTest(value=value):
+                self.assertTrue(self.decide(
+                    "bazel --unlisted_opt " + value + " test //dcfs:y"))
 
     def test_wrapping_does_not_bypass_existing_guards(self):
         self.assertTrue(self.decide(WRAPPER + "run --config=fast //tools:x"))
@@ -79,20 +87,28 @@ class WeightTest(unittest.TestCase):
                      ["--future_option", "/x", "test", "//dcfs:y"], []):
             self.assertEqual(self.gate.weight(args), 2)
 
+    def test_unknown_startup_values_cost_full_weight(self):
+        for value in (*self.gate.UNMETERED, "build", "--batch"):
+            with self.subTest(value=value):
+                args = ["--unlisted_opt", value, "test", "//dcfs:y"]
+                self.assertEqual(self.gate.weight(args), self.gate.FULL)
+
     def test_jvm_profile_value_is_not_the_subcommand(self):
         args = ["--host_jvm_profile", "/x", "test", "//dcfs:y"]
-        self.assertEqual(self.gate.command_parts(args),
-                         ("test", ["//dcfs:y"]))
+        self.assertEqual(self.gate.command_parts(args), (None, []))
         self.assertEqual(self.gate.weight(args), 2)
+        with self.assertRaisesRegex(ValueError, "use --name=value"):
+            self.gate.client_args(args, 2)
 
     def test_startup_value_matching_command_keeps_its_position(self):
-        args = ["--host_jvm_profile", "test", "test", "//dcfs:y"]
-        self.assertEqual(self.gate.client_args(args, 2)[:4],
-                         ["--host_jvm_profile", "test", "--batch", "test"])
+        args = ["--host_jvm_profile=test", "test", "//dcfs:y"]
+        self.assertEqual(self.gate.client_args(args, 2)[:3],
+                         ["--host_jvm_profile=test", "--batch", "test"])
 
-    def test_each_startup_value_keeps_command_boundaries(self):
-        for option in self.gate.STARTUP_VALUES:
-            for startup in ([option, "/x"], [option + "=/x"]):
+    def test_self_contained_startup_options_keep_boundaries(self):
+        for option in ("--host_jvm_profile", "--output_base", "--unlisted_opt"):
+            for value in ("/x", "query", "test", "--nobatch"):
+                startup = [option + "=" + value]
                 with self.subTest(startup=startup):
                     self.assertEqual(self.gate.command_parts(
                         [*startup, "test", "//dcfs:y"]),
@@ -137,8 +153,13 @@ class WeightTest(unittest.TestCase):
                 ["test", "--config=fast", "//tools/...", target],
                 guest_check=lambda targets: True), 2)
 
-    def test_guard_and_wrapper_share_the_startup_option_definition(self):
-        self.assertIs(bash_guard.BAZEL_STARTUP_VALUES, self.gate.STARTUP_VALUES)
+    def test_bare_startup_options_are_ambiguous_even_without_a_value(self):
+        for option in ("--client_debug", "--unlisted_opt", "--"):
+            with self.subTest(option=option):
+                self.assertIsNone(self.gate.startup_end([option, "query"]))
+                self.assertEqual(self.gate.weight([option, "query"]), 2)
+                with self.assertRaisesRegex(ValueError, "ambiguous startup"):
+                    self.gate.client_args([option, "query"], 2)
 
     def test_heavy_client_cannot_spawn_a_server_with_the_lock_descriptors(self):
         args = ["--nobatch", "build", "//tools/agents:bazel_gate_lib"]
@@ -182,8 +203,11 @@ class WeightTest(unittest.TestCase):
 
     def test_startup_options_and_split_option_values(self):
         self.assertEqual(self.gate.weight(
-            ["--output_base", "/x", "test", "--config", "fast",
+            ["--output_base=/x", "test", "--config", "fast",
              "//tools/agents/..."]), 1)
+        self.assertEqual(self.gate.weight(
+            ["--output_base", "/x", "test", "--config", "fast",
+             "//tools/agents/..."]), 2)
         self.assertEqual(self.gate.weight(
             ["test", "--test_arg", "//tools/...", "//dcfs:x_test"]), 2)
 
@@ -395,6 +419,19 @@ sys.exit(bazel_gate.main([sys.argv[3], "query", "//..."],
                                   directory=self.directory)
         self.assertNotEqual(code, 0)
         self.assertIn("/missing/bazel", err.getvalue())
+        with self.gate.reserve(self.directory, 4):
+            pass
+
+    def test_ambiguous_startup_is_reported_and_releases_full_claim(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = self.gate.main(
+                ["/missing/bazel", "--unlisted_opt", "query", "test",
+                 "//dcfs:y"],
+                directory=self.directory)
+        self.assertEqual(code, 1)
+        self.assertIn("use --name=value", err.getvalue())
+        self.assertTrue((self.directory / "unit-1").exists())
         with self.gate.reserve(self.directory, 4):
             pass
 

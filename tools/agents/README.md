@@ -565,9 +565,14 @@ program arguments after `run --`, exit status and signals.
 `query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
 `help` and `license` are also unmetered. Any unrecognized or missing
 subcommand conservatively costs full weight and requires the wrapper in
-bash_guard. The shared startup value list follows pinned 9.2.0 help plus
-the client's undocumented unary-flag registrations, so a separate startup
-value cannot hide a recognized heavy subcommand.
+bash_guard. Both use the same conservative command parser, not a copy of
+Bazel's startup-option table. Use self-contained `--name=value` startup
+options. Bare startup options other than `--batch`/`--nobatch` are ambiguous:
+they cost a full slot, the guard refuses unwrapped invocations, and the
+wrapper refuses execution with a diagnostic rather than guessing where to
+insert its enforced batch flag. Even a value spelled `query` cannot grant
+free admission. See Bazel's [startup options](
+https://bazel.build/reference/command-line-reference#startup-options).
 
 **Budget:** the host has eight cores; lane `user.bazelrc` caps are four jobs,
 four local CPUs and two local test jobs. Two four-CPU invocations fit. Split

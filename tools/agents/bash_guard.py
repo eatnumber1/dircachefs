@@ -55,7 +55,6 @@ ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 WRAPPERS = {"time", "command", "exec", "nohup", "env", "sudo", "!"}
 BAZELS = {"bazel", "bazelisk"}
 BAZEL_GATE = "tools/agents/bazel_gate.py"
-BAZEL_STARTUP_VALUES = bazel_gate.STARTUP_VALUES
 PAGERS = {"tail", "head", "grep"}
 # Subcommands that leave tracked files clean for a later `git reset --hard`;
 # `add`, `merge`, `pull` and the like leave the changes in the tree.
@@ -276,15 +275,10 @@ def check_pgrep(simple, command):
 
 def bazel_command(simple):
     """Returns (command, arguments before `--`) of a bazel command line."""
-    rest = args_of(simple)
-    while rest and rest[0].startswith("-"):
-        rest = rest[2:] if rest[0] in BAZEL_STARTUP_VALUES else rest[1:]
-    if not rest:
-        return None, []
-    args = rest[1:]
+    command, args = bazel_gate.command_parts(args_of(simple))
     if "--" in args:
         args = args[:args.index("--")]
-    return rest[0], args
+    return command, args
 
 
 def gated_bazel(simple):

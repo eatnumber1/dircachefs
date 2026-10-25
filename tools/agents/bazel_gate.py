@@ -33,20 +33,6 @@ TEST_JOBS = 2
 # TMPDIR. Never unlink these files: flock locks inodes, not pathnames.
 LOCK_DIRECTORY = pathlib.Path("/tmp/opencode/dcfs-bazel-slots")
 
-# Value-taking options from `bazel help startup_options` for .bazelversion.
-# Include undocumented unary flags registered in startup_options.cc and
-# bazel_startup_options.cc in the pinned client source directory:
-# https://github.com/bazelbuild/bazel/tree/9.2.0/src/main/cpp
-# https://bazel.build/reference/command-line-reference#startup-options
-STARTUP_VALUES = frozenset((
-    "--bazelrc", "--command_port", "--connect_timeout_secs",
-    "--digest_function",
-    "--experimental_cgroup_parent", "--extra_classpath", "--failure_detail_out",
-    "--host_jvm_args", "--host_jvm_profile", "--install_base",
-    "--invocation_policy", "--io_nice_level", "--local_startup_timeout_secs",
-    "--macos_qos_class", "--max_idle_secs", "--output_base",
-    "--output_user_root", "--server_javabase", "--server_jvm_out",
-    "--unix_digest_hash_attribute_name"))
 OPTION_VALUES = frozenset((
     "--config", "--test_arg", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_timeout", "--jobs", "-j",
@@ -55,17 +41,25 @@ OPTION_VALUES = frozenset((
 
 
 def startup_end(argv):
-    """Returns the first non-startup word's position, or len(argv)."""
+    """Returns the command boundary, or None for ambiguous startup syntax."""
     i = 0
     while i < len(argv) and argv[i].startswith("-"):
-        i += 2 if argv[i] in STARTUP_VALUES else 1
-    return min(i, len(argv))
+        # Bazel's client parses startup options before the command:
+        # https://bazel.build/reference/command-line-reference#startup-options
+        # Require self-contained --name=value rather than copying its arity
+        # table. Only batch's documented boolean spellings are needed here
+        # to enforce invocation-only lock ownership (client_args below).
+        if not (argv[i].startswith("--") and "=" in argv[i]) and (
+                argv[i] not in ("--batch", "--nobatch")):
+            return None
+        i += 1
+    return i
 
 
 def command_parts(argv):
     """Returns the subcommand and its args, excluding run's program args."""
     i = startup_end(argv)
-    if i >= len(argv):
+    if i is None or i >= len(argv):
         return None, []
     args = argv[i + 1:]
     if argv[i] == "run" and "--" in args:
@@ -149,13 +143,19 @@ def capped_args(argv, units):
 def client_args(argv, units):
     if not units:
         return argv
+    boundary = startup_end(argv)
+    if boundary is None:
+        # Guessing here could put --batch in a value or after the command,
+        # letting a persistent server inherit the reservation indefinitely.
+        raise ValueError(
+            "ambiguous startup options: use --name=value; "
+            "bare options other than --batch/--nobatch are not supported")
     args = capped_args(argv, units)
     # ExecuteDaemon/ExecAsDaemon preserves unrelated fds:
     # src/main/cpp/blaze_util_posix.cc and src/main/tools/daemonize.cc at
     # https://github.com/bazelbuild/bazel/tree/9.2.0
     # A cold-start probe through the installed Bazelisk also leaked a claim.
     # Batch mode execs the JVM in this invocation, never an idle server.
-    boundary = startup_end(argv)
     return args[:boundary] + ["--batch"] + args[boundary:]
 
 
@@ -227,7 +227,7 @@ def main(argv, directory=LOCK_DIRECTORY):
             for fd in descriptors:
                 os.set_inheritable(fd, True)
             os.execvp(executable, [executable] + client_args(bazel_args, units))
-    except OSError as error:
+    except (OSError, ValueError) as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
         return 1
     return 0
