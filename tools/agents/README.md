@@ -1231,6 +1231,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   `info.location.directory` against the lane (resolving path aliases).
   That field is recorded in `testdata/opencode_session_ok.json:27-29`;
   the first event in `testdata/opencode_run_ok.jsonl` has no directory.
+  The directory check is tested only against the fake opencode; no
+  recorded export from a run with a wrong PWD exists yet.
   A mismatch fails the run with both paths, before another review or fix;
   an unreadable export or a missing directory also prevents success.
   This is a post-turn check, not a sandbox that stops an already-running

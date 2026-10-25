@@ -4372,12 +4372,12 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIsNone(foreman.opencode_directory_error(
             {"info": {"location": {"directory": alias}}}, self.lane))
 
-    def test_pwd_is_set_without_an_inherited_value(self):
-        environ = {"KEEP": "value"}
+    def test_pwd_overwrites_an_inherited_value(self):
+        environ = {"KEEP": "value", "PWD": "/elsewhere"}
         env = foreman.opencode_env(environ, self.lane)
         self.assertEqual(env["PWD"], self.lane)
         self.assertEqual(env["KEEP"], "value")
-        self.assertEqual(environ, {"KEEP": "value"})
+        self.assertEqual(environ, {"KEEP": "value", "PWD": "/elsewhere"})
 
     def test_an_export_gets_the_same_clean_environment(self):
         environ = {"OPENCODE_CONFIG": "/evil/opencode.json",
@@ -4759,10 +4759,24 @@ class OpencodeBackendTest(unittest.TestCase):
                          ["from-error", "--model", GO_HAIKU])
         self.assertNotIn("--retry-after-ms", self._chain_calls()[0])
 
-    def test_a_missing_export_leaves_the_counts_unknown(self):
-        self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "ok",
-                                        "FAKE_OPENCODE_EXPORT_FILE":
-                                        "/nonexistent/export.json"}), 1)
+    def test_an_unreadable_export_fails_the_run(self):
+        env = {"FAKE_OPENCODE_MODE": "ok",
+               "FAKE_OPENCODE_EXPORT_FILE": "/nonexistent/export.json"}
+        self.assertEqual(self._run(env=env), 1)
+        summary = self._out("summary.md")
+        self.assertIn("export unreadable", summary)
+        self.assertIn("exit 1", summary)
+        self.assertIn("export.json", summary)
+        self.assertIn("cannot verify", summary)
+        self.assertIn(self.lane, summary)
+        self.assertNotIn("directory None", summary)
+        ok, error, _, clean, _ = self._review(
+            self._review_base(checklists=False), env=env)
+        self.assertFalse(ok)
+        self.assertFalse(clean)
+        self.assertIn("export unreadable", error)
+        self.assertIn("exit 1", error)
+        self.assertIn("cannot verify", error)
         usage = self._tokens()["sessions"][0]["usage"]
         self.assertIsNone(usage["output_tokens"])
         self.assertIsNone(usage["total_tokens"])
@@ -5288,17 +5302,24 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn("foreman: availability: ", stderr.getvalue())
 
     def test_an_export_that_is_not_an_object_is_unknown(self):
-        for body in ("[1]", "not json"):
+        for body, reason in (("[1]", "export JSON is not an object"),
+                             ("not json", "Expecting value")):
+            errors = []
             script = self._script(
                 "export.py", "#!/usr/bin/env python3\nprint(%r)\n" % body)
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertIsNone(foreman.read_opencode_export(
-                    script, "ses_1", self.lane))
+                    script, "ses_1", self.lane, errors=errors))
+            self.assertIn(reason, errors[0])
+            self.assertIn(reason, foreman.opencode_directory_error(
+                None, self.lane, errors))
 
     def test_a_missing_binary_has_no_export(self):
+        errors = []
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertIsNone(foreman.read_opencode_export(
-                "/nonexistent/opencode", "ses_1", self.lane))
+                "/nonexistent/opencode", "ses_1", self.lane, errors=errors))
+        self.assertIn("/nonexistent/opencode", errors[0])
 
     def test_a_variant_is_part_of_the_answering_model(self):
         model = {"providerID": "opencode-go", "id": "kimi", "variant": "high"}
