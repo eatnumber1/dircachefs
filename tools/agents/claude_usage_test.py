@@ -121,7 +121,10 @@ class ReaderLockTest(unittest.TestCase):
                     if name == "first":
                         event = reader.stderr.readline()
                         if event != "fork\n":
-                            _, error = reader.communicate()
+                            # readline may buffer traceback text that
+                            # communicate's pipe reads would skip.
+                            error = reader.stderr.read()
+                            reader.wait()
                             self.fail(f"reader did not fork: {event}{error}")
                 readers[0].stdin.write("cleanup\n")
                 readers[0].stdin.flush()
@@ -281,6 +284,9 @@ def reader_worker():
         if operation == fcntl.LOCK_EX:
             # Python open() documents new descriptors as non-inheritable:
             # https://docs.python.org/3/library/functions.html#open
+            # os.get_inheritable's API docstring describes the descriptor
+            # flag queried here:
+            # https://docs.python.org/3/library/os.html#os.get_inheritable
             if os.get_inheritable(fd.fileno()):
                 raise AssertionError("lock descriptor is inheritable")
             print("locking", file=sys.stderr, flush=True)
