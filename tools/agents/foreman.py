@@ -1455,18 +1455,51 @@ def close_stdin(proc):
 # own, so a stop of foreman can reach the CLI and what it started.
 _running_children = []
 
+# A stop that arrives while start_child is between the fork and the
+# registration is recorded here instead of being relayed at once: the child
+# being started may not be registered yet, and relaying and exiting there
+# would leave it running. start_child relays it once the registration is
+# done.
+_starting_child = False
+_deferred_stops = []
+
 
 def start_child(*popen_args, **popen_kwargs):
     """Runs subprocess.Popen for a child CLI, in a process group of its own.
 
-    start_new_session makes the child a session leader, so its group id is
-    its pid and one killpg reaches the CLI and everything it started. The
-    child stays registered after it exits; the stop handler ends only the
-    children whose waitpid (poll) says they are still alive.
+    start_new_session (the subprocess documentation: "If start_new_session
+    is true the setsid() system call will be called in the child process
+    prior to the execution of the subprocess") makes the child a session
+    and group leader, whose group id is its pid (setsid(2): the calling
+    process "becomes the process group leader of a new process group in
+    the session (i.e., its process group ID is made the same as its
+    process ID)"), so one killpg (killpg(3): "killpg() sends the signal
+    sig to the process group pgrp") reaches the CLI and everything it
+    started. The child stays registered after it exits; the stop handler
+    ends only the children whose waitpid (poll) says they are still alive.
+
+    A stop that lands while Popen runs would reach the handler before the
+    child is registered, and ending the children and exiting there would
+    leave the new child running. The handler records such a stop
+    (_deferred_stops), and this call relays it the moment the child is
+    registered; the interrupted Popen resumes and completes first (PEP 475:
+    a system call interrupted by a signal whose handler does not raise is
+    resumed). Holding the signals with signal.pthread_sigmask instead was
+    rejected: a forked child inherits the blocked mask, so the CLI would
+    run with SIGTERM blocked and the group stop could never reach it.
     """
-    proc = subprocess.Popen(
-        *popen_args, start_new_session=True, **popen_kwargs)
-    _running_children.append(proc)
+    global _starting_child
+    _starting_child = True
+    try:
+        proc = subprocess.Popen(
+            *popen_args, start_new_session=True, **popen_kwargs)
+        _running_children.append(proc)
+    finally:
+        _starting_child = False
+        while _deferred_stops:
+            # The child is registered now: the relay ends the children and
+            # exits with the signal's status.
+            stop_running_children(*_deferred_stops.pop())
     return proc
 
 
@@ -1481,19 +1514,22 @@ def stop_running_children(signum, frame):
     foreman waiting, which the runner can end with SIGKILL. Foreman then
     exits with the signal's status, 128 plus the signal number (bash
     manual, "Exit Status", for a command terminated by signal N).
+
+    While a child is being started the handler records the stop instead of
+    relaying it: the child being started may not be registered yet, and
+    relaying and exiting there would leave it running. start_child relays
+    the recorded stop the moment the registration is done.
     """
     del frame  # the signal API passes it; the handler needs only the number
+    if _starting_child:
+        _deferred_stops.append((signum, None))
+        return
     for proc in _running_children:
         if proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                # A child that exits after the poll is a zombie, whose group
-                # still exists, so this is not expected from this flow; it
-                # is the same suppression followups.run_in_own_group gives
-                # its killpg, so that a half-ended child cannot turn the
-                # stop into a crash.
-                pass
+            # poll() returns None only while the child is unreaped, alive
+            # or a zombie, and either keeps its group, whose leader the
+            # child is, so the killpg below cannot find the group gone.
+            os.killpg(proc.pid, signal.SIGTERM)
     for proc in _running_children:
         proc.wait()
     raise SystemExit(128 + signum)

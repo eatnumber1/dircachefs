@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import sqlite3
@@ -90,6 +91,28 @@ def fake_environ(**extra):
 
 def tearDownModule():
     _HOME.cleanup()
+
+
+def wait_for_worker_or_foreman_end(ready_fifo, stopped, exit_read):
+    """Returns "worker" or "foreman": which ended the handshake first.
+
+    The handshake of the stopped-foreman tests. The fifo is opened without
+    blocking (fifo(7): opening for read-only in nonblocking mode "succeeds
+    even if no one has opened on the write side yet"), and select waits on
+    both it and exit_read, the read end of a pipe whose write end only the
+    foreman process holds; the pipe is readable, as an end-of-file, exactly
+    when foreman has ended (pipe(7): "If all file descriptors referring to
+    the write end of a pipe have been closed, then an attempt to read(2)
+    from the pipe will see end-of-file"). No timer: a foreman that exits
+    before its worker announces itself is seen, instead of the wait hanging
+    on a fifo that nothing will ever open.
+    """
+    worker_fd = os.open(ready_fifo, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        ready, _, _ = select.select([worker_fd, exit_read], [], [])
+        return "worker" if worker_fd in ready else "foreman"
+    finally:
+        os.close(worker_fd)
 
 
 REVIEWER_CHECKLIST = (
@@ -1052,18 +1075,25 @@ class ForemanTest(unittest.TestCase):
     def test_a_stopped_foreman_stops_its_worker(self):
         """SIGTERM to foreman alone ends the worker it is waiting on.
 
-        Stopping the 25.170 run on 2026-10-24 left `opencode run
-        --standalone` running in its lane: the stop reached the foreman
-        process and no child. foreman.py runs here as a real process, its
-        fake worker records the SIGTERM it is sent in FAKE_AGY_STOP_MARKER,
-        and foreman must exit with the signal's status, 128 plus the signal
-        number (bash manual, "Exit Status").
+        Stopping the run of 2026-10-24 left `opencode run --standalone`
+        running in its lane: the stop reached the foreman process and no
+        child. foreman.py runs here as a real process, its fake worker
+        records the SIGTERM it is sent in FAKE_AGY_STOP_MARKER, and foreman
+        must exit with the signal's status, 128 plus the signal number
+        (bash manual, "Exit Status").
         """
         marker = os.path.join(self.root, "worker_terminated")
         ready_fifo = os.path.join(self.root, "worker_ready")
         # os.mkfifo makes a named pipe (mkfifo(3): opening one end blocks
         # until the other end opens), which is the handshake below.
         os.mkfifo(ready_fifo)
+        # The handshake's exit-watch: a pipe whose write end only foreman
+        # holds (pass_fds, the subprocess documentation: file descriptors
+        # "to keep open in the child process"; the test drops its own
+        # copy), so the read end reaches end-of-file exactly at foreman's
+        # end.
+        exit_read, exit_write = os.pipe()
+        self.addCleanup(os.close, exit_read)
         foreman_py = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "foreman.py")
         stopped = subprocess.Popen(
@@ -1071,6 +1101,7 @@ class ForemanTest(unittest.TestCase):
              "step-25.172", self.prompt_file, "--single",
              "--agy-bin", self.fake_agy_path,
              "--out", os.path.join(self.root, "out")],
+            pass_fds=(exit_write,),
             env=fake_environ(
                 DCFS_MAIN_REPO=self.main_repo,
                 DCFS_DASHBOARD_DIR=self.dashboard,
@@ -1087,10 +1118,18 @@ class ForemanTest(unittest.TestCase):
                 stopped.wait()
 
         self.addCleanup(cleanup)
-        # The fake worker opens the fifo for writing only once its SIGTERM
-        # recorder is installed, so past this open the stop reaches it.
-        with open(ready_fifo, encoding="utf-8") as ready:
-            ready.readline()
+        os.close(exit_write)
+        # The fake worker announces itself on the fifo only after its
+        # SIGTERM recorder is installed, so past the announce the stop
+        # reaches it; the handshake also watches foreman's exit, so a
+        # foreman that dies first fails the test instead of hanging it.
+        announced = wait_for_worker_or_foreman_end(
+            ready_fifo, stopped, exit_read)
+        if announced != "worker":
+            _, err = stopped.communicate()
+            self.fail(
+                f"foreman exited before its worker announced itself "
+                f"(returncode {stopped.returncode}); stderr:\n{err}")
         stopped.send_signal(signal.SIGTERM)
         _, err = stopped.communicate()
         self.assertTrue(
@@ -1102,25 +1141,105 @@ class ForemanTest(unittest.TestCase):
                              f"terminated by signal {signal.SIGTERM}\n")
         self.assertEqual(stopped.returncode, 128 + signal.SIGTERM)
 
-    def test_the_stop_skips_a_child_gone_between_poll_and_killpg(self):
-        """A child that exits as the stop handler polls it is not an error.
+    def test_a_stop_during_a_start_waits_for_registration(self):
+        """A stop that lands inside Popen ends the child it was starting.
 
-        Its killpg then raises ProcessLookupError; the handler moves on to
-        the wait, which reaps it, and still exits with the signal's status.
+        The handler can run between the fork and the append, before the
+        child is registered; ending the children and exiting there would
+        leave the new child running. The handler records the stop instead,
+        and start_child relays it once the registration is done (PEP 475:
+        the interrupted call resumes when the handler returns).
         """
-        dead = mock.Mock(poll=mock.Mock(return_value=0),
-                         wait=mock.Mock(return_value=0))
-        dying = mock.Mock(pid=4321, poll=mock.Mock(return_value=None),
-                          wait=mock.Mock(return_value=0))
-        with mock.patch.object(foreman.os, "killpg",
-                               side_effect=ProcessLookupError) as killpg, \
-                mock.patch.object(foreman, "_running_children",
-                                  [dead, dying]):
+        real_popen = subprocess.Popen
+        during_start = []
+
+        def popen_then_stop(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            # The stop lands once the child exists, before start_child can
+            # register it.
+            foreman.stop_running_children(signal.SIGTERM, None)
+            during_start.append(proc)
+            return proc
+
+        with mock.patch.object(subprocess, "Popen", popen_then_stop):
             with self.assertRaises(SystemExit) as raised:
-                foreman.stop_running_children(signal.SIGTERM, None)
-        killpg.assert_called_once_with(4321, signal.SIGTERM)
-        dying.wait.assert_called_once_with()
+                foreman.start_child(
+                    [sys.executable, "-c", "import sys; sys.stdin.read()"],
+                    stdin=subprocess.PIPE)
         self.assertEqual(raised.exception.code, 128 + signal.SIGTERM)
+        proc = during_start[0]
+        self.assertIn(proc, foreman._running_children)
+        # The relayed stop reached the child in its own group: it died by
+        # the signal, not by its own exit.
+        self.assertEqual(proc.wait(), -signal.SIGTERM)
+        proc.stdin.close()
+
+    def test_the_stop_handler_defers_while_a_child_is_being_started(self):
+        """The handler records a stop that lands during a child's start.
+
+        The child being started may not be registered when the handler
+        runs, and relaying and exiting there would leave it running; the
+        recorded stop is relayed by start_child instead (see
+        test_a_stop_during_a_start_waits_for_registration).
+        """
+        foreman._deferred_stops.clear()
+        self.addCleanup(foreman._deferred_stops.clear)
+        self.addCleanup(setattr, foreman, "_starting_child", False)
+        foreman._starting_child = True
+        self.assertIsNone(
+            foreman.stop_running_children(signal.SIGTERM, None))
+        self.assertEqual(foreman._deferred_stops, [(signal.SIGTERM, None)])
+        foreman._starting_child = False
+        with self.assertRaises(SystemExit) as raised:
+            foreman.stop_running_children(signal.SIGTERM, None)
+        self.assertEqual(raised.exception.code, 128 + signal.SIGTERM)
+
+    def test_the_handshake_sees_a_foreman_that_exits_before_its_worker(self):
+        """A foreman that dies before its worker ends the handshake.
+
+        Without an agy binary, foreman exits 2 on the unreadable meter and
+        starts no worker, so nothing will ever open the fifo; the handshake
+        waits on foreman's pidfd as well, and reports foreman instead of
+        hanging until the Bazel test timeout.
+        """
+        ready_fifo = os.path.join(self.root, "worker_ready")
+        os.mkfifo(ready_fifo)
+        # The handshake's exit-watch, as in
+        # test_a_stopped_foreman_stops_its_worker: the write end only
+        # foreman holds, so the read end ends exactly at foreman's end.
+        exit_read, exit_write = os.pipe()
+        self.addCleanup(os.close, exit_read)
+        foreman_py = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "foreman.py")
+        stopped = subprocess.Popen(
+            [sys.executable, "-I", foreman_py, "25.172", self.lane,
+             "step-25.172", self.prompt_file, "--single",
+             "--agy-bin", os.path.join(self.root, "no-such-agy"),
+             "--out", os.path.join(self.root, "out"),
+             # The refusal still runs the end-of-run refresh; a command
+             # that cannot run is reported and skipped, keeping this test
+             # on the handshake instead of on a real dashboard refresh.
+             "--dashboard-cmd", os.path.join(self.root, "no-dashboard")],
+            pass_fds=(exit_write,),
+            env=fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                             DCFS_DASHBOARD_DIR=self.dashboard),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def cleanup():
+            # A test that stops before its wait leaves no foreman behind;
+            # after communicate this is a no-op.
+            if stopped.poll() is None:
+                stopped.kill()
+                stopped.wait()
+
+        self.addCleanup(cleanup)
+        os.close(exit_write)
+        self.assertEqual(
+            "foreman",
+            wait_for_worker_or_foreman_end(ready_fifo, stopped, exit_read))
+        _, err = stopped.communicate()
+        self.assertEqual(stopped.returncode, 2)
+        self.assertIn("usage meter failed", err)
 
     def _run_read_only(self, env=None, **kwargs):
         environ = {
