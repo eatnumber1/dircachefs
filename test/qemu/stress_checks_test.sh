@@ -143,13 +143,11 @@ if [[ "${got}" != FAIL ]]; then
   regression_failed=1
 fi
 
-# Run the phase boundary exactly as the workload does. fsstress may consume
-# all free blocks; the independent fsx workload must not inherit its tree.
-mkdir "${WORK}/phase" "${WORK}/phase/fsstress"
-printf occupied >"${WORK}/phase/fsstress/data"
-sed -n '/^# --- fsx /,/^t0=/p' "${STRESS}" | sed '$d' >"${WORK}/prepare.sh"
-MNT="${WORK}/phase" TESTUTIL="${TESTUTIL}" "${BUSYBOX}" sh "${WORK}/prepare.sh"
-[[ ! -e "${WORK}/phase/fsstress" ]] || fail "fsx inherits fsstress space consumption"
+# fsx must get the fresh filesystem, before the ENOSPC workload. Retaining
+# both trees preserves the later drop-cache and restart comparisons too.
+fsx_line=$(grep -n '^"\$FSX" ' "${STRESS}" | cut -d: -f1)
+fsstress_line=$(grep -n '^"\$FSSTRESS" ' "${STRESS}" | cut -d: -f1)
+[[ "${fsx_line}" -lt "${fsstress_line}" ]] || fail "fsx inherits fsstress space consumption"
 [[ "${regression_failed}" == 0 ]] || fail "missing-file regression"
 
 # fsx.
