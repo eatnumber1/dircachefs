@@ -202,3 +202,31 @@ The `:free` OpenRouter models that returned "Provider returned error"
 `limit_source: upstream_provider_shared_pool` ("temporarily rate-limited
 upstream; add your own key"). `xing4.0-29b-a4b:free` answered one test prompt
 and then got that 429 on its first screen prompt. They stay unscored.
+
+## t5-d scored, 2026-10-25
+
+russ, 2026-10-25: "What's the point of the test if we never score it? :p.
+Yes I'd like it scored." t5-d's six prompts each ask for one Python
+function to a quoted spec; scoring is `python3 keys/t5-d/NN.check.py
+answer.py` printing `ok`. The keys were copied out of
+`~/.local/state/dcfs-trial-keys/` into a scratch directory and the key
+directory relocked to mode 000 at once (checked with stat); every answer ran
+under `timeout 20 unshare -rn python3 -I` (no network) in its own scratch
+directory, which was deleted afterwards. The six reference answers all
+scored ok under the same command. Scored by a Haiku subagent.
+
+| model | correct of 6 |
+|---|---|
+| nvidia/z-ai/glm-5.3-flash, nvidia and opencode deepseek-v4.1-flash, opencode-go kimi-k3, kimi-k3.1-pro, kimi-k2.7-code, qwen3.8-max, claude-haiku-5-5; yubaba qwen3.8-27b; gemini-3.8-flash, gemini-flash-lite; step-5-preview | 6 |
+| claude-haiku-5-5 (low, API), deepseek-v4-pro (Go), gpt-6-luna, nemotron-3.5-super-vl, nemotron-3-ultra-free, gpt-oss-20b | 5 |
+| opencode-go glm-5.3 (01-03 answered only) | 3 |
+| gemma-4-31b, totoro qwen3.5-9b (05-06 only) | 2 |
+| kimi-k2.7-code via Cloudflare (01 only) | 1 |
+| seven free models with no answer files | 0 |
+
+Missing answers are runs that stopped (limits), not wrong answers. The set
+barely separates models: twelve score 6 of 6 and every complete run scores at
+least 5, so t5-d shows only that a model can write a specified function. The
+agentic T5 (the production change given a step's tests) is the
+implementer screen; GPT-6.1 Sol has run neither. No set measures writing
+tests (F157).
