@@ -77,9 +77,11 @@ dialog appears.
   `py_binary` target
   `//tools/agents:claude_usage` runs the tool through Bazel too.
 
-Its waits are bounded deadlines, as `docs/style.md` 1.11 allows: the pty has no
-event for "the panel has drawn" or "the prompt is up", so it polls until a
-deadline.
+The lock wait is an unbounded event wait, as `docs/style.md` 1.11 allows.
+Only the PTY reads carry deadlines: 20 s for the prompt, a 1.0 s gap before
+sending input, and 60 s for the panel from lock acquisition. The PTY has no
+event for "the panel has drawn" or "the prompt is up", so those reads poll
+until a deadline.
 
 ## dashboard_lanes
 

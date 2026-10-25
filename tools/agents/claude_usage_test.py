@@ -95,34 +95,52 @@ class ClaudeProgramTest(unittest.TestCase):
 class ReaderLockTest(unittest.TestCase):
 
     def test_concurrent_processes_wait_for_the_same_lock(self):
+        self.check_serialized_readers()
+
+    def test_contention_check_rejects_a_skipped_lock(self):
+        with self.assertRaisesRegex(AssertionError,
+                                    "reader lifetime is not locked"):
+            self.check_serialized_readers(skip_lock=True)
+
+    def check_serialized_readers(self, skip_lock=False):
+        skip_lock = skip_lock or bool(os.environ.get("DCFS_TEST_SKIP_USAGE_LOCK"))
         with tempfile.TemporaryDirectory() as home:
-            directory = os.path.join(home, ".cache", "dcfs")
-            os.makedirs(directory)
-            path = os.path.join(directory, "claude-usage.lock")
-            with open(path, "a") as guard:
-                fcntl.flock(guard, fcntl.LOCK_EX)
-                readers = []
-                try:
-                    for _ in range(2):
-                        reader = subprocess.Popen(
-                            [sys.executable, __file__, "--reader-worker"],
-                            env=dict(os.environ, HOME=home,
-                                     PYTHONPATH=os.path.dirname(
-                                         claude_usage.__file__)),
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True)
-                        readers.append(reader)
-                        self.assertEqual(reader.stderr.readline(), "locking\n")
-                    fcntl.flock(guard, fcntl.LOCK_UN)
-                    for reader in readers:
-                        output, error = reader.communicate()
-                        self.assertEqual(reader.returncode, 0, error)
-                        self.assertIn("Current session 12%", output)
-                finally:
-                    for reader in readers:
-                        if reader.poll() is None:
-                            reader.kill()
-                        reader.communicate()
+            events = os.path.join(home, "events")
+            readers = []
+            try:
+                for name in ("first", "second"):
+                    reader = subprocess.Popen(
+                        [sys.executable, __file__, "--reader-worker"],
+                        env=dict(os.environ, HOME=home,
+                                 PYTHONPATH=os.path.dirname(
+                                     claude_usage.__file__),
+                                 READER_NAME=name, READER_EVENTS=events,
+                                 SKIP_USAGE_LOCK="1" if skip_lock else ""),
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, text=True)
+                    readers.append(reader)
+                    self.assertEqual(reader.stderr.readline(), "locking\n")
+                    if name == "first":
+                        event = reader.stderr.readline()
+                        if event != "fork\n":
+                            _, error = reader.communicate()
+                            self.fail(f"reader did not fork: {event}{error}")
+                readers[0].stdin.write("cleanup\n")
+                readers[0].stdin.flush()
+                for reader in readers:
+                    output, error = reader.communicate()
+                    self.assertEqual(reader.returncode, 0, error)
+                    self.assertIn("Current session 12%", output)
+                with open(events, encoding="utf-8") as recorded:
+                    self.assertEqual(recorded.read().splitlines(), [
+                        "first fork", "first reap", "first close",
+                        "second fork", "second reap", "second close",
+                    ])
+            finally:
+                for reader in readers:
+                    if reader.poll() is None:
+                        reader.kill()
+                    reader.communicate()
 
     def test_lock_directory_failure_refuses_without_forking(self):
         with tempfile.TemporaryDirectory() as home:
@@ -219,25 +237,43 @@ def reader_worker():
     def flock(fd, operation):
         if operation == fcntl.LOCK_EX:
             print("locking", file=sys.stderr, flush=True)
+            if os.environ.get("SKIP_USAGE_LOCK"):
+                return None
         return real_flock(fd, operation)
+
+    def record(event):
+        if os.environ.get("READER_EVENTS"):
+            with open(os.environ["READER_EVENTS"], "a",
+                      encoding="utf-8") as events:
+                events.write(f"{os.environ['READER_NAME']} {event}\n")
 
     def check_locked():
         if not os.path.exists(lock):
             raise AssertionError("reader forked without the usage lock")
         with open(lock, "a") as guard:
             try:
-                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                real_flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return
         raise AssertionError("reader lifetime is not locked")
 
     def fork():
         check_locked()
+        record("fork")
+        print("fork", file=sys.stderr, flush=True)
         return 123, 456
 
     def waitpid(pid, flags):
         check_locked()
+        if os.environ.get("READER_NAME") == "first":
+            if sys.stdin.readline() != "cleanup\n":
+                raise AssertionError("parent did not authorize cleanup")
+        record("reap")
         return pid, 0
+
+    def close(fd):
+        check_locked()
+        record("close")
 
     with (mock.patch.object(claude_usage.fcntl, "flock", side_effect=flock),
           mock.patch.object(claude_usage.pty, "fork", side_effect=fork),
@@ -246,7 +282,7 @@ def reader_worker():
           mock.patch.object(claude_usage.os, "write"),
           mock.patch.object(claude_usage.os, "kill"),
           mock.patch.object(claude_usage.os, "waitpid", side_effect=waitpid),
-          mock.patch.object(claude_usage.os, "close")):
+          mock.patch.object(claude_usage.os, "close", side_effect=close)):
         return claude_usage.main(["--claude", sys.executable])
 
 
