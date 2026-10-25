@@ -16,8 +16,8 @@
 namespace {
 
 absl::Status Compare(std::string_view left, std::string_view right) {
-  // stress.sh's fsx -l bounds the data file to 1 MiB. Unlike checksum
-  // substitutions, successful reads are required even for two missing files.
+  // stress.sh's fsx -l bounds the data file to 1 MiB. A missing or unreadable
+  // file is a failure, so two missing files must never compare equal.
   ASSIGN_OR_RETURN(std::string a, dcfs::testonly::ReadFileToString(left));
   ASSIGN_OR_RETURN(std::string b, dcfs::testonly::ReadFileToString(right));
   if (a != b) {
