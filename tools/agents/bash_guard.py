@@ -463,13 +463,21 @@ def python_script(args):
         if arg.startswith(PYTHON_VALUE_OPTIONS):
             i += 1  # the value joined to the option, such as -Wignore
             continue
-        if arg in ("-c", "-m") or arg.startswith(("-c", "-m")):
+        if arg.startswith(("-c", "-m")):
             return None  # code or a module name, not a script
         if arg.startswith("-"):
             i += 1  # an option with no value
             continue
         return arg
     return None
+
+
+def names_tool(script, relative, bare=None):
+    """Whether script names the tool at relative (with or without a leading
+    path) or, where bare is given, by the bare name."""
+    if script == relative or script.endswith("/" + relative):
+        return True
+    return bare is not None and script == bare
 
 
 def checklist_moments(hook):
@@ -491,13 +499,10 @@ def checklist_moments(hook):
             script = python_script(args) or ""
         script = os.path.normpath(script)
         moment = None
-        if script == "tools/agents/foreman.py" or script.endswith(
-                "/tools/agents/foreman.py"):
+        if names_tool(script, "tools/agents/foreman.py"):
             moment = "before-dispatch"
-        elif (script in ("merge_lane", "tools/agents/merge_lane.py",
-                         "tools/agents/merge_lane") or script.endswith(
-                             ("/tools/agents/merge_lane.py",
-                              "/tools/agents/merge_lane"))):
+        elif (names_tool(script, "tools/agents/merge_lane.py", "merge_lane")
+              or names_tool(script, "tools/agents/merge_lane")):
             moment = "before-merge"
         elif name in ("kill", "pkill"):
             moment = "before-stop"
