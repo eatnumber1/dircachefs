@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tests for panel parsing and serialized PTY reader lifetimes."""
+"""Tests for panel parsing, finding claude, and serialized PTY lifetimes."""
 
 import contextlib
 import fcntl
