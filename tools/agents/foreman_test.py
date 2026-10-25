@@ -1304,7 +1304,7 @@ class ForemanTest(unittest.TestCase):
 
         Without an agy binary, foreman exits 2 on the unreadable meter and
         starts no worker, so nothing will ever open the fifo; the handshake
-        waits on foreman's pidfd as well, and reports foreman instead of
+        waits on foreman's exit pipe as well, and reports foreman instead of
         hanging until the Bazel test timeout.
         """
         ready_fifo = os.path.join(self.root, "worker_ready")
