@@ -1224,6 +1224,18 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   prompt (`--review-backend opencode`; `--review-model` is required unless
   the worker is opencode, whose model it defaults to). Any refused call, an
   error, a nonzero exit or an empty reply fails a review, never NONE.
+- Workers, fix turns and reviews get both `cwd` and `PWD` set to the lane;
+  `session export` gets the same lane environment. Setting `cwd` alone leaves
+  OpenCode able to take the session directory from an inherited `PWD`.
+  Before accepting a turn, foreman checks the export's
+  `info.location.directory` against the lane (resolving path aliases).
+  That field is recorded in `testdata/opencode_session_ok.json:27-29`;
+  the first event in `testdata/opencode_run_ok.jsonl` has no directory.
+  A mismatch fails the run with both paths, before another review or fix;
+  an unreadable export or a missing directory also prevents success.
+  This is a post-turn check, not a sandbox that stops an already-running
+  worker from editing elsewhere. An already-failed turn keeps its original
+  error.
 - Permissions are a fixed allowlist, never `--auto`
   (`opencode_config`): everything not named is `ask`, which a run with no
   one to ask rejects; `read`, `grep`, `glob` and `list` are allowed; a

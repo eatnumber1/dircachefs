@@ -3533,7 +3533,7 @@ def emit(event):
 
 if args[:2] == ["session", "export"]:
     log({"export": args, "env": {k: os.environ.get(k) for k in (
-        "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
+        "PWD", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
         "OPENCODE_DISABLE_PROJECT_CONFIG")}})
     if mode == "export_fails":
         sys.stderr.write("session not found\\n")
@@ -3549,6 +3549,9 @@ if args[:2] == ["session", "export"]:
         sys.exit(1)
     json.dump({
         "info": {"id": args[-1], "tokens": {"input": 99999},
+                 "location": {"directory": os.environ.get(
+                     "FAKE_OPENCODE_FIX_DIRECTORY" if len(messages) > 1
+                     else "FAKE_OPENCODE_DIRECTORY", os.getcwd())},
                  "model": {"id": "fake-model", "providerID": "opencode-go",
                            "variant": "default"}},
         "messages": [{"type": "user", "text": "p"}] + [
@@ -3562,7 +3565,7 @@ prompt = sys.stdin.read()
 config = os.environ.get("OPENCODE_CONFIG_CONTENT", "")
 log({"args": args, "cwd": os.getcwd(), "config": config, "stdin": prompt,
      "env": {k: os.environ.get(k) for k in (
-         "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
+         "PWD", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
          "OPENCODE_DISABLE_PROJECT_CONFIG")}})
 if args[0] != "run" or "--auto" in args or "--model" not in args:
     sys.stderr.write("fake_opencode: bad arguments\\n")
@@ -4224,7 +4227,13 @@ class OpencodeBackendTest(unittest.TestCase):
         env = {"FAKE_OPENCODE_EVENTS_FILE": self._recorded(events),
                "FAKE_OPENCODE_EXIT": str(exit_code)}
         if export:
-            env["FAKE_OPENCODE_EXPORT_FILE"] = self._recorded(export)
+            document = self._export(export)
+            # Rebase the recorded probe's location to this replay's checkout.
+            document["info"]["location"]["directory"] = self.lane
+            path = os.path.join(self.root, export)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(document, f)
+            env["FAKE_OPENCODE_EXPORT_FILE"] = path
         return env
 
     # The command and its permissions.
@@ -4298,6 +4307,77 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._run(), 0)
         config = json.loads(self._runs()[0]["config"])
         self.assertEqual(config["small_model"], GO_HAIKU)
+
+    def test_workers_fixes_and_reviews_get_the_lane_as_pwd(self):
+        self.assertEqual(self._orchestrate(env={
+            "PWD": self.main_repo, "FAKE_OPENCODE_REVIEWS": "Fix it|NONE"}), 0)
+        self.assertEqual(len(self._runs()), 4)
+        for call in self._calls():
+            self.assertEqual(call["env"]["PWD"], self.lane)
+
+    def test_a_worker_reporting_another_directory_fails(self):
+        self.assertEqual(self._orchestrate(env={
+            "FAKE_OPENCODE_DIRECTORY": self.main_repo}), 1)
+        summary = self._out("summary.md")
+        self.assertIn(self.main_repo, summary)
+        self.assertIn(self.lane, summary)
+        self.assertEqual(len(self._runs()), 1)
+
+    def test_a_fix_reporting_another_directory_fails(self):
+        self.assertEqual(self._orchestrate(env={
+            "FAKE_OPENCODE_FIX_DIRECTORY": self.main_repo,
+            "FAKE_OPENCODE_REVIEWS": "Fix it|NONE"}), 1)
+        summary = self._out("summary.md")
+        self.assertIn(self.main_repo, summary)
+        self.assertIn(self.lane, summary)
+        self.assertEqual(len(self._runs()), 3)
+
+    def test_a_review_reporting_another_directory_fails(self):
+        ok, error, _, clean, _ = self._review(self._review_base(), env={
+            "FAKE_OPENCODE_DIRECTORY": self.main_repo})
+        self.assertFalse(ok)
+        self.assertFalse(clean)
+        self.assertIn(self.main_repo, error)
+        self.assertIn(self.lane, error)
+
+    def test_a_session_without_a_directory_cannot_succeed(self):
+        path = os.path.join(self.root, "export.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"info": {}}, f)
+        env = {"FAKE_OPENCODE_EXPORT_FILE": path}
+        self.assertEqual(self._run(env=env), 1)
+        self.assertIn("directory", self._out("summary.md"))
+        self.assertIn(self.lane, self._out("summary.md"))
+        ok, error, _, clean, _ = self._review(
+            self._review_base(checklists=False), env=env)
+        self.assertFalse(ok)
+        self.assertFalse(clean)
+        self.assertIn("directory", error)
+
+    def test_directory_check_rejects_unusable_locations(self):
+        for export in (None, {}, {"info": None}, {"info": []},
+                       {"info": {"location": None}},
+                       {"info": {"location": []}},
+                       {"info": {"location": {"directory": 3}}},
+                       {"info": {"location": {"directory": ""}}},
+                       {"info": {"location": {"directory": "lane"}}}):
+            with self.subTest(export=export):
+                error = foreman.opencode_directory_error(export, self.lane)
+                self.assertIn("cannot verify", error)
+                self.assertIn(self.lane, error)
+
+    def test_directory_check_accepts_aliases_of_the_lane(self):
+        alias = os.path.join(self.root, "lane-alias")
+        os.symlink(self.lane, alias)
+        self.assertIsNone(foreman.opencode_directory_error(
+            {"info": {"location": {"directory": alias}}}, self.lane))
+
+    def test_pwd_is_set_without_an_inherited_value(self):
+        environ = {"KEEP": "value"}
+        env = foreman.opencode_env(environ, self.lane)
+        self.assertEqual(env["PWD"], self.lane)
+        self.assertEqual(env["KEEP"], "value")
+        self.assertEqual(environ, {"KEEP": "value"})
 
     def test_an_export_gets_the_same_clean_environment(self):
         environ = {"OPENCODE_CONFIG": "/evil/opencode.json",
@@ -4682,7 +4762,7 @@ class OpencodeBackendTest(unittest.TestCase):
     def test_a_missing_export_leaves_the_counts_unknown(self):
         self.assertEqual(self._run(env={"FAKE_OPENCODE_MODE": "ok",
                                         "FAKE_OPENCODE_EXPORT_FILE":
-                                        "/nonexistent/export.json"}), 0)
+                                        "/nonexistent/export.json"}), 1)
         usage = self._tokens()["sessions"][0]["usage"]
         self.assertIsNone(usage["output_tokens"])
         self.assertIsNone(usage["total_tokens"])
@@ -4999,6 +5079,7 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def _export_answered_by(self, provider, per_message=True):
         export = self._export("opencode_session_ok.json")
+        export["info"]["location"]["directory"] = self.lane
         export["info"]["model"]["providerID"] = provider
         if per_message:
             for message in export["messages"]:

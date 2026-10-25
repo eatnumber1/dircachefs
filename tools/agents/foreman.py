@@ -485,19 +485,40 @@ def forbidden_answer_error(export, asked):
             f"spends (asked for {asked})")
 
 
-def opencode_env(environ, config=None):
+def opencode_env(environ, lane, config=None):
     """Returns the environment of an opencode call: environ with the other
-    config sources taken out (OPENCODE_CONFIG_ENV), project config disabled
-    and, for a run, config as OPENCODE_CONFIG_CONTENT.
+    config sources taken out (OPENCODE_CONFIG_ENV), PWD set to the lane,
+    project config disabled and, for a run, config as OPENCODE_CONFIG_CONTENT.
 
     One helper builds it for every call (`run` and `session export`), so no
     call reads a config file that could change a provider or a permission.
     """
     env = {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}
+    env["PWD"] = os.path.abspath(lane)
     if config is not None:
         env["OPENCODE_CONFIG_CONTENT"] = config
     env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
     return env
+
+
+def opencode_directory_error(export, lane):
+    """Returns why the session cannot be accepted as running in the lane.
+
+    The export's info.location.directory records it, not the stream's
+    step_start (testdata/opencode_session_ok.json:27-29 and
+    testdata/opencode_run_ok.jsonl:1). Resolve aliases of the same checkout.
+    """
+    info = (export or {}).get("info")
+    location = info.get("location") if isinstance(info, dict) else None
+    directory = (location.get("directory")
+                 if isinstance(location, dict) else None)
+    if not isinstance(directory, str) or not os.path.isabs(directory):
+        return (f"cannot verify opencode session directory {directory!r}; "
+                f"expected lane {lane!r}")
+    if os.path.realpath(directory) != os.path.realpath(lane):
+        return (f"opencode session directory {directory!r} differs from "
+                f"lane {lane!r}")
+    return None
 
 
 def opencode_config(read_only, model):
@@ -1668,7 +1689,7 @@ def read_opencode_export(opencode_bin, session, lane, environ=os.environ):
     try:
         res = subprocess.run(
             [opencode_bin, "session", "export", "--standalone", session],
-            cwd=lane, env=opencode_env(environ), capture_output=True,
+            cwd=lane, env=opencode_env(environ, lane), capture_output=True,
             text=True)
         if res.returncode != 0:
             print(f"foreman: opencode session export: exit {res.returncode}: "
@@ -1707,7 +1728,7 @@ def run_opencode(
     nonzero exit fails it; the error is then handed to model_chain.py
     from-error, whatever the model.
     """
-    env = opencode_env(environ, opencode_config(read_only, model))
+    env = opencode_env(environ, lane, opencode_config(read_only, model))
     err_path = os.path.splitext(out_jsonl_path)[0] + ".err"
     with open(err_path, "w", encoding="utf-8") as err_f:
         proc = subprocess.Popen(
@@ -2349,6 +2370,9 @@ def run_opencode_review(
         return fail_review(out_review_path, forbidden, usage)
     if not turn.ok:
         return fail_review(out_review_path, turn.error, usage)
+    directory_error = opencode_directory_error(export, lane)
+    if directory_error:
+        return fail_review(out_review_path, directory_error, usage)
     if usage.permission_denials:
         return fail_review(
             out_review_path,
@@ -3047,6 +3071,10 @@ def run_foreman(
                   file=sys.stderr)
         if forbidden:
             return False, forbidden
+        if turn.ok:
+            directory_error = opencode_directory_error(export, lane)
+            if directory_error:
+                return False, directory_error
         return turn.ok, turn.error
 
     def run_one_review(r):
