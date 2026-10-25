@@ -26,13 +26,15 @@ Each function takes the root of a source tree and returns a list of problems
   tools/repo_shape_guest_shell.txt, a list that only shrinks (step 25.34:
   guest tests are C++, test/qemu/guest/guest.h; shell is thin glue);
 - guest_shell_lines: every shell file under test/qemu/ (every `*.sh`, and
-  guest/init) holds no more code lines than
+  any other file whose first line is a shell shebang, the guest's init
+  among them) holds no more code lines than
   tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks
   (F155: 25.170's worker grew cost_lib.sh by 127 lines, guest/init and
   scripts/mkinitramfs.sh with it);
 - new_guest_script_thin_glue: a guest script the guest-shell list does not
-  name sources lib.sh, defines no functions and ends by running one C++
-  binary (docs/rules/style/new-guest-script-thin-glue.md);
+  name, whether its name ends in .sh or only in a shell shebang, sources
+  lib.sh, defines no functions and ends by running one C++ binary
+  (docs/rules/style/new-guest-script-thin-glue.md);
 - no_test_only_comments: no production source (dcfs/ and bench/, not
   *_test.cc and not testonly/) has a comment that gives tests as the reason
   for code, or a ForTest / _for_test name (docs/style.md, "No test-only
@@ -342,26 +344,39 @@ def listed_guest_shell(root):
 
 GUEST_SHELL_LINES_LIST = ("tools", "repo_shape_guest_shell_lines.txt")
 GUEST_SHELL_LINES_LIST_PATH = "/".join(GUEST_SHELL_LINES_LIST)
-GUEST_INIT_PARTS = ("test", "qemu", "guest", "init")
 # Both guest-shell checks enforce one rule (F155): no new shell logic in
 # guest code, a new script or an existing one.
 THIN_GLUE_RULE = "docs/rules/style/new-guest-script-thin-glue.md"
+# A shell shebang: `#!` naming sh (bash, ash, dash, busybox sh among them) by
+# its interpreter word, so an extensionless shell file is counted too; a
+# python or awk shebang is not shell.
+SHELL_SHEBANG_RE = re.compile(r"(?:^|[/ \t])\w*sh(?:$|[ \t])")
 
 
 def test_qemu_shell_files(root):
-    """The shell files under test/qemu/: every *.sh, and the guest's init
-    (the guest's first shell, which has no .sh suffix)."""
+    """The shell files under test/qemu/: every *.sh, and every other file
+    whose first line is a shell shebang (the guest's init among them), so an
+    extensionless shell file added anywhere under test/qemu/ is counted."""
     files = guest_shell_files(root)
-    if os.path.isfile(os.path.join(root, *GUEST_INIT_PARTS)):
-        files.append("/".join(GUEST_INIT_PARTS))
-    return sorted(files)
+    for directory, _, names in os.walk(os.path.join(root, "test", "qemu")):
+        for name in names:
+            if name.endswith(".sh"):
+                continue
+            path = os.path.join(directory, name)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    first = f.readline()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if first.startswith("#!") and SHELL_SHEBANG_RE.search(first):
+                files.append(os.path.relpath(path, root))
+    return sorted(set(files))
 
 
 def count_shell_code(text):
     """The code lines of a shell script: neither blank nor a comment (the
-    first non-blank character is #). A comment says nothing the code does
-    not, and the self-check's fixture harness adds SPDX comment lines, which
-    a count must not see."""
+    first non-blank character is #); a comment says nothing the code does
+    not."""
     return sum(1 for line in text.splitlines()
                if line.strip() and not line.lstrip().startswith("#"))
 
@@ -369,8 +384,9 @@ def count_shell_code(text):
 def guest_shell_lines(root):
     """Every shell file under test/qemu/ holds no more code lines than
     tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks:
-    the shell of the guest tests moves to C++ (step 25.34), so no script
-    grows, and a new one has no entry to grow into (F155)."""
+    the shell of the guest tests moves to the C++ helpers of
+    test/qemu/guest/guest.h, so no script grows, and a new one has no entry
+    to grow into (F155)."""
     actual = {path: count_shell_code(read(root, *path.split("/")))
               for path in test_qemu_shell_files(root)}
     return compare_counts(
@@ -386,13 +402,18 @@ def guest_shell_lines(root):
 # for lib.sh: a thin script gets its helpers from there.
 LIB_SH_SOURCED_RE = re.compile(
     r'^\s*\.\s+"\$\(dirname "\$0"\)/lib\.sh"', re.MULTILINE)
-# A function definition: `name() {`; bash's `function name` costs nothing to
-# catch, though the guest's busybox sh has no such word.
+# A function definition: `name() {`, with the brace on the same line or a
+# later one; bash's `function name` costs nothing to catch (the guest's
+# scripts are POSIX sh, which has no `function` word:
+# docs/rules/style/guest-scripts-busybox-sh.md).
 FUNCTION_DEF_RE = re.compile(
-    r"^[ \t]*(?:function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)[ \t]*\{",
+    r"^[ \t]*(?:function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)\s*\{",
     re.MULTILINE)
 # What would run a second command on a line: a separator, a subshell or a
-# command substitution (a redirection's `>` and its `&` are cut first).
+# command substitution. A redirection's target runs to the next separator or
+# subshell and is cut (`\S*` would eat a following `;` or `&` with it); the
+# `&?` is a duplicated-fd target (`2>&1`), not a separator.
+REDIRECTION_RE = re.compile(r"\d*[<>]&?[^\s;&|()]*")
 COMMAND_SECOND_RE = re.compile(r"[;|&`]|\$\(|[()]")
 
 
@@ -411,7 +432,7 @@ def ends_by_running_one_binary(text):
     then one absolute path (the guest installs its binaries at fixed paths:
     lib.sh's DCFS=/bin/dcfs) with arguments and redirections, and nothing
     that would run a second command."""
-    line = re.sub(r"\d*[<>]&?\S*", " ", last_code_line(text))
+    line = REDIRECTION_RE.sub(" ", last_code_line(text))
     words = line.split()
     if words and words[0] == "exec":
         words = words[1:]
@@ -421,13 +442,16 @@ def ends_by_running_one_binary(text):
 
 def new_guest_script_thin_glue(root):
     """A new guest script (one tools/repo_shape_guest_shell.txt does not
-    list) is thin glue: it sources lib.sh, defines no functions and ends by
-    running one C++ binary. A listed script is an old one;
-    guest_shell_lines holds its growth."""
+    list, and none of the named helpers of guest_scripts_used, `init`
+    among them) is thin glue: it sources lib.sh, defines no functions and
+    ends by running one C++ binary, whether its name ends in .sh or only in
+    a shell shebang. A known script is an old one; guest_shell_lines holds
+    its growth."""
     listed = listed_guest_shell(root)
     problems = []
-    for path in guest_shell_files(root):
-        if not path.startswith("test/qemu/guest/") or path in listed:
+    for path in test_qemu_shell_files(root):
+        if (not path.startswith("test/qemu/guest/") or path in listed or
+                os.path.basename(path) in NOT_TESTS):
             continue
         text = read(root, *path.split("/"))
         clauses = []

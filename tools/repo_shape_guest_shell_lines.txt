@@ -1,13 +1,14 @@
 # The shell code of the guest tests, counted (F155, 2026-10-25: 25.170's
 # worker grew test/qemu/guest/cost_lib.sh by 127 lines, and guest/init and
 # scripts/mkinitramfs.sh with it, and no tool said a word).
-# tools/repo_shape.py: every shell file under test/qemu/ (every *.sh, and
-# guest/init, which is shell with no .sh suffix) may hold no more code lines
-# than its count here, and the count must equal the file's (the list only
-# shrinks). A code line is one that is neither blank nor a comment (the first
-# non-blank character is #); the shell of the guest tests moves to C++ (plan
-# step 25.34), so a script shrinks as it is ported and its count comes down
-# with it, and nothing new goes on this list. FORMAT: path count
+# tools/repo_shape.py: every shell file under test/qemu/ (every *.sh, and any
+# other file whose first line is a shell shebang, guest/init among them) may
+# hold no more code lines than its count here, and the count must equal the
+# file's (the list only shrinks). A code line is one that is neither blank
+# nor a comment (the first non-blank character is #); the shell of the guest
+# tests moves to the C++ helpers of test/qemu/guest/guest.h, so a script
+# shrinks as it is ported and its count comes down with it, and nothing new
+# goes on this list. FORMAT: path count
 
 test/qemu/cost_report_test.sh 70
 test/qemu/coverage_pipeline_test.sh 70
