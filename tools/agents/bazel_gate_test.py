@@ -70,6 +70,25 @@ class GuardTest(unittest.TestCase):
         self.assertTrue(self.decide(WRAPPER + "run --config=fast //tools:x"))
         self.assertTrue(self.decide(WRAPPER + "test //x | tail && git commit"))
 
+    def test_ambiguous_startup_still_names_the_run_fast_rule(self):
+        for startup in ("--output_base /x", "--unlisted_opt query"):
+            for config in ("--config=fast", "--config fast"):
+                with self.subTest(startup=startup, config=config):
+                    command = "bazel %s run %s //x" % (startup, config)
+                    rules = {r.rule for r in self.decide(command)}
+                    self.assertIn("rule-parallelism-and-budget", rules)
+                    self.assertIn("rule-no-bazel-run-fast", rules)
+                    wrapped = {r.rule for r in self.decide(WRAPPER + command)}
+                    self.assertIn("rule-no-bazel-run-fast", wrapped)
+
+    def test_ambiguous_startup_ignores_run_fast_after_program_boundary(self):
+        for suffix in ("run //x -- --config=fast",
+                       "test //x -- run --config=fast"):
+            with self.subTest(suffix=suffix):
+                rules = {r.rule for r in self.decide(
+                    "bazel --output_base /x " + suffix)}
+                self.assertNotIn("rule-no-bazel-run-fast", rules)
+
 
 class WeightTest(unittest.TestCase):
 
@@ -152,6 +171,18 @@ class WeightTest(unittest.TestCase):
             self.assertEqual(self.gate.weight(
                 ["test", "--config=fast", "//tools/...", target],
                 guest_check=lambda targets: True), 2)
+
+    def test_parent_segments_are_full_before_any_tools_light_exception(self):
+        def unexpected_query(targets):
+            self.fail("parent segments must be full without a guest query")
+
+        for target in ("//tools/agents/../../dcfs:x", "//tools/../dcfs:x"):
+            for prefix in (["test"], ["test", "--config=fast"]):
+                for targets in ([target], ["//tools/...", target]):
+                    with self.subTest(prefix=prefix, targets=targets):
+                        self.assertEqual(self.gate.weight(
+                            [*prefix, *targets], guest_check=unexpected_query),
+                                         self.gate.FULL)
 
     def test_bare_startup_options_are_ambiguous_even_without_a_value(self):
         for option in ("--client_debug", "--unlisted_opt", "--"):

@@ -301,6 +301,15 @@ def is_bazel(simple):
 
 def check_bazel_run_fast(simple):
     command, args = bazel_command(simple)
+    if command is None:
+        # Ambiguous startup syntax is already denied by the gate. For the
+        # no-bazel-run-fast rule's diagnostic only, flag a possible run before
+        # `--` rather than guessing startup arities or granting admission.
+        words = args_of(simple)
+        if "--" in words:
+            words = words[:words.index("--")]
+        if "run" in words:
+            command, args = "run", words[words.index("run") + 1:]
     fast = "--config=fast" in args or any(
         a == "--config" and b == "fast" for a, b in zip(args, args[1:]))
     if command != "run" or not fast:

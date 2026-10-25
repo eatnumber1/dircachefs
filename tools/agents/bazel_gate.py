@@ -94,12 +94,14 @@ def weight(argv, guest_check=None):
         if not arg.startswith("-"):
             targets.append(arg)
         i += 1
+    if any("/../" in target for target in targets):
+        return FULL
     # Agent tooling is host-only (tools/agents/BUILD.bazel). Other tools
     # include QEMU tests even under --config=fast. Unknown patterns, suites
     # outside tools, dcfs guest tests, test/qemu and formal TLC cost full.
     # Do not infer lightness from --config=fast: it also selects guest tests.
     tools = targets and all(
-        t.startswith(("//tools:", "//tools/")) and "/../" not in t
+        t.startswith(("//tools:", "//tools/"))
         for t in targets)
     if not tools:
         return FULL
@@ -216,10 +218,14 @@ def main(argv, directory=LOCK_DIRECTORY):
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
     try:
-        startup = bazel_args[:startup_end(bazel_args)]
-        units = weight(
-            bazel_args, guest_check=lambda targets: tools_have_guests(
-                executable, startup, targets))
+        boundary = startup_end(bazel_args)
+        if boundary is None:
+            units = FULL
+        else:
+            startup = bazel_args[:boundary]
+            units = weight(
+                bazel_args, guest_check=lambda targets: tools_have_guests(
+                    executable, startup, targets))
         with reserve(directory, units) as descriptors:
             # exec eliminates the supervisor/child crash gap. The Bazel client
             # itself owns the claim; its exit status and signals are unchanged.
