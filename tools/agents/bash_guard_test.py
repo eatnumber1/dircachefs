@@ -343,7 +343,8 @@ class ChecklistContextTest(unittest.TestCase):
 
     def test_matching_commands_select_moments_once_in_order(self):
         cases = [
-            ("python3 -I tools/agents/foreman.py --step x", ["before-dispatch"]),
+            ("python3 -I tools/agents/foreman.py --step x",
+             ["before-dispatch"]),
             ("python3 -W ignore tools/agents/foreman.py", ["before-dispatch"]),
             ("python3 -X dev tools/agents/foreman.py", ["before-dispatch"]),
             ("python3 -Wignore tools/agents/foreman.py", ["before-dispatch"]),
@@ -351,7 +352,8 @@ class ChecklistContextTest(unittest.TestCase):
              ["before-dispatch"]),
             ("python3 -- tools/agents/foreman.py", ["before-dispatch"]),
             ("python3 -W ignore tools/agents/merge_lane.py", ["before-merge"]),
-            ("python3 tools/agents/foreman.py --prompt -m", ["before-dispatch"]),
+            ("python3 tools/agents/foreman.py --prompt -m",
+             ["before-dispatch"]),
             ("tools/agents/merge_lane --lane 1", ["before-merge"]),
             ("python3 tools/agents/merge_lane.py", ["before-merge"]),
             ("sudo kill -TERM 123", ["before-stop"]),
@@ -384,7 +386,8 @@ class ChecklistContextTest(unittest.TestCase):
                                  expected)
         self.assertEqual(bash_guard.checklist_moments(
             hook("kill 1", tool="Edit")), [])
-        self.assertEqual(bash_guard.checklist_moments({"tool_name": "Bash"}), [])
+        self.assertEqual(bash_guard.checklist_moments(
+            {"tool_name": "Bash"}), [])
 
     def test_context_is_json_on_stdout_without_a_permission_decision(self):
         output = io.StringIO()

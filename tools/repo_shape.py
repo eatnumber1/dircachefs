@@ -2522,6 +2522,9 @@ QUESTION_RE = re.compile(r"^\d+\.\s")
 # a finding on every question of every checklist.
 YES_NO_OPENINGS = ("Is", "Does", "Did", "Do", "Are", "Was", "Were")
 YES_NO_RE = re.compile(r"^\d+\.\s+(?:%s)\s" % "|".join(YES_NO_OPENINGS))
+# A checklist link, label and target: a follow-up link must name the row it
+# points to, so the check needs the label, not only the target.
+CHECKLIST_LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
 
 
 # A fact-checker reports a verdict and changes nothing, as a reviewer does.
@@ -2544,17 +2547,27 @@ def checklist_questions(text):
     return questions
 
 
-def checklist_link_problems(path, number, lines, rules, followup_links=()):
+def checklist_link_problems(path, number, lines, rules, followup_links=None):
     """The problems of question `number` of the checklist at `path`: it
-    links no rule, or a link that is not a repo-absolute rule file."""
+    links no rule, a link that is not a repo-absolute rule file, or a
+    follow-up link whose text does not name the row it points to."""
+    if followup_links is None:
+        followup_links = {}
     problems = []
-    links = INLINE_LINK_RE.findall(" ".join(lines))
+    links = CHECKLIST_LINK_RE.findall(" ".join(lines))
     if not links:
         problems.append(problem(
             path, "question %d links to no rule" % number,
             "link the rule file the question checks", CHECKLIST_ANCHOR))
-    for link in links:
-        if link in followup_links:
+    for label, link in links:
+        wanted = followup_links.get(link)
+        if wanted is not None:
+            if not re.search(r"\b%s\b" % wanted, label):
+                problems.append(problem(
+                    path, "links to %s, but the text does not name %s" %
+                    (link, wanted),
+                    "name the follow-up row the link points to",
+                    CHECKLIST_ANCHOR))
             continue
         if not link.startswith("/"):
             why = "with a relative path"
@@ -2574,18 +2587,22 @@ def checklist_link_problems(path, number, lines, rules, followup_links=()):
 def checklists(root):
     """The end-of-work checklists (step 25.99): one file per role under
     docs/rules/, 8 to 13 questions for coder/reviewer, 1 to 13 per orchestrator
-    moment. Each question links a rule file or a pending follow-up row.
-    The orchestrator notes name the orchestrator checklist."""
+    moment. Each question links a rule file or the pending follow-up row its
+    link text names. The orchestrator notes name the orchestrator checklist."""
     problems = []
     rules = set(rule_files(root))
     followups = (read(root, "docs/plan/followups.tsv").splitlines()
                  if os.path.exists(os.path.join(root,
                                                 "docs/plan/followups.tsv"))
                  else [])
-    followup_links = {
-        "/docs/plan/followups.tsv#L%d" % number
-        for number, line in enumerate(followups, 1)
-        if re.match(r"^F\d+\t", line)}
+    # Each follow-up row's link, and the id on the row: a question's link
+    # text must name that id, so a label cannot point at the wrong row.
+    followup_links = {}
+    for number, line in enumerate(followups, 1):
+        row = re.match(r"^(F\d+)\t", line)
+        if row:
+            link = "/docs/plan/followups.tsv#L%d" % number
+            followup_links[link] = row.group(1)
     for role in CHECKLIST_ROLES:
         path = checklist_path(role)
         if not os.path.exists(os.path.join(root, path)):

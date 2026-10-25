@@ -1712,14 +1712,29 @@ class ChecklistsTest(unittest.TestCase):
         self.assertTrue(repo_shape.checklists(self.root))
 
     def test_followup_row_links_must_name_an_existing_row(self):
-        write(self.root, "docs/plan/followups.tsv", "id\tdate\nF153\t2026-10-24\n")
+        write(self.root, "docs/plan/followups.tsv",
+              "id\tdate\nF153\t2026-10-24\n")
         text = self.moments()
         for link, good in (("/docs/plan/followups.tsv#L2", True),
                            ("/docs/plan/followups.tsv#L1", False),
                            ("/docs/plan/followups.tsv#L99", False)):
             write(self.root, "docs/rules/checklist-orchestrator.md",
-                  text.replace(CHECKLIST_RULE, link, 1))
+                  text.replace("[rule](%s)" % CHECKLIST_RULE,
+                               "[F153](%s)" % link, 1))
             self.assertEqual(not repo_shape.checklists(self.root), good)
+
+    def test_a_followup_link_must_name_the_row_it_points_to(self):
+        write(self.root, "docs/plan/followups.tsv",
+              "id\tdate\nF153\t2026-10-24\nF111\t2026-10-24\n")
+        text = self.moments()
+        for label, good in (("F153", True), ("F111", False)):
+            with self.subTest(label=label):
+                write(self.root, "docs/rules/checklist-orchestrator.md",
+                      text.replace("[rule](%s)" % CHECKLIST_RULE,
+                                   "[%s](/docs/plan/followups.tsv#L2)" %
+                                   label, 1))
+                self.assertEqual(not repo_shape.checklists(self.root),
+                                 good)
 
     def test_a_missing_checklist_is_reported(self):
         os.remove(os.path.join(self.root, "docs/rules/checklist-reviewer.md"))
