@@ -17,12 +17,12 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 4. Do quota and concurrency permit this dispatch?
    [live quota](/docs/rules/process/live-quota-readings.md),
    [concurrency](/docs/rules/process/parallelism-and-budget.md),
-   [NVIDIA serialization, F156](/docs/plan/followups.tsv#L139)
+   [NVIDIA serialization, F161](/docs/plan/followups.tsv#L144)
 5. Does the brief carry the worker's lane and completion instructions?
    [dispatch](/docs/rules/process/dispatch-prompt.md),
    [lane](/docs/rules/process/stay-in-lane.md),
    [foreground](/docs/rules/process/foreground-commands.md),
-   [local instructions and completion, F156](/docs/plan/followups.tsv#L139)
+   [local instructions and completion, F161](/docs/plan/followups.tsv#L144)
 6. Is the step next in the approved order?
    [order of work](/docs/rules/process/order-of-work.md)
 7. Does the brief link the applicable rules?
@@ -40,7 +40,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 
 1. Is the deciding reviewer the chain's independent other-family reviewer?
    [chain](/docs/rules/orchestrator/chain-non-deciding.md),
-   [independent review, F156](/docs/plan/followups.tsv#L139)
+   [independent review, F161](/docs/plan/followups.tsv#L144)
 2. Did the foreman's history check pass?
    [test first](/docs/rules/style/test-first.md),
    [subjects](/docs/rules/style/commit-subject.md),
@@ -64,7 +64,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 ## run-ended
 
 1. Did you read the summary and the worker's last words?
-   [completion evidence, F156](/docs/plan/followups.tsv#L139)
+   [completion evidence, F161](/docs/plan/followups.tsv#L144)
 2. Is the lane's dirty state accounted for?
    [dirty lanes, F111](/docs/plan/followups.tsv#L100)
 3. Is the freed resource assigned its next ready work?
@@ -90,7 +90,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 1. Did you re-read the orchestrator plan?
    [handoffs, F140](/docs/rules/process/handoff-cites-repo-tools.md)
 2. Did you re-read the root local instruction files?
-   [compaction context, F156](/docs/plan/followups.tsv#L139)
+   [compaction context, F161](/docs/plan/followups.tsv#L144)
 3. Does the handoff name only repository tools?
    [handoffs, F140](/docs/rules/process/handoff-cites-repo-tools.md)
 
