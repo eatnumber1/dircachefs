@@ -56,8 +56,12 @@ STATUS_WORD_RE = re.compile(r"[A-Za-z]+")
 # (docs/rules/style/markdown-style.md, docs/rules/style/python-style.md), so a
 # quoted `what` fits a line of the width the repository's own text is held to.
 WHAT_CHARS = 80
-# The git arguments that list the subjects on main, for `merged:` triggers.
-MAIN_SUBJECTS_ARGS = ("log", "main", "--format=%s")
+# The git arguments that list main's log, each commit's time (%ct) beside
+# its subject: the subjects fired() reads (subjects_of parses them back
+# out), and the moment a merged: trigger fired -- the commit that landed
+# the step, which the dashboard's not-dispatched flag counts from (russ,
+# 2026-10-24: the flag counts from the firing, not the row's date).
+MAIN_FIRE_ARGS = ("log", "main", "--format=%ct %s")
 
 
 def parse_trigger(text):
@@ -175,6 +179,15 @@ def wants_subjects(rows):
 def step_of_subject(subject):
     match = SUBJECT_STEP_RE.match(subject)
     return match.group() if match else ""
+
+
+def subjects_of(log_lines):
+    """The subject of each line of MAIN_FIRE_ARGS's output.
+
+    Each line is the commit's time (%ct), one space, the subject (%s);
+    fired reads only the subjects.
+    """
+    return [line.partition(" ")[2] for line in log_lines]
 
 
 def fired(rows, subjects, today):
@@ -330,7 +343,7 @@ def fired_command(repo, stdout, stderr, today, run):
         return 1
     subjects = []
     if wants_subjects(rows):
-        argv = ["git", "-C", repo, *MAIN_SUBJECTS_ARGS]
+        argv = ["git", "-C", repo, *MAIN_FIRE_ARGS]
         try:
             status, output = run(argv)
         except OSError as e:
@@ -339,7 +352,7 @@ def fired_command(repo, stdout, stderr, today, run):
             stderr.write("followups: %s exited %d: %s\n"
                          % (" ".join(argv), status, one_line(output)))
             return 1
-        subjects = output.splitlines()
+        subjects = subjects_of(output.splitlines())
     for row in fired(rows, subjects, today):
         stdout.write("\t".join(one_line(row[c]) for c in (
             "id", "owner", "trigger", "what")) + "\n")

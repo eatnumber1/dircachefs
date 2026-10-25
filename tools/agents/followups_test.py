@@ -279,6 +279,29 @@ class MainTest(unittest.TestCase):
                          HEADER + row("F1", "merged:26.46-r3"))
         self.assertIn("F1", self.run_fired(repo)[1])
 
+    def test_fired_asks_for_each_subject_with_its_commit_time(self):
+        # One main's-log call serves fired and the dashboard: the commit
+        # times the dashboard needs to date a merged: trigger's firing ride
+        # beside the subjects fired reads, and fired_command parses the
+        # subjects back out.
+        repo = make_repo(self.root, ["25.71: fact-check"],
+                         HEADER + row("F1", "merged:25.71"))
+        calls = []
+
+        def run(argv):
+            calls.append(list(argv))
+            # Any epoch second stands in: fired reads the subject, not the
+            # time.
+            return 0, "0 25.71: fact-check\n"
+
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(0, followups.main(
+            ["fired", "--repo", repo], out, err, TODAY, run))
+        self.assertEqual(
+            ["git", "-C", repo, "log", "main", "--format=%ct %s"], calls[0])
+        self.assertEqual(
+            "F1\torchestrator\tmerged:25.71\tdo it\n", out.getvalue())
+
     def test_a_malformed_file_is_an_error_naming_the_problems(self):
         repo = make_repo(self.root, [], HEADER + row("F1", "merged:"))
         code, out, err = self.run_fired(repo)

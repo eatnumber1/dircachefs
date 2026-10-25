@@ -119,11 +119,6 @@ NOT_DISPATCHED = "fired, not dispatched"
 # this many days ago (russ, 2026-10-24: flag a row "fired for more than a
 # day" that is not in flight).
 NOT_DISPATCHED_AFTER_DAYS = 1
-# The git arguments that ask main's log for each subject with its commit's
-# time (%ct) beside it, one call: the subjects followups.fired reads, and
-# the moment a merged: trigger fired -- the commit that landed the step
-# (russ, 2026-10-24: the flag counts from the firing, not the row's date).
-MAIN_FIRE_ARGS = ("log", "main", "--format=%ct %s")
 
 FOREMAN_VALUE_FLAGS = {
     "--model", "--review-model", "--out", "--agy-bin", "--git-bin",
@@ -1333,9 +1328,10 @@ def collect_followups(env, state):
     today = now_of(env).astimezone(tz).date()
     log_lines, merge_days = [], {}
     if followups.wants_subjects(rows):
-        log_lines = git(env, env.main_repo, *MAIN_FIRE_ARGS).splitlines()
+        log_lines = git(env, env.main_repo,
+                        *followups.MAIN_FIRE_ARGS).splitlines()
         merge_days = merge_fire_days(log_lines, tz)
-    subjects = [line.partition(" ")[2] for line in log_lines]
+    subjects = followups.subjects_of(log_lines)
     fired_ids = {row["id"] for row in followups.fired(rows, subjects, today)}
     flight = running_foreman_names(state)
     flight_stale = "foremen" in state["stale"]
@@ -1358,9 +1354,10 @@ def collect_followups(env, state):
 def merge_fire_days(log_lines, tz):
     """The day each step first landed on main, from log_lines.
 
-    The lines are MAIN_FIRE_ARGS's "%ct %s": the commit's time, one space,
-    the subject. The oldest commit naming a step is the merge that landed
-    it, so its day is when a merged: trigger waiting on the step fired.
+    The lines are followups.MAIN_FIRE_ARGS's "%ct %s": the commit's time,
+    one space, the subject. The oldest commit naming a step is the merge
+    that landed it, so its day is when a merged: trigger waiting on the
+    step fired.
     """
     days = {}
     for line in log_lines:
