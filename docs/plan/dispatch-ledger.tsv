@@ -807,4 +807,4 @@ ad0dbefd	2026-10-25T09:18:34Z	25.177		opencode	nvidia/z-ai/glm-5.3-flash			87	0	
 orch-be1c8fed-20261025	2026-10-25T09:18:45Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		129582	5							orchestrator session=be1c8fed-ea2a-4540-8f84-98b0efeaeae9; day=2026-10-25	8	367	109381	19826
 579e39d8	2026-10-25T09:20:43Z	review-25.161b-finalb		opencode	deepinfra/deepseek-ai/DeepSeek-V4-Pro		883580	152	0						foreman mode=read-only; deciding-review; parent=25.161; worker=83580; cost_usd=0.2057; requested=deepinfra/deepseek-ai/DeepSeek-V4-Pro	70438	13142	800000	0
 a6f05c21143efc156	2026-10-25T09:29:11Z	Score Totoro's rerun answers		general-purpose	haiku														
-af2afa4a512b89acf	2026-10-25T09:29:17Z	Upload dashboard datasets		general-purpose	haiku														
+af2afa4a512b89acf	2026-10-25T09:29:17Z	Upload dashboard datasets		general-purpose	haiku		701401	67								30	335	665965	35071
