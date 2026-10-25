@@ -85,6 +85,9 @@ class WeightTest(unittest.TestCase):
         self.assertEqual(self.gate.weight(
             ["test", "//tools/..."],
             guest_check=lambda targets: True), 2)
+        self.assertEqual(self.gate.weight(
+            ["test", "--test_arg", "--config=fast", "//tools/..."],
+            guest_check=lambda targets: True), 2)
 
     def test_fast_tools_exception_does_not_discount_mixed_guest_selections(self):
         for target in ("//dcfs:syscalls_test", "//formal:identity_test",
@@ -96,14 +99,11 @@ class WeightTest(unittest.TestCase):
     def test_guard_and_wrapper_share_the_startup_option_definition(self):
         self.assertIs(bash_guard.BAZEL_STARTUP_VALUES, self.gate.STARTUP_VALUES)
 
-    def test_native_client_cannot_spawn_a_server_with_the_lock_descriptors(self):
+    def test_heavy_client_cannot_spawn_a_server_with_the_lock_descriptors(self):
         args = ["--nobatch", "build", "//tools/agents:bazel_gate_lib"]
-        native = self.gate.client_args(args, 1, bazelisk=False)
-        self.assertEqual(native[:3], ["--nobatch", "--batch", "build"])
-        launcher = self.gate.client_args(args, 1, bazelisk=True)
-        self.assertEqual(launcher[:2], ["--nobatch", "build"])
-        self.assertEqual(self.gate.client_args(["query", "//..."], 0,
-                                              bazelisk=False),
+        capped = self.gate.client_args(args, 1)
+        self.assertEqual(capped[:3], ["--nobatch", "--batch", "build"])
+        self.assertEqual(self.gate.client_args(["query", "//..."], 0),
                          ["query", "//..."])
 
     def test_query_is_unconfigured_bounded_and_failure_is_conservative(self):
@@ -293,7 +293,8 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
     def test_exec_client_inherits_locks_and_its_death_releases_them(self):
         executable = self.directory.parent / "bazel"
         executable.write_text(
-            "#!/usr/bin/python3\nimport os\nprint('client', flush=True)\n"
+            "#!/usr/bin/python3\nimport os, sys\n"
+            "assert '--batch' in sys.argv\nprint('client', flush=True)\n"
             "os.read(0, 1)\n", encoding="utf-8")
         executable.chmod(0o755)
         code = '''

@@ -494,6 +494,7 @@ py_library(
     srcs = ["bash_guard.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":bazel_gate_lib"],
 )
 
 # `external` keeps Bazel from caching the verdict: the test reads the rule

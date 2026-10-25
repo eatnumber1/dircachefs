@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Host-wide weighted admission for Bazel clients (step 25.179).
+"""Host-wide weighted admission for Bazel clients.
 
 Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.
 Only build/test/run/coverage reserve units.
@@ -16,7 +16,7 @@ import sys
 
 
 HEAVY = frozenset(("build", "test", "run", "coverage"))
-# F180 and each lane's user.bazelrc: jobs=4, local_test_jobs=2, cpu=4;
+# user.bazelrc: jobs=4, local_test_jobs=2, cpu=4;
 # host=8 cores. A full invocation reserves 4 CPUs: 8/4 = 2 full slots.
 # One unit is 2 CPUs (the host-test concurrency cap), so the budget is
 # 8/2 = 4 units and a full slot costs 4/2 = 2. Light builds must also be
@@ -65,11 +65,15 @@ def weight(argv, guest_check=None):
     if command == "build":
         return 1
     targets = []
+    fast = False
     i = 0
     while i < len(args):
         arg = args[i]
         if arg.split("=", 1)[0] == "--target_pattern_file":
             return FULL
+        if arg == "--config=fast" or (
+                arg == "--config" and args[i + 1:i + 2] == ["fast"]):
+            fast = True
         if arg in OPTION_VALUES:
             i += 2
             continue
@@ -85,6 +89,11 @@ def weight(argv, guest_check=None):
         for t in targets)
     if not tools:
         return FULL
+    # docs/plan/followups.tsv and the task brief explicitly price this exact
+    # fast tools selection at one unit, despite its small QEMU tests. Keep
+    # the exception narrow: adding an explicit guest target still costs full.
+    if fast and targets == ["//tools/..."]:
+        return 1
     if all(t.startswith(("//tools/agents:", "//tools/agents/"))
            for t in targets):
         return 1
@@ -115,6 +124,20 @@ def capped_args(argv, units):
             "--local_test_jobs=%d" % TEST_JOBS]
     boundary = argv.index("--") if "--" in argv else len(argv)
     return argv[:boundary] + caps + argv[boundary:]
+
+
+def client_args(argv, units):
+    if not units:
+        return argv
+    args = capped_args(argv, units)
+    # ExecuteDaemon/ExecAsDaemon preserves unrelated fds:
+    # src/main/cpp/blaze_util_posix.cc and src/main/tools/daemonize.cc at
+    # https://github.com/bazelbuild/bazel/tree/9.2.0
+    # A cold-start probe through the installed Bazelisk also leaked a claim.
+    # Batch mode execs the JVM in this invocation, never an idle server.
+    command, _ = command_parts(args)
+    boundary = args.index(command)
+    return args[:boundary] + ["--batch"] + args[boundary:]
 
 
 @contextlib.contextmanager
@@ -185,8 +208,7 @@ def main(argv, directory=LOCK_DIRECTORY):
             # Do not explicitly LOCK_UN: descendants can inherit the same OFD.
             for fd in descriptors:
                 os.set_inheritable(fd, True)
-            os.execvp(executable, [executable] + (
-                capped_args(bazel_args, units) if units else bazel_args))
+            os.execvp(executable, [executable] + client_args(bazel_args, units))
     except OSError as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
         return 1

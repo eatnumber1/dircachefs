@@ -32,6 +32,10 @@ import shlex
 import subprocess
 import sys
 
+# Match the other host tools: isolated Python excludes adjacent modules.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bazel_gate  # noqa: E402
+
 # Where each rule is written, relative to the repository root: its rule file
 # under docs/rules/.
 RULE_FILE = {
@@ -50,15 +54,9 @@ ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # Words that run the next word as the command.
 WRAPPERS = {"time", "command", "exec", "nohup", "env", "sudo", "!"}
 BAZELS = {"bazel", "bazelisk"}
-HEAVY_BAZEL = {"build", "test", "run", "coverage"}
+HEAVY_BAZEL = bazel_gate.HEAVY
 BAZEL_GATE = "tools/agents/bazel_gate.py"
-# Bazel command-line reference, startup options with separate values.
-# https://bazel.build/reference/command-line-reference#startup-options
-BAZEL_STARTUP_VALUES = {
-    "--output_base", "--output_user_root", "--bazelrc", "--host_jvm_args",
-    "--server_javabase", "--max_idle_secs", "--connect_timeout_secs",
-    "--io_nice_level", "--install_base", "--invocation_policy",
-}
+BAZEL_STARTUP_VALUES = bazel_gate.STARTUP_VALUES
 PAGERS = {"tail", "head", "grep"}
 # Subcommands that leave tracked files clean for a later `git reset --hard`;
 # `add`, `merge`, `pull` and the like leave the changes in the tree.

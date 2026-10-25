@@ -559,8 +559,9 @@ python3 -I tools/agents/bazel_gate.py bazel build //dcfs:dcfs
 python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
 ```
 
-The wrapper preserves startup options, program arguments after `run --`,
-exit status and signals. `build`, `test`, `run` and `coverage` take units;
+The wrapper forwards startup options (subject to enforced batch mode below),
+program arguments after `run --`, exit status and signals.
+`build`, `test`, `run` and `coverage` take units;
 `query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
 
 **Budget:** the host has eight cores; lane `user.bazelrc` caps are four jobs,
@@ -571,11 +572,14 @@ are host-only and light; other tools selections get one unconfigured query
 over `tests(set(TARGETS))`, filtering test launcher `srcs` for `run-qemu.sh`
 and formal test labels. It expands suites but traverses no dependency graph,
 does no configured analysis and builds nothing. An error costs full weight.
-No query is needed for obvious guest or agent-tool selections. Relative,
+The exact `--config=fast //tools/...` selection is also light, as explicitly
+requested in the task brief, and skips the query. This is a narrow policy
+exception despite that wildcard's small QEMU tests; adding an explicit guest
+target still costs full weight. No query is needed for obvious guest or
+agent-tool selections. Relative,
 external, target-pattern-file and unknown selections conservatively cost
-full weight, as do `//dcfs`, `//test/qemu` and `//formal` test runs. Filters
-are not used to discount a selection: `//tools/... --config=fast` still
-includes small QEMU tests, so it costs two units in this checkout, not one.
+full weight, as do `//dcfs`, `//test/qemu` and `//formal` test runs. Apart from
+the explicit fast-tools exception, filters do not discount a selection.
 
 Caps are appended after the caller's Bazel arguments (before `run --`):
 light invocations get `--jobs=2 --local_resources=cpu=2`, full invocations
@@ -601,8 +605,24 @@ there is no supervisor whose SIGKILL could release a running child's claim.
 Normal exit, exec failure, crashes and SIGKILL close descriptors; Linux
 releases each lock on the last close of its open file description. A process
 that deliberately inherits a descriptor can retain it until it too exits.
-The Bazel server is not the reservation owner: admission covers the client
-invocation, not an idle server's lifetime. **Never unlink or replace lock
+Server descriptor handling was checked in the pinned Bazel 9.2.0 source:
+[`ExecuteDaemon`](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/cpp/blaze_util_posix.cc#L402-L485)
+and [`ExecAsDaemon`](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/tools/daemonize.cc#L257-L304)
+do **not** close arbitrary inherited descriptors. All heavy clients
+therefore receive `--batch` as the final startup option: `RunBatchMode`
+execs the JVM as the invocation instead of spawning an idle server. This
+trades JVM startup time and server reuse for invocation-only locks. Bazel's
+[`RunBatchMode`](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/cpp/blaze.cc#L736-L794)
+also shuts down an existing server for the same output base. Queries and
+other non-heavy commands are unchanged. A cold-start probe through the
+installed `/usr/bin/bazel` (a Bazelisk symlink) confirmed that relying on
+that launcher to drop inherited descriptors was unsafe: the build exited
+but its idle server still held the claim. The probe shut that server down;
+using batch mode avoids the persistent server rather than depending on a
+launcher's implementation. The batch-mode cold-start probe then passed:
+the build exited, no persistent server was created, and nonblocking flock
+acquired every claim file. Admission thus covers the invocation, not an
+idle server's lifetime. **Never unlink or replace lock
 files or clean this directory while invocations may exist.** Empty files
 are not stale reservations and need no cleanup.
 
