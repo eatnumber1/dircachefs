@@ -2113,11 +2113,19 @@ spaces."). A tab-indented file is converted, in one commit, by
   to the script, and no new line is tab-indented. The conversion is a
   mechanical reformat (1.1): its commit uses the `style:` prefix and is listed
   in `.git-blame-ignore-revs`.
-- **A new guest script is thin glue** (orchestrator ruling, 2026-10-18, from
-  the 17.6 style review): it sources `lib.sh`, uses its helpers, defines no
-  functions and ends by running one C++ binary. Until 25.34's helpers land,
-  that binary may go in the shared initramfs; afterwards it moves to its own
-  `qemu_cc_test`.
+- **A new guest script is thin glue, and guest shell only shrinks**
+  (orchestrator ruling, 2026-10-18, from the 17.6 style review; widened after
+  25.170's worker put 127 lines into `test/qemu/guest/cost_lib.sh` and grew
+  `guest/init` and `scripts/mkinitramfs.sh` with it, russ, 2026-10-25:
+  "Remember the rule about no new shell scripts" and "is this something the
+  code reviewer would have flagged, or a tool we have would have blocked?"):
+  a new guest script sources `lib.sh`, uses its helpers, defines no functions
+  and ends by running one C++ binary (until 25.34's helpers land, that binary
+  may go in the shared initramfs; afterwards it moves to its own
+  `qemu_cc_test`); and no shell under `test/qemu/` grows: every shell file
+  there, the guest's `init` included, holds no more code lines than
+  `tools/repo_shape_guest_shell_lines.txt` counts, a list that only shrinks,
+  so the new logic of a test goes into the C++ that serves it.
 - **Every guest script is used** (step 26.13, commit 218891b8): each
   `test/qemu/guest/*.sh` is the `guest_script` of a test in
   `test/qemu/BUILD.bazel` (a `%s` template counts), is sourced by another

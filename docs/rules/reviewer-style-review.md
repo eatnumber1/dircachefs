@@ -542,8 +542,6 @@ the guide. A rule a check enforces is in
 - [A script's header comment](/docs/rules/style/script-header-comment.md)
 - [Converting a guest script to
   shfmt](/docs/rules/style/guest-script-shfmt-conversion.md)
-- [A new guest script is thin
-  glue](/docs/rules/style/new-guest-script-thin-glue.md)
 
 ## 5. Python
 

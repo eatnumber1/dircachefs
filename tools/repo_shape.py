@@ -25,6 +25,14 @@ Each function takes the root of a source tree and returns a list of problems
 - no_new_guest_shell: every `*.sh` under test/qemu/ is listed in
   tools/repo_shape_guest_shell.txt, a list that only shrinks (step 25.34:
   guest tests are C++, test/qemu/guest/guest.h; shell is thin glue);
+- guest_shell_lines: every shell file under test/qemu/ (every `*.sh`, and
+  guest/init) holds no more code lines than
+  tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks
+  (F155: 25.170's worker grew cost_lib.sh by 127 lines, guest/init and
+  scripts/mkinitramfs.sh with it);
+- new_guest_script_thin_glue: a guest script the guest-shell list does not
+  name sources lib.sh, defines no functions and ends by running one C++
+  binary (docs/rules/style/new-guest-script-thin-glue.md);
 - no_test_only_comments: no production source (dcfs/ and bench/, not
   *_test.cc and not testonly/) has a comment that gives tests as the reason
   for code, or a ForTest / _for_test name (docs/style.md, "No test-only
@@ -304,10 +312,7 @@ def guest_shell_files(root):
 
 
 def no_new_guest_shell(root):
-    listed = set(
-        line.strip()
-        for line in read(root, *GUEST_SHELL_LIST).splitlines()
-        if line.strip() and not line.startswith("#"))
+    listed = listed_guest_shell(root)
     actual = set(guest_shell_files(root))
     problems = []
     for path in sorted(actual - listed):
@@ -324,6 +329,125 @@ def no_new_guest_shell(root):
             "lists %s, which is gone (the list only shrinks)" % path,
             "take that line off",
             "docs/rules/style/cpp-over-shell.md"))
+    return problems
+
+
+def listed_guest_shell(root):
+    """The paths tools/repo_shape_guest_shell.txt lists."""
+    return set(
+        line.strip()
+        for line in read(root, *GUEST_SHELL_LIST).splitlines()
+        if line.strip() and not line.startswith("#"))
+
+
+GUEST_SHELL_LINES_LIST = ("tools", "repo_shape_guest_shell_lines.txt")
+GUEST_SHELL_LINES_LIST_PATH = "/".join(GUEST_SHELL_LINES_LIST)
+GUEST_INIT_PARTS = ("test", "qemu", "guest", "init")
+# Both guest-shell checks enforce one rule (F155): no new shell logic in
+# guest code, a new script or an existing one.
+THIN_GLUE_RULE = "docs/rules/style/new-guest-script-thin-glue.md"
+
+
+def test_qemu_shell_files(root):
+    """The shell files under test/qemu/: every *.sh, and the guest's init
+    (the guest's first shell, which has no .sh suffix)."""
+    files = guest_shell_files(root)
+    if os.path.isfile(os.path.join(root, *GUEST_INIT_PARTS)):
+        files.append("/".join(GUEST_INIT_PARTS))
+    return sorted(files)
+
+
+def count_shell_code(text):
+    """The code lines of a shell script: neither blank nor a comment (the
+    first non-blank character is #). A comment says nothing the code does
+    not, and the self-check's fixture harness adds SPDX comment lines, which
+    a count must not see."""
+    return sum(1 for line in text.splitlines()
+               if line.strip() and not line.lstrip().startswith("#"))
+
+
+def guest_shell_lines(root):
+    """Every shell file under test/qemu/ holds no more code lines than
+    tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks:
+    the shell of the guest tests moves to C++ (step 25.34), so no script
+    grows, and a new one has no entry to grow into (F155)."""
+    actual = {path: count_shell_code(read(root, *path.split("/")))
+              for path in test_qemu_shell_files(root)}
+    return compare_counts(
+        actual, known_counts(root, GUEST_SHELL_LINES_LIST),
+        GUEST_SHELL_LINES_LIST_PATH, "shell code line(s)",
+        "write the new logic in C++ (a qemu_cc_test or the helpers of "
+        "test/qemu/guest/guest.h), not in the script; the shell of "
+        "test/qemu/ only shrinks",
+        lambda path: THIN_GLUE_RULE)
+
+
+# The one form of sourcing guest_scripts_used tracks (guest_scripts), here
+# for lib.sh: a thin script gets its helpers from there.
+LIB_SH_SOURCED_RE = re.compile(
+    r'^\s*\.\s+"\$\(dirname "\$0"\)/lib\.sh"', re.MULTILINE)
+# A function definition: `name() {`; bash's `function name` costs nothing to
+# catch, though the guest's busybox sh has no such word.
+FUNCTION_DEF_RE = re.compile(
+    r"^[ \t]*(?:function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)[ \t]*\{",
+    re.MULTILINE)
+# What would run a second command on a line: a separator, a subshell or a
+# command substitution (a redirection's `>` and its `&` are cut first).
+COMMAND_SECOND_RE = re.compile(r"[;|&`]|\$\(|[()]")
+
+
+def last_code_line(text):
+    """The last line of a script that is neither blank nor a comment."""
+    last = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            last = stripped
+    return last
+
+
+def ends_by_running_one_binary(text):
+    """Whether a script's last code line runs one binary: an optional `exec`,
+    then one absolute path (the guest installs its binaries at fixed paths:
+    lib.sh's DCFS=/bin/dcfs) with arguments and redirections, and nothing
+    that would run a second command."""
+    line = re.sub(r"\d*[<>]&?\S*", " ", last_code_line(text))
+    words = line.split()
+    if words and words[0] == "exec":
+        words = words[1:]
+    return (bool(words) and words[0].startswith("/") and
+            not COMMAND_SECOND_RE.search(line))
+
+
+def new_guest_script_thin_glue(root):
+    """A new guest script (one tools/repo_shape_guest_shell.txt does not
+    list) is thin glue: it sources lib.sh, defines no functions and ends by
+    running one C++ binary. A listed script is an old one;
+    guest_shell_lines holds its growth."""
+    listed = listed_guest_shell(root)
+    problems = []
+    for path in guest_shell_files(root):
+        if not path.startswith("test/qemu/guest/") or path in listed:
+            continue
+        text = read(root, *path.split("/"))
+        clauses = []
+        if not LIB_SH_SOURCED_RE.search(text):
+            clauses.append(("does not source lib.sh",
+                            "source lib.sh and use its helpers"))
+        if FUNCTION_DEF_RE.search(text):
+            clauses.append(("defines a function",
+                            "move the function into lib.sh, or write the "
+                            "test in C++"))
+        if not ends_by_running_one_binary(text):
+            clauses.append(("does not end by running one binary",
+                            "end the script by running one C++ binary "
+                            "(exec /bin/<the test>)"))
+        for what, fix in clauses:
+            problems.append(problem(
+                path,
+                "%s (a new guest script is thin glue: it sources lib.sh, "
+                "defines no functions and ends by running one C++ binary)"
+                % what, fix, THIN_GLUE_RULE))
     return problems
 
 
@@ -2498,7 +2622,8 @@ def followups_shape(root):
 # (step 25.51).
 CHECKS = (
     third_party_readmes, guest_scripts_used, guest_sleeps,
-    no_new_guest_shell, fixed_arrays, absl_prefixed_status_macros,
+    no_new_guest_shell, guest_shell_lines, new_guest_script_thin_glue,
+    fixed_arrays, absl_prefixed_status_macros,
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,
     rule_anchor_links, agent_file_attributions, skill_links,

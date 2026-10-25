@@ -16,6 +16,7 @@
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
 | [Macros are discouraged](/docs/rules/style/macros-discouraged.md) | `//tools:approved_macros_test`, `repo_shape:scan_covers_cxx` |
+| [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
 | [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |

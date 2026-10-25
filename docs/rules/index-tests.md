@@ -17,8 +17,9 @@ the date where there is one and a link to the section that holds its reasoning.
   run on the host. [style 2](/docs/rules/style/tests-in-qemu.md),
   [design](/docs/rules/design/design-everything-in-qemu.md)
 - No new shell for guest tests (from step 25.34): a new guest test is a
-  `qemu_cc_test`, and a new guest script is thin glue (orchestrator ruling,
-  2026-10-18). [style 4](/docs/rules/style/new-guest-script-thin-glue.md)
+  `qemu_cc_test`, a new guest script is thin glue, and the shell under
+  `test/qemu/` only shrinks (orchestrator ruling, 2026-10-18; F155, 2026-10-25).
+  [style 4](/docs/rules/style/new-guest-script-thin-glue.md)
 - Every guest script is used by a test, is a named helper or is sourced by
   another guest script (step 26.13), and every disabled guest check is named in
   README.md's Limitations (step 26.13).
