@@ -1345,6 +1345,32 @@ AGY_USAGE_FIXTURE = (
     "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t28%\t2026-10-24T03:46:13Z\n"
 )
 
+CODEX_USAGE_FIXTURE = json.dumps({
+    "plan_type": "plus",
+    "allowed": True,
+    "limit_reached": False,
+    "windows": {
+        "primary": {
+            "label": "five-hour",
+            "used_percent": 12.5,
+            "window_seconds": 18000,
+            "resets_at": "2026-10-17T20:00:00Z",
+        },
+        "secondary": {
+            "label": "week",
+            "used_percent": 34.0,
+            "window_seconds": 604800,
+            "resets_at": "2026-10-24T15:00:00Z",
+        },
+    },
+})
+
+GO_USAGE_FIXTURE = (
+    "five-hour  12.3% used  resets 2026-10-17T20:00:00Z\n"
+    "week       45.6% used  resets 2026-10-24T15:00:00Z\n"
+    "month      78.9% used  resets 2026-11-01T00:00:00Z\n"
+)
+
 
 class UsageParsersTest(unittest.TestCase):
 
@@ -1404,6 +1430,52 @@ class UsageParsersTest(unittest.TestCase):
         rows = dashboard_lanes.parse_agy_usage(text)
         self.assertEqual(len(rows), 5)
 
+    def test_parse_codex_usage(self):
+        rows = dashboard_lanes.parse_codex_usage(CODEX_USAGE_FIXTURE)
+        expected = [
+            {
+                "pool": "ChatGPT Plus five-hour",
+                "used_pct": 12.5,
+                "resets": "2026-10-17T20:00:00Z",
+            },
+            {
+                "pool": "ChatGPT Plus week",
+                "used_pct": 34.0,
+                "resets": "2026-10-24T15:00:00Z",
+            },
+        ]
+        self.assertEqual(rows, expected)
+
+    def test_parse_go_usage(self):
+        rows = dashboard_lanes.parse_go_usage(GO_USAGE_FIXTURE)
+        expected = [
+            {
+                "pool": "OpenCode Go five-hour",
+                "used_pct": 12.3,
+                "resets": "2026-10-17T20:00:00Z",
+            },
+            {
+                "pool": "OpenCode Go week",
+                "used_pct": 45.6,
+                "resets": "2026-10-24T15:00:00Z",
+            },
+            {
+                "pool": "OpenCode Go month",
+                "used_pct": 78.9,
+                "resets": "2026-11-01T00:00:00Z",
+            },
+        ]
+        self.assertEqual(rows, expected)
+
+    def test_parse_go_usage_not_started_has_no_reset(self):
+        rows = dashboard_lanes.parse_go_usage(
+            "five-hour   0.0% used  not started\n"
+            "week       45.6% used  resets 2026-10-24T15:00:00Z\n"
+        )
+        self.assertEqual(rows[0]["pool"], "OpenCode Go five-hour")
+        self.assertEqual(rows[0]["used_pct"], 0.0)
+        self.assertIsNone(rows[0]["resets"])
+
     def test_parse_claude_usage_ignores_model_specific_week(self):
         env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
         env.now = lambda: "2026-10-17T15:00:00Z"
@@ -1459,8 +1531,12 @@ class QuotaCommandTest(Fixture):
         self.env.environ = {"TZ": "America/Los_Angeles"}
         self.claude_output = CLAUDE_USAGE_FIXTURE
         self.agy_output = AGY_USAGE_FIXTURE
+        self.codex_output = CODEX_USAGE_FIXTURE
+        self.go_output = GO_USAGE_FIXTURE
         self.claude_fail = False
         self.agy_fail = False
+        self.codex_fail = False
+        self.go_fail = False
         self.run_calls = []
 
         def fake_runner(cmd, **kwargs):
@@ -1479,6 +1555,30 @@ class QuotaCommandTest(Fixture):
                     raise subprocess.CalledProcessError(1, cmd)
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=self.agy_output, stderr=""
+                )
+            elif cmd == ["python3", "-I", "tools/agents/codex_meter.py",
+                         "--json"]:
+                self.assertEqual(kwargs.get("cwd"), self.main_repo)
+                self.assertEqual(kwargs.get("timeout"), 90)
+                if self.codex_fail:
+                    return subprocess.CompletedProcess(
+                        cmd, 1, stdout="",
+                        stderr="codex_meter: no active 'openai' credential"
+                    )
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=self.codex_output, stderr=""
+                )
+            elif cmd == ["python3", "-I", "tools/agents/opencode_go.py"]:
+                self.assertEqual(kwargs.get("cwd"), self.main_repo)
+                self.assertEqual(kwargs.get("timeout"), 90)
+                if self.go_fail:
+                    return subprocess.CompletedProcess(
+                        cmd, 1, stdout="",
+                        stderr="opencode_go: Go status: cannot reach "
+                               "opencode.ai: timed out"
+                    )
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=self.go_output, stderr=""
                 )
             elif cmd == GH_LIST:
                 return subprocess.CompletedProcess(
@@ -1500,11 +1600,36 @@ class QuotaCommandTest(Fixture):
 
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             quota_data = json.load(f)
-        self.assertEqual(len(quota_data), 7)
+        self.assertEqual(len(quota_data), 12)
         self.assertEqual(quota_data[0]["pool"], "Claude session")
         self.assertEqual(quota_data[1]["pool"], "Claude week")
         self.assertEqual(quota_data[1]["used_pct"], 57)
         self.assertEqual(quota_data[2]["pool"], "Gemini week")
+        self.assertEqual(quota_data[7], {
+            "pool": "ChatGPT Plus five-hour",
+            "used_pct": 12.5,
+            "resets": "2026-10-17T20:00:00Z",
+        })
+        self.assertEqual(quota_data[8], {
+            "pool": "ChatGPT Plus week",
+            "used_pct": 34.0,
+            "resets": "2026-10-24T15:00:00Z",
+        })
+        self.assertEqual(quota_data[9], {
+            "pool": "OpenCode Go five-hour",
+            "used_pct": 12.3,
+            "resets": "2026-10-17T20:00:00Z",
+        })
+        self.assertEqual(quota_data[10], {
+            "pool": "OpenCode Go week",
+            "used_pct": 45.6,
+            "resets": "2026-10-24T15:00:00Z",
+        })
+        self.assertEqual(quota_data[11], {
+            "pool": "OpenCode Go month",
+            "used_pct": 78.9,
+            "resets": "2026-11-01T00:00:00Z",
+        })
 
         with open(self.env.path("budget.json"), encoding="utf-8") as f:
             budget_data = json.load(f)
@@ -1547,6 +1672,48 @@ class QuotaCommandTest(Fixture):
         err_output = err.getvalue()
         self.assertIn("dashboard_lanes", err_output)
         self.assertIn("claude_usage.py", err_output)
+
+    def test_failing_plus_meter_drops_only_its_rows(self):
+        self.codex_fail = True
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        # The Plus rows are out; the other meters' rows are kept.
+        self.assertNotIn("ChatGPT Plus five-hour", pools)
+        self.assertNotIn("ChatGPT Plus week", pools)
+        self.assertIn("Claude week", pools)
+        self.assertIn("OpenCode Go five-hour", pools)
+        self.assertIn("OpenCode Go week", pools)
+        self.assertIn("OpenCode Go month", pools)
+        # The failure is one line naming the meter.
+        lines = [l for l in err.getvalue().splitlines() if l.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("codex_meter.py", lines[0])
+
+    def test_failing_go_meter_drops_only_its_rows(self):
+        self.go_fail = True
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        # The Go rows are out; the other meters' rows are kept.
+        self.assertNotIn("OpenCode Go five-hour", pools)
+        self.assertNotIn("OpenCode Go week", pools)
+        self.assertNotIn("OpenCode Go month", pools)
+        self.assertIn("Claude week", pools)
+        self.assertIn("ChatGPT Plus five-hour", pools)
+        self.assertIn("ChatGPT Plus week", pools)
+        # The failure is one line naming the meter.
+        lines = [l for l in err.getvalue().splitlines() if l.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("opencode_go.py", lines[0])
 
     def run_quota(self):
         err = io.StringIO()
@@ -1741,6 +1908,15 @@ class QuotaStopAndUploadTest(Fixture):
             elif cmd == ["agy", "-p", "/usage"]:
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=AGY_USAGE_FIXTURE, stderr=""
+                )
+            elif cmd == ["python3", "-I", "tools/agents/codex_meter.py",
+                         "--json"]:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=CODEX_USAGE_FIXTURE, stderr=""
+                )
+            elif cmd == ["python3", "-I", "tools/agents/opencode_go.py"]:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=GO_USAGE_FIXTURE, stderr=""
                 )
             elif cmd == GH_LIST:
                 return subprocess.CompletedProcess(
@@ -2036,7 +2212,10 @@ class CiRunsTest(Fixture):
             self.gh_calls.append((cmd, kwargs))
             return self.gh
         if cmd in (["python3", "-I", "tools/agents/claude_usage.py"],
-                   ["agy", "-p", "/usage"]):
+                   ["agy", "-p", "/usage"],
+                   ["python3", "-I", "tools/agents/codex_meter.py",
+                    "--json"],
+                   ["python3", "-I", "tools/agents/opencode_go.py"]):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         raise AssertionError("unexpected command: %r" % cmd)
 
