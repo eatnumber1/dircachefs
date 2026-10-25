@@ -562,6 +562,8 @@ def opencode_config(read_only, model):
         # https://opencode.ai/docs/permissions/: external_directory inherits
         # tool defaults, expands leading ~, and the last matching rule wins.
         # Put the catch-all first and deny edits in every allowed tree.
+        # edit does not constrain bash: this is not a read-only sandbox.
+        # bash stays allowed for builds; OPENCODE.md records the shell risk.
         # https://opencode.ai/docs/config/: inline config overrides project
         # config; JSON and JSONC are both supported.
         trees = ("~/.cache/bazel/**", "~/Sources/linux/**",
