@@ -14,7 +14,9 @@ repository root, with a logged-in `claude` on PATH (or named by `--claude`):
 
 Readers serialize on ~/.cache/dcfs/claude-usage.lock. The panel deadline
 starts after acquiring the lock; the script exits 1 if the panel never
-appears, and kills and reaps claude before releasing the lock.
+appears, and normal cleanup kills and reaps claude before releasing the lock.
+An external SIGKILL skips that cleanup and releases the lock; child termination
+on PTY hangup is unverified, including after a dashboard outer timeout (F120).
 """
 
 import argparse
@@ -147,6 +149,7 @@ def main(argv, environ=os.environ, operations=None):
     try:
         os.makedirs(os.path.dirname(lock), exist_ok=True)
         # Python fcntl.flock docs: LOCK_EX waits for the other reader.
+        # https://docs.python.org/3/library/fcntl.html#fcntl.flock
         # Keep the inode: unlinking it would let readers lock different files.
         with operations.open(lock, "a", encoding="utf-8") as guard:
             operations.flock(guard, fcntl.LOCK_EX)
