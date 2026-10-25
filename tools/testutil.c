@@ -354,6 +354,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "tools/stress_phase.h"
+
 /* BTRFS_IOC_SUBVOL_CREATE, copied from the kernel's <linux/btrfs.h> UAPI
  * header (GPL-2.0 WITH Linux-syscall-note; not included from it -- see the
  * btrfs-subvol-create doc comment above). BTRFS_PATH_NAME_MAX and the struct
@@ -2839,6 +2841,9 @@ static int cmd_pmu(void) {
 }
 
 int main(int argc, char *argv[]) {
+  if (argc == 4 && strcmp(argv[1], "compare-files") == 0)
+    return cmd_compare_files(argv[2], strlen(argv[2]), argv[3],
+                             strlen(argv[3]));
   if (argc == 2 && strcmp(argv[1], "pmu") == 0) return cmd_pmu();
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
     return cmd_truncate(argv[2], argv[3]);

@@ -136,34 +136,11 @@ alive() {
 	[ -n "$DAEMON_PID" ] && kill -0 "$DAEMON_PID" 2>/dev/null
 }
 
-# --- fsstress ----------------------------------------------------------------
-
-mkdir "$MNT/fsstress"
-# The four operations that are XFS ioctls (bulkstat, bulkstat1, resvsp,
-# unresvsp) have no meaning for a FUSE file system: no ioctl reaches the
-# backing filesystem, they would only count failures.
-t0=$(date +%s)
-"$FSSTRESS" -d "$MNT/fsstress" -p "$PROCS" -n "$OPS" -s "$FSSTRESS_SEED" -v \
-	-f bulkstat=0 -f bulkstat1=0 -f resvsp=0 -f unresvsp=0 \
-	>/tmp/fsstress.out 2>/tmp/fsstress.err
-rc=$?
-t1=$(date +%s)
-echo "stress.sh: fsstress exit $rc in $((t1 - t0))s; every operation by errno (op errno count; errno 0 succeeded):"
-fsstress_results /tmp/fsstress.out
-if [ "$rc" -eq 0 ]; then
-	pass fsstress-exit
-else
-	fail fsstress-exit "exit $rc"
-	head -20 /tmp/fsstress.err
-fi
-# Of the PROCS*OPS operations, 0.2% at least succeed as each of the main
-# kinds (creat, mkdir, link, symlink, rename, unlink, write).
-fsstress_verdict fsstress-operations-succeeded /tmp/fsstress.out $((PROCS * OPS / 500))
-if alive; then pass fsstress-daemon-alive; else fail fsstress-daemon-alive "the daemon died"; fi
-
-stress_same_tree fsstress-kernel-cache-matches-backing "$MNT/fsstress" "$SRC/fsstress"
-
 # --- fsx ---------------------------------------------------------------------
+# fsx.c's test() trims writes and allocation to maxfilelen (-l); its
+# __test_fallocate() probes one byte at EOF. The 1-MiB workload fits the
+# fresh 512-MiB filesystem, but not necessarily fsstress's ENOSPC leftovers.
+# Run it first and retain both trees for all the cache/recovery comparisons.
 
 t0=$(date +%s)
 "$FSX" -N "$FSX_OPS" -S "$FSX_SEED" -l "$FSX_LEN" -P /tmp "$MNT/fsx.dat" >/tmp/fsx.out 2>&1
@@ -193,12 +170,38 @@ filesystem does not support fallocate mode FALLOC_FL_WRITE_ZEROES
 LIST
 fsx_disabled_verdict fsx-disabled-features /tmp/fsx.out /tmp/fsx-expected.txt
 if alive; then pass fsx-daemon-alive; else fail fsx-daemon-alive "the daemon died"; fi
-if [ "$(md5sum <"$MNT/fsx.dat")" = "$(md5sum <"$SRC/fsx.dat")" ] &&
-	[ "$(stat -c %s "$MNT/fsx.dat")" = "$(stat -c %s "$SRC/fsx.dat")" ]; then
+if "$TESTUTIL" compare-files "$MNT/fsx.dat" "$SRC/fsx.dat"; then
 	pass fsx-file-matches-backing
 else
 	fail fsx-file-matches-backing "$MNT/fsx.dat differs from the backing filesystem's"
 fi
+
+# --- fsstress ----------------------------------------------------------------
+
+mkdir "$MNT/fsstress"
+# The four operations that are XFS ioctls (bulkstat, bulkstat1, resvsp,
+# unresvsp) have no meaning for a FUSE file system: no ioctl reaches the
+# backing filesystem, they would only count failures.
+t0=$(date +%s)
+"$FSSTRESS" -d "$MNT/fsstress" -p "$PROCS" -n "$OPS" -s "$FSSTRESS_SEED" -v \
+	-f bulkstat=0 -f bulkstat1=0 -f resvsp=0 -f unresvsp=0 \
+	>/tmp/fsstress.out 2>/tmp/fsstress.err
+rc=$?
+t1=$(date +%s)
+echo "stress.sh: fsstress exit $rc in $((t1 - t0))s; every operation by errno (op errno count; errno 0 succeeded):"
+fsstress_results /tmp/fsstress.out
+if [ "$rc" -eq 0 ]; then
+	pass fsstress-exit
+else
+	fail fsstress-exit "exit $rc"
+	head -20 /tmp/fsstress.err
+fi
+# Of the PROCS*OPS operations, 0.2% at least succeed as each of the main
+# kinds (creat, mkdir, link, symlink, rename, unlink, write).
+fsstress_verdict fsstress-operations-succeeded /tmp/fsstress.out $((PROCS * OPS / 500))
+if alive; then pass fsstress-daemon-alive; else fail fsstress-daemon-alive "the daemon died"; fi
+
+stress_same_tree fsstress-kernel-cache-matches-backing "$MNT/fsstress" "$SRC/fsstress"
 
 # --- the whole tree again, warm and after a restart --------------------------
 

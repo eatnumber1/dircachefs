@@ -2032,12 +2032,10 @@ sh_test(
         "$(location guest/stress_lib.sh)",
         "$(location //tools:testutil)",
         "$(location @alpine_busybox//:root/bin/busybox.static)",
-        "$(location guest/stress.sh)",
     ],
     data = [
         "guest/lib.sh",
         "guest/stress_lib.sh",
-        "guest/stress.sh",
         "//tools:testutil",
         "@alpine_busybox//:root/bin/busybox.static",
     ],

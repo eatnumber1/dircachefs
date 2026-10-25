@@ -87,7 +87,7 @@ test/qemu/guest/sibylfs_selftest.sh 80
 test/qemu/guest/sqlite_durability.sh 671
 test/qemu/guest/sqlite_durability_lib.sh 64
 test/qemu/guest/strace_lib.sh 260
-test/qemu/guest/stress.sh 147
+test/qemu/guest/stress.sh 146
 test/qemu/guest/stress_lib.sh 80
 test/qemu/guest/stress_long.sh 2
 test/qemu/guest/stress_random.sh 2

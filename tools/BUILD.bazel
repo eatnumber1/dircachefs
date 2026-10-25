@@ -40,6 +40,7 @@ cc_binary(
 # for the same reason (glibc cannot be fully statically linked with ASan).
 cc_binary(
     name = "testutil",
+    testonly = True,
     srcs = ["testutil.c"],
     features = select({
         "//test/qemu:asan_build": [],
@@ -49,8 +50,23 @@ cc_binary(
     linkstatic = True,
     visibility = ["//test/qemu:__pkg__"],
     deps = [
+        ":stress_phase",
         ":waitexit",
         "@sqlite//:sqlite3",
+    ],
+)
+
+cc_library(
+    name = "stress_phase",
+    testonly = True,
+    srcs = ["stress_phase.cc"],
+    hdrs = ["stress_phase.h"],
+    deps = [
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
     ],
 )
 

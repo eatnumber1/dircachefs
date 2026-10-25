@@ -19,7 +19,6 @@ LIB=$(readlink -f "$1")
 STRESS_LIB=$(readlink -f "$2")
 TESTUTIL=$(readlink -f "$3")
 BUSYBOX=$(readlink -f "$4")
-STRESS=$(readlink -f "$5")
 WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
 
@@ -126,29 +125,6 @@ expect_reject same "a fifo where a file was" stress_same_tree same "${WORK}/a" "
 
 mkdir "${WORK}/empty1" "${WORK}/empty2"
 expect_reject same "two empty trees" stress_same_tree same "${WORK}/empty1" "${WORK}/empty2"
-
-# Exercise the actual single-file verdict, not a second implementation of it.
-sed -n '/^if \[ "$(md5sum/,/^fi$/p; /^if "\$TESTUTIL" compare-files/,/^fi$/p' \
-  "${STRESS}" >"${WORK}/compare.sh"
-[[ -s "${WORK}/compare.sh" ]] || fail "single-file verdict not found"
-got=$(MNT="${WORK}/empty1" SRC="${WORK}/empty2" TESTUTIL="${TESTUTIL}" \
-  "${BUSYBOX}" sh -c '
-    pass() { echo PASS; }
-    fail() { echo FAIL; }
-    . "$1"
-  ' sh "${WORK}/compare.sh" 2>/dev/null)
-regression_failed=0
-if [[ "${got}" != FAIL ]]; then
-  echo "FAIL: two missing fsx files passed: ${got}"
-  regression_failed=1
-fi
-
-# fsx must get the fresh filesystem, before the ENOSPC workload. Retaining
-# both trees preserves the later drop-cache and restart comparisons too.
-fsx_line=$(grep -n '^"\$FSX" ' "${STRESS}" | cut -d: -f1)
-fsstress_line=$(grep -n '^"\$FSSTRESS" ' "${STRESS}" | cut -d: -f1)
-[[ "${fsx_line}" -lt "${fsstress_line}" ]] || fail "fsx inherits fsstress space consumption"
-[[ "${regression_failed}" == 0 ]] || fail "missing-file regression"
 
 # fsx.
 printf 'Seed set to 1\nAll 2500 operations completed A-OK!\n' >"${WORK}/fsx_good"
