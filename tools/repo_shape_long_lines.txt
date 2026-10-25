@@ -83,7 +83,7 @@ docs/plan/phases/27-in-memory-cache.md 1
 docs/plan/process.md 11
 docs/plan/README.md 4
 docs/plan/review-fixes.md 1
-docs/style.md 8
+docs/style.md 7
 docs/testing.md 1
 formal/BUILD.bazel 1
 formal/README.md 14
