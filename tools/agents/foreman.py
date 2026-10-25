@@ -544,7 +544,8 @@ def opencode_config(read_only, model):
     """Returns OPENCODE_CONFIG_CONTENT: the fixed permissions of a run.
 
     See OPENCODE_DENIED for the source of the rules. A write run may edit and
-    run shell commands, and read only inside its directory; a read-only run
+    run shell commands, and read inside its directory and approved external
+    trees; a read-only run
     may read anywhere, as the go-feeder's ro-review agent does, and edit and
     run nothing.
     """
@@ -555,8 +556,23 @@ def opencode_config(read_only, model):
         permission.update(
             external_directory="allow", edit="deny", bash="deny")
     else:
+        # russ approved read-only access to Bazel's cache and these source
+        # trees on 2026-10-25. foreman_test checks project-config parity;
+        # project config is disabled here, so its allowances cannot help.
+        # https://opencode.ai/docs/permissions/: external_directory inherits
+        # tool defaults, expands leading ~, and the last matching rule wins.
+        # Put the catch-all first and deny edits in every allowed tree.
+        # https://opencode.ai/docs/config/: inline config overrides project
+        # config; JSON and JSONC are both supported.
+        trees = ("~/.cache/bazel/**", "~/Sources/linux/**",
+                 "~/Sources/libfuse/**", "~/Sources/mergerfs/**",
+                 "~/Sources/liburing/**", "~/Sources/systemd/**",
+                 "~/Sources/zfs/**")
         permission.update(
-            external_directory="deny", edit="allow", bash="allow")
+            external_directory={"*": "deny",
+                                **{tree: "allow" for tree in trees}},
+            edit={"*": "allow", **{tree: "deny" for tree in trees}},
+            bash="allow")
     # A call opencode makes by itself, as titling a session, must not reach a
     # refused provider (https://opencode.ai/docs/config/): small_model is "a
     # separate model for lightweight tasks like title generation", here the

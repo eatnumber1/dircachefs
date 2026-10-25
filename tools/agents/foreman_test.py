@@ -4045,7 +4045,10 @@ else:
     sid = "ses_fake%d" % (len(state["sessions"]) + 1)
 review = prompt.startswith("Read-only review")
 permission = json.loads(config)["permission"] if config else {}
-if not review and permission.get("edit") == "allow" \\
+edit = permission.get("edit")
+if isinstance(edit, dict):
+    edit = edit.get("*")
+if not review and edit == "allow" \\
         and not os.environ.get("FAKE_OPENCODE_NO_COMMIT"):
     with open("worker.txt", "a", encoding="utf-8") as f:
         f.write("worked\\n")
@@ -5170,7 +5173,7 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._run(), 0)
         run = self._runs()[0]
         perm = json.loads(run["config"])["permission"]
-        self.assertEqual(perm["edit"], "allow")
+        self.assertEqual(perm["edit"]["*"], "allow")
         self.assertEqual(perm["bash"], "allow")
         self.assertNotIn("--auto", run["args"])
         self.assertIn("docs/rules/checklist-coder.md", run["stdin"])

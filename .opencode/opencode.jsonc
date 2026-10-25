@@ -1,28 +1,27 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  // OpenCode reads AGENTS.md itself, and CLAUDE.md is now only an import
-  // of it, so neither is listed. AGENTS.local.md holds the rules for
-  // russ's machine (gitignored; a missing file is skipped), so every
-  // session loads it. Other files named *.local.md at the root are each
-  // contributor's own, gitignored notes for the orchestrator (accounts,
-  // budget, preferred models; a symlink works); they are not listed
-  // here, so no subagent loads them; the orchestrator reads them at the
-  // start of every session (docs/plan/orchestrator.md).
   "instructions": [
     "OPENCODE.md",
-    "AGENTS.local.md",
+    "AGENTS.local.md"
   ],
-  // Jobs may read Bazel's output tree (test logs under bazel-testlogs
-  // resolve there) and nothing else outside the project; edits there stay
-  // denied (russ, 2026-10-24: "you have my permission to do this
-  // permissions change"). Syntax: https://opencode.ai/docs/permissions/
-  // (external_directory, "~" expansion; the last matching rule wins).
   "permission": {
     "external_directory": {
       "~/.cache/bazel/**": "allow",
+      "~/Sources/linux/**": "allow",
+      "~/Sources/libfuse/**": "allow",
+      "~/Sources/mergerfs/**": "allow",
+      "~/Sources/liburing/**": "allow",
+      "~/Sources/systemd/**": "allow",
+      "~/Sources/zfs/**": "allow"
     },
     "edit": {
       "~/.cache/bazel/**": "deny",
-    },
-  },
+      "~/Sources/linux/**": "deny",
+      "~/Sources/libfuse/**": "deny",
+      "~/Sources/mergerfs/**": "deny",
+      "~/Sources/liburing/**": "deny",
+      "~/Sources/systemd/**": "deny",
+      "~/Sources/zfs/**": "deny"
+    }
+  }
 }
