@@ -93,8 +93,9 @@ only into the delegation lane its brief names; with none named, do not
 delegate and say so in your report.
 
 1. **Quota first.** `agy -p '/usage'` in the background (for claude,
-   `python3 -I tools/agents/claude_usage.py` under `timeout 90`, with `--cwd`
-   a checkout claude trusts). Size the job to the pool left; with little
+   `python3 -I tools/agents/claude_usage.py`, with `--cwd` a checkout claude
+   trusts; an outer deadline includes lock queue time). Size the job to the
+   pool left; with little
    left, choose a small job that is safe to abandon. Foreman repeats the
    check itself and refuses (exit 2, nothing started, no ledger row) when
    the Gemini (or Claude) weekly pool is under `--min-weekly-pct` or the

@@ -69,13 +69,23 @@ dialog appears.
   also exit 1; none is an empty quota. Foreman has no outer meter deadline,
   so healthy queued readers can wait. An external `timeout` includes queue
   time and may still abort a queued read. Other callers with outer deadlines
-  retain that limitation. The collision explanation for F104 is a hypothesis;
+   retain that limitation: `dashboard.py` and `dashboard_lanes.py` still bound
+   the whole call. This is deferred integration work, tracked as F120 in
+   `docs/plan/followups.tsv`, after the current dashboard work; neither caller
+   is changed here. The collision explanation for F104 is a hypothesis;
   serialization prevents overlap but does not establish the incident's cause.
 - Screen parsing, lock lifetime, failures and concurrent readers are tested
   (`//tools/agents:claude_usage_test`, with synthetic panels and fake PTY
   operations in separate processes); no logged-in CLI is needed. The
   `py_binary` target
-  `//tools/agents:claude_usage` runs the tool through Bazel too.
+   `//tools/agents:claude_usage` runs the tool through Bazel too.
+
+Python's [open documentation](https://docs.python.org/3/library/functions.html#open)
+says newly created files are non-inheritable (the PEP 446 default). No explicit
+CLOEXEC flag is needed. Tests check the actual lock descriptor's flag, but
+their PTY fork/reap operations are fakes: they do not prove real fork/exec
+inheritance or real CLI cleanup. A child stuck in kernel exit/reaping can
+hold the lock indefinitely; other readers then wait without a queue deadline.
 
 The lock wait is an unbounded event wait, as `docs/style.md` 1.11 allows.
 Only the PTY reads carry deadlines: 20 s for the prompt, a 1.0 s gap before

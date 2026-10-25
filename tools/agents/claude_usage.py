@@ -117,7 +117,22 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
-def main(argv, environ=os.environ):
+class ReaderOperations:
+    """PTY and lock operations for one reader lifetime."""
+
+    open = staticmethod(open)
+    flock = staticmethod(fcntl.flock)
+    fork = staticmethod(pty.fork)
+    read_for = staticmethod(read_for)
+    write = staticmethod(os.write)
+    kill = staticmethod(os.kill)
+    waitpid = staticmethod(os.waitpid)
+    close = staticmethod(os.close)
+
+
+def main(argv, environ=os.environ, operations=None):
+    if operations is None:
+        operations = ReaderOperations()
     args = parse_args(argv)
     # The child's exec failure would only show as a panel that never
     # appears, after the whole deadline.
@@ -132,18 +147,18 @@ def main(argv, environ=os.environ):
         os.makedirs(os.path.dirname(lock), exist_ok=True)
         # Python fcntl.flock docs: LOCK_EX waits for the other reader.
         # Keep the inode: unlinking it would let readers lock different files.
-        with open(lock, "a", encoding="utf-8") as guard:
-            fcntl.flock(guard, fcntl.LOCK_EX)
-            return read_panel(args)
+        with operations.open(lock, "a", encoding="utf-8") as guard:
+            operations.flock(guard, fcntl.LOCK_EX)
+            return read_panel(args, operations)
     except OSError as e:
         sys.stderr.write(f"claude_usage: {e}\n")
         return 1
 
 
-def read_panel(args):
+def read_panel(args, operations):
     """Runs one CLI; the caller holds the usage lock until it is reaped."""
     start = time.time()
-    pid, fd = pty.fork()
+    pid, fd = operations.fork()
     if pid == 0:
         os.chdir(args.cwd)
         os.execvp(args.claude, ["claude"])
@@ -151,22 +166,22 @@ def read_panel(args):
     try:
         # Wait for the input prompt, up to 20 s.
         while time.time() < start + 20 and not prompt_seen(buf):
-            buf = read_for(fd, 0.5, buf)
+            buf = operations.read_for(fd, 0.5, buf)
         # The prompt can be drawn before claude reads input, and nothing
         # signals that it does; 1.0 s bounds that gap.
-        buf = read_for(fd, 1.0, buf)
-        os.write(fd, b"/usage\r")
+        buf = operations.read_for(fd, 1.0, buf)
+        operations.write(fd, b"/usage\r")
         while time.time() - start < DEADLINE and not panel_done(buf):
-            buf = read_for(fd, 0.5, buf)
+            buf = operations.read_for(fd, 0.5, buf)
     finally:
         try:
-            os.kill(pid, signal.SIGKILL)
+            operations.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
         try:
-            os.waitpid(pid, 0)
+            operations.waitpid(pid, 0)
         finally:
-            os.close(fd)
+            operations.close(fd)
     panel = extract_panel(clean(buf))
     if panel is None:
         sys.stderr.write("claude_usage: usage panel not found\n")

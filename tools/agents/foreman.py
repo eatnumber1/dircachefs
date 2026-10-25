@@ -1312,7 +1312,7 @@ def read_claude_usage(usage_cmd, cwd, environ=os.environ):
             capture_output=True,
             text=True,
         )
-    except (subprocess.SubprocessError, OSError) as e:
+    except OSError as e:
         return f"usage meter failed: {e}\n"
     if res.returncode != 0:
         return (

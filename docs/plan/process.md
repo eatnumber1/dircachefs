@@ -969,7 +969,7 @@ means Claude quota is more important, and you need to make sure we don't run
 out of Claude before Gemini. Plan ahead!" and "unspent Claude quota is
 wasted money." So both are spent to the end of their weeks, Claude never
 first.
-- **Readings.** Claude: `timeout 90 python3 -I tools/agents/claude_usage.py`
+- **Readings.** Claude: `python3 -I tools/agents/claude_usage.py`
   (the session and weekly panels of `/usage`, through a pseudo-terminal;
   approximate: local sessions only). Gemini, and the Claude/GPT pool inside
   Antigravity: `agy -p "/usage"`. Read both before each dispatch; log a
@@ -979,6 +979,8 @@ first.
   decision never rests on the hourly reading alone. `dashboard_lanes.py quota`
   is only what the hourly hook records for the dashboard
   (`quota.json`, `budget.json`). A live read is event-driven, not a timer.
+  An outer deadline includes lock queue time and may abort a healthy queued
+  Claude reader; the meter's own panel deadline starts after lock acquisition.
 - **The Claude plan is the scarce resource** (the orchestrator runs on it and
   every coding agent does). Pace it so the week ends near 95%, never empty
   before its reset. russ's own interactive use outside the project happens

@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 import claude_usage
 
@@ -103,7 +102,6 @@ class ReaderLockTest(unittest.TestCase):
             self.check_serialized_readers(skip_lock=True)
 
     def check_serialized_readers(self, skip_lock=False):
-        skip_lock = skip_lock or bool(os.environ.get("DCFS_TEST_SKIP_USAGE_LOCK"))
         with tempfile.TemporaryDirectory() as home:
             events = os.path.join(home, "events")
             readers = []
@@ -147,21 +145,22 @@ class ReaderLockTest(unittest.TestCase):
             with open(os.path.join(home, ".cache"), "w"):
                 pass
             error = io.StringIO()
-            with (mock.patch.object(claude_usage.pty, "fork") as fork,
-                  contextlib.redirect_stderr(error)):
+            operations = FakeReaderOperations()
+            with contextlib.redirect_stderr(error):
                 code = claude_usage.main(
-                    ["--claude", sys.executable], environ={"HOME": home})
+                    ["--claude", sys.executable], environ={"HOME": home},
+                    operations=operations)
             self.assertEqual(code, 1)
-            fork.assert_not_called()
+            self.assertEqual(operations.events, [])
             self.assertIn("claude_usage:", error.getvalue())
 
     def test_fork_failure_releases_lock(self):
         with tempfile.TemporaryDirectory() as home:
-            with (mock.patch.object(claude_usage.pty, "fork",
-                                    side_effect=OSError("fork failed")),
-                  contextlib.redirect_stderr(io.StringIO()) as error):
+            operations = FakeReaderOperations("fork")
+            with contextlib.redirect_stderr(io.StringIO()) as error:
                 code = claude_usage.main(
-                    ["--claude", sys.executable], environ={"HOME": home})
+                    ["--claude", sys.executable], environ={"HOME": home},
+                    operations=operations)
             self.assertEqual(code, 1)
             self.assertIn("fork failed", error.getvalue())
             with open(os.path.join(home, ".cache", "dcfs",
@@ -169,17 +168,17 @@ class ReaderLockTest(unittest.TestCase):
                 fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_open_and_lock_failures_refuse_without_forking(self):
-        for target in ("builtins.open", "fcntl.flock"):
+        for target in ("open", "flock"):
             with (self.subTest(target=target),
                   tempfile.TemporaryDirectory() as home):
                 error = io.StringIO()
-                with (mock.patch(target, side_effect=OSError("lock failed")),
-                      mock.patch.object(claude_usage.pty, "fork") as fork,
-                      contextlib.redirect_stderr(error)):
+                operations = FakeReaderOperations(target)
+                with contextlib.redirect_stderr(error):
                     code = claude_usage.main(
-                        ["--claude", sys.executable], environ={"HOME": home})
+                        ["--claude", sys.executable], environ={"HOME": home},
+                        operations=operations)
                 self.assertEqual(code, 1)
-                fork.assert_not_called()
+                self.assertEqual(operations.events, [])
                 self.assertIn("lock failed", error.getvalue())
 
     def test_panel_and_cleanup_failures_release_lock(self):
@@ -187,27 +186,15 @@ class ReaderLockTest(unittest.TestCase):
             with (self.subTest(failure=failure),
                   tempfile.TemporaryDirectory() as home):
                 error = io.StringIO()
-                with (mock.patch.object(claude_usage.pty, "fork",
-                                        return_value=(123, 456)),
-                      mock.patch.object(claude_usage, "read_for",
-                                        return_value=(b"Try What's "
-                                                      b"contributing")) as read,
-                      mock.patch.object(claude_usage.os, "write"),
-                      mock.patch.object(claude_usage.os, "kill") as kill,
-                      mock.patch.object(claude_usage.os, "waitpid") as wait,
-                      mock.patch.object(claude_usage.os, "close") as close,
-                      contextlib.redirect_stderr(error)):
-                    if failure == "read":
-                        read.side_effect = OSError("read failed")
-                    if failure == "reap":
-                        wait.side_effect = OSError("reap failed")
-                    if failure == "already-exited":
-                        kill.side_effect = ProcessLookupError()
+                operations = FakeReaderOperations(failure)
+                with contextlib.redirect_stderr(error):
                     code = claude_usage.main(
-                        ["--claude", sys.executable], environ={"HOME": home})
+                        ["--claude", sys.executable], environ={"HOME": home},
+                        operations=operations)
                     self.assertEqual(code, 1)
-                    wait.assert_called_once_with(123, 0)
-                    close.assert_called_once_with(456)
+                    self.assertEqual(operations.events,
+                                     ["fork", ("reap", 123, 0),
+                                      ("close", 456)])
                 if failure in ("missing-panel", "already-exited"):
                     self.assertIn("usage panel not found", error.getvalue())
                 with open(os.path.join(home, ".cache", "dcfs",
@@ -228,14 +215,64 @@ class ReaderLockTest(unittest.TestCase):
                 fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+class FakeReaderOperations(claude_usage.ReaderOperations):
+
+    def __init__(self, failure=None):
+        self.failure = failure
+        self.events = []
+
+    def open(self, *args, **kwargs):
+        if self.failure == "open":
+            raise OSError("lock failed")
+        return open(*args, **kwargs)
+
+    def flock(self, guard, operation):
+        if self.failure == "flock":
+            raise OSError("lock failed")
+        return fcntl.flock(guard, operation)
+
+    def fork(self):
+        if self.failure == "fork":
+            raise OSError("fork failed")
+        self.events.append("fork")
+        return 123, 456
+
+    def read_for(self, fd, secs, buf):
+        if self.failure == "read":
+            raise OSError("read failed")
+        if self.failure in ("missing-panel", "reap", "already-exited"):
+            return b"Try What's contributing"
+        return b"Try" + FIXTURE
+
+    def write(self, fd, data):
+        pass
+
+    def kill(self, pid, sig):
+        if self.failure == "already-exited":
+            raise ProcessLookupError()
+
+    def waitpid(self, pid, flags):
+        self.events.append(("reap", pid, flags))
+        if self.failure == "reap":
+            raise OSError("reap failed")
+        return pid, 0
+
+    def close(self, fd):
+        self.events.append(("close", fd))
+
+
 def reader_worker():
-    """Exercises main with an isolated HOME, not a new API."""
+    """Exercises real exclusion across processes, with a fake PTY lifetime."""
     lock = os.path.join(os.environ["HOME"], ".cache", "dcfs",
                         "claude-usage.lock")
     real_flock = fcntl.flock
 
     def flock(fd, operation):
         if operation == fcntl.LOCK_EX:
+            # Python open() documents new descriptors as non-inheritable:
+            # https://docs.python.org/3/library/functions.html#open
+            if os.get_inheritable(fd.fileno()):
+                raise AssertionError("lock descriptor is inheritable")
             print("locking", file=sys.stderr, flush=True)
             if os.environ.get("SKIP_USAGE_LOCK"):
                 return None
@@ -275,15 +312,13 @@ def reader_worker():
         check_locked()
         record("close")
 
-    with (mock.patch.object(claude_usage.fcntl, "flock", side_effect=flock),
-          mock.patch.object(claude_usage.pty, "fork", side_effect=fork),
-          mock.patch.object(claude_usage, "read_for",
-                            return_value=b"Try" + FIXTURE),
-          mock.patch.object(claude_usage.os, "write"),
-          mock.patch.object(claude_usage.os, "kill"),
-          mock.patch.object(claude_usage.os, "waitpid", side_effect=waitpid),
-          mock.patch.object(claude_usage.os, "close", side_effect=close)):
-        return claude_usage.main(["--claude", sys.executable])
+    operations = FakeReaderOperations()
+    operations.flock = flock
+    operations.fork = fork
+    operations.waitpid = waitpid
+    operations.close = close
+    return claude_usage.main(["--claude", sys.executable],
+                             environ=dict(os.environ), operations=operations)
 
 
 if __name__ == "__main__":
