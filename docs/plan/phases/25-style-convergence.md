@@ -414,9 +414,10 @@ loop."
 
 **Split into reviewed slices (backlog order, russ, 2026-10-19: "Yes I approve
 proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
-- **25.10a** the retry loops out of unlink, rename and readdir, the liveness
-  property and the `repo_shape` ban. The green half of 12.16a; prerequisite
-  12.16a. It retires `atomicity_eagain.cfg` into the model.
+- **25.10a — merged into 24.11.** Same unlink, rename and readdir retry
+  loops; 24.11 carries the model-first races, liveness property,
+  `atomicity_eagain.cfg` retirement and enforcement. This is a scope
+  consolidation, not a claim that the retry fix has merged.
 - **25.10b** xattr size queried once (ERANGE), tests first. No prerequisite;
   may run in parallel with 25.10a. Done 2026-10-24 (93a8d9a9, ce12c57b): a
   miss keeps the full refresh and answers from the cache at the client's
@@ -425,7 +426,7 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
   like the backing, only faster"); GetGroups reports EINVAL once.
 - **25.10c** signalfd, before 25.28c's code (they share `SessionLoop`). It
   turns 12.21's "shutdown only idle" row from unenforced to enforced.
-  Prerequisite: 25.10a.
+  Prerequisite: 24.11 (25.10a merged into it).
 
 ## 25.12 `absl::FixedArray` for buffers of known size (russ, 2026-10-10; dispatched)
 
@@ -1026,6 +1027,8 @@ in 1.3, pasted into six more test files through 12.2b, moved verbatim into
   three most similar existing ones, shown to the author and the fact-check
   reviewer. Advisory, not a gate.
 
+### 25.27a-IR LLVM IR similarity (Q, open)
+
 Amendment (russ, 2026-10-24: "Agreed to LLVM IR similarity, and
 assertion-free matchers."; clerk batch 64). A second deterministic engine
 after the AST engine (25.27a), named 25.27a-IR, LLVM IR similarity: compile
@@ -1034,6 +1037,17 @@ MergeFunctions-style identical-IR detection, plus the IR similarity analysis
 behind the IROutliner, finds the same logic written differently. Embeddings
 become an advisory last pass after both engines (F40 and F41 measure it).
 Survey first (`rule-survey-and-name-mechanism`).
+
+Q, open; F61 now orders the IR survey before the AST implementation.
+The AST implementation stays in-process Tooling (25.160e), not a JSON
+AST dump. F132 adds russ's words (2026-10-24): "When we start working
+on code deduplication using the LLVM IR, let's also explore embedding
+models that are IR-specific (IR2Vec, ProGraML, Inst2Vec) to see if we can
+leverage it to find similar matching code too."
+Survey each project's papers and docs first: licence, maintenance,
+LLVM 22 support, Bazel build and F115's one-copy rule. Measure on the
+same duplicate cases against deterministic IR similarity and 25.27-exp's
+text embeddings (F57); no runtime or weights without evidence of a win.
 
 Owner: Gemini via foreman for 25.27-0; not assigned for a-d (the orchestrator
 chooses). Dependencies: 25.48 for 25.27-0. Not before the reset.
@@ -1573,7 +1587,11 @@ trees plus the real tree) are the checks. The archive has 85 published
 taken) and TotW 132 unpublished, not 86. The tree cites TotW 42 and 103 only;
 both are published, so the check finds nothing today.
 
-## 25.33b Three kinds of message, and waitexit tested exactly (russ, 2026-10-17; first part done 2026-10-17, the waitexit test remains queued)
+## 25.33b Three kinds of message, and waitexit tested exactly (done)
+
+Merged `486772f`, `88b30933`; the exact waitexit test is delivered too
+(inventory, 2026-10-24). No remainder under this step; the boot.sh port
+is separate 25.34 follow-up work.
 
 russ: "there's three types of messages: 1. I succeeded in doing the thing 2.
 I failed in doing the thing 3. The infrastructure underneath me failed ...
@@ -1824,7 +1842,11 @@ Steps:
 proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 - **25.39a** diff coverage on changed code (item 5). No prerequisite.
 - **25.39b** the mutation gate on changed code (item 6). Prerequisite: the
-  Bazel pattern of 25.39a.
+  Bazel pattern of 25.39a. Q, open; carries the reusable Bazel changed-code
+  mutation target and result format. 25.107 carries its pre-merge
+  invocation, widened changed-function scope, survivor disposition and
+  merge-record evidence. One gate with two slices, not two survivor
+  campaigns; CI remains advisory as russ ruled.
 - **25.39c** the style-rule inventory and the first checks, one rule per
   commit. Prerequisite: 25.38 (the DI interfaces exist).
 - **25.39d** the "no production caller" check. Prerequisite: 25.38.
@@ -2522,7 +2544,10 @@ Owner: not yet assigned (the orchestrator chooses). Dependencies: none.
 
 *Test:* `dashboard_lanes_test.py` covers the refused flag.
 
-## 25.51 `repo_shape` CLI runs its test's checks (batch 35, 2026-10-19; queued)
+## 25.51 `repo_shape` CLI runs its test's checks (done)
+
+Merged `64eadc13` and predecessors (inventory, 2026-10-24); the CLI
+parity work below is delivered, not a remaining queue job.
 
 `python3 -I tools/repo_shape.py` does not run `tracked_problems` (long_lines,
 split_code_spans), which `//tools:repo_shape_test` runs. Clerk batch 34
@@ -2902,7 +2927,7 @@ tests-first commits add non-test filegroups (`cxx_sources`, `all_cxx_sources`)
 or edit tidy fixtures (25.60 covers both). Follow-up: 25.65 replaces the
 macro scan with a native clang-tidy check.
 
-## 25.63 Carried third-party copies (russ, 2026-10-19; queued)
+## 25.63 Carried third-party copies (done, 58886186)
 
 russ, 2026-10-19: "unmodified third-party code we carry copies of (like
 fhtest.c) is exempt from all of our rules. However, if we need to modify the
@@ -3596,7 +3621,9 @@ removed constant is flagged (each fails first).
 
 ## 25.79 Kernel analysis tools: a comparison spike
 
-M0; owner dcfs-investigator, time-boxed (russ, 2026-10-20: "OK").
+Q; owner dcfs-investigator (russ, 2026-10-20: "OK").
+Survey merged `1442c9d0` in `3ec7ca8a..3f1350dc`; remaining
+experiments are open, not a gate that blocks 24.2.
 Dead-code finding needs the kernel's real behaviour. Compare kernel analysis
 tools for finding code that is dead given that behaviour. Candidates: Smatch
 (static, return-value database); LKL plus KLEE (the kernel as a userspace
@@ -3618,11 +3645,11 @@ Before any test: Smatch for Q2, to check 25.76's fake manifests mechanically;
 LKL plus KLEE for Q1; UML and S2E only far enough to confirm or rule them out.
 
 Output: `docs/plan/notes/kernel-analysis-spike.md`, with a recommendation and a
-follow-up step if one tool earns it. Time-boxed.
+follow-up step if one tool earns it.
 
 ### Part 2: fit the test infrastructure
 
-russ, 2026-10-20: "Yes, widen the spike". Still time-boxed. The output note
+russ, 2026-10-20: "Yes, widen the spike". The output note
 covers both parts.
 
 (a) UML. Run a slice of the guest suite under `ARCH=um` at the pinned 6.12.
@@ -3662,8 +3689,8 @@ Owner: dcfs-investigator. Dependencies: 25.75 to 25.78 (queue order).
 
 ### Part 3: deterministic whole-system simulation that includes the kernel
 
-russ, 2026-10-21: "Yes, agreed with your recommendation." Still time-boxed,
-and the output note covers all three parts.
+russ, 2026-10-21: "Yes, agreed with your recommendation."
+The output note covers all three parts.
 
 Simulating through the 25.41 `Syscalls` seam alone covers only dcfs. The
 kernel's FUSE side is a fake there, so gaps in our FUSE model carry over
@@ -4282,6 +4309,11 @@ Owner: the orchestrator.
 
 ## 25.105 Every branch covered (russ, 2026-10-23; queued)
 
+Q, open. Evening handoff: slice 1 is built on an unmerged branch
+`e1de39c6..6fbcb30e`; deciding review and merge remain. Do not mark
+the parent done: F16's subsystem-by-subsystem seed burn-down follows.
+The coverage baseline is russ-gated and is not changed by this plan.
+
 russ, 2026-10-23, after the `setfsuid` restore failure turned out
 untested: "let's add a static analyzer of our code that requires all
 branches have coverage." Today two checks exist: the gate
@@ -4590,6 +4622,10 @@ about code.
 
 ## 25.107 Survivors in a step's code answered before merge (russ, 2026-10-24)
 
+Q, open. 25.39b carries the reusable Bazel mutation target; this step
+carries the pre-merge procedure and evidence. Share one result and
+survivor list; do not build or count a second mutation gate.
+
 From the 25.71 survey's first recommendation (adopted; decisions in
 `docs/plan/notes/harness-survey-2026-10-22.md` section 5): test gaps are
 the largest finding category. The `mutation-changed` job mutates only the
@@ -4605,6 +4641,8 @@ with an unanswered survivor and passes once it is killed or listed (each
 fails first). Fit: dcfs-implementer (tools).
 
 ## 25.108 Long foreman sessions compact (russ, 2026-10-24)
+
+H, merged `01564b5f..f5cd4c31` (foreman-2's evening handoff).
 
 From the 25.71 survey's second recommendation (adopted). foreman refuses
 `--compact-above` with `--single` (`tools/agents/foreman.py`, the argument
@@ -4847,7 +4885,7 @@ eight recommendations are adopted where they fit (25.120 names the places).
   line, the forecast at reset, the price now and its curve falling to
   zero, and which model and pool `pick` chooses per role, with the models
   passed over and why.
-- **Slice c (queued; waits on 25.124 (F8), which merged).**
+- **Slice c (merged 29fc5d12; 25.124 (F8) merged).**
   `model_chain.py pick` minimizes expected cost to the outcome under hard
   constraints: fit from the trials; never silently down; the deciding
   reviewer from a different model family than the author (russ agreed,
@@ -4856,7 +4894,8 @@ eight recommendations are adopted where they fit (25.120 names the places).
   out. A deterministic difficulty pre-router (light versus heavy
   implementer) is a feature here, but only after slice a's data shows it
   pays.
-- **Slice e (queued).** The fix slice for the post-merge shadow findings
+- **Slice e (merged 10344616).** The fix slice for the post-merge shadow
+  findings
   (Argon's rows of 2026-10-24 in `review-findings.tsv`: 25.111's four,
   25.117 a+b's six, 25.117d's three). Sub-orchestrator-1.
 
@@ -5105,6 +5144,12 @@ macro of our own is still checked. Cite the clang AST matcher docs for what is
 used (`isExpandedFromMacro`, or the spelling location's file). The test gains a
 fixture showing that a local a macro of our own declares is still reported.
 
+Q, open. F112 widens the same exemption to all style matchers: third-party
+macro expansions are not ours to change, our own macros stay checked.
+Use a shared matcher fragment where clang-query permits it, test both
+origins first, and remove the allowlist rows freed. The evening handoff
+records only the narrow branch work, not a merge of this widened scope.
+
 Owner: dcfs-implementer (Claude through foreman).
 
 *Test:* `//tools:style_matchers_test`: a `VLOG(1) << x;` in the good fixture is
@@ -5185,3 +5230,396 @@ another model family.
 *Test:* `//tools/agents:foreman_test` with the fake opencode: the command's
 environment has `PWD` equal to the lane; a fake whose session reports another
 directory fails the run with both paths (each fails first).
+
+Status: H, merged `77008bcf..0d22e6ab` on main
+(`3ec7ca8a..3f1350dc`), including the unreadable-export refusal.
+
+## Entries reconciled on 2026-10-24
+
+The milestone table's priority order governs these entries. "Merged"
+names main evidence, not merely a finished worker branch. The inventory
+and evening handoff supply earlier landings; the newer history range is
+`3ec7ca8a..3f1350dc`. Every open implementation starts with its failing
+test, uses the existing checks and is reviewed before merge.
+
+## 25.118 foreman's OpenCode backend (H, merged)
+
+F49; merged `4eac4e30..504d7f01`. Whole steps, clerks, surveys and
+reviews can spend Go and free models through `opencode run`. Match the
+agy/claude backends: quota guard, ledger, refused-call report and
+JOB-COMPLETE. The backend's lane and commit-message defects remain
+F66/F68 and 25.134, not unfinished initial-backend delivery.
+
+## 25.119 Lane-ahead counts from main (H, merged)
+
+F53; merged `93f3f993`. russ reported lanes 1-4 as "unknown". A lane's
+own main ref lacks new main commits, so count ahead against the actual
+main history rather than treating the missing ref as an unknown lane.
+
+## 25.119b Shadow findings on lane-ahead counts (H, merged)
+
+F64; merged `19f50e0d`. Correct the README's old unknown/ahead-?
+description, remove or test unreachable dashboard fallbacks, cover the
+escaped ahead-? HTML and drop dead fake-runner rules. Verify each
+shadow finding before changing it; this is distinct from 25.119's fix.
+
+## 25.123 One switch for wake routing (H, merged)
+
+F60; merged `4250b8f8..72344c92`. russ: "Yes, queue the change to
+wake-orchestrator.sh" (2026-10-24). `wake_orchestrator.py` reads the
+configured Claude Code or OpenCode target; errors are reported, never
+used to start a second orchestrator. The external script is a wrapper.
+
+## 25.126 Recognize Go quota refusals (H, merged)
+
+F67; merged `96e717bd`. Classify "Go usage limit exceeded" as provider
+availability, mark opencode-go exhausted until the meter's reset (or
+the documented five-hour fallback if unreadable), and allow fallback
+instead of repeatedly offering an unavailable provider. Tests first.
+
+## 25.128 Perishable-pool reserve (H, merged)
+
+F74; merged `86c4f794..b1291acb`. russ approved the reserve gate and
+dashboard spending model on 2026-10-24. Gate Go jobs by remaining reserve
+and show that reserve, rather than mistaking a spending line for it.
+This supplies the gate 25.129 extends to paid-provider dollars.
+
+## 25.129 OpenRouter and OAuth guardrails (H, merged)
+
+F75/F76; russ: "Sounds good" (2026-10-24). Main evidence:
+`d3148776..5e6d01a6`, `79a902d5`, in `3ec7ca8a..3f1350dc`.
+Read the provider balance before each OpenRouter job; refuse below $10
+or past $5 spent that day, and output prices above $2/M unless explicitly
+allowed. Record dollars and show balance, daily spend and jobs left.
+Refuse openai/* unless the active credential is OAuth, not a billable
+API key. Keep keys out of logs. Failed snapshots preserve good balances.
+F116 remains open: provider-dollar accounting must replace or correct
+the roughly tenfold-understated opencode estimates; keep long jobs off
+OpenRouter until real generation/activity costs are reconciled.
+
+## 25.140 Install the commit-msg hook (H, merged)
+
+F78; russ: "OK" (2026-10-24). Merged `a5bfdfc5`.
+The hook runs CI's `commit_subjects.sh --stdin-messages`; setup_lane and
+foreman set hooksPath in lanes, and an install target plus README cover
+fresh clones. Main's hook was installed with russ's approval. Test a
+73-column refusal and a valid message first.
+
+## 25.141 Flat namespaces and constexpr values (Q, open)
+
+F79; russ: "Agreed with your recommendations on the namespace fixes,
+and the Cwd() rule you proposed" (2026-10-24). After 25.147:
+enforce flat namespaces (dcfs, syscalls, sqlite3, anonymous; named
+extension-point exceptions such as Abseil specialization), move bench
+into dcfs, and change DirFd::Cwd() to DirFd::kCwd. A fixed constexpr
+value is an inline constexpr kName, not a returning function. Flag
+parameterless single constant-expression returns; exempt only virtual
+functions and externally required names, each named in the matcher.
+No general allowlist: russ, "otherwise why would we want to allow it?"
+Fixtures fail first, then conversions through the rewrite runner.
+
+## 25.142 ChatGPT Plus meter (H, merged)
+
+F76; merged `e1de39c6` (inventory). The standalone codex_meter reader
+uses the OAuth `/wham/usage` endpoint. This is not completion of the
+pool/reserve/router/dashboard integration: 25.161 and 25.161a carry it.
+Never print the credential; fixture responses test parsing and failures.
+
+## 25.143 A failed probe gives no answer (Q, open)
+
+F80; russ: "A failure to check whether a path exists does not mean that
+the path does not exist ... I agree. Do it." (2026-10-24).
+Add the rule, a rejecting matcher for `return <Status>.ok();` predicates
+and an advisory fallible-bool matcher; audit every predicate. Fix
+bench/dm_delay.cc's Exists, polling and ignored mknod error, and the
+bench comparisons with fault tests first. IgnoreError needs a why-comment
+matcher and a separate list of sites russ reviewed himself. 24.10 owns
+the formal probe outcomes. This small fix need not wait for 25.147.
+
+## 25.144 Every applicable check reaches every binary (Q, open)
+
+F82; russ: "Don't just do it to banned_symbols_test. Scan every binary
+with every check, where applicable." (2026-10-24). Inventory each
+mechanical check's included targets/paths, exclusions and reasons first:
+banned symbols, tidy, matchers, repo_shape, syscall/gated-file tests,
+test-first, diff coverage, existing shell/Python checks. Widen each to
+everything it applies to; a target-scope check prevents new C++ targets
+escaping. Fix findings or ratchet a reasoned list down. No new Python
+check, coverage or census machinery: F108 ports the harness instead.
+
+After 25.147, convert the escaped libc calls (printf family, scanners,
+number parsing, string copying/concatenation and strtok) to Abseil,
+citing its strings guide. russ: "let's ban sprintf and snprintf in our
+codebase. Same goes for fprintf, printf, etc. all the functions that
+Abseil provides substitutes for." Remove bench's WaitMounted polling
+and fixed RSS settle sleep and the escaped shell waits. Activate
+waiting_loops only after 24.11 removes the daemon loops. Test first.
+
+## 25.145 Descriptor views and no Leak (Q, open)
+
+F83; after 25.147 and 25.141. russ, 2026-10-24: "Let's introduce a
+FileDescriptorView type (to match naming convention with e.g.
+string_view)"; "Agreed to keeping DirFd". A lifetime-bound non-owning
+view stores the int from FileDescriptor&, never AT_FDCWD. Non-owning
+syscall parameters take the view. DirFd accepts a view or kCwd only for
+*at calls. Remove BorrowedFd; raw-int views require passkey-gated
+FdAccess::View, still controlled by fd_raw_users.txt. Compile-failure
+fixtures prove outsiders cannot forge a view or pass kCwd elsewhere.
+
+russ: "I want to know the cases we intend to leak a fd. I suspect
+they're not correct and we can remove it entirely". Remove Leak:
+DaemonLock owns HoldDaemonLock's fd until after RemoveDaemonFiles;
+the forked kernel-facts child holds a vector until _exit. Test lock
+lifetime first. Then ban const FileDescriptor& except the named view/
+DirFd constructors and deleted copy operations; non-const references
+that may reset or close remain allowed. russ: "Once we implement
+FileDescriptorView, let's ban `const FileDescriptor &`".
+
+## 25.146 Descriptor-leak and inherited-fd census (Q, open)
+
+F84; after 25.145. russ agreed without a Leak registry (25.145 removes
+Leak), asking: "Will the census be slow? If so, let's do it only during
+asan or similar." (2026-10-24). A listener in every test binary compares
+/proc/self/fd before/after each test and names leaked fd targets;
+spawned children reject inherited fds beyond 0, 1, 2. Wrap records open
+stack traces only under ASan. Test leaks and missing O_CLOEXEC first;
+fix tree findings or ratchet a reasoned list. Measure suite cost with/
+without the census: if census alone exceeds about 1%, move it to ASan
+too. These are acceptance measurements, not schedule estimates.
+
+## 25.147 Compiler-based mechanical rewrite runner (Q, open)
+
+F85; russ: "Let's do this refactoring tool work before we do any more
+large-scale refactors." (2026-10-24). The prebuilt libstdc++ tools cannot
+load our libc++ plugin. Resume after 25.160 with source-built Tooling:
+Clang Transformer rules registered in clang-tidy, the style aspect's
+real flags, apply-replacements, failing fixtures and a dry-run
+DirFd::Cwd-to-kCwd pilot. Prefer static registration to duplicate loaded
+runtimes; require wide mechanical changes to use the runner. Gates
+25.141, 25.144 conversions and 25.145, not the small 25.143 fix.
+
+## 25.148 Correct pool labels and small meter decreases (H, merged)
+
+F77; merged `5be6e0bd`. Name the actual pool rather than "Claude week"
+for every reading. A fall up to two points is a reading with a note,
+not an error; refuse larger falls as misreads. Fixtures fail first.
+
+## 25.149 Adopt hermetic-llvm (Q, open, low priority)
+
+F117; after 25.160a-h. russ, 2026-10-24: "I was worried about compile
+times if there's no prebuilt. Since there is one, adopt it as a
+low-priority item." Survey first: BCR llvm/hermeticbuild's prebuilt
+compiler and source runtimes, pin 22.1.8 throughout, static Debian glibc
+support (README documents musl), dependencies under the linked/loaded
+one-copy scope, replacements for toolchains_llvm/sysroot/extraction/
+runtime debs, and overlay reuse. Then tested slices; this does not
+delay option A or silently expand it into a source compiler build.
+
+## 25.160 Source-built LLVM Tooling survey (Q, merged)
+
+F100; survey merged `638ebc3d` in `3ec7ca8a..3f1350dc`:
+`docs/plan/notes/llvm-from-source-2026-10-24.md`, section 5 supplies the
+slices below. Survey completion does not mean the tools are built.
+russ: "Our repository should have at most one copy of any library, to
+avoid diamond dependency problems like this. If this means we have to
+stop using the prebuilt packages, so be it."
+
+F115 resolves scope: "Linked/loaded only, however if we start linking
+against something that we already use without linking (LLVM is today's
+example), then the rule starts applying to the dependency." Guest
+userlands and host tools remain outside until linked/loaded. russ chose
+"Ok to your option A for now" (tools only), and "In general I'd prefer
+leaving our third-party dependencies unmodified." No carried overlay
+patches. The first full-build budget (25.160c) still needs his answer.
+
+## 25.160a One-copy check and baseline (Q, open)
+
+After the survey; before the other slices. Start with duplicate-library,
+unclassified-pin and stale-exception fixtures. Use the module graph,
+pre-collapse SBOM inputs and per-product linked closures to classify
+providers/versions, with reasoned shrink-only exceptions. Check linked
+binaries for mixed C++ ABIs/duplicate markers and ASan ODR violations,
+reusing 25.144's scope. Cover existing lock checks only where present;
+do not build new Python-specific machinery. F100's four-layer request
+is narrowed by F108 and F115, not an excuse for a parallel Python toolset.
+
+## 25.160b Pinned source overlay and Support (Q, open)
+
+After a. Pin llvm-project 22.1.8, shared with the toolchain SBOM pin;
+configure X86 only, compression/pfm disabled and empty dependency stubs
+tested empty. First a guest test links Support/StringRef; then fetch
+and build Support. Test source/toolchain tag agreement; record cold and
+warm build measurements. No compiler replacement or overlay patches.
+
+## 25.160c Static source-built clang-tidy (Q, open)
+
+After b, and russ's still-unanswered full-build budget approval. First
+test version 22.1.8 and a statically registered Transformer fixture's
+diagnostic and fix-it. Build tools optimized through a target transition,
+not a global opt build; measure real cold/warm costs. No user swap yet.
+
+## 25.160d Swap tool users with goldens (Q, open)
+
+After c. Build query over ClangQuery.cpp and the format/replacement tools;
+first compare matcher/inventory/style_fix output against prebuilt
+22.1.8, byte for byte on dcfs and tools. Investigate differences, then
+switch style actions and remove their libstdc++/libgcc_s/libz runtimes.
+
+## 25.160e In-process Clang Tooling (Q, open)
+
+After c; a fixture binary parses and counts AST nodes through Tooling,
+failing first. Expose the in-process libraries to 25.27a; no libclang
+shared object or JSON dump. Share the same library providers as tidy.
+
+## 25.160f Retire prebuilt Clang-based tools (Q, open)
+
+After d/e. Test extraction skips the replaced tools and libclang-cpp
+where toolchains_llvm permits it; unused clangd is not rebuilt. Record
+refetch/disk savings and document what the compiler still needs.
+
+## 25.160g Unpatched cost levers (Q, open)
+
+After c; measure each flag such as --force_pic separately, before/after.
+F115 rejects carried patches: drop the proposed prebuilt-tablegen label
+patch and AllTargetsCodeGens dependency patch. Do not reintroduce them
+as a build-time workaround or silently modify upstream's overlay.
+
+## 25.160h CI tools cache (Q, open)
+
+After the tool build is measured. First demonstrate the cold workflow's
+failure with tools in the graph; add a tools cache keyed by LLVM pin
+and flags, saved on a miss. Validate cold and warm behaviour. Any build
+budget approval stays explicit, not an invented calendar estimate.
+
+## 25.161 Dashboard repair pass (H, open)
+
+F103; after merged 25.129. russ, 2026-10-24: "Lots of info in it looks
+stale, broken ... or incomplete (there's no OpenAI on the cost model)".
+Repair the stale/incomplete panels: Plus in the cost model and reserve/
+router wiring (F76), free-pool chart labels, server-measured busy state,
+no straight-line weekly forecasts and current fitness sources. Quota
+rows split to 25.161a. F131 adds the stale published-data failure: upload
+reminders must fire on foreman completion/Stop, not only post-Agent,
+or visibly expose data age. Test each repaired panel and trigger first.
+F103's eleven-item private brief is not in this lane; the row's named
+items are retained here, not an invented reconstruction of the rest.
+
+## 25.161a Plus and Go quota rows (H, open)
+
+Split from 25.161/F76/F103: show the Plus and Go quota windows with
+pool-correct labels, usage, resets and unavailable/error state from
+their authoritative meters. Wire the merged Plus reader rather than
+building another one. Fixture readings test all rows before the wiring;
+coordinate the cost-model/reserve integration in 25.161.
+
+## 25.162 Haiku reviews and surveys really run on Haiku (H, merged)
+
+F102/F130; main commits `4001836d`, `afa505fe`, `831b2369` in
+`3ec7ca8a..3f1350dc`. Read-only plan mode upgraded Haiku to Sonnet,
+spending Max on the wrong model. Reviews and then surveys use dontAsk,
+explicit read-only tools/allowedTools and strict MCP configuration;
+fake-CLI haiku_plan_upgrade tests fail first. F130's survey follow-up
+is delivered by `831b2369`, not another open step.
+
+## 25.163 Trust metrics (H, open)
+
+F107; after 25.161 and 25.144's scope inventory. russ's second goal:
+"(2) find a way I can trust the code an AI generates" (2026-10-24).
+Dashboard and cost-model figures show escapes per merged step by week,
+from findings/ledger, and mechanization coverage from the rule inventory,
+weighted by actual check reach. Keep unknowns unknown. Known fixture
+findings and scope tables must produce exact expected figures first.
+
+## 25.164 Port Python and shell harness to C++ (H, open)
+
+F108; survey first, after Q's 25.160, 25.147, 25.144, 25.145, 25.146.
+russ, 2026-10-24: "This is why I said to remove all the shell scripts
+and rewrite it in C++. Python ideally should get rewritten too. Let's
+add it to the plan, but I'd like to land some of the C++ tooling we have
+planned before we embark on such a massive effort. I *don't* want to
+build a separate set of agent harness tooling for Python that largely
+duplicates what we're doing in C++."
+
+Inventory tools/ Python and shell by size and role, then propose slices
+with trust-critical gates/reviews first, model_chain and meters next;
+name anything that stays Python and why. Ports must meet the same C++
+checks, branch coverage and descriptor census as dcfs, with behaviour
+tests first. No new Python-specific checking machinery in the meantime.
+
+## 25.165 Retire redundant process and tooling on evidence (H, open)
+
+F109; russ, 2026-10-24: "I'm a little concerned about adding too much
+process and/or tooling such that it is redundant ... I'm not sure we
+have any way of knowing when the process or tooling we have is
+unnecessary." Checklist first asks whether an existing check missed
+scope (widen it), or a type can prevent the mistake; only then add a
+check. Each addition names the observed mistake. After 25.144's
+inventory, measure firing, overlaps on bad fixtures and costs (runtime,
+allowlists, overrides, agent tokens); sweeps recommend keep/merge/delete
+after an evidence-chosen merge count. Agent-added checks may be retired
+by the orchestrator; russ's rules go to him with the numbers. Reuse C++
+machinery, not a new parallel Python harness checker.
+
+## 25.166 Reliable Claude meter without retries (H, open)
+
+F104. Intermittent "usage panel not found" refuses otherwise runnable
+jobs. Find the cause, including colliding interactive reads. Serialize
+with flock or reuse an age-checked cached reading; do not retry. A
+fake concurrent read/missing panel fails first, and stale cache cannot
+authorize a job. High priority because a meter failure blocks work.
+
+## 25.167 Wakes return to the dispatcher (H, open)
+
+F105; next foreman change. A sub-orchestrator's completed job must wake
+its dispatcher, not always main. Pass the dispatching session's wake
+target through the environment to foreman; unset retains main as the
+fallback. Test both Claude Code and OpenCode routes and the fallback
+first. Reuse 25.123/25.127 routing, not a second wake mechanism.
+
+## 25.168 Refuse busy lanes and preserve branch work (H, open)
+
+F87/F111/F118; after merged 25.140. Before branch setup, reuse recorded
+agents and process checks to refuse a lane in use (24.11 collided with
+25.140). Refuse to reset a branch holding commits main lacks unless
+explicitly continuing it; checkout -B previously lost 25.129's tip.
+Run lane setup every time, copying the gitignored machine instructions
+into the lane so restricted workers can read them. russ, 2026-10-24:
+"maybe make a script to set up lanes so you don't forget to do that
+copy?" Tests first: live lane refused, unmerged tip preserved, both
+local instruction files refreshed before a worker starts.
+
+## 25.169 Hermetic stub_source_anchor in CI (H, open)
+
+F101. CI run 40123317495 on `17f5755f` fails repo_shape while local
+runs pass. Inspect its test artifact, identify the undeclared guide or
+cache dependency, and make the source-anchor check hermetic through
+Bazel. A fixture lacking the local cache fails first and passes with
+declared inputs; do not disable or weaken the check.
+
+## 25.72f Magic-number conversion slice (Q, open)
+
+Evening foreman-2 handoff: unmerged, WIP branch through `ea84de24`,
+24 commits over `128d7a9d`; not proof of delivery. Rebase into a fresh
+kept lane, preserving main's escape.cc (`fe119805`), then module tests,
+full tools tier and another-family review before merge. The separately
+merged file burn-downs remain 25.72/25.97c, not completion of this slice.
+
+## Remaining unnumbered harness follow-ups (H, open)
+
+F66/F68 follow 25.120: prompt OpenCode workers to commit by inline
+heredoc, never an out-of-lane message file; test the prompt first.
+25.134 fixed PWD and session-directory checking, but verify F68's full
+outside-tree/private-server case before closing that broader row.
+F55 defaults runs to the documented cache directory. F90 classifies
+Plus quota refusals using codex_meter's reset. F114 narrows expensive
+BUILD-file test-history selection under 25.122, without weakening the
+last-commit gate. F116 is the real-dollar reconciliation under 25.129.
+F119 adds provider-balance meters/guards and dashboard rows for prepaid
+Together and DeepInfra credits: russ, "Use the $20", "my intent ... was
+that you use only free credits"; never refill or charge a card. Read
+provider docs first; $1 floors, balance-delta costs, no secrets in logs,
+tests first. These rows have no assigned step number; do not invent one.
+
+F88 (slow host checks) stays M2: measure then speed up or size correctly,
+never weaken. F110 (no tests or conflict resolution at merge) is process
+bookkeeping under H, not a code step number. F106 is this revision.

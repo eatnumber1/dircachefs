@@ -5099,3 +5099,37 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   (opencode-go/gemini-4-argon-contributor, via go-feeder) recorded for
   25.111 (4), 25.117ab (6), 25.119 (4) and 25.117d (3): the 25.119 fixes
   are already on main (19f50e0d, F64), the rest wait for 25.117e.
+- 2026-10-24, plan revision (F106), approved by russ: "Yes". His
+  priority ruling: "If the infrastructure work is important, it gets
+  prioritized"; there is no cap on harness work. His schedule ruling:
+  "Also we can drop the 'x weeks' timelines entirely. We're not working
+  to any calendar schedule. I care about ordering of items; not
+  duration." M0 now means the merged gates plus 24.2's minimum-kernel
+  merge with its fast tier green. The found defects join M1; H names
+  harness work and Q names quality bumpers. Dispatch order is defects,
+  waste/blocking H fixes, Q's source-built C++ tools and rewrite runner,
+  then M1's model/durability work and the remaining milestones. H's
+  C++ port (25.164, F108) waits for Q's tooling; no parallel new
+  Python-specific check machinery. Calendar duration commitments are
+  removed; M3's two weeks unattended remains a stability acceptance test.
+  Alternatives rejected: treating all tooling as a release gate, capping
+  infrastructure regardless of benefit, or promising completion dates.
+  The former M0 queue is explicitly a historical detail index, not a
+  competing dispatch order.
+  Evidence: the preserved plan inventory, followups.tsv, the LLVM survey
+  section 5 and foreman-2's evening handoff, plus main subjects in
+  `3ec7ca8a..3f1350dc`. Added missing phase entries for 24.7-24.11 and
+  harness/quality steps including 25.160a-h, 25.161a and 25.163-25.169;
+  F115's tools-only, linked/loaded scope and unmodified-dependency
+  rulings supersede the survey's proposed overlay patches. Recorded
+  merged 24.5, 25.129, 25.134 and 25.162 (including F130's surveys),
+  without declaring their other follow-ups finished. F112 widens
+  25.131; F132's IR embeddings survey/measurement joins 25.27a-IR.
+  25.10a is merged into 24.11 (scope consolidation, fix still open).
+  Closed stale queue/heading records for 25.33b, 25.51, 12.25 and
+  25.63. 25.39b carries the Bazel mutation target and 25.107 its
+  pre-merge procedure/evidence: one gate, not two campaigns.
+  Not reconstructed: F103's private eleven-item dashboard brief, absent
+  from this lane; the row's named work and F131 are placed in 25.161.
+  F120-F129 are absent from this checkout's followups.tsv; no invented
+  entries or identifiers. Unnumbered rows retain their follow-up IDs.

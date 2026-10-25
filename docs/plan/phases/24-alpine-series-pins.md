@@ -86,7 +86,12 @@ feasible in the QEMU harness, and what the test kernel config needs
 
 Owner: dcfs-investigator for the first sub-step; the implementer after that.
 
-## 24.2 Minimum kernel 6.12: Alpine v3.22 (russ, 2026-10-18; queued for Thursday 2026-10-22, not before)
+## 24.2 Minimum kernel 6.12: Alpine v3.22 (russ, 2026-10-18; M0, blocked by 24.7-24.11)
+
+Status, 2026-10-24: branch work exists (`cc8dbbd2`, inventory), but
+24.4-24.11's defect chain blocks merge. 24.4/24.5/24.6 are merged;
+the remaining chain is M1. M0 closes with this merge and the minimum
+kernel fast tier green; retain the wider tier validation below.
 
 russ, 2026-10-18: "Minimum kernel 6.12: Alpine v3.22". Facts (2026-10-18): v3.22
 ships `linux-virt` and `linux-virt-dev` 6.12.113-r0, supported until
@@ -172,6 +177,9 @@ release named (each fails first). Fit: dcfs-investigator (kernel and CI).
 
 ## 24.4 A restart after an ext4 shutdown serves what the backing lacks
 
+Status: merged `4db2d76c` (inventory, 2026-10-24). M1; closes a
+24.2 blocker, not an independent remaining gate.
+
 Orchestrator's step (2026-10-24). Found by 24.2 on Alpine v3.22's 6.12 kernel
 (`step-24.2`, cc8dbbd2): `fault_shutdown_test_ext4` fails. After the backing
 ext4 is shut down, the restart recovers 0 dirty rows and the served tree differs
@@ -187,6 +195,8 @@ one can be written. Fit: dcfs-protocol.
 
 ## 24.5 fault_cache_test's sync-error-still-serves on 6.12
 
+Status: merged `3b082c60` (main, `3ec7ca8a..3f1350dc`). M1.
+
 Orchestrator's step (2026-10-24). Found by 24.2 on 6.12: `fault_cache_test` on
 ext4 and btrfs fails its `sync-error-still-serves` case. When the cache disk
 fails, `ls` gets `ECONNABORTED`, and the checking build logs
@@ -197,6 +207,8 @@ Classify it (dcfs bug, test assumption or kernel difference) and fix it before
 case on the 6.12 tier first. Fit: dcfs-protocol.
 
 ## 24.6 The umount helper's signal on 6.12
+
+Status: merged `07120ea0` (inventory, 2026-10-24). M1.
 
 Orchestrator's step (2026-10-24). Found by 24.2 on 6.12: `umount_helper.cc`
 decides whether an unmount ended the superblock from `st_nlink == 0` on the held
@@ -209,3 +221,59 @@ not waiting" and never waits for its daemon: `crashed_daemon_test` (3 cases),
 fail. Find a signal 6.12 does give, pin it in `kernel_facts_test` with its
 kernel citation, and never fall back to timing. Fix before 24.2 merges. *Test:*
 the failing cases on the 6.12 tier first. Fit: dcfs-implementer.
+
+## 24.7 btrfs lookup-read-error on the minimum kernel
+
+Open, M1 (inventory, 2026-10-24). Investigate the 6.12 btrfs
+lookup-read-error failure, classify backing behaviour versus a dcfs defect
+or a test assumption, and fix before 24.2 merges. Keep the failing guest
+case first and compare natively; report whether newer kernels are affected.
+Order: after 24.8, before 24.2's merge. Owner: dcfs-protocol.
+
+## 24.8 Idle ext4 journal abort and the sync contract
+
+Open, M1 (inventory, 2026-10-24). Prove the idle-ext4 journal-abort sync
+behaviour exposed by 24.2, with native guest evidence and the formal model
+before changing the protocol. Establish what sync success proves and what
+must remain dirty after failure. Feed the result into 25.28f's directory
+sync assumptions. Order: after 24.10, before 24.7 and 24.2's merge.
+Owner: dcfs-protocol; deterministic failing tests first.
+
+## 24.9 Extra root fsync only where the kernel needs it
+
+Open, M1 (inventory, 2026-10-24). Restrict the extra backing-root fsync
+to kernels without `150c174a6053`; do not impose that backing I/O on
+kernels containing the fix. Verify the stable backports, not just the
+release number, and pin both sides with kernel-facts/native guest tests
+before the implementation. Preserve 24.4's shutdown/restart guarantee.
+Order: after 24.5, before 24.11 and 24.2's merge. Owner: dcfs-protocol.
+
+## 24.10 A backing probe in formal/ can fail without answering
+
+Open, M1; formal side of F80 (25.143). russ, 2026-10-24:
+"A failure to check whether a path exists does not mean that the path
+does not exist ... I agree. Do it."
+
+Audit backing probes in `formal/`: success, absence and error must be
+distinct outcomes. An error supplies no answer and must not install an
+absence or clear unknown state. First show a model counterexample for a
+probe that currently conflates them, then fix the model and its configs;
+check the matching code and deterministic fault tests. Order: after
+24.11, before 24.8; coordinate 25.143's predicate audit. Owner:
+dcfs-protocol.
+
+## 24.11 Three bounded retry loops: model the races, then remove them
+
+Open, M1; F81. russ, 2026-10-24: "Do it as a protocol step, find the
+race, and fix it. Also, if there is a race, fix the model so it shows
+the race too."
+
+The loops in `dcfs/dir_cache_fs.cc` are RemoveChild, Rename and
+ListCached (at `934aaf36`: lines 1266, 1400, 2413). Find each race
+with a deterministic test; show it in `formal/` first. Fix by waiting
+on the event or by a design in which the retry cannot happen: no retry,
+timer or attempt budget. This absorbs 25.10a, including its liveness
+property, atomicity expected-red retirement and enforcement work; do
+not dispatch a second retry-loop job. Retain 12.16a's refinement work
+without making this urgent bug chain wait for all of it. Order: after
+24.9, before 24.10; fixes block 24.2. Owner: dcfs-protocol.

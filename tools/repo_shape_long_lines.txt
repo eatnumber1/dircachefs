@@ -77,7 +77,7 @@ docs/plan/phases/20-statistics.md 1
 docs/plan/phases/22-cancellation.md 2
 docs/plan/phases/23-semantics-gaps.md 10
 docs/plan/phases/24-alpine-series-pins.md 2
-docs/plan/phases/25-style-convergence.md 52
+docs/plan/phases/25-style-convergence.md 51
 docs/plan/phases/26-bumpers.md 26
 docs/plan/phases/27-in-memory-cache.md 1
 docs/plan/process.md 11
