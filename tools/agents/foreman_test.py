@@ -1608,6 +1608,35 @@ if not os.environ.get("FAKE_CLAUDE_NO_COMMIT"):
             f.write("worked\\n")
     subprocess.run(["git", "add", "-A"], check=True)
     subprocess.run(["git", "commit", "-qm", "worker"], check=True)
+    merge_side = os.environ.get("FAKE_CLAUDE_COMMIT_MERGE")
+    if merge_side:
+        # A merge commit above the base, for a test that pins that a merge
+        # keeps the test first check on: the branch merges a side branch off
+        # the base (HEAD~1, the branch point; off the worker's commit it
+        # would fast-forward, no merge commit) whose one commit writes
+        # merge_side, and the merge itself lands dcfs/merged.txt. git
+        # diff-tree lists no files for a merge, so the code lands with no
+        # commit of the slice listing it.
+        subprocess.run(["git", "checkout", "-qb", "fake-side", "HEAD~1"],
+                       check=True)
+        parent = os.path.dirname(merge_side)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(merge_side, "a", encoding="utf-8") as f:
+            f.write("worked\\n")
+        subprocess.run(["git", "add", "-A"], check=True)
+        subprocess.run(["git", "commit", "-qm", "fake side"], check=True)
+        subprocess.run(["git", "checkout", "-q", "-"], check=True)
+        # The merge's "stopped before committing" hint goes to stdout, which
+        # here is the claude event stream: silence it.
+        subprocess.run(
+            ["git", "merge", "-q", "--no-commit", "fake-side"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.makedirs("dcfs", exist_ok=True)
+        with open("dcfs/merged.txt", "a", encoding="utf-8") as f:
+            f.write("worked\\n")
+        subprocess.run(["git", "add", "-A"], check=True)
+        subprocess.run(["git", "commit", "-qm", "fake merge"], check=True)
 if prompt.get("type") != "user" or "JOB-COMPLETE" not in json.dumps(prompt):
     sys.stderr.write("fake_claude: bad input event: " + line)
     sys.exit(1)
@@ -3459,6 +3488,16 @@ class ClaudeBackendTest(unittest.TestCase):
                "docs/plan/revision.md,dcfs/foo.txt"}
         self.assertEqual(self._orchestrate(env=env), 0)
         self.assertEqual(self._history_names(), ["subjects", "test_first"])
+        self.assertIn("- after worker: commit subjects ok; test first ok\n",
+                      self._out("summary.md"))
+
+    def test_a_slice_holding_a_merge_still_runs_test_first(self):
+        env = {"FAKE_CLAUDE_COMMIT_FILES": "docs/plan/revision.md",
+               "FAKE_CLAUDE_COMMIT_MERGE": "docs/plan/side.md"}
+        self.assertEqual(self._orchestrate(env=env), 0)
+        self.assertEqual(
+            self._history_names(), ["subjects", "test_first"],
+            "the merge lands code no commit of the slice lists")
         self.assertIn("- after worker: commit subjects ok; test first ok\n",
                       self._out("summary.md"))
 
