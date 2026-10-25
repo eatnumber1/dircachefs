@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include <cstdlib>
+#include <string>
+
+#include "absl/status/status_matchers.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
+#include "gtest/gtest.h"
+#include "test/qemu/cost_attribution.h"
+
+namespace {
+
+using ::absl_testing::IsOk;
+constexpr char kInstance[] = "/sys/kernel/tracing/instances/dcfs_cost";
+constexpr char kHelper[] = "/test/data/cost_attribution";
+
+TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
+  EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
+                                   "/bin/cost_attribution").status(),
+              absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
+              absl_testing::StatusIs(absl::StatusCode::kNotFound));
+}
+
+void WriteControl(const std::string &path, const std::string &value) {
+  ASSERT_OK_AND_ASSIGN(auto fd, dcfs::backing::Openat(
+                                   dcfs::DirFd::Cwd(), path, O_WRONLY));
+  ASSERT_OK_AND_ASSIGN(auto n,
+                       dcfs::backing::Write(fd, value.data(), value.size()));
+  ASSERT_EQ(n, value.size());
+}
+
+TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
+  const char *cgroup = std::getenv("COST_CGROUP");
+  ASSERT_NE(cgroup, nullptr);
+  ASSERT_OK_AND_ASSIGN(auto st,
+                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  device = std::string(absl::StripAsciiWhitespace(device));
+  // ftrace.rst buffer_size_kb: 1 requests the minimum sub-buffer allocation.
+  // No trace reader is ever opened. Enabling bio events deliberately fills
+  // the tiny ring, while hist triggers must continue counting independently.
+  for (const std::string size : {"8192", "1"}) {
+    ASSERT_THAT(dcfs::testonly::RunCommand(
+                    {kHelper, "start", device, absl::StrCat(st.st_ino), size}),
+                IsOk());
+    WriteControl(absl::StrCat(kInstance, "/events/dcfs_cost/bio_queue/enable"),
+                 "1");
+    const std::string path = absl::StrCat(std::getenv("TEST_TMPDIR"),
+                                         "/buffer-", size, "-shm");
+    ASSERT_OK_AND_ASSIGN(auto fd, dcfs::backing::Openat(
+                                     dcfs::DirFd::Cwd(), path,
+                                     O_RDWR | O_CREAT | O_TRUNC, 0600));
+    // Repeated page-zero writeback, the budget's original regression.
+    const std::string page(4096, 'x');
+    for (int i = 0; i < 128; ++i) {
+      ASSERT_OK_AND_ASSIGN(auto n,
+                           dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
+      ASSERT_EQ(n, page.size());
+      ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
+    }
+    ASSERT_OK_AND_ASSIGN(auto stats, dcfs::testonly::ReadFileToString(
+        absl::StrCat(kInstance, "/per_cpu/cpu0/stats")));
+    if (size == "1") {
+      EXPECT_THAT(dcfs::cost::CheckTraceStats(stats),
+                  absl_testing::StatusIs(absl::StatusCode::kDataLoss));
+    } else {
+      EXPECT_THAT(dcfs::cost::CheckTraceStats(stats), IsOk());
+    }
+    ASSERT_THAT(dcfs::testonly::RunCommand(
+                    {kHelper, "finish", device, absl::StrCat(st.st_ino)}),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(auto ledger,
+                         dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
+    EXPECT_NE(ledger.find("excluded_bytes=524288\n"), std::string::npos)
+        << ledger;
+  }
+}
+
+}  // namespace
