@@ -4,7 +4,7 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
-section: merge-procedure
+section: broken-main-blocks-merges
 order: 30
 layout: block
 title: Broken main blocks code merges

@@ -49,6 +49,10 @@ process (its waves and file ownership table) is in `history.md`.
    Until 25.47's focused review passes land, the orchestrator runs the
    three passes as separate dispatches.
 <!-- rules: merge-procedure -->
+
+<!-- rules: merge-through-merge-lane -->
+
+<!-- rules: broken-main-blocks-merges -->
 7. **Sync-point suites** run in a lane checked out at `main` (already
    built), not in `~/Sources/dircachefs`, whose Bazel server is russ's.
 

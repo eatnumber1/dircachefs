@@ -4,7 +4,7 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
-section: merge-procedure
+section: merge-through-merge-lane
 order: 20
 layout: block
 title: Merge through merge_lane
