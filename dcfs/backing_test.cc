@@ -4,8 +4,10 @@
 #include <fcntl.h>
 #include <linux/magic.h>
 #include <linux/stat.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -1157,6 +1159,23 @@ TEST_F(FileDbBackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
     ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
   }
   EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  // SQLite's close-time checkpoint writes its read marks into WAL-index
+  // page zero and unlinks the -shm afterwards (sqlite.org/walformat.html
+  // #shm: the shm file holds no database content), so that page can still
+  // be dirty after FinishRun's syncfs. Force it out here, rather than race
+  // writeback. The length is one VM page, not the filesystem's f_bsize:
+  // msync(2) works in pages (sysconf(_SC_PAGESIZE), sysconf(3)).
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor shm,
+      Openat(DirFd::Cwd(), absl::StrCat(DbPath(), "-shm"), O_RDWR));
+  int64_t vm_page = sysconf(_SC_PAGESIZE);
+  ASSERT_NE(vm_page, -1);
+  size_t page = static_cast<size_t>(vm_page);
+  ASSERT_OK_AND_ASSIGN(void *mapping,
+                       syscalls::mmap(nullptr, page, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, shm, 0));
+  EXPECT_THAT(syscalls::msync(mapping, page, MS_SYNC), IsOk());
+  EXPECT_THAT(syscalls::munmap(mapping, page), IsOk());
 }
 
 // --- A backing ext4 that stopped on an error --------------------------------
