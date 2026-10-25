@@ -3748,6 +3748,11 @@ def ended_window(state):
 FOLLOWUPS_HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
 
 
+def stamp(days_ago):
+    """The epoch seconds of the moment `days_ago` days before NOW."""
+    return int((NOW - datetime.timedelta(days=days_ago)).timestamp())
+
+
 def followup(id_, trigger, owner="orchestrator", status="open", what="do it",
              date="2026-10-22"):
     return "\t".join([id_, date, owner, trigger, what, status]) + "\n"
@@ -3756,6 +3761,10 @@ def followup(id_, trigger, owner="orchestrator", status="open", what="do it",
 class FollowupsFixture(Fixture):
 
     LOG = "25.71: fact-check\nplan: x\n"
+    # main's subjects, each with its commit's time (%ct %s): 25.71 landed the
+    # day before the dashboard's NOW (2026-10-23 12:00 UTC), so a row waiting
+    # on it has been fired for a day.
+    MERGED_LOG = "%d 25.71: fact-check\n%d plan: x\n" % (stamp(1), stamp(1))
     WAKE = "/h/.config/dcfs/wake-orchestrator.sh"
 
     def setUp(self):
@@ -3763,6 +3772,7 @@ class FollowupsFixture(Fixture):
         self.attempted = os.path.join(
             self.root, "cache", "followups-attempted.json")
         self.runner.on(("log", "main", "--format=%s"), self.LOG)
+        self.runner.on(("log", "main", "--format=%ct %s"), self.MERGED_LOG)
         self.runner.on((self.WAKE,), "")
         self.wake_timeouts = []
 
@@ -3835,37 +3845,67 @@ class CollectFollowupsTest(FollowupsFixture):
     def test_a_row_fired_over_a_day_without_a_run_is_flagged(self):
         self.followups(
             followup("F1", "merged:25.71", what="old", date="2026-10-20"),
-            followup("F2", "merged:25.71", what="fresh"),
+            followup("F2", "date:2026-10-23", what="dated early",
+                     date="2026-10-20"),
             followup("F3", "merged:25.71", what="running",
                      date="2026-10-20"))
+        self.runner.on(("log", "main", "--format=%ct %s"),
+                       "%d 25.71: fact-check\n" % stamp(3))
         self.running_run("25.70", parent="F3")
         states = {r["id"]: r["state"]
                   for r in dashboard.refresh(self.env)["followups"]["open"]}
         self.assertEqual({"F1": "fired, not dispatched", "F2": "fired",
                           "F3": "in flight"}, states)
 
-    def test_closed_rows_are_counted_and_not_listed(self):
+    def test_the_flag_counts_from_the_firing_not_the_rows_date(self):
+        self.followups(
+            followup("F1", "merged:25.71", what="old", date="2026-10-20"))
+        self.runner.on(("log", "main", "--format=%ct %s"),
+                       "%d 25.71: fact-check\n" % stamp(0))
+        states = {r["id"]: r["state"]
+                  for r in dashboard.refresh(self.env)["followups"]["open"]}
+        self.assertEqual({"F1": "fired"}, states)
+
+    def test_a_stale_foremen_scan_does_not_flag_fired_rows(self):
+        self.followups(
+            followup("F1", "date:2026-10-20", what="old", date="2026-10-20"))
+        with mock.patch.object(dashboard, "scan_foremen",
+                               side_effect=OSError("proc is gone")):
+            state = dashboard.refresh(self.env)
+        self.assertIn("foremen", state["stale"])
+        self.assertEqual(
+            {"F1": "fired"},
+            {r["id"]: r["state"] for r in state["followups"]["open"]})
+
+    def test_rows_that_are_not_open_are_counted_and_not_listed(self):
         self.followups(
             followup("F1", "free text", status="done: 25.71"),
             followup("F2", "free text", status="closed"),
             followup("F3", "free text", status="standing"),
-            followup("F4", "free text", status="open: in the queue"))
+            followup("F4", "free text", status="superseded: by F5"),
+            followup("F5", "free text", status="open: in the queue"))
         section = dashboard.refresh(self.env)["followups"]
-        self.assertEqual(2, section["closed"])
-        self.assertEqual(["F3", "F4"], [r["id"] for r in section["open"]])
+        self.assertEqual(4, section["closed"])
+        self.assertEqual(["F5"], [r["id"] for r in section["open"]])
+
+    def test_a_row_dated_after_today_is_never_a_negative_age(self):
+        self.followups(followup("F1", "date:2026-10-23", date="2026-10-30"))
+        section = dashboard.refresh(self.env)["followups"]
+        self.assertEqual("fired", section["open"][0]["state"])
+        self.assertEqual(0, dashboard.followup_age(
+            section["open"][0], datetime.date(2026, 10, 23)))
 
     def test_git_is_asked_once_and_only_for_a_merged_row(self):
         self.followups(followup("F1", "merged:25.71"),
                        followup("F2", "merged:25.72"))
         dashboard.refresh(self.env)
-        logs = [c for c in self.runner.calls
-                if "--format=%s" in c and c[-1] == "--format=%s"]
+        logs = [c for c in self.runner.calls if c[-1] == "--format=%ct %s"]
         self.assertEqual(1, len(logs), self.runner.calls)
         self.runner.calls.clear()
         self.followups(followup("F1", "date:2026-01-01"))
         dashboard.refresh(self.env)
         self.assertEqual(
-            [], [c for c in self.runner.calls if "--format=%s" in c])
+            [], [c for c in self.runner.calls if c[-1] == "--format=%ct %s"])
 
     def test_a_date_trigger_fires_by_the_clock_of_the_dashboard(self):
         self.followups(followup("F1", "date:2026-10-23"),
@@ -3905,8 +3945,8 @@ class WakeFollowupsTest(FollowupsFixture):
         self.followups(followup("F1", "merged:25.71"),
                        followup("F2", "merged:25.72"))
         dashboard.refresh(self.wake_env)
-        self.runner.on(("log", "main", "--format=%s"),
-                       self.LOG + "25.72: next\n")
+        self.runner.on(("log", "main", "--format=%ct %s"),
+                       self.MERGED_LOG + "%d 25.72: next\n" % stamp(1))
         dashboard.refresh(self.wake_env)
         self.assertEqual(2, len(self.wakes()))
         self.assertIn("F2", self.wakes()[1][1])
