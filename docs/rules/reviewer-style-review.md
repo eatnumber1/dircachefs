@@ -528,6 +528,9 @@ the guide. A rule a check enforces is in
   Bazel](/docs/rules/style/third-party-by-bazel.md)
 - [Carried third-party code](/docs/rules/style/carried-third-party.md)
 - [MODULE.bazel pins](/docs/rules/style/module-bazel-pins.md)
+- [One copy of each library](/docs/rules/style/one-copy-of-each-library.md)
+- [Third-party dependencies stay
+  unmodified](/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 

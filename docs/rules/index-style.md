@@ -134,6 +134,11 @@ the whole guide on one page.
 - No binary blobs in the repository without russ's permission (russ, 2026-10-21:
   "no binary blobs in the repository without my permission"); each is listed in
   `tools/approved_binaries.txt`. [style 3](/docs/rules/style/no-binary-blobs.md)
+- One copy of each library, at most (russ, 2026-10-24: "Our repository should
+  have at most one copy of any library, to avoid diamond dependency problems
+  like this"); it covers what the repository links or loads.
+  [style 3](/docs/rules/style/one-copy-of-each-library.md),
+  [style 3](/docs/rules/style/third-party-unmodified.md)
 - Every file we wrote has an SPDX header (step 7.8) naming an allowed licence; a
   non-MIT one is listed in `tools/third_party_files.txt`.
   [licenses](/docs/rules/licenses/spdx-licenses.md)

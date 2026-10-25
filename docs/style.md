@@ -2041,6 +2041,20 @@ necessary, but if you think one is necessary, come to me."
   README is (7 of 13 `http_archive`s, 4 of 14 `bazel_dep`s; the others are
   self-evident). `MODULE.bazel.lock` is never rewritten silently
   (`--lockfile_mode=error`). `.bazelrc` flags carry the reason.
+- The repository has at most one copy of any library, to avoid diamond
+  dependency problems (russ, 2026-10-24: "Our repository should have at most
+  one copy of any library, to avoid diamond dependency problems like this").
+  The rule covers libraries the repository links or loads; guest userlands
+  and host tools are outside it until the repository links against them
+  (russ, 2026-10-24: "Linked/loaded only, however if we start linking against
+  something that we already use without linking (LLVM is today's example),
+  then the rule starts applying to the dependency.").
+- In general, leave third-party dependencies unmodified (russ, 2026-10-24:
+  "In general I'd prefer leaving our third-party dependencies unmodified.").
+  There are no carried patches against the LLVM overlay: 25.160's tablegen
+  and AllTargetsCodeGens levers are dropped, and flags such as `--force_pic`
+  are not patches. The from-source scope ruling and the open hermetic-llvm
+  question are in [the 25.160 survey note](/docs/plan/notes/llvm-from-source-2026-10-24.md).
 
 ## 4. Shell
 

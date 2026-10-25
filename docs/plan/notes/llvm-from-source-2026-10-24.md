@@ -686,6 +686,11 @@ in QEMU guests unless host-only (`HOST_ONLY_COMPATIBLE`) like the existing
 - Whether `toolchains_llvm` 1.11.1 accepts a `bin/` without the clang-based
   tools (25.160f's test answers it).
 
+## 8. Rulings (2026-10-24)
+
+Compiler (6.2): option A, tools only (russ, 2026-10-24: "Ok to your
+option A for now"), with hermetic-llvm still under discussion.
+
 ## Appendix: reproduction
 
 The scratch workspace is not kept. It was the repository's `MODULE.bazel`

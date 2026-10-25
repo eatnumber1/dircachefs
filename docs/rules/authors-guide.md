@@ -468,6 +468,11 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Research notes are
   fact-checked](/docs/rules/process/research-notes-fact-checked.md)
 
+## Repository-changing tools (russ, 2026-10-24)
+
+- [Repository-changing tools live in
+  tools/](/docs/rules/process/repository-tools.md)
+
 ## Using Gemini through `agy` (2026-10-16)
 
 - [Delegate down](/docs/rules/process/delegate-down.md)
@@ -727,6 +732,9 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No binary blobs](/docs/rules/style/no-binary-blobs.md)
 - [Carried third-party code](/docs/rules/style/carried-third-party.md)
 - [MODULE.bazel pins](/docs/rules/style/module-bazel-pins.md)
+- [One copy of each library](/docs/rules/style/one-copy-of-each-library.md)
+- [Third-party dependencies stay
+  unmodified](/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 

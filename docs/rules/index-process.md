@@ -25,7 +25,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/dispatch-prompt.md),
   [process](/docs/rules/process/agent-report.md),
   [process](/docs/rules/process/step-review.md),
-  [process](/docs/rules/process/merge-procedure.md)
+  [process](/docs/rules/process/merge-procedure.md),
+  [process](/docs/rules/process/merge-through-merge-lane.md)
+- A code merge is blocked while any test it can affect is red on main, except
+  the fix itself (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If
+  the main branch is broken, merges block on it getting fixed.").
+  [process](/docs/rules/process/broken-main-blocks-merges.md)
 - A step is a series of reviewed slices (about 800 changed lines or one
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
   "I agree, however this means we need to allow a coding agent to make multiple
@@ -123,7 +128,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/clerk-batches.md),
   [process](/docs/rules/process/explore-for-lookups.md),
   [process](/docs/rules/process/status-from-known-state.md),
-  [process](/docs/rules/process/chores-to-subagents.md)
+  [process](/docs/rules/process/chores-to-subagents.md),
+  [process](/docs/rules/process/handoff-cites-repo-tools.md)
 - File changes go through the Edit or Write tool, not a script (russ,
   2026-10-09). [process](/docs/rules/process/edit-tool-not-scripts.md)
 - Propose formal-methods work unprompted (russ, 2026-10-09).
@@ -204,6 +210,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   if you need pip, it comes in via bazel"; "one-off runs of something is ok to
   use the host. But don't install new software without talking to me").
   [process](/docs/rules/process/no-host-installs.md)
+- A tool that changes the repository or main lives in tools/ and is reviewed;
+  scratch scripts only read (russ, 2026-10-24: "I've been noticing this issue
+  where we have a policy you're not following repeatedly. What can we do about
+  it?"). [process](/docs/rules/process/repository-tools.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.
