@@ -13,15 +13,20 @@ index_order: 95
 index_with: dispatch-prompt
 ---
 
-The merge goes through `tools/agents/merge_lane.py`, the only way to merge
-(`tools/agents/README.md`): it is the single act that merges and tests, so
-the orchestrator runs no tests by hand at the merge -- the tool computes the
-affected targets and runs them on the lane tip. A conflict with `main` (a
-branch that is not a fast-forward of it) is not resolved by the orchestrator;
-the step goes back to a foreman run that rebases its commits onto a fresh
-branch, and a fix the orchestrator wants on a branch goes back to the lane
-the same way. The `union.py` conflict helper is retired from the
-orchestrator's practice (russ, 2026-10-24: "Those tests should be getting
-run before the merge, and if there's merge conflicts it goes back to the
-lane and you don't handle it."; "let's make the act of merging and the act
-of testing be the same thing -- like a wrapper script or something").
+The merge goes through `tools/agents/merge_lane.py`
+(`tools/agents/README.md`): it fast-forwards `main` to the lane's branch,
+runs the commit subject gate and `tools/repo_shape.py` over the new
+commits, and clears the lane's dashboard state. It never runs the tests --
+`test_first` stays with the orchestrator, in the lane. F139 in
+`docs/plan/followups.tsv` is the step that makes it the only way to merge
+and the single act that merges and tests: the affected targets, computed
+from the changed files, run on the lane tip. A conflict with `main` (a
+branch that is not a fast-forward of it) is not resolved by the
+orchestrator; the step goes back to a foreman run that rebases its commits
+onto a fresh branch, and a fix the orchestrator wants on a branch goes
+back to the lane the same way. The `union.py` conflict helper is retired
+from the orchestrator's practice (russ, 2026-10-24: "Those tests should be
+getting run before the merge, and if there's merge conflicts it goes back
+to the lane and you don't handle it."; "let's make the act of merging and
+the act of testing be the same thing -- like a wrapper script or
+something").

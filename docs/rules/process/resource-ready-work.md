@@ -22,4 +22,4 @@ work to do is also something we should retrospect on").
 F154 in `docs/plan/followups.tsv` records the reason: Yubaba sat idle after
 its survey stopped, free models had no chain, and finished or frozen work
 held lanes. It queues the ready queue and dashboard enforcement; this
-checklist does not claim those mechanisms have landed.
+rule does not claim those mechanisms have landed.
