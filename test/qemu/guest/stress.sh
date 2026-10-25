@@ -138,9 +138,9 @@ alive() {
 
 # --- fsx ---------------------------------------------------------------------
 # fsx.c's test() trims writes and allocation to maxfilelen (-l); its
-# __test_fallocate() probes one byte at EOF. The 1-MiB workload fits the
-# fresh 512-MiB filesystem, but not necessarily fsstress's ENOSPC leftovers.
-# Run it first and retain both trees for all the cache/recovery comparisons.
+# __test_fallocate() probes one byte at EOF. The FSX_LEN workload (128 KiB
+# short, 1 MiB long and random) fits the fresh 512-MiB filesystem, but not
+# fsstress's ENOSPC leftovers. Run it first, retaining both trees.
 
 t0=$(date +%s)
 "$FSX" -N "$FSX_OPS" -S "$FSX_SEED" -l "$FSX_LEN" -P /tmp "$MNT/fsx.dat" >/tmp/fsx.out 2>&1
