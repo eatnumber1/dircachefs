@@ -1444,7 +1444,11 @@ say; its `syscr` and `syscw` are not counted, since `strace_op`'s counts of the
 daemon's syscalls (`syscall_budgets.txt`) are the budgets for those. The fsync
 counts of the traced operations stay there too (`sync`).
 
-**SQLite WAL-index exclusion (25.170).** The final `dcfs_write_bytes` excludes
+**SQLite WAL-index exclusion (25.170).** Only tests declaring
+`qemu_cc_test(cost_attribution = True)` install the attribution helper.
+Today only `//dcfs:backing_test` asks for it, for its `dcfs_write_bytes` budget.
+Every other guest keeps main's raw `io.stat` totals and never starts tracing.
+For the opted-in test, the final `dcfs_write_bytes` excludes
 attributed ext4 data writes to basenames ending `-shm`; no other counter is
 normalized. russ (2026-10-24): "Since the -shm is not part of the SQLite
 user-visible contract, we can exclude it and set the budget to 561,152."
@@ -1452,31 +1456,45 @@ user-visible contract, we can exclude it and set the budget to 561,152."
 says the shm file "does not contain any database content and is not required
 to recover the database following a crash."
 
-The C++ `cost_attribution` helper enables `ext4_writepages`, `ext4_writepages_result` and
-`ext4_evict_inode`. Runtime-BTF-resolved kprobes supply the opened basename
-and the actual bio cgroup, device, flags and byte charge at
-`blk_cgroup_bio_start`. `cost_attribution` joins writeback and charging events
-by submitting thread and inode lifetime. It reads length-delimited binary
-records from `trace_pipe_raw`, using the kernel's event format metadata;
-newlines, quotes and arbitrary filename bytes cannot forge trace records.
-It ignores already-accounted split bios and never assigns shared filesystem
-metadata to an individual file.
-After the harness sync, tracing stops; lost events, missed probes or a total
-that does not reconcile with raw cgroup write bytes fail the run. No elapsed
-time or dirty-page count determines the subtraction. Interim operation
-readings from `cost_cgroup_io` remain raw; exclusion is finalized by
-`cost_report` only.
+The C++ `cost_report` reads the raw counters for every guest. Only when the
+declared attribute installed `/bin/cost_attribution` does it start that helper.
+Linux `Documentation/trace/histogram.rst`, sections 2 and 2.3, describes
+in-kernel sums and detection of full maps, but the pinned Alpine kernel has
+`CONFIG_HIST_TRIGGERS` disabled. The helper therefore uses BPF non-LRU hash
+maps and atomic sums (Linux `Documentation/bpf/map_hash.rst`, "Examples" and
+"bpf_map_update_elem"). BTF-resolved programs at `security_file_open` and
+`blk_cgroup_bio_start` sum byte charges in the kernel, with no ring buffer or
+reader between the event and the sum.
+The suffix check runs in the kernel; keys are numeric device, inode and inode
+generation, so filenames cannot forge output records and inode reuse cannot
+transfer an old name. Ext4 data bios identify their inode through `bi_private`
+when their completion function is `ext4_end_bio`; shared filesystem metadata
+and already-accounted split bios are never subtracted.
 
-The instance's per-CPU ring buffer holds 8192 KiB. Whatever a smaller buffer
-dropped would shorten the traced total against io.stat's wbytes, so the
-equality check against io.stat is the guard that the size suffices: the
-budget's runs (the forced and the normal one) reconciled at it.
+After sync the helper synchronously disables the perf events that run the
+BPF programs, checks the kernel-owned aggregation-error counter and the kprobe
+missed-hit counters and BPF's `recursion_misses`, and writes the sums to
+`/tmp/cost-file-writes`. Every
+failed map insertion or kernel read increments that error counter, including
+map exhaustion; non-LRU maps never evict an existing sum. The reporter
+requires the raw map sum to equal
+`io.stat` before subtracting anything. A full map fails closed; ring overruns
+are irrelevant to the count. `cost_collection_test` deliberately overruns a
+minimum-sized ring without a reader and checks the same repeated page-zero
+write count as with a large ring. It also forces a one-entry map to overflow
+and requires failure. No elapsed time or dirty-page count decides
+the subtraction. Interim `cost_cgroup_io` readings remain raw.
 
-The guest's `/tmp/cost-file-writes` starts with raw and excluded byte totals,
-then records device, inode (or `-`), hex-encoded basename (or `<unattributed>`)
-and bytes per charged write. This is an attribution primitive for 25.175,
-not its per-budget report. Only ext4 data bios have inode attribution today;
-other filesystems' writes remain counted and unattributed.
+The ledger begins with `raw_bytes=` and `excluded_bytes=`, followed by device,
+inode, generation, exclusion class and summed bytes for each ext4 data file.
+Other filesystems' writes remain counted and unattributed.
+
+A resident C++ child owns the perf-event descriptors and blocks on a one-shot
+control socket until `finish`. It reads no events, so stalling it cannot lose
+a byte charge. Keeping descriptors permits synchronous `PERF_EVENT_IOC_DISABLE`;
+closing pinned BPF links alone defers destruction and cannot define the end
+of counting. The child exits after reporting completion. Ordinary guests
+have neither this child nor any attribution setup.
 
 The backing-test probe forces `MS_SYNC` of just WAL-index page zero after the
 second `StartRun`, before teardown. Its failing-first raw count was 598016
@@ -1803,7 +1821,7 @@ specs alone. `qemu_test` and `qemu_cc_test` add the `virtio_scsi` and
 `sd_mod` modules to a test that has such a disk (`modules.bzl`).
 `scsi_disks_test` shows two disks of the sizes asked for, found by LUN, and
 the first as `TEST_TMPDIR`; the command line is checked by
-`run_qemu_mkfs_test`. The cost counters (`cost_disks`) sum SCSI disks with the
+`run_qemu_mkfs_test`. The cost counters (`cost_report`) sum SCSI disks with the
 virtio ones, which `boot_test` checks with a write to its SCSI disk (the
 systemd test has no budget of its own to show it).
 

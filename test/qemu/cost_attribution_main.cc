@@ -1,384 +1,454 @@
 // SPDX-License-Identifier: MIT
 #include <fcntl.h>
+#include <linux/bpf.h>
+#include <linux/perf_event.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
-#include "absl/container/flat_hash_set.h"
-#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd_raw.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/status_wire.h"
 #include "test/qemu/cost_attribution.h"
-#include "test/qemu/cost_trace.h"
+#include "test/qemu/cost_bpf.h"
 
 namespace {
 
 constexpr std::string_view kTracing = "/sys/kernel/tracing";
 constexpr std::string_view kInstance =
     "/sys/kernel/tracing/instances/dcfs_cost";
+constexpr char kSocket[] = "/tmp/cost-attribution.sock";
+using Maps = std::array<dcfs::FileDescriptor, 5>;
+
+// Documentation/bpf/maps.rst "Usage Notes" and include/uapi/linux/bpf.h's
+// command descriptions specify these syscall operations and object lifetime.
+absl::StatusOr<int> Bpf(bpf_cmd command, union bpf_attr &attr) {
+  const int result =
+      static_cast<int>(syscall(SYS_bpf, command, &attr, sizeof(attr)));
+  if (result < 0) return dcfs::ErrnoToStatus(errno, "bpf");
+  return result;
+}
 
 absl::Status Write(std::string_view path, std::string_view text,
                    int flags = O_TRUNC) {
   ASSIGN_OR_RETURN(auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), path,
-                                                  O_WRONLY | flags));
-  ASSIGN_OR_RETURN(size_t n,
-                   dcfs::backing::Write(fd, text.data(), text.size()));
-  if (n != text.size()) {
-    return dcfs::InternalErrorBuilder() << "short write to " << path;
+                                                  O_WRONLY | flags, 0600));
+  ASSIGN_OR_RETURN(auto n, dcfs::backing::Write(fd, text.data(), text.size()),
+                   _ << " to " << path << ": " << text);
+  if (n != text.size())
+    return dcfs::InternalErrorBuilder() << "short write " << path;
+  return absl::OkStatus();
+}
+
+absl::StatusOr<dcfs::FileDescriptor> Map(bpf_map_type type, uint32_t key_size,
+                                         uint32_t value_size,
+                                         uint32_t entries) {
+  union bpf_attr attr = {};
+  attr.map_type = type;
+  attr.key_size = key_size;
+  attr.value_size = value_size;
+  attr.max_entries = entries;
+  ASSIGN_OR_RETURN(auto fd, Bpf(BPF_MAP_CREATE, attr));
+  return dcfs::FdAccess::Wrap(fd);
+}
+
+absl::Status Update(const dcfs::FileDescriptor &map, const void *key,
+                    const void *value) {
+  union bpf_attr attr = {};
+  attr.map_fd = dcfs::FdAccess::Get(map);
+  attr.key = reinterpret_cast<uintptr_t>(key);
+  attr.value = reinterpret_cast<uintptr_t>(value);
+  ASSIGN_OR_RETURN(auto result, Bpf(BPF_MAP_UPDATE_ELEM, attr));
+  (void)result;
+  return absl::OkStatus();
+}
+
+absl::Status Lookup(const dcfs::FileDescriptor &map, const void *key,
+                    void *value) {
+  union bpf_attr attr = {};
+  attr.map_fd = dcfs::FdAccess::Get(map);
+  attr.key = reinterpret_cast<uintptr_t>(key);
+  attr.value = reinterpret_cast<uintptr_t>(value);
+  ASSIGN_OR_RETURN(auto result, Bpf(BPF_MAP_LOOKUP_ELEM, attr));
+  (void)result;
+  return absl::OkStatus();
+}
+
+absl::StatusOr<uint64_t> Symbol(std::string_view name) {
+  ASSIGN_OR_RETURN(auto symbols,
+                   dcfs::testonly::ReadFileToString("/proc/kallsyms"));
+  for (std::string_view line : absl::StrSplit(symbols, '\n')) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, absl::ByAsciiWhitespace(), absl::SkipEmpty());
+    uint64_t address = 0;
+    if (fields.size() >= 3 && fields[2] == name &&
+        absl::SimpleHexAtoi(fields[0], &address) && address != 0)
+      return address;
+  }
+  return dcfs::NotFoundErrorBuilder() << "missing kernel symbol " << name;
+}
+
+absl::StatusOr<dcfs::FileDescriptor> Program(
+    const std::string &path, const std::array<dcfs::FileDescriptor, 5> &maps) {
+  ASSIGN_OR_RETURN(auto bytes, dcfs::testonly::ReadFileToString(path));
+  if (bytes.empty() || bytes.size() % sizeof(bpf_insn) != 0)
+    return dcfs::InvalidArgumentErrorBuilder() << "invalid BPF instructions";
+  std::vector<bpf_insn> code(bytes.size() / sizeof(bpf_insn));
+  std::memcpy(code.data(), bytes.data(), bytes.size());
+  for (size_t i = 0; i + 1 < code.size(); ++i) {
+    if (code[i].code != (BPF_LD | BPF_DW | BPF_IMM)) continue;
+    const uint64_t value =
+        static_cast<uint32_t>(code[i].imm) |
+        (static_cast<uint64_t>(static_cast<uint32_t>(code[i + 1].imm)) << 32);
+    if (value >= kCostMapConfig && value <= kCostMapErrors) {
+      code[i].src_reg = BPF_PSEUDO_MAP_FD;
+      code[i].imm = dcfs::FdAccess::Get(maps[value - kCostMapConfig]);
+      code[i + 1].imm = 0;
+    }
+    ++i;
+  }
+  constexpr char kLicense[] = "Dual MIT/GPL";
+  union bpf_attr attr = {};
+  attr.prog_type = BPF_PROG_TYPE_KPROBE;
+  attr.insn_cnt = code.size();
+  attr.insns = reinterpret_cast<uintptr_t>(code.data());
+  attr.license = reinterpret_cast<uintptr_t>(kLicense);
+  auto fd = Bpf(BPF_PROG_LOAD, attr);
+  if (!fd.ok()) return fd.status();
+  return dcfs::FdAccess::Wrap(*fd);
+}
+
+absl::Status Attach(const dcfs::FileDescriptor &program, std::string_view event,
+                    std::vector<dcfs::FileDescriptor> &events) {
+  ASSIGN_OR_RETURN(auto text,
+                   dcfs::testonly::ReadFileToString(absl::StrCat(
+                       kInstance, "/events/dcfs_cost/", event, "/id")));
+  uint64_t id = 0;
+  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &id))
+    return dcfs::InvalidArgumentErrorBuilder() << "invalid tracepoint id";
+  // Linux tools/lib/bpf/libbpf.c bpf_program__attach_perf_event_opts: attach
+  // with SET_BPF and ENABLE. No mmap or perf reader participates in counting.
+  const long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+  if (cpus <= 0) return dcfs::InternalErrorBuilder() << "no online CPUs";
+  for (int cpu = 0; cpu < cpus; ++cpu) {
+    perf_event_attr perf = {};
+    perf.type = PERF_TYPE_TRACEPOINT;
+    perf.size = sizeof(perf);
+    perf.config = id;
+    perf.sample_period = 1;
+    perf.disabled = 1;
+    const int raw = static_cast<int>(
+        syscall(SYS_perf_event_open, &perf, -1, cpu, -1, PERF_FLAG_FD_CLOEXEC));
+    if (raw < 0) return dcfs::ErrnoToStatus(errno, "perf_event_open");
+    auto fd = dcfs::FdAccess::Wrap(raw);
+    if (ioctl(raw, PERF_EVENT_IOC_SET_BPF, dcfs::FdAccess::Get(program)) < 0 ||
+        ioctl(raw, PERF_EVENT_IOC_ENABLE, 0) < 0)
+      return dcfs::ErrnoToStatus(errno, "attach BPF perf event");
+    events.push_back(std::move(fd));
   }
   return absl::OkStatus();
 }
 
-absl::StatusOr<uint64_t> Number(std::string_view text) {
-  uint64_t value = 0;
-  if (!absl::SimpleAtoi(text, &value)) {
-    return dcfs::InvalidArgumentErrorBuilder() << "invalid counter: " << text;
-  }
-  return value;
-}
-
-absl::StatusOr<std::vector<std::string>> Disks(std::string_view coverage,
-                                               std::string_view rootfs) {
-  ASSIGN_OR_RETURN(auto names, dcfs::testonly::ListDirectory("/sys/block"));
-  std::vector<std::string> result;
-  for (const auto &name : names) {
-    if ((name.starts_with("vd") || name.starts_with("sd") ||
-         name.starts_with("loop")) &&
-        absl::StrCat("/dev/", name) != coverage &&
-        absl::StrCat("/dev/", name) != rootfs) {
-      result.push_back(absl::StrCat("/sys/block/", name));
-    }
-  }
-  return result;
-}
-
-absl::StatusOr<std::string> Devices(const std::vector<std::string> &disks) {
-  std::string result;
-  for (const auto &disk : disks) {
-    ASSIGN_OR_RETURN(auto dev, dcfs::testonly::ReadFileToString(disk + "/dev"));
-    absl::StrAppend(&result, absl::StripAsciiWhitespace(dev), " ");
-  }
-  return result;
-}
-
-absl::StatusOr<uint64_t> CgroupId(std::string_view cgroup) {
-  ASSIGN_OR_RETURN(auto st, dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
-  return st.st_ino;
-}
-
-absl::Status Start(std::string_view devices, uint64_t cgroup) {
-  if (devices.empty()) return absl::OkStatus();
-  auto existing = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance);
-  if (existing.ok()) return absl::OkStatus();
-  if (!absl::IsNotFound(existing.status())) return existing.status();
+absl::Status Start(std::string_view devices, std::string_view cgroup,
+                   std::string_view buffer_size, std::string_view directory,
+                   Maps &maps, std::vector<dcfs::FileDescriptor> &events,
+                   std::vector<dcfs::FileDescriptor> &programs,
+                   uint32_t entries) {
   RETURN_IF_ERROR(
       dcfs::backing::Mount("tracefs", kTracing, "tracefs", 0, nullptr));
   ASSIGN_OR_RETURN(auto btf,
                    dcfs::testonly::ReadFileToString("/sys/kernel/btf/vmlinux"));
   ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
-  // Documentation/trace/kprobetrace.rst: fetchargs follow pointers using
-  // runtime BTF offsets. Probe the io.stat charging function itself, since
-  // the ordinary block tracepoint does not expose bio->bi_blkg.
-  // Linux v6.18 block/blk-cgroup.c: blk_cgroup_bio_start.
-  for (std::string_view key :
-       {"file.f_inode", "inode.i_sb", "super_block.s_dev", "inode.i_ino",
-        "bio.bi_bdev", "block_device.bd_dev", "bio.bi_iter",
-        "bvec_iter.bi_size", "bio.bi_opf", "bio.bi_flags", "bio.bi_blkg",
-        "blkcg_gq.blkcg", "blkcg.css", "cgroup_subsys_state.cgroup",
-        "cgroup.kn", "kernfs_node.id"}) {
-    if (!layout.contains(key)) {
-      return dcfs::InvalidArgumentErrorBuilder() << "missing BTF field " << key;
-    }
+  CostConfig config = {};
+  if (!absl::SimpleAtoi(cgroup, &config.cgroup))
+    return dcfs::InvalidArgumentErrorBuilder() << "invalid cgroup id";
+  ASSIGN_OR_RETURN(config.ext4_end_io, Symbol("ext4_end_bio"));
+  const std::array<std::string_view, kOffsetCount> fields = {
+      "file.f_inode",        "inode.i_sb",
+      "super_block.s_dev",   "inode.i_ino",
+      "inode.i_generation",  "bio.bi_bdev",
+      "block_device.bd_dev", "bio.bi_iter",
+      "bio.bi_opf",          "bio.bi_flags",
+      "bio.bi_blkg",         "bio.bi_private",
+      "bio.bi_end_io",       "blkcg_gq.blkcg",
+      "blkcg.css",           "cgroup.kn",
+      "kernfs_node.id",      "file.f_path",
+      "dentry.d_name",       "qstr.name",
+      "qstr.name",           "enum.BIO_CGROUP_ACCT",
+      "enum.REQ_OP_DISCARD", "enum.__REQ_META"};
+  for (size_t i = 0; i < fields.size(); ++i) {
+    if (!layout.contains(fields[i]))
+      return dcfs::InvalidArgumentErrorBuilder()
+             << "missing BTF field " << fields[i];
+    config.offsets[i] = layout.at(fields[i]);
   }
-  auto offset = [&](std::string_view key) { return layout.at(key); };
-  std::string file = absl::StrCat("+", offset("file.f_inode"), "($arg1)");
-  std::string sb = absl::StrCat("+", offset("inode.i_sb"), "(", file, ")");
-  std::string cg = absl::StrCat(
-      "+", offset("blkcg.css") + offset("cgroup_subsys_state.cgroup"), "(+",
-      offset("blkcg_gq.blkcg"), "(+", offset("bio.bi_blkg"), "($arg1)))");
-  RETURN_IF_ERROR(Write(
-      absl::StrCat(kTracing, "/kprobe_events"),
-      absl::StrCat("p:dcfs_cost/file_open security_file_open dev=+",
-                   offset("super_block.s_dev"), "(", sb, "):u32 ino=+",
-                   offset("inode.i_ino"), "(", file, "):u64 name=$arg1:%pD\n"),
-      O_APPEND));
-  RETURN_IF_ERROR(
-      Write(absl::StrCat(kTracing, "/kprobe_events"),
-            absl::StrCat("p:dcfs_cost/bio_queue blk_cgroup_bio_start dev=+",
-                         offset("block_device.bd_dev"), "(+",
-                         offset("bio.bi_bdev"), "($arg1)):u32 bytes=+",
-                         offset("bio.bi_iter") + offset("bvec_iter.bi_size"),
-                         "($arg1):u32 op=+", offset("bio.bi_opf"),
-                         "($arg1):u32 flags=+", offset("bio.bi_flags"),
-                         "($arg1):u16 cgid=+", offset("kernfs_node.id"), "(+",
-                         offset("cgroup.kn"), "(", cg, ")):u64\n"),
-            O_APPEND));
-  RETURN_IF_ERROR(dcfs::backing::Mkdirat(dcfs::DirFd::Cwd(), kInstance, 0755));
-  // 8192 KiB per CPU, the size at which the budget's runs reconciled (README,
-  // "SQLite WAL-index exclusion"). Whatever a smaller buffer dropped
-  // would shorten the traced total against io.stat, so overflow fails closed
-  // rather than silently subtracting a partial trace. ftrace.rst documents
-  // global clock ordering across CPUs; timestamps order events, not a timing
-  // verdict.
-  RETURN_IF_ERROR(Write(absl::StrCat(kInstance, "/buffer_size_kb"), "8192"));
-  RETURN_IF_ERROR(Write(absl::StrCat(kInstance, "/trace_clock"), "global"));
-  std::string filter;
+  for (std::string_view field :
+       {"bvec_iter.bi_size", "cgroup_subsys_state.cgroup", "path.dentry"})
+    if (!layout.contains(field))
+      return dcfs::InvalidArgumentErrorBuilder()
+             << "missing BTF field " << field;
+  config.offsets[kBioSize] += layout.at("bvec_iter.bi_size");
+  config.offsets[kBlkcgCgroup] += layout.at("cgroup_subsys_state.cgroup");
+  config.offsets[kFileDentry] += layout.at("path.dentry");
+  // include/linux/dcache.h: little-endian qstr is hash:u32, len:u32, name:*.
+  config.offsets[kNameLength] -= sizeof(uint32_t);
+  if (config.offsets[kAccountedBit] >= 16 || config.offsets[kMetadataBit] >= 32)
+    return dcfs::InvalidArgumentErrorBuilder()
+           << "BTF bio flag outside its field";
+  // histogram.rst §2's default entry limit, now used as a memory cap, not a
+  // losslessness assumption: non-LRU BPF maps report every failed insertion
+  // to a kernel-owned error counter (map_hash.rst "bpf_map_update_elem").
+  ASSIGN_OR_RETURN(
+      maps[0], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(config), 1));
+  ASSIGN_OR_RETURN(maps[1], Map(BPF_MAP_TYPE_HASH, sizeof(uint32_t),
+                                sizeof(uint64_t), entries));
+  ASSIGN_OR_RETURN(maps[2], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
+                                sizeof(uint64_t), entries));
+  ASSIGN_OR_RETURN(maps[3], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
+                                sizeof(uint64_t), entries));
+  ASSIGN_OR_RETURN(
+      maps[4], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(uint64_t), 1));
+  const uint32_t zero = 0;
+  RETURN_IF_ERROR(Update(maps[0], &zero, &config));
   for (std::string_view dev : absl::StrSplit(devices, ' ', absl::SkipEmpty())) {
     std::vector<std::string_view> parts = absl::StrSplit(dev, ':');
-    if (parts.size() != 2) {
+    uint32_t major = 0;
+    uint32_t minor = 0;
+    if (parts.size() != 2 || !absl::SimpleAtoi(parts[0], &major) ||
+        !absl::SimpleAtoi(parts[1], &minor))
       return dcfs::InvalidArgumentErrorBuilder() << "invalid device " << dev;
-    }
-    ASSIGN_OR_RETURN(auto major, Number(parts[0]));
-    ASSIGN_OR_RETURN(auto minor, Number(parts[1]));
-    if (!filter.empty()) absl::StrAppend(&filter, " || ");
-    // include/linux/kdev_t.h: MINORBITS=20.
-    absl::StrAppend(&filter, "dev == ", (major << 20) + minor);
+    const uint32_t encoded = (major << 20) + minor;  // kdev_t.h MINORBITS
+    const uint64_t one = 1;
+    RETURN_IF_ERROR(Update(maps[1], &encoded, &one));
   }
-  for (std::string_view event :
-       {"dcfs_cost/file_open", "dcfs_cost/bio_queue", "ext4/ext4_writepages",
-        "ext4/ext4_writepages_result", "ext4/ext4_evict_inode"}) {
-    if (event.starts_with("ext4/")) {
-      auto module =
-          dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/sys/module/ext4");
-      if (absl::IsNotFound(module.status())) continue;
-      RETURN_IF_ERROR(module.status());
-    }
-    std::string path = absl::StrCat(kInstance, "/events/", event);
+  for (std::string_view definition :
+       {"file_open security_file_open", "bio_queue blk_cgroup_bio_start"})
+    RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
+                          absl::StrCat("p:dcfs_cost/", definition), O_APPEND));
+  RETURN_IF_ERROR(dcfs::backing::Mkdirat(dcfs::DirFd::Cwd(), kInstance, 0755));
+  if (!buffer_size.empty())
     RETURN_IF_ERROR(
-        Write(path + "/filter",
-              event == "dcfs_cost/bio_queue"
-                  ? absl::StrCat("(", filter, ") && cgid == ", cgroup)
-                  : filter));
-    RETURN_IF_ERROR(Write(path + "/enable", "1"));
+        Write(absl::StrCat(kInstance, "/buffer_size_kb"), buffer_size));
+  for (std::string_view event : {"file_open", "bio_queue"}) {
+    ASSIGN_OR_RETURN(
+        auto program,
+        Program(absl::StrCat(directory, "/cost_bpf_", event, ".bin"), maps));
+    RETURN_IF_ERROR(Attach(program, event, events));
+    programs.push_back(std::move(program));
   }
   return absl::OkStatus();
 }
 
-// Documentation/admin-guide/iostats.rst: completed plus merged reads/writes,
-// sectors read/written and flushes. Timings and discards are not counters.
-using DiskCounts = std::array<uint64_t, 5>;
-
-absl::StatusOr<DiskCounts> Counts(const std::vector<std::string> &disks) {
-  DiskCounts result{};
-  for (const auto &disk : disks) {
-    ASSIGN_OR_RETURN(auto text,
-                     dcfs::testonly::ReadFileToString(disk + "/stat"));
-    std::vector<std::string_view> fields =
-        absl::StrSplit(text, absl::ByAsciiWhitespace(), absl::SkipEmpty());
-    // The flush counter is field 16 in iostats.rst.
-    if (fields.size() < 16) {
-      return dcfs::InvalidArgumentErrorBuilder() << "short disk stat";
-    }
-    for (auto [field, counter] :
-         {std::pair{0, 0}, {1, 0}, {4, 1}, {5, 1}, {2, 2}, {6, 3}, {15, 4}}) {
-      ASSIGN_OR_RETURN(auto value, Number(fields[field]));
-      result[counter] += value;
-    }
+absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
+                    const std::vector<dcfs::FileDescriptor> &programs) {
+  dcfs::syscalls::sync();
+  // perf_event_open(2), PERF_EVENT_IOC_DISABLE: stop events synchronously
+  // before reading the maps. A closed pinned link alone can defer release.
+  for (auto &event : events) {
+    if (ioctl(dcfs::FdAccess::Get(event), PERF_EVENT_IOC_DISABLE, 0) < 0)
+      return dcfs::ErrnoToStatus(errno, "disable BPF perf event");
+    RETURN_IF_ERROR(event.Close());
   }
-  return result;
+  // bpf.h BPF_OBJ_GET_INFO_BY_FD, bpf_prog_info.recursion_misses counts
+  // executions suppressed by BPF's own recursion guard, separately from
+  // the kprobe missed-hit counter and our map/read error counter.
+  for (const auto &program : programs) {
+    bpf_prog_info info = {};
+    union bpf_attr attr = {};
+    attr.info.bpf_fd = dcfs::FdAccess::Get(program);
+    attr.info.info_len = sizeof(info);
+    attr.info.info = reinterpret_cast<uintptr_t>(&info);
+    ASSIGN_OR_RETURN(auto queried, Bpf(BPF_OBJ_GET_INFO_BY_FD, attr));
+    (void)queried;
+    RETURN_IF_ERROR(dcfs::cost::CheckAggregationErrors(info.recursion_misses));
+  }
+  const uint32_t zero = 0;
+  uint64_t lost = 0;
+  RETURN_IF_ERROR(Lookup(maps[4], &zero, &lost));
+  RETURN_IF_ERROR(dcfs::cost::CheckAggregationErrors(lost));
+  ASSIGN_OR_RETURN(auto profile, dcfs::testonly::ReadFileToString(absl::StrCat(
+                                     kTracing, "/kprobe_profile")));
+  RETURN_IF_ERROR(dcfs::cost::CheckProbeProfile(profile));
+  dcfs::cost::Attribution result;
+  CostKey previous = {};
+  bool first = true;
+  while (true) {
+    CostKey next = {};
+    union bpf_attr attr = {};
+    attr.map_fd = dcfs::FdAccess::Get(maps[3]);
+    attr.key = first ? 0 : reinterpret_cast<uintptr_t>(&previous);
+    attr.next_key = reinterpret_cast<uintptr_t>(&next);
+    auto status = Bpf(BPF_MAP_GET_NEXT_KEY, attr);
+    if (!status.ok() && dcfs::StatusToErrno(status.status()) == ENOENT) break;
+    RETURN_IF_ERROR(status.status());
+    uint64_t bytes = 0;
+    RETURN_IF_ERROR(Lookup(maps[3], &next, &bytes));
+    if (next.inode == 0) {
+      result.raw_bytes += bytes;
+    } else {
+      uint64_t named = 0;
+      const absl::Status found = Lookup(maps[2], &next, &named);
+      if (!found.ok() && !absl::IsNotFound(found)) return found;
+      if (found.ok()) result.excluded_bytes += bytes;
+      absl::StrAppend(&result.ledger, next.dev >> 20, ":",
+                      next.dev & ((1U << 20) - 1), "\t", next.inode, "\t",
+                      next.generation, "\t", found.ok() ? "-shm" : "<counted>",
+                      "\t", bytes, "\n");
+    }
+    previous = next;
+    first = false;
+  }
+  RETURN_IF_ERROR(Write("/tmp/cost-file-writes",
+                        absl::StrCat("raw_bytes=", result.raw_bytes,
+                                     "\nexcluded_bytes=", result.excluded_bytes,
+                                     "\n", result.ledger),
+                        O_CREAT | O_TRUNC));
+  return absl::OkStatus();
 }
 
-absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
-    std::string_view cgroup, std::string_view devices) {
-  ASSIGN_OR_RETURN(auto text, dcfs::testonly::ReadFileToString(
-                                  absl::StrCat(cgroup, "/io.stat")));
-  absl::flat_hash_set<std::string_view> wanted =
-      absl::StrSplit(devices, ' ', absl::SkipEmpty());
-  absl::flat_hash_map<std::string, uint64_t> result;
-  for (std::string_view line : absl::StrSplit(text, '\n')) {
-    std::vector<std::string_view> words =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (words.empty() || !wanted.contains(words[0])) continue;
-    for (size_t i = 1; i < words.size(); ++i) {
-      std::vector<std::string_view> kv = absl::StrSplit(words[i], '=');
-      if (kv.size() != 2) {
-        return dcfs::InvalidArgumentErrorBuilder() << "invalid io.stat field";
-      }
-      ASSIGN_OR_RETURN(auto value, Number(kv[1]));
-      result[std::string(kv[0])] += value;
-    }
-  }
-  return result;
+absl::Status CleanupTracing() {
+  RETURN_IF_ERROR(
+      dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kInstance, AT_REMOVEDIR));
+  for (std::string_view event : {"file_open", "bio_queue"})
+    RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
+                          absl::StrCat("-:dcfs_cost/", event), O_APPEND));
+  return dcfs::backing::Umount2(kTracing, 0);
 }
 
-absl::StatusOr<std::string> ReadTrace(std::string_view root) {
-  ASSIGN_OR_RETURN(std::string header_text,
-                   dcfs::testonly::ReadFileToString(
-                       "/sys/kernel/tracing/events/header_page"));
-  ASSIGN_OR_RETURN(auto header, dcfs::cost::ReadTraceFormat(header_text));
-  auto data = header.fields.find("data");
-  if (data == header.fields.end()) {
-    return dcfs::InvalidArgumentErrorBuilder()
-           << "missing trace page data field";
+absl::Status Signal(const dcfs::FileDescriptor &fd,
+                    const absl::Status &status) {
+  // status_wire.h preserves code and errno payload across the control socket.
+  // Separate seqpackets frame the length and the serialized status, with no
+  // partial-stream reads or retry loop. OK serializes to an empty payload.
+  const std::string text = dcfs::testonly::SerializeStatus(status);
+  const uint64_t size = text.size();
+  ASSIGN_OR_RETURN(auto n, dcfs::backing::Write(fd, &size, sizeof(size)));
+  if (n != sizeof(size))
+    return dcfs::InternalErrorBuilder() << "short collector signal";
+  if (!text.empty()) {
+    ASSIGN_OR_RETURN(auto written,
+                     dcfs::backing::Write(fd, text.data(), text.size()));
+    if (written != text.size())
+      return dcfs::InternalErrorBuilder() << "short collector status";
   }
-  size_t page_size = data->second.offset + data->second.size;
-  absl::flat_hash_map<uint32_t, dcfs::cost::TraceFormat> formats;
-  for (std::string_view event :
-       {"dcfs_cost/file_open", "dcfs_cost/bio_queue", "ext4/ext4_writepages",
-        "ext4/ext4_writepages_result", "ext4/ext4_evict_inode"}) {
-    auto text = dcfs::testonly::ReadFileToString(
-        absl::StrCat(root, "/events/", event, "/format"));
-    if (absl::IsNotFound(text.status()) && absl::StartsWith(event, "ext4/"))
-      continue;
-    RETURN_IF_ERROR(text.status());
-    ASSIGN_OR_RETURN(auto format, dcfs::cost::ReadTraceFormat(*text));
-    formats[format.id] = std::move(format);
+  return absl::OkStatus();
+}
+
+absl::Status Await(const dcfs::FileDescriptor &fd) {
+  uint64_t size = 0;
+  ASSIGN_OR_RETURN(auto n, dcfs::backing::Read(fd, &size, sizeof(size)));
+  if (n != sizeof(size))
+    return dcfs::InternalErrorBuilder() << "missing collector signal";
+  std::string text(size, '\0');
+  if (size != 0) {
+    ASSIGN_OR_RETURN(auto read,
+                     dcfs::backing::Read(fd, text.data(), text.size()));
+    if (read != size)
+      return dcfs::InternalErrorBuilder() << "short collector status";
   }
-  ASSIGN_OR_RETURN(
-      auto cpus, dcfs::testonly::ListDirectory(absl::StrCat(root, "/per_cpu")));
-  std::vector<dcfs::cost::RawEvent> events;
-  for (const auto &cpu : cpus) {
-    ASSIGN_OR_RETURN(
-        auto fd, dcfs::backing::Openat(
-                     dcfs::DirFd::Cwd(),
-                     absl::StrCat(root, "/per_cpu/", cpu, "/trace_pipe_raw"),
-                     O_RDONLY | O_NONBLOCK));
-    std::string page(page_size, '\0');
-    while (true) {
-      auto read = dcfs::backing::Read(fd, page.data(), page.size());
-      // O_NONBLOCK returns EAGAIN once this frozen buffer is drained; no retry.
-      if (!read.ok() && dcfs::StatusToErrno(read.status()) == EAGAIN) break;
-      RETURN_IF_ERROR(read.status());
-      if (*read == 0) break;
-      ASSIGN_OR_RETURN(auto batch,
-                       dcfs::cost::ReadTracePage(
-                           std::string_view(page).substr(0, *read), header));
-      for (auto &event : batch) events.push_back(std::move(event));
-    }
-  }
-  return dcfs::cost::CanonicalTrace(std::move(events), formats);
+  ASSIGN_OR_RETURN(auto status, dcfs::testonly::ParseStatus(text));
+  return status;
 }
 
 absl::Status Run(int argc, char **argv) {
-  if (argc >= 5 && (std::string_view(argv[1]) == "counts" ||
-                    std::string_view(argv[1]) == "report")) {
-    std::string_view cgroup = argv[2];
-    ASSIGN_OR_RETURN(auto disks, Disks(argv[3], argv[4]));
-    ASSIGN_OR_RETURN(auto devices, Devices(disks));
-    ASSIGN_OR_RETURN(auto cgid, CgroupId(cgroup));
-    if (std::string_view(argv[1]) == "counts" && argc == 5) {
-      RETURN_IF_ERROR(Start(devices, cgid));
-      ASSIGN_OR_RETURN(auto counts, Counts(disks));
-      absl::PrintF("%u %u %u %u %u\n", counts[0], counts[1], counts[2],
-                   counts[3], counts[4]);
-      return absl::OkStatus();
+  // socket(2), unix(7): a one-shot blocking control connection, not a reader
+  // of trace events. The resident child owns perf FDs so finish can disable
+  // them synchronously; it does no work while the kernel aggregates.
+  const int raw = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+  if (raw < 0) return dcfs::ErrnoToStatus(errno, "collector socket");
+  auto control = dcfs::FdAccess::Wrap(raw);
+  sockaddr_un address = {};
+  address.sun_family = AF_UNIX;
+  std::memcpy(address.sun_path, kSocket, sizeof(kSocket));
+  if ((argc >= 4 && argc <= 6) && std::string_view(argv[1]) == "start") {
+    auto existing = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kSocket);
+    if (existing.ok()) return absl::OkStatus();
+    if (!absl::IsNotFound(existing.status())) return existing.status();
+    if (bind(raw, reinterpret_cast<sockaddr *>(&address), sizeof(address)) <
+            0 ||
+        listen(raw, 1) < 0)
+      return dcfs::ErrnoToStatus(errno, "listen for collector finish");
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0)
+      return dcfs::ErrnoToStatus(errno, "collector readiness socketpair");
+    auto parent = dcfs::FdAccess::Wrap(pair[0]);
+    auto child = dcfs::FdAccess::Wrap(pair[1]);
+    const pid_t pid = fork();
+    if (pid < 0) return dcfs::ErrnoToStatus(errno, "fork collector");
+    if (pid != 0) {
+      RETURN_IF_ERROR(child.Close());
+      return Await(parent);
     }
-    if (argc != 6) {
-      return dcfs::InvalidArgumentErrorBuilder() << "report needs baseline";
+    RETURN_IF_ERROR(parent.Close());
+    // A shell command substitution waits for EOF on stdout. The resident
+    // collector must not keep that pipe open after reporting readiness.
+    if (close(STDOUT_FILENO) < 0)
+      return dcfs::ErrnoToStatus(errno, "close collector stdout");
+    Maps maps;
+    std::vector<dcfs::FileDescriptor> events;
+    std::vector<dcfs::FileDescriptor> programs;
+    const std::string_view executable = argv[0];
+    // histogram.rst §2's default map size is a memory cap, never an
+    // adequacy assumption. The optional override exercises full-map failure.
+    uint32_t entries = 2048;
+    if (argc == 6 && (!absl::SimpleAtoi(argv[5], &entries) || entries == 0)) {
+      const absl::Status invalid = dcfs::InvalidArgumentErrorBuilder()
+                                   << "invalid map capacity";
+      RETURN_IF_ERROR(Signal(child, invalid));
+      return invalid;
     }
-    dcfs::syscalls::sync();
-    ASSIGN_OR_RETURN(auto io, Counters(cgroup, devices));
-    dcfs::cost::Attribution result;
-    if (!devices.empty()) {
-      RETURN_IF_ERROR(Write(absl::StrCat(kInstance, "/tracing_on"), "0"));
-      ASSIGN_OR_RETURN(auto cpus, dcfs::testonly::ListDirectory(
-                                      absl::StrCat(kInstance, "/per_cpu")));
-      for (const auto &cpu : cpus) {
-        ASSIGN_OR_RETURN(auto stats,
-                         dcfs::testonly::ReadFileToString(absl::StrCat(
-                             kInstance, "/per_cpu/", cpu, "/stats")));
-        RETURN_IF_ERROR(dcfs::cost::CheckTraceStats(stats));
-      }
-      ASSIGN_OR_RETURN(auto profile,
-                       dcfs::testonly::ReadFileToString(
-                           absl::StrCat(kTracing, "/kprobe_profile")));
-      RETURN_IF_ERROR(dcfs::cost::CheckProbeProfile(profile));
-      ASSIGN_OR_RETURN(auto btf, dcfs::testonly::ReadFileToString(
-                                     "/sys/kernel/btf/vmlinux"));
-      ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
-      ASSIGN_OR_RETURN(auto trace, ReadTrace(kInstance));
-      ASSIGN_OR_RETURN(
-          result, dcfs::cost::AttributeWrites(trace, devices, cgid, layout));
-    }
-    RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
-    ASSIGN_OR_RETURN(
-        auto ledger,
-        dcfs::backing::Openat(dcfs::DirFd::Cwd(), "/tmp/cost-file-writes",
-                              O_WRONLY | O_CREAT | O_TRUNC, 0600));
-    std::string text = absl::StrCat(result.raw_bytes, " ",
-                                    result.excluded_bytes, "\n", result.ledger);
-    ASSIGN_OR_RETURN(auto written,
-                     dcfs::backing::Write(ledger, text.data(), text.size()));
-    if (written != text.size()) {
-      return dcfs::InternalErrorBuilder() << "short attribution ledger write";
-    }
-    absl::FPrintF(
-        stderr,
-        "COST-ATTRIBUTION raw_write_bytes=%u sqlite_wal_index_bytes=%u\n",
-        result.raw_bytes, result.excluded_bytes);
-    ASSIGN_OR_RETURN(auto counts, Counts(disks));
-    std::vector<std::string_view> before =
-        absl::StrSplit(argv[5], ' ', absl::SkipEmpty());
-    if (before.size() != counts.size()) {
-      return dcfs::InvalidArgumentErrorBuilder() << "invalid disk baseline";
-    }
-    for (size_t i = 0; i < counts.size(); ++i) {
-      ASSIGN_OR_RETURN(auto value, Number(before[i]));
-      counts[i] -= value;
-    }
-    ASSIGN_OR_RETURN(auto cpu, dcfs::testonly::ReadFileToString(
-                                   absl::StrCat(cgroup, "/cpu.stat")));
-    uint64_t usage = 0;
-    bool found_usage = false;
-    for (std::string_view line : absl::StrSplit(cpu, '\n')) {
-      if (absl::ConsumePrefix(&line, "usage_usec ")) {
-        ASSIGN_OR_RETURN(usage, Number(line));
-        found_usage = true;
+    const auto started = Start(argv[2], argv[3], argc >= 5 ? argv[4] : "",
+                               executable.substr(0, executable.rfind('/')),
+                               maps, events, programs, entries);
+    RETURN_IF_ERROR(Signal(child, started));
+    RETURN_IF_ERROR(started);
+    RETURN_IF_ERROR(child.Close());
+    const int accepted = accept4(raw, nullptr, nullptr, SOCK_CLOEXEC);
+    if (accepted < 0)
+      return dcfs::ErrnoToStatus(errno, "accept collector finish");
+    auto client = dcfs::FdAccess::Wrap(accepted);
+    const auto finished = Finish(maps, events, programs);
+    const auto cleanup = CleanupTracing();
+    RETURN_IF_ERROR(dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
+    absl::Status result = finished;
+    if (!cleanup.ok()) {
+      if (result.ok()) {
+        result = cleanup;
+      } else {
+        result = absl::StatusBuilder(result)
+                 << "; cleanup also failed: " << cleanup.ToString();
       }
     }
-    if (!found_usage) {
-      return dcfs::InvalidArgumentErrorBuilder() << "missing usage_usec";
-    }
-    absl::PrintF(
-        "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
-        "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
-        "dcfs_write_bytes=%u\n",
-        usage, counts[0], counts[1], counts[2], counts[3], counts[4],
-        io["rios"], io["wios"], io["rbytes"],
-        io["wbytes"] - result.excluded_bytes);
-    return absl::OkStatus();
+    RETURN_IF_ERROR(Signal(client, result));
+    return result;
   }
-  if (argc == 3 && std::string_view(argv[1]) == "layout") {
-    ASSIGN_OR_RETURN(std::string btf,
-                     dcfs::testonly::ReadFileToString(argv[2]));
-    ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
-    for (const auto &[key, value] : layout) absl::PrintF("%s %u\n", key, value);
-    return absl::OkStatus();
-  }
-  if (argc == 6 && std::string_view(argv[1]) == "writes") {
-    ASSIGN_OR_RETURN(std::string btf,
-                     dcfs::testonly::ReadFileToString(argv[2]));
-    ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
-    ASSIGN_OR_RETURN(std::string trace, ReadTrace(argv[3]));
-    uint64_t cgroup = 0;
-    if (!absl::SimpleAtoi(argv[5], &cgroup)) {
-      return dcfs::InvalidArgumentErrorBuilder() << "invalid cgroup ID";
-    }
-    ASSIGN_OR_RETURN(auto result, dcfs::cost::AttributeWrites(trace, argv[4],
-                                                              cgroup, layout));
-    absl::PrintF("%u %u\n%s", result.raw_bytes, result.excluded_bytes,
-                 result.ledger);
-    return absl::OkStatus();
+  if (argc >= 2 && std::string_view(argv[1]) == "finish") {
+    if (connect(raw, reinterpret_cast<sockaddr *>(&address), sizeof(address)) <
+        0)
+      return dcfs::ErrnoToStatus(errno, "connect collector finish");
+    return Await(control);
   }
   return dcfs::InvalidArgumentErrorBuilder()
-         << "usage: cost_attribution layout BTF | writes BTF TRACE DEVICES "
-            "CGID";
+         << "expected start DEVICES CGID or finish";
 }
 
 }  // namespace
@@ -386,7 +456,7 @@ absl::Status Run(int argc, char **argv) {
 // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failure can
 // escape.
 int main(int argc, char **argv) {
-  absl::Status status = Run(argc, argv);
+  const absl::Status status = Run(argc, argv);
   if (status.ok()) return 0;
   absl::FPrintF(stderr, "cost attribution: %s\n", status.ToString());
   return 1;

@@ -270,7 +270,7 @@ qemu_cc_test(
 cc_library(
     name = "fd_raw",
     hdrs = ["fd_raw.h"],
-    visibility = ["//dcfs:__subpackages__"],
+    visibility = ["//dcfs:__subpackages__", "//test/qemu:__pkg__"],
 )
 
 # The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
@@ -1633,6 +1633,7 @@ TRACE_GROUP_FILTERS = {
             "@alpine_busybox//:root/bin/busybox.static",
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
+            "//test/qemu:cost_report",
             ":dir_cache_fs_test_bin",
         ],
         outs = ["dir_cache_fs_trace_%s.cpio.gz" % group],
@@ -1647,6 +1648,7 @@ TRACE_GROUP_FILTERS = {
             "$(location :dir_cache_fs_test_bin)",
             "vdb:ext4",
             "'--gtest_filter=%s'" % filt,
+            "../../bin/cost_report:$(location //test/qemu:cost_report)",
         ]),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )
@@ -2207,6 +2209,7 @@ cc_library(
 
 qemu_cc_test(
     name = "backing_test",
+    cost_attribution = True,
     size = "small",
     timeout = "short",
     srcs = ["backing_test.cc"],

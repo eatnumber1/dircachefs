@@ -75,6 +75,7 @@ def qemu_cc_test(
         asan_mem = None,
         modules = [],
         dcfs = False,
+        cost_attribution = False,
         env = {},
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
@@ -108,6 +109,9 @@ def qemu_cc_test(
             checking build for the small and medium tiers, the plain one
             for the others, as qemu_test does), for a test that mounts it
             (test/qemu/guest/guest.h).
+        cost_attribution: exclude SQLite WAL-index writes from the final
+            dcfs_write_bytes budget. Only //dcfs:backing_test requests this;
+            ordinary tests keep raw io.stat totals and never trace.
         env: environment variables of the test run on the host, so of
             run-qemu.sh (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
@@ -136,8 +140,19 @@ def qemu_cc_test(
     # "<device>:<fstype>": guest/init mounts the first disk as that type.
     disk0 = disks[0][0] + ":" + disks[0][1] if disks else "-"
     data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
-    data_pairs.append(
-        "__cost_attribution:$(location //test/qemu:cost_attribution)")
+    # Data paths are relative to /test/data; these programs belong in /bin.
+    data_pairs.append("../../bin/cost_report:$(location //test/qemu:cost_report)")
+    attribution_data = []
+    if cost_attribution:
+        attribution_data = [
+            "//test/qemu:cost_attribution",
+            "//test/qemu:cost_bpf_file_open.bin",
+            "//test/qemu:cost_bpf_bio_queue.bin",
+        ]
+        for label in attribution_data:
+            data_pairs.append(
+                "../../bin/%s:$(location %s)" % (_relpath(label), label),
+            )
     dcfs_label = []
     if dcfs:
         dcfs_label = ["//dcfs:main_static_checked" if size in ("small", "medium") else "//dcfs:main_static"]
@@ -150,9 +165,9 @@ def qemu_cc_test(
             "@alpine_busybox//:root/bin/busybox.static",
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
-            "//test/qemu:cost_attribution",
+            "//test/qemu:cost_report",
             ":" + bin_name,
-        ] + data + dcfs_label,
+        ] + data + dcfs_label + attribution_data,
         outs = [initramfs_out],
         cmd = " ".join([
             GUEST_LIBS_ENV,

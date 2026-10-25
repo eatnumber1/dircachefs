@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
+#include "absl/status/status_macros.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/status.h"
+#include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
+#include "test/qemu/cost_attribution.h"
+
+namespace {
+
+absl::StatusOr<uint64_t> Number(std::string_view text) {
+  uint64_t value = 0;
+  if (!absl::SimpleAtoi(text, &value)) {
+    return dcfs::InvalidArgumentErrorBuilder() << "invalid counter: " << text;
+  }
+  return value;
+}
+
+// Documentation/admin-guide/iostats.rst: completed plus merged requests,
+// sectors and flushes, never elapsed times or discards.
+using DiskCounts = std::array<uint64_t, 5>;
+
+absl::StatusOr<DiskCounts> Counts(const std::vector<std::string> &disks) {
+  DiskCounts result{};
+  for (const auto &disk : disks) {
+    ASSIGN_OR_RETURN(auto text,
+                     dcfs::testonly::ReadFileToString(disk + "/stat"));
+    std::vector<std::string_view> fields =
+        absl::StrSplit(text, absl::ByAsciiWhitespace(), absl::SkipEmpty());
+    // The last required field, flushes, is field 16 in iostats.rst.
+    if (fields.size() < 16) {
+      return dcfs::InvalidArgumentErrorBuilder() << "short disk stat";
+    }
+    for (auto [field, counter] :
+         {std::pair{0, 0}, {1, 0}, {4, 1}, {5, 1}, {2, 2}, {6, 3}, {15, 4}}) {
+      ASSIGN_OR_RETURN(auto value, Number(fields[field]));
+      result[counter] += value;
+    }
+  }
+  return result;
+}
+
+absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
+    std::string_view cgroup, std::string_view devices) {
+  ASSIGN_OR_RETURN(auto text, dcfs::testonly::ReadFileToString(
+                                  absl::StrCat(cgroup, "/io.stat")));
+  absl::flat_hash_set<std::string_view> wanted =
+      absl::StrSplit(devices, ' ', absl::SkipEmpty());
+  absl::flat_hash_map<std::string, uint64_t> result;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    std::vector<std::string_view> words =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    if (words.empty() || !wanted.contains(words[0])) continue;
+    for (size_t i = 1; i < words.size(); ++i) {
+      std::vector<std::string_view> kv = absl::StrSplit(words[i], '=');
+      if (kv.size() != 2) {
+        return dcfs::InvalidArgumentErrorBuilder() << "invalid io.stat field";
+      }
+      ASSIGN_OR_RETURN(auto value, Number(kv[1]));
+      result[std::string(kv[0])] += value;
+    }
+  }
+  return result;
+}
+
+absl::Status Run(int argc, char **argv) {
+  if (argc < 5 || (std::string_view(argv[1]) != "counts" &&
+                   std::string_view(argv[1]) != "report")) {
+    return dcfs::InvalidArgumentErrorBuilder() << "expected counts or report";
+  }
+  ASSIGN_OR_RETURN(auto names, dcfs::testonly::ListDirectory("/sys/block"));
+  std::vector<std::string> disks;
+  std::string devices;
+  for (const auto &name : names) {
+    if (!(name.starts_with("vd") || name.starts_with("sd") ||
+          name.starts_with("loop")) ||
+        absl::StrCat("/dev/", name) == argv[3] ||
+        absl::StrCat("/dev/", name) == argv[4])
+      continue;
+    std::string disk = absl::StrCat("/sys/block/", name);
+    ASSIGN_OR_RETURN(auto dev, dcfs::testonly::ReadFileToString(disk + "/dev"));
+    absl::StrAppend(&devices, absl::StripAsciiWhitespace(dev), " ");
+    disks.push_back(std::move(disk));
+  }
+  // qemu_cc_test's declared cost_attribution attribute alone installs this
+  // program. Absence is the ordinary raw io.stat path, with no tracefs access.
+  constexpr char kHelper[] = "/bin/cost_attribution";
+  auto helper = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kHelper);
+  if (!helper.ok() && !absl::IsNotFound(helper.status()))
+    return helper.status();
+  const bool attribute = helper.ok() && !devices.empty();
+  if (std::string_view(argv[1]) == "counts") {
+    if (attribute) {
+      ASSIGN_OR_RETURN(auto st,
+                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), argv[2]));
+      RETURN_IF_ERROR(dcfs::testonly::RunCommand(
+          {kHelper, "start", devices, absl::StrCat(st.st_ino)}));
+    }
+    ASSIGN_OR_RETURN(auto counts, Counts(disks));
+    absl::PrintF("%u %u %u %u %u\n", counts[0], counts[1], counts[2], counts[3],
+                 counts[4]);
+    return absl::OkStatus();
+  }
+  if (argc != 6) {
+    return dcfs::InvalidArgumentErrorBuilder() << "report needs baseline";
+  }
+  dcfs::syscalls::sync();
+  ASSIGN_OR_RETURN(auto io, Counters(argv[2], devices));
+  uint64_t excluded = 0;
+  if (attribute) {
+    RETURN_IF_ERROR(dcfs::testonly::RunCommand({kHelper, "finish"}));
+    ASSIGN_OR_RETURN(auto ledger,
+                     dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
+    ASSIGN_OR_RETURN(auto result, dcfs::cost::ReadCostLedger(ledger));
+    RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
+    excluded = result.excluded_bytes;
+    absl::FPrintF(
+        stderr,
+        "COST-ATTRIBUTION raw_write_bytes=%u sqlite_wal_index_bytes=%u\n",
+        result.raw_bytes, excluded);
+  }
+  ASSIGN_OR_RETURN(auto counts, Counts(disks));
+  std::vector<std::string_view> before =
+      absl::StrSplit(argv[5], ' ', absl::SkipEmpty());
+  if (before.size() != counts.size()) {
+    return dcfs::InvalidArgumentErrorBuilder() << "invalid disk baseline";
+  }
+  for (size_t i = 0; i < counts.size(); ++i) {
+    ASSIGN_OR_RETURN(auto value, Number(before[i]));
+    counts[i] -= value;
+  }
+  ASSIGN_OR_RETURN(auto cpu, dcfs::testonly::ReadFileToString(
+                                 absl::StrCat(argv[2], "/cpu.stat")));
+  uint64_t usage = 0;
+  bool found = false;
+  for (std::string_view line : absl::StrSplit(cpu, '\n')) {
+    if (absl::ConsumePrefix(&line, "usage_usec ")) {
+      ASSIGN_OR_RETURN(usage, Number(line));
+      found = true;
+    }
+  }
+  if (!found)
+    return dcfs::InvalidArgumentErrorBuilder() << "missing usage_usec";
+  absl::PrintF(
+      "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
+      "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
+      "dcfs_write_bytes=%u\n",
+      usage, counts[0], counts[1], counts[2], counts[3], counts[4], io["rios"],
+      io["wios"], io["rbytes"], io["wbytes"] - excluded);
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(bugprone-exception-escape): only allocation failure can
+// escape.
+int main(int argc, char **argv) {
+  const absl::Status status = Run(argc, argv);
+  if (status.ok()) return 0;
+  absl::FPrintF(stderr, "cost report: %s\n", status.ToString());
+  return 1;
+}

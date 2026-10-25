@@ -22,16 +22,17 @@ constexpr char kInstance[] = "/sys/kernel/tracing/instances/dcfs_cost";
 constexpr char kHelper[] = "/test/data/cost_attribution";
 
 TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
-  EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
-                                   "/bin/cost_attribution").status(),
-              absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/bin/cost_attribution")
+          .status(),
+      absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
 void WriteControl(const std::string &path, const std::string &value) {
-  ASSERT_OK_AND_ASSIGN(auto fd, dcfs::backing::Openat(
-                                   dcfs::DirFd::Cwd(), path, O_WRONLY));
+  ASSERT_OK_AND_ASSIGN(
+      auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), path, O_WRONLY));
   ASSERT_OK_AND_ASSIGN(auto n,
                        dcfs::backing::Write(fd, value.data(), value.size()));
   ASSERT_EQ(n, value.size());
@@ -54,21 +55,34 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
                 IsOk());
     WriteControl(absl::StrCat(kInstance, "/events/dcfs_cost/bio_queue/enable"),
                  "1");
-    const std::string path = absl::StrCat(std::getenv("TEST_TMPDIR"),
-                                         "/buffer-", size, "-shm");
-    ASSERT_OK_AND_ASSIGN(auto fd, dcfs::backing::Openat(
-                                     dcfs::DirFd::Cwd(), path,
-                                     O_RDWR | O_CREAT | O_TRUNC, 0600));
+    const std::string path =
+        absl::StrCat(std::getenv("TEST_TMPDIR"), "/buffer-", size, "-shm");
+    ASSERT_OK_AND_ASSIGN(
+        auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), path,
+                                       O_RDWR | O_CREAT | O_TRUNC, 0600));
     // Repeated page-zero writeback, the budget's original regression.
     const std::string page(4096, 'x');
     for (int i = 0; i < 128; ++i) {
-      ASSERT_OK_AND_ASSIGN(auto n,
-                           dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
+      ASSERT_OK_AND_ASSIGN(
+          auto n, dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
       ASSERT_EQ(n, page.size());
       ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
     }
-    ASSERT_OK_AND_ASSIGN(auto stats, dcfs::testonly::ReadFileToString(
-        absl::StrCat(kInstance, "/per_cpu/cpu0/stats")));
+    for (const std::string name :
+         {"db", "db-wal", "db-shm-suffix", "odd\n\xff-shm-suffix"}) {
+      ASSERT_OK_AND_ASSIGN(
+          auto counted, dcfs::backing::Openat(
+                            dcfs::DirFd::Cwd(),
+                            absl::StrCat(std::getenv("TEST_TMPDIR"), "/", name),
+                            O_RDWR | O_CREAT | O_TRUNC, 0600));
+      ASSERT_OK_AND_ASSIGN(
+          auto n, dcfs::backing::Pwrite(counted, page.data(), page.size(), 0));
+      ASSERT_EQ(n, page.size());
+      ASSERT_THAT(dcfs::backing::Fsync(counted), IsOk());
+    }
+    ASSERT_OK_AND_ASSIGN(auto stats,
+                         dcfs::testonly::ReadFileToString(
+                             absl::StrCat(kInstance, "/per_cpu/cpu0/stats")));
     if (size == "1") {
       EXPECT_THAT(dcfs::cost::CheckTraceStats(stats),
                   absl_testing::StatusIs(absl::StatusCode::kDataLoss));
@@ -78,11 +92,37 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
     ASSERT_THAT(dcfs::testonly::RunCommand(
                     {kHelper, "finish", device, absl::StrCat(st.st_ino)}),
                 IsOk());
-    ASSERT_OK_AND_ASSIGN(auto ledger,
-                         dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
+    ASSERT_OK_AND_ASSIGN(
+        auto ledger, dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
     EXPECT_NE(ledger.find("excluded_bytes=524288\n"), std::string::npos)
         << ledger;
   }
+}
+
+TEST(CostCollectionGuestTest, FullKernelMapFailsClosed) {
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(
+      auto st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  // One raw device key and one file key cannot fit in a one-entry sum map.
+  ASSERT_THAT(
+      dcfs::testonly::RunCommand(
+          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
+           absl::StrCat(st.st_ino), "1", "1"}),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      auto fd, dcfs::backing::Openat(
+                   dcfs::DirFd::Cwd(),
+                   absl::StrCat(std::getenv("TEST_TMPDIR"), "/full-shm"),
+                   O_WRONLY | O_CREAT | O_TRUNC, 0600));
+  const std::string page(4096, 'x');
+  ASSERT_OK_AND_ASSIGN(auto n,
+                       dcfs::backing::Write(fd, page.data(), page.size()));
+  ASSERT_EQ(n, page.size());
+  ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
+  EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}),
+              absl_testing::StatusIs(absl::StatusCode::kInternal));
 }
 
 }  // namespace

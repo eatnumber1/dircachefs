@@ -120,7 +120,7 @@ config_setting(
         "@xfstests//:fsx",
         "@xfstests//:replay-log",  # step 12.14
         ":crash_states",  # step 12.14
-        ":cost_attribution",
+        ":cost_report",
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
         "@alpine_dmsetup//:root",  # step 11.1: /sbin/dmsetup and libdevmapper
@@ -151,8 +151,8 @@ config_setting(
 cc_library(
     name = "cost_attribution_lib",
     testonly = 1,
-    srcs = ["cost_attribution.cc", "cost_trace.cc"],
-    hdrs = ["cost_attribution.h", "cost_trace.h"],
+    srcs = ["cost_attribution.cc"],
+    hdrs = ["cost_attribution.h"],
     deps = [
         "//dcfs:status",
         "@absl//absl/algorithm:container",
@@ -165,10 +165,10 @@ cc_library(
 )
 
 cc_binary(
-    name = "cost_attribution",
+    name = "cost_report",
     testonly = 1,
     visibility = ["//visibility:public"],
-    srcs = ["cost_attribution_main.cc"],
+    srcs = ["cost_report.cc"],
     features = select({
         ":asan_build": [],
         ":ubsan_build": [],
@@ -179,6 +179,51 @@ cc_binary(
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "cost_collection_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cost_collection_test.cc"],
+    data = [":cost_attribution", ":cost_bpf_file_open.bin", ":cost_bpf_bio_queue.bin"],
+    disks = [("vdb", "ext4", "32M")],
+    deps = [
+        ":cost_attribution_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "cost_attribution",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["cost_attribution_main.cc", "cost_bpf.h"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        ":cost_attribution_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:fd_raw",
+        "//dcfs/testonly:status_wire",
+        "//dcfs/testonly:files",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -187,11 +232,27 @@ cc_binary(
     ],
 )
 
+# Raw instruction sections have only the documented map-FD placeholders;
+# the loader does not need an ELF library or a second copy of libbpf.
+genrule(
+    name = "cost_bpf",
+    srcs = ["cost_bpf.c", "cost_bpf.h"],
+    outs = ["cost_bpf_file_open.bin", "cost_bpf_bio_queue.bin"],
+    cmd = "$(location @dcfs_llvm//:bin/clang) -target bpfel -O2 -Wall -Werror " +
+          "-c $(location cost_bpf.c) -o $(@D)/cost_bpf.o && " +
+          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
+          "--only-section=file_open $(@D)/cost_bpf.o $(location cost_bpf_file_open.bin) && " +
+          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
+          "--only-section=bio_queue $(@D)/cost_bpf.o $(location cost_bpf_bio_queue.bin)",
+    tools = ["@dcfs_llvm//:bin/clang", "@dcfs_llvm//:bin/llvm-objcopy"],
+    visibility = ["//visibility:public"],
+)
+
 qemu_cc_test(
     name = "cost_attribution_test",
     size = "small",
     timeout = "short",
-    srcs = ["cost_attribution_test.cc", "cost_trace_test.cc"],
+    srcs = ["cost_attribution_test.cc"],
     deps = [
         ":cost_attribution_lib",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -1754,6 +1815,7 @@ qemu_test(
 genrule(
     name = "initramfs_traced",
     srcs = [
+        ":cost_report",
         "//dcfs:main_static_traced",
         "//tools:fhtest",
         "//tools:testutil",

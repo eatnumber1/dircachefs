@@ -186,10 +186,8 @@ if [ "$MODE" = "unit" ]; then
   fi
 
   for pair in "$@"; do
-    name=${pair%%:*}
     src=${pair#*:}
-    dest="$ROOT/test/data/$name"
-    [ "$name" != __cost_attribution ] || dest="$ROOT/bin/cost_attribution"
+    dest="$ROOT/test/data/${pair%%:*}"
     mkdir -p "$(dirname "$dest")"
     cp "$src" "$dest"
     # A data file that is a program (the dcfs of qemu_cc_test's dcfs=)
@@ -308,7 +306,7 @@ else
       ;;
     */pjdfstest) cp "$f" "$ROOT/pjdfstest/pjdfstest" ;;
     *xfstests*/fsstress | *xfstests*/fsx | *xfstests*/replay-log | \
-    */test/qemu/crash_states | */test/qemu/cost_attribution)
+    */test/qemu/crash_states | */test/qemu/cost_report)
       # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
       # step 12.14: its replay-log and our crash_states.
       cp "$f" "$ROOT/bin/$(basename "$f")"

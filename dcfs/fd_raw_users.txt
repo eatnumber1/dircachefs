@@ -14,3 +14,6 @@
 # the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
 //dcfs/testonly:files
 //dcfs:fd_test_bin
+
+# guest-only BPF/perf syscall adapter; numbers never escape its syscall boundary
+//test/qemu:cost_attribution

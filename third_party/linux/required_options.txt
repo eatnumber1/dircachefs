@@ -201,6 +201,10 @@ CONFIG_CGROUPS=y
 # cost_attribution resolves kprobe offsets from BTF and attributes bytes
 # with ext4 writeback tracepoints; unsupported accounting must fail closed.
 CONFIG_KPROBE_EVENTS=builtin
+CONFIG_BPF=builtin
+CONFIG_BPF_SYSCALL=builtin
+CONFIG_BPF_EVENTS=builtin
+CONFIG_PERF_EVENTS=builtin
 CONFIG_DEBUG_INFO_BTF=builtin
 CONFIG_AUTOFS_FS=y
 CONFIG_SECCOMP=y

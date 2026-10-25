@@ -26,7 +26,7 @@ test/qemu/guest/cancel.sh 132
 test/qemu/guest/cancel_inventory.sh 136
 test/qemu/guest/casefold_tune_oops.sh 43
 test/qemu/guest/copy.sh 183
-test/qemu/guest/cost_lib.sh 56
+test/qemu/guest/cost_lib.sh 44
 test/qemu/guest/crash.sh 207
 test/qemu/guest/create.sh 301
 test/qemu/guest/credentials.sh 479

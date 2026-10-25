@@ -19,20 +19,19 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf);
 struct Attribution {
   uint64_t raw_bytes = 0;
   uint64_t excluded_bytes = 0;
-  // One record per charged bio: device, inode (or -), hex basename, bytes.
-  // Shared filesystem metadata is deliberately left unattributed.
+  // Per-file sums: device, inode, generation, exclusion class, bytes.
+  // Shared filesystem metadata remains in raw_bytes, never excluded.
   std::string ledger;
 };
 
-absl::StatusOr<Attribution> AttributeWrites(std::string_view trace,
-                                            std::string_view devices,
-                                            uint64_t cgroup_id,
-                                            const Layout &layout);
-
-// Fail closed: a partial attribution must never reduce a budget counter.
+// Regression-test check only: proves its ring overran. Not an accounting input.
 absl::Status CheckTraceStats(std::string_view stats);
+// Fail closed: a partial attribution must never reduce a budget counter.
 absl::Status CheckProbeProfile(std::string_view profile);
 absl::Status ReconcileWrites(const Attribution &result, uint64_t counted);
+
+absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
+absl::Status CheckAggregationErrors(uint64_t errors);
 
 }  // namespace dcfs::cost
 #endif  // TEST_QEMU_COST_ATTRIBUTION_H_

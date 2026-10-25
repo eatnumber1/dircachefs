@@ -19,6 +19,7 @@ tools/fhtest.c | unmodified | guest/fhtest.c of fuse-generation-qemu (russ's rep
 third_party/e2fsprogs/mke2fs.conf | modified | misc/mke2fs.conf.in of https://github.com/tytso/e2fsprogs | tag v1.47.4 (ece89fac4603e400155b7bbf6326284f8511bca9) | c998d64f9b58c2235186f8ee75ba602d1fdb2991d94695fd687ab0e8096b6727
 third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java | modified | modules/tlc2/overrides/TLCOverrides.java of https://github.com/tlaplus/CommunityModules | tag 202610040242 (78b98ae9939d2fe7a6615e9a4b21dd6c23ef8ff3) | ad99573c77b60084da24066006fe35c7c8ed670604987d02695326dec7505bee
 test/qemu/crash_states.c | ours | - | - | -
+test/qemu/cost_bpf.c | ours | - | - | -
 test/qemu/dynamic_fixture.c | ours | - | - | -
 third_party/xfstests/shim/glibc_strerror.c | ours | - | - | -
 third_party/xfstests/shim/xfs/xfs.h | ours | - | - | -

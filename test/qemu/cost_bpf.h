@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT
+#ifndef TEST_QEMU_COST_BPF_H_
+#define TEST_QEMU_COST_BPF_H_
+
+// Shared userspace/BPF wire layout, compiled without libc for the BPF target.
+enum CostOffset {
+  kFileInode,
+  kInodeSb,
+  kSbDev,
+  kInodeNumber,
+  kInodeGeneration,
+  kBioDevice,
+  kDeviceNumber,
+  kBioSize,
+  kBioOp,
+  kBioFlags,
+  kBioBlkg,
+  kBioPrivate,
+  kBioEndIo,
+  kBlkgBlkcg,
+  kBlkcgCgroup,
+  kCgroupKn,
+  kKnId,
+  kFileDentry,
+  kDentryName,
+  kNameLength,
+  kNamePointer,
+  kAccountedBit,
+  kDiscardOp,
+  kMetadataBit,
+  kOffsetCount
+};
+
+struct CostConfig {
+  unsigned long long cgroup;
+  unsigned long long ext4_end_io;
+  unsigned int offsets[kOffsetCount];
+};
+
+struct CostKey {
+  unsigned int dev;
+  unsigned int generation;
+  unsigned long long inode;
+};
+
+// LD_IMM64 placeholders relocated to BPF_PSEUDO_MAP_FD by the small loader.
+// instruction-set.rst, "64-bit immediate instructions" defines this encoding.
+static const unsigned long long kCostMapConfig = 0x1122334455660001ULL;
+static const unsigned long long kCostMapDevices = 0x1122334455660002ULL;
+static const unsigned long long kCostMapNames = 0x1122334455660003ULL;
+static const unsigned long long kCostMapSums = 0x1122334455660004ULL;
+static const unsigned long long kCostMapErrors = 0x1122334455660005ULL;
+
+#endif  // TEST_QEMU_COST_BPF_H_

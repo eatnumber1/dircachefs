@@ -9,4 +9,6 @@
 # dir_cache_fs, fuse_request_channel, session_loop, syscalls_process and
 # syscalls). A library's int is wrapped at once in a
 # BorrowedFd (dcfs/fd.h). dcfs/fd_raw_users.txt pins who may include fd_raw.h.
+# test/qemu/cost_attribution_main.cc is the guest-only BPF/perf syscall adapter,
+# outside this matcher's dcfs/tools/bench/guest scope and pinned in that golden.
 match callExpr(callee(functionDecl(hasAnyName("::dcfs::FileDescriptor::operator*", "::dcfs::FileDescriptor::Release", "::dcfs::FdAccess::Get", "::dcfs::FdAccess::Release", "::dcfs::syscalls::call_with_fd", "::dcfs::testonly::DescriptorNumber", "::dcfs::testonly::ReleaseDescriptor", "::dcfs::testonly::LowestFreeDescriptor"))), unless(isExpansionInFileMatching("(^|/)(dcfs/(fd|fd_raw|syscalls|syscalls_flock|syscalls_process)[.](cc|h)|dcfs/(fd_test|fuse_request|backing_fault_test|dir_cache_fs_test|fuse_request_channel_test|session_loop_test|syscalls_process_test|syscalls_test)[.]cc|dcfs/testonly/files[.]h|tools/style_matchers/raw_fd_access_exempt_test[.]cc)$")), isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu/guest)/")).bind("raw_fd_access")

@@ -25,24 +25,6 @@ cost_cpu_us() {
 	awk '/^usage_usec / { print $2 }' "$COST_CGROUP/cpu.stat"
 }
 
-# cost_disks: the sysfs directories of the disks of the test: the virtio disks
-# and the SCSI disks behind the virtio-scsi controller (all but the coverage
-# disk, which the profiles are written to after the test, and the disk of a
-# Debian root file system, which is read for the programs the test runs: $COV
-# and $ROOTFS, guest/init's) and the loop devices, which are the RAM disks (a
-# loop device that is not attached counts nothing). Device-mapper devices are
-# not here: they sit on these, and their I/O is these disks' I/O.
-cost_disks() {
-	for cd_dir in /sys/block/vd* /sys/block/sd* /sys/block/loop*; do
-		# A guest with no virtio or SCSI disk and no loop device (a unit test
-		# without disks): the pattern is left as it is.
-		[ -e "$cd_dir/stat" ] || continue
-		[ "/dev/${cd_dir##*/}" = "${COV:-}" ] && continue
-		[ "/dev/${cd_dir##*/}" = "${ROOTFS:-}" ] && continue
-		echo "$cd_dir"
-	done
-}
-
 # cost_sum_disk_stats: /sys/block/<disk>/stat lines on stdin, one per disk;
 # "reads writes sectors_read sectors_written flushes" summed over them: fields 1
 # and 2, 5 and 6, 3, 7 and 16 (Documentation/admin-guide/iostats.rst; the times,
@@ -56,7 +38,7 @@ cost_sum_disk_stats() {
 
 # cost_disk_counts: the disks' counters now, as cost_sum_disk_stats prints them.
 cost_disk_counts() {
-	/bin/cost_attribution counts "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}"
+	/bin/cost_report counts "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}"
 }
 
 # cost_disk_delta BEFORE AFTER: two cost_disk_counts, as the I/O of the test in
@@ -81,7 +63,7 @@ cost_cgroup_io() {
 # page cache are the test's I/O too, and happen at a moment that depends on
 # nothing but the sync). COST_DISKS_BEFORE is cost_disk_counts at the start.
 cost_report() {
-	/bin/cost_attribution report "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}" "$COST_DISKS_BEFORE"
+	/bin/cost_report report "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}" "$COST_DISKS_BEFORE"
 }
 
 # cost_field NAME WORDS...: the value of NAME in words of name=value.
