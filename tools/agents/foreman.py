@@ -159,11 +159,11 @@ OPENCODE_READ_TOOLS = ("read", "grep", "glob", "list")
 # what summary.md and the fix prompt call them.
 SUBJECTS_SCRIPT = ".github/ci/commit_subjects.sh"
 TEST_FIRST_TARGET = "//tools:test_first_tool"
-# The one directory whose files alone make a slice plan-only (25.171, F138): a
-# plan revision changes no code, so it has no test to run first, and
-# test_first_tool would reject its first commit as "not a test file". No other
-# tree qualifies (docs/rules/style/test-first.md): a slice touching code needs
-# a test at its first commit.
+# The one directory whose files alone make a slice plan-only: a plan
+# revision changes no code, so it has no test to run first, and
+# test_first_tool would reject its first commit as "not a test file". No
+# other tree qualifies (docs/rules/style/test-first.md): a slice touching
+# code needs a test at its first commit.
 PLAN_DIR = "docs/plan/"
 
 # The end-of-work checklists (AGENTS.md, rule-end-of-work-checklists). The
@@ -2438,12 +2438,32 @@ def plan_only_slice(git_bin, lane, commits, environ=os.environ):
     command and reading of a commit of test_first_tool's ChangedFiles
     (tools/test_first.cc): a diff against the first parent, `--root` so a
     first commit diffs against the NULL tree (git diff-tree, "equivalent to
-    a diff against the NULL tree"). A slice that touches no file at all is
-    not plan-only: test_first_tool rejects it ("the first commit touches no
-    file") and nothing here says otherwise. Anything git cannot list keeps
-    the check on too: a missed skip fails the run as it did before the skip
-    existed, a wrong one would hide a failing check.
+    a diff against the NULL tree"). A merge lists no files there (git
+    diff-tree shows a merge's differences only with -m, -c or --cc), so a
+    slice holding a merge is not plan-only however plan-like its other
+    commits look: the merge can land code no commit of the slice lists. A
+    slice that touches no file at all is not plan-only: test_first_tool
+    rejects it ("the first commit touches no file") and nothing here says
+    otherwise. Anything git cannot list keeps the check on too: a missed
+    skip fails the run as it did before the skip existed, a wrong one
+    would hide a failing check.
     """
+    try:
+        res = subprocess.run(
+            [git_bin, "-C", lane, "rev-list", "--parents",
+             "--no-walk=unsorted"] + commits,
+            env=environ, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, errors="replace")
+    except (subprocess.SubprocessError, OSError):
+        return False
+    if res.returncode != 0:
+        return False
+    for line in res.stdout.splitlines():
+        # rev-list --parents prints "<commit> <parent>..." (git rev-list,
+        # --parents): a third name is a second parent, a merge, whose files
+        # git diff-tree does not list.
+        if len(line.split()) > 2:
+            return False
     files = []
     for commit in commits:
         try:
