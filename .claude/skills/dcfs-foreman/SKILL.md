@@ -46,13 +46,18 @@ calls are listed in `summary.md` like claude's. Details:
 
 **Claude in orchestrator mode.** Omit `--single` with a Claude model for a
 whole step on the subscription. Reviews stay on agy unless you pass
-`--review-backend claude`: a one-shot plan-mode `claude -p` on
+`--review-backend claude`: a one-shot read-only `claude -p` on
 `--review-model` (default haiku), run from the main checkout, which claude
 trusts. Use that when the Gemini pool is empty. `--compact-above PERCENT`
 (off by default) checks the worker session's context with `/context` after
 the worker and before each fix round and sends `/compact` when it is over
 that percent of the window; the readings are in `tokens.json` and
-`summary.md`. Each backend that ran gets its own ledger row.
+`summary.md`. Ledger rows separate backends and requested models.
+Reviews restrict tools instead of using plan mode: saved CLI 2.1.302
+results for runs 25.148 and 25.140 report Sonnet for Haiku plan-mode
+reviews. A probe with CLI 2.1.309 on 2026-10-24
+(`claude -p --model haiku --output-format json`) reported Sonnet under
+`plan` and Haiku under `dontAsk`.
 
 **History check.** In orchestrator mode foreman also runs
 `bash .github/ci/commit_subjects.sh BASE..HEAD` and

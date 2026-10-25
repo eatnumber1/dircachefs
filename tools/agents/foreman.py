@@ -102,8 +102,8 @@ CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 # it failed two workers on 2026-10-24.
 CLAUDE_WRITE_TOOLS = (
     "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch")
-# What a plan-mode run may call: plan mode refuses a tool not allowed in
-# advance when there is no one to ask, so the web tools are named here too.
+# Read-only tools pre-approved for surveys and reviews. Reviews also expose
+# only these built-ins with --tools, independent of the permission mode.
 CLAUDE_READ_ONLY_TOOLS = "Read,Glob,Grep,WebFetch,WebSearch"
 # Tools through which a Claude session starts a subagent.
 CLAUDE_SUBAGENT_TOOLS = ("Task", "Agent")
@@ -881,7 +881,7 @@ def rate_limit_lines(tokens):
 
 def record_ledger_row(
     step, model, mode, tokens, rounds, error, environ, parent=None,
-    backend="agy", effort=None, requested=None, review_models=(),
+    backend="agy", effort=None, requested=None,
     deciding_review=False,
     cost_source=None,
 ):
@@ -889,8 +889,8 @@ def record_ledger_row(
 
     A count that is unknown (a claude session the CLI never reported on) is
     left empty, never written as 0; model is what answered, requested what
-    --model asked for. review_models are the models reviews of a claude row
-    asked for, when they are not requested: the row's model is the worker's.
+    --model asked for. Sessions with different backends or requested models
+    have separate rows so review spend is not charged to the worker's model.
     backend is "agy", "claude" or "opencode"; the last two have a cost and a
     cache-creation count, and requested is what --model asked for.
     deciding_review is noted for cost_data, which counts the row as a review.
@@ -922,8 +922,6 @@ def record_ledger_row(
         if cost_source:
             notes += "; cost_source=" + cost_source
         notes += f"; requested={requested}"
-        if review_models:
-            notes += f"; review_model={','.join(review_models)}"
     if error:
         notes += "; failed"
     cmd = [
@@ -1353,8 +1351,9 @@ def claude_command(claude_bin, model, effort, read_only,
     mode, which edits nothing. A write job runs in acceptEdits mode, whose
     file edits are confined to the working directory (the lane), and with no
     one to answer a prompt (--permission-prompts none) a call that is not
-    allowed in advance is refused instead of hanging; CLAUDE_WRITE_TOOLS (or
-    CLAUDE_READ_ONLY_TOOLS in plan mode) is what is allowed in advance.
+    allowed in advance is refused instead of hanging. CLAUDE_WRITE_TOOLS
+    and CLAUDE_READ_ONLY_TOOLS select the pre-approved tools for write jobs
+    and surveys respectively; reviews also use the latter to limit exposure.
     There is no --dangerously-skip-permissions. With auto_compact_tokens the
     CLI is given that auto-compact window (--autocompact, claude 2.1.221 or
     later, https://code.claude.com/docs/en/cli-reference.md), so it compacts
@@ -2181,10 +2180,10 @@ def run_claude_review(
     environ=os.environ,
     git_bin="git",
 ):
-    """Runs a read-only review as a one-shot claude -p in plan mode.
+    """Runs a read-only review as a one-shot claude -p.
 
-    Plan mode with no permission prompts refuses a Bash call silently, so
-    the diff is taken here, by git_bin, and put in the prompt, which goes on
+    Bash is not exposed to the reviewer, so the diff is taken here, by
+    git_bin, and put in the prompt, which goes on
     the CLI's stdin. A diff that cannot be taken, nothing to review,
     untracked files, a nonzero exit and any permission denial in the
     result fail the review (never NONE).
@@ -2205,13 +2204,26 @@ def run_claude_review(
     review_prompt = build_review_prompt(
         f"In the dcfs repository at {lane}", f"git -C {lane}", base,
         worker_prompt, checklist, diff=diff)
+    # Claude CLI 2.1.302: modelUsage in the saved review1.json files under
+    # ~/.cache/dcfs/foreman-runs/{25.148,25.140}/ reports Sonnet for Haiku
+    # plan-mode reviews; a probe with CLI 2.1.309 (2026-10-24) reported
+    # Sonnet under plan and Haiku under dontAsk, so avoid plan mode.
+    # --tools limits built-ins (CLI --help),
+    # strict MCP config excludes configured servers, and dontAsk denies calls
+    # needing approval:
+    # https://code.claude.com/docs/en/permissions
     cmd = [
         claude_bin,
         "-p",
         "--model",
         review_model,
         "--permission-mode",
-        "plan",
+        "dontAsk",
+        "--tools",
+        CLAUDE_READ_ONLY_TOOLS,
+        "--allowedTools",
+        CLAUDE_READ_ONLY_TOOLS,
+        "--strict-mcp-config",
         "--permission-prompts",
         "none",
         "--output-format",
@@ -2634,7 +2646,7 @@ def run_foreman(
     window at 95% and not by the reserve. Each refusal exits 2 having marked
     the pool through model_chain_cmd, and a reserve that cannot be read
     refuses a job that is not a deciding review.
-    review_backend is "agy" (the default), "claude" (a one-shot plan-mode
+    review_backend is "agy" (the default), "claude" (a one-shot read-only
     claude -p on review_model, default haiku, run in the main repository, a
     directory claude trusts; see default_main_repo) or "opencode" (a
     one-shot read-only `opencode run` in the lane; review_model is
@@ -2911,51 +2923,33 @@ def run_foreman(
             tokens=tokens, single=single, read_only=read_only,
             history=history,
         )
-        # One ledger row per backend that ran, the worker's first.
-        order = [backend] + [b for b in ("claude", "opencode", "agy")
-                             if b != backend]
-        rows = 0
-        ledger_groups = []
-        for row_backend in order:
-            group = [s for s in sessions if session_backend(s) == row_backend]
-            if row_backend == "opencode" and router_sessions:
-                group = [s for s in group if s not in router_sessions]
-                if provider_of(model).lower() == "openrouter":
-                    ledger_groups.append((row_backend, router_sessions, True))
-                else:
-                    ledger_groups.append((row_backend, group, False))
-                    group = []
-                    ledger_groups.append((row_backend, router_sessions, True))
-            ledger_groups.append((row_backend, group, False))
-        for row_backend, group, router_group in ledger_groups:
-            if not group:
-                continue
-            worker_side = row_backend == backend
-            if row_backend == "agy":
-                row_model = model if worker_side else review_model
-            else:
-                row_model = group[0]["model"]
-            row_requested = model if worker_side else review_model
-            if router_sessions and row_backend == "opencode":
-                row_requested = group[0]["requested_model"]
-            other_reviews = sorted({
-                s["requested_model"] for s in group
-                if s["role"] == "review"
-                and s["requested_model"] != row_requested
-            }) if row_backend != "agy" else []
+        # Group by requested model, not just backend: otherwise
+        # a Claude worker's model hides the CLI-reported review model.
+        groups = {}
+        for session in sessions:
+            requested = session.get("requested_model") or (
+                review_model if session["role"] == "review" else model)
+            key = (session_backend(session), requested)
+            groups.setdefault(key, []).append(session)
+        for index, (key, group) in enumerate(groups.items()):
+            row_backend, row_requested = key
+            row_model = group[0]["model"]
+            worker_side = any(s["role"] != "review" for s in group)
+            router_group = (row_backend == "opencode"
+                            and provider_of(row_requested).lower()
+                            == "openrouter")
             record_ledger_row(
                 step, row_model, mode, build_tokens(group),
-                rounds if rows == 0 else 0, error, environ, parent=parent,
+                rounds if index == 0 else 0, error, environ, parent=parent,
                 backend=row_backend,
                 effort=effort if worker_side else None,
-                requested=row_requested, review_models=other_reviews,
+                requested=row_requested,
                 deciding_review=deciding_review,
                 cost_source=("openrouter balance delta; overlapping runs "
                              "include shared spending"
                              if router_group
                              else None),
             )
-            rows += 1
         return end(1, f"failed: {error}") if error else end(0, "done")
 
     def run_session(role, name, prompt):
@@ -3271,7 +3265,7 @@ def main(argv, environ=os.environ):
         choices=("agy", "claude", "opencode"),
         default=None,
         help="Which CLI runs the review rounds: agy (default), claude (a "
-        "one-shot plan-mode claude -p on --review-model, default haiku) or "
+        "one-shot read-only claude -p on --review-model, default haiku) or "
         "opencode (a one-shot read-only opencode run on --review-model, a "
         "provider/model; required unless the worker is opencode)",
     )

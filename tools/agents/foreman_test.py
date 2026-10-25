@@ -1565,8 +1565,10 @@ def one_shot_review():
              "tool_input": {"command": "git diff"}}])
     else:
         if review_mode == "haiku_plan_upgrade":
-            # Claude CLI 2.1.302: D2r/Yre upgrades the haiku alias in plan
-            # mode, even with --model haiku. Its modelUsage is authoritative.
+            # The saved review1.json modelUsage for runs 25.148 and 25.140
+            # reports Sonnet for Haiku plan-mode reviews (CLI 2.1.302).
+            # A probe with CLI 2.1.309 reported Haiku under dontAsk; this
+            # fake mirrors both answers.
             model = args[args.index("--model") + 1]
             mode = args[args.index("--permission-mode") + 1]
             answered = ("claude-sonnet-5-5" if model == "haiku"

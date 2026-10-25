@@ -902,7 +902,7 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   when both are agy's; `gemini-3.8-flash-medium` for agy reviews of a claude
   worker; `haiku` with `--review-backend claude`).
 - `--review-backend {agy,claude}` (default `agy`): which CLI runs the review
-  rounds. With `claude`, a review is a one-shot `claude -p` in plan mode
+  rounds. With `claude`, a review is a one-shot read-only `claude -p`
   ("Claude backend", below). Refused with `--single`.
 - `--compact-above PERCENT` (1 to 100; default 20): claude worker only
   (refused for another backend). In orchestrator mode foreman sends
@@ -1037,15 +1037,16 @@ CLI is how it is spent.
   `docs/rules/checklist-coder.md` before its report. Foreman copies neither
   text: the files are the home of the questions.
 - Claude reviews (`--review-backend claude`): one `claude -p` with `--model`,
-  `--permission-mode plan`, `--permission-prompts none`,
+  `--permission-mode dontAsk`, `--permission-prompts none`,
+  `--tools Read,Glob,Grep,WebFetch,WebSearch`, the same `--allowedTools`,
+  `--strict-mcp-config`,
   `--output-format json` and `--add-dir LANE`, run in the main repository
   (`$DCFS_MAIN_REPO`, the directory claude trusts; a lane is its own repository
   root and is not trusted). The review prompt is on stdin: `claude -p` with no
   prompt argument reads it from there (the headless docs, "Pipe data through
   Claude", https://code.claude.com/docs/en/headless), so no kernel limit on
-  one argument applies and the diff is never cut. Plan mode with no permission
-  prompts refuses a Bash call without a word, so a reviewer asked to run git
-  could answer `NONE` having seen nothing; foreman runs git itself and puts
+  one argument applies and the diff is never cut. Bash is neither exposed nor
+  approved, so a reviewer cannot run git; foreman runs git itself and puts
   the output in the prompt. The prompt is the instructions, then the task, then
   the diff last, between a `----- BEGIN DIFF DIGEST -----` line and a
   `----- END DIFF DIGEST -----` line, DIGEST being a digest of the diff that
@@ -1161,16 +1162,30 @@ CLI is how it is spent.
   (from distinct assistant message ids; a message's `output_tokens` is a
   placeholder): output, thinking, total and cost are `null` in `tokens.json`,
   `unknown` in the tables and notes, and empty in the ledger columns, never
-  0. A run with both backends adds one ledger row per backend (the
-  worker's first, with the `rounds`; the other has `rounds=0`) over that
-  backend's sessions, so a claude worker with claude reviews on another
-  model is one row, with the worker's model. The claude row has
+  0. Sessions are grouped into ledger rows by backend and requested model,
+  in first-session order. The worker's first row has the
+  `rounds`; subsequent rows have `rounds=0`. A claude review on another
+  model has its own row rather than charging its spend to the worker's
+  model. The claude row has
   `agent=claude-cli`, the answering model, `effort`, `tokens` including cache
   reads and cache creation, a `cache_creation_tokens` column, and in
   `notes`, after the sessions, `cost_usd=` and `requested=` (the `--model`
-  value), and `review_model=` (the `--review-model` values, comma-joined)
-  when claude reviews ran on a model other than the worker's.
+  value).
   `summary.md` adds a cost line.
+
+  Claude reviews use `dontAsk`, expose and pre-approve only
+  `Read,Glob,Grep,WebFetch,WebSearch`, and exclude configured MCP servers
+  with `--strict-mcp-config`. Foreman supplies the diff itself. The saved
+  `~/.cache/dcfs/foreman-runs/{25.148,25.140}/review1.json` files report
+  `claude-sonnet-5-5` in `modelUsage` for Haiku plan-mode reviews with
+  Claude CLI 2.1.302. A probe with CLI 2.1.309 on 2026-10-24
+  (`claude -p --model haiku --output-format json`, a one-word prompt) reported
+  `claude-sonnet-5-5` under `--permission-mode plan` and `claude-haiku-5-5`
+  under `dontAsk`. The fake CLI tests check the command and accounting, not
+  the service's model selection. The CLI's `--help` documents the
+  tool flags; [permissions](https://code.claude.com/docs/en/permissions)
+  documents `dontAsk`. Accounting still records what the CLI reports,
+  not what foreman requested.
 
 ### OpenCode backend
 
