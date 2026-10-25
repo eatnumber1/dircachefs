@@ -854,6 +854,10 @@ TEST_F(SyscallsTest, MmapMincoreAndMunmap) {
                                                  MAP_SHARED, file_, 0));
   unsigned char vec[1] = {0xff};
   EXPECT_THAT(syscalls::mincore(map, kLength, vec), IsOk());
+  EXPECT_THAT(syscalls::msync(map, kLength, MS_SYNC), IsOk());
+  // msync(2): MS_SYNC and MS_ASYNC together are invalid (EINVAL).
+  EXPECT_EQ(StatusToErrno(syscalls::msync(map, kLength, MS_SYNC | MS_ASYNC)),
+            EINVAL);
   EXPECT_EQ(vec[0] & ~1, 0);  // only the residency bit is defined
   EXPECT_THAT(syscalls::munmap(map, kLength), IsOk());
 

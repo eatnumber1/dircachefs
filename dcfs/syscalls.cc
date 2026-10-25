@@ -508,6 +508,11 @@ absl::Status mincore(void *addr, size_t length, unsigned char *vec) {
   return absl::OkStatus();
 }
 
+absl::Status msync(void *addr, size_t length, int flags) {
+  if (::msync(addr, length, flags) == -1) return ErrnoToStatus(errno, "msync");
+  return absl::OkStatus();
+}
+
 absl::StatusOr<FileDescriptor> inotify_init1(int flags) {
   int fd = ::inotify_init1(flags | IN_CLOEXEC);
   if (fd == -1) return ErrnoToStatus(errno, "inotify_init1");
