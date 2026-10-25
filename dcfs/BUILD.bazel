@@ -1598,7 +1598,6 @@ qemu_cc_test(
 # is the suite of the three.
 TRACE_GROUP_A = [
     "DirCacheFSTest.CommonRequestsMatchTheModel",
-    "DirCacheFSTest.UnlinkGivesUpWhileItsParentKeepsChanging",
     "DirCacheFSTest.TmpfileLinkedIntoANameIsACreate",
     "DirCacheFSTest.RemovedFileIsServedUntilItsLastForget",
     "DirCacheFSTest.TraceScenarioMkdirDuringListing",
@@ -1612,12 +1611,10 @@ TRACE_GROUP_A = [
 
 TRACE_GROUP_B = [
     "DirCacheFSTest.ReaddirGivesUpWhenItsListingCannotBeRecorded",
-    "RenameStaleSourceTest.*",
     "DirCacheFSTest.TraceScenarioMkdirDuringSync",
     "DirCacheFSTest.DestroyLetsGoOfEveryNodeid",
     "DirCacheFSTest.ForgetMultiTakesOffEachEntrysCount",
     "DirCacheFSTest.RenameOverAnOpenFileRetiresItAtTheLastRelease",
-    "DirCacheFSTest.UnlinkMarksWhatItRemovesUnknown",
     "DirCacheFSTest.CrashBetweenUnlinkAndPhase3LeavesNoRow",
     "DirCacheFSTest.AnAppendingWriterKeepsTheFirstWritersFd",
     "DirCacheFSTest.WritableOpenAfterChattrMinusIWritesThroughItsFd",

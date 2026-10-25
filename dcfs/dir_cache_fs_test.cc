@@ -1793,103 +1793,164 @@ TEST_F(DirCacheFSTest, ReaddirplusIsNotServedWhileAMutationIsInFlight) {
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "b")));
 }
 
-// --- formal/ finding rename_stale_source ---------------------------------
+// Counts what a request does again: the resolves of each name an unlink or
+// a rename resolves (one more after each refused phase 1, in the code that
+// had one), the populations of a directory, and the requests.
+class RetryCounter final : public ProtocolEvents {
+ public:
+  void RequestBegin(Context &, const events::Request &) override { ++requests; }
+  void NameResolved(Context &, events::Ino, std::string_view name,
+                    bool) override {
+    resolved.emplace_back(name);
+  }
+  void PopulateStarted(Context &, events::Ino) override { ++populations; }
+  int requests = 0;
+  std::vector<std::string> resolved;
+  int populations = 0;
+};
+
+// --- Phase 1 refuses nothing ----------------------------------------------
 //
-// Rename resolves its source (and destination) before its phase 1, and
-// phase 3 links the new name to the resolved source. Mutation::Owns only
-// notices mutations that overlap from phase 1 on, so phase 1 must verify
-// that nothing the rename names changed since it resolved them.
-//
-// The interleaving, in a directory d (the root would be opened through its
-// mount fd, which the hook does not see): "a" and "link_a" are hard links
-// to one file, "c" is another. A rename of a over b begins; b has no row
-// and d's listing is incomplete, so resolving b populates d, and at that
-// population's first syscall (OpenNode of d) a rename of c over a runs to
-// completion. Then the first rename's renameat2 moves c's file to b.
-class RenameStaleSourceTest : public DirCacheFSTest {
+// An unlink or a rename acts on what its name holds, and only a change of
+// the name's directory's entries can change that. The kernel holds that
+// directory's lock from before it sends the request until dcfs replies, and
+// every change of its entries takes the lock, so what the request's resolve
+// found is what the name holds at its phase 1 (the invariant checker's
+// no-phase-1-refusal, which every test checks). The backing filesystem
+// refuses neither for what the lock lets through, and dcfs does not either:
+// an open of the file, a writable open and its release, a chmod of it, a
+// mutation elsewhere, a rename of the directory in its own parent. Each
+// comes before or during (MutateDuringFills) the resolve of "a" in d, which
+// probes (its dentry is gone; d's listing is complete), and the request (an
+// unlink, or a rename to "b") succeeds, resolving "a" once.
+class NoRefusalTest : public DirCacheFSTest {
  protected:
-  void Build(bool second_link) {
+  void Build() {
     ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
     WriteFile(Path("d/a"));
-    if (second_link) {
-      ASSERT_THAT(backing::Linkat(DirFd::Cwd(), Path("d/a"), DirFd::Cwd(),
-                                  Path("d/link_a"), 0),
-                  IsOk());
-    }
-    WriteFile(Path("d/c"));
-    ino_a_ = InoOf(Path("d/a"));
-    ino_c_ = InoOf(Path("d/c"));
+    ino_ = InoOf(Path("d/a"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_THAT(Id("a", d_), IsOk());  // Populates d: rows for all.
-    ASSERT_THAT(Id("c", d_), IsOk());
-    ASSERT_THAT(cache::MarkDirComplete(ctx_, d_, false), IsOk());
-    ASSERT_EQ(Cached(d_, "b").first, LookupResult::Kind::kUnknown);
+    ASSERT_OK_AND_ASSIGN(a_, Id("a", d_));  // Populates d.
+    ASSERT_THAT(cache::UnlinkDentry(ctx_, d_, "a"), IsOk());
   }
 
-  // Runs the interleaving; both renames must succeed.
-  void RunRenames() {
-    StartTrace();
-    std::optional<Reply> concurrent;
-    OpenByHandleHook() = [&] { concurrent = Rename(d_, "c", d_, "a"); };
-    Reply reply = Rename(d_, "a", d_, "b");
-    ASSERT_TRUE(concurrent.has_value()) << "the hook did not run";
-    EXPECT_EQ(concurrent->error, 0);
+  // The request, where d's path is `dir` by then; `nested`: how many
+  // requests run inside its resolve.
+  void ExpectDone(bool rename, int nested, std::string_view dir = "d") {
+    RetryCounter counter;
+    observers_->Add(&counter);
+    Reply reply = rename ? Rename(d_, "a", d_, "b") : Unlink(d_, "a");
+    observers_->Remove(&counter);
     EXPECT_EQ(reply.error, 0);
-    // On the backing filesystem, c's file ended up as b.
-    ASSERT_EQ(InoOf(Path("d/b")), ino_c_);
-    ASSERT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/a")).ok());
-    ASSERT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/c")).ok());
+    EXPECT_EQ(absl::c_count(counter.resolved, "a"), 1)
+        << "phase 1 refused what it resolved";
+    EXPECT_EQ(counter.requests, 1 + nested) << "the hook did not run";
+    EXPECT_FALSE(
+        backing::Fstatat(DirFd::Cwd(), Path(absl::StrCat(dir, "/a"))).ok());
+    if (rename) EXPECT_EQ(InoOf(Path(absl::StrCat(dir, "/b"))), ino_);
+    EXPECT_NE(Cached(d_, "a").first, LookupResult::Kind::kFound);
+  }
+
+  // The resolve records the open file's row, which touches its fill guard
+  // (cache::MarkIfOpen): the code that verified refused its own resolve.
+  void OfAnOpenFile(bool rename) {
+    Build();
+    auto [opened, fh] = Open(a_, O_RDONLY);
+    ASSERT_EQ(opened.error, 0);
+    ExpectDone(rename, /*nested=*/0);
+    EXPECT_EQ(Release(a_, fh).error, 0);
+  }
+
+  // A writable open begins a mutation of the file, in flight until its
+  // release.
+  void DuringAWritableOpen(bool rename) {
+    Build();
+    MutateDuringFills(1, [this](int) { OpenForWriting(); });
+    ExpectDone(rename, /*nested=*/1);
+    EXPECT_EQ(Release(a_, fh_).error, 0);
+  }
+
+  void DuringAWritableRelease(bool rename) {
+    Build();
+    auto [opened, fh] = Open(a_, O_RDWR);
+    ASSERT_EQ(opened.error, 0);
+    MutateDuringFills(1,
+                      [this, fh](int) { EXPECT_EQ(Release(a_, fh).error, 0); });
+    ExpectDone(rename, /*nested=*/1);
+  }
+
+  void DuringAChmodOfTheFile(bool rename) {
+    Build();
+    MutateDuringFills(
+        1, [this](int) { EXPECT_EQ(Chmod(a_, S_IRUSR | S_IWUSR).error, 0); });
+    ExpectDone(rename, /*nested=*/1);
+  }
+
+  // The fill guards' table is full (FillGuards::max_touched), so the
+  // second mkdir's directory, a new one, clears it: that raises the floor
+  // past every fill snapshot taken before.
+  void DuringAMutationElsewhere(bool rename) {
+    Build();
+    ctx_.fills.max_touched = 1;
+    MutateDuringFills(1, [this](int) {
+      auto [made, e] = Mkdir(kRootInode, "e");
+      ASSERT_EQ(made.error, 0);
+      EXPECT_EQ(Mkdir(e, "f").first.error, 0);
+    });
+    ExpectDone(rename, /*nested=*/2);
+    EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("e/f")), IsOk());
+  }
+
+  // vfs_rename locks a directory it moves only between two parents.
+  void DuringARenameOfTheDirectoryInItsParent(bool rename) {
+    Build();
+    MutateDuringFills(1, [this](int) {
+      EXPECT_EQ(Rename(kRootInode, "d", kRootInode, "d2").error, 0);
+    });
+    ExpectDone(rename, /*nested=*/1, "d2");
+    EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("d2")), IsOk());
+  }
+
+  void OpenForWriting() {
+    auto [opened, fh] = Open(a_, O_RDWR);
+    EXPECT_EQ(opened.error, 0);
+    fh_ = fh;
   }
 
   InodeId d_ = 0;
-  uint64_t ino_a_ = 0;
-  uint64_t ino_c_ = 0;
+  InodeId a_ = 0;
+  uint64_t ino_ = 0;
+  uint64_t fh_ = 0;
 };
 
-// With a second link the old file's row survives the concurrent rename, so
-// the old phase 3 recorded b -> the old file, which b is not.
-TEST_F(RenameStaleSourceTest, OldObjectWithAnotherLinkIsNotLinked) {
-  Build(/*second_link=*/true);
-  RunRenames();
-  EXPECT_EQ(Cached(d_, "b"),
-            std::make_pair(LookupResult::Kind::kFound, ino_c_));
-  EXPECT_NE(Cached(d_, "a").first, LookupResult::Kind::kFound);
-  EXPECT_NE(Cached(d_, "c").first, LookupResult::Kind::kFound);
-  EXPECT_EQ(Cached(d_, "link_a"),
-            std::make_pair(LookupResult::Kind::kFound, ino_a_));
+TEST_F(NoRefusalTest, UnlinkOfAnOpenFile) { OfAnOpenFile(false); }
+TEST_F(NoRefusalTest, RenameOfAnOpenFile) { OfAnOpenFile(true); }
+TEST_F(NoRefusalTest, UnlinkDuringAWritableOpen) { DuringAWritableOpen(false); }
+TEST_F(NoRefusalTest, RenameDuringAWritableOpen) { DuringAWritableOpen(true); }
+TEST_F(NoRefusalTest, UnlinkDuringAWritableRelease) {
+  DuringAWritableRelease(false);
 }
-
-// Without one the old file's row is gone; the old phase 3's LinkDentry
-// failed and rolled back, leaving b unknown. Now the rename re-resolves
-// and records what b really is.
-TEST_F(RenameStaleSourceTest, OldObjectWithoutAnotherLinkIsNotLinked) {
-  Build(/*second_link=*/false);
-  RunRenames();
-  EXPECT_EQ(Cached(d_, "b"),
-            std::make_pair(LookupResult::Kind::kFound, ino_c_));
-  EXPECT_NE(Cached(d_, "a").first, LookupResult::Kind::kFound);
-  EXPECT_NE(Cached(d_, "c").first, LookupResult::Kind::kFound);
+TEST_F(NoRefusalTest, RenameDuringAWritableRelease) {
+  DuringAWritableRelease(true);
 }
-
-// The other side: while a mutation of the parent stays in flight, a
-// rename's phase 1 cannot verify what it resolved; after a few attempts
-// the rename fails with EAGAIN (TODO(coroutines): wait instead), and
-// nothing has been renamed.
-TEST_F(DirCacheFSTest, RenameIsRefusedWhileItsParentKeepsChanging) {
-  WriteFile(Path("a"));
-  WriteFile(Path("x"));
-  Start();
-  ASSERT_THAT(Id("a"), IsOk());
-  ASSERT_OK_AND_ASSIGN(cache::Mutation other,
-                       cache::BeginCreate(ctx_, kRootInode, "x2"));
-  EXPECT_EQ(Rename(kRootInode, "a", kRootInode, "b").error, -EAGAIN);
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("a")), IsOk());
-  EXPECT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("b")).ok());
-  other.End();
-  EXPECT_EQ(Rename(kRootInode, "a", kRootInode, "b").error, 0);
-  EXPECT_EQ(Cached(kRootInode, "b"),
-            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("b"))));
+TEST_F(NoRefusalTest, UnlinkDuringAChmodOfTheFile) {
+  DuringAChmodOfTheFile(false);
+}
+TEST_F(NoRefusalTest, RenameDuringAChmodOfTheFile) {
+  DuringAChmodOfTheFile(true);
+}
+TEST_F(NoRefusalTest, UnlinkDuringAMutationElsewhere) {
+  DuringAMutationElsewhere(false);
+}
+TEST_F(NoRefusalTest, RenameDuringAMutationElsewhere) {
+  DuringAMutationElsewhere(true);
+}
+TEST_F(NoRefusalTest, UnlinkDuringARenameOfTheDirectoryInItsParent) {
+  DuringARenameOfTheDirectoryInItsParent(false);
+}
+TEST_F(NoRefusalTest, RenameDuringARenameOfTheDirectoryInItsParent) {
+  DuringARenameOfTheDirectoryInItsParent(true);
 }
 
 // --- Writable opens vs. sync points (review of R4, finding 1) -----------
@@ -2014,84 +2075,6 @@ TEST_F(DirCacheFSTest, WritableCreateWhosePhase1FailsIsUndone) {
   EXPECT_FALSE(ctx_.open_for_write->contains(id));
 }
 
-// --- Unlink's stale resolve (review of R4, finding 2) --------------------
-//
-// RemoveChild resolves the child (which may take syscalls) before its
-// phase 1, and phase 1 marks the attributes of that child unknown, while
-// the unlinkat removes whatever the name holds when it runs. As for
-// Rename, phase 1 must verify that nothing it names changed since the
-// resolve began.
-//
-// The interleaving, in a directory d: "a" and "link_a" are hard links to
-// one file X, "b" and "link_b" to another, Y. An unlink of a resolves it
-// (its row is unknown), and right after the probe opened X (at
-// name_to_handle_at) a rename of b over a runs to completion; the probe's
-// answer cannot be recorded, but it answers X. Then the unlink's unlinkat
-// removes Y's link a. The old code had marked X unknown instead, so Y's
-// row stayed current with the link count from before (2), and the unlink
-// settled X rather than Y.
-TEST_F(DirCacheFSTest, UnlinkMarksWhatItRemovesUnknown) {
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  WriteFile(Path("d/a"));
-  ASSERT_THAT(backing::Linkat(DirFd::Cwd(), Path("d/a"), DirFd::Cwd(),
-                              Path("d/link_a"), 0),
-              IsOk());
-  WriteFile(Path("d/b"));
-  ASSERT_THAT(backing::Linkat(DirFd::Cwd(), Path("d/b"), DirFd::Cwd(),
-                              Path("d/link_b"), 0),
-              IsOk());
-  const uint64_t ino_x = InoOf(Path("d/a"));
-  const uint64_t ino_y = InoOf(Path("d/b"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_OK_AND_ASSIGN(InodeId x, Id("a", d));  // Populates d.
-  ASSERT_OK_AND_ASSIGN(InodeId y, Id("b", d));
-  ASSERT_THAT(cache::UnlinkDentry(ctx_, d, "a"), IsOk());
-  ASSERT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(true));
-
-  StartTrace();
-  std::optional<Reply> concurrent;
-  NameToHandleHook() = [&] { concurrent = Rename(d, "b", d, "a"); };
-  Reply reply = Unlink(d, "a");
-  ASSERT_TRUE(concurrent.has_value()) << "the hook did not run";
-  EXPECT_EQ(concurrent->error, 0);
-  EXPECT_EQ(reply.error, 0);
-  // On the backing filesystem, Y's link a is what the unlink removed.
-  ASSERT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/a")).ok());
-  ASSERT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/b")).ok());
-  ASSERT_EQ(InoOf(Path("d/link_a")), ino_x);
-  ASSERT_EQ(InoOf(Path("d/link_b")), ino_y);
-
-  EXPECT_EQ(Cached(d, "a").first, LookupResult::Kind::kNegative);
-  // Each file's row is unknown or right: one link left each.
-  for (InodeId id : {x, y}) {
-    SCOPED_TRACE(id);
-    ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, id));
-    if (attr.valid) {
-      EXPECT_EQ(attr.st.st_nlink, 1u);
-    }
-  }
-}
-
-// The other side: while a mutation of the parent stays in flight, an
-// unlink's phase 1 cannot verify what it resolved; after a few attempts
-// it fails with EAGAIN (TODO(coroutines): wait instead), and nothing has
-// been removed.
-TEST_F(DirCacheFSTest, UnlinkIsRefusedWhileItsParentKeepsChanging) {
-  WriteFile(Path("a"));
-  Start();
-  ASSERT_THAT(Id("a"), IsOk());
-  ASSERT_OK_AND_ASSIGN(cache::Mutation other,
-                       cache::BeginCreate(ctx_, kRootInode, "x2"));
-  EXPECT_EQ(Unlink(kRootInode, "a").error, -EAGAIN);
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("a")), IsOk());
-  EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kFound);
-  other.End();
-  EXPECT_EQ(Unlink(kRootInode, "a").error, 0);
-  EXPECT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("a")).ok());
-  EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kNegative);
-}
-
 // --- formal/ finding sync_during_mutation --------------------------------
 //
 // The model's counterexample, through the real request path: the root is
@@ -2123,61 +2106,9 @@ TEST_F(DirCacheFSTest, MkdirDuringASyncPointKeepsItsDirtyRows) {
 // --- Trace validation's own scenarios ------------------------------------
 //
 // Requests whose traces (StartTrace) reach model actions the scenarios above
-// do not: the retries and the EAGAIN of a phase 1 whose verification keeps
-// failing, and of a readdir whose listing keeps being invalidated, each
-// through real requests (a mutation of the directory inside every resolve or
-// listing); and the common requests one after another.
-
-// A rename resolves its source (unknown, in a complete listing: one probe)
-// three times, and a mkdir in the same directory runs during each resolve
-// (after its fill snapshot, so the resolve cannot record the name, which
-// stays unknown), so phase 1's verification fails every time: EAGAIN.
-TEST_F(DirCacheFSTest, RenameGivesUpWhileItsParentKeepsChanging) {
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  WriteFile(Path("d/a"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
-  ASSERT_THAT(cache::UnlinkDentry(ctx_, d, "a"), IsOk());
-
-  StartTrace();
-  int mkdirs = 0;
-  MutateDuringFills(3, [&](int i) {
-    EXPECT_EQ(Mkdir(d, absl::StrCat("m", i)).first.error, 0);
-    ++mkdirs;
-  });
-  EXPECT_EQ(Rename(d, "a", d, "b").error, -EAGAIN);
-  EXPECT_EQ(mkdirs, 3);
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("d/a")), IsOk());
-}
-
-// The same for an unlink.
-TEST_F(DirCacheFSTest, UnlinkGivesUpWhileItsParentKeepsChanging) {
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  WriteFile(Path("d/a"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
-  ASSERT_THAT(cache::UnlinkDentry(ctx_, d, "a"), IsOk());
-
-  StartTrace();
-  int mkdirs = 0;
-  MutateDuringFills(3, [&](int i) {
-    EXPECT_EQ(Mkdir(d, absl::StrCat("m", i)).first.error, 0);
-    ++mkdirs;
-  });
-  EXPECT_EQ(Unlink(d, "a").error, -EAGAIN);
-  EXPECT_EQ(mkdirs, 3);
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("d/a")), IsOk());
-}
-
-class RetryCounter final : public ProtocolEvents {
- public:
-  void MutationAborted(Context &, events::IdsFn) override { ++aborted; }
-  void PopulateStarted(Context &, events::Ino) override { ++populations; }
-  int aborted = 0;
-  int populations = 0;
-};
+// do not: the EAGAIN of a readdir whose listing cannot be recorded, through
+// real requests (a mutation of the directory inside its population); and
+// the common requests one after another.
 
 // A readdir of an incomplete directory populates it once, and a mkdir in it
 // runs during that population (after its fill snapshot), so the listing
@@ -6185,6 +6116,102 @@ TEST_F(DirCacheFSDeathTest, TransactionOpenAtARequestEnd) {
       "a transaction is "
       "open.*" +
           InRequest("GETATTR", kRootInode));
+}
+
+// no-phase-1-refusal: d's entries change during an unlink's or rename's
+// resolve in d, which the kernel's lock on d rules out: here a rename in d
+// from the resolve's probe (as formal/'s finding rename_stale_source has
+// it), or a create of the root's begun outside any request and still in
+// flight. The code that verified refused the phase 1; the code that does
+// not would act on a stale resolve.
+class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
+ protected:
+  // d with "a" and "c", "a"'s dentry gone, so that its resolve probes.
+  void Build() {
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    WriteFile(Path("d/a"));
+    WriteFile(Path("d/c"));
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(Id("a", d_), IsOk());  // Populates d.
+    ASSERT_THAT(cache::UnlinkDentry(ctx_, d_, "a"), IsOk());
+  }
+
+  std::string Changed(std::string_view op) const {
+    return absl::StrCat(
+        "invariant violated: FAILED_PRECONDITION: no-phase-1-refusal: the "
+        "entries of directory ",
+        d_, " changed between the request's start and its phase 1.*",
+        InRequest(op, d_));
+  }
+
+  // Runs `request`, which must die of `violation`.
+  static void ExpectViolation(absl::AnyInvocable<void()> request,
+                              const std::string &violation) {
+    // gtest's EXPECT_DEATH expands to an unchecked fprintf and an unbraced if.
+    // NOLINTNEXTLINE(cert-err33-c,readability-inconsistent-ifelse-braces)
+    EXPECT_DEATH(request(), violation);
+  }
+
+  InodeId d_ = 0;
+};
+
+TEST_F(NoPhase1RefusalDeathTest, EntriesChangedDuringAnUnlinksResolve) {
+  Build();
+  ExpectViolation(
+      [this] {
+        MutateDuringFills(1, [this](int) { Rename(d_, "c", d_, "a"); });
+        Unlink(d_, "a");
+      },
+      Changed("UNLINK"));
+}
+
+TEST_F(NoPhase1RefusalDeathTest, EntriesChangedDuringARenamesResolve) {
+  Build();
+  ExpectViolation(
+      [this] {
+        MutateDuringFills(1, [this](int) { Rename(d_, "c", d_, "a"); });
+        Rename(d_, "a", d_, "b");
+      },
+      Changed("RENAME"));
+}
+
+// A create of the root's, begun outside any request, is in flight when the
+// request in the root reaches its phase 1.
+std::string ChangingAtPhase1(std::string_view op) {
+  return absl::StrCat(
+      "invariant violated: FAILED_PRECONDITION: no-phase-1-refusal: the "
+      "entries of directory 1 are changing \\(1 in flight\\) at the phase "
+      "1.*",
+      InRequest(op, kRootInode));
+}
+
+TEST_F(NoPhase1RefusalDeathTest, EntriesChangingAtAnUnlinksPhase1) {
+  WriteFile(Path("a"));
+  Start();
+  ASSERT_THAT(Id("a"), IsOk());
+  ExpectViolation(
+      [this] {
+        absl::StatusOr<cache::Mutation> other =
+            cache::BeginCreate(ctx_, kRootInode, "x");
+        ASSERT_THAT(other, IsOk());
+        Unlink(kRootInode, "a");
+      },
+      ChangingAtPhase1("UNLINK"));
+}
+
+TEST_F(NoPhase1RefusalDeathTest, EntriesChangingAtARenamesPhase1) {
+  WriteFile(Path("a"));
+  Start();
+  ASSERT_THAT(Id("a"), IsOk());
+  ExpectViolation(
+      [this] {
+        absl::StatusOr<cache::Mutation> other =
+            cache::BeginCreate(ctx_, kRootInode, "x");
+        ASSERT_THAT(other, IsOk());
+        Rename(kRootInode, "a", kRootInode, "b");
+      },
+      ChangingAtPhase1("RENAME"));
 }
 
 // The dirty-set bug phase 1's fast path could hide: an inode taken for
