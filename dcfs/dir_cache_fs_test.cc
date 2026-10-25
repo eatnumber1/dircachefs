@@ -6141,7 +6141,7 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
   }
 
   // Runs `request`, which must die of `violation`.
-  static void ExpectViolation(absl::AnyInvocable<void()> request,
+  static void ExpectViolation(absl::FunctionRef<void()> request,
                               const std::string &violation) {
     // gtest's EXPECT_DEATH expands to an unchecked fprintf and an unbraced if.
     // NOLINTNEXTLINE(cert-err33-c,readability-inconsistent-ifelse-braces)
