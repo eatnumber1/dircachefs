@@ -127,8 +127,9 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
   // fs/ext4/page-io.c io_submit_init_bio: ext4_end_bio's bi_private is
   // ext4_io_end. Its inode offset comes from the loaded module's split BTF,
   // so a changed ext4.h layout cannot silently attribute to a different key.
-  key = identity(
-      pointer(pointer(bio, c->offsets[kBioPrivate]), c->offsets[kExt4IoEndInode]), c);
+  key = identity(pointer(pointer(bio, c->offsets[kBioPrivate]),
+                         c->offsets[kExt4IoEndInode]),
+                 c);
   add(&key, bytes);
   return 0;
 }

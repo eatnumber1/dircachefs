@@ -92,15 +92,18 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
     // tables without relocating IDs or names. sysfs supplies the module BTF
     // already resolved against this running kernel, not a different build.
     const size_t type_size = base_sections.types.size() + sections.types.size();
-    const size_t string_size = base_sections.strings.size() + sections.strings.size();
+    const size_t string_size =
+        base_sections.strings.size() + sections.strings.size();
     if (type_size > std::numeric_limits<uint32_t>::max() ||
         string_size > std::numeric_limits<uint32_t>::max())
-      return InvalidArgumentErrorBuilder() << "combined BTF section exceeds u32";
+      return InvalidArgumentErrorBuilder()
+             << "combined BTF section exceeds u32";
     std::string merged;
     // BTF v1's six u32 header words: magic/version/flags, header length,
     // type offset/length, string offset/length (btf.rst section 2.1).
-    for (uint32_t word : {0x0001eb9fU, 24U, 0U, static_cast<uint32_t>(type_size),
-                         static_cast<uint32_t>(type_size), static_cast<uint32_t>(string_size)})
+    for (uint32_t word :
+         {0x0001eb9fU, 24U, 0U, static_cast<uint32_t>(type_size),
+          static_cast<uint32_t>(type_size), static_cast<uint32_t>(string_size)})
       AppendWord(merged, word);
     absl::StrAppend(&merged, base_sections.types, sections.types,
                     base_sections.strings, sections.strings);
@@ -114,7 +117,7 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
       "bio",      "bvec_iter",   "block_device",
       "blkcg_gq", "blkcg",       "cgroup_subsys_state",
       "cgroup",   "kernfs_node", "path",
-      "dentry",   "qstr", "ext4_io_end"};
+      "dentry",   "qstr",        "ext4_io_end"};
   absl::flat_hash_set<std::string_view> enums = {
       "BIO_CGROUP_ACCT", "REQ_OP_DISCARD", "__REQ_META"};
   Layout result;

@@ -2,15 +2,15 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
-#include <cstdlib>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
-#include <vector>
 #include <string_view>
+#include <vector>
 
-#include "absl/status/status_matchers.h"
-#include "absl/status/status_macros.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -31,15 +31,16 @@ constexpr char kHelper[] = "/test/data/cost_attribution";
 
 absl::Status CheckTraceStats(std::string_view stats) {
   // Documentation/trace/ftrace.rst: per_cpu/cpu*/stats loss counters.
-  absl::flat_hash_set<std::string_view> required = {
-      "overrun", "commit overrun", "dropped events"};
+  absl::flat_hash_set<std::string_view> required = {"overrun", "commit overrun",
+                                                    "dropped events"};
   for (std::string_view line : absl::StrSplit(stats, '\n')) {
     const size_t colon = line.find(':');
     if (colon == std::string_view::npos) continue;
     const auto key = absl::StripAsciiWhitespace(line.substr(0, colon));
     if (!required.erase(key)) continue;
     uint64_t value = 0;
-    if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(line.substr(colon + 1)), &value))
+    if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(line.substr(colon + 1)),
+                          &value))
       return dcfs::InvalidArgumentErrorBuilder() << "invalid ring loss counter";
     if (value != 0)
       return absl::StatusBuilder(absl::StatusCode::kDataLoss) << "ring overran";
@@ -55,69 +56,84 @@ TEST(CostCollectionGuestTest, ReadsRingLossCounters) {
   EXPECT_THAT(CheckTraceStats(kClean), IsOk());
   for (std::string_view invalid : {"overrun: 0", "overrun: invalid"})
     EXPECT_THAT(CheckTraceStats(invalid),
-        absl_testing::StatusIs(absl::StatusCode::kInvalidArgument));
+                absl_testing::StatusIs(absl::StatusCode::kInvalidArgument));
   for (std::string_view field : {"overrun", "commit overrun", "dropped events"})
     EXPECT_THAT(CheckTraceStats(absl::StrCat(field, ": 1\n", kClean)),
-        absl_testing::StatusIs(absl::StatusCode::kDataLoss));
+                absl_testing::StatusIs(absl::StatusCode::kDataLoss));
 }
 
 TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
   const char *cgroup = std::getenv("COST_CGROUP");
   ASSERT_NE(cgroup, nullptr);
   EXPECT_THAT(dcfs::testonly::RunCommand(
-      {"/bin/cost_report", "counts", cgroup, "", ""}), IsOk());
+                  {"/bin/cost_report", "counts", cgroup, "", ""}),
+              IsOk());
   EXPECT_THAT(dcfs::testonly::RunCommand(
-      {"/bin/cost_report", "report", cgroup, "", "", "0 0 0 0 0"}), IsOk());
+                  {"/bin/cost_report", "report", cgroup, "", "", "0 0 0 0 0"}),
+              IsOk());
   EXPECT_THAT(
       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/bin/cost_attribution")
           .status(),
       absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
-      "/tmp/cost-attribution.sock").status(),
+  EXPECT_THAT(
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock")
+          .status(),
       absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  ASSERT_OK_AND_ASSIGN(auto mounts, dcfs::testonly::ReadFileToString("/proc/mounts"));
+  ASSERT_OK_AND_ASSIGN(auto mounts,
+                       dcfs::testonly::ReadFileToString("/proc/mounts"));
   EXPECT_FALSE(absl::StrContains(mounts, " tracefs "));
 }
 
 TEST(CostCollectionGuestTest, DuplicateAndStaleStartsFail) {
-  ASSERT_OK_AND_ASSIGN(auto device, dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
-  ASSERT_OK_AND_ASSIGN(auto st, dcfs::backing::Fstatat(
-      dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
-  const std::vector<std::string> start = {kHelper, "start",
-      std::string(absl::StripAsciiWhitespace(device)), absl::StrCat(st.st_ino)};
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(
+      auto st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  const std::vector<std::string> start = {
+      kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
+      absl::StrCat(st.st_ino)};
   ASSERT_THAT(dcfs::testonly::RunCommand(start), IsOk());
   EXPECT_THAT(dcfs::testonly::RunCommand(start),
-      absl_testing::StatusIs(absl::StatusCode::kInternal));
+              absl_testing::StatusIs(absl::StatusCode::kInternal));
   ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
-  ASSERT_OK_AND_ASSIGN(auto stale, dcfs::backing::Openat(dcfs::DirFd::Cwd(),
-      "/tmp/cost-attribution.sock", O_WRONLY | O_CREAT | O_EXCL, 0600));
+  ASSERT_OK_AND_ASSIGN(
+      auto stale,
+      dcfs::backing::Openat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock",
+                            O_WRONLY | O_CREAT | O_EXCL, 0600));
   EXPECT_THAT(dcfs::testonly::RunCommand(start),
-      absl_testing::StatusIs(absl::StatusCode::kInternal));
+              absl_testing::StatusIs(absl::StatusCode::kInternal));
   EXPECT_THAT(dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(),
-      "/tmp/cost-attribution.sock", 0), IsOk());
+                                      "/tmp/cost-attribution.sock", 0),
+              IsOk());
 }
 
 TEST(CostCollectionGuestTest, FailedStartCleansUpBeforeAnotherStart) {
-  ASSERT_OK_AND_ASSIGN(auto device, dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
-  ASSERT_OK_AND_ASSIGN(auto st, dcfs::backing::Fstatat(
-      dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(
+      auto st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
   device = std::string(absl::StripAsciiWhitespace(device));
   for (const bool early : {true, false}) {
     // Invalid cgroup fails after mount; invalid buffer size fails after both
     // probes and the instance exist. These are real command validation paths.
-    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "start", device,
-        early ? "invalid" : absl::StrCat(st.st_ino),
-        early ? "1" : "invalid"}),
+    EXPECT_THAT(
+        dcfs::testonly::RunCommand({kHelper, "start", device,
+                                    early ? "invalid" : absl::StrCat(st.st_ino),
+                                    early ? "1" : "invalid"}),
         absl_testing::StatusIs(absl::StatusCode::kInternal));
-    ASSERT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
-        "/tmp/cost-attribution.sock").status(),
+    ASSERT_THAT(
+        dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock")
+            .status(),
         absl_testing::StatusIs(absl::StatusCode::kNotFound));
     EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
-        absl_testing::StatusIs(absl::StatusCode::kNotFound));
+                absl_testing::StatusIs(absl::StatusCode::kNotFound));
     ASSERT_THAT(dcfs::testonly::RunCommand(
-        {kHelper, "start", device, absl::StrCat(st.st_ino)}), IsOk());
+                    {kHelper, "start", device, absl::StrCat(st.st_ino)}),
+                IsOk());
     ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
   }
 }

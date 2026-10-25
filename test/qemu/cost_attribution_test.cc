@@ -132,15 +132,19 @@ TEST(CostBtfTest, ResolvesModuleNamesAndTypeIdsAgainstTheBase) {
   constexpr char kSplitStrings[] = "ext4_io_end\0inode";
   std::string base_types;
   Words(base_types, {1, 4U << 24, 128});
-  const std::string base = Btf(base_types, {kBaseStrings, sizeof(kBaseStrings)});
+  const std::string base =
+      Btf(base_types, {kBaseStrings, sizeof(kBaseStrings)});
   std::string split_types;
   Words(split_types, {sizeof(kBaseStrings), 4U << 24 | 1, 64,
-      sizeof(kBaseStrings) + sizeof("ext4_io_end"), 1, 40 * 8});
-  const std::string split = Btf(split_types, {kSplitStrings, sizeof(kSplitStrings)});
+                      sizeof(kBaseStrings) + sizeof("ext4_io_end"), 1, 40 * 8});
+  const std::string split =
+      Btf(split_types, {kSplitStrings, sizeof(kSplitStrings)});
   ASSERT_OK_AND_ASSIGN(auto layout, ReadLayout(split, base));
   EXPECT_EQ(layout.at("ext4_io_end.inode"), 40);
-  EXPECT_THAT(ReadLayout(split, "bad base"), StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(ReadLayout("bad split", base), StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ReadLayout(split, "bad base"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ReadLayout("bad split", base),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 TEST(CostCollectionTest, FailsClosedOnKernelAggregationErrorsAndMissedProbes) {
   EXPECT_THAT(CheckAggregationErrors(0), IsOk());
