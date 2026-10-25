@@ -247,6 +247,26 @@ if "--input-format" in args and "stream-json" in args:
         sys.stdin.read()
         sys.exit(0)
 
+    if mode == "hang":
+        # The worker of the stop-in-the-wait test: it closes its stdout,
+        # so foreman reads EOF and waits on the child, which stays alive
+        # on the stdin foreman holds open, and the stop lands in that
+        # wait. Like the block mode, it records the SIGTERM it is sent
+        # and announces itself on the fifo.
+        def record_stop(signum, _frame):
+            with open(os.environ["FAKE_AGY_STOP_MARKER"], "w",
+                      encoding="utf-8") as f:
+                f.write("terminated by signal %d\\n" % signum)
+            sys.exit(0)
+
+        signal.signal(signal.SIGTERM, record_stop)
+        sys.stdout.close()
+        with open(os.environ["FAKE_AGY_READY_FIFO"], "w",
+                  encoding="utf-8") as ready:
+            ready.write(str(os.getpid()) + "\\n")
+        sys.stdin.read()
+        sys.exit(0)
+
     if mode == "exit_early":
         event = {
             "event": "step_update",
@@ -1072,16 +1092,11 @@ class ForemanTest(unittest.TestCase):
         self.assertFalse(
             os.path.exists(os.path.join(self.out_dir, "review1.out")))
 
-    def test_a_stopped_foreman_stops_its_worker(self):
-        """SIGTERM to foreman alone ends the worker it is waiting on.
-
-        Stopping the run of 2026-10-24 left `opencode run --standalone`
-        running in its lane: the stop reached the foreman process and no
-        child. foreman.py runs here as a real process, its fake worker
-        records the SIGTERM it is sent in FAKE_AGY_STOP_MARKER, and foreman
-        must exit with the signal's status, 128 plus the signal number
-        (bash manual, "Exit Status").
-        """
+    def _stopped_foreman(self, mode):
+        """Starts foreman.py for a stopped-foreman test; the fake worker's
+        FAKE_AGY_STREAM_MODE is `mode`. Returns the foreman process, the
+        marker path the worker records its SIGTERM in, the fifo it
+        announces itself on and the read end of the exit-watch pipe."""
         marker = os.path.join(self.root, "worker_terminated")
         ready_fifo = os.path.join(self.root, "worker_ready")
         # os.mkfifo makes a named pipe (mkfifo(3): opening one end blocks
@@ -1105,7 +1120,7 @@ class ForemanTest(unittest.TestCase):
             env=fake_environ(
                 DCFS_MAIN_REPO=self.main_repo,
                 DCFS_DASHBOARD_DIR=self.dashboard,
-                FAKE_AGY_STREAM_MODE="block",
+                FAKE_AGY_STREAM_MODE=mode,
                 FAKE_AGY_STOP_MARKER=marker,
                 FAKE_AGY_READY_FIFO=ready_fifo),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -1119,6 +1134,21 @@ class ForemanTest(unittest.TestCase):
 
         self.addCleanup(cleanup)
         os.close(exit_write)
+        return stopped, marker, ready_fifo, exit_read
+
+    def test_a_stopped_foreman_stops_its_worker(self):
+        """SIGTERM to foreman alone ends the worker it is waiting on.
+
+        Stopping the run of 2026-10-24 left `opencode run --standalone`
+        running in its lane: the stop reached the foreman process and no
+        child. foreman.py runs here as a real process; the fake worker
+        blocks with its stdout open, so the stop lands while foreman reads
+        the worker's stdout. The worker records the SIGTERM it is sent in
+        FAKE_AGY_STOP_MARKER, and foreman must exit with the signal's
+        status, 128 plus the signal number (bash manual, "Exit Status").
+        """
+        stopped, marker, ready_fifo, exit_read = self._stopped_foreman(
+            "block")
         # The fake worker announces itself on the fifo only after its
         # SIGTERM recorder is installed, so past the announce the stop
         # reaches it; the handshake also watches foreman's exit, so a
@@ -1140,6 +1170,81 @@ class ForemanTest(unittest.TestCase):
             self.assertEqual(f.read(),
                              f"terminated by signal {signal.SIGTERM}\n")
         self.assertEqual(stopped.returncode, 128 + signal.SIGTERM)
+
+    def test_a_stop_while_foreman_waits_ends_its_worker(self):
+        """A stop that lands in foreman's wait ends the worker it waits on.
+
+        Once the worker has closed its stdout, foreman reads EOF and waits
+        on the child (run_stream_session's proc.wait), holding Popen's
+        non-reentrant _waitpid_lock; the handler runs inside that
+        interrupted call and must not deadlock on it (see
+        test_the_stop_reaps_a_child_whose_wait_was_interrupted).
+        """
+        stopped, marker, ready_fifo, exit_read = self._stopped_foreman(
+            "hang")
+        # The fake worker closes its stdout before it announces, so by the
+        # announce foreman has read EOF and is in its wait on the child.
+        announced = wait_for_worker_or_foreman_end(
+            ready_fifo, stopped, exit_read)
+        if announced != "worker":
+            _, err = stopped.communicate()
+            self.fail(
+                f"foreman exited before its worker announced itself "
+                f"(returncode {stopped.returncode}); stderr:\n{err}")
+        stopped.send_signal(signal.SIGTERM)
+        _, err = stopped.communicate()
+        self.assertTrue(
+            os.path.exists(marker),
+            f"foreman exited {stopped.returncode} without ending its "
+            f"worker; stderr:\n{err}")
+        with open(marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(),
+                             f"terminated by signal {signal.SIGTERM}\n")
+        self.assertEqual(stopped.returncode, 128 + signal.SIGTERM)
+
+    def test_the_stop_reaps_a_child_whose_wait_was_interrupted(self):
+        """A stop that lands inside Popen.wait must not deadlock on it.
+
+        The handler runs on the same thread, inside the interrupted call
+        (PEP 475). Popen.wait holds Popen's non-reentrant _waitpid_lock
+        across its blocking waitpid (subprocess.py, Popen._wait), so a
+        proc.wait() from the handler would wait for that lock forever,
+        with the child already SIGTERMed and dead, a zombie, and foreman
+        hung. The handler reaps with a plain waitpid, which takes no lock,
+        and records the returncode the way Popen does.
+        """
+        # run_stream_session's child at proc.wait(): its stdout has been
+        # read to EOF and closed, the child alive on the stdin foreman
+        # holds open, and in a group of its own (start_child starts every
+        # child with start_new_session), so the killpg reaches it.
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, start_new_session=True)
+        proc.stdout.close()
+
+        def cleanup():
+            if proc.poll() is None:
+                proc.kill()
+            proc.stdin.close()
+            foreman._running_children.remove(proc)
+
+        self.addCleanup(cleanup)
+        # The child is registered, as run_stream_session's child is: the
+        # handler acts only on the registered children.
+        foreman._running_children.append(proc)
+        # The interrupted proc.wait() of the main thread: the lock it
+        # holds. The handler under test runs on this same thread, inside
+        # that call.
+        self.assertTrue(proc._waitpid_lock.acquire())
+        try:
+            with self.assertRaises(SystemExit) as raised:
+                foreman.stop_running_children(signal.SIGTERM, None)
+        finally:
+            proc._waitpid_lock.release()
+        self.assertEqual(raised.exception.code, 128 + signal.SIGTERM)
+        self.assertEqual(proc.returncode, -signal.SIGTERM)
+        self.assertEqual(proc.wait(), -signal.SIGTERM)
 
     def test_a_stop_during_a_start_waits_for_registration(self):
         """A stop that lands inside Popen ends the child it was starting.

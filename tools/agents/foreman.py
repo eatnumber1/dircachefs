@@ -1531,7 +1531,18 @@ def stop_running_children(signum, frame):
             # child is, so the killpg below cannot find the group gone.
             os.killpg(proc.pid, signal.SIGTERM)
     for proc in _running_children:
-        proc.wait()
+        if proc.returncode is None:
+            # Reap with a plain waitpid, not proc.wait(): the handler runs
+            # inside the interrupted call on this thread (PEP 475), and
+            # that call may be Popen.wait, which holds Popen's
+            # non-reentrant _waitpid_lock across its blocking waitpid
+            # (subprocess.py, Popen._wait and _try_wait); a proc.wait()
+            # from here would wait for that lock forever, with the child
+            # already SIGTERMed and dead, a zombie, and foreman hung. The
+            # returncode is recorded the way Popen records it
+            # (_handle_exitstatus: waitstatus_to_exitcode).
+            _, status = os.waitpid(proc.pid, 0)
+            proc.returncode = os.waitstatus_to_exitcode(status)
     raise SystemExit(128 + signum)
 
 
