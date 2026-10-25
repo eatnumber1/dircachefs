@@ -54,7 +54,6 @@ ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # Words that run the next word as the command.
 WRAPPERS = {"time", "command", "exec", "nohup", "env", "sudo", "!"}
 BAZELS = {"bazel", "bazelisk"}
-HEAVY_BAZEL = bazel_gate.HEAVY
 BAZEL_GATE = "tools/agents/bazel_gate.py"
 BAZEL_STARTUP_VALUES = bazel_gate.STARTUP_VALUES
 PAGERS = {"tail", "head", "grep"}
@@ -445,10 +444,11 @@ def decide(hook, project_dir, home, tree_is_dirty):
         elif is_bazel(simple):
             wrapped = gated_bazel(simple)
             logical = wrapped or simple
-            if wrapped is None and bazel_command(simple)[0] in HEAVY_BAZEL:
+            if (wrapped is None and bazel_command(simple)[0]
+                    not in bazel_gate.UNMETERED):
                 refusals.append(refuse(
                     "rule-parallelism-and-budget",
-                    "heavy Bazel invocation without admission.",
+                    "heavy or unrecognized Bazel invocation without admission.",
                     "use `python3 -I %s bazel ...`." % BAZEL_GATE))
             refusals.append(check_bazel_run_fast(logical))
             if lane_agent and cwd is not None and in_main_checkout(cwd, main):

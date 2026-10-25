@@ -3,7 +3,7 @@
 """Host-wide weighted admission for Bazel clients.
 
 Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.
-Only build/test/run/coverage reserve units.
+Heavy and unrecognized commands reserve units; known cheap commands do not.
 """
 
 import argparse
@@ -16,6 +16,9 @@ import sys
 
 
 HEAVY = frozenset(("build", "test", "run", "coverage"))
+UNMETERED = frozenset((
+    "query", "cquery", "aquery", "info", "shutdown", "version",
+    "help", "license"))
 # user.bazelrc: jobs=4, local_test_jobs=2, cpu=4;
 # host=8 cores. A full invocation reserves 4 CPUs: 8/4 = 2 full slots.
 # One unit is 2 CPUs (the host-test concurrency cap), so the budget is
@@ -30,13 +33,20 @@ TEST_JOBS = 2
 # TMPDIR. Never unlink these files: flock locks inodes, not pathnames.
 LOCK_DIRECTORY = pathlib.Path("/tmp/opencode/dcfs-bazel-slots")
 
-# Bazel command-line reference, startup options and target patterns:
-# https://bazel.build/reference/command-line-reference
-# https://bazel.build/run/build#specifying-build-targets
+# Value-taking options from `bazel help startup_options` for .bazelversion.
+# Include undocumented unary flags registered in startup_options.cc and
+# bazel_startup_options.cc in the pinned client source directory:
+# https://github.com/bazelbuild/bazel/tree/9.2.0/src/main/cpp
+# https://bazel.build/reference/command-line-reference#startup-options
 STARTUP_VALUES = frozenset((
-    "--output_base", "--output_user_root", "--bazelrc", "--host_jvm_args",
-    "--server_javabase", "--max_idle_secs", "--connect_timeout_secs",
-    "--io_nice_level", "--install_base", "--invocation_policy"))
+    "--bazelrc", "--command_port", "--connect_timeout_secs",
+    "--digest_function",
+    "--experimental_cgroup_parent", "--extra_classpath", "--failure_detail_out",
+    "--host_jvm_args", "--host_jvm_profile", "--install_base",
+    "--invocation_policy", "--io_nice_level", "--local_startup_timeout_secs",
+    "--macos_qos_class", "--max_idle_secs", "--output_base",
+    "--output_user_root", "--server_javabase", "--server_jvm_out",
+    "--unix_digest_hash_attribute_name"))
 OPTION_VALUES = frozenset((
     "--config", "--test_arg", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_timeout", "--jobs", "-j",
@@ -44,11 +54,17 @@ OPTION_VALUES = frozenset((
     "--linkopt", "--platforms", "--test_env", "--action_env"))
 
 
-def command_parts(argv):
-    """Returns the subcommand and its args, excluding run's program args."""
+def startup_end(argv):
+    """Returns the first non-startup word's position, or len(argv)."""
     i = 0
     while i < len(argv) and argv[i].startswith("-"):
         i += 2 if argv[i] in STARTUP_VALUES else 1
+    return min(i, len(argv))
+
+
+def command_parts(argv):
+    """Returns the subcommand and its args, excluding run's program args."""
+    i = startup_end(argv)
     if i >= len(argv):
         return None, []
     args = argv[i + 1:]
@@ -60,8 +76,12 @@ def command_parts(argv):
 def weight(argv, guest_check=None):
     """Classifies conservatively from argv, without loading a Bazel graph."""
     command, args = command_parts(argv)
-    if command not in HEAVY:
+    if command in UNMETERED:
         return 0
+    # Unknown or malformed command lines must not turn an unparsed startup
+    # option's value into a free invocation. Only known cheap commands pass.
+    if command not in HEAVY:
+        return FULL
     if command == "build":
         return 1
     targets = []
@@ -89,8 +109,8 @@ def weight(argv, guest_check=None):
         for t in targets)
     if not tools:
         return FULL
-    # docs/plan/followups.tsv and the task brief explicitly price this exact
-    # fast tools selection at one unit, despite its small QEMU tests. Keep
+    # The F180 row in docs/plan/followups.tsv prices this exact fast tools
+    # selection at one unit, despite its small QEMU tests. Keep
     # the exception narrow: adding an explicit guest target still costs full.
     if fast and targets == ["//tools/..."]:
         return 1
@@ -135,8 +155,7 @@ def client_args(argv, units):
     # https://github.com/bazelbuild/bazel/tree/9.2.0
     # A cold-start probe through the installed Bazelisk also leaked a claim.
     # Batch mode execs the JVM in this invocation, never an idle server.
-    command, _ = command_parts(args)
-    boundary = args.index(command)
+    boundary = startup_end(argv)
     return args[:boundary] + ["--batch"] + args[boundary:]
 
 
@@ -197,8 +216,7 @@ def main(argv, directory=LOCK_DIRECTORY):
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
     try:
-        command, _ = command_parts(bazel_args)
-        startup = bazel_args[:bazel_args.index(command)] if command else []
+        startup = bazel_args[:startup_end(bazel_args)]
         units = weight(
             bazel_args, guest_check=lambda targets: tools_have_guests(
                 executable, startup, targets))

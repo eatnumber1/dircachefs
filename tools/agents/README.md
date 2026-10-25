@@ -563,6 +563,11 @@ The wrapper forwards startup options (subject to enforced batch mode below),
 program arguments after `run --`, exit status and signals.
 `build`, `test`, `run` and `coverage` take units;
 `query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
+`help` and `license` are also unmetered. Any unrecognized or missing
+subcommand conservatively costs full weight and requires the wrapper in
+bash_guard. The shared startup value list follows pinned 9.2.0 help plus
+the client's undocumented unary-flag registrations, so a separate startup
+value cannot hide a recognized heavy subcommand.
 
 **Budget:** the host has eight cores; lane `user.bazelrc` caps are four jobs,
 four local CPUs and two local test jobs. Two four-CPU invocations fit. Split
@@ -572,10 +577,10 @@ are host-only and light; other tools selections get one unconfigured query
 over `tests(set(TARGETS))`, filtering test launcher `srcs` for `run-qemu.sh`
 and formal test labels. It expands suites but traverses no dependency graph,
 does no configured analysis and builds nothing. An error costs full weight.
-The exact `--config=fast //tools/...` selection is also light, as explicitly
-requested in the task brief, and skips the query. This is a narrow policy
-exception despite that wildcard's small QEMU tests; adding an explicit guest
-target still costs full weight. No query is needed for obvious guest or
+The exact `--config=fast //tools/...` selection is also light, as specified
+by F180 in `docs/plan/followups.tsv`, and skips the query. This is a narrow
+policy exception despite that wildcard's small QEMU tests; adding an explicit
+guest target still costs full weight. No query is needed for obvious guest or
 agent-tool selections. Relative,
 external, target-pattern-file and unknown selections conservatively cost
 full weight, as do `//dcfs`, `//test/qemu` and `//formal` test runs. Apart from

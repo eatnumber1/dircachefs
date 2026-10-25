@@ -69,7 +69,8 @@ class WeightTest(unittest.TestCase):
         self.gate = importlib.import_module("bazel_gate")
 
     def test_non_heavy_commands_are_free(self):
-        verbs = ("query", "cquery", "aquery", "info", "shutdown", "version")
+        verbs = ("query", "cquery", "aquery", "info", "shutdown", "version",
+                 "help", "license")
         for verb in verbs:
             self.assertEqual(self.gate.weight([verb, "//..."]), 0)
 
@@ -83,6 +84,26 @@ class WeightTest(unittest.TestCase):
         self.assertEqual(self.gate.command_parts(args),
                          ("test", ["//dcfs:y"]))
         self.assertEqual(self.gate.weight(args), 2)
+
+    def test_startup_value_matching_command_keeps_its_position(self):
+        args = ["--host_jvm_profile", "test", "test", "//dcfs:y"]
+        self.assertEqual(self.gate.client_args(args, 2)[:4],
+                         ["--host_jvm_profile", "test", "--batch", "test"])
+
+    def test_each_startup_value_keeps_command_boundaries(self):
+        for option in self.gate.STARTUP_VALUES:
+            for startup in ([option, "/x"], [option + "=/x"]):
+                with self.subTest(startup=startup):
+                    self.assertEqual(self.gate.command_parts(
+                        [*startup, "test", "//dcfs:y"]),
+                                     ("test", ["//dcfs:y"]))
+                    self.assertEqual(self.gate.weight(
+                        [*startup, "test", "//dcfs:y"]), 2)
+                    self.assertEqual(self.gate.weight(
+                        [*startup, "query", "//dcfs:y"]), 0)
+
+    def test_missing_subcommand_arguments_remain_fail_closed(self):
+        self.assertEqual(self.gate.client_args([], 2)[0], "--batch")
 
     def test_host_targets_and_builds_are_light(self):
         for args in (["test", "--config=fast", "//tools/agents/..."],
