@@ -1596,9 +1596,16 @@ if not line:
 prompt = json.loads(line)
 log_to("FAKE_CLAUDE_MESSAGES", prompt["message"]["content"])
 if not os.environ.get("FAKE_CLAUDE_NO_COMMIT"):
-    # The worker's work: one commit in the lane (the cwd).
-    with open("worker.txt", "a", encoding="utf-8") as f:
-        f.write("worked\\n")
+    # The worker's work: one commit in the lane (the cwd). The files it
+    # writes are FAKE_CLAUDE_COMMIT_FILES, comma-separated (a test commits a
+    # plan revision or code files instead of the default worker.txt).
+    files = os.environ.get("FAKE_CLAUDE_COMMIT_FILES", "worker.txt").split(",")
+    for name in files:
+        parent = os.path.dirname(name)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(name, "a", encoding="utf-8") as f:
+            f.write("worked\\n")
     subprocess.run(["git", "add", "-A"], check=True)
     subprocess.run(["git", "commit", "-qm", "worker"], check=True)
 if prompt.get("type") != "user" or "JOB-COMPLETE" not in json.dumps(prompt):
@@ -3434,6 +3441,26 @@ class ClaudeBackendTest(unittest.TestCase):
             "## history check\n"
             "- after worker: commit subjects ok; test first ok\n",
             self._out("summary.md"))
+
+    def test_a_plan_only_slice_skips_test_first(self):
+        env = {"FAKE_CLAUDE_COMMIT_FILES": "docs/plan/revision.md"}
+        self.assertEqual(self._orchestrate(env=env), 0)
+        self.assertEqual(
+            self._history_names(), ["subjects"],
+            "a plan revision has no test to run first")
+        self.assertIn("- after worker: commit subjects ok; test first: "
+                      "not applicable, plan-only slice\n",
+                      self._out("summary.md"))
+        self.assertIn("test first: not applicable, plan-only slice",
+                      self._out("history1.out"))
+
+    def test_a_slice_that_touches_more_than_the_plan_runs_test_first(self):
+        env = {"FAKE_CLAUDE_COMMIT_FILES":
+               "docs/plan/revision.md,dcfs/foo.txt"}
+        self.assertEqual(self._orchestrate(env=env), 0)
+        self.assertEqual(self._history_names(), ["subjects", "test_first"])
+        self.assertIn("- after worker: commit subjects ok; test first ok\n",
+                      self._out("summary.md"))
 
     def test_a_failed_history_check_goes_into_the_fix_round(self):
         env = {"FAKE_HISTORY_FAILS": "subjects=1"}
