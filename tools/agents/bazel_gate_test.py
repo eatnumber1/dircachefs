@@ -49,6 +49,15 @@ class GuardTest(unittest.TestCase):
     def test_split_startup_option_cannot_hide_a_heavy_command(self):
         self.assertTrue(self.decide("bazel --output_base /x test //tools/..."))
 
+    def test_jvm_profile_startup_value_cannot_hide_heavy_commands(self):
+        self.assertTrue(self.decide(
+            "bazel --host_jvm_profile /x test //dcfs:y"))
+        self.assertEqual(self.decide(
+            "bazel --host_jvm_profile /x query //dcfs:y"), [])
+
+    def test_unknown_commands_require_admission(self):
+        self.assertTrue(self.decide("bazel future-command //dcfs:y"))
+
     def test_wrapping_does_not_bypass_existing_guards(self):
         self.assertTrue(self.decide(WRAPPER + "run --config=fast //tools:x"))
         self.assertTrue(self.decide(WRAPPER + "test //x | tail && git commit"))
@@ -63,6 +72,17 @@ class WeightTest(unittest.TestCase):
         verbs = ("query", "cquery", "aquery", "info", "shutdown", "version")
         for verb in verbs:
             self.assertEqual(self.gate.weight([verb, "//..."]), 0)
+
+    def test_unknown_commands_cost_full_weight(self):
+        for args in (["future-command", "//tools/..."],
+                     ["--future_option", "/x", "test", "//dcfs:y"], []):
+            self.assertEqual(self.gate.weight(args), 2)
+
+    def test_jvm_profile_value_is_not_the_subcommand(self):
+        args = ["--host_jvm_profile", "/x", "test", "//dcfs:y"]
+        self.assertEqual(self.gate.command_parts(args),
+                         ("test", ["//dcfs:y"]))
+        self.assertEqual(self.gate.weight(args), 2)
 
     def test_host_targets_and_builds_are_light(self):
         for args in (["test", "--config=fast", "//tools/agents/..."],
@@ -89,7 +109,7 @@ class WeightTest(unittest.TestCase):
             ["test", "--test_arg", "--config=fast", "//tools/..."],
             guest_check=lambda targets: True), 2)
 
-    def test_fast_tools_exception_does_not_discount_mixed_guest_selections(self):
+    def test_fast_tools_exception_keeps_mixed_guest_selections_full(self):
         for target in ("//dcfs:syscalls_test", "//formal:identity_test",
                        "//test/qemu/...", "//tools:test_first_test"):
             self.assertEqual(self.gate.weight(
