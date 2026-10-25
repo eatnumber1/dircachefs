@@ -167,9 +167,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Release|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Releasedir|misc-unused-parameters|2
 dcfs/dir_cache_fs.cc|DirCacheFS::Releasedir|readability-convert-member-functions-to-static|1
-dcfs/dir_cache_fs.cc|DirCacheFS::RemoveChild|const_local_value|2
-dcfs/dir_cache_fs.cc|DirCacheFS::RemoveChild|readability-function-cognitive-complexity|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Rename|const_local_value|4
 dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
@@ -227,8 +224,6 @@ dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Restart|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|1
-dcfs/dir_cache_fs_test.cc|RunRenames|bugprone-unchecked-optional-access|1
-dcfs/dir_cache_fs_test.cc|RunRenames|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SetAtime|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SetTimes|const_local_value|1
@@ -246,12 +241,12 @@ dcfs/dir_cache_fs_test.cc|TEST|const_local_value|3
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-implicit-widening-of-multiplication-result|2
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-misplaced-widening-cast|1
-dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|7
-dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|19
+dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|6
+dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|16
 dcfs/dir_cache_fs_test.cc|TEST_F|cert-err33-c|36
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|127
-dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|177
+dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|125
+dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|175
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|6
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-inconsistent-ifelse-braces|36
@@ -400,7 +395,7 @@ dcfs/metadata_cache_test.cc|<file scope>|misc-unused-using-decls|2
 dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|16
 dcfs/metadata_cache_test.cc|TEST_F|capturing_mutating_lambda|10
-dcfs/metadata_cache_test.cc|TEST_F|const_local_value|38
+dcfs/metadata_cache_test.cc|TEST_F|const_local_value|32
 dcfs/metadata_cache_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
@@ -605,8 +600,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Map|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::MutatedDirs|const_local_value|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationAborted|const_local_value|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationAborted|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationBegun|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationEnding|misc-unused-parameters|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationSyscall|const_local_value|3
@@ -764,7 +757,6 @@ dcfs/main.cc|PlainMain|char_pointer_string|2
 dcfs/main.cc|ReadProcValue|char_pointer_string|1
 dcfs/main.cc|RunDaemon|char_pointer_string|3
 dcfs/main.cc|UmountHelperMain|char_pointer_string|1
-dcfs/metadata_cache_test.cc|TEST_F|char_pointer_string|1
 dcfs/mount_dcfs_test.cc|TEST|char_pointer_string|1
 dcfs/mount_options_test.cc|TEST|char_pointer_string|1
 dcfs/mounts_below_test.cc|SetUp|char_pointer_string|1

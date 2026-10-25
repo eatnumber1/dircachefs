@@ -133,9 +133,6 @@ class Observers final : public ProtocolEvents {
   void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) override {
     for (ProtocolEvents *o : observers_) o->MutationBegun(ctx, ids, synced);
   }
-  void MutationAborted(Context &ctx, events::IdsFn ids) override {
-    for (ProtocolEvents *o : observers_) o->MutationAborted(ctx, ids);
-  }
   void MutationSyscallStarting(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->MutationSyscallStarting(ctx);
   }

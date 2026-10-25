@@ -1279,37 +1279,6 @@ void TraceRecorder::MutationBegun(Context &ctx, events::IdsFn ids,
   After(ctx);
 }
 
-void TraceRecorder::MutationAborted(Context &ctx, events::IdsFn ids) {
-  Enter("MutationAborted");
-  Frame *rf = InnermostRequest();
-  for (Ino dir : Distinct(ids)) {
-    if (!Traced(dir)) continue;
-    Req *req = nullptr;
-    if (rf != nullptr) {
-      const Mapping m = Map(*rf, dir);
-      if (m.kind == Mapping::Kind::kUnmodelled) {
-        Cut(ctx, dir, m.why);
-        continue;
-      }
-      if (m.kind == Mapping::Kind::kRequest) {
-        // As for phase 1: the model judges where it may come.
-        req = rf->reqs.contains(dir) ? &rf->reqs[dir]
-                                     : &Open(*rf, dir, m.req_kind, m.n, m.m);
-      }
-    }
-    if (req == nullptr) {
-      if (rf != nullptr && Map(*rf, dir).kind == Mapping::Kind::kNone) {
-        ItselfOrUnexplained(ctx, *rf, dir);
-      } else {
-        Unexplained(ctx, dir, "a verification outside its request");
-      }
-      continue;
-    }
-    Emit(ctx, dir, req, "phase1", R"(,"outcome":"aborted")");
-  }
-  After(ctx);
-}
-
 std::vector<TraceRecorder::Ino> TraceRecorder::MutatedDirs(const Frame &rf) {
   std::vector<Ino> dirs = {rf.ino};
   if (rf.newparent != 0 && rf.newparent != rf.ino) dirs.push_back(rf.newparent);

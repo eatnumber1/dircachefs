@@ -1251,48 +1251,33 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
 
   // The child's id is needed for phase 3 (its row's fate depends on its
-  // remaining link count), so an uncached name is resolved first. Then
-  // phase 1, which verifies that neither the parent nor the child changed
-  // since the resolve began (see cache::BeginRemove's `resolved`): the
-  // unlinkat removes whatever the name holds by then, and phase 1 marks the
-  // resolved child unknown. If something changed, resolve again (review of
-  // R4, finding 2). Today nothing can run in between; under coroutines the
-  // resolve's syscalls are suspension points.
-  // TODO(coroutines): wait for the overlapping mutation instead.
-  constexpr int kAttempts = 3;
-  cache::LookupResult child;
-  std::optional<cache::Mutation> begun;
-  std::vector<std::string> names = {std::string(name)};
-  for (int attempt = 0; !begun.has_value(); ++attempt) {
-    if (attempt == kAttempts) {
-      return ProducedErrnoToStatus(
-          EAGAIN, absl::StrCat("Removal of ", EscapeBytes(name), " in ", parent,
-                               ": it kept changing"));
-    }
-    const cache::FillSnapshot resolved = cache::BeginFill(ctx_);
-    ASSIGN_OR_RETURN(child, backing::LookupOrPopulate(ctx_, parent, name));
-    // Model: UnlinkPhase1's ENOENT branch, if not found.
-    ctx_.events->NameResolved(
-        ctx_, parent, name, child.kind != cache::LookupResult::Kind::kNegative);
-    if (child.kind == cache::LookupResult::Kind::kNegative) {
-      return req.ReplyErrno(ENOENT);
-    }
-    // A boundary stub: EBUSY, as for removing a mount point (review L2).
-    if (child.kind == cache::LookupResult::Kind::kRefused) {
-      return RefuseStub(req, child.id, is_dir ? "rmdir" : "unlink", EBUSY);
-    }
-    RET_CHECK_EQ(child.kind, cache::LookupResult::Kind::kFound);
-
-    // Phase 1: mark (parent, name) unknown and mark the attributes that are
-    // about to change (the parent's mtime/ctime/nlink, the child's
-    // nlink/ctime) unknown, in one transaction.
-    absl::StatusOr<cache::Mutation> m =
-        cache::BeginRemove(ctx_, parent, name, child.id, resolved);
-    if (absl::IsAborted(m.status())) continue;
-    RETURN_IF_ERROR(m.status());
-    begun.emplace(*std::move(m));
+  // remaining link count), so an uncached name is resolved first. Phase 1
+  // marks it unknown, and the unlinkat removes the same object: only a
+  // change of the parent's entries changes what the name holds, and every
+  // one takes the parent's lock, which the kernel holds from before it sent
+  // this request until the reply (Linux v7.3-rc7 fs/namei.c:
+  // filename_unlinkat's and filename_rmdir's start_dirop). Phase 1 refuses
+  // nothing (the invariant checker's no-phase-1-refusal).
+  ASSIGN_OR_RETURN(cache::LookupResult child,
+                   backing::LookupOrPopulate(ctx_, parent, name));
+  // Model: UnlinkPhase1's ENOENT branch, if not found.
+  ctx_.events->NameResolved(ctx_, parent, name,
+                            child.kind != cache::LookupResult::Kind::kNegative);
+  if (child.kind == cache::LookupResult::Kind::kNegative) {
+    return req.ReplyErrno(ENOENT);
   }
-  cache::Mutation &mutation = *begun;
+  // A boundary stub: EBUSY, as for removing a mount point (review L2).
+  if (child.kind == cache::LookupResult::Kind::kRefused) {
+    return RefuseStub(req, child.id, is_dir ? "rmdir" : "unlink", EBUSY);
+  }
+  RET_CHECK_EQ(child.kind, cache::LookupResult::Kind::kFound);
+  std::vector<std::string> names = {std::string(name)};
+
+  // Phase 1: mark (parent, name) unknown and mark the attributes that are
+  // about to change (the parent's mtime/ctime/nlink, the child's
+  // nlink/ctime) unknown, in one transaction.
+  ASSIGN_OR_RETURN(cache::Mutation mutation,
+                   cache::BeginRemove(ctx_, parent, name, child.id));
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.
@@ -1330,7 +1315,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   }
   mutation.End();
   LogPhase3Failure("Unlink/Rmdir", backing::RefreshAttrs(ctx_, parent));
-  const bool was_held = held.has_value();
+  bool was_held = held.has_value();
   if (is_dir) {
     // A directory has exactly one link that matters here and no open-file
     // state in dcfs (Opendir keeps nothing), so the backing rmdir removed
@@ -1369,7 +1354,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   if (flags != 0 && flags != RENAME_NOREPLACE && flags != RENAME_EXCHANGE) {
     return req.ReplyErrno(EINVAL);
   }
-  const bool exchange = flags == RENAME_EXCHANGE;
+  bool exchange = flags == RENAME_EXCHANGE;
   // Out of or into a stub: across the boundary.
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "rename", EXDEV);
   if (cache::IsStub(newparent)) {
@@ -1381,69 +1366,56 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   RETURN_IF_ERROR(RequireAttr(newparent).status());
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
 
-  // Resolve the source and the destination, then phase 1, which verifies
-  // that nothing the rename names changed since the resolve began (see
-  // cache::BeginRename's `resolved`): phase 3 links the names to these
-  // ids, and Mutation::Owns only notices overlaps from phase 1 on
-  // (formal/ finding rename_stale_source). If something changed, resolve
-  // again. Today nothing can run in between; under coroutines the
-  // resolves' syscalls are suspension points.
-  // TODO(coroutines): wait for the overlapping mutation instead.
-  constexpr int kAttempts = 3;
-  cache::LookupResult src;
-  cache::LookupResult dst;
-  bool dst_exists = false;
-  bool same_inode = false;
-  std::optional<cache::Mutation> mutation;
+  // Resolve the source and the destination, then phase 1: phase 3 links
+  // the names to these ids, and Mutation::Owns only notices overlaps from
+  // phase 1 on. They are what the names hold when renameat2 runs: only a
+  // change of a parent's entries changes that, and every one takes the
+  // parent's lock, which the kernel holds for both parents from before it
+  // sent this request until the reply (Linux v7.3-rc7 fs/namei.c:
+  // __start_renaming's lock_rename). Phase 1 refuses nothing (the invariant
+  // checker's no-phase-1-refusal; formal/ finding rename_stale_source is
+  // what a change of the entries would do).
+  ASSIGN_OR_RETURN(cache::LookupResult src,
+                   backing::LookupOrPopulate(ctx_, parent, name));
+  // Model: RenameResolveDst.
+  ctx_.events->NameResolved(ctx_, parent, name,
+                            src.kind != cache::LookupResult::Kind::kNegative);
+  if (src.kind == cache::LookupResult::Kind::kNegative) {
+    return req.ReplyErrno(ENOENT);
+  }
+  // The stub itself, moved or replaced: across the boundary.
+  if (src.kind == cache::LookupResult::Kind::kRefused) {
+    return RefuseStub(req, src.id, "rename", EXDEV);
+  }
+  RET_CHECK_EQ(src.kind, cache::LookupResult::Kind::kFound);
+  // The destination is resolved (populating newparent if need be) rather
+  // than merely looked up: if the rename replaces an existing object, its
+  // row -- which may be cached through another hard link, or an NFS
+  // handle, even when this name is not -- must learn its new link count
+  // (or be deleted) in phase 3, and that needs its id.
+  ASSIGN_OR_RETURN(cache::LookupResult dst,
+                   backing::LookupOrPopulate(ctx_, newparent, newname));
+  RET_CHECK_NE(dst.kind, cache::LookupResult::Kind::kUnknown);
+  if (dst.kind == cache::LookupResult::Kind::kRefused) {
+    return RefuseStub(req, dst.id, "rename", EXDEV);
+  }
+  bool dst_exists = dst.kind == cache::LookupResult::Kind::kFound;
+  if (exchange && !dst_exists) return req.ReplyErrno(ENOENT);
+  // Two links to one inode: the kernel's vfs_rename() treats this as a
+  // successful no-op and never sends it, but dcfs handles it the same way
+  // should one arrive (e.g. through a stale kernel dentry).
+  bool same_inode = dst_exists && dst.id == src.id;
   std::vector<std::string> names = {std::string(name)};
   std::vector<std::string> newnames = {std::string(newname)};
-  for (int attempt = 0; !mutation.has_value(); ++attempt) {
-    if (attempt == kAttempts) {
-      return ProducedErrnoToStatus(
-          EAGAIN, absl::StrCat("Rename of ", EscapeBytes(name), " in ", parent,
-                               ": its directories kept changing"));
-    }
-    const cache::FillSnapshot resolved = cache::BeginFill(ctx_);
-    ASSIGN_OR_RETURN(src, backing::LookupOrPopulate(ctx_, parent, name));
-    // Model: RenameResolveDst.
-    ctx_.events->NameResolved(ctx_, parent, name,
-                              src.kind != cache::LookupResult::Kind::kNegative);
-    if (src.kind == cache::LookupResult::Kind::kNegative) {
-      return req.ReplyErrno(ENOENT);
-    }
-    // The stub itself, moved or replaced: across the boundary.
-    if (src.kind == cache::LookupResult::Kind::kRefused) {
-      return RefuseStub(req, src.id, "rename", EXDEV);
-    }
-    RET_CHECK_EQ(src.kind, cache::LookupResult::Kind::kFound);
-    // The destination is resolved (populating newparent if need be) rather
-    // than merely looked up: if the rename replaces an existing object, its
-    // row -- which may be cached through another hard link, or an NFS
-    // handle, even when this name is not -- must learn its new link count
-    // (or be deleted) in phase 3, and that needs its id.
-    ASSIGN_OR_RETURN(dst, backing::LookupOrPopulate(ctx_, newparent, newname));
-    RET_CHECK_NE(dst.kind, cache::LookupResult::Kind::kUnknown);
-    if (dst.kind == cache::LookupResult::Kind::kRefused) {
-      return RefuseStub(req, dst.id, "rename", EXDEV);
-    }
-    dst_exists = dst.kind == cache::LookupResult::Kind::kFound;
-    if (exchange && !dst_exists) return req.ReplyErrno(ENOENT);
-    // Two links to one inode: the kernel's vfs_rename() treats this as a
-    // successful no-op and never sends it, but dcfs handles it the same way
-    // should one arrive (e.g. through a stale kernel dentry).
-    same_inode = dst_exists && dst.id == src.id;
 
-    // Phase 1, one transaction: mark both names unknown, and every
-    // attribute set the rename changes unknown.
-    absl::StatusOr<cache::Mutation> begun = cache::BeginRename(
-        ctx_, parent, name, newparent, newname, src.id,
-        dst_exists && !same_inode ? std::optional<InodeId>(dst.id)
-                                  : std::nullopt,
-        resolved);
-    if (absl::IsAborted(begun.status())) continue;
-    RETURN_IF_ERROR(begun.status());
-    mutation.emplace(*std::move(begun));
-  }
+  // Phase 1, one transaction: mark both names unknown, and every attribute
+  // set the rename changes unknown.
+  ASSIGN_OR_RETURN(
+      cache::Mutation mutation,
+      cache::BeginRename(ctx_, parent, name, newparent, newname, src.id,
+                         dst_exists && !same_inode
+                             ? std::optional<InodeId>(dst.id)
+                             : std::nullopt));
 
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
@@ -1451,7 +1423,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   if (absl::Status interrupted =
           CheckInterrupted(ctx_, InterruptionPoint("a rename's syscall"));
       !interrupted.ok()) {
-    mutation->End();
+    mutation.End();
     return interrupted;
   }
   // A replaced dst is removed as an unlink would remove it (see
@@ -1470,7 +1442,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   // Model: RenameSyscall.
   ctx_.events->MutationSyscall(ctx_, renamed);
   if (!renamed.ok()) {
-    mutation->End();
+    mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, newnames));
     return renamed;
@@ -1484,14 +1456,11 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   // (unchanged) id and so stays valid as is. Each parent's dentry only if
   // no other mutation of it overlapped this one (cache::Mutation::Owns);
   // otherwise that name stays unknown. src and dst are what the names held
-  // at phase 1 (BeginRename verified it) and, with Owns, still were when
-  // renameat2 ran, so linking them is right whether or not the objects
-  // have other links. (This used to rest partly on LinkDentry failing, and
-  // the transaction rolling back, when a stale source's row was gone; a
-  // stale source that survived through another hard link was recorded.)
+  // when renameat2 ran (the kernel's lock, above), so linking them is right
+  // whether or not the objects have other links.
   LogPhase3Failure("Rename", ctx_.db.Transaction([&]() -> absl::Status {
-    const bool own_parent = mutation->Owns(parent);
-    const bool own_newparent = mutation->Owns(newparent);
+    bool own_parent = mutation.Owns(parent);
+    bool own_newparent = mutation.Owns(newparent);
     if (own_newparent) {
       RETURN_IF_ERROR(cache::LinkDentry(ctx_, newparent, newname, src.id));
     }
@@ -1504,7 +1473,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
     }
     return absl::OkStatus();
   }));
-  mutation->End();
+  mutation.End();
 
   RefreshAfterRename(parent, newparent, src, dst, dst_exists, same_inode,
                      exchange, std::move(held_dst));

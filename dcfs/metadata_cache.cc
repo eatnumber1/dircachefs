@@ -1341,9 +1341,6 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
         return InsertDirty(ctx, ids);
       },
       known ? sqlite3::Durability::kNormal : sqlite3::Durability::kSync);
-  // kAborted is BeginRemove's or BeginRename's verification (nothing was
-  // written; the caller resolves again): the model's retry/EAGAIN branch.
-  if (absl::IsAborted(committed)) ctx.events->MutationAborted(ctx, each_id);
   RETURN_IF_ERROR(committed);
   ctx.dirty.any = true;
   if (!known) ctx.dirty.durable.insert(ids.begin(), ids.end());
@@ -1367,25 +1364,10 @@ absl::StatusOr<Mutation> BeginCreate(Context &ctx, InodeId parent,
 }
 
 absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
-                                     std::string_view name, InodeId child,
-                                     FillSnapshot resolved) {
+                                     std::string_view name, InodeId child) {
   const std::string names[] = {std::string(name)};
   const InodeId ids[] = {parent, child};
   return BeginMutation(ctx, ids, [&]() -> absl::Status {
-    // First, before writing anything: the verification (review of R4,
-    // finding 2; as in BeginRename). (parent, name) can only stop holding
-    // `child` through dcfs by a mutation naming `parent`, which touches it;
-    // so if CanFill holds for both, `name` still holds `child` and the
-    // unlinkat will remove it. From here on Mutation::Owns takes over.
-    // Otherwise the transaction rolls back, the mutation never begins, and
-    // the caller resolves again.
-    for (InodeId id : ids) {
-      if (!CanFill(ctx, resolved, id)) {
-        return AbortedErrorBuilder()
-               << "Removal of " << EscapeBytes(name) << " in " << parent
-               << ": inode " << id << " changed since it was resolved";
-      }
-    }
     RETURN_IF_ERROR(MarkUnknown(ctx, parent, names));
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, parent));
     return MarkAttrsUnknown(ctx, child);
@@ -1395,28 +1377,12 @@ absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
 absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId newparent,
                                      std::string_view newname, InodeId src,
-                                     std::optional<InodeId> dst,
-                                     FillSnapshot resolved) {
+                                     std::optional<InodeId> dst) {
   const std::string names[] = {std::string(name)};
   const std::string newnames[] = {std::string(newname)};
   std::vector<InodeId> ids = {parent, newparent, src};
   if (dst.has_value()) ids.push_back(*dst);
   return BeginMutation(ctx, ids, [&]() -> absl::Status {
-    // First, before writing anything: the verification (formal/ finding
-    // rename_stale_source). If no mutation of any inode this rename names
-    // began or ended since `resolved`, or is in flight, then neither name's
-    // entry changed through dcfs since the caller resolved src and dst, so
-    // both are still what the names hold: phase 3 may link them. From
-    // here on Mutation::Owns takes over. Otherwise the transaction rolls
-    // back, the mutation never begins, and the caller resolves again.
-    for (InodeId id : ids) {
-      if (!CanFill(ctx, resolved, id)) {
-        return AbortedErrorBuilder()
-               << "Rename of " << EscapeBytes(name) << " in " << parent
-               << ": inode " << id
-               << " changed since its source and destination were resolved";
-      }
-    }
     RETURN_IF_ERROR(MarkUnknown(ctx, parent, names));
     RETURN_IF_ERROR(MarkUnknown(ctx, newparent, newnames));
     for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));

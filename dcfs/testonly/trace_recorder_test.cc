@@ -459,8 +459,7 @@ TEST_F(TraceRecorderTest, DirectoryNamedByAnUnresolvedRequestIsUnexplained) {
         *ctx_.events, ctx_,
         {.op = events::Op::kRmdir, .ino = cache::kRootInode, .name = "x"});
     ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginRemove(ctx_, cache::kRootInode, "x", d,
-                                            cache::BeginFill(ctx_)));
+                         cache::BeginRemove(ctx_, cache::kRootInode, "x", d));
     request.Finish(absl::InternalError("stop here")).IgnoreError();
   }
   EXPECT_THAT(Lines(d), Contains(HasSubstr("\"ev\":\"unexplained\"")));
@@ -482,8 +481,7 @@ TEST_F(TraceRecorderTest, DirectoryNamedByTheRequestsResolveIsCut) {
                                  events::LookupOutcome::kFound, d);
     }
     ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginRemove(ctx_, cache::kRootInode, "d", d,
-                                            cache::BeginFill(ctx_)));
+                         cache::BeginRemove(ctx_, cache::kRootInode, "d", d));
     request.Finish(absl::InternalError("stop here")).IgnoreError();
   }
   EXPECT_THAT(Lines(d), Contains(HasSubstr("dir-itself: ")));

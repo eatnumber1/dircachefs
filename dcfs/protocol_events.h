@@ -560,12 +560,6 @@ class ProtocolEvents {
   // (C1From), UnlinkPhase1, RenamePhase1 (each: the BeginMutation branch).
   virtual void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) {}
 
-  // BeginRemove's or BeginRename's verification failed: nothing was
-  // written, no mutation began (the caller resolves again, or gives up
-  // with EAGAIN). Model: the retry or EAGAIN branch of UnlinkPhase1 or
-  // RenamePhase1.
-  virtual void MutationAborted(Context &ctx, events::IdsFn ids) {}
-
   // The phase-2 syscall of the request's mutation is about to be issued
   // (no model step: a recorder checks that phase 1 has begun).
   virtual void MutationSyscallStarting(Context &ctx) {}

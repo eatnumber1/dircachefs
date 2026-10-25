@@ -1707,7 +1707,7 @@ test_suite(
 #       a readdir's population, which carries on to its reads (step 22.5).
 # Mangled with libc++ (std::__1::basic_string_view): the toolchain's standard
 # library. `llvm-nm` on the object shows the names to wrap.
-BEGIN_REMOVE = "_ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS3_11char_traitsIcEEEElNS0_12FillSnapshotE"
+BEGIN_REMOVE = "_ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS3_11char_traitsIcEEEEl"
 
 BEGIN_SYNC = "_ZN4dcfs5cache9BeginSyncERNS_7ContextE"
 

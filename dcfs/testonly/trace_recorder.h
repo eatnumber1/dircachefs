@@ -158,7 +158,6 @@ class TraceRecorder final : public ProtocolEvents {
   void RootRecorded(Context &ctx) override;
 
   void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) override;
-  void MutationAborted(Context &ctx, events::IdsFn ids) override;
   void MutationSyscallStarting(Context &ctx) override;
   void MutationSyscall(Context &ctx, const absl::Status &status) override;
   void NewChildProbed(Context &ctx, events::Ino parent, std::string_view name,

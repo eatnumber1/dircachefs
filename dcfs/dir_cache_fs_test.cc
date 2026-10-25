@@ -1712,8 +1712,7 @@ TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
 
   std::optional<cache::Mutation> unlink;
   OpenByHandleHook() = [&] {
-    absl::StatusOr<cache::Mutation> m =
-        cache::BeginRemove(ctx_, d, "x", x, cache::BeginFill(ctx_));
+    absl::StatusOr<cache::Mutation> m = cache::BeginRemove(ctx_, d, "x", x);
     ASSERT_THAT(m, IsOk());
     unlink.emplace(*std::move(m));
   };
@@ -1738,8 +1737,7 @@ TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
 
   std::optional<cache::Mutation> unlink;
   OpenByHandleHook() = [&] {
-    absl::StatusOr<cache::Mutation> m =
-        cache::BeginRemove(ctx_, d, "x", x, cache::BeginFill(ctx_));
+    absl::StatusOr<cache::Mutation> m = cache::BeginRemove(ctx_, d, "x", x);
     ASSERT_THAT(m, IsOk());
     unlink.emplace(*std::move(m));
   };
@@ -1783,9 +1781,8 @@ TEST_F(DirCacheFSTest, ReaddirplusIsNotServedWhileAMutationIsInFlight) {
   WriteFile(Path("b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId a, Id("a"));
-  ASSERT_OK_AND_ASSIGN(
-      cache::Mutation unlink,
-      cache::BeginRemove(ctx_, kRootInode, "a", a, cache::BeginFill(ctx_)));
+  ASSERT_OK_AND_ASSIGN(cache::Mutation unlink,
+                       cache::BeginRemove(ctx_, kRootInode, "a", a));
   EXPECT_EQ(ErrnoOf(List(kRootInode, true).status()), EAGAIN);
   EXPECT_EQ(ErrnoOf(List(kRootInode, false).status()), EAGAIN);
   unlink.End();
@@ -5716,9 +5713,8 @@ TEST_F(DirCacheFSTest, CrashBetweenUnlinkAndPhase3LeavesNoRow) {
   ASSERT_OK_AND_ASSIGN(const int64_t before, InodeRows(db_));
   for (const auto &[name, id] : {std::pair<std::string, InodeId>{"f", f},
                                  std::pair<std::string, InodeId>{"d", d}}) {
-    ASSERT_OK_AND_ASSIGN(
-        cache::Mutation phase1,
-        cache::BeginRemove(ctx_, kRootInode, name, id, cache::BeginFill(ctx_)));
+    ASSERT_OK_AND_ASSIGN(cache::Mutation phase1,
+                         cache::BeginRemove(ctx_, kRootInode, name, id));
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
@@ -5866,9 +5862,8 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
   {
-    ASSERT_OK_AND_ASSIGN(
-        cache::Mutation phase1,
-        cache::BeginRemove(ctx_, kRootInode, "f", f, cache::BeginFill(ctx_)));
+    ASSERT_OK_AND_ASSIGN(cache::Mutation phase1,
+                         cache::BeginRemove(ctx_, kRootInode, "f", f));
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());

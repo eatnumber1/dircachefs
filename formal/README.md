@@ -283,8 +283,10 @@ on the detail:
   resolve and phase 1, so the code verifies nothing there
   (`NotRefusedUnderTheLock`); the model keeps the test (`Phase1Verifies`,
   of D's entries clock `eseq`) for the configurations without the lock,
-  where it replies `EAGAIN`; `dir_cache_fs_test` checks the interleaving
-  (`UnlinkMarksWhatItRemovesUnknown`).
+  where it replies `EAGAIN`. The code has no refusal to make: the test
+  harness's invariant checker (`no-phase-1-refusal`, in every test of
+  `dir_cache_fs_test`) fails a test in which D's entries changed between
+  an unlink's or a rename's start and its phase 1, or were changing then.
 - Not modelled: xattr values (an xattr change of D is an attribute change:
   it changes D's ctime), files' attributes (a file's attribute change, a
   write, fallocate or copy_file_range, is no request of D's; see
@@ -1089,7 +1091,6 @@ right after the code the model's step stands for, with no backing syscall
 | `ParentRecorded` | `backing::ParentOf`, after recording the parent row, with the code's decision `filled` | `child_fill`, or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
 | `RootRecorded` | `backing::InitRoot` | `child_fill` | `T_GetattrWhole` | Startup |
 | `MutationBegun` | `cache::BeginMutation`, after the commit and `RegisterMutation` (also `BeginAttrChange` in `DirCacheFS::ReconcileWritten` at a written file's last FORGET, step 23.1, outside any request: a file's, so no directory's trace has a line for it, and the recorder's check that no other directory changed covers it) | `phase1` (`begun`, `synced`) | the create's `Arrive` (`C1From`), `UnlinkPhase1`, `RenamePhase1`, the attribute change's `Arrive` (`A1From`) | Phase 1 |
-| `MutationAborted` | `cache::BeginMutation`, when `BeginRemove`/`BeginRename`'s verification fails | `phase1` (`aborted`) | the retry or `EAGAIN` case of `UnlinkPhase1`, `RenamePhase1` | Rules that hold now (resolves) |
 | `NameResolved` | `RemoveChild`, `Rename`, after the (source) resolve | `resolved` | `UnlinkPhase1`'s ENOENT case; `RenameResolveDst` | Phase 1 |
 | `MutationSyscallStarting` | `CreateChild`, `RemoveChild`, `Rename`, `Link`, `Setattr`, `Setxattr`, `Removexattr`, `Ioctl` (a set), before the syscall | (`unexplained` if phase 1 has not begun) | none: the recorder requires the request's phase 1 to have begun | Phase 2 |
 | `MutationSyscall` | `CreateChild`, `RemoveChild`, `Rename`, `Link`, `Setattr`, `Setxattr`, `Removexattr`, `Ioctl` (a set), after the syscall | `syscall` (an attribute change's names no name) | `CreateSyscall`, `UnlinkSyscall`, `RenameSyscall`, `AttrChangeSyscall` | Phase 2 |
@@ -1234,7 +1235,7 @@ What a trace observes and what it leaves free:
   which answer a listing served are not compared. Their effects are: the
   attributes' validity, the dentries a listing was built from, and the
   guard decisions, each the code's own: a fill's `recorded`, phase 3's
-  `owned`, a verification's outcome, compared with the model's guard for
+  `owned`, compared with the model's guard for
   every fill that is a model step; and for the fills over valid attributes
   that are no model step (a silent refresh, a `child_fill` over valid
   attributes), the recorder checks the decision against the mutations of
@@ -1331,16 +1332,13 @@ renames with flags and syscall failures.
 ### The traces
 
 - `//dcfs:dir_cache_fs_trace_test` runs `dcfs/dir_cache_fs_test.cc` and
-  validates every test that records (`StartTrace()`): the rename and
-  unlink stale-resolve races (`RenameStaleSourceTest.*`,
-  `UnlinkMarksWhatItRemovesUnknown`), a release and a MKDIR during a sync
-  point's syncfs (`ReleaseDuringASyncPointKeepsTheDirtyRow`,
+  validates every test that records (`StartTrace()`): a release and a
+  MKDIR during a sync point's syncfs
+  (`ReleaseDuringASyncPointKeepsTheDirtyRow`,
   `MkdirDuringASyncPointKeepsItsDirtyRows`), a writable create with a sync
   point inside it (`WritableCreateIsDirtyWhenReplied`), and scenarios
-  written for trace validation: a rename and an unlink that a mkdir in
-  the same directory keeps invalidating until they give up
-  (`*GivesUpWhile*`: phase 1's retry and EAGAIN), a readdir whose one
-  population a mkdir keeps from being recorded
+  written for trace validation: a readdir whose one population a mkdir
+  keeps from being recorded
   (`ReaddirGivesUpWhenItsListingCannotBeRecorded`: its EAGAIN), the common
   requests in a row (`CommonRequestsMatchTheModel`), refreshes of unknown
   attributes (`UnknownAttributesAreRefreshed`), an `O_TMPFILE` file linked

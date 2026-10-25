@@ -15,29 +15,26 @@
 
 namespace dcfs::testonly {
 
-using cache::FillSnapshot;
 using cache::InodeId;
 using cache::Mutation;
 
 // The wrapped functions (external linkage: the linker resolves these names).
 
 absl::StatusOr<Mutation>
-RealBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child, FillSnapshot resolved) asm(
+RealBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child) asm(
     "__real__ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEElNS0_12FillSnapshotE");
+    "viewIcNS3_11char_traitsIcEEEEl");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::StatusOr<Mutation>
-WrapBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child, FillSnapshot resolved) asm(
+WrapBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child) asm(
     "__wrap__ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEElNS0_12FillSnapshotE");
+    "viewIcNS3_11char_traitsIcEEEEl");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
-                                         std::string_view name, InodeId child,
-                                         FillSnapshot resolved) {
-  absl::StatusOr<Mutation> mutation =
-      RealBeginRemove(ctx, parent, name, child, resolved);
+                                         std::string_view name, InodeId child) {
+  absl::StatusOr<Mutation> mutation = RealBeginRemove(ctx, parent, name, child);
   if (!mutation.ok()) return mutation;
   // Phase 3 and the end, moved before the syscall. (The caller's own phase
   // 3 then finds it no longer Owns the parent, and its End does nothing.)

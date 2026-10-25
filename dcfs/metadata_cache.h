@@ -595,34 +595,26 @@ absl::StatusOr<Mutation> BeginCreate(Context &ctx, InodeId parent,
 // Unlink/Rmdir of (parent, name) -> child: marks `name` unknown, and both
 // attribute sets unknown. Dirty: parent, child.
 //
-// `resolved` is a snapshot (BeginFill) the caller took before resolving
-// `child`. The unlinkat removes whatever `name` holds when it runs, and
-// phase 1 marks `child` unknown (and phase 3 settles its row), which is
-// right only if `name` still holds `child`. So, as BeginRename does, this
-// first verifies in phase 1's transaction that no mutation of parent or
-// child began or ended since `resolved`, or is in flight (CanFill for
-// each); if one did, it writes nothing, begins no mutation, and fails with
-// kAborted: resolve again.
+// The caller resolved `child` before. The unlinkat removes whatever `name`
+// holds when it runs, which is `child`: the kernel holds parent's lock
+// across the request, and only a change of parent's entries, which takes
+// it, could change what `name` holds. So phase 1 verifies nothing and
+// refuses nothing; it fails only if the database does.
 absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
-                                     std::string_view name, InodeId child,
-                                     FillSnapshot resolved);
+                                     std::string_view name, InodeId child);
 // Rename (parent, name) -> src over (newparent, newname) -> dst (nullopt if
 // absent, or if it is src itself): marks both names unknown, and the
 // attributes of both parents, src and dst unknown. Dirty: parent,
 // newparent, src, dst.
 //
-// `resolved` is a snapshot (BeginFill) the caller took before resolving
-// src and dst. Phase 3 links the names to src and dst, which is right only
-// if they still are what the names hold, and Mutation::Owns sees overlaps
-// only from phase 1 on. So this first verifies, in phase 1's transaction,
-// that no mutation of parent, newparent, src or dst began or ended since
-// `resolved`, or is in flight (CanFill for each); if one did, it writes
-// nothing, begins no mutation, and fails with kAborted: resolve again.
+// The caller resolved src and dst before; phase 3 links the names to them.
+// They are what the names hold, as for BeginRemove: the kernel holds both
+// parents' locks across the request. Phase 1 fails only if the database
+// does.
 absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId newparent,
                                      std::string_view newname, InodeId src,
-                                     std::optional<InodeId> dst,
-                                     FillSnapshot resolved);
+                                     std::optional<InodeId> dst);
 // Link of src as (newparent, newname): marks `newname` unknown, and the
 // attributes of newparent and src unknown. Dirty: newparent, src.
 absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,

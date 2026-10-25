@@ -578,8 +578,9 @@ From `formal/README.md`, "What is modelled, and what is not" (lines 140-298):
   xattr values, symlink targets, hard links, links and renames across
   directories, `RENAME_EXCHANGE`/`NOREPLACE` and the non-root `ParentOf` are
   out. The model therefore could not have found the stale-resolve gap
-  `RemoveChild` had (review of R4, finding 2: found by reading); a unit test
-  (`UnlinkMarksWhatItRemovesUnknown`) covers it.
+  `RemoveChild` had (review of R4, finding 2: found by reading). The kernel's
+  lock on the parent closes it, and the invariant checker's
+  `no-phase-1-refusal` fails any test in which it could open.
 - **Writable opens.** `open_for_write`, the last release that records
   attributes, and the sync point keeping the dirty row of an inode open for
   writing are not modelled: modelling them needs a second inode and multiplies

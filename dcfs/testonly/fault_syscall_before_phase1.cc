@@ -18,16 +18,15 @@
 
 namespace dcfs::testonly {
 
-using cache::FillSnapshot;
 using cache::InodeId;
 using cache::Mutation;
 
 // The wrapped functions (external linkage: the linker resolves these names).
 
 absl::StatusOr<Mutation>
-RealBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child, FillSnapshot resolved) asm(
+RealBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child) asm(
     "__real__ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEElNS0_12FillSnapshotE");
+    "viewIcNS3_11char_traitsIcEEEEl");
 absl::Status
 RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
     "__real__ZN4dcfs7backing8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
@@ -37,18 +36,17 @@ RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::strin
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::StatusOr<Mutation>
-WrapBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child, FillSnapshot resolved) asm(
+WrapBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child) asm(
     "__wrap__ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEElNS0_12FillSnapshotE");
+    "viewIcNS3_11char_traitsIcEEEEl");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
-                                         std::string_view name, InodeId child,
-                                         FillSnapshot resolved) {
+                                         std::string_view name, InodeId child) {
   ctx.events->MutationSyscallStarting(ctx);
   const absl::Status unlinked =
       RealUnlinkAt(ctx, Credentials{.uid = 0, .gid = 0}, parent, name, 0);
   ctx.events->MutationSyscall(ctx, unlinked);
-  return RealBeginRemove(ctx, parent, name, child, resolved);
+  return RealBeginRemove(ctx, parent, name, child);
 }
 
 // Where the syscall used to be: nothing left to do.

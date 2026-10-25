@@ -17,14 +17,14 @@ dcfs/backing.cc 10
 dcfs/backing.h 11
 dcfs/backing_door.h 1
 dcfs/device_id_test.cc 1
-dcfs/dir_cache_fs.cc 8
+dcfs/dir_cache_fs.cc 7
 dcfs/dir_cache_fs.h 7
-dcfs/dir_cache_fs_test.cc 5
+dcfs/dir_cache_fs_test.cc 4
 dcfs/escape.h 1
 dcfs/file_handle.h 2
 dcfs/main.cc 1
 dcfs/metadata_cache.cc 2
-dcfs/metadata_cache.h 14
+dcfs/metadata_cache.h 12
 dcfs/migrate.cc 1
 dcfs/migrate.h 2
 dcfs/mount_dcfs.h 1
