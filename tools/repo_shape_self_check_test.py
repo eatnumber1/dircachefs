@@ -1672,6 +1672,19 @@ class ChecklistsTest(unittest.TestCase):
               text.replace("1. Is it fine?", "1. What is it?", 1))
         self.assertTrue(repo_shape.checklists(self.root))
 
+    def test_questions_before_the_first_moment_are_rejected(self):
+        text = self.moments()
+        for question in ("1. Is this unchecked?\n",
+                         "1. What is unchecked? [bad](/docs/gone.md)\n",
+                         "1. Is this linked? [rule](%s)\n" % CHECKLIST_RULE):
+            with self.subTest(question=question):
+                write(self.root, "docs/rules/checklist-orchestrator.md",
+                      text.replace("## before-dispatch", question +
+                                   "\n## before-dispatch", 1))
+                problems = repo_shape.checklists(self.root)
+                self.assertTrue(problems)
+                self.assertIn("question before the first moment", problems[0])
+
     def test_each_moment_is_required_and_nonempty(self):
         text = self.moments()
         for broken in (text.replace("## before-stop", "## unknown"),
