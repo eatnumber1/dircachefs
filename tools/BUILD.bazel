@@ -78,6 +78,7 @@ qemu_cc_test(
     deps = [
         ":stress_phase",
         "//dcfs:backing_syscalls",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",

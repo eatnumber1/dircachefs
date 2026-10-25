@@ -37,10 +37,10 @@ int Result(const absl::Status &status) {
 
 // The C command dispatcher passes counted bytes. Convert at this language
 // boundary; the comparison itself accepts string_view, not C strings.
-extern "C" int cmd_compare_files(const void *absl_nonnull left,
-                                 size_t left_size,
-                                 const void *absl_nonnull right,
-                                 size_t right_size) {
+extern "C" int CompareStressFiles(const void *absl_nonnull left,
+                                  size_t left_size,
+                                  const void *absl_nonnull right,
+                                  size_t right_size) {
   return Result(
       Compare(std::string_view(static_cast<const char *>(left), left_size),
               std::string_view(static_cast<const char *>(right), right_size)));

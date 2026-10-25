@@ -8,12 +8,12 @@
 #include "absl/base/nullability.h"
 
 extern "C" {
-int cmd_compare_files(const void *absl_nonnull left, size_t left_size,
-                      const void *absl_nonnull right, size_t right_size);
+int CompareStressFiles(const void *absl_nonnull left, size_t left_size,
+                       const void *absl_nonnull right, size_t right_size);
 }
 #else
-int cmd_compare_files(const void *left, size_t left_size, const void *right,
-                      size_t right_size);
+int CompareStressFiles(const void *left, size_t left_size, const void *right,
+                       size_t right_size);
 #endif
 
 #endif  // TOOLS_STRESS_PHASE_H_

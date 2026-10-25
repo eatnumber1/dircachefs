@@ -2842,8 +2842,8 @@ static int cmd_pmu(void) {
 
 int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "compare-files") == 0)
-    return cmd_compare_files(argv[2], strlen(argv[2]), argv[3],
-                             strlen(argv[3]));
+    return CompareStressFiles(argv[2], strlen(argv[2]), argv[3],
+                              strlen(argv[3]));
   if (argc == 2 && strcmp(argv[1], "pmu") == 0) return cmd_pmu();
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
     return cmd_truncate(argv[2], argv[3]);

@@ -6,19 +6,21 @@
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
 
 int CompareFiles(std::string_view left, std::string_view right) {
-  return cmd_compare_files(left.data(), left.size(), right.data(),
-                           right.size());
+  return CompareStressFiles(left.data(), left.size(), right.data(),
+                            right.size());
 }
 
 absl::Status WriteFile(const std::string &path, std::string_view bytes) {
