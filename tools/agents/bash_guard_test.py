@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import bash_guard
 
@@ -337,6 +338,56 @@ class MainEntryTest(unittest.TestCase):
             io.StringIO(json.dumps(hook("bazel test //x", cwd=MAIN))), err,
             {"HOME": HOME})
         self.assertEqual((code, err.getvalue()), (0, ""))
+
+
+class ChecklistContextTest(unittest.TestCase):
+
+    def test_matching_commands_select_moments_once_in_order(self):
+        cases = [
+            ("python3 -I tools/agents/foreman.py --step x", ["before-dispatch"]),
+            ("tools/agents/merge_lane --lane 1", ["before-merge"]),
+            ("python3 tools/agents/merge_lane.py", ["before-merge"]),
+            ("sudo kill -TERM 123", ["before-stop"]),
+            ("pkill -x foreman", ["before-stop"]),
+            ("opencode run --session ses_x hello", ["before-dispatch"]),
+            ("opencode run --session=ses_x hello", ["before-dispatch"]),
+            ("kill 123 && kill 456 && tools/agents/merge_lane",
+             ["before-stop", "before-merge"]),
+            ("echo tools/agents/foreman.py kill", []),
+            ("python3 other/foreman.py", []),
+            ("opencode run hello", []),
+            ("opencode export --session x", []),
+            ("echo 'kill", []),
+        ]
+        for command, expected in cases:
+            with self.subTest(command=command):
+                self.assertEqual(bash_guard.checklist_moments(hook(command)),
+                                 expected)
+        self.assertEqual(bash_guard.checklist_moments(hook("kill 1", tool="Edit")), [])
+        self.assertEqual(bash_guard.checklist_moments({"tool_name": "Bash"}), [])
+
+    def test_context_is_json_on_stdout_without_a_permission_decision(self):
+        output = io.StringIO()
+        err = io.StringIO()
+        with mock.patch.object(bash_guard, "checklist_context", return_value="Did you check?"):
+            code = bash_guard.main(io.StringIO(json.dumps(hook("kill 123"))),
+                                   err, {}, stdout=output)
+        self.assertEqual(code, 0)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(json.loads(output.getvalue()), {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "additionalContext": "Did you check?"}})
+
+    def test_real_section_is_shown_not_the_whole_file(self):
+        context = bash_guard.checklist_context(hook("kill 123"))
+        self.assertIn("before-stop", context)
+        self.assertIn("PIDs", context)
+        self.assertNotIn("## Before merge", context)
+
+    def test_no_context_and_missing_checklist_are_nonblocking(self):
+        self.assertEqual(bash_guard.checklist_context(hook("echo hi")), "")
+        with mock.patch("builtins.open", side_effect=OSError("missing")):
+            self.assertIn("checklist-orchestrator.md",
+                          bash_guard.checklist_context(hook("kill 123")))
 
 
 class SelfCheckTest(unittest.TestCase):

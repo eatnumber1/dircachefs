@@ -1650,6 +1650,47 @@ class ChecklistsTest(unittest.TestCase):
     def test_a_good_tree_is_clean(self):
         self.assertEqual([], repo_shape.checklists(self.root))
 
+    def moments(self):
+        text = "# Checklist\n\n"
+        for moment in ("before-dispatch", "before-merge", "run-ended",
+                       "before-stop", "before-asking-russ", "after-compaction",
+                       "end-of-turn"):
+            text += "## %s\n\n" % moment
+            text += "1. Is it fine? [rule](%s)\n\n" % CHECKLIST_RULE
+        write(self.root, "docs/rules/checklist-orchestrator.md", text)
+        return text
+
+    def test_short_moment_sections_are_checked(self):
+        text = self.moments()
+        self.assertEqual([], repo_shape.checklists(self.root))
+        write(self.root, "docs/rules/checklist-orchestrator.md",
+              text.replace("1. Is it fine?", "1. What is it?", 1))
+        self.assertTrue(repo_shape.checklists(self.root))
+
+    def test_each_moment_is_required_and_nonempty(self):
+        text = self.moments()
+        for broken in (text.replace("## before-stop", "## unknown"),
+                       text.replace("1. Is it fine? [rule](%s)" % CHECKLIST_RULE,
+                                    "", 1)):
+            write(self.root, "docs/rules/checklist-orchestrator.md", broken)
+            self.assertTrue(repo_shape.checklists(self.root))
+
+    def test_moment_question_links_are_checked(self):
+        text = self.moments()
+        write(self.root, "docs/rules/checklist-orchestrator.md",
+              text.replace(CHECKLIST_RULE, "/docs/gone.md", 1))
+        self.assertTrue(repo_shape.checklists(self.root))
+
+    def test_followup_row_links_must_name_an_existing_row(self):
+        write(self.root, "docs/plan/followups.tsv", "id\tdate\nF153\t2026-10-24\n")
+        text = self.moments()
+        for link, good in (("/docs/plan/followups.tsv#L2", True),
+                           ("/docs/plan/followups.tsv#L1", False),
+                           ("/docs/plan/followups.tsv#L99", False)):
+            write(self.root, "docs/rules/checklist-orchestrator.md",
+                  text.replace(CHECKLIST_RULE, link, 1))
+            self.assertEqual(not repo_shape.checklists(self.root), good)
+
     def test_a_missing_checklist_is_reported(self):
         os.remove(os.path.join(self.root, "docs/rules/checklist-reviewer.md"))
         problems = repo_shape.checklists(self.root)
