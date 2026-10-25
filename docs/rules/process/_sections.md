@@ -101,6 +101,10 @@ process (its waves and file ownership table) is in `history.md`.
   into `~/.cache/dcfs/kernel-build`; afterwards Bazel fetches and builds
   the pinned release.
 
+## Ready work for freed resources
+
+<!-- rules: resource-ready-work -->
+
 ## Standing instructions from russ (as of 2026-10-05)
 
 <!-- rules: stop-on-denial -->

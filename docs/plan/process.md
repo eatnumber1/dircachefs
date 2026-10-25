@@ -480,17 +480,6 @@ ASan (and later UBSan) suites are slow, so they are not part of a step's
   `docs/plan/notes/time-analysis-2026-10-18.md` section 7). Prefer `SendMessage` follow-ups to
   new agents. Shut down agents, background loops and Bazel servers that
   are no longer needed.
-
-When a run ends, assign the freed resource its next ready work, or report
-the idle resource and its next ready item. Finished or frozen work keeps
-its branch and releases its lane. Check for idle free resources with ready
-work before ending a turn (russ, 2026-10-24: "Yubaba being idle when there's
-work to do is also something we should retrospect on").
-
-F154 in `docs/plan/followups.tsv` records the reason: Yubaba sat idle after
-its survey stopped, free models had no chain, and finished or frozen work
-held lanes. It queues the ready queue and dashboard enforcement; this
-checklist does not claim those mechanisms have landed.
 - If a step needs more than about three agent runs to land, pause and tell
   russ: something is probably wrong with the step.
 - **No backward compatibility until the first deployment** (russ,
@@ -542,6 +531,19 @@ checklist does not claim those mechanisms have landed.
 - Until Phase 3 lands, the test kernel is built from `~/Sources/linux`
   into `~/.cache/dcfs/kernel-build`; afterwards Bazel fetches and builds
   the pinned release.
+
+## Ready work for freed resources
+
+When a run ends, assign the freed resource its next ready work, or report
+the idle resource and its next ready item. Finished or frozen work keeps
+its branch and releases its lane. Check for idle free resources with ready
+work before ending a turn (russ, 2026-10-24: "Yubaba being idle when there's
+work to do is also something we should retrospect on").
+
+F154 in `docs/plan/followups.tsv` records the reason: Yubaba sat idle after
+its survey stopped, free models had no chain, and finished or frozen work
+held lanes. It queues the ready queue and dashboard enforcement; this
+checklist does not claim those mechanisms have landed.
 
 ## Standing instructions from russ (as of 2026-10-05)
 

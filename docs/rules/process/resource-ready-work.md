@@ -4,8 +4,8 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
-section: parallelism-and-budget
-order: 20
+section: resource-ready-work
+order: 10
 layout: block
 title: Ready work for freed resources
 index: process

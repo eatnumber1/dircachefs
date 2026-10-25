@@ -90,7 +90,6 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 1. Did you re-read the orchestrator plan?
    [handoffs, F140](/docs/rules/process/handoff-cites-repo-tools.md)
 2. Did you re-read the root local instruction files?
-   [local context](/docs/rules/agents/read-the-docs.md),
    [compaction context, F156](/docs/plan/followups.tsv#L139)
 3. Does the handoff name only repository tools?
    [handoffs, F140](/docs/rules/process/handoff-cites-repo-tools.md)
