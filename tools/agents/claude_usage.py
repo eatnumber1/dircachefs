@@ -128,6 +128,7 @@ class ReaderOperations:
     kill = staticmethod(os.kill)
     waitpid = staticmethod(os.waitpid)
     close = staticmethod(os.close)
+    now = staticmethod(time.time)
 
 
 def main(argv, environ=os.environ, operations=None):
@@ -157,7 +158,7 @@ def main(argv, environ=os.environ, operations=None):
 
 def read_panel(args, operations):
     """Runs one CLI; the caller holds the usage lock until it is reaped."""
-    start = time.time()
+    start = operations.now()
     pid, fd = operations.fork()
     if pid == 0:
         os.chdir(args.cwd)
@@ -165,13 +166,13 @@ def read_panel(args, operations):
     buf = b""
     try:
         # Wait for the input prompt, up to 20 s.
-        while time.time() < start + 20 and not prompt_seen(buf):
+        while operations.now() < start + 20 and not prompt_seen(buf):
             buf = operations.read_for(fd, 0.5, buf)
         # The prompt can be drawn before claude reads input, and nothing
         # signals that it does; 1.0 s bounds that gap.
         buf = operations.read_for(fd, 1.0, buf)
         operations.write(fd, b"/usage\r")
-        while time.time() - start < DEADLINE and not panel_done(buf):
+        while operations.now() - start < DEADLINE and not panel_done(buf):
             buf = operations.read_for(fd, 0.5, buf)
     finally:
         try:
