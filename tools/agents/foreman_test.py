@@ -3,6 +3,7 @@
 
 import contextlib
 import datetime
+import fnmatch
 import io
 import json
 import os
@@ -4728,11 +4729,60 @@ class OpencodeBackendTest(unittest.TestCase):
             "permission"]
         # Anything not named is asked, and a non-interactive run rejects it.
         self.assertEqual(perm["*"], "ask")
-        for tool in ("read", "grep", "glob", "edit", "bash"):
+        for tool in ("read", "grep", "glob", "bash"):
             self.assertEqual(perm[tool], "allow", tool)
-        for tool in ("webfetch", "websearch", "task", "execute",
-                     "external_directory"):
+        self.assertEqual(perm["edit"]["*"], "allow")
+        self.assertEqual(perm["external_directory"]["*"], "deny")
+        for tool in ("webfetch", "websearch", "task", "execute"):
             self.assertEqual(perm[tool], "deny", tool)
+
+    def test_write_runs_read_approved_external_trees_but_never_edit(self):
+        perm = json.loads(foreman.opencode_config(False, GO_HAIKU))[
+            "permission"]
+        trees = ("~/.cache/bazel", "~/Sources/linux", "~/Sources/libfuse",
+                 "~/Sources/mergerfs", "~/Sources/liburing",
+                 "~/Sources/systemd", "~/Sources/zfs")
+
+        def action(tool, path):
+            rules = perm[tool]
+            if isinstance(rules, str):
+                return rules
+            result = perm["*"]
+            for pattern, value in rules.items():
+                if fnmatch.fnmatchcase(path, os.path.expanduser(pattern)):
+                    result = value
+            return result
+
+        for tree in trees:
+            for suffix in ("/", "/file", "/nested/file"):
+                path = os.path.expanduser(tree + suffix)
+                with self.subTest(path=path):
+                    self.assertEqual(action("external_directory", path),
+                                     "allow")
+                    self.assertEqual(action("read", path), "allow")
+                    self.assertEqual(action("edit", path), "deny")
+            # A similarly named sibling must not inherit the allowance.
+            self.assertEqual(action("external_directory",
+                                    os.path.expanduser(tree + "-other/file")),
+                             "deny")
+        self.assertEqual(action("external_directory", "/unapproved/file"),
+                         "deny")
+        self.assertEqual(action("edit", "inside-the-lane/file"), "allow")
+        expected = {tree + "/**": "allow" for tree in trees}
+        self.assertEqual(perm["external_directory"], {"*": "deny", **expected})
+        self.assertEqual(perm["edit"], {
+            "*": "allow", **{pattern: "deny" for pattern in expected}})
+
+    def test_external_tree_permissions_match_project_config(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "..",
+                            ".opencode", "opencode.jsonc")
+        with open(path, encoding="utf-8") as f:
+            project = json.load(f)["permission"]
+        perm = json.loads(foreman.opencode_config(False, GO_HAIKU))[
+            "permission"]
+        for tool in ("external_directory", "edit"):
+            self.assertEqual({k: v for k, v in perm[tool].items() if k != "*"},
+                             project[tool])
 
     def test_read_only_permissions_cannot_edit_or_run_commands(self):
         perm = json.loads(foreman.opencode_config(True, GO_HAIKU))[

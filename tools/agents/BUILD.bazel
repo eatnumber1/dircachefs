@@ -129,7 +129,7 @@ py_test(
     # one hang a test can have is a fake that never closes its output.
     size = "large",
     srcs = ["foreman_test.py"],
-    data = glob(["testdata/*"]),
+    data = glob(["testdata/*"]) + ["//:.opencode/opencode.jsonc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":cost_reserve_lib",
