@@ -2044,6 +2044,24 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+py_test(
+    name = "stress_phases_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stress_phases_test.py"],
+    args = [
+        "$(location guest/stress.sh)",
+        "$(location //tools:testutil)",
+        "$(location @alpine_busybox//:root/bin/busybox.static)",
+    ],
+    data = [
+        "guest/stress.sh",
+        "//tools:testutil",
+        "@alpine_busybox//:root/bin/busybox.static",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Step 26.3: golden backing-syscall traces per operation, from strace on the
 # daemon (guest/syscall_traces.sh, guest/strace_lib.sh). Also run under
 # `bazel coverage` (7.2): the instrumented daemon writes its profile to /cov in
