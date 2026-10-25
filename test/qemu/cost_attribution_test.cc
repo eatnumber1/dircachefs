@@ -127,18 +127,21 @@ TEST(CostBtfTest, DoesNotUseBitfieldsOrUnalignedMembersAsOffsets) {
   }
 }
 
-TEST(CostCollectionTest, ChecksRingLossOnlyToProveTheRegressionOverrunsIt) {
-  constexpr std::string_view kClean =
-      "entries: 123\noverrun: 0\ncommit overrun: 0\ndropped events: 0\n";
-  EXPECT_THAT(CheckTraceStats(kClean), IsOk());
-  for (std::string_view invalid : {"overrun: 0", "overrun: invalid"})
-    EXPECT_THAT(CheckTraceStats(invalid),
-                StatusIs(absl::StatusCode::kInvalidArgument));
-  for (std::string_view field : {"overrun", "commit overrun", "dropped events"})
-    EXPECT_THAT(CheckTraceStats(absl::StrCat(field, ": 1\n", kClean)),
-                StatusIs(absl::StatusCode::kDataLoss));
+TEST(CostBtfTest, ResolvesModuleNamesAndTypeIdsAgainstTheBase) {
+  constexpr char kBaseStrings[] = "\0inode";
+  constexpr char kSplitStrings[] = "ext4_io_end\0inode";
+  std::string base_types;
+  Words(base_types, {1, 4U << 24, 128});
+  const std::string base = Btf(base_types, {kBaseStrings, sizeof(kBaseStrings)});
+  std::string split_types;
+  Words(split_types, {sizeof(kBaseStrings), 4U << 24 | 1, 64,
+      sizeof(kBaseStrings) + sizeof("ext4_io_end"), 1, 40 * 8});
+  const std::string split = Btf(split_types, {kSplitStrings, sizeof(kSplitStrings)});
+  ASSERT_OK_AND_ASSIGN(auto layout, ReadLayout(split, base));
+  EXPECT_EQ(layout.at("ext4_io_end.inode"), 40);
+  EXPECT_THAT(ReadLayout(split, "bad base"), StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ReadLayout("bad split", base), StatusIs(absl::StatusCode::kInvalidArgument));
 }
-
 TEST(CostCollectionTest, FailsClosedOnKernelAggregationErrorsAndMissedProbes) {
   EXPECT_THAT(CheckAggregationErrors(0), IsOk());
   EXPECT_THAT(CheckAggregationErrors(1), StatusIs(absl::StatusCode::kDataLoss));

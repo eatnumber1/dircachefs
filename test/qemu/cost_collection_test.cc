@@ -3,25 +3,63 @@
 #include <sys/stat.h>
 
 #include <cstdlib>
+#include <cstdint>
 #include <string>
 #include <vector>
+#include <string_view>
 
 #include "absl/status/status_matchers.h"
+#include "absl/status/status_macros.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 #include "gtest/gtest.h"
-#include "test/qemu/cost_attribution.h"
 
 namespace {
 
 using ::absl_testing::IsOk;
 constexpr char kInstance[] = "/sys/kernel/tracing/instances/dcfs_cost";
 constexpr char kHelper[] = "/test/data/cost_attribution";
+
+absl::Status CheckTraceStats(std::string_view stats) {
+  // Documentation/trace/ftrace.rst: per_cpu/cpu*/stats loss counters.
+  absl::flat_hash_set<std::string_view> required = {
+      "overrun", "commit overrun", "dropped events"};
+  for (std::string_view line : absl::StrSplit(stats, '\n')) {
+    const size_t colon = line.find(':');
+    if (colon == std::string_view::npos) continue;
+    const auto key = absl::StripAsciiWhitespace(line.substr(0, colon));
+    if (!required.erase(key)) continue;
+    uint64_t value = 0;
+    if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(line.substr(colon + 1)), &value))
+      return dcfs::InvalidArgumentErrorBuilder() << "invalid ring loss counter";
+    if (value != 0)
+      return absl::StatusBuilder(absl::StatusCode::kDataLoss) << "ring overran";
+  }
+  if (!required.empty())
+    return dcfs::InvalidArgumentErrorBuilder() << "missing ring loss counters";
+  return absl::OkStatus();
+}
+
+TEST(CostCollectionGuestTest, ReadsRingLossCounters) {
+  constexpr std::string_view kClean =
+      "entries: 123\noverrun: 0\ncommit overrun: 0\ndropped events: 0\n";
+  EXPECT_THAT(CheckTraceStats(kClean), IsOk());
+  for (std::string_view invalid : {"overrun: 0", "overrun: invalid"})
+    EXPECT_THAT(CheckTraceStats(invalid),
+        absl_testing::StatusIs(absl::StatusCode::kInvalidArgument));
+  for (std::string_view field : {"overrun", "commit overrun", "dropped events"})
+    EXPECT_THAT(CheckTraceStats(absl::StrCat(field, ": 1\n", kClean)),
+        absl_testing::StatusIs(absl::StatusCode::kDataLoss));
+}
 
 TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
   const char *cgroup = std::getenv("COST_CGROUP");
@@ -102,7 +140,7 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
   device = std::string(absl::StripAsciiWhitespace(device));
   // ftrace.rst buffer_size_kb: 1 requests the minimum sub-buffer allocation.
   // No trace reader is ever opened. Enabling bio events deliberately fills
-  // the tiny ring, while hist triggers must continue counting independently.
+  // the tiny ring, while BPF maps must continue counting independently.
   for (const std::string size : {"8192", "1"}) {
     ASSERT_THAT(dcfs::testonly::RunCommand(
                     {kHelper, "start", device, absl::StrCat(st.st_ino), size}),
@@ -138,10 +176,10 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
                          dcfs::testonly::ReadFileToString(
                              absl::StrCat(kInstance, "/per_cpu/cpu0/stats")));
     if (size == "1") {
-      EXPECT_THAT(dcfs::cost::CheckTraceStats(stats),
+      EXPECT_THAT(CheckTraceStats(stats),
                   absl_testing::StatusIs(absl::StatusCode::kDataLoss));
     } else {
-      EXPECT_THAT(dcfs::cost::CheckTraceStats(stats), IsOk());
+      EXPECT_THAT(CheckTraceStats(stats), IsOk());
     }
     ASSERT_THAT(dcfs::testonly::RunCommand(
                     {kHelper, "finish", device, absl::StrCat(st.st_ino)}),
