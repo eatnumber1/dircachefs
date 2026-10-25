@@ -630,20 +630,27 @@ their source files under their titles.
 servers, paid credit, merged and CI, findings, ledger anomalies, chains, which
 model is fit for what, cost per merged step.
 
-- **Open follow-ups** is the first Ops panel: every row of
-  `docs/plan/followups.tsv` that is not closed (a status starting `done` or
-  `closed`; a `standing` row stays listed), grouped by owner (the
-  orchestrator first, then the owners sorted, rows in file order), each with
-  its id, age in days since its date, trigger, the first 100 characters of
-  its text (an ellipsis when cut) and a state: `fired` (its trigger has
-  fired), `in flight` (a running foreman run's step or `--parent` names the
-  row's step or id, which wins over `fired`) or `waiting`. A row fired for
-  more than a day, measured from its date, that no running run names is
-  flagged `fired, not dispatched` and sorts first in its group. The closed
-  rows are counted once under the table. A refresh that cannot read or parse
-  the file keeps the last good section, marks it stale and adds one
-  `followups:` error naming the lines. The refresh also wakes the
-  orchestrator for the fired rows it owns, once per row: see `followups`.
+- **Open follow-ups** is the first Ops panel: the open rows of
+  `docs/plan/followups.tsv` (`followups.is_open`: the status word is empty
+  or `open`), grouped by owner (the orchestrator first, then the owners
+  sorted, rows in file order), each with its id, age in days since its
+  date, trigger, the first 100 characters of its text (an ellipsis when
+  cut) and a state: `fired` (its trigger has fired), `in flight` (a running
+  foreman run's step or `--parent` names the row's step or id, which wins
+  over `fired`) or `waiting`. A row fired for more than a day, counted from
+  the day its trigger fired (for a `date:` trigger the later of its own day
+  and the row's date; for a `merged:` trigger the day its step landed on
+  main; for a `closed:` trigger the row's date, the file recording no
+  closure moment), that no running run names is flagged
+  `fired, not dispatched` and sorts first in its group. When the foremen
+  collector failed, the flag is withheld: the running list is the last good
+  scan, so the panel cannot know that no run is dispatching the row. Every
+  other row (a status word like `done`, `closed`, `standing` or
+  `superseded`) is counted once under the table, not listed. A refresh
+  that cannot read or parse the file keeps the last good section, marks it
+  stale and adds one `followups:` error naming the lines. The refresh also
+  wakes the orchestrator for the fired rows it owns, once per row: see
+  `followups`.
 - **Claude pools** (`Claude week`, `Claude session`) take the newest of the
   panel readings above and the `rate_limit` of every claude session foreman
   has run: its `seven_day` window is the week and its `five_hour` window the

@@ -3760,7 +3760,6 @@ def followup(id_, trigger, owner="orchestrator", status="open", what="do it",
 
 class FollowupsFixture(Fixture):
 
-    LOG = "25.71: fact-check\nplan: x\n"
     # main's subjects, each with its commit's time (%ct %s): 25.71 landed the
     # day before the dashboard's NOW (2026-10-23 12:00 UTC), so a row waiting
     # on it has been fired for a day.
@@ -3771,7 +3770,6 @@ class FollowupsFixture(Fixture):
         super().setUp()
         self.attempted = os.path.join(
             self.root, "cache", "followups-attempted.json")
-        self.runner.on(("log", "main", "--format=%s"), self.LOG)
         self.runner.on(("log", "main", "--format=%ct %s"), self.MERGED_LOG)
         self.runner.on((self.WAKE,), "")
         self.wake_timeouts = []
@@ -3865,6 +3863,30 @@ class CollectFollowupsTest(FollowupsFixture):
         states = {r["id"]: r["state"]
                   for r in dashboard.refresh(self.env)["followups"]["open"]}
         self.assertEqual({"F1": "fired"}, states)
+
+    def test_the_fire_day_is_the_oldest_commit_naming_the_step(self):
+        # Follow-up commits naming the step land after the first one; the
+        # fire day stays the first landing's, so the flag is not reset by
+        # later work on the same step.
+        self.followups(
+            followup("F1", "merged:25.71", what="old", date="2026-10-20"))
+        self.runner.on(("log", "main", "--format=%ct %s"),
+                       "%d 25.71: fact-check\n"
+                       "%d 25.71: tools/agents: a fix\n" % (stamp(3), stamp(0)))
+        states = {r["id"]: r["state"]
+                  for r in dashboard.refresh(self.env)["followups"]["open"]}
+        self.assertEqual({"F1": "fired, not dispatched"}, states)
+
+    def test_a_closed_trigger_counts_from_the_rows_date(self):
+        # The file records no moment for a closed: trigger (its target was
+        # closed some time between the two rows' dates), so the fired row's
+        # own date stands in and an old row still flags (russ, 2026-10-24).
+        self.followups(
+            followup("F1", "closed:F2", what="after F2", date="2026-10-20"),
+            followup("F2", "free text", status="done: 25.71"))
+        states = {r["id"]: r["state"]
+                  for r in dashboard.refresh(self.env)["followups"]["open"]}
+        self.assertEqual({"F1": "fired, not dispatched"}, states)
 
     def test_a_stale_foremen_scan_does_not_flag_fired_rows(self):
         self.followups(

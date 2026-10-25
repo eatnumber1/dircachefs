@@ -101,18 +101,29 @@ OPENCODE_TIMEOUT = 30
 # slowest.
 WAKE_TIMEOUT = 300
 EMPTY_FOLLOWUPS = {"fired": [], "open": [], "closed": 0}
-# A row whose status starts with one of these words is closed: it stays off
-# the open list and is counted once (25.161, russ 2026-10-24: "status
-# starting done or closed"); a `standing` row stays listed.
-CLOSED_FOLLOWUP_WORDS = ("done", "closed")
-# How much of a row's `what` the open follow-ups panel quotes, ellipsis
-# included (25.161, russ 2026-10-24: "the first ~100 characters"); the wake
-# message keeps its own cut, followups.WHAT_CHARS.
+# A row the open follow-ups panel lists is open by followups.is_open (the
+# status word is empty or "open"), the one definition of open in the tree
+# (docs/rules/style/one-way-to-do-each-thing.md); every other row counts as
+# closed by its status word and is shown as one count, not listed (russ,
+# 2026-10-24: closed rows counted, none listed).
+# How much of a row's `what` the panel quotes, ellipsis included (russ,
+# 2026-10-24: "the first ~100 characters"); the wake message keeps its own
+# cut, followups.WHAT_CHARS.
 FOLLOWUP_WHAT_CHARS = 100
-# The state of a row whose trigger fired more than a day ago and that no
-# running foreman run names: the case russ wants the panel to catch
-# (25.161, 2026-10-24, after F106 sat undispatched for hours).
+# The state of a fired row that no running foreman run names and whose
+# trigger fired more than NOT_DISPATCHED_AFTER_DAYS days ago: the case russ
+# wants the panel to catch (russ, 2026-10-24, after a row sat undispatched
+# for hours).
 NOT_DISPATCHED = "fired, not dispatched"
+# A fired row with no run naming it flags once its trigger fired more than
+# this many days ago (russ, 2026-10-24: flag a row "fired for more than a
+# day" that is not in flight).
+NOT_DISPATCHED_AFTER_DAYS = 1
+# The git arguments that ask main's log for each subject with its commit's
+# time (%ct) beside it, one call: the subjects followups.fired reads, and
+# the moment a merged: trigger fired -- the commit that landed the step
+# (russ, 2026-10-24: the flag counts from the firing, not the row's date).
+MAIN_FIRE_ARGS = ("log", "main", "--format=%ct %s")
 
 FOREMAN_VALUE_FLAGS = {
     "--model", "--review-model", "--out", "--agy-bin", "--git-bin",
@@ -1301,13 +1312,16 @@ def collect_waiting(env, state):
 def collect_followups(env, state):
     """Every open follow-up with its state, and one count of the closed rows.
 
-    A row is closed when its status starts done or closed
-    (CLOSED_FOLLOWUP_WORDS); every other row is listed, `standing` included.
+    A row is open by followups.is_open (the status word is empty or "open");
+    every other row counts as closed by its status word and none is listed.
     A row is in flight when a running foreman run names it (followup_names
-    against running_foreman_names); in flight wins over fired, and only a
-    fired row no run names and older than a day carries the NOT_DISPATCHED
-    flag, measured from the row's date: the only day a row carries, since a
-    merged: trigger's fire moment (the merge) is not recorded in it.
+    against running_foreman_names); in flight wins over fired. Only a fired
+    row no run names carries the NOT_DISPATCHED flag, and only when its
+    trigger fired more than NOT_DISPATCHED_AFTER_DAYS days ago, measured
+    from the day the trigger fired (row_fire_day), not the row's date. When
+    the foremen collector failed ("foremen" in state["stale"]) the flag is
+    withheld: the running list is the last good scan, so the section cannot
+    know that no run is dispatching the row.
 
     Raises ValueError, naming the lines, for a followups.tsv that
     followups.parse finds malformed: the section keeps its last good value.
@@ -1315,27 +1329,68 @@ def collect_followups(env, state):
     rows, problems = followups.parse(read_plan_file(env, "followups.tsv"))
     if problems:
         raise ValueError("followups.tsv: " + "; ".join(problems))
-    subjects = []
+    tz = lanes.local_timezone(env)
+    today = now_of(env).astimezone(tz).date()
+    log_lines, merge_days = [], {}
     if followups.wants_subjects(rows):
-        subjects = git(env, env.main_repo,
-                       *followups.MAIN_SUBJECTS_ARGS).splitlines()
-    today = now_of(env).astimezone(lanes.local_timezone(env)).date()
+        log_lines = git(env, env.main_repo, *MAIN_FIRE_ARGS).splitlines()
+        merge_days = merge_fire_days(log_lines, tz)
+    subjects = [line.partition(" ")[2] for line in log_lines]
     fired_ids = {row["id"] for row in followups.fired(rows, subjects, today)}
     flight = running_foreman_names(state)
+    flight_stale = "foremen" in state["stale"]
     open_rows, closed = [], 0
     for row in rows:
-        if followups.status_word(row) in CLOSED_FOLLOWUP_WORDS:
+        if not followups.is_open(row):
             closed += 1
             continue
         open_rows.append({
             "id": row["id"], "date": row["date"], "owner": row["owner"],
             "trigger": row["trigger"], "what": row["what"],
             "state": followup_state(row, row["id"] in fired_ids, flight,
-                                    today)})
+                                    today, merge_days, flight_stale)})
     return {"fired": [{k: row[k] for k in (
                 "id", "date", "owner", "trigger", "what")}
             for row in rows if row["id"] in fired_ids],
             "open": open_rows, "closed": closed}
+
+
+def merge_fire_days(log_lines, tz):
+    """The day each step first landed on main, from log_lines.
+
+    The lines are MAIN_FIRE_ARGS's "%ct %s": the commit's time, one space,
+    the subject. The oldest commit naming a step is the merge that landed
+    it, so its day is when a merged: trigger waiting on the step fired.
+    """
+    days = {}
+    for line in log_lines:
+        stamp, _, subject = line.partition(" ")
+        step = followups.step_of_subject(subject)
+        if not step:
+            continue
+        day = datetime.datetime.fromtimestamp(int(stamp), tz).date()
+        if step not in days or day < days[step]:
+            days[step] = day
+    return days
+
+
+def row_fire_day(row, merge_days):
+    """The day the row's trigger fired; the row's date when none is recorded.
+
+    A date: trigger fires on the later of its own day and the row's date: a
+    row dated after its trigger cannot have been waiting when it fired. A
+    merged: trigger fires on the day its step landed (merge_days, from the
+    same log lines followups.fired reads, so a fired row's step is there).
+    A closed: trigger fires when its target row was closed, which the file
+    does not record, so the row's date stands in.
+    """
+    kind, value = followups.parse_trigger(row["trigger"])
+    if kind == "merged":
+        return merge_days[value]
+    if kind == "date":
+        return max(datetime.date.fromisoformat(row["date"]),
+                   datetime.date.fromisoformat(value))
+    return datetime.date.fromisoformat(row["date"])
 
 
 def followup_names(row):
@@ -1362,13 +1417,23 @@ def running_foreman_names(state):
             for name in (run.get("step"), run.get("parent")) if name}
 
 
-def followup_state(row, fired, flight, today):
-    """fired, in flight or waiting, NOT_DISPATCHED when fired and stale."""
+def followup_state(row, fired, flight, today, merge_days, flight_stale):
+    """fired, in flight or waiting; NOT_DISPATCHED when the firing went stale.
+
+    The staleness counts whole days from the day the trigger fired
+    (row_fire_day), not from the row's date: a row written before its step
+    merged must not flag on the merge's own day (russ, 2026-10-24), and a
+    fire day after today counts as today. With flight_stale (the foremen
+    collector failed; the running list is the last good scan) the flag is
+    withheld: the section cannot know that no run is dispatching the row.
+    """
     if followup_names(row) & flight:
         return "in flight"
     if fired:
-        age = (today - datetime.date.fromisoformat(row["date"])).days
-        return NOT_DISPATCHED if age > 1 else "fired"
+        age = max(0, (today - row_fire_day(row, merge_days)).days)
+        if not flight_stale and age > NOT_DISPATCHED_AFTER_DAYS:
+            return NOT_DISPATCHED
+        return "fired"
     return "waiting"
 
 
@@ -2387,8 +2452,12 @@ def open_followups(section):
 
 
 def followup_age(row, today):
-    """Whole days from the row's date to `today`."""
-    return (today - datetime.date.fromisoformat(row["date"])).days
+    """Whole days from the row's date to `today`; a row dated ahead shows 0.
+
+    The dates are written by hand, so a row can be dated after today; the
+    panel shows no negative age.
+    """
+    return max(0, (today - datetime.date.fromisoformat(row["date"])).days)
 
 
 def followup_lines(state, today):
