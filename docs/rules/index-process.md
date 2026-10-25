@@ -117,6 +117,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Parallelism and budget: at most two building agents plus two non-building
   ones; pause if a step needs more than about three runs; push points.
   [process](/docs/rules/process/parallelism-and-budget.md),
+  [process](/docs/rules/process/resource-ready-work.md),
   [process](/docs/rules/process/pause-after-three-runs.md),
   [process](/docs/rules/process/push-points.md)
 - Keep a list of failures and open questions for russ, and keep going with what

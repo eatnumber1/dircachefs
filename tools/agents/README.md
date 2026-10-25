@@ -550,6 +550,17 @@ for that command (a reading that does not parse is skipped, never recorded as
 
 ## bash_guard
 
+The hook also returns the matching section of
+`docs/rules/checklist-orchestrator.md` as nonblocking context: foreman
+dispatches and `opencode run --session` messages select `before-dispatch`,
+merge_lane selects `before-merge`, and kill/pkill selects `before-stop`.
+This uses stdout JSON with `hookSpecificOutput.hookEventName: PreToolUse`
+and `additionalContext`, without a permission decision, per Claude Code's
+[PreToolUse decision control](https://code.claude.com/docs/en/hooks#pretooluse-decision-control)
+(read 2026-10-25). Existing refusals still exit 2; reminders never grant
+permission or introduce a refusal. Unrelated commands remain silent.
+The parser does not inspect shell strings, substitutions or here-documents.
+
 A PreToolUse hook on Bash (step 25.67, with 25.45 item 6) that refuses the
 commands five process rules forbid, before they run. Claude Code passes the
 tool call as JSON on stdin (`tool_name`, `tool_input.command`, `cwd`, which

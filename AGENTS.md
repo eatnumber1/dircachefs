@@ -99,8 +99,9 @@ and point to it.
   limited attention"). One file per role under `docs/rules/`:
   [coder](/docs/rules/checklist-coder.md),
   [reviewer](/docs/rules/checklist-reviewer.md) and
-  [orchestrator](/docs/rules/checklist-orchestrator.md). Each question links the
-  rule file it checks and restates none: a question names the rule's subject in
+  [orchestrator](/docs/rules/checklist-orchestrator.md), split into moment
+  sections. Each question links the rule file it checks (or the follow-up row
+  that will create it) and restates none: a question names the rule's subject in
   one clause; a rule's exceptions, lists and thresholds stay in the rule file.
   `tools/repo_shape.py` checks the questions and their links; foreman puts the
   reviewer checklist in every review prompt and tells a worker to run the coder
