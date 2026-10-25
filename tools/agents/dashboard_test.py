@@ -3865,14 +3865,15 @@ class CollectFollowupsTest(FollowupsFixture):
         self.assertEqual({"F1": "fired"}, states)
 
     def test_the_fire_day_is_the_oldest_commit_naming_the_step(self):
-        # Follow-up commits naming the step land after the first one; the
-        # fire day stays the first landing's, so the flag is not reset by
-        # later work on the same step.
+        # Git prints newest first, so the follow-up that landed today comes
+        # before the step's first landing three days ago. The fire day
+        # stays the first landing's, so the flag is not reset by later work
+        # on the same step.
         self.followups(
             followup("F1", "merged:25.71", what="old", date="2026-10-20"))
         self.runner.on(("log", "main", "--format=%ct %s"),
-                       "%d 25.71: fact-check\n"
-                       "%d 25.71: tools/agents: a fix\n" % (stamp(3), stamp(0)))
+                       "%d 25.71: tools/agents: a fix\n"
+                       "%d 25.71: fact-check\n" % (stamp(0), stamp(3)))
         states = {r["id"]: r["state"]
                   for r in dashboard.refresh(self.env)["followups"]["open"]}
         self.assertEqual({"F1": "fired, not dispatched"}, states)

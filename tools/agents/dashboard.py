@@ -2436,8 +2436,11 @@ def render_text(state, tz):
 
 
 def open_followups(section):
-    """The open rows grouped by owner, the orchestrator first, file order
-    kept, rows flagged not dispatched first in their group."""
+    """The open rows grouped by owner, the orchestrator first.
+
+    Rows keep their file order, and a row flagged not dispatched sorts
+    first in its group.
+    """
     groups = {}
     for row in section.get("open", []):
         groups.setdefault(row["owner"], []).append(row)
