@@ -424,6 +424,60 @@ FUNCTION_DEF_RE = re.compile(
 # `&?` is a duplicated-fd target (`2>&1`), not a separator.
 REDIRECTION_RE = re.compile(r"\d*[<>]&?[^\s;&|()]*")
 COMMAND_SECOND_RE = re.compile(r"[;|&`]|\$\(|[()]")
+# A command substitution's opening: `$(` or a backtick. The shell runs it
+# even inside double quotes, so it survives the quoted-separator strip.
+COMMAND_SUBSTITUTION_RE = re.compile(r"\$\(|`")
+
+
+def without_quoted_separators(line):
+    """The line with quoted strings cut to their literal characters: a
+    separator inside quotes is argument text, not a command. Single quotes
+    keep every character literal; in double quotes `;`, `|`, `&` and the
+    parentheses are literal too, while a command substitution still runs,
+    so `$(` and a backtick survive. An unquoted backslash keeps the next
+    character literal (POSIX Shell Command Language, 2.2.1 Escape
+    Character, 2.2.3 Double-Quotes, 2.6.3 Command Substitution -- the page
+    the FUNCTION_DEF_RE comment cites). An unterminated quote leaves the
+    rest of the line verbatim: the script does not parse, and the check
+    stays conservative."""
+    out = []
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if c not in "'\"":
+            if c == "\\" and i + 1 < len(line):
+                i += 2          # the escaped character is literal
+                continue
+            out.append(c)
+            i += 1
+            continue
+        quote = c
+        i += 1
+        segment = ""
+        while i < len(line) and line[i] != quote:
+            if quote == '"' and line[i] == "\\" and i + 1 < len(line):
+                i += 1          # \" does not close the string
+            segment += line[i]
+            i += 1
+        if i == len(line):      # unterminated: the rest stays verbatim
+            out.append(segment)
+            break
+        i += 1                  # the closing quote
+        if quote == "'":
+            out.append("".join(c for c in segment if c not in ";|&`()$"))
+            continue
+        kept = []
+        j = 0
+        while j < len(segment):
+            if segment[j:j + 2] == "$(":
+                kept.append("$(")
+                j += 2
+                continue
+            if segment[j] not in ";|&()":
+                kept.append(segment[j])
+            j += 1
+        out.append("".join(kept))
+    return "".join(out)
 
 
 def last_code_line(text):
@@ -472,8 +526,11 @@ def ends_by_running_one_binary(text):
     optional `exec`, then one absolute path (the guest installs its
     binaries at fixed paths: mkinitramfs.sh copies the dcfs binary to
     /bin/dcfs) with arguments and redirections, and nothing that would run
-    a second command."""
-    line = REDIRECTION_RE.sub(" ", last_code_line(text))
+    a second command. A separator inside quotes is argument text, not a
+    command (without_quoted_separators); a command substitution runs even
+    quoted and still counts as a second command."""
+    line = without_quoted_separators(last_code_line(text))
+    line = REDIRECTION_RE.sub(" ", line)
     words = line.split()
     if words and words[0] == "exec":
         words = words[1:]

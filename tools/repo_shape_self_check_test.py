@@ -546,6 +546,35 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
             '. "$(dirname "$0")/lib.sh"\nexec /bin/x\n\\\n# note\n')
         self.assertEqual([], problems, problems)
 
+    def test_a_quoted_separator_is_argument_text(self):
+        for last in ('exec /bin/x "a;b"\n', 'exec /bin/x "a|b"\n',
+                     'exec /bin/x "a&b"\n', 'exec /bin/x "f(x)"\n',
+                     "exec /bin/x 'a;b'\n", "exec /bin/x '$(a b)'\n",
+                     'exec "/bin/x" "a|b"\n'):
+            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
+            self.assertEqual([], problems, problems)
+
+    def test_an_escaped_separator_is_argument_text(self):
+        for last in ('exec /bin/x a\\;b\n', 'exec /bin/x "a\\"b;c"\n'):
+            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
+            self.assertEqual([], problems, problems)
+
+    def test_a_quoted_command_substitution_still_runs(self):
+        # A command substitution runs even inside double quotes: reporting
+        # it is correct, not the quoted-separator defect.
+        for last in ('exec /bin/x "$(a b)"\n', 'exec /bin/x "`a b`"\n'):
+            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
+            self.assertEqual(1, len(problems), problems)
+            self.assertIn("does not end by running one binary", problems[0])
+
+    def test_an_unterminated_quote_is_still_read_verbatim(self):
+        # The script does not parse; the check stays conservative and reads
+        # the rest of the line as it is.
+        problems = self.thin_glue(
+            '. "$(dirname "$0")/lib.sh"\nexec /bin/x "abc;rm\n')
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not end by running one binary", problems[0])
+
     def test_a_function_brace_on_the_next_line_is_reported(self):
         problems = self.thin_glue(
             '. "$(dirname "$0")/lib.sh"\nf()\n{\n:\n}\nexec /bin/x\n')
