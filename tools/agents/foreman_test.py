@@ -1691,6 +1691,16 @@ if mode == "denials":
         {"tool_name": "Bash", "tool_use_id": "t9",
          "tool_input": {"command": "rm -rf /"}},
     ]
+if (os.environ.get("FAKE_CLAUDE_REVIEW_MODE")
+        == "haiku_plan_upgrade"):
+    # The stream twin of one_shot_review's mode of the same name: a probe
+    # with CLI 2.1.309 (2026-10-24) answered Sonnet for a --model haiku
+    # request under plan and Haiku under dontAsk.
+    requested = args[args.index("--model") + 1]
+    perm = args[args.index("--permission-mode") + 1]
+    answered = ("claude-sonnet-5-5" if requested == "haiku"
+                and perm == "plan" else "claude-haiku-5-5")
+    extra["modelUsage"] = {answered: {}}
 result(num_turns=2, result="Work is done.\\nJOB-COMPLETE\\n", **extra)
 serve_more()
 sys.exit(3 if mode == "exit_nonzero" else 0)
@@ -1883,14 +1893,19 @@ class ClaudeBackendTest(unittest.TestCase):
 
     def test_read_only_command(self):
         cmd = foreman.claude_command("claude", "opus", "high", read_only=True)
-        self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "plan")
+        self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
         self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
         self.assertEqual(cmd[cmd.index("--model") + 1], "opus")
         self.assertNotIn("acceptEdits", cmd)
-        # Plan mode refuses a call it is not allowed in advance, so the web
-        # tools are allowed with the read-only ones (russ, 2026-10-24).
+        # As reviews (run_claude_review): dontAsk denies a call not allowed
+        # in advance, so the web tools are allowed with the read-only ones
+        # (russ, 2026-10-24); --tools limits built-ins and
+        # --strict-mcp-config excludes configured MCP servers.
+        self.assertEqual(cmd[cmd.index("--tools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
         self.assertEqual(cmd[cmd.index("--allowedTools") + 1],
                          "Read,Glob,Grep,WebFetch,WebSearch")
+        self.assertIn("--strict-mcp-config", cmd)
         self.assertNotIn("--dangerously-skip-permissions", cmd)
 
     def test_backend_is_chosen_by_model_name(self):
@@ -2077,7 +2092,7 @@ class ClaudeBackendTest(unittest.TestCase):
         )
         self.assertEqual(dashboard_lanes.ledger_parent(row), "25.49")
 
-    def test_read_only_uses_plan_mode_and_saves_report(self):
+    def test_read_only_runs_dont_ask_and_saves_report(self):
         self.assertEqual(
             self._run(
                 read_only=True, branch=None,
@@ -2086,7 +2101,7 @@ class ClaudeBackendTest(unittest.TestCase):
             0,
         )
         call = self._session_calls()[0]
-        self.assertEqual(call[call.index("--permission-mode") + 1], "plan")
+        self.assertEqual(call[call.index("--permission-mode") + 1], "dontAsk")
         report = self._out("report.md")
         self.assertIn("Work is done.", report)
         self.assertNotIn("JOB-COMPLETE", report)
@@ -2702,6 +2717,29 @@ class ClaudeBackendTest(unittest.TestCase):
     def test_a_read_only_run_is_not_told_to_run_the_coder_checklist(self):
         self.assertEqual(self._run(read_only=True), 0)
         self.assertNotIn("checklist", self._messages()[0])
+
+    def test_a_read_only_haiku_survey_runs_under_dont_ask_like_a_review(self):
+        # The survey twin of _haiku_review_preserves_model; why dontAsk is
+        # expected, and Haiku the answering model, is claude_command's
+        # docstring's to tell.
+        env = {
+            "FAKE_CLAUDE_REVIEW_MODE": "haiku_plan_upgrade",
+            "FAKE_CLAUDE_NO_COMMIT": "1",
+        }
+        self.assertEqual(self._run(read_only=True, branch=None, env=env), 0)
+        call = self._session_calls()[0]
+        self.assertEqual(call[call.index("--model") + 1], "haiku")
+        self.assertEqual(call[call.index("--permission-mode") + 1], "dontAsk")
+        self.assertEqual(call[call.index("--tools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
+        self.assertEqual(call[call.index("--allowedTools") + 1],
+                         "Read,Glob,Grep,WebFetch,WebSearch")
+        self.assertIn("--strict-mcp-config", call)
+        session = self._tokens()["sessions"][0]
+        self.assertEqual(session["requested_model"], "haiku")
+        self.assertEqual(session["model"], "claude-haiku-5-5")
+        row = self._ledger_rows()[0]
+        self.assertEqual(row["model"], "claude-haiku-5-5")
 
     def test_a_fix_round_repeats_the_coder_checklist(self):
         self.assertEqual(self._orchestrate(env=self._defects()), 0)

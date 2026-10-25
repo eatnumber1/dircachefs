@@ -18,7 +18,9 @@ orchestrator mode the claude session is the worker and the fix rounds
 continue it; --review-backend picks agy (default) or one-shot claude reviews,
 and --compact-above (default DEFAULT_COMPACT_ABOVE) compacts the session at
 the pause points; a --single session has none, so the CLI is given the
-matching auto-compact window and compacts inside its one turn. The quota
+matching auto-compact window and compacts inside its one turn. A read-only
+survey on claude runs under dontAsk with the review's read-only flags, like
+a review, since plan mode answers a Haiku request with Sonnet. The quota
 guard reads the Claude subscription's weekly meter (claude_usage.py) for
 every claude session and the Gemini meter for agy ones, each against
 --min-weekly-pct. It needs claude CLI 2.1.259 or later (--permission-prompts).
@@ -102,8 +104,9 @@ CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 # it failed two workers on 2026-10-24.
 CLAUDE_WRITE_TOOLS = (
     "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch")
-# Read-only tools pre-approved for surveys and reviews. Reviews also expose
-# only these built-ins with --tools, independent of the permission mode.
+# Read-only tools pre-approved for surveys and reviews. Reviews and surveys
+# also expose only these built-ins with --tools, independent of the
+# permission mode.
 CLAUDE_READ_ONLY_TOOLS = "Read,Glob,Grep,WebFetch,WebSearch"
 # Tools through which a Claude session starts a subagent.
 CLAUDE_SUBAGENT_TOOLS = ("Task", "Agent")
@@ -1376,13 +1379,21 @@ def claude_command(claude_bin, model, effort, read_only,
 
     Needs claude CLI 2.1.259 or later (--permission-prompts). Permission
     modes: the permission modes page,
-    https://code.claude.com/docs/en/permission-modes. A survey runs in plan
-    mode, which edits nothing. A write job runs in acceptEdits mode, whose
-    file edits are confined to the working directory (the lane), and with no
-    one to answer a prompt (--permission-prompts none) a call that is not
-    allowed in advance is refused instead of hanging. CLAUDE_WRITE_TOOLS
+    https://code.claude.com/docs/en/permission-modes. A survey runs in
+    dontAsk mode like a review (run_claude_review): plan mode answers a
+    --model haiku request with Sonnet (a probe with CLI 2.1.309 on
+    2026-10-24 reported claude-sonnet-5-5 under plan and claude-haiku-5-5
+    under dontAsk), and dontAsk denies a call that is not allowed in
+    advance, so a survey edits nothing. A write job runs in acceptEdits
+    mode, whose file edits are confined to the working directory (the
+    lane), and with no one to answer a prompt (--permission-prompts none)
+    a call that is not allowed in advance is refused instead of hanging.
+    A survey also passes --tools with CLAUDE_READ_ONLY_TOOLS, which limits
+    built-ins (CLI --help), and --strict-mcp-config, which excludes
+    configured MCP servers, as reviews do. CLAUDE_WRITE_TOOLS
     and CLAUDE_READ_ONLY_TOOLS select the pre-approved tools for write jobs
-    and surveys respectively; reviews also use the latter to limit exposure.
+    and surveys respectively; reviews and surveys also use the latter
+    to limit exposure.
     There is no --dangerously-skip-permissions. With auto_compact_tokens the
     CLI is given that auto-compact window (--autocompact, claude 2.1.221 or
     later, https://code.claude.com/docs/en/cli-reference.md), so it compacts
@@ -1405,12 +1416,20 @@ def claude_command(claude_bin, model, effort, read_only,
     if effort:
         cmd += ["--effort", effort]
     if read_only:
-        cmd += ["--permission-mode", "plan"]
+        # dontAsk, not plan: see claude_command's docstring (plan answers
+        # Haiku with Sonnet).
+        cmd += ["--permission-mode", "dontAsk"]
     else:
         cmd += ["--permission-mode", "acceptEdits"]
     cmd += ["--permission-prompts", "none"]
-    cmd += ["--allowedTools",
-            CLAUDE_READ_ONLY_TOOLS if read_only else CLAUDE_WRITE_TOOLS]
+    if read_only:
+        # --tools limits built-ins and --strict-mcp-config excludes
+        # configured MCP servers, as reviews do.
+        cmd += ["--tools", CLAUDE_READ_ONLY_TOOLS,
+                "--allowedTools", CLAUDE_READ_ONLY_TOOLS,
+                "--strict-mcp-config"]
+    else:
+        cmd += ["--allowedTools", CLAUDE_WRITE_TOOLS]
     if auto_compact_tokens:
         cmd += ["--autocompact", str(auto_compact_tokens)]
     return cmd
@@ -2659,9 +2678,12 @@ def run_foreman(
     the step whose subagent delegated this run; it goes in the ledger row.
 
     With single, runs one held-open worker session and no review or fix rounds.
-    With read_only (requires single), the worker runs in agy plan mode, nothing
-    in lane changes (it is only the working directory, and branch is unused),
-    and the worker's final text is saved as report.md.
+    With read_only (requires single), the worker runs read-only, nothing in
+    lane changes (it is only the working directory, and branch is unused),
+    and the worker's final text is saved as report.md: plan mode on agy,
+    dontAsk with the review's read-only flags on claude (claude_command's
+    docstring has why), opencode_config's deny-edit-and-bash config on
+    opencode.
 
     backend is "agy", "claude", "opencode" or "auto" (by the model name). A
     claude worker is one held-open session: the fix rounds continue it with
@@ -3361,7 +3383,8 @@ def main(argv, environ=os.environ):
     parser.add_argument(
         "--read-only",
         action="store_true",
-        help="With --single: agy plan mode, no branch setup, saves report.md",
+        help="With --single: writes nothing (plan mode on agy, dontAsk on "
+        "claude), no branch setup, saves report.md",
     )
     parser.add_argument(
         "--backend",

@@ -850,7 +850,8 @@ Drives a queued development step end to end on Gemini, Claude or OpenCode
 in a lane, running worker and review/fix rounds, and leaving a merge-ready
 branch plus `summary.md` (orchestrator mode, the default). `--single` runs
 one worker session only, for a bounded chunk; `--read-only` with it runs a
-survey in plan mode and saves a report (below). Both hold the session open
+survey that writes nothing (plan mode on agy, dontAsk on claude) and saves a
+report (below). Both hold the session open
 past agy's 30-minute print timeout.
 
 How to use it as an agent (when, quota, prompt, ledger, report) is the
@@ -918,7 +919,9 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   `single`; the ledger row says `mode=single` and `rounds=0`; `summary.md` has
   no "last review" section. With `--single`, `--review-model` and
   `--review-backend` are refused.
-- `--read-only` (requires `--single`; refused without it): agy plan mode, and
+- `--read-only` (requires `--single`; refused without it): the worker writes
+  nothing (plan mode on agy, dontAsk on claude, a deny-edit-and-bash config
+  on opencode), and
   no git at all: nothing is fetched or checked out and `DIR` (the second
   argument) is only the working directory. There is no `BRANCH` argument, so
   the form is `STEP DIR PROMPT_FILE`. The worker's text, minus its
@@ -1084,10 +1087,14 @@ CLI is how it is spent.
   `claude result SUBTYPE: TEXT`. A CLI that exits without reading the prompt
   (a flag it rejects) fails the same way, with what it printed on stderr.
 - Permissions (the permission modes docs,
-  https://code.claude.com/docs/en/permission-modes): `--read-only` is
-  `--permission-mode plan`, which edits nothing, with the tools in
-  `CLAUDE_READ_ONLY_TOOLS` (Read, Glob, Grep, WebFetch, WebSearch) as
-  `--allowedTools`. A write job is
+  https://code.claude.com/docs/en/permission-modes): `--read-only` runs
+  `--permission-mode dontAsk` with the tools in `CLAUDE_READ_ONLY_TOOLS`
+  (Read, Glob, Grep, WebFetch, WebSearch) as both `--tools` and
+  `--allowedTools` and with `--strict-mcp-config`, like a review; dontAsk
+  denies a call not allowed in advance, so a survey edits nothing. Plan mode
+  was dropped because the CLI answers a `--model haiku` request in plan mode
+  with Sonnet (probe with CLI 2.1.309 on 2026-10-24: plan gave
+  `claude-sonnet-5-5`, dontAsk `claude-haiku-5-5`). A write job is
   `--permission-mode acceptEdits`, which auto-approves file edits inside the
   working directory (the lane) only, with the tools in `CLAUDE_WRITE_TOOLS`
   (Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch)
@@ -1175,7 +1182,9 @@ CLI is how it is spent.
 
   Claude reviews use `dontAsk`, expose and pre-approve only
   `Read,Glob,Grep,WebFetch,WebSearch`, and exclude configured MCP servers
-  with `--strict-mcp-config`. Foreman supplies the diff itself. The saved
+  with `--strict-mcp-config`. Foreman supplies the diff itself. A read-only
+  survey runs under the same flags (above), so a Haiku survey is answered by
+  Haiku. The saved
   `~/.cache/dcfs/foreman-runs/{25.148,25.140}/review1.json` files report
   `claude-sonnet-5-5` in `modelUsage` for Haiku plan-mode reviews with
   Claude CLI 2.1.302. A probe with CLI 2.1.309 on 2026-10-24
