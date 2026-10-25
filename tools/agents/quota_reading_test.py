@@ -168,6 +168,21 @@ class QuotaReadingTest(MeterFixture):
         self.assertIn("OpenCode Go week: 45.6% used", text)
         self.assertIn("Claude week: 57% used", text)
 
+    def test_marks_plus_unreadable_when_its_panel_has_null_windows(self):
+        # A well-formed JSON object the parser cannot use (null
+        # windows) raises TypeError: the pools are unreadable, with
+        # the reason on stderr.
+        self.codex = json.dumps({"windows": None})
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("ChatGPT Plus five-hour: unreadable", text)
+        self.assertIn("ChatGPT Plus week: unreadable", text)
+        self.assertIn("OpenCode Go week: 45.6% used", text)
+        self.assertIn("quota_reading: unparseable meter",
+                      self.env.stderr.getvalue())
+
     def test_marks_go_unreadable_when_its_meter_fails(self):
         self.go = subprocess.CalledProcessError(
             1, "python3 -I tools/agents/opencode_go.py")

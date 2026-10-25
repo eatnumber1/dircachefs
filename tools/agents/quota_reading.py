@@ -23,7 +23,7 @@ import sys
 
 import dashboard_lanes
 
-PARSE_ERRORS = (ValueError, KeyError, IndexError)
+PARSE_ERRORS = (ValueError, TypeError, KeyError, IndexError)
 
 
 def parse(parser, text, env):

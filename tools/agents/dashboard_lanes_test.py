@@ -1738,6 +1738,30 @@ class QuotaCommandTest(Fixture):
         self.assertIn("OpenCode Go week", pools)
         self.assertIn("parse codex_meter", err.getvalue())
 
+    def test_plus_panel_with_null_windows_is_noted_and_drops_its_rows(self):
+        # A well-formed JSON object the parser cannot use (null
+        # windows) raises TypeError, not ValueError: it must drop only
+        # the Plus rows with the one-line note, not abort the whole
+        # quota run.
+        self.codex_output = json.dumps({"windows": None})
+        err = io.StringIO()
+        code = dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        self.assertEqual(code, 0)
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        self.assertNotIn("ChatGPT Plus five-hour", pools)
+        self.assertNotIn("ChatGPT Plus week", pools)
+        self.assertIn("Claude week", pools)
+        self.assertIn("OpenCode Go week", pools)
+        # The note is one line naming the parser.
+        lines = [line for line in err.getvalue().splitlines()
+                 if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("parse codex_meter", lines[0])
+
     def test_go_meter_with_no_window_lines_is_noted_and_drops_its_rows(self):
         # The meter exits 0 but prints no window lines (empty, or a
         # changed format): the Go rows drop out with a one-line note.

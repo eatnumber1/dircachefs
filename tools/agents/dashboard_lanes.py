@@ -573,7 +573,8 @@ def parse_codex_usage(text):
     """The ChatGPT Plus rows of codex_meter.py's --json object.
 
     The windows are keyed by name, five-hour first (codex_meter's
-    WINDOWS order); a window the response lacks is a KeyError.
+    WINDOWS order); a window the response lacks is a KeyError, a
+    malformed structure (null windows or used_percent) a TypeError.
     """
     status = json.loads(text)
     rows = []
@@ -839,14 +840,14 @@ def quota(env):
         try:
             for r in parse_codex_usage(codex_out):
                 by_pool[r["pool"]] = r
-        except (ValueError, KeyError, IndexError) as e:
+        except (ValueError, TypeError, KeyError, IndexError) as e:
             env.stderr.write("dashboard_lanes: parse codex_meter: %r\n" % e)
 
     if go_out is not None:
         try:
             for r in parse_go_usage(go_out):
                 by_pool[r["pool"]] = r
-        except (ValueError, KeyError, IndexError) as e:
+        except (ValueError, TypeError, KeyError, IndexError) as e:
             env.stderr.write("dashboard_lanes: parse opencode_go: %r\n" % e)
 
     ordered_rows = []
