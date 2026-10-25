@@ -207,8 +207,8 @@ and then got that 429 on its first screen prompt. They stay unscored.
 
 russ, 2026-10-25: "What's the point of the test if we never score it? :p.
 Yes I'd like it scored." t5-d's six prompts each ask for one Python
-function to a quoted spec; scoring is `python3 keys/t5-d/NN.check.py
-answer.py` printing `ok`. The keys were copied out of
+function to a quoted spec; scoring is
+`python3 keys/t5-d/NN.check.py answer.py` printing `ok`. The keys were copied out of
 `~/.local/state/dcfs-trial-keys/` into a scratch directory and the key
 directory relocked to mode 000 at once (checked with stat); every answer ran
 under `timeout 20 unshare -rn python3 -I` (no network) in its own scratch
