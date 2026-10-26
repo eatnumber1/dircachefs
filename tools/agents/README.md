@@ -685,6 +685,12 @@ undo bookkeeping this file-descriptor primitive does not need. Query syntax
 is from the [Bazel query language](https://bazel.build/query/language#attr).
 Tests: `//tools/agents:bazel_gate_test`, with real locks, separate processes,
 pipe rendezvous and daemon/SIGKILL coverage; no timing-based assertions.
+The gate is modelled in `formal/gate.tla` (no unit leaked or held twice, no
+waiter holding admission, no deadlock, a claim released when its gate dies),
+and `//formal:trace_gate_test` runs these tests with the gate's trace on
+(`DCFS_BAZEL_GATE_TRACE`, a file the gate appends one JSON line per step to)
+and checks each test's trace against the model: `formal/README.md`, "The gate
+model" and "Trace validation of the gate".
 
 PSI admission and splitting the machine-load/quota rule remain F180 follow-up
 work, not part of this wrapper.

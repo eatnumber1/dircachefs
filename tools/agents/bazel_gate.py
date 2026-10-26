@@ -9,6 +9,8 @@ Heavy and unrecognized commands reserve units; known cheap commands do not.
 import argparse
 import contextlib
 import fcntl
+import itertools
+import json
 import os
 import pathlib
 import signal
@@ -34,11 +36,63 @@ TEST_JOBS = 2
 # TMPDIR. Never unlink these files: flock locks inodes, not pathnames.
 LOCK_DIRECTORY = pathlib.Path("/tmp/opencode/dcfs-bazel-slots")
 
+# formal/README.md, "Trace validation of the gate": when this names a file,
+# the gate appends one JSON line per step of formal/gate.tla.
+TRACE_ENV = "DCFS_BAZEL_GATE_TRACE"
+_actors = itertools.count(1)
+
 OPTION_VALUES = frozenset((
     "--config", "--test_arg", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_timeout", "--jobs", "-j",
     "--local_test_jobs", "--local_resources", "--define", "--copt",
     "--linkopt", "--platforms", "--test_env", "--action_env"))
+
+
+def new_actor():
+    """Names one gate invocation in a trace: the process id and a count."""
+    return "%d.%d" % (os.getpid(), next(_actors))
+
+
+def trace(actor, event, **fields):
+    """Appends one line for `event` to the trace file, if there is one.
+
+    One O_APPEND write per line, so lines of different processes do not mix.
+    A line is written right after a lock is taken and right before one is
+    let go, so that the order of the lines is the order of the locks.
+    """
+    path = os.environ.get(TRACE_ENV)
+    if not path:
+        return
+    line = json.dumps(dict(s=actor, ev=event, **fields), separators=(",", ":"))
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC,
+                 0o644)
+    try:
+        os.write(fd, (line + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def traced_flock(flock, actor, names):
+    """Wraps flock to trace the calls of reserve; names maps fd to file."""
+
+    def wrapper(fd, operation):
+        name = names[fd]
+        if operation == fcntl.LOCK_UN:
+            trace(actor, "flock", op="un", f=name)
+        try:
+            flock(fd, operation)
+        except BlockingIOError:
+            trace(actor, "flock", op="nb", f=name, ok=False)
+            raise
+        except OSError:
+            trace(actor, "flock_failed", f=name)
+            raise
+        if operation == fcntl.LOCK_EX:
+            trace(actor, "flock", op="ex", f=name)
+        elif operation == fcntl.LOCK_EX | fcntl.LOCK_NB:
+            trace(actor, "flock", op="nb", f=name, ok=True)
+
+    return wrapper
 
 
 def gating_enabled(environ):
@@ -164,7 +218,7 @@ def client_args(argv, units):
 
 
 @contextlib.contextmanager
-def reserve(directory, units, flock=fcntl.flock):
+def reserve(directory, units, flock=fcntl.flock, actor=None):
     """Claims atomically under admission; waits on unit events without it.
 
     Each wake drives one bounded scan, not a timed poll or failed-work retry.
@@ -173,6 +227,20 @@ def reserve(directory, units, flock=fcntl.flock):
     """
     if not 0 <= units <= UNITS:
         raise ValueError("invalid Bazel slot weight: %s" % units)
+    actor = actor or new_actor()
+    trace(actor, "begin", w=units)
+    with _claim(directory, units, flock, actor) as held:
+        try:
+            yield held
+        finally:
+            # Before the descriptors close: the order of the lines is the
+            # order of the locks.
+            trace(actor, "released")
+
+
+@contextlib.contextmanager
+def _claim(directory, units, flock, actor):
+    """The claim of reserve, held until its caller leaves the with block."""
     if units == 0:
         yield []
         return
@@ -187,6 +255,10 @@ def reserve(directory, units, flock=fcntl.flock):
             directory / ("unit-%d" % index), "a", encoding="utf-8"))
                  for index in range(UNITS)]
         with open(directory / "admission", "a", encoding="utf-8") as admission:
+            if os.environ.get(TRACE_ENV):
+                flock = traced_flock(flock, actor, {
+                    lock.fileno(): pathlib.Path(lock.name).name
+                    for lock in locks + [admission]})
 
             def claim():
                 flock(admission.fileno(), fcntl.LOCK_EX)
@@ -245,6 +317,7 @@ def main(argv, directory=LOCK_DIRECTORY):
     if not args:
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
+    actor = new_actor()
 
     class AdmissionCancelled(Exception):
         """Unwinds a blocking admission wait before any client exists."""
@@ -268,9 +341,16 @@ def main(argv, directory=LOCK_DIRECTORY):
         def forward(signum, frame):
             if child is not None:
                 child.send_signal(signum)
+                # send_signal does nothing once the client has exited: a
+                # signal after child.wait() returned, until the handlers are
+                # restored, is lost (README).
+                trace(actor, "signal", where="forwarded"
+                      if child.returncode is None else "swallowed")
             elif launching:
                 pending.append(signum)
+                trace(actor, "signal", where="queued")
             else:
+                trace(actor, "signal", where="cancel")
                 # Raising interrupts flock instead of Python restarting it;
                 # reserve's context managers close any partial reservation.
                 raise AdmissionCancelled(signum)
@@ -285,7 +365,8 @@ def main(argv, directory=LOCK_DIRECTORY):
                 handlers.callback(signal.signal, signum,
                                   previous if previous is not None
                                   else signal.SIG_DFL)
-            with reserve(directory, units):
+            trace(actor, "install")
+            with reserve(directory, units, actor=actor):
                 # Python open's CLOEXEC default and Popen's close_fds keep
                 # server lifetimes out of flock ownership (flock(2), README).
                 # Unlike exec plus forced batch, this permits run tools'
@@ -294,12 +375,20 @@ def main(argv, directory=LOCK_DIRECTORY):
                 # PDEATHSIG machinery that cannot cover descendants (README).
                 # https://docs.python.org/3/library/subprocess.html#subprocess.Popen
                 launching = True
-                with subprocess.Popen(
+                trace(actor, "launching")
+                try:
+                    process = subprocess.Popen(
                         [executable] + client_args(bazel_args, units),
-                        close_fds=True) as child:
+                        close_fds=True)
+                except (OSError, ValueError):
+                    trace(actor, "launch_failed")
+                    raise
+                with process as child:
+                    trace(actor, "spawned")
                     for signum in pending:
                         child.send_signal(signum)
                     status = child.wait()
+                    trace(actor, "reaped", status=status)
     except AdmissionCancelled as error:
         # Bash Exit Status: a signal N maps to 128+N. No client ran, so there
         # is no Popen status to convert.
@@ -310,7 +399,9 @@ def main(argv, directory=LOCK_DIRECTORY):
         return 1
     # Popen returns -N for a client killed by signal N; Bash maps it to 128+N
     # as above.
-    return status if status >= 0 else 128 - status
+    status = status if status >= 0 else 128 - status
+    trace(actor, "exit", status=status)
+    return status
 
 
 if __name__ == "__main__":

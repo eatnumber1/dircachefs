@@ -3291,3 +3291,98 @@ What is left out:
 - The client's behaviour on a forwarded signal (Bazel's own).
 - Fairness among waiters (above).
 - `os.execvp` when the gate is switched off: no claim.
+
+### Trace validation of the gate
+
+`GateTrace.tla` validates a recorded run of `tools/agents/bazel_gate.py`
+against `gate.tla`, as `LifetimeTrace.tla` does a nodeid's. When
+`DCFS_BAZEL_GATE_TRACE` names a file, the gate appends one JSON line per
+step (`trace` in `bazel_gate.py`: one `O_APPEND` write per line, nothing
+without the variable). A line has the gate (`s`: the process id and a count)
+and the event (`ev`); the gates of a trace are the model's gates, in the
+order they first appear, and a gate's weight is its `begin` line's.
+
+```sh
+bazel test //formal:trace_gate_test       # every unit test of the gate, traced
+bazel test //formal:trace_gate_hold_across_wait_test \
+           //formal:trace_gate_partial_across_wait_test \
+           //formal:trace_gate_inherit_fds_test \
+           //formal:trace_gate_drop_signal_while_launching_test
+```
+
+`trace_gate_test` runs `//tools/agents:bazel_gate_test` with
+`DCFS_BAZEL_GATE_TRACE_DIR` set (each test then traces to its own file) and
+runs TLC on each file with `GateTrace.cfg`, every invariant of the model
+included. The order of the lines has to be the order of the locks, so the
+gate writes a line right after it took a lock and right before it lets one
+go (`traced_flock`, the `released` line before the descriptors close, the
+signal line before `forward` raises), and a test that sends SIGKILL writes
+the `killed` line first, while the victim is blocked. Two gates that
+become runnable at the same instant (a release that wakes a waiter while
+another gate scans) could write their lines in the other order; no test
+does that.
+
+| Line | Written | Model action (`GateTrace.tla`) |
+|---|---|---|
+| `install` | `main`, after the handlers | `T_Install` |
+| `begin` (`w`) | `reserve`, on entry | `T_Begin` (`Begin`: the weight; 0 yields at once) |
+| `flock` `op`:`ex`, `f`:`admission` | after the blocking flock returned | `T_LockAdmission` |
+| `flock` `op`:`nb`, `f`:`unit-N`, `ok` | after each scan flock | `T_TryUnit` (the unit tried is the scan's next; `ok` is whether it was locked) |
+| `flock` `op`:`un`, `f`:`unit-N` | before the unlock | `T_ReleasePartial` (the lowest unit the scan took) or `T_WakeUnlock` (the unit waited on) |
+| `flock` `op`:`un`, `f`:`admission` | before the unlock | `T_Unadmit` |
+| `flock` `op`:`ex`, `f`:`unit-N` | after the blocking flock returned | `T_WakeLock` (the lowest occupied unit) |
+| `flock_failed` | a flock raised `OSError` | `T_FlockFail` |
+| `launching` | `main`, after `launching = True` | `T_Launch` |
+| `spawned` | `main`, first in the `with` of `Popen` | `T_Spawn` (`Spawn` and `Bind`) |
+| `launch_failed` | `Popen` or `client_args` raised | `T_LaunchFails` |
+| `reaped` (`status`) | after `child.wait()` | `T_Reaped` (the client's exit, `ClientExit`, if nothing showed it yet) |
+| `released` | `reserve`, before its descriptors close, on any exit from the body | `T_Released` (`Released`, or `ReturnClaim` at `claimed`) |
+| `exit` (`status`) | `main`, on its return | `T_Exit` |
+| `signal` `where`:`cancel` | `forward`, before it raises | `T_SigCancel` (`SigCancel`, `SigCancelClaimed` or `SigUnwinding`, by where the gate is) |
+| `signal` `where`:`queued` | `forward`, `launching` set, no `child` | `T_SigQueue` |
+| `signal` `where`:`forwarded` | `forward`, after `send_signal`, the client not yet exited | `T_SigForwarded` (`SigChild`; the client may have exited without `wait` returning: `child` bound before the `spawned` line came is accepted) |
+| `signal` `where`:`swallowed` | the same, `child.returncode` set | `T_SigSwallowed` (`SigChild` at `reaped` or `released`; at `running` the client's exit is the hidden step) |
+| `killed` | the test, before `kill()` | `T_Kill` |
+| `server_started`, `server_exited` | the fake client and the server it forks, in `test_daemon_outliving_client_does_not_retain_units` | `T_ServerStart`, `T_ServerExit` |
+
+`trace_tests/gate_actions.txt` maps every action of `gate.tla` to its trace
+action or says why it has no event, and `gate_trace_validate.sh` fails when
+an action of `gate.tla` or a `T_` action is not in it, or when no test's
+trace takes a `T_` action the file names (so that an action cannot be added
+to the model without a test that reaches it). The actions with no event of
+their own:
+
+- `ClientExit`: the client's exit is seen at `child.wait()`, or by a signal
+  that finds the client gone, not before; `T_Reaped` and `T_SigSwallowed`
+  do it.
+- `Bind`: with `Spawn`, one line (`T_Spawn`); the gate cannot write a line
+  between `Popen`'s return and the binding of `child`.
+- `GoOldWait` and `OldAcquire`: the gate before the supervisor
+  (`BugHoldAcrossWait`); the code has no such step.
+
+What stays model-only: the `Bug*` variants, `Parents` (no test nests a
+gate), and what a server does with descriptors (the client has none, so the
+lines `server_started` and `server_exited` only show that the units are free
+while the server runs).
+
+The known-bug traces. The same recorded traces checked against a model with
+a bug must be rejected, at the line or invariant named (`--cfg`,
+`trace_tests/gate_<bug>.cfg`):
+
+| Test | Trace, model | Rejected at |
+|---|---|---|
+| `trace_gate_hold_across_wait_test` | `test_third_full_invocation_waits_and_exit_releases`, `BugHoldAcrossWait` | the unlock of admission by the gate that cannot claim (the model's gate waits holding it) |
+| `trace_gate_partial_across_wait_test` | `test_sigkill_of_a_blocked_waiter_frees_its_claims`, `BugPartialAcrossWait` | the unlock of a unit the scan took (the model's gate keeps it) |
+| `trace_gate_inherit_fds_test` | `test_daemon_outliving_client_does_not_retain_units`, `BugInheritFds` | `NoLeakedUnit`, after the gate released: the server holds the unit |
+| `trace_gate_drop_signal_while_launching_test` | `test_signal_while_the_client_starts_is_queued_for_it`, `BugDropSignalWhileLaunching` | `NoSignalLostWhileClientRuns`, at the `spawned` line |
+
+The gaps. The tests drive the gate with fake Bazel clients, not Bazel, so a
+real server's descriptors are the `server_started` lines' and not a real
+`ExecuteDaemon`'s. `BugCancelWhileLaunching` is not rejected by a trace: its
+window (between `Popen`'s return and the binding of `child`) has no line. A
+signal that lands between a step and its line (a few instructions) writes
+its line first; the trace spec accepts that only where the model has the
+state (`T_SigForwarded` before `spawned`, `T_SigSwallowed` before
+`reaped`). The classification query and an invalid weight are not traced
+(see the model's "left out").
+
