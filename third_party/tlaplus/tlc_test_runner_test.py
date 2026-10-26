@@ -36,11 +36,13 @@ class RunnerTest(unittest.TestCase):
             os.killpg(self.proc.pid, signal.SIGKILL)
             self.proc.wait()
 
-    def start(self, fake_java, expect="", workers="1", xmx="512m"):
+    def start(self, fake_java, expect="", workers="1", xmx="512m",
+              deadlock=""):
         """Starts the runner with `fake_java` (a bash body) as its java.
 
         `expect` is the template's @@EXPECT@@: the violation the run must
-        report, empty for none. `workers` and `xmx` are @@WORKERS@@ and
+        report, empty for none. `deadlock` is its @@DEADLOCK@@: "1" when the
+        run must end in a deadlock. `workers` and `xmx` are @@WORKERS@@ and
         @@XMX@@.
         """
         root = self.tmp.name
@@ -58,7 +60,7 @@ class RunnerTest(unittest.TestCase):
                 "@@SPEC@@": "m.tla", "@@CONFIG@@": "m.cfg",
                 "@@SRCS@@": "", "@@EXPECT@@": expect, "@@TLC_ARGS@@": "",
                 "@@WORKERS@@": workers, "@@XMX@@": xmx,
-                "@@COVERAGE@@": ""}.items():
+                "@@COVERAGE@@": "", "@@DEADLOCK@@": deadlock}.items():
             text = text.replace(key, value)
         script = os.path.join(root, "runner.sh")
         with open(script, "w", encoding="utf-8") as f:
@@ -142,6 +144,46 @@ class RunnerTest(unittest.TestCase):
         self.assertNotEqual(status, 0, out)
         self.assertIn("tlc_test: TLC exited with status 75", out)
         self.assertIn("got 75", out)
+
+    def test_expected_violation_does_not_accept_a_deadlock(self):
+        # TLC's status 11 is a deadlock, not the violation the test names:
+        # a model that deadlocks where an invariant should fail is a bug.
+        self.start("echo 'Error: Deadlock reached.'\nexit 11\n",
+                   expect="Deadlock reached")
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn("tlc_test: TLC exited with status 11", out)
+        self.assertIn("got 11", out)
+
+    def test_expected_deadlock_passes(self):
+        self.start("echo 'Error: Deadlock reached.'\nexit 11\n",
+                   deadlock="1")
+        status, out = self.finish()
+        self.assertEqual(status, 0, out)
+        self.assertIn("tlc_test: PASS: found the expected deadlock", out)
+
+    def test_expected_deadlock_needs_status_11(self):
+        # An invariant violation (12) that also prints the deadlock text,
+        # as a model that prints it in a trace would, is not a deadlock.
+        self.start("echo 'Error: Deadlock reached.'\nexit 12\n",
+                   deadlock="1")
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn("expected TLC to report a deadlock", out)
+
+    def test_expected_deadlock_needs_its_message(self):
+        self.start("echo 'Invariant Inv is violated.'\nexit 11\n",
+                   deadlock="1")
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn("not a deadlock", out)
+
+    def test_expected_deadlock_fails_on_a_clean_run(self):
+        self.start("echo 'Model checking completed. No error has been "
+                   "found.'\n", deadlock="1")
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn("expected TLC to report a deadlock", out)
 
 
 if __name__ == "__main__":
