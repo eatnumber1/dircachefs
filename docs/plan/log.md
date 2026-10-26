@@ -5247,3 +5247,13 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Final evidence and all seven before-merge answers:
   lane-2/.review/foreman-4-25.190-merge-status.md. Main notified to release
   foreman-2 for 25.188; no push. Delegated: none (merge operation).
+- 2026-10-26, claude_usage fix merged: 459a77c2..1040d29b (seven commits),
+  from lane-9 step-claude-usage (cb2d7e4a), without modifying lane-9.
+  Kimi deciding MERGE; three findings fixed, one waived (459a77c2 ledger).
+  Safe script_path test-first ACCEPTED a23058d9..1040d29b, all 27 affected
+  small/medium non-manual tests pass; subjects/trailers and gated files
+  accepted; merge_lane.py fast-forward only. Live reader with default
+  HOME succeeds: session 2% used, week 66% used, resets Oct 30 1am PT.
+  Main notified of merge and restored meter. Evidence and seven answers:
+  lane-2/.review/foreman-4-resume-1214.md; live output in adjacent
+  foreman-4-meter-after-merge.log. No push. Delegated: none (merge).
