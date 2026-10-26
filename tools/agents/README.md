@@ -650,8 +650,18 @@ partial claim, as `flock(2)` releases a lock on the last close. Once
 spawning begins, signals are queued until spawn ends and then forwarded.
 Handlers are restored after execution; an unknown native handler (`None` in
 Python) restores to `SIG_DFL`, as Python cannot reinstall that unknown
-handler. These guarantees start at admission, after any preliminary
-classification query.
+handler. A signal that arrives after `child.wait()` returns and before the
+handlers are restored is forwarded to a client that has already exited, and
+[`Popen.send_signal`](
+https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)
+does nothing for a process that has completed: the signal is swallowed, and
+the gate returns the client's own status, not `128 + signal`. The window
+covers the release of the claim, which happens in the middle of it. The
+model checks that a signal is lost only then
+(`NoSignalLostWhileClientRuns`, `formal/README.md`, "The gate model"), and
+`test_signal_after_wait_returns_is_lost_and_status_is_the_clients` pins it.
+These guarantees start at admission, after any preliminary classification
+query.
 Forwarding is to the client, relying on Bazel to manage its own run children,
 not to a new session that would change terminal/job-control behaviour.
 

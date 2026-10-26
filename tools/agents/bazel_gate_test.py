@@ -383,8 +383,8 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.assertEqual(third.stdout.readline().strip(), "wait admission")
         self.assertEqual(third.stdout.readline().strip(), "wait unit-0")
         # A waiter blocked on a unit holds no admission, so other callers can
-        # still be admitted (README, "Crash safety"). The code held it across
-        # this wait until 25.199; 8a8c7a41 reproduced that.
+        # still be admitted (README, "Crash safety"). The code before the
+        # supervisor held it across this wait; 8a8c7a41 reproduced that.
         with open(self.directory / "admission", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(first)
@@ -443,7 +443,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         for child in self.children:
             self.finish(child)
 
-    def test_killing_a_waiter_releases_admission_and_partial_claims(self):
+    def test_sigkill_of_a_blocked_waiter_frees_its_claims(self):
         first = self.start(2)
         self.acquired(first)
         # The waiter can claim two free units but needs all four.
@@ -648,6 +648,114 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
                 with open(self.directory / "unit-3", encoding="utf-8") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(holder)
+
+    def fake_client(self, body):
+        executable = self.directory.parent / "bazel"
+        executable.write_text("#!/usr/bin/python3\n" + body, encoding="utf-8")
+        executable.chmod(0o755)
+        return str(executable)
+
+    def run_main(self, executable):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            status = self.gate.main([executable, "test", "//..."],
+                                    directory=self.directory)
+        self.assertEqual(err.getvalue(), "")
+        return status
+
+    def test_signal_while_the_client_starts_is_queued_for_it(self):
+        # The handler runs inside Popen's constructor: `launching` is set
+        # and `child` is not bound, so the signal waits in `pending`
+        # (formal/gate.tla, SigQueue). The client dies of it.
+        client = self.fake_client("import signal\nsignal.pause()\n")
+
+        class SignalledPopen(subprocess.Popen):
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        with mock.patch.object(subprocess, "Popen", SignalledPopen):
+            self.assertEqual(self.run_main(client), 128 + signal.SIGTERM)
+        with self.gate.reserve(self.directory, self.gate.UNITS):
+            pass
+
+    def test_signal_after_wait_returns_is_lost_and_status_is_the_clients(self):
+        # README, bazel_gate: from child.wait() returning until the handlers
+        # are restored, forward calls send_signal on a client that has
+        # exited, which does nothing (formal/gate.tla, SigChild).
+        client = self.fake_client("")
+        real = subprocess.Popen
+        reserve = self.gate.reserve
+        signalled = []
+
+        def once():
+            if not signalled:
+                signalled.append(True)
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        class AfterWait(real):
+
+            def wait(self, *args, **kwargs):
+                status = super().wait(*args, **kwargs)
+                once()
+                return status
+
+        class AfterBody(real):
+
+            def __exit__(self, *args):
+                once()
+                return super().__exit__(*args)
+
+        @contextlib.contextmanager
+        def after_release(*args, **kwargs):
+            with reserve(*args, **kwargs) as held:
+                yield held
+            once()
+
+        for name, patch in (
+                ("while child.wait returns", ("Popen", AfterWait)),
+                ("leaving the with of Popen", ("Popen", AfterBody)),
+                ("after the claim is released", ("reserve", after_release))):
+            with self.subTest(name):
+                del signalled[:]
+                target = subprocess if patch[0] == "Popen" else self.gate
+                with mock.patch.object(target, *patch):
+                    self.assertEqual(self.run_main(client), 0)
+                self.assertEqual(signalled, [True])
+
+    def test_signal_with_a_whole_claim_cancels_before_the_client(self):
+        reserve = self.gate.reserve
+
+        @contextlib.contextmanager
+        def signalled(*args, **kwargs):
+            with reserve(*args, **kwargs) as held:
+                os.kill(os.getpid(), signal.SIGTERM)
+                yield held
+
+        with mock.patch.object(self.gate, "reserve", signalled):
+            self.assertEqual(self.run_main("/must-not-start/bazel"),
+                             128 + signal.SIGTERM)
+        with self.gate.reserve(self.directory, self.gate.UNITS):
+            pass
+
+    def test_second_signal_while_cancelling_still_releases(self):
+        reserve = self.gate.reserve
+
+        @contextlib.contextmanager
+        def twice(*args, **kwargs):
+            with reserve(*args, **kwargs) as held:
+                try:
+                    os.kill(os.getpid(), signal.SIGTERM)
+                finally:
+                    os.kill(os.getpid(), signal.SIGHUP)
+                yield held
+
+        with mock.patch.object(self.gate, "reserve", twice):
+            self.assertEqual(self.run_main("/must-not-start/bazel"),
+                             128 + signal.SIGHUP)
+        with self.gate.reserve(self.directory, self.gate.UNITS):
+            pass
 
     def test_unknown_previous_handlers_restore_default_on_spawn_error(self):
         real_signal = signal.signal
