@@ -29,8 +29,6 @@ WORKFLOWS = []  # set from the command line: workflow=<path>, repeated
 # Bumped when a disk cache has to be abandoned. The value is the old
 # `bazel-<job>-` keys' successor; nothing else gives it meaning.
 PREFIX = "bazel-disk-v2-"
-TRIM_STEP = "Trim the Bazel disk cache"
-SAVE_STEP = "Save Bazel caches"
 TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
 
 
@@ -40,11 +38,13 @@ def read(path):
 
 
 def steps(text):
-    """The steps of a workflow as (job, name, body) in file order.
+    """The steps of a workflow as dicts, in file order.
 
-    A step starts at a `- name:` line of six spaces' indent; a job at a
-    two-space key under `jobs:`. The YAML is regular enough that no parser is
-    needed (and the hermetic Python has none).
+    A step starts at a six-space `- ` line (a `name:`, `uses:` or whatever key
+    comes first); a job at a two-space key under `jobs:`. The dict has the
+    job, the step's `name`, `id`, `uses`, `if` and `run` (None when absent) and
+    its whole `body`. The YAML is regular enough that no parser is needed (and
+    the hermetic Python has none).
     """
     job = None
     in_jobs = False
@@ -54,17 +54,102 @@ def steps(text):
             in_jobs = True
         elif in_jobs and re.match(r"^  [A-Za-z0-9_-]+:\s*$", line):
             job = line.strip().rstrip(":")
-        elif job and re.match(r"^      - name: ", line):
-            out.append([job, line.split("name:", 1)[1].strip(), ""])
+        elif job and line.startswith("      - "):
+            out.append({"job": job, "body": "        " + line[8:] + "\n"})
         elif out:
-            out[-1][2] += line + "\n"
-    return [tuple(s) for s in out]
+            out[-1]["body"] += line + "\n"
+    for step in out:
+        for key in ("name", "id", "uses", "if", "run"):
+            m = re.search(rf"^        {key}: (.*)$", step["body"], re.M)
+            step[key] = m.group(1).strip() if m else None
+    return out
+
+
+def path_name(path):
+    return path.rsplit("/", 1)[1]
+
+
+def saves(text):
+    """Every step that saves a disk cache, whatever its name: `uses`
+    actions/cache/save with the disk cache among its paths. The repository
+    cache's and the toolchain's saves are other steps, of other paths."""
+    return [
+        s
+        for s in steps(text)
+        if (s["uses"] or "").startswith("actions/cache/save@")
+        and "bazel-disk-cache" in s["body"]
+    ]
+
+
+def problems(text):
+    """What is wrong with the trim before each disk-cache save, as strings."""
+    out = []
+    all_steps = steps(text)
+    for save in saves(text):
+        where = f"job {save['job']}, step {save['name'] or save['uses']!r}"
+        before = [
+            s
+            for s in all_steps[: all_steps.index(save)]
+            if s["job"] == save["job"] and "trim-disk-cache.sh" in s["body"]
+        ]
+        if not before:
+            out.append(f"{where}: saves its disk cache untrimmed")
+            continue
+        trim = before[-1]
+        run = trim["body"].split("run:", 1)[-1]
+        if "./.github/ci/trim-disk-cache.sh" not in run:
+            out.append(f"{where}: the trim step does not run the script")
+        if "bazel shutdown" not in run:
+            out.append(f"{where}: the trim step does not shut Bazel down")
+        if trim["id"] != "trim":
+            out.append(f"{where}: the trim step has no `id: trim`")
+        if not (save["if"] and trim["if"]):
+            out.append(f"{where}: the trim or the save has no if:")
+        elif TRIM_OUTCOME not in save["if"]:
+            out.append(f"{where}: the save ignores the trim's outcome")
+        elif save["if"].replace(TRIM_OUTCOME, "") != trim["if"]:
+            out.append(f"{where}: the trim and the save run on different terms")
+    return out
+
+
+# The saving steps of each workflow: ci.yml's fast, presubmit, full, xfstests,
+# asan and ubsan; mutation.yml's.
+SAVES = {"ci.yml": 6, "mutation.yml": 0}
+
+GOOD = """\
+jobs:
+  fast:
+    steps:
+      - name: Trim the Bazel disk cache
+        id: trim
+        if: ${{ !cancelled() }}
+        run: |
+          bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" 1
+      - name: Save Bazel caches
+        if: ${{ !cancelled() && steps.trim.outcome == 'success' }}
+        uses: actions/cache/save@0000000000000000000000000000000000000000
+        with:
+          path: ~/.cache/bazel-disk-cache
+          key: bazel-disk-v2-x
+"""
+
+UNNAMED_SAVE_NO_TRIM = """\
+jobs:
+  fast:
+    steps:
+      - uses: actions/cache/save@0000000000000000000000000000000000000000
+        with:
+          path: ~/.cache/bazel-disk-cache
+          key: bazel-disk-v2-x
+"""
 
 
 def disk_cache_keys(text):
     """Every key and restore-key of a step that caches ~/.cache/bazel-disk-cache."""
     keys = []
-    for _, name, body in steps(text):
+    for step in steps(text):
+        name, body = step["name"], step["body"]
         if "bazel-disk-cache" not in body or "actions/cache" not in body:
             continue
         # `key:` of a save step is the restore step's output, not a literal.
@@ -93,47 +178,38 @@ class CiDiskCacheTest(unittest.TestCase):
                     f"with {PREFIX!r}",
                 )
 
-    def test_a_saving_job_trims_before_it_saves(self):
-        saw_save = False
+    def test_every_saving_job_is_seen(self):
+        # Guards the parser: a finder that matched no save would pass the
+        # checks below.
         for path in WORKFLOWS:
-            jobs = {}
-            for job, name, _ in steps(read(path)):
-                jobs.setdefault(job, []).append(name)
-            for job, names in jobs.items():
-                if SAVE_STEP not in names:
-                    continue
-                saw_save = True
-                before = names[: names.index(SAVE_STEP)]
-                self.assertIn(
-                    TRIM_STEP,
-                    before,
-                    f"{path}: job {job} saves its disk cache untrimmed",
-                )
-        self.assertTrue(saw_save)
+            self.assertEqual(len(saves(read(path))), SAVES[path_name(path)])
 
-    def test_the_trim_runs_only_when_the_save_does(self):
+    def test_a_saving_job_trims_before_it_saves_and_only_then(self):
         for path in WORKFLOWS:
-            by_job = {}
-            for job, name, body in steps(read(path)):
-                by_job.setdefault(job, {})[name] = body
-            for job, named in by_job.items():
-                if SAVE_STEP not in named:
-                    continue
-                cond = re.search(r"^\s+if: (.*)$", named[SAVE_STEP], re.M)
-                trim = re.search(
-                    r"^\s+if: (.*)$", named.get(TRIM_STEP, ""), re.M
-                )
-                self.assertTrue(cond and trim, f"{path}: job {job}")
-                # The save also needs the trim to have succeeded: a failed
-                # trim must not save the untrimmed cache that run
-                # 40418654162 died on.
-                self.assertIn(TRIM_OUTCOME, cond.group(1), f"{path}: {job}")
-                self.assertEqual(
-                    cond.group(1).replace(TRIM_OUTCOME, ""), trim.group(1), job
-                )
-                self.assertRegex(
-                    named[TRIM_STEP], r"(?m)^\s+id: trim$", f"{path}: {job}"
-                )
+            self.assertEqual(problems(read(path)), [], path)
+
+    def test_a_save_with_no_name_and_no_trim_is_rejected(self):
+        self.assertTrue(problems(UNNAMED_SAVE_NO_TRIM))
+
+    def test_a_save_under_another_name_and_no_trim_is_rejected(self):
+        self.assertTrue(problems(UNNAMED_SAVE_NO_TRIM.replace(
+            "      - uses: actions/cache/save",
+            "      - name: Store it\n        uses: actions/cache/save")))
+
+    def test_a_trim_step_that_does_not_run_the_script_is_rejected(self):
+        self.assertTrue(problems(GOOD.replace(
+            "./.github/ci/trim-disk-cache.sh", "echo")))
+
+    def test_a_trim_step_that_does_not_shut_bazel_down_is_rejected(self):
+        self.assertTrue(problems(GOOD.replace("bazel shutdown", "true")))
+
+    def test_a_save_that_ignores_the_trim_outcome_is_rejected(self):
+        self.assertTrue(problems(GOOD.replace(TRIM_OUTCOME, "")))
+
+    def test_the_good_fixture_is_accepted(self):
+        # Guards the fixtures: a check that rejected everything would pass
+        # the tests above.
+        self.assertEqual(problems(GOOD), [])
 
 
 if __name__ == "__main__":
