@@ -13,6 +13,10 @@ import unittest
 
 import claude_usage
 
+# The recorded capture's path, from the py_test's $(location) argument (the
+# command line, see the main block below).
+RECORDED_CAPTURE = None
+
 # A synthetic capture, not a recording of claude: cursor-forward moves
 # (ESC [ n C) stand where claude's panel puts its spacing.
 FIXTURE = (
@@ -44,11 +48,6 @@ class RecordedCaptureTest(unittest.TestCase):
     """
 
     def capture(self):
-        path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "testdata",
-            "claude_usage_2_1_309.txt",
-        )
         # Stored as ASCII (no binary blobs in the repository): every byte
         # outside printable ASCII is a \xNN escape, with a line break after
         # each \r\r\n. Python's codecs documentation lists "unicode_escape"
@@ -56,7 +55,7 @@ class RecordedCaptureTest(unittest.TestCase):
         # decoded from Latin-1 source: \xe2 gives U+00E2, so encoding the
         # result as Latin-1 gives back the recorded byte.
         # https://docs.python.org/3/library/codecs.html#python-specific-encodings
-        with open(path, "rb") as f:
+        with open(RECORDED_CAPTURE, "rb") as f:
             text = codecs.decode(f.read().replace(b"\n", b""), "unicode_escape")
         return text.encode("latin-1")
 
@@ -380,4 +379,6 @@ def reader_worker():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--reader-worker"]:
         sys.exit(reader_worker())
+    # unittest.main would read the path as a test name.
+    RECORDED_CAPTURE, sys.argv = sys.argv[1], sys.argv[:1]
     unittest.main()

@@ -51,6 +51,7 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["claude_usage_test.py"],
+    args = ["$(location testdata/claude_usage_2_1_309.txt)"],
     data = ["testdata/claude_usage_2_1_309.txt"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":claude_usage_lib"],
