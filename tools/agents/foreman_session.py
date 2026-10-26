@@ -49,6 +49,29 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
         environ, state["lane"],
         foreman.opencode_config(False, state["model"]))
 
+    pending_path = state_path + ".pending.jsonl"
+    try:
+        notices = wake_orchestrator.read_pending(pending_path)
+    except (ValueError, OSError) as e:
+        print(f"foreman_session: cannot read pending {pending_path}: {e}; "
+              f"notice {message!r} not saved", file=sys.stderr)
+        return 1
+    # A caller can repeat a failed bootstrap with the same brief. Without a
+    # saved session, that brief is still queued and has never been delivered.
+    if "session" in state or not notices or notices[-1] != message:
+        notices.append(message)
+    try:
+        wake_orchestrator.write_pending(pending_path, notices)
+    except OSError as e:
+        print(f"foreman_session: cannot write pending {pending_path}: {e}; "
+              f"notice {message!r} not saved", file=sys.stderr)
+        return 1
+
+    def report_failure(error):
+        print(f"foreman_session: {message!r}: {' '.join(error.split())}; "
+              f"{len(notices)} notice(s) kept in {pending_path} "
+              "for the next turn", file=sys.stderr)
+
     def send(prompt, session=None):
         # `opencode run --help` (2.1.2): JSON events identify the session;
         # --session resumes it. The first turn only learns the session ID:
@@ -64,7 +87,11 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
         return result
 
     if "session" not in state:
-        bootstrap = send("Do not call tools. Reply READY only.")
+        try:
+            bootstrap = send("Do not call tools. Reply READY only.")
+        except OSError as e:
+            report_failure(f"coordinator bootstrap: {e}")
+            return 1
         events = []
         for line in bootstrap.stdout.splitlines():
             try:
@@ -73,20 +100,21 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
                 continue
         session = foreman.opencode_session_id(events)
         if not session:
-            raise ValueError("coordinator bootstrap returned no session ID: "
-                             + bootstrap.stdout)
-        # A failed first turn saves nothing: a saved session would be
-        # resumed later without the MESSAGE this call was asked to send.
-        if bootstrap.returncode:
-            return bootstrap.returncode
+            error = ("coordinator bootstrap returned no session ID: "
+                     f"{bootstrap.stdout} {bootstrap.stderr or ''}")
+            report_failure(error)
+            raise ValueError(error)
+        failure = foreman.opencode_error(events)
+        if bootstrap.returncode or failure:
+            report_failure(
+                f"coordinator bootstrap exited {bootstrap.returncode}: "
+                f"{bootstrap.stdout} {bootstrap.stderr or ''}")
+            return bootstrap.returncode or 1
         state["session"] = session
         dashboard_lanes.write_atomic(state_path, json.dumps(state) + "\n")
 
     env["DCFS_DISPATCHER"] = "opencode " + state["session"]
     env["DCFS_DISPATCHER_STATE"] = state_path
-    pending_path = state_path + ".pending.jsonl"
-    notices = wake_orchestrator.read_pending(pending_path) + [message]
-    wake_orchestrator.write_pending(pending_path, notices)
     try:
         result = send("\n".join(notices), state["session"])
         events = []
@@ -103,9 +131,7 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
     except OSError as e:
         error = str(e)
     if error:
-        print(f"foreman_session: {message!r}: {' '.join(error.split())}; "
-              f"{len(notices)} notice(s) kept in {pending_path} "
-              "for the next turn", file=sys.stderr)
+        report_failure(error)
         return 1
     wake_orchestrator.write_pending(pending_path, [])
     return 0
@@ -123,7 +149,7 @@ def main(argv, environ=os.environ):
         return turn(args.state_file, args.message, args.lane, args.model,
                     args.opencode_bin, environ)
     except (OSError, ValueError) as e:
-        print(f"foreman_session: {e}", file=sys.stderr)
+        print(f"foreman_session: {args.message!r}: {e}", file=sys.stderr)
         return 1
 
 

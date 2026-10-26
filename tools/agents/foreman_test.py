@@ -825,18 +825,24 @@ class ForemanTest(unittest.TestCase):
     def test_bootstrap_send_failure_keeps_and_names_the_notice(self):
         import foreman_session
         import wake_orchestrator
-        for failure in ("exec", "quota", "no-id"):
+        for failure in ("exec", "quota", "no-id", "event"):
             with self.subTest(failure=failure):
                 state = os.path.join(self.root, "bootstrap-" + failure + ".json")
                 pending = state + ".pending.jsonl"
 
                 def fail(argv, **kwargs):
+                    self.assertEqual(wake_orchestrator.read_pending(pending),
+                                     ["A finished"])
                     if failure == "exec":
                         raise OSError("cannot execute opencode")
-                    output = (json.dumps({"sessionID": "ses_failed"})
-                              if failure == "quota" else "no session event")
+                    output = ("no session event" if failure == "no-id" else
+                              json.dumps({"sessionID": "ses_failed"}))
+                    if failure == "event":
+                        output += "\n" + json.dumps({"type": "error", "error": {
+                            "type": "ProviderError", "message": "quota"}})
                     return subprocess.CompletedProcess(
-                        argv, 1, output, "bootstrap quota exhausted")
+                        argv, 0 if failure == "event" else 1, output,
+                        "bootstrap quota exhausted")
 
                 err = io.StringIO()
                 with contextlib.redirect_stderr(err):
@@ -855,8 +861,8 @@ class ForemanTest(unittest.TestCase):
                 self.assertIn("cannot execute" if failure == "exec" else
                               "bootstrap quota exhausted", err.getvalue())
                 if failure != "exec":
-                    self.assertIn("ses_failed" if failure == "quota" else
-                                  "no session event", err.getvalue())
+                    self.assertIn("no session event" if failure == "no-id" else
+                                  "ses_failed", err.getvalue())
                 prompts = []
 
                 def succeed(argv, **kwargs):
@@ -895,6 +901,28 @@ class ForemanTest(unittest.TestCase):
         with open(pending, encoding="utf-8") as f:
             self.assertEqual(f.read(), original)
 
+    def test_bootstrap_pending_write_failure_reports_an_unsaved_notice(self):
+        import foreman_session
+        import wake_orchestrator
+        state = os.path.join(self.root, "unsaved.json")
+
+        def run(argv, **kwargs):
+            self.fail("a failed pending write must stop before bootstrap")
+
+        err = io.StringIO()
+        with mock.patch.object(wake_orchestrator, "write_pending",
+                               side_effect=OSError("disk full")), \
+                contextlib.redirect_stderr(err):
+            self.assertNotEqual(foreman_session.turn(
+                state, "A finished", self.lane, "opencode/free-model",
+                "opencode", {}, run), 0)
+        self.assertIn("A finished", err.getvalue())
+        self.assertIn("disk full", err.getvalue())
+        self.assertIn(state + ".pending.jsonl", err.getvalue())
+        self.assertIn("not saved", err.getvalue())
+        self.assertNotIn("notice(s) kept", err.getvalue())
+        self.assertFalse(os.path.exists(state))
+
     def test_failed_bootstrap_turn_saves_no_session_and_loses_no_message(self):
         import foreman_session
         state = os.path.join(self.root, "coordinator-half.json")
@@ -908,9 +936,8 @@ class ForemanTest(unittest.TestCase):
                     argv, code, json.dumps({"sessionID": "ses_half"}) + "\n")
             return subprocess.CompletedProcess(argv, 0, "waiting\n")
 
-        # The first turn names a session but exits non-zero: the call fails
-        # with nothing saved, so no later call resumes a session that never
-        # got the message.
+        # The first turn names a session but exits non-zero: no session is
+        # saved, so the next call must bootstrap before delivering the brief.
         self.assertNotEqual(foreman_session.turn(
             state, "dispatch work", self.lane, "opencode/free-model",
             "opencode", {}, run), 0)
@@ -975,15 +1002,23 @@ class ForemanTest(unittest.TestCase):
 
     def test_session_state_is_published_whole_or_not_at_all(self):
         import foreman_session
+        import wake_orchestrator
         state = os.path.join(self.root, "atomic.json")
+        replace = os.replace
 
         def run(argv, **kwargs):
             return subprocess.CompletedProcess(
                 argv, 0, json.dumps({"sessionID": "ses_atomic"}))
 
         def interrupted(source, destination):
+            if destination == state + ".pending.jsonl":
+                self.assertEqual(wake_orchestrator.read_pending(source),
+                                 ["start"])
+                return replace(source, destination)
             self.assertEqual(destination, state)
             self.assertFalse(os.path.exists(state))
+            self.assertEqual(wake_orchestrator.read_pending(
+                state + ".pending.jsonl"), ["start"])
             with open(source, encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["session"], "ses_atomic")
             raise OSError("interrupted publication")
