@@ -1502,6 +1502,7 @@ cc_library(
     deps = [
         "//dcfs:status",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1518,6 +1519,7 @@ cc_binary(
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",

@@ -32,7 +32,8 @@ using ::dcfs::gate_trace::Tally;
 using ::dcfs::gate_trace::TraceResult;
 
 // The path of env(1), which sets what a child's environment holds: the tool
-// has no setenv (tools/banned_symbols.txt).
+// has no setenv (clang-tidy's concurrency-mt-unsafe, enabled in .clang-tidy,
+// flags it).
 constexpr std::string_view kEnv = "/usr/bin/env";
 
 // Runs `command` under env(1) with `settings` (NAME=VALUE) in its

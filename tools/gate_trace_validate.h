@@ -41,8 +41,8 @@ absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view path);
 
 // The value of `name` in `entries`, the contents of /proc/self/environ: NAME=
 // VALUE entries, each ended by a NUL (proc_pid_environ(5)); "" for a name that
-// is not there. The tool reads its environment so, not through getenv or
-// main's envp, which the style checks refuse.
+// is not there. The tool reads its environment so, not through getenv, which
+// clang-tidy's concurrency-mt-unsafe (enabled in .clang-tidy) flags.
 std::string EnvironmentValue(std::string_view entries, std::string_view name);
 
 // An error for a missing required key, an unknown one or a line that is not
