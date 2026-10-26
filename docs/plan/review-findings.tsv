@@ -1122,4 +1122,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	should	correctness	atomic state publication	tools/agents/foreman_session.py:80-83	non-atomic state write can leave corrupt JSON and wedge later turns	no	fixed 99b05fa1
 2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	nit	docs	documented refusal behavior	tools/agents/foreman.py:3169	branch refusal creates an output directory despite documented no-output guarantee	no	fixed 9f4cfe5b
 2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	nit	commit-hygiene	test-first	.bazelignore	nonbehavior ignore slice precedes tests-only F194 commit; reviewer permits checking the test commit as first	no	declined
-2026-10-26	F194	2	dcfs-reviewer/opencode-go/kimi-k3	none				clean deciding re-review; prior four findings fixed and test-first ordering waiver retained	no	open
+2026-10-26	F194	2	dcfs-reviewer/opencode-go/kimi-k3	none				clean deciding re-review; prior four findings fixed and test-first ordering waiver retained	no	fixed 1f7f8b2f

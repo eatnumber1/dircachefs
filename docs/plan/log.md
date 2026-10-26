@@ -5257,3 +5257,17 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Main notified of merge and restored meter. Evidence and seven answers:
   lane-2/.review/foreman-4-resume-1214.md; live output in adjacent
   foreman-4-meter-after-merge.log. No push. Delegated: none (merge).
+- 2026-10-26, F194 merged: d3d1c9be..1f7f8b2f (nine commits), from
+  lane-9 step-F194 (e0bffce4), without changing lane-9's tree. Kimi MERGE;
+  safe script_path history ACCEPTED 50e5defe..1f7f8b2f (the separate
+  no-behavior .bazelignore slice is waived by the deciding reviewer).
+  All 27 affected small/medium non-manual tests pass; subjects/trailers
+  and gated files accepted; merge_lane.py fast-forward only. Seven
+  answers and logs: lane-2/.review/foreman-4-F194-merge-status.md.
+  Post-merge escape: the production wrapper's direct python3 -I call
+  fails importing dashboard_lanes at wake_orchestrator.py:44. Reported
+  to Main through the working Bazel py_binary; a test-first direct-CLI
+  regression check and fix are assigned to foreman-5. Main puts that
+  fix ahead of the next merge; 24.10 rebase may proceed, but its merge
+  is held until the tool fix merges. Clerk item queued to track escape.
+  No push. Delegated: none (merge operation).
