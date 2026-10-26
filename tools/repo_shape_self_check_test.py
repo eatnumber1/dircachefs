@@ -188,6 +188,42 @@ def write_generated(root):
         write(root, path, text)
 
 
+class SlowShardsTest(unittest.TestCase):
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = directory.name
+        write(self.root, "test/qemu/guest/xfstests.slow",
+              "# cost order\ngeneric/476 heavy\ngeneric/127 heavy\n"
+              "generic/409 light\ngeneric/410 light\n")
+        for fstype in ("ext4", "btrfs", "xfs"):
+            write(self.root, "test/qemu/guest/xfstests.%s.slow" % fstype,
+                  "generic/344 light\ngeneric/761 heavier\n"
+                  if fstype == "xfs" else "# empty\n")
+
+    def check_table(self, xfs):
+        write(self.root, "test/qemu/BUILD.bazel",
+              "XFSTESTS_SLOW_SHARDS = {\n"
+              '    "ext4": 2, "btrfs": 2, "xfs": %d,\n}\n' % xfs)
+        return repo_shape.xfstests_slow_shards(self.root)
+
+    def test_matching_counts(self):
+        self.assertEqual([], self.check_table(3))
+
+    def test_table_one_short(self):
+        problems = self.check_table(2)
+        self.assertEqual(1, len(problems))
+        for field in ("xfs", "2", "3", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_table_one_over(self):
+        problems = self.check_table(4)
+        self.assertEqual(1, len(problems))
+        for field in ("xfs", "4", "3", "fix:"):
+            self.assertIn(field, problems[0])
+
+
 class RepoShapeSelfCheckTest(unittest.TestCase):
 
     def setUp(self):

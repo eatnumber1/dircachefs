@@ -147,18 +147,7 @@ expect_reject "a listed not-run test that runs" "listed as not run but ran: gene
 
 # The floor: one of ten ran is rejected, two of ten accepted. (The two that run
 # are the listed failures, so nothing else is wrong with the run.)
-cat >"${WORK}/shard1" <<'EOS'
-generic/001
-generic/002
-generic/003
-generic/004
-generic/005
-generic/006
-generic/007
-generic/008
-generic/009
-generic/010
-EOS
+cp "${WORK}/shard" "${WORK}/shard1"
 : >"${WORK}/notrun_none"
 for i in 001 002 003 004 005 006 007 008 009 010; do
   printf 'generic/%s notrun 1 not supported\n' "${i}"
@@ -203,6 +192,10 @@ got=$(PATH=${WORK}/bin "${WORK}/bin/sh" -c '. "$1"; xfstests_reason "$2"' sh "${
 echo "PASS: reasons are normalized and cut"
 
 # The lists themselves.
+printf '# cost order\ngeneric/476 heavy\n\ngeneric/007 light\n' >"${WORK}/ordered"
+got=$(run_fn xfstests_list_ids "${WORK}/ordered")
+[[ "${got}" == $'generic/476\ngeneric/007\nrc=0' ]] ||
+  fail "list file order: got '${got}'"
 printf '001 a\n002 b\n003 c\n090 d\n091 e\n' >"${WORK}/groups_ok"
 printf 'generic/001\ngeneric/002\ngeneric/003\n' >"${WORK}/selected"
 printf 'generic/001 a\n' >"${WORK}/exp_ok"
