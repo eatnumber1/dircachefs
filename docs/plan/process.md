@@ -451,14 +451,13 @@ ASan (and later UBSan) suites are slow, so they are not part of a step's
 
 ## Parallelism and budget
 
+Bazel admission is currently disabled by default; set `DCFS_BAZEL_GATE=1`
+to enable it (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
+
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.
-- Bazel admission is currently disabled by default (step 25.200); set
-  `DCFS_BAZEL_GATE=1` to require every heavy or unrecognized Bazel invocation
-  to use `python3 -I tools/agents/bazel_gate.py bazel ...`.
-
-  At most two building agents (Bazel builds or QEMU tests) plus two
+- At most two building agents (Bazel builds or QEMU tests) plus two
   non-building agents (reviews, docs, drafting) at a time: the dev
   machine (4 CPUs, 11 GB of RAM) is the limit, not tokens (Claude Max
   since 2026-10-05). Amended 2026-10-09 after six lanes ran for a day:

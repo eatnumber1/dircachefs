@@ -41,7 +41,10 @@ OPTION_VALUES = frozenset((
 
 
 def gating_enabled(environ):
-    """Step 25.200: opt in until inherited server lock claims are fixed."""
+    """Off by default until the inherited-lock deadlock is fixed.
+
+    See tools/agents/README.md, bazel_gate.
+    """
     return environ.get("DCFS_BAZEL_GATE") == "1"
 
 

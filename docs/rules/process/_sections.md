@@ -81,6 +81,9 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## Parallelism and budget
 
+Bazel admission is currently disabled by default; set `DCFS_BAZEL_GATE=1`
+to enable it (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
+
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.

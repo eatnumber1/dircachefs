@@ -201,7 +201,8 @@ class SwitchTest(unittest.TestCase):
 
     def test_enabled_requires_gate(self):
         with mock.patch.dict(os.environ, DCFS_BAZEL_GATE="1"):
-            self.assertEqual(rules(decide("bazel test //tools/...")), [ADMISSION])
+            self.assertEqual(
+                rules(decide("bazel test //tools/...")), [ADMISSION])
             self.assertEqual(decide(GATE + "bazel test //tools/..."), [])
 
 
