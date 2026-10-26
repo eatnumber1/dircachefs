@@ -12,7 +12,7 @@ The rule is in the Merge paragraph of
 repository.
 
 1. **Quota first** (only if `quota` is listed). Run
-   `cd ~/Sources/dircachefs && python3 -I tools/agents/claude_usage.py 2>&1 | grep -a -A1 -E "Currentweek\(allmodels\)|Currentsession"`.
+   `cd ~/Sources/dircachefs && python3 -I tools/agents/claude_usage.py 2>&1 | grep -a -A1 -E "Current\s*week\s*\(all\s*models\)|Current\s*session"`.
    An outer deadline includes lock queue time and can abort a queued reader.
    If quota.json's "Claude week" or "Claude session" `used_pct` differs from
    the live value, fix it with the Edit tool (the known parser bug records 0).

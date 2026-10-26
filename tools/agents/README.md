@@ -44,15 +44,15 @@ Prints the usage panel of Claude Code's `/usage` command as plain text. It
 starts an interactive `claude` in a pseudo-terminal, sends `/usage`, keeps the
 panel and exits.
 
-Run it from the repository root, with a logged-in `claude` on the `PATH`:
+Run it with a logged-in `claude` on the `PATH`:
 
 ```
 python3 -I tools/agents/claude_usage.py
 ```
 
-`--cwd DIR` picks the checkout claude runs in (default: the current
-directory). That checkout must already be one claude trusts, so that no trust
-dialog appears.
+`--cwd DIR` picks the directory claude runs in (default: `HOME`, as foreman
+runs the tool from lanes that claude has not been told to trust). That
+directory must already be one claude trusts, so that no trust dialog appears.
 
 - It prints the panel's lines, one per line, with runs of spaces collapsed.
 - Claude Code 2.1.309 spaces the panel with cursor-column moves (`ESC [ n G`)

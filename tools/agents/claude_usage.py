@@ -6,9 +6,10 @@ Drives an interactive `claude` in a pseudo-terminal and prints the panel it
 draws for /usage. The figures are approximate: they come from this machine's
 local sessions only, not from the account.
 
-The checkout claude runs in must already be trusted by claude, so that no
-trust dialog appears; the default is the current directory. Run it from the
-repository root, with a logged-in `claude` on PATH (or named by `--claude`):
+The directory claude runs in must already be trusted by claude, so that no
+trust dialog appears; the default is HOME, because foreman runs this tool from
+lanes that claude has not been told to trust. Run it with a logged-in `claude`
+on PATH (or named by `--claude`):
 
     python3 -I tools/agents/claude_usage.py
 
