@@ -807,7 +807,8 @@ class ForemanTest(unittest.TestCase):
             with self.subTest(failure=failure):
                 state = os.path.join(self.root, failure + ".json")
                 with open(state, "w", encoding="utf-8") as f:
-                    json.dump({"lane": self.lane, "model": "opencode/free-model",
+                    json.dump({"lane": self.lane,
+                               "model": "opencode/free-model",
                                "session": "ses_owner"}, f)
 
                 def fail(argv, **kwargs):
@@ -828,9 +829,9 @@ class ForemanTest(unittest.TestCase):
                         state, "F194 B finished", None, None, "opencode", {},
                         fail), 0)
                 self.assertIn("F194 A finished", err.getvalue())
-                self.assertIn("quota" if failure == "event" else
-                              "cannot execute" if failure == "exec" else failure,
-                              err.getvalue())
+                reason = {"event": "quota", "exec": "cannot execute"}.get(
+                    failure, failure)
+                self.assertIn(reason, err.getvalue())
                 self.assertEqual(wake_orchestrator.read_pending(
                     state + ".pending.jsonl"),
                     ["F194 A finished", "F194 B finished"])

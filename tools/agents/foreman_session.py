@@ -16,7 +16,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
+import wake_orchestrator  # noqa: E402
 
 
 def turn(state_path, message, lane, model, opencode_bin, environ,
@@ -78,14 +80,35 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
         if bootstrap.returncode:
             return bootstrap.returncode
         state["session"] = session
-        with open(state_path, "x", encoding="utf-8") as f:
-            json.dump(state, f)
-            f.write("\n")
+        dashboard_lanes.write_atomic(state_path, json.dumps(state) + "\n")
 
     env["DCFS_DISPATCHER"] = "opencode " + state["session"]
     env["DCFS_DISPATCHER_STATE"] = state_path
-    result = send(message, state["session"])
-    return result.returncode
+    pending_path = state_path + ".pending.jsonl"
+    notices = wake_orchestrator.read_pending(pending_path) + [message]
+    wake_orchestrator.write_pending(pending_path, notices)
+    try:
+        result = send("\n".join(notices), state["session"])
+        events = []
+        for line in result.stdout.splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+        failure = foreman.opencode_error(events)
+        error = failure[0] if failure else None
+        if result.returncode:
+            error = (f"opencode exited {result.returncode}: "
+                     f"{result.stderr or ''} {result.stdout}")
+    except OSError as e:
+        error = str(e)
+    if error:
+        print(f"foreman_session: {message!r}: {' '.join(error.split())}; "
+              f"{len(notices)} notice(s) kept in {pending_path} "
+              "for the next turn", file=sys.stderr)
+        return 1
+    wake_orchestrator.write_pending(pending_path, [])
+    return 0
 
 
 def main(argv, environ=os.environ):

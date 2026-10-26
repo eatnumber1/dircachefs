@@ -41,6 +41,8 @@ import subprocess
 import sys
 import urllib.parse
 
+import dashboard_lanes
+
 DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
 DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
 SENT = "WAKE-SENT"
@@ -116,9 +118,21 @@ def append_log(log_path, line):
 def read_pending(path):
     try:
         with open(path, encoding="utf-8") as f:
-            return [json.loads(line) for line in f if line.strip()]
+            lines = f.readlines()
     except FileNotFoundError:
         return []
+    notices = []
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        try:
+            notices.append(json.loads(line))
+        except ValueError:
+            # F194 review: pre-atomic writers could leave a partial tail.
+            if index == len(lines) - 1 and not line.endswith("\n"):
+                break
+            raise
+    return notices
 
 
 def write_pending(path, notices):
@@ -128,9 +142,8 @@ def write_pending(path, notices):
         except FileNotFoundError:
             pass
         return
-    with open(path, "w", encoding="utf-8") as f:
-        for notice in notices:
-            f.write(json.dumps(notice) + "\n")
+    dashboard_lanes.write_atomic(
+        path, "".join(json.dumps(notice) + "\n" for notice in notices))
 
 
 def wake(message, switch_path, log_path, run, now, dispatcher=None,
@@ -143,6 +156,7 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
     pending_path = None
     lock = None
     notices = [message]
+    kept = False
     try:
         if dispatcher:
             kind, target = parse_target(dispatcher, "DCFS_DISPATCHER")
@@ -154,19 +168,23 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
                 lock = open(pending_path + ".lock", "a", encoding="utf-8")
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 notices = read_pending(pending_path) + [message]
+                # F194 review: keep a notice if the wake dies during delivery.
+                write_pending(pending_path, notices)
+                kept = True
         else:
             kind, target = parse_switch(switch_path)
         error = deliver(kind, target, "\n".join(notices), run)
         route = f"{kind} {target}"
-        if pending_path:
-            write_pending(pending_path, [] if error is None else notices)
+        if pending_path and error is None:
+            write_pending(pending_path, [])
+            kept = False
     except (ValueError, OSError) as e:
         error, route = str(e), "-"
     finally:
         if lock:
             lock.close()
     if error is not None:
-        if pending_path:
+        if kept:
             error += (f" ({len(notices)} notice(s) kept in {pending_path} "
                       "for the next delivery)")
         # One log line per call: child output spans lines.

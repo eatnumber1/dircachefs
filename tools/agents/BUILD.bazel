@@ -817,6 +817,7 @@ py_library(
     srcs = ["wake_orchestrator.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lanes_lib"],
 )
 
 py_binary(

@@ -1240,6 +1240,14 @@ python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
   it as their launcher (above). Turns are serialized with `flock(2)` on
   `STATE.lock`: a notice that arrives during a turn waits for the lock, with
   no polling. Turn output is appended to `STATE.turns.jsonl`.
+- Before a resume, its message is kept in `STATE.pending.jsonl`. A failed
+  resume (including an OpenCode error event) reports the notice and reason
+  on stderr and leaves the messages for the next turn, oldest first. STATE
+  and pending files are replaced atomically, not overwritten in place.
+  Pending files on either route tolerate an old truncated final record.
+  A crash after delivery but before clearing pending can repeat a notice;
+  retaining it takes priority over avoiding duplicates. A failed write is
+  reported as an error, never as a notice successfully kept.
 - The foreman starts every run with `--detach`. An attached run under a
   session is refused (exit 2): its end would wake the session whose turn
   holds the lock, so the run would wait for the turn that waits for it.

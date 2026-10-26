@@ -3166,8 +3166,6 @@ def run_foreman(
                               default_main_repo(environ), environ):
             return end(2, "refused: the Go reserve")
 
-    os.makedirs(out_dir, exist_ok=True)
-
     base = None
     if not read_only:
         try:
@@ -3181,6 +3179,8 @@ def run_foreman(
         except BranchHasCommitsError as e:
             print(f"foreman: {e}", file=sys.stderr)
             return end(2, f"refused: {e}")
+
+    os.makedirs(out_dir, exist_ok=True)
 
     with open(os.path.join(out_dir, "usage.before"), "w",
               encoding="utf-8") as f:
