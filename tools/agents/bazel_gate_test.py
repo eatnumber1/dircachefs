@@ -382,15 +382,30 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         third = self.start(2)
         self.assertEqual(third.stdout.readline().strip(), "wait admission")
         self.assertEqual(third.stdout.readline().strip(), "wait unit-0")
-        # The admission mutex is still held across the blocking unit flock.
+        # Waiting for units must not monopolize admission (incident regression).
         with open(self.directory / "admission", encoding="utf-8") as lock:
-            with self.assertRaises(BlockingIOError):
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(first)
-        self.assertEqual(third.stdout.readline().strip(), "wait unit-1")
+        self.assertEqual(third.stdout.readline().strip(), "wait admission")
         self.assertEqual(third.stdout.readline().strip(), "acquired")
         self.finish(second)
         self.finish(third)
+
+    def test_full_budget_waiter_leaves_free_units_for_light_callers(self):
+        first = self.start(2)
+        self.acquired(first)
+        waiter = self.start(self.gate.UNITS)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
+        with open(self.directory / "admission", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        light = self.start(1)
+        self.acquired(light)
+        self.finish(light)
+        self.finish(first)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.finish(waiter)
 
     def test_four_light_invocations_share_the_budget(self):
         children = []
