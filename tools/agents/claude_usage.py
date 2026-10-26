@@ -34,8 +34,11 @@ import time
 DEADLINE = 60.0
 # Cursor-forward moves, which become spaces.
 CSI = re.compile(rb"\x1b\[(\d*)C")
-# Cursor-position moves, which become a space.
-CURSOR_POSITION = re.compile(rb"\x1b\[[\d;]*[Hf]")
+# Cursor-position and cursor-column (ESC [ n G) moves, which become a space.
+# Claude Code 2.1.309 spaces its panel with the column moves
+# (testdata/claude_usage_2_1_309.txt); without them "Current session" reads
+# "Currentsession".
+CURSOR_POSITION = re.compile(rb"\x1b\[[\d;]*[HfG]")
 ANSI = re.compile(
     rb"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[@-Z\\-_]"
     rb"|\x1b[()][0-9A-Za-z]"

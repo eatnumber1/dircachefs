@@ -55,6 +55,9 @@ directory). That checkout must already be one claude trusts, so that no trust
 dialog appears.
 
 - It prints the panel's lines, one per line, with runs of spaces collapsed.
+- Claude Code 2.1.309 spaces the panel with cursor-column moves (`ESC [ n G`)
+  as well as cursor-forward moves (`ESC [ n C`); both become spaces
+  (`testdata/claude_usage_2_1_309.txt` is that CLI's own output).
 - The figures are approximate: they count this machine's local sessions only,
   not the account's usage elsewhere.
 - Each reader takes a blocking exclusive `flock` on
