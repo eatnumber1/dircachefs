@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import claude_usage
 
@@ -104,6 +105,32 @@ class ExtractPanelTest(unittest.TestCase):
     def test_none_without_the_header_before_the_footer(self):
         self.assertIsNone(
             claude_usage.extract_panel("What's contributing\nCurrent session")
+        )
+
+
+class TrustTest(unittest.TestCase):
+    """A checkout claude has not been told to trust shows a dialog, not /usage.
+
+    foreman runs this tool from a lane, which claude has never trusted, so
+    the default directory is HOME, which the person has.
+    """
+
+    def test_the_default_directory_is_home_not_the_current_one(self):
+        with mock.patch.dict(os.environ, {"HOME": "/home/someone"}):
+            self.assertEqual(claude_usage.parse_args([]).cwd, "/home/someone")
+
+    def test_a_trust_dialog_is_named_not_reported_as_a_missing_panel(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = claude_usage.main(
+                ["--cwd", "/some/lane", "--claude", sys.executable],
+                operations=FakeReaderOperations("untrusted"),
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            err.getvalue(),
+            "claude_usage: claude does not trust /some/lane (it showed its "
+            "trust dialog); run it there once and accept, or pass --cwd\n",
         )
 
 
@@ -294,6 +321,8 @@ class FakeReaderOperations(claude_usage.ReaderOperations):
             raise OSError("read failed")
         if self.failure in ("missing-panel", "reap", "already-exited"):
             return b"Try"
+        if self.failure == "untrusted":
+            return b"Quick safety check: Is this a project you created or one you trust?"
         return b"Try" + FIXTURE
 
     def write(self, fd, data):
