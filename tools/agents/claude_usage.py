@@ -30,6 +30,8 @@ import signal
 import sys
 import time
 
+# The first line of claude's question about an untrusted directory.
+TRUST_DIALOG = "Quick safety check"
 # The panel deadline, excluding time waiting for another reader's lock.
 DEADLINE = 60.0
 # Cursor-forward moves, which become spaces.
@@ -105,10 +107,11 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--cwd",
-        default=os.getcwd(),
+        default=os.environ.get("HOME") or os.path.expanduser("~"),
         help=(
-            "the checkout claude runs in; claude must already trust it, so "
-            "that no trust dialog appears (default: the current directory)"
+            "the directory claude runs in; claude must already trust it, so "
+            "that no trust dialog appears. foreman runs this tool from a "
+            "lane, which claude has not been told to trust (default: HOME)"
         ),
     )
     parser.add_argument(
@@ -189,7 +192,14 @@ def read_panel(args, operations):
             operations.waitpid(pid, 0)
         finally:
             operations.close(fd)
-    panel = extract_panel(clean(buf))
+    text = clean(buf)
+    panel = extract_panel(text)
+    if panel is None and TRUST_DIALOG in text:
+        sys.stderr.write(
+            f"claude_usage: claude does not trust {args.cwd} (it showed its "
+            "trust dialog); run it there once and accept, or pass --cwd\n"
+        )
+        return 1
     if panel is None:
         sys.stderr.write("claude_usage: usage panel not found\n")
         return 1
