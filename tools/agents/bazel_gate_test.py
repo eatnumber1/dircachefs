@@ -484,6 +484,40 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
         with self.gate.reserve(self.directory, 4):
             pass
 
+    def test_daemon_outliving_client_does_not_retain_units(self):
+        executable = self.directory.parent / "bazel"
+        executable.write_text(
+            "#!/usr/bin/python3\nimport os\n"
+            "if os.fork():\n    os._exit(0)\n"
+            "print('daemon', flush=True)\nos.read(0, 1)\n"
+            "print('done', flush=True)\nos._exit(0)\n",
+            encoding="utf-8")
+        executable.chmod(0o755)
+        code = '''
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
+                         directory=pathlib.Path(sys.argv[2])))
+'''
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-c", code,
+             str(pathlib.Path(self.gate.__file__).parent), str(self.directory),
+             str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True)
+        self.children.append(child)
+        try:
+            self.assertEqual(child.stdout.readline().strip(), "daemon")
+            self.assertEqual(child.wait(), 0)
+            for index in range(self.gate.UNITS):
+                with open(self.directory / ("unit-%d" % index), "a",
+                          encoding="utf-8") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            child.stdin.write("x")
+            child.stdin.flush()
+            self.assertEqual(child.stdout.readline().strip(), "done")
+
     def test_query_exec_takes_no_units_and_preserves_exit_status(self):
         executable = self.directory.parent / "bazel"
         executable.write_text(
