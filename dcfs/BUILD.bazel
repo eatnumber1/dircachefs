@@ -200,6 +200,14 @@ qemu_cc_test(
     ],
 )
 
+cc_library(
+    name = "kernel_release",
+    visibility = ["//test/qemu:__pkg__"],
+    hdrs = ["kernel_release.h"],
+    srcs = ["kernel_release.cc"],
+    deps = ["@absl//absl/strings"],
+)
+
 # The predicate SyncfsReportsStoppedExt4's tests (dcfs/kernel_release.h).
 qemu_cc_test(
     name = "kernel_release_test",
@@ -2259,6 +2267,7 @@ cc_library(
     deps = [
       ":backing_door",
       ":interruption_point",
+      ":kernel_release",
       ":protocol_events",
       ":escape",
       ":context",

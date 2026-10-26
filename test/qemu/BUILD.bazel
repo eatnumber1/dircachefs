@@ -129,6 +129,7 @@ config_setting(
         ":crash_states",  # step 12.14
         ":cost_report",
         ":flight_recorder",  # guest/init calls its start and stop
+        ":golden_expand",
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
         "@alpine_dmsetup//:root",  # step 11.1: /sbin/dmsetup and libdevmapper
@@ -140,6 +141,7 @@ config_setting(
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
         "guest/request_budgets.txt",
         "guest/syscall_budgets.txt",
+        "guest/sync_point.golden",
     ],
     outs = [name + ".cpio.gz"],
     testonly = 1,
@@ -1638,6 +1640,46 @@ cc_library(
 alias(
     name = "kernel_facts_test",
     actual = ":kernel_facts_test_ext4",
+)
+
+# A golden that depends on the kernel, as data (guest/golden.h), and the
+# program that prints it for the running kernel, which guest/syscall_traces.sh
+# runs. The kernel rule is dcfs/kernel_release.h's.
+cc_library(
+    name = "golden",
+    testonly = 1,
+    srcs = ["guest/golden.cc"],
+    hdrs = ["guest/golden.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:kernel_release",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Statically linked like :crash_states, and for the same reason.
+cc_binary(
+    name = "golden_expand",
+    testonly = 1,
+    srcs = ["guest/golden_expand.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":golden",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 qemu_cc_test(

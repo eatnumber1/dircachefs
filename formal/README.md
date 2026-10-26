@@ -384,7 +384,8 @@ on the detail:
   stopped by an error (step 24.4); the code guards these two cases instead, so
   that for them the model's sync stays what a sync point that succeeds did: a
   sync point fails when the source went read-only during the run, or when a
-  writable source's root fails the fsync that follows its `syncfs`, and dcfs
+  writable source's root fails the fsync that follows its `syncfs` (made
+  before Linux 6.13 only: from 6.13 that `syncfs` fails itself), and dcfs
   refuses to start over a superblock read-only under a read-write mount
   (`docs/design.md`, "A crashed backing filesystem" and "A filesystem that
   went read-only by itself").

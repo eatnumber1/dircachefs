@@ -1636,11 +1636,25 @@ that follows a `syncfs` that succeeded does. Linux 6.12's ext4 answers
 `syncfs` with success once shut down, writing nothing
 (`fs/ext4/super.c:6303-6304` at v6.12; 6.13 made it fail), and fails
 every fsync (`fs/ext4/fsync.c:135-136` at v6.12; `:134-136` at v7.3-rc7),
-so a sync point fsyncs a writable source's root after its `syncfs`. Nothing
-clears the shutdown flag while the superblock lives (ext4 at v6.12 only sets
-it: `fs/ext4/ioctl.c:825-836`, `fs/ext4/super.c:704`), so an fsync that
-succeeds after the `syncfs` means the filesystem was not stopped while the
-`syncfs` ran. A read-only source is not fsynced: it has nothing to make
+so on a kernel before 6.13 a sync point fsyncs a writable source's root
+after its `syncfs`. Nothing clears the shutdown flag while the superblock
+lives (ext4 at v6.12 only sets it: `fs/ext4/ioctl.c:825-836`,
+`fs/ext4/super.c:704`), so an fsync that succeeds after the `syncfs` means
+the filesystem was not stopped while the `syncfs` ran. From 6.13 on the
+fsync is not made (russ, 2026-10-24: "let's only do that on 6.12 and not
+6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped ext4's `syncfs` fail
+itself, so there the fsync would only cost a backing call per sync point.
+Which kernel it is comes from its release (`uname`), read once at the start
+(`SyncfsReportsStoppedExt4`): no probe can stop the user's filesystem to
+ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the
+commit has no `Cc: stable` tag): git.kernel.org refused the fetch, and the
+stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
+(to 6.12.113), has no backport among its commits to `fs/ext4/super.c`,
+whose `ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114`
+and patch from 6.12.113 (`cdn.kernel.org`) do not touch the file; on
+6.12.114 `backing_test`'s stopped ext4 keeps its dirty set only through the
+fsync. `kernel_facts_test` fails if a release says otherwise. A read-only
+source is not fsynced: it has nothing to make
 durable, and some read-only filesystems have no fsync of a directory
 (erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in
 `backing::SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
@@ -1708,9 +1722,11 @@ filesystem](#a-power-loss-or-kernel-crash)), then, if all succeeded, empty
 the dirty set in one transaction, except inodes with an open outstanding
 (the kernel may still be writing to them, or reading them, through
 passthrough) and rows the `syncfs` may not cover. On a failure nothing is
-cleared. The fsync of a writable source's root costs a busy ext4 one
-journal commit per sync point, and an idle one nothing: ext4 forces a full
-commit for an fsync of anything but a regular file (`ext4_fsync_journal`,
+cleared. The fsync of a writable source's root, made only on a kernel
+before 6.13 (from 6.13 a stopped ext4's `syncfs` fails itself), costs a
+busy ext4 one journal commit per sync point, and an idle one nothing: ext4
+forces a full commit for an fsync of anything but a regular file
+(`ext4_fsync_journal`,
 `fs/ext4/fsync.c:104-109` at v6.12), and with no running transaction that
 commit has nothing to do.
 

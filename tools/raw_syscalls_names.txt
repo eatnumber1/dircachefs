@@ -51,6 +51,7 @@ fsync
 fdatasync
 syncfs
 sync
+uname
 fallocate
 posix_fallocate
 mmap

@@ -18,6 +18,7 @@
 //dcfs:fsck
 
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)
+//dcfs/testonly:backing_fixture
 //dcfs/testonly:checking_observers
 //dcfs/testonly:cost_counter
 //dcfs/testonly:files

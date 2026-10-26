@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/utsname.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -57,6 +58,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/kernel_release.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
@@ -785,6 +787,8 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
               : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
+  ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
+  ctx.syncfs_reports_stopped_ext4 = SyncfsReportsStoppedExt4(kernel.release);
   ctx.name_max = probe.name_max;
   absl::Status inserted = ctx.mounts.Insert(device, std::move(source_fd));
   if (!inserted.ok() && !absl::IsAlreadyExists(inserted)) return inserted;
@@ -2363,12 +2367,13 @@ namespace {
 // syncfs has made its mutation durable, and two kinds of filesystem answer
 // syncfs with success while writing nothing: one that went read-only during
 // the run (a btrfs transaction abort, or a remount of another mount of it),
-// and a stopped ext4 on Linux 6.12, whose root then fails fsync.
-// docs/design.md, "A crashed backing filesystem" and "A filesystem that went
-// read-only by itself", has the kernel's code for both. A source read-only
-// from the start never had a change to lose, until it is remounted read-write
-// (step 11.5b), and is not fsynced: some read-only filesystems have no fsync
-// of a directory (erofs: EINVAL).
+// and a stopped ext4 on Linux 6.12, whose root then fails fsync. From 6.13 on
+// a stopped ext4's syncfs fails itself (SyncfsReportsStoppedExt4), so the
+// root is fsynced only before. docs/design.md, "A crashed backing filesystem"
+// and "A filesystem that went read-only by itself", has the kernel's code for
+// both. A source read-only from the start never had a change to lose, until
+// it is remounted read-write (step 11.5b), and is not fsynced: some read-only
+// filesystems have no fsync of a directory (erofs: EINVAL).
 absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, Fstatvfs(fd));
@@ -2382,6 +2387,10 @@ absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
         "durable; keeping the dirty set");
   }
   ctx.source_read_only_at_start = false;
+  // The fsync only catches a stopped ext4 whose syncfs succeeded. Since
+  // 150c174a6053 (v6.13-rc1) the syncfs fails for it, so the fsync would only
+  // cost a backing call (SyncfsReportsStoppedExt4, dcfs/kernel_release.h).
+  if (ctx.syncfs_reports_stopped_ext4) return absl::OkStatus();
   BackingCall(ctx, "fsync");
   RETURN_IF_ERROR(Fsync(fd))
       << "the backing filesystem refuses an fsync after its syncfs "

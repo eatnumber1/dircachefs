@@ -143,6 +143,12 @@ struct Context {
   // not, a sync point that finds it read-only fails (backing::SyncBacking,
   // steps 11.5, 11.5b).
   bool source_read_only_at_start = false;
+  // Whether the running kernel fails syncfs of a stopped ext4
+  // (SyncfsReportsStoppedExt4 of its release, read by InitRoot). If not, a
+  // sync point fsyncs the source's root after its syncfs, which a stopped
+  // ext4 fails (backing::SyncBacking). The default is what a Context nothing
+  // has initialised has: the fsync stays.
+  bool syncfs_reports_stopped_ext4 = false;
   // The longest name, in bytes, the source filesystem accepts: its
   // statfs(2) f_namelen, read by InitRoot. A longer name is never answered
   // from the cache (backing::LookupOrPopulate). The default is what a

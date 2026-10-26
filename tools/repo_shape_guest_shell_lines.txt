@@ -92,7 +92,7 @@ test/qemu/guest/stress_lib.sh 80
 test/qemu/guest/stress_long.sh 2
 test/qemu/guest/stress_random.sh 2
 test/qemu/guest/stress_short.sh 2
-test/qemu/guest/syscall_traces.sh 290
+test/qemu/guest/syscall_traces.sh 287
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 31
 test/qemu/guest/write.sh 558
