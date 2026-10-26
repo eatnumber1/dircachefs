@@ -5280,3 +5280,14 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   as on F104's earlier same failure). F194's what gains russ's
   2026-10-26 'Yes I agree' (self-resume on quota; waking, acknowledged
   messages; owner foreman-5); F194 stays in progress.
+- 2026-10-26, clerk batch 74: items 5-8 landed. F206's what gains the
+  liveness addition (job 2, steps 3 and 6; russ's 'Let's add to the
+  formal model liveness constraints too'): the six minimum properties,
+  explicit fairness assumptions, a known_bugs variant per property,
+  TLC-only checking, the EveryGateEnds pattern (25.199); Owner:
+  foreman-5. F209 added (F194 post-merge wake-path escape: the
+  documented python3 -I wrapper fails at wake_orchestrator.py:44;
+  immediate foreman-5 fix, test-first, no wrapper workaround). F210
+  added (python3 -I sys.path fix for merge_lane.py, setup_lane.py and
+  quota_reading.py; owner orchestrator, unnamed in the item).
+  paused-2026-10-26.md gains the 24.10 (lane-2) paused line after 24.9c.
