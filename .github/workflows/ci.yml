@@ -31,16 +31,23 @@
 # commit and restore the newest entry of the same job ("restore-keys"), and
 # the cache is saved even when tests fail (the kernel build takes half an
 # hour). A job with no cache of its own starts from the newest cache of any
-# job ("bazel-"), so presubmit and full start from what fast built.
+# job ("bazel-disk-v2-"), so presubmit and full start from what fast built.
 #
-# Quota: per commit the fast, presubmit and full jobs each save a disk cache of
-# up to 4 GB (12 GB at most; the coverage and reproducible jobs save none: the
-# instrumented build's actions are its own), and the repository cache (the
+# Quota: per commit the fast, presubmit, full, xfstests, asan and ubsan jobs
+# save a disk cache each: 14 distinct keys (1 + 1 + 3 + 3 + 3 + 3; the keys of
+# full, xfstests, asan and ubsan carry the shard or the backing file system, so
+# no two matrix legs share one, and GitHub does not overwrite an existing key).
+# Each is trimmed to at most 4 GiB of files on disk (DISK_CACHE_MAX_GIB in
+# .github/ci/prepare.sh; the archive is compressed and its size is not measured
+# here), so 56 GiB on disk at most when fast passes (the other five need it),
+# far beyond the 10 GB below: the oldest entries are evicted, and a later push
+# may find only the newest few. The coverage and reproducible jobs save none:
+# the instrumented build's actions are its own. The repository cache (the
 # downloaded archives, a few GB, without the 12 GB of extracted repositories
 # that prepare.sh puts in an unsaved directory) is saved once per lock-file
 # change. GitHub evicts the oldest entries beyond 10 GB.
 #
-# The 4 GB is enforced by the "Trim the Bazel disk cache" step before each save
+# The 4 GiB is enforced by the "Trim the Bazel disk cache" step before each save
 # (.github/ci/trim-disk-cache.sh), not by Bazel's own flag, which acts only
 # while the server idles. Untrimmed, `bazel-fast-*` reached 8.30 GB, and
 # restoring it (the archive and the tree at once, on a 14 GB runner) failed
