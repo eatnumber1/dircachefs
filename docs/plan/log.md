@@ -5271,3 +5271,12 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   fix ahead of the next merge; 24.10 rebase may proceed, but its merge
   is held until the tool fix merges. Clerk item queued to track escape.
   No push. Delegated: none (merge operation).
+- 2026-10-26, clerk batch 73: items 1-2 no edit (the 25.190 review
+  rows were already recorded by 13543bad at
+  review-findings.tsv:1111-1114, after the queue was written; the
+  25.190 merge entry above resolved the pending fix hash and merge
+  validation). F208 added (claude_usage.py live quota preflight fails
+  with 'usage panel not found'; high, tools/agents; owner orchestrator,
+  as on F104's earlier same failure). F194's what gains russ's
+  2026-10-26 'Yes I agree' (self-resume on quota; waking, acknowledged
+  messages; owner foreman-5); F194 stays in progress.
