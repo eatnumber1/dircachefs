@@ -10,8 +10,10 @@ What is here:
 - `tlc.bzl`: the `tlc_test` rule. It copies the specification's modules and
   configuration into the test's scratch directory, runs TLC, and passes if
   TLC finds no error, or, with `expect_violation`, if TLC reports exactly
-  that violation (exit status 12 or 13 and the given text). Any other
-  outcome fails, a parse error (exit status 150 and up) included.
+  that violation (exit status 12 or 13 and the given text), or, with
+  `expect_deadlock`, if TLC reports a deadlock (exit status 11 and its
+  message; only there). Any other outcome fails, a parse error (exit status
+  150 and up) included.
   With `coverage` (a committed report of `ACTION COUNT` lines) and
   `tlc_args = ["-coverage", "1"]`, it also fails if an action the report
   shows taken is taken by no step in this run (step 12.12a).

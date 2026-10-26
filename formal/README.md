@@ -3259,8 +3259,8 @@ The premises, each a property alone on a bug that breaks it (small tests):
 | `premise_gate_every_gate_ends_test` | `known_bugs/premise_gate_every_gate_ends.cfg` | `EveryGateEnds` (under `FairSpec`) | on `gate_inherit_fds` a server that never exits keeps a unit, and a gate waits for it for ever |
 
 The deadlock is the one the model is checked for: `known_bug_gate_partial_across_wait_test`
-expects TLC's "Deadlock reached" (exit status 11, which `tlc_test`'s runner
-accepts for an expected violation).
+sets `expect_deadlock`: TLC's "Deadlock reached" with exit status 11, which
+`tlc_test`'s runner accepts only there (an expected violation needs 12 or 13).
 
 What the model shows is a limit, kept as a test that expects the violation
 (`limitations/`):

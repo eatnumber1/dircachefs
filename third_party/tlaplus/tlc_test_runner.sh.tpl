@@ -10,6 +10,7 @@ jar="$PWD/@@JAR@@"
 spec="@@SPEC@@"
 config="@@CONFIG@@"
 expect="@@EXPECT@@"
+deadlock="@@DEADLOCK@@"
 
 # TLC reads every module from one directory and writes its state files and
 # trace-explorer specs next to them: work in a scratch copy.
@@ -79,6 +80,22 @@ if [[ -n "$coverage_report" ]]; then
   fi
 fi
 
+# An expected deadlock: TLC's exit status 11 and its message. A test that
+# expects a violation does not accept 11 (below), nor does one that expects
+# no error.
+if [[ -n "$deadlock" ]]; then
+  if [[ "$status" -ne 11 ]]; then
+    echo "tlc_test: FAIL: expected TLC to report a deadlock (exit status 11), got $status" >&2
+    exit 1
+  fi
+  if ! grep -qF -- "Error: Deadlock reached." "$log"; then
+    echo "tlc_test: FAIL: TLC exited with status 11, but not a deadlock: no \"Error: Deadlock reached.\" in its output" >&2
+    exit 1
+  fi
+  echo "tlc_test: PASS: found the expected deadlock"
+  exit 0
+fi
+
 if [[ -z "$expect" ]]; then
   if [[ "$status" -ne 0 ]] || ! grep -q "Model checking completed. No error has been found." "$log"; then
     echo "tlc_test: FAIL: expected TLC to find no error" >&2
@@ -88,14 +105,13 @@ if [[ -z "$expect" ]]; then
   exit 0
 fi
 
-# Expected violation. TLC's exit status distinguishes a deadlock (11: seen
-# on formal/known_bugs/gate_partial_across_wait.cfg, 2026-10-26), a
-# violation of a safety property (12: an invariant or an action property) or
-# of a liveness property (13) from errors in the specification or the
+# Expected violation. TLC's exit status distinguishes a violation of a
+# safety property (12: an invariant or an action property) or of a
+# liveness property (13) from errors in the specification or the
 # configuration (75 and up), which must never count as the expected
 # outcome.
-if [[ "$status" -ne 11 && "$status" -ne 12 && "$status" -ne 13 ]]; then
-  echo "tlc_test: FAIL: expected TLC to report a violation (exit status 11, 12 or 13), got $status" >&2
+if [[ "$status" -ne 12 && "$status" -ne 13 ]]; then
+  echo "tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got $status" >&2
   exit 1
 fi
 if ! grep -qF -- "$expect" "$log"; then

@@ -966,7 +966,7 @@ tlc_test(
     size = "small",
     timeout = "short",
     config = "known_bugs/gate_partial_across_wait.cfg",
-    expect_violation = "Deadlock reached",
+    expect_deadlock = True,
     spec = "known_bugs/gate_partial_across_wait.tla",
     srcs = ["gate.tla", "MCgate.tla"],
 )
@@ -1098,7 +1098,7 @@ tlc_test(
     size = "small",
     timeout = "short",
     config = "limitations/gate_nested_invocation.cfg",
-    expect_violation = "Deadlock reached",
+    expect_deadlock = True,
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
 )

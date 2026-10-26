@@ -9,8 +9,10 @@ A test either expects TLC to find no error (the default), or, with
 `expect_violation`, expects TLC to report exactly that violation: the
 known-bug variants in //formal/known_bugs and the documented gaps in
 //formal/findings use this, so that the model is shown to be able to find
-them. Any other outcome fails the test: a parse error, a different
-violation, or no violation at all.
+them. A test that expects a deadlock says `expect_deadlock` instead: TLC's
+exit status 11 is accepted only there, not as an expected violation. Any other
+outcome fails the test: a parse error, a different violation, or no violation
+at all.
 """
 
 load("@rules_java//java/common:java_common.bzl", "java_common")
@@ -67,6 +69,10 @@ def tlc_tags(resources, workers):
     ]
 
 def _tlc_test_impl(ctx):
+    if ctx.attr.expect_deadlock and ctx.attr.expect_violation:
+        fail("tlc_test %s: expect_deadlock and expect_violation are " % (
+            ctx.label.name
+        ) + "two different outcomes: say one")
     if ctx.attr.resources not in TLC_CLASSES:
         fail("tlc_test %s: resources must be one of %s, got %r" % (
             ctx.label.name,
@@ -89,6 +95,7 @@ def _tlc_test_impl(ctx):
             "@@CONFIG@@": ctx.file.config.short_path,
             "@@SRCS@@": " ".join([f.short_path for f in srcs]),
             "@@EXPECT@@": ctx.attr.expect_violation,
+            "@@DEADLOCK@@": "1" if ctx.attr.expect_deadlock else "",
             "@@TLC_ARGS@@": " ".join(ctx.attr.tlc_args),
             "@@WORKERS@@": str(workers),
             "@@XMX@@": xmx,
@@ -126,6 +133,11 @@ _tlc_test = rule(
             doc = "Empty: TLC must find no error. Otherwise the exact text " +
                   "TLC prints for the expected violation, e.g. " +
                   "'Invariant CacheNeverWrong is violated'.",
+        ),
+        "expect_deadlock": attr.bool(
+            doc = "TLC must report a deadlock (exit status 11, \"Error: " +
+                  "Deadlock reached.\"): the one outcome of status 11. Not " +
+                  "with expect_violation.",
         ),
         "tlc_args": attr.string_list(
             doc = "Extra TLC command-line arguments.",
