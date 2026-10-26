@@ -936,7 +936,7 @@ orch-5e447705-20261025	2026-10-25T23:57:08Z	orchestrator	orchestrator	orchestrat
 orch-9362fc52-20261025	2026-10-25T23:58:57Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		184667	22							orchestrator session=9362fc52-4563-45d7-a25a-45cc494f9467; day=2026-10-25	6	16092	108553	60016
 7b1602ba	2026-10-26T00:02:25Z	rules-reuse-paths-c		claude-cli	claude-haiku-5-5		1384102	274	0						foreman mode=orchestrator; parent=F169; worker=23487; cost_usd=0.0392; requested=claude-haiku-5-5; failed	40	23447	1287376	73239
 orch-fe980bd6-20261026	2026-10-26T00:02:40Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		98825	4							orchestrator session=fe980bd6-008c-42ff-937d-fbb64fcb455c; day=2026-10-26	6	447	78384	19988
-orch-da98411f-20261026	2026-10-26T00:02:48Z	orchestrator	orchestrator	orchestrator	claude-opus-5-5		326865008	77837							orchestrator session=da98411f-6293-4022-ac68-e9b95c8ac14a; day=2026-10-26	1466	391502	325174354	1297686
+orch-da98411f-20261026	2026-10-26T00:02:48Z	orchestrator	orchestrator	orchestrator	claude-opus-5-5		328766157	80314							orchestrator session=da98411f-6293-4022-ac68-e9b95c8ac14a; day=2026-10-26	1484	393021	327070971	1300681
 350fe1d2	2026-10-26T00:11:30Z	F186-design-survey		opencode	openai/gpt-6.1-sol		1038688	194	0						foreman mode=read-only; parent=F186; worker=121824; cost_usd=0.0; requested=openai/gpt-6.1-sol	114181	7643	916864	0
 orch-989a7fe0-20261026	2026-10-26T00:19:40Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		131598	8							orchestrator session=989a7fe0-18d6-479a-ae5a-06f6504d1685; day=2026-10-26	8	682	110452	20456
 orch-cab740e9-20261026	2026-10-26T00:21:27Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		98602	6							orchestrator session=cab740e9-245f-4ff7-88c8-b8406fc4c458; day=2026-10-26	6	343	78320	19933
@@ -1119,3 +1119,5 @@ ccc5810f	2026-10-26T19:46:53Z	24.10-haiku-no-drop		claude-cli	claude-haiku-5-5	h
 17b1fb0c	2026-10-26T19:51:00Z	wake-K		opencode	opencode-go/kimi-k3		758190	298	0						foreman mode=read-only; deciding-review; parent=F194; worker=83259; cost_usd=0.7916; requested=opencode-go/kimi-k3	54978	28281	674931	0
 e9315421	2026-10-26T19:58:38Z	25.188		opencode	openai/gpt-6.1-sol			2603	0						foreman mode=single; parent=25.188; worker=unknown; cost_usd=unknown; requested=openai/gpt-6.1-sol; failed				
 a46a66d2	2026-10-26T19:58:49Z	F187m-r3		opencode	openai/gpt-6.1-sol			2727	1						foreman mode=orchestrator; parent=F187; worker=129413; review1=68514; fix1=unknown; cost_usd=unknown; requested=openai/gpt-6.1-sol; failed				
+964e3171	2026-10-26T22:21:04Z	clerk-c1		opencode	yubaba/qwen3.8-27b		808948	2112	0						foreman mode=single; parent=foreman-6; worker=190128; cost_usd=0.0; requested=yubaba/qwen3.8-27b	154492	35636	618820	0
+orch-e1d53248-20261026	2026-10-26T22:21:12Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99259	8							orchestrator session=e1d53248-841a-4fe4-8e5e-676c83330d9b; day=2026-10-26	6	406	76172	22675
