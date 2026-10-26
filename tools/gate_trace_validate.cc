@@ -119,8 +119,20 @@ void CollectActions(std::string_view text, std::set<std::string> *actions) {
   }
 }
 
+// gate.tla's next-state relation, which makes the actions of the model the
+// calls of Step(s) and Outside(s).
+constexpr std::string_view kNextRelation =
+    R"(\E s \in Sups : Step(s) \/ Outside(s))";
+
 // The actions Step(s) and Outside(s) call in gate.tla: their lines below the
 // definition, until a line that starts with a letter (the next definition).
+//
+// The model is read as text, not through SANY (third_party/tlaplus/sany, which
+// spec_check uses), which would start a JVM for each check. Text is enough
+// here because the map check is only a completeness check of the model's
+// actions (the traces themselves are TLC's), and the one way the text could
+// miss an action is a Next that calls one outside Step and Outside:
+// UnmappedActions fails the check unless Next is the line kNextRelation.
 std::set<std::string> ModelActions(std::string_view gate_tla) {
   std::set<std::string> actions;
   bool on = false;
@@ -263,6 +275,11 @@ std::vector<std::string> UnmappedActions(std::string_view name,
     if (absl::StartsWith(line.trace, "T_")) mapped_trace.insert(line.trace);
   }
   std::vector<std::string> failures;
+  if (!absl::StrContains(gate_tla,
+                         absl::StrCat("\nNext == ", kNextRelation, "\n"))) {
+    failures.push_back(
+        absl::StrCat("gate.tla's Next is not `", kNextRelation, "`"));
+  }
   for (const std::string &action : ModelActions(gate_tla)) {
     if (!mapped_model.contains(action)) {
       failures.push_back(absl::StrCat(action, " of gate.tla is not in ", name));
