@@ -88,13 +88,14 @@ if [[ -z "$expect" ]]; then
   exit 0
 fi
 
-# Expected violation. TLC's exit status distinguishes a violation of a
-# safety property (12: an invariant or an action property) or of a
-# liveness property (13) from errors in the specification or the
+# Expected violation. TLC's exit status distinguishes a deadlock (11: seen
+# on formal/known_bugs/gate_partial_across_wait.cfg, 2026-10-26), a
+# violation of a safety property (12: an invariant or an action property) or
+# of a liveness property (13) from errors in the specification or the
 # configuration (75 and up), which must never count as the expected
 # outcome.
-if [[ "$status" -ne 12 && "$status" -ne 13 ]]; then
-  echo "tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got $status" >&2
+if [[ "$status" -ne 11 && "$status" -ne 12 && "$status" -ne 13 ]]; then
+  echo "tlc_test: FAIL: expected TLC to report a violation (exit status 11, 12 or 13), got $status" >&2
   exit 1
 fi
 if ! grep -qF -- "$expect" "$log"; then

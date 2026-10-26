@@ -942,6 +942,197 @@ tlc_test(
     srcs = ["instance.tla"],
 )
 
+# The gate model (gate.tla; README.md, "The gate model"): the supervisor of
+# tools/agents/bazel_gate.py, its flock claims, signals, SIGKILL and a server
+# that may inherit descriptors. gate_test: the code's four units and three
+# gates; gate_env_test, gate_unmetered_test: the environment on two gates.
+# Known bugs: the gate before its supervisor (admission held across a wait),
+# a fix that deadlocks (the partial claim kept), inherited descriptors, and
+# one change per property.
+tlc_test(
+    name = "known_bug_gate_hold_across_wait_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_hold_across_wait.cfg",
+    expect_violation = "Invariant WaiterReleasesAdmission is violated",
+    spec = "known_bugs/gate_hold_across_wait.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_partial_across_wait_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_partial_across_wait.cfg",
+    expect_violation = "Deadlock reached",
+    spec = "known_bugs/gate_partial_across_wait.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_inherit_fds_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_inherit_fds.cfg",
+    expect_violation = "Invariant NoLeakedUnit is violated",
+    spec = "known_bugs/gate_inherit_fds.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_no_admission_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_no_admission.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "known_bugs/gate_no_admission.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_shared_lock_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_shared_lock.cfg",
+    expect_violation = "Invariant UnitsExclusive is violated",
+    spec = "known_bugs/gate_shared_lock.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_cancel_while_launching_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_cancel_while_launching.cfg",
+    expect_violation = "Invariant ClientRunsUnderClaim is violated",
+    spec = "known_bugs/gate_cancel_while_launching.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_drop_signal_while_launching_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_drop_signal_while_launching.cfg",
+    expect_violation = "Invariant NoSignalLostWhileClientRuns is violated",
+    spec = "known_bugs/gate_drop_signal_while_launching.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_accept_short_claim_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_accept_short_claim.cfg",
+    expect_violation = "Invariant ClaimIsWhole is violated",
+    spec = "known_bugs/gate_accept_short_claim.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_pending_not_sent_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_pending_not_sent.cfg",
+    expect_violation = "Invariant QueuedSignalsSent is violated",
+    spec = "known_bugs/gate_pending_not_sent.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "premise_gate_waiter_holds_no_units_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_gate_waiter_holds_no_units.cfg",
+    expect_violation = "Invariant WaiterHoldsNoUnits is violated",
+    spec = "known_bugs/gate_hold_across_wait.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "premise_gate_claim_released_on_death_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_gate_claim_released_on_death.cfg",
+    expect_violation = "Invariant ClaimReleasedOnDeath is violated",
+    spec = "known_bugs/gate_inherit_fds.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "premise_gate_every_gate_ends_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_gate_every_gate_ends.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "known_bugs/gate_inherit_fds.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "limitation_gate_sigkill_unclaimed_client_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/gate_sigkill_unclaimed_client.cfg",
+    expect_violation = "Invariant ClientAlwaysClaimed is violated",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "limitation_gate_nested_invocation_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/gate_nested_invocation.cfg",
+    expect_violation = "Deadlock reached",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_test",
+    resources = "default",
+    size = "large",
+    timeout = "long",
+    config = "MC_gate.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_env_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gate_env.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_unmetered_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gate_unmetered.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
 # nodeids the kernel holds and what dcfs keeps for each. Every invariant in
 # each: MC_lifetime; MC_lifetime_stubs, with boundary stubs going out of

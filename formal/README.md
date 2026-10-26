@@ -38,6 +38,11 @@ for so that the next start finds the cache database free, and that it waits
 for nothing else, with device numbers reused across mounts: see
 [The instance model](#the-instance-model).
 
+A seventh, `gate.tla`, is not about dcfs: it models the Bazel gate
+(`tools/agents/bazel_gate.py`), which admits Bazel clients by weight, and
+checks that no unit is leaked or held twice, that no waiter holds admission,
+and that the gate never deadlocks: see [The gate model](#the-gate-model).
+
 This file assumes no TLA+ background.
 
 Contents:
@@ -62,6 +67,7 @@ Contents:
 18. [The identity model](#the-identity-model)
 19. [The durability model](#the-durability-model)
 20. [The instance model](#the-instance-model)
+21. [The gate model](#the-gate-model)
 
 ## Running it
 
@@ -3121,3 +3127,167 @@ bazel test //formal:instance_test //formal:instance_hand_test \
            //formal:premise_restart_succeeds_test \
            //formal:premise_restart_happens_test
 ```
+
+## The gate model
+
+`gate.tla` (step 25.199) models `tools/agents/bazel_gate.py`, the host-wide
+weighted admission of Bazel clients (step 25.179, `tools/agents/README.md`,
+"bazel_gate"). It shares nothing with the models above. The gate is a
+Python process that holds `flock(2)` locks on the files in
+`/tmp/opencode/dcfs-bazel-slots`: `admission`, which serializes claims, and
+`unit-0` to `unit-3`, one per unit of the budget. A flock belongs to an open
+file description and goes with its last close (`flock(2)`), so a lock
+survives a `fork` or `exec` that keeps the descriptor, and goes when the
+last process holding it dies, SIGKILL included.
+
+One gate invocation is one supervisor: it installs handlers for SIGINT,
+SIGTERM, SIGHUP and SIGQUIT, claims its weight in units under admission, and
+starts the Bazel client as a child that has none of the lock descriptors
+(`open`'s close-on-exec, `Popen(close_fds=True)`). It waits for the client
+and closes the claim. A claim that does not fit does not wait under
+admission: the scan lets go of the units it took and of admission, and
+blocks on the first occupied unit alone (`wait_for_unit`). Once that unit is
+free it takes admission and scans again, so no waiter holds admission or a
+unit while it waits. The client may start a Bazel server that outlives it;
+it has the descriptors the client has, which are none.
+
+```sh
+bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_test
+```
+
+### What is in it
+
+| Variable | Meaning | In the gate |
+|---|---|---|
+| `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"oldwait"` (the gate before 25.199 only), `"waiting"`, `"woken"`, `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
+| `refs[s][u]` | the processes (`"sup"`, `"cli"`, `"srv"`) of gate `s` that hold the open file description of its `unit-u` file that has the flock on it | the flock on `locks[u]`; closing, `Popen`'s `close_fds` |
+| `adm` | the gate holding `admission` | `admission`'s flock |
+| `sc[s]` | the scan: `idx` (the next unit), `got` (units locked), `occ` (units found locked by another), `tgt` (the unit it waits on) | `claim`'s `held`, `occupied` |
+| `cl[s]` | the client (`"none"`, `"running"`, `"exited"`) and the server it started (`"none"`, `"up"`, `"gone"`) | `child`, a Bazel server |
+| `sg[s]` | `inst` (handlers installed), `pend` (a signal queued for the client), `lost` (a signal was not acted on), `n` (signals so far) | `forward`, `pending` |
+
+A gate's weight is `Weights[s]`: 0 for an unmetered command (a query), 1 for
+a light build, 2 for a full invocation (`FULL`). `NumUnits` is `UNITS`.
+
+| Action | What it does | In the gate |
+|---|---|---|
+| `Install(s)` | the handlers are installed, before admission | `main`'s loop of `signal.signal` |
+| `Begin(s)` | `reserve` is entered; weight 0 yields at once | `reserve`, `units == 0` |
+| `LockAdmission(s)` | `flock(admission, LOCK_EX)`: blocks while another gate holds it | `claim` |
+| `TryUnit(s)` | one `flock(unit, LOCK_EX \| LOCK_NB)` of the scan: locked, or occupied | `claim`'s loop |
+| `ReleasePartial(s)` | a scan that did not reach the weight unlocks what it took, one flock each | `claim`'s `flock(fd, LOCK_UN)` |
+| `Unadmit(s)` | `flock(admission, LOCK_UN)`; a whole claim is returned, otherwise the gate goes on to wait with nothing | `claim`'s `finally` |
+| `WakeLock(s)`, `WakeUnlock(s)` | the blocking `flock` on the lowest occupied unit returns once no gate has it; the gate unlocks it at once and claims again | `wait_for_unit` |
+| `Launch(s)` | `launching = True` | `main` |
+| `Spawn(s)`, `Bind(s)` | `Popen` returns (a client exists); `child` is bound and the queued signals are sent | `main` |
+| `LaunchFails(s)` | `Popen` or `client_args` raises | `main`'s `except (OSError, ValueError)` |
+| `ReturnClaim(s)` | the body of `reserve` ends with no client (a library use, the tests'; `main` never does) | `reserve`'s caller |
+| `Reaped(s)` | `child.wait()` returns | `main` |
+| `Released(s)` | the body of `reserve` ends, normally or by an exception: the file objects close, the claim goes | `reserve`'s `finally`, `ExitStack` |
+| `Exit(s)` | the handlers are restored and `main` returns the client's status | `main`'s `handlers` stack |
+| `ClientExit(s)` | the client exits; its descriptors close | Bazel |
+| `ServerStart(s)`, `ServerExit(s)` | the client starts a server, which has the client's descriptors, and outlives it | Bazel's `ExecuteDaemon` |
+| `SigCancel(s)` | a signal before the claim is whole: `forward` raises `AdmissionCancelled`, which closes what the gate holds | `forward`, the `else` |
+| `SigCancelClaimed(s)`, `SigUnwinding(s)` | the same with the claim whole and `launching` not set: the exception leaves `reserve`'s body; and a second signal while it does | `forward`, the `else` |
+| `SigQueue(s)` | `launching` is set and `child` is not: the signal waits in `pending` | `forward`, the `elif` |
+| `SigChild(s)` | `child` is bound: `send_signal`. `Popen.send_signal` does nothing once the client has exited ([`subprocess`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)): after `child.wait()` returned, until the handlers are restored, the signal is lost | `forward`, the `if` |
+| `Kill(s)` | SIGKILL: the kernel closes the gate's descriptors; a client keeps running | `kill -9` |
+| `FlockFail(s)` | a `flock` raises `OSError` | `flock(2)` errors |
+
+| Property | Kind | Says |
+|---|---|---|
+| `UnitsExclusive` | invariant | no unit is held by two claimants |
+| `NoLeakedUnit` | invariant | a unit is locked only by a gate that is running and holds its own descriptor of it: a gate that returned or was cancelled leaves none, so no unit is kept by a client or a server it started |
+| `ClaimReleasedOnDeath` | invariant | a gate that was killed holds nothing |
+| `WaiterReleasesAdmission` | invariant | no gate blocks on a unit while it holds admission |
+| `WaiterHoldsNoUnits` | invariant | ... nor while it holds units it took (the one it waits on, for one step, apart): no partial claim crosses a wait |
+| `ClaimIsWhole` | invariant | a gate past admission holds exactly its weight |
+| `ClientRunsUnderClaim` | invariant | a client runs only under its gate's claim, unless the gate was killed |
+| `NoSignalLostWhileClientRuns` | invariant | a signal is lost (not forwarded) only once there is no client to forward it to: the window after `child.wait()` returned |
+| `QueuedSignalsSent` | invariant | a signal that waited for the client is sent once `child` is bound |
+| `EveryGateEnds` | temporal (`FairSpec`) | every gate ends, so no unit is kept for ever and no gate waits for ever |
+| no deadlock | TLC's check | the state of a finished run repeats (`Terminating`); any other state without a step is a deadlock |
+
+`FairSpec` makes each gate's own steps and a client's exit weakly fair; a
+signal, a kill, a failed flock and a server's start or exit may never come,
+and a server may never exit. It assumes a blocked `flock` that can be granted
+is granted (the kernel wakes the waiters of a lock when it is unlocked), and
+that the claims are finite: `flock` has no FIFO order, so a full-budget gate
+can starve behind a stream of smaller ones that never ends (README,
+`tools/agents`, "bazel_gate"); a model with a fixed set of gates cannot say
+that.
+
+| Configuration | Test (tier) | Bounds | States | Time |
+|---|---|---|---|---|
+| `MC_gate.cfg` | `gate_test` (large) | 4 units, gates of weight 2, 2 and 1; no signal, kill, server or failed flock; every property | 320,080 | 2 min (2026-10-26) |
+| `MC_gate_env.cfg` | `gate_env_test` (small) | 3 units, two gates of weight 2; up to 2 signals each, SIGKILL, a server, a failed flock; every property | 84,292 | 36 s |
+| `MC_gate_unmetered.cfg` | `gate_unmetered_test` (small) | 3 units, gates of weight 2 and 0; the same environment, 1 signal | 18,688 | 12 s |
+
+Three gates with the environment were too many for one run (weights 2, 1
+and 1, 3 units, one signal each: 2,100,274 distinct states found and 538,639
+on the queue after 9 min 40 s, 2026-10-26, when the run was stopped); two
+cover every action, and the run without the environment covers three.
+
+Coverage (`-coverage 1`): every action fires in the three configurations
+together except `GoOldWait` and `OldAcquire`, which belong to the gate before
+25.199 (`BugHoldAcrossWait`).
+
+### Known bugs and limits
+
+Each known bug is a `Bug*` constant that puts back a gate the properties
+must catch, with a test that passes only if TLC reports the expected
+violation (small tier, seconds each).
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `gate_hold_across_wait` | the gate before step 25.199: a claim that did not fit held admission and what it had taken, and blocked on each occupied unit in index order | `WaiterReleasesAdmission` | the heavy gate scans, finds a unit occupied, and blocks on it with admission held; no other gate can be admitted, even for a free unit (8a8c7a41 reproduced it in the code) |
+| `gate_partial_across_wait` | not the code: a claim that does not fit lets go of admission and keeps the units it took while it waits | deadlock | two gates of weight 2 on 2 units take one each and wait for the other's |
+| `gate_inherit_fds` | not the code: step 25.179's design; the client has the lock descriptors (exec, or `Popen` without `close_fds`) and the server it starts keeps them (`ExecuteDaemon` does not close what it inherited) | `NoLeakedUnit` | the gate returns, the server holds the unit, and the next gate never gets it |
+| `gate_no_admission` | not the code: no admission lock | `EveryGateEnds` | on 2 units two gates of weight 2 take one each, fail, let go, and wake each other for ever: a livelock, not a deadlock |
+| `gate_shared_lock` | not the code: `LOCK_SH` for `LOCK_EX` | `UnitsExclusive` | two gates hold one unit |
+| `gate_cancel_while_launching` | not the code: a signal while the client starts raises instead of waiting in `pending` | `ClientRunsUnderClaim` | `Popen` returned, `child` is not bound, the exception closes the claim, and the client runs without one |
+| `gate_drop_signal_while_launching` | not the code: such a signal is dropped | `NoSignalLostWhileClientRuns` | the client never gets the SIGINT its gate was sent |
+| `gate_accept_short_claim` | not the code: a scan that did not reach the weight starts the client | `ClaimIsWhole` | a gate of weight 2 runs its client with one unit |
+| `gate_pending_not_sent` | not the code: the queued signals are never sent | `QueuedSignalsSent` | the signal is queued and never reaches the client |
+
+The premises, each a property alone on a bug that breaks it (small tests):
+
+| Test | Configuration | Property | Bites because |
+|---|---|---|---|
+| `premise_gate_waiter_holds_no_units_test` | `known_bugs/premise_gate_waiter_holds_no_units.cfg` | `WaiterHoldsNoUnits` | on `gate_hold_across_wait` the waiting gate holds the units it took |
+| `premise_gate_claim_released_on_death_test` | `known_bugs/premise_gate_claim_released_on_death.cfg` | `ClaimReleasedOnDeath` | on `gate_inherit_fds` with SIGKILL the client keeps the dead gate's units |
+| `premise_gate_every_gate_ends_test` | `known_bugs/premise_gate_every_gate_ends.cfg` | `EveryGateEnds` (under `FairSpec`) | on `gate_inherit_fds` a server that never exits keeps a unit, and a gate waits for it for ever |
+
+The deadlock is the one the model is checked for: `known_bug_gate_partial_across_wait_test`
+expects TLC's "Deadlock reached" (exit status 11, which `tlc_test`'s runner
+accepts for an expected violation).
+
+What the model shows is a limit, kept as a test that expects the violation
+(`limitations/`):
+
+- `limitation_gate_sigkill_unclaimed_client_test`: SIGKILL of the gate lets
+  go of its claim while its client runs (`ClientAlwaysClaimed`, which
+  `ClientRunsUnderClaim` weakens for a killed gate). This is the SIGKILL
+  tradeoff of the `bazel_gate` README: `PR_SET_PDEATHSIG` cannot cover the
+  client's descendants.
+- `limitation_gate_nested_invocation_test`: no deadlock holds only among
+  gates that do not nest. A client that runs Bazel through the gate again
+  (`Parents`: the nested gate is started by its parent's client, which waits
+  for it) claims while its parent holds its own claim: on four units two
+  gates of weight 2 fill the budget, and the nested gate of each waits for a
+  unit that only the other's end would free, which waits for the nested one.
+  TLC reports the deadlock (`MCgate`'s `N2211`). The gate is off by default
+  (`gating_enabled`); a nested claim would need the parent to let go of its
+  own or to be counted in it, which is a decision for the plan, not the model.
+
+What is left out:
+
+- The classification query before the handlers are installed
+  (`tools_have_guests`): a signal there ends the gate with no claim.
+- The weights (`weight`, `client_args`): the model takes each gate's weight
+  as given; `reserve` refuses a weight outside 0 to `UNITS` before any lock.
+- One kind of signal. The four handled signals take the same path; SIGPIPE,
+  SIGUSR1 and others kill the gate by default and are SIGKILL here.
+- The client's behaviour on a forwarded signal (Bazel's own).
+- Fairness among waiters (above).
+- `os.execvp` when the gate is switched off: no claim.
