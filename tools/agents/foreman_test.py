@@ -4744,7 +4744,7 @@ class OpencodeBackendTest(unittest.TestCase):
             "permission"]
         trees = ("~/.cache/bazel", "~/Sources/linux", "~/Sources/libfuse",
                  "~/Sources/mergerfs", "~/Sources/liburing",
-                 "~/Sources/systemd", "~/Sources/zfs")
+                 "~/Sources/systemd", "~/Sources/zfs", "~/Sources/qemu")
 
         def action(tool, path):
             rules = perm[tool]
@@ -4786,6 +4786,18 @@ class OpencodeBackendTest(unittest.TestCase):
         for tool in ("external_directory", "edit"):
             self.assertEqual({k: v for k, v in perm[tool].items() if k != "*"},
                              project[tool])
+
+    def test_external_tree_permissions_match_claude_config(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "..",
+                            ".claude", "settings.json")
+        with open(path, encoding="utf-8") as f:
+            project = json.load(f)["permissions"]
+        perm = json.loads(foreman.opencode_config(False, GO_HAIKU))[
+            "permission"]
+        trees = [tree for tree in perm["external_directory"] if tree != "*"]
+        self.assertEqual(project["allow"], [f"Read({tree})" for tree in trees])
+        self.assertEqual(project["deny"], [f"Edit({tree})" for tree in trees])
+        self.assertNotIn("additionalDirectories", project)
 
     def test_read_only_permissions_cannot_edit_or_run_commands(self):
         perm = json.loads(foreman.opencode_config(True, GO_HAIKU))[
