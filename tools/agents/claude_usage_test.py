@@ -322,7 +322,8 @@ class FakeReaderOperations(claude_usage.ReaderOperations):
         if self.failure in ("missing-panel", "reap", "already-exited"):
             return b"Try"
         if self.failure == "untrusted":
-            return b"Quick safety check: Is this a project you created or one you trust?"
+            return (b"Quick safety check: Is this a project you created "
+                    b"or one you trust?")
         return b"Try" + FIXTURE
 
     def write(self, fd, data):
