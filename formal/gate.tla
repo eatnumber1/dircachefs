@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: MIT
 -------------------------------- MODULE gate --------------------------------
 (***************************************************************************)
-(* The Bazel gate (tools/agents/bazel_gate.py, steps 25.179 and 25.199):   *)
+(* The Bazel gate (tools/agents/bazel_gate.py, with its supervisor):       *)
 (* host-wide weighted admission of Bazel clients, by flock(2) on the files *)
 (* in /tmp/opencode/dcfs-bazel-slots: `admission`, which serializes        *)
 (* claims, and `unit-0` to `unit-3`, one per unit of the budget.           *)
@@ -30,7 +30,7 @@ CONSTANTS
     Kills,       \* a gate may be killed by SIGKILL
     Servers,     \* the client may start a server that outlives it
     FlockFails,  \* a flock call may fail (OSError)
-    \* The gate before step 25.199: a claim that does not fit holds
+    \* The gate before its supervisor: a claim that does not fit holds
     \* admission and what it took, and waits for the occupied units in index
     \* order (reserve's loop of blocking flocks).
     BugHoldAcrossWait,
@@ -212,7 +212,7 @@ ReleasePartial(s) ==
          /\ sc' = [sc EXCEPT ![s].got = @ \ {u}]
     /\ UNCHANGED <<pc, adm, cl, sg>>
 
-\* BugHoldAcrossWait: the gate before 25.199 blocked on each occupied unit
+\* BugHoldAcrossWait: the gate before its supervisor blocked on each occupied unit
 \* in index order, holding admission and what it had, until it had the
 \* weight.
 GoOldWait(s) ==

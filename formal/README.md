@@ -3130,8 +3130,8 @@ bazel test //formal:instance_test //formal:instance_hand_test \
 
 ## The gate model
 
-`gate.tla` (step 25.199) models `tools/agents/bazel_gate.py`, the host-wide
-weighted admission of Bazel clients (step 25.179, `tools/agents/README.md`,
+`gate.tla` models `tools/agents/bazel_gate.py`, the host-wide
+weighted admission of Bazel clients (`tools/agents/README.md`,
 "bazel_gate"). It shares nothing with the models above. The gate is a
 Python process that holds `flock(2)` locks on the files in
 `/tmp/opencode/dcfs-bazel-slots`: `admission`, which serializes claims, and
@@ -3159,7 +3159,7 @@ bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_tes
 
 | Variable | Meaning | In the gate |
 |---|---|---|
-| `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"oldwait"` (the gate before 25.199 only), `"waiting"`, `"woken"`, `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
+| `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"oldwait"` (the gate before its supervisor only), `"waiting"`, `"woken"`, `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
 | `refs[s][u]` | the processes (`"sup"`, `"cli"`, `"srv"`) of gate `s` that hold the open file description of its `unit-u` file that has the flock on it | the flock on `locks[u]`; closing, `Popen`'s `close_fds` |
 | `adm` | the gate holding `admission` | `admission`'s flock |
 | `sc[s]` | the scan: `idx` (the next unit), `got` (units locked), `occ` (units found locked by another), `tgt` (the unit it waits on) | `claim`'s `held`, `occupied` |
@@ -3230,7 +3230,7 @@ cover every action, and the run without the environment covers three.
 
 Coverage (`-coverage 1`): every action fires in the three configurations
 together except `GoOldWait` and `OldAcquire`, which belong to the gate before
-25.199 (`BugHoldAcrossWait`).
+its supervisor (`BugHoldAcrossWait`).
 
 ### Known bugs and limits
 
@@ -3240,9 +3240,9 @@ violation (small tier, seconds each).
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
-| `gate_hold_across_wait` | the gate before step 25.199: a claim that did not fit held admission and what it had taken, and blocked on each occupied unit in index order | `WaiterReleasesAdmission` | the heavy gate scans, finds a unit occupied, and blocks on it with admission held; no other gate can be admitted, even for a free unit (8a8c7a41 reproduced it in the code) |
+| `gate_hold_across_wait` | the gate before its supervisor: a claim that did not fit held admission and what it had taken, and blocked on each occupied unit in index order | `WaiterReleasesAdmission` | the heavy gate scans, finds a unit occupied, and blocks on it with admission held; no other gate can be admitted, even for a free unit (8a8c7a41 reproduced it in the code) |
 | `gate_partial_across_wait` | not the code: a claim that does not fit lets go of admission and keeps the units it took while it waits | deadlock | two gates of weight 2 on 2 units take one each and wait for the other's |
-| `gate_inherit_fds` | not the code: step 25.179's design; the client has the lock descriptors (exec, or `Popen` without `close_fds`) and the server it starts keeps them (`ExecuteDaemon` does not close what it inherited) | `NoLeakedUnit` | the gate returns, the server holds the unit, and the next gate never gets it |
+| `gate_inherit_fds` | not the code: the gate's first design; the client has the lock descriptors (exec, or `Popen` without `close_fds`) and the server it starts keeps them (`ExecuteDaemon` does not close what it inherited) | `NoLeakedUnit` | the gate returns, the server holds the unit, and the next gate never gets it |
 | `gate_no_admission` | not the code: no admission lock | `EveryGateEnds` | on 2 units two gates of weight 2 take one each, fail, let go, and wake each other for ever: a livelock, not a deadlock |
 | `gate_shared_lock` | not the code: `LOCK_SH` for `LOCK_EX` | `UnitsExclusive` | two gates hold one unit |
 | `gate_cancel_while_launching` | not the code: a signal while the client starts raises instead of waiting in `pending` | `ClientRunsUnderClaim` | `Popen` returned, `child` is not bound, the exception closes the claim, and the client runs without one |
