@@ -382,7 +382,9 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         third = self.start(2)
         self.assertEqual(third.stdout.readline().strip(), "wait admission")
         self.assertEqual(third.stdout.readline().strip(), "wait unit-0")
-        # Waiting for units must not monopolize admission (incident regression).
+        # A waiter blocked on a unit holds no admission, so other callers can
+        # still be admitted (README, "Crash safety"). The code held it across
+        # this wait until 25.199; 8a8c7a41 reproduced that.
         with open(self.directory / "admission", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(first)
