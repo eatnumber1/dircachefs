@@ -1,0 +1,34 @@
+# The gate model's actions (gate.tla) and the trace action (GateTrace.tla)
+# that validates each against the code's trace lines. `-` and a reason: the
+# action has no event of its own. formal/gate_trace_validate.sh checks that
+# every action of gate.tla and every T_ action of GateTrace.tla is here and
+# that some test's trace takes every T_ action named.
+Install        T_Install
+Begin          T_Begin
+LockAdmission  T_LockAdmission
+TryUnit        T_TryUnit
+ReleasePartial T_ReleasePartial
+GoOldWait      -  the gate before its supervisor (BugHoldAcrossWait); the code has no such step
+OldAcquire     -  the same
+Unadmit        T_Unadmit
+WakeLock       T_WakeLock
+WakeUnlock     T_WakeUnlock
+Launch         T_Launch
+Spawn          T_Spawn  (with Bind: the gate cannot see the step between Popen's return and the binding of child)
+Bind           T_Spawn
+LaunchFails    T_LaunchFails
+ReturnClaim    T_Released  (the same line as Released: reserve's body ends)
+Reaped         T_Reaped
+Released       T_Released
+Exit           T_Exit
+ClientExit     -  the client's own exit; the gate sees it when child.wait() returns (T_Reaped) or a signal finds the client gone (T_SigSwallowed)
+ServerStart    T_ServerStart  (a line the test's fake client writes: no gate sees a server)
+ServerExit     T_ServerExit  (a line the server writes)
+SigCancel      T_SigCancel
+SigCancelClaimed T_SigCancel
+SigQueue       T_SigQueue
+SigUnwinding   T_SigCancel
+SigChild       T_SigForwarded  (forwarded to a client that is running)
+SigChild       T_SigSwallowed  (the client is gone: Popen.send_signal does nothing)
+Kill           T_Kill  (a line the test writes before it sends SIGKILL: the dying gate writes none)
+FlockFail      T_FlockFail

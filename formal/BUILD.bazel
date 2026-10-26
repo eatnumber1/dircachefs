@@ -1325,7 +1325,11 @@ exports_files(
         "RevalTrace.tla",
         "Trace.cfg",
         "Trace.tla",
+        "GateTrace.cfg",
+        "GateTrace.tla",
         "dcfs.tla",
+        "gate.tla",
+        "gate_trace_validate.sh",
         "ident.tla",
         "lifetime.tla",
         "reval.tla",
@@ -1891,3 +1895,54 @@ genquery(
     scope = [":tlc_runs"],
     visibility = ["//formal/spec_check:__pkg__"],
 )
+
+# Trace validation of the Bazel gate (README.md, "Trace validation of the
+# gate"): the unit tests of tools/agents/bazel_gate.py run with the gate's
+# trace on, and TLC checks each test's trace against GateTrace.tla; every
+# event's action must be taken by some test. The others check the same traces
+# with a known bug as the model: each must reject the test that shows it.
+load(":trace.bzl", "tla_gate_trace_test")
+
+tla_gate_trace_test(
+    name = "trace_gate_test",
+    size = "medium",
+    timeout = "moderate",
+    actions = "trace_tests/gate_actions.txt",
+    test = "//tools/agents:bazel_gate_test",
+)
+
+[
+    tla_gate_trace_test(
+        name = "trace_gate_%s_test" % bug,
+        size = "small",
+        timeout = "short",
+        actions = "trace_tests/gate_actions.txt",
+        cfg = "trace_tests/gate_%s.cfg" % bug,
+        expect_reject = "__main__.SlotsTest.%s" % test,
+        expect_reject_event = event,
+        filters = [test],
+        test = "//tools/agents:bazel_gate_test",
+    )
+    for bug, test, event in [
+        (
+            "hold_across_wait",
+            "test_third_full_invocation_waits_and_exit_releases",
+            "\"op\":\"un\",\"f\":\"admission\"",
+        ),
+        (
+            "partial_across_wait",
+            "test_sigkill_of_a_blocked_waiter_frees_its_claims",
+            "\"op\":\"un\",\"f\":\"unit-2\"",
+        ),
+        (
+            "inherit_fds",
+            "test_daemon_outliving_client_does_not_retain_units",
+            "Invariant NoLeakedUnit is violated",
+        ),
+        (
+            "drop_signal_while_launching",
+            "test_signal_while_the_client_starts_is_queued_for_it",
+            "Invariant NoSignalLostWhileClientRuns is violated",
+        ),
+    ]
+]

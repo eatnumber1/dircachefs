@@ -326,6 +326,14 @@ class SlotsTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.dict(os.environ, DCFS_BAZEL_GATE="1"))
         self.gate = importlib.import_module("bazel_gate")
+        # //formal:trace_gate_test sets this: the gate writes a line per step
+        # of formal/gate.tla, one file per test (formal/README.md, "Trace
+        # validation of the gate").
+        trace_dir = os.environ.get("DCFS_BAZEL_GATE_TRACE_DIR")
+        if trace_dir:
+            self.enterContext(mock.patch.dict(os.environ, {
+                self.gate.TRACE_ENV: str(
+                    pathlib.Path(trace_dir) / (self.id() + ".jsonl"))}))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.directory = pathlib.Path(tmp.name) / "slots"
@@ -364,6 +372,13 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
             text=True)
         self.children.append(child)
         return child
+
+    def kill(self, child):
+        # SIGKILL leaves no line: the test writes it, while the gate is
+        # blocked, before the signal (a lock the death frees is taken by
+        # another gate only after).
+        self.gate.trace("%d.1" % child.pid, "killed")
+        child.kill()
 
     def acquired(self, child):
         self.assertEqual(child.stdout.readline().strip(), "wait admission")
@@ -450,7 +465,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         waiter = self.start(4)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
         self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
-        waiter.kill()
+        self.kill(waiter)
         waiter.wait()
         replacement = self.start(2)
         self.acquired(replacement)
@@ -460,7 +475,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
     def test_sigkill_releases_full_reservation(self):
         child = self.start(2)
         self.acquired(child)
-        child.kill()
+        self.kill(child)
         self.assertEqual(child.wait(), -signal.SIGKILL)
         with self.gate.reserve(self.directory, 4):
             pass
@@ -515,7 +530,7 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
         with open(self.directory / "unit-0", encoding="utf-8") as lock:
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        child.kill()
+        self.kill(child)
         child.wait()
         child.stdin.write("x")
         child.stdin.flush()
@@ -525,10 +540,22 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
 
     def test_daemon_outliving_client_does_not_retain_units(self):
         executable = self.directory.parent / "bazel"
+        # The client and the server write the lines of the model's
+        # ServerStart and ServerExit: no gate sees them.
         executable.write_text(
-            "#!/usr/bin/python3\nimport os\n"
+            "#!/usr/bin/python3\nimport json, os\n"
+            "def event(name):\n"
+            "    path = os.environ.get('DCFS_BAZEL_GATE_TRACE')\n"
+            "    if path:\n"
+            "        line = json.dumps({'s': '%d.1' % gate, 'ev': name})\n"
+            "        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT\n"
+            "        fd = os.open(path, flags)\n"
+            "        os.write(fd, (line + '\\n').encode())\n"
+            "        os.close(fd)\n"
+            "gate = os.getppid()\nevent('server_started')\n"
             "if os.fork():\n    os._exit(0)\n"
             "print('daemon', flush=True)\nos.read(0, 1)\n"
+            "event('server_exited')\n"
             "print('done', flush=True)\nos._exit(0)\n",
             encoding="utf-8")
         executable.chmod(0o755)
@@ -554,6 +581,9 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
                 with open(self.directory / ("unit-%d" % index), "a",
                           encoding="utf-8") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # The same through the gate's own claim, which the trace sees.
+            with self.gate.reserve(self.directory, self.gate.UNITS):
+                pass
         finally:
             child.stdin.write("x")
             child.stdin.flush()
@@ -624,8 +654,8 @@ def observed(fd, operation):
         name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
         print("wait " + name, flush=True)
     return fcntl.flock(fd, operation)
-bazel_gate.reserve = lambda directory, units: reserve(
-    directory, units, flock=observed)
+bazel_gate.reserve = lambda directory, units, actor: reserve(
+    directory, units, flock=observed, actor=actor)
 sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
                          directory=pathlib.Path(sys.argv[2])))
 '''

@@ -473,6 +473,8 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["bazel_gate_test.py"],
+    # //formal:trace_gate_test runs this test with the gate's trace on.
+    visibility = ["//formal:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":bash_guard_lib",
