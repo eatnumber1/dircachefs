@@ -190,7 +190,7 @@ class WeightTest(unittest.TestCase):
     def test_startup_value_matching_command_keeps_its_position(self):
         args = ["--host_jvm_profile=test", "test", "//dcfs:y"]
         self.assertEqual(self.gate.client_args(args, 2)[:3],
-                         ["--host_jvm_profile=test", "--batch", "test"])
+                         ["--host_jvm_profile=test", "test", "//dcfs:y"])
 
     def test_self_contained_startup_options_keep_boundaries(self):
         for option in ("--host_jvm_profile", "--output_base", "--unlisted_opt"):
@@ -206,7 +206,7 @@ class WeightTest(unittest.TestCase):
                         [*startup, "query", "//dcfs:y"]), 0)
 
     def test_missing_subcommand_arguments_remain_fail_closed(self):
-        self.assertEqual(self.gate.client_args([], 2)[0], "--batch")
+        self.assertEqual(self.gate.client_args([], 2)[0], "--jobs=4")
 
     def test_host_targets_and_builds_are_light(self):
         for args in (["test", "--config=fast", "//tools/agents/..."],
@@ -260,10 +260,11 @@ class WeightTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "ambiguous startup"):
                     self.gate.client_args([option, "query"], 2)
 
-    def test_heavy_client_cannot_spawn_a_server_with_the_lock_descriptors(self):
+    def test_heavy_client_preserves_explicit_server_mode(self):
         args = ["--nobatch", "build", "//tools/agents:bazel_gate_lib"]
         capped = self.gate.client_args(args, 1)
-        self.assertEqual(capped[:3], ["--nobatch", "--batch", "build"])
+        self.assertEqual(capped[:3], args)
+        self.assertNotIn("--batch", capped)
         self.assertEqual(self.gate.client_args(["query", "//..."], 0),
                          ["query", "//..."])
 
@@ -455,11 +456,11 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         with self.gate.reserve(self.directory, 4):
             pass
 
-    def test_exec_client_inherits_locks_and_its_death_releases_them(self):
+    def test_supervisor_holds_locks_and_sigkill_releases_them(self):
         executable = self.directory.parent / "bazel"
         executable.write_text(
             "#!/usr/bin/python3\nimport os, sys\n"
-            "assert '--batch' in sys.argv\nprint('client', flush=True)\n"
+            "assert '--batch' not in sys.argv\nprint('client', flush=True)\n"
             "os.read(0, 1)\n", encoding="utf-8")
         executable.chmod(0o755)
         code = '''
@@ -481,6 +482,9 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         child.kill()
         child.wait()
+        child.stdin.write("x")
+        child.stdin.flush()
+        self.assertEqual(child.stdout.read(), "")
         with self.gate.reserve(self.directory, 4):
             pass
 
@@ -538,6 +542,36 @@ sys.exit(bazel_gate.main([sys.argv[3], "query", "//..."],
              str(executable)], check=False)
         self.assertEqual(done.returncode, 7)
         self.assertFalse(self.directory.exists())
+
+    def test_supervisor_forwards_signals_and_returns_client_status(self):
+        executable = self.directory.parent / "bazel"
+        code = '''
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
+                         directory=pathlib.Path(sys.argv[2])))
+'''
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
+                       signal.SIGQUIT):
+            with self.subTest(signum=signum):
+                executable.write_text(
+                    "#!/usr/bin/python3\nimport os, signal\n"
+                    "signal.signal(%d, signal.SIG_DFL)\n" % signum +
+                    "print('client', flush=True)\nos.read(0, 1)\n",
+                    encoding="utf-8")
+                executable.chmod(0o755)
+                child = subprocess.Popen(
+                    [sys.executable, "-I", "-c", code,
+                     str(pathlib.Path(self.gate.__file__).parent),
+                     str(self.directory), str(executable)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                self.children.append(child)
+                self.assertEqual(child.stdout.readline().strip(), "client")
+                child.send_signal(signum)
+                self.assertEqual(child.wait(), 128 + signum)
+                with self.gate.reserve(self.directory, self.gate.UNITS):
+                    pass
 
     def test_missing_command_is_an_argparse_error(self):
         with contextlib.redirect_stderr(io.StringIO()):

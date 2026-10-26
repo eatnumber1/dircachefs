@@ -11,6 +11,7 @@ import contextlib
 import fcntl
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 
@@ -56,7 +57,7 @@ def startup_end(argv):
         # https://bazel.build/reference/command-line-reference#startup-options
         # Require self-contained --name=value rather than copying its arity
         # table. Only batch's documented boolean spellings are needed here
-        # to enforce invocation-only lock ownership (client_args below).
+            # to preserve the startup boundary (client_args below).
         if not (argv[i].startswith("--") and "=" in argv[i]) and (
                 argv[i] not in ("--batch", "--nobatch")):
             return None
@@ -155,18 +156,11 @@ def client_args(argv, units):
         return argv
     boundary = startup_end(argv)
     if boundary is None:
-        # Guessing here could put --batch in a value or after the command,
-        # letting a persistent server inherit the reservation indefinitely.
+        # Guessing here could put resource caps in a startup option's value.
         raise ValueError(
             "ambiguous startup options: use --name=value; "
             "bare options other than --batch/--nobatch are not supported")
-    args = capped_args(argv, units)
-    # ExecuteDaemon/ExecAsDaemon preserves unrelated fds:
-    # src/main/cpp/blaze_util_posix.cc and src/main/tools/daemonize.cc at
-    # https://github.com/bazelbuild/bazel/tree/9.2.0
-    # A cold-start probe through the installed Bazelisk also leaked a claim.
-    # Batch mode execs the JVM in this invocation, never an idle server.
-    return args[:boundary] + ["--batch"] + args[boundary:]
+    return capped_args(argv, units)
 
 
 @contextlib.contextmanager
@@ -237,13 +231,36 @@ def main(argv, directory=LOCK_DIRECTORY):
             units = weight(
                 bazel_args, guest_check=lambda targets: tools_have_guests(
                     executable, startup, targets))
-        with reserve(directory, units) as descriptors:
-            # exec eliminates the supervisor/child crash gap. The Bazel client
-            # itself owns the claim; its exit status and signals are unchanged.
-            # Do not explicitly LOCK_UN: descendants can inherit the same OFD.
-            for fd in descriptors:
-                os.set_inheritable(fd, True)
-            os.execvp(executable, [executable] + client_args(bazel_args, units))
+        with reserve(directory, units):
+            # Python open's CLOEXEC default and Popen's close_fds keep server
+            # lifetimes out of flock ownership (flock(2), README). Unlike exec
+            # plus forced batch, this also permits run tools' nested queries.
+            # Accept SIGKILL releasing a live client's claim rather than adding
+            # Linux preexec/PDEATHSIG machinery that cannot cover descendants.
+            # https://docs.python.org/3/library/subprocess.html#subprocess.Popen
+            child = None
+            pending = []
+
+            def forward(signum, frame):
+                if child is None:
+                    pending.append(signum)
+                else:
+                    child.send_signal(signum)
+
+            # Install before spawning so a signal in the launch gap is queued.
+            # https://docs.python.org/3/library/signal.html#signal.signal
+            with contextlib.ExitStack() as handlers:
+                for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
+                               signal.SIGQUIT):
+                    previous = signal.signal(signum, forward)
+                    handlers.callback(signal.signal, signum, previous)
+                with subprocess.Popen(
+                        [executable] + client_args(bazel_args, units),
+                        close_fds=True) as child:
+                    for signum in pending:
+                        child.send_signal(signum)
+                    status = child.wait()
+            return status if status >= 0 else 128 - status
     except (OSError, ValueError) as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
         return 1

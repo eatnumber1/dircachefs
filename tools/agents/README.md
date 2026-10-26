@@ -563,7 +563,7 @@ python3 -I tools/agents/bazel_gate.py bazel build //dcfs:dcfs
 python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
 ```
 
-The wrapper forwards startup options (subject to enforced batch mode below),
+The wrapper forwards startup options,
 program arguments after `run --`, exit status and signals.
 `build`, `test`, `run` and `coverage` take units;
 `query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
@@ -573,8 +573,8 @@ bash_guard. Both use the same conservative command parser, not a copy of
 Bazel's startup-option table. Use self-contained `--name=value` startup
 options. Bare startup options other than `--batch`/`--nobatch` are ambiguous:
 they cost a full slot, the guard refuses unwrapped invocations, and the
-wrapper refuses execution with a diagnostic rather than guessing where to
-insert its enforced batch flag. Even a value spelled `query` cannot grant
+wrapper refuses execution with a diagnostic rather than guessing the
+command boundary. Even a value spelled `query` cannot grant
 free admission. See Bazel's [startup options](
 https://bazel.build/reference/command-line-reference#startup-options).
 
@@ -614,29 +614,33 @@ allows head-of-line blocking: a waiter can wait for an earlier occupied unit
 even if a later one becomes free. Already-admitted clients never need the
 admission mutex to exit.
 
-The wrapper execs the Bazel client with the acquired descriptors inheritable;
-there is no supervisor whose SIGKILL could release a running child's claim.
-Normal exit, exec failure, crashes and SIGKILL close descriptors; Linux
-releases each lock on the last close of its open file description. A process
-that deliberately inherits a descriptor can retain it until it too exits.
-Server descriptor handling was checked in the pinned Bazel 9.2.0 source:
-[`ExecuteDaemon`](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/cpp/blaze_util_posix.cc#L402-L485)
-and [`ExecAsDaemon`](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/tools/daemonize.cc#L257-L304)
-do **not** close arbitrary inherited descriptors. All heavy clients
-therefore receive `--batch` as the final startup option: `RunBatchMode`
-execs the JVM as the invocation instead of spawning an idle server. This
-trades JVM startup time and server reuse for invocation-only locks. Bazel's
-[`RunBatchMode`](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/cpp/blaze.cc#L736-L794)
-also shuts down an existing server for the same output base. Queries and
-other non-heavy commands are unchanged. A cold-start probe through the
-installed `/usr/bin/bazel` (a Bazelisk symlink) confirmed that relying on
-that launcher to drop inherited descriptors was unsafe: the build exited
-but its idle server still held the claim. The probe shut that server down;
-using batch mode avoids the persistent server rather than depending on a
-launcher's implementation. The batch-mode cold-start probe then passed:
-the build exited, no persistent server was created, and nonblocking flock
-acquired every claim file. Admission thus covers the invocation, not an
-idle server's lifetime. **Never unlink or replace lock
+The gate remains the client's parent and owns the locks until the client
+exits. Python's non-inheritable `open` descriptors and
+[`Popen(close_fds=True)`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen)
+keep locks out of the client and all servers or `bazel run` descendants.
+Unlike inheritable descriptors plus exec, an idle daemon cannot extend a
+claim. Forced `--batch` is no longer needed or inserted: it also caused a
+run tool's nested query to wait on its own parent's output-base lock.
+An explicitly requested `--batch` is still the caller's responsibility.
+The gate waits for the client, not daemon descendants; ordinary `bazel run`
+tools remain covered while their client waits for them.
+
+SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
+client; terminal process-group signals also reach the client directly.
+The gate retains locks while waiting for client exit, returns normal exit
+codes unchanged and maps signal termination to `128 + signal`. Handlers are
+restored after execution. Signals during launch are queued until spawn ends.
+Forwarding is to the client, relying on Bazel to manage its own run children,
+not to a new session that would change terminal/job-control behaviour.
+
+**SIGKILL tradeoff:** killing the gate closes its locks immediately but can
+leave its client and run children executing unclaimed. This is accepted;
+do not use SIGKILL as normal cancellation. Linux `PR_SET_PDEATHSIG` could
+kill the immediate client, but adds a pre-exec parent-death race and does not
+cover all run descendants or idle servers. It cannot make whole-tree exit
+and lock release atomic. No claim survives merely because a daemon does.
+Spawn failure and normal client exit also release all locks.
+**Never unlink or replace lock
 files or clean this directory while invocations may exist.** Empty files
 are not stale reservations and need no cleanup.
 
@@ -648,7 +652,7 @@ for meter readers. A service or System V semaphore would add lifecycle or
 undo bookkeeping this file-descriptor primitive does not need. Query syntax
 is from the [Bazel query language](https://bazel.build/query/language#attr).
 Tests: `//tools/agents:bazel_gate_test`, with real locks, separate processes,
-pipe rendezvous and exec/SIGKILL coverage; no timing-based assertions.
+pipe rendezvous and daemon/SIGKILL coverage; no timing-based assertions.
 
 PSI admission and splitting the machine-load/quota rule remain F180 follow-up
 work, not part of this wrapper.
