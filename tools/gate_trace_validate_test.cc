@@ -324,6 +324,7 @@ Step(s) ==
     \/ Begin(s) \/ some(s)
 Outside(s) ==
     \/ Kill(s)
+Next == \E s \in Sups : Step(s) \/ Outside(s)
 Spec == Init
     \/ NotAnAction(s)
 )";
@@ -361,6 +362,28 @@ TEST(CheckActionMapTest, NamesEveryGap) {
                                    "T_Begin of GateTrace.tla is not in map",
                                    "Old has no event and no reason",
                                    "no event of any trace took T_Kill (Kill)"));
+}
+
+TEST(CheckActionMapTest, RefusesAModelWhoseNextIsNotStepAndOutside) {
+  // The actions are read from Step and Outside, so a Next that calls
+  // anything else would leave an action unchecked.
+  constexpr std::string_view kOtherNext =
+      R"(Step(s) ==
+    \/ Install(s)
+    \/ Begin(s)
+Outside(s) ==
+    \/ Kill(s)
+Next == \E s \in Sups : Step(s) \/ Outside(s) \/ Other(s)
+)";
+  std::map<std::string, int64_t> taken = {
+      {"T_Install", 1}, {"T_Begin", 1}, {"T_Kill", 1}};
+  EXPECT_THAT(CheckActionMap("map",
+                             "Install T_Install\n"
+                             "Begin T_Begin\n"
+                             "Kill T_Kill\n",
+                             kOtherNext, kTraceTla, taken),
+              ElementsAre("gate.tla's Next is not "
+                          "`\\E s \\in Sups : Step(s) \\/ Outside(s)`"));
 }
 
 }  // namespace
