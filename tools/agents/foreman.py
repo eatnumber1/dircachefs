@@ -1033,10 +1033,21 @@ def default_main_repo(environ):
     )
 
 
+class BranchHasCommitsError(Exception):
+    """The branch holds commits that main lacks; a reset would orphan them."""
+
+
 def setup_git_branch(
-    lane, branch, main_repo=None, git_bin="git", environ=os.environ
+    lane, branch, main_repo=None, git_bin="git", environ=os.environ,
+    continue_branch=False,
 ):
-    """Fetches main and checks out a fresh branch at FETCH_HEAD."""
+    """Fetches main and checks out branch: at FETCH_HEAD, or as it is.
+
+    `checkout -B` moves an existing branch, so a branch with commits that
+    main lacks would lose them (F111: a step branch went back to main with
+    its commits left unreferenced). That raises BranchHasCommitsError, naming
+    the commits, unless continue_branch asks to check the branch out as it is.
+    """
     if not main_repo:
         main_repo = default_main_repo(environ)
     subprocess.run(
@@ -1044,8 +1055,29 @@ def setup_git_branch(
         cwd=lane,
         check=True,
     )
+    # `git rev-parse --verify --quiet` exits 1 for a missing ref and
+    # something else for a real failure; only a missing branch has nothing
+    # to lose. `git rev-list A..B` lists the commits of B that A lacks.
+    probe = subprocess.run(
+        [git_bin, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch],
+        cwd=lane, capture_output=True, text=True, check=False)
+    if probe.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(
+            probe.returncode, probe.args, probe.stdout, probe.stderr)
+    extra = []
+    if probe.returncode == 0:
+        extra = subprocess.run(
+            [git_bin, "rev-list", "--abbrev-commit", "FETCH_HEAD.." + branch],
+            cwd=lane, capture_output=True, text=True, check=True,
+        ).stdout.split()
+    if extra and not continue_branch:
+        raise BranchHasCommitsError(
+            f"branch {branch} in {lane} holds {len(extra)} commit(s) that "
+            f"main lacks ({', '.join(extra)}); not resetting it to main; "
+            "pass --continue-branch to carry on from it")
     subprocess.run(
-        [git_bin, "checkout", "-q", "-B", branch, "FETCH_HEAD"],
+        [git_bin, "checkout", "-q"]
+        + ([branch] if extra else ["-B", branch, "FETCH_HEAD"]),
         cwd=lane,
         check=True,
     )
@@ -1291,23 +1323,36 @@ def refresh_dashboard(dashboard_cmd, environ=os.environ):
 
 
 def default_wake_cmd(environ=os.environ):
-    """Returns the command that wakes the orchestrator: russ's script.
+    """Returns the command that wakes whoever launched the run.
 
-    The script is russ's machine configuration, outside the repository (see
+    A foreman session (foreman_session.py) sets DCFS_DISPATCHER_STATE and
+    DCFS_DISPATCHER in the environment of everything it starts, so a run's
+    end resumes that session: through foreman_session.py, which serializes
+    turns, or, with DCFS_DISPATCHER alone (a route such as
+    `claude-code NAME`), through wake_orchestrator.py. With neither, no
+    launcher is recorded and russ's script wakes the orchestrator. The script
+    is russ's machine configuration, outside the repository (see
     "wake_orchestrator" in tools/agents/README.md); it holds the one place
     that names the current orchestrator, so foreman only runs it.
     """
+    if environ.get("DCFS_DISPATCHER_STATE"):
+        return [sys.executable, "-I", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "foreman_session.py"),
+                environ["DCFS_DISPATCHER_STATE"]]
+    if environ.get("DCFS_DISPATCHER"):
+        return [sys.executable, "-I", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "wake_orchestrator.py")]
     return [os.path.join(environ.get("HOME") or os.path.expanduser("~"),
                          ".config", "dcfs", "wake-orchestrator.sh")]
 
 
 def wake_orchestrator(wake_cmd, step, outcome, environ=os.environ):
-    """Tells the orchestrator the run is over; never changes the run's status.
+    """Tells the run's launcher (default: the orchestrator) it is over.
 
-    Whichever session started the run may be gone by the time it ends, so
-    a run's end calls the wake script with the message
-    `STEP finished: VERDICT; summary PATH`. A script that is missing or
-    fails is only reported on stderr.
+    Never changes the run's status. Whichever session started the run may
+    be gone by the time it ends, so a run's end calls the wake script with
+    the message `STEP finished: VERDICT; summary PATH`. A script that is
+    missing or fails is only reported on stderr.
     """
     message = (f"{step} finished: {outcome['verdict']}; "
                f"summary {outcome['summary']}")
@@ -2874,6 +2919,7 @@ def run_foreman(
     openrouter_meter=None,
     openrouter_models=None,
     allow_expensive=False,
+    continue_branch=False,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -3124,12 +3170,17 @@ def run_foreman(
 
     base = None
     if not read_only:
-        base = setup_git_branch(
-            lane=lane,
-            branch=branch,
-            git_bin=git_bin,
-            environ=environ,
-        )
+        try:
+            base = setup_git_branch(
+                lane=lane,
+                branch=branch,
+                git_bin=git_bin,
+                environ=environ,
+                continue_branch=continue_branch,
+            )
+        except BranchHasCommitsError as e:
+            print(f"foreman: {e}", file=sys.stderr)
+            return end(2, f"refused: {e}")
 
     with open(os.path.join(out_dir, "usage.before"), "w",
               encoding="utf-8") as f:
@@ -3501,7 +3552,7 @@ def whole_percent(text):
 
 
 def finish(args, outcome, environ):
-    """Refreshes the dashboard, then wakes the orchestrator, at a run's end."""
+    """Refreshes the dashboard, then wakes the launcher, at a run's end."""
     refresh_dashboard(
         shlex.split(args.dashboard_cmd) if args.dashboard_cmd
         else default_dashboard_cmd(os.path.dirname(os.path.abspath(__file__))),
@@ -3512,12 +3563,41 @@ def finish(args, outcome, environ):
         args.step, outcome, environ)
 
 
+def launch_detached(command, out_dir, environ, **kwargs):
+    """Starts a run owner independent of the dispatcher's terminal and pipes.
+
+    Python's subprocess docs: start_new_session calls setsid() before exec.
+    Redirect all standard descriptors too: a dead dispatcher must not close
+    the run's input or leave it writing into a broken output pipe.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "run.log"), "ab") as log:
+        proc = subprocess.Popen(
+            command, env=environ, stdin=subprocess.DEVNULL,
+            stdout=log, stderr=log, start_new_session=True, **kwargs)
+    with open(os.path.join(out_dir, "run.pid"), "w", encoding="utf-8") as f:
+        f.write(f"{proc.pid}\n")
+    return proc.pid
+
+
 def main(argv, environ=os.environ):
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("step", help="Step name (e.g. 25.33)")
+    parser.add_argument(
+        "--detach", action="store_true",
+        help="Launch the whole run in its own session and process group, "
+        "with run.log and run.pid under --out; return once launched, not "
+        "when the work finishes. Its end wakes the foreman session that "
+        "launched it (DCFS_DISPATCHER), else the orchestrator")
+    parser.add_argument(
+        "--detached-run", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--continue-branch", action="store_true",
+        help="Check BRANCH out as it is when it holds commits that main "
+        "lacks (otherwise foreman refuses, exit 2, rather than reset it)")
     parser.add_argument("lane", help="Path to lane directory")
     parser.add_argument(
         "rest",
@@ -3727,6 +3807,22 @@ def main(argv, environ=os.environ):
             parser.error("expected branch and prompt_file after the lane")
         branch, prompt_file = args.rest
 
+    if environ.get("DCFS_DISPATCHER_STATE") and not (
+            args.detach or args.detached_run):
+        # The run's end wakes the session that holds foreman_session's lock
+        # for the whole turn, so an attached run would wait for itself.
+        parser.error("a foreman session must start runs with --detach: an "
+                     "attached run would wait for the turn that started it")
+    if args.detach:
+        out_dir = os.path.abspath(
+            args.out or default_out_dir(args.step, environ))
+        command = [sys.executable, "-I", os.path.abspath(__file__)]
+        command += [arg for arg in argv if arg != "--detach"]
+        command.append("--detached-run")
+        pid = launch_detached(command, out_dir, environ)
+        print(f"foreman: launched {pid}; results {out_dir}")
+        return 0
+
     outcome = {}
     try:
         code = run_foreman(
@@ -3759,6 +3855,7 @@ def main(argv, environ=os.environ):
                          if args.reserve_cmd else None),
             outcome=outcome,
             allow_expensive=args.allow_expensive,
+            continue_branch=args.continue_branch,
             environ=environ,
         )
     except Exception as e:

@@ -1154,9 +1154,22 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   `summary.md`, `tokens.json` and (read-only mode) `report.md` are saved
   (default: scratchpad foreman directory or `/tmp/foreman/<step>`).
 - `--wake-cmd CMD`: the command that wakes the orchestrator when the run ends
-  (default: `~/.config/dcfs/wake-orchestrator.sh`, see "Waking the
-  orchestrator", below). It is split like a shell command line and takes the
-  message as its last argument.
+  (default: the launching foreman session if one is recorded, else
+  `~/.config/dcfs/wake-orchestrator.sh`, see "Waking the orchestrator",
+  below). It is split like a shell command line and takes the message as its
+  last argument.
+- `--detach`: the whole run starts in its own session and process group
+  (`setsid`, through `subprocess`'s `start_new_session`; its standard
+  descriptors are `/dev/null` and `run.log`), `run.pid` and `run.log` go in
+  `--out`, and foreman returns at once, printing the PID and the results
+  directory. A coordinator that exits, a login that expires or a crash of the
+  session that started the run cannot kill it; results land in `--out` as
+  before and the end-of-run wake still fires. Usage errors are reported
+  before the launch. See "Foreman sessions".
+- `--continue-branch`: BRANCH is checked out as it is when it holds commits
+  that main lacks. Without it foreman refuses (exit 2, nothing started) rather
+  than `checkout -B` it back to main and orphan them (F111). The dirty-lane
+  half of F111 (a lane with uncommitted changes) is not checked.
 
 ### Waking the orchestrator
 
@@ -1180,6 +1193,16 @@ stderr.
 
 - It is called once, after the dashboard refresh, so the dashboard is current
   when the orchestrator wakes.
+- It goes to the foreman session that launched the run, never to the main
+  orchestrator, when one is recorded: `DCFS_DISPATCHER_STATE` (set by
+  `foreman_session.py`, below) runs `foreman_session.py STATE MESSAGE`, which
+  resumes that session; `DCFS_DISPATCHER` alone (`claude-code NAME` or
+  `opencode ID`) runs `wake_orchestrator.py`, which delivers to that route
+  and, when the route is malformed, fails without falling back to the switch
+  file. The orchestrator receives escalations and ready-for-merge messages
+  only (F105: each notice re-reads its whole context). With neither variable
+  set, no launcher is recorded and the script wakes the orchestrator as
+  before.
 - The target stays in the script (F38): `--wake-cmd` replaces it, and the
   tests give a fake, so no test wakes anyone.
 - A missing or failing script is reported on stderr, in a line that starts
@@ -1193,6 +1216,47 @@ stderr.
   the caller's stderr.
 - A usage error (a refused flag combination) exits before any run and wakes
   nobody: the caller is still there.
+
+### Foreman sessions
+
+A foreman that runs as one `foreman.py --single` turn ends when the model
+waits, and the worker runs it started end with it (F194: foreman-1 and
+foreman-2 died that way on 2026-10-25, foreman-6 on 2026-10-26). A foreman is
+instead a persistent opencode session that is resumed by message; a turn that
+ends means waiting.
+
+```
+python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
+```
+
+- The first call (`--lane` and `--model`, an opencode `provider/model`, the
+  same refusals as the opencode backend) runs a first turn that only says
+  READY, to learn the session ID from the JSON events (`--format json` of
+  `opencode run --help`), saves lane, model and ID in STATE, then runs
+  MESSAGE as the second turn. Later calls resume the saved session with
+  `opencode run --session ID` and need no flags.
+- Every turn runs with `DCFS_DISPATCHER=opencode ID` and
+  `DCFS_DISPATCHER_STATE=STATE` in its environment, so the runs it starts name
+  it as their launcher (above). Turns are serialized with `flock(2)` on
+  `STATE.lock`: a notice that arrives during a turn waits for the lock, with
+  no polling. Turn output is appended to `STATE.turns.jsonl`.
+- The foreman starts every run with `--detach`. An attached run under a
+  session is refused (exit 2): its end would wake the session whose turn
+  holds the lock, so the run would wait for the turn that waits for it.
+- A Claude-backed coordinator is a Claude Code session named by
+  `DCFS_DISPATCHER=claude-code NAME`; opencode-backed foremen are preferred
+  (`foreman_session.py` is opencode only). If its login has expired,
+  delivering the notice fails and is reported and logged
+  (`wake-orchestrator.log`), and the notice is kept in
+  `~/.cache/dcfs/pending/`, one file per route. It goes out first, in order,
+  with the next notice to that route, so the foreman is not left unaware of a
+  run that ended and nothing is lost while it is paused. Nothing is retried on
+  a timer. The run itself, being detached, and its `summary.md` in `--out`
+  are untouched.
+
+Tests: `//tools/agents:foreman_test` (a detached child outlives its parent's
+exit and hangup; the end of a run resumes the saved session and not the
+orchestrator's script).
 
 ### Claude backend
 
@@ -3080,6 +3144,14 @@ opencode ses_0123abcd
 - `opencode <session id>`: `opencode run --session <id> "<message>"`.
 
 When you switch orchestrators, edit the switch file; nothing else changes.
+
+`DCFS_DISPATCHER` (a line in the same two forms) overrides the switch file:
+foreman sets it for the runs a foreman session launches ("Foreman sessions",
+above), so their end goes to that session. A malformed value is an error;
+the switch file is not used instead. A notice that fails to reach a
+`DCFS_DISPATCHER` route is kept in a `pending` directory beside the log (one
+file per route, a JSON string per line) and is delivered first, in order,
+with the next notice to that route; the switch file's route keeps nothing.
 
 If delivery fails, or the switch file is missing or malformed, the tool
 starts nothing else (a second orchestrator could collide with the real one),

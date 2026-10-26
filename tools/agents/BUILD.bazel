@@ -90,7 +90,9 @@ py_library(
     srcs = ["foreman.py"],
     # foreman runs dashboard_lanes.py to add its dispatch-ledger row, and
     # dashboard.py (with the modules it imports) to refresh the page, and
-    # cost_model.py (reserve) for the Go reserve of an opencode-go job.
+    # cost_model.py (reserve) for the Go reserve of an opencode-go job, and
+    # wake_orchestrator.py and foreman_session.py (which imports foreman) for
+    # the end-of-run wake that default_wake_cmd names.
     data = [
         "cost_data.py",
         "cost_model.py",
@@ -98,6 +100,7 @@ py_library(
         "dashboard.py",
         "dashboard_base.py",
         "dashboard_lanes.py",
+        "foreman_session.py",
         "harness_report.py",
         "model_chain.py",
         "opencode_go.py",
@@ -106,6 +109,7 @@ py_library(
         "pool_price.py",
         "quota_share.py",
         "review_findings.py",
+        "wake_orchestrator.py",
     ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -141,6 +145,7 @@ py_test(
         ":dashboard_lanes_lib",
         ":foreman_lib",
         ":opencode_go_lib",
+        ":wake_orchestrator_lib",
     ],
 )
 

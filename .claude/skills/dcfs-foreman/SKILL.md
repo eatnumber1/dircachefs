@@ -127,6 +127,15 @@ delegate and say so in your report.
    only the working directory). `OUT_DIR` is where the results go: put it
    under your scratchpad. Omit `--single` for a whole step with review
    rounds (`--review-backend claude` for Claude reviews).
+   **A foreman session (a coordinator that dispatches runs) starts every run
+   with `--detach`** and does not wait: `foreman.py ... --detach` puts the run
+   in its own session and returns, so your turn ending, a crash or a login
+   expiry cannot kill it. When it ends, a short notice resumes the session
+   that launched it, not the main orchestrator; read `summary.md` under `--out`
+   then. Without `--detach`, a foreman session's run is refused. Run a
+   coordinator as a persistent session with `foreman_session.py` (README,
+   "Foreman sessions"). A branch that holds commits main lacks is not reset:
+   pass `--continue-branch` to carry on from it.
 5. **Read the result.** Under `--out`: `worker.out` (the worker's text); in
    read-only mode also `report.md` (that text minus the `JOB-COMPLETE`
    line); `review*.out`, `summary.md` (with a token table), `tokens.json`

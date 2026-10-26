@@ -21,12 +21,25 @@ If delivery fails, or the switch file is missing or malformed, nothing else
 starts: a second orchestrator could collide with the real one. The error is
 logged and printed to stderr and the exit status is 1, so cron mails it.
 Every call is logged with a timestamp and the outcome.
+
+DCFS_DISPATCHER, in the same two forms, replaces the switch file: a foreman
+session sets it for the runs it launches, so their end resumes that session
+and not the orchestrator. A malformed value is an error, not a fallback.
+
+A notice that cannot be delivered to a DCFS_DISPATCHER route (an expired
+`claude` login, say) is kept in the `pending` directory beside the log, one
+file per route, and goes out first, in order, with the next notice to that
+route, so the session that owns the route learns of every run that ended. The
+orchestrator switch keeps nothing: cron mails its failure.
 """
 
 import datetime
+import fcntl
+import json
 import os
 import subprocess
 import sys
+import urllib.parse
 
 DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
 DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
@@ -51,6 +64,11 @@ def parse_switch(path):
             text = f.read().strip()
     except OSError as e:
         raise ValueError(f"cannot read switch file {path}: {e}")
+    return parse_target(text, f"switch file {path}")
+
+
+def parse_target(text, source):
+    """Parses a dispatcher route or the contents of the orchestrator switch."""
     kind, _, target = text.partition(" ")
     target = target.strip()
     # One line: the route goes into the one-line log entry.
@@ -60,7 +78,7 @@ def parse_switch(path):
         if kind == "opencode" and target and len(target.split()) == 1:
             return kind, target
     raise ValueError(
-        f"malformed switch file {path}: want 'claude-code <session name>' "
+        f"malformed {source}: want 'claude-code <session name>' "
         f"or 'opencode <session id>', got {text!r}")
 
 
@@ -95,15 +113,62 @@ def append_log(log_path, line):
         f.write(line + "\n")
 
 
-def wake(message, switch_path, log_path, run, now):
-    """Delivers message; returns None on success, else the error text."""
+def read_pending(path):
     try:
-        kind, target = parse_switch(switch_path)
-        error = deliver(kind, target, message, run)
+        with open(path, encoding="utf-8") as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def write_pending(path, notices):
+    if not notices:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return
+    with open(path, "w", encoding="utf-8") as f:
+        for notice in notices:
+            f.write(json.dumps(notice) + "\n")
+
+
+def wake(message, switch_path, log_path, run, now, dispatcher=None,
+         pending_dir=None):
+    """Delivers message; returns None on success, else the error text.
+
+    With a dispatcher route and a pending_dir, notices kept by earlier failed
+    deliveries to the route go first, and a failure keeps this one too.
+    """
+    pending_path = None
+    lock = None
+    notices = [message]
+    try:
+        if dispatcher:
+            kind, target = parse_target(dispatcher, "DCFS_DISPATCHER")
+            if pending_dir:
+                os.makedirs(pending_dir, exist_ok=True)
+                name = urllib.parse.quote(f"{kind} {target}", safe="")
+                pending_path = os.path.join(pending_dir, name + ".jsonl")
+                # flock(2): two runs may end at once; no polling.
+                lock = open(pending_path + ".lock", "a", encoding="utf-8")
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                notices = read_pending(pending_path) + [message]
+        else:
+            kind, target = parse_switch(switch_path)
+        error = deliver(kind, target, "\n".join(notices), run)
         route = f"{kind} {target}"
-    except ValueError as e:
+        if pending_path:
+            write_pending(pending_path, [] if error is None else notices)
+    except (ValueError, OSError) as e:
         error, route = str(e), "-"
+    finally:
+        if lock:
+            lock.close()
     if error is not None:
+        if pending_path:
+            error += (f" ({len(notices)} notice(s) kept in {pending_path} "
+                      "for the next delivery)")
         # One log line per call: child output spans lines.
         error = " ".join(error.split())
     outcome = "ok" if error is None else f"failed: {error}"
@@ -125,8 +190,11 @@ def main(argv, env, run, log_path):
         return 2
     switch = os.path.expanduser(
         env.get("DCFS_ORCHESTRATOR_FILE", DEFAULT_SWITCH))
-    error = wake(argv[0], switch, log_path, run,
-                 lambda: datetime.datetime.now().isoformat(timespec="seconds"))
+    error = wake(
+        argv[0], switch, log_path, run,
+        lambda: datetime.datetime.now().isoformat(timespec="seconds"),
+        dispatcher=env.get("DCFS_DISPATCHER"),
+        pending_dir=os.path.join(os.path.dirname(log_path), "pending"))
     if error is None:
         return 0
     print(f"wake_orchestrator: {error}", file=sys.stderr)
