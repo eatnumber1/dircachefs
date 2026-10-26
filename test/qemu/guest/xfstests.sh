@@ -258,7 +258,7 @@ if [ -n "$RUN_ONLY" ]; then
 	echo $RUN_ONLY | tr ' ' '\n' >$SHARD_LIST
 	GATE=0
 else
-  xfstests_shard "${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}" "${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}" </tmp/selected.txt >$SHARD_LIST
+	xfstests_shard "${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}" "${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}" </tmp/selected.txt >$SHARD_LIST
 	GATE=1
 fi
 [ "$NATIVE" = 1 ] && GATE=0
@@ -403,7 +403,7 @@ run_batch() {
 	rb_ran=$(sed -n 's/^Ran: *//p' /tmp/check.out | tail -n 1)
 	for rb_id in "$@"; do
 		rb_seq=${rb_id#generic/}
-		rb_secs=$(awk -v id="$rb_id" '$1 == id { print $2 }' /tmp/durations | tail -n 1)
+		rb_secs=$(awk -v id="$rb_id" '$1 == id {print $2}' /tmp/durations | tail -n 1)
 		# What the test cost between the previous test's end and its own (the
 		# last line for it, if check ran it twice): the CPU of the dcfs
 		# processes and the I/O of the disks, in the words

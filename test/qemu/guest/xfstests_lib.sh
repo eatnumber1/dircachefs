@@ -28,7 +28,7 @@ xfstests_reason() {
 
 # xfstests_list_ids FILE: ids in file order, preserving slow cost pairings.
 xfstests_list_ids() {
-  awk '/^[ \t]*(#|$)/ { next } { print $1 }' "$1"
+	awk '/^[ \t]*(#|$)/ { next } { print $1 }' "$1"
 }
 
 # xfstests_group_ids GROUPLIST: "generic/NNN" for each line of the group list
