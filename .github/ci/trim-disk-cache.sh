@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 # Usage: trim-disk-cache.sh DIR MAX_BYTES
 # Deletes the least recently used entries of Bazel's disk cache DIR (ac/, cas/)
-# until they add up to at most MAX_BYTES; the workflow runs it before a save.
+# until they occupy at most MAX_BYTES on disk (the blocks allocated, find's
+# %b in 512-byte units, not the apparent sizes: a restore needs the blocks);
+# the workflow runs it before a save.
 # Bazel's own limit acts only while its server idles (5 minutes; no job does
 # before it saves), so the cache reached 8.30 GB in run 40418654162 and its
 # restore, archive plus tree on the runner's disk, ran out of space.
@@ -24,17 +26,18 @@ for sub in ac cas; do
 done
 [ "${#entries[@]}" -gt 0 ] || exit 0
 
-# Entry names are hex digests: no tab or newline in a path.
-find "${entries[@]}" -type f -printf '%T@\t%p\t%s\n' |
+# Entry names are hex digests: no tab or newline in a path. %b is in 512-byte
+# blocks (find(1), -printf), whatever the file system's own block size.
+find "${entries[@]}" -type f -printf '%T@\t%p\t%b\n' |
 	sort -t $'\t' -k1,1n -k2,2 |
 	awk -F '\t' -v max="$max" '
-		{ path[NR] = $2; size[NR] = $3; total += $3 }
+		{ path[NR] = $2; size[NR] = $3 * 512; total += $3 * 512 }
 		END {
 			for (i = 1; i <= NR && total > max; i++) {
 				print path[i]
 				total -= size[i]
 			}
-			printf "trim-disk-cache.sh: kept %d bytes (limit %d)\n", \
+			printf "trim-disk-cache.sh: kept %d bytes on disk (limit %d)\n", \
 				total, max > "/dev/stderr"
 		}' |
 	xargs -r -d '\n' rm -f --
