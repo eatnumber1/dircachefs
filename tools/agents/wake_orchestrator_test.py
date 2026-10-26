@@ -6,9 +6,11 @@ opencode runs.
 
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import wake_orchestrator
 
@@ -212,6 +214,41 @@ class WakeTest(unittest.TestCase):
         self.write_switch("claude-code Main")
         self.assertIsNotNone(self.wake(FakeRunner(1, "login expired")))
         self.assertFalse(os.path.exists(self.pending))
+
+    def test_truncated_pending_tail_does_not_block_delivery(self):
+        route = "opencode ses_owner"
+        self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
+        path, = [os.path.join(self.pending, name)
+                 for name in os.listdir(self.pending) if name.endswith(".jsonl")]
+        with open(path, "a", encoding="utf-8") as f:
+            f.write('"interrupted')
+        runner = FakeRunner()
+        self.assertIsNone(self.wake_dispatched(runner, "B finished", route))
+        self.assertEqual(runner.calls[0][0][-1], "A finished\nB finished")
+
+    def test_interrupted_pending_write_preserves_the_previous_file(self):
+        path = self.switch
+        wake_orchestrator.write_pending(path, ["A finished"])
+        dumps = json.dumps
+
+        def interrupted(value):
+            if value == "C finished":
+                raise OSError("interrupted write")
+            return dumps(value)
+
+        with mock.patch.object(json, "dumps", interrupted), \
+                self.assertRaises(OSError):
+            wake_orchestrator.write_pending(path, ["B finished", "C finished"])
+        self.assertEqual(wake_orchestrator.read_pending(path), ["A finished"])
+
+    def test_failed_pending_write_does_not_claim_the_notice_is_kept(self):
+        with mock.patch.object(wake_orchestrator, "write_pending",
+                               side_effect=OSError("disk full")):
+            error = self.wake_dispatched(
+                FakeRunner(1, "quota"), "A finished", "opencode ses_owner")
+        self.assertIn("disk full", error)
+        self.assertNotIn("notice(s) kept", error)
+        self.assertNotIn("notice(s) kept", self.log_text())
 
 
 class RealRunnerTest(unittest.TestCase):

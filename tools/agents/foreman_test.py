@@ -692,6 +692,20 @@ class ForemanTest(unittest.TestCase):
             ["git", "rev-parse", "step-7"], cwd=self.lane,
             text=True).strip(), mine)
 
+    def test_branch_refusal_leaves_no_output_directory(self):
+        with mock.patch.object(foreman, "setup_git_branch",
+                               side_effect=foreman.BranchHasCommitsError(
+                                   "branch has unmerged commits")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            ret = foreman.run_foreman(
+                step="test-step", lane=self.lane, branch="step-branch",
+                prompt_file=self.prompt_file, out_dir=self.out_dir,
+                agy_bin=self.fake_agy_path, environ=fake_environ(
+                    DCFS_MAIN_REPO=self.main_repo,
+                    DCFS_DASHBOARD_DIR=self.dashboard))
+        self.assertEqual(ret, 2)
+        self.assertFalse(os.path.exists(self.out_dir))
+
     def test_dispatcher_wake_rejects_invalid_target_without_fallback(self):
         import wake_orchestrator
 
@@ -785,6 +799,75 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(calls[-1][1]["input"], "dispatch work")
         with open(state, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["session"], "ses_half")
+
+    def test_session_resume_failures_keep_notices_and_report_the_reason(self):
+        import foreman_session
+        import wake_orchestrator
+        for failure in ("quota", "event", "missing-store", "exec"):
+            with self.subTest(failure=failure):
+                state = os.path.join(self.root, failure + ".json")
+                with open(state, "w", encoding="utf-8") as f:
+                    json.dump({"lane": self.lane, "model": "opencode/free-model",
+                               "session": "ses_owner"}, f)
+
+                def fail(argv, **kwargs):
+                    if failure == "exec":
+                        raise OSError("cannot execute opencode")
+                    if failure == "event":
+                        return subprocess.CompletedProcess(argv, 0, json.dumps({
+                            "type": "error", "error": {
+                                "type": "ProviderError", "message": "quota"}}))
+                    return subprocess.CompletedProcess(argv, 1, "", failure)
+
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertNotEqual(foreman_session.turn(
+                        state, "F194 A finished", None, None, "opencode", {},
+                        fail), 0)
+                    self.assertNotEqual(foreman_session.turn(
+                        state, "F194 B finished", None, None, "opencode", {},
+                        fail), 0)
+                self.assertIn("F194 A finished", err.getvalue())
+                self.assertIn("quota" if failure == "event" else
+                              "cannot execute" if failure == "exec" else failure,
+                              err.getvalue())
+                self.assertEqual(wake_orchestrator.read_pending(
+                    state + ".pending.jsonl"),
+                    ["F194 A finished", "F194 B finished"])
+                prompts = []
+
+                def succeed(argv, **kwargs):
+                    prompts.append(kwargs["input"])
+                    return subprocess.CompletedProcess(argv, 0, "waiting")
+
+                self.assertEqual(foreman_session.turn(
+                    state, "F194 C finished", None, None, "opencode", {},
+                    succeed), 0)
+                self.assertEqual(prompts, [
+                    "F194 A finished\nF194 B finished\nF194 C finished"])
+                self.assertEqual(wake_orchestrator.read_pending(
+                    state + ".pending.jsonl"), [])
+
+    def test_session_state_is_published_whole_or_not_at_all(self):
+        import foreman_session
+        state = os.path.join(self.root, "atomic.json")
+
+        def run(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                argv, 0, json.dumps({"sessionID": "ses_atomic"}))
+
+        def interrupted(source, destination):
+            self.assertEqual(destination, state)
+            self.assertFalse(os.path.exists(state))
+            with open(source, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["session"], "ses_atomic")
+            raise OSError("interrupted publication")
+
+        with mock.patch.object(os, "replace", interrupted), \
+                self.assertRaises(OSError):
+            foreman_session.turn(state, "start", self.lane,
+                                 "opencode/free-model", "opencode", {}, run)
+        self.assertFalse(os.path.exists(state))
 
     def test_worker_and_clean_review_success(self):
         ret = foreman.run_foreman(
