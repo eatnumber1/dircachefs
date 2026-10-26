@@ -57,6 +57,38 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
 )
 
+# The source directory, cache database and root of the backing layer's tests
+# (backing_test, backing_version_gate_test).
+cc_library(
+    name = "backing_fixture",
+    testonly = 1,
+    hdrs = ["backing_fixture.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":files",
+        "//dcfs:backing",
+        "//dcfs:backing_syscalls",
+        "//dcfs:context",
+        "//dcfs:device_id",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:source_location",
+        "@googletest//:gtest",
+    ],
+)
+
 # File helpers for tests, over the syscalls:: wrappers.
 cc_library(
     name = "files",

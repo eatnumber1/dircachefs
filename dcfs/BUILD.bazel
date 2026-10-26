@@ -200,6 +200,18 @@ qemu_cc_test(
     ],
 )
 
+# The predicate SyncfsReportsStoppedExt4's tests (dcfs/kernel_release.h).
+qemu_cc_test(
+    name = "kernel_release_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_release_test.cc"],
+    deps = [
+      ":kernel_release",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "status",
     visibility = [
@@ -2306,6 +2318,7 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:backing_fixture",
       "//dcfs/testonly:files",
       "@absl//absl/algorithm:container",
       "@absl//absl/base:log_severity",
@@ -2316,6 +2329,29 @@ qemu_cc_test(
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# The cases of the root fsync's version gate: a target of their own, with
+# no I/O budget lines (test/qemu/guest/io_budgets.txt).
+qemu_cc_test(
+    name = "backing_version_gate_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["backing_version_gate_test.cc"],
+    # vdb: ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which
+    # tmpfs doesn't support.
+    disks = [("vdb", "ext4", "32M")],
+    deps = [
+      ":backing",
+      ":context",
+      ":kernel_release",
+      ":protocol_events",
+      ":syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:backing_fixture",
+      "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
     ],
 )

@@ -16,8 +16,6 @@
 #include <cstring>
 #include <ctime>
 #include <optional>
-#include <random>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,7 +27,6 @@
 #include "absl/base/log_severity.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/scoped_mock_log.h"
-#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -38,7 +35,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "absl/types/source_location.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
@@ -53,6 +49,7 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -97,6 +94,11 @@ using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::Optional;
+using testonly::BackingCallNames;
+using testonly::BackingTest;
+using testonly::SetUserXattr;
+using testonly::StatPath;
+using testonly::WriteFile;
 
 MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
 
@@ -109,141 +111,6 @@ DeviceId OtherDevice() {
 int ErrnoOf(const absl::Status &status) {
   return GetErrnoFromStatus(status).value_or(0);
 }
-
-struct statx StatPath(const std::string &path) {
-  absl::StatusOr<struct statx> stx = Statx(
-      DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME);
-  EXPECT_THAT(stx, IsOk()) << path;
-  return stx.ok() ? *stx : (struct statx){};
-}
-
-// setxattr(2) of a string value on `path`.
-absl::Status SetUserXattr(const std::string &path, std::string_view name,
-                          std::string_view value) {
-  return Setxattr(
-      path, name,
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(value.data()),
-                               value.size()),
-      0);
-}
-
-void WriteFile(const std::string &path, std::string_view contents) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor fd,
-      Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0644));
-  EXPECT_THAT(Write(fd, contents.data(), contents.size()),
-              IsOkAndHolds(contents.size()));
-}
-
-class BackingTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    const char *tmpdir = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmpdir, nullptr);
-    std::string templ = absl::StrCat(SourceParent(tmpdir), "/backing_XXXXXX");
-    ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
-
-    // The source tree every test starts from.
-    WriteFile(Path("file"), "hello");
-    ASSERT_THAT(Mkdirat(DirFd::Cwd(), Path("dir"), 0755), IsOk());
-    WriteFile(Path("dir/inner"), "inner");
-    ASSERT_THAT(Symlinkat("file", DirFd::Cwd(), Path("link")), IsOk());
-    ASSERT_THAT(Mknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | 0644, 0), IsOk());
-    WriteFile(Path("hl1"), "linked");
-    ASSERT_THAT(Linkat(DirFd::Cwd(), Path("hl1"), DirFd::Cwd(), Path("hl2"), 0),
-                IsOk());
-    xattrs_supported_ = SetUserXattr(Path("file"), "user.test", "value").ok();
-
-    ASSERT_OK_AND_ASSIGN(db_,
-                         sqlite3::ConnectionFactory{.path = DbPath()}.Open());
-    // A real (non-O_PATH) fd: InitRoot registers it as the source
-    // filesystem's mount fd, and open_by_handle_at's mount fd argument
-    // rejects O_PATH (fs/fhandle.c get_path_from_fd()).
-    ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
-                         Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
-    ASSERT_THAT(Migrate(db_, root), IsOk());
-    ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
-    source_device_ = root.device_id;  // The fd is now owned by mounts_.
-  }
-
-  void TearDown() override {
-    Unlock();
-    if (!source_.empty()) testonly::RemoveAll(source_);
-  }
-
-  std::string Path(std::string_view rel) const {
-    return absl::StrCat(source_, "/", rel);
-  }
-
-  // Where SetUp makes the source directory: the test's disk, `tmpdir`
-  // (TEST_TMPDIR), unless a test needs a filesystem of its own.
-  virtual std::string SourceParent(std::string_view tmpdir) const {
-    return std::string(tmpdir);
-  }
-
-  // The cache database: in memory, unless a test needs a file (a second
-  // connection, a WAL checkpoint).
-  virtual std::string DbPath() const { return ":memory:"; }
-
-  // Removes all permissions from everything in the source tree (children
-  // before their directories, the source itself last), so that any backing
-  // access from here on fails with EACCES for this unprivileged test.
-  void Lock() {
-    ASSERT_OK_AND_ASSIGN(std::vector<std::string> paths,
-                         testonly::ListTree(source_));
-    absl::c_reverse(paths);
-    paths.push_back(source_);
-    for (const std::string &path : paths) {
-      ASSERT_OK_AND_ASSIGN(struct stat st,
-                           Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
-      if (S_ISLNK(st.st_mode)) continue;
-      locked_.emplace_back(path, st.st_mode & 07777);
-      ASSERT_THAT(Fchmodat(DirFd::Cwd(), path, 0, 0), IsOk());
-    }
-  }
-
-  void Unlock() {
-    for (auto &it : std::views::reverse(locked_)) {
-      Fchmodat(DirFd::Cwd(), it.first, it.second, 0).IgnoreError();
-    }
-    locked_.clear();
-  }
-
-  absl::StatusOr<InodeId> Id(std::string_view name, InodeId dir = kRootInode) {
-    absl::StatusOr<LookupResult> result = LookupOrPopulate(ctx_, dir, name);
-    if (!result.ok()) return result.status();
-    if (result->kind != LookupResult::Kind::kFound) {
-      return absl::NotFoundError(absl::StrCat(name, " not found"));
-    }
-    return result->id;
-  }
-
-  // Deletes `name` and creates a new file there. Returns whether the new
-  // file got the old inode number back (ext4 usually reuses it at once).
-  bool Recreate(std::string_view name) {
-    struct statx before = StatPath(Path(name));
-    EXPECT_THAT(Unlinkat(DirFd::Cwd(), Path(name), 0), IsOk());
-    WriteFile(Path(name), "recreated");
-    struct statx after = StatPath(Path(name));
-    return before.stx_ino == after.stx_ino;
-  }
-
-  std::string source_;
-  // The source's mount fd, which mounts_ owns.
-  const FileDescriptor &SourceFd() const {
-    return **mounts_.Get(source_device_);
-  }
-
-  DeviceId source_device_;
-  bool xattrs_supported_ = false;
-  std::vector<std::pair<std::string, mode_t>> locked_;
-  sqlite3::Connection db_;
-  MountFds mounts_;
-  // Fixed seed: generations are random, but tests should be reproducible.
-  absl::BitGen bitgen_{std::seed_seq{4, 10}};
-  Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
-};
 
 std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
   std::vector<std::string> names;
@@ -1676,18 +1543,6 @@ TEST_F(BackingTest, CallerIdentityThatDoesNotTakeIsRefused) {
   ExpectRootAgain(groups);
   EXPECT_FALSE(Fstatat(DirFd::Cwd(), Path("pub/d")).ok());
 }
-
-// Records the names of the backing calls that are announced
-// (ProtocolEvents::BackingCall), for the invariant checks and the fault
-// sweep, which depend on every backing syscall being announced.
-class BackingCallNames final : public ProtocolEvents {
- public:
-  void BackingCall(Context &, std::string_view what,
-                   absl::SourceLocation) override {
-    names.emplace_back(what);
-  }
-  std::vector<std::string> names;
-};
 
 TEST_F(BackingTest, UnlinkAndRenameHonorTheStickyBit) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());

@@ -1587,6 +1587,7 @@ cc_library(
     deps = [
         ":guest",
         "//dcfs:instance_lock",
+        "//dcfs:kernel_release",
         "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
         "//dcfs:proc_status",
@@ -1637,6 +1638,23 @@ cc_library(
 alias(
     name = "kernel_facts_test",
     actual = ":kernel_facts_test_ext4",
+)
+
+qemu_cc_test(
+    name = "golden_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/golden_test.cc"],
+    data = ["guest/sync_point.golden"],
+    deps = [
+        ":golden",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
 )
 
 qemu_test(

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // What the kernel and dcfs do for O_DIRECT and inotify, the kernel's rules
 // for setuid, setgid, file capabilities and the user namespace that dcfs
-// relies on, what becomes of a killed process's files and flocks, and that a
-// stopped ext4 fails fsync, pinned.
+// relies on, what becomes of a killed process's files and flocks, and what a
+// stopped ext4 answers fsync and syncfs, pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -41,6 +41,7 @@
 #include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 // <signal.h> brings <unistd.h> (bits/sigstksz.h), which is then where
 // include-cleaner finds ssize_t and gid_t, not <sys/types.h>.
@@ -75,6 +76,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/instance_lock.h"
+#include "dcfs/kernel_release.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
@@ -1133,9 +1135,8 @@ TEST(ExitFactsTest, AKilledProcessReleasesItsFilesNewestFirst) {
 // A stopped ext4
 //
 // What a sync point relies on (dcfs/backing.cc, SyncfsMadeDurable): an ext4
-// that stopped fails fsync, though on Linux 6.12 its syncfs succeeds
-// (ext4_sync_fs returns 0 once stopped: fs/ext4/super.c:6303-6304 at v6.12;
-// 6.13 made it fail). The ext4 is the test's own (test/qemu/BUILD.bazel,
+// that stopped fails fsync, and its syncfs fails from Linux 6.13 on but
+// succeeds on 6.12. The ext4 is the test's own (test/qemu/BUILD.bazel,
 // kernel_facts_test_*: vdc), mounted errors=remount-ro and stopped by an error,
 // through ext4's sysfs trigger of ext4_error (trigger_test_error). Under that
 // option ext4_handle_error stops it: 6.12 sets the shutdown flag
@@ -1147,23 +1148,59 @@ TEST(ExitFactsTest, AKilledProcessReleasesItsFilesNewestFirst) {
 // fs/ext4/fsync.c:134-136, fs/ext4/ext4.h:2434-2441.
 // ---------------------------------------------------------------------------
 
-TEST(StoppedExt4FactsTest, FsyncOfItsRootFails) {
-  ASSERT_OK_AND_ASSIGN(std::string ext4, syscalls::mkdtemp(absl::StrCat(
-                                             TestTmp(), "/stopped_XXXXXX")));
-  ASSERT_THAT(backing::Mount("/dev/vdc", ext4, "ext4", 0, "errors=remount-ro"),
-              IsOk());
-  absl::Cleanup unmount = [&] {
-    EXPECT_THAT(backing::Umount2(ext4, 0), IsOk());
-  };
-  // Declared after the cleanup, so closed before the unmount.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      backing::Openat(DirFd::Cwd(), ext4, O_RDONLY | O_DIRECTORY));
-  ASSERT_EQ(Result(backing::Fsync(root)), "ok");
-  ASSERT_THAT(
-      WriteFile("/sys/fs/ext4/vdc/trigger_fs_error", "kernel_facts_test"),
-      IsOk());
-  EXPECT_THAT(Result(backing::Fsync(root)), AnyOf("EIO", "EROFS"));
+// The ext4 on vdc, mounted, and its root open.
+class StoppedExt4FactsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
+                                           TestTmp(), "/stopped_XXXXXX")));
+    ASSERT_THAT(backing::Mount("/dev/vdc", mount_point_, "ext4", 0,
+                               "errors=remount-ro"),
+                IsOk());
+    mounted_ = true;
+    ASSERT_OK_AND_ASSIGN(root_, backing::Openat(DirFd::Cwd(), mount_point_,
+                                                O_RDONLY | O_DIRECTORY));
+  }
+
+  void TearDown() override {
+    root_ = FileDescriptor();  // Closed before the unmount.
+    if (mounted_) EXPECT_THAT(backing::Umount2(mount_point_, 0), IsOk());
+  }
+
+  static void Stop() {
+    ASSERT_THAT(
+        WriteFile("/sys/fs/ext4/vdc/trigger_fs_error", "kernel_facts_test"),
+        IsOk());
+  }
+
+  std::string mount_point_;
+  bool mounted_ = false;
+  FileDescriptor root_;
+};
+
+TEST_F(StoppedExt4FactsTest, FsyncOfItsRootFails) {
+  ASSERT_EQ(Result(backing::Fsync(root_)), "ok");
+  ASSERT_NO_FATAL_FAILURE(Stop());
+  EXPECT_THAT(Result(backing::Fsync(root_)), AnyOf("EIO", "EROFS"));
+}
+
+// Linux 150c174a6053 ("ext4: return error on syncfs after shutdown",
+// v6.13-rc1) made ext4_sync_fs fail once the shutdown flag is set: it
+// returned 0 (fs/ext4/super.c:6303-6304 at v6.12), EIO from 6.13
+// (super.c:6350-6351 at v6.13), and since 6.15 ext4_emergency_state's EIO or
+// EROFS (super.c:6472-6474 at v7.3-rc7), which syncfs returns (fs/sync.c:159
+// and 164). SyncfsReportsStoppedExt4 says which, by the release: a 6.12.y
+// that took the change fails here, and then the version gate must move.
+TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
+  ASSERT_EQ(Result(backing::Syncfs(root_)), "ok");
+  ASSERT_NO_FATAL_FAILURE(Stop());
+  ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
+  if (SyncfsReportsStoppedExt4(uts.release)) {
+    EXPECT_THAT(Result(backing::Syncfs(root_)), AnyOf("EIO", "EROFS"))
+        << uts.release;
+  } else {
+    EXPECT_EQ(Result(backing::Syncfs(root_)), "ok") << uts.release;
+  }
 }
 
 // fusectl, where the kernel keeps a directory per FUSE connection.

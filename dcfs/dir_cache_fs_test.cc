@@ -6354,12 +6354,14 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
 
 // An ext4 that stopped (FS_IOC_SHUTDOWN, or its own error under
 // errors=remount-ro) answers syncfs with success on Linux 6.12 while making
-// nothing durable, and fails every fsync. Here syncfs is the real one and the
+// nothing durable, and fails every fsync. Here syncfs is the real one, the
+// Context says the kernel is such a 6.12 whatever the guest runs, and the
 // source's fsync fails as a stopped ext4's does: the sync point must keep the
 // dirty set, so the run does not end clean, and once an fsync succeeds again
 // (in the field: unmounted, checked and mounted again) a sync point clears it.
 TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
   Start();
+  ctx_.syncfs_reports_stopped_ext4 = false;
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
   ASSERT_THAT(Dirty(), Contains(kRootInode));
