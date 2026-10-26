@@ -205,7 +205,7 @@ class WeightTest(unittest.TestCase):
                     self.assertEqual(self.gate.weight(
                         [*startup, "query", "//dcfs:y"]), 0)
 
-    def test_missing_subcommand_arguments_remain_fail_closed(self):
+    def test_empty_client_arguments_get_only_resource_caps(self):
         self.assertEqual(self.gate.client_args([], 2)[0], "--jobs=4")
 
     def test_host_targets_and_builds_are_light(self):
@@ -416,7 +416,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         for child in children:
             self.finish(child)
 
-    def test_each_unit_wakeup_drives_one_admission_scan(self):
+    def test_full_waiter_waits_for_each_occupied_unit_without_admission(self):
         first = self.start(1)
         self.acquired(first)
         second = self.start(1)
@@ -543,9 +543,11 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
              str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             text=True)
         self.children.append(child)
+        client_exited = False
         try:
             self.assertEqual(child.stdout.readline().strip(), "daemon")
             self.assertEqual(child.wait(), 0)
+            client_exited = True
             for index in range(self.gate.UNITS):
                 with open(self.directory / ("unit-%d" % index), "a",
                           encoding="utf-8") as lock:
@@ -553,7 +555,8 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
         finally:
             child.stdin.write("x")
             child.stdin.flush()
-            self.assertEqual(child.stdout.readline().strip(), "done")
+            if client_exited:
+                self.assertEqual(child.stdout.readline().strip(), "done")
 
     def test_query_exec_takes_no_units_and_preserves_exit_status(self):
         executable = self.directory.parent / "bazel"

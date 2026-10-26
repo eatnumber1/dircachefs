@@ -240,6 +240,10 @@ def main(argv, directory=LOCK_DIRECTORY):
     if not args:
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
+
+    class AdmissionCancelled(Exception):
+        """Unwinds a blocking admission wait before any client exists."""
+
     try:
         if not gating_enabled(os.environ):
             os.execvp(executable, [executable] + client_args(bazel_args, 0))
@@ -252,42 +256,53 @@ def main(argv, directory=LOCK_DIRECTORY):
             units = weight(
                 bazel_args, guest_check=lambda targets: tools_have_guests(
                     executable, startup, targets))
-        with reserve(directory, units):
-            # Python open's CLOEXEC default and Popen's close_fds keep server
-            # lifetimes out of flock ownership (flock(2), README). Unlike exec
-            # plus forced batch, this also permits run tools' nested queries.
-            # Accept SIGKILL releasing a live client's claim rather than adding
-            # Linux preexec/PDEATHSIG machinery that cannot cover descendants.
-            # https://docs.python.org/3/library/subprocess.html#subprocess.Popen
-            child = None
-            pending = []
+        child = None
+        launching = False
+        pending = []
 
-            def forward(signum, frame):
-                if child is None:
-                    pending.append(signum)
-                else:
-                    child.send_signal(signum)
+        def forward(signum, frame):
+            if child is not None:
+                child.send_signal(signum)
+            elif launching:
+                pending.append(signum)
+            else:
+                # Raising interrupts flock instead of Python restarting it;
+                # reserve's context managers close any partial reservation.
+                raise AdmissionCancelled(signum)
 
-            # Install before spawning so a signal in the launch gap is queued.
-            # https://docs.python.org/3/library/signal.html#signal.signal
-            with contextlib.ExitStack() as handlers:
-                for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
-                               signal.SIGQUIT):
-                    previous = signal.signal(signum, forward)
-                    handlers.callback(signal.signal, signum, previous)
+        # Install before admission: cancellation must also interrupt flock.
+        # Unknown native handlers are reported as None, not restorable values.
+        # https://docs.python.org/3/library/signal.html#signal.signal
+        with contextlib.ExitStack() as handlers:
+            for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
+                           signal.SIGQUIT):
+                previous = signal.signal(signum, forward)
+                handlers.callback(signal.signal, signum,
+                                  previous if previous is not None
+                                  else signal.SIG_DFL)
+            with reserve(directory, units):
+                # Python open's CLOEXEC default and Popen's close_fds keep
+                # server lifetimes out of flock ownership (flock(2), README).
+                # Unlike exec plus forced batch, this permits run tools'
+                # nested queries.
+                # Accept SIGKILL releasing a live client's claim rather than
+                # PDEATHSIG machinery that cannot cover descendants (README).
+                # https://docs.python.org/3/library/subprocess.html#subprocess.Popen
+                launching = True
                 with subprocess.Popen(
                         [executable] + client_args(bazel_args, units),
                         close_fds=True) as child:
                     for signum in pending:
                         child.send_signal(signum)
                     status = child.wait()
-            # Bash Exit Status: signal N maps to 128+N; Popen returns -N.
-            # https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html
-            return status if status >= 0 else 128 - status
+    except AdmissionCancelled as error:
+        status = -error.args[0]
     except (OSError, ValueError) as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
         return 1
-    return 0
+    # Bash Exit Status: signal N maps to 128+N; Popen returns -N.
+    # https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html
+    return status if status >= 0 else 128 - status
 
 
 if __name__ == "__main__":

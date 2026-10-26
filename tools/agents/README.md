@@ -610,9 +610,10 @@ weighted acquisition, preventing partial-acquisition deadlock. A bounded
 nonblocking scan takes free `unit-0` through `unit-3` files; if insufficient,
 the caller releases every partial claim and admission, then **blocks in
 flock** on the first occupied unit. It releases that wakeup lock before
-retaking admission and re-scanning. Every scan is bounded by four files and
-each further scan follows a blocking flock event, not a timer, sleep or
-poll/retry of work. No waiter holds admission while blocked on a unit.
+retaking admission and re-scanning. This is a wake-driven scan: after the
+initial scan, only a completed blocking unit flock carries the event loop.
+Every scan is bounded by four files; there is no timer, sleep or poll/retry
+of work. No waiter holds admission while blocked on a unit.
 Already-admitted clients never need admission to exit.
 
 This is work-conserving for new small callers, not FIFO fairness. A waiter
@@ -636,12 +637,19 @@ tools remain covered while their client waits for them.
 
 SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
 client; terminal process-group signals also reach the client directly.
+Consequently Ctrl-C can deliver SIGINT twice, directly and via forwarding;
+the gate does not distinguish terminal-group signals from targeted signals.
 The gate retains locks while waiting for client exit, returns normal exit
 codes unchanged and maps signal termination to `128 + signal`, following
 [Bash's exit-status convention](
 https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html).
-Handlers are restored after execution. Signals during launch are queued
-until spawn ends.
+Handlers are installed before admission. A signal during an admission or
+unit wait cancels that wait, releases partial claims and returns `128 + signal`
+without starting a client or printing a traceback. Once spawning begins,
+signals are queued until spawn ends and then forwarded. Handlers are restored
+after execution; an unknown native handler (`None` in Python) restores to
+`SIG_DFL`, as Python cannot reinstall that unknown handler. These guarantees
+start at admission, after any preliminary classification query.
 Forwarding is to the client, relying on Bazel to manage its own run children,
 not to a new session that would change terminal/job-control behaviour.
 
