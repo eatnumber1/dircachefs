@@ -608,11 +608,20 @@ programs, and the hook is not a security boundary.
 directory, independent of lane, HOME or TMPDIR. `admission` serializes
 weighted acquisition, preventing partial-acquisition deadlock. A bounded
 nonblocking scan takes free `unit-0` through `unit-3` files; if insufficient,
-the caller holds admission and **blocks in flock** on occupied units in
-index order. There is no polling, timer or retry loop. This intentionally
-allows head-of-line blocking: a waiter can wait for an earlier occupied unit
-even if a later one becomes free. Already-admitted clients never need the
-admission mutex to exit.
+the caller releases every partial claim and admission, then **blocks in
+flock** on the first occupied unit. It releases that wakeup lock before
+retaking admission and re-scanning. Every scan is bounded by four files and
+each further scan follows a blocking flock event, not a timer, sleep or
+poll/retry of work. No waiter holds admission while blocked on a unit.
+Already-admitted clients never need admission to exit.
+
+This is work-conserving for new small callers, not FIFO fairness. A waiter
+can wait for an earlier occupied unit even if a later one becomes free;
+flock does not promise FIFO wakeups. In particular a full-budget request
+can starve under a continuous stream of smaller overlapping claims. It
+gets all units once it wins admission with all units free. Reserving units
+or admission while it waits would prevent that starvation at the cost of
+the head-of-line blocking this gate must avoid.
 
 The gate remains the client's parent and owns the locks until the client
 exits. Python's non-inheritable `open` descriptors and

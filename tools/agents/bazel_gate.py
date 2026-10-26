@@ -165,12 +165,11 @@ def client_args(argv, units):
 
 @contextlib.contextmanager
 def reserve(directory, units, flock=fcntl.flock):
-    """Reserves units; serializes acquisition so partial claims cannot deadlock.
+    """Claims atomically under admission; waits on unit events without it.
 
-    A bounded scan is not a wait/retry loop. If insufficient units are free,
-    block on occupied files in index order under the admission mutex. This
-    deliberately permits head-of-line blocking rather than polling for any
-    free unit. All lock waits are blocking flock calls, with no timer.
+    Each wake drives one bounded scan, not a timed poll or failed-work retry.
+    Full-budget callers may starve behind a steady stream of smaller claims;
+    flock provides no FIFO guarantee. See README for this fairness tradeoff.
     """
     if not 0 <= units <= UNITS:
         raise ValueError("invalid Bazel slot weight: %s" % units)
@@ -184,26 +183,35 @@ def reserve(directory, units, flock=fcntl.flock):
     # https://man7.org/linux/man-pages/man2/flock.2.html
     # https://docs.python.org/3/library/fcntl.html#fcntl.flock
     with contextlib.ExitStack() as stack:
-        held = []
+        locks = [stack.enter_context(open(
+            directory / ("unit-%d" % index), "a", encoding="utf-8"))
+                 for index in range(UNITS)]
         with open(directory / "admission", "a", encoding="utf-8") as admission:
-            flock(admission.fileno(), fcntl.LOCK_EX)
-            occupied = []
-            for index in range(UNITS):
-                lock = stack.enter_context(open(
-                    directory / ("unit-%d" % index), "a", encoding="utf-8"))
+            while True:
+                flock(admission.fileno(), fcntl.LOCK_EX)
+                held = []
+                occupied = []
                 try:
-                    flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    occupied.append(lock)
-                else:
-                    held.append(lock.fileno())
-                    if len(held) == units:
-                        break
-            for lock in occupied:
+                    for lock in locks:
+                        try:
+                            flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        except BlockingIOError:
+                            occupied.append(lock)
+                        else:
+                            held.append(lock.fileno())
+                            if len(held) == units:
+                                break
+                    if len(held) != units:
+                        for fd in held:
+                            flock(fd, fcntl.LOCK_UN)
+                finally:
+                    flock(admission.fileno(), fcntl.LOCK_UN)
                 if len(held) == units:
                     break
-                flock(lock.fileno(), fcntl.LOCK_EX)
-                held.append(lock.fileno())
+                # No partial claim crosses this wait: otherwise two weighted
+                # callers could deadlock even after releasing admission.
+                flock(occupied[0].fileno(), fcntl.LOCK_EX)
+                flock(occupied[0].fileno(), fcntl.LOCK_UN)
         yield held
 
 

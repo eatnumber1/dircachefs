@@ -348,7 +348,7 @@ import fcntl, os, pathlib, sys
 sys.path.insert(0, sys.argv[1])
 import bazel_gate
 def observed(fd, operation):
-    if not operation & fcntl.LOCK_NB:
+    if operation == fcntl.LOCK_EX:
         name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
         print("wait " + name, flush=True)
     return fcntl.flock(fd, operation)
