@@ -5155,3 +5155,15 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   status notes the Bazel gate is switched off (russ, 2026-10-26:
   'Do it.') until the fix lands, with the re-enable condition; the
   handoff note gains a foreman-sessions section as of ~00:50.
+- 2026-10-26, clerk batch 69: F201 added (ChatGPT Plus quota visibility
+  for Sol: the 5-hour and weekly used/remaining figures and reset
+  times, readable by the orchestrator and dispatcher before a dispatch,
+  recorded like Claude's in quota.json; orchestrator, trigger
+  tools/agents, high); F186, F191 and F194 rows note the 2026-10-26
+  pause with keep-* resume refs (25.181c, 25.196 and F194); the handoff
+  note gains a paused-work line under Critical path and queue. The
+  25.186b verdict pointer was not updated: the run report
+  (~/.cache/dcfs/foreman-runs/so1-review-25.186b/report.md) is outside
+  the lane, and both read and grep of it were permission-denied
+  (external_directory), so the on-disk verdict could not be verified
+  before pointing at it.
