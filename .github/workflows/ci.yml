@@ -40,6 +40,14 @@
 # that prepare.sh puts in an unsaved directory) is saved once per lock-file
 # change. GitHub evicts the oldest entries beyond 10 GB.
 #
+# The 4 GB is enforced by the "Trim the Bazel disk cache" step before each save
+# (.github/ci/trim-disk-cache.sh), not by Bazel's own flag, which acts only
+# while the server idles. Untrimmed, `bazel-fast-*` reached 8.30 GB, and
+# restoring it (the archive and the tree at once, on a 14 GB runner) failed
+# every job with "No space left on device" (run 40418654162). Every disk-cache
+# key starts with `bazel-disk-v2-`: an entry that grows too big is abandoned by
+# bumping that version, since a new key never matches the old entries.
+#
 # The repository cache (downloaded archives: the 1.9 GB LLVM tarball, Alpine
 # packages, the kernel sources) is a cache of its own, keyed by
 # MODULE.bazel.lock alone and saved only on a key miss: GitHub keeps 10 GB per
@@ -171,11 +179,11 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          key: bazel-disk-v2-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
           restore-keys: |
-            bazel-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-fast-
-            bazel-
+            bazel-disk-v2-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-fast-
+            bazel-disk-v2-
       - name: Test
         run: ./.github/ci/test.sh --config=fast
       - name: Report the accelerator
@@ -218,6 +226,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+      - name: Trim the Bazel disk cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -268,11 +281,11 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          key: bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
           restore-keys: |
-            bazel-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-presubmit-
-            bazel-
+            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
       - name: Test
         run: ./.github/ci/test.sh --config=presubmit
       - name: Report the accelerator
@@ -309,6 +322,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+      - name: Trim the Bazel disk cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -366,11 +384,11 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-presubmit-restore-only-${{ github.sha }}
+          key: bazel-disk-v2-presubmit-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-presubmit-
-            bazel-
+            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
       - name: Test
         run: ./.github/ci/coverage.sh --config=presubmit
       # Step 25.39a: every line and branch this push or pull request adds or
@@ -575,11 +593,11 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-mutation-changed-restore-only-${{ github.sha }}
+          key: bazel-disk-v2-mutation-changed-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-presubmit-
-            bazel-
+            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
       - name: Mutation testing of the protocol code this push touched
         run: >
           python3 tools/mutation/mutate.py changed
@@ -666,12 +684,12 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-full-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          key: bazel-disk-v2-full-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
           restore-keys: |
-            bazel-full-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-full-${{ matrix.shard }}-
-            bazel-full-
-            bazel-
+            bazel-disk-v2-full-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-full-${{ matrix.shard }}-
+            bazel-disk-v2-full-
+            bazel-disk-v2-
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: ./.github/ci/test.sh --sizes=large,enormous --shard=${{ matrix.shard }}/3
       - name: Badge (TLC states, step 26.28; shard 0 holds //formal:large_test)
@@ -728,6 +746,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+      - name: Trim the Bazel disk cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -780,13 +803,13 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-xfstests-${{ matrix.backing }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          key: bazel-disk-v2-xfstests-${{ matrix.backing }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
           restore-keys: |
-            bazel-xfstests-${{ matrix.backing }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-xfstests-${{ matrix.backing }}-
-            bazel-xfstests-
-            bazel-full-
-            bazel-
+            bazel-disk-v2-xfstests-${{ matrix.backing }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-xfstests-${{ matrix.backing }}-
+            bazel-disk-v2-xfstests-
+            bazel-disk-v2-full-
+            bazel-disk-v2-
       - name: Test (${{ matrix.backing }})
         run: ./.github/ci/test.sh --tag=xfstests-${{ matrix.backing }}
       - name: Report the accelerator
@@ -815,6 +838,11 @@ jobs:
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
+      - name: Trim the Bazel disk cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -876,12 +904,12 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-asan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          key: bazel-disk-v2-asan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
           restore-keys: |
-            bazel-asan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-asan-${{ matrix.shard }}-
-            bazel-asan-
-            bazel-
+            bazel-disk-v2-asan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-asan-${{ matrix.shard }}-
+            bazel-disk-v2-asan-
+            bazel-disk-v2-
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: ./.github/ci/test.sh --config=asan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
@@ -918,6 +946,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+      - name: Trim the Bazel disk cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -979,12 +1012,12 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-ubsan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          key: bazel-disk-v2-ubsan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
           restore-keys: |
-            bazel-ubsan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-ubsan-${{ matrix.shard }}-
-            bazel-ubsan-
-            bazel-
+            bazel-disk-v2-ubsan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-ubsan-${{ matrix.shard }}-
+            bazel-disk-v2-ubsan-
+            bazel-disk-v2-
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: ./.github/ci/test.sh --config=ubsan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
@@ -1021,6 +1054,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+      - name: Trim the Bazel disk cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1287,11 +1325,11 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-noisy-restore-only-${{ matrix.suite }}-${{ matrix.shard }}-${{ github.sha }}
+          key: bazel-disk-v2-noisy-restore-only-${{ matrix.suite }}-${{ matrix.shard }}-${{ github.sha }}
           restore-keys: |
-            bazel-${{ matrix.suite == 'asan' && 'asan' || 'full' }}-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-${{ matrix.suite == 'asan' && 'asan' || 'full' }}-${{ matrix.shard }}-
-            bazel-
+            bazel-disk-v2-${{ matrix.suite == 'asan' && 'asan' || 'full' }}-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-${{ matrix.suite == 'asan' && 'asan' || 'full' }}-${{ matrix.shard }}-
+            bazel-disk-v2-
       - name: Self-check, the guests are noisy (fails if the knob did not take effect)
         # A noisy run whose guests were quiet would report nothing and mean
         # nothing: this target passes only when the guest has two vCPUs, the
@@ -1387,12 +1425,12 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-sanitizers-weekly-${{ matrix.config }}-restore-only-${{ github.sha }}
+          key: bazel-disk-v2-sanitizers-weekly-${{ matrix.config }}-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-${{ matrix.config }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-${{ matrix.config }}-0-
-            bazel-${{ matrix.config }}-
-            bazel-
+            bazel-disk-v2-${{ matrix.config }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-${{ matrix.config }}-0-
+            bazel-disk-v2-${{ matrix.config }}-
+            bazel-disk-v2-
       - name: Test (${{ matrix.config }})
         run: ./.github/ci/test.sh --config=${{ matrix.config }} --weekly
       - name: Report the accelerator

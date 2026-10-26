@@ -79,6 +79,9 @@ chmod +x "$HOME/.local/bin/bazel"
 echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 
 # --- 3. CI-only Bazel settings ----------------------------------------------
+DISK_CACHE_MAX_GIB=4
+echo "DCFS_DISK_CACHE_MAX_BYTES=$((DISK_CACHE_MAX_GIB * 1024 * 1024 * 1024))" \
+	>>"$GITHUB_ENV"
 {
 	echo "# Written by .github/ci/prepare.sh."
 	echo "build --disk_cache=$HOME/.cache/bazel-disk-cache"
@@ -90,9 +93,13 @@ echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 	# GitHub's 10 GB quota. Only http_archive repositories land in it; the
 	# extracted @dcfs_llvm is cached by ci.yml (section 4 below).
 	echo "build --repo_contents_cache=$HOME/.cache/bazel-repo-contents"
-	# GitHub's repository-wide cache quota is 10 GB for everything; keep the
-	# disk cache well inside it.
-	echo "build --experimental_disk_cache_gc_max_size=4G"
+	# The disk cache's limit: one restore holds the archive and the extracted
+	# tree on the 14 GB runner at once (2 x 8.30 GB failed in run
+	# 40418654162, 2 x 7.15 GB passed), and GitHub's repository-wide quota is
+	# 10 GB for every cache together. Bazel applies this only while its
+	# server idles for 5 minutes, which no job does before it saves, so the
+	# workflow's trim step applies the same limit (trim-disk-cache.sh).
+	echo "build --experimental_disk_cache_gc_max_size=${DISK_CACHE_MAX_GIB}G"
 	# Logs, not a terminal: one progress line every 30 s, no colors.
 	echo "common --color=no --curses=no --show_progress_rate_limit=30"
 	if [ -w /dev/kvm ]; then

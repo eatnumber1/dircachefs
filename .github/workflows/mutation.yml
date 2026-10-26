@@ -60,11 +60,11 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-mutation-restore-only-${{ github.sha }}
+          key: bazel-disk-v2-mutation-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-full-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-full-
-            bazel-
+            bazel-disk-v2-full-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-full-
+            bazel-disk-v2-
       - name: Generate the mutants
         run: >
           python3 tools/mutation/mutate.py generate --out mutants.json
@@ -182,11 +182,11 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-mutation-tla-restore-only-${{ github.sha }}
+          key: bazel-disk-v2-mutation-tla-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-presubmit-
-            bazel-
+            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
       - name: Generate the TLA+ mutants
         run: >
           python3 tools/mutation/mutate.py generate --lang tla

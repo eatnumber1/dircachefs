@@ -611,6 +611,36 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# Self-check of .github/ci/trim-disk-cache.sh, which keeps the CI disk cache
+# inside what a hosted runner can restore (run 40418654162).
+sh_test(
+    name = "trim_disk_cache_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["trim_disk_cache_test.sh"],
+    args = ["$(location //:.github/ci/trim-disk-cache.sh)"],
+    data = ["//:.github/ci/trim-disk-cache.sh"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The disk-cache steps of the CI workflows: trimmed before every save, all keys
+# under one versioned prefix (run 40418654162).
+py_test(
+    name = "ci_disk_cache_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ci_disk_cache_test.py"],
+    args = [
+        "workflow=$(rootpath //:.github/workflows/ci.yml)",
+        "workflow=$(rootpath //:.github/workflows/mutation.yml)",
+    ],
+    data = [
+        "//:.github/workflows/ci.yml",
+        "//:.github/workflows/mutation.yml",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Self-check of .github/ci/pmu.sh (step 26.36), which reports into the CI log
 # and job summary whether the runner and the guests see a hardware counter.
 sh_test(

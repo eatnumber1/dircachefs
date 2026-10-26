@@ -13,6 +13,9 @@ exports_files([
     ".github/ci/prepare.sh",
     ".github/ci/shard.sh",  # //tools:shard_test (7.4b)
     ".github/ci/test.sh",  # //tools:test_sh_test (17.1)
+    ".github/ci/trim-disk-cache.sh",  # //tools:trim_disk_cache_test
+    ".github/workflows/ci.yml",  # //tools:ci_disk_cache_test
+    ".github/workflows/mutation.yml",  # //tools:ci_disk_cache_test
     ".opencode/opencode.jsonc",  # //tools/agents:foreman_test
     "docs/coverage.md",  # //tools/diff_coverage:diff_coverage_test (25.39a)
     "docs/plan/notes/clang-tidy-inventory-2026-10-23.md",  # //tools:clang_tidy_inventory_test
