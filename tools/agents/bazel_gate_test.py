@@ -5,20 +5,27 @@ import contextlib
 import fcntl
 import importlib
 import io
+import os
 import pathlib
 import signal
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
-import bash_guard
+# Isolated host runs exclude adjacent modules, as in bash_guard.py.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import bash_guard  # noqa: E402
 
 
 WRAPPER = "python3 -I tools/agents/bazel_gate.py "
 
 
 class GuardTest(unittest.TestCase):
+
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ, DCFS_BAZEL_GATE="1"))
 
     def decide(self, command):
         return bash_guard.decide(
@@ -88,6 +95,63 @@ class GuardTest(unittest.TestCase):
                 rules = {r.rule for r in self.decide(
                     "bazel --output_base /x " + suffix)}
                 self.assertNotIn("rule-no-bazel-run-fast", rules)
+
+
+class DisabledTest(unittest.TestCase):
+
+    def test_switch_is_explicit_opt_in(self):
+        for environ, expected in (({}, False), ({"DCFS_BAZEL_GATE": "0"}, False),
+                                  ({"DCFS_BAZEL_GATE": "1"}, True),
+                                  ({"DCFS_BAZEL_GATE": "other"}, False)):
+            with self.subTest(environ=environ):
+                self.assertEqual(bash_guard.bazel_gate.gating_enabled(environ),
+                                 expected)
+
+    def test_disabled_exec_preserves_arguments_without_lock_access(self):
+        gate = bash_guard.bazel_gate
+        for value in (None, "0"):
+            for exists in (False, True):
+                for args in (["test", "//tools/..."],
+                             ["--output_base", "/x", "run", "//x", "--", "a"],
+                             ["--nobatch", "build", "//x"],
+                             ["--batch", "query", "//..."]):
+                    with self.subTest(value=value, exists=exists, args=args):
+                        with tempfile.TemporaryDirectory() as tmp:
+                            directory = pathlib.Path(tmp) / "slots"
+                            if exists:
+                                directory.mkdir()
+                            with mock.patch.dict(os.environ, {}, clear=True):
+                                if value is not None:
+                                    os.environ["DCFS_BAZEL_GATE"] = value
+                                with mock.patch.object(gate.os, "execvp") as exe:
+                                    with mock.patch.object(
+                                            gate, "reserve", side_effect=AssertionError(
+                                                "disabled gate accessed locks")):
+                                        with mock.patch.object(
+                                                gate, "weight", side_effect=AssertionError(
+                                                    "disabled gate classified command")):
+                                            self.assertEqual(gate.main(
+                                                ["/usr/bin/bazelisk", *args],
+                                                directory=directory), 0)
+                                exe.assert_called_once_with(
+                                    "/usr/bin/bazelisk", ["/usr/bin/bazelisk", *args])
+                            self.assertEqual(directory.exists(), exists)
+                            if exists:
+                                self.assertEqual(list(directory.iterdir()), [])
+
+    def test_disabled_implicit_executable_and_exec_error(self):
+        gate = bash_guard.bazel_gate
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with tempfile.TemporaryDirectory() as tmp:
+                directory = pathlib.Path(tmp) / "slots"
+                with mock.patch.object(gate.os, "execvp",
+                                       side_effect=OSError("exec failed")) as exe:
+                    with contextlib.redirect_stderr(io.StringIO()) as err:
+                        self.assertEqual(gate.main(["test", "//x"],
+                                                   directory=directory), 1)
+                exe.assert_called_once_with("bazel", ["bazel", "test", "//x"])
+                self.assertIn("exec failed", err.getvalue())
+                self.assertFalse(directory.exists())
 
 
 class WeightTest(unittest.TestCase):
@@ -255,6 +319,7 @@ class WeightTest(unittest.TestCase):
 class SlotsTest(unittest.TestCase):
 
     def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ, DCFS_BAZEL_GATE="1"))
         self.gate = importlib.import_module("bazel_gate")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
