@@ -710,6 +710,27 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
         with self.gate.reserve(self.directory, self.gate.UNITS):
             pass
 
+    def test_signal_between_binding_the_client_and_its_trace_line_is_forwarded(
+            self):
+        # The handler runs after `with Popen(...) as child` bound `child` and
+        # before main wrote the `spawned` line: forward sends the signal and
+        # writes its line first (formal/gate.tla, SigChild; the trace spec
+        # takes the line for the model's Spawn, Bind and SigChild).
+        client = self.fake_client("import signal\nsignal.pause()\n")
+        trace = self.gate.trace
+        signalled = []
+
+        def signalling_trace(actor, event, **fields):
+            if event == "spawned" and not signalled:
+                signalled.append(True)
+                # raise_signal runs the Python handler before it returns.
+                signal.raise_signal(signal.SIGTERM)
+            trace(actor, event, **fields)
+
+        with mock.patch.object(self.gate, "trace", signalling_trace):
+            self.assertEqual(self.run_main(client), 128 + signal.SIGTERM)
+        self.assertEqual(signalled, [True])
+
     def test_signal_after_wait_returns_is_lost_and_status_is_the_clients(self):
         # README, bazel_gate: from child.wait() returning until the handlers
         # are restored, forward calls send_signal on a client that has
