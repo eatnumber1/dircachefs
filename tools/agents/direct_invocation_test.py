@@ -1,4 +1,5 @@
-"""Runs the scripts a wrapper starts as `python3 -I script`, as the wrapper does.
+# SPDX-License-Identifier: MIT
+"""Runs the scripts a wrapper starts as `python3 -I script`, the same way.
 
 Isolated mode leaves the script's own directory off sys.path, so a sibling
 import that the script does not arrange for itself fails there and only
