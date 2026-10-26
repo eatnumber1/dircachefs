@@ -5203,3 +5203,15 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   the deciding DeepSeek review and its verdict line; the sweeps item was
   dropped, no edit. Worker: yubaba/qwen3.8-27b via foreman.py --single,
   reviewed item by item by foreman-6.
+- 2026-10-26, 25.199 merged: 95011ee3..2cb2859f (24 commits), from
+  keep-25.199-final (22717fef), rebased in lane-2 and fast-forwarded only
+  through merge_lane.py. Independent deciding review: Kimi K3, MERGE,
+  no findings (foreman-runs/25.199-decide3k/report.md:48-52).
+  Affected small/medium tests, manual excluded: 580 pass, three
+  incompatible sanitizer targets skipped. Changed .bzl loaders were
+  included. Subject/trailer checks and gated_files_tool accepted; the
+  prior foreman history checks accepted test-first. Logs and all seven
+  before-merge answers: lane-2/.review/foreman-4-25.199-merge-status.md.
+  Main notified; no push. Delegated: none (merge operation).
+  Lane-13's interrupted 25.193 work was first preserved in 5f3d1bd3,
+  main ref keep-wip-25.193-scan-removal-foreman-4, not claimed tested.
