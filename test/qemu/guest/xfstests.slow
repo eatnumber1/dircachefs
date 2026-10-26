@@ -23,7 +23,7 @@ generic/339 17.3: timed out through dcfs at 200 s on ext4 (pass natively: 33 s);
 generic/760 17.3: timed out through dcfs at 200 s on every backing file system (fsx 10000 operations); measured (25.190): 149 s xfs, 69 s ext4, 56 s btrfs
 generic/471 17.3: takes 40 s through dcfs on ext4 (33.7 s dcfs-cpu, 1 s natively); daemon CPU-bound (10k rewinddir), 40x slower; measured (25.190): 145 s xfs, 74 s ext4
 generic/075 17.3: takes 154 s through dcfs on ext4 (75 s natively), too close to the 200 s limit to be reliable; measured (25.190): 141 s ext4 (66% host pressure), 54 s xfs, 34 s btrfs
-generic/133 17.3: timed out through dcfs at 200 s on ext4 (pass natively: 140 s); measured (25.190): 134 s ext4 (66% host pressure), 55 s xfs, 55 s btrfs
+generic/133 17.3: timed out through dcfs at 200 s on ext4 (pass natively: 140 s); measured (25.190): 134 s ext4 (66% host pressure), 51 s xfs, 55 s btrfs
 generic/310 17.3: timed out through dcfs at 200 s on ext4 (pass natively: 168 s); measured (25.190): 124 s ext4, 102 s xfs
 generic/615 17.3: takes 149 s through dcfs on ext4 (183 s natively), too close to the 200 s limit to be reliable; measured (25.190): 102 s ext4, 86 s btrfs, 65 s xfs
 generic/409 17.3: mounts the scratch device repeatedly (see generic/411 in the expected-failure lists) and takes about 200 s through dcfs; measured (25.190): not run (~2 s), scratch not a local device
