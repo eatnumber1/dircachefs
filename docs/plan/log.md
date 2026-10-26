@@ -5167,3 +5167,15 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   the lane, and both read and grep of it were permission-denied
   (external_directory), so the on-disk verdict could not be verified
   before pointing at it.
+- 2026-10-26, clerk batch 70: F202 added (lane setup does not exclude
+  '.review/': setup_lane.py does not add it to a new lane's
+  .git/info/exclude, so lanes 10-12 made on 2026-10-25 showed .review/
+  scratch files as untracked and foreman refused 25.198's review;
+  orchestrator, trigger unscheduled, open); F203 added (foreman reports a
+  run 'done' when its worker made no commits, and workers' long test runs
+  exceed the shell tool's per-call timeout; both in tools/agents/foreman.py,
+  fold into F194 or right after it; orchestrator, trigger now, high
+  (tools/agents), with or before F194, open); F190's what gains the 25.193
+  scan ruling (russ, 2026-10-26: 'Ok, I take it back. The scan goes.') and
+  the later option of a structured brief header; F193's what gains the
+  lane-claims record foremen write and check before using a lane.
