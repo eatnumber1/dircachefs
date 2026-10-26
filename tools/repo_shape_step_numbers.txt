@@ -63,7 +63,7 @@ formal/BUILD.bazel 53
 formal/trace_validate.sh 1
 man/BUILD.bazel 3
 man/flags_consistency_test.py 1
-test/qemu/BUILD.bazel 116
+test/qemu/BUILD.bazel 115
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
 test/qemu/crash_states.c 1

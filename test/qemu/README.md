@@ -2490,11 +2490,17 @@ in it, what was left out and which tests that turns into "not run".
 - **Slow tests (17.3)**: 40 tests take most of the 200 s limit or more through
   dcfs (4-37 s natively for ten of them; `guest/xfstests.slow`, and
   `xfstests.<fstype>.slow` for the ones slow on one backing). They are not in
-  the normal set. The slow set (`xfstests_slow_<n>_test_<fstype>`, eight shards
-  per file system, a limit of 1500 s each, `manual`, tag `xfstests-slow`) is
+  the normal set. The slow set (`xfstests_slow_<n>_test_<fstype>`, 20 shards
+  each for ext4 and btrfs, 21 for xfs, two tests per shard, a limit of 1500 s
+  each, `manual`, tag `xfstests-slow`) is
   meant for the weekly run, with the same gate and its own lists
   (`xfstests.slow.<fstype>.expected_failures` and `.notrun`, empty until step
-  17.3 writes them from the first runs). Each test's results line carries what
+  17.3 writes them from the first runs). BUILD passes set, shard and count on
+  the kernel command line directly to `guest/xfstests.sh`. File-order
+  positions k and k+K pair expensive tests with cheap ones, K = ceil(count/2);
+  two 1500 s limits fit the unchanged 3400 s run budget. The repo-shape check
+  rejects shard counts that disagree with the lists.
+  Each test's results line carries what
   the test cost (step 26.17, "Budgets in three parts"): the daemon's CPU time
   (`dcfs-cpu=`) and the disks' I/O, so that 17.3 can tell dcfs's cost from the
   host's load and see where the slow tests spend it: `scripts/xfstests_costs.py`

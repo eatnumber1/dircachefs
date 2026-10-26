@@ -31,6 +31,8 @@ Each function takes the root of a source tree and returns a list of problems
   tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks
   (docs/plan/followups.tsv, the 2026-10-25 no-new-shell row: a worker grew
   cost_lib.sh by 127 lines, guest/init and scripts/mkinitramfs.sh with it);
+- xfstests_slow_shards: BUILD's per-backing counts match ceil(slow tests / 2),
+  keeping two per-test limits inside the run budget;
 - new_guest_script_thin_glue: a guest script the guest-shell list does not
   name, whether its name ends in .sh or only in a shell shebang, sources
   lib.sh, defines no functions and ends by running one C++ binary
@@ -2787,6 +2789,36 @@ FOLLOWUPS_FILE = "docs/plan/followups.tsv"
 FOLLOWUPS_RULE = "docs/rules/orchestrator/followups-file.md"
 
 
+def xfstests_slow_shards(root):
+    """Keep slow shards small enough that a timeout cannot strand a mate."""
+    build = "test/qemu/BUILD.bazel"
+    # BUILD's assignment and dict literal use Python-compatible Starlark.
+    # Parse that literal with ast, not the evaluated graph: the table itself
+    # is the source used by both target and suite comprehensions.
+    tree = ast.parse(read(root, build))
+    table = next(ast.literal_eval(node.value) for node in tree.body
+                 if isinstance(node, ast.Assign) and any(
+                     isinstance(target, ast.Name) and
+                     target.id == "XFSTESTS_SLOW_SHARDS"
+                     for target in node.targets))
+    guest = "test/qemu/guest/xfstests"
+    common = len(re.findall(r"^generic/", read(root, guest + ".slow"), re.M))
+    problems = []
+    for fstype in ("ext4", "xfs", "btrfs"):
+        count = common + len(re.findall(
+            r"^generic/", read(root, guest + "." + fstype + ".slow"), re.M))
+        # Two 1500 s tests fit the existing 3400 s run budget.
+        expected = (count + 1) // 2
+        if table[fstype] != expected:
+            problems.append(problem(
+                build, "%s: %d slow shards, need %d for %d tests" %
+                (fstype, table[fstype], expected, count),
+                "set XFSTESTS_SLOW_SHARDS[%r] to %d and re-derive the "
+                "cost order in xfstests*.slow" % (fstype, expected),
+                "docs/rules/style/load-agnostic-tests.md"))
+    return problems
+
+
 def followups_shape(root):
     """docs/plan/followups.tsv is what tools/agents/followups.py can read: a
     tree without the file is clean."""
@@ -2818,7 +2850,7 @@ CHECKS = (
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
-    research_notes_fact_checked, followups_shape)
+    research_notes_fact_checked, followups_shape, xfstests_slow_shards)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

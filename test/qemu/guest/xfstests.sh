@@ -24,10 +24,13 @@
 #           xfstests.<fstype>.slow: tests that take most of the limit or more
 #           through dcfs; plan step 17.3 owns them);
 #   slow    the slow tests, with a limit of 1500 s each (the weekly run: the
-#           xfstests_slow_<n>.sh wrappers; lists xfstests.slow.<fstype>.*).
+#           kernel cmdline; lists xfstests.slow.<fstype>.*).
 # They are divided into shards by position (xfstests_<n>.sh set XFSTESTS_SHARD
 # and XFSTESTS_SHARDS and source this file), and run by `check` a few at a time
-# under a time limit. The outcome of each test must be the listed one
+# under a time limit.
+# Slow shards use file cost order and K = ceil(count / 2) from BUILD, passed
+# as xfstests_set=slow, xfstests_shard=N and xfstests_shards=K on the cmdline.
+# The outcome of each test must be the listed one
 # (xfstests_lib.sh: xfstests_gate): a failure is listed, with its reason, in
 # <set>.<fstype>.expected_failures, a "not run" test with xfstests' reason in
 # <set>.<fstype>.notrun; a test that does something else, including a listed
@@ -62,13 +65,14 @@ SCRATCH_MNT=/mnt/scratch
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # The tests run as root, and as the fsgqa users (/etc/passwd in the image).
 export HOME=/root
-# glibc's error messages from the musl tools (third_party/xfstests/shim/glibc_strerror.c).
+# glibc's error messages from the musl tools
+# (third_party/xfstests/shim/glibc_strerror.c).
 export LD_PRELOAD=/usr/lib/glibc_strerror.so
 
 cmdline_word() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
 RUN_ONLY=$(cmdline_word xfstests_run | tr ',' ' ')
 NATIVE=$(cmdline_word xfstests_native)
-SET=${XFSTESTS_SET:-normal}
+SET=$(cmdline_word xfstests_set)
 LIMIT=$(cmdline_word xfstests_timeout)
 if [ "$SET" = slow ]; then LIMIT=${LIMIT:-1500}; else LIMIT=${LIMIT:-200}; fi
 BATCH=$(cmdline_word xfstests_batch)
@@ -254,12 +258,12 @@ if [ -n "$RUN_ONLY" ]; then
 	echo $RUN_ONLY | tr ' ' '\n' >$SHARD_LIST
 	GATE=0
 else
-	xfstests_shard "${XFSTESTS_SHARD:?run a xfstests_<n>.sh wrapper}" "${XFSTESTS_SHARDS:?}" </tmp/selected.txt >$SHARD_LIST
+  xfstests_shard "${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}" "${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}" </tmp/selected.txt >$SHARD_LIST
 	GATE=1
 fi
 [ "$NATIVE" = 1 ] && GATE=0
 TOTAL=$(wc -l <$SHARD_LIST)
-echo "xfstests.sh: $SET set, shard ${XFSTESTS_SHARD:-}/${XFSTESTS_SHARDS:-}: $TOTAL tests, limit ${LIMIT}s each"
+echo "xfstests.sh: ${SET:-normal} set, shard ${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}/${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}: $TOTAL tests, limit ${LIMIT}s each"
 
 # --- run them --------------------------------------------------------------------
 

@@ -49,7 +49,11 @@ def good_tree(root):
     write(root, "test/qemu/BUILD.bazel",
           'qemu_test(name = "a_test", guest_script = "guest/a.sh")\n'
           'qemu_test(name = "s", guest_script = "guest/shard_%s.sh" % x)\n'
-          'qemu_test(name = "l", guest_script = "guest/legacy.sh")\n')
+          'qemu_test(name = "l", guest_script = "guest/legacy.sh")\n'
+          'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n')
+    write(root, "test/qemu/guest/xfstests.slow", "generic/476 heavy\n")
+    for fstype in ("ext4", "xfs", "btrfs"):
+        write(root, "test/qemu/guest/xfstests.%s.slow" % fstype, "# empty\n")
     write(root, "test/qemu/guest/lib.sh",
           'disabled() { :; }\n'
           'justified_sleep() {\n\tsleep "$1"\n}\n'
@@ -2565,6 +2569,9 @@ EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
+    "xfstests_slow_shards": lambda root: write(
+        root, "test/qemu/guest/xfstests.xfs.slow",
+        "generic/344 light\ngeneric/761 heavier\n"),
     "third_party_readmes": lambda root: os.makedirs(
         os.path.join(root, "third_party", "bare")),
     "guest_scripts_used": lambda root: write(

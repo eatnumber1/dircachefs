@@ -104,14 +104,6 @@ test/qemu/guest/xfstests_4.sh 3
 test/qemu/guest/xfstests_5.sh 3
 test/qemu/guest/xfstests_6.sh 3
 test/qemu/guest/xfstests_lib.sh 110
-test/qemu/guest/xfstests_slow_1.sh 4
-test/qemu/guest/xfstests_slow_2.sh 4
-test/qemu/guest/xfstests_slow_3.sh 4
-test/qemu/guest/xfstests_slow_4.sh 4
-test/qemu/guest/xfstests_slow_5.sh 4
-test/qemu/guest/xfstests_slow_6.sh 4
-test/qemu/guest/xfstests_slow_7.sh 4
-test/qemu/guest/xfstests_slow_8.sh 4
 test/qemu/guest_syntax_test.sh 16
 test/qemu/identity_oracle_test.sh 95
 test/qemu/kernel_mode_test.sh 76
@@ -133,6 +125,6 @@ test/qemu/sibylfs_lib_test.sh 136
 test/qemu/sqlite_durability_lib_test.sh 62
 test/qemu/strace_lib_test.sh 204
 test/qemu/stress_checks_test.sh 148
-test/qemu/xfstests_gate_test.sh 183
+test/qemu/xfstests_gate_test.sh 176
 test/qemu/xfstests_notrun_test.sh 28
 test/qemu/xfstests_tags_test.sh 15

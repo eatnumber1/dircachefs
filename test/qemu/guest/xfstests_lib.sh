@@ -26,9 +26,9 @@ xfstests_reason() {
 	printf '%s\n' "$1" | head -n 1 | sed 's/[0-9][0-9]*/N/g; s/[ \t][ \t]*/ /g' | cut -c1-100
 }
 
-# xfstests_list_ids FILE: the test ids of a list file, one per line, sorted.
+# xfstests_list_ids FILE: ids in file order, preserving slow cost pairings.
 xfstests_list_ids() {
-	awk '/^[ \t]*(#|$)/ { next } { print $1 }' "$1" | sort
+  awk '/^[ \t]*(#|$)/ { next } { print $1 }' "$1"
 }
 
 # xfstests_group_ids GROUPLIST: "generic/NNN" for each line of the group list
@@ -54,7 +54,7 @@ xfstests_select() {
 }
 
 # xfstests_shard N K: the lines of stdin at positions N, N+K, N+2K, ... (N is
-# 1..K): shard N of K.
+# 1..K): shard N of K. Slow lists pair costs with K = ceil(count / 2).
 xfstests_shard() {
 	awk -v n="$1" -v k="$2" '(NR - 1) % k == n - 1'
 }

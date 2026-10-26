@@ -98,14 +98,6 @@ test/qemu/guest/xfstests_4.sh
 test/qemu/guest/xfstests_5.sh
 test/qemu/guest/xfstests_6.sh
 test/qemu/guest/xfstests_lib.sh
-test/qemu/guest/xfstests_slow_1.sh
-test/qemu/guest/xfstests_slow_2.sh
-test/qemu/guest/xfstests_slow_3.sh
-test/qemu/guest/xfstests_slow_4.sh
-test/qemu/guest/xfstests_slow_5.sh
-test/qemu/guest/xfstests_slow_6.sh
-test/qemu/guest/xfstests_slow_7.sh
-test/qemu/guest/xfstests_slow_8.sh
 test/qemu/guest_syntax_test.sh
 test/qemu/identity_oracle_test.sh
 test/qemu/kernel_mode_test.sh

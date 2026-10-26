@@ -2260,11 +2260,15 @@ genrule(
 # its cmdline to name the tests to run (no gate); see guest/xfstests.sh.
 XFSTESTS_SHARDS = [1, 2, 3, 4, 5, 6]
 
-# The slow tests (guest/xfstests.slow, step 17.3 owns them): the same gate with
-# a limit of 1500 s each, in shards of about four tests (guest/xfstests_slow_<n>.sh),
-# for the weekly run: `manual`, so that `bazel test //...` does not run them,
-# until the lists of their outcomes (xfstests.slow.<fstype>.*) exist.
-XFSTESTS_SLOW_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8]
+# K = ceil(slow tests / 2) per backing: each cost-ordered shard has two tests,
+# so 2 x the 1500 s per-test limit fits the unchanged 3400 s run budget.
+# tools/repo_shape.py checks this table against guest/xfstests*.slow.
+# Manual until their outcome lists (xfstests.slow.<fstype>.*) exist.
+XFSTESTS_SLOW_SHARDS = {
+    "ext4": 20,
+    "xfs": 21,
+    "btrfs": 20,
+}
 
 # xfstests.bzl: every xfstests target is made by xfstests_test, which gives it
 # the tags `xfstests` and `xfstests-<fstype>` (the `xfstests` job of the
@@ -2279,10 +2283,15 @@ XFSTESTS_SLOW_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8]
 
 [xfstests_test(
     name = "xfstests_slow_%d_test_%s" % (shard, fstype),
+    cmdline = "xfstests_set=slow xfstests_shard=%d xfstests_shards=%d" % (
+        shard,
+        XFSTESTS_SLOW_SHARDS[fstype],
+    ),
     fstype = fstype,
-    guest_script = "guest/xfstests_slow_%s.sh" % shard,
+    guest_script = "guest/xfstests.sh",
     tags = ["manual", "xfstests-slow"],
-) for shard in XFSTESTS_SLOW_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in XFSTESTS_SLOW_SHARDS
+ for shard in range(1, XFSTESTS_SLOW_SHARDS[fstype] + 1)]
 
 # The same shards on the native file system, without dcfs: what the backing
 # answers, for triage (guest/xfstests.sh, xfstests_native=1). No gate.
@@ -2302,7 +2311,10 @@ XFSTESTS_SLOW_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8]
 [test_suite(
     name = "xfstests_slow_test_" + fstype,
     tags = ["manual"],
-    tests = [":xfstests_slow_%d_test_%s" % (shard, fstype) for shard in XFSTESTS_SLOW_SHARDS],
+    tests = [
+        ":xfstests_slow_%d_test_%s" % (shard, fstype)
+        for shard in range(1, XFSTESTS_SLOW_SHARDS[fstype] + 1)
+    ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
 [xfstests_test(
