@@ -416,6 +416,24 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         for child in children:
             self.finish(child)
 
+    def test_each_unit_wakeup_drives_one_admission_scan(self):
+        first = self.start(1)
+        self.acquired(first)
+        second = self.start(1)
+        self.acquired(second)
+        waiter = self.start(self.gate.UNITS)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
+        self.finish(first)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-1")
+        with open(self.directory / "admission", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.finish(second)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.finish(waiter)
+
     def test_one_full_and_two_light_invocations_share(self):
         for units in (2, 1, 1):
             child = self.start(units)

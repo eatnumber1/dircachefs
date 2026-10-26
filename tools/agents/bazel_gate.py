@@ -57,7 +57,7 @@ def startup_end(argv):
         # https://bazel.build/reference/command-line-reference#startup-options
         # Require self-contained --name=value rather than copying its arity
         # table. Only batch's documented boolean spellings are needed here
-            # to preserve the startup boundary (client_args below).
+        # to preserve the startup boundary (client_args below).
         if not (argv[i].startswith("--") and "=" in argv[i]) and (
                 argv[i] not in ("--batch", "--nobatch")):
             return None
@@ -187,7 +187,8 @@ def reserve(directory, units, flock=fcntl.flock):
             directory / ("unit-%d" % index), "a", encoding="utf-8"))
                  for index in range(UNITS)]
         with open(directory / "admission", "a", encoding="utf-8") as admission:
-            while True:
+
+            def claim():
                 flock(admission.fileno(), fcntl.LOCK_EX)
                 held = []
                 occupied = []
@@ -207,11 +208,23 @@ def reserve(directory, units, flock=fcntl.flock):
                 finally:
                     flock(admission.fileno(), fcntl.LOCK_UN)
                 if len(held) == units:
-                    break
+                    return held, []
+                return [], occupied
+
+            def wait_for_unit(occupied):
+                if not occupied:
+                    return False
                 # No partial claim crosses this wait: otherwise two weighted
                 # callers could deadlock even after releasing admission.
                 flock(occupied[0].fileno(), fcntl.LOCK_EX)
                 flock(occupied[0].fileno(), fcntl.LOCK_UN)
+                return True
+
+            held, occupied = claim()
+            # Only a completed blocking unit wait carries this event loop;
+            # a failed claim never directly schedules another scan.
+            while wait_for_unit(occupied):
+                held, occupied = claim()
         yield held
 
 
@@ -268,6 +281,8 @@ def main(argv, directory=LOCK_DIRECTORY):
                     for signum in pending:
                         child.send_signal(signum)
                     status = child.wait()
+            # Bash Exit Status: signal N maps to 128+N; Popen returns -N.
+            # https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html
             return status if status >= 0 else 128 - status
     except (OSError, ValueError) as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)

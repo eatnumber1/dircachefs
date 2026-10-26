@@ -637,8 +637,11 @@ tools remain covered while their client waits for them.
 SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
 client; terminal process-group signals also reach the client directly.
 The gate retains locks while waiting for client exit, returns normal exit
-codes unchanged and maps signal termination to `128 + signal`. Handlers are
-restored after execution. Signals during launch are queued until spawn ends.
+codes unchanged and maps signal termination to `128 + signal`, following
+[Bash's exit-status convention](
+https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html).
+Handlers are restored after execution. Signals during launch are queued
+until spawn ends.
 Forwarding is to the client, relying on Bazel to manage its own run children,
 not to a new session that would change terminal/job-control behaviour.
 
