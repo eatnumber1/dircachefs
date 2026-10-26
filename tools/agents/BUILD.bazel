@@ -837,6 +837,18 @@ py_test(
     deps = [":wake_orchestrator_lib"],
 )
 
+py_test(
+    name = "direct_invocation_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["direct_invocation_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_lib",
+        ":wake_orchestrator_lib",
+    ],
+)
+
 # Scheduled cleanup sweeps run as foreman jobs. See README.md in this
 # directory.
 py_library(
