@@ -202,6 +202,11 @@ def reserve(directory, units, flock=fcntl.flock):
                             held.append(lock.fileno())
                             if len(held) == units:
                                 break
+                    # Only a failed scan unlocks here, because its files stay
+                    # open across the wait. An exception, such as a signal's
+                    # AdmissionCancelled, skips this: closing the descriptors
+                    # in the ExitStack below is what releases the claims then
+                    # (flock(2) above).
                     if len(held) != units:
                         for fd in held:
                             flock(fd, fcntl.LOCK_UN)
@@ -296,12 +301,15 @@ def main(argv, directory=LOCK_DIRECTORY):
                         child.send_signal(signum)
                     status = child.wait()
     except AdmissionCancelled as error:
-        status = -error.args[0]
+        # Bash Exit Status: a signal N maps to 128+N. No client ran, so there
+        # is no Popen status to convert.
+        # https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html
+        return 128 + error.args[0]
     except (OSError, ValueError) as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
         return 1
-    # Bash Exit Status: signal N maps to 128+N; Popen returns -N.
-    # https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html
+    # Popen returns -N for a client killed by signal N; Bash maps it to 128+N
+    # as above.
     return status if status >= 0 else 128 - status
 
 

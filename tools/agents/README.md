@@ -644,12 +644,14 @@ codes unchanged and maps signal termination to `128 + signal`, following
 [Bash's exit-status convention](
 https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html).
 Handlers are installed before admission. A signal during an admission or
-unit wait cancels that wait, releases partial claims and returns `128 + signal`
-without starting a client or printing a traceback. Once spawning begins,
-signals are queued until spawn ends and then forwarded. Handlers are restored
-after execution; an unknown native handler (`None` in Python) restores to
-`SIG_DFL`, as Python cannot reinstall that unknown handler. These guarantees
-start at admission, after any preliminary classification query.
+unit wait cancels that wait and returns `128 + signal` without starting a
+client or printing a traceback; closing the lock descriptors releases any
+partial claim, as `flock(2)` releases a lock on the last close. Once
+spawning begins, signals are queued until spawn ends and then forwarded.
+Handlers are restored after execution; an unknown native handler (`None` in
+Python) restores to `SIG_DFL`, as Python cannot reinstall that unknown
+handler. These guarantees start at admission, after any preliminary
+classification query.
 Forwarding is to the client, relying on Bazel to manage its own run children,
 not to a new session that would change terminal/job-control behaviour.
 
