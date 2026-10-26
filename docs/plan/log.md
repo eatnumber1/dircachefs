@@ -5234,3 +5234,16 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Final logs and seven before-merge answers:
   lane-2/.review/foreman-4-24.11-merge-status.md. Main notified; no push.
   Delegated: none (merge operation).
+- 2026-10-26, 25.190 merged: 5245dc2e..ab609d69 (four commits), original
+  keep-25.190-reviewed-140ed4e6. Independent Kimi deciding ACCEPT and
+  fact-fix ACCEPT are recorded in 13543bad. All 150 affected small/medium
+  non-manual tests pass; gated_files_tool accepted; four subjects and
+  trailers checked; merge_lane.py fast-forward only. Safe test-first
+  history check ACCEPTED c5c2887b..ab609d69: generated a launcher with
+  bazel run --script_path, executed only after Bazel exited (F200 avoided).
+  The two changed test targets fail at first and pass at last. Initial
+  affected run exposed my overlong 24.11 bookkeeping heading; 454f2324
+  fixes that without raising a ratchet, followed by full green reruns.
+  Final evidence and all seven before-merge answers:
+  lane-2/.review/foreman-4-25.190-merge-status.md. Main notified to release
+  foreman-2 for 25.188; no push. Delegated: none (merge operation).

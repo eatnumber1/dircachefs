@@ -1111,4 +1111,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-26	25.190	1	dcfs-reviewer/opencode-go/kimi-k3	nit	comment-accuracy	comments are facts	test/qemu/guest/xfstests.slow:26	generic/133 measured xfs cost says 55s; source records 51s	no	fixed 140ed4e6
 2026-10-26	25.190	1	dcfs-reviewer/opencode-go/kimi-k3	nit	status-handling	checks return problems	tools/repo_shape.py:2799	missing slow table or filesystem key yields traceback instead of fix diagnostic; fails closed	could	declined
 2026-10-26	25.190	1	dcfs-reviewer/opencode-go/kimi-k3	nit	status-handling	guest diagnostics	test/qemu/guest/xfstests.sh:261	unsupported invocation without shard inputs loses explicit env guard diagnostic; no Bazel target reaches it	could	declined
-2026-10-26	25.190	2	dcfs-reviewer/opencode-go/kimi-k3	none				clean re-review; fact fix accepted and declined diagnostic nits verified	no	open
+2026-10-26	25.190	2	dcfs-reviewer/opencode-go/kimi-k3	none				clean re-review; fact fix accepted and declined diagnostic nits verified	no	fixed ab609d69
