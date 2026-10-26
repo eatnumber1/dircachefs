@@ -32,6 +32,7 @@ class WakeTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.switch = os.path.join(tmp.name, "orchestrator")
         self.log = os.path.join(tmp.name, "sub", "wake.log")
+        self.pending = os.path.join(tmp.name, "sub", "pending")
 
     def write_switch(self, text):
         with open(self.switch, "w") as f:
@@ -160,6 +161,57 @@ class WakeTest(unittest.TestCase):
         env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
         self.assertEqual(
             wake_orchestrator.main(["m"], env, FakeRunner(), self.log), 0)
+
+    def wake_dispatched(self, runner, message, route):
+        return wake_orchestrator.wake(
+            message, self.switch, self.log, runner, lambda: "T0",
+            dispatcher=route, pending_dir=self.pending)
+
+    def test_failed_dispatcher_notice_is_kept_for_the_next_delivery(self):
+        route = "claude-code Foreman 3"
+        # An expired login: the first delivery fails.
+        self.assertIn("exit 1", self.wake_dispatched(
+            FakeRunner(1, "login expired"), "run A finished", route))
+        self.assertTrue(os.listdir(self.pending))
+        # After the login is back, the next notice carries the kept one.
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertIsNone(self.wake_dispatched(runner, "run B finished", route))
+        (_, stdin), = runner.calls
+        self.assertIn("run A finished", stdin)
+        self.assertIn("run B finished", stdin)
+        self.assertLess(stdin.index("run A finished"),
+                        stdin.index("run B finished"))
+        # Delivered once only.
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertIsNone(self.wake_dispatched(runner, "run C finished", route))
+        self.assertNotIn("run A finished", runner.calls[0][1])
+        self.assertNotIn("run B finished", runner.calls[0][1])
+
+    def test_kept_notices_stay_through_repeated_failures_in_order(self):
+        route = "claude-code Foreman 3"
+        for name in ("A", "B"):
+            self.wake_dispatched(
+                FakeRunner(1, "login expired"), f"run {name} finished", route)
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertIsNone(self.wake_dispatched(runner, "run C finished", route))
+        stdin = runner.calls[0][1]
+        self.assertEqual(
+            [stdin.index(f"run {n} finished") for n in "ABC"],
+            sorted(stdin.index(f"run {n} finished") for n in "ABC"))
+
+    def test_kept_notice_goes_only_to_its_own_foreman(self):
+        self.wake_dispatched(
+            FakeRunner(1, "login expired"), "run A finished",
+            "claude-code Foreman 3")
+        runner = FakeRunner(0, "")
+        self.assertIsNone(self.wake_dispatched(
+            runner, "run B finished", "opencode ses_other"))
+        self.assertNotIn("run A finished", runner.calls[0][0][-1])
+
+    def test_orchestrator_wake_keeps_nothing(self):
+        self.write_switch("claude-code Main")
+        self.assertIsNotNone(self.wake(FakeRunner(1, "login expired")))
+        self.assertFalse(os.path.exists(self.pending))
 
 
 class RealRunnerTest(unittest.TestCase):

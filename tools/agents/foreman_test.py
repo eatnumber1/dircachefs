@@ -5,6 +5,7 @@ import contextlib
 import datetime
 import fnmatch
 import io
+import itertools
 import json
 import os
 import re
@@ -479,6 +480,311 @@ class ForemanTest(unittest.TestCase):
             ["git", "config", "--local", "--get-all", "core.hooksPath"],
             cwd=self.lane, text=True)
         self.assertEqual(result.strip(), "tools/githooks")
+
+    def test_detached_run_survives_dispatcher_exit(self):
+        ready_read, ready_write = os.pipe()
+        release_read, release_write = os.pipe()
+        done_read, done_write = os.pipe()
+        self.addCleanup(os.close, ready_read)
+        self.addCleanup(os.close, release_write)
+        self.addCleanup(os.close, done_read)
+        child = (
+            "import os,sys; "
+            "os.write(int(sys.argv[1]), "
+            "('%d %d %d' % (os.getpid(), os.getsid(0), "
+            "os.getpgrp())).encode()); "
+            "os.close(int(sys.argv[1])); "
+            "os.read(int(sys.argv[2]), 1); print('survived', flush=True)")
+        # Only the detached child keeps done_write open, so EOF on done_read
+        # is its exit (os.pidfd_open is missing from Bazel's Python).
+        parent = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import foreman; "
+            "foreman.launch_detached(sys.argv[3:], sys.argv[2], "
+            "dict(__import__('os').environ), "
+            "pass_fds=tuple(int(fd) for fd in sys.argv[-3:]))")
+        proc = subprocess.Popen(
+            [sys.executable, "-c", parent, os.path.dirname(foreman.__file__),
+             self.out_dir, sys.executable, "-c", child,
+             str(ready_write), str(release_read), str(done_write)],
+            pass_fds=(ready_write, release_read, done_write),
+            start_new_session=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        os.close(ready_write)
+        os.close(release_read)
+        os.close(done_write)
+        out, err = proc.communicate()
+        self.assertEqual(proc.returncode, 0, out + err)
+        announced = os.read(ready_read, 4096).decode()
+        pid, sid, group = map(int, announced.split())
+        self.addCleanup(self._end_detached, pid)
+        self.assertEqual((sid, group), (pid, pid))
+        self.assertNotEqual(group, proc.pid)
+        os.write(release_write, b"x")
+        # Its output is a file, not a pipe inherited from the dispatcher.
+        self.assertEqual(os.read(done_read, 1), b"")
+        with open(os.path.join(self.out_dir, "run.log"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "survived\n")
+        with open(os.path.join(self.out_dir, "run.pid"), encoding="utf-8") as f:
+            self.assertEqual(int(f.read()), pid)
+
+    def _end_detached(self, pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def test_dispatcher_wake_resumes_named_opencode_session(self):
+        import wake_orchestrator
+        calls = []
+
+        def run(argv, stdin):
+            calls.append((argv, stdin))
+            return 0, ""
+
+        env = {"DCFS_DISPATCHER": "opencode ses_foreman_2"}
+        self.assertEqual(wake_orchestrator.main(
+            ["worker done; summary result.md"], env, run,
+            os.path.join(self.root, "wake.log")), 0)
+        self.assertEqual(calls, [(
+            ["opencode", "run", "--session", "ses_foreman_2",
+             "worker done; summary result.md"], "")])
+        self.assertIn("wake_orchestrator.py",
+                      foreman.default_wake_cmd(env)[-1])
+
+    def test_run_end_notice_resumes_the_launching_foreman_session(self):
+        # The run was launched from the foreman session saved in `state`;
+        # its end must resume that session and never reach the orchestrator.
+        state = os.path.join(self.root, "launcher.json")
+        with open(state, "w", encoding="utf-8") as f:
+            json.dump({"lane": self.lane, "model": "opencode/free-model",
+                       "session": "ses_launcher"}, f)
+        bin_dir = os.path.join(self.root, "bin")
+        os.makedirs(bin_dir)
+        record = os.path.join(self.root, "resumed.json")
+        fake = os.path.join(bin_dir, "opencode")
+        with open(fake, "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                f"json.dump({{'argv': sys.argv[1:], 'stdin': sys.stdin.read(),"
+                f" 'dispatcher': os.environ.get('DCFS_DISPATCHER')}},"
+                f" open({record!r}, 'a'))\n"
+                "print(json.dumps({'sessionID': 'ses_launcher'}))\n")
+        os.chmod(fake, 0o755)
+        orchestrator_called = os.path.join(self.root, "orchestrator-called")
+        home = os.path.join(self.root, "home")
+        script = os.path.join(home, ".config", "dcfs", "wake-orchestrator.sh")
+        os.makedirs(os.path.dirname(script))
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(f"#!/bin/sh\ntouch {orchestrator_called}\n")
+        os.chmod(script, 0o755)
+        environ = dict(
+            fake_environ(), HOME=home, DCFS_MAIN_REPO=self.main_repo,
+            DCFS_DASHBOARD_DIR=self.dashboard, DCFS_DISPATCHER_STATE=state,
+            DCFS_DISPATCHER="opencode ses_launcher",
+            PATH=bin_dir + os.pathsep + os.environ["PATH"])
+        ret = foreman.main([
+            "25.96", self.lane, self.prompt_file, "--single", "--read-only",
+            "--detached-run", "--out", self.out_dir,
+            "--agy-bin", self.fake_agy_path,
+            "--git-bin", os.path.join(self.root, "no-such-git"),
+            "--dashboard-cmd", write_fake_dashboard(self.root),
+        ], environ)
+        self.assertEqual(ret, 0)
+        with open(record, encoding="utf-8") as f:
+            resumed = json.load(f)
+        self.assertEqual(resumed["argv"][0], "run")
+        self.assertEqual(
+            resumed["argv"][resumed["argv"].index("--session") + 1],
+            "ses_launcher")
+        self.assertIn("25.96 finished: done; summary", resumed["stdin"])
+        self.assertEqual(resumed["dispatcher"], "opencode ses_launcher")
+        self.assertFalse(os.path.exists(orchestrator_called))
+
+    def test_unrecorded_launcher_leaves_the_orchestrator_wake(self):
+        home = os.path.join(self.root, "home")
+        self.assertEqual(
+            foreman.default_wake_cmd({"HOME": home}),
+            [os.path.join(home, ".config", "dcfs", "wake-orchestrator.sh")])
+
+    def test_detach_launches_the_run_and_returns(self):
+        launched = []
+        argv = ["25.96", self.lane, self.prompt_file, "--single",
+                "--read-only", "--detach", "--out", self.out_dir]
+        stdout = io.StringIO()
+        with mock.patch.object(
+                foreman, "launch_detached",
+                lambda command, out, env: launched.append((command, out))
+                or 4242), \
+                mock.patch.object(foreman, "run_foreman") as run, \
+                contextlib.redirect_stdout(stdout):
+            self.assertEqual(foreman.main(argv, fake_environ()), 0)
+        run.assert_not_called()
+        (command, out), = launched
+        self.assertEqual(out, self.out_dir)
+        self.assertNotIn("--detach", command)
+        self.assertIn("--detached-run", command)
+        self.assertIn("4242", stdout.getvalue())
+
+    def test_attached_run_under_a_foreman_session_is_refused(self):
+        # An attached run's wake would wait for the session lock that its
+        # own coordinator turn holds, until that turn ends: a hang.
+        argv = ["25.96", self.lane, self.prompt_file, "--single",
+                "--read-only", "--out", self.out_dir]
+        stderr = io.StringIO()
+        with mock.patch.object(foreman, "run_foreman") as run, \
+                contextlib.redirect_stderr(stderr), \
+                self.assertRaises(SystemExit) as raised:
+            foreman.main(argv, fake_environ(DCFS_DISPATCHER_STATE="s.json"))
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--detach", stderr.getvalue())
+        run.assert_not_called()
+
+    def test_setup_git_branch_refuses_to_move_a_branch_off_its_commits(self):
+        self._git(self.lane, ["fetch", "-q", self.main_repo, "main"])
+        self._git(self.lane, ["checkout", "-q", "-B", "step-9", "FETCH_HEAD"])
+        with open(os.path.join(self.lane, "mine.txt"), "w") as f:
+            f.write("work\n")
+        self._git(self.lane, ["add", "mine.txt"])
+        self._git(self.lane, ["commit", "-q", "-m", "work main lacks"])
+        mine = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.lane, text=True).strip()
+        with self.assertRaises(foreman.BranchHasCommitsError) as raised:
+            foreman.setup_git_branch(
+                self.lane, "step-9", main_repo=self.main_repo)
+        short = subprocess.check_output(
+            ["git", "rev-parse", "--short", mine], cwd=self.lane,
+            text=True).strip()
+        self.assertIn(short, str(raised.exception))
+        self.assertEqual(subprocess.check_output(
+            ["git", "rev-parse", "step-9"], cwd=self.lane,
+            text=True).strip(), mine)
+        # Told to continue the branch, it is checked out as it is.
+        self.assertEqual(foreman.setup_git_branch(
+            self.lane, "step-9", main_repo=self.main_repo,
+            continue_branch=True), mine)
+        # A branch with nothing main lacks is still reset to main.
+        self._git(self.lane, ["branch", "-f", "step-8", "HEAD~1"])
+        self.assertNotEqual(foreman.setup_git_branch(
+            self.lane, "step-8", main_repo=self.main_repo), mine)
+
+    def test_setup_git_branch_does_not_reset_when_git_fails(self):
+        # A failing `rev-list` must stop the run: reading it as "no commits
+        # main lacks" would let `checkout -B` orphan the branch's commits.
+        self._git(self.lane, ["fetch", "-q", self.main_repo, "main"])
+        self._git(self.lane, ["checkout", "-q", "-B", "step-7", "FETCH_HEAD"])
+        with open(os.path.join(self.lane, "mine.txt"), "w") as f:
+            f.write("work\n")
+        self._git(self.lane, ["add", "mine.txt"])
+        self._git(self.lane, ["commit", "-q", "-m", "work main lacks"])
+        mine = subprocess.check_output(
+            ["git", "rev-parse", "step-7"], cwd=self.lane, text=True).strip()
+        fake_git = os.path.join(self.root, "failing-git")
+        with open(fake_git, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\n[ "$1" = rev-list ] && exit 128\n'
+                    'exec git "$@"\n')
+        os.chmod(fake_git, 0o755)
+        with self.assertRaises(subprocess.CalledProcessError):
+            foreman.setup_git_branch(
+                self.lane, "step-7", main_repo=self.main_repo,
+                git_bin=fake_git)
+        self.assertEqual(subprocess.check_output(
+            ["git", "rev-parse", "step-7"], cwd=self.lane,
+            text=True).strip(), mine)
+
+    def test_dispatcher_wake_rejects_invalid_target_without_fallback(self):
+        import wake_orchestrator
+
+        def run(argv, stdin):
+            self.fail(f"invalid dispatcher reached delivery: {argv}")
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(wake_orchestrator.main(
+                ["done"], {"DCFS_DISPATCHER": "opencode id extra"}, run,
+                os.path.join(self.root, "wake.log")), 1)
+
+    def test_persistent_foreman_records_session_before_dispatching(self):
+        import foreman_session
+        state = os.path.join(self.root, "coordinator.json")
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if "--session" not in argv:
+                return subprocess.CompletedProcess(
+                    argv, 0, json.dumps({"sessionID": "ses_coordinator"}) + "\n")
+            with open(state, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["session"], "ses_coordinator")
+            self.assertEqual(kwargs["env"]["DCFS_DISPATCHER"],
+                             "opencode ses_coordinator")
+            self.assertEqual(kwargs["cwd"], self.lane)
+            return subprocess.CompletedProcess(argv, 0, "waiting\n")
+
+        self.assertEqual(foreman_session.turn(
+            state, "dispatch work", self.lane, "opencode/free-model",
+            "opencode", {}, run), 0)
+        self.assertEqual(foreman_session.turn(
+            state, "worker finished", None, None, "opencode", {}, run), 0)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[1][0], calls[2][0])
+        self.assertIn("ses_coordinator", calls[2][0])
+        self.assertEqual(calls[2][1]["input"], "worker finished")
+
+    def test_foreman_session_main_refuses_without_a_saved_session(self):
+        import foreman_session
+        state = os.path.join(self.root, "none.json")
+        for argv in ([state, "go"],
+                     [state, "go", "--lane", self.lane,
+                      "--model", "anthropic/claude"]):
+            with self.subTest(argv=argv), \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(foreman_session.main(argv, {}), 1)
+                self.assertIn("foreman_session:", err.getvalue())
+            self.assertFalse(os.path.exists(state))
+
+    def test_persistent_foreman_bootstrap_failure_preserves_no_false_id(self):
+        import foreman_session
+        for code, output in ((1, "login expired"), (0, "no session event")):
+            with self.subTest(code=code):
+                state = os.path.join(self.root, f"coordinator-{code}.json")
+
+                def run(argv, **kwargs):
+                    return subprocess.CompletedProcess(argv, code, output)
+
+                with self.assertRaises(ValueError):
+                    foreman_session.turn(
+                        state, "start", self.lane, "opencode/free-model",
+                        "opencode", {}, run)
+                self.assertFalse(os.path.exists(state))
+
+    def test_failed_bootstrap_turn_saves_no_session_and_loses_no_message(self):
+        import foreman_session
+        state = os.path.join(self.root, "coordinator-half.json")
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if "--session" not in argv:
+                code = 1 if len(calls) == 1 else 0
+                return subprocess.CompletedProcess(
+                    argv, code, json.dumps({"sessionID": "ses_half"}) + "\n")
+            return subprocess.CompletedProcess(argv, 0, "waiting\n")
+
+        # The first turn names a session but exits non-zero: the call fails
+        # with nothing saved, so no later call resumes a session that never
+        # got the message.
+        self.assertNotEqual(foreman_session.turn(
+            state, "dispatch work", self.lane, "opencode/free-model",
+            "opencode", {}, run), 0)
+        self.assertFalse(os.path.exists(state))
+        self.assertEqual(len(calls), 1)
+        # The caller repeats the call; this time the message is delivered.
+        self.assertEqual(foreman_session.turn(
+            state, "dispatch work", self.lane, "opencode/free-model",
+            "opencode", {}, run), 0)
+        self.assertEqual(calls[-1][1]["input"], "dispatch work")
+        with open(state, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["session"], "ses_half")
 
     def test_worker_and_clean_review_success(self):
         ret = foreman.run_foreman(
@@ -4307,6 +4613,7 @@ class OpenrouterMeterTest(unittest.TestCase):
 
 
 class OpencodeBackendTest(unittest.TestCase):
+    _branches = itertools.count()
 
     def test_openrouter_balance_daily_and_price_refuse_before_cli(self):
         cases = [(9.99, 0, '0', False), (20, 5.01, '0', False),
@@ -4637,7 +4944,10 @@ class OpencodeBackendTest(unittest.TestCase):
             proc_root=self.proc_root,
             step="25.118",
             lane=self.lane,
-            branch="step-opencode",
+            # A fake worker commits, and foreman refuses to reset a branch
+            # that holds commits main lacks: each run in this lane (a test
+            # may run twice) gets a new branch.
+            branch=f"step-opencode-{next(self._branches)}",
             prompt_file=self.prompt_file,
             out_dir=self.out_dir,
             backend="opencode",
