@@ -5149,3 +5149,9 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Generated-doc/hash allegations declined from regeneration/history
   evidence, not silently treated as fixes. Summaries preserved; fields
   normalized. Final invalid evidence category becomes commit-hygiene.
+- 2026-10-26, clerk batch 68: F200 added (test_first_tool's nested
+  bazel self-deadlocked under the gate in lane-5; fix: a genquery
+  target as a data dependency, foreman-1, trigger closed:F180); F180's
+  status notes the Bazel gate is switched off (russ, 2026-10-26:
+  'Do it.') until the fix lands, with the re-enable condition; the
+  handoff note gains a foreman-sessions section as of ~00:50.
