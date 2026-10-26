@@ -187,11 +187,9 @@ behaviors instead.
 ## Targets and non-goals
 
 Added targets are `foreman_test`, `foreman_claim_test`,
-`foreman_admission_test`, `known_bug_foreman_{checkout,claim,dirty,orphan,
-routing,lost,volatile,refusal,ack,quota,step,release,completion,clerk,stops,
-standDown,notices,unacked,waiter}_test`,
-`limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,
-noRestart,noWake,noRedrive,noReset,unfair}_test`, and
+`foreman_admission_test`,
+`known_bug_foreman_{checkout,claim,dirty,orphan,routing,lost,volatile,refusal,ack,quota,step,release,completion,clerk,stops,standDown,notices,unacked,waiter}_test`,
+`limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,noRestart,noWake,noRedrive,noReset,unfair}_test`, and
 `trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test`.
 All TLC rules are registered with the existing spec checker.
 

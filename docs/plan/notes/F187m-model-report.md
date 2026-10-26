@@ -23,6 +23,8 @@ Observed validation:
   timed out; the final target uses the established largest resource class and
   long timeout. No property or state-space transition was removed.
 - `bazel test --config=fast --config=agent //tools/...`: 90 passed.
+  A later rerun caught split Markdown code spans in the target inventory;
+  those were joined without changing model behavior or weakening the check.
 - `test_first_tool --first=355cf80b --last=6f05720d`: **REJECTED**, because
   `formal/MC_foreman.cfg` is not classified as a test file. This is not a
   passing mechanical test-first verdict. The earlier scaffold is retained;
