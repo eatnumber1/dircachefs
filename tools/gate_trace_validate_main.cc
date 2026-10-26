@@ -48,7 +48,10 @@ absl::StatusOr<dcfs::ProgramRun> RunWith(
 }
 
 // TLC on one trace: -deadlock because the trace ends where the model may
-// have more to do; one worker because the search is a line.
+// have more to do; one worker because the search is a line. The JVM and TLC
+// flags (-Xmx1g, -Xss16m, -coverage 60) are chosen: the ones
+// formal/trace_validate.sh:259-261 runs TLC with on the traces of the other
+// specs; no source gives better ones for this spec.
 absl::StatusOr<TraceResult> CheckTrace(const Options &options,
                                        std::string_view name,
                                        const std::string &path,

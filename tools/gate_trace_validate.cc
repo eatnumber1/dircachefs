@@ -40,6 +40,8 @@ constexpr int kTlcInvariantViolated = 12;
 
 // How many lines of TLC's output an error shows: enough for its message and
 // the stack above it.
+// chosen: no source gives a number; the lines of an error are all that is
+// read.
 constexpr size_t kErrorTailLines = 40;
 
 // TLC's own progress lines, which say nothing of an error.
@@ -404,7 +406,9 @@ std::string Tally::Add(std::string_view name, int64_t events,
 
 std::string Tally::Summary() const {
   std::string out =
-      absl::StrCat(kName, "action coverage (over the valid traces):\n");
+      absl::StrCat(kName,
+                   "action coverage (over the traces that ended without a "
+                   "TLC error):\n");
   for (const auto &[action, count] : taken_) {
     absl::StrAppend(&out, "  ", action, " ", count, "\n");
   }
