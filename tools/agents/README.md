@@ -1458,7 +1458,9 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   (`opencode_config`): everything not named is `ask`, which a run with no
   one to ask rejects; `read`, `grep`, `glob` and `list` are allowed; a
   write run may `edit` and run `bash` and has `external_directory` denied
-  (as the claude backend's lane); a read-only run reads anywhere, as the
+  except for the approved read-only trees in `opencode_config`, pinned equal
+  to `.opencode/opencode.jsonc` and `.claude/settings.json` by `foreman_test`;
+  a read-only run reads anywhere, as the
   go-feeder's `ro-review` agent does, and has `edit` and `bash` denied.
   `webfetch`, `websearch`, `task`, `execute` (a JavaScript runtime that
   fetched a web page in a probe), `question`, `skill` and `todowrite` are
@@ -1475,6 +1477,20 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   or the providers (https://opencode.ai/docs/config/ and
   https://opencode.ai/docs/cli/). `--title` is not passed: the docs say
   only that it sets the session title, not that no titling model runs.
+  Claude's shared project settings keep the Bash guard hook and grant only
+  `Read` for those trees, with `Edit` denied. Per the
+  [settings docs](https://code.claude.com/docs/en/settings#settings-files-and-who-they-affect)
+  and [permission docs](https://code.claude.com/docs/en/permissions#read-and-edit),
+  `~/` anchors at home; absolute rules require `//`, not `/` (which anchors
+  at the settings source). `Edit` covers all built-in file-editing tools.
+  [Deny wins over ask and allow](https://code.claude.com/docs/en/permissions#permission-system),
+  regardless of specificity. Explicit read rules avoid
+  [`additionalDirectories`](https://code.claude.com/docs/en/permissions#working-directories),
+  whose edit access follows the session mode, including `acceptEdits`.
+  [Subagents inherit the parent's permission rules](https://code.claude.com/docs/en/sub-agents#built-in-subagents).
+  Project allow rules require workspace trust. These are tool permissions,
+  not an OS-level read-only sandbox: arbitrary shell subprocesses can still
+  write those trees, as the permission docs warn.
 - Models of the `anthropic`, `google`, `cloudflare-ai-gateway` and
   `cloudflare-workers-ai` providers are refused (exit 2, nothing started):
   the first two are the paid API accounts, empty until 2026-11-07; the

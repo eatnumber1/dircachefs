@@ -556,8 +556,8 @@ def opencode_config(read_only, model):
             external_directory="allow", edit="deny", bash="deny")
     else:
         # russ approved read-only access to Bazel's cache and these source
-        # trees on 2026-10-25. foreman_test checks project-config parity;
-        # project config is disabled here, so its allowances cannot help.
+        # trees (including QEMU) on 2026-10-25. foreman_test pins both project
+        # configs' parity; project config is disabled here, so it cannot help.
         # https://opencode.ai/docs/permissions/: external_directory inherits
         # tool defaults, expands leading ~, and the last matching rule wins.
         # Put the catch-all first and deny edits in every allowed tree.
@@ -568,7 +568,7 @@ def opencode_config(read_only, model):
         trees = ("~/.cache/bazel/**", "~/Sources/linux/**",
                  "~/Sources/libfuse/**", "~/Sources/mergerfs/**",
                  "~/Sources/liburing/**", "~/Sources/systemd/**",
-                 "~/Sources/zfs/**")
+                 "~/Sources/zfs/**", "~/Sources/qemu/**")
         permission.update(
             external_directory={"*": "deny",
                                 **{tree: "allow" for tree in trees}},

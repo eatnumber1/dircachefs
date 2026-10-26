@@ -12,7 +12,8 @@
       "~/Sources/mergerfs/**": "allow",
       "~/Sources/liburing/**": "allow",
       "~/Sources/systemd/**": "allow",
-      "~/Sources/zfs/**": "allow"
+      "~/Sources/zfs/**": "allow",
+      "~/Sources/qemu/**": "allow"
     },
     "edit": {
       "~/.cache/bazel/**": "deny",
@@ -21,7 +22,8 @@
       "~/Sources/mergerfs/**": "deny",
       "~/Sources/liburing/**": "deny",
       "~/Sources/systemd/**": "deny",
-      "~/Sources/zfs/**": "deny"
+      "~/Sources/zfs/**": "deny",
+      "~/Sources/qemu/**": "deny"
     }
   }
 }

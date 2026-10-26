@@ -1,4 +1,26 @@
 {
+  "permissions": {
+    "allow": [
+      "Read(~/.cache/bazel/**)",
+      "Read(~/Sources/linux/**)",
+      "Read(~/Sources/libfuse/**)",
+      "Read(~/Sources/mergerfs/**)",
+      "Read(~/Sources/liburing/**)",
+      "Read(~/Sources/systemd/**)",
+      "Read(~/Sources/zfs/**)",
+      "Read(~/Sources/qemu/**)"
+    ],
+    "deny": [
+      "Edit(~/.cache/bazel/**)",
+      "Edit(~/Sources/linux/**)",
+      "Edit(~/Sources/libfuse/**)",
+      "Edit(~/Sources/mergerfs/**)",
+      "Edit(~/Sources/liburing/**)",
+      "Edit(~/Sources/systemd/**)",
+      "Edit(~/Sources/zfs/**)",
+      "Edit(~/Sources/qemu/**)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
