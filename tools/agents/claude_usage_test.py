@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for panel parsing, finding claude, and serialized PTY lifetimes."""
 
+import codecs
 import contextlib
 import fcntl
 import io
@@ -32,6 +33,45 @@ class CleanTest(unittest.TestCase):
     def test_cursor_position_and_colour_become_space_and_nothing(self):
         text = claude_usage.clean(b"a\x1b[2;5Hb\x1b[31mc\x1b[0m")
         self.assertEqual(text, "a bc")
+
+
+class RecordedCaptureTest(unittest.TestCase):
+    """testdata/claude_usage_2_1_309.txt is claude 2.1.309's own output.
+
+    It was recorded on 2026-10-26 by driving the real CLI as read_panel does
+    (prompt, then /usage, until panel_done). That CLI spaces the panel with
+    cursor-column moves (ESC [ n G) as well as cursor-forward moves.
+    """
+
+    def capture(self):
+        path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "testdata",
+            "claude_usage_2_1_309.txt",
+        )
+        # Stored as ASCII (no binary blobs in the repository): every byte
+        # outside printable ASCII is a \xNN escape, with a line break after
+        # each \r\r\n. Python's codecs documentation lists "unicode_escape"
+        # among the standard encodings as the contents of a Unicode literal,
+        # decoded from Latin-1 source: \xe2 gives U+00E2, so encoding the
+        # result as Latin-1 gives back the recorded byte.
+        # https://docs.python.org/3/library/codecs.html#python-specific-encodings
+        with open(path, "rb") as f:
+            text = codecs.decode(f.read().replace(b"\n", b""), "unicode_escape")
+        return text.encode("latin-1")
+
+    def test_cursor_column_becomes_a_space(self):
+        text = claude_usage.clean(b"Current\x1b[11Gsession\x1b[22m")
+        self.assertEqual(text, "Current session")
+
+    def test_the_panel_keeps_its_words_apart(self):
+        panel = claude_usage.extract_panel(claude_usage.clean(self.capture()))
+        lines = panel.splitlines()
+        self.assertIn("Current session", lines)
+        self.assertIn("Current week (all models)", lines)
+        self.assertIn("Resets 12:19pm (America/Los_Angeles)", lines)
+        self.assertIn("Resets Oct 30, 12:59am (America/Los_Angeles)", lines)
+        self.assertTrue(any(line.endswith("66% used") for line in lines))
 
 
 class PanelDoneTest(unittest.TestCase):
