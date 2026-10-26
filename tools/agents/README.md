@@ -1165,7 +1165,9 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   directory. A coordinator that exits, a login that expires or a crash of the
   session that started the run cannot kill it; results land in `--out` as
   before and the end-of-run wake still fires. Usage errors are reported
-  before the launch. See "Foreman sessions".
+  before the launch. Branch protection is checked before creating output;
+  unmerged commits refuse the launch unless `--continue-branch` is given.
+  The child checks again before checkout. See "Foreman sessions".
 - `--continue-branch`: BRANCH is checked out as it is when it holds commits
   that main lacks. Without it foreman refuses (exit 2, nothing started) rather
   than `checkout -B` it back to main and orphan them (F111). The dirty-lane

@@ -128,7 +128,8 @@ def read_pending(path):
         try:
             notices.append(json.loads(line))
         except ValueError:
-            # F194 review: pre-atomic writers could leave a partial tail.
+            # Writers before atomic replacement could leave a partial last
+            # record on a crash; do not let that tail block complete notices.
             if index == len(lines) - 1 and not line.endswith("\n"):
                 break
             raise
@@ -168,7 +169,8 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
                 lock = open(pending_path + ".lock", "a", encoding="utf-8")
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 notices = read_pending(pending_path) + [message]
-                # F194 review: keep a notice if the wake dies during delivery.
+                # Keep notices on disk until delivery succeeds; a crash after
+                # delivery can repeat them, but must not lose them.
                 write_pending(pending_path, notices)
                 kept = True
         else:

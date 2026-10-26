@@ -1037,11 +1037,11 @@ class BranchHasCommitsError(Exception):
     """The branch holds commits that main lacks; a reset would orphan them."""
 
 
-def setup_git_branch(
+def check_git_branch(
     lane, branch, main_repo=None, git_bin="git", environ=os.environ,
     continue_branch=False,
 ):
-    """Fetches main and checks out branch: at FETCH_HEAD, or as it is.
+    """Fetches main; returns commits it lacks, refusing an unsafe reset.
 
     `checkout -B` moves an existing branch, so a branch with commits that
     main lacks would lose them (F111: a step branch went back to main with
@@ -1075,6 +1075,17 @@ def setup_git_branch(
             f"branch {branch} in {lane} holds {len(extra)} commit(s) that "
             f"main lacks ({', '.join(extra)}); not resetting it to main; "
             "pass --continue-branch to carry on from it")
+    return extra
+
+
+def setup_git_branch(
+    lane, branch, main_repo=None, git_bin="git", environ=os.environ,
+    continue_branch=False,
+):
+    """Checks out branch at fetched main, or preserves its extra commits."""
+    extra = check_git_branch(
+        lane, branch, main_repo=main_repo, git_bin=git_bin, environ=environ,
+        continue_branch=continue_branch)
     subprocess.run(
         [git_bin, "checkout", "-q"]
         + ([branch] if extra else ["-B", branch, "FETCH_HEAD"]),
@@ -3816,6 +3827,19 @@ def main(argv, environ=os.environ):
     if args.detach:
         out_dir = os.path.abspath(
             args.out or default_out_dir(args.step, environ))
+        if not args.read_only:
+            try:
+                # launch_detached creates output before the child can refuse.
+                check_git_branch(
+                    args.lane, branch, git_bin=args.git_bin, environ=environ,
+                    continue_branch=args.continue_branch)
+            except BranchHasCommitsError as e:
+                print(f"foreman: {e}", file=sys.stderr)
+                finish(args, {
+                    "verdict": f"refused: {e}",
+                    "summary": os.path.join(out_dir, "summary.md"),
+                }, environ)
+                return 2
         command = [sys.executable, "-I", os.path.abspath(__file__)]
         command += [arg for arg in argv if arg != "--detach"]
         command.append("--detached-run")
