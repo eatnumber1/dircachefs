@@ -5179,3 +5179,18 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   scan ruling (russ, 2026-10-26: 'Ok, I take it back. The scan goes.') and
   the later option of a structured brief header; F193's what gains the
   lane-claims record foremen write and check before using a lane.
+- 2026-10-26, clerk batch 71: F204 added (foreman-4, a persistent OpenCode
+  session on Sol, owns the merge queue and CI from 2026-10-26; foreman-1
+  keeps tools work; orchestrator, trigger unscheduled, done); F205 added
+  (review rounds capped by default in foreman: at most two Haiku rounds,
+  then the deciding review; the deciding reviewer's FIX leads to a fix
+  round re-checked by the same reviewer on its own findings only; at most
+  two deciding rounds, then the step goes to Main for a design ruling;
+  workers keep running whole test suites; orchestrator, trigger with F194,
+  open); F206 added (a formal model of the lane and agent orchestration
+  tooling, copied from item 14 of .review/clerk-D.md; foreman-3, trigger
+  after F186's model step, open); F207 added (each lane and the
+  orchestrator in its own mount namespace and cgroup, hermetic to the
+  repository, copied from the third line of
+  .review/clerk-queue-2026-10-26.txt; orchestrator, trigger after
+  foreman-5's job 2 step 6, open).
