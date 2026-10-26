@@ -262,9 +262,9 @@ check the matching code and deterministic fault tests. Order: after
 24.11, before 24.8; coordinate 25.143's predicate audit. Owner:
 dcfs-protocol.
 
-## 24.11 Three bounded retry loops: model the races, then remove them
+## 24.11 Three bounded retry loops: model the races, then remove them (done, 122318b8)
 
-Open, M1; F81. russ, 2026-10-24: "Do it as a protocol step, find the
+Merged 122318b8, M1; F81. russ, 2026-10-24: "Do it as a protocol step, find the
 race, and fix it. Also, if there is a race, fix the model so it shows
 the race too."
 
