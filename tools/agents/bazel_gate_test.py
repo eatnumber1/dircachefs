@@ -723,7 +723,9 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
         def signalling_trace(actor, event, **fields):
             if event == "spawned" and not signalled:
                 signalled.append(True)
-                # raise_signal runs the Python handler before it returns.
+                # The signal module's docs do not say when the handler runs;
+                # //formal:trace_gate_test shows that it has run before
+                # raise_signal returns (the trace has `forwarded` first).
                 signal.raise_signal(signal.SIGTERM)
             trace(actor, event, **fields)
 
