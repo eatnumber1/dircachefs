@@ -606,6 +606,66 @@ sys.exit(bazel_gate.main([sys.argv[3], "test", "//..."],
                 with self.gate.reserve(self.directory, self.gate.UNITS):
                     pass
 
+    def test_signals_cancel_unit_wait_without_starting_client(self):
+        holder = self.start(3)
+        self.acquired(holder)
+        code = '''
+import fcntl, os, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+reserve = bazel_gate.reserve
+def observed(fd, operation):
+    if operation == fcntl.LOCK_EX:
+        name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
+        print("wait " + name, flush=True)
+    return fcntl.flock(fd, operation)
+bazel_gate.reserve = lambda directory, units: reserve(
+    directory, units, flock=observed)
+sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
+                         directory=pathlib.Path(sys.argv[2])))
+'''
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
+                       signal.SIGQUIT):
+            with self.subTest(signum=signum):
+                child = subprocess.Popen(
+                    [sys.executable, "-I", "-c", code,
+                     str(pathlib.Path(self.gate.__file__).parent),
+                     str(self.directory)], stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                self.children.append(child)
+                self.addCleanup(child.stderr.close)
+                self.assertEqual(child.stdout.readline().strip(),
+                                 "wait admission")
+                self.assertEqual(child.stdout.readline().strip(), "wait unit-0")
+                child.send_signal(signum)
+                self.assertEqual(child.wait(), 128 + signum)
+                self.assertEqual(child.stderr.read(), "")
+                with open(self.directory / "unit-3", encoding="utf-8") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.finish(holder)
+
+    def test_unknown_previous_handlers_restore_default_on_spawn_error(self):
+        real_signal = signal.signal
+        calls = []
+
+        def unknown_previous(signum, handler):
+            calls.append((signum, handler))
+            previous = real_signal(signum, handler)
+            return None if callable(handler) else previous
+
+        with contextlib.ExitStack() as cleanup:
+            for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
+                           signal.SIGQUIT):
+                cleanup.callback(real_signal, signum, signal.getsignal(signum))
+            cleanup.callback(setattr, signal, "signal", real_signal)
+            signal.signal = unknown_previous
+            with contextlib.redirect_stderr(io.StringIO()):
+                result = self.gate.main(["/missing/bazel", "test", "//..."],
+                                        directory=self.directory)
+            self.assertEqual(result, 1)
+            self.assertEqual([handler for _, handler in calls[-4:]],
+                             [signal.SIG_DFL] * 4)
+
     def test_missing_command_is_an_argparse_error(self):
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as error:
