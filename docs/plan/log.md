@@ -5215,3 +5215,12 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Main notified; no push. Delegated: none (merge operation).
   Lane-13's interrupted 25.193 work was first preserved in 5f3d1bd3,
   main ref keep-wip-25.193-scan-removal-foreman-4, not claimed tested.
+- 2026-10-26, 25.186b merged: a125de36..ec6e57df (two commits), from
+  keep-step-25.186b (e762e528), never the WIP ref. Clean lane-2 rebase,
+  subject/trailer checks, all 27 affected small/medium non-manual tests
+  pass, gated_files_tool accepted, merge_lane.py fast-forward only.
+  Independent deciding DeepSeek review: MERGE at
+  foreman-runs/so1-review-25.186b/report.md:121. The original foreman
+  test-first history check accepted after fix2. Final gate logs and all
+  seven before-merge answers: lane-2/.review/foreman-4-25.186b-merge-status.md.
+  Main notified; no push. Delegated: none (merge operation).
