@@ -3346,7 +3346,7 @@ does that.
 | `server_started`, `server_exited` | the fake client and the server it forks, in `test_daemon_outliving_client_does_not_retain_units` | `T_ServerStart`, `T_ServerExit` |
 
 `trace_tests/gate_actions.txt` maps every action of `gate.tla` to its trace
-action or says why it has no event, and `gate_trace_validate.sh` fails when
+action or says why it has no event, and `tools/gate_trace_validate.cc` fails when
 an action of `gate.tla` or a `T_` action is not in it, or when no test's
 trace takes a `T_` action the file names (so that an action cannot be added
 to the model without a test that reaches it). The actions with no event of

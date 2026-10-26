@@ -1491,6 +1491,59 @@ qemu_cc_test(
     ],
 )
 
+# The trace validation of the Bazel gate (formal/README.md, "Trace validation
+# of the gate"): what TLC's answer for each trace means, and the tool that runs
+# the gate's tests and TLC (formal/trace.bzl's tla_gate_trace_test).
+cc_library(
+    name = "gate_trace_validate",
+    testonly = True,
+    srcs = ["gate_trace_validate.cc"],
+    hdrs = ["gate_trace_validate.h"],
+    deps = [
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "gate_trace_validate_tool",
+    testonly = True,
+    srcs = ["gate_trace_validate_main.cc"],
+    visibility = ["//formal:__pkg__"],
+    deps = [
+        ":gate_trace_validate",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "gate_trace_validate_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gate_trace_validate_test.cc"],
+    deps = [
+        ":gate_trace_validate",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
 
 # ---- Step 25.32: Abseil Tip of the Week citations -----------------------

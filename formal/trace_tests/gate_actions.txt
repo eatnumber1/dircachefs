@@ -1,6 +1,6 @@
 # The gate model's actions (gate.tla) and the trace action (GateTrace.tla)
 # that validates each against the code's trace lines. `-` and a reason: the
-# action has no event of its own. formal/gate_trace_validate.sh checks that
+# action has no event of its own. tools/gate_trace_validate.cc checks that
 # every action of gate.tla and every T_ action of GateTrace.tla is here and
 # that some test's trace takes every T_ action named.
 Install        T_Install

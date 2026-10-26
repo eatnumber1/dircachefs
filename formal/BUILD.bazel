@@ -1329,7 +1329,6 @@ exports_files(
         "GateTrace.tla",
         "dcfs.tla",
         "gate.tla",
-        "gate_trace_validate.sh",
         "ident.tla",
         "lifetime.tla",
         "reval.tla",
