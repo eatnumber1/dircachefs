@@ -5194,3 +5194,12 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   repository, copied from the third line of
   .review/clerk-queue-2026-10-26.txt; orchestrator, trigger after
   foreman-5's job 2 step 6, open).
+- 2026-10-26, clerk batch 72: F194's row set to in progress, owner
+  foreman-5 and lane-9, trigger after 25.199 and before the foreman
+  lifecycle model, with the interim Python fix noted (not finished); F196
+  added (Crash Hoare Logic mechanisms, copied from the queue's row text and
+  section 7 of docs/plan/notes/crash-hoare-logic-2026-10-25.md; orchestrator,
+  open); the 25.186b bullet in docs/plan/notes/paused-2026-10-26.md names
+  the deciding DeepSeek review and its verdict line; the sweeps item was
+  dropped, no edit. Worker: yubaba/qwen3.8-27b via foreman.py --single,
+  reviewed item by item by foreman-6.
