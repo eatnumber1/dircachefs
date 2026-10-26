@@ -31,6 +31,7 @@ WORKFLOWS = []  # set from the command line: workflow=<path>, repeated
 PREFIX = "bazel-disk-v2-"
 TRIM_STEP = "Trim the Bazel disk cache"
 SAVE_STEP = "Save Bazel caches"
+TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
 
 
 def read(path):
@@ -123,7 +124,16 @@ class CiDiskCacheTest(unittest.TestCase):
                     r"^\s+if: (.*)$", named.get(TRIM_STEP, ""), re.M
                 )
                 self.assertTrue(cond and trim, f"{path}: job {job}")
-                self.assertEqual(cond.group(1), trim.group(1), job)
+                # The save also needs the trim to have succeeded: a failed
+                # trim must not save the untrimmed cache that run
+                # 40418654162 died on.
+                self.assertIn(TRIM_OUTCOME, cond.group(1), f"{path}: {job}")
+                self.assertEqual(
+                    cond.group(1).replace(TRIM_OUTCOME, ""), trim.group(1), job
+                )
+                self.assertRegex(
+                    named[TRIM_STEP], r"(?m)^\s+id: trim$", f"{path}: {job}"
+                )
 
 
 if __name__ == "__main__":
