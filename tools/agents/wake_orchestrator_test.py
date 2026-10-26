@@ -226,6 +226,25 @@ class WakeTest(unittest.TestCase):
         self.assertIsNone(self.wake_dispatched(runner, "B finished", route))
         self.assertEqual(runner.calls[0][0][-1], "A finished\nB finished")
 
+    def test_corrupt_middle_pending_record_is_not_skipped(self):
+        route = "opencode ses_owner"
+        self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
+        path, = [os.path.join(self.pending, name)
+                 for name in os.listdir(self.pending) if name.endswith(".jsonl")]
+        with open(path, "a", encoding="utf-8") as f:
+            f.write('corrupt middle record\n"B finished"\n')
+        with open(path, encoding="utf-8") as f:
+            original = f.read()
+        with self.assertRaises(json.JSONDecodeError):
+            wake_orchestrator.read_pending(path)
+        runner = FakeRunner()
+        error = self.wake_dispatched(runner, "C finished", route)
+        self.assertIn("Expecting value", error)
+        self.assertNotIn("notice(s) kept", error)
+        self.assertEqual(runner.calls, [])
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), original)
+
     def test_interrupted_pending_write_preserves_the_previous_file(self):
         path = self.switch
         wake_orchestrator.write_pending(path, ["A finished"])

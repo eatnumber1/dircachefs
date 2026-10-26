@@ -706,6 +706,57 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(ret, 2)
         self.assertFalse(os.path.exists(self.out_dir))
 
+    def test_detached_branch_refusal_leaves_no_output_directory(self):
+        self._git(self.lane, ["fetch", "-q", self.main_repo, "main"])
+        self._git(self.lane, ["checkout", "-q", "-B", "step-9", "FETCH_HEAD"])
+        with open(os.path.join(self.lane, "mine.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write("work\n")
+        self._git(self.lane, ["add", "mine.txt"])
+        self._git(self.lane, ["commit", "-q", "-m", "work main lacks"])
+        mine = subprocess.check_output(
+            ["git", "rev-parse", "step-9"], cwd=self.lane, text=True).strip()
+        self._git(self.lane, ["checkout", "-q", "--detach", "HEAD~1"])
+        head = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.lane, text=True).strip()
+        launched = []
+
+        def launch(command, out, env):
+            launched.append(command)
+            os.makedirs(out, exist_ok=True)
+            for name in ("run.log", "run.pid"):
+                with open(os.path.join(out, name), "w", encoding="utf-8"):
+                    pass
+            return 4242
+
+        wake = write_fake_wake(self.root)
+        argv = ["25.96", self.lane, "step-9", self.prompt_file,
+                "--single", "--detach", "--out", self.out_dir,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+                "--wake-cmd", wake]
+        env = fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                           DCFS_DASHBOARD_DIR=self.dashboard)
+        stderr = io.StringIO()
+        with mock.patch.object(foreman, "launch_detached", launch), \
+                contextlib.redirect_stderr(stderr), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ret = foreman.main(argv, env)
+            self.assertFalse(os.path.exists(self.out_dir))
+            self.assertEqual(ret, 2)
+            self.assertEqual(launched, [])
+            self.assertIn("step-9", stderr.getvalue())
+            self.assertIn("--continue-branch", stderr.getvalue())
+            self.assertIn("25.96 finished: refused:", wake_messages(wake)[0])
+            self.assertEqual(foreman.main(argv + ["--continue-branch"], env), 0)
+        self.assertEqual(len(launched), 1)
+        self.assertIn("--continue-branch", launched[0])
+        self.assertEqual(subprocess.check_output(
+            ["git", "rev-parse", "step-9"], cwd=self.lane, text=True).strip(),
+            mine)
+        self.assertEqual(subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.lane, text=True).strip(),
+            head)
+
     def test_dispatcher_wake_rejects_invalid_target_without_fallback(self):
         import wake_orchestrator
 
