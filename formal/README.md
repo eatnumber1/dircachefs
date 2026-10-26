@@ -3340,7 +3340,7 @@ does that.
 | `exit` (`status`) | `main`, on its return | `T_Exit` |
 | `signal` `where`:`cancel` | `forward`, before it raises | `T_SigCancel` (`SigCancel`, `SigCancelClaimed` or `SigUnwinding`, by where the gate is) |
 | `signal` `where`:`queued` | `forward`, `launching` set, no `child` | `T_SigQueue` |
-| `signal` `where`:`forwarded` | `forward`, after `send_signal`, the client not yet exited | `T_SigForwarded` (`SigChild`; the client may have exited without `wait` returning: `child` bound before the `spawned` line came is accepted) |
+| `signal` `where`:`forwarded` | `forward`, after `send_signal`, the client not yet exited | `T_SigForwarded` (`SigChild`; at `launching`, with `child` bound before the `spawned` line came, `Spawn`, `Bind` and `SigChild` in one step; the client may have exited without `wait` returning) |
 | `signal` `where`:`swallowed` | the same, `child.returncode` set | `T_SigSwallowed` (`SigChild` at `reaped` or `released`; at `running` the client's exit is the hidden step) |
 | `killed` | the test, before `kill()` | `T_Kill` |
 | `server_started`, `server_exited` | the fake client and the server it forks, in `test_daemon_outliving_client_does_not_retain_units` | `T_ServerStart`, `T_ServerExit` |

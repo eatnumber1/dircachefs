@@ -96,10 +96,10 @@ T_FlockFail == Ev("flock_failed") /\ FlockFail(S) /\ Next1
 T_Launch == Ev("launching") /\ Launch(S) /\ Next1
 
 \* Popen returned and `child` is bound (a signal that was handled between
-\* the two has already bound it: T_SigForwarded).
+\* the two has already bound it and sent: T_SigForwarded).
 T_Spawn ==
     /\ Ev("spawned")
-    /\ \/ pc[S] \in {"launching", "spawned"}
+    /\ \/ pc[S] = "launching"
        \/ pc[S] = "running" /\ sg[S].n > 0
     /\ pc' = [pc EXCEPT ![S] = "running"]
     /\ sg' = [sg EXCEPT ![S].pend = BugPendingNotSent /\ @]
@@ -131,15 +131,19 @@ T_SigCancel ==
 T_SigQueue ==
     Ev("signal") /\ E.where = "queued" /\ SigQueue(S) /\ Next1
 \* forward sent the signal to the client. The signal may find `child` bound
-\* before T_Spawn's line came.
+\* before T_Spawn's line came: no line says the client exists (the model's
+\* Spawn) and `child` is bound (Bind), so from "launching" this is Spawn, Bind
+\* and SigChild at once.
 T_SigForwarded ==
     /\ Ev("signal") /\ E.where = "forwarded"
     /\ \/ pc[S] = "running" /\ cl[S].c = "running" /\ SigChild(S)
-       \/ /\ pc[S] = "spawned" /\ CanSignal(S)
+       \/ /\ pc[S] = "launching" /\ CanSignal(S)
           /\ pc' = [pc EXCEPT ![S] = "running"]
+          /\ cl' = [cl EXCEPT ![S].c = "running"]
+          /\ refs' = RefsAfterSpawn(S)
           /\ sg' = [sg EXCEPT ![S].n = @ + 1,
                               ![S].pend = BugPendingNotSent /\ @]
-          /\ UNCHANGED <<refs, adm, sc, cl>>
+          /\ UNCHANGED <<adm, sc>>
     /\ Next1
 \* forward found the client gone (Popen.send_signal does nothing then): in
 \* the window after child.wait() returned, or just before T_Reaped's line.
