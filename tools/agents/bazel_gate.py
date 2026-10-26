@@ -40,6 +40,11 @@ OPTION_VALUES = frozenset((
     "--linkopt", "--platforms", "--test_env", "--action_env"))
 
 
+def gating_enabled(environ):
+    """Step 25.200: opt in until inherited server lock claims are fixed."""
+    return environ.get("DCFS_BAZEL_GATE") == "1"
+
+
 def startup_end(argv):
     """Returns the command boundary, or None for ambiguous startup syntax."""
     i = 0
@@ -218,6 +223,9 @@ def main(argv, directory=LOCK_DIRECTORY):
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
     try:
+        if not gating_enabled(os.environ):
+            os.execvp(executable, [executable] + client_args(bazel_args, 0))
+            return 0
         boundary = startup_end(bazel_args)
         if boundary is None:
             units = FULL

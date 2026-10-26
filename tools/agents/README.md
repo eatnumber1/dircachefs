@@ -550,6 +550,10 @@ for that command (a reading that does not parse is skipped, never recorded as
 
 ## bazel_gate
 
+Currently disabled by default; set `DCFS_BAZEL_GATE=1` to enable admission
+([rule](/docs/rules/process/parallelism-and-budget.md)); the behavior below
+applies when enabled.
+
 Weighted admission for heavy Bazel clients, shared by every lane (F180,
 step 25.179). Invoke it directly, not through `bazel run`:
 

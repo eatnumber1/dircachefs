@@ -100,7 +100,8 @@ class GuardTest(unittest.TestCase):
 class DisabledTest(unittest.TestCase):
 
     def test_switch_is_explicit_opt_in(self):
-        for environ, expected in (({}, False), ({"DCFS_BAZEL_GATE": "0"}, False),
+        for environ, expected in (({}, False),
+                                  ({"DCFS_BAZEL_GATE": "0"}, False),
                                   ({"DCFS_BAZEL_GATE": "1"}, True),
                                   ({"DCFS_BAZEL_GATE": "other"}, False)):
             with self.subTest(environ=environ):
@@ -123,18 +124,20 @@ class DisabledTest(unittest.TestCase):
                             with mock.patch.dict(os.environ, {}, clear=True):
                                 if value is not None:
                                     os.environ["DCFS_BAZEL_GATE"] = value
-                                with mock.patch.object(gate.os, "execvp") as exe:
-                                    with mock.patch.object(
-                                            gate, "reserve", side_effect=AssertionError(
-                                                "disabled gate accessed locks")):
-                                        with mock.patch.object(
-                                                gate, "weight", side_effect=AssertionError(
-                                                    "disabled gate classified command")):
-                                            self.assertEqual(gate.main(
-                                                ["/usr/bin/bazelisk", *args],
-                                                directory=directory), 0)
+                                with contextlib.ExitStack() as stack:
+                                    exe = stack.enter_context(mock.patch.object(
+                                        gate.os, "execvp"))
+                                    for name in ("reserve", "weight"):
+                                        stack.enter_context(mock.patch.object(
+                                            gate, name,
+                                            side_effect=AssertionError(
+                                                "disabled call: " + name)))
+                                    self.assertEqual(gate.main(
+                                        ["/usr/bin/bazelisk", *args],
+                                        directory=directory), 0)
                                 exe.assert_called_once_with(
-                                    "/usr/bin/bazelisk", ["/usr/bin/bazelisk", *args])
+                                    "/usr/bin/bazelisk",
+                                    ["/usr/bin/bazelisk", *args])
                             self.assertEqual(directory.exists(), exists)
                             if exists:
                                 self.assertEqual(list(directory.iterdir()), [])
@@ -144,8 +147,9 @@ class DisabledTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             with tempfile.TemporaryDirectory() as tmp:
                 directory = pathlib.Path(tmp) / "slots"
-                with mock.patch.object(gate.os, "execvp",
-                                       side_effect=OSError("exec failed")) as exe:
+                with mock.patch.object(
+                        gate.os, "execvp",
+                        side_effect=OSError("exec failed")) as exe:
                     with contextlib.redirect_stderr(io.StringIO()) as err:
                         self.assertEqual(gate.main(["test", "//x"],
                                                    directory=directory), 1)
