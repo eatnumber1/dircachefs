@@ -151,6 +151,29 @@ py_test(
     ],
 )
 
+# foreman_test.py as a program: //formal:foreman_journals runs the tests that
+# export their journals ($DCFS_FOREMAN_JOURNAL_DIR) in a genrule, which takes
+# no test as a tool (a test is testonly, and the formal/ file groups are not).
+py_binary(
+    name = "foreman_journal_tests",
+    srcs = ["foreman_test.py"],
+    main = "foreman_test.py",
+    data = glob(["testdata/*"]) + [
+        "//:.claude/settings.json",
+        "//:.opencode/opencode.jsonc",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//formal:__pkg__"],
+    deps = [
+        ":codex_meter_lib",
+        ":cost_reserve_lib",
+        ":dashboard_lanes_lib",
+        ":foreman_lib",
+        ":opencode_go_lib",
+        ":wake_orchestrator_lib",
+    ],
+)
+
 # Review findings ledger and summary tool.
 # See README.md in this directory.
 py_library(

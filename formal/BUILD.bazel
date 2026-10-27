@@ -7,6 +7,7 @@
 # counterexample.
 
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":tlc_classes.bzl", "tlc_class")
 
 MODEL = [
@@ -2034,6 +2035,67 @@ tlc_test(
         ("_routing", True),
         ("_error_reset", False),
         ("_early_resume", True),
+    ]
+]
+
+# The journals of real foreman.py runs (README-foreman.md, "Trace validation
+# and missing production events"): the foreman_test tests that export their
+# journal run in this genrule, and each journal.jsonl becomes the module
+# ForemanJournal, whose Journal MCforemanJournal.tla replays. A line of the
+# journal is a JSON array, which is a TLA+ tuple once its brackets are
+# angle brackets. no_reserve is the clean journal without the worker's
+# reserve record, a journal the model must reject.
+genrule(
+    name = "foreman_journals",
+    outs = [
+        "foreman_journal/%s/ForemanJournal.tla" % name
+        for name in ["clean", "stop", "no_reserve"]
+    ],
+    cmd = """
+set -euo pipefail
+work="$(RULEDIR)/foreman_journal/work"
+mkdir -p "$$work"
+status=0
+DCFS_FOREMAN_JOURNAL_DIR="$$work" $(location //tools/agents:foreman_journal_tests) \
+    -k test_a_clean_run_journals_its_lifecycle \
+    -k test_a_stopped_run_journals_the_stop >"$$work/tests.log" 2>&1 || status=$$?
+if [ "$$status" -ne 0 ]; then cat "$$work/tests.log"; exit 1; fi
+grep -v '"reserve", 1, "worker"' "$$work/clean.jsonl" >"$$work/no_reserve.jsonl"
+for name in clean stop no_reserve; do
+  {
+    echo '\\* SPDX-License-Identifier: MIT'
+    echo '---- MODULE ForemanJournal ----'
+    echo 'Journal == <<'
+    awk 'NR > 1 { print prev "," } { prev = $$0 } END { print prev }' \
+        "$$work/$$name.jsonl" | sed 's/^\\[/<</; s/\\]\\(,\\?\\)$$/>>\\1/'
+    echo '>>'
+    echo '===='
+  } >"$(RULEDIR)/foreman_journal/$$name/ForemanJournal.tla"
+done
+""",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tools = ["//tools/agents:foreman_journal_tests"],
+)
+
+[
+    tlc_test(
+        name = "trace_foreman_journal%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "trace_tests/foreman_journal.cfg",
+        expect_deadlock = reject,
+        spec = "MCforemanJournal.tla",
+        srcs = [
+            "ForemanTrace.tla",
+            "foreman.tla",
+            "foreman_journal/%s/ForemanJournal.tla" % (name),
+        ],
+    )
+    for suffix, name, reject in [
+        ("", "clean", False),
+        ("_stop", "stop", False),
+        ("_no_reserve", "no_reserve", True),
     ]
 ]
 
