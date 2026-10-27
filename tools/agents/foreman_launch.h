@@ -7,11 +7,14 @@
 // starts the run owner detached, in its own session; it returns the run id at
 // once. The owner (foreman_owner.h) is the only process that spawns children.
 
+#include <sys/types.h>
+
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "tools/agents/foreman_children.h"
 #include "tools/agents/foreman_preflight.h"
 #include "tools/test_first.h"
 
@@ -30,6 +33,10 @@ struct LaunchOptions {
   std::string worker_command;
   std::string reviewer_command;
   Existing existing = Existing::kContinue;
+  // How the owner's start time is read for owner.pid: a test makes it fail,
+  // which no owner can be made to cause from outside (/proc/PID/stat of a
+  // child of the launcher is readable even when the child is a zombie).
+  absl::StatusOr<std::string> (*start_ticks)(pid_t) = ProcessStartTicks;
 };
 
 struct LaunchResult {

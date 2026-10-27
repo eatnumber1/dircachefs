@@ -1323,6 +1323,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_cc_proto",
+        ":foreman_children",
+        ":foreman_launch",
         ":foreman_claim",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",

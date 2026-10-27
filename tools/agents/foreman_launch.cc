@@ -75,6 +75,20 @@ absl::Status WriteNewFile(std::string_view path, std::string_view text) {
   return backing::Fsync(fd);
 }
 
+// owner.pid: the pid and its start time, so that a wait does not follow a
+// recycled pid. The file appears whole (rename), so a wait that finds it never
+// reads a torn one; a wait that began before it follows the run directory.
+absl::Status PublishOwnerPid(const LaunchOptions &options,
+                             std::string_view run_dir, pid_t owner) {
+  ASSIGN_OR_RETURN(std::string start_ticks, options.start_ticks(owner));
+  std::string pid_path = absl::StrCat(run_dir, "/", kOwnerPidFile);
+  std::string pid_tmp = absl::StrCat(pid_path, ".tmp");
+  RETURN_IF_ERROR(
+      WriteNewFile(pid_tmp, absl::StrCat(owner, " ", start_ticks, "\n")));
+  RETURN_IF_ERROR(syscalls::rename(pid_tmp, pid_path));
+  return FsyncDirectory(run_dir);
+}
+
 }  // namespace
 
 absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
@@ -129,16 +143,7 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
   if (owner == 0) {
     syscalls::_exit(RunOwnerProcess(spec, result.run_dir, *std::move(claim)));
   }
-  // The pid and its start time, so that a wait does not follow a recycled pid.
-  // The file appears whole (rename), so a wait that finds it never reads a
-  // torn one; a wait that began before it follows the run directory.
-  ASSIGN_OR_RETURN(std::string start_ticks, ProcessStartTicks(owner));
-  std::string pid_path = absl::StrCat(result.run_dir, "/", kOwnerPidFile);
-  std::string pid_tmp = absl::StrCat(pid_path, ".tmp");
-  RETURN_IF_ERROR(
-      WriteNewFile(pid_tmp, absl::StrCat(owner, " ", start_ticks, "\n")));
-  RETURN_IF_ERROR(syscalls::rename(pid_tmp, pid_path));
-  RETURN_IF_ERROR(FsyncDirectory(result.run_dir));
+  RETURN_IF_ERROR(PublishOwnerPid(options, result.run_dir, owner));
   return result;
 }
 
