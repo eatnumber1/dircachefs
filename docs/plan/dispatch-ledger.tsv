@@ -1140,7 +1140,7 @@ orch-6d639e36-20261026	2026-10-26T23:58:13Z	orchestrator	orchestrator	orchestrat
 orch-c6cd62dd-20261027	2026-10-27T00:02:10Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		130822	3							orchestrator session=c6cd62dd-8290-4c98-8d30-a1ce26253b1c; day=2026-10-27	8	408	110290	20116
 c690049c	2026-10-27T00:06:33Z	ci-disk-space-review3		claude-cli	claude-haiku-5-5		506269	242	0						foreman mode=read-only; worker=49663; cost_usd=0.1005; requested=claude-haiku-5-5	14	49649	351548	105058
 orch-3fef0107-20261027	2026-10-27T00:06:42Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99447	4							orchestrator session=3fef0107-14ca-4d12-a334-08e6f4947b72; day=2026-10-27	6	446	78816	20179
-orch-da98411f-20261027	2026-10-27T00:02:16Z	orchestrator	orchestrator	orchestrator	claude-opus-5-5		320641041	74318							orchestrator session=da98411f-6293-4022-ac68-e9b95c8ac14a; day=2026-10-27	2192	383279	319556907	698663
+orch-da98411f-20261027	2026-10-27T00:02:16Z	orchestrator	orchestrator	orchestrator	claude-opus-5-5		331271733	80101							orchestrator session=da98411f-6293-4022-ac68-e9b95c8ac14a; day=2026-10-27	2244	393850	329687580	1188059
 e4b1a3fa	2026-10-27T00:15:32Z	ci-disk-space		claude-cli	claude-sonnet-5-5		686521	146	2						foreman mode=orchestrator; worker=9208; fix1=2381; cost_usd=0.3464; requested=claude-sonnet-5-5	32	11557	633060	41872
 0d4f2572	2026-10-27T00:15:32Z	ci-disk-space		agy	gemini-3.8-flash	medium	1551829	264	0						foreman mode=orchestrator; review1=99194; review2=140379	210775	28798	1312256	
 orch-b3d626bb-20261027	2026-10-27T00:15:40Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		130994	4							orchestrator session=b3d626bb-ebdb-4bc7-a11a-c30751eeb148; day=2026-10-27	8	432	110385	20169
@@ -1543,3 +1543,13 @@ dac76eff	2026-10-27T19:49:57Z	as2-rev-ds		opencode	deepseek/deepseek-v4-pro		152
 orch-333eea69-20261027	2026-10-27T19:50:05Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		129168	3							orchestrator session=333eea69-3f0d-4101-b8b0-c9fbb09bae50; day=2026-10-27	8	359	108646	20155
 d9dee746	2026-10-27T20:40:33Z	clerk-f228		opencode	yubaba/qwen3.8-27b		1523550	1093	0						foreman mode=single; worker=119882; cost_usd=0.0; requested=yubaba/qwen3.8-27b	93015	26867	1403668	0
 orch-7afe4c6d-20261027	2026-10-27T20:40:42Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		131098	3							orchestrator session=7afe4c6d-4221-4d3c-92dc-71bd35567400; day=2026-10-27	8	428	110457	20205
+91c3e7eb	2026-10-27T20:43:02Z	foreman-6		claude-cli	claude-haiku-5-5		9107314	3195	0						foreman mode=single; worker=48915; cost_usd=0.3704; requested=claude-haiku-5-5	200	48715	8936663	121736
+orch-d20c56e5-20261027	2026-10-27T20:43:12Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		130847	6							orchestrator session=d20c56e5-8958-456d-85b9-76805c37cb0b; day=2026-10-27	8	396	110314	20129
+orch-3399906c-20261027	2026-10-27T22:10:28Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		55446	6							orchestrator session=3399906c-3564-4bb5-af94-b87f2df41be1; day=2026-10-27	4	4689	24298	26455
+eac2f466	2026-10-27T22:10:37Z	F228		claude-cli	claude-sonnet-5-5		1801753	305	1						foreman mode=orchestrator; worker=13882; cost_usd=0.5298; requested=claude-sonnet-5-5	64	13818	1733340	54531
+6fda0599	2026-10-27T22:10:37Z	F228		claude-cli	claude-haiku-5-5		55446	24	0						foreman mode=orchestrator; review1=4693; cost_usd=0.0079; requested=haiku	4	4689	24298	26455
+orch-8a1e870a-20261027	2026-10-27T22:10:46Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		98948	4							orchestrator session=8a1e870a-f370-4b59-bb11-4992d576c6e0; day=2026-10-27	6	344	76027	22571
+81e31e86	2026-10-27T22:11:48Z	f229-rev-haiku		claude-cli	claude-haiku-5-5		133234	37	0						foreman mode=read-only; worker=7702; cost_usd=0.012; requested=claude-haiku-5-5	10	7692	89140	36392
+orch-eda0fd1f-20261027	2026-10-27T22:11:56Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99171	4							orchestrator session=eda0fd1f-5120-486d-9738-2f61721ce28b; day=2026-10-27	6	433	78621	20111
+297fc25a	2026-10-27T22:15:58Z	f229-rev-ds		opencode	deepseek/deepseek-v4-pro		1575584	222	0						foreman mode=read-only; deciding-review; worker=127904; cost_usd=0.03; cost_source=deepseek balance delta; overlapping runs include shared spending; requested=deepseek/deepseek-v4-pro	101635	26269	1447680	0
+orch-91be5902-20261027	2026-10-27T22:16:08Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		128806	5							orchestrator session=91be5902-f911-48f4-936b-048bebe994dc; day=2026-10-27	8	292	108464	20042
