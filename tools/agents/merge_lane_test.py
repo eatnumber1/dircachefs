@@ -751,21 +751,19 @@ class CheckTest(lane_fixture.LaneFixture):
     def state(self):
         """Everything a check must leave as it found it: the refs, HEAD, the
         index, git status including ignored files, and the names of all files
-        in both repositories (git's own too, apart from the object stores)."""
+        below main (git's own, the object stores and the lanes included)."""
         snapshot = []
         for repo in (self.main, self.lane):
             snapshot.append(git(repo, "for-each-ref"))
             snapshot.append(git(repo, "rev-parse", "HEAD"))
             snapshot.append(git(repo, "status", "--porcelain", "--ignored"))
             snapshot.append(git(repo, "diff", "--cached", "--raw"))
-            names = []
-            for root, dirs, files in os.walk(repo):
-                if root == os.path.join(repo, ".git"):
-                    dirs[:] = [d for d in dirs if d != "objects"]
-                if root == self.main:
-                    dirs[:] = [d for d in dirs if d != "lanes"]
-                names += [os.path.join(root, f) for f in files]
-            snapshot.append(sorted(names))
+        # Every file below main, the object stores and the other lanes
+        # included: a fetch, or any write, into main or a lane shows.
+        names = []
+        for root, _, files in os.walk(self.main):
+            names += [os.path.join(root, f) for f in files]
+        snapshot.append(sorted(names))
         snapshot.append(sorted(os.listdir(self.dashboard))
                         if os.path.isdir(self.dashboard) else None)
         return snapshot
@@ -845,6 +843,28 @@ class CheckTest(lane_fixture.LaneFixture):
         self.assertEqual(status, 1)
         self.assertIn("fast-forward", out)
         self.assertEqual(self.state(), before)
+
+    def test_a_broken_tree_is_reported_with_a_branch_that_is_not_ff(self):
+        commit(self.lane, "1.2: break the shape", name="SHAPE_BROKEN")
+        commit(self.main, "1.3: main work", name="other")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("fast-forward", out)
+        self.assertIn("repo_shape", out)
+        self.assertEqual(self.state(), before)
+
+    def test_a_tag_is_no_branch_for_a_check_and_for_a_merge(self):
+        commit(self.lane, "1.2: lane work")
+        git(self.lane, "tag", "v1")
+
+        status, out, _ = self.check(branch="v1")
+        self.assertEqual(status, 1)
+        self.assertIn("no branch v1", out)
+        with self.assertRaisesRegex(merge_lane.Refusal, "no branch v1"):
+            merge_lane.merge_lane(self.env, "3", "v1")
 
     def test_every_reason_is_listed_not_only_the_first(self):
         self.mark("//tools:a_test")

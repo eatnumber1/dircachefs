@@ -380,12 +380,15 @@ class Gates:
 @contextlib.contextmanager
 def objects_of(lane_dir):
     """Lets git in main read the lane clone's objects without fetching: a
-    fetch writes FETCH_HEAD and objects into main, which a check must not
-    (gitrepository-layout(5), GIT_ALTERNATE_OBJECT_DIRECTORIES)."""
+    fetch writes FETCH_HEAD and objects into main, which a check must not.
+    GIT_ALTERNATE_OBJECT_DIRECTORIES is a ":"-separated list of object
+    directories git searches and never writes to (git(1), "Git Environment
+    Variables"); the lane's is appended to any the caller set, and the
+    caller's value is restored afterwards."""
     path = git(lane_dir, "rev-parse", "--path-format=absolute", "--git-path",
                "objects")
     saved = os.environ.get(ALTERNATES)
-    os.environ[ALTERNATES] = path
+    os.environ[ALTERNATES] = path if not saved else saved + os.pathsep + path
     try:
         yield
     finally:
@@ -396,25 +399,32 @@ def objects_of(lane_dir):
 
 
 def lane_tip(main, lane_dir, branch, fetch):
-    """The commit of the lane's BRANCH: fetched into main for a merge, only
-    read for a check."""
-    if fetch:
-        git(main, "fetch", "--quiet", lane_dir, branch)
-        return git(main, "rev-parse", "FETCH_HEAD")
+    """The commit of the lane's `refs/heads/BRANCH`, resolved the same way
+    for a merge and a check, so that their verdicts agree: a name that is
+    no branch (a tag, a full ref) is refused by both. A merge then fetches
+    that ref into main and checks that FETCH_HEAD is the commit read; a check
+    reads the lane only."""
+    ref = "refs/heads/" + branch
     result = run(lane_dir, "git", "rev-parse", "--verify", "--quiet",
-                 "refs/heads/%s^{commit}" % branch)
+                 ref + "^{commit}")
     if result.returncode != 0:
         raise Refusal("%s has no branch %s" % (os.path.basename(lane_dir),
                                                branch))
-    return result.stdout.strip()
+    tip = result.stdout.strip()
+    if fetch:
+        git(main, "fetch", "--quiet", lane_dir, ref)
+        if git(main, "rev-parse", "FETCH_HEAD") != tip:
+            raise Refusal("%s moved while it was fetched" % branch)
+    return tip
 
 
 def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     """Every gate that runs before main moves, through `gate` (Gates).
 
-    Returns (old, tip, landing): tip is None when the branch cannot be
-    resolved and the gates that read it did not run, and so is `old` when
-    the main checkout cannot be read. `fetch`: take the branch into main
+    Returns (old, tip, landing): tip is the branch's commit, None only when
+    it cannot be resolved (then `old` may be None too, when main cannot be
+    read); landing is None when the gates that read old..tip did not run
+    because the branch is no fast-forward. `fetch`: take the branch into main
     (a merge) or only read the lane (a check).
     """
     main = env.main_repo
@@ -458,7 +468,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
 
     # The gates below read old..tip, which says nothing unless it is one.
     if not gate.run(fast_forward):
-        return old, None, None
+        return old, tip, None
     landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
                        graph_files, trace)
     gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
@@ -517,6 +527,8 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
           else contextlib.nullcontext()):
         _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
                           graph_files, None, fetch=False)
+    # repo_shape reads the branch's tree, not old..tip, so it runs whenever
+    # the branch resolved.
     if tip is not None:
         gate = Gates(reasons)
         with tempfile.TemporaryDirectory() as scratch:

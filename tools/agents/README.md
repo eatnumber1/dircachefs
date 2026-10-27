@@ -438,6 +438,10 @@ bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
 python3 -I tools/agents/merge_lane.py --check --lane N --branch BRANCH   # no Bazel
 ```
 
+The `python3` form has no test graph (only `bazel run` supplies it), so while
+`main` has a red target it reports every branch as refused for that ("no test
+graph"); it is only for a `main` with nothing red.
+
 Prints `ok: ...` and exits 0 when a merge would land, or `refused: ...` with
 **every** reason, one per `- ` item, and exits 1. It is the gates of a real
 merge in the same functions (`gates()`, which a merge stops at the first
@@ -445,8 +449,11 @@ refusal of and a check collects from), not a copy: the main checkout on `main`
 and clean, the lane and the branch, a fast-forward, the broken-main rule (the
 red-target closure and the global build inputs, above), the commit subject
 gate and `tools/repo_shape.py`. There is no other gated-file check in
-`merge_lane`. The gates that read `main..BRANCH` do not run when the branch is
-not a fast-forward, since the range then says nothing.
+`merge_lane`. The closure and subject gates, which read `main..BRANCH`, do not
+run when the branch is not a fast-forward, since the range then says nothing;
+`repo_shape` reads the branch's tree and runs whenever the branch resolves.
+The branch is `refs/heads/BRANCH` in the lane for a check and for a merge (a
+tag is refused by both).
 
 It changes nothing: it does not fetch (git in `main` reads the lane clone's
 objects as alternates, so no `FETCH_HEAD` and no objects land in `main`), does
@@ -454,7 +461,7 @@ not merge, clear the lane's state or write a trace, and runs `repo_shape.py`
 over the branch in a shared clone of the lane in a temporary directory that it
 removes. A real merge runs it over `main`'s merged tree, so an untracked file
 in `main` is the one thing the check does not see. It reads the red record and
-the test graph like a merge.
+the test graph like a merge (`bazel run` gives it the graph).
 
 ### The record of red targets
 
