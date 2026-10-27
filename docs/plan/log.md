@@ -5338,3 +5338,8 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   because batch 80 took F217; 25.193-r5 Haiku review recorded (8 findings,
   all open; no non-Claude reviewer until Main chooses F211's route); the
   drain item 14 sentence is already in F210 (folded by batch 80), verified.
+
+- 2026-10-26, clerk batch 82: 25.193-r6 Haiku recheck recorded as three
+  round-2 nit rows (dcfs-reviewer/claude-haiku-5-5/high), all fixed a5b696bb
+  per lane-13's r7 report; no deciding review yet, so 25.193 is not marked
+  merged.
