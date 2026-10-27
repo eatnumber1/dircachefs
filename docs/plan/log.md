@@ -5317,3 +5317,14 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Bazel gate by deleting DCFS_BAZEL_GATE; foreman-5, after F200 and the
   foreman model); F211 gains the every-effort-level and unscored-run notes;
   F186 gains the reviewer-attribution note.
+- 2026-10-26, clerk batch 80: F215 added (record review escapes
+  systematically; every post-merge defect gets an escape record, every
+  review gets review-findings rows); F216 added (mutation screen for
+  reviewers, part of F211's screen; foreman-6); F217 added (check whether
+  foreman_test is really large; if only slow, resize or split); F207 gains
+  the two phases (russ, 'OK to 25.193 -> 25.187. But maybe after that we
+  start on F207?'; Phase 1 lane-13/foreman-4 after 25.187, Phase 2 the
+  channel policy after job 2 step 6); F210 gains the wake --help fix
+  (folded in; foreman-5); the F135 merge-policy rule now runs a step's
+  directly affected tests at merge even when size large, slow guest tiers
+  post-merge by CI (cause: foreman_test sized large, foreman-4, 25.193).

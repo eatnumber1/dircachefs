@@ -15,7 +15,14 @@ index_text: A code merge is blocked while any test it can affect is red on main,
 
 A code merge is blocked while any test it can affect is red on `main`,
 except the fix itself. A test is affected by a change when
-`bazel query rdeps` from the change's files reaches it. Plan and
+`bazel query rdeps` from the change's files reaches it. At merge, a
+step's directly affected tests run even when they are size large (the
+tests whose sources or direct deps the step changes); the slow guest
+tiers stay excluded and are checked after merge by CI (russ, 2026-10-26:
+"Yes I agree", to Main's proposal). Cause:
+tools/agents:foreman_test is a host-only unit test sized large, so a
+foreman.py change could merge without it running (found by foreman-4 on
+25.193, 2026-10-26). Plan and
 docs-only changes still land (russ, 2026-10-24: "No, only code changes.";
 the scoping was agreed 2026-10-24 and is enforced by 25.173). While
 `main` is broken the fix is the top priority: a step whose `test_first`
