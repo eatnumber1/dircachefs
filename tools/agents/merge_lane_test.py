@@ -777,6 +777,38 @@ class BoundTest(lane_fixture.LaneFixture):
         self.assertIn("large tier", message)
         self.assertIn("large_tier_manual.txt", message)
 
+    def test_the_refusal_gives_the_foremans_unblock_procedure(self):
+        self.land("a")
+        self.land("b")
+
+        message = self.refused("c")
+
+        manual = os.path.join(self.dashboard, "large_tier_manual.txt")
+        for text in ("the merging foreman runs the large tier locally at "
+                     "main's tip", "worktree of main", "one guest at a time",
+                     "uncached", "--local_test_jobs=1",
+                     "--cache_test_results=no", "Only if it passes, record",
+                     "git rev-parse HEAD >> " + manual, "If it is red, record "
+                     "nothing", "--mark-red TARGET --owner OWNER --step STEP",
+                     "at most 4 large runs"):
+            self.assertIn(text, message)
+
+    def test_the_manual_record_of_a_worktrees_commit_clears_the_count(self):
+        self.land("a")
+        self.land("b")
+        self.refused("c")
+        # The procedure of the refusal: a worktree of main at its tip, and
+        # its commit appended to the manual record.
+        tree = os.path.join(self.home, "large-tier")
+        git(self.main, "worktree", "add", "-q", "--detach", tree, "main")
+        with open(os.path.join(self.dashboard, "large_tier_manual.txt"),
+                  "a", encoding="utf-8") as f:
+            f.write(git(tree, "rev-parse", "HEAD") + "\n")
+
+        self.land("c")
+        self.land("d")
+        self.assertIn("2 code merges", self.refused("e"))
+
     def test_a_doc_only_merge_is_not_counted_and_not_refused(self):
         self.land("a")
         self.land("docs/note.md")
