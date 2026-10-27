@@ -874,13 +874,19 @@ def tokens_table(tokens):
     )
     if "cost_usd" in t:
         lines.append("")
-        if any(s.get("cost_source") == "openrouter balance delta"
-               for s in tokens["sessions"]):
+        delta_sources = [
+            name for source, name in (
+                ("openrouter balance delta", "OpenRouter"),
+                ("deepseek balance delta", "DeepSeek"))
+            if any(s.get("cost_source") == source
+                   for s in tokens["sessions"])]
+        if delta_sources:
             cost = t["cost_usd"]
-            lines.append("cost %s (OpenRouter balance delta for the whole "
+            lines.append("cost %s (%s balance delta for the whole "
                          "job; other providers use CLI estimates; overlapping "
                          "runs include shared spending)" % (
-                             "unknown" if cost is None else "$%.4f" % cost))
+                             "unknown" if cost is None else "$%.4f" % cost,
+                             " and ".join(delta_sources)))
         elif t["cost_usd"] is None:
             lines.append("cost unknown (the CLI sent no result)")
         else:
@@ -2929,6 +2935,7 @@ def run_foreman(
     proc_root="/proc",
     openrouter_meter=None,
     openrouter_models=None,
+    deepseek_meter=None,
     allow_expensive=False,
     continue_branch=False,
 ):
@@ -3106,6 +3113,45 @@ def run_foreman(
             mark_unavailable(chain_cmd, target, until, why, environ=environ)
             return end(2, "refused: " + why)
 
+    # DeepSeek's own prepaid balance (openrouter_meter.py): the job is
+    # refused when the balance cannot cover the most such a job has cost.
+    deepseek_jobs = []
+    if opencode and provider_of(model).strip().lower() == "deepseek":
+        deepseek_jobs.append(
+            (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS)
+            if read_only else
+            (router.DEEPSEEK_WORKER_JOB, router.DEEPSEEK_WORKER_SECONDS))
+    if (opencode_reviews and provider_of(review_model).strip().lower()
+            == "deepseek" and not (opencode and review_model == model)):
+        deepseek_jobs.append(
+            (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS))
+    deepseek_read = deepseek_meter or (lambda: router.read_deepseek_status(
+        router.db_path(environ.get("HOME", "/"))))
+    deepseek_before = None
+    if deepseek_jobs:
+        try:
+            deepseek_before = deepseek_read()
+            deepseek_before_read_at = utc_iso(clock())
+            started = datetime.datetime.fromtimestamp(
+                clock(), datetime.timezone.utc)
+            need = sum(router.deepseek_job_cost(job, started, seconds)
+                       for job, seconds in deepseek_jobs)
+            if deepseek_before["balance"] < need:
+                why = ("DeepSeek balance $%.2f cannot cover this job's "
+                       "expected cost, up to $%.2f"
+                       % (deepseek_before["balance"], need))
+            else:
+                why = None
+        except router.OpenrouterMeterError as e:
+            why = str(e)
+        except Exception as e:
+            why = ("cannot read DeepSeek meter (%s)" % type(e).__name__)
+        if why:
+            print("foreman: %s; not starting." % why, file=sys.stderr)
+            mark_unavailable(chain_cmd, "deepseek", "cleared", why,
+                             environ=environ)
+            return end(2, "refused: " + why)
+
     # The cap needs no meter, so it comes first.
     running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
     if running >= GO_MAX_JOBS:
@@ -3242,6 +3288,32 @@ def run_foreman(
                 # The measurement covers the whole job, not individual turns.
                 session["cost_usd"] = router_cost if i == 0 else 0.0
                 session["cost_source"] = "openrouter balance delta"
+        if deepseek_before is not None:
+            try:
+                after = deepseek_read()
+                after_read_at = utc_iso(clock())
+                ua += router.format_deepseek_status(after)
+                deepseek_cost = deepseek_before["balance"] - after["balance"]
+            except Exception as e:
+                # As for OpenRouter: never an estimate in its place.
+                why = (str(e) if isinstance(e, router.OpenrouterMeterError)
+                       else type(e).__name__)
+                ua += "DeepSeek final meter failed: %s\n" % why
+                print("foreman: " + ua.splitlines()[-1], file=sys.stderr)
+                deepseek_cost = None
+                after = deepseek_before
+                after_read_at = deepseek_before_read_at
+            with open(os.path.join(out_dir, "deepseek.json"), "w",
+                      encoding="utf-8") as f:
+                json.dump(dict(after, read_at=after_read_at), f)
+                f.write("\n")
+            deepseek_sessions = [
+                s for s in sessions
+                if provider_of(s.get("requested_model", "")).lower()
+                == "deepseek"]
+            for i, session in enumerate(deepseek_sessions):
+                session["cost_usd"] = deepseek_cost if i == 0 else 0.0
+                session["cost_source"] = "deepseek balance delta"
         with open(os.path.join(out_dir, "usage.after"), "w",
                   encoding="utf-8") as f:
             f.write(ua)
@@ -3271,6 +3343,9 @@ def run_foreman(
             router_group = (row_backend == "opencode"
                             and provider_of(row_requested).lower()
                             == "openrouter")
+            deepseek_group = (row_backend == "opencode"
+                              and provider_of(row_requested).lower()
+                              == "deepseek")
             record_ledger_row(
                 step, row_model, mode, build_tokens(group),
                 rounds if index == 0 else 0, error, environ, parent=parent,
@@ -3281,6 +3356,9 @@ def run_foreman(
                 cost_source=("openrouter balance delta; overlapping runs "
                              "include shared spending"
                              if router_group
+                             else "deepseek balance delta; overlapping runs "
+                             "include shared spending"
+                             if deepseek_group
                              else None),
             )
         return end(1, f"failed: {error}") if error else end(0, "done")

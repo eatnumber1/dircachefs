@@ -12,10 +12,20 @@ limit. Without a limit it does not supply account credits: /credits supplies
 total_credits and total_usage, and requires a management key. A refusal there
 is an error, not an invented balance. Model pricing.completion is USD/token.
 No credential or raw response is written by this module.
+
+The module also meters DeepSeek's own prepaid balance (read 2026-10-26):
+https://api-docs.deepseek.com/api/get-user-balance
+GET https://api.deepseek.com/user/balance with `Authorization: Bearer KEY`
+answers {"is_available": bool, "balance_infos": [{"currency": "CNY" | "USD",
+"total_balance": "50.00", "granted_balance": ..., "topped_up_balance": ...}]},
+the amounts as strings, one entry per currency. The USD entry is the balance;
+an account with no USD entry, a bad amount or is_available false is an error,
+never an invented balance. The price table and job bounds are below.
 """
 
 import argparse
 import dataclasses
+import datetime
 import json
 import math
 import os
@@ -27,6 +37,7 @@ import urllib.parse
 import urllib.request
 
 API = 'https://openrouter.ai/api/v1/'
+DEEPSEEK_API = 'https://api.deepseek.com/'
 # A remote HTTP server that stops answering sends no event. As documented by
 # urllib.request.urlopen's timeout parameter, this bounds each blocking socket
 # operation, not the whole request:
@@ -54,34 +65,35 @@ def db_path(home):
     return os.path.join(home, '.local', 'share', 'opencode', 'opencode.db')
 
 
-def read_credential(path):
+def read_credential(path, integration_id='openrouter'):
     """Read OpenCode's active key, using Credential.Service's row ordering."""
     try:
         con = sqlite3.connect('file:%s?mode=ro' % urllib.parse.quote(path),
                               uri=True, timeout=0)
         try:
             row = con.execute(
-                "SELECT value FROM credential WHERE integration_id = "
-                "'openrouter' AND active = 1 ORDER BY time_created DESC, "
-                "id DESC LIMIT 1").fetchone()
+                "SELECT value FROM credential WHERE integration_id = ? "
+                "AND active = 1 ORDER BY time_created DESC, "
+                "id DESC LIMIT 1", (integration_id,)).fetchone()
         finally:
             con.close()
     except sqlite3.Error:
         raise OpenrouterMeterError(
             'cannot read OpenCode credential database') from None
     if row is None:
-        raise OpenrouterMeterError('no active openrouter credential')
+        raise OpenrouterMeterError(
+            'no active %s credential' % integration_id)
     try:
         value = json.loads(row[0])
     except (ValueError, TypeError):
         raise OpenrouterMeterError(
-            'openrouter credential is not JSON') from None
+            '%s credential is not JSON' % integration_id) from None
     token = value.get('key') if isinstance(value, dict) else None
     if (not isinstance(value, dict) or value.get('type') != 'key'
             or not isinstance(token, str)
             or not re.fullmatch(r'[\x21-\x7e]+', token)):
         raise OpenrouterMeterError(
-            'openrouter credential is not a valid API key')
+            '%s credential is not a valid API key' % integration_id)
     return Credential(token)
 
 
@@ -92,22 +104,23 @@ class RefuseRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch(endpoint, credential=None, urlopen=None):
+def fetch(endpoint, credential=None, urlopen=None, api=API,
+          name='OpenRouter'):
     headers = {'Accept': 'application/json'}
     if credential is not None:
         headers['Authorization'] = 'Bearer ' + credential.token
     try:
-        request = urllib.request.Request(API + endpoint, headers=headers)
+        request = urllib.request.Request(api + endpoint, headers=headers)
         open_ = urlopen or urllib.request.build_opener(RefuseRedirects()).open
         with open_(request, timeout=TIMEOUT_S) as response:
             return response.read().decode('utf-8')
     except urllib.error.HTTPError as e:
-        raise OpenrouterMeterError('OpenRouter /%s: HTTP %d' % (
-            endpoint, e.code)) from None
+        raise OpenrouterMeterError('%s /%s: HTTP %d' % (
+            name, endpoint, e.code)) from None
     except Exception as e:
         # Transport exceptions can quote a refused header or a response body.
-        raise OpenrouterMeterError('OpenRouter /%s: request failed (%s)' % (
-            endpoint, type(e).__name__)) from None
+        raise OpenrouterMeterError('%s /%s: request failed (%s)' % (
+            name, endpoint, type(e).__name__)) from None
 
 
 def data_of(text):
@@ -192,6 +205,105 @@ def read_models(urlopen=None):
     return parse_models(fetch('models', urlopen=urlopen))
 
 
+def parse_deepseek_balance(text):
+    """The USD balance of a /user/balance response, in dollars."""
+    try:
+        obj = json.loads(text)
+    except (ValueError, TypeError):
+        raise OpenrouterMeterError('DeepSeek response is not JSON') from None
+    if not isinstance(obj, dict) or not isinstance(
+            obj.get('is_available'), bool):
+        raise OpenrouterMeterError('DeepSeek response has no is_available')
+    if not obj['is_available']:
+        raise OpenrouterMeterError('DeepSeek reports the account unavailable')
+    infos = obj.get('balance_infos')
+    if not isinstance(infos, list):
+        raise OpenrouterMeterError('DeepSeek balance_infos is not an array')
+    usd = [i for i in infos if isinstance(i, dict)
+           and i.get('currency') == 'USD']
+    if len(usd) != 1:
+        raise OpenrouterMeterError('DeepSeek has no single USD balance')
+    raw = usd[0].get('total_balance')
+    try:
+        if not isinstance(raw, str):
+            raise ValueError()
+        balance = float(raw)
+        if not math.isfinite(balance) or balance < 0:
+            raise ValueError()
+    except ValueError:
+        raise OpenrouterMeterError(
+            'DeepSeek total_balance is not a nonnegative amount') from None
+    return dict(balance=balance, balance_source='deepseek /user/balance')
+
+
+def read_deepseek_status(path, urlopen=None):
+    credential = read_credential(path, 'deepseek')
+    return parse_deepseek_balance(fetch(
+        'user/balance', credential, urlopen, DEEPSEEK_API, 'DeepSeek'))
+
+
+def format_deepseek_status(status):
+    return 'DeepSeek balance $%.4f (%s)\n' % (
+        status['balance'], status['balance_source'])
+
+
+# DeepSeek's prices, deepseek-v4-pro, dollars per million tokens, off-peak
+# first (https://api-docs.deepseek.com/quick_start/pricing, read 2026-10-26).
+# "Off-peak rates are half of the peak rates. Peak hours are 01:00 - 04:00 and
+# 06:00 - 10:00 UTC, Monday through Friday, excluding Chinese public
+# holidays. All other hours are off-peak."
+DEEPSEEK_OFF_PEAK = dict(label='off-peak', cache_hit=0.022, cache_miss=0.66,
+                         output=1.98)
+DEEPSEEK_PEAK = dict(label='peak', cache_hit=0.044, cache_miss=1.32,
+                     output=3.96)
+DEEPSEEK_PEAK_HOURS = (1, 2, 3, 6, 7, 8, 9)
+# The holiday calendar is not knowable here, so every weekday hour in the
+# windows counts as peak: the estimate can only be too high, never too low.
+DEEPSEEK_WEEKDAYS = 5
+
+# Upper bounds for one job, in tokens: the largest figures among the ledger's
+# deepseek-v4-pro rows (docs/plan/dispatch-ledger.tsv, 2026-10-26). Nothing is
+# estimated from them; they are the most any such job has used. A read-only
+# job (review, fact check): input from 11f50b67, output and cache reads from
+# dbc68e24. The one orchestrated worker job on the model is c8105bef.
+DEEPSEEK_REVIEW_JOB = dict(cache_hit=3_961_600, cache_miss=389_064,
+                           output=22_277)
+DEEPSEEK_WORKER_JOB = dict(cache_hit=71_221_248, cache_miss=537_598,
+                           output=118_190)
+# The longest of those rows: c8105bef ran 6338 s; reviews ran under 600 s.
+DEEPSEEK_REVIEW_SECONDS = 600
+DEEPSEEK_WORKER_SECONDS = 6338
+
+
+def deepseek_is_peak(when):
+    when = when.astimezone(datetime.timezone.utc)
+    return (when.weekday() < DEEPSEEK_WEEKDAYS
+            and when.hour in DEEPSEEK_PEAK_HOURS)
+
+
+def deepseek_prices(when):
+    """The price table in force at `when`."""
+    return dict(DEEPSEEK_PEAK if deepseek_is_peak(when)
+                else DEEPSEEK_OFF_PEAK)
+
+
+def deepseek_job_cost(job, when, duration_s=0):
+    """An upper bound in dollars for `job` ({cache_hit, cache_miss, output}
+    tokens) started at `when`: priced at the peak rates when any hour of
+    [when, when + duration_s] is a peak hour."""
+    hour = when.astimezone(datetime.timezone.utc).replace(
+        minute=0, second=0, microsecond=0)
+    end = when + datetime.timedelta(seconds=duration_s)
+    prices = DEEPSEEK_OFF_PEAK
+    while hour <= end:
+        if deepseek_is_peak(hour):
+            prices = DEEPSEEK_PEAK
+            break
+        hour += datetime.timedelta(hours=1)
+    return sum(job[k] * prices[k] for k in ('cache_hit', 'cache_miss',
+                                            'output')) / 1_000_000
+
+
 def format_status(status):
     return ('OpenRouter balance $%.4f (%s); spent today $%.4f (UTC)\n' % (
         status['balance'], status['balance_source'], status['usage_daily']))
@@ -201,6 +313,8 @@ def main(argv, stdout=None, stderr=None, urlopen=None, environ=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--db',
                         help="OpenCode's database (default: under $HOME)")
+    parser.add_argument('--provider', choices=('openrouter', 'deepseek'),
+                        default='openrouter')
     parser.add_argument('--json', action='store_true')
     try:
         args = parser.parse_args(argv)
@@ -208,13 +322,16 @@ def main(argv, stdout=None, stderr=None, urlopen=None, environ=None):
         return e.code
     environ = os.environ if environ is None else environ
     try:
-        status = read_status(args.db or db_path(environ.get('HOME', '/')),
-                             urlopen)
+        read = (read_deepseek_status if args.provider == 'deepseek'
+                else read_status)
+        status = read(args.db or db_path(environ.get('HOME', '/')), urlopen)
     except OpenrouterMeterError as e:
         (stderr or sys.stderr).write('openrouter_meter: %s\n' % e)
         return 1
+    show = (format_deepseek_status if args.provider == 'deepseek'
+            else format_status)
     (stdout or sys.stdout).write(json.dumps(status) + '\n' if args.json
-                                else format_status(status))
+                                else show(status))
     return 0
 
 
