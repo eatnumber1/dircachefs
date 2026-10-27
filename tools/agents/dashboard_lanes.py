@@ -758,6 +758,7 @@ def read_agy_meter(env, runner):
         runner,
         env,
         timeout=120,
+        # The prompt is the -p argument (agy --help); an open stdin can hang.
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

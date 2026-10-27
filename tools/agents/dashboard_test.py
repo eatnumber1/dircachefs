@@ -2366,6 +2366,7 @@ class RaisingRunner(Runner):
     def __call__(self, cmd, **kwargs):
         if cmd[0] in self.absent:
             self.calls.append(list(cmd))
+            self.kwargs.append(kwargs)
             raise missing_tool(cmd[0])
         return super().__call__(cmd, **kwargs)
 

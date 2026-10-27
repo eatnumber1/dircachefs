@@ -613,6 +613,8 @@ def meter_candidates(env, state):
         for source, cmd, kwargs in (
                 ("live claude_usage", usage_cmd,
                  {"cwd": env.main_repo, "timeout": 90}),
+                # The prompt is the -p argument (agy --help); an open stdin
+                # can hang.
                 ("live agy", ["agy", "-p", "/usage"],
                  {"timeout": 120, "stdin": subprocess.DEVNULL})):
             try:
