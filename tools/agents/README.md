@@ -1320,10 +1320,11 @@ wake script, as `sweeps` does (the `wake_orchestrator` tool, below):
 that `summary.md` has under "error"); `refused: REASON` (exit 2: a weekly
 pool under `--min-weekly-pct` or unreadable, a model that foreman never
 spends, or a missing `--review-model`); or `crashed: TYPE: MESSAGE` (an uncaught
-exception, below). `PATH` is `summary.md` in `--out`. A
-refusal writes none, as it touches no `--out` directory (above), so there the
-path only says where it would be and the reason is in the message and on
-stderr.
+exception, below). `PATH` is `summary.md` in `--out`. A refusal writes
+none. Attached, it touches no `--out` directory, so the path only says where
+the summary would be and the reason is in the message and on stderr. With
+`--detach`, `--out` already holds `run.log` and `run.pid` from the launch,
+and the reason is in `run.log` (the child's stderr) as well.
 
 - It is called once, after the dashboard refresh, so the dashboard is current
   when the orchestrator wakes.

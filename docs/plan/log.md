@@ -5447,3 +5447,17 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   recorded, so no hash is given. followups.tsv F228 (foreman-5, low
   priority, waits until main has no red test) covers the stale 'testonly'
   comment at MODULE.bazel:13.
+- 2026-10-27, clerk batch 88: tools/agents/README.md's
+  wake-script paragraph now states exactly what a refusal writes:
+  no summary.md; attached, it touches no `--out` directory at all
+  (the reason is in the message and on stderr); with --detach,
+  `--out` already holds run.log and run.pid from the launch and the
+  reason is in run.log (the child's stderr) as well. Added followups
+  F229 (foreman-5, now, red on main: //dcfs:asan_runtime_test and
+  //dcfs:sanitizer_cmdline_test fail on main (35ce4d74 and fcae8db4)
+  with an ASan heap-use-after-free in the guest's /bin/cost_report,
+  found by foreman-6 for 25.201's merge, 2026-10-27; fix to the root
+  cause) and F230 (foreman-5, low priority: test_first_tool reports
+  "every test passed at the first commit" when fast's size filter
+  drops the slice's affected tests; name the excluded tests and
+  treat "no test ran" as its own refusal reason).
