@@ -1920,8 +1920,8 @@ class ClaudeSession:
     The same loop as run_stream_session: a message is one input line, stdin
     stays open, the events go to a .jsonl and the main agent's text (not a
     subagent's) to a .out. The CLI emits a result event at the end of every
-    turn, and a turn is done when its text has a line that is exactly
-    JOB-COMPLETE.
+    turn, and a turn is done when its text has a line for which
+    is_job_complete_line holds.
     """
 
     def __init__(self, claude_bin, model, effort, lane, read_only=False,
