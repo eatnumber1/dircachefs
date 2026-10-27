@@ -22,7 +22,8 @@ import os
 import subprocess
 import sys
 
-# python3 -I does not put the script's directory on sys.path.
+# python3 -I leaves the script's directory off sys.path:
+# https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 
