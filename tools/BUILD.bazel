@@ -92,6 +92,22 @@ qemu_cc_test(
     ],
 )
 
+# No module is loaded in this guest, so the client's trace events are missing.
+qemu_cc_test(
+    name = "nfs_stock_trace_no_client_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["nfs_stock_trace_no_client_test.cc"],
+    deps = [
+        ":nfs_stock_trace",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "stress_phase",
     testonly = True,
