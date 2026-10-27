@@ -43,8 +43,8 @@ constexpr size_t kReadChunkSize = 4096;
 // message, such as a death notice, is not the model's and has no journal
 // event.
 constexpr std::array<std::string_view, 6> kModelNotices = {
-    "ready", "complete", "finished", "escalation", "step-report",
-    "clerk-report"};
+    "ready",      "complete",    "finished",
+    "escalation", "step-report", "clerk-report"};
 
 bool IsModelNotice(std::string_view kind) {
   return absl::c_linear_search(kModelNotices, kind);
@@ -136,7 +136,7 @@ absl::Status Outbox::Deliver(const std::string &id,
   // THEN "Launcher" ELSE "Main"). A notice for any other receiver, such as a
   // completion report for Main, is rejected: the replay would reject it too
   // (NoticeRouting).
-  const bool modeled = IsModelNotice(msg.id);
+  bool modeled = IsModelNotice(msg.id);
   if (modeled && msg.route != ModelOwner(msg.id)) {
     return absl::InvalidArgumentError(
         absl::StrCat("a ", msg.id, " notice must be delivered to ",

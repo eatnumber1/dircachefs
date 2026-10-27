@@ -107,8 +107,9 @@ TEST(OwnerTest, AStopWhosePollFailsStillWaitsForTheChildAndEndsTheRun) {
     // The failed poll is the error the run returns.
     syscalls::_exit(absl::IsInvalidArgument(status) ? 0 : 1);
   }
-  ASSERT_OK_AND_ASSIGN(WaitResult spawned,
-                       WaitForRun({.run_dir = run_dir, .until_state = "spawn"}));
+  ASSERT_OK_AND_ASSIGN(
+      WaitResult spawned,
+      WaitForRun({.run_dir = run_dir, .until_state = "spawn"}));
   ASSERT_EQ(spawned.outcome, "spawn");
   ASSERT_OK_AND_ASSIGN(struct rlimit limit, syscalls::getrlimit(RLIMIT_NOFILE));
   limit.rlim_cur = 0;

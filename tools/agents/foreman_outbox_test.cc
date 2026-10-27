@@ -75,7 +75,8 @@ class OutboxTest : public ::testing::Test {
 
   // The journal lines so far.
   std::vector<std::string> JournalLines() const {
-    absl::StatusOr<std::string> text = testonly::ReadFileToString(JournalPath());
+    absl::StatusOr<std::string> text =
+        testonly::ReadFileToString(JournalPath());
     EXPECT_THAT(text, IsOk());
     if (!text.ok()) return {};
     std::vector<std::string> lines = absl::StrSplit(*text, '\n');
@@ -113,10 +114,9 @@ class OutboxTest : public ::testing::Test {
     if (dir == nullptr) return;
     ASSERT_OK_AND_ASSIGN(std::string text,
                          testonly::ReadFileToString(JournalPath()));
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor out,
-        syscalls::open(absl::StrCat(dir, "/", name, ".jsonl"),
-                       O_WRONLY | O_CREAT | O_TRUNC, 0644));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor out,
+                         syscalls::open(absl::StrCat(dir, "/", name, ".jsonl"),
+                                        O_WRONLY | O_CREAT | O_TRUNC, 0644));
     ASSERT_THAT(WriteAll(out, text), IsOk());
   }
 
@@ -190,9 +190,9 @@ TEST_F(OutboxTest, RedeliveryAfterARestartSendsOnlyTheUnacked) {
     ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
     for (const char *id : {"escalation", "complete", "finished"}) {
       ASSERT_THAT(
-          outbox.Enqueue({.id = id, .route = std::string(id) == "complete"
-                                                 ? "Launcher"
-                                                 : "Main"}),
+          outbox.Enqueue(
+              {.id = id,
+               .route = std::string(id) == "complete" ? "Launcher" : "Main"}),
           IsOk());
     }
     FakeTransport transport;
@@ -229,9 +229,8 @@ TEST_F(OutboxTest, ADeadLaunchersReportReachesTheRestartedLauncherNotMain) {
   for (const OutboxMessage &sent : transport.delivered()) {
     routes.push_back(absl::StrCat(sent.route, ":", sent.id));
   }
-  EXPECT_THAT(routes,
-              ElementsAre("Launcher:complete", "Main:death:foreman-5",
-                          "Launcher:complete"));
+  EXPECT_THAT(routes, ElementsAre("Launcher:complete", "Main:death:foreman-5",
+                                  "Launcher:complete"));
   EXPECT_FALSE(outbox.IsPending("complete"));
 }
 
@@ -243,8 +242,7 @@ TEST_F(OutboxTest, ACleanDeliveryOfTheCompletionIsReplayable) {
   ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
   RecordCompletedRun();
   ASSERT_THAT(
-      outbox.Enqueue(
-          {.id = "complete", .route = "Launcher", .body = "done"}),
+      outbox.Enqueue({.id = "complete", .route = "Launcher", .body = "done"}),
       IsOk());
   Record("wakeable");
   Record("wait", "", "Launcher");
@@ -259,8 +257,7 @@ TEST_F(OutboxTest, ADeliveryWithNoAckIsReplayableAndStaysPending) {
   ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
   RecordCompletedRun();
   ASSERT_THAT(
-      outbox.Enqueue(
-          {.id = "complete", .route = "Launcher", .body = "done"}),
+      outbox.Enqueue({.id = "complete", .route = "Launcher", .body = "done"}),
       IsOk());
   Record("wakeable");
   Record("wait", "", "Launcher");
@@ -277,8 +274,7 @@ TEST_F(OutboxTest, AReportDeliveredAfterTheLauncherRestartsIsReplayable) {
   ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
   RecordCompletedRun();
   ASSERT_THAT(
-      outbox.Enqueue(
-          {.id = "complete", .route = "Launcher", .body = "done"}),
+      outbox.Enqueue({.id = "complete", .route = "Launcher", .body = "done"}),
       IsOk());
   Record("wakeable");
   Record("wait", "", "Launcher");
@@ -289,8 +285,9 @@ TEST_F(OutboxTest, AReportDeliveredAfterTheLauncherRestartsIsReplayable) {
               StatusIs(absl::StatusCode::kUnavailable));
   ASSERT_THAT(outbox.SendDeathNoticeToMain("launcher", transport), IsOk());
 
+  // The model's waiting set survives the crash (Wait needs the recipient not
+  // waiting), so the restarted launcher does not wait again.
   Record("restart");
-  Record("wait", "", "Launcher");
   transport.Accept("Launcher");
   ASSERT_THAT(outbox.RedeliverAll(transport), IsOk());
   EXPECT_FALSE(outbox.IsPending("complete"));
