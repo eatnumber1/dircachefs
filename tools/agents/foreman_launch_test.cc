@@ -390,6 +390,49 @@ TEST_F(LaunchTest, TheRunRecordsItsLaunchAndEachChildWithAStableHandle) {
   EXPECT_EQ(table.children(1).state(), "exited");
 }
 
+// `--backend` names the backend of both roles; the fake opencode prints one
+// text event with a session and JOB-COMPLETE, whatever it is asked.
+TEST_F(LaunchTest, ARunNamesItsBackendAndRunsItsRolesThroughIt) {
+  Write(root_ + "/opencode",
+        "#!/bin/sh\ncat >/dev/null\n"
+        "echo '{\"type\":\"text\",\"sessionID\":\"ses_L\",\"part\":"
+        "{\"type\":\"text\",\"text\":\"JOB-COMPLETE\"}}'\n");
+  Sh("chmod +x " + root_ + "/opencode");
+  ASSERT_OK_AND_ASSIGN(
+      test_first::CommandResult run,
+      Foreman({"launch", "--lane=" + lane_, "--branch=topic", "--step=F1",
+               "--runs=" + runs_, "--backend=opencode",
+               "--backend_binary=" + root_ + "/opencode",
+               "--model=opencode-go/claude-haiku-5-5",
+               "--worker_prompt=do the step", "--reviewer_prompt=review it"}));
+  ASSERT_EQ(run.exit_code, 0) << run.output;
+  run_id_ = std::string(absl::StripAsciiWhitespace(run.output));
+  ASSERT_NO_FATAL_FAILURE(WaitForTheRunToEnd());
+
+  EXPECT_THAT(
+      Shape(ReadJournal()),
+      ElementsAre("admit:1:", "reserve:1:worker", "spawn:1:worker",
+                  "exit:1:worker", "reserve:1:reviewer", "spawn:1:reviewer",
+                  "exit:1:reviewer", "complete:1:", "release:1:"));
+  ASSERT_OK_AND_ASSIGN(std::string launch_json,
+                       testonly::ReadFileToString(RunDir() + "/launch.json"));
+  LaunchSpec launch;
+  ASSERT_THAT(google::protobuf::json::JsonStringToMessage(launch_json, &launch),
+              IsOk());
+  EXPECT_EQ(launch.backend(), "opencode");
+  EXPECT_EQ(launch.worker_prompt(), "do the step");
+  EXPECT_EQ(launch.reviewer_prompt(), "review it");
+  EXPECT_EQ(launch.model(), "opencode-go/claude-haiku-5-5");
+  ASSERT_OK_AND_ASSIGN(
+      std::string result_json,
+      testonly::ReadFileToString(RunDir() + "/reviewer.result.json"));
+  TurnResult result;
+  ASSERT_THAT(google::protobuf::json::JsonStringToMessage(result_json, &result),
+              IsOk());
+  EXPECT_EQ(result.session_id(), "ses_L");
+  EXPECT_TRUE(result.job_complete());
+}
+
 TEST_F(LaunchTest, ASecondLaunchOfAHeldLaneIsRefusedAndNothingChanges) {
   ASSERT_NO_FATAL_FAILURE(LaunchOk("topic", BlockingWorker(false)));
   ASSERT_NO_FATAL_FAILURE(AwaitTheWorker());
