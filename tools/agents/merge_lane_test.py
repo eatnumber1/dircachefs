@@ -72,8 +72,8 @@ class MergeLaneTest(lane_fixture.LaneFixture):
 
     def test_the_bound_on_unverified_merges_is_the_one_the_model_gives(self):
         # A deliberate second copy of N: formal/README-mergebound.md ("The
-        # value of N") derives 8, so changing the constant means changing it.
-        self.assertEqual(merge_lane.MAX_UNVERIFIED, 8)
+        # value of N") derives 16, so changing the constant means changing it.
+        self.assertEqual(merge_lane.MAX_UNVERIFIED, 16)
 
     def test_refuses_a_branch_main_has_moved_past(self):
         commit(self.lane, "1.2: lane work")
@@ -965,6 +965,31 @@ class BoundTest(lane_fixture.LaneFixture):
             [("merge_code", 0), ("merge_doc", 1), ("merge_code", 1),
              ("refuse", 2)])
         self.assertEqual({e["n"] for e in events}, {2})
+
+
+class BoundAtTheRealLimitTest(lane_fixture.LaneFixture):
+    """The limit as shipped (russ, 2026-10-27: 16): sixteen unverified code
+    merges land and the seventeenth is refused."""
+
+    def stage(self, name):
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "checkout", "-q", "-B", "step-" + name, "FETCH_HEAD")
+        commit(self.lane, "1.2: work", name=name)
+        return "step-" + name
+
+    def test_sixteen_code_merges_land_and_the_seventeenth_is_refused(self):
+        refused = []
+        for k in range(16):
+            try:
+                merge_lane.merge_lane(self.env, "3", self.stage("code%d" % k))
+            except merge_lane.Refusal:
+                refused.append(k)
+        self.assertEqual(refused, [])
+        branch = self.stage("code16")
+
+        with self.assertRaisesRegex(merge_lane.Refusal,
+                                    "16 code merges.*limit 16"):
+            merge_lane.merge_lane(self.env, "3", branch)
 
 
 class TraceScenarioTest(lane_fixture.LaneFixture):
