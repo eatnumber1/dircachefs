@@ -6234,6 +6234,38 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(env["KEEP"], "value")
         self.assertEqual(environ, {"KEEP": "value", "PWD": "/elsewhere"})
 
+    def test_a_review_and_its_export_keep_the_callers_tmpdir(self):
+        # Only a worker launch gets the lane-private TMPDIR; a review
+        # launcher keeps the caller's environment (russ, 2026-10-25).
+        caller_tmp = os.path.join(self.root, "caller-tmp")
+        lane_tmp = os.path.join(self.lane, ".review", "tmp")
+        self.assertFalse(os.path.exists(lane_tmp))
+        ok, error, _, _, _ = self._review(
+            self._review_base(), env={"TMPDIR": caller_tmp})
+        self.assertTrue(ok, error)
+        calls = self._calls()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sorted("args" in c for c in calls), [False, True])
+        for call in calls:
+            self.assertEqual(call["env"]["TMPDIR"], caller_tmp)
+        self.assertFalse(os.path.exists(lane_tmp))
+
+    def test_an_export_keeps_the_callers_tmpdir(self):
+        caller_tmp = os.path.join(self.root, "caller-tmp")
+        lane_tmp = os.path.join(self.lane, ".review", "tmp")
+        self.assertFalse(os.path.exists(lane_tmp))
+        environ = {"TMPDIR": caller_tmp,
+                   "FAKE_OPENCODE_LOG": self.log_file,
+                   "FAKE_OPENCODE_STATE": os.path.join(self.root, "s.state")}
+        with open(environ["FAKE_OPENCODE_STATE"], "w") as f:
+            json.dump({"sessions": {"ses_1": []}, "reviews": 0}, f)
+        with contextlib.redirect_stderr(io.StringIO()):
+            foreman.read_opencode_export(
+                self.fake_opencode, "ses_1", self.lane, environ)
+        got = [c for c in self._calls() if "export" in c][0]["env"]
+        self.assertEqual(got["TMPDIR"], caller_tmp)
+        self.assertFalse(os.path.exists(lane_tmp))
+
     def test_an_export_gets_the_same_clean_environment(self):
         environ = {"OPENCODE_CONFIG": "/evil/opencode.json",
                    "OPENCODE_CONFIG_DIR": "/evil",
