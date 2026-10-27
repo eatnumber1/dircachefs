@@ -429,10 +429,13 @@ def runfiles_dir(environ, argv0):
     if environ.get("RUNFILES_DIR"):
         return environ["RUNFILES_DIR"]
     argv0 = os.path.abspath(argv0)
+    # Only the workspace directory marks a tree: a launcher that merely sits
+    # under some other `*.runfiles` directory has its own tree beside it.
     directory = argv0
     while directory != os.path.dirname(directory):
-        directory = os.path.dirname(directory)
-        if directory.endswith(".runfiles"):
+        directory, below = os.path.dirname(directory), directory
+        if (directory.endswith(".runfiles")
+                and os.path.basename(below) == "_main"):
             return directory
     return argv0 + ".runfiles"
 
