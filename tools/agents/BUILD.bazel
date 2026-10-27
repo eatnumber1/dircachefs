@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
@@ -936,4 +937,119 @@ py_test(
 test_suite(
     name = "every_test",
     visibility = ["//tools:__pkg__"],
+)
+
+cc_test(
+    name = "foreman_journal_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_journal_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_journal",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "foreman_claim_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_claim_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_claim",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "foreman_preflight_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_preflight_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_preflight",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//tools:process_runner",
+        "//tools:test_first",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "foreman_children_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_children_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_children",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# Runs the foreman binary: the launcher is a process that ends while its run
+# goes on. $DCFS_FOREMAN_JOURNAL_DIR makes it export the runs' journals
+# (//formal:foreman_cc_journals).
+cc_test(
+    name = "foreman_launch_test",
+    visibility = ["//formal:__pkg__"],
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_launch_test.cc"],
+    data = [":foreman_cc"],
+    env = {"FOREMAN": "$(rootpath :foreman_cc)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_claim",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_flock",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//tools:process_runner",
+        "//tools:test_first",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
 )
