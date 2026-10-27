@@ -5408,3 +5408,9 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   /proc/loadavg, /proc/pressure/*, /proc/meminfo) is not made
   in docs/rules/ in this batch: it is recorded as follow-up
   F222 (orchestrator, unscheduled, open).
+- 2026-10-27, clerk batch 85: the Yubaba and Totoro OpenCode limits
+  were set as limit.input per model in ~/.config/opencode/opencode.json
+  (a machine config, not the repository), per lane-6's report to Main
+  at 2026-10-26T06:19Z ("use limit.input per model instead"; applied).
+  Verified by the next Yubaba clerk batch after 06:19Z on 2026-10-26
+  that ran without a compaction failure (fed25ecb, 2026-10-26 03:55 -0700).
