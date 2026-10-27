@@ -116,17 +116,18 @@ delegate and say so in your report.
 
    ```bash
    cd YOUR_LANE && python3 -I tools/agents/foreman.py \
-       STEP LANE BRANCH PROMPT_FILE --single --parent PARENT_STEP \
-       --min-weekly-pct N --out OUT_DIR
+       STEP LANE BRANCH PROMPT_FILE --single --model MODEL \
+       --parent PARENT_STEP --min-weekly-pct N --out OUT_DIR
    cd YOUR_LANE && python3 -I tools/agents/foreman.py \
        STEP WORKDIR PROMPT_FILE --single --read-only \
-       --parent PARENT_STEP --min-weekly-pct N --out OUT_DIR
+       --model MODEL --parent PARENT_STEP --min-weekly-pct N --out OUT_DIR
    ```
 
-   The first is a write chunk; the second a survey (no branch; `WORKDIR` is
-   only the working directory). `OUT_DIR` is where the results go: put it
-   under your scratchpad. Omit `--single` for a whole step with review
-   rounds (`--review-backend claude` for Claude reviews).
+   `--model` is required (foreman has no default model; add `--backend` for a
+   non-agy model). The first is a write chunk; the second a survey (no
+   branch; `WORKDIR` is only the working directory). `OUT_DIR` is where the
+   results go: put it under your scratchpad. Omit `--single` for a whole
+   step with review rounds (`--review-backend claude` for Claude reviews).
    **A foreman session (a coordinator that dispatches runs) starts every run
    with `--detach`** and does not wait: `foreman.py ... --detach` puts the run
    in its own session and returns, so your turn ending, a crash or a login
