@@ -280,6 +280,19 @@ if "--input-format" in args and "stream-json" in args:
         sys.stdin.read()
         sys.exit(0)
 
+    if mode == "ask_approval":
+        # A plan-mode answer: the turn ends with a request for approval,
+        # the "result" event comes, and agy then waits on the stdin
+        # foreman holds open for an approval nobody will give.
+        emit_text("Here is my plan.\\nLet me know if you approve the plan.\\n")
+        sys.stdout.write(json.dumps({
+            "event": "result",
+            "result": {"status": "SUCCESS", "response": ""},
+        }) + "\\n")
+        sys.stdout.flush()
+        sys.stdin.read()
+        sys.exit(0)
+
     if mode == "exit_early":
         event = {
             "event": "step_update",
@@ -1203,6 +1216,31 @@ class ForemanTest(unittest.TestCase):
         # Review should not have run
         self.assertFalse(
             os.path.exists(os.path.join(self.out_dir, "review1.out")))
+
+    def test_turn_ending_without_job_complete_fails_fast(self):
+        # agy ended its turn (a "result" event) with a request for approval
+        # and waits on stdin: no later input will come, so the run fails at
+        # the result instead of hanging.
+        env = {
+            "DCFS_MAIN_REPO": self.main_repo,
+            "DCFS_DASHBOARD_DIR": self.dashboard,
+            "FAKE_AGY_STREAM_MODE": "ask_approval",
+        }
+        ret = foreman.run_foreman(
+            step="ask-step",
+            lane=self.lane,
+            branch="step-ask",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path,
+            environ=env,
+        )
+        self.assertNotEqual(ret, 0)
+        with open(os.path.join(self.out_dir, "summary.md"), "r",
+                  encoding="utf-8") as f:
+            summary = f.read()
+        self.assertIn("ended its turn without JOB-COMPLETE", summary)
+        self.assertIn("approve the plan", summary)
 
     def test_error_result_stops_job(self):
         env = {
