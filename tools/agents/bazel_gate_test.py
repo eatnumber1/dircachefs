@@ -839,6 +839,18 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
         self.assertEqual(error.exception.code, 2)
         self.assertFalse(self.directory.exists())
 
+    def test_help_prints_the_gate_usage_and_starts_no_bazel(self):
+        # `bazel_gate.py --help` once exec'd `bazel --help`, which downloads
+        # Bazel on a machine without it (direct_invocation_test).
+        for flag in ("--help", "-h"):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                with self.assertRaises(SystemExit) as error:
+                    self.gate.main([flag], directory=self.directory)
+            self.assertEqual(error.exception.code, 0)
+            self.assertIn("usage:", out.getvalue())
+            self.assertFalse(self.directory.exists())
+
     def test_exec_error_is_reported_and_releases(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):

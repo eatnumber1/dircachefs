@@ -846,12 +846,19 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["direct_invocation_test.py"],
+    # The list of scripts is README.md's; the test starts each one from the
+    # runfiles, so every script is data, with the siblings it imports.
+    data = ["README.md"] + glob(["*.py"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_lib",
         ":merge_lane_lib",
         ":quota_reading_lib",
         ":setup_lane_lib",
+        # Not imported: it puts tools/style_checks.py and style_fix.py in the
+        # runfiles, which site_edit.py (started from data) imports; without
+        # it the test failed with ModuleNotFoundError: style_checks.
+        ":site_edit_lib",
         ":wake_orchestrator_lib",
     ],
 )
