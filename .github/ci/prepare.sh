@@ -95,7 +95,10 @@ echo "DCFS_DISK_CACHE_MAX_BYTES=$((DISK_CACHE_MAX_GIB * 1024 * 1024 * 1024))" \
 	echo "build --repo_contents_cache=$HOME/.cache/bazel-repo-contents"
 	# The disk cache's limit: one restore holds the archive and the extracted
 	# tree on the 14 GB runner at once (2 x 8.30 GB failed in run
-	# 40418654162, 2 x 7.15 GB passed), and GitHub's repository-wide quota is
+	# 40418654162, 2 x 7.15 GB passed; both figures are the compressed
+	# archive's size, as actions/cache's "Cache Size" line and the API's
+	# `size_in_bytes` give it, and the size of the extracted tree on disk was
+	# not measured), and GitHub's repository-wide quota is
 	# 10 GB for every cache together. Bazel applies this only while its
 	# server idles for 5 minutes, which no job does before it saves, so the
 	# workflow's trim step applies the same limit (trim-disk-cache.sh).

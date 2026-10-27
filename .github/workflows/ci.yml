@@ -51,7 +51,10 @@
 # (.github/ci/trim-disk-cache.sh), not by Bazel's own flag, which acts only
 # while the server idles. Untrimmed, `bazel-fast-*` reached 8.30 GB, and
 # restoring it (the archive and the tree at once, on a 14 GB runner) failed
-# every job with "No space left on device" (run 40418654162). Every disk-cache
+# every job with "No space left on device" (run 40418654162). Every figure in
+# GB in these comments (8.30, 7.15) is the compressed archive's size, as the
+# "Cache Size" line of actions/cache and `size_in_bytes` in the API give it;
+# the size of the extracted tree on disk was not measured. Every disk-cache
 # key starts with `bazel-disk-v2-`: an entry that grows too big is abandoned by
 # bumping that version, since a new key never matches the old entries.
 #

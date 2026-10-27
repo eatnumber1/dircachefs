@@ -2,10 +2,13 @@
 """Test of the disk-cache steps of the CI workflows (run 40418654162).
 
 Every hosted job died with "No space left on device" while restoring
-`bazel-fast-*`, a disk cache of 8.30 GB compressed. actions/cache downloads
-the archive to the runner's temp directory and extracts it beside it
-(toolkit packages/cache/src/cache.ts: downloadCache, extractTar, then the
-`finally` that unlinks the archive), so a restore needs the archive and the
+`bazel-fast-*`, a disk cache of 8.30 GB. That figure, like the 7.15 GB that
+restored, is the compressed archive's size (the "Cache Size" line of
+actions/cache, `size_in_bytes` in the API); the size of the extracted tree on
+disk was not measured. actions/cache downloads the archive to the runner's
+temp directory and extracts it beside it (toolkit
+packages/cache/src/cache.ts: downloadCache, extractTar, then the `finally`
+that unlinks the archive), so a restore needs the archive and the
 tree at once; the standard runner has 14 GB of SSD
 (docs.github.com, "Supported runners and hardware resources"). The cache had
 grown past 4 GB because `--experimental_disk_cache_gc_max_size` only acts
