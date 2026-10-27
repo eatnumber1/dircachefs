@@ -2,7 +2,8 @@
 
 Status: a proposal by foreman-5 for Main and russ, written before any code
 (F187: new tools are C++; F187m: `formal/foreman.tla`, merged). It decides
-nothing that russ has not ruled; section 7 lists what needs his word.
+nothing that russ has not ruled; section 7 records Main's rulings on its
+four questions.
 
 ## 1. What this replaces, and why now
 
@@ -119,20 +120,29 @@ lifecycle with fake children; (c) real backends.
    agy last (agy is the least used).
 5. Review rounds, history checks, summary; then delete the Python.
 
-## 7. Questions for russ (nothing here starts without them)
+## 7. Rulings (Main, 2026-10-27; none goes to russ)
 
-1. **A JSON library.** The tree has none (`third_party/` lists abseil, no
-   JSON). The journal and the CLIs' stream-json need one. Options: vendor
-   nlohmann/json (header only, MIT, one file), jsoncpp, or hand-parse.
-   Recommendation: nlohmann/json, pinned like the other third_party deps.
-2. **Launcher address.** `launch` records where completion goes (a session
-   name resumed by message). The return address of a session that dies
-   between launch and completion is the fallback: Main. Is that acceptable,
-   or must a notice for a dead foreman wait for its restart?
-3. **Port or wrap?** Stage 1 adds a recorder to the Python so the model is
-   checked against real runs first. That costs Python lines in a file the
-   freeze lets grow, and gives a trace before any rewrite. Recommendation:
-   do it.
-4. **Scope of the first C++ step.** Recommendation: stage 2 after stage 1
-   (claim + child table + detached owner with a fake worker), because it
-   removes the three incidents above without touching a backend.
+1. **JSON: no new dependency.** `protobuf` 36.2 is already a `bazel_dep`
+   (`MODULE.bazel:16`), so the journal and the CLIs' stream-json use its JSON
+   utilities: the journal is protobuf messages written with
+   `JsonPrintOptions`; the CLIs' stream-json is parsed into
+   `google.protobuf.Struct` with `JsonStringToMessage`, then into typed
+   messages. Authority: `docs/rules/design/reuse-existing-paths.md` (russ,
+   2026-10-25) and `docs/rules/style/one-copy-of-each-library.md` (russ,
+   2026-10-24: at most one copy of any library); Main's ruling named
+   `docs/rules/style/cpp-third-party-libraries.md`, which does not exist in
+   the tree, so those two are what this note cites. If protobuf's JSON cannot
+   express something the foreman needs, that is reported before anything is
+   added.
+2. **Launcher address.** Main is not the fallback for a report. Per F187m
+   (`213c0f07`: each report receives its own acknowledgment), a report for a
+   dead foreman stays in that foreman's durable outbox and is delivered when
+   the same-named foreman restarts and acknowledges it. Main gets one notice
+   that the foreman died, so it can relaunch it, never the report. The model
+   gains the liveness property: a report in the outbox of a foreman that is
+   eventually relaunched is eventually acknowledged.
+3. **Recorder in the Python first.** F187 allows new Python code in existing
+   tools. Stage 1 adds the recorder to `foreman.py`, test first, with the
+   trace checked against `ForemanTrace.tla`.
+4. **Stage 2 after stage 1.** Claim, child table and a detached owner with a
+   fake worker follow the recorder.
