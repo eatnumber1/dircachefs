@@ -177,11 +177,15 @@ std::vector<std::string> TestGraph::TestsWithSource(
     if (holders == by_source_.end()) continue;
     for (const std::string &holder : holders->second) {
       const Rule &rule = rules_.at(holder);
-      // The tests of the same macro call, in the holder's package.
+      // The test itself, or a test that depends on the holder and is from
+      // the same macro call (qemu_cc_test's binary): a lint-style test
+      // generated beside the holder has no edge to it.
       for (const std::string &test : tests_) {
-        if (test == holder || (!rule.generator.empty() &&
-                               rules_.at(test).generator == rule.generator &&
-                               PackageOf(test) == PackageOf(holder))) {
+        const Rule &candidate = rules_.at(test);
+        if (test == holder ||
+            (!rule.generator.empty() && candidate.generator == rule.generator &&
+             PackageOf(test) == PackageOf(holder) &&
+             absl::c_linear_search(candidate.inputs, holder))) {
           found.insert(test);
         }
       }

@@ -142,7 +142,7 @@ TEST_F(MainTest, BazelFlagsArriveAsSeparateArguments) {
   EXPECT_EQ(result.exit_code, 3) << result.output;  // the fake's tests fail
   EXPECT_THAT(Calls(), HasSubstr("--curses=no --config=fast --jobs=2 "
                                  "//dcfs:x_test"));
-  // F200: under `bazel run` a `bazel query` would wait for the run's lock.
+  // Under `bazel run` a `bazel query` would wait for the run's lock.
   EXPECT_THAT(Calls(), Not(HasSubstr("bazel query")));
 }
 

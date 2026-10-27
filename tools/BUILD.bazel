@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
@@ -1342,29 +1342,40 @@ qemu_cc_test(
     ],
 )
 
-# Every package with tests is a test root of the genquery that
-# //tools:test_first_tool reads (tools/test_roots.bzl). The tree is read
-# through MODULE.bazel's real path like repo_shape_test, so it is `external`
-# (never cached).
-sh_test(
+# Every package with tests is a test root of the genquery that feeds
+# test_first_tool. It reads the tracked BUILD files through MODULE.bazel's real
+# path like format_test, so it is a host test and `external` (never cached).
+cc_test(
     name = "test_scope_test",
     size = "small",
     timeout = "short",
-    srcs = ["test_scope_test.sh"],
-    args = [
-        "$(location //:MODULE.bazel)",
-        "$(location //third_party/buildozer)",
-    ],
+    srcs = ["test_scope_test.cc"],
     data = [
         "//:MODULE.bazel",
         "//third_party/buildozer",
     ],
+    env = {
+        "BUILDOZER": "$(rootpath //third_party/buildozer)",
+        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
+    },
     tags = ["external"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":process_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # What test_first_tool needs to know about the tests, built by Bazel before the
-# tool runs (F200): `bazel run` holds the output-base lock while the tool runs,
+# tool runs: `bazel run` holds the output-base lock while the tool runs,
 # so a `bazel query` of the tool waits for itself. The scope is the test_suite
 # `every_test` of each package with tests (tools/test_roots.bzl).
 #

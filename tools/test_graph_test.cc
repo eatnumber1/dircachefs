@@ -107,6 +107,23 @@ TEST(TestGraphTest, ATestsOwnSourceIsInTheSrcsOfItsMacroCallNotItsData) {
   EXPECT_THAT(graph.TestsWithSource({"//dcfs:unknown.cc"}), IsEmpty());
 }
 
+TEST(TestGraphTest, ASiblingTestWithoutAnEdgeToTheHolderIsNotItsOwner) {
+  // bar_test and its binary come from one macro call; lint_test, of the same
+  // call name, only has the binary's source beside it, with no edge to it.
+  std::string xml = absl::StrCat(
+      Rule("//dcfs:bar_bin", "bar_test", Label("//dcfs:bar_test.cc"),
+           Input("//dcfs:bar_test.cc"), true),
+      Rule("//dcfs:bar_test", "bar_test", Label("//test/qemu:run.sh"),
+           Input("//dcfs:bar_bin")),
+      Rule("//dcfs:bar_lint_test", "bar_test", Label("//dcfs:lint.py"),
+           Input("//dcfs:lint.py")));
+  ASSERT_OK_AND_ASSIGN(
+      TestGraph graph,
+      TestGraph::Parse(xml, "//dcfs:bar_test\n//dcfs:bar_lint_test\n"));
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:bar_test.cc"}),
+              ElementsAre("//dcfs:bar_test"));
+}
+
 TEST(TestGraphTest, TestsOfPackagesIncludeTheRootPackage) {
   ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
   EXPECT_THAT(graph.TestsOfPackages({"dcfs"}),

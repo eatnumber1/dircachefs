@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What the test-first check (tools/test_first.h) knows about the tests of the
 // repository, read from the genquery targets Bazel builds before the tool runs
-// (//tools:test_graph and //tools:test_list, F200). `bazel run` holds its
+// (//tools:test_graph and //tools:test_list). `bazel run` holds its
 // server's output-base lock while the tool runs, so the tool cannot ask
 // `bazel query` for the owners of a file.
 #ifndef DCFS_TOOLS_TEST_GRAPH_H_

@@ -681,7 +681,7 @@ ScriptedRunner LintRunner() {
   return runner;
 }
 
-// F200: a test that reads a changed source only as data is not a test whose
+// A test that reads a changed source only as data is not a test whose
 // own source changed, so it may pass at the first commit.
 TEST(CheckTest, ATestThatOnlyReadsTheChangedSourceAsDataMayPass) {
   ScriptedRunner runner = LintRunner();
@@ -694,7 +694,7 @@ TEST(CheckTest, ATestThatOnlyReadsTheChangedSourceAsDataMayPass) {
   EXPECT_THAT(report.at_first.passed, ElementsAre("//dcfs:lint_test"));
 }
 
-// F200: a test with the changed file in its srcs must fail at the first
+// A test with the changed file in its srcs must fail at the first
 // commit, and the lint-style test beside it is not named in the reason.
 TEST(CheckTest, ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest) {
   ScriptedRunner runner = LintRunner();
@@ -711,10 +711,9 @@ TEST(CheckTest, ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest) {
                                                      "commit"))));
 }
 
-// F200: `bazel run` holds its server's output-base lock while the tool runs, so
-// a `bazel query` of the tool waits for itself (5 h 39 min in lane-5): the
-// owners come from a graph Bazel built before the tool ran. Bazel is run for
-// `bazel test` only.
+// `bazel run` holds its server's output-base lock while the tool runs, so a
+// `bazel query` of the tool would wait for itself: the owners come from a
+// graph Bazel built before the tool ran. Bazel is run for `bazel test` only.
 TEST(CheckTest, StartsNoBazelButBazelTest) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_THAT(Check(runner, OptionsOf(runner)), IsOk());

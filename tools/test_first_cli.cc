@@ -71,7 +71,8 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (absl::StrContains(buildozer, '/')) {
     absl::StatusOr<std::string> resolved = syscalls::realpath(buildozer);
     if (!resolved.ok()) {
-      return NoVerdict(absl::StrCat(buildozer, ": ", resolved.status()));
+      return NoVerdict(
+          absl::StrCat(buildozer, ": ", resolved.status().ToString()));
     }
     buildozer = *std::move(resolved);
   }
@@ -80,7 +81,7 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (!paths.ok()) return NoVerdict(paths.status().ToString());
   if (!args.workspace.empty()) {
     if (absl::Status moved = syscalls::chdir(args.workspace); !moved.ok()) {
-      return NoVerdict(absl::StrCat(args.workspace, ": ", moved));
+      return NoVerdict(absl::StrCat(args.workspace, ": ", moved.ToString()));
     }
   }
   absl::StatusOr<std::vector<std::string>> texts = ReadAll(runner, *paths);

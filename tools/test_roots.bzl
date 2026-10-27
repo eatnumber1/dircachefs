@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The packages that hold tests: the scope of //tools:test_graph (F200).
+"""The packages that hold tests: the scope of //tools:test_graph.
 
 A genquery's scope takes labels, not package patterns, so each package with
 tests defines `every_test`, a test_suite with no `tests` that holds all of the
