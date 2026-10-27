@@ -2383,22 +2383,24 @@ What it does:
    unchanged) is allowed; a rule that was production may not become
    `testonly`, and no visibility may change.
 3. Finds the test targets that own those files and runs them at the first
-   commit, expecting failure, and at the last, expecting a pass. Owners are
-   test rules of any kind (not only cc, py and sh), found with `bazel query`:
-   for a test source or its data, `tests(//...) ^ rdeps(//..., set(FILES))`,
-   the tests that read it (`tests` alone would also list every member of a
-   `test_suite` that holds one reader). A `.bzl` file is no target (`rdeps`
-   reports "not declared in package"), so the owners of a changed `.bzl` test
-   file are every test of every package that loads it, directly or through
-   another `.bzl`, found with `rbuildfiles` under `--universe_scope=//...`
-   and `tests(//pkg:all)`. A package that fails to load there, or a label
-   `rbuildfiles` prints that is not a `//pkg:BUILD.bazel`, is no verdict. For
-   example
-   `bazel query --universe_scope=//... 'rbuildfiles(tools/warnings/flags_test.bzl,test/qemu/refusals_test.bzl)'`
-   prints `//dcfs:BUILD.bazel`, `//test/qemu:BUILD.bazel` and
-   `//tools/warnings:BUILD.bazel`. A target that passes at the first commit is
-   listed (`passed at first`) and rejects the slice only if its own `_test.*`
-   source changed there, or if nothing failed at all.
+   commit, expecting failure, and at the last, expecting a pass. The tool runs
+   no `bazel query` (under `bazel run` it would wait for the run's own
+   output-base lock): `bazel run` passes it two genquery outputs,
+   `//tools:test_graph` (the repository rules the tests reach, with their
+   `srcs` and inputs) and
+   `//tools:test_list` (the test targets), as `--test_graph` and `--test_list`.
+   Owners are test rules of any kind (not only cc, py and sh): the
+   tests that read a changed file (it is among their inputs, directly or
+   through other rules, as `tests ^ rdeps` would say). A `.bzl` file is no
+   target, so the owners of a changed `.bzl` test file are every test of every
+   package whose BUILD file loads it, directly or through another `.bzl` (read
+   from the `load` statements at the commit). The first commit's BUILD files are
+   read with the pinned buildozer (`--buildozer`).
+   A target that passes at the first commit is listed (`passed at first`) and
+   rejects the slice only if a changed file is in that test's own `srcs` (a
+   file it only reads as `data`, as a lint test reads every `tools/` source,
+   does not count; the test's `_bin` beside it does), or if nothing failed at
+   all.
 
    A slice that changes a `.bzl` test file (a deleted one is refused: "deleting
    a Starlark test file is no tests-first slice") is held to more, since every
