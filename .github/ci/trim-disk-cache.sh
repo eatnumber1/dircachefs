@@ -13,7 +13,7 @@
 # read (DiskCacheClient.refresh).
 set -euo pipefail
 
-if [ "$#" != 2 ] || ! [[ "$2" =~ ^[0-9]+$ ]]; then
+if [ "$#" != 2 ] || [ -z "$1" ] || ! [[ "$2" =~ ^[0-9]+$ ]]; then
 	echo "usage: $0 DIR MAX_BYTES" >&2
 	exit 2
 fi

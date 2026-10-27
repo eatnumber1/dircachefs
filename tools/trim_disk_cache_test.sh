@@ -115,5 +115,10 @@ if "${script}" 2>/dev/null; then fail "no arguments passed"; fi
 if "${script}" "${work}/empty" lots 2>/dev/null; then
   fail "a non-numeric limit passed"
 fi
+# An empty DIR is a usage error (exit 2), not "no cache here": it would
+# otherwise look under /ac and /cas.
+status=0
+"${script}" "" 10 2>/dev/null || status=$?
+[ "${status}" = 2 ] || fail "an empty DIR exited ${status}, not 2"
 
 echo PASS
