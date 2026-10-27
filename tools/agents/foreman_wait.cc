@@ -26,12 +26,14 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "google/protobuf/json/json.h"
 #include "google/protobuf/struct.pb.h"
+#include "tools/agents/foreman_children.h"
 #include "tools/agents/foreman_owner.h"
 
 namespace dcfs::foreman {
@@ -48,7 +50,18 @@ constexpr size_t kReadChunk = 4096;
 // Sized to hold the ASCII representation of any pid_t plus a trailing newline.
 constexpr size_t kPidBufferSize = 64;
 
-absl::StatusOr<std::optional<pid_t>> ReadOwnerPid(std::string_view run_dir) {
+// What owner.pid holds, as the launcher writes it: the owner's pid and its
+// start time (proc_pid_stat(5) field 22), which a recycled pid does not share.
+struct OwnerRecord {
+  pid_t pid = 0;
+  std::string start_ticks;
+};
+
+// The owner the file names; none while the file does not exist (the launcher
+// writes it after the fork). A file that exists without both fields is
+// corrupt: the launcher renames it into place whole.
+absl::StatusOr<std::optional<OwnerRecord>> ReadOwnerRecord(
+    std::string_view run_dir) {
   std::string pid_path = absl::StrCat(run_dir, "/", kOwnerPidFile);
   absl::StatusOr<FileDescriptor> fd = syscalls::open(pid_path, O_RDONLY);
   if (absl::IsNotFound(fd.status())) {
@@ -57,15 +70,17 @@ absl::StatusOr<std::optional<pid_t>> ReadOwnerPid(std::string_view run_dir) {
   RETURN_IF_ERROR(fd.status());
   std::array<char, kPidBufferSize> buf{};
   ASSIGN_OR_RETURN(ssize_t n, backing::Read(*fd, buf.data(), buf.size() - 1));
-  if (n <= 0) return std::nullopt;
-  buf[static_cast<size_t>(n)] = '\0';
-  pid_t pid = 0;
-  std::string_view text = absl::StripAsciiWhitespace(buf.data());
-  if (!absl::SimpleAtoi(text, &pid) || pid <= 0) {
-    return absl::InvalidArgumentError(
+  std::string_view text =
+      absl::StripAsciiWhitespace(std::string_view(buf.data(), static_cast<size_t>(n)));
+  std::vector<std::string_view> fields = absl::StrSplit(text, ' ');
+  OwnerRecord record;
+  if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &record.pid) ||
+      record.pid <= 0 || fields[1].empty()) {
+    return absl::DataLossError(
         absl::StrCat("malformed owner pid in ", pid_path, ": ", text));
   }
-  return pid;
+  record.start_ticks = std::string(fields[1]);
+  return record;
 }
 
 class JournalWatcher {
@@ -128,26 +143,44 @@ class JournalWatcher {
   std::string last_action_;
 };
 
-void DrainInotify(const FileDescriptor &inotify) {
+// read(2) of an inotify descriptor that poll(2) reported readable does not
+// block; inotify(7) lists EINVAL for a buffer too small for one event, which
+// kInotifyBuffer is not, so a failure here is not expected and ends the wait
+// rather than spinning on a descriptor that stays readable.
+absl::Status DrainInotify(const FileDescriptor &inotify) {
   std::array<char, kInotifyBuffer> events{};
-  backing::Read(inotify, events.data(), events.size()).IgnoreError();
+  return backing::Read(inotify, events.data(), events.size()).status();
 }
 
-absl::StatusOr<std::pair<FileDescriptor, bool>> OpenOwner(
-    std::string_view run_dir) {
-  ASSIGN_OR_RETURN(std::optional<pid_t> owner_pid, ReadOwnerPid(run_dir));
+// The owner as the wait follows it: its pidfd while it is not known to be gone.
+struct Owner {
   FileDescriptor pidfd;
-  if (!owner_pid.has_value()) {
-    return std::make_pair(std::move(pidfd), false);
-  }
-  absl::StatusOr<FileDescriptor> opened = syscalls::pidfd_open(*owner_pid);
-  if (opened.ok()) {
-    return std::make_pair(*std::move(opened), false);
-  }
+  bool dead = false;
+};
+
+// The pidfd of the owner the run directory names: invalid while the file is
+// not there yet, and `dead` when the process is gone or the pid now belongs to
+// another process. The start time is compared after pidfd_open(2), which holds
+// the process: the pid cannot be recycled under it.
+absl::StatusOr<Owner> OpenOwner(std::string_view run_dir) {
+  ASSIGN_OR_RETURN(std::optional<OwnerRecord> record, ReadOwnerRecord(run_dir));
+  Owner owner;
+  if (!record.has_value()) return owner;
+  absl::StatusOr<FileDescriptor> opened = syscalls::pidfd_open(record->pid);
   if (absl::IsNotFound(opened.status())) {
-    return std::make_pair(std::move(pidfd), true);
+    owner.dead = true;
+    return owner;
   }
-  return opened.status();
+  RETURN_IF_ERROR(opened.status());
+  absl::StatusOr<std::string> ticks = ProcessStartTicks(record->pid);
+  if (absl::IsNotFound(ticks.status()) ||
+      (ticks.ok() && *ticks != record->start_ticks)) {
+    owner.dead = true;
+    return owner;
+  }
+  RETURN_IF_ERROR(ticks.status());
+  owner.pidfd = *std::move(opened);
+  return owner;
 }
 
 absl::StatusOr<WaitResult> CheckOwnerDead(JournalWatcher &watcher) {
@@ -161,8 +194,9 @@ absl::StatusOr<WaitResult> CheckOwnerDead(JournalWatcher &watcher) {
       watcher.last_action().empty() ? "none" : watcher.last_action(), ")"));
 }
 
-absl::StatusOr<WaitResult> EventLoop(const FileDescriptor &inotify,
-                                     const FileDescriptor &pidfd,
+absl::StatusOr<WaitResult> EventLoop(std::string_view run_dir,
+                                     const FileDescriptor &inotify,
+                                     FileDescriptor pidfd,
                                      JournalWatcher &watcher) {
   while (true) {
     std::vector<syscalls::PollEntry> entries;
@@ -174,7 +208,14 @@ absl::StatusOr<WaitResult> EventLoop(const FileDescriptor &inotify,
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
 
     if (entries[0].revents != 0) {
-      DrainInotify(inotify);
+      RETURN_IF_ERROR(DrainInotify(inotify));
+      // The launcher writes owner.pid after the fork: a wait that began before
+      // that follows the owner once the file appears in the run directory.
+      if (!pidfd.valid()) {
+        ASSIGN_OR_RETURN(Owner owner, OpenOwner(run_dir));
+        if (owner.dead) return CheckOwnerDead(watcher);
+        pidfd = std::move(owner.pidfd);
+      }
       ASSIGN_OR_RETURN(std::optional<std::string> outcome,
                        watcher.ReadAvailable());
       if (outcome.has_value()) {
@@ -204,8 +245,13 @@ absl::StatusOr<WaitResult> WaitForRun(const WaitOptions &options) {
 
   ASSIGN_OR_RETURN(FileDescriptor journal_fd,
                    syscalls::open(journal_path, O_RDONLY));
-  ASSIGN_OR_RETURN(auto owner_pair, OpenOwner(options.run_dir));
-  auto &[pidfd, owner_dead] = owner_pair;
+  // The run directory is watched for the creation of owner.pid, before it is
+  // read: a creation after the read is an event.
+  RETURN_IF_ERROR(
+      syscalls::inotify_add_watch(inotify, options.run_dir,
+                                  IN_CREATE | IN_MOVED_TO)
+          .status());
+  ASSIGN_OR_RETURN(Owner owner, OpenOwner(options.run_dir));
 
   JournalWatcher watcher(journal_fd, options.until_state);
 
@@ -214,14 +260,14 @@ absl::StatusOr<WaitResult> WaitForRun(const WaitOptions &options) {
   if (immediate.has_value()) {
     return WaitResult{.outcome = *std::move(immediate)};
   }
-  if (owner_dead) {
+  if (owner.dead) {
     return absl::InternalError(absl::StrCat(
         "the run owner exited without recording completion (last "
         "recorded action: ",
         watcher.last_action().empty() ? "none" : watcher.last_action(), ")"));
   }
 
-  return EventLoop(inotify, pidfd, watcher);
+  return EventLoop(options.run_dir, inotify, std::move(owner.pidfd), watcher);
 }
 
 }  // namespace dcfs::foreman

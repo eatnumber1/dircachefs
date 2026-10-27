@@ -20,6 +20,7 @@
 #include "dcfs/syscalls_process.h"
 #include "google/protobuf/json/json.h"
 #include "tools/agents/foreman.pb.h"
+#include "tools/agents/foreman_children.h"
 #include "tools/agents/foreman_claim.h"
 #include "tools/agents/foreman_io.h"
 #include "tools/agents/foreman_journal.h"
@@ -128,8 +129,16 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
   if (owner == 0) {
     syscalls::_exit(RunOwnerProcess(spec, result.run_dir, *std::move(claim)));
   }
-  RETURN_IF_ERROR(WriteNewFile(absl::StrCat(result.run_dir, "/", kOwnerPidFile),
-                               absl::StrCat(owner, "\n")));
+  // The pid and its start time, so that a wait does not follow a recycled pid.
+  // The file appears whole (rename), so a wait that finds it never reads a
+  // torn one; a wait that began before it follows the run directory.
+  ASSIGN_OR_RETURN(std::string start_ticks, ProcessStartTicks(owner));
+  const std::string pid_path = absl::StrCat(result.run_dir, "/", kOwnerPidFile);
+  const std::string pid_tmp = absl::StrCat(pid_path, ".tmp");
+  RETURN_IF_ERROR(
+      WriteNewFile(pid_tmp, absl::StrCat(owner, " ", start_ticks, "\n")));
+  RETURN_IF_ERROR(syscalls::rename(pid_tmp, pid_path));
+  RETURN_IF_ERROR(FsyncDirectory(result.run_dir));
   return result;
 }
 

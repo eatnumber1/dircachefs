@@ -1183,6 +1183,7 @@ cc_library(
     hdrs = ["foreman_launch.h"],
     deps = [
         ":foreman_cc_proto",
+        ":foreman_children",
         ":foreman_claim",
         ":foreman_io",
         ":foreman_journal",
@@ -1208,6 +1209,7 @@ cc_library(
     srcs = ["foreman_wait.cc"],
     hdrs = ["foreman_wait.h"],
     deps = [
+        ":foreman_children",
         ":foreman_owner",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
