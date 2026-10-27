@@ -246,15 +246,20 @@ got=$("$TESTUTIL" getversion "$NFS/a.txt")
 fact_expect client-getversion client-getversion-enotty "ERR ENOTTY" "$got"
 fact client-mount-opts "$(mountstat "$NFS" opts:)" >>"$OBS"
 # shellcheck disable=SC2086 # STATX is a command and its flags
-got=$($STATX -c %W "$NFS/a.txt")
+got=$($STATX -c %W "$NFS/a.txt") || got="stat failed: $got"
 fact client-btime "$got"
 # shellcheck disable=SC2086
-want=$($STATX -c %W "$EXP/a.txt")
+want=$($STATX -c %W "$EXP/a.txt") || want="stat failed: $want"
 # Stop recording here, so that the later sections cannot overwrite the events
 # of the two queries above.
-"$TESTUTIL" nfs-trace freeze
+check stock-trace-frozen "nfs-trace freeze failed" "$TESTUTIL" nfs-trace freeze
+# Two queries that failed or printed nothing are equal, so each answer must be
+# a number (test -ge fails on anything else; 0 is a valid birth time).
+check client-btime-queries-answered "client '$got', server '$want'" \
+	[ "$got" -ge 0 -a "$want" -ge 0 ]
 expect client-btime-is-servers "$want" "$got"
-[ "$got" = "$want" ] || "$TESTUTIL" nfs-trace dump
+[ "$got" = "$want" -a "$got" -ge 0 ] ||
+	check stock-trace-dumped "nfs-trace dump failed" "$TESTUTIL" nfs-trace dump
 check stock-trace-captured "events missing" "$TESTUTIL" nfs-trace verify
 cat "$OBS"
 # What the query asked and was told, and the mount's attribute cache timeouts
@@ -359,10 +364,8 @@ fact_expect fsid-changed-old-handle fsid-changed-old-handle-estale \
 	"ERR ESTALE" "$got"
 got=$(ls "$NFS2" 2>&1 >/dev/null)
 fact fsid-changed-old-mount-root "$got"
-case "$got" in
-*"Stale file handle"*) pass fsid-changed-old-mount-root-stale ;;
-*) fail fsid-changed-old-mount-root-stale "ls $NFS2: '$got'" ;;
-esac
+check fsid-changed-old-mount-root-stale "ls $NFS2: '$got'" \
+	[ "${got#*Stale file handle}" != "$got" ]
 
 # --- one fsid number, two filesystems ---------------------------------------
 
@@ -389,10 +392,9 @@ if mount_nfs "$EXP2" "$NFS3" && mount_nfs "$OTHER" "$NFS4"; then
 	check uuid-fsid-root-handles-differ "'$u_exp' and '$u_other'" \
 		[ -n "$u_exp" -a "$u_exp" != "$u_other" ]
 	fact client-handle-a-uuid "$(save "$NFS3/a.txt" a_uuid)"
-	case "$(hex_of a_uuid)" in
-	*"$server_hex"*) pass uuid-fsid-handle-embeds-server-ino-and-generation ;;
-	*) fail uuid-fsid-handle-embeds-server-ino-and-generation "$server_hex not in $(hex_of a_uuid)" ;;
-	esac
+	u_a=$(hex_of a_uuid)
+	check uuid-fsid-handle-embeds-server-ino-and-generation \
+		"$server_hex not in $u_a" [ "${u_a#*"$server_hex"}" != "$u_a" ]
 else
 	fail mounts-uuid-fsid "$(cat /tmp/mount.err)"
 fi
