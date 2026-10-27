@@ -401,6 +401,7 @@ after the rebase and the tests, which stay in the lane):
 
 ```
 bazel run //tools/agents:merge_lane -- --lane N --branch BRANCH
+python3 -I tools/agents/merge_lane.py --lane N --branch BRANCH   # no Bazel
 ```
 
 It runs in the main checkout (`DCFS_MAIN_REPO`, default
@@ -500,6 +501,7 @@ Sets a lane up for an agent:
 
 ```
 bazel run //tools/agents:setup_lane -- --lane N --branch BRANCH
+python3 -I tools/agents/setup_lane.py --lane N --branch BRANCH   # no Bazel
 ```
 
 It fetches `main` from the main checkout (`DCFS_MAIN_REPO`) into
@@ -531,6 +533,7 @@ One reading of the usage meters, printed together:
 
 ```
 bazel run //tools/agents:quota_reading
+python3 -I tools/agents/quota_reading.py   # no Bazel
 ```
 
 For each pool of `dashboard_lanes.POOL_ORDER` it prints
@@ -3247,7 +3250,8 @@ clang-query and git; no clang-tidy runs there.
 
 ## wake_orchestrator
 
-`wake_orchestrator.py MESSAGE` wakes whichever orchestrator is current.
+`python3 -I tools/agents/wake_orchestrator.py MESSAGE` wakes whichever
+orchestrator is current.
 Cron calls it through `~/.config/dcfs/wake-orchestrator.sh`, a two-line
 wrapper outside the repository that sets `PATH` (cron's has neither `claude`
 nor `opencode`), changes into the main checkout and execs the tool.
