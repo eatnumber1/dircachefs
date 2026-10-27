@@ -203,35 +203,67 @@ class CiDiskCacheTest(unittest.TestCase):
         for path in WORKFLOWS:
             self.assertEqual(problems(read(path)), [], path)
 
+    def assertRejected(self, text, message):
+        # The message, not just a non-empty list: a fixture rejected for
+        # another reason than the one it means to test would pass otherwise.
+        found = problems(text)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn(message, found[0])
+
     def test_a_save_with_no_name_and_no_trim_is_rejected(self):
-        self.assertTrue(problems(UNNAMED_SAVE_NO_TRIM))
+        self.assertRejected(UNNAMED_SAVE_NO_TRIM, "saves its disk cache untrimmed")
 
     def test_a_save_under_another_name_and_no_trim_is_rejected(self):
-        self.assertTrue(problems(UNNAMED_SAVE_NO_TRIM.replace(
+        self.assertRejected(UNNAMED_SAVE_NO_TRIM.replace(
             "      - uses: actions/cache/save",
-            "      - name: Store it\n        uses: actions/cache/save")))
+            "      - name: Store it\n        uses: actions/cache/save"),
+            "step 'Store it': saves its disk cache untrimmed")
+
+    def test_a_combined_cache_action_and_no_trim_is_rejected(self):
+        # actions/cache saves in its post step.
+        self.assertRejected(UNNAMED_SAVE_NO_TRIM.replace(
+            "actions/cache/save@", "actions/cache@"),
+            "saves its disk cache untrimmed")
 
     def test_a_trim_step_that_does_not_run_the_script_is_rejected(self):
-        self.assertTrue(problems(GOOD.replace(
-            "./.github/ci/trim-disk-cache.sh", "echo")))
+        self.assertRejected(GOOD.replace(
+            "./.github/ci/trim-disk-cache.sh", "./trim-disk-cache.sh"),
+            "the trim step does not run the script")
 
     def test_a_trim_step_that_does_not_shut_bazel_down_is_rejected(self):
-        self.assertTrue(problems(GOOD.replace("bazel shutdown", "true")))
+        self.assertRejected(GOOD.replace("bazel shutdown", "true"),
+                            "the trim step does not shut Bazel down")
 
     def test_a_trim_step_that_passes_no_limit_is_rejected(self):
-        self.assertTrue(problems(GOOD.replace(
-            ' "$DCFS_DISK_CACHE_MAX_BYTES"', "")))
+        self.assertRejected(GOOD.replace(' "$DCFS_DISK_CACHE_MAX_BYTES"', ""),
+                            "does not pass the cache directory")
 
     def test_a_trim_step_that_passes_another_limit_is_rejected(self):
-        self.assertTrue(problems(GOOD.replace(
-            '"$DCFS_DISK_CACHE_MAX_BYTES"', "1")))
+        self.assertRejected(GOOD.replace('"$DCFS_DISK_CACHE_MAX_BYTES"', "1"),
+                            "does not pass the cache directory")
 
     def test_a_trim_step_that_passes_another_directory_is_rejected(self):
-        self.assertTrue(problems(GOOD.replace(
-            '"$HOME/.cache/bazel-disk-cache"', '"$HOME/.cache"')))
+        self.assertRejected(GOOD.replace(
+            '"$HOME/.cache/bazel-disk-cache"', '"$HOME/.cache"'),
+            "does not pass the cache directory")
+
+    def test_a_trim_step_with_no_id_is_rejected(self):
+        self.assertRejected(GOOD.replace("        id: trim\n", ""),
+                            "the trim step has no `id: trim`")
+
+    def test_a_trim_step_with_no_if_is_rejected(self):
+        self.assertRejected(GOOD.replace(
+            "        if: ${{ !cancelled() }}\n", ""),
+            "the trim or the save has no if:")
+
+    def test_a_trim_step_on_other_terms_than_the_save_is_rejected(self):
+        self.assertRejected(GOOD.replace(
+            "if: ${{ !cancelled() }}", "if: ${{ success() }}"),
+            "run on different terms")
 
     def test_a_save_that_ignores_the_trim_outcome_is_rejected(self):
-        self.assertTrue(problems(GOOD.replace(TRIM_OUTCOME, "")))
+        self.assertRejected(GOOD.replace(TRIM_OUTCOME, ""),
+                            "the save ignores the trim's outcome")
 
     def test_the_good_fixture_is_accepted(self):
         # Guards the fixtures: a check that rejected everything would pass
