@@ -17,15 +17,18 @@ index_text: A writing worker reads only its lane and the approved trees; downloa
 [F190](/docs/plan/followups.tsv)): a writing worker reads only its lane and
 the approved trees; every download, log or scratch file goes under
 `LANE/.review/`. Foreman states this in every worker/fix prompt and starts
-every backend, writing or read-only, with `TMPDIR=LANE/.review/tmp`, created
-if missing. `.review/` is gitignored and private to the lane.
+every worker backend, writing or read-only, with `TMPDIR=LANE/.review/tmp`,
+created if missing; the review launchers, which are not workers, keep the
+caller's environment. The checked-in `.gitignore` ignores `.review/`, which
+is private to the lane.
 
 The approved trees are `~/.cache/bazel` and the seven source
 trees `~/Sources/linux`, `~/Sources/libfuse`, `~/Sources/mergerfs`,
 `~/Sources/liburing`, `~/Sources/systemd`, `~/Sources/zfs` and
 `~/Sources/qemu`; foreman's `APPROVED_READ_TREES` supplies the prompt
 preamble and OpenCode permissions. Foreman does not scan a brief's prose for
-paths: a brief may mention any path and the run still starts.
+paths (russ, 2026-10-26: "The scan goes"): a brief may mention any path and
+the run still starts.
 
 `//tools/agents:foreman_test` covers the environment and prompt setup, but
 cannot enforce where a worker writes after it starts, so the whole rule is

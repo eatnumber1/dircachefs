@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Test of the checked-in .gitignore's entry for a lane's private .review/
-directory (step 25.193, rule worker-readable-scratch).
+directory (rule worker-readable-scratch).
 
 Foreman gives every worker TMPDIR=LANE/.review/tmp, so a fresh clone must
 ignore .review/ from the checked-in file alone. The lanes' own

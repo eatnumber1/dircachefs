@@ -1041,7 +1041,7 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 25.193: the checked-in .gitignore ignores a lane's private .review/,
+# The checked-in .gitignore ignores a lane's private .review/,
 # checked in a fresh repository so no local exclude passes it.
 py_test(
     name = "gitignore_test",

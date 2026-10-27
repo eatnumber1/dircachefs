@@ -174,7 +174,8 @@ OPENCODE_DENIED = ("webfetch", "websearch", "task", "execute", "question",
 OPENCODE_CONFIG_ENV = ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR")
 OPENCODE_READ_TOOLS = ("read", "grep", "glob", "list")
 # russ's approved external read trees (2026-10-25); the worker preamble and
-# OpenCode's permissions share this list while project config is disabled.
+# OpenCode's permissions both use this one list. OpenCode takes it as its
+# permission source because project config is disabled.
 APPROVED_READ_TREES = (
     "~/.cache/bazel", "~/Sources/linux", "~/Sources/libfuse",
     "~/Sources/mergerfs", "~/Sources/liburing", "~/Sources/systemd",
@@ -580,7 +581,9 @@ def worker_env(environ, lane):
     """Keeps temporary files readable in the lane (russ, 2026-10-25).
 
     Override an inherited TMPDIR without changing the caller's environment.
-    Python tempfile, mktemp and other TMPDIR users inherit this directory.
+    Python's tempfile searches TMPDIR first (gettempdir() in
+    https://docs.python.org/3/library/tempfile.html), so the worker's Python
+    and other TMPDIR users such as mktemp inherit this directory.
     """
     tmp = os.path.join(os.path.abspath(lane), ".review", "tmp")
     os.makedirs(tmp, exist_ok=True)
@@ -607,7 +610,8 @@ def opencode_env(environ, lane, config=None):
     recorded export from a run with a wrong PWD exists yet.
     """
     env = worker_env(
-        {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}, lane)
+        {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV},
+        lane)
     env["PWD"] = os.path.abspath(lane)
     if config is not None:
         env["OPENCODE_CONFIG_CONTENT"] = config
