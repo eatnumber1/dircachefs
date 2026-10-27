@@ -1187,12 +1187,16 @@ cc_library(
     srcs = ["foreman_owner.cc"],
     hdrs = ["foreman_owner.h"],
     deps = [
+        ":foreman_backend",
+        ":foreman_backends",
         ":foreman_cc_proto",
         ":foreman_children",
         ":foreman_claim",
+        ":foreman_io",
         ":foreman_journal",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
+        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/status",
@@ -1200,18 +1204,33 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
     ],
 )
 
 # What the run owner needs of a CLI that runs a turn, and the backends.
 cc_library(
     name = "foreman_backend",
-    srcs = ["foreman_backend.cc"],
     hdrs = ["foreman_backend.h"],
     deps = [
         ":foreman_cc_proto",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "foreman_backends",
+    srcs = ["foreman_backends.cc"],
+    hdrs = ["foreman_backends.h"],
+    deps = [
+        ":foreman_backend",
+        ":foreman_cc_proto",
+        ":foreman_opencode",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 

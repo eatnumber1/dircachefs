@@ -115,8 +115,8 @@ class OwnerBackendTest : public ::testing::Test {
   }
 
   absl::Status Run() {
-    absl::StatusOr<Journal> journal = Journal::OpenFile(
-        run_dir_ + "/journal.jsonl", Journal::Open::kCreate);
+    absl::StatusOr<Journal> journal =
+        Journal::OpenFile(run_dir_ + "/journal.jsonl", Journal::Open::kCreate);
     if (!journal.ok()) return journal.status();
     return RunOwner(launch_, run_dir_, *std::move(journal), syscalls::waitid);
   }
@@ -196,17 +196,17 @@ TEST_F(OwnerBackendTest, ATurnWithoutJobCompleteIsAJournalEventNotAnExit) {
 }
 
 TEST_F(OwnerBackendTest, AFailedTurnIsAJournalEventWithItsError) {
-  ASSERT_THAT(WriteFile(root_ + "/events",
-                        Recorded("opencode_run_free_limit.jsonl")),
-              IsOk());
+  ASSERT_THAT(
+      WriteFile(root_ + "/events", Recorded("opencode_run_free_limit.jsonl")),
+      IsOk());
   ::setenv("FAKE_EXIT", "1", 1);
 
   ASSERT_THAT(Run(), IsOk());
 
-  EXPECT_THAT(Actions(Read(run_dir_ + "/journal.jsonl")),
-              ElementsAre("admit", "reserve", "spawn", "exit", "turn_failed",
-                          "reserve", "spawn", "exit", "turn_failed",
-                          "complete", "release"));
+  EXPECT_THAT(
+      Actions(Read(run_dir_ + "/journal.jsonl")),
+      ElementsAre("admit", "reserve", "spawn", "exit", "turn_failed", "reserve",
+                  "spawn", "exit", "turn_failed", "complete", "release"));
   TurnResult result = Result("worker");
   EXPECT_FALSE(result.ended_cleanly());
   EXPECT_EQ(result.error().retry_after_ms(), 120000);
@@ -229,8 +229,8 @@ TEST_F(OwnerBackendTest, ARefusedModelStartsNothing) {
 TEST_F(OwnerBackendTest, AnUnknownBackendIsRefused) {
   launch_.set_backend("nope");
 
-  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kInvalidArgument,
-                              HasSubstr("nope")));
+  EXPECT_THAT(Run(),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("nope")));
 
   EXPECT_THAT(Actions(Read(run_dir_ + "/journal.jsonl")),
               ElementsAre("admit", "stop", "stopped", "release"));

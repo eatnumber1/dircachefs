@@ -17,6 +17,8 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,11 +33,16 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "google/protobuf/json/json.h"
 #include "tools/agents/foreman.pb.h"
+#include "tools/agents/foreman_backend.h"
+#include "tools/agents/foreman_backends.h"
 #include "tools/agents/foreman_children.h"
 #include "tools/agents/foreman_claim.h"
+#include "tools/agents/foreman_io.h"
 #include "tools/agents/foreman_journal.h"
 
 namespace dcfs::foreman {
@@ -56,16 +63,55 @@ constexpr size_t kInotifyBuffer = sizeof(struct inotify_event) + NAME_MAX + 1;
 // The exit status of a child that could not be executed, as a shell gives it.
 constexpr int kNotExecutable = 127;
 
-// Points standard input at /dev/null and standard output and error at `log`,
-// for a process that has no terminal to write to.
-absl::Status RedirectStdio(std::string_view log) {
-  ASSIGN_OR_RETURN(FileDescriptor null, syscalls::open("/dev/null", O_RDONLY));
+// Points standard input at the file `in` and standard output and error at
+// `out` and `err`, for a process that has no terminal to talk to.
+absl::Status RedirectStdio(std::string_view in, std::string_view out,
+                           std::string_view err) {
+  ASSIGN_OR_RETURN(FileDescriptor input, syscalls::open(in, O_RDONLY));
   ASSIGN_OR_RETURN(
-      FileDescriptor out,
-      syscalls::open(log, O_WRONLY | O_CREAT | O_APPEND, kLogMode));
-  RETURN_IF_ERROR(syscalls::dup2(null, STDIN_FILENO));
-  RETURN_IF_ERROR(syscalls::dup2(out, STDOUT_FILENO));
-  return syscalls::dup2(out, STDERR_FILENO);
+      FileDescriptor output,
+      syscalls::open(out, O_WRONLY | O_CREAT | O_APPEND, kLogMode));
+  ASSIGN_OR_RETURN(
+      FileDescriptor error,
+      syscalls::open(err, O_WRONLY | O_CREAT | O_APPEND, kLogMode));
+  RETURN_IF_ERROR(syscalls::dup2(input, STDIN_FILENO));
+  RETURN_IF_ERROR(syscalls::dup2(output, STDOUT_FILENO));
+  return syscalls::dup2(error, STDERR_FILENO);
+}
+
+// The environment variables of the calling process, as NAME=value.
+std::vector<std::string> CurrentEnvironment() {
+  std::vector<std::string> environment;
+  for (char **entry = environ; *entry != nullptr; ++entry) {
+    environment.emplace_back(*entry);
+  }
+  return environment;
+}
+
+// Replaces the environment of the calling process, a forked child that has
+// not exec'ed yet, with `environment` (NAME=value each). execv(2) gives the
+// new program the current environment, and execve(2) is not allowed here
+// (tools/banned_symbols.txt).
+void ReplaceEnvironment(const std::vector<std::string> &environment) {
+  // NOLINTBEGIN(concurrency-mt-unsafe): the owner has one thread, and this is
+  // the child of its fork: nothing else reads the environment.
+  clearenv();
+  for (const std::string &entry : environment) {
+    size_t equals = entry.find('=');
+    if (equals == std::string::npos) continue;
+    setenv(entry.substr(0, equals).c_str(), entry.substr(equals + 1).c_str(),
+           1);
+  }
+  // NOLINTEND(concurrency-mt-unsafe)
+}
+
+// The journal event of a turn that did not end as a turn should, or "" for
+// one that did. The model has no such event: ForemanTrace.tla rejects a
+// journal that has one (formal/README-foreman.md).
+std::string_view TurnEvent(const TurnResult &result) {
+  if (!result.ended_cleanly()) return "turn_failed";
+  if (!result.job_complete()) return "no_job_complete";
+  return "";
 }
 
 // Keeps the first error of a sequence that goes on after one.
@@ -111,17 +157,15 @@ class Owner {
     RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify_, ControlDir(),
                                                 IN_CREATE | IN_MOVED_TO)
                         .status());
-    for (const auto &[role, command] :
-         {std::pair<std::string_view, const std::string &>(
-              kWorker, launch_.worker_command()),
-          std::pair<std::string_view, const std::string &>(
-              kReviewer, launch_.reviewer_command())}) {
+    ASSIGN_OR_RETURN(backend_, MakeBackend(launch_));
+    for (const std::string_view role : {kWorker, kReviewer}) {
       ASSIGN_OR_RETURN(bool stop, StopRequested());
       if (stop) return StopAll();
-      RETURN_IF_ERROR(Start(role, command));
+      RETURN_IF_ERROR(Start(role, RequestFor(role)));
       RETURN_IF_ERROR(Wait());
       // Wait returns with a child alive only for a stop request.
       if (!live_.empty()) return StopAll();
+      RETURN_IF_ERROR(FinishTurn(role));
     }
     RETURN_IF_ERROR(journal_.Record({.action = "complete"}));
     return journal_.Record({.action = "release"});
@@ -143,9 +187,46 @@ class Owner {
     return WriteChildTable(absl::StrCat(run_dir_, "/", kChildrenFile), table_);
   }
 
+  // What a role is asked: the worker edits, the reviewer reads (the model's
+  // `reviewer`; foreman.py runs reviews read-only). A shell role's prompt is
+  // its command line.
+  TurnRequest RequestFor(std::string_view role) const {
+    const bool reviewer = role == kReviewer;
+    const bool shell = launch_.backend().empty();
+    TurnRequest request;
+    request.prompt =
+        shell
+            ? (reviewer ? launch_.reviewer_command() : launch_.worker_command())
+            : (reviewer ? launch_.reviewer_prompt() : launch_.worker_prompt());
+    request.model = reviewer && !launch_.reviewer_model().empty()
+                        ? launch_.reviewer_model()
+                        : launch_.model();
+    request.read_only = reviewer;
+    request.directory = launch_.lane();
+    request.environment = CurrentEnvironment();
+    return request;
+  }
+
+  std::string RolePath(std::string_view role, std::string_view suffix) const {
+    return absl::StrCat(run_dir_, "/", role, ".", suffix);
+  }
+
   // Reserve, then Spawn (formal/foreman.tla): the child is in the journal and
-  // the table before it exists, and its pid and start time follow it.
-  absl::Status Start(std::string_view role, const std::string &command) {
+  // the table before it exists, and its pid and start time follow it. What
+  // the backend refuses is refused before the Reserve: no child is recorded
+  // for a turn that cannot start.
+  absl::Status Start(std::string_view role, const TurnRequest &request) {
+    ASSIGN_OR_RETURN(TurnCommand command, backend_->Command(request));
+    std::string stdin_path = "/dev/null";
+    if (!command.stdin_text.empty()) {
+      // A file, not a pipe: the child reads the prompt to its end and the
+      // owner has nothing to feed while it waits.
+      stdin_path = RolePath(role, "prompt");
+      ASSIGN_OR_RETURN(
+          FileDescriptor prompt,
+          syscalls::open(stdin_path, O_WRONLY | O_CREAT | O_EXCL, kLogMode));
+      RETURN_IF_ERROR(WriteAll(prompt, command.stdin_text));
+    }
     RETURN_IF_ERROR(
         journal_.Record({.action = "reserve", .role = std::string(role)}));
     Child &entry = *table_.add_children();
@@ -154,14 +235,18 @@ class Owner {
     int index = table_.children_size() - 1;
     RETURN_IF_ERROR(SaveTable());
 
-    std::vector<std::string> argv = {"sh", "-c", command};
-    std::string log = absl::StrCat(run_dir_, "/", role, ".log");
     ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
     if (pid == 0) {
       // The child: its own session and process group, so that a stop reaches
       // what it starts (the owner signals the group), then the program.
-      if (syscalls::setsid().ok() && RedirectStdio(log).ok()) {
-        syscalls::execv("/bin/sh", argv).IgnoreError();
+      if (syscalls::setsid().ok() &&
+          RedirectStdio(stdin_path, RolePath(role, "out"),
+                        RolePath(role, "err"))
+              .ok() &&
+          (command.directory.empty() ||
+           syscalls::chdir(command.directory).ok())) {
+        ReplaceEnvironment(command.environment);
+        syscalls::execv(command.program, command.argv).IgnoreError();
       }
       syscalls::_exit(kNotExecutable);
     }
@@ -232,13 +317,45 @@ class Owner {
     return absl::OkStatus();
   }
 
+  // The turn of `role` has ended and been reaped: its result is read from
+  // what it printed and kept in <role>.result.json. A turn that failed, or
+  // ended without JOB-COMPLETE, is a journal event: the run goes on to its
+  // next role (design note section 3: a turn ending is a journal event,
+  // never an exit).
+  absl::Status FinishTurn(std::string_view role) {
+    ASSIGN_OR_RETURN(FileDescriptor out,
+                     syscalls::open(RolePath(role, "out"), O_RDONLY));
+    ASSIGN_OR_RETURN(std::string events, ReadAll(out));
+    ASSIGN_OR_RETURN(TurnResult result,
+                     backend_->Read(events, exit_codes_[std::string(role)]));
+    std::string json;
+    RETURN_IF_ERROR(google::protobuf::json::MessageToJsonString(
+        result, &json, {.always_print_fields_with_no_presence = true}));
+    ASSIGN_OR_RETURN(FileDescriptor file,
+                     syscalls::open(RolePath(role, "result.json"),
+                                    O_WRONLY | O_CREAT | O_EXCL, kLogMode));
+    RETURN_IF_ERROR(WriteAll(file, json));
+    RETURN_IF_ERROR(backing::Fsync(file));
+    std::string_view event = TurnEvent(result);
+    if (event.empty()) return absl::OkStatus();
+    return journal_.Record(
+        {.action = std::string(event), .role = std::string(role)});
+  }
+
   // ChildExit: the child has exited (its pidfd said so); reaping it records
   // the exit. The child leaves live_ even when the reap fails: a pidfd stays
   // readable, so a child kept for another poll would be found exited for
   // ever. The failure is returned after the exit is recorded.
   absl::Status Reap(size_t index) {
     LiveChild &child = live_[index];
-    absl::Status status = wait_(child.pid, WEXITED).status();
+    absl::StatusOr<syscalls::WaitIdResult> exited = wait_(child.pid, WEXITED);
+    absl::Status status = exited.status();
+    if (exited.ok()) {
+      // waitid(2): si_status is the exit status for CLD_EXITED and the signal
+      // otherwise; a shell reports a child a signal ended as 128 plus it.
+      exit_codes_[child.role] =
+          exited->code == CLD_EXITED ? exited->status : 128 + exited->status;
+    }
     table_.mutable_children(child.table_index)->set_state("exited");
     std::string role = child.role;
     pid_t pid = child.pid;
@@ -320,6 +437,9 @@ class Owner {
   ChildTable table_;
   std::vector<LiveChild> live_;
   bool stopped_ = false;
+  std::unique_ptr<Backend> backend_;
+  // How each role's child ended, by role.
+  std::map<std::string, int> exit_codes_;
 };
 
 }  // namespace
@@ -336,7 +456,9 @@ int RunOwnerProcess(const LaunchSpec &launch, std::string_view run_dir,
   // the process ends, however it ends.
   Claim held = std::move(claim);
   if (!syscalls::setsid().ok() ||
-      !RedirectStdio(absl::StrCat(run_dir, "/", kOwnerLog)).ok()) {
+      !RedirectStdio("/dev/null", absl::StrCat(run_dir, "/", kOwnerLog),
+                     absl::StrCat(run_dir, "/", kOwnerLog))
+           .ok()) {
     return 1;
   }
   absl::StatusOr<Journal> journal = Journal::OpenFile(

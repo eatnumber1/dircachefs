@@ -8,7 +8,6 @@
 // of its arguments; the owner does the forking, the files and the journal.
 // docs/plan/notes/foreman-cpp-design-2026-10-27.md, section 6, item 4.
 
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,9 +58,6 @@ class Backend {
   virtual absl::StatusOr<TurnResult> Read(std::string_view events,
                                           int exit_code) const = 0;
 };
-
-// The backend `launch` names: kInvalidArgument for a name that is none.
-absl::StatusOr<std::unique_ptr<Backend>> MakeBackend(const LaunchSpec &launch);
 
 }  // namespace dcfs::foreman
 
