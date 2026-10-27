@@ -29,16 +29,24 @@ build input (GLOBAL_INPUTS); the step that is the target's fix, and a merge
 of docs only, are exempt. DCFS_MERGE_TRACE names a file to which it appends
 the events formal/MergeTrace.tla validates.
 
+    bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
+
+runs every gate a merge runs, through the same code, and changes nothing: it
+prints the verdict and every reason the merge would be refused, and exits 1
+if there is one.
+
 The main checkout is the orchestrator's (DCFS_MAIN_REPO, default
 ~/Sources/dircachefs); a dirty one is refused. Exit status 1 names the
 refusal on stderr and leaves main where it was.
 """
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ElementTree
 
 # python3 -I leaves the script's directory off sys.path:
@@ -51,6 +59,7 @@ REPO_SHAPE = os.path.join("tools", "repo_shape.py")
 
 
 RED_RECORD = "red_main.json"
+ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
 
 # The build inputs Bazel's graph does not show, as the rule lists them
 # (.bazelrc, MODULE.bazel, toolchains, .github/; third_party/llvm is the
@@ -348,6 +357,123 @@ def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     return event
 
 
+class Gates:
+    """Runs the gates of a merge in order. A real merge stops at the first
+    Refusal (`reasons` is None); a check collects every one, so that nobody
+    learns the reasons one merge attempt at a time."""
+
+    def __init__(self, reasons=None):
+        self.reasons = reasons
+
+    def run(self, gate, *args):
+        """The gate's value; None when it refused and the refusal was
+        collected."""
+        try:
+            return gate(*args)
+        except Refusal as refusal:
+            if self.reasons is None:
+                raise
+            self.reasons.append(str(refusal))
+            return None
+
+
+@contextlib.contextmanager
+def objects_of(lane_dir):
+    """Lets git in main read the lane clone's objects without fetching: a
+    fetch writes FETCH_HEAD and objects into main, which a check must not
+    (gitrepository-layout(5), GIT_ALTERNATE_OBJECT_DIRECTORIES)."""
+    path = git(lane_dir, "rev-parse", "--path-format=absolute", "--git-path",
+               "objects")
+    saved = os.environ.get(ALTERNATES)
+    os.environ[ALTERNATES] = path
+    try:
+        yield
+    finally:
+        if saved is None:
+            del os.environ[ALTERNATES]
+        else:
+            os.environ[ALTERNATES] = saved
+
+
+def lane_tip(main, lane_dir, branch, fetch):
+    """The commit of the lane's BRANCH: fetched into main for a merge, only
+    read for a check."""
+    if fetch:
+        git(main, "fetch", "--quiet", lane_dir, branch)
+        return git(main, "rev-parse", "FETCH_HEAD")
+    result = run(lane_dir, "git", "rev-parse", "--verify", "--quiet",
+                 "refs/heads/%s^{commit}" % branch)
+    if result.returncode != 0:
+        raise Refusal("%s has no branch %s" % (os.path.basename(lane_dir),
+                                               branch))
+    return result.stdout.strip()
+
+
+def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
+    """Every gate that runs before main moves, through `gate` (Gates).
+
+    Returns (old, tip, landing): tip is None when the branch cannot be
+    resolved and the gates that read it did not run, and so is `old` when
+    the main checkout cannot be read. `fetch`: take the branch into main
+    (a merge) or only read the lane (a check).
+    """
+    main = env.main_repo
+    lane_name = "lane-" + lane
+    lane_dir = os.path.join(env.lanes_root, lane_name)
+    if not os.path.isdir(lane_dir):
+        gate.run(refuse, "no %s at %s" % (lane_name, lane_dir))
+        return None, None, None
+
+    def on_main():
+        on = git(main, "symbolic-ref", "--short", "HEAD")
+        if on != "main":
+            raise Refusal("the main checkout is not on main (it is on %s)" %
+                          on)
+
+    def clean():
+        # Untracked files are no reason: git itself refuses to overwrite
+        # them. --no-optional-locks: a check leaves even the index's stat
+        # cache as it was.
+        if git(main, "--no-optional-locks", "status", "--porcelain",
+               "--untracked-files=no"):
+            raise Refusal("the main checkout has uncommitted changes")
+
+    gate.run(on_main)
+    gate.run(clean)
+
+    tip = gate.run(lane_tip, main, lane_dir, branch, fetch)
+    old = gate.run(git, main, "rev-parse", "HEAD")
+    if not tip or not old:
+        return old, None, None
+
+    def fast_forward():
+        if is_ancestor(main, tip, old):
+            raise Refusal("nothing to merge: main already has %s" % branch)
+        if not is_ancestor(main, old, tip):
+            raise Refusal(
+                "%s is not a fast-forward of main: rebase it on main in %s "
+                "(a cherry-pick would change the hashes in "
+                ".git-blame-ignore-revs)" % (branch, lane_name))
+        return True
+
+    # The gates below read old..tip, which says nothing unless it is one.
+    if not gate.run(fast_forward):
+        return old, None, None
+    landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
+                       graph_files, trace)
+    gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
+             "%s..%s" % (old, tip))
+    return old, tip, landing
+
+
+def refuse(message):
+    raise Refusal(message)
+
+
+def check_repo_shape(directory):
+    check(directory, "repo_shape.py", "python3", "-I", REPO_SHAPE)
+
+
 def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
     """Fast-forwards main to lane-LANE's BRANCH; returns the report line.
 
@@ -357,34 +483,11 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
     """
     main = env.main_repo
     lane_name = "lane-" + lane
-    lane_dir = os.path.join(env.lanes_root, lane_name)
-    if not os.path.isdir(lane_dir):
-        raise Refusal("no %s at %s" % (lane_name, lane_dir))
-    on = git(main, "symbolic-ref", "--short", "HEAD")
-    if on != "main":
-        raise Refusal("the main checkout is not on main (it is on %s)" % on)
-    # Untracked files are no reason: git itself refuses to overwrite them.
-    if git(main, "status", "--porcelain", "--untracked-files=no"):
-        raise Refusal("the main checkout has uncommitted changes")
-
-    git(main, "fetch", "--quiet", lane_dir, branch)
-    tip = git(main, "rev-parse", "FETCH_HEAD")
-    old = git(main, "rev-parse", "HEAD")
-    if is_ancestor(main, tip, old):
-        raise Refusal("nothing to merge: main already has %s" % branch)
-    if not is_ancestor(main, old, tip):
-        raise Refusal(
-            "%s is not a fast-forward of main: rebase it on main in %s "
-            "(a cherry-pick would change the hashes in "
-            ".git-blame-ignore-revs)" % (branch, lane_name))
-
-    landing = check_red_main(env, main, branch, old, tip, graph, graph_files,
-                             trace)
-    check(main, "commit_subjects.sh", "bash", SUBJECT_GATE,
-          "%s..%s" % (old, tip))
+    old, tip, landing = gates(env, lane, branch, Gates(), graph, graph_files,
+                              trace, fetch=True)
     git(main, "merge", "--quiet", "--ff-only", tip)
     try:
-        check(main, "repo_shape.py", "python3", "-I", REPO_SHAPE)
+        check_repo_shape(main)
     except Refusal:
         # --keep refuses rather than lose a change, and the tree was clean.
         git(main, "reset", "--quiet", "--keep", old)
@@ -397,6 +500,32 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
     count = git(main, "rev-list", "--count", "%s..%s" % (old, tip))
     return "merged %s of %s into main: %s..%s (%s commits)" % (
         branch, lane_name, old[:8], tip[:8], count)
+
+
+def check_lane(env, lane, branch, graph=None, graph_files=None):
+    """The reasons a merge of lane-LANE's BRANCH would be refused, all of
+    them (an empty list: it would land). It runs the gates of merge_lane
+    and changes nothing: no fetch, no trace, no merge, no lane state.
+
+    repo_shape runs over the branch's tree in a shared clone of the lane
+    in a temporary directory, as the merge runs it over main's merged tree.
+    """
+    reasons = []
+    lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
+    # A lane that is missing is gates' first reason.
+    with (objects_of(lane_dir) if os.path.isdir(lane_dir)
+          else contextlib.nullcontext()):
+        _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
+                          graph_files, None, fetch=False)
+    if tip is not None:
+        gate = Gates(reasons)
+        with tempfile.TemporaryDirectory() as scratch:
+            checkout = os.path.join(scratch, "tree")
+            gate.run(git, scratch, "clone", "--quiet", "--shared", "--branch",
+                     branch, lane_dir, checkout)
+            if os.path.isdir(checkout):
+                gate.run(check_repo_shape, checkout)
+    return reasons
 
 
 def list_red(env):
@@ -440,6 +569,15 @@ def runfiles_dir(environ, argv0):
     return argv0 + ".runfiles"
 
 
+def verdict(branch, lane, reasons):
+    if not reasons:
+        return "ok: %s of lane-%s would merge\n" % (branch, lane)
+    return "refused: %s of lane-%s would not merge, for %d %s:\n%s\n" % (
+        branch, lane, len(reasons), "reason" if len(reasons) == 1
+        else "reasons", "\n".join(
+            "- " + reason.replace("\n", "\n  ") for reason in reasons))
+
+
 def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lane", help="the lane's number")
@@ -448,6 +586,9 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
                         help="//tools:test_graph's output (bazel run sets it)")
     parser.add_argument("--test-list",
                         help="//tools:test_list's output (bazel run sets it)")
+    parser.add_argument("--check", action="store_true",
+                        help="with --lane and --branch: report every reason "
+                        "a merge would be refused and change nothing")
     parser.add_argument("--mark-red", metavar="TARGET",
                         help="record TARGET as red on main")
     parser.add_argument("--owner", help="with --mark-red: who fixes it")
@@ -474,6 +615,11 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
             if args.test_graph and args.test_list:
                 files = (runfile(args.test_graph, env.environ),
                          runfile(args.test_list, env.environ))
+            if args.check:
+                reasons = check_lane(env, args.lane, args.branch,
+                                     graph_files=files)
+                stdout.write(verdict(args.branch, args.lane, reasons))
+                return 1 if reasons else 0
             stdout.write(merge_lane(env, args.lane, args.branch,
                                     graph_files=files, trace=trace) + "\n")
         else:

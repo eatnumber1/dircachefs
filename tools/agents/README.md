@@ -431,6 +431,31 @@ stay with the orchestrator, in the lane. The tests are
 `//tools/agents:merge_lane_test`, over fake repositories
 (`testonly/lane_fixture.py`) with stand-ins for the two checks.
 
+### Asking before merging: `--check`
+
+```
+bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
+python3 -I tools/agents/merge_lane.py --check --lane N --branch BRANCH   # no Bazel
+```
+
+Prints `ok: ...` and exits 0 when a merge would land, or `refused: ...` with
+**every** reason, one per `- ` item, and exits 1. It is the gates of a real
+merge in the same functions (`gates()`, which a merge stops at the first
+refusal of and a check collects from), not a copy: the main checkout on `main`
+and clean, the lane and the branch, a fast-forward, the broken-main rule (the
+red-target closure and the global build inputs, above), the commit subject
+gate and `tools/repo_shape.py`. There is no other gated-file check in
+`merge_lane`. The gates that read `main..BRANCH` do not run when the branch is
+not a fast-forward, since the range then says nothing.
+
+It changes nothing: it does not fetch (git in `main` reads the lane clone's
+objects as alternates, so no `FETCH_HEAD` and no objects land in `main`), does
+not merge, clear the lane's state or write a trace, and runs `repo_shape.py`
+over the branch in a shared clone of the lane in a temporary directory that it
+removes. A real merge runs it over `main`'s merged tree, so an untracked file
+in `main` is the one thing the check does not see. It reads the red record and
+the test graph like a merge.
+
 ### The record of red targets
 
 `merge_lane` keeps the targets known to be red on `main` in `red_main.json`
