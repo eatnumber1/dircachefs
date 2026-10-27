@@ -15,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -169,7 +170,7 @@ absl::StatusOr<std::string> SummarizeStockNfsTrace(std::string_view trace) {
   for (std::string_view line : absl::StrSplit(trace, '\n')) {
     if (line.starts_with(kCounts)) {
       std::string_view counts = line.substr(kCounts.size());
-      counts.remove_prefix(counts.find_first_not_of(' '));
+      counts = absl::StripLeadingAsciiWhitespace(counts);
       counts = counts.substr(0, counts.find(' '));
       std::pair<std::string_view, std::string_view> parts =
           absl::StrSplit(counts, '/');
