@@ -1196,8 +1196,10 @@ cc_library(
     deps = [
         ":foreman_backend",
         ":foreman_cc_proto",
+        "//dcfs:status",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 

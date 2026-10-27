@@ -48,8 +48,7 @@ std::string Env(const std::vector<std::string> &environment,
 google::protobuf::Struct Config(const TurnCommand &command) {
   google::protobuf::Struct config;
   EXPECT_THAT(google::protobuf::json::JsonStringToMessage(
-                  Env(command.environment, "OPENCODE_CONFIG_CONTENT"),
-                  &config),
+                  Env(command.environment, "OPENCODE_CONFIG_CONTENT"), &config),
               absl_testing::IsOk());
   return config;
 }
@@ -80,10 +79,10 @@ TEST(OpencodeCommandTest, ContinuesASession) {
   TurnRequest request = Request();
   request.session = "ses_abc";
   ASSERT_OK_AND_ASSIGN(TurnCommand command, backend.Command(request));
-  EXPECT_THAT(command.argv,
-              ElementsAre("/opt/bin/opencode", "run", "--standalone",
-                          "--format", "json", "--model", kModel, "--session",
-                          "ses_abc"));
+  EXPECT_THAT(
+      command.argv,
+      ElementsAre("/opt/bin/opencode", "run", "--standalone", "--format",
+                  "json", "--model", kModel, "--session", "ses_abc"));
 }
 
 TEST(OpencodeCommandTest, TheEnvironmentLoadsNoConfigButTheInlineOne) {
@@ -169,11 +168,11 @@ TEST(OpencodeCommandTest, ASmallModelCallCannotReachAnotherProvider) {
        config.fields().at("disabled_providers").list_value().values()) {
     disabled.push_back(value.string_value());
   }
-  EXPECT_THAT(disabled,
-              ElementsAre("anthropic", "cloudflare-ai-gateway",
-                          "cloudflare-workers-ai", "google"));
+  EXPECT_THAT(disabled, ElementsAre("anthropic", "cloudflare-ai-gateway",
+                                    "cloudflare-workers-ai", "google"));
   // The variant stays on the command line.
-  EXPECT_THAT(command.argv, testing::Contains("OpenCode-Go/claude-haiku-5-5#high"));
+  EXPECT_THAT(command.argv,
+              testing::Contains("OpenCode-Go/claude-haiku-5-5#high"));
 }
 
 TEST(OpencodeCommandTest, ASurroundingSpaceIsNotPartOfTheModel) {
@@ -194,20 +193,19 @@ TEST_P(RefusedModelTest, IsRefusedAndNothingIsStarted) {
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    NotProviderSlashModel, RefusedModelTest,
-    testing::Values("", "claude-haiku-5-5", "opencode-go/", "/claude",
-                    "opencode-go/a b", "opencode-go/a\tb", "opencode-go/x#",
-                    "opencode-go/x#a b", "opencode-go/x#a#b", "open code/x",
-                    "opencode-go/caf\xc3\xa9"));
+INSTANTIATE_TEST_SUITE_P(NotProviderSlashModel, RefusedModelTest,
+                         testing::Values("", "claude-haiku-5-5", "opencode-go/",
+                                         "/claude", "opencode-go/a b",
+                                         "opencode-go/a\tb", "opencode-go/x#",
+                                         "opencode-go/x#a b",
+                                         "opencode-go/x#a#b", "open code/x",
+                                         "opencode-go/caf\xc3\xa9"));
 
-INSTANTIATE_TEST_SUITE_P(ForbiddenProvider, RefusedModelTest,
-                         testing::Values("anthropic/claude-opus-5-5",
-                                         "google/gemini-3",
-                                         "cloudflare-ai-gateway/x",
-                                         "cloudflare-workers-ai/x",
-                                         "Anthropic/claude", "GOOGLE/gemini",
-                                         "  google/gemini  "));
+INSTANTIATE_TEST_SUITE_P(
+    ForbiddenProvider, RefusedModelTest,
+    testing::Values("anthropic/claude-opus-5-5", "google/gemini-3",
+                    "cloudflare-ai-gateway/x", "cloudflare-workers-ai/x",
+                    "Anthropic/claude", "GOOGLE/gemini", "  google/gemini  "));
 
 TEST(OpencodeCommandTest, TheRefusalNamesTheProviderAndWhy) {
   OpencodeBackend backend("/opt/bin/opencode");
@@ -223,9 +221,9 @@ TEST(OpencodeCommandTest, ARelativeDirectoryIsRefused) {
   OpencodeBackend backend("/opt/bin/opencode");
   TurnRequest request = Request();
   request.directory = "lane-9";
-  EXPECT_THAT(backend.Command(request),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("absolute")));
+  EXPECT_THAT(
+      backend.Command(request),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("absolute")));
 }
 
 }  // namespace

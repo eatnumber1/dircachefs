@@ -1,19 +1,240 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_opencode.h"
 
+#include <array>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_backend.h"
 
 namespace dcfs::foreman {
+namespace {
 
+// Providers a foreman run never spends through opencode, and why (the
+// provider table of OPENCODE.local.md, russ's setup; foreman.py's
+// FORBIDDEN_PROVIDERS): anthropic and google bill API accounts that are empty
+// until 2026-11-07 (russ's brief of 2026-10-24); cloudflare-ai-gateway spends
+// russ's prepaid money (russ, 2026-10-23: "we spent money. Switch to the
+// other API"); cloudflare-workers-ai is a free pool of 10,000 neurons a day
+// (russ, 2026-10-23: "Stay inside the free 10k/day") that only cf_daily.sh
+// spends, and foreman has no neuron meter to stay inside it. Sorted by name:
+// the config lists them in this order.
+constexpr std::array<std::pair<std::string_view, std::string_view>, 4>
+    kForbiddenProviders = {{
+        {"anthropic", "a paid API account"},
+        {"cloudflare-ai-gateway", "prepaid money"},
+        {"cloudflare-workers-ai",
+         "a free daily pool of neurons that only cf_daily.sh spends; foreman "
+         "has no neuron meter"},
+        {"google", "a paid API account"},
+    }};
+
+// Tools the run may not use, from live probes of opencode 2.1.2 on
+// 2026-10-24 (tools/agents/README.md, "OpenCode backend"). `execute` (a
+// JavaScript runtime that fetched a web page in a probe) and `task` are
+// denied with the web tools, as the claude backend did not allow them.
+// `skill` and `todowrite` are denied too: left at `ask`, SkillTool wraps the
+// rejection as `Unable to load skill ID`, and neither is a tool a foreman job
+// needs.
+constexpr std::array<std::string_view, 7> kDeniedTools = {
+    "webfetch", "websearch", "task",     "execute",
+    "question", "skill",     "todowrite"};
+constexpr std::array<std::string_view, 4> kReadTools = {"read", "grep", "glob",
+                                                        "list"};
+
+// Read-only trees a write run may read: Bazel's cache and these source
+// trees, including QEMU (russ approved them on 2026-10-25).
+constexpr std::array<std::string_view, 8> kExternalTrees = {
+    "~/.cache/bazel/**",     "~/Sources/linux/**",    "~/Sources/libfuse/**",
+    "~/Sources/mergerfs/**", "~/Sources/liburing/**", "~/Sources/systemd/**",
+    "~/Sources/zfs/**",      "~/Sources/qemu/**"};
+
+// The variables that name more config for opencode to load, or that this
+// backend sets itself: the inherited ones are dropped. OPENCODE_CONFIG and
+// OPENCODE_CONFIG_DIR are the files and directory opencode loads; a run gets
+// none of them, and OPENCODE_DISABLE_PROJECT_CONFIG=1 ("Disable project
+// configuration and project instruction files", https://opencode.ai/docs/cli/,
+// environment variables). The inline OPENCODE_CONFIG_CONTENT is the only
+// config left (https://opencode.ai/docs/config/ puts it after the global,
+// custom and project files, so its keys win).
+constexpr std::array<std::string_view, 5> kOwnedVariables = {
+    "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT",
+    "OPENCODE_DISABLE_PROJECT_CONFIG", "PWD"};
+
+bool IsModelWordByte(char c, bool allow_dot) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
+         c == '-' || (allow_dot && c == '.');
+}
+
+// provider/model[#variant], as model_chain.py's MODEL_SPEC
+// (^[A-Za-z0-9_.-]+/[^\s#]+(#[A-Za-z0-9_-]+)?$) has it, except that the model
+// is ASCII: Python's \s also matches Unicode space, which this does not try to
+// list, so a byte above 0x7f is refused.
+bool IsModelSpec(std::string_view name) {
+  size_t slash = name.find('/');
+  if (slash == std::string_view::npos || slash == 0) return false;
+  for (char c : name.substr(0, slash)) {
+    if (!IsModelWordByte(c, /*allow_dot=*/true)) return false;
+  }
+  std::string_view rest = name.substr(slash + 1);
+  size_t hash = rest.find('#');
+  std::string_view model = rest.substr(0, hash);
+  if (model.empty()) return false;
+  for (char c : model) {
+    unsigned char u = static_cast<unsigned char>(c);
+    if (u > 0x7f || absl::ascii_isspace(u)) return false;
+  }
+  if (hash == std::string_view::npos) return true;
+  std::string_view variant = rest.substr(hash + 1);
+  if (variant.empty()) return false;
+  for (char c : variant) {
+    if (!IsModelWordByte(c, /*allow_dot=*/false)) return false;
+  }
+  return true;
+}
+
+std::string_view ProviderOf(std::string_view model) {
+  return model.substr(0, model.find('/'));
+}
+
+// The model the request names, stripped, or why it must not run (foreman.py's
+// paid_api_refusal). The provider is compared in lower case, so that a
+// spelling that differs only in case does not get past.
+absl::StatusOr<std::string> CheckedModel(std::string_view asked) {
+  std::string_view name = absl::StripAsciiWhitespace(asked);
+  if (!IsModelSpec(name)) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "model \"", asked,
+        "\" is not provider/model, which the opencode backend needs (for "
+        "example opencode-go/claude-haiku-5-5)"));
+  }
+  std::string provider = absl::AsciiStrToLower(ProviderOf(name));
+  for (const auto &[forbidden, why] : kForbiddenProviders) {
+    if (provider == forbidden) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("model ", name, " is on the ", provider, " provider (",
+                       why, "), which foreman never spends through opencode"));
+    }
+  }
+  return std::string(name);
+}
+
+// `text` as a JSON string. Only the fixed names above and a checked model go
+// through it, none of which has a character that needs an escape; a
+// backslash or a quote would still come out right.
+std::string Quote(std::string_view text) {
+  std::string quoted = "\"";
+  for (char c : text) {
+    if (c == '"' || c == '\\') quoted.push_back('\\');
+    quoted.push_back(c);
+  }
+  quoted.push_back('"');
+  return quoted;
+}
+
+std::string Rule(std::string_view tool, std::string_view action) {
+  return absl::StrCat(Quote(tool), ":", Quote(action));
+}
+
+// An object of `catch_all` for "*" and then `action` for each tree: opencode
+// takes the last matching rule (https://opencode.ai/docs/permissions/), so
+// the catch-all comes first. The order is why the JSON is written here and
+// not printed from a google.protobuf.Struct, whose map has none.
+std::string TreeRules(std::string_view catch_all, std::string_view action) {
+  std::vector<std::string> rules = {Rule("*", catch_all)};
+  for (std::string_view tree : kExternalTrees) {
+    rules.push_back(Rule(tree, action));
+  }
+  return absl::StrCat("{", absl::StrJoin(rules, ","), "}");
+}
+
+// OPENCODE_CONFIG_CONTENT: the fixed permissions of a run. A write run may
+// edit and run shell commands, and read inside its directory and the approved
+// external trees; a read-only run may read anywhere and edit and run nothing.
+// `edit` does not constrain bash: this is not a read-only sandbox. A call
+// opencode makes by itself, as titling a session, must not reach a refused
+// provider (https://opencode.ai/docs/config/): small_model is "a separate
+// model for lightweight tasks like title generation", here the run's own,
+// without its variant; enabled_providers is "an allowlist of providers", the
+// run's alone; disabled_providers disables the refused ones. The schema marks
+// all three deprecated with no replacement, so all three stand, and the
+// answer is checked again (CheckExport).
+std::string Config(std::string_view model, bool read_only) {
+  std::vector<std::string> permission = {Rule("*", "ask")};
+  for (std::string_view tool : kReadTools) {
+    permission.push_back(Rule(tool, "allow"));
+  }
+  for (std::string_view tool : kDeniedTools) {
+    permission.push_back(Rule(tool, "deny"));
+  }
+  if (read_only) {
+    permission.push_back(Rule("external_directory", "allow"));
+    permission.push_back(Rule("edit", "deny"));
+    permission.push_back(Rule("bash", "deny"));
+  } else {
+    permission.push_back(absl::StrCat(Quote("external_directory"), ":",
+                                      TreeRules("deny", "allow")));
+    permission.push_back(
+        absl::StrCat(Quote("edit"), ":", TreeRules("allow", "deny")));
+    permission.push_back(Rule("bash", "allow"));
+  }
+  std::vector<std::string> disabled;
+  for (const auto &entry : kForbiddenProviders) {
+    disabled.push_back(Quote(entry.first));
+  }
+  return absl::StrCat(
+      "{\"permission\":{", absl::StrJoin(permission, ","),
+      "},\"small_model\":", Quote(model.substr(0, model.find('#'))),
+      ",\"enabled_providers\":[",
+      Quote(absl::AsciiStrToLower(ProviderOf(model))),
+      "],\"disabled_providers\":[", absl::StrJoin(disabled, ","), "]}");
+}
+
+}  // namespace
+
+// `opencode run --help` (opencode 2.1.2): --standalone runs a private server
+// instead of the background service, so the run reads the
+// OPENCODE_CONFIG_CONTENT it is given and the CLI exits when the session is
+// idle; --format json prints the events; --session continues a session.
 absl::StatusOr<TurnCommand> OpencodeBackend::Command(
-    const TurnRequest & /*request*/) const {
-  return absl::UnimplementedError("opencode: Command");
+    const TurnRequest &request) const {
+  ASSIGN_OR_RETURN(std::string model, CheckedModel(request.model));
+  if (!request.directory.starts_with('/')) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the directory of an opencode turn must be absolute: \"",
+                     request.directory, "\""));
+  }
+  TurnCommand command;
+  command.program = binary_;
+  command.argv = {binary_, "run",     "--standalone", "--format",
+                  "json",  "--model", model};
+  if (!request.session.empty()) {
+    command.argv.push_back("--session");
+    command.argv.push_back(request.session);
+  }
+  for (const std::string &entry : request.environment) {
+    std::string_view name = std::string_view(entry).substr(0, entry.find('='));
+    bool owned = false;
+    for (std::string_view own : kOwnedVariables) owned = owned || name == own;
+    if (!owned) command.environment.push_back(entry);
+  }
+  command.environment.push_back(absl::StrCat("PWD=", request.directory));
+  command.environment.push_back(absl::StrCat("OPENCODE_CONFIG_CONTENT=",
+                                             Config(model, request.read_only)));
+  command.environment.push_back("OPENCODE_DISABLE_PROJECT_CONFIG=1");
+  command.directory = request.directory;
+  command.stdin_text = request.prompt;
+  return command;
 }
 
 absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view /*events*/,
