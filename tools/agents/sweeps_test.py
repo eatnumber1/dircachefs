@@ -194,8 +194,8 @@ class SweepsTest(lane_fixture.LaneFixture):
         argv = self.foremen()[0][0]
         # model_chain.py always names `provider/model#variant`
         # (MODEL_SPEC); foreman's --model takes a bare agy model name, so a
-        # pick is a gate and foreman runs its default Gemini.
-        self.assertNotIn("--model", argv)
+        # pick is a gate and foreman runs the sweeps' named Gemini.
+        self.assertEqual(argv[argv.index("--model") + 1], sweeps.SWEEP_MODEL)
         self.assertEqual(argv[argv.index("--min-weekly-pct") + 1], "5")
         self.assertIn("yubaba/qwen3.8-27b#medium", self.summary("daily"))
         self.assertIn("default Gemini", self.summary("daily"))
@@ -211,7 +211,8 @@ class SweepsTest(lane_fixture.LaneFixture):
             self.sweep("daily")
 
             argv = self.foremen()[0][0]
-            self.assertNotIn("--model", argv, picked)
+            self.assertEqual(argv[argv.index("--model") + 1],
+                             sweeps.SWEEP_MODEL, picked)
             self.assertIn(picked, self.summary("daily"))
 
     def test_a_gemini_model_of_another_provider_is_not_passed_on(self):
@@ -219,7 +220,8 @@ class SweepsTest(lane_fixture.LaneFixture):
 
         self.sweep("daily")
 
-        self.assertNotIn("--model", self.foremen()[0][0])
+        argv = self.foremen()[0][0]
+        self.assertEqual(argv[argv.index("--model") + 1], sweeps.SWEEP_MODEL)
 
     def test_an_exhausted_chain_skips_the_foreman_job_and_says_so(self):
         self.host.pick_result = (3, "", "chain exhausted")
