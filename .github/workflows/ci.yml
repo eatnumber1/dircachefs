@@ -372,9 +372,10 @@ jobs:
           restore-keys: |
             bazel-repo-
       # Restore only: the instrumented build's actions are its own, so the
-      # job saves nothing (four jobs saving up to 4 GB each per commit do not
-      # fit GitHub's 10 GB quota); it starts from presubmit's tools and
-      # externals and compiles our code again.
+      # job saves nothing (the six jobs that do save, 14 keys of up to 4 GiB
+      # each per commit, see "Quota" at the top, already exceed GitHub's 10 GB);
+      # it starts from presubmit's tools and externals and compiles our code
+      # again.
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
