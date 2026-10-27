@@ -459,9 +459,17 @@ It changes nothing: it does not fetch (git in `main` reads the lane clone's
 objects as alternates, so no `FETCH_HEAD` and no objects land in `main`), does
 not merge, clear the lane's state or write a trace, and runs `repo_shape.py`
 over the branch in a shared clone of the lane in a temporary directory that it
-removes. A real merge runs it over `main`'s merged tree, so an untracked file
-in `main` is the one thing the check does not see. It reads the red record and
-the test graph like a merge (`bazel run` gives it the graph).
+removes, after copying `main`'s untracked files (ignored ones too, symlinks
+kept as symlinks) into it where the branch has no file: that is the tree a
+real merge leaves in `main` and runs it over, so an untracked file that trips
+a `repo_shape` check refuses both. It also refuses, naming each path, when
+`main` has an untracked file where the branch adds a file, below one or above
+one (`git merge --ff-only` will not overwrite it; ignored files it does
+overwrite, so they are no reason). The copy is the only part that could not be
+exact: a file it cannot copy is a refusal reason ("cannot tell"), never `ok`,
+so the check errs towards refusing. A lane directory that is no git repository
+is a reason, not a stderr line. It reads the red record and the test graph
+like a merge (`bazel run` gives it the graph).
 
 ### The record of red targets
 

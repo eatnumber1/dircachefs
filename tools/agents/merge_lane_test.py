@@ -967,6 +967,22 @@ class CheckTest(lane_fixture.LaneFixture):
         with self.assertRaises(merge_lane.Refusal):
             merge_lane.merge_lane(self.env, "3", "step-F2")
 
+    def test_an_untracked_file_that_cannot_be_copied_is_a_reason(self):
+        commit(self.lane, "1.2: change a", name="a.txt")
+        # A nested repository is one entry, copied as a tree; copying a named
+        # pipe in it fails (git never lists a pipe itself).
+        os.makedirs(os.path.join(self.main, "nested"))
+        git(os.path.join(self.main, "nested"), "init", "-q")
+        os.mkfifo(os.path.join(self.main, "nested", "pipe"))
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("nested/", out)
+        self.assertIn("cannot tell", out)
+        self.assertEqual(self.state(), before)
+
     def test_a_lane_that_is_no_git_repository_is_a_reason(self):
         shutil.rmtree(os.path.join(self.main, "lanes", "lane-3"))
         os.makedirs(os.path.join(self.main, "lanes", "lane-3"))

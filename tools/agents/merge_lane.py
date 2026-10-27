@@ -33,7 +33,10 @@ the events formal/MergeTrace.tla validates.
 
 runs every gate a merge runs, through the same code, and changes nothing: it
 prints the verdict and every reason the merge would be refused, and exits 1
-if there is one.
+if there is one. Untracked files in the main checkout count as a merge sees
+them: one that the branch adds a file at is a reason, and repo_shape runs over
+a copy of the branch's tree with main's untracked files copied in. A file the
+copy cannot read is a reason too: the check errs towards refusing.
 
 The main checkout is the orchestrator's (DCFS_MAIN_REPO, default
 ~/Sources/dircachefs); a dirty one is refused. Exit status 1 names the
@@ -44,6 +47,7 @@ import argparse
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -418,6 +422,34 @@ def lane_tip(main, lane_dir, branch, fetch):
     return tip
 
 
+def untracked_in_the_way(main, old, tip):
+    """A Refusal naming each untracked path of main that old..tip adds a file
+    at, below or above: `git merge --ff-only` refuses to overwrite an
+    untracked file, and clean() lets untracked files pass. Ignored files are
+    no reason, a merge overwrites those. Reads only."""
+    added = set(git(main, "--no-optional-locks", "diff", "--name-only", "-z",
+                    "--no-renames", "--diff-filter=A", old,
+                    tip).split("\0")) - {""}
+    untracked = set(git(main, "--no-optional-locks", "ls-files", "--others",
+                        "--exclude-standard", "-z").split("\0")) - {""}
+    # An untracked "a" blocks an added a/b; an untracked a/b blocks an added
+    # "a".
+    above = {parent for path in added for parent in parents_of(path)}
+    below = {parent for path in untracked for parent in parents_of(path)}
+    in_the_way = sorted(untracked & (added | above) | added & below)
+    if in_the_way:
+        raise Refusal(
+            "the branch adds files where the main checkout has untracked "
+            "ones, which git will not overwrite: %s" % ", ".join(
+                in_the_way))
+
+
+def parents_of(path):
+    """The directories above `path`, as git lists paths ("a/b/c": a, a/b)."""
+    parts = path.split("/")[:-1]
+    return ["/".join(parts[:i + 1]) for i in range(len(parts))]
+
+
 def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     """Every gate that runs before main moves, through `gate` (Gates).
 
@@ -469,6 +501,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     # The gates below read old..tip, which says nothing unless it is one.
     if not gate.run(fast_forward):
         return old, tip, None
+    gate.run(untracked_in_the_way, main, old, tip)
     landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
                        graph_files, trace)
     gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
@@ -512,6 +545,32 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
         branch, lane_name, old[:8], tip[:8], count)
 
 
+def with_untracked_of(main, checkout):
+    """Copies main's untracked files, ignored ones too, into `checkout` (the
+    branch's tree) where the branch has no file: that is the tree a merge
+    leaves in main, and repo_shape reads all of it (`git ls-files -co`, a
+    directory walk). A file the copy cannot read is a Refusal, never a pass:
+    the check errs towards refusing. Reads main, writes `checkout`."""
+    listed = git(main, "--no-optional-locks", "ls-files", "--others", "-z")
+    for path in filter(None, listed.split("\0")):
+        source = os.path.join(main, path.rstrip("/"))
+        target = os.path.join(checkout, path.rstrip("/"))
+        if os.path.lexists(target):
+            continue  # untracked_in_the_way's reason, or git's own
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if path.endswith("/"):  # a nested repository, listed as one entry
+                shutil.copytree(source, target, symlinks=True)
+            else:
+                shutil.copy2(source, target, follow_symlinks=False)
+        except (OSError, shutil.Error) as error:
+            raise Refusal(
+                "main has an untracked file repo_shape would see and the "
+                "check cannot copy it, so it cannot tell whether a merge "
+                "would pass repo_shape: %s: %s" % (path, error))
+    return True
+
+
 def check_lane(env, lane, branch, graph=None, graph_files=None):
     """The reasons a merge of lane-LANE's BRANCH would be refused, all of
     them (an empty list: it would land). It runs the gates of merge_lane
@@ -519,8 +578,9 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
     line (a no-op tracer stands in for the real one, so the trace gate still
     applies).
 
-    repo_shape runs over the branch's tree in a shared clone of the lane
-    in a temporary directory, as the merge runs it over main's merged tree.
+    repo_shape runs over the tree a merge would leave in main: the branch's
+    tree in a shared clone of the lane in a temporary directory, plus main's
+    untracked files copied in (with_untracked_of).
     """
     reasons = []
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
@@ -528,11 +588,17 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
     # a tracer that writes nothing makes the check refuse alike.
     trace = (lambda event: None) if env.environ.get(
         "DCFS_MERGE_TRACE") else None
-    # A lane that is missing is gates' first reason.
-    with (objects_of(lane_dir) if os.path.isdir(lane_dir)
-          else contextlib.nullcontext()):
-        _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
-                          graph_files, trace, fetch=False)
+    tip = None
+    with contextlib.ExitStack() as stack:
+        def open_lane():
+            stack.enter_context(objects_of(lane_dir))
+            return True
+
+        # A lane that is missing is gates' first reason; one that is no
+        # repository is a reason here, as it is a refusal of a merge.
+        if not os.path.isdir(lane_dir) or Gates(reasons).run(open_lane):
+            _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
+                              graph_files, trace, fetch=False)
     # repo_shape reads the branch's tree, not old..tip, so it runs whenever
     # the branch resolved.
     if tip is not None:
@@ -542,7 +608,9 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
             gate.run(git, scratch, "clone", "--quiet", "--shared", "--branch",
                      branch, lane_dir, checkout)
             if os.path.isdir(checkout):
-                gate.run(check_repo_shape, checkout)
+                # A tree that lacks files a merge would have says nothing.
+                if gate.run(with_untracked_of, env.main_repo, checkout):
+                    gate.run(check_repo_shape, checkout)
     return reasons
 
 
