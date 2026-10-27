@@ -25,7 +25,7 @@ struct LaunchOptions {
   // The directory that holds the run directories.
   std::string runs_dir;
   std::string launcher_address;
-  // The shell command lines of the two roles: stage 2 has no backend, a role
+  // The shell command lines of the two roles: there is no backend yet, a role
   // is `/bin/sh -c COMMAND`.
   std::string worker_command;
   std::string reviewer_command;

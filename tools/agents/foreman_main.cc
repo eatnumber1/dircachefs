@@ -36,7 +36,7 @@ ABSL_FLAG(std::string, existing, "continue",
           "launch: `continue` an existing branch as it is, or `refuse` one "
           "that has commits the base lacks.");
 ABSL_FLAG(std::string, worker_command, "true",
-          "launch: the worker's shell command line (stage 2 has no backend).");
+          "launch: the worker's shell command line (there is no backend yet).");
 ABSL_FLAG(std::string, reviewer_command, "true",
           "launch: the reviewer's shell command line.");
 // NOLINTEND(misc-use-internal-linkage)

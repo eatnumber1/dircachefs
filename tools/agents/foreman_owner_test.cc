@@ -36,9 +36,9 @@ TEST(OwnerTest, ARunWhoseChildCannotBeReapedStillEndsAndRecordsTheExit) {
   ASSERT_OK_AND_ASSIGN(std::string run_dir,
                        syscalls::mkdtemp("/tmp/owner.XXXXXX"));
   ASSERT_THAT(syscalls::mkdir(run_dir + "/control", 0755), IsOk());
-  ASSERT_OK_AND_ASSIGN(Journal journal,
-                       Journal::OpenFile(run_dir + "/journal.jsonl",
-                                         Journal::Open::kCreate));
+  ASSERT_OK_AND_ASSIGN(
+      Journal journal,
+      Journal::OpenFile(run_dir + "/journal.jsonl", Journal::Open::kCreate));
   LaunchSpec launch;
   launch.set_worker_command("true");
   launch.set_reviewer_command("true");
@@ -49,8 +49,8 @@ TEST(OwnerTest, ARunWhoseChildCannotBeReapedStillEndsAndRecordsTheExit) {
 
   // The exit the pidfd reported is recorded though the reap failed, and the
   // run released the lane instead of polling the same pidfd again.
-  ASSERT_OK_AND_ASSIGN(std::string text, testonly::ReadFileToString(
-                                             run_dir + "/journal.jsonl"));
+  ASSERT_OK_AND_ASSIGN(std::string text,
+                       testonly::ReadFileToString(run_dir + "/journal.jsonl"));
   EXPECT_THAT(text, HasSubstr("[\"exit\",1,\"worker\""));
   EXPECT_THAT(text, HasSubstr("[\"release\",1,"));
   testonly::RemoveAll(run_dir);

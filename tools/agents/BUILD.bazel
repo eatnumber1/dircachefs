@@ -942,7 +942,7 @@ test_suite(
     visibility = ["//tools:__pkg__"],
 )
 
-# ---- The foreman in C++ (F187 stage 2; the design note is
+# ---- The foreman in C++ (the design note is
 # docs/plan/notes/foreman-cpp-design-2026-10-27.md) ----------------------
 
 # The C++ sources of this package, for //tools:approved_macros_test.

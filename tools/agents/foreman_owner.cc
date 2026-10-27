@@ -232,17 +232,21 @@ class Owner {
     return absl::OkStatus();
   }
 
-  // ChildExit: the child has exited; reaping it records the exit.
+  // ChildExit: the child has exited (its pidfd said so); reaping it records
+  // the exit. The child leaves live_ even when the reap fails: a pidfd stays
+  // readable, so a child kept for another poll would be found exited for
+  // ever. The failure is returned after the exit is recorded.
   absl::Status Reap(size_t index) {
     LiveChild &child = live_[index];
-    RETURN_IF_ERROR(wait_(child.pid, WEXITED).status());
+    absl::Status status = wait_(child.pid, WEXITED).status();
     table_.mutable_children(child.table_index)->set_state("exited");
     std::string role = child.role;
     pid_t pid = child.pid;
     live_.erase(live_.begin() + static_cast<std::ptrdiff_t>(index));
-    RETURN_IF_ERROR(
-        journal_.Record({.action = "exit", .role = role, .pid = pid}));
-    return SaveTable();
+    Absorb(status,
+           journal_.Record({.action = "exit", .role = role, .pid = pid}));
+    Absorb(status, SaveTable());
+    return status;
   }
 
   // RequestStop, Signal, ChildExit, EndStop, Release: only the live children
