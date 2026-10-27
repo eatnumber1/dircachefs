@@ -6,6 +6,7 @@
 // for POLLIN in <sys/poll.h>.
 // NOLINTBEGIN(modernize-deprecated-headers): the macros are defined there.
 #include <poll.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <sys/inotify.h>
 #include <sys/poll.h>
@@ -15,7 +16,6 @@
 #include <unistd.h>
 
 #include <array>
-#include <csignal>
 #include <cstddef>
 #include <string>
 #include <string_view>

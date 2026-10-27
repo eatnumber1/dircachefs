@@ -2423,7 +2423,9 @@ test_suite(
 # Who links a library, for the goldens below: its direct dependents in the
 # transitive closure of every test of dcfs's packages and of the guest tests
 # (//test/qemu:every_test; the manual kernel_facts tests through their
-# library), the daemon variants and the benchmark library.
+# library), the daemon variants, the benchmark library and the C++ foreman of
+# tools/agents (its binary and its tests; it takes a flock and makes
+# syscalls).
 USERS_UNIVERSE = [
     "//dcfs:every_test",
     "//dcfs:main",
@@ -2433,6 +2435,12 @@ USERS_UNIVERSE = [
     "//dcfs/testonly:every_test",
     "//test/qemu:every_test",
     "//test/qemu:kernel_facts_lib",
+    "//tools/agents:foreman_cc",
+    "//tools/agents:foreman_children_test",
+    "//tools/agents:foreman_claim_test",
+    "//tools/agents:foreman_journal_test",
+    "//tools/agents:foreman_launch_test",
+    "//tools/agents:foreman_preflight_test",
 ]
 
 USERS_QUERY = (

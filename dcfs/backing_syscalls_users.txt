@@ -88,3 +88,13 @@
 
 # benchmark driver
 //bench:bench_lib
+
+# the C++ foreman (F187 stage 2): the run journal's O_APPEND file, the child table, the launcher's and owner's writes of launch.json and the pidfd/poll/inotify loop go through the wrappers, and its tests read the run directory
+//tools/agents:foreman_children
+//tools/agents:foreman_claim
+//tools/agents:foreman_io
+//tools/agents:foreman_journal
+//tools/agents:foreman_launch
+//tools/agents:foreman_launch_test
+//tools/agents:foreman_owner
+//tools/agents:foreman_preflight_test
