@@ -5311,3 +5311,9 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
 - 2026-10-26, clerk batch 78: F200, F39, F51 and F198 reassigned from
   foreman-1, which russ stopped on 2026-10-26; F200 to foreman-5 (lane-9),
   trigger after foreman-5's step 3; the others to orchestrator.
+- 2026-10-26, clerk batch 79: rule-model-choice added (the cheapest model
+  and effort level that pass the screen; linked from the checklist's
+  model-fit question and the process index); F214 added (re-enable the
+  Bazel gate by deleting DCFS_BAZEL_GATE; foreman-5, after F200 and the
+  foreman model); F211 gains the every-effort-level and unscored-run notes;
+  F186 gains the reviewer-attribution note.

@@ -1,0 +1,28 @@
+---
+id: rule-model-choice
+kind: local
+mechanized: none
+audience: [orchestrator]
+strength: rule
+section: model-choice
+order: 10
+layout: bullet
+title: Model choice
+index: process
+index_order: 695
+index_text: Model choice: the cheapest model and effort level that pass the screen; a doubt about a screen's result goes into fixing the screen (corpus, decoys, scoring), not into picking a stronger model by judgement (russ, 2026-10-26: "If we trust our screening process, then we should use the cheapest model that passes the screen. If we don't trust the screening process, then we need to improve the screening process.").
+---
+
+**Use the cheapest model that passes the screen** (russ, 2026-10-26: "If we
+trust our screening process, then we should use the cheapest model that passes
+the screen. If we don't trust the screening process, then we need to improve
+the screening process."). Context: Main had picked agy/gemini-4-argon-high as
+a deciding-reviewer candidate by copying the researcher chain's effort level,
+and proposed skipping low effort without measuring it. Consequences: every
+model and effort level is screened; a chain uses the cheapest entry that
+passes; a doubt about a screen's result goes into fixing the screen (corpus,
+decoys, scoring), not into picking a stronger model by judgement. It refines
+[chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
+that rule orders the models that fit by cost, and this one makes the screen
+the test of fit, so a doubt about the screen is fixed in the screen (corpus,
+decoys, scoring), never by picking a stronger model by judgement.

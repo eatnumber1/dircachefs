@@ -13,7 +13,8 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [dirty lanes, F111](/docs/plan/followups.tsv#L100)
 3. Does the chosen model fit the job?
    [fit before cost](/docs/rules/orchestrator/chain-free-local-fit.md),
-   [effort](/docs/rules/process/effort-per-dispatch.md)
+   [effort](/docs/rules/process/effort-per-dispatch.md),
+   [model choice](/docs/rules/process/model-choice.md)
 4. Do quota and concurrency permit this dispatch?
    [live quota](/docs/rules/process/live-quota-readings.md),
    [concurrency](/docs/rules/process/parallelism-and-budget.md),

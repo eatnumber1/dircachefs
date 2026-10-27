@@ -724,6 +724,19 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
   seems needed and raise it only when the answer comes back shallow; its
   table gives judgement reviews Opus high and protocol or crash-safety work
   Opus high or xhigh.
+- **Use the cheapest model that passes the screen** (russ, 2026-10-26: "If we
+  trust our screening process, then we should use the cheapest model that passes
+  the screen. If we don't trust the screening process, then we need to improve
+  the screening process."). Context: Main had picked agy/gemini-4-argon-high as
+  a deciding-reviewer candidate by copying the researcher chain's effort level,
+  and proposed skipping low effort without measuring it. Consequences: every
+  model and effort level is screened; a chain uses the cheapest entry that
+  passes; a doubt about a screen's result goes into fixing the screen (corpus,
+  decoys, scoring), not into picking a stronger model by judgement. It refines
+  [chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
+  that rule orders the models that fit by cost, and this one makes the screen
+  the test of fit, so a doubt about the screen is fixed in the screen (corpus,
+  decoys, scoring), never by picking a stronger model by judgement.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full

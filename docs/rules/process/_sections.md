@@ -152,6 +152,7 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
 <!-- rules: formal-methods-proposals -->
 <!-- rules: track-review-findings -->
 <!-- rules: effort-per-dispatch -->
+<!-- rules: model-choice -->
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full

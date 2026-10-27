@@ -176,6 +176,13 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   yubaba, (3) subscription credits (claude max, agy), (4) paid credits (opencode
   claude, opencode gemini, etc).
   [orchestrator](/docs/rules/orchestrator/chain-free-local-fit.md)
+- Model choice: the cheapest model and effort level that pass the screen; a
+  doubt about a screen's result goes into fixing the screen (corpus, decoys,
+  scoring), not into picking a stronger model by judgement (russ, 2026-10-26:
+  "If we trust our screening process, then we should use the cheapest model that
+  passes the screen. If we don't trust the screening process, then we need to
+  improve the screening process.").
+  [process](/docs/rules/process/model-choice.md)
 - Model chains: fall back to the same tier or higher, never silently down. The
   orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
   tool ("with fallback logic in case we run out of credits?").
