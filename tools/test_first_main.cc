@@ -2,7 +2,8 @@
 // Checks a slice of a step branch for test-first evidence (tools/test_first.h):
 //
 //   bazel run //tools:test_first_tool -- --first=REV --last=REV
-//       [--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]
+//       --test_graph=FILE --test_list=FILE [--bazel_flag=FLAG[,FLAG...]]
+//       [--workspace=DIR] [--buildozer=PROGRAM]
 //
 // Run it from the lane that holds the branch (the work tree must be clean).
 // It prints the report the merge record quotes; the exit code is 0 for an
@@ -30,6 +31,12 @@ ABSL_FLAG(std::string, last, "",
 ABSL_FLAG(std::vector<std::string>, bazel_flag, {},
           "Flags for `bazel test`, comma-separated (the flag is not "
           "cumulative: the last occurrence wins).");
+ABSL_FLAG(std::string, test_graph, "",
+          "The genquery output //tools:test_graph (the rules the tests reach); "
+          "`bazel run` passes it.");
+ABSL_FLAG(std::string, test_list, "",
+          "The genquery output //tools:test_list (the test targets); `bazel "
+          "run` passes it.");
 ABSL_FLAG(std::string, workspace, "",
           "The checkout to work in (default: $BUILD_WORKSPACE_DIRECTORY, "
           "which `bazel run` sets, else the current directory).");
@@ -69,7 +76,9 @@ int main(int argc, char **argv, char **envp) {
       .last = absl::GetFlag(FLAGS_last),
       .bazel_flags = absl::GetFlag(FLAGS_bazel_flag),
       .workspace = absl::GetFlag(FLAGS_workspace),
-      .buildozer = absl::GetFlag(FLAGS_buildozer)};
+      .buildozer = absl::GetFlag(FLAGS_buildozer),
+      .test_graph = absl::GetFlag(FLAGS_test_graph),
+      .test_list = absl::GetFlag(FLAGS_test_list)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
   }

@@ -458,7 +458,10 @@ filegroup(
 # Every test of this package, for //dcfs:backing_syscalls_users's scope.
 test_suite(
     name = "every_test",
-    visibility = ["//dcfs:__pkg__"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//tools:__pkg__",
+    ],
 )
 
 cc_library(

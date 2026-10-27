@@ -2639,5 +2639,8 @@ filegroup(
 # goldens without a list to keep (step 26.46).
 test_suite(
     name = "every_test",
-    visibility = ["//dcfs:__pkg__"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//tools:__pkg__",
+    ],
 )

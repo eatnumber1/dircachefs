@@ -3,6 +3,7 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -21,7 +22,8 @@ constexpr int kExitRejected = 3;
 }  // namespace
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
-  if (args.first.empty() || args.last.empty()) {
+  if (args.first.empty() || args.last.empty() || args.test_graph.empty() ||
+      args.test_list.empty()) {
     return {.exit_code = 2, .err = kUsage};
   }
   // Made absolute before the change of directory below, which would leave a
@@ -36,6 +38,17 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
     }
     buildozer = *std::move(resolved);
   }
+  // Made absolute before the change of directory too.
+  std::vector<std::string> paths = {args.test_graph, args.test_list};
+  for (std::string &path : paths) {
+    absl::StatusOr<std::string> resolved = syscalls::realpath(path);
+    if (!resolved.ok()) {
+      return {.exit_code = 2,
+              .err = absl::StrCat("test_first_tool: ", path, ": ",
+                                  resolved.status().ToString(), "\n")};
+    }
+    path = *std::move(resolved);
+  }
   if (!args.workspace.empty()) {
     if (absl::Status moved = syscalls::chdir(args.workspace); !moved.ok()) {
       return {.exit_code = 2,
@@ -43,10 +56,25 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
                                   moved.ToString(), "\n")};
     }
   }
+  std::vector<std::string> texts;
+  for (const std::string &path : paths) {
+    const std::vector<std::string> cat = {"cat", path};
+    absl::StatusOr<CommandResult> read = runner.Run(cat);
+    if (!read.ok() || read->exit_code != 0) {
+      return {.exit_code = 2,
+              .err = absl::StrCat("test_first_tool: cannot read ", path, ": ",
+                                  read.ok() ? read->output
+                                            : read.status().ToString(),
+                                  "\n")};
+    }
+    texts.push_back(std::move(read->output));
+  }
   const Options options = {.first = args.first,
                            .last = args.last,
                            .bazel_flags = args.bazel_flags,
-                           .buildozer = std::move(buildozer)};
+                           .buildozer = std::move(buildozer),
+                           .test_graph = std::move(texts[0]),
+                           .test_list = std::move(texts[1])};
   absl::StatusOr<Report> report = Check(runner, options);
   if (!report.ok()) {
     return {.exit_code = 2,

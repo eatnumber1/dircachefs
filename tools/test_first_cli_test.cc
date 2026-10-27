@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -34,6 +35,32 @@ using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
+// The test graph and test list of the slice: //dcfs:x_test has the file in its
+// srcs.
+constexpr char kGraph[] =
+    "    <rule class=\"x\" location=\"l\" name=\"//dcfs:x_test\">\n"
+    "        <list name=\"srcs\">\n"
+    "            <label value=\"//dcfs:x_test.cc\"/>\n"
+    "        </list>\n"
+    "        <rule-input name=\"//dcfs:x_test.cc\"/>\n"
+    "    </rule>\n";
+constexpr char kList[] = "//dcfs:x_test\n";
+
+// An empty file named `name` in a directory made for the process: the command
+// makes its flags' paths absolute, so they must exist, and the runner answers
+// for what `cat` would read.
+std::string Touch(std::string_view name) {
+  static const std::string dir = [] {
+    absl::StatusOr<std::string> made =
+        syscalls::mkdtemp("/tmp/test-first-cli.XXXXXX");
+    return made.value();
+  }();
+  const std::string path = absl::StrCat(dir, "/", name);
+  EXPECT_THAT(backing::Openat(DirFd::Cwd(), path, O_CREAT | O_WRONLY, 0644),
+              IsOk());
+  return path;
+}
+
 // Answers the commands of one slice: the first commit adds
 // dcfs/x_test.cc (or changes `touched`), //dcfs:x_test fails there and passes
 // at the last commit.
@@ -47,6 +74,11 @@ class SliceRunner : public CommandRunner {
     }
     if (std::optional<CommandResult> git = Git(argv)) return *git;
     if (std::optional<CommandResult> bazel = Bazel(argv)) return *bazel;
+    if (argv[0] == "cat") {
+      if (unreadable) return CommandResult{.exit_code = 1, .output = "EIO"};
+      return CommandResult{.output = argv[1].ends_with("graph.xml") ? kGraph
+                                                                    : kList};
+    }
     return CommandResult{};  // merge-base, cat-file
   }
 
@@ -74,7 +106,6 @@ class SliceRunner : public CommandRunner {
 
   std::optional<CommandResult> Bazel(std::span<const std::string> argv) const {
     if (argv[0] != "bazel") return std::nullopt;
-    if (argv[1] == "query") return CommandResult{.output = "//dcfs:x_test\n"};
     if (argv[1] != "test") return std::nullopt;
     if (head != "aaaa") return CommandResult{};
     return CommandResult{.exit_code = kBazelTestsFailed,
@@ -82,12 +113,18 @@ class SliceRunner : public CommandRunner {
   }
 
   std::string touched = "A\tdcfs/x_test.cc\n";
+  bool unreadable = false;  // `cat` of the graph files fails
   std::string head;
   std::vector<std::string> calls;
   std::string cwd_at_first_call;
 };
 
-ToolArgs Slice() { return {.first = "A", .last = "B"}; }
+ToolArgs Slice() {
+  return {.first = "A",
+          .last = "B",
+          .test_graph = Touch("graph.xml"),
+          .test_list = Touch("list.txt")};
+}
 
 TEST(RunToolTest, AnAcceptedSliceExitsZeroAndPrintsTheReport) {
   SliceRunner runner;
@@ -121,9 +158,59 @@ TEST(RunToolTest, ACheckThatCannotBeMadeExitsTwoAndSaysWhy) {
 
 TEST(RunToolTest, MissingRevisionsAreAUsageErrorBeforeAnyCommandRuns) {
   SliceRunner runner;
-  const ToolResult result = RunTool({.first = "A"}, runner);
+  const ToolResult result = RunTool({.first = "A", .test_graph = "g"}, runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool --first=REV"));
+  EXPECT_THAT(runner.calls, IsEmpty());
+}
+
+TEST(RunToolTest, TheTestGraphIsReadFromTheFilesNotFromBazel) {
+  SliceRunner runner;
+  const ToolResult result = RunTool(Slice(), runner);
+  EXPECT_EQ(result.exit_code, 0);
+  EXPECT_THAT(runner.calls, testing::Contains(testing::StartsWith("cat ")));
+  EXPECT_THAT(runner.calls, testing::Not(testing::Contains(
+                                testing::StartsWith("bazel query"))));
+}
+
+TEST(RunToolTest, ATestGraphFileThatDoesNotExistExitsTwoWithoutRunning) {
+  SliceRunner runner;
+  ToolArgs args = Slice();
+  args.test_graph = "/nonexistent-graph.xml";
+  const ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("/nonexistent-graph.xml"));
+  EXPECT_THAT(runner.calls, IsEmpty());
+}
+
+TEST(RunToolTest, ATestListFileThatCannotBeReadExitsTwoWithoutChecking) {
+  SliceRunner runner;
+  runner.unreadable = true;
+  const ToolResult result = RunTool(Slice(), runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("cannot read"));
+  EXPECT_THAT(result.err, HasSubstr("EIO"));
+  EXPECT_THAT(runner.calls, testing::Not(testing::Contains(
+                                testing::StartsWith("git "))));
+}
+
+TEST(RunToolTest, ARunnerThatCannotRunCatExitsTwo) {
+  class NoCat : public CommandRunner {
+   public:
+    absl::StatusOr<CommandResult> Run(std::span<const std::string>) override {
+      return InternalErrorBuilder() << "no cat here";
+    }
+  } runner;
+  const ToolResult result = RunTool(Slice(), runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("no cat here"));
+}
+
+TEST(RunToolTest, MissingGraphFilesAreAUsageErrorBeforeAnyCommandRuns) {
+  SliceRunner runner;
+  const ToolResult result = RunTool({.first = "A", .last = "B"}, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("--test_graph=FILE --test_list=FILE"));
   EXPECT_THAT(runner.calls, IsEmpty());
 }
 

@@ -33,6 +33,17 @@ constexpr char kTool[] = "/test/data/test_first_tool_static";
 constexpr char kFakeBin[] = "/tmp/fake-bin";
 constexpr char kCalls[] = "/tmp/fake-calls";
 constexpr char kWorkspace[] = "/tmp/fake-workspace";
+constexpr char kGraph[] = "/tmp/fake-graph.xml";
+constexpr char kList[] = "/tmp/fake-list.txt";
+// What Bazel built before the tool ran: //dcfs:x_test has the file in its srcs.
+constexpr char kGraphXml[] =
+    "    <rule class=\"x\" location=\"l\" name=\"//dcfs:x_test\">\n"
+    "        <list name=\"srcs\">\n"
+    "            <label value=\"//dcfs:x_test.cc\"/>\n"
+    "        </list>\n"
+    "        <rule-input name=\"//dcfs:x_test.cc\"/>\n"
+    "    </rule>\n";
+constexpr char kListText[] = "//dcfs:x_test\n";
 
 // The mode of the programs and directories the tests make. chosen: the usual
 // one, rwxr-xr-x.
@@ -52,7 +63,6 @@ esac
 constexpr char kFakeBazel[] = R"sh(#!/bin/sh
 echo "bazel $*" >> /tmp/fake-calls
 case "$1" in
-  query) echo //dcfs:x_test ;;
   test) echo "//dcfs:x_test FAILED in 1s"; exit 3 ;;
 esac
 )sh";
@@ -77,15 +87,20 @@ class MainTest : public ::testing::Test {
                 IsOk());
     ASSERT_THAT(WriteExecutable(absl::StrCat(kFakeBin, "/bazel"), kFakeBazel),
                 IsOk());
+    ASSERT_THAT(WriteExecutable(kGraph, kGraphXml), IsOk());
+    ASSERT_THAT(WriteExecutable(kList, kListText), IsOk());
   }
 
   // Runs the tool with the fake git and bazel first on PATH, in an
-  // environment that has BUILD_WORKSPACE_DIRECTORY (as `bazel run` sets).
+  // environment that has BUILD_WORKSPACE_DIRECTORY (as `bazel run` sets), and
+  // the files of the graph that `bazel run` passes.
   static absl::StatusOr<CommandResult> Tool(std::vector<std::string> flags) {
     std::vector<std::string> argv = {
         "env", absl::StrCat("PATH=", kFakeBin, ":/bin"),
         absl::StrCat("BUILD_WORKSPACE_DIRECTORY=", kWorkspace), kTool};
     argv.insert(argv.end(), flags.begin(), flags.end());
+    argv.push_back(absl::StrCat("--test_graph=", kGraph));
+    argv.push_back(absl::StrCat("--test_list=", kList));
     ProcessRunner runner("/bin");
     return runner.Run(argv);
   }
@@ -127,6 +142,8 @@ TEST_F(MainTest, BazelFlagsArriveAsSeparateArguments) {
   EXPECT_EQ(result.exit_code, 3) << result.output;  // the fake's tests fail
   EXPECT_THAT(Calls(), HasSubstr("--curses=no --config=fast --jobs=2 "
                                  "//dcfs:x_test"));
+  // F200: under `bazel run` a `bazel query` would wait for the run's lock.
+  EXPECT_THAT(Calls(), Not(HasSubstr("bazel query")));
 }
 
 TEST_F(MainTest, TheWorkspaceDefaultsToBuildWorkspaceDirectory) {

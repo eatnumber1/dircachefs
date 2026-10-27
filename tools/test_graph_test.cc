@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+// Tests of the test graph (tools/test_graph.h) over snippets of the XML that
+// `bazel query --output=xml` writes.
+#include "tools/test_graph.h"
+
+#include <string>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs::test_first {
+namespace {
+
+using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+
+// A rule as Bazel 9.2.0 writes it: its attributes at eight spaces, a list's
+// labels at twelve, and the lines between that the graph does not read.
+std::string Rule(const std::string &name, const std::string &generator,
+                 const std::string &srcs, const std::string &inputs,
+                 bool testonly = false) {
+  return absl::StrCat(
+      "    <rule class=\"x\" location=\"l:1:1\" name=\"", name, "\">\n",
+      "        <string name=\"name\" value=\"n\"/>\n",
+      "        <list name=\"visibility\">\n",
+      "            <label value=\"//visibility:public\"/>\n",
+      "        </list>\n", "        <string name=\"generator_name\" value=\"",
+      generator, "\"/>\n",
+      testonly ? "        <boolean name=\"testonly\" value=\"true\"/>\n"
+               : "        <boolean name=\"testonly\" value=\"false\"/>\n",
+      "        <list name=\"srcs\">\n", srcs, "        </list>\n",
+      "        <list name=\"data\">\n",
+      "            <label value=\"//dcfs:ignored_data\"/>\n", "        </list>\n",
+      inputs, "    </rule>\n");
+}
+
+std::string Label(const std::string &name) {
+  return absl::StrCat("            <label value=\"", name, "\"/>\n");
+}
+
+std::string Input(const std::string &name) {
+  return absl::StrCat("        <rule-input name=\"", name, "\"/>\n");
+}
+
+// foo_test is a macro call (qemu_cc_test): the test and its binary
+// foo_test_bin, which has the source. lint_test reads the source through a
+// filegroup, as the lint-style tests read every source of tools/. other_test
+// is in another package under the same macro name.
+std::string Xml() {
+  return absl::StrCat(
+      "<?xml version=\"1.1\" encoding=\"UTF-8\" standalone=\"no\"?>\n",
+      "<query version=\"2\">\n",
+      "    <source-file location=\"x:1:1\" name=\"//dcfs:foo_test.cc\">\n",
+      "        <visibility-label name=\"//visibility:private\"/>\n",
+      "    </source-file>\n",
+      Rule("//dcfs:foo_test_bin", "foo_test", Label("//dcfs:foo_test.cc"),
+           Input("//dcfs:foo_test.cc") + Input("//dcfs:lib"), true),
+      Rule("//dcfs:foo_test", "foo_test", Label("//test/qemu:run.sh"),
+           Input("//dcfs:foo_test_bin") + Input("//test/qemu:run.sh")),
+      Rule("//dcfs:lib", "lib", Label("//dcfs:lib.cc"),
+           Input("//dcfs:lib.cc") + Input("//dcfs:fixtures")),
+      Rule("//dcfs:fixtures", "fixtures", Label("//dcfs:foo_test.cc"),
+           Input("//dcfs:foo_test.cc")),
+      Rule("//dcfs:lint_test", "lint_test", Label("//dcfs:lint_test.py"),
+           Input("//dcfs:lint_test.py") + Input("//dcfs:fixtures")),
+      Rule("//dcfs:user", "user", Label("//dcfs:user.cc"),
+           Input("//dcfs:user.cc") + Input("//dcfs:fixtures")),
+      Rule("//dcfs:testonly_user", "testonly_user", Label("//dcfs:t.cc"),
+           Input("//dcfs:t.cc") + Input("//dcfs:fixtures"), true),
+      Rule("//other:foo_test", "foo_test", Label("//other:foo_test.cc"),
+           Input("//other:foo_test.cc")),
+      Rule("//:root_test", "root_test", Label("//:root_test.py"),
+           Input("//:root_test.py")),
+      "</query>\n");
+}
+
+constexpr char kTests[] =
+    "//dcfs:foo_test\n//dcfs:lint_test\n//other:foo_test\n//:root_test\n";
+
+TEST(TestGraphTest, TestsReadingAFileAreThoseWithItAmongTheirInputsInTheEnd) {
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
+  // foo_test through its binary, lint_test through the filegroup.
+  EXPECT_THAT(graph.TestsReading({"//dcfs:foo_test.cc"}),
+              ElementsAre("//dcfs:foo_test", "//dcfs:lint_test"));
+  EXPECT_THAT(graph.TestsReading({"//dcfs:lint_test.py", "//:root_test.py"}),
+              ElementsAre("//:root_test", "//dcfs:lint_test"));
+  EXPECT_THAT(graph.TestsReading({"//dcfs:unknown.cc"}), IsEmpty());
+  EXPECT_THAT(graph.TestsReading({}), IsEmpty());
+}
+
+TEST(TestGraphTest, ATestsOwnSourceIsInTheSrcsOfItsMacroCallNotItsData) {
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
+  // foo_test_bin (the macro call's binary) has the file in srcs; lint_test
+  // reads it only through the filegroup, and //other:foo_test is another
+  // package's call of a macro with the same name.
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:foo_test.cc"}),
+              ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:lint_test.py"}),
+              ElementsAre("//dcfs:lint_test"));
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:lib.cc"}), IsEmpty());
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:unknown.cc"}), IsEmpty());
+}
+
+TEST(TestGraphTest, TestsOfPackagesIncludeTheRootPackage) {
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
+  EXPECT_THAT(graph.TestsOfPackages({"dcfs"}),
+              ElementsAre("//dcfs:foo_test", "//dcfs:lint_test"));
+  EXPECT_THAT(graph.TestsOfPackages({"", "other"}),
+              ElementsAre("//:root_test", "//other:foo_test"));
+  EXPECT_THAT(graph.TestsOfPackages({}), IsEmpty());
+}
+
+TEST(TestGraphTest, TheUsersOfALabelThatAreNeitherTestsNorTestonly) {
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
+  // lint_test is a test and testonly_user is testonly.
+  EXPECT_THAT(graph.NonTestUsers("//dcfs:fixtures"),
+              ElementsAre("//dcfs:lib", "//dcfs:user"));
+  EXPECT_THAT(graph.NonTestUsers("//dcfs:user"), IsEmpty());
+  EXPECT_THAT(graph.NonTestUsers("//dcfs:nothing"), IsEmpty());
+}
+
+TEST(TestGraphTest, TheEntitiesOfAnXmlValueAreUndone) {
+  const std::string xml =
+      Rule("//dcfs:a&amp;b_test", "a&amp;b", Label("//dcfs:a&amp;b_test.cc"),
+           Input("//dcfs:a&amp;b_test.cc"));
+  ASSERT_OK_AND_ASSIGN(TestGraph graph,
+                       TestGraph::Parse(xml, "//dcfs:a&b_test\n"));
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:a&b_test.cc"}),
+              ElementsAre("//dcfs:a&b_test"));
+}
+
+TEST(TestGraphTest, ARuleWithoutANameIsAnError) {
+  EXPECT_THAT(TestGraph::Parse("    <rule class=\"x\">\n", kTests),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("no name")));
+}
+
+TEST(TestGraphTest, AListedTestTheGraphLacksIsAnError) {
+  EXPECT_THAT(TestGraph::Parse(Xml(), "//dcfs:ghost_test\n"),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("ghost_test")));
+}
+
+TEST(TestGraphTest, ANoTestListIsAnError) {
+  EXPECT_THAT(TestGraph::Parse(Xml(), "\n"),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("no test")));
+}
+
+TEST(TestGraphTest, LinesOutsideARuleAndOfUnreadAttributesAreSkipped) {
+  // The <rule> line with no closing quote of its name is an error, text
+  // between rules and other lists are not.
+  const std::string xml = absl::StrCat(
+      "garbage\n", Rule("//dcfs:t", "t", "", ""), "more garbage\n");
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(xml, "//dcfs:t\n"));
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:ignored_data"}), IsEmpty());
+}
+
+}  // namespace
+}  // namespace dcfs::test_first

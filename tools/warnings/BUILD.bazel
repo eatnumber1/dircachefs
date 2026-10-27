@@ -27,3 +27,9 @@ load(":flags_test.bzl", "flags_test")
         "sqlite": "@sqlite//:sqlite3",
     }.items()
 ]
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)

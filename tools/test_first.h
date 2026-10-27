@@ -97,6 +97,10 @@ struct Options {
   // The buildozer program (a name searched on PATH, or a path) that reads the
   // BUILD files of the packages the first commit changes.
   std::string buildozer = "buildozer";
+  // The tests of the repository, as Bazel built them before the tool ran
+  // (//tools:test_graph and //tools:test_list; tools/test_graph.h).
+  std::string test_graph;
+  std::string test_list;
 };
 
 enum class Outcome { kNotRun, kPassed, kTestsFailed, kBuildFailed };
@@ -122,12 +126,10 @@ struct Report {
   bool Accepted() const { return reasons.empty(); }
 };
 
-// Bazel 9.2.0's exit codes, as its ExitCode enum gives them: TESTS_FAILED and
-// PARTIAL_ANALYSIS_FAILURE (the code `bazel query` returns for a partial
-// answer), both 3. Read from the local install (docs/plan/notes/magic-numbers-
-// 2026-10-23.md, "Exit codes and mask sources").
+// Bazel 9.2.0's exit code TESTS_FAILED, as its ExitCode enum gives it. Read
+// from the local install (docs/plan/notes/magic-numbers-2026-10-23.md, "Exit
+// codes and mask sources").
 inline constexpr int kBazelTestsFailed = 3;
-inline constexpr int kBazelPartialAnalysis = 3;
 // git's exit code for a fatal error, such as `git show` of a path that is not
 // in the revision: measured on git 2.43.0 (the same note).
 inline constexpr int kGitFatal = 128;

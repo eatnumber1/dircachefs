@@ -2134,3 +2134,9 @@ tla_gate_trace_test(
         ),
     ]
 ]
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)

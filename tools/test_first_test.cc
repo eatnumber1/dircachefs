@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -42,18 +43,6 @@ using ::testing::UnorderedElementsAre;
 constexpr char kFirstSha[] = "1111111111111111111111111111111111111111";
 constexpr char kLastSha[] = "2222222222222222222222222222222222222222";
 constexpr char kParentSha[] = "0000000000000000000000000000000000000000";
-// The tests that read the files (a test_suite is expanded by `tests`, so its
-// members are intersected with the readers).
-constexpr char kQuery[] =
-    "tests(//...) ^ rdeps(//..., set(//dcfs:foo_test.cc "
-    "//dcfs:testdata/case.txt))";
-// The same for the test sources among them (not the test data).
-constexpr char kSourceQuery[] =
-    "tests(//...) ^ rdeps(//..., set(//dcfs:foo_test.cc))";
-
-// chosen: an exit code that is neither 0 nor 3, the two RunQuery reads, so the
-// query gives no answer and the check says so.
-constexpr int kUnexpectedExit = 7;
 // The layout of the scripted BUILD files (chosen; the tests read it back). The
 // first statement, old_test, starts at kDefaultStartLine, and it is past the
 // first few lines so the default is never line 1 by chance. A slice's new
@@ -90,14 +79,64 @@ constexpr int kBinaryLines = 4;
 constexpr int kBlockLines = 3;
 constexpr int kBlockLine = 5;
 
-std::string QueryLine(std::string_view expression) {
-  return absl::StrCat(
-      "bazel query --keep_going --output=label --color=no --curses=no ",
-      expression);
-}
-
 CommandResult Exit(int exit_code, std::string output = "") {
   return {.exit_code = exit_code, .output = std::move(output)};
+}
+
+// A rule of the test graph (//tools:test_graph) Bazel builds before the tool
+// runs, as the genquery's XML writes it.
+struct GraphRule {
+  std::string name;  // the label
+  std::vector<std::string> srcs;
+  std::vector<std::string> inputs;  // what it reads, srcs apart
+  bool is_test = true;
+  bool testonly = false;
+  std::string generator;  // empty: the name after the colon
+};
+
+// A test that has `srcs` in its own srcs and reads `data` besides.
+GraphRule TestRule(std::string name, std::vector<std::string> srcs = {},
+                   std::vector<std::string> data = {}) {
+  return {.name = std::move(name),
+          .srcs = std::move(srcs),
+          .inputs = std::move(data)};
+}
+
+std::string GraphXml(const std::vector<GraphRule> &rules) {
+  std::string xml = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<query>\n";
+  for (const GraphRule &rule : rules) {
+    const std::string generator =
+        rule.generator.empty() ? rule.name.substr(rule.name.find(':') + 1)
+                               : rule.generator;
+    absl::StrAppend(&xml, "    <rule class=\"x_test\" location=\"l:1:1\" name=\"",
+                    rule.name, "\">\n",
+                    "        <string name=\"generator_name\" value=\"",
+                    generator, "\"/>\n");
+    if (rule.testonly) {
+      absl::StrAppend(&xml, "        <boolean name=\"testonly\" value=\"true\"/>\n");
+    }
+    absl::StrAppend(&xml, "        <list name=\"srcs\">\n");
+    for (const std::string &src : rule.srcs) {
+      absl::StrAppend(&xml, "            <label value=\"", src, "\"/>\n");
+    }
+    absl::StrAppend(&xml, "        </list>\n");
+    for (const std::string &input : rule.srcs) {
+      absl::StrAppend(&xml, "        <rule-input name=\"", input, "\"/>\n");
+    }
+    for (const std::string &input : rule.inputs) {
+      absl::StrAppend(&xml, "        <rule-input name=\"", input, "\"/>\n");
+    }
+    absl::StrAppend(&xml, "    </rule>\n");
+  }
+  return absl::StrCat(xml, "</query>\n");
+}
+
+std::string TestList(const std::vector<GraphRule> &rules) {
+  std::string list;
+  for (const GraphRule &rule : rules) {
+    if (rule.is_test) absl::StrAppend(&list, rule.name, "\n");
+  }
+  return list;
 }
 
 // A runner that answers the way git and Bazel would for one scripted step
@@ -157,7 +196,17 @@ class ScriptedRunner : public CommandRunner {
       failing_checkouts;  // the whole `git checkout` line
   std::vector<std::string> calls;
   std::string head = "step-x";
+  // The test graph Bazel built (the one the options carry).
+  std::vector<GraphRule> graph;
 };
+
+// The options of a check of FIRST..LAST over the runner's test graph.
+Options OptionsOf(const ScriptedRunner &runner) {
+  return {.first = "FIRST",
+          .last = "LAST",
+          .test_graph = GraphXml(runner.graph),
+          .test_list = TestList(runner.graph)};
+}
 
 // The listing buildozer gives for the BUILD file of a package.
 std::string ListingLine(std::string_view package) {
@@ -191,8 +240,8 @@ ScriptedRunner HappyRunner() {
   r.answers[absl::StrCat("git cat-file -e ", kParentSha, ":dcfs/BUILD.bazel")] =
       Exit(0, "");
   r.answers[ListingLine("dcfs")] = Exit(0, "");
-  r.answers[QueryLine(kQuery)] = Exit(0, "//dcfs:foo_test\n");
-  r.answers[QueryLine(kSourceQuery)] = Exit(0, "//dcfs:foo_test\n");
+  r.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"},
+                      {"//dcfs:testdata/case.txt"})};
   r.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
            "//dcfs:foo_test                                      FAILED in 9s\n"
@@ -436,7 +485,7 @@ TEST(ParseFailuresTest, NothingFailedIsEmpty) {
 TEST(CheckTest, AcceptsTestsThatFailFirstAndPassLast) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
   EXPECT_EQ(report.at_first.outcome, Outcome::kTestsFailed);
@@ -455,9 +504,11 @@ TEST(CheckTest, AcceptsTestsThatFailFirstAndPassLast) {
 TEST(CheckTest, RunsBazelWithTheCallersFlags) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST",
-                                      .last = "LAST",
-                                      .bazel_flags = {"--config=fast"}}));
+                       Check(runner, [&] {
+                         Options options = OptionsOf(runner);
+                         options.bazel_flags = {"--config=fast"};
+                         return options;
+                       }()));
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(runner.calls,
               Contains("bazel test --keep_going "
@@ -469,7 +520,7 @@ TEST(CheckTest, RejectsTestsThatPassAtTheFirstCommit) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kFirstSha] = Exit(0, "//dcfs:foo_test PASSED in 9s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_EQ(report.at_first.outcome, Outcome::kPassed);
   EXPECT_THAT(report.reasons,
@@ -482,7 +533,7 @@ TEST(CheckTest, RejectsTestsThatStillFailAtTheLastCommit) {
   runner.test_results[kLastSha] =
       Exit(kBazelTestsFailed, "[  FAILED  ] FooTest.Works (0 ms)\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_EQ(report.at_last.outcome, Outcome::kTestsFailed);
   EXPECT_THAT(report.at_last.failing, ElementsAre("FooTest.Works"));
@@ -494,7 +545,7 @@ TEST(CheckTest, ABuildFailureAtTheFirstCommitCountsAsFailingAndIsLabelled) {
   runner.test_results[kFirstSha] =
       Exit(1, "ERROR: dcfs/foo_test.cc: no member 'Bar'\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted());
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
   EXPECT_THAT(FormatReport(report), HasSubstr("build failed"));
@@ -509,7 +560,7 @@ TEST(CheckTest, RejectsAFirstCommitThatTouchesCode) {
                                    "M\tdcfs/foo.cc\n"
                                    "D\tdocs/old.md\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("dcfs/foo.cc"), HasSubstr("docs/old.md")));
@@ -524,16 +575,16 @@ TEST(CheckTest, RejectsAFirstCommitWithNoFiles) {
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0, "");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("touches no file")));
 }
 
 TEST(CheckTest, RejectsTestFilesNoTestTargetOwns) {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[QueryLine(kQuery)] = Exit(0, "");
+  runner.graph = {TestRule("//dcfs:other_test", {"//dcfs:other_test.cc"})};
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
   EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
@@ -546,17 +597,16 @@ TEST(CheckTest, TestFilesAtTheRepositoryRootAreInPackageRoot) {
                  kFirstSha] = Exit(0, "A\tx_test.py\n");
   runner.answers[std::string("git cat-file -e ") + kFirstSha + ":BUILD.bazel"] =
       Exit(0, "");
-  runner.answers[QueryLine("tests(//...) ^ rdeps(//..., set(//:x_test.py))")] =
-      Exit(0, "//:x_test\n");
+  runner.graph = {TestRule("//:x_test", {"//:x_test.py"})};
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.targets, ElementsAre("//:x_test"));
 }
 
 TEST(CheckTest, RefusesADirtyTreeBeforeTouchingGit) {
   ScriptedRunner runner = HappyRunner();
   runner.answers["git status --porcelain"] = Exit(0, " M dcfs/foo.cc\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("uncommitted")));
   EXPECT_THAT(runner.Checkouts(), IsEmpty());
@@ -567,7 +617,7 @@ TEST(CheckTest, RefusesAFirstCommitThatIsNotAnAncestorOfTheLast) {
   runner.answers[std::string("git merge-base --is-ancestor ") + kFirstSha +
                  " " + kLastSha] = Exit(1, "");
   EXPECT_THAT(
-      Check(runner, {.first = "FIRST", .last = "LAST"}),
+      Check(runner, OptionsOf(runner)),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("ancestor")));
   EXPECT_THAT(runner.Checkouts(), IsEmpty());
 }
@@ -577,14 +627,14 @@ TEST(CheckTest, RestoresTheStartingCommitWhenDetached) {
   runner.head = "3333";
   runner.answers["git rev-parse --abbrev-ref HEAD"] = Exit(0, "HEAD\n");
   runner.answers["git rev-parse HEAD"] = Exit(0, "3333\n");
-  ASSERT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}), IsOk());
+  ASSERT_THAT(Check(runner, OptionsOf(runner)), IsOk());
   EXPECT_EQ(runner.Checkouts().back(), "git checkout -q 3333");
 }
 
 TEST(CheckTest, RestoresTheStartingBranchWhenBazelItselfBreaks) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kFirstSha] = Exit(2, "FATAL: bazel crashed\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 2")));
   EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
 }
@@ -595,136 +645,18 @@ std::string DiffTree() {
       kFirstSha);
 }
 
-TEST(CheckTest, AQueryThatCannotLoadAPackageAtTheFirstCommitIsABuildFailure) {
-  // At the first commit the test's rule does not load (it needs a library the
-  // code commit adds): the query is partial, and the target is found at the
-  // last commit.
-  ScriptedRunner runner = HappyRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: dcfs/BUILD.bazel:9:1: no such target '//dcfs:foo'\n");
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kSourceQuery))] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: dcfs/BUILD.bazel:9:1: no such target '//dcfs:foo'\n");
-  runner.test_results[kFirstSha] =
-      Exit(1, "ERROR: dcfs/foo_test.cc:3:1: no such target '//dcfs:foo'\n");
-  ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
-  EXPECT_TRUE(report.Accepted());
-  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
-  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
-}
-
-TEST(CheckTest, AQueryThatCannotLoadAPackageTheSliceDoesNotTouchIsNoVerdict) {
-  // //other does not load, and the slice touches only //dcfs: the answer from
-  // the packages that did load says nothing about the slice.
-  ScriptedRunner runner = HappyRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: error loading package 'other'\n//dcfs:foo_test\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
-  EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
-}
-
-TEST(CheckTest, AFailingPackageIsNotATouchedOneByItsPrefix) {
-  // dcfs_extra shares a prefix with the touched dcfs, a/dcfs a last directory,
-  // and /elsewhere/dcfs is outside the workspace; none of them is it.
-  for (const char *failing :
-       {"ERROR: /ws/dcfs_extra/BUILD.bazel:1:1: no such target '//x:y'\n",
-        "ERROR: /ws/a/dcfs/BUILD.bazel:1:1: no such target '//x:y'\n",
-        "ERROR: /elsewhere/dcfs/BUILD.bazel:1:1: no such target '//x:y'\n",
-        "ERROR: error loading package 'a/dcfs'\n"}) {
-    ScriptedRunner runner = HappyRunner();
-    runner.answers["bazel info workspace"] = Exit(0, "/ws\n");
-    runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
-        Exit(kBazelPartialAnalysis, failing);
-    EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-                StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")))
-        << failing;
-  }
-}
-
-TEST(CheckTest, AWorkspaceThatCannotBeFoundLeavesTheQueryNoVerdict) {
-  ScriptedRunner runner = HappyRunner();
-  runner.answers["bazel info workspace"] = Exit(1, "no workspace");
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: /ws/dcfs/BUILD.bazel:1:1: no such target '//x:y'\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("workspace")));
-  EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
-}
-
-TEST(CheckTest, AQueryThatExitsThreeNamingNoPackageIsNoVerdict) {
-  ScriptedRunner runner = HappyRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
-      Exit(kBazelPartialAnalysis, "ERROR: something else went wrong\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
-}
-
-TEST(CheckTest, AQueryThatCannotLoadATouchedPackageNamedByItsPathIsPartial) {
-  // Bazel names a BUILD file by its absolute path, and a package the slice
-  // touches by name; the targets are found at the last commit.
-  for (const char *failing :
-       {"ERROR: /ws/dcfs/BUILD.bazel:9:1: no such target '//dcfs:foo'\n",
-        "ERROR: error loading package 'dcfs': Unable to load package\n",
-        "ERROR: no such package 'dcfs': BUILD file not found\n"}) {
-    ScriptedRunner runner = HappyRunner();
-    runner.answers["bazel info workspace"] = Exit(0, "/ws\n");
-    runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
-        Exit(kBazelPartialAnalysis, failing);
-    runner
-        .query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kSourceQuery))] =
-        Exit(kBazelPartialAnalysis, failing);
-    ASSERT_OK_AND_ASSIGN(Report report,
-                         Check(runner, {.first = "FIRST", .last = "LAST"}));
-    EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test")) << failing;
-  }
-}
-
-TEST(CheckTest, AnUnterminatedPackageNameIsNoVerdict) {
-  ScriptedRunner runner = HappyRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(kQuery))] =
-      Exit(kBazelPartialAnalysis, "ERROR: error loading package 'dcfs\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
-}
-
-TEST(CheckTest, ARootBuildFileNamedByItsPathIsThePackageRoot) {
-  // The slice touches the root package, which an absolute path names as the
-  // workspace itself.
-  ScriptedRunner runner = HappyRunner();
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
-                             "--no-renames --root ") +
-                 kFirstSha] = Exit(0, "A\tx_test.py\n");
-  runner.answers[std::string("git cat-file -e ") + kFirstSha + ":BUILD.bazel"] =
-      Exit(0, "");
-  runner.answers["bazel info workspace"] = Exit(0, "/ws\n");
-  const std::string root_query =
-      QueryLine("tests(//...) ^ rdeps(//..., set(//:x_test.py))");
-  runner.answers[root_query] = Exit(0, "//:x_test\n");
-  runner.query_at_head[absl::StrCat(kFirstSha, "|", root_query)] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: /ws/BUILD.bazel:1:1: no such target '//:lib'\n");
-  ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
-  EXPECT_THAT(report.targets, ElementsAre("//:x_test"));
-}
-
 TEST(CheckTest, ATargetThatPassesWhileAnotherFailsIsReportedNotRejected) {
   // //dcfs:data_test only reads the changed test data; its own sources did not
   // change, so it may pass at the first commit.
   ScriptedRunner runner = HappyRunner();
-  runner.answers[QueryLine(kQuery)] =
-      Exit(0, "//dcfs:foo_test\n//dcfs:data_test\n");
+  runner.graph.push_back(TestRule("//dcfs:data_test", {},
+                                  {"//dcfs:testdata/case.txt"}));
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
            "//dcfs:data_test                  PASSED in 1s\n"
            "//dcfs:foo_test                   FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.at_first.passed, ElementsAre("//dcfs:data_test"));
   EXPECT_THAT(FormatReport(report),
@@ -733,29 +665,28 @@ TEST(CheckTest, ATargetThatPassesWhileAnotherFailsIsReportedNotRejected) {
 
 TEST(CheckTest, RejectsATargetWhoseOwnSourceChangedAndStillPasses) {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[QueryLine(kQuery)] =
-      Exit(0, "//dcfs:foo_test\n//dcfs:data_test\n");
+  runner.graph.push_back(TestRule("//dcfs:data_test", {},
+                                  {"//dcfs:testdata/case.txt"}));
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
            "//dcfs:foo_test                   PASSED in 1s\n"
            "//dcfs:data_test                  FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("//dcfs:foo_test passed at the first "
                                     "commit")));
 }
 
-// What Bazel answers for the tests that read dcfs/foo_test.cc when a lint-style
-// test, //dcfs:lint_test, reads every source of the package as data: both are
-// reverse dependencies, but only //dcfs:foo_test has the file in its srcs.
+// The graph when a lint-style test, //dcfs:lint_test, reads every source of the
+// package as data: both tests read dcfs/foo_test.cc, but only //dcfs:foo_test
+// has the file in its srcs.
 ScriptedRunner LintRunner() {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[QueryLine(kQuery)] =
-      Exit(0, "//dcfs:foo_test\n//dcfs:lint_test\n");
-  runner.answers[QueryLine(kSourceQuery)] =
-      Exit(0, "//dcfs:foo_test\n//dcfs:lint_test\n");
+  runner.graph.push_back(
+      TestRule("//dcfs:lint_test", {"//dcfs:lint_test.py"},
+               {"//dcfs:foo_test.cc", "//dcfs:testdata/case.txt"}));
   return runner;
 }
 
@@ -768,7 +699,7 @@ TEST(CheckTest, ATestThatOnlyReadsTheChangedSourceAsDataMayPass) {
            "//dcfs:foo_test                   FAILED in 1s\n"
            "//dcfs:lint_test                  PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons, IsEmpty());
   EXPECT_THAT(report.at_first.passed, ElementsAre("//dcfs:lint_test"));
 }
@@ -782,7 +713,7 @@ TEST(CheckTest, ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest) {
            "//dcfs:foo_test                   PASSED in 1s\n"
            "//dcfs:lint_test                  PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("//dcfs:foo_test passed at the first "
                                  "commit")));
@@ -797,7 +728,7 @@ TEST(CheckTest, ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest) {
 // `bazel test` only.
 TEST(CheckTest, StartsNoBazelButBazelTest) {
   ScriptedRunner runner = HappyRunner();
-  ASSERT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}), IsOk());
+  ASSERT_THAT(Check(runner, OptionsOf(runner)), IsOk());
   EXPECT_THAT(runner.calls, Contains(StartsWith("bazel test ")));
   for (const std::string &call : runner.calls) {
     if (call.starts_with("bazel ")) {
@@ -810,7 +741,7 @@ TEST(CheckTest, ABuildFailureNamingNeitherATestFileNorATargetIsRefused) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kFirstSha] = Exit(1, "ERROR: unrelated/BUILD:3: boom\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("name no test file or target")));
@@ -824,7 +755,7 @@ TEST(CheckTest, TheReportQuotesTheBuildErrorsForTheReviewerToConfirm) {
            "ERROR: dcfs/foo_test.cc:4:1: no member named 'Baz'\n"
            "ERROR: a\nERROR: b\nERROR: c\nERROR: d\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.at_first.errors, SizeIs(5));
   const std::string text = FormatReport(report);
   EXPECT_THAT(text, HasSubstr("error: ERROR: dcfs/foo_test.cc:3:1"));
@@ -843,7 +774,7 @@ TEST(CheckErrorsTest, GitStatusFailing) {
   ScriptedRunner runner = HappyRunner();
   runner.answers["git status --porcelain"] =
       Exit(kGitFatal, "not a repository");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 128")));
 }
 
@@ -851,7 +782,7 @@ TEST(CheckErrorsTest, UnknownRevision) {
   ScriptedRunner runner = HappyRunner();
   runner.answers["git rev-parse --verify LAST^{commit}"] =
       Exit(kGitFatal, "bad");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 128")));
   EXPECT_THAT(runner.Checkouts(), IsEmpty());
 }
@@ -860,7 +791,7 @@ TEST(CheckErrorsTest, UnreadableDiffTree) {
   ScriptedRunner runner = HappyRunner();
   runner.answers[DiffTree()] = Exit(0, "garbage\n");
   EXPECT_THAT(
-      Check(runner, {.first = "FIRST", .last = "LAST"}),
+      Check(runner, OptionsOf(runner)),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unreadable line")));
 }
 
@@ -870,17 +801,26 @@ TEST(CheckErrorsTest, TestFileInNoBazelPackage) {
                               ":dcfs/BUILD.bazel")] = Exit(kGitFatal, "");
   runner.answers[absl::StrCat("git cat-file -e ", kFirstSha, ":BUILD.bazel")] =
       Exit(kGitFatal, "");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no Bazel package")));
 }
 
-TEST(CheckErrorsTest, QueryThatFailsOutright) {
+TEST(CheckErrorsTest, ATestListNamingATestTheGraphLacksIsNoVerdict) {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[QueryLine(kQuery)] = Exit(kUnexpectedExit, "server died");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 7")));
-  EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
+  Options options = OptionsOf(runner);
+  options.test_list = "//dcfs:foo_test\n//dcfs:ghost_test\n";
+  EXPECT_THAT(Check(runner, options),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("ghost_test")));
+  EXPECT_THAT(runner.Checkouts(), IsEmpty());
+}
+
+TEST(CheckErrorsTest, AnEmptyTestListIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  Options options = OptionsOf(runner);
+  options.test_list = "";
+  EXPECT_THAT(Check(runner, options),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("no test")));
 }
 
 TEST(CheckErrorsTest, CheckoutOfTheFirstCommitFailsAndTheBranchIsRestored) {
@@ -888,7 +828,7 @@ TEST(CheckErrorsTest, CheckoutOfTheFirstCommitFailsAndTheBranchIsRestored) {
   runner.failing_checkouts.insert(
       absl::StrCat("git checkout -q --detach ", kFirstSha));
   EXPECT_THAT(
-      Check(runner, {.first = "FIRST", .last = "LAST"}),
+      Check(runner, OptionsOf(runner)),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("cannot checkout")));
   EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
 }
@@ -897,7 +837,7 @@ TEST(CheckErrorsTest, RestoringTheBranchFailsAfterASuccessfulCheck) {
   ScriptedRunner runner = HappyRunner();
   runner.failing_checkouts.insert("git checkout -q step-x");
   EXPECT_THAT(
-      Check(runner, {.first = "FIRST", .last = "LAST"}),
+      Check(runner, OptionsOf(runner)),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("cannot checkout")));
 }
 
@@ -905,7 +845,7 @@ TEST(CheckErrorsTest, RestoringFailsAfterBazelBroke) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kFirstSha] = Exit(2, "FATAL: bazel crashed\n");
   runner.failing_checkouts.insert("git checkout -q step-x");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kInternal,
                        AllOf(HasSubstr("exit 2"),
                              HasSubstr("restoring step-x failed"))));
@@ -1127,7 +1067,7 @@ TEST(CheckTest, RejectsABuildFileThatAddsAProductionLibrary) {
   ScriptBuildFile(runner, kFirstSha, "dcfs",
                   {{.kind = "cc_library", .name = "helper"}});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("//dcfs:helper")));
   EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
@@ -1140,15 +1080,8 @@ TEST(CheckTest, ABuildFileNewAtTheFirstCommitHasNothingToCompareWith) {
   ScriptBuildFile(runner, kFirstSha, "dcfs",
                   {{.kind = "sh_test", .name = "foo_test"}});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted());
-}
-
-// The query for what depends on `label` (the new filegroup) and is neither a
-// test nor testonly.
-std::string NonTestUsersQuery(std::string_view label) {
-  return QueryLine(absl::StrCat("rdeps(//..., ", label, ", 1) - ", label,
-                                " - tests(//...) - attr(testonly, 1, //...)"));
 }
 
 const FileRule kFixtureFilegroup = {.kind = "filegroup",
@@ -1170,9 +1103,8 @@ TEST(CheckTest, ATestsFirstCommitMayAddAFilegroupOnlyTestsUse) {
   ScriptedRunner runner = HappyRunner();
   ScriptBuildFile(runner, kFirstSha, "dcfs",
                   {{.kind = "sh_test", .name = "foo_test"}, kFixtureFilegroup});
-  runner.answers[NonTestUsersQuery("//dcfs:fixtures")] = Exit(0, "");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons, IsEmpty());
   EXPECT_THAT(runner.Checkouts().back(), "git checkout -q step-x");
 }
@@ -1181,10 +1113,11 @@ TEST(CheckTest, ANewFilegroupAProductionRuleUsesIsRefused) {
   ScriptedRunner runner = HappyRunner();
   ScriptBuildFile(runner, kFirstSha, "dcfs",
                   {{.kind = "sh_test", .name = "foo_test"}, kFixtureFilegroup});
-  runner.answers[NonTestUsersQuery("//dcfs:fixtures")] =
-      Exit(0, "//dcfs:lib\n");
+  runner.graph.push_back({.name = "//dcfs:lib",
+                          .inputs = {"//dcfs:fixtures"},
+                          .is_test = false});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons, ElementsAre(AllOf(HasSubstr("//dcfs:fixtures"),
                                                 HasSubstr("//dcfs:lib"))));
 }
@@ -1194,7 +1127,7 @@ TEST(CheckTest, ATestonlyFilegroupNeedsNoQueryOfItsUsers) {
   ScriptBuildFile(runner, kFirstSha, "dcfs",
                   {{.kind = "filegroup", .name = "fixtures", .testonly = "1"}});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons, IsEmpty());
   EXPECT_THAT(runner.calls,
               Not(Contains(HasSubstr("attr(testonly, 1, //...)"))));
@@ -1203,7 +1136,7 @@ TEST(CheckTest, ATestonlyFilegroupNeedsNoQueryOfItsUsers) {
 TEST(CheckTest, BuildozerReadsTheTreeOfEachCommitAndRunsNoEditingCommand) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted());
   EXPECT_EQ(absl::c_count(runner.calls, ListingLine("dcfs")), 2);
   for (const std::string &call : runner.calls) {
@@ -1218,9 +1151,11 @@ TEST(CheckTest, TheCallersBuildozerIsTheOneRun) {
       ["/pinned/buildozer print kind label startline endline attrs "
        "//dcfs:*"] = Exit(0, "");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST",
-                                      .last = "LAST",
-                                      .buildozer = "/pinned/buildozer"}));
+                       Check(runner, [&] {
+                         Options options = OptionsOf(runner);
+                         options.buildozer = "/pinned/buildozer";
+                         return options;
+                       }()));
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(runner.calls, Contains(StartsWith("/pinned/buildozer print ")));
   EXPECT_THAT(runner.calls, Not(Contains(StartsWith("buildozer "))));
@@ -1230,7 +1165,7 @@ TEST(CheckTest, RejectsACommitThatOnlyChangesABuildFile) {
   ScriptedRunner runner = HappyRunner();
   runner.answers[DiffTree()] = Exit(0, "M\tdcfs/BUILD.bazel\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("changes no test file")));
   EXPECT_THAT(runner.Checkouts(), IsEmpty());
@@ -1242,7 +1177,7 @@ TEST(CheckTest, ADeletedTestFileIsNotQueried) {
   runner.answers[DiffTree()] =
       Exit(0, "A\tdcfs/foo_test.cc\nD\tdcfs/old_test.cc\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted());
   for (const std::string &call : runner.calls) {
     EXPECT_THAT(call, Not(HasSubstr("old_test.cc")));
@@ -1256,17 +1191,15 @@ TEST(CheckTest, ACommitThatOnlyChangesAMatcherFixtureIsTestsOnly) {
   runner.answers[absl::StrCat("git cat-file -e ", kFirstSha,
                               ":tools/style_matchers/BUILD.bazel")] =
       Exit(0, "");
-  runner
-      .answers[QueryLine("tests(//...) ^ rdeps(//..., "
-                         "set(//tools/style_matchers:banned_std_bad.cc))")] =
-      Exit(0, "//tools:style_matchers_test\n");
+  runner.graph = {TestRule("//tools:style_matchers_test", {},
+                           {"//tools/style_matchers:banned_std_bad.cc"})};
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
            "//tools:style_matchers_test            FAILED in 9s\n");
   runner.test_results[kLastSha] =
       Exit(0, "//tools:style_matchers_test            PASSED in 9s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons, IsEmpty());
   EXPECT_THAT(report.targets, ElementsAre("//tools:style_matchers_test"));
 }
@@ -1275,7 +1208,7 @@ TEST(CheckTest, ACommitThatOnlyDeletesTestsIsRejected) {
   ScriptedRunner runner = HappyRunner();
   runner.answers[DiffTree()] = Exit(0, "D\tdcfs/old_test.cc\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("changes no test file")));
   EXPECT_THAT(runner.Checkouts(), IsEmpty());
@@ -1288,41 +1221,20 @@ std::string LastCheckout(const ScriptedRunner &runner) {
   return checkouts.empty() ? "" : checkouts.back();
 }
 
-TEST(CheckTest, OwnersAreFoundWithTestsWhichCoversAnyTestRule) {
-  ScriptedRunner runner = HappyRunner();
-  ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
-  EXPECT_TRUE(report.Accepted());
-  EXPECT_THAT(runner.calls, Contains(QueryLine(kQuery)));
-  for (const std::string &call : runner.calls) {
-    EXPECT_THAT(call, Not(HasSubstr("kind(")));
-  }
-}
-
-TEST(CheckTest, ATestSuiteExpandedByTestsDoesNotMakeItsOtherMembersOwners) {
-  // //dcfs:suite holds reader_test, which reads the changed data, and
-  // other_test, which does not: `tests(rdeps(...))` lists both, and a slice of
-  // data only would be accepted on other_test failing.
+TEST(CheckTest, ATestThatDoesNotReadTheChangedFileIsNoOwner) {
+  // reader_test reads the changed data and other_test, beside it, does not: a
+  // slice of data only is not accepted on other_test failing.
   ScriptedRunner runner = HappyRunner();
   runner.answers[DiffTree()] = Exit(0, "A\tdcfs/testdata/case.txt\n");
-  runner.answers[QueryLine(
-      "tests(//...) ^ rdeps(//..., set(//dcfs:testdata/case.txt))")] =
-      Exit(0, "//dcfs:reader_test\n");
-  runner.answers[QueryLine(
-      "tests(rdeps(//..., set(//dcfs:testdata/case.txt)))")] =
-      Exit(0, "//dcfs:reader_test\n//dcfs:other_test\n");
-  runner.test_lines[absl::StrCat(
-      "bazel test --keep_going --test_output=errors --color=no --curses=no ",
-      "//dcfs:reader_test //dcfs:other_test")] =
-      Exit(kBazelTestsFailed,
-           "//dcfs:other_test              FAILED in 1s\n"
-           "//dcfs:reader_test             PASSED in 1s\n");
+  runner.graph = {TestRule("//dcfs:reader_test", {},
+                           {"//dcfs:testdata/case.txt"}),
+                  TestRule("//dcfs:other_test")};
   runner.test_results[kFirstSha] =
       Exit(0, "//dcfs:reader_test             PASSED in 1s\n");
   runner.test_results[kLastSha] =
       Exit(0, "//dcfs:reader_test             PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.targets, ElementsAre("//dcfs:reader_test"));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, Contains(HasSubstr("every test passed")));
@@ -1333,7 +1245,7 @@ TEST(CheckTest, ABuildErrorNamingAnotherTargetWithTheSamePrefixIsRefused) {
   runner.test_results[kFirstSha] =
       Exit(1, "ERROR: no such target '//dcfs:foo_test_extra'\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("name no test file or target")));
@@ -1343,7 +1255,7 @@ TEST(CheckTest, ABuildErrorNamingAnotherTargetWithTheSamePrefixIsRefused) {
     ScriptedRunner named = HappyRunner();
     named.test_results[kFirstSha] = Exit(1, error);
     ASSERT_OK_AND_ASSIGN(Report found,
-                         Check(named, {.first = "FIRST", .last = "LAST"}));
+                         Check(named, OptionsOf(named)));
     EXPECT_TRUE(found.Accepted()) << error;
   }
 }
@@ -1354,17 +1266,45 @@ TEST(CheckTest, ABuildErrorNamingAnotherFileWithTheSameNameInsideIsRefused) {
                                         "ERROR: dcfs/foo_test.cc.orig:3:1: x\n"
                                         "ERROR: olddcfs/foo_test.cc:3:1: y\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("name no test file or target")));
 }
 
-std::string RbuildfilesLine(std::string_view paths) {
-  return absl::StrCat(
-      "bazel query --keep_going --universe_scope=//... --output=label "
-      "--color=no --curses=no rbuildfiles(",
-      paths, ")");
+constexpr char kGrepLoads[] = "git grep -n -A1 -e load( -- *.bzl *BUILD.bazel";
+
+// The label of the file at `path` in a package that is its directory.
+std::string LabelOfFile(std::string_view path) {
+  const size_t slash = path.rfind('/');
+  return absl::StrCat("//", path.substr(0, slash), ":", path.substr(slash + 1));
+}
+
+// Scripts `git grep` so that the BUILD file of each of `packages` loads each
+// of `files` (the label on the line after `load(`, as buildifier breaks a
+// long one, in the first).
+void ScriptLoads(ScriptedRunner &runner, const std::vector<std::string> &files,
+                 const std::vector<std::string> &packages) {
+  std::string output;
+  for (const std::string &package : packages) {
+    int line = 3;
+    for (const std::string &file : files) {
+      const std::string build = absl::StrCat(package, "/BUILD.bazel");
+      absl::StrAppend(&output, build, ":", line, ":load(\n", build, "-",
+                      line + 1, "-    \"", LabelOfFile(file), "\",\n");
+      line += 3;
+    }
+  }
+  runner.answers[kGrepLoads] = Exit(output.empty() ? 1 : 0, output);
+}
+
+// Tests of the names, one per line, that read nothing of the slice.
+std::vector<GraphRule> TestsNamed(std::string_view lines) {
+  std::vector<GraphRule> rules;
+  for (std::string_view name : absl::StrSplit(lines, '\n', absl::SkipEmpty())) {
+    rules.push_back(TestRule(std::string(name)));
+  }
+  return rules;
 }
 
 // The rules of dcfs/BUILD.bazel at the parent and at the first commit.
@@ -1431,10 +1371,8 @@ ScriptedRunner BzlRunner() {
   r.answers[DiffTree()] = Exit(0,
                                "A\tdcfs/foo_test.bzl\n"
                                "M\tdcfs/BUILD.bazel\n");
-  r.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
-      Exit(0, "//dcfs:BUILD.bazel\n");
-  r.answers[QueryLine("tests(//dcfs:all)")] =
-      Exit(0, "//dcfs:foo_analysis_test\n//dcfs:old_test\n");
+  ScriptLoads(r, {"dcfs/foo_test.bzl"}, {"dcfs"});
+  r.graph = TestsNamed("//dcfs:foo_analysis_test\n//dcfs:old_test\n");
   ScriptDcfsRules(r, {OldTest()}, {OldTest(), FooAnalysisTest()});
   ScriptDcfsHunks(r, {Hunk(kSliceLine, kSliceLines)});
   r.test_results[kFirstSha] =
@@ -1451,7 +1389,7 @@ ScriptedRunner BzlRunner() {
 TEST(CheckTest, AStarlarkTestSliceWhoseNewTestFailsFirstIsAccepted) {
   ScriptedRunner runner = BzlRunner();
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets,
               ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
@@ -1460,20 +1398,18 @@ TEST(CheckTest, AStarlarkTestSliceWhoseNewTestFailsFirstIsAccepted) {
 }
 
 TEST(CheckTest, AStarlarkTestFileIsOwnedByTheTestsOfEveryPackageLoadingIt) {
-  // rbuildfiles names the BUILD files that load it, directly or through
-  // another .bzl; `rdeps` cannot, because a .bzl file is no target.
+  // The BUILD files that load it, directly or through another .bzl, name the
+  // packages; the graph has no edge from a .bzl file, which is no target.
   ScriptedRunner runner = BzlRunner();
-  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
-      Exit(0, "//dcfs:BUILD.bazel\n//test/qemu:BUILD.bazel\n");
-  runner.answers[QueryLine("tests(//dcfs:all + //test/qemu:all)")] =
-      Exit(0, "//dcfs:foo_analysis_test\n//test/qemu:q_test\n");
+  ScriptLoads(runner, {"dcfs/foo_test.bzl"}, {"dcfs", "test/qemu"});
+  runner.graph = TestsNamed("//dcfs:foo_analysis_test\n//test/qemu:q_test\n");
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
            "//dcfs:foo_analysis_test       FAILED in 1s\n"
            "//test/qemu:q_test             PASSED in 1s\n");
   runner.test_results[kLastSha] = Exit(0, "//test/qemu:q_test PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets,
               ElementsAre("//dcfs:foo_analysis_test", "//test/qemu:q_test"));
@@ -1486,25 +1422,20 @@ TEST(CheckTest, StarlarkAndOtherTestFilesAreOwnedTogether) {
                                     "A\tdcfs/foo_test.bzl\n"
                                     "A\tdcfs/bar_test.bzl\n"
                                     "M\tdcfs/BUILD.bazel\n");
-  // The query language takes a comma-separated list: `rbuildfiles(a b)` is a
-  // syntax error (exit 2). A package that loads both is named once.
-  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl,dcfs/bar_test.bzl")] =
-      Exit(0, "//dcfs:BUILD.bazel\n//dcfs:BUILD.bazel\n");
-  runner.answers[QueryLine(
-      "(tests(//...) ^ rdeps(//..., set(//dcfs:foo_test.cc))) + "
-      "tests(//dcfs:all)")] =
-      Exit(0, "//dcfs:foo_test\n//dcfs:foo_analysis_test\n");
-  runner.answers[QueryLine(kSourceQuery)] = Exit(0, "//dcfs:foo_test\n");
+  // A package that loads both is named once.
+  ScriptLoads(runner, {"dcfs/foo_test.bzl", "dcfs/bar_test.bzl"}, {"dcfs"});
+  runner.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+                  TestRule("//dcfs:foo_analysis_test")};
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
            "//dcfs:foo_test                FAILED in 1s\n"
            "//dcfs:foo_analysis_test       FAILED in 1s\n");
   runner.test_results[kLastSha] = Exit(0, "//dcfs:foo_test PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets,
-              ElementsAre("//dcfs:foo_test", "//dcfs:foo_analysis_test"));
+              ElementsAre("//dcfs:foo_analysis_test", "//dcfs:foo_test"));
 }
 
 TEST(CheckTest, AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders) {
@@ -1513,10 +1444,9 @@ TEST(CheckTest, AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders) {
   runner.answers[DiffTree()] = Exit(0,
                                     "A\tdcfs/testonly/helpers.bzl\n"
                                     "M\tdcfs/BUILD.bazel\n");
-  runner.answers[RbuildfilesLine("dcfs/testonly/helpers.bzl")] =
-      Exit(0, "//dcfs:BUILD.bazel\n");
+  ScriptLoads(runner, {"dcfs/testonly/helpers.bzl"}, {"dcfs"});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets,
               ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
@@ -1524,9 +1454,9 @@ TEST(CheckTest, AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders) {
 
 TEST(CheckTest, AStarlarkFileLoadedByNoPackageHasNoOwner) {
   ScriptedRunner runner = BzlRunner();
-  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] = Exit(0, "");
+  ScriptLoads(runner, {"dcfs/foo_test.bzl"}, {});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
 }
@@ -1540,7 +1470,7 @@ TEST(CheckTest, AFailureOfALoaderTestTheSliceDoesNotAddIsNotCredited) {
            "//dcfs:foo_analysis_test       PASSED in 1s\n"
            "//dcfs:old_test                FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1553,7 +1483,7 @@ TEST(CheckTest, AStarlarkTestThatPassesAtTheFirstCommitIsRefused) {
            "//dcfs:foo_analysis_test       PASSED in 1s\n"
            "//dcfs:old_test                PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1563,16 +1493,15 @@ TEST(CheckTest, ATestOfAPackageWhoseBuildFileDidNotChangeIsNotCredited) {
   // //test/qemu:foo_analysis_test has the name of a statement the slice adds,
   // in a package whose BUILD file the slice does not touch.
   ScriptedRunner runner = BzlRunner();
-  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
-      Exit(0, "//dcfs:BUILD.bazel\n//test/qemu:BUILD.bazel\n");
-  runner.answers[QueryLine("tests(//dcfs:all + //test/qemu:all)")] =
-      Exit(0, "//dcfs:foo_analysis_test\n//test/qemu:foo_analysis_test\n");
+  ScriptLoads(runner, {"dcfs/foo_test.bzl"}, {"dcfs", "test/qemu"});
+  runner.graph = TestsNamed(
+      "//dcfs:foo_analysis_test\n//test/qemu:foo_analysis_test\n");
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
            "//dcfs:foo_analysis_test       PASSED in 1s\n"
            "//test/qemu:foo_analysis_test  FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1582,8 +1511,7 @@ TEST(CheckTest, ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited) {
   // `foo` is a prefix of the added `foo_bar` and a suffix of the added
   // `bar_foo`; it is neither.
   ScriptedRunner runner = BzlRunner();
-  runner.answers[QueryLine("tests(//dcfs:all)")] =
-      Exit(0, "//dcfs:foo\n//dcfs:foo_bar\n//dcfs:bar_foo\n");
+  runner.graph = TestsNamed("//dcfs:foo\n//dcfs:foo_bar\n//dcfs:bar_foo\n");
   ScriptDcfsRules(runner, {{.kind = "sh_test", .name = "foo"}},
                   {{.kind = "sh_test", .name = "foo"},
                    {.kind = "foo_test",
@@ -1601,7 +1529,7 @@ TEST(CheckTest, ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited) {
            "//dcfs:foo_bar                 PASSED in 1s\n"
            "//dcfs:bar_foo                 PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1612,7 +1540,7 @@ TEST(CheckTest, ATestAMacroMakesIsCreditedOnlyUnderTheStatementsName) {
   // test the macro names x_inner is no target the slice's statements add by
   // name: the known limit of the syntax-level model (25.83, S3).
   ScriptedRunner runner = BzlRunner();
-  runner.answers[QueryLine("tests(//dcfs:all)")] = Exit(0, "//dcfs:x_inner\n");
+  runner.graph = TestsNamed("//dcfs:x_inner\n");
   ScriptDcfsRules(runner,
                   {{.kind = "x_test", .name = "x", .lines = kStatementLines}},
                   {{.kind = "x_test",
@@ -1623,53 +1551,33 @@ TEST(CheckTest, ATestAMacroMakesIsCreditedOnlyUnderTheStatementsName) {
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed, "//dcfs:x_inner                 FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
 }
 
 TEST(CheckTest, ABuildFileOfAPackageThatDoesNotLoadIsReviewedAtTheFirstCommit) {
-  // The package does not load (the test file needs what the code adds), so
-  // Bazel shows none of its rules and every query of it fails; buildozer reads
-  // the statements of the file, and the production library the commit adds is
-  // judged, without asking Bazel.
+  // The package does not load (the test file needs what the code adds);
+  // buildozer reads the statements of the file, and the production library the
+  // commit adds is judged, without asking Bazel.
   ScriptedRunner runner = BzlRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|",
-                                    RbuildfilesLine("dcfs/foo_test.bzl"))] =
-      Exit(kBazelPartialAnalysis, "ERROR: error loading package 'dcfs'\n");
   ScriptDcfsRules(
       runner, {OldTest()},
       {OldTest(), {.kind = "cc_library", .name = "helper"}, FooAnalysisTest()});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("//dcfs:helper")));
   EXPECT_THAT(runner.calls, Not(Contains(StartsWith("bazel"))));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
 }
 
-TEST(CheckTest, ATestRuleOfAPackageThatDoesNotLoadIsAllowedAtTheFirstCommit) {
-  // The tests are then found at the last commit, where the package loads.
-  ScriptedRunner runner = HappyRunner();
-  for (const std::string &query :
-       {std::string(kQuery), std::string(kSourceQuery)}) {
-    runner.query_at_head[absl::StrCat(kFirstSha, "|", QueryLine(query))] =
-        Exit(kBazelPartialAnalysis, "ERROR: error loading package 'dcfs'\n");
-  }
-  ScriptDcfsRules(runner, {OldTest()},
-                  {OldTest(), {.kind = "cc_test", .name = "foo_test"}});
-  ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
-}
-
 TEST(CheckErrorsTest, ABuildFileThatBuildozerCannotParseIsNoVerdict) {
   ScriptedRunner runner = HappyRunner();
   runner.query_at_head[absl::StrCat(kFirstSha, "|", ListingLine("dcfs"))] =
       Exit(2, "dcfs/BUILD.bazel:3:1: syntax error\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 2")));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
 }
@@ -1682,7 +1590,7 @@ TEST(CheckErrorsTest, ALineOfBuildozerThatCannotBeReadIsNoVerdict) {
     runner.query_at_head[absl::StrCat(kFirstSha, "|", ListingLine("dcfs"))] =
         Exit(0, listing);
     EXPECT_THAT(
-        Check(runner, {.first = "FIRST", .last = "LAST"}),
+        Check(runner, OptionsOf(runner)),
         StatusIs(absl::StatusCode::kInternal, HasSubstr("unreadable line")))
         << listing;
   }
@@ -1697,51 +1605,15 @@ TEST(CheckErrorsTest, AnAttributeBuildozerCannotPrintIsNoVerdict) {
       Exit(0, "cc_test(name = \"t\")\n");
   runner.query_at_head[absl::StrCat(
       kFirstSha, "|buildozer print testonly //dcfs:t")] = Exit(2, "boom");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 2")));
 }
 
-TEST(CheckTest, AnRbuildfilesThatDoesNotLoadEverythingIsNoVerdict) {
+TEST(CheckErrorsTest, GitGrepThatFailsOutrightIsNoVerdict) {
   ScriptedRunner runner = BzlRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|",
-                                    RbuildfilesLine("dcfs/foo_test.bzl"))] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: error loading package 'dcfs'\n//dcfs:BUILD.bazel\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
-  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
-}
-
-TEST(CheckTest, ATestsQueryThatDoesNotLoadEverythingIsNoVerdictForStarlark) {
-  ScriptedRunner runner = BzlRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|",
-                                    QueryLine("tests(//dcfs:all)"))] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: error loading package 'dcfs'\n//dcfs:old_test\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
-  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
-}
-
-TEST(CheckTest,
-     AStarlarkQueryNamingAnAbsolutePathIsNoVerdictWithoutAskingBazel) {
-  // A Starlark slice tolerates no package, so the workspace is not looked up.
-  ScriptedRunner runner = BzlRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|",
-                                    QueryLine("tests(//dcfs:all)"))] =
-      Exit(kBazelPartialAnalysis,
-           "ERROR: /ws/dcfs/BUILD.bazel:9:1: no such target '//dcfs:foo'\n");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 3")));
-  EXPECT_THAT(runner.calls, Not(Contains("bazel info workspace")));
-}
-
-TEST(CheckErrorsTest, RbuildfilesThatFailsOutright) {
-  ScriptedRunner runner = BzlRunner();
-  runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
-      Exit(kUnexpectedExit, "server died");
-  EXPECT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 7")));
+  runner.answers[kGrepLoads] = Exit(kGitFatal, "fatal: not a git repository");
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 128")));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
 }
 
@@ -1759,7 +1631,7 @@ TEST(CheckTest, ATestThatOnlyMovedWithTheLinesAboveItIsNotCredited) {
            "//dcfs:foo_analysis_test       PASSED in 1s\n"
            "//dcfs:old_test                FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1769,8 +1641,7 @@ TEST(CheckTest, AStatementTheSliceLeftAloneIsNotCredited) {
   // The slice adds unrelated_test (line 30) and edits a .bzl that old_test
   // (line 10) is made by; a .bzl edit does not change old_test's statement.
   ScriptedRunner runner = BzlRunner();
-  runner.answers[QueryLine("tests(//dcfs:all)")] =
-      Exit(0, "//dcfs:old_test\n//dcfs:unrelated_test\n");
+  runner.graph = TestsNamed("//dcfs:old_test\n//dcfs:unrelated_test\n");
   ScriptDcfsRules(runner, {OldTest()},
                   {OldTest(),
                    {.kind = "sh_test",
@@ -1783,7 +1654,7 @@ TEST(CheckTest, AStatementTheSliceLeftAloneIsNotCredited) {
            "//dcfs:old_test                FAILED in 1s\n"
            "//dcfs:unrelated_test          PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1791,8 +1662,7 @@ TEST(CheckTest, AStatementTheSliceLeftAloneIsNotCredited) {
 
 TEST(CheckTest, ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused) {
   ScriptedRunner runner = BzlRunner();
-  runner.answers[QueryLine("tests(//dcfs:all)")] =
-      Exit(0, "//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n");
+  runner.graph = TestsNamed("//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n");
   ScriptDcfsRules(runner, {OldTest()},
                   {OldTest(),
                    FooAnalysisTest(),
@@ -1806,7 +1676,7 @@ TEST(CheckTest, ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused) {
            "//dcfs:foo_analysis_test       FAILED in 1s\n"
            "//dcfs:foo_b_test              PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("//dcfs:foo_b_test passed at the first")));
@@ -1814,8 +1684,7 @@ TEST(CheckTest, ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused) {
 
 TEST(CheckTest, AnOwnTargetThatTimedOutIsRefusedWhileAnotherOneFailed) {
   ScriptedRunner runner = BzlRunner();
-  runner.answers[QueryLine("tests(//dcfs:all)")] =
-      Exit(0, "//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n");
+  runner.graph = TestsNamed("//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n");
   ScriptDcfsRules(runner, {OldTest()},
                   {OldTest(),
                    FooAnalysisTest(),
@@ -1829,7 +1698,7 @@ TEST(CheckTest, AnOwnTargetThatTimedOutIsRefusedWhileAnotherOneFailed) {
            "//dcfs:foo_analysis_test       FAILED in 1s\n"
            "//dcfs:foo_b_test              TIMEOUT in 60.0s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("//dcfs:foo_b_test did not fail at the "
@@ -1838,8 +1707,7 @@ TEST(CheckTest, AnOwnTargetThatTimedOutIsRefusedWhileAnotherOneFailed) {
 
 TEST(CheckTest, OwnTargetsThatFailedToBuildOrWereNotRunAreRefusedByName) {
   ScriptedRunner runner = BzlRunner();
-  runner.answers[QueryLine("tests(//dcfs:all)")] = Exit(
-      0, "//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n//dcfs:foo_c_test\n");
+  runner.graph = TestsNamed("//dcfs:foo_analysis_test\n//dcfs:foo_b_test\n//dcfs:foo_c_test\n");
   ScriptDcfsRules(runner, {OldTest()},
                   {OldTest(),
                    FooAnalysisTest(),
@@ -1858,7 +1726,7 @@ TEST(CheckTest, OwnTargetsThatFailedToBuildOrWereNotRunAreRefusedByName) {
            "//dcfs:foo_b_test              FAILED TO BUILD\n"
            "//dcfs:foo_c_test              NO STATUS\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(
       report.reasons,
@@ -1874,7 +1742,7 @@ TEST(CheckTest, ATimeoutDoesNotCreditATest) {
            "//dcfs:foo_analysis_test       TIMEOUT in 60.0s\n"
            "//dcfs:old_test                PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1889,7 +1757,7 @@ TEST(CheckTest, AFailureToBuildDoesNotCreditATest) {
            "//dcfs:foo_analysis_test       FAILED TO BUILD\n"
            "//dcfs:old_test                NO STATUS\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
@@ -1902,7 +1770,7 @@ TEST(CheckTest, ADeletedStarlarkTestFileIsRefused) {
                                     "D\tdcfs/old_test.bzl\n"
                                     "M\tdcfs/BUILD.bazel\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("deleting a Starlark test file is no "
@@ -1916,7 +1784,7 @@ TEST(CheckTest, ABuildErrorNamingAnUnrelatedLoaderTestIsRefused) {
   runner.test_results[kFirstSha] =
       Exit(1, "ERROR: no such target '//dcfs:old_test'\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("name no test file or target")));
@@ -1933,7 +1801,7 @@ TEST(CheckTest, ABuildErrorNamingALongerTargetOfTheSliceIsRefused) {
            "ERROR: no such target '//dcfs:foo_analysis_test/sub'\n"
            "//dcfs:foo_analysis_test       FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("name no test file or target")));
@@ -1943,21 +1811,33 @@ TEST(CheckTest, ABuildErrorNamingALongerTargetOfTheSliceIsRefused) {
            "ERROR: x/dcfs/foo_test.bzl:3:1: boom\n"
            "//dcfs:foo_analysis_test       FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report found,
-                       Check(suffix, {.first = "FIRST", .last = "LAST"}));
+                       Check(suffix, OptionsOf(suffix)));
   EXPECT_TRUE(found.Accepted()) << FormatReport(found);
 }
 
-TEST(CheckTest, AnUnexpectedLabelFromRbuildfilesIsNoVerdict) {
-  for (const char *label : {"@other//pkg:BUILD.bazel", "//dcfs:BUILD",
-                            "//dcfs:foo.bzl", "//dcfs"}) {
-    ScriptedRunner runner = BzlRunner();
-    runner.answers[RbuildfilesLine("dcfs/foo_test.bzl")] =
-        Exit(0, absl::StrCat(label, "\n"));
-    EXPECT_THAT(
-        Check(runner, {.first = "FIRST", .last = "LAST"}),
-        StatusIs(absl::StatusCode::kInternal, HasSubstr("unexpected label")))
-        << label;
-  }
+TEST(CheckTest, LoadsAreFollowedThroughStarlarkFilesAndRelativeLabels) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed(
+      "//dcfs:foo_analysis_test\n//dcfs:old_test\n//test/qemu:q_test\n");
+  runner.answers[kGrepLoads] = Exit(
+      0,
+      // dcfs/BUILD.bazel loads helper.bzl by a relative label on the same
+      // line, which loads the changed file: dcfs is a loader.
+      "dcfs/BUILD.bazel:3:load(\":helper.bzl\", \"h\")\n"
+      "dcfs/BUILD.bazel:4:load(\"@other//pkg:x.bzl\", \"x\")\n"
+      "dcfs/BUILD.bazel:5:load(  # no label\n"
+      "dcfs/helper.bzl:1:load(\"//dcfs:foo_test.bzl\", \"f\")\n"
+      "--\n"
+      // The label on the line after the parenthesis, naming a file of the
+      // root package: no loader of the changed file.
+      "test/qemu/BUILD.bazel:2:load(\n"
+      "test/qemu/BUILD.bazel-3-    \"//:root.bzl\",\n"
+      "BUILD.bazel:1:load(\"//dcfs:other.bzl\", \"o\")\n"
+      "not a grep line\n"
+      "tools:x:load(\"//dcfs:foo_test.bzl\")\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.targets,
+              ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
 }
 
 // ---- A statement ends where buildozer says -----------------------------
@@ -1974,7 +1854,7 @@ FileRule OldGen(std::string_view comment) {
 
 ScriptedRunner GenRunner() {
   ScriptedRunner r = BzlRunner();
-  r.answers[QueryLine("tests(//dcfs:all)")] = Exit(0, "//dcfs:old_gen\n");
+  r.graph = TestsNamed("//dcfs:old_gen\n");
   ScriptDcfsRules(r, {OldGen("# old\n")}, {OldGen("# new\n")});
   r.test_results[kFirstSha] =
       Exit(kBazelTestsFailed, "//dcfs:old_gen                 FAILED in 1s\n");
@@ -1985,7 +1865,7 @@ ScriptedRunner GenRunner() {
 
 void ExpectNothingIsAdded(ScriptedRunner &runner) {
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails")));
@@ -2050,7 +1930,7 @@ TEST(CheckTest, ADeletionInsideTheStatementCreditsIt) {
   ScriptedRunner runner = GenRunner();
   ScriptDcfsHunks(runner, {DeletedHunk(kInsideLine, {"    arg3 = 1,"})});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
 }
 
@@ -2059,7 +1939,7 @@ TEST(CheckTest, AChangedLineInsideTheStatementCreditsIt) {
   ScriptedRunner runner = GenRunner();
   ScriptDcfsHunks(runner, {Hunk(kSecondInsideLine, {"    arg3 = 2,"})});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
 }
 
@@ -2106,7 +1986,7 @@ TEST(CheckTest, AHunkOfACommentAndACodeLineInsideTheStatementCreditsIt) {
   ScriptDcfsHunks(runner, {ReplacedHunk(kInsideLine, {"    # old"},
                                         {"    # new", "    arg3 = 2,"})});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
 }
 
@@ -2115,7 +1995,7 @@ TEST(CheckTest, ACodeLineReplacedByACommentInsideTheStatementCreditsIt) {
   ScriptDcfsHunks(runner, {ReplacedHunk(kInsideLine, {"    arg3 = 1,"},
                                         {"    # arg3 gone"})});
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
 }
 
@@ -2126,7 +2006,7 @@ TEST(CheckTest, ACachedFailureAndARepeatedFailureCreditATest) {
     ScriptedRunner runner = BzlRunner();
     runner.test_results[kFirstSha] = Exit(kBazelTestsFailed, line);
     ASSERT_OK_AND_ASSIGN(Report report,
-                         Check(runner, {.first = "FIRST", .last = "LAST"}));
+                         Check(runner, OptionsOf(runner)));
     EXPECT_TRUE(report.Accepted()) << line << FormatReport(report);
   }
 }
@@ -2137,7 +2017,7 @@ TEST(CheckTest, AFlakyTestDoesNotCreditATest) {
   runner.test_results[kFirstSha] = Exit(
       0, "//dcfs:foo_analysis_test  FLAKY, failed in 1 out of 3 in 1.0s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails")));
@@ -2146,7 +2026,7 @@ TEST(CheckTest, AFlakyTestDoesNotCreditATest) {
 TEST(FormatReportTest, QuotesTheFailingNamesForTheMergeRecord) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   const std::string text = FormatReport(report);
   EXPECT_THAT(text, HasSubstr("test-first: ACCEPTED"));
   EXPECT_THAT(text, HasSubstr("targets: //dcfs:foo_test"));
@@ -2159,7 +2039,7 @@ TEST(FormatReportTest, NamesTheReasonsOfARejection) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kFirstSha] = Exit(0, "//dcfs:foo_test PASSED in 9s\n");
   ASSERT_OK_AND_ASSIGN(Report report,
-                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+                       Check(runner, OptionsOf(runner)));
   const std::string text = FormatReport(report);
   EXPECT_THAT(text, HasSubstr("test-first: REJECTED"));
   EXPECT_THAT(text, HasSubstr("passed at the first commit"));

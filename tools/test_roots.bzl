@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+"""The packages that hold tests: the scope of //tools:test_graph (F200).
+
+A genquery's scope takes labels, not package patterns, so each package with
+tests defines `every_test`, a test_suite with no `tests` that holds all of the
+package's tests, and the scope is those suites. //tools:test_scope_test fails
+when a package defines tests and is not listed here.
+"""
+
+TEST_ROOT_PACKAGES = [
+    "dcfs",
+    "dcfs/testonly",
+    "formal",
+    "formal/spec_check",
+    "man",
+    "test/qemu",
+    "third_party/abseil_tips",
+    "third_party/alpine",
+    "third_party/debian",
+    "third_party/e2fsprogs",
+    "third_party/google_styleguide",
+    "third_party/linux",
+    "third_party/llvm",
+    "third_party/tlaplus",
+    "tools",
+    "tools/agents",
+    "tools/badges",
+    "tools/diff_coverage",
+    "tools/embeddings",
+    "tools/mutation",
+    "tools/sbom",
+    "tools/warnings",
+]
+
+TEST_ROOTS = ["//%s:every_test" % package for package in TEST_ROOT_PACKAGES]

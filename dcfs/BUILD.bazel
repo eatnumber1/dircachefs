@@ -2410,7 +2410,10 @@ qemu_cc_test(
 # (docs/style.md 1.6b) enforces the layering of docs/style.md 1.8 with this
 # golden. A genquery's scope takes labels only, so the
 # universe is suites and targets (USERS_UNIVERSE).
-test_suite(name = "every_test")
+test_suite(
+    name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)
 
 # Who links a library, for the goldens below: its direct dependents in the
 # transitive closure of every test of dcfs's packages and of the guest tests

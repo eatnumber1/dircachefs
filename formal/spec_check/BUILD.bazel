@@ -65,3 +65,9 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":spec_check_lib"],
 )
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)

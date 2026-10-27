@@ -19,6 +19,11 @@ struct ToolArgs {
   // The buildozer program: a name searched on PATH, or a path, which is taken
   // relative to the directory the command was started in (not `workspace`).
   std::string buildozer = "buildozer";
+  // The files of //tools:test_graph and //tools:test_list that Bazel built
+  // before the tool ran; relative to the directory the command was started in,
+  // like `buildozer`.
+  std::string test_graph;
+  std::string test_list;
 };
 
 // What the command writes and returns.
@@ -30,7 +35,8 @@ struct ToolResult {
 
 inline constexpr char kUsage[] =
     "usage: test_first_tool --first=REV --last=REV "
-    "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n";
+    "--test_graph=FILE --test_list=FILE [--bazel_flag=FLAG[,FLAG...]] "
+    "[--workspace=DIR] [--buildozer=PROGRAM]\n";
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner);
 
