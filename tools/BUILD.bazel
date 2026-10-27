@@ -633,8 +633,10 @@ py_test(
     args = [
         "workflow=$(rootpath //:.github/workflows/ci.yml)",
         "workflow=$(rootpath //:.github/workflows/mutation.yml)",
+        "prepare=$(rootpath //:.github/ci/prepare.sh)",
     ],
     data = [
+        "//:.github/ci/prepare.sh",
         "//:.github/workflows/ci.yml",
         "//:.github/workflows/mutation.yml",
     ],
