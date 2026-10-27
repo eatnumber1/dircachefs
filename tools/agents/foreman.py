@@ -60,6 +60,7 @@ model_chain.py): a non_deciding entry, a model in no chain and a missing
 """
 
 import argparse
+import contextlib
 import dataclasses
 import datetime
 import hashlib
@@ -196,6 +197,9 @@ CODER_CHECKLIST_INSTRUCTION = (
     "checkout and answer each question for your diff and commits; fix every "
     "no, or say in the report why you did not."
 )
+
+# The run's lifecycle journal in its --out directory (RunJournal).
+JOURNAL_FILE = "journal.jsonl"
 
 COMPLETION_INSTRUCTION = (
     "\n\nWhen all work is finished and every background command has reported "
@@ -1629,6 +1633,141 @@ def close_stdin(proc):
         pass
 
 
+class RunJournal:
+    """The run's lifecycle events, in the order they happened, in a file.
+
+    One line per event in --out: a JSON array <<action, run, role,
+    recipient>> and, for a child's events, its pid, the shape
+    formal/ForemanTrace.tla replays (formal/README-foreman.md, "Trace
+    validation and missing production events", says which events foreman
+    records and which it cannot). The run is always 1: a journal is one
+    run's. The roles are the model's two, "worker" (the worker and the
+    fix rounds) and "reviewer".
+
+    A record is a write(2) of one line (the rest again after a short write)
+    to a descriptor opened O_APPEND, so it is on its way to the file before the action it announces goes on
+    (the reserve before the Popen). SIGTERM and SIGINT are held while a
+    record is made: the stop handler writes records too, and one that ran
+    in the middle of another's decision would put them out of order.
+
+    Sources: open(2), O_APPEND ("the file offset is positioned at the end
+    of the file, as if with lseek(2)" and the write is atomic with it);
+    the signal module documentation, signal.pthread_sigmask(SIG_BLOCK,
+    mask): a signal blocked stays pending and its handler runs when the
+    mask is restored. start_child's docstring has why a block must not
+    span the fork: this one never does.
+    """
+
+    RUN = 1
+
+    def __init__(self, path):
+        self._fd = os.open(
+            # 0o644: chosen, what the run's other files get under the usual
+            # umask 022 (run_foreman creates them with open(path, "w"),
+            # mode 0o666 before the umask).
+            path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND, 0o644)
+        # The role of the children started now (acting_as), and the
+        # children whose exit is not recorded yet, as (process, role).
+        self.role = None
+        self._children = []
+
+    def close(self):
+        os.close(self._fd)
+
+    @contextlib.contextmanager
+    def _signals_held(self):
+        stops = {signal.SIGTERM, signal.SIGINT}
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, stops)
+        try:
+            yield
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+    def _write(self, action, role="", recipient="", pid=None):
+        entry = [action, self.RUN, role, recipient]
+        if pid is not None:
+            entry.append(pid)
+        data = (json.dumps(entry) + "\n").encode("utf-8")
+        while data:
+            # write(2) may write fewer bytes than asked (it returns the
+            # count); a line cut short would not parse.
+            written = os.write(self._fd, data)
+            if written == 0:
+                raise OSError("the journal write made no progress")
+            data = data[written:]
+
+    def record(self, action, role="", recipient="", pid=None):
+        with self._signals_held():
+            self._write(action, role, recipient, pid)
+
+    def _reap(self):
+        for entry in list(self._children):
+            proc, role = entry
+            if proc.poll() is not None:
+                self._children.remove(entry)
+                self._write("exit", role, pid=proc.pid)
+
+    def reap(self):
+        """Records the exit of each child that has exited since the last."""
+        with self._signals_held():
+            self._reap()
+
+    @contextlib.contextmanager
+    def acting_as(self, role):
+        """The children started inside are the model's `role`."""
+        self.role = role
+        try:
+            yield
+        finally:
+            self.role = None
+            self.reap()
+
+    def reserve(self):
+        """Before the fork; a child started outside acting_as has no record."""
+        if self.role:
+            with self._signals_held():
+                self._reap()
+                self._write("reserve", self.role)
+
+    def spawn(self, proc):
+        """After the registration of the child start_child forked."""
+        if self.role:
+            with self._signals_held():
+                self._children.append((proc, self.role))
+                self._write("spawn", self.role, pid=proc.pid)
+
+    def stop(self):
+        """The stop handler begins: the children that already exited first."""
+        with self._signals_held():
+            self._reap()
+            self._write("stop")
+
+    def signal_child(self, proc):
+        """Before the signal to a child's group; untracked children skip."""
+        with self._signals_held():
+            for tracked, role in self._children:
+                if tracked is proc:
+                    self._write("signal", role, pid=proc.pid)
+
+    def stopped(self):
+        """The handler reaped every child: the run's stop is done."""
+        with self._signals_held():
+            self._reap()
+            self._write("stopped")
+            self._write("release")
+
+    def complete(self):
+        with self._signals_held():
+            self._reap()
+            self._write("complete")
+
+
+# The journal of the run in progress, set by run_foreman: module state like
+# _running_children below, since the stop handler is a signal handler and
+# takes no arguments.
+_journal = None
+
+
 # The agent CLI children (the worker and review sessions) foreman waits on,
 # registered by start_child while they run. Each gets a process group of its
 # own, so a stop of foreman can reach the CLI and what it started.
@@ -1670,9 +1809,16 @@ def start_child(*popen_args, **popen_kwargs):
     global _starting_child
     _starting_child = True
     try:
+        # After the flag: a stop that lands between the reserve record and
+        # the registration is deferred, so a reserve is always followed by
+        # its spawn.
+        if _journal:
+            _journal.reserve()
         proc = subprocess.Popen(
             *popen_args, start_new_session=True, **popen_kwargs)
         _running_children.append(proc)
+        if _journal:
+            _journal.spawn(proc)
     finally:
         _starting_child = False
         while _deferred_stops:
@@ -1703,11 +1849,15 @@ def stop_running_children(signum, frame):
     if _starting_child:
         _deferred_stops.append((signum, None))
         return
+    if _journal:
+        _journal.stop()
     for proc in _running_children:
         if proc.poll() is None:
             # poll() returns None only while the child is unreaped, alive
             # or a zombie, and either keeps its group, whose leader the
             # child is, so the killpg below cannot find the group gone.
+            if _journal:
+                _journal.signal_child(proc)
             os.killpg(proc.pid, signal.SIGTERM)
     for proc in _running_children:
         if proc.returncode is None:
@@ -1722,6 +1872,8 @@ def stop_running_children(signum, frame):
             # (_handle_exitstatus: waitstatus_to_exitcode).
             _, status = os.waitpid(proc.pid, 0)
             proc.returncode = os.waitstatus_to_exitcode(status)
+    if _journal:
+        _journal.stopped()
     raise SystemExit(128 + signum)
 
 
@@ -3712,9 +3864,10 @@ def run_foreman(
 
     def run_rounds():
         nonlocal rounds
-        ok, err = run_session(
-            "worker" if mode == "orchestrator" else "single",
-            "worker", worker_prompt)
+        with journal.acting_as("worker"):
+            ok, err = run_session(
+                "worker" if mode == "orchestrator" else "single",
+                "worker", worker_prompt)
         if ok and read_only:
             save_report(out_dir)
         if not ok or single:
@@ -3728,7 +3881,9 @@ def run_foreman(
                 return err
 
         for r in (1, 2):
-            rev_ok, rev_err, rev_text, is_clean, rev_usage = run_one_review(r)
+            with journal.acting_as("reviewer"):
+                rev_ok, rev_err, rev_text, is_clean, rev_usage = (
+                    run_one_review(r))
             rounds = r
             add_session(
                 sessions, "review", f"review{r}", review_model, rev_usage)
@@ -3742,11 +3897,12 @@ def run_foreman(
                 err = check_context(f"before-fix{r}")
                 if err:
                     return err
-            fix_ok, fix_err = run_session(
-                "fix", f"fix{r}",
-                build_fix_prompt(
-                    branch, fix_findings(rev_text, is_clean, failed),
-                    worker_prompt, continued=claude or opencode))
+            with journal.acting_as("worker"):
+                fix_ok, fix_err = run_session(
+                    "fix", f"fix{r}",
+                    build_fix_prompt(
+                        branch, fix_findings(rev_text, is_clean, failed),
+                        worker_prompt, continued=claude or opencode))
             if not fix_ok:
                 return fix_err
             failed, err = check_history(f"after fix{r}")
@@ -3758,18 +3914,35 @@ def run_foreman(
             return f"history check failed after the last fix round: {names}"
         return None
 
+    global _journal
+    journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
     try:
-        error = run_rounds()
-        exit_code = claude_session.close() if claude_session else 0
-    except BaseException:
-        # An interrupt or a bug: the CLI may be mid-turn, so do not wait for
-        # it to finish.
-        if claude_session:
-            claude_session.kill()
-        raise
-    if error is None and exit_code != 0:
-        error = f"claude exited with code {exit_code}"
-    return finish(error)
+        # The lane is set up (setup_git_branch) and the checks passed.
+        journal.record("admit")
+        try:
+            error = run_rounds()
+            exit_code = claude_session.close() if claude_session else 0
+        except BaseException:
+            # An interrupt or a bug: the CLI may be mid-turn, so do not wait
+            # for it to finish.
+            if claude_session:
+                claude_session.kill()
+            raise
+        if error is None and exit_code != 0:
+            error = f"claude exited with code {exit_code}"
+        # A failed run has no event, not even a release: the model has no
+        # failed end, and its Release needs a final status.
+        if error is None:
+            journal.complete()
+        else:
+            journal.reap()
+        code = finish(error)
+        if error is None:
+            journal.record("release")
+        return code
+    finally:
+        _journal = None
+        journal.close()
 
 
 def whole_percent(text):

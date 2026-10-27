@@ -1762,6 +1762,22 @@ class ForemanTest(unittest.TestCase):
             actions = [json.loads(line)[0] for line in f]
         self.assertEqual(actions[:2], ["admit", "reserve"])
 
+    def test_a_short_write_does_not_cut_a_journal_line(self):
+        """write(2) may take fewer bytes than asked: the rest is written."""
+        real_write = os.write
+
+        def three_bytes(fd, data):
+            return real_write(fd, data[:3])
+
+        os.makedirs(self.out_dir)
+        journal = foreman.RunJournal(
+            os.path.join(self.out_dir, JOURNAL_FILE))
+        with mock.patch.object(foreman.os, "write", three_bytes):
+            journal.record("admit")
+        journal.close()
+        self.assertEqual(self.read_journal(self.out_dir),
+                         [["admit", 1, "", ""]])
+
     def test_a_failed_run_journals_no_completion(self):
         """The model has no failed end, so foreman records none: the
         journal stops at the exit of the child that failed."""
