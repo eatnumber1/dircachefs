@@ -231,6 +231,13 @@ TEST_F(OwnerBackendTest, AnUnknownBackendIsRefused) {
               ElementsAre("admit", "stop", "stopped", "release"));
 }
 
+TEST_F(OwnerBackendTest, AnOpencodeBackendWithoutItsProgramIsRefused) {
+  launch_.clear_backend_binary();
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kInvalidArgument,
+                              HasSubstr("path of the opencode program")));
+}
+
 TEST_F(OwnerBackendTest, TheShellRolesStayForFakeWorkers) {
   launch_.clear_backend();
   launch_.set_worker_command("echo worker-says-hi");
