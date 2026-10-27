@@ -174,6 +174,21 @@ class PaidPriceTest(unittest.TestCase):
                 entry(price(**kwargs), "paid:anthropic")["price"], PP_PER_USD,
                 kwargs)
 
+    def test_a_balance_pool_shows_what_is_left_and_the_same_rate(self):
+        pools = fixture_pools() + [{
+            "name": "DeepSeek credit", "kind": "credit",
+            "meter": "deepseek_balance", "status": "ok", "used_pct": None,
+            "resets": None, "provider": "deepseek", "unit": "$",
+            "used_usd": None, "ceiling_usd": None, "balance_usd": 49.25,
+            "window_start": None, "read_at": "2026-10-24T00:00:00Z"}]
+        result = price(pools)
+        deepseek = entry(result, "paid:deepseek")
+        self.assertAlmostEqual(deepseek["remaining_usd"], 49.25)
+        self.assertAlmostEqual(deepseek["price"], PP_PER_USD)
+        self.assertEqual(deepseek["status"], "ok")
+        self.assertEqual(result["exchange"]["pool"], "Anthropic credit")
+        self.assertIn("$49.25", pool_price.render_text(result))
+
     def test_the_google_key_is_priced_at_the_same_rate(self):
         google = entry(price(), "paid:google")
         self.assertAlmostEqual(google["price"], PP_PER_USD)

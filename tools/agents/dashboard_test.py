@@ -111,6 +111,14 @@ def credit(**extra):
     return pool
 
 
+def deepseek_pool(**extra):
+    """The DeepSeek prepaid balance, read from its own endpoint."""
+    pool = dict(name="DeepSeek credit", kind="credit",
+                meter="deepseek_balance", provider="deepseek")
+    pool.update(extra)
+    return pool
+
+
 def ms(iso_time):
     when = datetime.datetime.fromisoformat(iso_time.replace("Z", "+00:00"))
     return int(when.timestamp() * 1000)
@@ -2100,6 +2108,106 @@ class CreditTest(Fixture):
         for call in self.runner.calls:
             self.assertNotIn("-H", call)
             self.assertNotIn("--header", call)
+
+
+class DeepseekPoolTest(Fixture):
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.pools_path, pool_toml(
+            deepseek_pool(), lane_roots=[self.new_lanes]))
+
+    def balance(self, balance=50.0):
+        return lambda: dict(balance=balance,
+                            balance_source='deepseek /user/balance')
+
+    def refresh(self, env=None, **changes):
+        env = dataclasses.replace(env or self.env, **changes)
+        return dashboard.refresh(env)
+
+    def test_a_pool_loads_with_only_its_provider(self):
+        pool = dashboard.load_pools(self.pools_path)["pools"][0]
+        self.assertEqual(pool["provider"], "deepseek")
+        for bad in (dict(provider=""), dict(kind="weekly")):
+            self.write(self.pools_path, pool_toml(deepseek_pool(**bad)))
+            with self.assertRaises(ValueError, msg=bad):
+                dashboard.load_pools(self.pools_path)
+        pool = deepseek_pool()
+        del pool["provider"]
+        self.write(self.pools_path, pool_toml(pool))
+        with self.assertRaises(ValueError):
+            dashboard.load_pools(self.pools_path)
+
+    def test_a_live_reading_gives_the_balance_and_no_stats_call(self):
+        state = self.refresh(deepseek_meter=self.balance(49.25),
+                             read_meters=True)
+        pool = self.pool(state, "DeepSeek credit")
+        self.assertEqual(pool["status"], "ok")
+        self.assertEqual(pool["unit"], "$")
+        self.assertAlmostEqual(pool["balance_usd"], 49.25)
+        self.assertIsNone(pool["used_usd"])
+        self.assertEqual(pool["read_at"], NOW_ISO)
+        self.assertEqual(pool["provider"], "deepseek")
+        self.assertIn("user/balance", pool["source"])
+        self.assertFalse([c for c in self.runner.calls
+                          if "session/stats" in c[-1]])
+
+    def test_an_empty_balance_is_exhausted(self):
+        state = self.refresh(deepseek_meter=self.balance(0.0))
+        self.assertEqual(self.pool(state, "DeepSeek credit")["status"],
+                         "exhausted")
+
+    def test_a_standing_mark_pauses_the_pool(self):
+        self.write(self.avail, json.dumps({"marks": {"deepseek": {
+            "until": None, "reason": "DeepSeek balance $1.00 is short"}}}))
+        # A mark with no end is until cleared; the pool cannot be spent.
+        state = self.refresh(deepseek_meter=self.balance(1.0))
+        pool = self.pool(state, "DeepSeek credit")
+        self.assertEqual(pool["status"], "paused")
+        self.assertIn("short", pool["note"])
+        self.assertAlmostEqual(pool["balance_usd"], 1.0)
+
+    def test_without_a_reading_the_pool_says_so(self):
+        state = self.refresh()
+        pool = self.pool(state, "DeepSeek credit")
+        self.assertEqual(pool["status"], "no reading")
+        self.assertIsNone(pool["balance_usd"])
+
+    def test_a_normal_refresh_uses_the_newest_foreman_snapshot(self):
+        self.write(os.path.join(self.runs, "job", "deepseek.json"),
+                   json.dumps(dict(balance=47.5, read_at=NOW_ISO,
+                                   balance_source="deepseek /user/balance")))
+        state = self.refresh()
+        pool = self.pool(state, "DeepSeek credit")
+        self.assertEqual(pool["status"], "ok")
+        self.assertAlmostEqual(pool["balance_usd"], 47.5)
+        self.assertEqual(pool["read_at"], NOW_ISO)
+
+    def test_a_failed_read_shows_no_balance_and_never_the_secret(self):
+        def broken():
+            raise ValueError("SECRET")
+        state = self.refresh(deepseek_meter=broken)
+        pool = self.pool(state, "DeepSeek credit")
+        self.assertEqual(pool["status"], "no reading")
+        self.assertNotIn("SECRET", str(state["errors"]))
+        self.assertTrue(any("DeepSeek" in e for e in state["errors"]),
+                        state["errors"])
+
+    def test_the_text_and_html_views_show_the_balance(self):
+        state = self.refresh(deepseek_meter=self.balance(49.25))
+        text = "\n".join(dashboard.pool_lines(
+            state, dashboard.now_of(self.env), UTC, credit=True))
+        self.assertIn("balance $49.25", text)
+        html = "".join(" ".join(r) for r in dashboard.h_pool_rows(
+            state, dashboard.now_of(self.env), UTC, credit=True))
+        self.assertIn("balance $49.25", html)
+
+    def test_the_example_config_has_the_deepseek_credit(self):
+        config = dashboard.load_pools(
+            os.path.join(TESTDATA, "pools.example.toml"))
+        pools = {p["name"]: p for p in config["pools"]}
+        self.assertEqual(pools["DeepSeek credit"]["meter"],
+                         "deepseek_balance")
 
 
 class LoadCreditPoolsTest(Fixture):

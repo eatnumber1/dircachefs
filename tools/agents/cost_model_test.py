@@ -628,6 +628,8 @@ class EdgesTest(unittest.TestCase):
                 ("dcfs-mechanical", "anthropic/claude-haiku-5-5#low",
                  "paid:anthropic"),
                 ("dcfs-mechanical", "yubaba/qwen3.8-27b#medium", "unpooled"),
+                ("dcfs-reviewer", "deepseek/deepseek-v4-pro#high",
+                 "paid:deepseek"),
                 ("dcfs-mechanical", "", "unpooled")):
             self.assertEqual(cost_data.pool_label(agent, model), label,
                              model)

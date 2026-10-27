@@ -4715,13 +4715,13 @@ class OpenrouterMeterTest(unittest.TestCase):
         self.assertEqual(status['usage_daily'], 7.830716206)
         self.assertAlmostEqual(status['balance'], 92.169283794)
 
-    def _db(self, root, value):
+    def _db(self, root, value, integration='openrouter'):
         path = os.path.join(root, 'opencode.db')
         with sqlite3.connect(path) as con:
             con.execute('CREATE TABLE credential (integration_id, active, '
                         'time_created, id, value)')
             con.execute('INSERT INTO credential VALUES (?, ?, ?, ?, ?)',
-                        ('openrouter', 1, 1, 1, value))
+                        (integration, 1, 1, 1, value))
         return path
 
     def test_credential_selection_and_secret_suppression(self):
@@ -4853,6 +4853,162 @@ class OpenrouterMeterTest(unittest.TestCase):
         self.assertEqual(meter.parse_models(json.dumps({'data': [
             {'id': 'test/model', 'pricing': {'completion': '0.000002'}}
         ]})), {'test/model': 0.000002})
+
+    def test_credential_takes_the_integration_id_it_is_asked_for(self):
+        meter = foreman.router
+        with tempfile.TemporaryDirectory() as root:
+            path = self._db(root, '{"type":"key","key":"DEEPSECRET"}',
+                            'deepseek')
+            with sqlite3.connect(path) as con:
+                con.execute('INSERT INTO credential VALUES (?, ?, ?, ?, ?)',
+                    ('openrouter', 1, 9, 9, '{"type":"key","key":"ROUTER"}'))
+            self.assertEqual(
+                meter.read_credential(path, 'deepseek').token, 'DEEPSECRET')
+            self.assertEqual(meter.read_credential(path).token, 'ROUTER')
+            with sqlite3.connect(path) as con:
+                con.execute("DELETE FROM credential WHERE integration_id = "
+                            "'deepseek'")
+            with self.assertRaisesRegex(meter.OpenrouterMeterError,
+                                        'no active deepseek credential'):
+                meter.read_credential(path, 'deepseek')
+
+    def _balance(self, *infos, available=True):
+        return json.dumps({'is_available': available,
+                           'balance_infos': list(infos)})
+
+    @staticmethod
+    def _info(currency='USD', total='50.00'):
+        return {'currency': currency, 'total_balance': total,
+                'granted_balance': '0.00', 'topped_up_balance': total}
+
+    def test_deepseek_balance_is_the_usd_entry(self):
+        meter = foreman.router
+        status = meter.parse_deepseek_balance(self._balance(
+            self._info('CNY', '360.00'), self._info('USD', '49.5')))
+        self.assertEqual(status['balance'], 49.5)
+        self.assertEqual(status['balance_source'], 'deepseek /user/balance')
+        self.assertEqual(meter.parse_deepseek_balance(
+            self._balance(self._info()))['balance'], 50.0)
+
+    def test_deepseek_bad_balance_responses_are_errors_not_guesses(self):
+        meter = foreman.router
+        bad = [
+            'not json', 'null', '[]', '{}',
+            self._balance(self._info('CNY', '360.00')),
+            self._balance(),
+            self._balance(self._info(total='-1')),
+            self._balance(self._info(total='abc')),
+            self._balance(self._info(total='nan')),
+            self._balance(self._info(total='inf')),
+            self._balance(self._info(total=5)),
+            self._balance(self._info(), available=False),
+            json.dumps({'is_available': 'yes',
+                        'balance_infos': [self._info()]}),
+            json.dumps({'is_available': True, 'balance_infos': {}}),
+            json.dumps({'is_available': True, 'balance_infos': [None]}),
+        ]
+        for body in bad:
+            with self.subTest(body=body):
+                with self.assertRaises(meter.OpenrouterMeterError):
+                    meter.parse_deepseek_balance(body)
+
+    def test_deepseek_read_sends_the_documented_request(self):
+        meter = foreman.router
+        seen = []
+
+        def open_(request, timeout):
+            seen.append((request.full_url, request.get_method(),
+                         request.get_header('Authorization'), timeout))
+            return contextlib.closing(io.BytesIO(
+                self._balance(self._info()).encode()))
+
+        with tempfile.TemporaryDirectory() as root:
+            path = self._db(root, '{"type":"key","key":"DEEPSECRET"}',
+                            'deepseek')
+            self.assertEqual(
+                meter.read_deepseek_status(path, open_)['balance'], 50.0)
+            out = io.StringIO()
+            self.assertEqual(meter.main(['--db', path, '--provider',
+                'deepseek', '--json'], stdout=out, urlopen=open_), 0)
+            self.assertEqual(json.loads(out.getvalue())['balance'], 50.0)
+            self.assertNotIn('DEEPSECRET', out.getvalue())
+            out = io.StringIO()
+            self.assertEqual(meter.main(['--db', path, '--provider',
+                'deepseek'], stdout=out, urlopen=open_), 0)
+            self.assertIn('DeepSeek balance $50.0000', out.getvalue())
+        self.assertEqual(seen[0], ('https://api.deepseek.com/user/balance',
+                                   'GET', 'Bearer DEEPSECRET', 15))
+
+    def test_deepseek_fetch_errors_name_neither_response_nor_key(self):
+        meter = foreman.router
+        errors = [ValueError('SECRET'), OSError('SECRET'),
+                  urllib.error.HTTPError(meter.DEEPSEEK_API + 'user/balance',
+                                         401, 'SECRET', {}, None)]
+        for error in errors:
+            open_ = mock.Mock(side_effect=error)
+            with tempfile.TemporaryDirectory() as root:
+                path = self._db(root, '{"type":"key","key":"SECRET"}',
+                                'deepseek')
+                with self.assertRaises(meter.OpenrouterMeterError) as caught:
+                    meter.read_deepseek_status(path, open_)
+            self.assertNotIn('SECRET', str(caught.exception))
+            self.assertIn('DeepSeek', str(caught.exception))
+            open_.assert_called_once()
+
+    def test_deepseek_peak_hours_are_weekday_utc_windows(self):
+        meter = foreman.router
+
+        def at(day, hour, minute=0):
+            # 2026-10-26 is a Monday.
+            return datetime.datetime(
+                2026, 10, 26, hour, minute, tzinfo=datetime.timezone.utc
+            ) + datetime.timedelta(days=day)
+
+        peak = [at(0, 1), at(0, 3, 59), at(0, 6), at(4, 9, 59)]
+        off = [at(0, 0, 59), at(0, 4), at(0, 5, 59), at(0, 10), at(0, 23),
+               at(5, 2), at(6, 7)]
+        for when in peak:
+            self.assertEqual(meter.deepseek_prices(when)['label'], 'peak',
+                             when)
+        for when in off:
+            self.assertEqual(meter.deepseek_prices(when)['label'], 'off-peak',
+                             when)
+        # A time zone other than UTC is converted, not read as UTC.
+        pacific = datetime.timezone(datetime.timedelta(hours=-7))
+        self.assertEqual(meter.deepseek_prices(
+            datetime.datetime(2026, 10, 25, 18, 30, tzinfo=pacific))['label'],
+            'peak')
+
+    def test_deepseek_prices_are_the_documented_table(self):
+        meter = foreman.router
+        monday_peak = datetime.datetime(2026, 10, 26, 2,
+                                        tzinfo=datetime.timezone.utc)
+        saturday = datetime.datetime(2026, 10, 31, 2,
+                                     tzinfo=datetime.timezone.utc)
+        prices = meter.deepseek_prices(monday_peak)
+        self.assertEqual((prices['cache_hit'], prices['cache_miss'],
+                          prices['output']), (0.044, 1.32, 3.96))
+        prices = meter.deepseek_prices(saturday)
+        self.assertEqual((prices['cache_hit'], prices['cache_miss'],
+                          prices['output']), (0.022, 0.66, 1.98))
+
+    def test_deepseek_job_bound_prices_the_whole_window_it_may_span(self):
+        meter = foreman.router
+        job = dict(cache_hit=1_000_000, cache_miss=1_000_000,
+                   output=1_000_000)
+        utc = datetime.timezone.utc
+        off = datetime.datetime(2026, 10, 31, 2, tzinfo=utc)
+        self.assertAlmostEqual(meter.deepseek_job_cost(job, off), 2.662)
+        peak = datetime.datetime(2026, 10, 26, 2, tzinfo=utc)
+        self.assertAlmostEqual(meter.deepseek_job_cost(job, peak), 5.324)
+        # Starting off-peak at 00:30 Monday, a one-hour job reaches 01:00.
+        early = datetime.datetime(2026, 10, 26, 0, 30, tzinfo=utc)
+        self.assertAlmostEqual(meter.deepseek_job_cost(job, early), 2.662)
+        self.assertAlmostEqual(
+            meter.deepseek_job_cost(job, early, duration_s=3600), 5.324)
+        # A job that spans a whole weekend day stays off-peak.
+        self.assertAlmostEqual(meter.deepseek_job_cost(
+            job, off, duration_s=3600), 2.662)
 
 
 class OpencodeBackendTest(unittest.TestCase):
@@ -4996,6 +5152,156 @@ class OpencodeBackendTest(unittest.TestCase):
             '--chains', chains, '--state', availability, 'pick',
             'dcfs-mechanical'], stdout=out, stderr=io.StringIO()), 0)
         self.assertEqual(out.getvalue(), 'opencode/free\n')
+
+    # 2026-10-26 is a Monday: 02:00 UTC is peak, 12:00 UTC is off-peak.
+    PEAK = datetime.datetime(2026, 10, 26, 2,
+                             tzinfo=datetime.timezone.utc).timestamp()
+    OFF_PEAK = datetime.datetime(2026, 10, 26, 12,
+                                 tzinfo=datetime.timezone.utc).timestamp()
+    DEEPSEEK = 'deepseek/deepseek-v4-pro'
+
+    @staticmethod
+    def _deepseek_status(balance):
+        return dict(balance=balance, balance_source='deepseek /user/balance')
+
+    def _deepseek_bound(self, job, seconds, when):
+        meter = foreman.router
+        return meter.deepseek_job_cost(
+            job, datetime.datetime.fromtimestamp(
+                when, datetime.timezone.utc), seconds)
+
+    def test_deepseek_balance_below_the_job_bound_refuses_before_cli(self):
+        meter = foreman.router
+        for read_only, job, seconds in (
+                (True, meter.DEEPSEEK_REVIEW_JOB,
+                 meter.DEEPSEEK_REVIEW_SECONDS),
+                (False, meter.DEEPSEEK_WORKER_JOB,
+                 meter.DEEPSEEK_WORKER_SECONDS)):
+            need = self._deepseek_bound(job, seconds, self.PEAK)
+            with self.subTest(read_only=read_only):
+                err = io.StringIO()
+                self.assertEqual(self._run(model=self.DEEPSEEK,
+                    read_only=read_only, branch=None if read_only else
+                    f'step-opencode-{next(self._branches)}',
+                    clock=lambda: self.PEAK, stderr=err,
+                    deepseek_meter=lambda: self._deepseek_status(need - 0.01)),
+                    2)
+                self.assertFalse(self._calls())
+                self.assertIn('DeepSeek balance', err.getvalue())
+                self.assertIn('deepseek', self._chain_calls()[-1])
+                self.assertIn('cleared', self._chain_calls()[-1])
+
+    def test_deepseek_balance_equal_to_the_bound_runs(self):
+        meter = foreman.router
+        need = self._deepseek_bound(meter.DEEPSEEK_REVIEW_JOB,
+                                    meter.DEEPSEEK_REVIEW_SECONDS, self.PEAK)
+        readings = iter([self._deepseek_status(need),
+                         self._deepseek_status(need - 0.25)])
+        self.assertEqual(self._run(model=self.DEEPSEEK, read_only=True,
+            branch=None, deciding_review=True, clock=lambda: self.PEAK,
+            deepseek_meter=lambda: next(readings)), 0)
+
+    def test_deepseek_off_peak_bound_is_half(self):
+        meter = foreman.router
+        peak = self._deepseek_bound(meter.DEEPSEEK_REVIEW_JOB,
+                                    meter.DEEPSEEK_REVIEW_SECONDS, self.PEAK)
+        # Enough off-peak, not enough at peak.
+        balance = peak * 0.75
+        self.assertEqual(self._run(model=self.DEEPSEEK, read_only=True,
+            branch=None, clock=lambda: self.PEAK,
+            deepseek_meter=lambda: self._deepseek_status(balance)), 2)
+        readings = iter([self._deepseek_status(balance),
+                         self._deepseek_status(balance)])
+        self.assertEqual(self._run(model=self.DEEPSEEK, read_only=True,
+            branch=None, clock=lambda: self.OFF_PEAK,
+            deepseek_meter=lambda: next(readings)), 0)
+
+    def test_deepseek_ledger_uses_balance_delta_not_export(self):
+        readings = iter([self._deepseek_status(50.0),
+                         self._deepseek_status(49.5)])
+        self.assertEqual(self._run(model=self.DEEPSEEK, clock=lambda:
+            self.OFF_PEAK, deepseek_meter=lambda: next(readings)), 0)
+        notes = self._ledger_rows()[0]['notes']
+        self.assertIn('cost_usd=0.5', notes)
+        self.assertIn('cost_source=deepseek balance delta; overlapping runs '
+                      'include shared spending', notes)
+        self.assertAlmostEqual(self._tokens()['total']['cost_usd'], 0.5)
+        self.assertEqual(json.loads(self._out('deepseek.json'))['balance'],
+                         49.5)
+        self.assertIn('DeepSeek balance delta', self._out('summary.md'))
+        self.assertNotIn("CLI's list-price estimate", self._out('summary.md'))
+        self.assertIn('DeepSeek balance $49.5000', self._out('usage.after'))
+
+    def test_deepseek_failed_final_reading_leaves_cost_unknown(self):
+        readings = iter([self._deepseek_status(50.0)])
+
+        def read():
+            try:
+                return next(readings)
+            except StopIteration:
+                raise foreman.router.OpenrouterMeterError(
+                    'DeepSeek /user/balance: HTTP 500') from None
+
+        self.assertEqual(self._run(model=self.DEEPSEEK, clock=lambda:
+            self.OFF_PEAK, deepseek_meter=read), 0)
+        self.assertIn('cost_usd=unknown', self._ledger_rows()[0]['notes'])
+        self.assertIn('cost_source=deepseek balance delta',
+                      self._ledger_rows()[0]['notes'])
+
+    def test_deepseek_meter_failure_is_marked_without_secret(self):
+        def broken():
+            raise ValueError('secret credential')
+        err = io.StringIO()
+        self.assertEqual(self._run(model=self.DEEPSEEK,
+            deepseek_meter=broken, stderr=err), 2)
+        self.assertNotIn('secret credential', err.getvalue())
+        self.assertFalse(self._calls())
+        self.assertIn('deepseek', self._chain_calls()[-1])
+
+    def test_deepseek_orchestrated_review_model_counts_too(self):
+        # A worker on a free model with a deepseek reviewer is gated.
+        self.assertEqual(self._orchestrate(model=FREE_MODEL,
+            review_model=self.DEEPSEEK, clock=lambda: self.OFF_PEAK,
+            deepseek_meter=lambda: self._deepseek_status(0.01)), 2)
+        self.assertFalse(self._calls())
+
+    def test_deepseek_is_not_read_for_other_providers(self):
+        def broken():
+            raise AssertionError('must not read')
+        self.assertEqual(self._run(model=FREE_MODEL,
+                                   deepseek_meter=broken), 0)
+
+    def test_deepseek_refusal_real_chain_falls_through_to_free(self):
+        availability = os.path.join(self.root, 'availability.json')
+        chains = os.path.join(self.root, 'chains.toml')
+        with open(chains, 'w') as f:
+            f.write('[providers]\ndeepseek = "paid"\n'
+                    '[dcfs-mechanical]\nmodels = ["%s", "opencode/free"]\n'
+                    % self.DEEPSEEK)
+        self.assertEqual(self._run(model=self.DEEPSEEK, read_only=True,
+            branch=None, clock=lambda: self.PEAK,
+            deepseek_meter=lambda: self._deepseek_status(0.1),
+            env={'DCFS_MODEL_AVAILABILITY': availability},
+            model_chain_cmd=[sys.executable, '-I',
+                             foreman.model_chain.__file__]), 2)
+        marks = foreman.model_chain.Availability(availability).marks
+        self.assertEqual(set(marks), {'deepseek'})
+        self.assertIsNone(marks['deepseek']['until'])
+        out = io.StringIO()
+        self.assertEqual(foreman.model_chain.main([
+            '--chains', chains, '--state', availability, 'pick',
+            'dcfs-mechanical'], stdout=out, stderr=io.StringIO()), 0)
+        self.assertEqual(out.getvalue(), 'opencode/free\n')
+
+    def test_deepseek_default_reader_uses_runtime_credential_store(self):
+        meter = foreman.router
+        status = self._deepseek_status(50)
+        with mock.patch.object(meter, 'read_deepseek_status',
+                               return_value=status) as read:
+            self.assertEqual(self._run(model=self.DEEPSEEK, read_only=True,
+                branch=None, clock=lambda: self.OFF_PEAK,
+                env={'HOME': self.root}), 0)
+        self.assertEqual(read.call_args.args[0], meter.db_path(self.root))
 
     def test_openrouter_does_not_read_meters_for_other_free_providers(self):
         def broken():
