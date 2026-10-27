@@ -586,17 +586,28 @@ class RedMainCliTest(lane_fixture.LaneFixture):
             os.path.join(tree, "_main/tools/test_graph")))
 
     def test_bazel_run_with_the_runfiles_dir_set_finds_the_runfiles(self):
+        """A guard: this passes on the code before the fix too."""
         tree = os.path.join(self.home, "bin/merge_lane.runfiles")
         found = self.runfile_as_bazel_run(None, {"RUNFILES_DIR": tree})
 
         self.assertEqual(found, os.path.join(tree, "_main/tools/test_graph"))
 
     def test_a_launcher_argv_finds_the_runfiles_next_to_it(self):
+        """A guard: this passes on the code before the fix too."""
         found = self.runfile_as_bazel_run(
             os.path.join(self.home, "bin/merge_lane"), {})
 
         self.assertEqual(found, os.path.join(
             self.home, "bin/merge_lane.runfiles/_main/tools/test_graph"))
+
+    def test_a_launcher_under_a_foreign_runfiles_directory_keeps_its_own(self):
+        launcher = os.path.join(self.home,
+                                "work/build.runfiles/bin/merge_lane")
+
+        with mock.patch.object(sys, "argv", [launcher]):
+            found = merge_lane.runfile("_main/tools/test_graph", {})
+
+        self.assertEqual(found, launcher + ".runfiles/_main/tools/test_graph")
 
     def test_a_path_that_exists_is_kept(self):
         path = os.path.join(self.home, "graph.xml")
