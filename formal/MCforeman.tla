@@ -7,7 +7,6 @@ EXTENDS foreman
 (***************************************************************************)
 SingleLane == [r \in {1} |-> 1]
 SharedLane == [r \in 1..2 |-> 1]
-SeparateLanes == [r \in 1..2 |-> r]
 ClaimNext == (\E r \in Runs : Admit(r) \/ Refuse(r))
 ClaimTerminal == (\A r \in Runs : x.status[r] # "new") /\ UNCHANGED vars
 ClaimSpec == Init /\ [][ClaimNext \/ ClaimTerminal]_vars

@@ -67,7 +67,8 @@ Contents:
 18. [The identity model](#the-identity-model)
 19. [The durability model](#the-durability-model)
 20. [The instance model](#the-instance-model)
-21. [The gate model](#the-gate-model)
+21. [The foreman model](#the-foreman-model)
+22. [The gate model](#the-gate-model)
 
 ## Running it
 
@@ -3148,12 +3149,14 @@ bazel test //formal:instance_test //formal:instance_hand_test \
            //formal:premise_restart_happens_test
 ```
 
-## The gate model
+## The foreman model
 
 The separate [foreman lifecycle contract](README-foreman.md) checks lane and
 branch safety, child cleanup, detached handoff, acknowledged notices, quota
 self-resume, and lifecycle liveness. It reuses this gate's admission checks
 at an assume/guarantee boundary; its trace fixtures are not production traces.
+
+## The gate model
 
 `gate.tla` models `tools/agents/bazel_gate.py`, the host-wide
 weighted admission of Bazel clients (`tools/agents/README.md`,

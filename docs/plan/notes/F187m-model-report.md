@@ -16,19 +16,23 @@ Observed validation:
 - Restored safety/admission/checkout tests passed before extension.
 - Adding the new liveness property names made `foreman_test` fail before
   implementing them (`.logs/liveness-red.log`).
-- All 39 selected formal checks passed: the 36 foreman TLC targets, two
+- All 39 selected formal checks passed: the 36 foreman TLC targets of the
+  model commit (40 at the tip, with the four report-identity targets), two
   reused gate admission checks and `formal/spec_check:spec_check_test`.
 - The full model checked 163,176 distinct states, depth 28, with every safety
   and liveness property enabled. Its initial five-minute resource allowance
   timed out; the final target uses the established largest resource class and
   long timeout. No property or state-space transition was removed.
-- `bazel test --config=fast --config=agent //tools/...`: 90 passed.
+- `bazel test --config=fast --config=agent //tools/...`: 90 passed at the
+  model commit; 93 at the tip.
   A later rerun caught split Markdown code spans in the target inventory;
   those were joined without changing model behavior or weakening the check.
-- `test_first_tool --first=355cf80b --last=6f05720d`: **REJECTED**, because
-  `formal/MC_foreman.cfg` is not classified as a test file. This is not a
-  passing mechanical test-first verdict. The earlier scaffold is retained;
-  changing the checker or rewriting inherited history is outside this slice.
+- `test_first_tool --first=355cf80b --last=6f05720d`: **REJECTED** at the
+  model commit, because `formal/MC_foreman.cfg` was not classified as a test
+  file. Addendum at the tip (e2197601): the branch now carries the checker
+  change (`tools/test_first.cc`, `formal/MC_*.cfg` count as test files, test
+  first) and was rebased onto 1a7da1af; test_first_tool on
+  `24529b5a..e2197601` is **ACCEPTED**.
 - `git diff --check`: clean before the model commit.
 
 ## Decisions and boundaries
@@ -89,7 +93,7 @@ Read `docs/rules/checklist-coder.md` again with the diff and commits present.
     accepted `agents: F187:` prefix, explain the failure and carry the model
     trailer. Hook rejections for overlong commit-body lines were corrected
     before committing. The test-first tool's path-classification rejection
-    remains explicit, not bypassed.
+    was fixed in the tool (see the addendum above), not bypassed.
 12. **Yes.** This report separates observed checks from desired properties,
     states the real alternatives and remaining gaps, and includes delegation.
 
