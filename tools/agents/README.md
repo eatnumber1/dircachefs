@@ -1607,8 +1607,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   no meter.
 - ChatGPT Plus guard (follow-up F201), for an `openai/*` model (Sol on
   ChatGPT Plus, 5-hour and weekly windows; "The usage limit has been reached"
-  names no reset). Before the run foreman reads the Plus windows with
-  `codex_meter.py` (`GET /backend-api/wham/usage`; the sources are in the
+  names no reset). Before and after the run foreman reads the Plus windows
+  with `codex_meter.py` (`GET /backend-api/wham/usage`; the sources are in the
   `codex_meter` section) and writes them to `usage.before` and `usage.after`.
   It refuses, exit 2 with nothing started, when the five-hour window is used
   up, when the week is used up or has less than `--min-weekly-pct` left, or

@@ -3015,9 +3015,9 @@ def run_foreman(
     run is refused (exit 2) when the five-hour or week window is used up or
     the week has less than min_weekly_pct left. codex_meter is the same for
     an openai/* model: it returns a codex_meter.CodexStatus or raises
-    CodexMeterError (default: read the Codex usage endpoint), is read once
-    before the run, and a refusal marks the openai pool until the reset of the
-    window that is spent. model_chain_cmd runs
+    CodexMeterError (default: read the Codex usage endpoint), is read before
+    and after the run, and a refusal marks the openai pool until the reset of
+    the window that is spent. model_chain_cmd runs
     model_chain.py (default: beside this file) on a failed opencode run's
     error, to mark the model unavailable.
     outcome, when given, is a dict that gets "verdict" (one line: "done",
