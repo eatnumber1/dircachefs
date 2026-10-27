@@ -17,6 +17,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -49,9 +50,8 @@ absl::StatusOr<std::string> Capture(ProcessRunner &runner,
   absl::StatusOr<CommandResult> result = runner.Run(argv);
   if (!result.ok()) return result.status();
   if (result->exit_code != 0) {
-    return absl::InternalError(absl::StrCat(argv[0], " exited ",
-                                            result->exit_code, ": ",
-                                            result->output));
+    return absl::InternalError(absl::StrCat(
+        argv[0], " exited ", result->exit_code, ": ", result->output));
   }
   return std::move(result->output);
 }
@@ -103,10 +103,9 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
                        Capture(runner, {"cat", std::string(kRootsFile)}));
   std::vector<std::string> roots = RootPackages(bzl);
   ASSERT_FALSE(roots.empty()) << kRootsFile << " lists no TEST_ROOT_PACKAGES";
-  ASSERT_OK_AND_ASSIGN(
-      std::string tracked,
-      Capture(runner, {"git", "ls-files", "--", "BUILD.bazel",
-                       "*/BUILD.bazel"}));
+  ASSERT_OK_AND_ASSIGN(std::string tracked,
+                       Capture(runner, {"git", "ls-files", "--", "BUILD.bazel",
+                                        "*/BUILD.bazel"}));
 
   std::vector<std::string> failures;
   for (std::string_view build :
@@ -116,14 +115,16 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
     // A BUILD file buildozer cannot read is a failure, not a package with no
     // tests: the check would pass on a package it never examined.
     absl::StatusOr<std::string> printed = Capture(
-        runner, {buildozer, "print kind label", absl::StrCat("//", package, ":*")});
+        runner,
+        {buildozer, "print kind label", absl::StrCat("//", package, ":*")});
     if (!printed.ok()) {
       failures.push_back(absl::StrCat(build, ": ", printed.status().message()));
     } else if (!DefinesTests(*printed)) {
       continue;
     } else if (!absl::c_linear_search(roots, package)) {
       failures.push_back(absl::StrCat(
-          build, " defines tests but its package is not in TEST_ROOT_PACKAGES"));
+          build,
+          " defines tests but its package is not in TEST_ROOT_PACKAGES"));
     } else {
       absl::StatusOr<std::string> text =
           Capture(runner, {"cat", std::string(build)});
@@ -135,11 +136,12 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
   }
   for (const std::string &root : roots) {
     absl::StatusOr<std::string> build = Capture(
-        runner, {"git", "ls-files", "--error-unmatch", "--",
-                 root.empty() ? "BUILD.bazel" : absl::StrCat(root, "/BUILD.bazel")});
+        runner,
+        {"git", "ls-files", "--error-unmatch", "--",
+         root.empty() ? "BUILD.bazel" : absl::StrCat(root, "/BUILD.bazel")});
     if (!build.ok()) {
-      failures.push_back(
-          absl::StrCat("TEST_ROOT_PACKAGES lists ", root, ", which has no BUILD.bazel"));
+      failures.push_back(absl::StrCat("TEST_ROOT_PACKAGES lists ", root,
+                                      ", which has no BUILD.bazel"));
     }
   }
   EXPECT_THAT(failures, IsEmpty());
