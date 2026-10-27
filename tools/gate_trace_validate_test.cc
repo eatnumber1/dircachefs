@@ -131,6 +131,27 @@ TEST(ParseOptionsTest, ReadsEveryKey) {
                   testing::Field(&Options::reject_event, "e"))));
 }
 
+TEST(ParseOptionsTest, TheSpecModelAndTraceVariableAreTheGatesByDefault) {
+  EXPECT_THAT(
+      ParseOptions("test=t\njava=j\nclasspath=c\nspec_dir=s\n"
+                   "actions=m\n"),
+      IsOkAndHolds(testing::AllOf(
+          testing::Field(&Options::spec, "GateTrace"),
+          testing::Field(&Options::model, "gate"),
+          testing::Field(&Options::trace_env, "DCFS_BAZEL_GATE_TRACE_DIR"))));
+}
+
+TEST(ParseOptionsTest, ReadsTheSpecModelAndTraceVariableOfAnotherModel) {
+  EXPECT_THAT(
+      ParseOptions("test=t\njava=j\nclasspath=c\nspec_dir=s\n"
+                   "actions=m\nspec=MergeTrace\nmodel=mergegate\n"
+                   "trace_env=DCFS_MERGE_TRACE_DIR\n"),
+      IsOkAndHolds(testing::AllOf(
+          testing::Field(&Options::spec, "MergeTrace"),
+          testing::Field(&Options::model, "mergegate"),
+          testing::Field(&Options::trace_env, "DCFS_MERGE_TRACE_DIR"))));
+}
+
 TEST(ParseOptionsTest, RefusesAMissingKeyAnUnknownKeyAndAStrayLine) {
   EXPECT_THAT(ParseOptions("test=t\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
@@ -362,6 +383,15 @@ TEST(CheckActionMapTest, NamesEveryGap) {
                                    "T_Begin of GateTrace.tla is not in map",
                                    "Old has no event and no reason",
                                    "no event of any trace took T_Kill (Kill)"));
+}
+
+TEST(CheckActionMapTest, NamesTheFilesOfTheModelItWasGiven) {
+  std::map<std::string, int64_t> taken = {{"T_Install", 1}, {"T_Kill", 1}};
+  EXPECT_THAT(
+      CheckActionMap("map", "Install T_Install\nKill T_Kill\n", kGate,
+                     kTraceTla, taken, "mergegate.tla", "MergeTrace.tla"),
+      UnorderedElementsAre("Begin of mergegate.tla is not in map",
+                           "T_Begin of MergeTrace.tla is not in map"));
 }
 
 TEST(CheckActionMapTest, RefusesAModelWhoseNextIsNotStepAndOutside) {

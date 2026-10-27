@@ -1,0 +1,9 @@
+# The merge gate model's actions (mergegate.tla) and the trace action
+# (MergeTrace.tla) that validates each against merge_lane's trace lines.
+# tools/gate_trace_validate.cc checks that every action of mergegate.tla and
+# every T_ action of MergeTrace.tla is here and that some test's trace takes
+# every T_ action named.
+MarkRed  T_MarkRed
+ClearRed T_ClearRed
+Land     T_Land
+Refuse   T_Refuse
