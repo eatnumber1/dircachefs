@@ -53,6 +53,9 @@ process (its waves and file ownership table) is in `history.md`.
 <!-- rules: merge-through-merge-lane -->
 
 <!-- rules: broken-main-blocks-merges -->
+
+<!-- rules: bound-unverified-merges -->
+
 7. **Sync-point suites** run in a lane checked out at `main` (already
    built), not in `~/Sources/dircachefs`, whose Bazel server is russ's.
 

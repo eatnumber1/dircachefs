@@ -20,7 +20,7 @@ a large-tier pass at the main commit of merge `i` verifies merges 1 to `i`.
 | `MergeDoc` | a doc merge: never counted, never refused |
 | `Refuse` | merge_lane refuses a code merge at the bound; main is unchanged |
 | `Pass(i)` | the large tier passed at merge `i`'s commit (CI's `full` job, or F186's runner) |
-| `ManualPass` | the operator ran the tier by hand at main's head and recorded it |
+| `ManualPass` | the foreman ran the tier by hand at main's head and recorded it |
 
 Checked (`MC_mergebound.cfg`, `//formal:mergebound_test`): `Bounded`
 (`Unverified <= N` in every state), the action properties
@@ -45,21 +45,23 @@ tool must not read a run as a pass unless the large-tier job ran; see
 
 ### What the foreman does at the block
 
-russ will not always be around to push, so CI may have no large-tier result
-for main when the bound is reached (or it skips the tier). russ, 2026-10-27:
-"if we hit the block, run the large tests locally to unblock". The merging
-foreman runs the large tier at main's tip in a worktree of main (a lane
-checked out at main, rule 7 of `docs/plan/process.md`), one guest at a time
-and uncached:
-`.github/ci/test.sh --config=fast --sizes=large,enormous --local_test_jobs=1 --cache_test_results=no`
-(`--sizes` is the `full` job's). Only if it passes, it records the commit the
-run was at: `git -C WORKTREE rev-parse HEAD >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`.
-That is `ManualPass`; it clears the count. If it is red, nothing is
-recorded: each red target is marked (`merge_lane --mark-red TARGET --owner
-OWNER --step STEP`) and the bisection over the unverified merges takes at most
-4 large runs. `MC_mergebound_manual.cfg` (`//formal:mergebound_manual_test`)
-checks that with that action every code merge lands even though CI never
-passes. The rule is `docs/rules/process/bound-unverified-merges.md`.
+russ will not always be around to push, so CI may have no large-tier result for
+main when the bound is reached (or it skips the tier). russ, 2026-10-27: "if we
+hit the block, run the large tests locally to unblock". The merging foreman runs
+the large tier at main's tip in a worktree of main (a lane checked out at main,
+rule 7 of `docs/plan/process.md`), one guest at a time and uncached; the
+command is in the rule, `--sizes` being the `full` job's.
+
+Only if the run passes, the foreman records the commit it was at, with
+`git -C WORKTREE rev-parse HEAD >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`.
+That is `ManualPass`; it clears the count. If it is red, nothing is recorded:
+each red target is marked with an owner and a step
+(`merge_lane --mark-red TARGET --owner OWNER --step STEP`) and the bisection
+over the unverified merges takes at most 4 large runs.
+
+`MC_mergebound_manual.cfg` (`//formal:mergebound_manual_test`) checks that with
+that action every code merge lands even though CI never passes. The rule is
+`docs/rules/process/bound-unverified-merges.md`.
 
 ## The value of N
 
@@ -86,19 +88,19 @@ shipped 16, with 18 code merges to want, so that the bound is reached.
 ## Trace validation
 
 `MergeBoundTrace.tla` checks that a run of `tools/agents/merge_lane.py` is a
-behavior of the model, one event for one action and no hidden step between
-(the method of `GateTrace.tla`; there is no C++ runner, as TLC runs on the
-genrule's output). With `DCFS_MERGEBOUND_TRACE` set, merge_lane writes a JSON line
-at the point each event takes effect: `merge_code` and `merge_doc` (the count
-it computed before the merge), `refuse` (the count it saw) and `pass` (the
-record shows a pass covering the first `at` merges; written on every run that
-sees one, so a pass already known is a repeat and no model action). Each line
-has the code's bound, which is the model's N. `//formal:merge_lane_trace`
-runs `TraceScenarioTest` of `merge_lane_test` with the variable set (three code
-merges, a doc merge, a refusal, a CI pass, a merge, a refusal, a manual pass,
-a merge) and writes
-the lines as the module `MCmergeboundReal`; `trace_mergebound_real_test`
-checks it. The synthetic traces show what the model rejects: a code merge past
-the bound, a wrong count, a refusal below the bound and a pass past the last
-merge (`trace_mergebound_{over_bound,wrong_count,needless_refuse,pass_ahead}`,
+behavior of the model, one event for one action and no hidden step between (the
+method of `GateTrace.tla`; there is no C++ runner, as TLC runs on the genrule's
+output). With `DCFS_MERGEBOUND_TRACE` set, merge_lane writes a JSON line at the
+point each event takes effect: `merge_code` and `merge_doc` (the count it
+computed before the merge), `refuse` (the count it saw) and `pass` (the record
+shows a pass covering the first `at` merges; written on every run that sees one,
+so a pass already known is a repeat and no model action). Each line has the
+code's bound, which is the model's N. `//formal:merge_lane_trace` runs
+`TraceScenarioTest` of `merge_lane_test` with the variable set (three code
+merges, a doc merge, a refusal, a CI pass, a merge, a refusal, a manual pass, a
+merge) and writes the lines as the module `MCmergeboundReal`;
+`trace_mergebound_real_test` checks it. The synthetic traces show what the model
+rejects: a code merge past the bound, a wrong count, a refusal below the bound
+and a pass past the last merge
+(`trace_mergebound_{over_bound,wrong_count,needless_refuse,pass_ahead}`,
 expecting TLC's deadlock). An empty trace fails `NonEmptyTrace`.

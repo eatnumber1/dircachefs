@@ -33,6 +33,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   proceed (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main
   branch is broken, merges block on it getting fixed."; amended 2026-10-27).
   [process](/docs/rules/process/broken-main-blocks-merges.md)
+- At most 16 code merges land after main's last full large-tier pass; merge_lane
+  refuses the next, and the merging foreman unblocks it by running the large
+  tier locally at main's tip and recording a pass (russ, 2026-10-27: "Adopt it
+  with a modification. I won't always be around to push, so if we hit the block,
+  run the large tests locally to unblock."). Doc-only merges are never counted.
+  [process](/docs/rules/process/bound-unverified-merges.md)
 - A step is a series of reviewed slices (about 800 changed lines or one
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
   "I agree, however this means we need to allow a coding agent to make multiple

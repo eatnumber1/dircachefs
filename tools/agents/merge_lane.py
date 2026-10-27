@@ -653,12 +653,12 @@ def parents_of(path):
 def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     """Every gate that runs before main moves, through `gate` (Gates).
 
-    Returns (old, tip, landing, bound): tip is the branch's commit, None only when
-    it cannot be resolved (then `old` may be None too, when main cannot be
-    read); landing is None when the gates that read old..tip did not run
-    because the branch is no fast-forward; bound is (kind, count) of the
-    merge, None when the bound's gate refused or did not run. `fetch`: take the branch into main
-    (a merge) or only read the lane (a check).
+    Returns (old, tip, landing, bound): tip is the branch's commit, None
+    only when it cannot be resolved (then `old` may be None too, when main
+    cannot be read); landing is None when the gates that read old..tip did
+    not run because the branch is no fast-forward; bound is (kind, count) of
+    the merge, None when the bound's gate refused or did not run. `fetch`:
+    take the branch into main (a merge) or only read the lane (a check).
     """
     main = env.main_repo
     lane_name = "lane-" + lane

@@ -422,7 +422,34 @@ refuses, naming why on stderr and exiting 1, when:
 
 - a red target on `main` is one the merge can change (the broken-main rule,
   [`docs/rules/process/broken-main-blocks-merges.md`](../../docs/rules/process/broken-main-blocks-merges.md);
-  below).
+  below);
+- it is a code merge and 16 code merges (`MAX_UNVERIFIED`, the one place the
+  limit is set) have landed since main's last full large-tier pass (the bound
+  on unverified merges,
+  [`docs/rules/process/bound-unverified-merges.md`](../../docs/rules/process/bound-unverified-merges.md);
+  `formal/README-mergebound.md`). The message names the count, the limit and
+  the foreman's procedure to unblock. A doc merge (every changed file under
+  `docs/` or a `.md` file) is never counted or refused; `--check` reports the
+  bound like any gate and records nothing.
+
+The count reads records in the dashboard directory (`DCFS_DASHBOARD_DIR`):
+`large_tier_merges.jsonl`, which merge_lane appends one line to per landed
+merge (`{"tip", "kind"}`; absent, the count is zero), and the passes: a run of
+workflow `CI` with result `success` and trigger `push` in `ci.json` (the
+dashboard `ci` dataset, the last 12 runs) whose `full` jobs all succeeded,
+which merge_lane asks `gh run view RUN --json jobs` (a skipped, failed or
+unfinished run, or a run with a skipped `full` job, is no pass), or a commit on
+a line of `large_tier_manual.txt` (one commit per line; a line that is no
+commit of main is ignored).
+merge_lane appends each CI pass it sees to `large_tier_passes.txt`, so that a
+pass stays when `ci.json`'s window moves on. A pass at a main commit clears the
+merges whose tips it contains. The manual record is the foreman's way to
+unblock: after the large tier passed locally at main's tip, in a worktree of
+main, `git -C WORKTREE rev-parse HEAD >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`
+(a red run records nothing). With `DCFS_MERGEBOUND_TRACE` set it appends one
+JSON line per merge, refusal and pass seen to that file: the trace
+`formal/MergeBoundTrace.tla` checks (`//formal:trace_mergebound_real_test`,
+which runs `TraceScenarioTest` of `merge_lane_test`).
 
 On success it prints the old and new tip and the commit count, and clears the
 lane's state in the dashboard (`lane-state lane-N clear`, under the dashboard
