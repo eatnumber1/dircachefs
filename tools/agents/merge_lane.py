@@ -204,13 +204,16 @@ def large_tier_passed(env, repo, run_id):
     ci.json has only the run's conclusion, which is "success" for a run whose
     `full` job was skipped (the large tier: .github/workflows/ci.yml, a matrix
     named "full (SHARD)"); `gh run view --json jobs` has the jobs. A failing
-    gh, or a run with no such job, is no pass.
+    or missing gh, or a run with no such job, is no pass.
     """
     # Env.runner is the seam the dashboard's gh calls use
     # (dashboard.py: `env.runner or subprocess.run`); `run` has none.
     runner = env.runner or subprocess.run
-    result = runner(["gh", "run", "view", run_id, "--json", "jobs"],
-                    cwd=repo, capture_output=True, text=True, check=False)
+    try:
+        result = runner(["gh", "run", "view", run_id, "--json", "jobs"],
+                        cwd=repo, capture_output=True, text=True, check=False)
+    except OSError:  # no gh on PATH: the run cannot be shown
+        return False
     if result.returncode != 0:
         return False
     try:

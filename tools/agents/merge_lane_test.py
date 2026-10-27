@@ -872,6 +872,18 @@ class BoundTest(lane_fixture.LaneFixture):
 
         self.assertIn("2 code merges", self.refused("c"))
 
+    def test_a_missing_gh_is_no_pass(self):
+        self.land("a")
+        head = self.land("b")
+        self.record_ci(head)
+
+        def no_gh(cmd, **kwargs):
+            raise FileNotFoundError(cmd[0])
+
+        self.env.runner = no_gh
+
+        self.assertIn("2 code merges", self.refused("c"))
+
     def test_a_malformed_record_line_is_skipped(self):
         write(os.path.join(self.dashboard, "large_tier_merges.jsonl"),
               "not json\n")
