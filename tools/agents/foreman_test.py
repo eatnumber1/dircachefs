@@ -1997,6 +1997,20 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(self.read_journal(self.out_dir),
                          [["admit", 1, "", ""]])
 
+    def test_a_journal_line_is_the_bytes_the_cc_foreman_writes(self):
+        """foreman_journal_test.cc pins the same two events to the same
+        bytes (FormatJournalLine), so a validator needs one reader."""
+        os.makedirs(self.out_dir)
+        journal = foreman.RunJournal(
+            os.path.join(self.out_dir, JOURNAL_FILE))
+        journal.record("admit")
+        journal.record("spawn", role="worker", pid=4242)
+        journal.close()
+        with open(os.path.join(self.out_dir, JOURNAL_FILE), "rb") as f:
+            self.assertEqual(
+                f.read(),
+                b'["admit",1,"",""]\n["spawn",1,"worker","",4242]\n')
+
     def test_a_failed_run_journals_no_completion(self):
         """The model has no failed end, so foreman records none: the
         journal stops at the exit of the child that failed."""
