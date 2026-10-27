@@ -1307,6 +1307,27 @@ qemu_cc_test(
     ],
 )
 
+# Every package with tests is a test root of the genquery that
+# //tools:test_first_tool reads (tools/test_roots.bzl). The tree is read
+# through MODULE.bazel's real path like repo_shape_test, so it is `external`
+# (never cached).
+sh_test(
+    name = "test_scope_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_scope_test.sh"],
+    args = [
+        "$(location //:MODULE.bazel)",
+        "$(location //third_party/buildozer)",
+    ],
+    data = [
+        "//:MODULE.bazel",
+        "//third_party/buildozer",
+    ],
+    tags = ["external"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Runs git, Bazel and buildozer as child processes for the test-first check.
 cc_library(
     name = "process_runner",

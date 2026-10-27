@@ -747,6 +747,65 @@ TEST(CheckTest, RejectsATargetWhoseOwnSourceChangedAndStillPasses) {
                                     "commit")));
 }
 
+// What Bazel answers for the tests that read dcfs/foo_test.cc when a lint-style
+// test, //dcfs:lint_test, reads every source of the package as data: both are
+// reverse dependencies, but only //dcfs:foo_test has the file in its srcs.
+ScriptedRunner LintRunner() {
+  ScriptedRunner runner = HappyRunner();
+  runner.answers[QueryLine(kQuery)] =
+      Exit(0, "//dcfs:foo_test\n//dcfs:lint_test\n");
+  runner.answers[QueryLine(kSourceQuery)] =
+      Exit(0, "//dcfs:foo_test\n//dcfs:lint_test\n");
+  return runner;
+}
+
+// F200: a test that reads a changed source only as data is not a test whose
+// own source changed, so it may pass at the first commit.
+TEST(CheckTest, ATestThatOnlyReadsTheChangedSourceAsDataMayPass) {
+  ScriptedRunner runner = LintRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                   FAILED in 1s\n"
+           "//dcfs:lint_test                  PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_THAT(report.at_first.passed, ElementsAre("//dcfs:lint_test"));
+}
+
+// F200: a test with the changed file in its srcs must fail at the first
+// commit, and the lint-style test beside it is not named in the reason.
+TEST(CheckTest, ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest) {
+  ScriptedRunner runner = LintRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                   PASSED in 1s\n"
+           "//dcfs:lint_test                  PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Check(runner, {.first = "FIRST", .last = "LAST"}));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:foo_test passed at the first "
+                                 "commit")));
+  EXPECT_THAT(report.reasons, Not(Contains(HasSubstr("//dcfs:lint_test "
+                                                     "passed at the first "
+                                                     "commit"))));
+}
+
+// F200: `bazel run` holds its server's output-base lock while the tool runs, so
+// a `bazel query` of the tool waits for itself (5 h 39 min in lane-5): the
+// owners come from a graph Bazel built before the tool ran. Bazel is run for
+// `bazel test` only.
+TEST(CheckTest, StartsNoBazelButBazelTest) {
+  ScriptedRunner runner = HappyRunner();
+  ASSERT_THAT(Check(runner, {.first = "FIRST", .last = "LAST"}), IsOk());
+  EXPECT_THAT(runner.calls, Contains(StartsWith("bazel test ")));
+  for (const std::string &call : runner.calls) {
+    if (call.starts_with("bazel ")) {
+      EXPECT_THAT(call, StartsWith("bazel test ")) << call;
+    }
+  }
+}
+
 TEST(CheckTest, ABuildFailureNamingNeitherATestFileNorATargetIsRefused) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kFirstSha] = Exit(1, "ERROR: unrelated/BUILD:3: boom\n");
