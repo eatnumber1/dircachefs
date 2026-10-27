@@ -50,6 +50,13 @@ deciding reviews is refused, unless --deciding-review (read-only jobs only)
 says it is one, and so is any job while two others run or the five-hour
 window is at 95%. A refusal exits 2 and marks the pool for model_chain.py, so
 the chain falls through.
+
+--deciding-review is itself refused (exit 2, nothing started, the reason on
+stderr) unless the resolved backend and --model are a deciding entry of the
+[dcfs-reviewer] or [dcfs-style-reviewer] chain in the model chains file
+($DCFS_MODEL_CHAINS, else ~/.config/dcfs/model_chains.toml, read by
+model_chain.py): a non_deciding entry, a model in no chain and a missing
+--model (a deciding review has no default model) are all refused.
 """
 
 import argparse
@@ -289,6 +296,50 @@ def choose_backend(backend, model):
     if name in CLAUDE_MODEL_ALIASES or name.startswith("claude-"):
         return "claude"
     return "agy"
+
+
+def deciding_entries(chains):
+    """Returns the deciding entries of the reviewer chains: (entry text,
+    model_chain.Entry) pairs, in chain order."""
+    found = []
+    for role in model_chain.DECIDING_ROLES:
+        if role in chains.roles:
+            for text in chains.roles[role].models:
+                found.append((text, model_chain.parse_entry(text)))
+    return found
+
+
+def deciding_refusal(backend, model, environ):
+    """Returns why a deciding review may not run on backend and model, or
+    None when it may. Only a deciding entry of the dcfs-reviewer or
+    dcfs-style-reviewer chain (the chain file model_chain.py reads) is a
+    deciding reviewer: a non_deciding entry, a model in no chain and the
+    default model are not. A missing model (None) is a refusal: there is no
+    default."""
+    path = model_chain.chains_path(None, environ)
+    try:
+        chains = model_chain.load_chains(path)
+    except model_chain.ChainError as e:
+        return f"cannot tell the deciding reviewers: {e}"
+    entries = deciding_entries(chains)
+    names = ", ".join(text for text, _ in entries) or "none"
+    if model is None:
+        return ("--deciding-review has no default model: pass --model (and "
+                f"--backend) of a deciding entry in {path}: {names}")
+    resolved = choose_backend(backend, model)
+    for _, entry in entries:
+        if (entry.backend, entry.model) == (resolved, model):
+            return None
+    why = "is in no reviewer chain"
+    for role in model_chain.DECIDING_ROLES:
+        if role not in chains.roles:
+            continue
+        for text in chains.roles[role].non_deciding:
+            entry = model_chain.parse_entry(text)
+            if (entry.backend, entry.model) == (resolved, model):
+                why = f"is non_deciding in the {role} chain"
+    return (f"--deciding-review: {resolved} model {model} {why}, so it is not "
+            f"a deciding reviewer; the deciding entries in {path}: {names}")
 
 
 def describe_denial(denial):
@@ -3790,8 +3841,10 @@ def main(argv, environ=os.environ):
     )
     parser.add_argument(
         "--model",
-        default=DEFAULT_MODEL,
-        help=f"Model for worker/fix sessions (default: {DEFAULT_MODEL})",
+        default=None,
+        help="Model for worker/fix sessions "
+        f"(default: {DEFAULT_MODEL}; with --deciding-review there is no "
+        "default and --model is required)",
     )
     parser.add_argument(
         "--review-model",
@@ -3900,7 +3953,12 @@ def main(argv, environ=os.environ):
     parser.add_argument(
         "--deciding-review",
         action="store_true",
-        help="The job is a deciding review (read-only only): the Go reserve "
+        help="The job is a deciding review (read-only only). It is refused "
+        "(exit 2, nothing started) unless --backend/--model is a deciding "
+        "entry of the dcfs-reviewer or dcfs-style-reviewer chain in the model "
+        "chains file ($DCFS_MODEL_CHAINS, else "
+        "~/.config/dcfs/model_chains.toml): a non_deciding entry, a model in "
+        "no chain and a missing --model are all refused. The Go reserve "
         "does not refuse it, only an empty pool or a five-hour window at 95%% "
         "does, and its ledger note records it so that the cost model counts "
         "the row as a review",
@@ -3951,6 +4009,15 @@ def main(argv, environ=os.environ):
         "round (for jobs that are not plan steps)",
     )
     args = parser.parse_args(argv)
+    if args.deciding_review and not args.read_only:
+        parser.error("--deciding-review needs --read-only")
+    if args.deciding_review:
+        refusal = deciding_refusal(args.backend, args.model, environ)
+        if refusal:
+            print(f"foreman: {refusal}", file=sys.stderr)
+            return 2
+    elif args.model is None:
+        args.model = DEFAULT_MODEL
     backend = choose_backend(args.backend, args.model)
     if args.effort and backend != "claude":
         parser.error("--effort needs the claude backend")
@@ -3963,8 +4030,6 @@ def main(argv, environ=os.environ):
                      "PROVIDER/MODEL when the worker is not opencode")
     if args.read_only and not args.single:
         parser.error("--read-only requires --single")
-    if args.deciding_review and not args.read_only:
-        parser.error("--deciding-review needs --read-only")
     if args.single and args.review_model:
         parser.error("--review-model has no effect with --single")
     if args.single and args.review_backend:

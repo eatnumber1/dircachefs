@@ -1729,6 +1729,16 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   JSON) refuses a job that is not a deciding review, with nothing marked; a
   deciding review goes on and says so. `--min-weekly-pct 0` skips the reserve
   and the meter.
+- `--deciding-review` is refused, exit 2 with nothing started or changed and
+  the reason on stderr, unless the resolved backend and `--model` are a
+  deciding entry (`models`) of the `dcfs-reviewer` or `dcfs-style-reviewer`
+  chain in the chain file (`$DCFS_MODEL_CHAINS`, else
+  `~/.config/dcfs/model_chains.toml`, parsed by `model_chain.py`'s
+  `load_chains`). A `non_deciding` entry, a model in no chain, a chain file
+  that cannot be read and a missing `--model` are refused alike: under
+  `--deciding-review` there is no default model (the agy default
+  `gemini-3.8-flash-medium` is refused), and the refusal names the deciding
+  entries. The effort (`#EFFORT` of a `max/` entry) is not compared.
 - A failed run's error text (the `error` event's message, with its
   `retryAfterMs`, else the CLI's stderr) is passed to
   `model_chain.py from-error --model M`, so a "Free usage limit reached" or
