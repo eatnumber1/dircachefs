@@ -28,6 +28,9 @@ import dashboard_lanes
 import foreman
 import opencode_go
 
+# The run's journal in --out (foreman.JOURNAL_FILE).
+JOURNAL_FILE = "journal.jsonl"
+
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
 
 FAKE_DASHBOARD_SCRIPT = """#!/bin/sh
@@ -225,6 +228,13 @@ if "--input-format" in args and "stream-json" in args:
     line = sys.stdin.readline()
     if not line:
         sys.exit(1)
+    journal = os.environ.get("FAKE_AGY_JOURNAL")
+    if journal:
+        # What foreman had on disk when this worker started to run: the
+        # test checks the reserve record came first.
+        with open(journal, encoding="utf-8") as f, open(
+                journal + ".seen", "w", encoding="utf-8") as seen:
+            seen.write(f.read())
     if os.environ.get("FAKE_AGY_COMMIT"):
         # The worker's work: one commit in the lane (the cwd).
         with open("worker.txt", "a", encoding="utf-8") as f:
@@ -1686,6 +1696,103 @@ class ForemanTest(unittest.TestCase):
         self.addCleanup(cleanup)
         os.close(exit_write)
         return stopped, marker, ready_fifo, exit_read
+
+    def read_journal(self, out_dir):
+        """The records of the run's journal in out_dir, as lists; none when
+        the run wrote no journal."""
+        try:
+            with open(os.path.join(out_dir, JOURNAL_FILE),
+                      encoding="utf-8") as f:
+                return [json.loads(line) for line in f]
+        except FileNotFoundError:
+            return []
+
+    def export_journal(self, name, out_dir):
+        """Copies the run's journal to $DCFS_FOREMAN_JOURNAL_DIR/NAME.jsonl
+        when that is set: formal/BUILD.bazel's genrule runs these tests
+        that way and has TLC replay the copies (formal/ForemanTrace.tla)."""
+        target = os.environ.get("DCFS_FOREMAN_JOURNAL_DIR")
+        if target:
+            shutil.copy(os.path.join(out_dir, JOURNAL_FILE),
+                        os.path.join(target, name + ".jsonl"))
+
+    def run_orchestrated(self, **extra):
+        """A clean orchestrated run on the fake agy: one worker, one review
+        that finds nothing. Returns foreman's exit code."""
+        env = {
+            "DCFS_MAIN_REPO": self.main_repo,
+            "DCFS_DASHBOARD_DIR": self.dashboard,
+        }
+        env.update(extra)
+        return foreman.run_foreman(
+            step="journal-step", lane=self.lane, branch="step-journal",
+            prompt_file=self.prompt_file, out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path, history_check=False, environ=env)
+
+    def test_a_clean_run_journals_its_lifecycle(self):
+        """The journal is the events formal/ForemanTrace.tla replays.
+
+        <<action, run, role, recipient>> and then the child's pid where
+        there is one; one run per journal, so run 1. The worker and the
+        review are the model's two roles, and each exit is recorded when
+        foreman has reaped the child, before the next event.
+        """
+        self.assertEqual(self.run_orchestrated(), 0)
+        events = self.read_journal(self.out_dir)
+        self.assertEqual(
+            [e[:4] for e in events],
+            [["admit", 1, "", ""],
+             ["reserve", 1, "worker", ""], ["spawn", 1, "worker", ""],
+             ["exit", 1, "worker", ""],
+             ["reserve", 1, "reviewer", ""], ["spawn", 1, "reviewer", ""],
+             ["exit", 1, "reviewer", ""],
+             ["complete", 1, "", ""], ["release", 1, "", ""]])
+        self.assertEqual(events[2][4], events[3][4])
+        self.assertEqual(events[5][4], events[6][4])
+        self.assertNotEqual(events[2][4], events[5][4])
+        self.export_journal("clean", self.out_dir)
+
+    def test_the_reserve_is_journaled_before_the_child_runs(self):
+        """Record before act: the model's Spawn needs its Reserve first."""
+        self.assertEqual(self.run_orchestrated(
+            FAKE_AGY_JOURNAL=os.path.join(
+                self.out_dir, JOURNAL_FILE)), 0)
+        seen = os.path.join(self.out_dir, JOURNAL_FILE + ".seen")
+        with open(seen, encoding="utf-8") as f:
+            actions = [json.loads(line)[0] for line in f]
+        self.assertEqual(actions[:2], ["admit", "reserve"])
+
+    def test_a_failed_run_journals_no_completion(self):
+        """The model has no failed end, so foreman records none: the
+        journal stops at the exit of the child that failed."""
+        self.assertNotEqual(self.run_orchestrated(
+            FAKE_AGY_STREAM_MODE="exit_early"), 0)
+        self.assertEqual(
+            [e[0] for e in self.read_journal(self.out_dir)],
+            ["admit", "reserve", "spawn", "exit"])
+
+    def test_a_stopped_run_journals_the_stop(self):
+        stopped, marker, ready_fifo, exit_read = self._stopped_foreman(
+            "block")
+        announced = wait_for_worker_or_foreman_end(
+            ready_fifo, stopped, exit_read)
+        if announced != "worker":
+            _, err = stopped.communicate()
+            self.fail(f"foreman exited before its worker announced itself: "
+                      f"{err}")
+        stopped.send_signal(signal.SIGTERM)
+        stopped.communicate()
+        out = os.path.join(self.root, "out")
+        events = self.read_journal(out)
+        self.assertEqual(
+            [e[:3] for e in events],
+            [["admit", 1, ""], ["reserve", 1, "worker"],
+             ["spawn", 1, "worker"], ["stop", 1, ""],
+             ["signal", 1, "worker"], ["exit", 1, "worker"],
+             ["stopped", 1, ""], ["release", 1, ""]])
+        self.assertEqual(events[2][4], events[4][4])
+        self.assertEqual(events[2][4], events[5][4])
+        self.export_journal("stop", out)
 
     def test_a_stopped_foreman_stops_its_worker(self):
         """SIGTERM to foreman alone ends the worker it is waiting on.
