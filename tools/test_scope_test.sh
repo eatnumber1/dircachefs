@@ -1,16 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Every package of the repository that defines a test target is a test root of
-# //tools:test_graph (F200): it is listed in TEST_ROOT_PACKAGES
-# (tools/test_roots.bzl) and defines `every_test`, the test_suite that holds all
-# its tests, which is the genquery's scope. A new package with tests that is in
-# neither would silently fall outside the graph test_first_tool reads, and a
-# slice's tests there would not be found.
+# Every package that defines a test is a test root of //tools:test_graph
+# (F200): listed in TEST_ROOT_PACKAGES (tools/test_roots.bzl) with an
+# `every_test` suite, which is the genquery's scope. A package with tests that
+# is in neither would fall outside the graph test_first_tool reads.
 #
-# The packages are the BUILD.bazel files git tracks (as format_test and
-# repo_shape_test walk the tree, through MODULE.bazel's real path), and a test
-# target is a rule buildozer reports as a *_test or a test_suite, read as
-# syntax like test_first_tool reads BUILD files.
+# Packages are the BUILD.bazel files git tracks, read through MODULE.bazel's
+# real path like repo_shape_test; a test is a rule buildozer reports as a
+# *_test or a test_suite.
 set -euo pipefail
 
 anchor=$(realpath "$1")
@@ -43,7 +40,8 @@ while IFS= read -r build; do
     [ "${root}" = "${package}" ] && listed=1
   done
   if [ "${listed}" -eq 0 ]; then
-    echo "FAIL: ${build} defines tests but ${package:-the root package} is not in TEST_ROOT_PACKAGES" >&2
+    echo "FAIL: ${build} defines tests but its package is not in" \
+      "TEST_ROOT_PACKAGES" >&2
     failed=1
   elif ! grep -q 'name = "every_test"' "${build}"; then
     echo "FAIL: ${build} defines no test_suite every_test" >&2

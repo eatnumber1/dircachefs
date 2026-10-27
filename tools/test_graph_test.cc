@@ -153,8 +153,8 @@ TEST(TestGraphTest, ANoTestListIsAnError) {
 TEST(TestGraphTest, LinesOutsideARuleAndOfUnreadAttributesAreSkipped) {
   // The <rule> line with no closing quote of its name is an error, text
   // between rules and other lists are not.
-  std::string xml = absl::StrCat(
-      "garbage\n", Rule("//dcfs:t", "t", "", ""), "more garbage\n");
+  std::string xml = absl::StrCat("garbage\n", Rule("//dcfs:t", "t", "", ""),
+                                 "more garbage\n");
   ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(xml, "//dcfs:t\n"));
   EXPECT_THAT(graph.TestsWithSource({"//dcfs:ignored_data"}), IsEmpty());
 }

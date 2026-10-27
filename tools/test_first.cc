@@ -441,8 +441,8 @@ struct BuildChanges {
 // The commit checked out is the first commit, and is again on return.
 absl::StatusOr<BuildChanges> BuildFileViolations(
     CommandRunner &runner, const TestGraph &graph, const Options &options,
-    const std::string &first,
-    const std::vector<std::string> &packages, bool want_touched) {
+    const std::string &first, const std::vector<std::string> &packages,
+    bool want_touched) {
   BuildChanges changes;
   absl::flat_hash_map<std::string, std::vector<BuildRule>> after;
   for (const std::string &package : packages) {
@@ -551,9 +551,9 @@ std::optional<GrepMatch> ParseGrepMatch(std::string_view line) {
 // Labels of other repositories name no file of this one.
 absl::StatusOr<absl::btree_map<std::string, std::vector<std::string>>>
 ReadLoads(CommandRunner &runner) {
-  std::vector<std::string> argv = {"git",  "grep", "-n",
-                                   "-A1",  "-e",   std::string(kLoadCall),
-                                   "--",   "*.bzl", "*BUILD.bazel"};
+  std::vector<std::string> argv = {"git", "grep",  "-n",
+                                   "-A1", "-e",    std::string(kLoadCall),
+                                   "--",  "*.bzl", "*BUILD.bazel"};
   ASSIGN_OR_RETURN(CommandResult found, runner.Run(argv));
   // `git grep` exits 1 when nothing matches.
   if (found.exit_code != 0 && found.exit_code != 1) {
@@ -751,11 +751,10 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
                        const Options &options, const Changes &changes,
                        Report &report) {
   RETURN_IF_ERROR(Detach(runner, report.first));
-  ASSIGN_OR_RETURN(
-      BuildChanges build,
-      BuildFileViolations(runner, graph, options, report.first,
-                          changes.build_packages,
-                          !changes.starlark_files.empty()));
+  ASSIGN_OR_RETURN(BuildChanges build,
+                   BuildFileViolations(runner, graph, options, report.first,
+                                       changes.build_packages,
+                                       !changes.starlark_files.empty()));
   report.reasons = std::move(build.reasons);
   if (!report.reasons.empty()) return absl::OkStatus();
   ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, graph, changes));

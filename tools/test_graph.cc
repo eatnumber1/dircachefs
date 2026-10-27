@@ -179,10 +179,9 @@ std::vector<std::string> TestGraph::TestsWithSource(
       const Rule &rule = rules_.at(holder);
       // The tests of the same macro call, in the holder's package.
       for (const std::string &test : tests_) {
-        if (test == holder ||
-            (!rule.generator.empty() &&
-             rules_.at(test).generator == rule.generator &&
-             PackageOf(test) == PackageOf(holder))) {
+        if (test == holder || (!rule.generator.empty() &&
+                               rules_.at(test).generator == rule.generator &&
+                               PackageOf(test) == PackageOf(holder))) {
           found.insert(test);
         }
       }
@@ -207,8 +206,7 @@ std::vector<std::string> TestGraph::NonTestUsers(std::string_view label) const {
   auto users = users_.find(label);
   if (users == users_.end()) return {};
   for (const std::string &user : users->second) {
-    if (user != label && !tests_.contains(user) &&
-        !rules_.at(user).testonly) {
+    if (user != label && !tests_.contains(user) && !rules_.at(user).testonly) {
       found.insert(user);
     }
   }

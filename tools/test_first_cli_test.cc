@@ -71,8 +71,8 @@ class SliceRunner : public CommandRunner {
     if (std::optional<CommandResult> bazel = Bazel(argv)) return *bazel;
     if (argv[0] == "cat") {
       if (unreadable) return CommandResult{.exit_code = 1, .output = "EIO"};
-      return CommandResult{.output = argv[1].ends_with("graph.xml") ? kGraph
-                                                                    : kList};
+      return CommandResult{.output =
+                               argv[1].ends_with("graph.xml") ? kGraph : kList};
     }
     return CommandResult{};  // merge-base, cat-file
   }
@@ -167,8 +167,9 @@ TEST(RunToolTest, TheTestGraphIsReadFromTheFilesNotFromBazel) {
   ToolResult result = RunTool(Slice(), runner);
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(runner.calls, testing::Contains(testing::StartsWith("cat ")));
-  EXPECT_THAT(runner.calls, testing::Not(testing::Contains(
-                                testing::StartsWith("bazel query"))));
+  EXPECT_THAT(
+      runner.calls,
+      testing::Not(testing::Contains(testing::StartsWith("bazel query"))));
 }
 
 TEST(RunToolTest, ATestGraphFileThatDoesNotExistExitsTwoWithoutRunning) {
@@ -188,8 +189,8 @@ TEST(RunToolTest, ATestListFileThatCannotBeReadExitsTwoWithoutChecking) {
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("cannot read"));
   EXPECT_THAT(result.err, HasSubstr("EIO"));
-  EXPECT_THAT(runner.calls, testing::Not(testing::Contains(
-                                testing::StartsWith("git "))));
+  EXPECT_THAT(runner.calls,
+              testing::Not(testing::Contains(testing::StartsWith("git "))));
 }
 
 TEST(RunToolTest, ARunnerThatCannotRunCatExitsTwo) {
