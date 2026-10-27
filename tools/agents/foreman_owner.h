@@ -16,6 +16,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -44,10 +45,12 @@ using WaitFn = absl::StatusOr<syscalls::WaitIdResult> (*)(pid_t pid,
                                                           int options);
 
 // Runs the run in the calling process to its end: the owner without the
-// process work of RunOwnerProcess. When a step fails it stops what it started
-// and returns the first error.
+// process work of RunOwnerProcess. `environment` (NAME=value each) is what
+// the roles inherit; RunOwnerProcess passes the launcher's. When a step fails
+// it stops what it started and returns the first error.
 absl::Status RunOwner(const LaunchSpec &launch, std::string_view run_dir,
-                      Journal journal, WaitFn wait);
+                      Journal journal, WaitFn wait,
+                      std::vector<std::string> environment);
 
 // Turns the calling process, a fork of the launcher, into the run's owner:
 // its own session, no terminal, standard output and error in owner.log. Runs

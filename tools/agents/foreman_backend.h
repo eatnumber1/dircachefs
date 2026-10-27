@@ -46,6 +46,9 @@ struct TurnCommand {
 
 class Backend {
  public:
+  Backend() = default;
+  Backend(const Backend &) = delete;
+  Backend &operator=(const Backend &) = delete;
   virtual ~Backend() = default;
 
   // The command of a turn. kInvalidArgument or kFailedPrecondition when the

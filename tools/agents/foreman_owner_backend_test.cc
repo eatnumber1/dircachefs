@@ -4,7 +4,6 @@
 // a recorded event stream (testdata/opencode_run_*.jsonl) and records how it
 // was started.
 #include <fcntl.h>
-#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): setenv, unsetenv
 
 #include <string>
 #include <utility>
@@ -85,10 +84,10 @@ class OwnerBackendTest : public ::testing::Test {
     ASSERT_THAT(WriteFile(root_ + "/opencode", kFakeOpencode, 0755), IsOk());
     ASSERT_THAT(WriteFile(root_ + "/events", Recorded("opencode_run_ok.jsonl")),
                 IsOk());
-    ::setenv("FAKE_OUT", (root_ + "/invocations").c_str(), 1);
-    ::setenv("FAKE_EVENTS", (root_ + "/events").c_str(), 1);
-    // Config the backend must not let opencode load.
-    ::setenv("OPENCODE_CONFIG", "/elsewhere/opencode.json", 1);
+    environment_ = {"PATH=/usr/bin:/bin", "FAKE_OUT=" + root_ + "/invocations",
+                    "FAKE_EVENTS=" + root_ + "/events",
+                    // Config the backend must not let opencode load.
+                    "OPENCODE_CONFIG=/elsewhere/opencode.json"};
     launch_.set_run_id("r1");
     launch_.set_lane(lane_);
     launch_.set_backend("opencode");
@@ -99,13 +98,7 @@ class OwnerBackendTest : public ::testing::Test {
     launch_.set_reviewer_prompt("review it");
   }
 
-  void TearDown() override {
-    for (const char *name :
-         {"FAKE_OUT", "FAKE_EVENTS", "FAKE_EXIT", "OPENCODE_CONFIG"}) {
-      ::unsetenv(name);
-    }
-    testonly::RemoveAll(root_);
-  }
+  void TearDown() override { testonly::RemoveAll(root_); }
 
   static std::string Recorded(const std::string &name) {
     absl::StatusOr<std::string> text =
@@ -118,7 +111,8 @@ class OwnerBackendTest : public ::testing::Test {
     absl::StatusOr<Journal> journal =
         Journal::OpenFile(run_dir_ + "/journal.jsonl", Journal::Open::kCreate);
     if (!journal.ok()) return journal.status();
-    return RunOwner(launch_, run_dir_, *std::move(journal), syscalls::waitid);
+    return RunOwner(launch_, run_dir_, *std::move(journal), syscalls::waitid,
+                    environment_);
   }
 
   std::string Read(const std::string &path) {
@@ -139,6 +133,7 @@ class OwnerBackendTest : public ::testing::Test {
   std::string run_dir_;
   std::string lane_;
   LaunchSpec launch_;
+  std::vector<std::string> environment_;
 };
 
 TEST_F(OwnerBackendTest, EachRoleRunsAsATurnOfTheBackendInTheLane) {
@@ -199,7 +194,7 @@ TEST_F(OwnerBackendTest, AFailedTurnIsAJournalEventWithItsError) {
   ASSERT_THAT(
       WriteFile(root_ + "/events", Recorded("opencode_run_free_limit.jsonl")),
       IsOk());
-  ::setenv("FAKE_EXIT", "1", 1);
+  environment_.emplace_back("FAKE_EXIT=1");
 
   ASSERT_THAT(Run(), IsOk());
 

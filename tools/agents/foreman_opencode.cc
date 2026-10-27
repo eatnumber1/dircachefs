@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_opencode.h"
 
-#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -82,6 +83,9 @@ bool IsModelWordByte(char c, bool allow_dot) {
          c == '-' || (allow_dot && c == '.');
 }
 
+// The last byte of 7-bit ASCII.
+constexpr unsigned char kAsciiMax = 0x7f;
+
 // provider/model[#variant], as model_chain.py's MODEL_SPEC
 // (^[A-Za-z0-9_.-]+/[^\s#]+(#[A-Za-z0-9_-]+)?$) has it, except that the model
 // is ASCII: Python's \s also matches Unicode space, which this does not try to
@@ -89,24 +93,25 @@ bool IsModelWordByte(char c, bool allow_dot) {
 bool IsModelSpec(std::string_view name) {
   size_t slash = name.find('/');
   if (slash == std::string_view::npos || slash == 0) return false;
-  for (char c : name.substr(0, slash)) {
-    if (!IsModelWordByte(c, /*allow_dot=*/true)) return false;
+  if (!absl::c_all_of(name.substr(0, slash), [](char c) {
+        return IsModelWordByte(c, /*allow_dot=*/true);
+      })) {
+    return false;
   }
   std::string_view rest = name.substr(slash + 1);
   size_t hash = rest.find('#');
   std::string_view model = rest.substr(0, hash);
-  if (model.empty()) return false;
-  for (char c : model) {
-    unsigned char u = static_cast<unsigned char>(c);
-    if (u > 0x7f || absl::ascii_isspace(u)) return false;
+  if (model.empty() || !absl::c_all_of(model, [](char c) {
+        auto byte = static_cast<unsigned char>(c);
+        return byte <= kAsciiMax && !absl::ascii_isspace(byte);
+      })) {
+    return false;
   }
   if (hash == std::string_view::npos) return true;
   std::string_view variant = rest.substr(hash + 1);
-  if (variant.empty()) return false;
-  for (char c : variant) {
-    if (!IsModelWordByte(c, /*allow_dot=*/false)) return false;
-  }
-  return true;
+  return !variant.empty() && absl::c_all_of(variant, [](char c) {
+    return IsModelWordByte(c, /*allow_dot=*/false);
+  });
 }
 
 std::string_view ProviderOf(std::string_view model) {
@@ -169,12 +174,11 @@ std::string TreeRules(std::string_view catch_all, std::string_view action) {
 // external trees; a read-only run may read anywhere and edit and run nothing.
 // `edit` does not constrain bash: this is not a read-only sandbox. A call
 // opencode makes by itself, as titling a session, must not reach a refused
-// provider (https://opencode.ai/docs/config/): small_model is "a separate
-// model for lightweight tasks like title generation", here the run's own,
-// without its variant; enabled_providers is "an allowlist of providers", the
-// run's alone; disabled_providers disables the refused ones. The schema marks
-// all three deprecated with no replacement, so all three stand, and the
-// answer is checked again (CheckExport).
+// provider (https://opencode.ai/docs/config/): small_model ("a separate model
+// for lightweight tasks like title generation") is the run's own without its
+// variant, enabled_providers ("an allowlist of providers") is its provider,
+// and disabled_providers the refused ones. The schema marks all three
+// deprecated with no replacement; CheckExport checks the answer again.
 std::string Config(std::string_view model, bool read_only) {
   std::vector<std::string> permission = {Rule("*", "ask")};
   for (std::string_view tool : kReadTools) {
@@ -195,6 +199,7 @@ std::string Config(std::string_view model, bool read_only) {
     permission.push_back(Rule("bash", "allow"));
   }
   std::vector<std::string> disabled;
+  disabled.reserve(kForbiddenProviders.size());
   for (const auto &entry : kForbiddenProviders) {
     disabled.push_back(Quote(entry.first));
   }
@@ -217,7 +222,10 @@ constexpr google::protobuf::json::ParseOptions kIgnoreUnknown = {
     .ignore_unknown_fields = true};
 
 // Python's json.dumps(value, sort_keys=True): ", " and ": " separators and
-// the keys in order. Scalars are printed by protobuf's JSON printer.
+// the keys in order. Scalars are printed by protobuf's JSON printer. The
+// recursion is as deep as the document, which JsonStringToMessage bounds
+// (ParseOptions::kDefaultDepth is 100, json/internal/lexer.h).
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the parser's depth limit.
 void AppendJson(const google::protobuf::Value &value, std::string &out) {
   switch (value.kind_case()) {
     case google::protobuf::Value::kStructValue: {
@@ -287,10 +295,9 @@ std::string DescribeDenial(const OpencodePart &part) {
 
 // A text line that is exactly JOB-COMPLETE, padding apart.
 bool HasJobCompleteLine(std::string_view text) {
-  for (std::string_view line : absl::StrSplit(text, '\n')) {
-    if (absl::StripAsciiWhitespace(line) == "JOB-COMPLETE") return true;
-  }
-  return false;
+  return absl::c_any_of(absl::StrSplit(text, '\n'), [](std::string_view line) {
+    return absl::StripAsciiWhitespace(line) == "JOB-COMPLETE";
+  });
 }
 
 }  // namespace
@@ -312,7 +319,7 @@ absl::StatusOr<TurnCommand> OpencodeBackend::Command(
   command.argv = {binary_, "run",     "--standalone", "--format",
                   "json",  "--model", model};
   if (!request.session.empty()) {
-    command.argv.push_back("--session");
+    command.argv.emplace_back("--session");
     command.argv.push_back(request.session);
   }
   for (const std::string &entry : request.environment) {
@@ -321,14 +328,44 @@ absl::StatusOr<TurnCommand> OpencodeBackend::Command(
     for (std::string_view own : kOwnedVariables) owned = owned || name == own;
     if (!owned) command.environment.push_back(entry);
   }
-  command.environment.push_back(absl::StrCat("PWD=", request.directory));
-  command.environment.push_back(absl::StrCat("OPENCODE_CONFIG_CONTENT=",
-                                             Config(model, request.read_only)));
-  command.environment.push_back("OPENCODE_DISABLE_PROJECT_CONFIG=1");
+  command.environment.emplace_back(absl::StrCat("PWD=", request.directory));
+  command.environment.emplace_back(absl::StrCat(
+      "OPENCODE_CONFIG_CONTENT=", Config(model, request.read_only)));
+  command.environment.emplace_back("OPENCODE_DISABLE_PROJECT_CONFIG=1");
   command.directory = request.directory;
   command.stdin_text = request.prompt;
   return command;
 }
+
+namespace {
+
+// The first error event of a turn, as the result says it.
+void SetError(const OpencodeEventError &error, TurnResult &result) {
+  std::string message =
+      error.message().empty() ? "no message" : error.message();
+  TurnResult::Error *first = result.mutable_error();
+  first->set_description(absl::StrCat(
+      "opencode error ", error.type().empty() ? "unknown" : error.type(), ": ",
+      message));
+  first->set_message(message);
+  if (error.has_retry_after_ms()) {
+    first->set_retry_after_ms(error.retry_after_ms());
+  }
+}
+
+// Takes one event into the result and the text so far.
+void Fold(const OpencodeEvent &event, TurnResult &result, std::string &text) {
+  if (event.type() == "text" && !event.part().text().empty()) {
+    text.append(event.part().text());
+    if (!event.part().text().ends_with('\n')) text.push_back('\n');
+  } else if (event.type() == "tool_use" && IsDenial(event.part().state())) {
+    result.add_denials(DescribeDenial(event.part()));
+  } else if (event.type() == "error" && !result.has_error()) {
+    SetError(event.error(), result);
+  }
+}
+
+}  // namespace
 
 // An error event is {"type": "error", "error": {"type", "message", ...}}
 // (testdata/opencode_run_error.jsonl); a provider error also carries status
@@ -352,28 +389,10 @@ absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view events,
       result.set_session_id(fields.at("sessionID").string_value());
     }
     OpencodeEvent event;
-    if (!google::protobuf::json::JsonStringToMessage(line, &event,
-                                                     kIgnoreUnknown)
-             .ok()) {
-      continue;
-    }
-    if (event.type() == "text" && !event.part().text().empty()) {
-      text.append(event.part().text());
-      if (!event.part().text().ends_with('\n')) text.push_back('\n');
-    } else if (event.type() == "tool_use" && IsDenial(event.part().state())) {
-      result.add_denials(DescribeDenial(event.part()));
-    } else if (event.type() == "error" && !result.has_error()) {
-      const OpencodeEventError &error = event.error();
-      std::string message =
-          error.message().empty() ? "no message" : error.message();
-      TurnResult::Error *first = result.mutable_error();
-      first->set_description(absl::StrCat(
-          "opencode error ", error.type().empty() ? "unknown" : error.type(),
-          ": ", message));
-      first->set_message(message);
-      if (error.has_retry_after_ms()) {
-        first->set_retry_after_ms(error.retry_after_ms());
-      }
+    if (google::protobuf::json::JsonStringToMessage(line, &event,
+                                                    kIgnoreUnknown)
+            .ok()) {
+      Fold(event, result, text);
     }
   }
   if (!result.has_error() && exit_code != 0) {
@@ -415,7 +434,7 @@ absl::Status OpencodeBackend::CheckExport(std::string_view document,
           document, &session, kIgnoreUnknown);
       !parsed.ok()) {
     return absl::FailedPreconditionError(
-        absl::StrCat("opencode export unreadable: ", parsed.message(),
+        absl::StrCat("opencode export unreadable: ", parsed,
                      "; cannot verify session directory for lane ", lane));
   }
   // The model that answered is the export's, not the one asked for.

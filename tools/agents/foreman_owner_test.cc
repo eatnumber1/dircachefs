@@ -70,9 +70,10 @@ TEST(OwnerTest, ARunWhoseChildCannotBeReapedStillEndsAndRecordsTheExit) {
   launch.set_worker_command("true");
   launch.set_reviewer_command("true");
 
-  EXPECT_THAT(RunOwner(launch, run_dir, std::move(journal), WaitFindsNoChild),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("No child processes")));
+  EXPECT_THAT(
+      RunOwner(launch, run_dir, std::move(journal), WaitFindsNoChild, {}),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("No child processes")));
 
   // The exit the pidfd reported is recorded though the reap failed, and the
   // run released the lane instead of polling the same pidfd again.
@@ -104,7 +105,7 @@ TEST(OwnerTest, AStopWhosePollFailsStillWaitsForTheChildAndEndsTheRun) {
   ASSERT_OK_AND_ASSIGN(pid_t owner, syscalls::fork());
   if (owner == 0) {
     absl::Status status =
-        RunOwner(launch, run_dir, std::move(journal), syscalls::waitid);
+        RunOwner(launch, run_dir, std::move(journal), syscalls::waitid, {});
     // The failed poll is the error the run returns.
     syscalls::_exit(absl::IsInvalidArgument(status) ? 0 : 1);
   }

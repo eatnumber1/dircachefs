@@ -1243,6 +1243,7 @@ cc_library(
         ":foreman_cc_proto",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

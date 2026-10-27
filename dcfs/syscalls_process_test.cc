@@ -115,14 +115,16 @@ TEST(SyscallsProcessTest, WaitidReportsAnExitWithoutReapingIt) {
 // ... the exit status of the child, or the signal that caused the child to
 // terminate, stop or continue".
 TEST(SyscallsProcessTest, WaitidReportsHowTheChildEnded) {
+  // chosen: any status but 0, so that a status left at 0 is noticed.
+  constexpr int kExitStatus = 7;
   absl::StatusOr<pid_t> exits = syscalls::fork();
   ASSERT_THAT(exits, IsOk());
-  if (*exits == 0) syscalls::_exit(7);
+  if (*exits == 0) syscalls::_exit(kExitStatus);
   EXPECT_THAT(
       syscalls::waitid(*exits, WEXITED),
       IsOkAndHolds(AllOf(Field(&syscalls::WaitIdResult::pid, *exits),
                          Field(&syscalls::WaitIdResult::code, CLD_EXITED),
-                         Field(&syscalls::WaitIdResult::status, 7))));
+                         Field(&syscalls::WaitIdResult::status, kExitStatus))));
 
   absl::StatusOr<pid_t> killed = syscalls::fork();
   ASSERT_THAT(killed, IsOk());

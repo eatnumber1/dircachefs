@@ -29,6 +29,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -60,6 +61,10 @@ constexpr mode_t kLogMode = 0644;
 // holds one.
 constexpr size_t kInotifyBuffer = sizeof(struct inotify_event) + NAME_MAX + 1;
 
+// What a shell adds to the number of the signal that ended a child to make its
+// exit status (bash(1), EXIT STATUS: "128+n").
+constexpr int kSignalExitBase = 128;
+
 // The exit status of a child that could not be executed, as a shell gives it.
 constexpr int kNotExecutable = 127;
 
@@ -79,11 +84,17 @@ absl::Status RedirectStdio(std::string_view in, std::string_view out,
   return syscalls::dup2(error, STDERR_FILENO);
 }
 
-// The environment variables of the calling process, as NAME=value.
-std::vector<std::string> CurrentEnvironment() {
+// The environment variables of the calling process, as NAME=value: the
+// NUL-separated entries of /proc/self/environ (proc_pid_environ(5): "the
+// initial environment that was set when the currently executing program was
+// started"), which the owner never changes: it is the launcher's.
+absl::StatusOr<std::vector<std::string>> CurrentEnvironment() {
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   syscalls::open("/proc/self/environ", O_RDONLY));
+  ASSIGN_OR_RETURN(std::string text, ReadAll(file));
   std::vector<std::string> environment;
-  for (char **entry = environ; *entry != nullptr; ++entry) {
-    environment.emplace_back(*entry);
+  for (std::string_view entry : absl::StrSplit(text, '\0')) {
+    if (!entry.empty()) environment.emplace_back(entry);
   }
   return environment;
 }
@@ -133,11 +144,12 @@ struct LiveChild {
 class Owner {
  public:
   Owner(const LaunchSpec &launch, std::string run_dir, Journal journal,
-        WaitFn wait)
+        WaitFn wait, std::vector<std::string> environment)
       : launch_(launch),
         run_dir_(std::move(run_dir)),
         journal_(std::move(journal)),
-        wait_(wait) {}
+        wait_(wait),
+        environment_(std::move(environment)) {}
 
   // Runs the run to its end. When a step fails it stops what it started
   // before it returns the error: the owner never ends with a recorded child
@@ -158,7 +170,7 @@ class Owner {
                                                 IN_CREATE | IN_MOVED_TO)
                         .status());
     ASSIGN_OR_RETURN(backend_, MakeBackend(launch_));
-    for (const std::string_view role : {kWorker, kReviewer}) {
+    for (std::string_view role : {kWorker, kReviewer}) {
       ASSIGN_OR_RETURN(bool stop, StopRequested());
       if (stop) return StopAll();
       RETURN_IF_ERROR(Start(role, RequestFor(role)));
@@ -191,19 +203,22 @@ class Owner {
   // `reviewer`; foreman.py runs reviews read-only). A shell role's prompt is
   // its command line.
   TurnRequest RequestFor(std::string_view role) const {
-    const bool reviewer = role == kReviewer;
-    const bool shell = launch_.backend().empty();
+    bool reviewer = role == kReviewer;
     TurnRequest request;
-    request.prompt =
-        shell
-            ? (reviewer ? launch_.reviewer_command() : launch_.worker_command())
-            : (reviewer ? launch_.reviewer_prompt() : launch_.worker_prompt());
-    request.model = reviewer && !launch_.reviewer_model().empty()
-                        ? launch_.reviewer_model()
-                        : launch_.model();
+    if (launch_.backend().empty()) {
+      request.prompt =
+          reviewer ? launch_.reviewer_command() : launch_.worker_command();
+    } else {
+      request.prompt =
+          reviewer ? launch_.reviewer_prompt() : launch_.worker_prompt();
+    }
+    request.model = launch_.model();
+    if (reviewer && !launch_.reviewer_model().empty()) {
+      request.model = launch_.reviewer_model();
+    }
     request.read_only = reviewer;
     request.directory = launch_.lane();
-    request.environment = CurrentEnvironment();
+    request.environment = environment_;
     return request;
   }
 
@@ -353,8 +368,9 @@ class Owner {
     if (exited.ok()) {
       // waitid(2): si_status is the exit status for CLD_EXITED and the signal
       // otherwise; a shell reports a child a signal ended as 128 plus it.
-      exit_codes_[child.role] =
-          exited->code == CLD_EXITED ? exited->status : 128 + exited->status;
+      exit_codes_[child.role] = exited->code == CLD_EXITED
+                                    ? exited->status
+                                    : kSignalExitBase + exited->status;
     }
     table_.mutable_children(child.table_index)->set_state("exited");
     std::string role = child.role;
@@ -433,6 +449,7 @@ class Owner {
   std::string run_dir_;
   Journal journal_;
   WaitFn wait_;
+  std::vector<std::string> environment_;
   FileDescriptor inotify_;
   ChildTable table_;
   std::vector<LiveChild> live_;
@@ -445,8 +462,10 @@ class Owner {
 }  // namespace
 
 absl::Status RunOwner(const LaunchSpec &launch, std::string_view run_dir,
-                      Journal journal, WaitFn wait) {
-  Owner owner(launch, std::string(run_dir), std::move(journal), wait);
+                      Journal journal, WaitFn wait,
+                      std::vector<std::string> environment) {
+  Owner owner(launch, std::string(run_dir), std::move(journal), wait,
+              std::move(environment));
   return owner.Run();
 }
 
@@ -468,8 +487,14 @@ int RunOwnerProcess(const LaunchSpec &launch, std::string_view run_dir,
                   journal.status().ToString());
     return 1;
   }
-  absl::Status status =
-      RunOwner(launch, run_dir, *std::move(journal), syscalls::waitid);
+  absl::StatusOr<std::vector<std::string>> environment = CurrentEnvironment();
+  if (!environment.ok()) {
+    absl::FPrintF(stderr, "foreman: the environment: %s\n",
+                  environment.status().ToString());
+    return 1;
+  }
+  absl::Status status = RunOwner(launch, run_dir, *std::move(journal),
+                                 syscalls::waitid, *std::move(environment));
   if (!status.ok()) {
     absl::FPrintF(stderr, "foreman: the run failed: %s\n", status.ToString());
     return 1;
