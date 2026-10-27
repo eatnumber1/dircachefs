@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_io.h"
 
+#include <fcntl.h>
+
 #include <cstddef>
 #include <string_view>
 
@@ -9,6 +11,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 
 namespace dcfs::foreman {
 
@@ -22,6 +25,26 @@ absl::Status WriteAll(const FileDescriptor &fd, std::string_view data) {
     data.remove_prefix(written);
   }
   return absl::OkStatus();
+}
+
+absl::Status FsyncDirectory(std::string_view dir) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(dir, O_RDONLY | O_DIRECTORY));
+  return backing::Fsync(fd);
+}
+
+absl::Status MkdirDurable(std::string_view path, mode_t mode) {
+  const absl::Status made = syscalls::mkdir(path, mode);
+  if (!made.ok() && !absl::IsAlreadyExists(made)) return made;
+  const size_t slash = path.rfind('/');
+  std::string_view parent = ".";
+  if (slash == 0) {
+    parent = "/";
+  } else if (slash != std::string_view::npos) {
+    parent = path.substr(0, slash);
+  }
+  RETURN_IF_ERROR(FsyncDirectory(parent));
+  return made;
 }
 
 }  // namespace dcfs::foreman

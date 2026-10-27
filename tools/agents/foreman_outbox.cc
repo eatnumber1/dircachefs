@@ -82,9 +82,7 @@ absl::Status WriteDurableFile(std::string_view tmp_path,
   RETURN_IF_ERROR(syscalls::rename(tmp_path, final_path));
 
   // fsync(2) on the directory ensures the new directory entry is persisted.
-  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
-                   syscalls::open(dir_path, O_RDONLY | O_DIRECTORY));
-  return backing::Fsync(dir_fd);
+  return FsyncDirectory(dir_path);
 }
 
 }  // namespace
@@ -98,7 +96,7 @@ std::string Outbox::TempPath(const std::string &id) const {
 }
 
 absl::StatusOr<Outbox> Outbox::Open(std::string outbox_dir, Journal *journal) {
-  absl::Status mkdir_status = syscalls::mkdir(outbox_dir, kDirMode);
+  absl::Status mkdir_status = MkdirDurable(outbox_dir, kDirMode);
   if (!mkdir_status.ok() && !absl::IsAlreadyExists(mkdir_status)) {
     return mkdir_status;
   }

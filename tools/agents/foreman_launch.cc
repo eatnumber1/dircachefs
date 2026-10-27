@@ -95,9 +95,9 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
       absl::StrCat(options.step, "-", absl::ToUnixSeconds(absl::Now()), "-",
                    syscalls::getpid());
   result.run_dir = absl::StrCat(options.runs_dir, "/", result.run_id);
-  RETURN_IF_ERROR(syscalls::mkdir(result.run_dir, kDirMode));
-  RETURN_IF_ERROR(syscalls::mkdir(
-      absl::StrCat(result.run_dir, "/", kControlDir), kDirMode));
+  RETURN_IF_ERROR(MkdirDurable(result.run_dir, kDirMode));
+  RETURN_IF_ERROR(
+      MkdirDurable(absl::StrCat(result.run_dir, "/", kControlDir), kDirMode));
 
   LaunchSpec spec;
   spec.set_run_id(result.run_id);
