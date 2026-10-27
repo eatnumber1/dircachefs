@@ -1057,7 +1057,7 @@ def cmd_foreman_args(args, out, err, review_pick=None):
         err.write(f"foreman-args: {args.entry!r} {e}\n")
         return EXIT_ERROR
     review = ""
-    if args.review:
+    if args.review is not None:
         picked = io.StringIO()
         code = review_pick(args.review, picked)
         if code != EXIT_OK:
@@ -1187,7 +1187,7 @@ def main(
     codex_read = codex_meter or default_codex_reader(environ)
     # foreman-args maps one entry and reads neither file, so a broken state
     # or chain file cannot stop a dispatch, unless --review asks for a pick.
-    if args.command == "foreman-args" and not args.review:
+    if args.command == "foreman-args" and args.review is None:
         return cmd_foreman_args(args, out, err)
     try:
         avail = Availability(state_path(args.state, environ))
