@@ -1328,6 +1328,29 @@ class ForemanTest(unittest.TestCase):
         self.assertTrue(foreman.has_job_complete_line("  JOB-COMPLETE  "))
         self.assertFalse(foreman.has_job_complete_line("JOB-COMPLETE."))
 
+    def test_job_complete_line_may_carry_markdown_emphasis(self):
+        # Decided for every backend at once (all call has_job_complete_line):
+        # a model that bolds the marker (gpt-oss-120b-medium wrote
+        # "**JOB-COMPLETE**") has finished, so emphasis characters around
+        # the bare marker count; any other text on the line still does not.
+        for line in ("**JOB-COMPLETE**", "__JOB-COMPLETE__", "`JOB-COMPLETE`",
+                     "*JOB-COMPLETE*", "  **JOB-COMPLETE**  "):
+            self.assertTrue(foreman.has_job_complete_line("done\n" + line),
+                            line)
+        for line in ("**JOB-COMPLETE** now", "**JOB-COMPLETE.**",
+                     "I print **JOB-COMPLETE** when done."):
+            self.assertFalse(foreman.has_job_complete_line(line), line)
+
+    def test_the_report_drops_an_emphasised_job_complete_line(self):
+        os.makedirs(self.out_dir, exist_ok=True)
+        with open(os.path.join(self.out_dir, "worker.out"), "w",
+                  encoding="utf-8") as f:
+            f.write("answer\n**JOB-COMPLETE**\n")
+        foreman.save_report(self.out_dir)
+        with open(os.path.join(self.out_dir, "report.md"), "r",
+                  encoding="utf-8") as f:
+            self.assertEqual(f.read().strip(), "answer")
+
     def test_agent_text_is_read_from_text_delta_only(self):
         worker_out = os.path.join(self.root, "wrong.out")
         foreman.run_stream_session(
