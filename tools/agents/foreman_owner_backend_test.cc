@@ -251,5 +251,19 @@ TEST_F(OwnerBackendTest, TheShellRolesStayForFakeWorkers) {
   EXPECT_EQ(Read(run_dir_ + "/worker.out"), "worker-says-hi\n");
 }
 
+TEST_F(OwnerBackendTest, AFailingShellRoleJournalsOnlyWhatItDidBefore) {
+  launch_.clear_backend();
+  launch_.set_worker_command("exit 3");
+  launch_.set_reviewer_command("true");
+
+  ASSERT_THAT(Run(), IsOk());
+
+  // formal/ForemanTrace.tla replays a fake-worker journal, so a shell role's
+  // failure stays what it was: its exit, with no turn event after it.
+  EXPECT_THAT(Actions(Read(run_dir_ + "/journal.jsonl")),
+              ElementsAre("admit", "reserve", "spawn", "exit", "reserve",
+                          "spawn", "exit", "complete", "release"));
+}
+
 }  // namespace
 }  // namespace dcfs::foreman
