@@ -7004,6 +7004,9 @@ models = ["opencode-go/implementer-only"]
         code, err, _ = self._main(
             "--backend", "agy", "--model", "claude-opus-5-5")
         self.assertEqual(code, 2)
+        self.assertIn("agy model claude-opus-5-5 is in no reviewer chain", err)
+        self.assertIn("max/claude-opus-5-5#high", err)
+        self.assertNotIn("no default model", err)
 
     def test_no_model_is_refused_naming_the_deciding_entries(self):
         code, err, _ = self._main()
