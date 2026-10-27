@@ -5306,3 +5306,5 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   ci-disk-space review nits S1, S2, N1-N4 after the f38d137e merge;
   foreman-6; before the next .github/ci change). dispatch-ledger.tsv's
   uncommitted row update is committed with this batch.
+- 2026-10-26, clerk batch 77: F213 added (replace the CI trim's shell and
+  Python; russ, 'we're getting rid of bash').
