@@ -1748,7 +1748,12 @@ class RunJournal:
         entry = [action, self.RUN, role, recipient]
         if pid is not None:
             entry.append(pid)
-        data = (json.dumps(entry) + "\n").encode("utf-8")
+        # Compact separators: the bytes of the C++ foreman's line for the
+        # same event (FormatJournalLine in foreman_journal.cc, protobuf's
+        # compact JSON); json.dumps(separators=) in the json module
+        # documentation, whose default is (", ", ": ").
+        data = (json.dumps(entry, separators=(",", ":")) + "\n").encode(
+            "utf-8")
         while data:
             # write(2) may write fewer bytes than asked (it returns the
             # count); a line cut short would not parse.

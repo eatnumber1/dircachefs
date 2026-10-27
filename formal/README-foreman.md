@@ -249,7 +249,9 @@ own `--out`.
 ### The C++ foreman's journal
 
 `tools/agents/foreman_cc` (`foreman launch`, `foreman stop`) writes the same
-line, `["spawn",1,"worker","",PID]` (protobuf's JSON, so no spaces), to
+line, `["spawn",1,"worker","",PID]` (protobuf's JSON, so no spaces; `RunJournal`
+uses `separators=(",", ":")` for the same bytes, and `foreman_test` and
+`foreman_journal_test` pin the same events to the same bytes), to
 `journal.jsonl` in its run directory. `foreman_launch_test` runs the binary
 with fake workers and exports its journals; `//formal:foreman_cc_journals`
 makes them modules and the `trace_foreman_cc_journal*_test` targets (clean,
