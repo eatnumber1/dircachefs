@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+#ifndef DCFS_TOOLS_AGENTS_FOREMAN_LAUNCH_H_
+#define DCFS_TOOLS_AGENTS_FOREMAN_LAUNCH_H_
+
+// `foreman launch` and `foreman stop` (design note section 2): the launch
+// claims the lane, decides and sets up the branch, writes launch.json and
+// starts the run owner detached, in its own session; it returns the run id at
+// once. The owner (foreman_owner.h) is the only process that spawns children.
+
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "tools/agents/foreman_preflight.h"
+#include "tools/test_first.h"
+
+namespace dcfs::foreman {
+
+struct LaunchOptions {
+  std::string lane;
+  std::string branch;
+  std::string step;
+  std::string base = "main";
+  // The directory that holds the run directories.
+  std::string runs_dir;
+  std::string launcher_address;
+  // The shell command lines of the two roles: stage 2 has no backend, a role
+  // is `/bin/sh -c COMMAND`.
+  std::string worker_command;
+  std::string reviewer_command;
+  Existing existing = Existing::kContinue;
+};
+
+struct LaunchResult {
+  std::string run_id;
+  std::string run_dir;
+};
+
+// kUnavailable when another run holds the lane (the refusal is recorded in
+// the holder's journal as run 2), kFailedPrecondition or kInvalidArgument
+// when preflight refuses; nothing is written in either case but that record.
+absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
+                                    const LaunchOptions &options);
+
+// Asks the run's owner to stop: it signals its recorded live children, waits
+// for them and ends (the journal's stop, signal, exit, stopped, release).
+absl::Status RequestStop(std::string_view run_dir);
+
+}  // namespace dcfs::foreman
+
+#endif  // DCFS_TOOLS_AGENTS_FOREMAN_LAUNCH_H_

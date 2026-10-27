@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+syntax = "proto3";
+
+package dcfs.foreman;
+
+// launch.json: what `foreman launch` decided and `foreman run` reads (design
+// note docs/plan/notes/foreman-cpp-design-2026-10-27.md, section 2).
+message LaunchSpec {
+  string run_id = 1;
+  string lane = 2;
+  string branch = 3;
+  string step = 4;
+  // The ref a new branch starts from.
+  string base = 5;
+  // Where the run's reports go. Stage 3 delivers to it; stage 2 only records
+  // it (design note section 7, ruling 2).
+  string launcher_address = 6;
+  // The shell command lines of the run's two roles (the model's `worker` and
+  // `reviewer`): stage 2 has no backend, a role runs as `/bin/sh -c COMMAND`.
+  string worker_command = 7;
+  string reviewer_command = 8;
+}
+
+// One recorded child of a run. Recorded before the fork (state "reserved") so
+// that a stop never misses it, completed after (formal/foreman.tla Reserve,
+// Spawn).
+message Child {
+  string role = 1;
+  int32 pid = 2;
+  // Field 22 of /proc/PID/stat, the clock ticks since boot at which the
+  // process started: with the pid, a handle that a recycled pid does not
+  // match (formal/README-foreman.md, the `reusedId` limitation).
+  string start_ticks = 3;
+  // "reserved", "running" or "exited".
+  string state = 4;
+}
+
+// children.json.
+message ChildTable {
+  repeated Child children = 1;
+}
+
+// The content of <lane>/.foreman.lock while a run holds the claim: where a
+// refused launch finds the holder.
+message Holder {
+  string run_id = 1;
+  string run_dir = 2;
+}

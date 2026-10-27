@@ -1088,6 +1088,7 @@ py_test(
         "$(rootpaths //dcfs/testonly:style_findings)",
         "$(rootpaths //test/qemu:style_findings)",
         "$(rootpaths //bench:style_findings)",
+        "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths :style_findings)",
     ],
     data = [
@@ -1100,6 +1101,7 @@ py_test(
         "//dcfs:style_findings",
         "//dcfs/testonly:style_findings",
         "//test/qemu:style_findings",
+        "//tools/agents:style_findings",
         ":style_findings",
     ],
     main = "style_checks_test.py",
@@ -1244,6 +1246,7 @@ py_test(
         "$(locations //dcfs:all_cxx_sources)",
         "$(locations //dcfs/testonly:all_cxx_sources)",
         "$(locations //test/qemu:all_cxx_sources)",
+        "$(locations //tools/agents:all_cxx_sources)",
         "$(locations //tools/mutation:all_cxx_sources)",
         "$(locations :all_cxx_sources)",
     ],
@@ -1256,6 +1259,7 @@ py_test(
         "//dcfs:all_cxx_sources",
         "//dcfs/testonly:all_cxx_sources",
         "//test/qemu:all_cxx_sources",
+        "//tools/agents:all_cxx_sources",
         "//tools/mutation:all_cxx_sources",
     ],
     main = "approved_macros_test.py",
@@ -1332,6 +1336,7 @@ cc_library(
 
 cc_library(
     name = "test_first",
+    visibility = ["//tools/agents:__pkg__"],
     srcs = ["test_first.cc"],
     hdrs = ["test_first.h"],
     deps = [
@@ -1470,6 +1475,7 @@ genquery(
 # Runs git, Bazel and buildozer as child processes for the test-first check.
 cc_library(
     name = "process_runner",
+    visibility = ["//tools/agents:__pkg__"],
     srcs = ["process_runner.cc"],
     hdrs = ["process_runner.h"],
     deps = [

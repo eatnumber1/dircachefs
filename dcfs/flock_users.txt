@@ -9,8 +9,12 @@
 # the umount helper's lock files in /run/dcfs, under which the daemon makes its links (never a cache database)
 //dcfs:umount_helper
 
-# tests: the wrapper itself, the lock files, and kernel_facts_test's flock facts (the kernel's, not dcfs's)
+# the foreman's lane claim: flock on <lane>/.foreman.lock, held by the run owner (a lane, never a cache database)
+//tools/agents:foreman_claim
+
+# tests: the wrapper itself, the lock files, and kernel_facts_test's flock facts (the kernel's, not dcfs's), and foreman_launch_test's wait on the run's lock file
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin
 //dcfs:umount_helper_test_bin
 //test/qemu:kernel_facts_lib
+//tools/agents:foreman_launch_test

@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: MIT
-load("@rules_cc//cc:defs.bzl", "cc_test")
+load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//tools:style_checks.bzl", "style_findings_here")
 
 # Harness tool for the Gemini (Antigravity) orchestrator, not part of dcfs.
 # See README.md in this directory.
@@ -939,6 +942,44 @@ test_suite(
     visibility = ["//tools:__pkg__"],
 )
 
+# ---- The foreman in C++ (F187 stage 2; the design note is
+# docs/plan/notes/foreman-cpp-design-2026-10-27.md) ----------------------
+
+# The C++ sources of this package, for //tools:approved_macros_test.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob(["*.cc", "*.h"]),
+    visibility = ["//tools:__pkg__"],
+)
+
+proto_library(
+    name = "foreman_proto",
+    srcs = ["foreman.proto"],
+)
+
+cc_proto_library(
+    name = "foreman_cc_proto",
+    deps = [":foreman_proto"],
+)
+
+# The run journal: the line formal/ForemanTrace.tla replays.
+cc_library(
+    name = "foreman_journal",
+    srcs = ["foreman_journal.cc"],
+    hdrs = ["foreman_journal.h"],
+    deps = [
+        ":foreman_io",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
 cc_test(
     name = "foreman_journal_test",
     size = "small",
@@ -953,6 +994,27 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
+    ],
+)
+
+# The lane claim: a flock on <lane>/.foreman.lock (the golden list
+# dcfs/flock_users.txt names this target).
+cc_library(
+    name = "foreman_claim",
+    srcs = ["foreman_claim.cc"],
+    hdrs = ["foreman_claim.h"],
+    deps = [
+        ":foreman_cc_proto",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_flock",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
     ],
 )
 
@@ -972,6 +1034,20 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
+    ],
+)
+
+# Preflight of a lane: reads before it writes.
+cc_library(
+    name = "foreman_preflight",
+    srcs = ["foreman_preflight.cc"],
+    hdrs = ["foreman_preflight.h"],
+    deps = [
+        "//dcfs:status",
+        "//tools:test_first",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -997,6 +1073,39 @@ cc_test(
     ],
 )
 
+# Writes a whole buffer to a descriptor.
+cc_library(
+    name = "foreman_io",
+    srcs = ["foreman_io.cc"],
+    hdrs = ["foreman_io.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+    ],
+)
+
+# The child table of a run and the start-time handle of a child.
+cc_library(
+    name = "foreman_children",
+    srcs = ["foreman_children.cc"],
+    hdrs = ["foreman_children.h"],
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_io",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
 cc_test(
     name = "foreman_children_test",
     size = "small",
@@ -1017,6 +1126,73 @@ cc_test(
         "@googletest//:gtest_main",
         "@protobuf//:json",
         "@protobuf//:protobuf",
+    ],
+)
+
+# The run owner: the only process that spawns a run's children.
+cc_library(
+    name = "foreman_owner",
+    srcs = ["foreman_owner.cc"],
+    hdrs = ["foreman_owner.h"],
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_children",
+        ":foreman_claim",
+        ":foreman_journal",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+# `foreman launch` and `foreman stop`.
+cc_library(
+    name = "foreman_launch",
+    srcs = ["foreman_launch.cc"],
+    hdrs = ["foreman_launch.h"],
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_claim",
+        ":foreman_io",
+        ":foreman_journal",
+        ":foreman_owner",
+        ":foreman_preflight",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//tools:test_first",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_binary(
+    name = "foreman_cc",
+    visibility = ["//formal:__pkg__"],
+    srcs = ["foreman_main.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_launch",
+        ":foreman_preflight",
+        "//tools:process_runner",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -1053,3 +1229,5 @@ cc_test(
         "@protobuf//:protobuf",
     ],
 )
+
+style_findings_here()

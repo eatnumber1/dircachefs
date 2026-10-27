@@ -201,6 +201,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools:__pkg__",
+      "//tools/agents:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); dcfs/status.h refuses to build
@@ -292,6 +293,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools:__pkg__",
+      "//tools/agents:__pkg__",
     ],
     hdrs = [
       "syscalls.h",
@@ -328,8 +330,8 @@ cc_library(
 cc_library(
     name = "syscalls_flock",
     # //test/qemu: kernel_facts_lib takes a flock to pin what the helper
-    # relies on.
-    visibility = ["//test/qemu:__pkg__"],
+    # relies on. //tools/agents: foreman's lane claim.
+    visibility = ["//test/qemu:__pkg__", "//tools/agents:__pkg__"],
     hdrs = ["syscalls_flock.h"],
     srcs = ["syscalls_flock.cc"],
     deps = [
@@ -361,6 +363,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
       "//tools:__pkg__",
+      "//tools/agents:__pkg__",
     ],
     deps = [
       ":fd_raw",
@@ -380,6 +383,7 @@ cc_library(
     hdrs = ["subprocess.h"],
     visibility = [
       "//tools:__pkg__",
+      "//tools/agents:__pkg__",
     ],
     deps = [
       ":status",
@@ -451,6 +455,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools:__pkg__",
+      "//tools/agents:__pkg__",
     ],
     deps = [
       ":backing_door",
