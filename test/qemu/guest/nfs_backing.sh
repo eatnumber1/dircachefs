@@ -75,6 +75,7 @@ NFSD_ARGS="--grace-time 10 --lease-time 30 --no-nfs-version 3 --nfs-version 4 8"
 FD3_OPEN=0
 
 cleanup() {
+	"$TESTUTIL" nfs-trace disarm 2>/dev/null
 	[ "$FD3_OPEN" -eq 1 ] && exec 3<&- 2>/dev/null
 	for m in "$NFS4" "$NFS3" "$NFS2" "$NFS"; do
 		is_mounted "$m" && umount -f "$m" 2>/dev/null
@@ -175,6 +176,11 @@ rpc.idmapd
 rpc.nfsd $NFSD_ARGS
 exportfs -o "$OPTS,fsid=1" 127.0.0.1:"$EXP"
 rpc.mountd --no-nfs-version 3 --nfs-version 4
+# The kernel's own NFS tracepoints record into a tracefs instance of this
+# test from before the first client operation, so the mount and the first
+# instantiation of a.txt are in it. It is read only if the birth-time check
+# below fails (testutil nfs-trace; tools/nfs_stock_trace.h).
+check stock-trace-armed "nfs-trace arm failed" "$TESTUTIL" nfs-trace arm
 if mount_nfs "$EXP" "$NFS"; then
 	pass nfs-mount
 else
@@ -243,7 +249,13 @@ fact client-mount-opts "$(mountstat "$NFS" opts:)" >>"$OBS"
 got=$($STATX -c %W "$NFS/a.txt")
 fact client-btime "$got"
 # shellcheck disable=SC2086
-expect client-btime-is-servers "$($STATX -c %W "$EXP/a.txt")" "$got"
+want=$($STATX -c %W "$EXP/a.txt")
+# Stop recording here, so that the later sections cannot overwrite the events
+# of the two queries above.
+"$TESTUTIL" nfs-trace freeze
+expect client-btime-is-servers "$want" "$got"
+[ "$got" = "$want" ] || "$TESTUTIL" nfs-trace dump
+check stock-trace-captured "events missing" "$TESTUTIL" nfs-trace verify
 cat "$OBS"
 # What the query asked and was told, and the mount's attribute cache timeouts
 # (their defaults are listed too), are in OBS, and a run without them is a
