@@ -91,16 +91,15 @@ TEST_F(WaitTest, UnblocksWhenRequestedStateAppears) {
         "[\"admit\",1,\"\",\"\"]\n"
         "[\"reserve\",1,\"worker\",\"\"]\n");
 
-  ASSERT_OK_AND_ASSIGN(
-      WaitResult result,
-      WaitForRun({.run_dir = root_, .until_state = "worker"}));
+  ASSERT_OK_AND_ASSIGN(WaitResult result,
+                       WaitForRun({.run_dir = root_, .until_state = "worker"}));
   EXPECT_EQ(result.outcome, "reserve");
 }
 
 TEST_F(WaitTest, NonexistentRunDirectoryFails) {
-  EXPECT_THAT(
-      WaitForRun({.run_dir = absl::StrCat(root_, "/missing"), .until_state = ""}),
-      StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(WaitForRun({.run_dir = absl::StrCat(root_, "/missing"),
+                          .until_state = ""}),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 }  // namespace

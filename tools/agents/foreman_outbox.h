@@ -22,10 +22,16 @@ struct OutboxMessage {
 // Transport interface for delivering outbox messages.
 class DeliveryTransport {
  public:
+  DeliveryTransport() = default;
   virtual ~DeliveryTransport() = default;
+  DeliveryTransport(const DeliveryTransport &) = default;
+  DeliveryTransport &operator=(const DeliveryTransport &) = default;
+  DeliveryTransport(DeliveryTransport &&) = default;
+  DeliveryTransport &operator=(DeliveryTransport &&) = default;
 
-  // Delivers `message` to its route. Returns OkStatus on receiver acknowledgment,
-  // or an error if delivery failed or acknowledgment was not received.
+  // Delivers `message` to its route. Returns OkStatus on receiver
+  // acknowledgment, or an error if delivery failed or acknowledgment was not
+  // received.
   virtual absl::Status Deliver(const OutboxMessage &message) = 0;
 };
 
@@ -60,7 +66,7 @@ class Outbox {
 
   // Sends one death notice to Main when a foreman is dead.
   absl::Status SendDeathNoticeToMain(std::string_view dead_foreman,
-                                    DeliveryTransport &transport);
+                                     DeliveryTransport &transport);
 
  private:
   explicit Outbox(std::string outbox_dir, Journal *journal)

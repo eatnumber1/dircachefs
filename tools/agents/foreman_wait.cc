@@ -4,7 +4,8 @@
 #include <fcntl.h>
 #include <linux/limits.h>  // NAME_MAX
 // include-cleaner looks for POLLIN in <sys/poll.h>.
-// NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines POLLIN.
+// NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
+// POLLIN.
 #include <poll.h>
 #include <sys/inotify.h>
 #include <sys/poll.h>
