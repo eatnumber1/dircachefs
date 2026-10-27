@@ -1165,6 +1165,7 @@ std::vector<std::string> TouchedTargets(std::span<const BuildRule> before,
 
 bool IsTestFile(std::string_view path) {
   return IsBuildFile(path) || IsTestSource(path) || IsStarlarkTest(path) ||
+         (path.starts_with("formal/MC_") && path.ends_with(".cfg")) ||
          (path.starts_with(kFixtureTree) && path.ends_with(kFixtureSuffix)) ||
          absl::c_any_of(kTestDirectories,
                         [&](std::string_view directory) {
