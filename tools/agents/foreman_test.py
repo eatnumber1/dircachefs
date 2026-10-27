@@ -126,6 +126,14 @@ def wait_for_worker_or_foreman_end(ready_fifo, stopped, exit_read):
 TEST_MODEL = "test-model"
 
 
+def run_foreman_with_model(*args, **kwargs):
+    """foreman.run_foreman with model=TEST_MODEL unless the call names one:
+    run_foreman has no default model."""
+    if len(args) < 5:
+        kwargs.setdefault("model", TEST_MODEL)
+    return foreman.run_foreman(*args, **kwargs)
+
+
 def main_with_model(argv, environ=os.environ):
     """foreman.main with --model TEST_MODEL unless argv names a model: the
     tests of everything else than the model default need one, since foreman
@@ -755,7 +763,7 @@ class ForemanTest(unittest.TestCase):
                                side_effect=foreman.BranchHasCommitsError(
                                    "branch has unmerged commits")), \
                 contextlib.redirect_stderr(io.StringIO()):
-            ret = foreman.run_foreman(
+            ret = run_foreman_with_model(
                 step="test-step", lane=self.lane, branch="step-branch",
                 prompt_file=self.prompt_file, out_dir=self.out_dir,
                 agy_bin=self.fake_agy_path, environ=fake_environ(
@@ -1088,7 +1096,7 @@ class ForemanTest(unittest.TestCase):
         self.assertFalse(os.path.exists(state))
 
     def test_worker_and_clean_review_success(self):
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="test-step",
             lane=self.lane,
             branch="step-branch",
@@ -1136,7 +1144,7 @@ class ForemanTest(unittest.TestCase):
 
     def test_the_agy_review_prompt_carries_the_reviewer_checklist(self):
         log = os.path.join(self.root, "agy.log")
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="test-step",
             lane=self.lane,
             branch="step-branch",
@@ -1163,7 +1171,7 @@ class ForemanTest(unittest.TestCase):
         self._git(self.main_repo, ["rm", "-q", os.path.join(
             "docs", "rules", "checklist-reviewer.md")])
         self._git(self.main_repo, ["commit", "-qm", "no checklist"])
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="test-step",
             lane=self.lane,
             branch="step-branch",
@@ -1191,7 +1199,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
             "FAKE_AGY_DEFECTS_FILE": defects_file,
         }
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="fix-step",
             lane=self.lane,
             branch="step-fix",
@@ -1224,7 +1232,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
             "FAKE_AGY_STREAM_MODE": "exit_early",
         }
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="fail-step",
             lane=self.lane,
             branch="step-fail",
@@ -1254,7 +1262,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
             "FAKE_AGY_STREAM_MODE": "ask_approval",
         }
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="ask-step",
             lane=self.lane,
             branch="step-ask",
@@ -1271,7 +1279,7 @@ class ForemanTest(unittest.TestCase):
         self.assertIn("approve the plan", summary)
 
     def test_an_error_result_that_leaves_agy_waiting_fails_fast(self):
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="err-step",
             lane=self.lane,
             branch="step-err",
@@ -1295,7 +1303,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
             "FAKE_AGY_STREAM_MODE": "error_result",
         }
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="quota-step",
             lane=self.lane,
             branch="step-quota",
@@ -1319,7 +1327,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
             "FAKE_AGY_STREAM_MODE": "mention_first",
         }
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="mention-step",
             lane=self.lane,
             branch="step-mention",
@@ -1392,7 +1400,7 @@ class ForemanTest(unittest.TestCase):
         }
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
-            ret = foreman.run_foreman(
+            ret = run_foreman_with_model(
                 step="garbage-step",
                 lane=self.lane,
                 branch="step-garbage",
@@ -1509,7 +1517,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
         }
         environ.update(env or {})
-        return foreman.run_foreman(
+        return run_foreman_with_model(
             step=step,
             lane=self.lane,
             branch="step-" + step,
@@ -1573,7 +1581,7 @@ class ForemanTest(unittest.TestCase):
         ) as f:
             summary = f.read()
         self.assertIn("## tokens", summary)
-        model = "gemini-3.8-flash-medium"
+        model = TEST_MODEL
         self.assertIn(f"| worker | {model} | 2000 | 200 | 20 | 9000 | 2200 |",
                       summary)
         self.assertIn(f"| review | {model} | 1000 | 100 | 10 | 5000 | 1100 |",
@@ -1913,7 +1921,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
         }
         env.update(extra)
-        return foreman.run_foreman(
+        return run_foreman_with_model(
             step="journal-step", lane=self.lane, branch="step-journal",
             prompt_file=self.prompt_file, out_dir=self.out_dir,
             agy_bin=self.fake_agy_path, history_check=False, environ=env)
@@ -2216,7 +2224,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
         }
         environ.update(env or {})
-        return foreman.run_foreman(
+        return run_foreman_with_model(
             step="25.97",
             lane=self.lane,
             branch=None,
@@ -2568,7 +2576,7 @@ class ForemanTest(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
             "FAKE_AGY_LOG": log_file,
         }
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="model-step",
             lane=self.lane,
             branch="step-model",
@@ -3108,7 +3116,7 @@ class ClaudeBackendTest(unittest.TestCase):
         if not params["single"]:
             params.setdefault("bash_bin", self.fake_history)
             params.setdefault("bazel_bin", self.fake_history)
-        return foreman.run_foreman(**params)
+        return run_foreman_with_model(**params)
 
     def _calls(self):
         with open(self.log_file, "r", encoding="utf-8") as f:
@@ -4179,7 +4187,7 @@ class ClaudeBackendTest(unittest.TestCase):
         agy_log = os.path.join(self.root, "agy.log")
         fake_agy = self._script("fake_agy.py", FAKE_AGY_SCRIPT)
         ret = self._run(single=False, review_backend="agy",
-                        review_model="gemini-test",
+                        review_model="gemini-3.8-flash-medium",
                         agy_bin=fake_agy, env={"FAKE_AGY_LOG": agy_log})
         self.assertEqual(ret, 0)
         with open(agy_log, "r", encoding="utf-8") as f:
@@ -4189,7 +4197,7 @@ class ClaudeBackendTest(unittest.TestCase):
         reviews = [c for c in agy_calls if "plan" in c]
         self.assertEqual(len(reviews), 1)
         self.assertEqual(reviews[0][reviews[0].index("--model") + 1],
-                         "gemini-test")
+                         "gemini-3.8-flash-medium")
         self.assertEqual(
             [c for c in self._session_calls() if "--input-format" not in c],
             [])
@@ -4212,6 +4220,7 @@ class ClaudeBackendTest(unittest.TestCase):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             ret = self._run(single=False, review_backend="agy",
+                            review_model="gemini-3.8-flash-medium",
                             agy_bin=fake_agy,
                             env={"FAKE_AGY_WEEKLY_PCT": "0%"})
         self.assertEqual(ret, 2)
@@ -4654,7 +4663,7 @@ class ClaudeBackendTest(unittest.TestCase):
         # An agy run never reads the Claude meter or starts claude.
         agy_log = os.path.join(self.root, "agy.log")
         fake_agy = self._script("fake_agy.py", FAKE_AGY_SCRIPT)
-        ret = foreman.run_foreman(
+        ret = run_foreman_with_model(
             step="25.93",
             lane=self.lane,
             branch="b",
@@ -5909,7 +5918,7 @@ class OpencodeBackendTest(unittest.TestCase):
             params.setdefault("bazel_bin", self.fake_history)
             params.setdefault("review_backend", "opencode")
         with contextlib.redirect_stderr(stderr or io.StringIO()):
-            return foreman.run_foreman(**params)
+            return run_foreman_with_model(**params)
 
     def _orchestrate(self, **kwargs):
         kwargs.setdefault("single", False)
@@ -7388,9 +7397,9 @@ models = ["opencode-go/implementer-only"]
         self.assertNotIn("glm-9", err)
 
     def test_the_default_agy_model_is_refused(self):
-        code, err, _ = self._main("--model", foreman.DEFAULT_MODEL)
+        code, err, _ = self._main("--model", "gemini-3.8-flash-medium")
         self.assertEqual(code, 2)
-        self.assertIn(foreman.DEFAULT_MODEL, err)
+        self.assertIn("gemini-3.8-flash-medium", err)
 
     def test_an_unreadable_chain_file_is_a_refusal(self):
         self.environ["DCFS_MODEL_CHAINS"] = os.path.join(self.root, "none")

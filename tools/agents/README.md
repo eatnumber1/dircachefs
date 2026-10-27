@@ -1234,8 +1234,8 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   default model, and a run without it is refused with exit 2 (a silent Flash
   default dropped half a task twice).
 - `--review-model M`: model for review sessions (default: same as `--model`
-  when both are agy's; `gemini-3.8-flash-medium` for agy reviews of a claude
-  worker; `haiku` with `--review-backend claude`).
+  when both are agy's; `haiku` with `--review-backend claude`; required for
+  agy reviews of a claude or opencode worker, which are refused without it).
 - `--review-backend {agy,claude}` (default `agy`): which CLI runs the review
   rounds. With `claude`, a review is a one-shot read-only `claude -p`
   ("Claude backend", below). Refused with `--single`.
@@ -1564,7 +1564,7 @@ CLI is how it is spent.
   nothing changed) when 100 minus the percent used is under
   `--min-weekly-pct` (default 1) or the panel cannot be read; the message
   names `$DCFS_MAIN_REPO`. 0 skips the meter. When any session is agy's (an
-  agy worker, or the default agy reviews of a claude worker), the Gemini
+  agy worker, or the agy reviews of a claude worker), the Gemini
   meter (`agy -p /usage`) is read and checked against the same
   `--min-weekly-pct` too, and either meter can refuse the run; a claude
   worker with Claude reviews never reads the Gemini meter. The panels are

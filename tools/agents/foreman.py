@@ -82,7 +82,6 @@ import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
 import openrouter_meter as router  # noqa: E402
 
-DEFAULT_MODEL = "gemini-3.8-flash-medium"
 # Refuse to start only when the Gemini weekly pool is effectively empty (a
 # 429 mid-run hangs foreman). The pools are meant to be spent down, so
 # callers size a stricter threshold to the job with --min-weekly-pct.
@@ -3212,7 +3211,7 @@ def run_foreman(
     lane,
     branch,
     prompt_file,
-    model=DEFAULT_MODEL,
+    model,
     review_model=None,
     out_dir=None,
     agy_bin="agy",
@@ -3359,8 +3358,13 @@ def run_foreman(
                        "not starting.")
                 print(f"foreman: {why}", file=sys.stderr)
                 return end(2, f"refused: {why}")
+        elif agy_reviews and backend != "agy":
+            why = ("an agy review of a claude or opencode worker needs "
+                   "--review-model; not starting.")
+            print(f"foreman: {why}", file=sys.stderr)
+            return end(2, f"refused: {why}")
         else:
-            review_model = DEFAULT_MODEL if backend != "agy" else model
+            review_model = model
     if opencode_reviews:
         review_model = review_model.strip()
     if not out_dir:
@@ -4081,7 +4085,7 @@ def main(argv, environ=os.environ):
         default=None,
         help="Model for review sessions (default: same as --model; "
         f"{DEFAULT_CLAUDE_REVIEW_MODEL} with --review-backend claude; "
-        f"{DEFAULT_MODEL} for agy reviews of a claude worker)",
+        "required for agy reviews of a claude or opencode worker)",
     )
     parser.add_argument(
         "--review-backend",
