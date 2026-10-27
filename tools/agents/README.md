@@ -1233,8 +1233,14 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   happens: no branch, no --out directory, no ledger row. A refusal is reported,
   never retried. Callers size N to the job.
 - `--out DIR`: output directory where `.jsonl`, `.out`, usage readings,
-  `summary.md`, `tokens.json` and (read-only mode) `report.md` are saved
-  (default: scratchpad foreman directory or `/tmp/foreman/<step>`).
+  `summary.md`, `tokens.json`, `journal.jsonl` and (read-only mode)
+  `report.md` are saved (default: scratchpad foreman directory or
+  `/tmp/foreman/<step>`). `journal.jsonl` is the run's lifecycle events in
+  order, one JSON array per line, `[action, run, role, recipient]` and a
+  child's pid: the shape `formal/ForemanTrace.tla` replays
+  (`formal/README-foreman.md`, "Trace validation and missing production
+  events", has the events). A child's `reserve` line is written before it is
+  forked.
 - `--wake-cmd CMD`: the command that wakes the orchestrator when the run ends
   (default: the launching foreman session if one is recorded, else
   `~/.config/dcfs/wake-orchestrator.sh`, see "Waking the orchestrator",

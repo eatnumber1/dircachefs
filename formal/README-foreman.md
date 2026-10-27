@@ -177,7 +177,7 @@ External branch writes and recycled ids are limitation actions, not recorder
 events. Refusal of dirty/private initial states is checked exhaustively,
 not reconstructed by the clean-start trace fixtures.
 
-Existing records are **not sufficient to reconstruct these traces**:
+The run's other records are **not sufficient to reconstruct these traces**:
 
 - `foreman.py:3577-3591`: `run.pid` and redirected `run.log` identify a detached
   owner, not a serialized record of claim acquisition/release or child ids.
@@ -190,19 +190,65 @@ Existing records are **not sufficient to reconstruct these traces**:
   message ids plus receiver acknowledgments. Queue files are snapshots that
   are removed on success, not an acknowledgment history.
 
-Needed recorder events are claim/refuse/release with lane and run identity;
-Git preflight/checkout with pre/post reachable refs and dirty state;
-child reserve/spawn/signal/reap with stable process identity; stand-down
-record/receipt; dispatcher save/death/restart; outbox enqueue/receiver-wait/
-receiver-ack with message id and launcher route; quota-block with source and
-reset and autonomous resume; and merged/blocked-reported/clerk outcomes.
-They need a shared ordering or explicit causal links across actors.
+`foreman.py` now writes `journal.jsonl` in each run's `--out` directory
+(`RunJournal`): the events below, one JSON array per line in the shape
+`ForemanTrace.tla` replays, plus the child's pid as a fifth element the model
+ignores. The `foreman_test` runs that export their journals
+(`DCFS_FOREMAN_JOURNAL_DIR`) run in the genrule `//formal:foreman_journals`,
+which turns each journal into the module `ForemanJournal`;
+`trace_foreman_journal{,_stop,_no_reserve}_test` replay a clean orchestrated
+run's journal, a stopped run's, and the clean one without the worker's
+`reserve` (rejected: a `spawn` without its `reserve`) with the existing
+`tlc_test` rule and `trace_tests/foreman_journal.cfg`. The model has one run,
+so a journal is one run's; the model's `run` is always 1.
 
-No production exporter or trace-validation executable is added: inventing
-missing acknowledgments from CLI exit status would validate the wrong
-contract. The current trace checks validate the TLA+ adapter on fixtures only,
-not production foreman runs. A future validator/exporter must be C++, like
-`tools/gate_trace_validate*`; Python agents may add the recorder events.
+Recorded now, at the point foreman performs them:
+
+- `admit`: after the branch is set up and the quota checks passed. Foreman
+  takes no lock on the lane, so this is the model's claim by name only:
+  `LaneExclusive` cannot fail on a journal of one run.
+- `reserve` before and `spawn` after the fork in `start_child`, with the
+  model's role (`worker` for the worker and fix rounds, `reviewer` for the
+  reviews); `exit` once foreman has seen the child exited (a reap at the end of
+  each role's turn, before the next `reserve`, before `complete`).
+- `stop`, `signal` (before the `killpg`, only for a child still alive),
+  `exit`, `stopped` and `release` in the SIGTERM/SIGINT handler.
+- `complete` when the run ended without error, and `release` after its
+  summary and ledger row.
+
+Still missing, because today's foreman cannot produce them:
+
+- `refuse`: foreman's refusals (quota, the Go job cap, the reserve, a branch
+  with unmerged commits) leave no journal, and `TraceInit` starts every lane
+  clean, so the model cannot replay a refusal of an unsafe lane.
+- `limit`, `reset`, `resume`: foreman refuses a run on a low quota and fails
+  one on a usage-limit error; it never waits for a reset and resumes.
+- `honor`, `standDown`, `escalate`, `crash`, `restart`, `wakeable`, `wait`,
+  `deliver`, `merge`, `report`, `clerk`: the actors are Main, the dispatcher,
+  the orchestrator and the clerk. The end-of-run wake is a command whose exit
+  status says it was submitted, not that a receiver heard it; the notices
+  `ready`, `complete` and `finished` appear inside `admit` and `complete`,
+  not as events.
+- A failed end (the error path of `finish`, which still ends the run's use
+  of the lane, so its `release` is unrecorded too: the model's `Release`
+  needs a final status and a failure is none), a child whose `Popen` raised
+  (a `reserve` with no `spawn`), and the exit of a child that foreman never
+  waited for are unmodeled: the journal has no event for them.
+- Git preflight state (reachable refs, dirty tree) and message ids.
+
+What a journal does not fit, which is the point of replaying real runs:
+`Complete` needs both roles launched and `Reserve` allows each role once, so
+a `--single` or `--read-only` run (no reviewer), a failed run, and a run with a
+fix round or a second review (a second `worker` or `reviewer` `reserve`) are
+rejected by the model as it is (`Complete` and `Reserve` in `foreman.tla`;
+not replayed here). The model's "not a review-round model" note
+above is now a gap between the model and the code, not only a simplification.
+Journals of two runs on one lane would need a shared journal; each run has its
+own `--out`.
+
+No exporter or validator executable is added; a validator that runs on all
+journals of a directory must be C++, like `tools/gate_trace_validate*`.
+
 **Finite-trace validation cannot establish liveness**, fairness, future resets
 or eventual message delivery. TLC checks those on the finite model's infinite
 behaviors instead.
@@ -214,7 +260,8 @@ Added targets are `foreman_test`, `foreman_claim_test`,
 `foreman_{alias,fresh}_{step,clerk}_report_test`,
 `known_bug_foreman_{checkout,claim,dirty,orphan,routing,lost,volatile,refusal,ack,quota,step,release,completion,clerk,stops,standDown,notices,unacked,waiter}_test`,
 `limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,noRestart,noWake,noRedrive,noReset,unfair}_test`, and
-`trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test`.
+`trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test` and
+`trace_foreman_journal{,_stop,_no_reserve}_test`.
 All TLC rules are registered with the existing spec checker.
 
 Not modeled: Git's object graph, reflogs, remote failures or worktree merge
