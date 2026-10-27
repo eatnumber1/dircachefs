@@ -1216,6 +1216,7 @@ cc_test(
         ":foreman_backend",
         ":foreman_cc_proto",
         ":foreman_opencode",
+        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/status",
