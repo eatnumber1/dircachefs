@@ -194,7 +194,8 @@ def pool_label(agent, model):
     if pool is not None:
         return pool
     provider = model_chain.provider_of(model.strip().lower())
-    if "/" in model and provider in quota_share.PAID_PROVIDERS:
+    if "/" in model and provider in (quota_share.PAID_PROVIDERS
+                                     + quota_share.CREDIT_PROVIDERS):
         return quota_share.paid_label(provider)
     return UNPOOLED
 

@@ -59,8 +59,11 @@ QUESTION_KINDS = {"question", "approval", "review", "denial"}
 
 POOL_KINDS = {"weekly", "monthly", "session", "daily", "credit"}
 USAGE_METERS = {"claude_usage", "agy"}
-POOL_METERS = USAGE_METERS | {"availability_mark", "opencode_cost",
-                              "opencode_go"}
+# The meters of a `credit` pool: OpenCode's per-model cost against a ceiling,
+# and a provider's own prepaid balance (DeepSeek).
+CREDIT_METERS = {"opencode_cost", "deepseek_balance"}
+POOL_METERS = USAGE_METERS | CREDIT_METERS | {"availability_mark",
+                                              "opencode_go"}
 # Spend each subscription fully: docs/plan/process.md, rule-pace-claude-quota.
 DEFAULT_TARGET = 95
 UNDER_MARGIN = 10
@@ -182,6 +185,9 @@ class Env(lanes.Env):
     go_meter: object = None
     # Returns the balance/spend dict; None uses credentials under HOME.
     openrouter_meter: object = None
+    # Returns {"balance", "balance_source"} or raises; None uses credentials
+    # under HOME.
+    deepseek_meter: object = None
     # The wake script, and the file of the follow-ups it was already run for;
     # an empty script wakes no one (followups.wake_new).
     wake_script: str = ""
@@ -312,13 +318,18 @@ def load_pools(path, home=None):
                              % (name, list(opencode_go.WINDOWS)))
         for key in ("target", "window_days", "cap_5h", "cap_week"):
             check_number(pool, key, index)
-        if (pool["kind"] == "credit") != (pool["meter"] == "opencode_cost"):
+        if (pool["kind"] == "credit") != (pool["meter"] in CREDIT_METERS):
             raise ValueError(
-                'pool %r: kind = "credit" and meter = "opencode_cost" go '
+                'pool %r: kind = "credit" and a credit meter (%s) go '
                 'together (a first-slice config with kind = "monthly" must '
-                'say kind = "credit")' % name)
-        if pool["kind"] == "credit":
+                'say kind = "credit")' % (name, ", ".join(sorted(
+                    CREDIT_METERS))))
+        if pool["meter"] == "opencode_cost":
             check_credit(pool, index)
+        elif pool["meter"] == "deepseek_balance" and (
+                not isinstance(pool.get("provider"), str)
+                or not pool["provider"]):
+            raise ValueError("pool %r: a credit needs `provider`" % name)
         pools.append(dict(pool))
     servers = raw.get("servers", SERVERS)
     if (not isinstance(servers, list)
@@ -404,10 +415,15 @@ def judge_pool(pool, reading, history, mark, now):
         "pace_per_day": None, "projected": None, "need_per_day": None,
         "spare": None, "dry_at": None, "note": "", "source": "",
         "unit": "%", "used_usd": None, "ceiling_usd": None,
+        "balance_usd": None,
     }
     out["provider"] = pool.get("provider") or pool.get("mark")
-    marked = mark is not None and base.parse_time(mark["until"]) > now
-    if pool["kind"] == "credit":
+    # A mark with no end stands until cleared (model_chain.Availability).
+    marked = mark is not None and (
+        mark["until"] is None or base.parse_time(mark["until"]) > now)
+    if pool["meter"] == "deepseek_balance":
+        judge_balance(out, reading, mark if marked else None)
+    elif pool["kind"] == "credit":
         judge_credit(out, pool, reading, mark if marked else None, now)
     elif pool["kind"] == "daily":
         judge_daily(out, mark if marked else None, now)
@@ -452,6 +468,29 @@ def judge_credit(out, pool, reading, mark, now):
         out["status"] = "exhausted"
     elif reading["spend_usd"] >= ceiling - CREDIT_NEAR_USD:
         out["status"] = "near"
+    else:
+        out["status"] = "ok"
+
+
+def judge_balance(out, reading, mark):
+    """A prepaid balance: dollars left, with no ceiling or period.
+
+    `reading` is {"balance_usd", "read_at", "source"} or None. A standing
+    mark (foreman's refusal when the balance cannot cover a job) pauses the
+    pool, whatever the balance is.
+    """
+    out["unit"] = "$"
+    if reading is not None:
+        out.update(balance_usd=reading["balance_usd"],
+                   read_at=reading["read_at"])
+    if mark is not None:
+        out.update(status="paused", note="%s, until %s" % (
+            mark.get("reason", "marked unavailable"),
+            mark["until"] or "cleared"))
+    elif reading is None:
+        out["status"] = "no reading"
+    elif reading["balance_usd"] <= 0:
+        out["status"] = "exhausted"
     else:
         out["status"] = "ok"
 
@@ -806,6 +845,39 @@ def go_reading(status, pool, now):
             "source": "opencode.ai/console/api/go/status"}
 
 
+def deepseek_reading(env, state):
+    """The DeepSeek balance as a pool reading, or None.
+
+    refresh --read-meters (or an injected meter) reads the balance; otherwise
+    the newest snapshot of a foreman run (deepseek.json) stands. A failed
+    read shows no balance rather than an old one as current.
+    """
+    snapshot = {}
+    if os.path.isdir(env.foreman_runs):
+        for run in sorted(os.listdir(env.foreman_runs)):
+            found = lanes.load_json(os.path.join(
+                env.foreman_runs, run, 'deepseek.json'), {})
+            if (found.get('balance') is not None
+                    and found.get('read_at', '') >= snapshot.get('read_at', '')):
+                snapshot = found
+    if env.read_meters or env.deepseek_meter is not None:
+        read = env.deepseek_meter or (
+            lambda: openrouter_meter.read_deepseek_status(
+                openrouter_meter.db_path(env_home(env))))
+        try:
+            snapshot = dict(read(), read_at=base.fmt(now_of(env)))
+        except openrouter_meter.OpenrouterMeterError as e:
+            add_error(state, 'DeepSeek', e)
+            snapshot = {}
+        except Exception as e:
+            add_error(state, 'DeepSeek', type(e).__name__)
+            snapshot = {}
+    if snapshot.get('balance') is None:
+        return None
+    return {"balance_usd": snapshot['balance'], "read_at": snapshot['read_at'],
+            "source": "api.deepseek.com/user/balance"}
+
+
 def collect_openrouter(env, state):
     """Provider dollars; refresh --read-meters reads them, otherwise cached.
 
@@ -882,12 +954,17 @@ def collect_pools(env, state):
     go = read_go_meter(env, state, config["pools"])
     rows = []
     additions = []
-    credits = [p for p in config["pools"] if p["kind"] == "credit"]
+    credits = [p for p in config["pools"] if p["meter"] == "opencode_cost"]
     cache = {"history": lanes.load_json(env.path("credit_history.json"), [])}
+    deepseek = []
     for pool in config["pools"]:
         mine = [h for h in history if h["pool"] == pool["name"]]
         reading = None
-        if pool["kind"] == "credit":
+        if pool["meter"] == "deepseek_balance":
+            if not deepseek:
+                deepseek.append(deepseek_reading(env, state))
+            reading = deepseek[0]
+        elif pool["kind"] == "credit":
             reading = credit_reading(env, state, pool, cache, now)
         elif pool["meter"] in USAGE_METERS:
             reading = vet_reading(env, state, pool,
@@ -911,7 +988,11 @@ def collect_pools(env, state):
                     "pool": pool["name"], "when": reading["read_at"],
                     "used_pct": reading["used_pct"],
                     "resets": reading["resets"]})
-        row = judge_pool(pool, reading, mine, marks.get(pool.get("mark")), now)
+        # foreman marks a provider whose balance cannot cover a job by the
+        # provider's name.
+        mark_key = (pool["provider"] if pool["meter"] == "deepseek_balance"
+                    else pool.get("mark"))
+        row = judge_pool(pool, reading, mine, marks.get(mark_key), now)
         if reading is not None:
             row["source"] = reading["source"]
             if reading.get("note") and pool["kind"] != "credit":
@@ -2296,6 +2377,8 @@ def pool_lines(state, now, tz, credit=False):
                 bar(used, base.elapsed_pct(p, now)), used))
         if p.get("used_usd") is not None:
             parts.append("$%.2f of $%g" % (p["used_usd"], p["ceiling_usd"]))
+        if p.get("balance_usd") is not None:
+            parts.append("balance $%.2f" % p["balance_usd"])
         if p.get("projected") is not None:
             parts.append("-> %.0f%%" % p["projected"])
         if p.get("need_per_day") is not None and p["status"] in (
@@ -3084,6 +3167,8 @@ def h_pool_rows(state, now, tz, credit=False):
         figures = []
         if p.get("used_usd") is not None:
             figures.append("$%.2f of $%g" % (p["used_usd"], p["ceiling_usd"]))
+        elif p.get("balance_usd") is not None:
+            figures.append("balance $%.2f" % p["balance_usd"])
         elif p.get("used_pct") is not None:
             figures.append("%d%%" % p["used_pct"])
         if p.get("projected") is not None:

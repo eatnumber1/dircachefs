@@ -19,7 +19,8 @@
 #            a foreman run's claude session when it is newer);
 #            availability_mark reads
 #            ~/.cache/dcfs/model_availability.json; opencode_cost (kind
-#            credit only) reads OpenCode's per-model cost.
+#            credit only) reads OpenCode's per-model cost; deepseek_balance
+#            (kind credit only) reads DeepSeek's prepaid balance.
 #   reading  the row of the usage panel (usage meters only).
 #   mark     the key in model_availability.json (availability_mark only; an
 #            opencode_go pool may name one to show it paused).
@@ -137,3 +138,14 @@ period_end = "2026-11-07T00:00:00Z"
 stop_usd = 188.29
 stop_at = "2026-10-22T08:30:00Z"
 paused_until = "2026-11-07T00:00:00Z"
+
+# DeepSeek's prepaid balance (README.md, "openrouter_meter"): a credit with
+# no ceiling or period, only the provider (the OpenCode credential's
+# integration id and the name foreman marks unavailable when the balance
+# cannot cover a job). The dashboard shows the balance read from DeepSeek's
+# /user/balance by `refresh --read-meters`, else the newest foreman snapshot.
+[[pool]]
+name = "DeepSeek credit"
+kind = "credit"
+meter = "deepseek_balance"
+provider = "deepseek"

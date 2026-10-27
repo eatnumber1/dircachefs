@@ -30,6 +30,10 @@ POOLS = (CLAUDE_WEEK, GEMINI_WEEK, ARGON_WEEK, AGY_CLAUDE_WEEK, GO_WEEK)
 # Google key. docs/plan/notes/handoff-2026-10-24.md: "never an `anthropic/*` or
 # `google/*` model through it".
 PAID_PROVIDERS = ("anthropic", "google")
+# A provider billed per token that has its own prepaid balance (a credit pool
+# with meter = "deepseek_balance"): its jobs draw that pool, but it is listed
+# in the price only when the config has the pool, so it is not above.
+CREDIT_PROVIDERS = ("deepseek",)
 PAID_PREFIX = "paid:"
 
 CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")

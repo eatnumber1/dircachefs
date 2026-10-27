@@ -151,9 +151,13 @@ def paid_entries(pools, rate):
                         UNIT_USD)
         out.update(price=rate["pp_per_usd"], reason=why)
         spent = pool.get("used_usd")
-        out["remaining_usd"] = (None if spent is None
-                                or pool.get("ceiling_usd") is None
-                                else pool["ceiling_usd"] - spent)
+        if pool.get("balance_usd") is not None:
+            # A prepaid balance is what is left; it has no ceiling.
+            out["remaining_usd"] = pool["balance_usd"]
+        else:
+            out["remaining_usd"] = (None if spent is None
+                                    or pool.get("ceiling_usd") is None
+                                    else pool["ceiling_usd"] - spent)
         entries.append(out)
     for provider in quota_share.PAID_PROVIDERS:
         if provider not in covered:
