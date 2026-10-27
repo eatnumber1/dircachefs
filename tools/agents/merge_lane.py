@@ -548,35 +548,59 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
         branch, lane_name, old[:8], tip[:8], count)
 
 
+# Not copied: .gitignore ignores /lanes/ (agents' clones, tens of GB) and
+# tools/repo_shape.py never names it, as `grep lanes tools/repo_shape.py`
+# shows; its walks start at dcfs, bench, tools, test, docs and the like.
+NOT_READ_BY_REPO_SHAPE = "lanes"
+
+
 def with_untracked_of(main, checkout):
-    """Copies main's untracked files, ignored ones too, into `checkout` (the
-    branch's tree) where the branch has no file: that is the tree a merge
-    leaves in main, and repo_shape reads all of it (`git ls-files -co`, a
-    directory walk). A file the copy cannot read is a Refusal, never a pass:
-    the check errs towards refusing. Reads main, writes `checkout`."""
+    """Copies main's untracked files, ignored ones too, and its empty
+    directories (git does not list those) into `checkout` (the branch's
+    tree) where the branch has no file: that is the tree a merge leaves in
+    main, and repo_shape reads all of it (`git ls-files -co`, directory
+    walks and listings). A file the copy cannot read is a Refusal, never a
+    pass: the check errs towards refusing. Reads main, writes `checkout`."""
     listed = git(main, "--no-optional-locks", "ls-files", "--others", "-z")
     for path in filter(None, listed.split("\0")):
-        source = os.path.join(main, path.rstrip("/"))
-        target = os.path.join(checkout, path.rstrip("/"))
-        # The branch has a file at the path or above it: that is
-        # untracked_in_the_way's reason, and the copy has no place to go.
-        if os.path.lexists(target) or any(
-                os.path.exists(parent) and not os.path.isdir(parent)
-                for parent in (os.path.join(checkout, up) for up in
-                               parents_of(path.rstrip("/")))):
+        path = path.rstrip("/")  # a nested repository is listed as "dir/"
+        if path.split("/")[0] == NOT_READ_BY_REPO_SHAPE:
             continue
-        try:
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            if path.endswith("/"):  # a nested repository, listed as one entry
-                shutil.copytree(source, target, symlinks=True)
-            else:
-                shutil.copy2(source, target, follow_symlinks=False)
-        except (OSError, shutil.Error) as error:
-            raise Refusal(
-                "main has an untracked file repo_shape would see and the "
-                "check cannot copy it, so it cannot tell whether a merge "
-                "would pass repo_shape: %s: %s" % (path, error))
+        copy_untracked(main, checkout, path, os.path.isdir(
+            os.path.join(main, path)) and not os.path.islink(
+                os.path.join(main, path)))
+    for directory, names, files in os.walk(main):
+        relative = os.path.relpath(directory, main)
+        names[:] = [name for name in names if name != ".git" and not (
+            relative == "." and name == NOT_READ_BY_REPO_SHAPE)]
+        if not names and not files and relative != ".":
+            copy_untracked(main, checkout, relative, True, empty=True)
     return True
+
+
+def copy_untracked(main, checkout, path, is_tree, empty=False):
+    source = os.path.join(main, path)
+    target = os.path.join(checkout, path)
+    # The branch has a file at the path or above it: that is
+    # untracked_in_the_way's reason, and the copy has no place to go.
+    if os.path.lexists(target) and not empty or any(
+            os.path.exists(parent) and not os.path.isdir(parent)
+            for parent in (os.path.join(checkout, up)
+                           for up in parents_of(path))):
+        return
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if empty:
+            os.makedirs(target, exist_ok=True)
+        elif is_tree:
+            shutil.copytree(source, target, symlinks=True)
+        else:
+            shutil.copy2(source, target, follow_symlinks=False)
+    except (OSError, shutil.Error) as error:
+        raise Refusal(
+            "main has an untracked file repo_shape would see and the "
+            "check cannot copy it, so it cannot tell whether a merge "
+            "would pass repo_shape: %s: %s" % (path, error))
 
 
 def check_lane(env, lane, branch, graph=None, graph_files=None):
