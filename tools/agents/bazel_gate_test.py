@@ -840,8 +840,8 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
         self.assertFalse(self.directory.exists())
 
     def test_help_prints_the_gate_usage_and_starts_no_bazel(self):
-        # `bazel_gate.py --help` once exec'd `bazel --help`, which downloads
-        # Bazel on a machine without it (direct_invocation_test).
+        # The gate's --help must not exec `bazel --help`, which downloads
+        # Bazel where none is installed (direct_invocation_test).
         for flag in ("--help", "-h"):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):

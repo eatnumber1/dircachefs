@@ -311,10 +311,9 @@ def main(argv, directory=LOCK_DIRECTORY):
                         help="[bazel|bazelisk] startup-options command args")
     # REMAINDER permits Bazel startup options after an explicit executable.
     # With an implicit executable, prepend it before argparse sees flags.
-    # The gate's own --help stays the gate's: `bazel --help` would start
-    # Bazel. Observed 2026-10-27, running this script with --help before the
-    # fix: the bazelisk `bazel` on PATH printed "Downloading
-    # https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64...".
+    # The gate's own --help must not reach `bazel --help`: bazelisk downloads
+    # Bazel for it where none is installed (direct_invocation_test covers
+    # this).
     if argv and os.path.basename(argv[0]) not in (
             "bazel", "bazelisk", "-h", "--help"):
         argv = ["bazel"] + argv
