@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -14,6 +15,11 @@ from lane_fixture import commit, git, write
 import merge_lane
 
 
+# The file merge_lane appends the events of formal/MergeBoundTrace.tla to; not
+# DCFS_MERGE_TRACE, which is MergeTrace.tla's.
+TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
+
+
 def trace_for(test_id):
     """The tracer of a test when the run records traces for the model
     (DCFS_MERGE_TRACE_DIR, formal/MergeTrace.tla); else None."""
@@ -21,6 +27,27 @@ def trace_for(test_id):
     if not directory:
         return None
     return merge_lane.file_tracer(os.path.join(directory, test_id + ".jsonl"))
+
+
+def fake_gh(jobs_by_run):
+    """A runner for `gh run view RUN --json jobs`: the jobs of each run."""
+    def runner(cmd, **kwargs):
+        if cmd[:3] != ["gh", "run", "view"] or cmd[4:] != ["--json", "jobs"]:
+            raise AssertionError("unexpected command: %r" % cmd)
+        if cmd[3] not in jobs_by_run:
+            return subprocess.CompletedProcess(cmd, 1, "", "no such run")
+        return subprocess.CompletedProcess(
+            cmd, 0, json.dumps({"jobs": jobs_by_run[cmd[3]]}), "")
+    return runner
+
+
+def full_jobs(conclusion):
+    """The jobs of a CI run whose `full` shards ended with `conclusion`."""
+    jobs = [{"name": "fast", "conclusion": "success"}]
+    if conclusion:
+        jobs += [{"name": "full (%d)" % k, "conclusion": conclusion}
+                 for k in range(3)]
+    return jobs
 
 
 class MergeLaneTest(lane_fixture.LaneFixture):
@@ -42,6 +69,11 @@ class MergeLaneTest(lane_fixture.LaneFixture):
         self.assertEqual(
             git(self.main, "log", "--format=%H", "-2").split(), [tip, first])
         self.assertIn("2 commits", report)
+
+    def test_the_bound_on_unverified_merges_is_the_one_the_model_gives(self):
+        # A deliberate second copy of N: formal/README-mergebound.md ("The
+        # value of N") derives 8, so changing the constant means changing it.
+        self.assertEqual(getattr(merge_lane, "MAX_UNVERIFIED", None), 8)
 
     def test_refuses_a_branch_main_has_moved_past(self):
         commit(self.lane, "1.2: lane work")
@@ -691,6 +723,273 @@ class MergeTraceTest(lane_fixture.LaneFixture):
         with open(path, encoding="utf-8") as f:
             self.assertEqual(
                 [json.loads(line)["ev"] for line in f], ["mark", "clear"])
+
+
+class BoundTest(lane_fixture.LaneFixture):
+    """The bound on unverified code merges (formal/README-mergebound.md)."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(merge_lane, "MAX_UNVERIFIED", 2,
+                                  create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.step = 0
+        self.jobs = {"7": full_jobs("success")}
+        self.env.runner = fake_gh(self.jobs)
+
+    def stage(self, name):
+        """Commits `name` in the lane on main; returns the branch."""
+        self.step += 1
+        branch = "step-%d" % self.step
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "checkout", "-q", "-B", branch, "FETCH_HEAD")
+        commit(self.lane, "1.2: work", name=name)
+        return branch
+
+    def land(self, name):
+        merge_lane.merge_lane(self.env, "3", self.stage(name))
+        return git(self.main, "rev-parse", "HEAD")
+
+    def record_ci(self, sha, workflow="CI", result="success",
+                  trigger="push", full="success"):
+        self.jobs["7"] = full_jobs(full)
+        write(os.path.join(self.dashboard, "ci.json"), json.dumps([{
+            "run": "7", "workflow": workflow, "commit": sha[:8],
+            "result": result, "trigger": trigger,
+            "started": "2026-10-27T00:00:00Z"}]))
+
+    def refused(self, name):
+        branch = self.stage(name)
+        before = git(self.main, "rev-parse", "HEAD")
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            merge_lane.merge_lane(self.env, "3", branch)
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), before)
+        return str(caught.exception)
+
+    def test_refuses_a_code_merge_at_the_bound_naming_what_clears_it(self):
+        self.land("a")
+        self.land("b")
+
+        message = self.refused("c")
+
+        self.assertIn("2 code merges", message)
+        self.assertIn("limit 2", message)
+        self.assertIn("large tier", message)
+        self.assertIn("large_tier_manual.txt", message)
+
+    def test_a_doc_only_merge_is_not_counted_and_not_refused(self):
+        self.land("a")
+        self.land("docs/note.md")
+        self.land("README.md")
+        self.land("b")
+
+        self.assertIn("2 code merges", self.refused("c"))
+        self.land("docs/more.md")
+
+    def test_a_merge_of_code_and_docs_is_a_code_merge(self):
+        branch = self.stage("docs/x.md")
+        commit(self.lane, "1.2: code", name="code")
+        merge_lane.merge_lane(self.env, "3", branch)
+        self.land("b")
+
+        self.assertIn("2 code merges", self.refused("c"))
+
+    def test_a_ci_pass_at_a_main_commit_clears_the_merges_up_to_it(self):
+        first = self.land("a")
+        self.land("b")
+        self.record_ci(first)
+
+        self.land("c")
+
+        self.assertIn("2 code merges", self.refused("d"))
+
+    def test_a_pass_stays_after_ci_json_no_longer_shows_it(self):
+        self.land("a")
+        self.record_ci(self.land("b"))
+        self.land("c")
+        write(os.path.join(self.dashboard, "ci.json"), "[]")
+
+        self.land("d")
+
+        self.assertIn("2 code merges", self.refused("e"))
+
+    def test_a_ci_pass_at_main_head_clears_every_merge(self):
+        self.land("a")
+        self.record_ci(self.land("b"))
+
+        self.land("c")
+        self.land("d")
+
+    def test_only_a_successful_push_run_of_ci_is_a_pass(self):
+        self.land("a")
+        head = self.land("b")
+        for kwargs in ({"result": "skipped"}, {"result": "failure"},
+                       {"result": "in_progress"}, {"workflow": "Mutation"},
+                       {"trigger": "pull_request"},
+                       {"full": "skipped"}, {"full": "failure"},
+                       {"full": None}):
+            self.record_ci(head, **kwargs)
+            self.assertIn("2 code merges", self.refused("x"), kwargs)
+
+    def test_a_run_gh_cannot_show_is_no_pass(self):
+        self.land("a")
+        head = self.land("b")
+        self.record_ci(head)
+        self.jobs.clear()
+
+        self.assertIn("2 code merges", self.refused("c"))
+
+    def test_a_malformed_record_line_is_skipped(self):
+        write(os.path.join(self.dashboard, "large_tier_merges.jsonl"),
+              "not json\n")
+        self.land("a")
+        self.land("b")
+
+        self.assertIn("2 code merges", self.refused("c"))
+
+    def test_a_malformed_or_unknown_manual_pass_is_ignored(self):
+        self.land("a")
+        self.land("b")
+        write(os.path.join(self.dashboard, "large_tier_manual.txt"),
+              "not-a-sha\n%s\n" % ("0123abcd" * 5))
+
+        self.assertIn("2 code merges", self.refused("c"))
+
+    def test_a_ci_pass_at_a_commit_main_does_not_have_is_ignored(self):
+        self.land("a")
+        self.land("b")
+        self.record_ci("deadbeef" * 5)
+
+        self.assertIn("2 code merges", self.refused("c"))
+
+    def test_a_manual_run_recorded_at_main_head_is_a_pass(self):
+        self.land("a")
+        head = self.land("b")
+        write(os.path.join(self.dashboard, "large_tier_manual.txt"),
+              "# by hand\n%s\n" % head)
+
+        self.land("c")
+
+    def test_a_refused_merge_is_not_counted(self):
+        self.land("a")
+        self.land("b")
+        self.refused("c")
+        self.refused("d")
+
+        record = os.path.join(self.dashboard, "large_tier_merges.jsonl")
+        with open(record, encoding="utf-8") as f:
+            self.assertEqual(len(f.read().splitlines()), 2)
+
+    def test_a_merge_repo_shape_rolls_back_is_not_counted(self):
+        self.land("a")
+        branch = self.stage("SHAPE_BROKEN")
+        with self.assertRaises(merge_lane.Refusal):
+            merge_lane.merge_lane(self.env, "3", branch)
+
+        self.land("b")
+
+    def test_a_check_reports_the_bound_and_changes_nothing(self):
+        self.land("a")
+        head = self.land("b")
+        self.record_ci(head)
+        branch = self.stage("c")
+        before = os.listdir(self.dashboard)
+
+        self.assertEqual(merge_lane.check_lane(self.env, "3", branch), [])
+        self.assertEqual(sorted(os.listdir(self.dashboard)),
+                         sorted(before))
+        self.assertNotIn("large_tier_passes.txt", os.listdir(self.dashboard))
+
+        write(os.path.join(self.dashboard, "ci.json"), "[]")
+        reasons = merge_lane.check_lane(self.env, "3", branch)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("2 code merges", reasons[0])
+
+    def test_main_exits_1_and_names_the_refusal(self):
+        self.land("a")
+        self.land("b")
+        branch = self.stage("c")
+        out, err = io.StringIO(), io.StringIO()
+
+        status = merge_lane.main(
+            ["--lane", "3", "--branch", branch], env=self.env,
+            stdout=out, stderr=err)
+
+        self.assertEqual((status, out.getvalue()), (1, ""))
+        self.assertIn("2 code merges", err.getvalue())
+
+    def test_a_trace_is_written_when_asked(self):
+        trace = os.path.join(self.home, "trace")
+        self.env.environ[TRACE_ENV] = trace
+        self.land("a")
+        self.land("docs/x.md")
+        self.land("b")
+        self.refused("c")
+
+        with open(trace, encoding="utf-8") as f:
+            events = [json.loads(line) for line in f]
+        self.assertEqual(
+            [(e["ev"], e["unverified"]) for e in events],
+            [("merge_code", 0), ("merge_doc", 1), ("merge_code", 1),
+             ("refuse", 2)])
+        self.assertEqual({e["n"] for e in events}, {2})
+
+
+class TraceScenarioTest(lane_fixture.LaneFixture):
+    """The run //formal:merge_lane_trace records and TLC checks against
+    formal/MergeBoundTrace.tla: with DCFS_MERGEBOUND_TRACE set, merge_lane writes
+    the trace of these merges to that file; without it, to a file of the
+    test. The scenario: three code merges, a doc merge, a refused code merge,
+    a CI pass and the merge that now lands, a refusal, a manual pass and the
+    merge that now lands."""
+
+    def land(self, step, name):
+        """Commits `name` on main in the lane and tries to merge it; returns
+        the refusal's text, or None when the merge landed."""
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "checkout", "-q", "-B", step, "FETCH_HEAD")
+        commit(self.lane, "1.2: work", name=name)
+        return self.attempt(step)
+
+    def attempt(self, step):
+        try:
+            merge_lane.merge_lane(self.env, "3", step)
+        except merge_lane.Refusal as refusal:
+            return str(refusal)
+        return None
+
+    def test_scenario(self):
+        trace = os.environ.get(TRACE_ENV) or os.path.join(
+            self.home, "trace")
+        self.env.environ[TRACE_ENV] = trace
+        self.env.runner = fake_gh({"1": full_jobs("success")})
+        with mock.patch.object(merge_lane, "MAX_UNVERIFIED", 3, create=True):
+            for step, name in (("c0", "code0"), ("c1", "code1"),
+                               ("c2", "code2"), ("doc", "docs/note.md")):
+                self.assertIsNone(self.land("step-" + step, name))
+                if step == "c0":
+                    first = git(self.main, "rev-parse", "HEAD")
+            self.assertIn("3 code merges", self.land("step-x", "codex"))
+            write(os.path.join(self.dashboard, "ci.json"), json.dumps([{
+                "run": "1", "workflow": "CI", "commit": first[:8],
+                "result": "success", "trigger": "push",
+                "started": "2026-10-27T00:00:00Z"}]))
+            self.assertIsNone(self.attempt("step-x"))
+            self.assertIn("3 code merges", self.land("step-y", "codey"))
+            write(os.path.join(self.dashboard, "large_tier_manual.txt"),
+                  git(self.main, "rev-parse", "HEAD") + "\n")
+            self.assertIsNone(self.attempt("step-y"))
+
+        with open(trace, encoding="utf-8") as f:
+            events = [json.loads(line) for line in f]
+        self.assertEqual(
+            [(e["ev"], e.get("unverified", e.get("at"))) for e in events],
+            [("merge_code", 0), ("merge_code", 1), ("merge_code", 2),
+             ("merge_doc", 3), ("refuse", 3), ("pass", 1),
+             ("merge_code", 2), ("pass", 1), ("refuse", 3), ("pass", 5),
+             ("merge_code", 0)])
+        self.assertEqual({e["n"] for e in events}, {3})
 
 
 class MainTest(lane_fixture.LaneFixture):
