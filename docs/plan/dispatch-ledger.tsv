@@ -1382,3 +1382,4 @@ orch-ecfe8576-20261027	2026-10-27T11:58:17Z	orchestrator	orchestrator	orchestrat
 d1838d60	2026-10-27T11:58:39Z	F187s1		claude-cli	claude-sonnet-5-5		9467201	1135	2						foreman mode=orchestrator; parent=F187; worker=53247; fix1=7578; cost_usd=2.2889; requested=claude-sonnet-5-5	130	60695	9216366	190010
 1852483c	2026-10-27T11:58:40Z	F187s1		claude-cli	claude-haiku-5-5		335041	105	0						foreman mode=orchestrator; parent=F187; review1=10081; review2=10680; cost_usd=0.0285; requested=haiku	16	20745	235382	78898
 orch-58bac187-20261027	2026-10-27T11:58:50Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		133475	4							orchestrator session=58bac187-97ed-43d3-876c-13a8312a3212; day=2026-10-27	8	291	112763	20413
+060fb9b0	2026-10-27T11:58:57Z	25.201-client-server-audit		claude-cli	claude-sonnet-5-5+claude-haiku-5-5	high	2634228	309	0						foreman mode=read-only; parent=25.201; worker=31999; cost_usd=1.1117; requested=claude-sonnet-5-5	60	31939	2468527	133702
