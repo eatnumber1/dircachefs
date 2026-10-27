@@ -2166,6 +2166,70 @@ done
     ]
 ]
 
+# The journals of the durable outbox (tools/agents/foreman_outbox_test.cc,
+# which exports them when $DCFS_FOREMAN_JOURNAL_DIR is set): a completion
+# delivered and acknowledged; one delivered with no acknowledgment, which stays
+# pending; one whose launcher crashed and was delivered after its restart. The
+# owner's events before and the launcher's crash, restart, wakeable and wait are
+# the test's, since the outbox is not wired into the owner yet. misrouted is the
+# clean journal with the completion heard by Main, a journal the model must
+# reject (the outbox itself refuses to send it).
+genrule(
+    name = "foreman_outbox_journals",
+    testonly = True,
+    outs = [
+        "foreman_outbox_journal/%s/ForemanJournal.tla" % name
+        for name in ["clean", "unacked", "restart", "misrouted"]
+    ],
+    cmd = """
+set -euo pipefail
+work="$$(pwd)/$(RULEDIR)/foreman_outbox_journal/work"
+mkdir -p "$$work"
+status=0
+DCFS_FOREMAN_JOURNAL_DIR="$$work" $(location //tools/agents:foreman_outbox_test) \
+    --gtest_filter='*Replayable*' >"$$work/tests.log" 2>&1 || status=$$?
+if [ "$$status" -ne 0 ]; then cat "$$work/tests.log"; exit 1; fi
+sed 's/"deliver",1,"complete","Launcher"/"deliver",1,"complete","Main"/' \
+    "$$work/clean.jsonl" >"$$work/misrouted.jsonl"
+for name in clean unacked restart misrouted; do
+  {
+    echo '\\* SPDX-License-Identifier: MIT'
+    echo '---- MODULE ForemanJournal ----'
+    echo 'Journal == <<'
+    awk 'NR > 1 { print prev "," } { prev = $$0 } END { print prev }' \
+        "$$work/$$name.jsonl" | sed 's/^\\[/<</; s/\\]\\(,\\?\\)$$/>>\\1/'
+    echo '>>'
+    echo '===='
+  } >"$(RULEDIR)/foreman_outbox_journal/$$name/ForemanJournal.tla"
+done
+""",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tools = ["//tools/agents:foreman_outbox_test"],
+)
+
+[
+    tlc_test(
+        name = "trace_foreman_outbox_journal%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "trace_tests/foreman_journal.cfg",
+        expect_deadlock = reject,
+        spec = "MCforemanJournal.tla",
+        srcs = [
+            "ForemanTrace.tla",
+            "foreman.tla",
+            "foreman_outbox_journal/%s/ForemanJournal.tla" % (name),
+        ],
+    )
+    for suffix, name, reject in [
+        ("", "clean", False),
+        ("_unacked", "unacked", False),
+        ("_restart", "restart", False),
+        ("_misrouted", "misrouted", True),
+    ]
+]
+
 test_suite(
     name = "foreman_admission_test",
     tests = [

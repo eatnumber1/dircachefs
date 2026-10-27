@@ -271,8 +271,25 @@ has the two runs of a refused launch on one lane). What the C++ records that
   recorded has exited (`NoOrphans`); a child that outlives its launcher keeps
   the run, and the claim, alive (`trace_foreman_cc_journal_outlive_test`).
 
-Still not recorded: `limit`, `reset`, `resume`, the messages (`escalate`,
-`deliver`, `report`, `merge`, `clerk`), a failed run's end, and a second
+The durable outbox (`tools/agents/foreman_outbox.cc`, not yet wired into the
+owner) records `escalate` when it enqueues an escalation and `deliver`, with the
+message's run, its notice kind and its recipient, when the receiver
+acknowledges: the model's `Deliver` is the acknowledgment, so there is no
+separate `ack` event. It records nothing for the notices the owner's `admit`,
+`complete` and `stopped` already generate, for a delivery nobody acknowledged
+(the message stays pending), or for a death notice to Main, which the model has
+no notice for. It refuses to deliver a notice to anyone but `Owner(n)`.
+`foreman_outbox_test` exports journals (`$DCFS_FOREMAN_JOURNAL_DIR`) that
+`//formal:foreman_outbox_journals` makes modules and the
+`trace_foreman_outbox_journal*_test` targets replay: a clean delivery
+(`_`), one with no acknowledgment (`_unacked`), a report delivered after the
+launcher's crash and restart (`_restart`) and the clean journal with the
+completion heard by Main (`_misrouted`, rejected). The test records the
+owner's events before and the launcher's `wakeable`, `wait`, `crash` and
+`restart` itself: nothing in the foreman observes the launcher's dispatcher.
+
+Still not recorded: `limit`, `reset`, `resume`, the other messages (`report`,
+`merge`, `clerk`), a failed run's end, and a second
 refusal (the journal's refused launch is always run 2, one per journal). A
 descendant of a child that the child leaves running after it exits is not
 waited for on a normal end (a stop signals the child's whole group).
@@ -293,7 +310,8 @@ Added targets are `foreman_test`, `foreman_claim_test`,
 `limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,noRestart,noWake,noRedrive,noReset,unfair}_test`, and
 `trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test` and
 `trace_foreman_journal{,_stop,_no_reserve}_test`, and the
-`trace_foreman_cc_journal*_test` targets above.
+`trace_foreman_cc_journal*_test` and `trace_foreman_outbox_journal*_test`
+targets above.
 All TLC rules are registered with the existing spec checker.
 
 Not modeled: Git's object graph, reflogs, remote failures or worktree merge
