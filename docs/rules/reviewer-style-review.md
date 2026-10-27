@@ -298,6 +298,10 @@ the guide. A rule a check enforces is in
 - [Builtin Commands vs. External
   Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
 
+## Rules for every agent
+
+- [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
+
 ## dcfs style guide
 
 - [Google's rulings are law](/docs/rules/style/google-is-law.md)

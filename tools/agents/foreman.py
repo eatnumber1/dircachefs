@@ -173,6 +173,13 @@ OPENCODE_DENIED = ("webfetch", "websearch", "task", "execute", "question",
 # project files, so its keys win; "Configuration files are merged together").
 OPENCODE_CONFIG_ENV = ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR")
 OPENCODE_READ_TOOLS = ("read", "grep", "glob", "list")
+# russ's approved external read trees (2026-10-25); the worker preamble and
+# OpenCode's permissions share this list while project config is disabled.
+APPROVED_READ_TREES = (
+    "~/.cache/bazel", "~/Sources/linux", "~/Sources/libfuse",
+    "~/Sources/mergerfs", "~/Sources/liburing", "~/Sources/systemd",
+    "~/Sources/zfs", "~/Sources/qemu",
+)
 
 # The history checks of a step branch (25.95), run in the lane. Their names are
 # what summary.md and the fix prompt call them.
@@ -569,9 +576,29 @@ def forbidden_answer_error(export, asked):
             f"spends (asked for {asked})")
 
 
+def worker_env(environ, lane):
+    """Keeps temporary files readable in the lane (russ, 2026-10-25).
+
+    Override an inherited TMPDIR without changing the caller's environment.
+    Python tempfile, mktemp and other TMPDIR users inherit this directory.
+    """
+    tmp = os.path.join(os.path.abspath(lane), ".review", "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    return dict(environ, TMPDIR=tmp)
+
+
+def worker_path_preamble(lane):
+    """States the lane's read boundary and scratch home before every turn."""
+    return (
+        "A writing worker reads only its lane and the approved trees "
+        f"({', '.join(APPROVED_READ_TREES)}). "
+        "Write any download, log or scratch file under "
+        f"{os.path.abspath(lane)}/.review/.\n\n")
+
+
 def opencode_env(environ, lane, config=None):
     """Returns the environment of an opencode call: environ with the other
-    config sources taken out (OPENCODE_CONFIG_ENV), PWD set to the lane,
+    config sources taken out (OPENCODE_CONFIG_ENV), lane-local TMPDIR and PWD,
     project config disabled and, for a run, config as OPENCODE_CONFIG_CONTENT.
 
     One helper builds it for every call (`run` and `session export`), so no
@@ -579,7 +606,8 @@ def opencode_env(environ, lane, config=None):
     The directory check is tested only against the fake opencode; no
     recorded export from a run with a wrong PWD exists yet.
     """
-    env = {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}
+    env = worker_env(
+        {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}, lane)
     env["PWD"] = os.path.abspath(lane)
     if config is not None:
         env["OPENCODE_CONFIG_CONTENT"] = config
@@ -638,10 +666,7 @@ def opencode_config(read_only, model):
         # bash stays allowed for builds; OPENCODE.md records the shell risk.
         # https://opencode.ai/docs/config/: inline config overrides project
         # config; JSON and JSONC are both supported.
-        trees = ("~/.cache/bazel/**", "~/Sources/linux/**",
-                 "~/Sources/libfuse/**", "~/Sources/mergerfs/**",
-                 "~/Sources/liburing/**", "~/Sources/systemd/**",
-                 "~/Sources/zfs/**", "~/Sources/qemu/**")
+        trees = tuple(tree + "/**" for tree in APPROVED_READ_TREES)
         permission.update(
             external_directory={"*": "deny",
                                 **{tree: "allow" for tree in trees}},
@@ -1933,7 +1958,7 @@ class ClaudeSession:
             stderr=subprocess.STDOUT,
             text=True,
             cwd=lane,
-            env=environ,
+            env=worker_env(environ, lane),
             bufsize=1,
         )
 
@@ -2413,7 +2438,7 @@ def run_stream_session(
         stderr=subprocess.STDOUT,
         text=True,
         cwd=lane,
-        env=environ,
+        env=worker_env(environ, lane),
         bufsize=1,
     )
 
@@ -3254,8 +3279,8 @@ def run_foreman(
     the step whose subagent delegated this run; it goes in the ledger row.
 
     With single, runs one held-open worker session and no review or fix rounds.
-    With read_only (requires single), the worker runs read-only, nothing in
-    lane changes (it is only the working directory, and branch is unused),
+    With read_only (requires single), the worker runs read-only, no tracked
+    lane files change (branch is unused; .review/tmp is still created),
     and the worker's final text is saved as report.md: plan mode on agy,
     dontAsk with the review's read-only flags on claude (claude_command's
     docstring has why), opencode_config's deny-edit-and-bash config on
@@ -3721,6 +3746,7 @@ def run_foreman(
 
     def run_session(role, name, prompt):
         nonlocal cost_so_far, claude_session
+        prompt = worker_path_preamble(lane) + prompt
         if not read_only:
             prompt += CODER_CHECKLIST_INSTRUCTION
         else:

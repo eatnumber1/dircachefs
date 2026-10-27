@@ -1259,7 +1259,8 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   nothing (plan mode on agy, dontAsk on claude, a deny-edit-and-bash config
   on opencode), and
   no git at all: nothing is fetched or checked out and `DIR` (the second
-  argument) is only the working directory. There is no `BRANCH` argument, so
+  argument) is the working directory; foreman still creates `.review/tmp`
+  there. There is no `BRANCH` argument, so
   the form is `STEP DIR PROMPT_FILE`. The worker's text, minus its
   `JOB-COMPLETE` line, is saved as `report.md` in `--out`. `summary.md` says
   "read-only run in DIR" and has no commit sections; the ledger row says
@@ -1462,6 +1463,8 @@ CLI is how it is spent.
   of a run that writes (not `--read-only`) tells the session to run
   `docs/rules/checklist-coder.md` before its report. Foreman copies neither
   text: the files are the home of the questions.
+- [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
+  defines the worker environment and prompt instructions.
 - Claude reviews (`--review-backend claude`): one `claude -p` with `--model`,
   `--permission-mode dontAsk`, `--permission-prompts none`,
   `--tools Read,Glob,Grep,WebFetch,WebSearch`, the same `--allowedTools`,

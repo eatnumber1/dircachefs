@@ -208,6 +208,10 @@ the guide. A rule a check enforces is in
 - [Builtin Commands vs. External
   Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
 
+## Rules for every agent
+
+- [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

@@ -1,0 +1,38 @@
+---
+id: rule-worker-readable-scratch
+kind: local
+mechanized: none
+audience: [author, orchestrator, style-review, correctness]
+strength: rule
+section: worker-readable-scratch
+order: 10
+layout: block
+title: Worker-readable scratch
+index: process
+index_order: 155
+index_text: A writing worker reads only its lane and the approved trees; downloads, logs and scratch belong under the lane's .review/, and foreman gives every worker a lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).
+---
+
+**Worker-readable scratch** (russ, 2026-10-25, approved "OK" in
+[F190](/docs/plan/followups.tsv)): a writing worker reads only its lane and
+the approved trees; every download, log or scratch file goes under
+`LANE/.review/`. Foreman states this in every worker/fix prompt and starts
+every backend, writing or read-only, with `TMPDIR=LANE/.review/tmp`, created
+if missing. `.review/` is gitignored and private to the lane.
+
+The approved trees are `~/.cache/bazel` and the seven source
+trees `~/Sources/linux`, `~/Sources/libfuse`, `~/Sources/mergerfs`,
+`~/Sources/liburing`, `~/Sources/systemd`, `~/Sources/zfs` and
+`~/Sources/qemu`; foreman's `APPROVED_READ_TREES` supplies the prompt
+preamble and OpenCode permissions. Foreman does not scan a brief's prose for
+paths: a brief may mention any path and the run still starts.
+
+`//tools/agents:foreman_test` covers the environment and prompt setup, but
+cannot enforce where a worker writes after it starts, so the whole rule is
+not mechanized.
+
+Workers repeatedly stopped on permission denials when documents, CI logs,
+other briefs or their own logs lived outside the lane. A private scratch
+directory keeps temporary downloads readable without a shared allowlisted
+directory where lanes could see and clobber each other's files and leave
+unowned files behind. The incident and ruling are recorded in F190.

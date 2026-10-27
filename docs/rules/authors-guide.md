@@ -453,6 +453,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Report only observed](/docs/rules/process/report-only-observed.md)
 - [Lane bazel server stays](/docs/rules/process/lane-bazel-server-stays.md)
 - [Stay in lane](/docs/rules/process/stay-in-lane.md)
+- [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 - [Report design decisions](/docs/rules/process/report-design-decisions.md)
 - [Foreground commands](/docs/rules/process/foreground-commands.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)

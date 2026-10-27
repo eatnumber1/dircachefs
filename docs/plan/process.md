@@ -597,6 +597,29 @@ What every agent that works a step does, wherever its brief is silent:
   reuses it (servers started in temporary worktrees are shut down: see
   `docs/style.md` 3, "Everything goes through Bazel").
 - Never create, download or edit files outside your lane.
+**Worker-readable scratch** (russ, 2026-10-25, approved "OK" in
+[F190](/docs/plan/followups.tsv)): a writing worker reads only its lane and
+the approved trees; every download, log or scratch file goes under
+`LANE/.review/`. Foreman states this in every worker/fix prompt and starts
+every backend, writing or read-only, with `TMPDIR=LANE/.review/tmp`, created
+if missing. `.review/` is gitignored and private to the lane.
+
+The approved trees are `~/.cache/bazel` and the seven source
+trees `~/Sources/linux`, `~/Sources/libfuse`, `~/Sources/mergerfs`,
+`~/Sources/liburing`, `~/Sources/systemd`, `~/Sources/zfs` and
+`~/Sources/qemu`; foreman's `APPROVED_READ_TREES` supplies the prompt
+preamble and OpenCode permissions. Foreman does not scan a brief's prose for
+paths: a brief may mention any path and the run still starts.
+
+`//tools/agents:foreman_test` covers the environment and prompt setup, but
+cannot enforce where a worker writes after it starts, so the whole rule is
+not mechanized.
+
+Workers repeatedly stopped on permission denials when documents, CI logs,
+other briefs or their own logs lived outside the lane. A private scratch
+directory keeps temporary downloads readable without a shared allowlisted
+directory where lanes could see and clobber each other's files and leave
+unowned files behind. The incident and ruling are recorded in F190.
 - A design decision you make inside a step that has a real alternative (one
   russ might choose differently) goes in your report for the step's As built
   notes, with its alternative; if it changes user-visible behaviour or a
