@@ -2,17 +2,27 @@
 #include "tools/agents/foreman_wait.h"
 
 #include <fcntl.h>
+#include <linux/limits.h>  // NAME_MAX
+#include <poll.h>
+#include <sys/inotify.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <csignal>
+#include <cstdint>
+#include <cstring>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -123,10 +133,33 @@ TEST_F(WaitTest, AMalformedOwnerPidFileIsCorrupt) {
               StatusIs(absl::StatusCode::kDataLoss));
 }
 
+// Reads inotify events from `inotify` (one blocking read, or the queued ones
+// when the descriptor is non-blocking) as (mask, name) pairs, per inotify(7).
+std::vector<std::pair<uint32_t, std::string>> ReadEvents(
+    const FileDescriptor &inotify) {
+  std::vector<std::pair<uint32_t, std::string>> events;
+  std::array<char, sizeof(struct inotify_event) + NAME_MAX + 1> buf{};
+  absl::StatusOr<ssize_t> n = backing::Read(inotify, buf.data(), buf.size());
+  if (!n.ok()) return events;
+  for (ssize_t pos = 0; pos < *n;) {
+    struct inotify_event event;
+    std::memcpy(&event, buf.data() + pos, sizeof(event));
+    events.emplace_back(
+        event.mask,
+        std::string(buf.data() + pos + sizeof(event)));  // NUL-padded name
+    pos += static_cast<ssize_t>(sizeof(event) + event.len);
+  }
+  return events;
+}
+
 // A wait that starts in the launcher's window between the fork and the pid
 // file must pick the owner up when the file appears (inotify on the run
-// directory), and then see it die without a completion. Without that the wait
-// blocks for ever.
+// directory). The test watches the run directory too: the wait's read of
+// journal.jsonl (IN_ACCESS) comes after its first look for owner.pid, so once
+// the test has seen it the wait is past that look and owner.pid appears in the
+// window. The test then renames owner.pid into place and appends a completion,
+// which ends the wait either way; that the wait opened owner.pid (IN_OPEN) is
+// what tells the fixed code from the unfixed one.
 TEST_F(WaitTest, AWaitStartedBeforeTheOwnerPidFileExistsFollowsTheOwner) {
   Write(absl::StrCat(root_, "/", kJournalFile), "[\"admit\",1,\"\",\"\"]\n");
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
@@ -136,22 +169,53 @@ TEST_F(WaitTest, AWaitStartedBeforeTheOwnerPidFileExistsFollowsTheOwner) {
   }
   ASSERT_OK_AND_ASSIGN(std::string ticks, ProcessStartTicks(child));
 
+  ASSERT_OK_AND_ASSIGN(FileDescriptor watcher,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  ASSERT_THAT(syscalls::inotify_add_watch(watcher, root_, IN_ACCESS | IN_OPEN),
+              IsOk());
   absl::StatusOr<WaitResult> result;
   std::thread waiter(
       [&] { result = WaitForRun({.run_dir = root_, .until_state = ""}); });
+
+  // Blocks until the wait has read the journal. The descriptor is non-blocking
+  // for the drain below, so poll(2) with no timeout waits for each batch.
+  std::vector<std::pair<uint32_t, std::string>> seen;
+  bool read_journal = false;
+  while (!read_journal) {
+    std::vector<syscalls::PollEntry> entries = {
+        {.fd = watcher, .events = POLLIN}};
+    ASSERT_THAT(syscalls::poll(entries, absl::InfiniteDuration()), IsOk());
+    for (auto &event : ReadEvents(watcher)) {
+      read_journal |=
+          (event.first & IN_ACCESS) != 0 && event.second == kJournalFile;
+      seen.push_back(std::move(event));
+    }
+  }
+
   // Atomic, as the launcher writes it: the waiter never sees a torn file.
   Write(absl::StrCat(root_, "/pid.tmp"), OwnerPidText(child, ticks));
   ASSERT_THAT(syscalls::rename(absl::StrCat(root_, "/pid.tmp"),
                                absl::StrCat(root_, "/", kOwnerPidFile)),
               IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor journal,
+                         syscalls::open(absl::StrCat(root_, "/", kJournalFile),
+                                        O_WRONLY | O_APPEND));
+    const std::string complete = "[\"complete\",1,\"\",\"\"]\n";
+    ASSERT_THAT(backing::Write(journal, complete.data(), complete.size()),
+                IsOk());
+  }
+  waiter.join();
   ASSERT_THAT(syscalls::kill(child, SIGKILL), IsOk());
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOk());
-  waiter.join();
 
-  EXPECT_THAT(result,
-              StatusIs(absl::StatusCode::kInternal,
-                       HasSubstr("exited without recording completion")));
+  ASSERT_OK_AND_ASSIGN(WaitResult done, result);
+  EXPECT_EQ(done.outcome, "complete");
+  for (auto &event : ReadEvents(watcher)) seen.push_back(std::move(event));
+  EXPECT_TRUE(absl::c_any_of(seen, [](const auto &event) {
+    return (event.first & IN_OPEN) != 0 && event.second == kOwnerPidFile;
+  })) << "the wait never opened owner.pid after it appeared";
 }
 
 TEST_F(WaitTest, UnblocksWhenRequestedStateAppears) {
