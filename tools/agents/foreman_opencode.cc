@@ -82,13 +82,11 @@ bool IsModelWordByte(char c, bool allow_dot) {
          c == '-' || (allow_dot && c == '.');
 }
 
-// The last byte of 7-bit ASCII.
-constexpr unsigned char kAsciiMax = 0x7f;
-
 // provider/model[#variant], as model_chain.py's MODEL_SPEC
 // (^[A-Za-z0-9_.-]+/[^\s#]+(#[A-Za-z0-9_-]+)?$) has it, except that the model
-// is ASCII: Python's \s also matches Unicode space, which this does not try to
-// list, so a byte above 0x7f is refused.
+// is ASCII and printable: Python's \s also matches Unicode space, which this
+// does not try to list, so a byte above 0x7f is refused, and so is a control
+// byte, which Quote would copy into the inline JSON.
 bool IsModelSpec(std::string_view name) {
   size_t slash = name.find('/');
   if (slash == std::string_view::npos || slash == 0) return false;
@@ -101,8 +99,7 @@ bool IsModelSpec(std::string_view name) {
   size_t hash = rest.find('#');
   std::string_view model = rest.substr(0, hash);
   if (model.empty() || !absl::c_all_of(model, [](char c) {
-        auto byte = static_cast<unsigned char>(c);
-        return byte <= kAsciiMax && !absl::ascii_isspace(byte);
+        return absl::ascii_isgraph(static_cast<unsigned char>(c));
       })) {
     return false;
   }
@@ -139,9 +136,9 @@ absl::StatusOr<std::string> CheckedModel(std::string_view asked) {
   return std::string(name);
 }
 
-// `text` as a JSON string. Only the fixed names above and a checked model go
-// through it, none of which has a character that needs an escape; a
-// backslash or a quote would still come out right.
+// `text` as a JSON string. It escapes `"` and `\` only: the caller
+// guarantees no control byte, which holds for the fixed names above and for a
+// checked model (IsModelSpec accepts only printable ASCII).
 std::string Quote(std::string_view text) {
   std::string quoted = "\"";
   for (char c : text) {
@@ -360,6 +357,30 @@ void Fold(const OpencodeEvent &event, TurnResult &result, std::string &text) {
   }
 }
 
+// A line of the stream that does not fit OpencodeEvent still says its type. An
+// error event whose `error` is a string, or a number, is an error all the
+// same, and is not to be taken for a clean turn.
+void FoldUntyped(const google::protobuf::Map<std::string,
+                                             google::protobuf::Value> &fields,
+                 TurnResult &result) {
+  auto type = fields.find("type");
+  if (type == fields.end() || type->second.kind_case() !=
+                                  google::protobuf::Value::kStringValue ||
+      type->second.string_value() != "error" || result.has_error()) {
+    return;
+  }
+  std::string message = "no message";
+  auto error = fields.find("error");
+  if (error != fields.end() &&
+      error->second.kind_case() == google::protobuf::Value::kStringValue &&
+      !error->second.string_value().empty()) {
+    message = error->second.string_value();
+  }
+  result.mutable_error()->set_description(
+      absl::StrCat("opencode error unknown: ", message));
+  result.mutable_error()->set_message(message);
+}
+
 }  // namespace
 
 // An error event is {"type": "error", "error": {"type", "message", ...}}
@@ -388,6 +409,8 @@ absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view events,
                                                     kIgnoreUnknown)
             .ok()) {
       Fold(event, result, text);
+    } else {
+      FoldUntyped(fields, result);
     }
   }
   if (!result.has_error() && exit_code != 0) {
