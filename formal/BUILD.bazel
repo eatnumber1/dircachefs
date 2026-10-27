@@ -1872,6 +1872,27 @@ ORACLE_PREMISES = {
     ]
 ]
 
+tlc_test(
+    name = "foreman_test",
+    resources = "largest",
+    size = "medium",
+    timeout = "long",
+    config = "MC_foreman.cfg",
+    spec = "MCforeman.tla",
+    srcs = ["foreman.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_checkout_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_checkout.cfg",
+    expect_violation = "Invariant BranchSafe is violated",
+    spec = "MCforeman.tla",
+    srcs = ["foreman.tla"],
+)
+
 # Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not
