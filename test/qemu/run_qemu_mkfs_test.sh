@@ -134,20 +134,19 @@ layout() {
 
 # count <fixed string>: how many lines of the QEMU command line are it.
 count() { grep -c -x -F -e "$1" "$WORK/qemu-args" || true; }
+# once <fixed string>: the QEMU command line has it exactly once.
+once() { [ "$(count "$1")" -eq 1 ] || fail "not once on the command line: $1"; }
+# ran <what>: QEMU was started.
+ran() { [ -e "$WORK/qemu-args" ] || fail "$1: qemu did not run"; }
 
 # Three SCSI disks: one controller, a LUN each in the letters' order, each
 # formatted as its spec says, and no virtio-blk device at all.
 layout -- sda:ext4:8M sdb:xfs:16M sdc:btrfs:32M
-[ -e "$WORK/qemu-args" ] ||
-	fail "three SCSI disks: qemu did not run: $(cat "$WORK/stdout")"
-[ "$(count virtio-scsi-device,id=scsi0)" -eq 1 ] ||
-	fail "want one virtio-scsi-device: $(cat "$WORK/qemu-args")"
-[ "$(count scsi-hd,drive=sda,bus=scsi0.0,scsi-id=0,lun=0)" -eq 1 ] ||
-	fail "sda is not LUN 0: $(cat "$WORK/qemu-args")"
-[ "$(count scsi-hd,drive=sdb,bus=scsi0.0,scsi-id=0,lun=1)" -eq 1 ] ||
-	fail "sdb is not LUN 1: $(cat "$WORK/qemu-args")"
-[ "$(count scsi-hd,drive=sdc,bus=scsi0.0,scsi-id=0,lun=2)" -eq 1 ] ||
-	fail "sdc is not LUN 2: $(cat "$WORK/qemu-args")"
+ran "three SCSI disks"
+once virtio-scsi-device,id=scsi0
+once scsi-hd,drive=sda,bus=scsi0.0,scsi-id=0,lun=0
+once scsi-hd,drive=sdb,bus=scsi0.0,scsi-id=0,lun=1
+once scsi-hd,drive=sdc,bus=scsi0.0,scsi-id=0,lun=2
 grep -q 'virtio-blk-device' "$WORK/qemu-args" &&
 	fail "a SCSI-only run attached a virtio-blk device: $(cat "$WORK/qemu-args")"
 [ "$(stat -c %s "$WORK/t/sda.img")" -eq 8388608 ] || fail "sda.img is not 8M"
@@ -165,9 +164,8 @@ echo "PASS: SCSI disks share one virtio-scsi controller, a LUN each, formatted"
 
 # The letter is the LUN, gaps included: the guest finds a disk by its LUN.
 layout -- sdb:ext4:8M sdd:ext4:8M
-[ "$(count scsi-hd,drive=sdb,bus=scsi0.0,scsi-id=0,lun=1)" -eq 1 ] &&
-	[ "$(count scsi-hd,drive=sdd,bus=scsi0.0,scsi-id=0,lun=3)" -eq 1 ] ||
-	fail "the LUNs are not the letters: $(cat "$WORK/qemu-args")"
+once scsi-hd,drive=sdb,bus=scsi0.0,scsi-id=0,lun=1
+once scsi-hd,drive=sdd,bus=scsi0.0,scsi-id=0,lun=3
 echo "PASS: a SCSI disk's LUN is its letter"
 
 # --keep-disks (a second boot): the images of the first are used as they are,
@@ -176,16 +174,14 @@ rm -rf "$WORK/keep"
 layout --keep-disks "$WORK/keep" -- sda:ext4:8M sdb:xfs:16M
 printf 'FIRSTBOOT' | dd of="$WORK/keep/sdb.img" conv=notrunc 2>/dev/null
 layout --keep-disks "$WORK/keep" -- sda:ext4:8M sdb:xfs:16M
-[ -e "$WORK/qemu-args" ] ||
-	fail "kept SCSI disks: qemu did not run: $(cat "$WORK/stdout")"
+ran "kept SCSI disks"
 [ ! -e "$WORK/mkfs-calls" ] ||
 	fail "a kept SCSI image was formatted again: $(cat "$WORK/mkfs-calls")"
 grep -q "^run-qemu.sh: keeping $WORK/keep/sdb.img\$" "$WORK/stdout" ||
 	fail "no 'keeping' line for sdb.img: $(cat "$WORK/stdout")"
 [ "$(head -c 9 "$WORK/keep/sdb.img")" = FIRSTBOOT ] ||
 	fail "a kept SCSI image was rewritten"
-[ "$(count scsi-hd,drive=sdb,bus=scsi0.0,scsi-id=0,lun=1)" -eq 1 ] ||
-	fail "the kept sdb is not LUN 1: $(cat "$WORK/qemu-args")"
+once scsi-hd,drive=sdb,bus=scsi0.0,scsi-id=0,lun=1
 echo "PASS: --keep-disks keeps the SCSI images of an earlier boot"
 
 # With a systemd image and a coverage disk: the image is the first virtio-blk
@@ -201,23 +197,20 @@ layout --systemd-image "$WORK/image" --qemu-img "$WORK/bin/qemu-img" \
 	--cov-script x --cov-llvm-profdata x --cov-llvm-cov x --cov-object x -- \
 	sda:ext4:8M sdb:xfs:16M
 unset COVERAGE_DIR
-[ -e "$WORK/qemu-args" ] ||
-	fail "systemd image with SCSI disks: qemu did not run: $(cat "$WORK/stdout")"
+ran "systemd image with SCSI disks"
 grep -q 'dcfs_systemd=/dev/vda1' "$WORK/qemu-args" ||
 	fail "the systemd image is not vda: $(cat "$WORK/qemu-args")"
 grep -q 'dcfs_cov=/dev/vdb' "$WORK/qemu-args" ||
 	fail "the coverage disk is not vdb: $(cat "$WORK/qemu-args")"
-[ "$(count virtio-scsi-device,id=scsi0)" -eq 1 ] || fail "want one controller"
+once virtio-scsi-device,id=scsi0
 echo "PASS: the systemd image and the coverage disk after SCSI disks" \
 	"are vda and vdb"
 
 # SCSI and virtio-blk disks together: a vdb with a vda filler beside the
 # controller.
 layout -- vdb:ext4:8M sda:ext4:8M
-[ -e "$WORK/qemu-args" ] ||
-	fail "mixed disks: qemu did not run: $(cat "$WORK/stdout")"
-[ "$(count scsi-hd,drive=sda,bus=scsi0.0,scsi-id=0,lun=0)" -eq 1 ] ||
-	fail "mixed: sda is not LUN 0"
+ran "mixed disks"
+once scsi-hd,drive=sda,bus=scsi0.0,scsi-id=0,lun=0
 [ "$(grep -c 'virtio-blk-device' "$WORK/qemu-args")" -eq 2 ] ||
 	fail "mixed: want a filler and vdb on virtio-blk: $(cat "$WORK/qemu-args")"
 echo "PASS: SCSI and virtio-blk disks can be given together"

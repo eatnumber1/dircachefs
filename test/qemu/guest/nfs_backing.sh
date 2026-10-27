@@ -65,18 +65,16 @@ NFSD_ARGS="--grace-time 10 --lease-time 30 --no-nfs-version 3 --nfs-version 4 8"
 FD3_OPEN=0
 
 cleanup() {
-	if [ "$FD3_OPEN" -eq 1 ]; then
-		exec 3<&- 2>/dev/null || true
-	fi
+	[ "$FD3_OPEN" -eq 1 ] && exec 3<&- 2>/dev/null
 	for m in "$NFS4" "$NFS3" "$NFS2" "$NFS"; do
-		if is_mounted "$m"; then umount -f "$m" 2>/dev/null || true; fi
+		is_mounted "$m" && umount -f "$m" 2>/dev/null
 	done
-	exportfs -ua 2>/dev/null || true
-	rpc.nfsd 0 2>/dev/null || true
-	pkill -TERM -x rpc.mountd 2>/dev/null || true
-	pkill -TERM -x rpc.idmapd 2>/dev/null || true
+	exportfs -ua 2>/dev/null
+	rpc.nfsd 0 2>/dev/null
+	pkill -TERM -x rpc.mountd 2>/dev/null
+	pkill -TERM -x rpc.idmapd 2>/dev/null
 	for m in "$EXP" "$EXP2" "$OTHER"; do
-		if is_mounted "$m"; then umount "$m" 2>/dev/null || true; fi
+		is_mounted "$m" && umount "$m" 2>/dev/null
 	done
 }
 trap cleanup EXIT
@@ -93,6 +91,10 @@ expect() {
 		fail "$1" "want '$2', got '$3'"
 	fi
 }
+
+# fact_expect FACT CHECK WANT GOT: prints GOT as the fact FACT and passes
+# CHECK if GOT is WANT.
+fact_expect() { fact "$1" "$4"; expect "$2" "$3" "$4"; }
 
 # save PATH NAME: PATH's file handle into $H/NAME ("<type> <hex>"); prints
 # the line, or testutil's "ERR <errno>".
@@ -168,12 +170,10 @@ fi
 
 fact server-fsuuid "$("$TESTUTIL" fsuuid "$EXP")"
 got=$("$TESTUTIL" fsuuid "$NFS")
-fact client-fsuuid "$got"
-expect client-fsuuid-enotty "ERR ENOTTY" "$got"
+fact_expect client-fsuuid client-fsuuid-enotty "ERR ENOTTY" "$got"
 
 got=$(stat -f -c %i "$NFS")
-fact client-statfs-fsid "$got"
-expect client-statfs-fsid-zero 0 "$got"
+fact_expect client-statfs-fsid client-statfs-fsid-zero 0 "$got"
 fact client-statfs-type "$(stat -f -c %t "$NFS")"
 
 fact client-mountinfo "$(awk -v m="$NFS" '$5 == m' /proc/self/mountinfo)"
@@ -181,8 +181,7 @@ expect client-mountinfo-source "127.0.0.1:$EXP" "$(source_of "$NFS")"
 
 # --- handles ----------------------------------------------------------------
 
-out=$(save "$NFS/a.txt" a)
-fact client-handle-a "$out"
+fact client-handle-a "$(save "$NFS/a.txt" a)"
 ha=$(hex_of a)
 htype=$(awk '{ print $1 }' "$H/a")
 expect client-handle-type-is-length-in-words "$((${#ha} / 8))" "$htype"
@@ -227,8 +226,7 @@ fi
 # --- generations ------------------------------------------------------------
 
 got=$("$TESTUTIL" getversion "$NFS/a.txt")
-fact client-getversion "$got"
-expect client-getversion-enotty "ERR ENOTTY" "$got"
+fact_expect client-getversion client-getversion-enotty "ERR ENOTTY" "$got"
 got=$(stat -c %W "$NFS/a.txt")
 fact client-btime "$got"
 expect client-btime-is-servers "$(stat -c %W "$EXP/a.txt")" "$got"
@@ -242,7 +240,6 @@ fact recycled-old-handle "$(save "$NFS/r.txt" r)"
 rm "$EXP/r.txt"
 sync
 echo new >"$EXP/n.txt"
-reused=n.txt
 sync
 drop_caches
 n_ino=$(stat -c %i "$EXP/n.txt")
@@ -251,9 +248,9 @@ if [ "$n_ino" != "$r_ino" ]; then
 else
 	pass recycled-inode-number
 	got=$(reopen "$NFS" r)
-	fact recycled-old-handle-reopen "$got"
-	expect recycled-old-handle-estale "ERR ESTALE" "$got"
-	fact recycled-new-handle "$(save "$NFS/$reused" n)"
+	fact_expect recycled-old-handle-reopen recycled-old-handle-estale \
+		"ERR ESTALE" "$got"
+	fact recycled-new-handle "$(save "$NFS/n.txt" n)"
 	r_hex=$(hex_of r)
 	n_hex=$(hex_of n)
 	expect recycled-new-handle-same-fileid "$(echo "$r_hex" | cut -c1-16)" "$(echo "$n_hex" | cut -c1-16)"
@@ -299,8 +296,8 @@ mount /dev/vdb "$EXP2"
 exportfs -o "$OPTS,fsid=1" 127.0.0.1:"$EXP2"
 drop_caches
 got=$(reopen "$NFS" a)
-fact moved-old-mount-old-handle "$got"
-expect moved-old-mount-keeps-working "OK 19 $ino" "$got"
+fact_expect moved-old-mount-old-handle moved-old-mount-keeps-working \
+	"OK 19 $ino" "$got"
 if mount_nfs "$EXP2" "$NFS2"; then
 	pass moved-mount
 	save "$NFS2/a.txt" a_moved >/dev/null
@@ -328,8 +325,8 @@ exportfs -ua
 exportfs -o "$OPTS,fsid=2" 127.0.0.1:"$EXP2"
 drop_caches
 got=$(reopen "$NFS2" a)
-fact fsid-changed-old-handle "$got"
-expect fsid-changed-old-handle-estale "ERR ESTALE" "$got"
+fact_expect fsid-changed-old-handle fsid-changed-old-handle-estale \
+	"ERR ESTALE" "$got"
 got=$(ls "$NFS2" 2>&1 >/dev/null)
 fact fsid-changed-old-mount-root "$got"
 case "$got" in
