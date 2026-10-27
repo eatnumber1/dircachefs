@@ -5308,3 +5308,6 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   uncommitted row update is committed with this batch.
 - 2026-10-26, clerk batch 77: F213 added (replace the CI trim's shell and
   Python; russ, 'we're getting rid of bash').
+- 2026-10-26, clerk batch 78: F200, F39, F51 and F198 reassigned from
+  foreman-1, which russ stopped on 2026-10-26; F200 to foreman-5 (lane-9),
+  trigger after foreman-5's step 3; the others to orchestrator.
