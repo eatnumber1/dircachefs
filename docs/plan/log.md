@@ -5376,3 +5376,35 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   merge_lane; F186's scope: CI large-tier results are the record,
   bisect only the red test/merges in range, local runs only when CI
   has no result, no per-merge large guest runs).
+
+- 2026-10-27, clerk batch 84: 25.201's NFS bisect probe outcome
+  recorded on F220's status (foreman-2, lane-1): 11 uncached
+  literal runs, no stable culprit; 122318b8 fails; 629d2af8
+  (the introduction) passes; d32df26d FAILs then PASSes at the
+  same SHA; main's fdd7bcba previously FAILs, now PASSes at the
+  same SHA; not repaired, the freeze is not lifted; the later
+  named tips are source-input-equivalent but were not
+  individually tested (explicit gap); the actual latest guest
+  kernel is 6.18.58; the earlier failing NFS kernel identity was
+  not preserved; same-SHA artifact identity diagnosis needed;
+  the worker summary records the tool-refused Read of
+  /proc/2741496/io that it skipped; the coordinator stopped on
+  discovery, Main's disposition pending; details
+  lane-1/.review/nfs-main-bisect-handoff.md; all 11 jobs ended,
+  clean probe, saved 25.188 752456d7/stash intact. The
+  nondeterminism ruling on step 25.201 is recorded on F220's
+  status too: nfs_backing_test is nondeterministic, not broken
+  by a commit (the same clean SHAs fdd7bcba and d32df26d each
+  produced both FAIL (client-btime-is-servers want <ts> got 0)
+  and PASS; 629d2af8 passes; no breaking commit to bisect to;
+  the failures coincided with other host tests running); next:
+  read the source (the test's check; fs/nfs statx btime and the
+  attribute cache; dcfs's btime path for NFS backings),
+  instrument the test for stx_mask, mount options and artifact
+  digests, catch an instrumented FAIL. The worker-brief rule
+  change from the ruling (a worker's read of another process's
+  /proc/<pid>/io was refused by the tool, no permission change;
+  diagnoses record host load with machine-wide figures only,
+  /proc/loadavg, /proc/pressure/*, /proc/meminfo) is not made
+  in docs/rules/ in this batch: it is recorded as follow-up
+  F222 (orchestrator, unscheduled, open).
