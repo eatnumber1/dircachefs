@@ -23,6 +23,14 @@ common --downloader_config=tools/bazel_downloader.cfg
 # Never fall back to a host compiler: the toolchain is the pinned clang
 # (MODULE.bazel; -std=c++20 is set there).
 build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+# Never read a host Android SDK. protobuf -> rules_kotlin / rules_jvm_external
+# -> rules_android registers Android toolchains, so toolchain resolution
+# fetches rules_android's android_sdk_repository, which reads ANDROID_HOME
+# (rules/android_sdk_repository/rule.bzl, `environ = ["ANDROID_HOME"]`) and
+# fails when the SDK has no platforms (CI run 40443998459: the runner's
+# /usr/local/lib/android/sdk). dcfs has no Android targets; an empty value
+# makes the rule create its empty repository.
+build --repo_env=ANDROID_HOME=
 build --copt -D_FILE_OFFSET_BITS=64
 build --disk_cache=~/.cache/bazel-disk-cache
 # Keep the shared disk cache bounded: Bazel garbage-collects it down to
