@@ -1150,6 +1150,43 @@ tlc_test(
     srcs = ["gate.tla"],
 )
 
+# The merge gate model (mergegate.tla; README.md, "The merge gate model"):
+# merge_lane refuses a merge that can change a test that is red on main, and
+# no other. mergegate_test: the code. The known bugs: a tool that never reads
+# the record of red tests (the branch's own tests instead), and one that lets
+# a change of a global build input through.
+tlc_test(
+    name = "mergegate_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_mergegate.cfg",
+    spec = "MCmergegate.tla",
+    srcs = ["mergegate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_merge_ignore_red_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/merge_ignore_red.cfg",
+    expect_violation = "Invariant NoBlockedMerge is violated",
+    spec = "known_bugs/merge_ignore_red.tla",
+    srcs = ["mergegate.tla", "MCmergegate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_merge_ignore_global_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/merge_ignore_global.cfg",
+    expect_violation = "Invariant NoBlockedMerge is violated",
+    spec = "known_bugs/merge_ignore_global.tla",
+    srcs = ["mergegate.tla", "MCmergegate.tla"],
+)
+
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
 # nodeids the kernel holds and what dcfs keeps for each. Every invariant in
 # each: MC_lifetime; MC_lifetime_stubs, with boundary stubs going out of
