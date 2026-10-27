@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import shutil
 import sys
 import unittest
 from unittest import mock
@@ -907,6 +908,79 @@ class CheckTest(lane_fixture.LaneFixture):
 
         self.assertIn("commit_subjects", str(caught.exception))
         self.assertNotIn("repo_shape", str(caught.exception))
+
+    def test_an_untracked_file_the_branch_adds_is_reported(self):
+        commit(self.lane, "1.2: add notes", name="notes/a.txt")
+        commit(self.lane, "1.3: add dir", name="adir/x")
+        write(os.path.join(self.main, "notes/a.txt"), "mine\n")
+        write(os.path.join(self.main, "adir"), "a file where a dir comes\n")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("notes/a.txt", out)
+        self.assertIn("adir", out)
+        self.assertEqual(self.state(), before)
+        with self.assertRaises(merge_lane.Refusal):
+            merge_lane.merge_lane(self.env, "3", "step-F2")
+
+    def test_an_untracked_file_the_branch_does_not_add_is_no_reason(self):
+        commit(self.lane, "1.2: change a", name="a.txt")
+        write(os.path.join(self.main, "notes.txt"), "mine\n")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual((status, out[:3]), (0, "ok:"))
+        self.assertEqual(self.state(), before)
+        merge_lane.merge_lane(self.env, "3", "step-F2")
+
+    def test_an_untracked_file_that_breaks_repo_shape_is_reported(self):
+        commit(self.lane, "1.2: change a", name="a.txt")
+        write(os.path.join(self.main, "SHAPE_BROKEN"), "x\n")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("repo_shape", out)
+        self.assertEqual(self.state(), before)
+        with self.assertRaises(merge_lane.Refusal):
+            merge_lane.merge_lane(self.env, "3", "step-F2")
+
+    def test_an_ignored_file_that_breaks_repo_shape_is_reported(self):
+        write(os.path.join(self.main, ".gitignore"), "SHAPE_BROKEN\n")
+        git(self.main, "add", ".gitignore")
+        git(self.main, "commit", "-q", "-m", "1.1: ignore")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "reset", "-q", "--hard", "origin/main")
+        commit(self.lane, "1.2: change a", name="a.txt")
+        write(os.path.join(self.main, "SHAPE_BROKEN"), "x\n")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("repo_shape", out)
+        self.assertEqual(self.state(), before)
+        with self.assertRaises(merge_lane.Refusal):
+            merge_lane.merge_lane(self.env, "3", "step-F2")
+
+    def test_a_lane_that_is_no_git_repository_is_a_reason(self):
+        shutil.rmtree(os.path.join(self.main, "lanes", "lane-3"))
+        os.makedirs(os.path.join(self.main, "lanes", "lane-3"))
+
+        # The lane sits inside main's tree here, so git would find main's
+        # repository above it; the ceiling stops the search at lanes/
+        # (git(1), GIT_CEILING_DIRECTORIES).
+        with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES":
+                                          os.path.join(self.main, "lanes")}):
+            status, out, err = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertTrue(out.startswith("refused:"), out)
+        self.assertEqual(err, "")
 
     def test_a_missing_branch_or_lane_is_reported(self):
         status, out, _ = self.check(branch="step-none")
