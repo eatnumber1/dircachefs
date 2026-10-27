@@ -20,7 +20,6 @@
 #include "dcfs/syscalls_process.h"
 #include "google/protobuf/json/json.h"
 #include "tools/agents/foreman.pb.h"
-#include "tools/agents/foreman_children.h"
 #include "tools/agents/foreman_claim.h"
 #include "tools/agents/foreman_io.h"
 #include "tools/agents/foreman_journal.h"
@@ -143,7 +142,16 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
   if (owner == 0) {
     syscalls::_exit(RunOwnerProcess(spec, result.run_dir, *std::move(claim)));
   }
-  RETURN_IF_ERROR(PublishOwnerPid(options, result.run_dir, owner));
+  // A failure from here on leaves an owner no pid file names, which a wait
+  // could not follow: the owner is stopped and reaped before the error is
+  // returned.
+  absl::Status published = PublishOwnerPid(options, result.run_dir, owner);
+  if (!published.ok()) {
+    RequestStop(result.run_dir).IgnoreError();
+    int status = 0;
+    syscalls::waitpid(owner, &status, 0).IgnoreError();
+    return published;
+  }
   return result;
 }
 
