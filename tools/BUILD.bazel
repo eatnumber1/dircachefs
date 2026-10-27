@@ -1254,8 +1254,11 @@ cc_library(
     hdrs = ["test_graph.h"],
     deps = [
         "//dcfs:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -1436,8 +1439,10 @@ cc_library(
     hdrs = ["test_first_cli.h"],
     deps = [
         ":test_first",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],

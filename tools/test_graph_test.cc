@@ -7,7 +7,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -27,18 +26,18 @@ std::string Rule(const std::string &name, const std::string &generator,
                  const std::string &srcs, const std::string &inputs,
                  bool testonly = false) {
   return absl::StrCat(
-      "    <rule class=\"x\" location=\"l:1:1\" name=\"", name, "\">\n",
-      "        <string name=\"name\" value=\"n\"/>\n",
-      "        <list name=\"visibility\">\n",
-      "            <label value=\"//visibility:public\"/>\n",
-      "        </list>\n", "        <string name=\"generator_name\" value=\"",
+      R"(    <rule class="x" location="l:1:1" name=")", name, "\">\n",
+      R"(        <string name="name" value="n"/>)", "\n",
+      R"(        <list name="visibility">)", "\n",
+      R"(            <label value="//visibility:public"/>)", "\n",
+      "        </list>\n", R"(        <string name="generator_name" value=")",
       generator, "\"/>\n",
-      testonly ? "        <boolean name=\"testonly\" value=\"true\"/>\n"
-               : "        <boolean name=\"testonly\" value=\"false\"/>\n",
-      "        <list name=\"srcs\">\n", srcs, "        </list>\n",
-      "        <list name=\"data\">\n",
-      "            <label value=\"//dcfs:ignored_data\"/>\n", "        </list>\n",
-      inputs, "    </rule>\n");
+      testonly ? R"(        <boolean name="testonly" value="true"/>)"
+               : R"(        <boolean name="testonly" value="false"/>)",
+      "\n", R"(        <list name="srcs">)", "\n", srcs, "        </list>\n",
+      R"(        <list name="data">)", "\n",
+      R"(            <label value="//dcfs:ignored_data"/>)", "\n",
+      "        </list>\n", inputs, "    </rule>\n");
 }
 
 std::string Label(const std::string &name) {
@@ -55,10 +54,10 @@ std::string Input(const std::string &name) {
 // is in another package under the same macro name.
 std::string Xml() {
   return absl::StrCat(
-      "<?xml version=\"1.1\" encoding=\"UTF-8\" standalone=\"no\"?>\n",
+      R"(<?xml version="1.1" encoding="UTF-8" standalone="no"?>)", "\n",
       "<query version=\"2\">\n",
-      "    <source-file location=\"x:1:1\" name=\"//dcfs:foo_test.cc\">\n",
-      "        <visibility-label name=\"//visibility:private\"/>\n",
+      R"(    <source-file location="x:1:1" name="//dcfs:foo_test.cc">)", "\n",
+      R"(        <visibility-label name="//visibility:private"/>)", "\n",
       "    </source-file>\n",
       Rule("//dcfs:foo_test_bin", "foo_test", Label("//dcfs:foo_test.cc"),
            Input("//dcfs:foo_test.cc") + Input("//dcfs:lib"), true),
@@ -127,7 +126,7 @@ TEST(TestGraphTest, TheUsersOfALabelThatAreNeitherTestsNorTestonly) {
 }
 
 TEST(TestGraphTest, TheEntitiesOfAnXmlValueAreUndone) {
-  const std::string xml =
+  std::string xml =
       Rule("//dcfs:a&amp;b_test", "a&amp;b", Label("//dcfs:a&amp;b_test.cc"),
            Input("//dcfs:a&amp;b_test.cc"));
   ASSERT_OK_AND_ASSIGN(TestGraph graph,
@@ -137,7 +136,7 @@ TEST(TestGraphTest, TheEntitiesOfAnXmlValueAreUndone) {
 }
 
 TEST(TestGraphTest, ARuleWithoutANameIsAnError) {
-  EXPECT_THAT(TestGraph::Parse("    <rule class=\"x\">\n", kTests),
+  EXPECT_THAT(TestGraph::Parse(R"(    <rule class="x">)", kTests),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("no name")));
 }
 
@@ -154,7 +153,7 @@ TEST(TestGraphTest, ANoTestListIsAnError) {
 TEST(TestGraphTest, LinesOutsideARuleAndOfUnreadAttributesAreSkipped) {
   // The <rule> line with no closing quote of its name is an error, text
   // between rules and other lists are not.
-  const std::string xml = absl::StrCat(
+  std::string xml = absl::StrCat(
       "garbage\n", Rule("//dcfs:t", "t", "", ""), "more garbage\n");
   ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(xml, "//dcfs:t\n"));
   EXPECT_THAT(graph.TestsWithSource({"//dcfs:ignored_data"}), IsEmpty());

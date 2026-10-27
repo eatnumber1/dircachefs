@@ -46,16 +46,11 @@ constexpr char kGraph[] =
     "    </rule>\n";
 constexpr char kList[] = "//dcfs:x_test\n";
 
-// An empty file named `name` in a directory made for the process: the command
-// makes its flags' paths absolute, so they must exist, and the runner answers
-// for what `cat` would read.
-std::string Touch(std::string_view name) {
-  static const std::string dir = [] {
-    absl::StatusOr<std::string> made =
-        syscalls::mkdtemp("/tmp/test-first-cli.XXXXXX");
-    return made.value();
-  }();
-  const std::string path = absl::StrCat(dir, "/", name);
+// An empty file named `name` in a new directory: the command makes its flags'
+// paths absolute, so they must exist, and the runner answers for what `cat`
+// would read.
+std::string Touch(std::string_view name, std::string_view directory) {
+  std::string path = absl::StrCat(directory, "/", name);
   EXPECT_THAT(backing::Openat(DirFd::Cwd(), path, O_CREAT | O_WRONLY, 0644),
               IsOk());
   return path;
@@ -120,10 +115,13 @@ class SliceRunner : public CommandRunner {
 };
 
 ToolArgs Slice() {
+  absl::StatusOr<std::string> directory =
+      syscalls::mkdtemp("/tmp/test-first-cli.XXXXXX");
+  EXPECT_THAT(directory, IsOk());
   return {.first = "A",
           .last = "B",
-          .test_graph = Touch("graph.xml"),
-          .test_list = Touch("list.txt")};
+          .test_graph = Touch("graph.xml", *directory),
+          .test_list = Touch("list.txt", *directory)};
 }
 
 TEST(RunToolTest, AnAcceptedSliceExitsZeroAndPrintsTheReport) {
@@ -166,7 +164,7 @@ TEST(RunToolTest, MissingRevisionsAreAUsageErrorBeforeAnyCommandRuns) {
 
 TEST(RunToolTest, TheTestGraphIsReadFromTheFilesNotFromBazel) {
   SliceRunner runner;
-  const ToolResult result = RunTool(Slice(), runner);
+  ToolResult result = RunTool(Slice(), runner);
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(runner.calls, testing::Contains(testing::StartsWith("cat ")));
   EXPECT_THAT(runner.calls, testing::Not(testing::Contains(
@@ -177,7 +175,7 @@ TEST(RunToolTest, ATestGraphFileThatDoesNotExistExitsTwoWithoutRunning) {
   SliceRunner runner;
   ToolArgs args = Slice();
   args.test_graph = "/nonexistent-graph.xml";
-  const ToolResult result = RunTool(args, runner);
+  ToolResult result = RunTool(args, runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("/nonexistent-graph.xml"));
   EXPECT_THAT(runner.calls, IsEmpty());
@@ -186,7 +184,7 @@ TEST(RunToolTest, ATestGraphFileThatDoesNotExistExitsTwoWithoutRunning) {
 TEST(RunToolTest, ATestListFileThatCannotBeReadExitsTwoWithoutChecking) {
   SliceRunner runner;
   runner.unreadable = true;
-  const ToolResult result = RunTool(Slice(), runner);
+  ToolResult result = RunTool(Slice(), runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("cannot read"));
   EXPECT_THAT(result.err, HasSubstr("EIO"));
@@ -201,14 +199,14 @@ TEST(RunToolTest, ARunnerThatCannotRunCatExitsTwo) {
       return InternalErrorBuilder() << "no cat here";
     }
   } runner;
-  const ToolResult result = RunTool(Slice(), runner);
+  ToolResult result = RunTool(Slice(), runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("no cat here"));
 }
 
 TEST(RunToolTest, MissingGraphFilesAreAUsageErrorBeforeAnyCommandRuns) {
   SliceRunner runner;
-  const ToolResult result = RunTool({.first = "A", .last = "B"}, runner);
+  ToolResult result = RunTool({.first = "A", .last = "B"}, runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("--test_graph=FILE --test_list=FILE"));
   EXPECT_THAT(runner.calls, IsEmpty());

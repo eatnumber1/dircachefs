@@ -13,6 +13,7 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs::test_first {
@@ -48,12 +49,16 @@ class TestGraph {
   std::vector<std::string> NonTestUsers(std::string_view label) const;
 
  private:
+  struct RuleReader;
   struct Rule {
     std::string generator;  // the macro call (or rule) that defined it
     bool testonly = false;
     std::vector<std::string> srcs;
     std::vector<std::string> inputs;
   };
+
+  absl::Status ReadRules(std::string_view xml);
+  absl::Status ReadTests(std::string_view test_list);
 
   absl::flat_hash_map<std::string, Rule> rules_;
   absl::flat_hash_set<std::string> tests_;

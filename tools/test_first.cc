@@ -59,6 +59,8 @@ constexpr std::string_view kFixtureSuffix = ".cc";
 // A new test needs its Bazel target, so the build files are allowed; the
 // reviewer reads that diff (docs/plan/process.md, rule-reviewed-slices).
 constexpr std::string_view kBuildFile = "BUILD.bazel";
+// The call that loads a Starlark file in a BUILD file or another .bzl.
+constexpr std::string_view kLoadCall = "load(";
 // The one kind of rule whose srcs may change alone, by test files.
 constexpr std::string_view kFilegroup = "filegroup";
 
@@ -492,6 +494,56 @@ void ReadFilegroupUsers(const TestGraph &graph, std::string_view package,
   }
 }
 
+// The first string of `text` between double quotes.
+std::optional<std::string_view> FirstQuoted(std::string_view text) {
+  size_t open = text.find('"');
+  size_t close =
+      open == std::string_view::npos ? open : text.find('"', open + 1);
+  if (close == std::string_view::npos) return std::nullopt;
+  return text.substr(open + 1, close - open - 1);
+}
+
+// The file a label in a load() of `file` names, relative to the repository's
+// root; empty for the label of another repository (or one with no package).
+std::string FileOfLabel(std::string_view file, std::string_view label) {
+  if (absl::ConsumePrefix(&label, ":")) {
+    size_t slash = file.rfind('/');
+    return slash == std::string_view::npos
+               ? std::string(label)
+               : absl::StrCat(file.substr(0, slash + 1), label);
+  }
+  if (!absl::ConsumePrefix(&label, "//")) return "";
+  size_t colon = label.find(':');
+  if (colon == std::string_view::npos) return "";
+  return colon == 0 ? std::string(label.substr(1))
+                    : absl::StrCat(label.substr(0, colon), "/",
+                                   label.substr(colon + 1));
+}
+
+// A line of `git grep -n` that matched `load(`: `path:LINE:text`.
+struct GrepMatch {
+  std::string file;
+  int number = 0;
+  std::string_view after_call;  // what follows `load(`
+};
+
+std::optional<GrepMatch> ParseGrepMatch(std::string_view line) {
+  size_t colon = line.find(':');
+  size_t second =
+      colon == std::string_view::npos ? colon : line.find(':', colon + 1);
+  if (second == std::string_view::npos) return std::nullopt;
+  GrepMatch match;
+  if (!absl::SimpleAtoi(line.substr(colon + 1, second - colon - 1),
+                        &match.number)) {
+    return std::nullopt;
+  }
+  size_t call = line.find(kLoadCall, second);
+  if (call == std::string_view::npos) return std::nullopt;
+  match.file = std::string(line.substr(0, colon));
+  match.after_call = line.substr(call + kLoadCall.size());
+  return match;
+}
+
 // The repository's Starlark loads at the commit checked out: for each file
 // (a BUILD.bazel or a .bzl), the files its load() statements name. A load
 // statement is read as syntax: the first string after `load(`, on that line or
@@ -499,8 +551,9 @@ void ReadFilegroupUsers(const TestGraph &graph, std::string_view package,
 // Labels of other repositories name no file of this one.
 absl::StatusOr<absl::btree_map<std::string, std::vector<std::string>>>
 ReadLoads(CommandRunner &runner) {
-  const std::vector<std::string> argv = {
-      "git", "grep", "-n", "-A1", "-e", "load(", "--", "*.bzl", "*BUILD.bazel"};
+  std::vector<std::string> argv = {"git",  "grep", "-n",
+                                   "-A1",  "-e",   std::string(kLoadCall),
+                                   "--",   "*.bzl", "*BUILD.bazel"};
   ASSIGN_OR_RETURN(CommandResult found, runner.Run(argv));
   // `git grep` exits 1 when nothing matches.
   if (found.exit_code != 0 && found.exit_code != 1) {
@@ -509,54 +562,25 @@ ReadLoads(CommandRunner &runner) {
            << ": " << found.output;
   }
   absl::btree_map<std::string, std::vector<std::string>> loads;
-  std::string file;  // the file of the load statement waiting for its label
-  std::string pending_prefix;  // what a context line of it starts with
+  std::string file;            // the file of the load waiting for its label
+  std::string context_prefix;  // what a context line of it starts with
   for (std::string_view line : absl::StrSplit(found.output, '\n')) {
     std::string_view text;
-    if (!pending_prefix.empty() && line.starts_with(pending_prefix)) {
-      text = line.substr(pending_prefix.size());
-      pending_prefix.clear();
-    } else {
-      pending_prefix.clear();
-      // `path:LINE:text` of a match.
-      const size_t colon = line.find(':');
-      const size_t second =
-          colon == std::string_view::npos ? colon : line.find(':', colon + 1);
-      if (second == std::string_view::npos) continue;
-      int number = 0;
-      if (!absl::SimpleAtoi(line.substr(colon + 1, second - colon - 1),
-                            &number)) {
-        continue;
-      }
-      const size_t call = line.find("load(", second);
-      if (call == std::string_view::npos) continue;
-      file = std::string(line.substr(0, colon));
-      text = line.substr(call + std::string_view("load(").size());
-      pending_prefix = absl::StrCat(file, "-", number + 1, "-");
-    }
-    const size_t open = text.find('"');
-    const size_t close =
-        open == std::string_view::npos ? open : text.find('"', open + 1);
-    if (close == std::string_view::npos) continue;
-    // The label is on this line: nothing is waiting for the next one.
-    pending_prefix.clear();
-    std::string_view label = text.substr(open + 1, close - open - 1);
-    std::string target;
-    if (absl::ConsumePrefix(&label, ":")) {
-      const size_t slash = file.rfind('/');
-      target = slash == std::string::npos
-                   ? std::string(label)
-                   : absl::StrCat(file.substr(0, slash + 1), label);
-    } else if (absl::ConsumePrefix(&label, "//")) {
-      const size_t colon = label.find(':');
-      if (colon == std::string_view::npos) continue;
-      target = colon == 0 ? std::string(label.substr(1))
-                          : absl::StrCat(label.substr(0, colon), "/",
-                                         label.substr(colon + 1));
+    if (!context_prefix.empty() && line.starts_with(context_prefix)) {
+      text = line.substr(context_prefix.size());
+    } else if (std::optional<GrepMatch> match = ParseGrepMatch(line)) {
+      file = match->file;
+      context_prefix = absl::StrCat(file, "-", match->number + 1, "-");
+      text = match->after_call;
     } else {
       continue;
     }
-    loads[file].push_back(std::move(target));
+    std::optional<std::string_view> label = FirstQuoted(text);
+    if (!label.has_value()) continue;
+    // A label on this line leaves nothing waiting for the next one.
+    context_prefix.clear();
+    std::string target = FileOfLabel(file, *label);
+    if (!target.empty()) loads[file].push_back(std::move(target));
   }
   return loads;
 }

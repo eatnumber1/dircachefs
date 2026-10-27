@@ -9,11 +9,15 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "dcfs/status.h"
 
 namespace dcfs::test_first {
@@ -36,10 +40,10 @@ constexpr std::string_view kLabelItem = "<label value=\"";
 // entities of an attribute value undone; nullopt when `line` has no `marker`.
 std::optional<std::string> QuotedAfter(std::string_view line,
                                        std::string_view marker) {
-  const size_t at = line.find(marker);
+  size_t at = line.find(marker);
   if (at == std::string_view::npos) return std::nullopt;
   std::string_view rest = line.substr(at + marker.size());
-  const size_t end = rest.find('"');
+  size_t end = rest.find('"');
   if (end == std::string_view::npos) return std::nullopt;
   return absl::StrReplaceAll(rest.substr(0, end), {{"&quot;", "\""},
                                                    {"&apos;", "'"},
@@ -56,69 +60,91 @@ std::string_view PackageOf(std::string_view label) {
 
 std::vector<std::string> Sorted(const absl::flat_hash_set<std::string> &set) {
   std::vector<std::string> out(set.begin(), set.end());
-  std::sort(out.begin(), out.end());
+  absl::c_sort(out);
   return out;
 }
 
 }  // namespace
 
-absl::StatusOr<TestGraph> TestGraph::Parse(std::string_view xml,
-                                           std::string_view test_list) {
-  TestGraph graph;
-  Rule *rule = nullptr;
-  std::string rule_name;
-  bool in_srcs = false;
-  for (std::string_view line : absl::StrSplit(xml, '\n')) {
+// Reads the lines of the XML into the graph's rules, one at a time.
+struct TestGraph::RuleReader {
+  TestGraph &graph;
+  Rule *rule = nullptr;  // the rule being read, between its <rule> and </rule>
+  bool in_srcs = false;  // inside that rule's srcs list
+
+  // An attribute line of the rule (at eight spaces' indent, `line` without it).
+  void Attribute(std::string_view line) {
+    in_srcs = line == kSrcsOpen;
+    if (line.starts_with(kGeneratorName)) {
+      rule->generator = QuotedAfter(line, " value=\"").value_or("");
+    } else if (line.starts_with(kTestonly)) {
+      rule->testonly = absl::StrContains(line, "value=\"true\"");
+    } else if (line.starts_with(kRuleInput)) {
+      if (std::optional<std::string> input = QuotedAfter(line, kRuleInput)) {
+        rule->inputs.push_back(*std::move(input));
+      }
+    }
+  }
+
+  absl::Status Line(std::string_view line) {
     if (line.starts_with(kRuleOpen)) {
       std::optional<std::string> name = QuotedAfter(line, " name=\"");
       if (!name.has_value()) {
         return InternalErrorBuilder() << "a <rule> with no name: " << line;
       }
-      rule_name = *std::move(name);
-      rule = &graph.rules_[rule_name];
-      in_srcs = false;
+      rule = &graph.rules_[*std::move(name)];
     } else if (line.starts_with(kRuleClose)) {
       rule = nullptr;
     } else if (rule == nullptr) {
-      continue;
-    } else if (line.starts_with(kItemIndent) && in_srcs) {
+      return absl::OkStatus();
+    } else if (in_srcs && line.starts_with(kItemIndent)) {
       if (std::optional<std::string> src = QuotedAfter(line, kLabelItem)) {
         rule->srcs.push_back(*std::move(src));
       }
     } else if (line.starts_with(kAttributeIndent)) {
-      line.remove_prefix(kAttributeIndent.size());
-      in_srcs = line == kSrcsOpen;
-      if (line.starts_with(kGeneratorName)) {
-        rule->generator = QuotedAfter(line, " value=\"").value_or("");
-      } else if (line.starts_with(kTestonly)) {
-        rule->testonly = line.find("value=\"true\"") != std::string_view::npos;
-      } else if (line.starts_with(kRuleInput)) {
-        if (std::optional<std::string> input = QuotedAfter(line, kRuleInput)) {
-          rule->inputs.push_back(*std::move(input));
-        }
-      }
+      Attribute(line.substr(kAttributeIndent.size()));
     }
+    return absl::OkStatus();
   }
-  for (const auto &[name, parsed] : graph.rules_) {
+};
+
+absl::Status TestGraph::ReadRules(std::string_view xml) {
+  RuleReader reader = {.graph = *this};
+  for (std::string_view line : absl::StrSplit(xml, '\n')) {
+    RETURN_IF_ERROR(reader.Line(line));
+  }
+  for (const auto &[name, parsed] : rules_) {
     for (const std::string &input : parsed.inputs) {
-      graph.users_[input].push_back(name);
+      users_[input].push_back(name);
     }
     for (const std::string &src : parsed.srcs) {
-      graph.by_source_[src].push_back(name);
+      by_source_[src].push_back(name);
     }
   }
+  return absl::OkStatus();
+}
+
+absl::Status TestGraph::ReadTests(std::string_view test_list) {
   for (std::string_view line :
        absl::StrSplit(test_list, '\n', absl::SkipEmpty())) {
     line = absl::StripAsciiWhitespace(line);
-    if (!graph.rules_.contains(line)) {
+    if (!rules_.contains(line)) {
       return InternalErrorBuilder()
              << "the test " << line << " is not in the test graph";
     }
-    graph.tests_.emplace(line);
+    tests_.emplace(line);
   }
-  if (graph.tests_.empty()) {
+  if (tests_.empty()) {
     return InternalErrorBuilder() << "the test list names no test";
   }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<TestGraph> TestGraph::Parse(std::string_view xml,
+                                           std::string_view test_list) {
+  TestGraph graph;
+  RETURN_IF_ERROR(graph.ReadRules(xml));
+  RETURN_IF_ERROR(graph.ReadTests(test_list));
   return graph;
 }
 
@@ -128,9 +154,9 @@ std::vector<std::string> TestGraph::TestsReading(
   absl::flat_hash_set<std::string> seen(labels.begin(), labels.end());
   std::vector<std::string> pending(labels.begin(), labels.end());
   while (!pending.empty()) {
-    const std::string label = std::move(pending.back());
+    std::string label = std::move(pending.back());
     pending.pop_back();
-    const auto users = users_.find(label);
+    auto users = users_.find(label);
     if (users == users_.end()) continue;
     for (const std::string &user : users->second) {
       if (seen.insert(user).second) pending.push_back(user);
@@ -147,7 +173,7 @@ std::vector<std::string> TestGraph::TestsWithSource(
     const std::vector<std::string> &labels) const {
   absl::flat_hash_set<std::string> found;
   for (const std::string &label : labels) {
-    const auto holders = by_source_.find(label);
+    auto holders = by_source_.find(label);
     if (holders == by_source_.end()) continue;
     for (const std::string &holder : holders->second) {
       const Rule &rule = rules_.at(holder);
@@ -167,8 +193,8 @@ std::vector<std::string> TestGraph::TestsWithSource(
 
 std::vector<std::string> TestGraph::TestsOfPackages(
     const std::vector<std::string> &packages) const {
-  const absl::flat_hash_set<std::string_view> wanted(packages.begin(),
-                                                     packages.end());
+  absl::flat_hash_set<std::string_view> wanted(packages.begin(),
+                                               packages.end());
   absl::flat_hash_set<std::string> found;
   for (const std::string &test : tests_) {
     if (wanted.contains(PackageOf(test))) found.insert(test);
@@ -178,7 +204,7 @@ std::vector<std::string> TestGraph::TestsOfPackages(
 
 std::vector<std::string> TestGraph::NonTestUsers(std::string_view label) const {
   absl::flat_hash_set<std::string> found;
-  const auto users = users_.find(label);
+  auto users = users_.find(label);
   if (users == users_.end()) return {};
   for (const std::string &user : users->second) {
     if (user != label && !tests_.contains(user) &&

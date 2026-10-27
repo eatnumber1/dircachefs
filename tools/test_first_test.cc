@@ -3,6 +3,7 @@
 // runner: no git and no Bazel is run.
 #include "tools/test_first.h"
 
+#include <cstddef>
 #include <initializer_list>
 #include <optional>
 #include <span>
@@ -103,28 +104,29 @@ GraphRule TestRule(std::string name, std::vector<std::string> srcs = {},
 }
 
 std::string GraphXml(const std::vector<GraphRule> &rules) {
-  std::string xml = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<query>\n";
+  std::string xml = "<query>\n";
   for (const GraphRule &rule : rules) {
-    const std::string generator =
-        rule.generator.empty() ? rule.name.substr(rule.name.find(':') + 1)
-                               : rule.generator;
-    absl::StrAppend(&xml, "    <rule class=\"x_test\" location=\"l:1:1\" name=\"",
+    std::string generator = rule.generator.empty()
+                                ? rule.name.substr(rule.name.find(':') + 1)
+                                : rule.generator;
+    absl::StrAppend(&xml, R"(    <rule class="x_test" location="l:1:1" name=")",
                     rule.name, "\">\n",
-                    "        <string name=\"generator_name\" value=\"",
+                    R"(        <string name="generator_name" value=")",
                     generator, "\"/>\n");
     if (rule.testonly) {
-      absl::StrAppend(&xml, "        <boolean name=\"testonly\" value=\"true\"/>\n");
+      absl::StrAppend(&xml,
+                      "        <boolean name=\"testonly\" value=\"true\"/>\n");
     }
     absl::StrAppend(&xml, "        <list name=\"srcs\">\n");
     for (const std::string &src : rule.srcs) {
-      absl::StrAppend(&xml, "            <label value=\"", src, "\"/>\n");
+      absl::StrAppend(&xml, R"(            <label value=")", src, "\"/>\n");
     }
     absl::StrAppend(&xml, "        </list>\n");
-    for (const std::string &input : rule.srcs) {
-      absl::StrAppend(&xml, "        <rule-input name=\"", input, "\"/>\n");
+    for (const std::string &src : rule.srcs) {
+      absl::StrAppend(&xml, R"(        <rule-input name=")", src, "\"/>\n");
     }
     for (const std::string &input : rule.inputs) {
-      absl::StrAppend(&xml, "        <rule-input name=\"", input, "\"/>\n");
+      absl::StrAppend(&xml, R"(        <rule-input name=")", input, "\"/>\n");
     }
     absl::StrAppend(&xml, "    </rule>\n");
   }
@@ -1276,9 +1278,14 @@ constexpr char kGrepLoads[] = "git grep -n -A1 -e load( -- *.bzl *BUILD.bazel";
 
 // The label of the file at `path` in a package that is its directory.
 std::string LabelOfFile(std::string_view path) {
-  const size_t slash = path.rfind('/');
+  size_t slash = path.rfind('/');
   return absl::StrCat("//", path.substr(0, slash), ":", path.substr(slash + 1));
 }
+
+// Where the scripted load statements start in a BUILD file, and the lines each
+// takes with the blank ones between (chosen; the tests read them back).
+constexpr int kFirstLoadLine = 3;
+constexpr int kLoadStride = 3;
 
 // Scripts `git grep` so that the BUILD file of each of `packages` loads each
 // of `files` (the label on the line after `load(`, as buildifier breaks a
@@ -1287,12 +1294,12 @@ void ScriptLoads(ScriptedRunner &runner, const std::vector<std::string> &files,
                  const std::vector<std::string> &packages) {
   std::string output;
   for (const std::string &package : packages) {
-    int line = 3;
+    int line = kFirstLoadLine;
     for (const std::string &file : files) {
-      const std::string build = absl::StrCat(package, "/BUILD.bazel");
+      std::string build = absl::StrCat(package, "/BUILD.bazel");
       absl::StrAppend(&output, build, ":", line, ":load(\n", build, "-",
                       line + 1, "-    \"", LabelOfFile(file), "\",\n");
-      line += 3;
+      line += kLoadStride;
     }
   }
   runner.answers[kGrepLoads] = Exit(output.empty() ? 1 : 0, output);
