@@ -16,7 +16,8 @@ namespace dcfs::foreman {
 namespace {
 
 // A role that is a shell command line: the prompt is the command, and the
-// turn has no events and no JOB-COMPLETE to say, so it ended when it exited.
+// turn has no events and no JOB-COMPLETE to say, so it ended when it exited,
+// whatever its code: the owner journals a shell role's exit and nothing else.
 class ShellBackend final : public Backend {
  public:
   absl::StatusOr<TurnCommand> Command(
@@ -27,14 +28,10 @@ class ShellBackend final : public Backend {
   }
 
   absl::StatusOr<TurnResult> Read(std::string_view /*events*/,
-                                  int exit_code) const override {
+                                  int /*exit_code*/) const override {
     TurnResult result;
-    result.set_ended_cleanly(exit_code == 0);
+    result.set_ended_cleanly(true);
     result.set_job_complete(true);
-    if (exit_code != 0) {
-      result.mutable_error()->set_description(
-          absl::StrCat("the command exited with code ", exit_code));
-    }
     return result;
   }
 };
