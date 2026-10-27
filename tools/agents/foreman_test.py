@@ -2285,6 +2285,23 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(ret, 0)
         self.assertTrue(os.path.exists(os.path.join(self.out_dir, "report.md")))
 
+    def test_a_run_naming_no_model_is_refused(self):
+        # No silent default: Flash, the old default, dropped half a task
+        # twice without saying so. foreman has no task-class or role flag
+        # whose chain could pick a model, so --model is the missing flag.
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = foreman.main([
+                "25.96", self.lane, self.prompt_file, "--single",
+                "--read-only", "--out", self.out_dir,
+                "--agy-bin", self.fake_agy_path,
+            ], fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                            DCFS_DASHBOARD_DIR=self.dashboard))
+        self.assertEqual(ret, 2)
+        self.assertIn("--model", stderr.getvalue())
+        self.assertIn("no default model", stderr.getvalue())
+        self.assertFalse(os.path.exists(self.out_dir))
+
     def _main_read_only(self, dashboard_cmd, agy_bin=None, **flags):
         argv = [
             "25.96", self.lane, self.prompt_file, "--single", "--read-only",
