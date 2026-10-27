@@ -4,7 +4,9 @@
 import io
 import json
 import os
+import sys
 import unittest
+from unittest import mock
 
 import lane_fixture
 from lane_fixture import commit, git, write
@@ -549,6 +551,52 @@ class RedMainCliTest(lane_fixture.LaneFixture):
 
         self.assertEqual(found, os.path.join(
             self.home, "runs", "_main/tools/graph.xml"))
+
+    def runfile_as_bazel_run(self, argv0, environ, relative=False):
+        """`runfile` of the rlocationpath of a graph, started the way
+        `bazel run` starts a py_binary: the main .py inside the runfiles
+        tree as argv[0], RUNFILES_DIR unset, and the working directory the
+        workspace directory of that tree (`relative`: argv[0] relative to
+        the directory above the tree, which is then the working directory)."""
+        tree = os.path.join(self.home, "bin/merge_lane.runfiles")
+        write(os.path.join(tree, "_main/tools/test_graph"), GRAPH)
+        main_py = "bin/merge_lane.runfiles/_main/tools/agents/merge_lane.py"
+        if not relative:
+            main_py = os.path.join(self.home, main_py)
+        previous = os.getcwd()
+        os.chdir(self.home if relative else os.path.join(tree, "_main"))
+        try:
+            with mock.patch.object(sys, "argv", [argv0 or main_py]):
+                return merge_lane.runfile("_main/tools/test_graph", environ)
+        finally:
+            os.chdir(previous)
+
+    def test_bazel_run_with_an_absolute_main_finds_the_runfiles(self):
+        found = self.runfile_as_bazel_run(None, {})
+
+        self.assertEqual(found, os.path.join(
+            self.home, "bin/merge_lane.runfiles/_main/tools/test_graph"))
+
+    def test_bazel_run_with_a_relative_main_finds_the_runfiles(self):
+        tree = os.path.join(self.home, "bin/merge_lane.runfiles")
+        found = self.runfile_as_bazel_run(None, {}, relative=True)
+
+        self.assertTrue(os.path.exists(found), found)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(
+            os.path.join(tree, "_main/tools/test_graph")))
+
+    def test_bazel_run_with_the_runfiles_dir_set_finds_the_runfiles(self):
+        tree = os.path.join(self.home, "bin/merge_lane.runfiles")
+        found = self.runfile_as_bazel_run(None, {"RUNFILES_DIR": tree})
+
+        self.assertEqual(found, os.path.join(tree, "_main/tools/test_graph"))
+
+    def test_a_launcher_argv_finds_the_runfiles_next_to_it(self):
+        found = self.runfile_as_bazel_run(
+            os.path.join(self.home, "bin/merge_lane"), {})
+
+        self.assertEqual(found, os.path.join(
+            self.home, "bin/merge_lane.runfiles/_main/tools/test_graph"))
 
     def test_a_path_that_exists_is_kept(self):
         path = os.path.join(self.home, "graph.xml")
