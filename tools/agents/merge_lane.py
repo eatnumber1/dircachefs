@@ -414,8 +414,27 @@ def runfile(path, environ):
     tools/reproducible_build.sh finds its data)."""
     if os.path.exists(path):
         return path
-    runfiles = environ.get("RUNFILES_DIR") or sys.argv[0] + ".runfiles"
-    return os.path.join(runfiles, path)
+    return os.path.join(runfiles_dir(environ, sys.argv[0]), path)
+
+
+def runfiles_dir(environ, argv0):
+    """The runfiles tree. Observed under
+    `bazel run //tools/agents:merge_lane -- --list-red`: RUNFILES_DIR is
+    unset, sys.argv[0] is the main .py inside the tree
+    (`.../merge_lane.runfiles/_main/tools/agents/merge_lane.py`) and the
+    working directory is `.../merge_lane.runfiles/_main`. Appending
+    ".runfiles" to argv[0] therefore doubles the path. Take the enclosing
+    `*.runfiles` directory; when argv[0] is the launcher beside the tree,
+    take the tree next to it."""
+    if environ.get("RUNFILES_DIR"):
+        return environ["RUNFILES_DIR"]
+    argv0 = os.path.abspath(argv0)
+    directory = argv0
+    while directory != os.path.dirname(directory):
+        directory = os.path.dirname(directory)
+        if directory.endswith(".runfiles"):
+            return directory
+    return argv0 + ".runfiles"
 
 
 def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
