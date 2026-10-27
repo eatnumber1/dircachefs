@@ -55,6 +55,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Each;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::StartsWith;
@@ -191,7 +192,7 @@ TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheCacheDatabaseIsFree) {
          "was still locked";
   // And it has not returned after saying it.
   EXPECT_THAT(syscalls::waitid(helper.pid, WEXITED | WNOHANG | WNOWAIT),
-              IsOkAndHolds(0))
+              IsOkAndHolds(Field(&syscalls::WaitIdResult::pid, 0)))
       << "the helper said it waits, then returned";
 
   copies.clear();
@@ -341,7 +342,7 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   // The daemon has let go of everything but the copies the test holds.
   ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   EXPECT_THAT(syscalls::waitid(last.pid, WEXITED | WNOHANG | WNOWAIT),
-              IsOkAndHolds(0))
+              IsOkAndHolds(Field(&syscalls::WaitIdResult::pid, 0)))
       << "the helper said it waits, then returned";
   copies.clear();
   EXPECT_THAT(HelperExit(last.pid), IsOkAndHolds(0)) << last_said;
