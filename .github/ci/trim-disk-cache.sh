@@ -26,10 +26,11 @@ for sub in ac cas; do
 done
 [ "${#entries[@]}" -gt 0 ] || exit 0
 
-# Entry names are hex digests: no tab or newline in a path. %b is in 512-byte
+# Entry names are hex digests: no tab or newline in a path; LC_ALL=C makes the
+# ties sort by byte order, whatever the locale. %b is in 512-byte
 # blocks (find(1), -printf), whatever the file system's own block size.
 find "${entries[@]}" -type f -printf '%T@\t%p\t%b\n' |
-	sort -t $'\t' -k1,1n -k2,2 |
+	LC_ALL=C sort -t $'\t' -k1,1n -k2,2 |
 	awk -F '\t' -v max="$max" '
 		{ path[NR] = $2; size[NR] = $3 * 512; total += $3 * 512 }
 		END {
