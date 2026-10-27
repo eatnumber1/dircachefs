@@ -20,7 +20,9 @@ max=$2
 
 entries=()
 for sub in ac cas; do
-	[ -d "$dir/$sub" ] && entries+=("$dir/$sub")
+	if [ -d "$dir/$sub" ]; then
+		entries+=("$dir/$sub")
+	fi
 done
 [ "${#entries[@]}" -gt 0 ] || exit 0
 
