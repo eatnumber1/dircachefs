@@ -51,9 +51,44 @@ cc_binary(
     linkstatic = True,
     visibility = ["//test/qemu:__pkg__"],
     deps = [
+        ":nfs_stock_trace",
         ":stress_phase",
         ":waitexit",
         "@sqlite//:sqlite3",
+    ],
+)
+
+cc_library(
+    name = "nfs_stock_trace",
+    testonly = True,
+    srcs = ["nfs_stock_trace.cc"],
+    hdrs = ["nfs_stock_trace.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "nfs_stock_trace_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["nfs_stock_trace_test.cc"],
+    modules = ["nfsv4"],
+    deps = [
+        ":nfs_stock_trace",
+        "//dcfs:backing_syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 

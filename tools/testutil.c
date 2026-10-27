@@ -99,6 +99,11 @@
  *       FUSE FSYNC or FSYNCDIR, after which dcfs makes the cache durable: a
  *       sync point with no syncfs), then closes it; prints "ERR <errno-name>"
  *       on failure.
+ *   testutil nfs-trace <arm|freeze|dump|verify|disarm>
+ *       The stock NFS client trace of nfs_backing.sh (tools/nfs_stock_trace.h):
+ *       a tracefs instance of the kernel's own nfs and nfs4 events; prints
+ *       the trace (dump) or its summary (verify) and exits 1 with the status
+ *       on stderr when tracing is unavailable or the capture is empty.
  *   testutil syncfs <path>
  *       syncfs(2) on the filesystem <path> is on (what a dcfs sync point does
  *       to the backing filesystem); prints "ERR <errno-name>" on failure.
@@ -354,6 +359,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "tools/nfs_stock_trace.h"
 #include "tools/stress_phase.h"
 
 /* BTRFS_IOC_SUBVOL_CREATE, copied from the kernel's <linux/btrfs.h> UAPI
@@ -2844,6 +2850,8 @@ int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "compare-files") == 0)
     return CompareStressFiles(argv[2], strlen(argv[2]), argv[3],
                               strlen(argv[3]));
+  if (argc == 3 && strcmp(argv[1], "nfs-trace") == 0)
+    return NfsStockTrace(argv[2], strlen(argv[2]));
   if (argc == 2 && strcmp(argv[1], "pmu") == 0) return cmd_pmu();
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
     return cmd_truncate(argv[2], argv[3]);
@@ -2990,6 +2998,7 @@ int main(int argc, char *argv[]) {
       "       testutil waitexit <pid>...\n"
       "       testutil pmu\n"
       "       testutil fsync <path>\n"
+      "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"
       "       testutil fsfreeze <path> <freeze|thaw>\n"
       "       testutil shutdown <path> <default|logflush|nologflush>\n"

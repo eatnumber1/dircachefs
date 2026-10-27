@@ -43,6 +43,9 @@
 //bench:dcfs_bench
 //dcfs:main_static_checked
 
+# the guest helper of nfs_backing.sh (step 25.201): it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
+//tools:nfs_stock_trace
+
 # tests
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:trace_recorder_test_bin
