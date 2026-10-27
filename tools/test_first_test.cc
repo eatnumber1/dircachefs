@@ -391,6 +391,15 @@ TEST(IsTestFileTest, RecognisesMatcherAndTidyFixtures) {
   EXPECT_FALSE(IsTestFile("tools/style_matchers_other/x_bad.cc"));
 }
 
+TEST(IsTestFileTest, RecognisesFormalModelCheckConfigurationsOnly) {
+  EXPECT_TRUE(IsTestFile("formal/MC_foreman.cfg"));
+  EXPECT_TRUE(IsTestFile("formal/MC_dcfs.cfg"));
+  EXPECT_FALSE(IsTestFile("formal/foreman.cfg"));
+  EXPECT_FALSE(IsTestFile("formal/MC_foreman.tla"));
+  EXPECT_FALSE(IsTestFile("formal/MC_foreman.cfg.orig"));
+  EXPECT_FALSE(IsTestFile("tools/MC_foreman.cfg"));
+}
+
 TEST(IsTestFileTest, RefusesCode) {
   EXPECT_FALSE(IsTestFile("dcfs/foo.cc"));
   EXPECT_FALSE(IsTestFile("dcfs/foo.h"));
