@@ -360,12 +360,12 @@ void Fold(const OpencodeEvent &event, TurnResult &result, std::string &text) {
 // A line of the stream that does not fit OpencodeEvent still says its type. An
 // error event whose `error` is a string, or a number, is an error all the
 // same, and is not to be taken for a clean turn.
-void FoldUntyped(const google::protobuf::Map<std::string,
-                                             google::protobuf::Value> &fields,
-                 TurnResult &result) {
+void FoldUntyped(
+    const google::protobuf::Map<std::string, google::protobuf::Value> &fields,
+    TurnResult &result) {
   auto type = fields.find("type");
-  if (type == fields.end() || type->second.kind_case() !=
-                                  google::protobuf::Value::kStringValue ||
+  if (type == fields.end() ||
+      type->second.kind_case() != google::protobuf::Value::kStringValue ||
       type->second.string_value() != "error" || result.has_error()) {
     return;
   }

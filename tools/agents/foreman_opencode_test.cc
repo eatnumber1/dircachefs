@@ -195,7 +195,9 @@ INSTANTIATE_TEST_SUITE_P(NotProviderSlashModel, RefusedModelTest,
                                          "opencode-go/x#a b",
                                          "opencode-go/x#a#b", "open code/x",
                                          "opencode-go/caf\xc3\xa9",
-                                         "opencode-go/a\x01" "b", "opencode-go/a\x7f"));
+                                         "opencode-go/a\x01"
+                                         "b",
+                                         "opencode-go/a\x7f"));
 
 INSTANTIATE_TEST_SUITE_P(
     ForbiddenProvider, RefusedModelTest,
