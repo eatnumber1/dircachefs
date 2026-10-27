@@ -29,6 +29,10 @@ WORKFLOWS = []  # set from the command line: workflow=<path>, repeated
 # Bumped when a disk cache has to be abandoned. The value is the old
 # `bazel-<job>-` keys' successor; nothing else gives it meaning.
 PREFIX = "bazel-disk-v2-"
+# The script's two arguments: the directory and the limit that prepare.sh puts
+# in the environment (DCFS_DISK_CACHE_MAX_BYTES).
+TRIM_ARGS = (r'trim-disk-cache\.sh\s+"\$HOME/\.cache/bazel-disk-cache"\s+'
+             r'"\$DCFS_DISK_CACHE_MAX_BYTES"')
 TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
 
 
@@ -99,6 +103,9 @@ def problems(text):
         run = trim["body"].split("run:", 1)[-1]
         if "./.github/ci/trim-disk-cache.sh" not in run:
             out.append(f"{where}: the trim step does not run the script")
+        if not re.search(TRIM_ARGS, run):
+            out.append(f"{where}: the trim step does not pass the cache "
+                       "directory and $DCFS_DISK_CACHE_MAX_BYTES")
         if "bazel shutdown" not in run:
             out.append(f"{where}: the trim step does not shut Bazel down")
         if trim["id"] != "trim":
@@ -125,7 +132,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           bazel shutdown
-          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" 1
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@0000000000000000000000000000000000000000
@@ -202,6 +209,18 @@ class CiDiskCacheTest(unittest.TestCase):
 
     def test_a_trim_step_that_does_not_shut_bazel_down_is_rejected(self):
         self.assertTrue(problems(GOOD.replace("bazel shutdown", "true")))
+
+    def test_a_trim_step_that_passes_no_limit_is_rejected(self):
+        self.assertTrue(problems(GOOD.replace(
+            ' "$DCFS_DISK_CACHE_MAX_BYTES"', "")))
+
+    def test_a_trim_step_that_passes_another_limit_is_rejected(self):
+        self.assertTrue(problems(GOOD.replace(
+            '"$DCFS_DISK_CACHE_MAX_BYTES"', "1")))
+
+    def test_a_trim_step_that_passes_another_directory_is_rejected(self):
+        self.assertTrue(problems(GOOD.replace(
+            '"$HOME/.cache/bazel-disk-cache"', '"$HOME/.cache"')))
 
     def test_a_save_that_ignores_the_trim_outcome_is_rejected(self):
         self.assertTrue(problems(GOOD.replace(TRIM_OUTCOME, "")))
