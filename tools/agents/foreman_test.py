@@ -1095,6 +1095,28 @@ class ForemanTest(unittest.TestCase):
                                  "opencode/free-model", "opencode", {}, run)
         self.assertFalse(os.path.exists(state))
 
+    def test_brief_mentioning_scratch_placeholder_starts_run(self):
+        with open(self.prompt_file, "w", encoding="utf-8") as f:
+            f.write("Scratch belongs under <lane>/.review/tmp.")
+        self.assertEqual(self._run(single=True), 0)
+        self.assertTrue(self._tokens()["sessions"])
+
+    def test_brief_mentioning_dcfs_cache_starts_run(self):
+        with open(self.prompt_file, "w", encoding="utf-8") as f:
+            f.write("Explain the text ~/.cache/dcfs.")
+        self.assertEqual(self._run(single=True), 0)
+        self.assertTrue(self._tokens()["sessions"])
+
+    def test_worker_env_overrides_tmpdir_without_mutating_input(self):
+        environ = {"TMPDIR": "/outside", "KEEP": "value"}
+        for _ in range(2):
+            env = foreman.worker_env(environ, self.lane)
+            self.assertEqual(env, {
+                "TMPDIR": os.path.join(self.lane, ".review", "tmp"),
+                "KEEP": "value"})
+            self.assertTrue(os.path.isdir(env["TMPDIR"]))
+        self.assertEqual(environ, {"TMPDIR": "/outside", "KEEP": "value"})
+
     def test_worker_and_clean_review_success(self):
         ret = run_foreman_with_model(
             step="test-step",
@@ -2609,6 +2631,10 @@ import sys
 
 args = sys.argv[1:]
 log_file = os.environ.get("FAKE_CLAUDE_LOG")
+expected_tmp = os.environ.get("FAKE_EXPECT_TMPDIR")
+if expected_tmp:
+    assert os.environ.get("TMPDIR") == expected_tmp
+    assert os.path.isdir(expected_tmp)
 if log_file:
     with open(log_file, "a", encoding="utf-8") as f:
         f.write(json.dumps(args) + "\\n")
@@ -3026,6 +3052,20 @@ sys.stdout.write("fake %s: accepted\\n" % name)
 
 
 class ClaudeBackendTest(unittest.TestCase):
+
+    def test_worker_tmpdir_and_path_preamble(self):
+        for read_only in (False, True):
+            with self.subTest(read_only=read_only):
+                tmp = os.path.join(self.lane, ".review", "tmp")
+                self.assertEqual(self._run(read_only=read_only, env={
+                    "TMPDIR": "/outside", "FAKE_EXPECT_TMPDIR": tmp,
+                    "FAKE_CLAUDE_NO_COMMIT": "1"}), 0)
+                with open(self.messages_file, encoding="utf-8") as f:
+                    prompt = f.read()
+                self.assertIn("A writing worker reads only its lane", prompt)
+                self.assertIn("approved trees", prompt)
+                self.assertIn(self.lane + "/.review/", prompt)
+                self.assertIn("download, log or scratch file", prompt)
 
     @classmethod
     def setUpClass(cls):
@@ -3645,7 +3685,9 @@ class ClaudeBackendTest(unittest.TestCase):
 
     def test_the_worker_is_told_to_run_long_commands_in_the_foreground(self):
         self.assertEqual(self._orchestrate(), 0)
-        self.assertEqual(self._messages()[0], "Test task prompt\n" + (
+        self.assertEqual(self._messages()[0],
+                         foreman.worker_path_preamble(self.lane)
+                         + "Test task prompt\n" + (
             foreman.CODER_CHECKLIST_INSTRUCTION
             + foreman.CLAUDE_FOREGROUND_INSTRUCTION
             + foreman.COMPLETION_INSTRUCTION))
@@ -4298,7 +4340,8 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(
             self._orchestrate(env={"FAKE_CLAUDE_CONTEXT_TOKENS": "900000"}),
             0)
-        self.assertEqual(self._messages(), ["Test task prompt\n" + (
+        self.assertEqual(self._messages(), [
+            foreman.worker_path_preamble(self.lane) + "Test task prompt\n" + (
             foreman.CODER_CHECKLIST_INSTRUCTION
             + foreman.CLAUDE_FOREGROUND_INSTRUCTION
             + foreman.COMPLETION_INSTRUCTION)])
@@ -4931,7 +4974,7 @@ def emit(event):
 
 if args[:2] == ["session", "export"]:
     log({"export": args, "env": {k: os.environ.get(k) for k in (
-        "PWD", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
+        "PWD", "TMPDIR", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
         "OPENCODE_DISABLE_PROJECT_CONFIG")}})
     if mode == "export_fails":
         sys.stderr.write("session not found\\n")
@@ -4963,7 +5006,7 @@ prompt = sys.stdin.read()
 config = os.environ.get("OPENCODE_CONFIG_CONTENT", "")
 log({"args": args, "cwd": os.getcwd(), "config": config, "stdin": prompt,
      "env": {k: os.environ.get(k) for k in (
-         "PWD", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
+         "PWD", "TMPDIR", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR",
          "OPENCODE_DISABLE_PROJECT_CONFIG")}})
 if args[0] != "run" or "--auto" in args or "--model" not in args:
     sys.stderr.write("fake_opencode: bad arguments\\n")
@@ -5408,6 +5451,21 @@ class OpenrouterMeterTest(unittest.TestCase):
 
 class OpencodeBackendTest(unittest.TestCase):
     _branches = itertools.count()
+
+    def test_worker_tmpdir_and_path_preamble(self):
+        for read_only in (False, True):
+            with self.subTest(read_only=read_only):
+                self.assertEqual(self._run(
+                    read_only=read_only, env={"TMPDIR": "/outside"}), 0)
+                call = self._runs()[-1]
+                tmp = os.path.join(self.lane, ".review", "tmp")
+                self.assertEqual(call["env"]["TMPDIR"], tmp)
+                self.assertTrue(os.path.isdir(tmp))
+                prompt = call["stdin"]
+                self.assertIn("A writing worker reads only its lane", prompt)
+                self.assertIn("approved trees", prompt)
+                self.assertIn(self.lane + "/.review/", prompt)
+                self.assertIn("download, log or scratch file", prompt)
 
     def test_openrouter_balance_daily_and_price_refuse_before_cli(self):
         cases = [(9.99, 0, '0', False), (20, 5.01, '0', False),
