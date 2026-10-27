@@ -31,6 +31,7 @@ using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 class FakeTransport : public DeliveryTransport {
  public:
@@ -183,6 +184,40 @@ TEST_F(OutboxTest, ANoticeToTheWrongReceiverIsRejected) {
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(transport.delivered(), IsEmpty());
   EXPECT_TRUE(outbox.IsPending("ready"));
+}
+
+// A deliver the journal cannot take must not lose the message: the event is
+// recorded before the erase, as every journal event is before what it
+// announces. /dev/full fails every write with ENOSPC (full(4)).
+TEST_F(OutboxTest, ADeliverWhoseEventCannotBeRecordedKeepsTheMessage) {
+  ASSERT_OK_AND_ASSIGN(
+      Journal full, Journal::OpenFile("/dev/full", Journal::Open::kExisting));
+  ASSERT_OK_AND_ASSIGN(Outbox outbox, Outbox::Open(root_, &full));
+  OutboxMessage msg = {.id = "complete", .route = "Launcher", .body = "done"};
+  ASSERT_THAT(outbox.Enqueue(msg), IsOk());
+  FakeTransport transport;
+  EXPECT_THAT(outbox.Deliver("complete", transport), Not(IsOk()));
+  EXPECT_TRUE(outbox.IsPending("complete"));
+}
+
+// A crash between the record and the erase leaves the message and the event.
+// The restart must not deliver and record it a second time: the replay
+// rejects a Deliver of a notice already heard.
+TEST_F(OutboxTest, ARestartAfterTheRecordButBeforeTheEraseRecordsOnce) {
+  ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
+  OutboxMessage msg = {.id = "complete", .route = "Launcher", .body = "done"};
+  ASSERT_THAT(outbox.Enqueue(msg), IsOk());
+  FakeTransport first;
+  ASSERT_THAT(outbox.Deliver("complete", first), IsOk());
+  // The erase that did not happen.
+  ASSERT_THAT(outbox.Enqueue(msg), IsOk());
+
+  FakeTransport restarted;
+  ASSERT_THAT(outbox.RedeliverAll(restarted), IsOk());
+  EXPECT_THAT(restarted.delivered(), IsEmpty());
+  EXPECT_FALSE(outbox.IsPending("complete"));
+  EXPECT_THAT(JournalLines(),
+              ElementsAre("[\"deliver\",1,\"complete\",\"Launcher\"]"));
 }
 
 TEST_F(OutboxTest, RedeliveryAfterARestartSendsOnlyTheUnacked) {
