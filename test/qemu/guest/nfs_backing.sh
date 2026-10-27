@@ -106,6 +106,11 @@ expect() {
 # CHECK if GOT is WANT.
 fact_expect() { fact "$1" "$4"; expect "$2" "$3" "$4"; }
 
+# check NAME MESSAGE COMMAND...: passes NAME if COMMAND succeeds, else fails
+# it with MESSAGE. COMMAND is a "[ ... ]" test that joins its conditions with
+# -a (test(1), POSIX; busybox sh has it).
+check() { n=$1 m=$2; shift 2; "$@" && pass "$n" || fail "$n" "$m"; }
+
 # save PATH NAME: PATH's file handle into $H/NAME ("<type> <hex>"); prints
 # the line, or testutil's "ERR <errno>".
 save() {
@@ -216,11 +221,8 @@ esac
 fact client-handle-dir "$(save "$NFS/d" d)"
 fact client-handle-root-fsid1 "$(save "$NFS" root1)"
 root1=$(hex_of root1)
-if [ -n "$root1" ] && [ -n "$(hex_of d)" ]; then
-	pass client-handles-for-dir-and-root
-else
-	fail client-handles-for-dir-and-root "no handle for $NFS or $NFS/d"
-fi
+check client-handles-for-dir-and-root "no handle for $NFS or $NFS/d" \
+	[ -n "$root1" -a -n "$(hex_of d)" ]
 
 expect open-by-handle "OK 19 $ino" "$(reopen "$NFS" a)"
 drop_caches
@@ -228,11 +230,9 @@ before=$(mountstat "$NFS" GETATTR:)
 expect open-by-handle-after-drop-caches "OK 19 $ino" "$(reopen "$NFS" a)"
 after=$(mountstat "$NFS" GETATTR:)
 fact getattrs-around-reopen "$before $after"
-if [ -n "$before" ] && [ "$after" -gt "$before" ]; then
-	pass open-by-handle-after-drop-caches-asks-server
-else
-	fail open-by-handle-after-drop-caches-asks-server "GETATTR count '$before' -> '$after'"
-fi
+check open-by-handle-after-drop-caches-asks-server \
+	"GETATTR count '$before' -> '$after'" \
+	[ -n "$before" -a "$after" -gt "$before" ]
 
 # --- generations ------------------------------------------------------------
 
@@ -275,11 +275,8 @@ else
 	r_hex=$(hex_of r)
 	n_hex=$(hex_of n)
 	expect recycled-new-handle-same-fileid "$(echo "$r_hex" | cut -c1-16)" "$(echo "$n_hex" | cut -c1-16)"
-	if [ -n "$n_hex" ] && [ "$n_hex" != "$r_hex" ]; then
-		pass recycled-new-handle-differs
-	else
-		fail recycled-new-handle-differs "'$n_hex' and '$r_hex'"
-	fi
+	check recycled-new-handle-differs "'$n_hex' and '$r_hex'" \
+		[ -n "$n_hex" -a "$n_hex" != "$r_hex" ]
 fi
 
 # --- server restart ---------------------------------------------------------
@@ -377,11 +374,8 @@ if mount_nfs "$EXP2" "$NFS3" && mount_nfs "$OTHER" "$NFS4"; then
 	fact st-dev-uuid-mounts "$(stat -c %d "$NFS3") $(stat -c %d "$NFS4")"
 	u_exp=$(hex_of root_uuid)
 	u_other=$(hex_of root_uuid_other)
-	if [ -n "$u_exp" ] && [ "$u_exp" != "$u_other" ]; then
-		pass uuid-fsid-root-handles-differ
-	else
-		fail uuid-fsid-root-handles-differ "'$u_exp' and '$u_other'"
-	fi
+	check uuid-fsid-root-handles-differ "'$u_exp' and '$u_other'" \
+		[ -n "$u_exp" -a "$u_exp" != "$u_other" ]
 	fact client-handle-a-uuid "$(save "$NFS3/a.txt" a_uuid)"
 	case "$(hex_of a_uuid)" in
 	*"$server_hex"*) pass uuid-fsid-handle-embeds-server-ino-and-generation ;;
