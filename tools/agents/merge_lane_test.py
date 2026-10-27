@@ -719,5 +719,166 @@ class MainTest(lane_fixture.LaneFixture):
         self.assertIn("nothing to merge", err)
 
 
+class CheckTest(lane_fixture.LaneFixture):
+    """`--check`: what a real merge would refuse, with nothing changed."""
+
+    def setUp(self):
+        super().setUp()
+        for path in ("tools/BUILD.bazel", "docs/BUILD.bazel"):
+            write(os.path.join(self.main, path), "# build\n")
+        git(self.main, "add", "tools", "docs")
+        git(self.main, "commit", "-q", "-m", "1.1: build files")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "checkout", "-q", "-b", "step-F2", "origin/main")
+        self.graph_files = []
+        for name, text in (("graph.xml", GRAPH), ("tests.txt", TESTS)):
+            path = os.path.join(self.home, name)
+            write(path, text)
+            self.graph_files.append(path)
+
+    def check(self, lane="3", branch="step-F2"):
+        argv = ["--check", "--lane", lane, "--branch", branch,
+                "--test-graph", self.graph_files[0],
+                "--test-list", self.graph_files[1]]
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            status = merge_lane.main(argv, env=self.env, stdout=out,
+                                     stderr=err)
+        except SystemExit as exit:  # argparse's usage error
+            status = exit.code
+        return status, out.getvalue(), err.getvalue()
+
+    def state(self):
+        """Everything a check must leave as it found it: the refs, HEAD, the
+        index, git status including ignored files, and the names of all files
+        in both repositories (git's own too, apart from the object stores)."""
+        snapshot = []
+        for repo in (self.main, self.lane):
+            snapshot.append(git(repo, "for-each-ref"))
+            snapshot.append(git(repo, "rev-parse", "HEAD"))
+            snapshot.append(git(repo, "status", "--porcelain", "--ignored"))
+            snapshot.append(git(repo, "diff", "--cached", "--raw"))
+            names = []
+            for root, dirs, files in os.walk(repo):
+                if root == os.path.join(repo, ".git"):
+                    dirs[:] = [d for d in dirs if d != "objects"]
+                if root == self.main:
+                    dirs[:] = [d for d in dirs if d != "lanes"]
+                names += [os.path.join(root, f) for f in files]
+            snapshot.append(sorted(names))
+        snapshot.append(sorted(os.listdir(self.dashboard))
+                        if os.path.isdir(self.dashboard) else None)
+        return snapshot
+
+    def mark(self, target, step="F9"):
+        merge_lane.mark_red(self.env, target, "russ", step)
+
+    def test_a_branch_in_a_red_tests_closure_is_refused_and_changes_nothing(
+            self):
+        self.mark("//tools:a_test")
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        before = self.state()
+
+        status, out, err = self.check()
+
+        self.assertEqual(status, 1)
+        for part in ("refused", "//tools:a_test", "tools/a.cc", "owner russ",
+                     "step F9"):
+            self.assertIn(part, out)
+        self.assertEqual(err, "")
+        self.assertEqual(self.state(), before)
+
+    def test_a_branch_outside_the_closure_is_ok_and_changes_nothing(self):
+        self.mark("//tools:a_test")
+        commit(self.lane, "1.2: change b", name="tools/b.cc")
+        before = self.state()
+
+        status, out, err = self.check()
+
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("ok", out)
+        self.assertNotIn("refused", out)
+        self.assertEqual(self.state(), before)
+
+    def test_a_global_input_is_reported_while_a_target_is_red(self):
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: set a flag", name=".bazelrc")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        for part in ("global", ".bazelrc", "//tools:b_test"):
+            self.assertIn(part, out)
+        self.assertEqual(self.state(), before)
+
+    def test_a_dirty_main_checkout_is_reported(self):
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        write(os.path.join(self.main, "tools/repo_shape.py"), "# edited\n")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("uncommitted", out)
+        self.assertEqual(self.state(), before)
+
+    def test_the_other_gates_of_a_real_merge_are_reported(self):
+        commit(self.lane, "bad subject")
+        commit(self.lane, "1.2: break the shape", name="SHAPE_BROKEN")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("commit_subjects", out)
+        self.assertIn("repo_shape", out)
+        self.assertEqual(self.state(), before)
+
+    def test_a_branch_main_has_moved_past_is_reported(self):
+        commit(self.lane, "1.2: lane work")
+        commit(self.main, "1.3: main work", name="other")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("fast-forward", out)
+        self.assertEqual(self.state(), before)
+
+    def test_every_reason_is_listed_not_only_the_first(self):
+        self.mark("//tools:a_test")
+        commit(self.lane, "bad subject", name="tools/a.cc")
+        commit(self.lane, "1.2: break the shape", name="SHAPE_BROKEN")
+        write(os.path.join(self.main, "tools/repo_shape.py"), "# edited\n")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        for part in ("uncommitted", "//tools:a_test", "commit_subjects",
+                     "repo_shape"):
+            self.assertIn(part, out)
+        self.assertEqual(self.state(), before)
+
+    def test_a_real_merge_still_refuses_for_the_first_reason_only(self):
+        commit(self.lane, "bad subject", name="SHAPE_BROKEN")
+
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            merge_lane.merge_lane(self.env, "3", "step-F2")
+
+        self.assertIn("commit_subjects", str(caught.exception))
+        self.assertNotIn("repo_shape", str(caught.exception))
+
+    def test_a_missing_branch_or_lane_is_reported(self):
+        status, out, _ = self.check(branch="step-none")
+        self.assertEqual(status, 1)
+        self.assertIn("step-none", out)
+
+        status, out, _ = self.check(lane="9")
+        self.assertEqual(status, 1)
+        self.assertIn("lane-9", out)
+
+
 if __name__ == "__main__":
     unittest.main()
