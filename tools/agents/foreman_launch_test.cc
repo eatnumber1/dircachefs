@@ -321,6 +321,18 @@ TEST_F(LaunchTest, ForemanWaitAcceptsPositionalRunArgument) {
   EXPECT_THAT(result.output, HasSubstr("complete"));
 }
 
+// A corrupt owner.pid is the error exit, not the refusal (3): nothing about the
+// invocation was refused.
+TEST_F(LaunchTest, ForemanWaitOnACorruptOwnerPidExitsWithTheErrorCode) {
+  const std::string run_dir = runs_ + "/corrupt";
+  ASSERT_THAT(syscalls::mkdir(run_dir, 0755), IsOk());
+  Write(run_dir + "/journal.jsonl", "[\"admit\",1,\"\",\"\"]\n");
+  Write(run_dir + "/owner.pid", "not-a-pid\n");
+  ASSERT_OK_AND_ASSIGN(test_first::CommandResult result,
+                       Foreman({"wait", "--runs=" + runs_, "corrupt"}));
+  EXPECT_EQ(result.exit_code, 1) << result.output;
+}
+
 TEST_F(LaunchTest, TheRunRecordsItsLaunchAndEachChildWithAStableHandle) {
   ASSERT_NO_FATAL_FAILURE(LaunchOk("topic", "true", "true"));
   ASSERT_NO_FATAL_FAILURE(WaitForTheRunToEnd());

@@ -1227,6 +1227,7 @@ cc_test(
     srcs = ["foreman_wait_test.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":foreman_children",
         ":foreman_owner",
         ":foreman_wait",
         "//dcfs:backing_syscalls",
