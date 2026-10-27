@@ -32,9 +32,7 @@ absl::StatusOr<uint64_t> Number(std::string_view text) {
   return value;
 }
 
-// Documentation/admin-guide/iostats.rst: completed plus merged requests,
-// sectors and flushes, never elapsed times or discards.
-using DiskCounts = std::array<uint64_t, 5>;
+using dcfs::cost::DiskCounts;
 
 absl::StatusOr<DiskCounts> Counts(const std::vector<std::string> &disks) {
   DiskCounts result{};
@@ -157,12 +155,7 @@ absl::Status Run(int argc, char **argv) {
   }
   if (!found)
     return dcfs::InvalidArgumentErrorBuilder() << "missing usage_usec";
-  absl::PrintF(
-      "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
-      "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
-      "dcfs_write_bytes=%u\n",
-      usage, counts[0], counts[1], counts[2], counts[3], counts[4], io["rios"],
-      io["wios"], io["rbytes"], io["wbytes"] - excluded);
+  absl::PrintF("%s\n", dcfs::cost::FormatCostLine(usage, counts, io, excluded));
   return absl::OkStatus();
 }
 

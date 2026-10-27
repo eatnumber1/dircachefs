@@ -162,6 +162,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -246,6 +247,7 @@ qemu_cc_test(
     deps = [
         ":cost_attribution_lib",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

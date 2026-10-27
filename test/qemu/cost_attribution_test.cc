@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -182,6 +183,19 @@ TEST(CostCollectionTest, ReadsOnlyCompleteNumericLedgerHeaders) {
         "raw_bytes=1\nexcluded_bytes=bad", "raw_bytes=1\nwrong=0"})
     EXPECT_THAT(ReadCostLedger(invalid),
                 StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// A report only reads io.stat sums: formatting must not insert the counters a
+// cgroup lacks (an insertion rehashes the map and frees the slots of the
+// references already passed on, a heap-use-after-free under ASan), and a
+// counter the cgroup lacks reads 0.
+TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
+  absl::flat_hash_map<std::string, uint64_t> io;
+  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0),
+            "COST cpu_us=7 reads=1 writes=2 sectors_read=3 sectors_written=4 "
+            "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
+            "dcfs_write_bytes=0");
+  EXPECT_TRUE(io.empty());
 }
 
 }  // namespace
