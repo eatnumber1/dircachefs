@@ -2099,6 +2099,73 @@ done
     ]
 ]
 
+# The journals of runs of the C++ foreman (tools/agents/foreman_launch_test.cc,
+# which exports them when $DCFS_FOREMAN_JOURNAL_DIR is set), as modules like
+# foreman_journals above: a clean run, a run with a refused second launch, a
+# stopped run, and a run whose child outlives the launcher. The C++ journal has
+# no spaces after the commas. no_reserve is the clean journal without the
+# worker's reserve record, a journal the model must reject.
+genrule(
+    name = "foreman_cc_journals",
+    testonly = True,
+    outs = [
+        "foreman_cc_journal/%s/ForemanJournal.tla" % name
+        for name in ["clean", "refused", "stop", "outlive", "no_reserve"]
+    ],
+    cmd = """
+set -euo pipefail
+work="$$(pwd)/$(RULEDIR)/foreman_cc_journal/work"
+mkdir -p "$$work"
+status=0
+DCFS_FOREMAN_JOURNAL_DIR="$$work" FOREMAN="$$(pwd)/$(location //tools/agents:foreman_cc)" \
+    $(location //tools/agents:foreman_launch_test) \
+    --gtest_filter='*ACleanRun*:*ASecondLaunch*:*AStop*:*Outlives*' \
+    >"$$work/tests.log" 2>&1 || status=$$?
+if [ "$$status" -ne 0 ]; then cat "$$work/tests.log"; exit 1; fi
+grep -v '"reserve",1,"worker"' "$$work/clean.jsonl" >"$$work/no_reserve.jsonl"
+for name in clean refused stop outlive no_reserve; do
+  {
+    echo '\\* SPDX-License-Identifier: MIT'
+    echo '---- MODULE ForemanJournal ----'
+    echo 'Journal == <<'
+    awk 'NR > 1 { print prev "," } { prev = $$0 } END { print prev }' \
+        "$$work/$$name.jsonl" | sed 's/^\\[/<</; s/\\]\\(,\\?\\)$$/>>\\1/'
+    echo '>>'
+    echo '===='
+  } >"$(RULEDIR)/foreman_cc_journal/$$name/ForemanJournal.tla"
+done
+""",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tools = [
+        "//tools/agents:foreman_cc",
+        "//tools/agents:foreman_launch_test",
+    ],
+)
+
+[
+    tlc_test(
+        name = "trace_foreman_cc_journal%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "trace_tests/foreman_journal.cfg",
+        expect_deadlock = reject,
+        spec = spec,
+        srcs = [
+            "ForemanTrace.tla",
+            "foreman.tla",
+            "foreman_cc_journal/%s/ForemanJournal.tla" % (name),
+        ],
+    )
+    for suffix, name, reject, spec in [
+        ("", "clean", False, "MCforemanJournal.tla"),
+        ("_refused", "refused", False, "MCforemanJournalRefused.tla"),
+        ("_stop", "stop", False, "MCforemanJournal.tla"),
+        ("_outlive", "outlive", False, "MCforemanJournal.tla"),
+        ("_no_reserve", "no_reserve", True, "MCforemanJournal.tla"),
+    ]
+]
+
 test_suite(
     name = "foreman_admission_test",
     tests = [

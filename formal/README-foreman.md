@@ -246,6 +246,35 @@ above is now a gap between the model and the code, not only a simplification.
 Journals of two runs on one lane would need a shared journal; each run has its
 own `--out`.
 
+### The C++ foreman's journal (F187 stage 2)
+
+`tools/agents/foreman_cc` (`foreman launch`, `foreman stop`) writes the same
+line, `["spawn",1,"worker","",PID]` (protobuf's JSON, so no spaces), to
+`journal.jsonl` in its run directory. `foreman_launch_test` runs the binary
+with fake workers and exports its journals; `//formal:foreman_cc_journals`
+makes them modules and the `trace_foreman_cc_journal*_test` targets (clean,
+`_refused`, `_stop`, `_outlive` and the rejected `_no_reserve`) replay them
+with the same `tlc_test` rule and configuration (`MCforemanJournalRefused.tla`
+has the two runs of a refused launch on one lane). What the C++ records that
+`foreman.py` cannot:
+
+- `admit` only after the lane's claim (`flock` on `<lane>/.foreman.lock`, held
+  by the run owner for its life; the file is untracked in the lane's root,
+  which the preflight does not count as dirty) and the read-only preflight; a
+  launch of a held lane appends `refuse` as run 2 to the holder's journal and
+  changes nothing else, so `Refuse` and `RefusalUnchanged` are replayed on a
+  real run. A refusal for a dirty lane writes nothing, so it has no journal: the
+  trace model starts every lane clean.
+- A run ends (`complete` or `stopped`, then `release`) only when every child it
+  recorded has exited (`NoOrphans`); a child that outlives its launcher keeps
+  the run, and the claim, alive (`trace_foreman_cc_journal_outlive_test`).
+
+Still not recorded: `limit`, `reset`, `resume`, the messages (`escalate`,
+`deliver`, `report`, `merge`, `clerk`), a failed run's end, and a second
+refusal (the journal's refused launch is always run 2, one per journal). A
+descendant of a child that the child leaves running after it exits is not
+waited for on a normal end (a stop signals the child's whole group).
+
 No exporter or validator executable is added; a validator that runs on all
 journals of a directory must be C++, like `tools/gate_trace_validate*`.
 
@@ -261,7 +290,8 @@ Added targets are `foreman_test`, `foreman_claim_test`,
 `known_bug_foreman_{checkout,claim,dirty,orphan,routing,lost,volatile,refusal,ack,quota,step,release,completion,clerk,stops,standDown,notices,unacked,waiter}_test`,
 `limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,noRestart,noWake,noRedrive,noReset,unfair}_test`, and
 `trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test` and
-`trace_foreman_journal{,_stop,_no_reserve}_test`.
+`trace_foreman_journal{,_stop,_no_reserve}_test`, and the
+`trace_foreman_cc_journal*_test` targets above.
 All TLC rules are registered with the existing spec checker.
 
 Not modeled: Git's object graph, reflogs, remote failures or worktree merge
