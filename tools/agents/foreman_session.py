@@ -47,7 +47,7 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
         raise ValueError(refusal)
     env = foreman.opencode_env(
         environ, state["lane"],
-        foreman.opencode_config(False, state["model"]))
+        foreman.opencode_config(False, state["model"]), worker_scratch=True)
 
     pending_path = state_path + ".pending.jsonl"
     try:

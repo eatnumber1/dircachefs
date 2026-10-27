@@ -599,19 +599,21 @@ def worker_path_preamble(lane):
         f"{os.path.abspath(lane)}/.review/.\n\n")
 
 
-def opencode_env(environ, lane, config=None):
+def opencode_env(environ, lane, config=None, worker_scratch=False):
     """Returns the environment of an opencode call: environ with the other
-    config sources taken out (OPENCODE_CONFIG_ENV), lane-local TMPDIR and PWD,
-    project config disabled and, for a run, config as OPENCODE_CONFIG_CONTENT.
+    config sources taken out (OPENCODE_CONFIG_ENV), lane-local PWD, project
+    config disabled and, for a run, config as OPENCODE_CONFIG_CONTENT.
 
     One helper builds it for every call (`run` and `session export`), so no
     call reads a config file that could change a provider or a permission.
+    Only a worker launch passes worker_scratch and gets worker_env's TMPDIR;
+    a review and an export keep the caller's, and make no directory.
     The directory check is tested only against the fake opencode; no
     recorded export from a run with a wrong PWD exists yet.
     """
-    env = worker_env(
-        {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV},
-        lane)
+    env = {k: v for k, v in environ.items() if k not in OPENCODE_CONFIG_ENV}
+    if worker_scratch:
+        env = worker_env(env, lane)
     env["PWD"] = os.path.abspath(lane)
     if config is not None:
         env["OPENCODE_CONFIG_CONTENT"] = config
@@ -2252,9 +2254,12 @@ class OpencodeTurn:
 def run_opencode(
     opencode_bin, model, prompt, out_jsonl_path, out_txt_path, lane,
     read_only=False, session=None, complete=True, model_chain_cmd=(),
-    environ=os.environ,
+    environ=os.environ, worker=False,
 ):
     """Runs one turn: `opencode run` with the prompt on stdin, to its exit.
+
+    A worker turn (worker=True, read-only or not) gets the lane-private
+    TMPDIR; a review turn keeps the caller's.
 
     stdin is closed after the prompt, and the CLI, on a private server,
     exits when the session is idle, so the session ends with the turn (the
@@ -2264,7 +2269,8 @@ def run_opencode(
     event or a nonzero exit fails it; the error is then handed to model_chain.py
     from-error, whatever the model.
     """
-    env = opencode_env(environ, lane, opencode_config(read_only, model))
+    env = opencode_env(environ, lane, opencode_config(read_only, model),
+                       worker_scratch=worker)
     err_path = os.path.splitext(out_jsonl_path)[0] + ".err"
     with open(err_path, "w", encoding="utf-8") as err_f:
         proc = start_child(
@@ -3818,7 +3824,7 @@ def run_foreman(
                 os.path.join(out_dir, f"{name}.jsonl"),
                 os.path.join(out_dir, f"{name}.out"), lane,
                 read_only=read_only, session=opencode_session,
-                model_chain_cmd=chain_cmd, environ=environ)
+                model_chain_cmd=chain_cmd, environ=environ, worker=True)
         except OSError as e:
             # The CLI never started (a missing or non-executable binary):
             # the run still ends in summary.md, tokens.json and a ledger row.
