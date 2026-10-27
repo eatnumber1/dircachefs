@@ -1337,7 +1337,9 @@ class ForemanTest(unittest.TestCase):
                      "*JOB-COMPLETE*", "  **JOB-COMPLETE**  "):
             self.assertTrue(foreman.has_job_complete_line("done\n" + line),
                             line)
-        for line in ("**JOB-COMPLETE** now", "**JOB-COMPLETE.**",
+        for line in ("* JOB-COMPLETE", "JOB-COMPLETE *", "*JOB-COMPLETE",
+                     "**JOB-COMPLETE*", "**JOB-COMPLETE** now",
+                     "**JOB-COMPLETE.**",
                      "I print **JOB-COMPLETE** when done."):
             self.assertFalse(foreman.has_job_complete_line(line), line)
 
