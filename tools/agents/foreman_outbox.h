@@ -79,6 +79,9 @@ class Outbox {
   std::string MessagePath(const std::string &id) const;
   std::string TempPath(const std::string &id) const;
 
+  // Records the run's escalate unless the journal holds it already.
+  absl::Status RecordEscalate(int run);
+
   std::string outbox_dir_;
   Journal *journal_ = nullptr;
 };
