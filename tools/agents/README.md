@@ -920,6 +920,17 @@ model is fit for what, cost per merged step.
   above (it was `kind = "monthly"` with this meter), and `meter = "server"`
   is gone (the servers have their own panel and `servers` list); `load_pools`
   refuses the old forms, which makes the pools section stale.
+- **DeepSeek credit** is a `credit` pool with `meter = "deepseek_balance"` and
+  a `provider` (`deepseek`): the prepaid balance, with no ceiling or period
+  (see `openrouter_meter`, "DeepSeek"). The row shows `balance $X` and the
+  status is `ok`, `exhausted` (nothing left), `paused` (a `deepseek` mark in
+  `model_availability.json`, which foreman sets when the balance cannot cover
+  a job, stands whatever the balance) or `no reading`. `refresh --read-meters`
+  reads `/user/balance`; a normal refresh uses the newest `deepseek.json` of a
+  foreman run, and a failed read shows no balance, never an old one as
+  current. `cost_model.py price` lists it as `paid:deepseek` with the dollars
+  left, at the exchange rate of the first credit pool that has a period;
+  jobs on `deepseek/*` draw that pool (`cost_data.pool_label`).
 - **Findings** counts the open rows of `docs/plan/review-findings.tsv`: an
   empty outcome, or one that begins with the word `open`; by severity, and by
   step and severity. Rows with severity `none` are clean reviews.
@@ -2738,7 +2749,8 @@ available entry, so a blocked top tier does not penalise the next.
 **An entry with no figure** has no price (no reading of its pool) or no cost per
 merge (no merged step has used the model in the role, or every one has a job
 without a figure), or is a paid provider with no pool or meter (OpenRouter,
-until a meter is added): it is unmeasured, never zero and never a guess. Chain
+until a meter is added; DeepSeek has one, below): it is unmeasured, never
+zero and never a guess. Chain
 order stands for it: the first available entry is the leader, and a later
 entry replaces the leader only if both have a total and the later total is
 strictly less. So a tie stays with the earlier entry, an unmeasured leader is
@@ -2903,6 +2915,67 @@ recorded on 2026-10-24, reduced in memory to the three numeric/null fields
 used here. No credential or identifying key label was saved. Its unlimited
 key reported $7.830716206 spent today. Credits/pricing test responses are
 synthetic API-contract fixtures, not further live calls.
+
+### DeepSeek
+
+Run `openrouter_meter.py` with `--provider deepseek` (and the same `--db` and
+`--json`) to read the prepaid balance of DeepSeek's own account (the models
+`deepseek/*` of OpenCode, base URL `https://api.deepseek.com`), with the key
+OpenCode holds as the `deepseek` credential (`read_credential` takes the
+integration id; the OpenRouter reader asks for `openrouter`). It has the same
+hygiene as the OpenRouter reader: no redirects, a 15 s timeout, no retries, and
+errors that quote neither the response nor the key.
+
+Docs read 2026-10-26:
+
+- [GET /user/balance](https://api-docs.deepseek.com/api/get-user-balance):
+  header `Authorization: Bearer KEY`; the 200 JSON has `is_available` (a
+  bool) and `balance_infos`, one entry per currency (`CNY` or `USD`) with
+  `total_balance`, `granted_balance` and `topped_up_balance`, the amounts
+  strings (`"50.00"`). The balance is the USD entry's
+  `total_balance`. No USD entry, a non-numeric, non-finite or negative amount,
+  or `is_available` false is an error (the dispatch is refused), never an
+  invented balance.
+- [Models and pricing](https://api-docs.deepseek.com/quick_start/pricing):
+  `deepseek-v4-pro`, dollars per million tokens, off-peak / peak: input cache
+  hit 0.022 / 0.044, cache miss 0.66 / 1.32, output 1.98 / 3.96. "Off-peak
+  rates are half of the peak rates. Peak hours are 01:00 - 04:00 and
+  06:00 - 10:00 UTC, Monday through Friday, excluding Chinese public holidays."
+  The holiday calendar is not knowable here, so every weekday hour in those
+  windows counts as peak: an estimate can only be too high.
+
+`deepseek_prices(when)` is the table in force at a time and
+`deepseek_job_cost(job, when, duration_s)` an upper bound in dollars for a job
+of cache-hit, cache-miss and output tokens, priced at the peak rates when any
+hour of `[when, when + duration_s]` is a peak hour. The job sizes are not
+estimated: they are the largest figures among the ledger's `deepseek-v4-pro`
+rows (a read-only job, from `11f50b67` and `dbc68e24`: 389,064 input,
+22,277 output, 3,961,600 cache-read tokens, under 600 s; an orchestrated
+worker, the one row `c8105bef`: 537,598, 118,190 and 71,221,248 tokens, 6338 s).
+An input figure of the ledger is the cache-miss count and a cache-read figure
+the cache-hit count.
+
+**Foreman.** Before it starts any job whose worker, or whose orchestrated
+review model, is `deepseek/*`, foreman reads the balance and refuses (exit 2,
+nothing started, `deepseek` marked unavailable until cleared so
+`model_chain.py pick` passes over it) when the balance is below the job's
+bound at the current time, or the meter cannot be read. `--deciding-review`
+and `--min-weekly-pct 0` do not bypass this gate. A mark on the provider is the
+same mechanism as OpenRouter's, `model_chain.Availability.blocking` matches
+any provider name, and `[providers] deepseek = "paid"` is the kind (a provider
+not listed is `paid` already). After funding, clear the mark
+(`model_chain.py clear deepseek`). After the run foreman reads the balance
+again and records `before - after` as the first deepseek session's cost, with
+`cost_source=deepseek balance delta; overlapping runs include shared spending`
+in the ledger notes, `deepseek.json` in the run directory and the summary line
+naming it. A failed final reading records `cost_usd=unknown`. As for
+OpenRouter, the delta includes every job that spent in between, so two
+overlapping runs must not be summed; and the dispatch check is not a
+reservation.
+
+Tests inject the HTTP call and temporary credential stores
+(`//tools/agents:foreman_test`, `//tools/agents:dashboard_test`); Bazel never
+calls DeepSeek.
 
 ## codex_meter
 
