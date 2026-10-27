@@ -276,13 +276,22 @@ def unverified(env, repo, head, keep):
 def refusal_text(env, count, last):
     return (
         "%d code merges since main's last full large-tier pass (limit %d, "
-        "MAX_UNVERIFIED in tools/agents/merge_lane.py); last pass: %s. "
-        "It clears when the large tier passes at a main commit: CI's `full` "
-        "job (a successful push run of workflow CI in %s) or a manual run "
-        "recorded in %s (tools/agents/README.md, \"merge_lane\"). Doc-only "
-        "merges are not counted." % (
+        "MAX_UNVERIFIED in tools/agents/merge_lane.py); last pass: %s.\n"
+        "To unblock: the merging foreman runs the large tier locally at "
+        "main's tip, in a worktree of main (a lane checked out at main, not "
+        "the main checkout), one guest at a time and uncached "
+        "(`.github/ci/test.sh --config=fast --sizes=large,enormous "
+        "--local_test_jobs=1 --cache_test_results=no`, with access to "
+        "/dev/kvm). Only if it passes, record the commit it ran at, which "
+        "clears the count: `git rev-parse HEAD >> %s`. If it is red, record "
+        "nothing: mark each red target with an owner and a step "
+        "(`merge_lane --mark-red TARGET --owner OWNER --step STEP`); the "
+        "bisection is at most 4 large runs "
+        "(docs/rules/process/bound-unverified-merges.md). A successful `full` "
+        "job of a push run of CI (in %s) at a main commit clears it too. "
+        "Doc-only merges are not counted." % (
             count, MAX_UNVERIFIED, last[:8] or "none",
-            env.path("ci.json"), env.path(MANUAL_PASSES)))
+            env.path(MANUAL_PASSES), env.path("ci.json")))
 
 
 def check_unverified(env, main, old, tip, keep):
