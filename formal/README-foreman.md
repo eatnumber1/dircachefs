@@ -59,14 +59,37 @@ All these temporal properties are checked under `FairSpec`:
 | `EveryCompletionAcknowledged` | completion reaches Launcher | `foreman_completion.cfg` |
 | `EveryClerkItemEnds` | queued becomes landed, or reported and acknowledged by Main | `foreman_clerk.cfg` |
 
-The boxed comment above `FairSpec` justifies each named WF assumption.
-Fairness is per identity/message, not just on an aggregate scheduler. Enabled
-local actions eventually run; registration completes; cooperative children
-exit; downstream services finish or report failure. Provider reset is a fair
-**environment** action. Restart and wake/redrive eventually happen. Availability
-stabilizes after one outage, so WF is sufficient; repeated intermittent
-availability would instead require SF on delivery plus recurring availability.
-Optional crash, quota, stop and user events are not required to occur.
+Fairness is per run, child identity and message, not just on an aggregate
+scheduler, which could starve one identity. Each named WF assumption has an
+external or scheduling obligation:
+
+- `Restart` and `Wakeable`: eventual dispatcher recovery and an external
+  redrive. Once enabled, these stay enabled in the single-crash scope.
+- `ProviderReset`: a fair **environment** step; provider time cannot freeze
+  before a promised reset. `Resume` is local scheduling, not a wake relayed
+  by Main.
+- `Wait` and `Deliver`: a live receiver services its blocking channel.
+- `Reserve`, `Spawn`, `Signal` and `ChildExit`: local work is scheduled,
+  registration finishes, signals are sent and cooperative children exit.
+- `Admit` or `Refuse`, `Honor`, `EndStop` and `Complete`: runnable local work
+  is scheduled, including admission decisions and persisted stand-down.
+- `Merge`, `Report`, `Clerk` and `Release`: downstream services finish or
+  report failure and clean up ownership.
+
+WF suffices because enabling conditions persist until the action is taken
+or superseded by termination. Availability stabilizes after one outage;
+repeated intermittent availability would require SF on delivery plus
+recurring receiver availability, outside this finite model. Optional crash,
+quota, stop and user events are not required to occur.
+
+Step and clerk reports have distinct message identities, separate from an
+earlier escalation. `EveryStepEnds` and `EveryClerkItemEnds` require the
+corresponding report's own acknowledgment and receipt by Main. The focused
+`foreman_{alias,fresh}_{step,clerk}_report_test` targets first acknowledge an
+escalation, then generate a report without delivering it. The alias mutants
+violate `FreshStepReport` or `FreshClerkReport`; fresh variants keep the new
+report pending and unacknowledged. Each kind occurs at most once per run in
+this scope; repeated reports would need an additional sequence identity.
 
 Quota liveness does not force resurrection of a deliberately stopped run:
 stop explicitly records `cancelled`. Without stop, blocked must reach resumed;
@@ -188,6 +211,7 @@ behaviors instead.
 
 Added targets are `foreman_test`, `foreman_claim_test`,
 `foreman_admission_test`,
+`foreman_{alias,fresh}_{step,clerk}_report_test`,
 `known_bug_foreman_{checkout,claim,dirty,orphan,routing,lost,volatile,refusal,ack,quota,step,release,completion,clerk,stops,standDown,notices,unacked,waiter}_test`,
 `limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,noRestart,noWake,noRedrive,noReset,unfair}_test`, and
 `trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test`.

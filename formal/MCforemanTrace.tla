@@ -30,7 +30,7 @@ Lifecycle == <<
     <<"deliver", 1, "complete", "Launcher">>,
     <<"deliver", 1, "finished", "Main">>,
     <<"deliver", 2, "ready", "Main">>,
-    <<"deliver", 2, "escalation", "Main">>,
+    <<"deliver", 2, "step-report", "Main">>,
     <<"deliver", 2, "finished", "Main">>
 >>
 WrongId == <<

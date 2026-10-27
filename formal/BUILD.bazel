@@ -1889,7 +1889,9 @@ tlc_test(
         size = "small",
         timeout = "short",
         config = "known_bugs/foreman_%s_%s_report.cfg" % (identity, outcome),
-        expect_violation = "Invariant Fresh%sReport is violated" % title if identity == "alias" else "",
+        expect_violation = (
+            "Invariant Fresh%sReport is violated" % title
+        ) if identity == "alias" else "",
         spec = "known_bugs/foreman_report_identity.tla",
         srcs = ["foreman.tla"],
     )

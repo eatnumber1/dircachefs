@@ -12,7 +12,8 @@ Lanes == {LaneMap[r] : r \in Runs}
 Roles == {"worker", "reviewer"}
 Ids == Runs \X Roles
 Recipients == {"Main", "Launcher"}
-Notices == Runs \X {"complete", "ready", "finished", "escalation"}
+Notices == Runs \X {"complete", "ready", "finished", "escalation",
+                   "step-report", "clerk-report"}
 Finals == {"done", "stopped", "refused"}
 LiveStates == {"active", "stopping"}
 VARIABLE x
@@ -20,6 +21,9 @@ vars == <<x>>
 Kids(r) == {id \in x.children : id[1] = r}
 Starting(r) == {id \in x.starting : id[1] = r}
 Owner(n) == IF n[2] = "complete" THEN "Launcher" ELSE "Main"
+ReportId(r, kind) == IF Bug = "reportAlias" THEN <<r, "escalation">>
+                    ELSE <<r, kind>>
+Acknowledged(n) == n \in x.acked /\ <<n, Owner(n)>> \in x.heard
 Busy(r) == \E s \in Runs : LaneMap[s] = LaneMap[r]
                            /\ (s \in x.claims \/ x.status[s] \in LiveStates)
 Unsafe(r) == x.private[LaneMap[r]] \/ x.dirty[LaneMap[r]]
@@ -163,15 +167,15 @@ Merge(r) ==
 Report(r) ==
     /\ Bug # "step" /\ x.step[r] = "blocked"
     /\ x' = [x EXCEPT !.step[r] = "reported",
-                      !.pending = @ \cup {<<r, "escalation">>},
-                      !.generated = @ \cup {<<r, "escalation">>}]
+                      !.pending = @ \cup {ReportId(r, "step-report")},
+                      !.generated = @ \cup {ReportId(r, "step-report")}]
 Clerk(r, outcome) ==
     /\ Bug # "clerk" /\ x.clerk[r] = "queued"
     /\ x' = [x EXCEPT !.clerk[r] = outcome,
                       !.pending = IF outcome = "reported"
-                          THEN @ \cup {<<r, "escalation">>} ELSE @,
+                          THEN @ \cup {ReportId(r, "clerk-report")} ELSE @,
                       !.generated = IF outcome = "reported"
-                          THEN @ \cup {<<r, "escalation">>} ELSE @]
+                          THEN @ \cup {ReportId(r, "clerk-report")} ELSE @]
 (***************************************************************************)
 (* Main persists stand-down independently of Launcher's dispatcher. Crash*)
 (* is dispatcher death, NOT detached run-owner death. Wakeable abstracts  *)
@@ -219,20 +223,9 @@ Terminating ==
     /\ UNCHANGED vars
 Spec == Init /\ [][Next \/ Terminating]_vars
 (***************************************************************************)
-(* WF is per run, child id and notice: aggregate fairness could starve one.*)
-(* Restart/Wakeable assume eventual recovery and an external redrive; once*)
-(* enabled they stay enabled (one dispatcher crash in this finite scope). *)
-(* ProviderReset is a fair ENVIRONMENT step: time cannot freeze before a  *)
-(* promised reset. Resume is local scheduling, not a wake relayed by Main.*)
-(* Wait/Deliver assume a live receiver services its blocking channel.     *)
-(* Spawn/Signal/ChildExit assume registration finishes, signals are sent,  *)
-(* and cooperative children terminate. EndStop/Complete and reserve assume*)
-(* local runnable work is scheduled. Merge/Report/Clerk/Release assume the *)
-(* downstream services finish or report failure and clean up ownership.   *)
-(* No fairness is imposed on optional crash, stop, quota or user requests. *)
-(* WF suffices: enabling conditions persist until taken or superseded by  *)
-(* termination. Repeated outages would need SF(Deliver(n)) plus recurring  *)
-(* receiver availability; that environment is outside this finite model.  *)
+(* Fairness is per identity to prevent aggregate-scheduler starvation.    *)
+(* README-foreman.md, "Properties and fairness", justifies every named WF *)
+(* assumption and explains why this stable-recovery scope needs no SF.    *)
 (***************************************************************************)
 FairSpec ==
     /\ Spec /\ WF_vars(Restart) /\ WF_vars(Wakeable)
@@ -281,12 +274,12 @@ QuotaEventuallyResumes == \A r \in Runs :
 EveryStepEnds == \A r \in Runs :
     (x.step[r] = "dispatched") ~>
        (x.step[r] = "merged" \/ (x.step[r] = "reported"
-                                 /\ <<<<r, "escalation">>, "Main">> \in x.heard))
+                                 /\ Acknowledged(<<r, "step-report">>)))
 EveryClaimReleased == \A r \in Runs : (r \in x.claims) ~> (r \notin x.claims)
 EveryCompletionAcknowledged == \A r \in Runs :
     (<<r, "complete">> \in x.generated) ~>
        (<<<<r, "complete">>, "Launcher">> \in x.heard)
 EveryClerkItemEnds == \A r \in Runs : (x.clerk[r] = "queued") ~>
     (x.clerk[r] = "landed" \/ (x.clerk[r] = "reported"
-                               /\ <<<<r, "escalation">>, "Main">> \in x.heard))
+                               /\ Acknowledged(<<r, "clerk-report">>)))
 =============================================================================
