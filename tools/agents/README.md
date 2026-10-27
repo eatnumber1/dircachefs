@@ -1236,9 +1236,11 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 - `--review-model M`: model for review sessions (default: same as `--model`
   when both are agy's; `haiku` with `--review-backend claude`; required for
   agy reviews of a claude or opencode worker, which are refused without it).
-- `--review-backend {agy,claude}` (default `agy`): which CLI runs the review
-  rounds. With `claude`, a review is a one-shot read-only `claude -p`
-  ("Claude backend", below). Refused with `--single`.
+- `--review-backend {agy,claude,opencode}` (default `agy`): which CLI runs
+  the review rounds. With `claude`, a review is a one-shot read-only
+  `claude -p` ("Claude backend", below); with `opencode`, a one-shot
+  read-only `opencode run` ("OpenCode backend", below). Refused with
+  `--single`.
 - `--compact-above PERCENT` (1 to 100; default 20): claude worker only
   (refused for another backend). In orchestrator mode foreman sends
   `/compact` at the pause points; with `--single` it starts the CLI with the

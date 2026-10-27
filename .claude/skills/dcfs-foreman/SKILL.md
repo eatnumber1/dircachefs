@@ -45,8 +45,9 @@ calls are listed in `summary.md` like claude's. Details:
 `tools/agents/README.md`, "OpenCode backend".
 
 **Claude in orchestrator mode.** Omit `--single` with a Claude model for a
-whole step on the subscription. Reviews stay on agy unless you pass
-`--review-backend claude`: a one-shot read-only `claude -p` on
+whole step on the subscription. An agy review of a Claude worker needs
+`--review-model` naming a Gemini model (foreman refuses without it); or
+pass `--review-backend claude`: a one-shot read-only `claude -p` on
 `--review-model` (default haiku), run from the main checkout, which claude
 trusts. Use that when the Gemini pool is empty. `--compact-above PERCENT`
 (off by default) checks the worker session's context with `/context` after

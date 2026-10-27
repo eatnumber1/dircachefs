@@ -3292,12 +3292,13 @@ def run_foreman(
     window at 95% and not by the reserve. Each refusal exits 2 having marked
     the pool through model_chain_cmd, and a reserve that cannot be read
     refuses a job that is not a deciding review.
-    review_backend is "agy" (the default), "claude" (a one-shot read-only
-    claude -p on review_model, default haiku, run in the main repository, a
-    directory claude trusts; see default_main_repo) or "opencode" (a
-    one-shot read-only `opencode run` in the lane; review_model is
-    required unless the worker is opencode, whose model it then defaults
-    to). The Claude weekly quota
+    review_backend is "agy" (the default; for a claude or opencode worker
+    review_model is required, else the run is refused with exit 2),
+    "claude" (a one-shot read-only claude -p on review_model, default
+    haiku, run in the main repository, a directory claude trusts; see
+    default_main_repo) or "opencode" (a one-shot read-only `opencode run`
+    in the lane; review_model is required unless the worker is opencode,
+    whose model it then defaults to). The Claude weekly quota
     is read through claude_usage_cmd (default: claude_usage.py in agents_dir)
     when any session is claude's, and agy's Gemini meter when any is agy's;
     min_weekly_pct applies to each, and 0 skips the Claude meter altogether.

@@ -4171,7 +4171,8 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("review output is not JSON", self._out("summary.md"))
 
     def test_an_agy_review_of_a_claude_worker_needs_a_review_model(self):
-        # No silent default: the review would run Flash unasked.
+        # No silent default (Main's ruling, 2026-10-27): the review would
+        # run Flash unasked.
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             ret = self._run(single=False, review_backend="agy")
