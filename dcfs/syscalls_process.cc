@@ -55,7 +55,8 @@ absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options) {
   if (::waitid(P_PID, static_cast<id_t>(pid), &info, options) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("waitid(", pid, ")"));
   }
-  return WaitIdResult{.pid = info.si_pid, .code = 0, .status = 0};
+  return WaitIdResult{
+      .pid = info.si_pid, .code = info.si_code, .status = info.si_status};
   // NOLINTEND(misc-include-cleaner)
 }
 
