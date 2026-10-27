@@ -25,8 +25,14 @@ struct Options {
   std::string java;
   std::string classpath;
   std::string spec_dir;  // GateTrace.tla, gate.tla, GateTrace.cfg
-  std::string actions;   // the map of gate.tla's actions to GateTrace.tla's
-  std::string cfg;       // replaces GateTrace.cfg (a known bug as the model)
+  // Another model's trace validation (formal/MergeTrace.tla): the trace spec
+  // (its .cfg is the default configuration), the model it extends and the
+  // environment variable that names the directory the test writes traces to.
+  std::string spec = "GateTrace";
+  std::string model = "gate";
+  std::string trace_env = "DCFS_BAZEL_GATE_TRACE_DIR";
+  std::string actions;  // the map of gate.tla's actions to GateTrace.tla's
+  std::string cfg;      // replaces GateTrace.cfg (a known bug as the model)
   std::string reject_trace;  // the trace that must be rejected, or ""
   std::string reject_event;  // what the rejection must show (a substring)
   std::string tmpdir;        // not in the file: the test's own ($TEST_TMPDIR)
@@ -113,10 +119,13 @@ class Tally {
 // or `ModelAction -` and the reason it has no event): every action of
 // `gate_tla` and every T_ action of `trace_tla` must be in it, each action
 // without an event has a reason, and some trace took every T_ action it
-// names. `name` is the map's name in the messages.
+// names. `name` is the map's name in the messages, `model_file` and
+// `trace_file` those of the two specs.
 std::vector<std::string> CheckActionMap(
     std::string_view name, std::string_view map, std::string_view gate_tla,
-    std::string_view trace_tla, const std::map<std::string, int64_t> &taken);
+    std::string_view trace_tla, const std::map<std::string, int64_t> &taken,
+    std::string_view model_file = "gate.tla",
+    std::string_view trace_file = "GateTrace.tla");
 
 }  // namespace dcfs::gate_trace
 

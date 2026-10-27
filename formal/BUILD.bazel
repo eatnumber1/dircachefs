@@ -2172,6 +2172,46 @@ tla_gate_trace_test(
     ]
 ]
 
+# Trace validation of merge_lane (README.md, "The merge gate model"): the
+# red-main tests of tools/agents/merge_lane_test.py run with the tool's trace
+# on, and TLC checks each test's trace against MergeTrace.tla; every event's
+# action must be taken by some test. The others check the same traces with a
+# known bug as the model: each must reject the test that shows it.
+tla_gate_trace_test(
+    name = "trace_merge_test",
+    size = "medium",
+    timeout = "moderate",
+    actions = "trace_tests/merge_actions.txt",
+    model_tla = "mergegate.tla",
+    test = "//tools/agents:merge_lane_test",
+    trace_env = "DCFS_MERGE_TRACE_DIR",
+    trace_tla = "MergeTrace.tla",
+)
+
+[
+    tla_gate_trace_test(
+        name = "trace_merge_%s_test" % bug,
+        size = "small",
+        timeout = "short",
+        actions = "trace_tests/merge_actions.txt",
+        cfg = "trace_tests/merge_%s.cfg" % bug,
+        expect_reject = "__main__.RedMainTest.%s" % test,
+        expect_reject_event = "\"ev\": \"refuse\"",
+        filters = [test],
+        model_tla = "mergegate.tla",
+        test = "//tools/agents:merge_lane_test",
+            trace_env = "DCFS_MERGE_TRACE_DIR",
+        trace_tla = "MergeTrace.tla",
+    )
+    for bug, test in [
+        ("ignore_red", "test_refuses_a_merge_that_affects_a_red_target"),
+        (
+            "ignore_global",
+            "test_refuses_a_change_of_a_global_input_while_anything_is_red",
+        ),
+    ]
+]
+
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",

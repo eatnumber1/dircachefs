@@ -195,8 +195,11 @@ std::vector<MapLine> MapLines(std::string_view map) {
 }
 
 // The keys of Options' strings, each with the member it sets.
-constexpr std::array<std::pair<std::string_view, std::string Options::*>, 8>
+constexpr std::array<std::pair<std::string_view, std::string Options::*>, 11>
     kFields = {{{"test", &Options::test},
+                {"spec", &Options::spec},
+                {"model", &Options::model},
+                {"trace_env", &Options::trace_env},
                 {"java", &Options::java},
                 {"classpath", &Options::classpath},
                 {"spec_dir", &Options::spec_dir},
@@ -269,7 +272,9 @@ std::map<std::string, int64_t> Coverage(std::string_view output) {
 std::vector<std::string> UnmappedActions(std::string_view name,
                                          const std::vector<MapLine> &lines,
                                          std::string_view gate_tla,
-                                         std::string_view trace_tla) {
+                                         std::string_view trace_tla,
+                                         std::string_view model_file,
+                                         std::string_view trace_file) {
   std::set<std::string> mapped_model;
   std::set<std::string> mapped_trace;
   for (const MapLine &line : lines) {
@@ -280,17 +285,18 @@ std::vector<std::string> UnmappedActions(std::string_view name,
   if (!absl::StrContains(gate_tla,
                          absl::StrCat("\nNext == ", kNextRelation, "\n"))) {
     failures.push_back(
-        absl::StrCat("gate.tla's Next is not `", kNextRelation, "`"));
+        absl::StrCat(model_file, "'s Next is not `", kNextRelation, "`"));
   }
   for (const std::string &action : ModelActions(gate_tla)) {
     if (!mapped_model.contains(action)) {
-      failures.push_back(absl::StrCat(action, " of gate.tla is not in ", name));
+      failures.push_back(
+          absl::StrCat(action, " of ", model_file, " is not in ", name));
     }
   }
   for (const std::string &action : TraceActions(trace_tla)) {
     if (!mapped_trace.contains(action)) {
       failures.push_back(
-          absl::StrCat(action, " of GateTrace.tla is not in ", name));
+          absl::StrCat(action, " of ", trace_file, " is not in ", name));
     }
   }
   return failures;
@@ -442,10 +448,11 @@ bool Tally::Passed(const std::vector<std::string> &map_failures,
 
 std::vector<std::string> CheckActionMap(
     std::string_view name, std::string_view map, std::string_view gate_tla,
-    std::string_view trace_tla, const std::map<std::string, int64_t> &taken) {
+    std::string_view trace_tla, const std::map<std::string, int64_t> &taken,
+    std::string_view model_file, std::string_view trace_file) {
   std::vector<MapLine> lines = MapLines(map);
   std::vector<std::string> failures =
-      UnmappedActions(name, lines, gate_tla, trace_tla);
+      UnmappedActions(name, lines, gate_tla, trace_tla, model_file, trace_file);
   for (const MapLine &line : lines) {
     if (line.trace == "-" && line.reason.empty()) {
       failures.push_back(

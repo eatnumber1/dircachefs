@@ -69,6 +69,7 @@ Contents:
 20. [The instance model](#the-instance-model)
 21. [The foreman model](#the-foreman-model)
 22. [The gate model](#the-gate-model)
+23. [The merge gate model](#the-merge-gate-model)
 
 ## Running it
 
@@ -3413,3 +3414,71 @@ its line first; the trace spec accepts that only where the model has the
 state (`T_SigForwarded` before `spawned`, `T_SigSwallowed` before
 `reaped`). The classification query and an invalid weight are not traced
 (see the model's "left out").
+
+## The merge gate model
+
+`mergegate.tla` models the broken-main rule that `tools/agents/merge_lane.py`
+enforces (`docs/rules/process/broken-main-blocks-merges.md`; the tool's
+section of `tools/agents/README.md`): a red test on `main` blocks every merge
+that can change its outcome, and no other.
+
+**What is in it.** A step `s` merges. `Affects[s]` is the tests Bazel's rdeps
+reach from its files, `Global[s]` that it changes a build input the graph
+does not show, `Docs[s]` that it changes docs only, and `Fixes[s]` the targets
+it fixes. The record is two variables: `red`, the targets it holds, and
+`fixer`, the step it names for each. `MarkRed(s)` records one of `Fixes[s]`
+as red with `s` as its fix, `ClearRed(s)` removes one (the fix landed, or
+`main` was repaired another way), `Land(s)` merges and `Refuse(s)` refuses.
+The tool decides by the record alone (`Decided`); `Blocking` is the truth the
+property is stated in, which a bug can make differ.
+
+**Properties.** `NoBlockedMerge`: no step landed while a red target that is
+not its own fix was in its affected set (or anywhere, for a global change),
+unless it is docs-only. `RedHasFixer`: every red target names the step that
+fixes it. `TypeOK`. TLC's deadlock check passes (`Terminating`).
+
+**Left out.** That the merge's own affected tests pass, which the
+orchestrator checks; whether the record is true (it is taken to be); how the
+affected set is computed (the model takes it as given, and
+`merge_lane_test.py` tests `TestGraph`). Five steps and two targets
+(`MCmergegate.tla`) cover a fix, a second fix, a plain affected merge, a
+global change and a docs-only merge.
+
+```sh
+bazel test //formal:mergegate_test
+bazel test //formal:known_bug_merge_ignore_red_test \
+           //formal:known_bug_merge_ignore_global_test
+```
+
+**Known bugs.** `BugIgnoreRed`: the tool checks the merge's own tests, which
+pass, and never consults the record; `aff` lands while `t1` is red.
+`BugIgnoreGlobal`: the tool consults the record for the affected set only;
+`glob` changes a global input and lands while `t1` is red. Both violate
+`NoBlockedMerge`.
+
+### Trace validation of the merge gate
+
+`MergeTrace.tla` validates a recorded run of `merge_lane.py` against
+`mergegate.tla`, with the tool of the gate's trace validation
+(`tools/gate_trace_validate_main.cc`; its options `spec`, `model` and
+`trace_env` name the trace spec, the model and the variable). When
+`DCFS_MERGE_TRACE` names a file `merge_lane` appends one JSON line per event:
+`mark` and `clear` (`t`: the target, `s`: the step the record names), `land`
+and `refuse` (`s`: the step of the branch `step-NAME`; `affects`, `global`,
+`docs`). The model's constants come from the lines.
+
+```sh
+bazel test //formal:trace_merge_test       # merge_lane's red-main tests, traced
+bazel test //formal:trace_merge_ignore_red_test \
+           //formal:trace_merge_ignore_global_test
+```
+
+`trace_merge_test` runs `//tools/agents:merge_lane_test` with
+`DCFS_MERGE_TRACE_DIR` set (each `RedMainTest` test traces to its own file)
+and runs TLC on each file with `MergeTrace.cfg`, every invariant included; the
+map `trace_tests/merge_actions.txt` must name every action of the model and of
+the trace spec, and some test must take each. The two others check a recorded
+refusal against the model with a bug (`trace_tests/merge_<bug>.cfg`) and must
+reject it at the `refuse` line: the model that ignores the record has no
+refusal to explain. The trace tests exercise the tool's decision, not the
+graph: `affects` is what the tool computed.

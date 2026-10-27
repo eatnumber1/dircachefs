@@ -420,12 +420,80 @@ refuses, naming why on stderr and exiting 1, when:
   where it was with `git reset --keep`, which refuses rather than lose a
   change, and the tree was clean.
 
+- a red target on `main` is one the merge can change (the broken-main rule,
+  [`docs/rules/process/broken-main-blocks-merges.md`](../../docs/rules/process/broken-main-blocks-merges.md);
+  below).
+
 On success it prints the old and new tip and the commit count, and clears the
 lane's state in the dashboard (`lane-state lane-N clear`, under the dashboard
 lock). It never pushes, never squashes and never runs `test_first_tool`: those
 stay with the orchestrator, in the lane. The tests are
 `//tools/agents:merge_lane_test`, over fake repositories
 (`testonly/lane_fixture.py`) with stand-ins for the two checks.
+
+### The record of red targets
+
+`merge_lane` keeps the targets known to be red on `main` in `red_main.json`
+in the dashboard directory (`DCFS_DASHBOARD_DIR`, default
+`~/.cache/dcfs-dashboard`), beside `lane_states.json`: a map from the Bazel
+label to its `owner` and the `step` that fixes it. An entry without both is
+refused when it is written and when the file is read. The orchestrator, or a
+CI job that sees `main` go red, edits it with the same program, under the
+dashboard lock:
+
+```
+bazel run //tools/agents:merge_lane -- --mark-red //pkg:the_test --owner russ --step F9
+bazel run //tools/agents:merge_lane -- --clear-red //pkg:the_test
+bazel run //tools/agents:merge_lane -- --list-red
+```
+
+Mark a target when `main` is found red; clear it when `main` is green on it
+again (the fix landed, or `main` was repaired another way). Nothing clears an
+entry by itself: a landed fix does not, because CI, not the tool, says whether
+the fix worked.
+
+### What a red target blocks
+
+A merge is refused when, among the files it changes (`git diff` of `main` to
+the branch, a removed file as `main` has it):
+
+- a target of the record is among the merge's **affected tests**: the tests
+  that read a changed file, directly or through other rules (`tests ^ rdeps`),
+  or, for a changed `BUILD.bazel`, a rule of its package. The message names the
+  target, its owner and step, the changed files it reads and the commands that
+  clear it. Or
+- the merge changes a **global build input** that Bazel's graph does not show,
+  while any target is red: `.bazelrc`, `.bazelversion`, `.bazelignore`,
+  `MODULE.bazel`, `MODULE.bazel.lock`, anything under `.github/`,
+  `third_party/llvm/` (the toolchain) or `toolchains/`, and any `.bzl` file
+  (the `BUILD` files that load it are not in the graph either).
+
+The step that is the target's fix is exempt from that target (the branch
+`step-F9` is step `F9`), and from that target only. A merge that changes only
+files under `docs/` always lands. Any other merge proceeds, provided the target
+has an owner and a step, which the record requires. That the merge's own
+affected tests pass stays with the orchestrator: `merge_lane` never runs tests.
+
+With a target red and no test graph (the tool was not started by `bazel run`),
+the merge is refused, never guessed; with nothing red the graph is not read
+(unless `DCFS_MERGE_TRACE` is set, which records each merge's affected set).
+`bazel run` gives the two paths as runfiles paths (`$(rlocationpath ...)`),
+which the tool looks up in the runfiles tree.
+
+The affected set is **data, not a query**. A `bazel query` from the tool would
+wait for the output-base lock that `bazel run` holds (F200). `merge_lane` is a
+`py_binary` with `//tools:test_graph` and `//tools:test_list` (the genquery
+outputs `test_first_tool` reads, `tools/test_graph.h`) as `data`, and its
+`TestGraph` reads the same XML. The graph is Bazel's, built from the checkout
+that ran `bazel run`: run it from the main checkout the merge is for. A new
+file is in no rule yet, so a new rule's own `BUILD.bazel` change is what
+reaches its tests.
+
+The rule is modelled in `formal/mergegate.tla` and the tool's runs are
+validated against it (`formal/README.md`, "The merge gate model"); with
+`DCFS_MERGE_TRACE` set to a file the tool appends one JSON line per `mark`,
+`clear`, `land` and `refuse`. The tests of the record, the graph, the exemptions
+and the trace lines are in `merge_lane_test.py`.
 
 ## sweeps
 

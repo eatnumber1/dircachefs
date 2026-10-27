@@ -466,7 +466,10 @@ def _tla_gate_trace_test_impl(ctx):
         "test=" + sp(ctx.executable.test),
         "java=" + runtime.java_executable_runfiles_path,
         "classpath=" + classpath,
-        "spec_dir=" + sp(ctx.file._gate_trace_tla).rsplit("/", 1)[0],
+        "spec_dir=" + sp(ctx.file.trace_tla).rsplit("/", 1)[0],
+        "spec=" + ctx.file.trace_tla.basename.removesuffix(".tla"),
+        "model=" + ctx.file.model_tla.basename.removesuffix(".tla"),
+        "trace_env=" + ctx.attr.trace_env,
         "actions=" + sp(ctx.file.actions),
     ]
     options += ["test_filter=" + f for f in ctx.attr.filters]
@@ -485,9 +488,9 @@ def _tla_gate_trace_test_impl(ctx):
         ctx.file._overrides,
         ctx.file._jar,
         ctx.file._community_modules,
-        ctx.file._gate_trace_tla,
-        ctx.file._gate_trace_cfg,
-        ctx.file._gate_tla,
+        ctx.file.trace_tla,
+        ctx.file.trace_cfg,
+        ctx.file.model_tla,
     ] + ([ctx.file.cfg] if ctx.file.cfg else [])
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
     runfiles = runfiles.merge(validate.default_runfiles)
@@ -502,15 +505,16 @@ def _tla_gate_trace_test_impl(ctx):
 _tla_gate_trace_test = rule(
     implementation = _tla_gate_trace_test_impl,
     test = True,
-    doc = "Runs a unit test of the Bazel gate with its trace on, then " +
-          "checks each test's trace with TLC against formal/GateTrace.tla.",
+    doc = "Runs a unit test with its trace on, then checks each test's " +
+          "trace with TLC against a trace spec: formal/GateTrace.tla for " +
+          "the Bazel gate, formal/MergeTrace.tla for merge_lane.",
     attrs = {
         "test": attr.label(
             executable = True,
             cfg = "target",
             mandatory = True,
             doc = "The py_test whose gate writes the traces " +
-                  "(//tools/agents:bazel_gate_test).",
+                  "(//tools/agents:bazel_gate_test, merge_lane_test).",
         ),
         "filters": attr.string_list(
             doc = "unittest -k patterns: only the tests that match run.",
@@ -518,7 +522,7 @@ _tla_gate_trace_test = rule(
         "actions": attr.label(
             allow_single_file = [".txt"],
             mandatory = True,
-            doc = "The map of gate.tla's actions to GateTrace.tla's.",
+            doc = "The map of the model's actions to the trace spec's.",
         ),
         "cfg": attr.label(
             allow_single_file = [".cfg"],
@@ -533,22 +537,31 @@ _tla_gate_trace_test = rule(
                   "the line TLC prints for the invariant it breaks, " +
                   "must contain.",
         ),
+        "trace_tla": attr.label(
+            mandatory = True,
+            allow_single_file = [".tla"],
+            doc = "The trace spec.",
+        ),
+        "trace_cfg": attr.label(
+            mandatory = True,
+            allow_single_file = [".cfg"],
+            doc = "The configuration beside `trace_tla`, with its name " +
+                  "(the macro sets it).",
+        ),
+        "model_tla": attr.label(
+            default = "//formal:gate.tla",
+            allow_single_file = [".tla"],
+            doc = "The model the trace spec extends.",
+        ),
+        "trace_env": attr.string(
+            default = "DCFS_BAZEL_GATE_TRACE_DIR",
+            doc = "The environment variable that names the directory the " +
+                  "test writes its traces to.",
+        ),
         "_validate": attr.label(
             default = "//tools:gate_trace_validate_tool",
             executable = True,
             cfg = "target",
-        ),
-        "_gate_trace_tla": attr.label(
-            default = "//formal:GateTrace.tla",
-            allow_single_file = True,
-        ),
-        "_gate_trace_cfg": attr.label(
-            default = "//formal:GateTrace.cfg",
-            allow_single_file = True,
-        ),
-        "_gate_tla": attr.label(
-            default = "//formal:gate.tla",
-            allow_single_file = True,
         ),
         "_overrides": attr.label(
             default = "//third_party/tlaplus:tlc_overrides",
@@ -570,9 +583,16 @@ _tla_gate_trace_test = rule(
 )
 
 def tla_gate_trace_test(name, **kwargs):
-    """A unit test of the Bazel gate with its trace validated (host only)."""
+    """A unit test with its trace validated (host only).
+
+    The trace spec is `trace_tla` (the gate's by default); its
+    configuration is the .cfg of the same name beside it.
+    """
+    trace_tla = kwargs.pop("trace_tla", "//formal:GateTrace.tla")
     _tla_gate_trace_test(
         name = name,
+        trace_tla = trace_tla,
+        trace_cfg = trace_tla.removesuffix(".tla") + ".cfg",
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         **kwargs
     )

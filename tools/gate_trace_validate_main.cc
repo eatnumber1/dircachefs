@@ -56,31 +56,32 @@ absl::StatusOr<TraceResult> CheckTrace(const Options &options,
                                        std::string_view name,
                                        const std::string &path,
                                        std::string_view trace) {
-  std::string cfg = options.cfg.empty()
-                        ? absl::StrCat(options.spec_dir, "/GateTrace.cfg")
-                        : options.cfg;
-  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
-                   RunWith({absl::StrCat("DCFS_TRACE=", path)},
-                           {options.java,
-                            "-XX:+UseParallelGC",
-                            "-XX:TieredStopAtLevel=1",
-                            "-Xmx1g",
-                            "-Xss16m",
-                            absl::StrCat("-Djava.io.tmpdir=", options.tmpdir),
-                            "-cp",
-                            options.classpath,
-                            "tlc2.TLC",
-                            "-deadlock",
-                            "-workers",
-                            "1",
-                            "-coverage",
-                            "60",
-                            "-cleanup",
-                            "-metadir",
-                            absl::StrCat(options.tmpdir, "/states-", name),
-                            "-config",
-                            cfg,
-                            absl::StrCat(options.spec_dir, "/GateTrace")}));
+  std::string cfg = options.cfg.empty() ? absl::StrCat(options.spec_dir, "/",
+                                                       options.spec, ".cfg")
+                                        : options.cfg;
+  ASSIGN_OR_RETURN(
+      dcfs::ProgramRun run,
+      RunWith({absl::StrCat("DCFS_TRACE=", path)},
+              {options.java,
+               "-XX:+UseParallelGC",
+               "-XX:TieredStopAtLevel=1",
+               "-Xmx1g",
+               "-Xss16m",
+               absl::StrCat("-Djava.io.tmpdir=", options.tmpdir),
+               "-cp",
+               options.classpath,
+               "tlc2.TLC",
+               "-deadlock",
+               "-workers",
+               "1",
+               "-coverage",
+               "60",
+               "-cleanup",
+               "-metadir",
+               absl::StrCat(options.tmpdir, "/states-", name),
+               "-config",
+               cfg,
+               absl::StrCat(options.spec_dir, "/", options.spec)}));
   if (!WIFEXITED(run.wait_status)) {
     return dcfs::InternalErrorBuilder()
            << "TLC died on " << name << " (wait status " << run.wait_status
@@ -100,7 +101,7 @@ absl::StatusOr<bool> RunTest(const Options &options,
   }
   ASSIGN_OR_RETURN(
       dcfs::ProgramRun test,
-      RunWith({absl::StrCat("DCFS_BAZEL_GATE_TRACE_DIR=", traces)}, command));
+      RunWith({absl::StrCat(options.trace_env, "=", traces)}, command));
   absl::PrintF("%s", test.output);
   if (test.wait_status != 0) {
     absl::PrintF(
@@ -115,14 +116,17 @@ absl::StatusOr<std::vector<std::string>> MapFailures(const Options &options,
                                                      const Tally &tally) {
   ASSIGN_OR_RETURN(std::string map,
                    dcfs::gate_trace::ReadFile(options.actions));
-  ASSIGN_OR_RETURN(
-      std::string gate_tla,
-      dcfs::gate_trace::ReadFile(absl::StrCat(options.spec_dir, "/gate.tla")));
+  std::string model_file = absl::StrCat(options.model, ".tla");
+  std::string trace_file = absl::StrCat(options.spec, ".tla");
+  ASSIGN_OR_RETURN(std::string gate_tla,
+                   dcfs::gate_trace::ReadFile(
+                       absl::StrCat(options.spec_dir, "/", model_file)));
   ASSIGN_OR_RETURN(std::string trace_tla,
                    dcfs::gate_trace::ReadFile(
-                       absl::StrCat(options.spec_dir, "/GateTrace.tla")));
+                       absl::StrCat(options.spec_dir, "/", trace_file)));
   return dcfs::gate_trace::CheckActionMap(options.actions, map, gate_tla,
-                                          trace_tla, tally.taken());
+                                          trace_tla, tally.taken(), model_file,
+                                          trace_file);
 }
 
 // Runs the test and checks the traces it wrote; whether the run passed.
