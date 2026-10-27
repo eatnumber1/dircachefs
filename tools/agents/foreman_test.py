@@ -309,6 +309,16 @@ if "--input-format" in args and "stream-json" in args:
         sys.stdout.flush()
         sys.exit(1)
 
+    if mode == "error_result_waits":
+        # An ERROR result, then agy waits on the stdin foreman holds open.
+        sys.stdout.write(json.dumps({
+            "event": "result",
+            "result": {"status": "ERROR", "response": "model error"},
+        }) + "\\n")
+        sys.stdout.flush()
+        sys.stdin.read()
+        sys.exit(0)
+
     if mode == "error_result":
         event = {
             "event": "result",
@@ -1245,6 +1255,25 @@ class ForemanTest(unittest.TestCase):
             summary = f.read()
         self.assertIn("ended its turn without JOB-COMPLETE", summary)
         self.assertIn("approve the plan", summary)
+
+    def test_an_error_result_that_leaves_agy_waiting_fails_fast(self):
+        ret = foreman.run_foreman(
+            step="err-step",
+            lane=self.lane,
+            branch="step-err",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path,
+            environ={
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard,
+                "FAKE_AGY_STREAM_MODE": "error_result_waits",
+            },
+        )
+        self.assertNotEqual(ret, 0)
+        with open(os.path.join(self.out_dir, "summary.md"), "r",
+                  encoding="utf-8") as f:
+            self.assertIn("agy result ERROR: model error", f.read())
 
     def test_error_result_stops_job(self):
         env = {

@@ -199,7 +199,7 @@ CODER_CHECKLIST_INSTRUCTION = (
 )
 
 # Said to every read-only run on every backend: a model that plans and asks
-# for approval (gpt-oss-120b-medium on agy, foreman-6's runs 8 and 10) would
+# for approval (gpt-oss-120b-medium on agy in the F211 screen) would
 # otherwise end its turn with a question nobody reads.
 NON_INTERACTIVE_INSTRUCTION = (
     "This run is non-interactive: nobody will answer questions or approve "
@@ -2361,7 +2361,8 @@ def run_stream_session(
     -p=, writes prompt as one input line with JOB-COMPLETE instruction appended,
     keeps stdin open, reads stdout events line by line, writes events to .jsonl
     and agent text to .out, closes stdin when the agent text has a line that is
-    exactly JOB-COMPLETE, and waits for agy to exit.
+    exactly JOB-COMPLETE, and waits for agy to exit. A "result" event
+    before JOB-COMPLETE ends the turn: stdin is closed and the call fails.
 
     Returns (success: bool, error_message: str | None).
     """
@@ -2450,7 +2451,7 @@ def run_stream_session(
                     if not accumulated_response and res.get("response"):
                         txt_f.write(res["response"])
                         txt_f.flush()
-                    if not saw_job_complete and not error_result:
+                    if not saw_job_complete:
                         # A "result" event ends one turn: `agy changelog`
                         # says `--input-format stream-json` "runs one turn
                         # per message in a single conversation". The prompt
@@ -2475,8 +2476,8 @@ def run_stream_session(
     if turn_ended:
         tail = accumulated_response.strip()[-300:]
         return False, (
-            "agy ended its turn without JOB-COMPLETE and was waiting for "
-            f"input (last text: {tail!r})")
+            "agy ended its turn without JOB-COMPLETE "
+            f"(last text: {tail!r})")
     if not saw_job_complete:
         return False, f"agy exited before JOB-COMPLETE (code {proc.returncode})"
     if proc.returncode != 0:
