@@ -2366,7 +2366,9 @@ test_suite(
 )
 
 # The modules and configurations of every run, as runfiles. Testonly: the
-# journals of the C++ foreman's tests are among them.
+# journals of the C++ foreman's tests are among them, and the glob takes in the
+# generated MCmergeboundReal.tla, the output of the testonly genrule
+# merge_lane_trace, which Bazel refuses a non-test target to depend on.
 filegroup(
     name = "model_files",
     testonly = True,

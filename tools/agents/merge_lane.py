@@ -179,9 +179,12 @@ def recorded_merges(env):
     merges = []
     for line in read_lines(env.path(MERGES)):
         try:
-            merges.append(json.loads(line))
+            record = json.loads(line)
         except ValueError:
             continue
+        # A line that is JSON but no object (5, null) is as malformed.
+        if isinstance(record, dict):
+            merges.append(record)
     return merges
 
 
@@ -283,7 +286,8 @@ def refusal_text(env, count, last):
         "(`.github/ci/test.sh --config=fast --sizes=large,enormous "
         "--local_test_jobs=1 --cache_test_results=no`, with access to "
         "/dev/kvm). Only if it passes, record the commit it ran at, which "
-        "clears the count: `git rev-parse HEAD >> %s`. If it is red, record "
+        "clears the count: `git -C WORKTREE rev-parse HEAD >> %s`. If it is "
+        "red, record "
         "nothing: mark each red target with an owner and a step "
         "(`merge_lane --mark-red TARGET --owner OWNER --step STEP`); the "
         "bisection is at most 4 large runs "

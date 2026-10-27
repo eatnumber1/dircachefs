@@ -788,7 +788,8 @@ class BoundTest(lane_fixture.LaneFixture):
                      "main's tip", "worktree of main", "one guest at a time",
                      "uncached", "--local_test_jobs=1",
                      "--cache_test_results=no", "Only if it passes, record",
-                     "git rev-parse HEAD >> " + manual, "If it is red, record "
+                     "git -C WORKTREE rev-parse HEAD >> " + manual,
+                     "If it is red, record "
                      "nothing", "--mark-red TARGET --owner OWNER --step STEP",
                      "at most 4 large runs"):
             self.assertIn(text, message)
@@ -874,6 +875,14 @@ class BoundTest(lane_fixture.LaneFixture):
     def test_a_malformed_record_line_is_skipped(self):
         write(os.path.join(self.dashboard, "large_tier_merges.jsonl"),
               "not json\n")
+        self.land("a")
+        self.land("b")
+
+        self.assertIn("2 code merges", self.refused("c"))
+
+    def test_a_record_line_that_is_no_object_is_skipped(self):
+        write(os.path.join(self.dashboard, "large_tier_merges.jsonl"),
+              "5\nnull\n[1]\n\"x\"\n")
         self.land("a")
         self.land("b")
 
@@ -994,9 +1003,9 @@ class BoundAtTheRealLimitTest(lane_fixture.LaneFixture):
 
 class TraceScenarioTest(lane_fixture.LaneFixture):
     """The run //formal:merge_lane_trace records and TLC checks against
-    formal/MergeBoundTrace.tla: with DCFS_MERGEBOUND_TRACE set, merge_lane writes
-    the trace of these merges to that file; without it, to a file of the
-    test. The scenario: three code merges, a doc merge, a refused code merge,
+    formal/MergeBoundTrace.tla: with DCFS_MERGEBOUND_TRACE set, merge_lane
+    writes the trace of these merges to that file; without it, to a file of
+    the test. The scenario: three code merges, a doc merge, a refused code merge,
     a CI pass and the merge that now lands, a refusal, a manual pass and the
     merge that now lands."""
 
