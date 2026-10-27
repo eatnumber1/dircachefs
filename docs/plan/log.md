@@ -5291,3 +5291,18 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   added (python3 -I sys.path fix for merge_lane.py, setup_lane.py and
   quota_reading.py; owner orchestrator, unnamed in the item).
   paused-2026-10-26.md gains the 24.10 (lane-2) paused line after 24.9c.
+- 2026-10-26, clerk batch 76: F208 set to done (owner foreman-5; the
+  claude_usage fix merged 459a77c2..1040d29b on 2026-10-26, 7 commits,
+  foreman-4: Claude CLI 2.1.309 draws /usage with cursor-column moves
+  the cleaner dropped; a run from a lane hit the trust dialog, which
+  read 'panel not found'; after the merge the live reading works,
+  ~12:20 session 2%, week 66%). F210's owner is foreman-5 (lane-9) and
+  its trigger is after job 2 step 3; its what already says to extend
+  tools/agents/direct_invocation_test.py first, as the wake fix did.
+  F211 added (shadow-screen free models for deciding-reviewer
+  candidates; foreman-6, lane-14; the result note
+  docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md is what russ
+  rules on for any model_chains.toml change). F212 added (open
+  ci-disk-space review nits S1, S2, N1-N4 after the f38d137e merge;
+  foreman-6; before the next .github/ci change). dispatch-ledger.tsv's
+  uncommitted row update is committed with this batch.
