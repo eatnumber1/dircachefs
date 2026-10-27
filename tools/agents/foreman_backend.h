@@ -49,6 +49,8 @@ class Backend {
   Backend() = default;
   Backend(const Backend &) = delete;
   Backend &operator=(const Backend &) = delete;
+  Backend(Backend &&) = delete;
+  Backend &operator=(Backend &&) = delete;
   virtual ~Backend() = default;
 
   // The command of a turn. kInvalidArgument or kFailedPrecondition when the
