@@ -22,7 +22,9 @@ import os
 import subprocess
 import sys
 
-import dashboard_lanes
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dashboard_lanes  # noqa: E402
 
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
 REPO_SHAPE = os.path.join("tools", "repo_shape.py")

@@ -206,9 +206,15 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
     return error
 
 
+USAGE = "usage: wake_orchestrator.py MESSAGE"
+
+
 def main(argv, env, run, log_path):
+    if argv in (["--help"], ["-h"]):
+        print(USAGE)
+        return 0
     if len(argv) != 1:
-        print("usage: wake_orchestrator.py MESSAGE", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     switch = os.path.expanduser(
         env.get("DCFS_ORCHESTRATOR_FILE", DEFAULT_SWITCH))

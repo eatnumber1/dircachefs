@@ -22,8 +22,10 @@ import argparse
 import os
 import sys
 
-import dashboard_lanes
-import merge_lane
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dashboard_lanes  # noqa: E402
+import merge_lane  # noqa: E402
 
 Refusal = merge_lane.Refusal
 USER_BAZELRC = "user.bazelrc"
