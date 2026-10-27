@@ -12,8 +12,8 @@ fast-forward, and a fast-forward keeps every commit hash, which the
 `.git-blame-ignore-revs` entries need. It never pushes, never squashes and
 never runs test_first_tool: those stay with the orchestrator, in the lane.
 
-It enforces the broken-main rule (docs/rules/process/broken-main-blocks-
-merges.md). The record of the known-red targets on main is `red_main.json`
+It enforces the broken-main rule
+(docs/rules/process/broken-main-blocks-merges.md). The record of the known-red targets on main is `red_main.json`
 in the dashboard directory (DCFS_DASHBOARD_DIR), a target with its owner and
 the step that fixes it:
 
@@ -284,15 +284,22 @@ def is_global(path):
             or path.endswith(".bzl"))
 
 
+def is_docs(path):
+    """A file the build does not read: under docs/, but no BUILD file and no
+    .bzl file, which are build inputs wherever they are."""
+    return (path.startswith(DOCS_DIR) and not is_global(path)
+            and os.path.basename(path) not in ("BUILD", "BUILD.bazel"))
+
+
 def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     """Refuses the merge when a red target on main is one it can change.
 
     `graph` is the TestGraph or None; `graph_files` the (graph, list) paths
-    to load it from, read only when a target is red.
+    to load it from, read only when a target is red or a trace is on.
     """
     files = changed_files(main, old, tip)
     step = step_of(branch)
-    if all(path.startswith(DOCS_DIR) for path, _ in files):
+    if all(is_docs(path) for path, _ in files):
         return {"s": step, "affects": [], "global": False, "docs": True}
     packages = {}
     labels = {path: label_of(main, path, rev, packages) for path, rev in files}
@@ -302,6 +309,9 @@ def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     # A trace records the affected set of every merge, red or not.
     if graph is None and graph_files and (red or trace is not None):
         graph = TestGraph.load(*graph_files)
+    if trace is not None and graph is None:
+        raise Refusal("a trace records the merge's affected tests and there "
+                      "is no test graph (run it with `bazel run`)")
     affected = (graph.tests_reading(list(labels.values()))
                 if graph is not None else [])
     event = {"s": step, "affects": affected, "global": bool(globals_changed),

@@ -31,7 +31,7 @@ struct Options {
   std::string spec = "GateTrace";
   std::string model = "gate";
   std::string trace_env = "DCFS_BAZEL_GATE_TRACE_DIR";
-  std::string actions;  // the map of gate.tla's actions to GateTrace.tla's
+  std::string actions;  // the map of the model's actions to the trace spec's
   std::string cfg;      // replaces GateTrace.cfg (a known bug as the model)
   std::string reject_trace;  // the trace that must be rejected, or ""
   std::string reject_event;  // what the rejection must show (a substring)

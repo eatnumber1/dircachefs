@@ -2200,7 +2200,7 @@ tla_gate_trace_test(
         filters = [test],
         model_tla = "mergegate.tla",
         test = "//tools/agents:merge_lane_test",
-            trace_env = "DCFS_MERGE_TRACE_DIR",
+        trace_env = "DCFS_MERGE_TRACE_DIR",
         trace_tla = "MergeTrace.tla",
     )
     for bug, test in [

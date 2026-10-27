@@ -370,9 +370,33 @@ class RedMainTest(lane_fixture.LaneFixture):
     def test_needs_no_graph_when_nothing_is_red(self):
         tip = commit(self.lane, "1.2: change a", name="tools/a.cc")
 
-        self.merge(graph=None)
+        merge_lane.merge_lane(self.env, "3", "step-F2")
 
         self.assertEqual(self.head(), tip)
+
+    def test_a_traced_merge_without_a_graph_is_refused(self):
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        lines = []
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "trace.*test graph"):
+            merge_lane.merge_lane(self.env, "3", "step-F2",
+                                  trace=lines.append)
+
+        self.assertEqual(lines, [])
+
+    def test_a_bzl_file_under_docs_is_no_docs_only_change(self):
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: a macro", name="docs/rules.bzl")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "docs/rules.bzl"):
+            self.merge()
+
+    def test_a_build_file_under_docs_is_no_docs_only_change(self):
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: a rule", name="docs/BUILD.bazel")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "no test graph"):
+            merge_lane.merge_lane(self.env, "3", "step-F2")
 
     def test_merges_after_the_target_is_cleared(self):
         self.mark("//tools:a_test", step="F2")
