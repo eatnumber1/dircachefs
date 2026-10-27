@@ -1641,9 +1641,10 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   (the background service would not), and the CLI exits when the session
   is idle: the session ends with the turn. The events are in the turn's
   `.jsonl`, the `text` parts in its `.out`, the CLI's stderr in `.err`. A
-  turn is good when a text line is exactly `JOB-COMPLETE` and the CLI
-  exited 0; an `error` event fails it as `opencode error TYPE: MESSAGE`, a
-  nonzero exit as `opencode exited with code N`, and a stream that ends
+  turn is good when a text line is `JOB-COMPLETE` (whitespace or matched
+  `*`, `_` or backtick emphasis around it allowed) and the CLI exited 0;
+  an `error` event fails it as `opencode error TYPE: MESSAGE`, a nonzero
+  exit as `opencode exited with code N`, and a stream that ends
   with no `JOB-COMPLETE` as `opencode ended without JOB-COMPLETE`.
 - Orchestrator mode: each fix round is another `opencode run --session ID`
   on the worker's session (verified: it remembered an earlier turn), with

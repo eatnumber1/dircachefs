@@ -1189,12 +1189,14 @@ JOB_COMPLETE_EMPHASIS = "*_`"
 
 
 def is_job_complete_line(line):
-    """Returns True if line is JOB-COMPLETE, in whitespace or emphasis only.
+    """Returns True if line is JOB-COMPLETE, in whitespace or matched emphasis.
 
     The one definition of the marker for every backend: gpt-oss-120b-medium
     ended a review with "**JOB-COMPLETE**" and the agy guard failed it.
     """
-    return line.strip().strip(JOB_COMPLETE_EMPHASIS).strip() == "JOB-COMPLETE"
+    return re.fullmatch(
+        f"([{JOB_COMPLETE_EMPHASIS}]*)JOB-COMPLETE\\1", line.strip()
+    ) is not None
 
 
 def has_job_complete_line(text):
@@ -2230,8 +2232,8 @@ def run_opencode(
     exits when the session is idle, so the session ends with the turn (the
     live runs of 2026-10-24 all exited 0 at the idle). The events go to
     out_jsonl_path, the text parts to out_txt_path. With complete, the turn
-    must have a text line that is exactly JOB-COMPLETE. An error event or a
-    nonzero exit fails it; the error is then handed to model_chain.py
+    must have a text line for which is_job_complete_line holds. An error
+    event or a nonzero exit fails it; the error is then handed to model_chain.py
     from-error, whatever the model.
     """
     env = opencode_env(environ, lane, opencode_config(read_only, model))
@@ -2375,8 +2377,8 @@ def run_stream_session(
     Starts agy with --input-format stream-json --output-format stream-json and
     -p=, writes prompt as one input line with JOB-COMPLETE instruction appended,
     keeps stdin open, reads stdout events line by line, writes events to .jsonl
-    and agent text to .out, closes stdin when the agent text has a line that is
-    exactly JOB-COMPLETE, and waits for agy to exit. A "result" event
+    and agent text to .out, closes stdin when a line of the agent text is
+    is_job_complete_line, and waits for agy to exit. A "result" event
     before JOB-COMPLETE ends the turn: stdin is closed and the call fails.
 
     Returns (success: bool, error_message: str | None).
