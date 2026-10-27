@@ -6588,11 +6588,14 @@ class OpencodeBackendTest(unittest.TestCase):
         argv = ["25.1", self.lane, self.prompt_file, "--single", "--read-only",
                 "--model", GO_HAIKU, "--deciding-review", "--reserve-cmd",
                 "rc x"]
+        chains = os.path.join(self.root, "model_chains.toml")
+        with open(chains, "w", encoding="utf-8") as f:
+            f.write(f'[dcfs-reviewer]\nmodels = ["{GO_HAIKU}"]\n')
         with mock.patch.object(foreman, "run_foreman",
                                return_value=0) as run:
             with mock.patch.object(foreman, "refresh_dashboard"), \
                     mock.patch.object(foreman, "wake_orchestrator"):
-                foreman.main(argv)
+                foreman.main(argv, fake_environ(DCFS_MODEL_CHAINS=chains))
         self.assertTrue(run.call_args.kwargs["deciding_review"])
         self.assertEqual(run.call_args.kwargs["reserve_cmd"], ["rc", "x"])
 
@@ -6926,6 +6929,111 @@ class OpencodeBackendTest(unittest.TestCase):
             "s", self.lane, "b", self.prompt_file, "--model", "haiku",
             "--review-backend", "opencode"])
         self.assertIn("--review-backend opencode needs --review-model", err)
+
+
+class DecidingGuardTest(unittest.TestCase):
+    """--deciding-review runs only on a deciding entry of a reviewer chain."""
+
+    CHAINS = """
+[dcfs-reviewer]
+models = ["opencode-go/kimi-k2.7-code", "max/claude-opus-5-5#high"]
+non_deciding = ["opencode-go/glm-9", "agy/gemini-3.8-flash-medium"]
+
+[dcfs-style-reviewer]
+models = ["openai/gpt-6.1-sol#high", "agy/gemini-3.8-pro-high"]
+
+[dcfs-implementer]
+models = ["opencode-go/implementer-only"]
+"""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.chains = os.path.join(self.root, "model_chains.toml")
+        with open(self.chains, "w", encoding="utf-8") as f:
+            f.write(self.CHAINS)
+        self.environ = fake_environ(DCFS_MODEL_CHAINS=self.chains)
+
+    def _main(self, *flags):
+        """Returns (exit code, stderr, run_foreman mock) of a deciding
+        review started with flags."""
+        argv = ["s", self.root, "prompt.md", "--single", "--read-only",
+                "--deciding-review", *flags]
+        stderr = io.StringIO()
+        with mock.patch.object(foreman, "run_foreman",
+                               return_value=0) as run, \
+                mock.patch.object(foreman, "refresh_dashboard") as refresh, \
+                mock.patch.object(foreman, "wake_orchestrator") as wake, \
+                contextlib.redirect_stderr(stderr):
+            code = foreman.main(argv, self.environ)
+        if code == 2:
+            run.assert_not_called()
+            refresh.assert_not_called()
+            wake.assert_not_called()
+        return code, stderr.getvalue(), run
+
+    def test_a_deciding_entry_is_accepted(self):
+        for flags, model in (
+                (("--model", "opencode-go/kimi-k2.7-code"),
+                 "opencode-go/kimi-k2.7-code"),
+                (("--backend", "claude", "--model", "claude-opus-5-5"),
+                 "claude-opus-5-5"),
+                (("--model", "openai/gpt-6.1-sol#high"),
+                 "openai/gpt-6.1-sol#high"),
+                (("--model", "gemini-3.8-pro-high"),
+                 "gemini-3.8-pro-high")):
+            code, err, run = self._main(*flags)
+            self.assertEqual(code, 0, (flags, err))
+            self.assertEqual(run.call_args.kwargs["model"], model)
+
+    def test_a_non_deciding_entry_is_refused(self):
+        code, err, _ = self._main("--model", "opencode-go/glm-9")
+        self.assertEqual(code, 2)
+        self.assertIn("non_deciding", err)
+        self.assertIn("opencode-go/glm-9", err)
+
+    def test_a_model_in_no_chain_is_refused(self):
+        for flags in (("--model", "opencode-go/unknown"),
+                      ("--model", "opencode-go/implementer-only")):
+            code, err, _ = self._main(*flags)
+            self.assertEqual(code, 2, flags)
+            self.assertIn("deciding", err)
+            self.assertIn("opencode-go/kimi-k2.7-code", err)
+
+    def test_the_backend_must_match_the_entry(self):
+        code, err, _ = self._main(
+            "--backend", "agy", "--model", "claude-opus-5-5")
+        self.assertEqual(code, 2)
+
+    def test_no_model_is_refused_naming_the_deciding_entries(self):
+        code, err, _ = self._main()
+        self.assertEqual(code, 2)
+        self.assertIn("--model", err)
+        for entry in ("opencode-go/kimi-k2.7-code", "max/claude-opus-5-5#high",
+                      "openai/gpt-6.1-sol#high", "agy/gemini-3.8-pro-high"):
+            self.assertIn(entry, err)
+        self.assertNotIn("glm-9", err)
+
+    def test_the_default_agy_model_is_refused(self):
+        code, err, _ = self._main("--model", foreman.DEFAULT_MODEL)
+        self.assertEqual(code, 2)
+        self.assertIn(foreman.DEFAULT_MODEL, err)
+
+    def test_an_unreadable_chain_file_is_a_refusal(self):
+        self.environ["DCFS_MODEL_CHAINS"] = os.path.join(self.root, "none")
+        code, err, _ = self._main("--model", "opencode-go/kimi-k2.7-code")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read chain file", err)
+
+    def test_another_run_keeps_its_default_model(self):
+        with mock.patch.object(foreman, "run_foreman",
+                               return_value=0) as run, \
+                mock.patch.object(foreman, "refresh_dashboard"), \
+                mock.patch.object(foreman, "wake_orchestrator"):
+            foreman.main(["s", self.root, "prompt.md", "--single",
+                          "--read-only"],
+                         self.environ)
+        self.assertEqual(run.call_args.kwargs["model"], foreman.DEFAULT_MODEL)
 
 
 if __name__ == "__main__":
