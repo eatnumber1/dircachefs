@@ -1622,10 +1622,10 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   `model_chain.py pick` skips an `openai/*` entry the same way, and
   `from-error` on "usage limit has been reached" marks `openai` until the
   meter's reset (five hours when it cannot be read, as for Go). For a job that
-  wants the reset time (F194's resume on quota), `python3 -I
-  tools/agents/codex_meter.py --reset` prints it, `2026-10-31T18:24:24Z`, the
-  later reset of the windows that are used up; exit 1 if none is, or the meter
-  cannot be read. It is the one rule `from-error` and the gates use
+  wants the reset time (F194's resume on quota), `codex_meter.py --reset`
+  (run as `python3 -I`) prints it, `2026-10-31T18:24:24Z`, the later reset
+  of the windows that are used up; exit 1 if none is, or the meter cannot be
+  read. It is the one rule `from-error` and the gates use
   (`codex_meter.limit_reset`).
 - The Go reserve and the job cap (plan step 25.128), for an `opencode-go/*`
   model. A pool that resets unspent is lost, but the deciding reviewer has to
