@@ -955,6 +955,7 @@ filegroup(
 proto_library(
     name = "foreman_proto",
     srcs = ["foreman.proto"],
+    deps = ["@protobuf//:struct_proto"],
 )
 
 cc_proto_library(
@@ -1173,6 +1174,30 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+    ],
+)
+
+# What the run owner needs of a CLI that runs a turn, and the backends.
+cc_library(
+    name = "foreman_backend",
+    srcs = ["foreman_backend.cc"],
+    hdrs = ["foreman_backend.h"],
+    deps = [
+        ":foreman_cc_proto",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "foreman_opencode",
+    srcs = ["foreman_opencode.cc"],
+    hdrs = ["foreman_opencode.h"],
+    deps = [
+        ":foreman_backend",
+        ":foreman_cc_proto",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
     ],
 )
 

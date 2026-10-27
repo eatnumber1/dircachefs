@@ -3,6 +3,8 @@ syntax = "proto3";
 
 package dcfs.foreman;
 
+import "google/protobuf/struct.proto";
+
 // launch.json: what `foreman launch` decided and `foreman run` reads (design
 // note docs/plan/notes/foreman-cpp-design-2026-10-27.md, section 2).
 message LaunchSpec {
@@ -19,6 +21,17 @@ message LaunchSpec {
   // `reviewer`): stage 2 has no backend, a role runs as `/bin/sh -c COMMAND`.
   string worker_command = 7;
   string reviewer_command = 8;
+  // The backend of the two roles (foreman_backend.h): "" runs the commands
+  // above as `/bin/sh -c COMMAND`, "opencode" runs `opencode run` with the
+  // prompts below.
+  string backend = 9;
+  // The program of the backend, a path (execv(2) does not search PATH).
+  string backend_binary = 10;
+  // provider/model for the worker and for the reviewer.
+  string model = 11;
+  string reviewer_model = 12;
+  string worker_prompt = 13;
+  string reviewer_prompt = 14;
 }
 
 // One recorded child of a run. Recorded before the fork (state "reserved") so
@@ -54,4 +67,77 @@ message OutboxEntry {
   string body = 3;
   // The model's run number (formal/foreman.tla, Runs).
   int32 run = 4;
+}
+
+// What a backend read of one finished turn (foreman_backend.h).
+message TurnResult {
+  // The CLI's session, "" when no event named one.
+  string session_id = 1;
+  // The CLI exited 0 and reported no error.
+  bool ended_cleanly = 2;
+  // One line per tool call the CLI refused, in order.
+  repeated string denials = 3;
+  message Error {
+    // What a failed run says.
+    string description = 1;
+    // The provider's own text, for the model chain.
+    string message = 2;
+    optional int64 retry_after_ms = 3;
+  }
+  // The first error, unset when there was none.
+  optional Error error = 4;
+  // Some text line of the turn is exactly JOB-COMPLETE.
+  bool job_complete = 5;
+}
+
+// The parts of opencode's `--format json` events (testdata/opencode_run_*.jsonl)
+// and `opencode session export` documents (testdata/opencode_session_*.json)
+// that the opencode backend reads. Every other field is ignored.
+message OpencodeToolState {
+  string status = 1;
+  google.protobuf.Struct input = 2;
+  // A string in the stream; the export has an object there, which is not
+  // parsed.
+  string error = 3;
+}
+
+message OpencodePart {
+  string text = 1;
+  string tool = 2;
+  OpencodeToolState state = 3;
+}
+
+message OpencodeEventError {
+  string type = 1;
+  string message = 2;
+  optional int64 retry_after_ms = 3 [json_name = "retryAfterMs"];
+}
+
+message OpencodeEvent {
+  string type = 1;
+  string session_id = 2 [json_name = "sessionID"];
+  OpencodePart part = 3;
+  OpencodeEventError error = 4;
+}
+
+message OpencodeModel {
+  string id = 1;
+  string provider_id = 2 [json_name = "providerID"];
+  string variant = 3;
+}
+
+message OpencodeExport {
+  message Info {
+    OpencodeModel model = 1;
+    message Location {
+      string directory = 1;
+    }
+    Location location = 2;
+  }
+  Info info = 1;
+  message Message {
+    string type = 1;
+    OpencodeModel model = 2;
+  }
+  repeated Message messages = 2;
 }
