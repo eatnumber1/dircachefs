@@ -583,7 +583,7 @@ def worker_env(environ, lane):
     Override an inherited TMPDIR without changing the caller's environment.
     Python's tempfile searches TMPDIR first (gettempdir() in
     https://docs.python.org/3/library/tempfile.html), so the worker's Python
-    and other TMPDIR users such as mktemp inherit this directory.
+    inherits this directory.
     """
     tmp = os.path.join(os.path.abspath(lane), ".review", "tmp")
     os.makedirs(tmp, exist_ok=True)

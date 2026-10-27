@@ -23,7 +23,15 @@ REVIEW_FILE = ".review/tmp/scratch.txt"
 
 def git(repo, home, *args):
     """Runs git in `repo` with no system or global config, and returns the
-    completed process."""
+    completed process.
+
+    git(1), https://git-scm.com/docs/git: if GIT_CONFIG_GLOBAL is set,
+    neither $HOME/.gitconfig nor $XDG_CONFIG_HOME/git/config is read, if
+    GIT_CONFIG_SYSTEM is set the system config is not read, and either "can
+    be set to /dev/null to skip reading configuration files of the
+    respective level" (git-config(1) lists both in its ENVIRONMENT section,
+    https://git-scm.com/docs/git-config).
+    """
     env = dict(
         os.environ, HOME=home, XDG_CONFIG_HOME=home,
         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
@@ -50,6 +58,9 @@ class GitignoreTest(unittest.TestCase):
         with open(os.path.join(self.repo, REVIEW_FILE), "w") as f:
             f.write("scratch\n")
 
+    # `git check-ignore -q` prints nothing and sets the exit status: 0 when
+    # a path is ignored, 1 when none is, 128 on a fatal error (EXIT STATUS
+    # and OPTIONS in https://git-scm.com/docs/git-check-ignore).
     def test_nothing_ignores_review_without_the_checked_in_file(self):
         result = git(self.repo, self.home, "check-ignore", "-q", REVIEW_FILE)
         self.assertEqual(1, result.returncode, result.stderr)

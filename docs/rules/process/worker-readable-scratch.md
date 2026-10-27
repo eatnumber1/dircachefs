@@ -30,9 +30,10 @@ preamble and OpenCode permissions. Foreman does not scan a brief's prose for
 paths (russ, 2026-10-26: "The scan goes"): a brief may mention any path and
 the run still starts.
 
-`//tools/agents:foreman_test` covers the environment and prompt setup, but
-cannot enforce where a worker writes after it starts, so the whole rule is
-not mechanized.
+`//tools/agents:foreman_test` covers the environment and prompt setup, and
+`//tools:gitignore_test` checks that the checked-in `.gitignore` ignores
+`.review/`. Neither can enforce where a worker writes after it starts, so
+that part of the rule is not mechanized.
 
 Workers repeatedly stopped on permission denials when documents, CI logs,
 other briefs or their own logs lived outside the lane. A private scratch
