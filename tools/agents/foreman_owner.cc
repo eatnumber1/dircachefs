@@ -254,6 +254,10 @@ class Owner {
   // waits for them all. The sequence goes on after a failed record, so that
   // no recorded child is left alive; the first error is returned.
   absl::Status StopAll() {
+    // Run stops again when Lifecycle's stop returned an error; the first
+    // stop has already ended the run.
+    if (stopped_) return absl::OkStatus();
+    stopped_ = true;
     absl::Status first = journal_.Record({.action = "stop"});
     for (const LiveChild &child : live_) {
       Absorb(first,
@@ -270,9 +274,17 @@ class Owner {
       absl::StatusOr<int> ready =
           syscalls::poll(entries, absl::InfiniteDuration());
       if (!ready.ok()) {
-        // Nothing more can be waited for; the children stay recorded alive.
+        // poll(2), ERRORS: EINVAL when nfds exceeds RLIMIT_NOFILE, which
+        // another process can lower under the open pidfds (prlimit(2));
+        // ENOMEM when the kernel cannot allocate. EINTR needs a signal
+        // handler and the owner installs none; EFAULT needs a bad array, and
+        // `entries` is not one. The children were signaled, so the owner
+        // waits for the last one in waitid(2), which needs no descriptor and
+        // no memory of the owner's, and polls again for the rest: an owner
+        // must not end with a recorded child alive (NoOrphans).
         Absorb(first, ready.status());
-        return first;
+        Absorb(first, Reap(live_.size() - 1));
+        continue;
       }
       for (size_t i = live_.size(); i > 0; --i) {
         if (entries[i - 1].revents != 0) {
@@ -305,6 +317,7 @@ class Owner {
   FileDescriptor inotify_;
   ChildTable table_;
   std::vector<LiveChild> live_;
+  bool stopped_ = false;
 };
 
 }  // namespace
