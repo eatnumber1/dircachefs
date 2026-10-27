@@ -950,6 +950,31 @@ class CheckTest(lane_fixture.LaneFixture):
         self.assertIn("1 reason:", out)
         self.assertNotIn("cannot tell", out)
 
+    def test_an_empty_untracked_directory_that_breaks_repo_shape_is_reported(
+            self):
+        commit(self.lane, "1.2: change a", name="a.txt")
+        os.makedirs(os.path.join(self.main, "SHAPE_BROKEN"))
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("repo_shape", out)
+        with self.assertRaises(merge_lane.Refusal):
+            merge_lane.merge_lane(self.env, "3", "step-F2")
+
+    def test_lanes_are_not_copied(self):
+        # repo_shape never reads lanes/ (gitignored, tens of GB on this
+        # machine), so a lane that cannot be copied is no reason.
+        commit(self.lane, "1.2: change a", name="a.txt")
+        other = os.path.join(self.main, "lanes", "lane-4")
+        os.makedirs(other)
+        git(other, "init", "-q")
+        os.mkfifo(os.path.join(other, "pipe"))
+
+        status, out, _ = self.check()
+
+        self.assertEqual((status, out[:3]), (0, "ok:"))
+
     def test_an_untracked_file_the_branch_does_not_add_is_no_reason(self):
         commit(self.lane, "1.2: change a", name="a.txt")
         write(os.path.join(self.main, "notes.txt"), "mine\n")
@@ -994,8 +1019,9 @@ class CheckTest(lane_fixture.LaneFixture):
 
     def test_an_untracked_file_that_cannot_be_copied_is_a_reason(self):
         commit(self.lane, "1.2: change a", name="a.txt")
-        # A nested repository is one entry, copied as a tree; copying a named
-        # pipe in it fails (git never lists a pipe itself).
+        # A nested repository is one entry of git-ls-files(1) --others,
+        # copied as a tree; shutil.copyfile raises SpecialFileError on a
+        # named pipe, which fails the copy.
         os.makedirs(os.path.join(self.main, "nested"))
         git(os.path.join(self.main, "nested"), "init", "-q")
         os.mkfifo(os.path.join(self.main, "nested", "pipe"))
