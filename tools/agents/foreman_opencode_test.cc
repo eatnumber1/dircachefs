@@ -10,7 +10,9 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "google/protobuf/json/json.h"
 #include "google/protobuf/struct.pb.h"
@@ -24,6 +26,7 @@ namespace {
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 
 constexpr char kModel[] = "opencode-go/claude-haiku-5-5";
 constexpr char kLane[] = "/lanes/lane-9";
@@ -224,6 +227,164 @@ TEST(OpencodeCommandTest, ARelativeDirectoryIsRefused) {
   EXPECT_THAT(
       backend.Command(request),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("absolute")));
+}
+
+constexpr char kTestdata[] = "tools/agents/testdata/";
+
+std::string Recorded(const std::string &name) {
+  absl::StatusOr<std::string> text =
+      testonly::ReadFileToString(std::string(kTestdata) + name);
+  EXPECT_THAT(text, absl_testing::IsOk()) << name;
+  return text.ok() ? *text : "";
+}
+
+TurnResult Read(const std::string &events, int exit_code = 0) {
+  OpencodeBackend backend("/opt/bin/opencode");
+  absl::StatusOr<TurnResult> result = backend.Read(events, exit_code);
+  EXPECT_THAT(result, absl_testing::IsOk());
+  return result.ok() ? *result : TurnResult();
+}
+
+// One text event of a stream.
+std::string TextEvent(const std::string &text) {
+  return absl::StrCat(R"({"type":"text","sessionID":"ses_1","part":)",
+                      R"({"type":"text","text":")", text, R"("}})", "\n");
+}
+
+// One tool_use event whose call failed with `error`.
+std::string FailedCall(const std::string &error,
+                       const std::string &input = R"({"path":"/x"})") {
+  return absl::StrCat(
+      R"({"type":"tool_use","sessionID":"ses_1","part":{"tool":"read",)",
+      R"("state":{"status":"error","input":)", input, R"(,"error":")", error,
+      R"("}}})", "\n");
+}
+
+TEST(OpencodeReadTest, ACleanTurnWithJobCompleteHasNoDenialsAndNoError) {
+  TurnResult result = Read(Recorded("opencode_run_ok.jsonl"));
+  EXPECT_EQ(result.session_id(), "ses_e9282b164ffehZqQrva5FbVYaU");
+  EXPECT_TRUE(result.ended_cleanly());
+  EXPECT_TRUE(result.job_complete());
+  EXPECT_THAT(result.denials(), IsEmpty());
+  EXPECT_FALSE(result.has_error());
+}
+
+TEST(OpencodeReadTest, ATurnWhoseLastStepFinishIsMissingIsStillRead) {
+  TurnResult result = Read(Recorded("opencode_run_no_step_finish.jsonl"));
+  EXPECT_EQ(result.session_id(), "ses_e92897113ffe1Fyg3ugBkpibHc");
+  EXPECT_TRUE(result.ended_cleanly());
+  EXPECT_TRUE(result.job_complete());
+}
+
+TEST(OpencodeReadTest, ARefusedToolCallIsADenialButNotAnError) {
+  TurnResult result = Read(Recorded("opencode_run_refused.jsonl"));
+  EXPECT_THAT(result.denials(),
+              ElementsAre(R"(read {"path": "/etc/hostname"})"));
+  EXPECT_TRUE(result.ended_cleanly());
+  EXPECT_TRUE(result.job_complete());
+  EXPECT_FALSE(result.has_error());
+}
+
+TEST(OpencodeReadTest, AnErrorEventEndsTheTurnUncleanlyWithItsMessage) {
+  TurnResult result = Read(Recorded("opencode_run_error.jsonl"));
+  EXPECT_EQ(result.session_id(), "ses_e92815ac3ffePD4UdlKnVn6zpB");
+  EXPECT_FALSE(result.ended_cleanly());
+  EXPECT_FALSE(result.job_complete());
+  ASSERT_TRUE(result.has_error());
+  EXPECT_EQ(result.error().description(),
+            "opencode error provider.no-route: Model unavailable: nonprov/x");
+  EXPECT_EQ(result.error().message(), "Model unavailable: nonprov/x");
+  EXPECT_FALSE(result.error().has_retry_after_ms());
+}
+
+TEST(OpencodeReadTest, AFreeLimitErrorCarriesWhenToRetry) {
+  TurnResult result = Read(Recorded("opencode_run_free_limit.jsonl"));
+  ASSERT_TRUE(result.has_error());
+  EXPECT_THAT(result.error().description(),
+              HasSubstr("provider.free-limit: Free usage limit reached"));
+  EXPECT_THAT(result.error().message(), HasSubstr("Free usage limit reached"));
+  ASSERT_TRUE(result.error().has_retry_after_ms());
+  EXPECT_EQ(result.error().retry_after_ms(), 120000);
+}
+
+TEST(OpencodeReadTest, TheFirstErrorOfTheTurnIsTheOneReported) {
+  TurnResult result =
+      Read(R"({"type":"error","error":{"type":"a","message":"first"}})"
+           "\n"
+           R"({"type":"error","error":{"type":"b","message":"second"}})"
+           "\n");
+  EXPECT_EQ(result.error().message(), "first");
+}
+
+TEST(OpencodeReadTest, AnErrorWithoutAMessageSaysSo) {
+  TurnResult result = Read(R"({"type":"error","error":{}})"
+                           "\n");
+  EXPECT_EQ(result.error().description(), "opencode error unknown: no message");
+}
+
+TEST(OpencodeReadTest, ANonzeroExitWithoutAnErrorEventIsAnError) {
+  TurnResult result = Read(TextEvent("hello"), 3);
+  EXPECT_FALSE(result.ended_cleanly());
+  ASSERT_TRUE(result.has_error());
+  EXPECT_EQ(result.error().description(), "opencode exited with code 3");
+}
+
+TEST(OpencodeReadTest, ATurnWithoutJobCompleteEndsCleanlyAndSaysSo) {
+  TurnResult result = Read(TextEvent("I am done"));
+  EXPECT_TRUE(result.ended_cleanly());
+  EXPECT_FALSE(result.job_complete());
+  EXPECT_FALSE(result.has_error());
+}
+
+TEST(OpencodeReadTest, JobCompleteIsALineOfItsOwnPossiblyPaddedAcrossEvents) {
+  EXPECT_TRUE(Read(TextEvent("done\\n  JOB-COMPLETE  ")).job_complete());
+  EXPECT_TRUE(Read(TextEvent("JOB-COMPLETE")).job_complete());
+  EXPECT_TRUE(
+      Read(TextEvent("first") + TextEvent("JOB-COMPLETE")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("not JOB-COMPLETE yet")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("JOB-COMPLETE-ish")).job_complete());
+  // The text of two events is two lines, not one.
+  EXPECT_FALSE(Read(TextEvent("JOB-") + TextEvent("COMPLETE")).job_complete());
+}
+
+TEST(OpencodeReadTest, ALineThatIsNotAnObjectOrNotJsonIsSkipped) {
+  TurnResult result = Read("not json\n\n[1,2]\n" + TextEvent("JOB-COMPLETE"));
+  EXPECT_TRUE(result.ended_cleanly());
+  EXPECT_TRUE(result.job_complete());
+  EXPECT_EQ(result.session_id(), "ses_1");
+}
+
+TEST(OpencodeReadTest, AnEventOfAnotherShapeStillNamesTheSession) {
+  // The export has an object where the stream has a string; a stream event
+  // like that cannot be read as a tool call but its session is still known.
+  TurnResult result = Read(
+      R"({"type":"tool_use","sessionID":"ses_7","part":{"state":)"
+      R"({"status":"error","error":{"type":"x","message":"Permission denied"}}}})"
+      "\n");
+  EXPECT_EQ(result.session_id(), "ses_7");
+  EXPECT_THAT(result.denials(), IsEmpty());
+  EXPECT_TRUE(result.ended_cleanly());
+}
+
+TEST(OpencodeReadTest, EveryWayOpencodeRefusesACallIsADenial) {
+  TurnResult result =
+      Read(FailedCall("Permission denied: bash", R"({"command":"ls","a":1})") +
+           FailedCall(
+               "This non-interactive run cannot ask the user for permission") +
+           FailedCall("Unable to load skill ID foo"));
+  // Keys sorted, as json.dumps(sort_keys=True) of the Python.
+  EXPECT_THAT(result.denials(),
+              ElementsAre(R"(read {"a": 1, "command": "ls"})",
+                          R"(read {"path": "/x"})", R"(read {"path": "/x"})"));
+}
+
+TEST(OpencodeReadTest, ACallThatFailedForAnotherReasonIsNotADenial) {
+  std::string completed =
+      R"({"type":"tool_use","part":{"tool":"read","state":)"
+      R"({"status":"completed","error":"Permission denied: x"}}})"
+      "\n";
+  TurnResult result = Read(FailedCall("ENOENT: no such file") + completed);
+  EXPECT_THAT(result.denials(), IsEmpty());
 }
 
 }  // namespace

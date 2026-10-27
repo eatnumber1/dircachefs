@@ -1219,6 +1219,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@protobuf//:json",
         "@protobuf//:protobuf",
         "@googletest//:gtest_main",
