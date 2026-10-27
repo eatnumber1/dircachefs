@@ -389,6 +389,19 @@ was rejected because `main` was red is replayed on the fixed `main` and
 re-checked, never judged unrelated by eye (russ, 2026-10-24: "Don't
 eyeball the test failures. Rule: If the main branch is broken, merges
 block on it getting fixed."). The first case is F133 (25.170).
+Amended 2026-10-27 (russ: "Yes. Amendment approved."): A red test on
+`main` blocks every merge that can change that test's outcome. A merge
+can change it when the test is among the merge's affected tests,
+computed by Bazel rdeps from the changed files, or when the merge
+changes global build inputs that Bazel's graph doesn't show:
+`.bazelrc`, `MODULE.bazel`, toolchains, `.github/` CI config. Other
+merges proceed, because they can't make the red test better or worse,
+provided that the red test has an owner and a step to fix it, and the
+merge's own affected tests pass. Fixing the red test stays top priority.
+Why: the rule exists to stop changes piling onto a broken test or
+hiding its cause; a merge provably outside the test's dependency
+closure can do neither, and the build graph decides "provably", not
+judgement.
 7. **Sync-point suites** run in a lane checked out at `main` (already
    built), not in `~/Sources/dircachefs`, whose Bazel server is russ's.
 
@@ -744,6 +757,12 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
   that rule orders the models that fit by cost, and this one makes the screen
   the test of fit, so a doubt about the screen is fixed in the screen (corpus,
   decoys, scoring), never by picking a stronger model by judgement.
+- **Avoid spending non-perishable credits** (russ, 2026-10-27: "I'll
+  broadly leave load balancing our perishable quotas to you. But you
+  should generally avoid spending non-perishable (e.g. purchased) credits
+  unless you have to."). Load balancing the perishable quotas is left to
+  the orchestrator; non-perishable (e.g. purchased) credits are spent
+  only when they have to be.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full

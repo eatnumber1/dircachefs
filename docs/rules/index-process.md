@@ -27,9 +27,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/step-review.md),
   [process](/docs/rules/process/merge-procedure.md),
   [process](/docs/rules/process/merge-through-merge-lane.md)
-- A code merge is blocked while any test it can affect is red on main, except
-  the fix itself (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If
-  the main branch is broken, merges block on it getting fixed.").
+- A red test on main blocks every merge that can change that test's outcome —
+  its affected tests by Bazel rdeps, or a change to a global build input
+  (.bazelrc, MODULE.bazel, toolchains, .github/ CI config) — while other merges
+  proceed (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main
+  branch is broken, merges block on it getting fixed."; amended 2026-10-27).
   [process](/docs/rules/process/broken-main-blocks-merges.md)
 - A step is a series of reviewed slices (about 800 changed lines or one
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
@@ -183,6 +185,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   passes the screen. If we don't trust the screening process, then we need to
   improve the screening process.").
   [process](/docs/rules/process/model-choice.md)
+- Non-perishable (e.g. purchased) credits are generally not spent unless they
+  have to be; load balancing the perishable quotas is left to the orchestrator
+  (russ, 2026-10-27: "I'll broadly leave load balancing our perishable quotas to
+  you. But you should generally avoid spending non-perishable (e.g. purchased)
+  credits unless you have to.").
+  [process](/docs/rules/process/non-perishable-credits.md)
 - Model chains: fall back to the same tier or higher, never silently down. The
   orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
   tool ("with fallback logic in case we run out of credits?").
