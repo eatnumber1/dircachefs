@@ -72,7 +72,7 @@ REPO_SHAPE = os.path.join("tools", "repo_shape.py")
 # The bound on code merges since main's last full large-tier pass
 # (docs/rules/process/bound-unverified-merges.md, formal/README-mergebound.md,
 # "The value of N"; the one place it is set).
-MAX_UNVERIFIED = 8
+MAX_UNVERIFIED = 16
 # The record of merges, one JSON line per merge in the dashboard directory:
 # {"tip": commit, "kind": "code" or "doc"}. A pass is a main commit where the
 # large tier passed: a successful push run of workflow CI in ci.json whose

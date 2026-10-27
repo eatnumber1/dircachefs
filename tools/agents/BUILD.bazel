@@ -596,7 +596,7 @@ py_binary(
 py_test(
     name = "merge_lane_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["merge_lane_test.py"],
     # //formal:trace_merge_test runs this test with merge_lane's trace on.
     visibility = ["//formal:__pkg__"],

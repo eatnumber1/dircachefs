@@ -43,20 +43,30 @@ whose `full` job was skipped can still conclude `success`), which is why the
 tool must not read a run as a pass unless the large-tier job ran; see
 `tools/agents/README.md`, "merge_lane".
 
-### What the operator must do
+### What the foreman does at the block
 
-When merges are refused and CI has no large-tier result for main (it skips the
-tier, or its runs are red for a reason that is not a dcfs bug): run the large
-tier by hand at main's head (`bazel test --config=fast` with the large size
-filter, or F186's runner), and when it passes, record the commit with
-`echo "$(git -C ~/Sources/dircachefs rev-parse HEAD)" >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`.
-`MC_mergebound_manual.cfg` (`//formal:mergebound_manual_test`) checks that with
-that action (`ManualPass`) every code merge lands even though CI never passes.
+russ will not always be around to push, so CI may have no large-tier result
+for main when the bound is reached (or it skips the tier). russ, 2026-10-27:
+"if we hit the block, run the large tests locally to unblock". The merging
+foreman runs the large tier at main's tip in a worktree of main (a lane
+checked out at main, rule 7 of `docs/plan/process.md`), one guest at a time
+and uncached:
+`.github/ci/test.sh --config=fast --sizes=large,enormous --local_test_jobs=1 --cache_test_results=no`
+(`--sizes` is the `full` job's). Only if it passes, it records the commit the
+run was at: `git -C WORKTREE rev-parse HEAD >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`.
+That is `ManualPass`; it clears the count. If it is red, nothing is
+recorded: each red target is marked (`merge_lane --mark-red TARGET --owner
+OWNER --step STEP`) and the bisection over the unverified merges takes at most
+4 large runs. `MC_mergebound_manual.cfg` (`//formal:mergebound_manual_test`)
+checks that with that action every code merge lands even though CI never
+passes. The rule is `docs/rules/process/bound-unverified-merges.md`.
 
 ## The value of N
 
 N is `MAX_UNVERIFIED` in `tools/agents/merge_lane.py`, one place; the trace
-check reads it from the trace. It is **8**, a judgement with these inputs:
+check reads it from the trace. It is **16**, russ's decision (2026-10-27: "set
+the cap to 16 instead of 8 (so bisection requires 4 steps instead of 3, but it
+blocks less often)"), which had these inputs:
 
 - The large tier takes about two hours from a push: the `full` job's
   `timeout-minutes` is 180 (`.github/workflows/ci.yml`) and its comment gives
@@ -65,19 +75,20 @@ check reads it from the trace. It is **8**, a judgement with these inputs:
   (2026-10-23: 38, 2026-10-24: 43; `git log --format=%s` first words), about
   3 in a two-hour cycle on average and perhaps twice that in a busy hour. N
   above that rate means a normal cycle never refuses a merge.
-- A red large-tier result is bisected over the unverified merges: 8 of them
-  take at most 3 bisection steps (`ceil(log2 8)`), 4 large runs counting the
-  first red; 32 would take 5 and 6.
+- A red large-tier result is bisected over the unverified merges: 16 of them
+  take at most 4 bisection steps (`ceil(log2 16)`), 5 large runs counting the
+  first red; 8 would take 3 and 4, 32 would take 5 and 6. The cap trades one
+  more step for blocking less often.
 
-The mechanical checks of the model hold for any N; `N = 2` in the
-configurations is only a small scope.
+The mechanical checks of the model hold for any N; the configurations use the
+shipped 16, with 18 code merges to want, so that the bound is reached.
 
 ## Trace validation
 
 `MergeBoundTrace.tla` checks that a run of `tools/agents/merge_lane.py` is a
 behavior of the model, one event for one action and no hidden step between
 (the method of `GateTrace.tla`; there is no C++ runner, as TLC runs on the
-genrule's output). With `DCFS_MERGE_TRACE` set, merge_lane writes a JSON line
+genrule's output). With `DCFS_MERGEBOUND_TRACE` set, merge_lane writes a JSON line
 at the point each event takes effect: `merge_code` and `merge_doc` (the count
 it computed before the merge), `refuse` (the count it saw) and `pass` (the
 record shows a pass covering the first `at` merges; written on every run that
