@@ -78,12 +78,14 @@ def path_name(path):
 
 def saves(text):
     """Every step that saves a disk cache, whatever its name: `uses`
-    actions/cache/save with the disk cache among its paths. The repository
-    cache's and the toolchain's saves are other steps, of other paths."""
+    actions/cache/save with the disk cache among its paths, or the combined
+    actions/cache, which saves in its post step. The repository cache's and
+    the toolchain's saves are other steps, of other paths."""
     return [
         s
         for s in steps(text)
-        if (s["uses"] or "").startswith("actions/cache/save@")
+        if (s["uses"] or "").startswith(
+            ("actions/cache/save@", "actions/cache@"))
         and "bazel-disk-cache" in s["body"]
     ]
 
@@ -94,6 +96,10 @@ def problems(text):
     all_steps = steps(text)
     for save in saves(text):
         where = f"job {save['job']}, step {save['name'] or save['uses']!r}"
+        if save["uses"].startswith("actions/cache@"):
+            out.append(f"{where}: the combined actions/cache saves in its post "
+                       "step, after no trim; use restore and save")
+            continue
         before = [
             s
             for s in all_steps[: all_steps.index(save)]
@@ -211,7 +217,8 @@ class CiDiskCacheTest(unittest.TestCase):
         self.assertIn(message, found[0])
 
     def test_a_save_with_no_name_and_no_trim_is_rejected(self):
-        self.assertRejected(UNNAMED_SAVE_NO_TRIM, "saves its disk cache untrimmed")
+        self.assertRejected(UNNAMED_SAVE_NO_TRIM,
+                            "saves its disk cache untrimmed")
 
     def test_a_save_under_another_name_and_no_trim_is_rejected(self):
         self.assertRejected(UNNAMED_SAVE_NO_TRIM.replace(
@@ -223,7 +230,7 @@ class CiDiskCacheTest(unittest.TestCase):
         # actions/cache saves in its post step.
         self.assertRejected(UNNAMED_SAVE_NO_TRIM.replace(
             "actions/cache/save@", "actions/cache@"),
-            "saves its disk cache untrimmed")
+            "the combined actions/cache saves in its post step")
 
     def test_a_trim_step_that_does_not_run_the_script_is_rejected(self):
         self.assertRejected(GOOD.replace(
