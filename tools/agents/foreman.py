@@ -3121,8 +3121,9 @@ def run_foreman(
             (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS)
             if read_only else
             (router.DEEPSEEK_WORKER_JOB, router.DEEPSEEK_WORKER_SECONDS))
+    # The review spends the same balance even when it runs the worker's model.
     if (opencode_reviews and provider_of(review_model).strip().lower()
-            == "deepseek" and not (opencode and review_model == model)):
+            == "deepseek"):
         deepseek_jobs.append(
             (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS))
     deepseek_read = deepseek_meter or (lambda: router.read_deepseek_status(

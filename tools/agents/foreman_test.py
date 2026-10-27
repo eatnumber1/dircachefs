@@ -5265,6 +5265,17 @@ class OpencodeBackendTest(unittest.TestCase):
             deepseek_meter=lambda: self._deepseek_status(0.01)), 2)
         self.assertFalse(self._calls())
 
+    def test_deepseek_worker_and_its_own_review_are_both_counted(self):
+        meter = foreman.router
+        worker = self._deepseek_bound(meter.DEEPSEEK_WORKER_JOB,
+                                      meter.DEEPSEEK_WORKER_SECONDS,
+                                      self.OFF_PEAK)
+        # Enough for the worker alone, not for its review as well.
+        self.assertEqual(self._orchestrate(model=self.DEEPSEEK,
+            clock=lambda: self.OFF_PEAK,
+            deepseek_meter=lambda: self._deepseek_status(worker + 0.001)), 2)
+        self.assertFalse(self._calls())
+
     def test_deepseek_is_not_read_for_other_providers(self):
         def broken():
             raise AssertionError('must not read')

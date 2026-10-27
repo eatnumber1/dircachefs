@@ -270,8 +270,9 @@ DEEPSEEK_REVIEW_JOB = dict(cache_hit=3_961_600, cache_miss=389_064,
                            output=22_277)
 DEEPSEEK_WORKER_JOB = dict(cache_hit=71_221_248, cache_miss=537_598,
                            output=118_190)
-# The longest of those rows: c8105bef ran 6338 s; reviews ran under 600 s.
-DEEPSEEK_REVIEW_SECONDS = 600
+# The longest rows by duration_s: the read-only 4fa86b6a ran 517 s (the longer
+# dbc68e24 ran 380 s) and the orchestrated c8105bef 6338 s.
+DEEPSEEK_REVIEW_SECONDS = 517
 DEEPSEEK_WORKER_SECONDS = 6338
 
 

@@ -429,7 +429,8 @@ def judge_pool(pool, reading, history, mark, now):
         judge_daily(out, mark if marked else None, now)
     elif marked:
         out.update(status="paused", note="%s, until %s"
-                   % (mark.get("reason", "marked unavailable"), mark["until"]))
+                   % (mark.get("reason", "marked unavailable"),
+                      mark["until"] or "cleared"))
         if reading is not None:
             out.update(used_pct=reading["used_pct"])
     elif reading is None:
@@ -456,7 +457,8 @@ def judge_credit(out, pool, reading, mark, now):
     until = pool.get("paused_until")
     if mark is not None:
         out.update(status="paused", note="%s, until %s"
-                   % (mark.get("reason", "marked unavailable"), mark["until"]))
+                   % (mark.get("reason", "marked unavailable"),
+                      mark["until"] or "cleared"))
     elif until is not None and base.parse_time(until) > now:
         out.update(status="paused", note=" ".join(
             ["paused until %s." % until, out["note"]]).strip())
@@ -501,7 +503,8 @@ def judge_daily(out, mark, now):
     out.update(window_start=base.fmt(midnight), resets=base.fmt(midnight + DAY))
     if mark is not None:
         out.update(status="spent", note="%s, until %s"
-                   % (mark.get("reason", "marked unavailable"), mark["until"]))
+                   % (mark.get("reason", "marked unavailable"),
+                      mark["until"] or "cleared"))
         return
     left = (midnight + DAY - now).total_seconds() / 3600
     out.update(status="unused", note="%.1f h left before UTC midnight" % left)
