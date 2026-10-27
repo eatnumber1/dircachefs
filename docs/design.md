@@ -3935,18 +3935,19 @@ effect that a refusal would not undo; where it would, decide first.
 
 Why: russ, 2026-10-25, on dcfs's FUSE stack depth (follow-up F169 in
 docs/plan/followups.tsv): "I would set the real stack depth and let our
-'passthrough rejected' path trigger instead." F169 records the general
-rule (reuse existing paths; don't restate another component's limits) as
-proposed to russ separately; the wording of this file, including its
-conditions, is the author's and is not a quotation of russ. The
-conditions are that the existing path must actually receive the case
-(the response reaches it and is handled correctly there) and asking must
-not cost meaningfully more than predicting would (if it does, remember
-the owner's first answer rather than copy its rule).
+'passthrough rejected' path trigger instead." Then, on the same
+question: "Stylistically, I'm thinking of two things: 1) reusing our
+existing code paths for this new use case, and 2) forwards compatibility
+is a very low priority, but is nice-to-have." He called it "our new style
+rule" (2026-10-25) and answered "I agree" when asked whether it was the
+right guidance. The conditions below are the author's reading of the
+rule: the existing path must actually receive the case (the response
+reaches it and is handled correctly there) and asking must not cost
+meaningfully more than predicting would (if it does, remember the owner's
+first answer rather than copy its rule).
 
 The two sentences on caches and side effects above are the author's
-reasoning; no record in the repository shows russ agreeing to them.
-dcfs exists to answer without asking the backing, so
+reasoning. dcfs exists to answer without asking the backing, so
 "ask the owner" read literally would contradict caching; the line is facts
 versus policy. The audit's immutable-flag check
 (dcfs/dir_cache_fs.cc:1876-1890) applies copied policy to cached facts,
@@ -3973,8 +3974,7 @@ passthrough-rejected path handles like ELOOP.
 Forward compatibility is a tiebreaker, never a reason on its own: it
 never justifies extra code, an extra path or a meaningful cost.
 
-Why: russ, 2026-10-25, on F169 (docs/plan/followups.tsv): forward
-compatibility is nice-to-have, and a low priority next to reusing the
-existing code paths. F169 paraphrases that remark; the repository does not
-record russ's exact words, so this rule's wording is the author's and is
-not a quotation of russ.
+Why: russ, 2026-10-25: "forwards compatibility is a very low priority, but
+is nice-to-have." And, on the same change: "if Linux ever increases the max
+stacking depth, by doing it this way we'll automatically start supporting
+it."
