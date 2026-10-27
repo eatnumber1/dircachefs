@@ -1140,7 +1140,7 @@ orch-6d639e36-20261026	2026-10-26T23:58:13Z	orchestrator	orchestrator	orchestrat
 orch-c6cd62dd-20261027	2026-10-27T00:02:10Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		130822	3							orchestrator session=c6cd62dd-8290-4c98-8d30-a1ce26253b1c; day=2026-10-27	8	408	110290	20116
 c690049c	2026-10-27T00:06:33Z	ci-disk-space-review3		claude-cli	claude-haiku-5-5		506269	242	0						foreman mode=read-only; worker=49663; cost_usd=0.1005; requested=claude-haiku-5-5	14	49649	351548	105058
 orch-3fef0107-20261027	2026-10-27T00:06:42Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99447	4							orchestrator session=3fef0107-14ca-4d12-a334-08e6f4947b72; day=2026-10-27	6	446	78816	20179
-orch-da98411f-20261027	2026-10-27T00:02:16Z	orchestrator	orchestrator	orchestrator	claude-opus-5-5		295779530	67539							orchestrator session=da98411f-6293-4022-ac68-e9b95c8ac14a; day=2026-10-27	2058	364438	294749843	663191
+orch-da98411f-20261027	2026-10-27T00:02:16Z	orchestrator	orchestrator	orchestrator	claude-opus-5-5		299478320	67714							orchestrator session=da98411f-6293-4022-ac68-e9b95c8ac14a; day=2026-10-27	2076	367953	298438835	669456
 e4b1a3fa	2026-10-27T00:15:32Z	ci-disk-space		claude-cli	claude-sonnet-5-5		686521	146	2						foreman mode=orchestrator; worker=9208; fix1=2381; cost_usd=0.3464; requested=claude-sonnet-5-5	32	11557	633060	41872
 0d4f2572	2026-10-27T00:15:32Z	ci-disk-space		agy	gemini-3.8-flash	medium	1551829	264	0						foreman mode=orchestrator; review1=99194; review2=140379	210775	28798	1312256	
 orch-b3d626bb-20261027	2026-10-27T00:15:40Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		130994	4							orchestrator session=b3d626bb-ebdb-4bc7-a11a-c30751eeb148; day=2026-10-27	8	432	110385	20169
@@ -1518,3 +1518,5 @@ orch-671e60a3-20261027	2026-10-27T18:35:50Z	orchestrator	orchestrator	orchestrat
 orch-145e91c1-20261027	2026-10-27T18:44:30Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99254	4							orchestrator session=145e91c1-648c-4995-9f3f-4f7dddefa506; day=2026-10-27	6	347	78790	20111
 43842902	2026-10-27T18:47:34Z	mg2-rev-haiku		claude-cli	claude-haiku-5-5		1391271	128	0						foreman mode=read-only; worker=23511; cost_usd=0.0416; requested=claude-haiku-5-5	44	23467	1282397	85363
 orch-a7dff9fb-20261027	2026-10-27T18:47:44Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99306	2							orchestrator session=a7dff9fb-fc7e-4b3b-ac03-392dd242b763; day=2026-10-27	6	405	78767	20128
+c4fc8114	2026-10-27T18:49:58Z	foreman-6		claude-cli	claude-haiku-5-5		2279557	322	0						foreman mode=single; worker=21510; cost_usd=0.0462; requested=claude-haiku-5-5	68	21442	2190453	67594
+orch-f393be77-20261027	2026-10-27T18:50:08Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99479	4							orchestrator session=f393be77-c148-4255-9525-d3f97140f7da; day=2026-10-27	6	482	78813	20178
