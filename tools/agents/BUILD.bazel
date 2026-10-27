@@ -1063,6 +1063,32 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "foreman_owner_backend_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_owner_backend_test.cc"],
+    data = glob(["testdata/opencode_*"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_journal",
+        ":foreman_owner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
 # Preflight of a lane: reads before it writes.
 cc_library(
     name = "foreman_preflight",
