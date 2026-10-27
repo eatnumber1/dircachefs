@@ -1005,9 +1005,9 @@ class TraceScenarioTest(lane_fixture.LaneFixture):
     """The run //formal:merge_lane_trace records and TLC checks against
     formal/MergeBoundTrace.tla: with DCFS_MERGEBOUND_TRACE set, merge_lane
     writes the trace of these merges to that file; without it, to a file of
-    the test. The scenario: three code merges, a doc merge, a refused code merge,
-    a CI pass and the merge that now lands, a refusal, a manual pass and the
-    merge that now lands."""
+    the test. The scenario: three code merges, a doc merge, a refused code
+    merge, a CI pass and the merge that now lands, a refusal, a manual pass
+    and the merge that now lands."""
 
     def land(self, step, name):
         """Commits `name` on main in the lane and tries to merge it; returns
