@@ -434,6 +434,12 @@ sys.exit(1)
 """
 
 
+# How long the fake agy of the stdin tests waits for its stdin to close: the
+# bound that turns a hang into a failure. It is a test bound, not a measured
+# time; the test passes as soon as the stdin is closed.
+STDIN_WAIT_S = 20
+
+
 class ForemanTest(unittest.TestCase):
 
     def setUp(self):
@@ -1306,6 +1312,74 @@ class ForemanTest(unittest.TestCase):
             os.path.join(self.root, "no-such-agy"), self.lane
         )
         self.assertIn("usage meter failed", text)
+
+    def _fake_agy_that_reads_stdin(self):
+        """Returns a fake agy that waits for its stdin before it answers.
+
+        It waits up to STDIN_WAIT_S for EOF or input (select(2) on fd 0): if
+        none comes it records "open" in the file named by FAKE_STDIN_LOG and
+        exits, so a foreman that left its own stdin to the child fails the
+        test with a message instead of hanging the Bazel test.
+        """
+        path = os.path.join(self.root, "stdin_agy.py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/env python3\n"
+                "import json, os, select, sys\n"
+                "ready, _, _ = select.select([0], [], [], %d)\n"
+                "with open(os.environ['FAKE_STDIN_LOG'], 'a') as log:\n"
+                "    log.write('closed\\n' if ready else 'open\\n')\n"
+                "if not ready:\n"
+                "    sys.exit(3)\n"
+                "if '/usage' in sys.argv:\n"
+                "    print('Gemini Models\\tWeekly Limit Remaining\\t50%%\\t"
+                "2026-10-24T03:07:32Z')\n"
+                "else:\n"
+                "    print(json.dumps({'status': 'SUCCESS', "
+                "'response': 'NONE'}))\n" % STDIN_WAIT_S)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        return path
+
+    def _with_stdin_held_open(self):
+        """Makes this process's stdin a pipe nobody writes or closes."""
+        read_end, write_end = os.pipe()
+        saved = os.dup(0)
+        os.dup2(read_end, 0)
+
+        def restore():
+            os.dup2(saved, 0)
+            for fd in (saved, read_end, write_end):
+                os.close(fd)
+
+        self.addCleanup(restore)
+
+    def _assert_stdin_was_closed(self, log):
+        with open(log, "r", encoding="utf-8") as f:
+            seen = f.read().split()
+        self.assertEqual(
+            ["closed"], seen,
+            f"agy was left a stdin that stays open (waited {STDIN_WAIT_S} s)")
+
+    def test_the_usage_read_does_not_leave_agy_waiting_on_stdin(self):
+        log = os.path.join(self.root, "stdin.log")
+        self._with_stdin_held_open()
+        foreman.read_usage(
+            self._fake_agy_that_reads_stdin(), self.lane,
+            environ={**os.environ, "FAKE_STDIN_LOG": log})
+        self._assert_stdin_was_closed(log)
+
+    def test_the_agy_review_does_not_leave_agy_waiting_on_stdin(self):
+        log = os.path.join(self.root, "stdin.log")
+        checklist = os.path.join(self.lane, foreman.REVIEWER_CHECKLIST_PATH)
+        os.makedirs(os.path.dirname(checklist), exist_ok=True)
+        with open(checklist, "w", encoding="utf-8") as f:
+            f.write(REVIEWER_CHECKLIST)
+        self._with_stdin_held_open()
+        foreman.run_review(
+            self._fake_agy_that_reads_stdin(), "gemini-fake", "HEAD",
+            "prompt", os.path.join(self.root, "review.md"), self.lane,
+            environ={**os.environ, "FAKE_STDIN_LOG": log})
+        self._assert_stdin_was_closed(log)
 
     def test_default_out_dir(self):
         self.assertEqual(
