@@ -5424,3 +5424,26 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   STATX_BTIME, orchestrator, when the product-work moratorium
   lifts) and F227 (test_first_tool rejection message names the
   directory, foreman-5).
+- 2026-10-27, clerk batch 87: 25.201 review records in
+  docs/plan/review-findings.tsv. Round 1 (Haiku, read-only; triage at
+  .review/25.201-haiku-triage.md): H1 (empty btime answers), H2 (unchecked
+  freeze and dump), H5 (direct fd.h dependency) and H6 (malformed count
+  header, npos passed to remove_prefix) are fixed at 726154ae. H3 and H4
+  (host checks and report) are withdrawn as not supported as stated; the
+  host and tools runs at the final tip are recorded in lanes/lane-1's
+  .review/25.201-fx-notes.md. Round 2 (Haiku, read-only): H1, H2, H5
+  and H6 accepted and fixed; the zero and mask semantics and the shell
+  regression question went to the independent DeepSeek deciding review, and
+  the round 2 comment finding (nfs_backing.sh:257) is open. The DeepSeek
+  deciding review (deepseek/deepseek-v4-pro/high) reported MERGE at 726154ae
+  with two nits, both adopted for a Sonnet follow-up, and declined the two
+  round 2 positive-time and BTIME-presence shoulds as outside the approved
+  observation contract. Its limits: the shell mutation checks give no
+  automatic regression, verify exits 0 when the buffer overwrote events (it
+  prints the count), coverage is unmeasured, the formal root cause is OPEN,
+  and the process scratch-mutation noncompliance is disclosed. No merge and
+  no root-cause claim are recorded here. The nit fix is a diff in
+  lanes/lane-1's .review (25.201-deciding-nit-fix.diff) with no commit hash
+  recorded, so no hash is given. followups.tsv F228 (foreman-5, low
+  priority, waits until main has no red test) covers the stale 'testonly'
+  comment at MODULE.bazel:13.
