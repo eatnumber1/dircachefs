@@ -1197,6 +1197,7 @@ cc_library(
         ":foreman_backend",
         ":foreman_cc_proto",
         "//dcfs:status",
+        "//dcfs:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
