@@ -17,10 +17,10 @@
 (* The record is merge_lane's file of known-red targets on main. The model *)
 (* takes it to be the truth: an operator or CI marks a target red, with    *)
 (* the step that fixes it (MarkRed), and clears it once main is green      *)
-(* again (ClearRed, after the fix landed). A merge either lands (Land) or  *)
-(* is refused (Refuse); the model decides by the record alone, as the tool *)
-(* does. "The merge's own affected tests pass" is the orchestrator's, not  *)
-(* the tool's, and is not modelled.                                        *)
+(* again (ClearRed: the fix landed, or main was repaired another way). A   *)
+(* merge either lands (Land) or is refused (Refuse); the model decides by  *)
+(* the record alone, as the tool does. "The merge's own affected tests     *)
+(* pass" is the orchestrator's, not the tool's, and is not modelled.       *)
 (*                                                                         *)
 (* NoBlockedMerge is the property: a step lands only if no target that is  *)
 (* red then and not its own fix is in its affected set (or, for a global   *)
@@ -37,7 +37,7 @@ CONSTANTS
     Affects,   \* [Sups -> SUBSET Targets]: the tests a merge affects
     Global,    \* [Sups -> BOOLEAN]: the merge changes a global build input
     Docs,      \* [Sups -> BOOLEAN]: the merge changes docs only
-    Fixes,     \* [Sups -> Targets \cup {None}]: the target the step fixes
+    Fixes,     \* [Sups -> SUBSET Targets]: the targets the step fixes
     \* Not the code: the tool checks the merge's own tests, which pass, and
     \* never consults the record of what is red on main.
     BugIgnoreRed,
@@ -87,24 +87,21 @@ Refuse(s) ==
     /\ ~Allowed(s)
     /\ UNCHANGED vars
 
-\* Main goes red on Fixes[s], and the record names s as its fix. A target is
-\* in the record once.
+\* Main goes red on a target s fixes, and the record names s as its fix. A
+\* target is in the record once.
 MarkRed(s) ==
-    /\ Fixes[s] # None
     /\ s \notin landed
-    /\ Fixes[s] \notin red
-    /\ red' = red \cup {Fixes[s]}
-    /\ fixer' = [fixer EXCEPT ![Fixes[s]] = s]
+    /\ \E t \in Fixes[s] \ red :
+        /\ red' = red \cup {t}
+        /\ fixer' = [fixer EXCEPT ![t] = s]
     /\ UNCHANGED <<landed, bad>>
 
-\* Main is green on the target again, after its fix landed.
+\* Main is green on a target s fixes again.
 ClearRed(s) ==
-    /\ Fixes[s] # None
-    /\ Fixes[s] \in red
-    /\ fixer[Fixes[s]] = s
-    /\ s \in landed
-    /\ red' = red \ {Fixes[s]}
-    /\ fixer' = [fixer EXCEPT ![Fixes[s]] = None]
+    /\ \E t \in Fixes[s] \cap red :
+        /\ fixer[t] = s
+        /\ red' = red \ {t}
+        /\ fixer' = [fixer EXCEPT ![t] = None]
     /\ UNCHANGED <<landed, bad>>
 
 Step(s) == Land(s) \/ Refuse(s)

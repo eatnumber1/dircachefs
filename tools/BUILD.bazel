@@ -1384,6 +1384,7 @@ cc_test(
 # toolchains), the second the test targets themselves.
 genquery(
     name = "test_graph",
+    visibility = ["//tools/agents:__pkg__"],  # the data of merge_lane
     expression = "filter('^//', deps(set(%s)))" % " ".join(TEST_ROOTS),
     opts = [
         "--output=xml",
@@ -1394,6 +1395,7 @@ genquery(
 
 genquery(
     name = "test_list",
+    visibility = ["//tools/agents:__pkg__"],  # the data of merge_lane
     expression = "tests(set(%s))" % " ".join(TEST_ROOTS),
     opts = ["--output=label"],
     scope = TEST_ROOTS,

@@ -12,15 +12,34 @@ fast-forward, and a fast-forward keeps every commit hash, which the
 `.git-blame-ignore-revs` entries need. It never pushes, never squashes and
 never runs test_first_tool: those stay with the orchestrator, in the lane.
 
+It enforces the broken-main rule (docs/rules/process/broken-main-blocks-
+merges.md). The record of the known-red targets on main is `red_main.json`
+in the dashboard directory (DCFS_DASHBOARD_DIR), a target with its owner and
+the step that fixes it:
+
+    bazel run //tools/agents:merge_lane -- --mark-red //pkg:test \\
+        --owner russ --step F9
+    bazel run //tools/agents:merge_lane -- --clear-red //pkg:test
+    bazel run //tools/agents:merge_lane -- --list-red
+
+A merge is refused, naming the target, why and what clears it, when a red
+target is among the tests the changed files reach (the data-dependency graph
+of //tools:test_graph, Bazel's rdeps) or when the merge changes a global
+build input (GLOBAL_INPUTS); the step that is the target's fix, and a merge
+of docs only, are exempt. DCFS_MERGE_TRACE names a file to which it appends
+the events formal/MergeTrace.tla validates.
+
 The main checkout is the orchestrator's (DCFS_MAIN_REPO, default
 ~/Sources/dircachefs); a dirty one is refused. Exit status 1 names the
 refusal on stderr and leaves main where it was.
 """
 
 import argparse
+import json
 import os
 import subprocess
 import sys
+import xml.etree.ElementTree as ElementTree
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
@@ -29,6 +48,25 @@ import dashboard_lanes  # noqa: E402
 
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
 REPO_SHAPE = os.path.join("tools", "repo_shape.py")
+
+
+RED_RECORD = "red_main.json"
+
+# The build inputs Bazel's graph does not show, as the rule lists them
+# (.bazelrc, MODULE.bazel, toolchains, .github/; third_party/llvm is the
+# toolchain here): `--noimplicit_deps` leaves out the toolchains, and a flag,
+# the module or a CI file is no label a test reads. A change of one can change
+# any test's outcome. A path is global if it is one of the files, is below one
+# of the directories or is a .bzl file.
+GLOBAL_FILES = frozenset([
+    ".bazelrc", ".bazelversion", ".bazelignore", "MODULE.bazel",
+    "MODULE.bazel.lock",
+])
+GLOBAL_DIRS = (".github/", "third_party/llvm/", "toolchains/")
+
+# A change below these is docs only and always lands (the rule: plan and
+# docs-only changes).
+DOCS_DIR = "docs/"
 
 
 class Refusal(Exception):
@@ -69,8 +107,244 @@ def check(repo, name, *command):
             name, (result.stdout + result.stderr).strip()))
 
 
-def merge_lane(env, lane, branch):
-    """Fast-forwards main to lane-LANE's BRANCH; returns the report line."""
+class TestGraph:
+    """Which tests read which labels, from the genquery outputs
+    //tools:test_graph (`bazel query --output=xml --noimplicit_deps` of the
+    rules the tests reach) and //tools:test_list (the labels of the tests).
+
+    Bazel builds them before `bazel run` starts the tool, because the tool
+    cannot run `bazel query` under the output-base lock `bazel run` holds
+    (tools/test_graph.h is the C++ reader of the same two files).
+    """
+
+    def __init__(self, readers, tests, rules=()):
+        self.readers = readers  # label -> the rules that list it as an input
+        self.tests = tests
+        self.rules = frozenset(rules)
+
+    @classmethod
+    def parse(cls, xml_text, test_list):
+        try:
+            root = ElementTree.fromstring(xml_text.encode("utf-8"))
+        except ElementTree.ParseError as error:
+            raise Refusal("the test graph is not Bazel's XML: %s" % error)
+        readers = {}
+        names = set()
+        for rule in root.iter("rule"):
+            name = rule.get("name")
+            names.add(name)
+            for rule_input in rule.findall("rule-input"):
+                readers.setdefault(rule_input.get("name"), set()).add(name)
+        tests = set(test_list.split())
+        missing = sorted(tests - names)
+        if missing:
+            raise Refusal("the test graph lacks the listed test %s" %
+                          missing[0])
+        return cls(readers, tests, names)
+
+    @classmethod
+    def load(cls, graph_path, list_path):
+        try:
+            with open(graph_path, encoding="utf-8") as f:
+                xml_text = f.read()
+            with open(list_path, encoding="utf-8") as f:
+                test_list = f.read()
+        except OSError as error:
+            raise Refusal("cannot read the test graph: %s" % error)
+        return cls.parse(xml_text, test_list)
+
+    def tests_reading(self, labels):
+        """The tests that read any of `labels`, directly or through other
+        rules (`tests ^ rdeps`), sorted. A BUILD file stands for every rule
+        of its package: the graph lists it only as an input of the rules that
+        name it."""
+        seen = set(labels)
+        for label in labels:
+            package, _, name = label.partition(":")
+            if name in ("BUILD.bazel", "BUILD"):
+                seen.update(r for r in self.rules
+                            if r.partition(":")[0] == package)
+        pending = list(seen)
+        while pending:
+            for reader in self.readers.get(pending.pop(), ()):
+                if reader not in seen:
+                    seen.add(reader)
+                    pending.append(reader)
+        return sorted(seen & self.tests)
+
+
+def record_path(env):
+    return env.path(RED_RECORD)
+
+
+def red_targets(env):
+    """The record: target -> {"owner": ..., "step": ...}. A record that is
+    not this shape is a Refusal, never an empty record."""
+    path = record_path(env)
+    try:
+        record = dashboard_lanes.load_json(path, {})
+    except ValueError as error:
+        raise Refusal("%s is not JSON: %s" % (path, error))
+    if not isinstance(record, dict):
+        raise Refusal("%s is not a map of targets" % path)
+    for target, entry in record.items():
+        for key in ("owner", "step"):
+            if (not isinstance(entry, dict)
+                    or not str(entry.get(key, "")).strip()):
+                raise Refusal("%s: %s has no %s" % (path, target, key))
+    return record
+
+
+def write_record(env, record):
+    path = record_path(env)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def mark_red(env, target, owner, step, trace=None):
+    """Records `target` as red on main, `step` (owned by `owner`) its fix."""
+    owner, step = (owner or "").strip(), (step or "").strip()
+    if not owner or not step:
+        raise Refusal("a red target needs its owner and the step that fixes "
+                      "it (--owner, --step)")
+    if not target.startswith("//") or ":" not in target:
+        raise Refusal("%r is not a Bazel label (//pkg:name)" % target)
+    with dashboard_lanes.lock(env):
+        record = red_targets(env)
+        if target in record:
+            raise Refusal("%s is already marked red (owner %s, step %s)" % (
+                target, record[target]["owner"], record[target]["step"]))
+        record[target] = {"owner": owner, "step": step}
+        write_record(env, record)
+    emit(trace, {"s": step, "ev": "mark", "t": target})
+
+
+def clear_red(env, target, trace=None):
+    """Removes `target` from the record: main is green on it again."""
+    with dashboard_lanes.lock(env):
+        record = red_targets(env)
+        if target not in record:
+            raise Refusal("%s is not marked red" % target)
+        step = record.pop(target)["step"]
+        write_record(env, record)
+    emit(trace, {"s": step, "ev": "clear", "t": target})
+
+
+def emit(trace, event):
+    if trace is not None:
+        trace(event)
+
+
+def file_tracer(path):
+    """A tracer that appends each event to `path` as one JSON line."""
+    def trace(event):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(event) + "\n")
+    return trace
+
+
+def step_of(branch):
+    return branch[len("step-"):] if branch.startswith("step-") else branch
+
+
+def changed_files(main, old, tip):
+    """(path, revision that has it): the files the merge adds, changes and
+    removes, a removed one in `old`."""
+    out = git(main, "diff", "--name-status", "--no-renames", "-z", old, tip)
+    fields = [f for f in out.split("\0") if f]
+    return [(path, old if status == "D" else tip)
+            for status, path in zip(fields[::2], fields[1::2])]
+
+
+def label_of(main, path, rev, packages):
+    """The Bazel label of a file: its package is the nearest directory up
+    that has a BUILD file in `rev`."""
+    directory = os.path.dirname(path)
+    parts = directory.split("/") if directory else []
+    for depth in range(len(parts), -1, -1):
+        package = "/".join(parts[:depth])
+        key = (rev, package)
+        if key not in packages:
+            packages[key] = any(
+                run(main, "git", "cat-file", "-e", "%s:%s" % (
+                    rev, os.path.join(package, build))).returncode == 0
+                for build in ("BUILD.bazel", "BUILD"))
+        if packages[key]:
+            return "//%s:%s" % (package, path[len(package):].lstrip("/"))
+    return "//:" + path
+
+
+def is_global(path):
+    # A .bzl file is read by the BUILD files that load it, which the graph
+    # does not show.
+    return (path in GLOBAL_FILES or path.startswith(GLOBAL_DIRS)
+            or path.endswith(".bzl"))
+
+
+def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
+    """Refuses the merge when a red target on main is one it can change.
+
+    `graph` is the TestGraph or None; `graph_files` the (graph, list) paths
+    to load it from, read only when a target is red.
+    """
+    files = changed_files(main, old, tip)
+    step = step_of(branch)
+    if all(path.startswith(DOCS_DIR) for path, _ in files):
+        return {"s": step, "affects": [], "global": False, "docs": True}
+    packages = {}
+    labels = {path: label_of(main, path, rev, packages) for path, rev in files}
+    globals_changed = sorted(p for p, _ in files if is_global(p))
+    # The fix is exempt from its own target only.
+    red = {t: e for t, e in red_targets(env).items() if e["step"] != step}
+    # A trace records the affected set of every merge, red or not.
+    if graph is None and graph_files and (red or trace is not None):
+        graph = TestGraph.load(*graph_files)
+    affected = (graph.tests_reading(list(labels.values()))
+                if graph is not None else [])
+    event = {"s": step, "affects": affected, "global": bool(globals_changed),
+             "docs": False}
+    if not red:
+        return event
+    if not globals_changed and graph is None:
+        raise Refusal("%s are red on main and the merge's affected tests "
+                      "are unknown: no test graph (run it with `bazel run`, "
+                      "which builds //tools:test_graph)" %
+                      ", ".join(sorted(red)))
+    blocked = {}
+    for target in sorted(red):
+        if globals_changed:
+            why = "the merge changes the global build input %s, which " \
+                  "Bazel's graph does not show" % ", ".join(globals_changed)
+        elif target in affected:
+            readers = sorted(p for p, label in labels.items()
+                             if target in graph.tests_reading([label]))
+            why = "it is among the merge's affected tests (it reads %s)" % \
+                  ", ".join(readers)
+        else:
+            continue
+        blocked[target] = "%s (owner %s, step %s): %s" % (
+            target, red[target]["owner"], red[target]["step"], why)
+    if blocked:
+        emit(trace, dict(event, ev="refuse"))
+        clears = ", ".join("`merge_lane --clear-red %s`" % t for t in blocked)
+        raise Refusal(
+            "main is red, and %s can change it:\n  %s\nIt merges once the "
+            "fix lands and the target is cleared (%s), or when the target "
+            "is not affected." % (branch, "\n  ".join(blocked.values()),
+                                  clears))
+    return event
+
+
+def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
+    """Fast-forwards main to lane-LANE's BRANCH; returns the report line.
+
+    `graph` is the TestGraph (None: unknown) or `graph_files` the paths to
+    load it from when something is red, `trace` a callable that gets
+    the events of formal/MergeTrace.tla (None: none).
+    """
     main = env.main_repo
     lane_name = "lane-" + lane
     lane_dir = os.path.join(env.lanes_root, lane_name)
@@ -94,6 +368,8 @@ def merge_lane(env, lane, branch):
             "(a cherry-pick would change the hashes in "
             ".git-blame-ignore-revs)" % (branch, lane_name))
 
+    landing = check_red_main(env, main, branch, old, tip, graph, graph_files,
+                             trace)
     check(main, "commit_subjects.sh", "bash", SUBJECT_GATE,
           "%s..%s" % (old, tip))
     git(main, "merge", "--quiet", "--ff-only", tip)
@@ -104,6 +380,8 @@ def merge_lane(env, lane, branch):
         git(main, "reset", "--quiet", "--keep", old)
         raise
 
+    if landing is not None:
+        emit(trace, dict(landing, ev="land"))
     with dashboard_lanes.lock(env):
         dashboard_lanes.lane_state(env, [lane_name, "clear"])
     count = git(main, "rev-list", "--count", "%s..%s" % (old, tip))
@@ -111,14 +389,64 @@ def merge_lane(env, lane, branch):
         branch, lane_name, old[:8], tip[:8], count)
 
 
+def list_red(env):
+    record = red_targets(env)
+    if not record:
+        return "no red targets\n"
+    return "".join("%s (owner %s, step %s)\n" % (
+        target, entry["owner"], entry["step"])
+        for target, entry in sorted(record.items()))
+
+
+def runfile(path, environ):
+    """`path` as given, or, when it is no file, a path in the runfiles tree
+    that `bazel run` starts the tool in ($(rlocationpath ...), the way
+    tools/reproducible_build.sh finds its data)."""
+    if os.path.exists(path):
+        return path
+    runfiles = environ.get("RUNFILES_DIR") or sys.argv[0] + ".runfiles"
+    return os.path.join(runfiles, path)
+
+
 def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--lane", required=True, help="the lane's number")
-    parser.add_argument("--branch", required=True, help="the step branch")
+    parser.add_argument("--lane", help="the lane's number")
+    parser.add_argument("--branch", help="the step branch")
+    parser.add_argument("--test-graph",
+                        help="//tools:test_graph's output (bazel run sets it)")
+    parser.add_argument("--test-list",
+                        help="//tools:test_list's output (bazel run sets it)")
+    parser.add_argument("--mark-red", metavar="TARGET",
+                        help="record TARGET as red on main")
+    parser.add_argument("--owner", help="with --mark-red: who fixes it")
+    parser.add_argument("--step", help="with --mark-red: the fixing step")
+    parser.add_argument("--clear-red", metavar="TARGET",
+                        help="remove TARGET from the record")
+    parser.add_argument("--list-red", action="store_true",
+                        help="print the record")
     args = parser.parse_args(argv)
     env = env or dashboard_lanes.Env.from_environ(os.environ)
+    path = env.environ.get("DCFS_MERGE_TRACE")
+    trace = file_tracer(path) if path else None
     try:
-        stdout.write(merge_lane(env, args.lane, args.branch) + "\n")
+        if args.mark_red:
+            mark_red(env, args.mark_red, args.owner, args.step, trace=trace)
+            stdout.write("marked %s red\n" % args.mark_red)
+        elif args.clear_red:
+            clear_red(env, args.clear_red, trace=trace)
+            stdout.write("cleared %s\n" % args.clear_red)
+        elif args.list_red:
+            stdout.write(list_red(env))
+        elif args.lane and args.branch:
+            files = None
+            if args.test_graph and args.test_list:
+                files = (runfile(args.test_graph, env.environ),
+                         runfile(args.test_list, env.environ))
+            stdout.write(merge_lane(env, args.lane, args.branch,
+                                    graph_files=files, trace=trace) + "\n")
+        else:
+            parser.error("give --lane and --branch, or one of --mark-red, "
+                         "--clear-red, --list-red")
     except Refusal as refusal:
         stderr.write("merge_lane: %s\n" % refusal)
         return 1

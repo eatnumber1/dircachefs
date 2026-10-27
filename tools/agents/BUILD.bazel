@@ -547,9 +547,20 @@ py_library(
     deps = [":dashboard_lanes_lib"],
 )
 
+# The test graph is data, not a `bazel query` of the tool: `bazel run` holds
+# the output-base lock while merge_lane runs (tools/test_graph.h). The
+# args are runfiles paths, which `bazel run` does not start the tool in.
 py_binary(
     name = "merge_lane",
     srcs = ["merge_lane.py"],
+    args = [
+        "--test-graph=$(rlocationpath //tools:test_graph)",
+        "--test-list=$(rlocationpath //tools:test_list)",
+    ],
+    data = [
+        "//tools:test_graph",
+        "//tools:test_list",
+    ],
     main = "merge_lane.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":merge_lane_lib"],
@@ -560,6 +571,8 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["merge_lane_test.py"],
+    # //formal:trace_merge_test runs this test with merge_lane's trace on.
+    visibility = ["//formal:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":lane_fixture",

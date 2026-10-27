@@ -22,7 +22,7 @@ MAffects == [s \in MSteps |->
 MGlobal == [s \in MSteps |-> s = "glob"]
 MDocs == [s \in MSteps |-> s = "doc"]
 MFixes == [s \in MSteps |->
-    CASE s = "fix" -> "t1"
-      [] s = "own" -> "t2"
-      [] OTHER -> None]
+    CASE s = "fix" -> {"t1"}
+      [] s = "own" -> {"t2"}
+      [] OTHER -> {}]
 =============================================================================
