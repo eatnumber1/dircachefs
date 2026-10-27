@@ -170,6 +170,11 @@ def disk_cache_keys(text):
 
 
 class CiDiskCacheTest(unittest.TestCase):
+    def test_workflows_are_listed(self):
+        # Guards the command line: with no workflow= argument every loop below
+        # runs zero times and passes.
+        self.assertTrue(WORKFLOWS)
+
     def test_every_workflow_has_disk_cache_keys(self):
         # Guards the parser: a step regex that matched nothing would pass the
         # checks below.
