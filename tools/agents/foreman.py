@@ -2396,6 +2396,7 @@ def run_stream_session(
     proc.stdin.flush()
 
     saw_job_complete = False
+    turn_ended = False
     error_result = None
     accumulated_response = ""
 
@@ -2441,15 +2442,33 @@ def run_stream_session(
                     if not accumulated_response and res.get("response"):
                         txt_f.write(res["response"])
                         txt_f.flush()
+                    if not saw_job_complete and not error_result:
+                        # A "result" event ends one turn: `agy changelog`
+                        # says `--input-format stream-json` "runs one turn
+                        # per message in a single conversation". The prompt
+                        # was the only message, so an
+                        # agent that ends its turn without JOB-COMPLETE is
+                        # waiting for an answer nobody will give, such as
+                        # approval of a plan; stop reading and close stdin
+                        # so agy exits instead of waiting forever.
+                        turn_ended = True
+                        proc.stdin.close()
+                        break
     finally:
         if proc.stdout:
             proc.stdout.close()
 
     proc.wait()
-    proc.stdin.close()
+    if not proc.stdin.closed:
+        proc.stdin.close()
 
     if error_result:
         return False, f"agy result ERROR: {error_result}"
+    if turn_ended:
+        tail = accumulated_response.strip()[-300:]
+        return False, (
+            "agy ended its turn without JOB-COMPLETE and was waiting for "
+            f"input (last text: {tail!r})")
     if not saw_job_complete:
         return False, f"agy exited before JOB-COMPLETE (code {proc.returncode})"
     if proc.returncode != 0:
