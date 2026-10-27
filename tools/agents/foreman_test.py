@@ -228,6 +228,10 @@ if "--input-format" in args and "stream-json" in args:
     line = sys.stdin.readline()
     if not line:
         sys.exit(1)
+    prompt_file = os.environ.get("FAKE_AGY_PROMPT_FILE")
+    if prompt_file:
+        with open(prompt_file, "a", encoding="utf-8") as f:
+            f.write(line)
     journal = os.environ.get("FAKE_AGY_JOURNAL")
     if journal:
         # What foreman had on disk when this worker started to run: the
@@ -2155,6 +2159,25 @@ class ForemanTest(unittest.TestCase):
             read_only=True,
             **kwargs,
         )
+
+    def test_a_read_only_run_is_told_nobody_will_answer(self):
+        prompts = os.path.join(self.root, "prompts.jsonl")
+        self.assertEqual(
+            self._run_read_only(env={"FAKE_AGY_PROMPT_FILE": prompts}), 0)
+        with open(prompts, "r", encoding="utf-8") as f:
+            content = json.loads(f.readline())["message"]["content"]
+        self.assertIn(
+            "This run is non-interactive: nobody will answer questions or "
+            "approve plans. Do the task and give your full answer now.",
+            content)
+
+    def test_a_review_prompt_says_nobody_will_answer(self):
+        sentence = (
+            "This run is non-interactive: nobody will answer questions or "
+            "approve plans. Do the task and give your full answer now.")
+        for diff in (None, ("committed", "")):
+            self.assertIn(sentence, foreman.build_review_prompt(
+                "In the repo", "git", "base", "task", "checklist", diff=diff))
 
     def test_read_only_runs_plan_mode_without_touching_the_lane(self):
         log_file = os.path.join(self.root, "agy_args.log")
