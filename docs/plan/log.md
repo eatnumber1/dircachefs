@@ -5328,3 +5328,13 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   (folded in; foreman-5); the F135 merge-policy rule now runs a step's
   directly affected tests at merge even when size large, slow guest tiers
   post-merge by CI (cause: foreman_test sized large, foreman-4, 25.193).
+- 2026-10-26, clerk batch 81: F200 gains the srcs rule (the genquery also
+  gives each test's srcs, and test_first_tool counts a changed own source
+  only via Bazel labels(srcs, T), removing the lint-style-test false
+  positive); F218 added (gating
+  checks run from main, never from the branch; foreman-5, after F200) and
+  F219 added (live orchestrator ledger rows keep blocking merges;
+  orchestrator, unscheduled) -- queue ids F217/F218 became F218/F219
+  because batch 80 took F217; 25.193-r5 Haiku review recorded (8 findings,
+  all open; no non-Claude reviewer until Main chooses F211's route); the
+  drain item 14 sentence is already in F210 (folded by batch 80), verified.
