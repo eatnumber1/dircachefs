@@ -194,7 +194,8 @@ INSTANTIATE_TEST_SUITE_P(NotProviderSlashModel, RefusedModelTest,
                                          "opencode-go/a\tb", "opencode-go/x#",
                                          "opencode-go/x#a b",
                                          "opencode-go/x#a#b", "open code/x",
-                                         "opencode-go/caf\xc3\xa9"));
+                                         "opencode-go/caf\xc3\xa9",
+                                         "opencode-go/a\x01" "b", "opencode-go/a\x7f"));
 
 INSTANTIATE_TEST_SUITE_P(
     ForbiddenProvider, RefusedModelTest,
@@ -312,6 +313,15 @@ TEST(OpencodeReadTest, AnErrorWithoutAMessageSaysSo) {
   TurnResult result = Read(R"({"type":"error","error":{}})"
                            "\n");
   EXPECT_EQ(result.error().description(), "opencode error unknown: no message");
+}
+
+TEST(OpencodeReadTest, AnErrorEventOfAnotherShapeStillEndsTheTurn) {
+  TurnResult result = Read(R"({"type":"error","error":"boom"})"
+                           "\n");
+  EXPECT_FALSE(result.ended_cleanly());
+  ASSERT_TRUE(result.has_error());
+  EXPECT_EQ(result.error().description(), "opencode error unknown: boom");
+  EXPECT_EQ(result.error().message(), "boom");
 }
 
 TEST(OpencodeReadTest, ANonzeroExitWithoutAnErrorEventIsAnError) {
