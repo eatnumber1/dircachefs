@@ -304,6 +304,23 @@ TEST_F(LaunchTest, ACleanRunJournalsItsWholeLifecycleAndReleasesTheLane) {
   EXPECT_EQ(Git({"rev-parse", "--abbrev-ref", "HEAD"}), "topic");
 }
 
+TEST_F(LaunchTest, ForemanWaitExitsWithOutcomeOnCleanRun) {
+  ASSERT_NO_FATAL_FAILURE(LaunchOk("topic", "true", "true"));
+  ASSERT_OK_AND_ASSIGN(
+      test_first::CommandResult result,
+      Foreman({"wait", "--runs=" + runs_, "--run=" + run_id_}));
+  EXPECT_EQ(result.exit_code, 0) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("complete"));
+}
+
+TEST_F(LaunchTest, ForemanWaitAcceptsPositionalRunArgument) {
+  ASSERT_NO_FATAL_FAILURE(LaunchOk("topic", "true", "true"));
+  ASSERT_OK_AND_ASSIGN(test_first::CommandResult result,
+                       Foreman({"wait", "--runs=" + runs_, run_id_}));
+  EXPECT_EQ(result.exit_code, 0) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("complete"));
+}
+
 TEST_F(LaunchTest, TheRunRecordsItsLaunchAndEachChildWithAStableHandle) {
   ASSERT_NO_FATAL_FAILURE(LaunchOk("topic", "true", "true"));
   ASSERT_NO_FATAL_FAILURE(WaitForTheRunToEnd());
