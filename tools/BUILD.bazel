@@ -463,7 +463,10 @@ py_test(
     name = "repo_shape_test",
     size = "small",
     srcs = ["repo_shape_test.py"],
-    args = ["anchor=$(location //:MODULE.bazel)"],
+    args = [
+        "anchor=$(location //:MODULE.bazel)",
+        "pinned=$(rootpath @google_styleguide//:cppguide.html)",
+    ],
     data = [
         "//:MODULE.bazel",
         "@google_styleguide//:cppguide.html",

@@ -2854,6 +2854,28 @@ class GoogleStubsTest(unittest.TestCase):
                   "the pinned Google guides are not fetched",
                   "bazel build //third_party/google_styleguide:guides")
 
+    def given_pinned(self):
+        return os.path.join(self.root,
+                            "outbase/external/+http_archive+google_styleguide")
+
+    def test_a_given_pinned_copy_is_read_without_a_bazel_symlink(self):
+        # A fresh CI checkout has no bazel-* symlink while the first
+        # `bazel test` runs: Bazel makes them when the build ends, and the
+        # test starts before. The archive the test declares as data is
+        # handed in instead (25.187, CI run 40250280805).
+        os.remove(os.path.join(self.root, "bazel-w"))
+        self.assertIsNone(repo_shape.pinned_guides.find_pinned(self.root))
+        self.assertEqual([], repo_shape.stub_source_anchor(
+            self.root, self.given_pinned()))
+
+    def test_a_given_pinned_copy_still_verifies_every_source(self):
+        add_stubs(self.root, {"cpp-gone": ("cpp#Gone", "[author]")})
+        os.remove(os.path.join(self.root, "bazel-w"))
+        self.only(repo_shape.stub_source_anchor(self.root,
+                                                self.given_pinned()),
+                  "docs/rules/google/cpp-gone.md: source cpp#Gone is not a "
+                  "section of the pinned copy")
+
     def test_a_tree_without_stubs_needs_no_pinned_copy(self):
         with tempfile.TemporaryDirectory() as root:
             good_tree(root)
