@@ -136,6 +136,35 @@ TEST_F(OutboxTest, EnqueueOfAnEscalationJournalsTheEscalate) {
   EXPECT_THAT(JournalLines(), ElementsAre("[\"escalate\",1,\"\",\"\"]"));
 }
 
+// The message is the notice (Escalate(r) generates <<r, "escalation">>): a
+// journal that says escalated while no message can ever be delivered leaves the
+// notice pending forever. The message is durable first, so an enqueue that
+// cannot write it records nothing.
+TEST_F(OutboxTest, AnEscalationThatCannotBeWrittenIsNotJournaled) {
+  ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
+  ASSERT_THAT(syscalls::rmdir(root_ + "/outbox"), IsOk());
+  OutboxMessage msg = {.id = "escalation", .route = "Main", .body = "stuck"};
+  EXPECT_THAT(outbox.Enqueue(msg), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(JournalLines(), IsEmpty());
+}
+
+// A crash between the durable message and its event leaves the message alone.
+// The restart's deliver records the escalate first, or the replay would reject
+// a Deliver of a notice that was never generated.
+TEST_F(OutboxTest, ADeliverOfAnEscalationWhoseEventWasLostRecordsBothInOrder) {
+  {
+    ASSERT_OK_AND_ASSIGN(Outbox crashed, Outbox::Open(root_ + "/outbox", nullptr));
+    OutboxMessage msg = {.id = "escalation", .route = "Main", .body = "stuck"};
+    ASSERT_THAT(crashed.Enqueue(msg), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
+  FakeTransport transport;
+  ASSERT_THAT(outbox.RedeliverAll(transport), IsOk());
+  EXPECT_THAT(JournalLines(),
+              ElementsAre("[\"escalate\",1,\"\",\"\"]",
+                          "[\"deliver\",1,\"escalation\",\"Main\"]"));
+}
+
 TEST_F(OutboxTest, EnqueueOfACompletionJournalsNothing) {
   ASSERT_OK_AND_ASSIGN(Outbox outbox, OpenJournaled());
   OutboxMessage msg = {.id = "complete", .route = "Launcher", .body = "done"};
