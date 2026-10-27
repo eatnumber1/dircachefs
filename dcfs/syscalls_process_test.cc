@@ -103,9 +103,10 @@ TEST(SyscallsProcessTest, WaitidReportsAnExitWithoutReapingIt) {
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(*pid, &status, WUNTRACED), IsOk());
   EXPECT_THAT(syscalls::waitid(*pid, WEXITED | WNOHANG | WNOWAIT),
-              IsOkAndHolds(0));
+              IsOkAndHolds(Field(&syscalls::WaitIdResult::pid, 0)));
   ASSERT_THAT(syscalls::kill(*pid, SIGKILL), IsOk());
-  EXPECT_THAT(syscalls::waitid(*pid, WEXITED | WNOWAIT), IsOkAndHolds(*pid));
+  EXPECT_THAT(syscalls::waitid(*pid, WEXITED | WNOWAIT),
+              IsOkAndHolds(Field(&syscalls::WaitIdResult::pid, *pid)));
   EXPECT_THAT(syscalls::waitpid(*pid, &status, 0), IsOkAndHolds(*pid));
   EXPECT_EQ(StatusToErrno(syscalls::waitid(*pid, WEXITED).status()), ECHILD);
 }

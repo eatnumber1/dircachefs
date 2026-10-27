@@ -38,7 +38,8 @@ using ::testing::HasSubstr;
 
 // waitid(2) of a child the kernel has already reaped (the process ignores
 // SIGCHLD): ECHILD, while the child's pidfd still says it exited.
-absl::StatusOr<pid_t> WaitFindsNoChild(pid_t /*pid*/, int /*options*/) {
+absl::StatusOr<syscalls::WaitIdResult> WaitFindsNoChild(pid_t /*pid*/,
+                                                        int /*options*/) {
   return absl::FailedPreconditionError("waitid: No child processes");
 }
 

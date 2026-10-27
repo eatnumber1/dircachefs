@@ -23,10 +23,18 @@ namespace dcfs::syscalls {
 absl::StatusOr<pid_t> fork();
 absl::Status execv(std::string_view path, std::span<const std::string> argv);
 absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options);
-// waitid(2) of the child `pid`: the pid it reports (its si_pid), 0 when
-// WNOHANG found nothing to report. WNOWAIT leaves the child to be waited for
+// What waitid(2) reports of a child: si_pid (0 when WNOHANG found nothing to
+// report), si_code (CLD_EXITED, CLD_KILLED or CLD_DUMPED) and si_status (the
+// exit status, or the signal that ended the child).
+struct WaitIdResult {
+  pid_t pid;
+  int code;
+  int status;
+};
+
+// waitid(2) of the child `pid`. WNOWAIT leaves the child to be waited for
 // again.
-absl::StatusOr<pid_t> waitid(pid_t pid, int options);
+absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options);
 absl::Status kill(pid_t pid, int sig);
 // `newfd` is the number the copy gets (STDOUT_FILENO), not a descriptor held.
 absl::Status dup2(const FileDescriptor &oldfd, int newfd);

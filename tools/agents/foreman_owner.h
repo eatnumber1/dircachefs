@@ -19,6 +19,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/syscalls_process.h"
 #include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_claim.h"
 #include "tools/agents/foreman_journal.h"
@@ -39,7 +40,8 @@ inline constexpr std::string_view kStopFile = "stop";
 // that a test can make the reap fail, which no child of the owner can be made
 // to do from outside (an ignored SIGCHLD is not passed through exec by sh or
 // env, and the launcher's own git runs would fail first).
-using WaitFn = absl::StatusOr<pid_t> (*)(pid_t pid, int options);
+using WaitFn = absl::StatusOr<syscalls::WaitIdResult> (*)(pid_t pid,
+                                                          int options);
 
 // Runs the run in the calling process to its end: the owner without the
 // process work of RunOwnerProcess. When a step fails it stops what it started

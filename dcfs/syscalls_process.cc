@@ -46,7 +46,7 @@ absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options) {
   return rc;
 }
 
-absl::StatusOr<pid_t> waitid(pid_t pid, int options) {
+absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options) {
   // Zeroed, so that si_pid stays 0 when WNOHANG finds nothing (waitid(2)).
   // siginfo_t, P_PID and si_pid come from <signal.h> and <sys/wait.h>, both
   // included; include-cleaner's symbol map has no entry for them.
@@ -55,7 +55,7 @@ absl::StatusOr<pid_t> waitid(pid_t pid, int options) {
   if (::waitid(P_PID, static_cast<id_t>(pid), &info, options) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("waitid(", pid, ")"));
   }
-  return info.si_pid;
+  return WaitIdResult{.pid = info.si_pid, .code = 0, .status = 0};
   // NOLINTEND(misc-include-cleaner)
 }
 
