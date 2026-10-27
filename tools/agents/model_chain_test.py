@@ -12,6 +12,7 @@ from unittest import mock
 
 import foreman
 import model_chain
+import codex_meter
 import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
@@ -44,6 +45,10 @@ GO_CHAINS = """\
 models = ["opencode-go/glm#high", "opencode-go/kimi#high", "pb/large#medium"]
 """
 
+SOL_CHAINS = """\
+[dcfs-implementer]
+models = ["openai/gpt-6.1-sol", "opencode-go/glm#high", "pb/large#medium"]
+"""
 
 # The two reserved routes of foreman: agy/MODEL and max/MODEL[#EFFORT]; any
 # other provider is an OpenCode provider.
@@ -73,6 +78,9 @@ class ModelChainTest(unittest.TestCase):
         self.chains = self.write_chains(CHAINS)
         # The Go meter reader: None reads the real one from `environ`.
         self.go_meter = None
+        # The ChatGPT Plus meter reader: None leaves main to read the real
+        # one, which no test reaches (no test names an openai entry then).
+        self.codex_meter = None
 
     def write_chains(self, text):
         path = os.path.join(self.dir, "chains.toml")
@@ -93,6 +101,8 @@ class ModelChainTest(unittest.TestCase):
             clock=lambda: self.now,
             environ=environ or {},
             go_meter=self.go_meter,
+            **({} if self.codex_meter is None
+               else {"codex_meter": self.codex_meter}),
         )
         return code, out.getvalue(), err.getvalue()
 
@@ -1118,6 +1128,186 @@ class ModelChainTest(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertEqual(self.go_meter_calls, 1)
+
+    # The ChatGPT Plus meter (Sol, openai/*)
+
+    FIVE_RESET = "2026-10-24T23:24:24Z"
+    WEEK_RESET = "2026-10-31T18:24:24Z"
+
+    def sol_chains(self):
+        return self.write_chains(SOL_CHAINS)
+
+    def serve_codex(self, five=6, week=1):
+        """Serves the recorded Plus status with the windows used this many
+        percent, counting reads."""
+        body = json.loads(read_testdata("codex_wham_usage.json"))
+        body["rate_limit"]["primary_window"]["used_percent"] = five
+        body["rate_limit"]["secondary_window"]["used_percent"] = week
+        status = codex_meter.parse_status(json.dumps(body))
+        self.codex_meter_calls = 0
+
+        def read():
+            self.codex_meter_calls += 1
+            return status
+
+        self.codex_meter = read
+
+    def pick_sol(self):
+        return self.run_tool(
+            "pick", "dcfs-implementer", chains=self.sol_chains())
+
+    def test_pick_skips_openai_whose_five_hour_window_is_used_up(self):
+        self.serve_codex(five=100)
+        self.go_meter = lambda: self.go_status()
+        code, out, err = self.pick_sol()
+        self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
+        self.assertEqual(
+            err,
+            "pick: skipped openai/gpt-6.1-sol (openai five-hour window used "
+            "up, resets %s)\n" % self.FIVE_RESET)
+
+    def test_pick_skips_openai_whose_week_is_used_up(self):
+        self.serve_codex(week=100)
+        self.go_meter = lambda: self.go_status()
+        code, out, err = self.pick_sol()
+        self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
+        self.assertIn("openai week window used up, resets %s" % self.WEEK_RESET,
+                      err)
+
+    def test_pick_names_both_used_up_windows(self):
+        self.serve_codex(five=100, week=100)
+        self.go_meter = lambda: self.go_status()
+        _, _, err = self.pick_sol()
+        self.assertIn(
+            "openai five-hour window used up, resets %s; openai week window "
+            "used up, resets %s" % (self.FIVE_RESET, self.WEEK_RESET), err)
+
+    def test_pick_takes_openai_while_both_windows_have_room(self):
+        self.serve_codex(five=99.9, week=99.9)
+        code, out, err = self.pick_sol()
+        self.assertEqual((code, out, err), (0, "openai/gpt-6.1-sol\n", ""))
+
+    def test_pick_reads_the_codex_meter_once_for_the_first_openai_entry(self):
+        self.serve_codex(five=100)
+        self.go_meter = lambda: self.go_status()
+        self.pick_sol()
+        self.assertEqual(self.codex_meter_calls, 1)
+
+    def test_pick_does_not_read_the_codex_meter_without_an_openai_entry(self):
+        self.serve_codex(five=100)
+        self.assertEqual(self.pick("dcfs-implementer")[:2],
+                         (0, "pa/mid#medium\n"))
+        self.assertEqual(self.codex_meter_calls, 0)
+
+    def test_pick_does_not_read_the_codex_meter_for_a_go_entry(self):
+        self.serve_codex(five=100)
+        self.serve(self.go_status())
+        self.pick_go()
+        self.assertEqual(self.codex_meter_calls, 0)
+
+    def test_a_mark_still_skips_openai_without_reading_the_meter(self):
+        self.serve_codex()
+        self.mark("openai", "cleared", "usage limit")
+        self.go_meter = lambda: self.go_status()
+        code, out, err = self.pick_sol()
+        self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
+        self.assertEqual(self.codex_meter_calls, 0)
+
+    def test_pick_goes_by_the_marks_when_the_codex_meter_fails(self):
+        def fail():
+            raise codex_meter.CodexMeterError("wham usage: HTTP 503")
+
+        self.codex_meter = fail
+        code, out, err = self.pick_sol()
+        self.assertEqual((code, out), (0, "openai/gpt-6.1-sol\n"))
+        self.assertEqual(
+            err,
+            "pick: cannot read the ChatGPT Plus meter, not checking its "
+            "windows: wham usage: HTTP 503\n")
+
+    def test_a_failing_codex_meter_is_read_and_said_once(self):
+        calls = []
+
+        def fail():
+            calls.append(1)
+            raise codex_meter.CodexMeterError("wham usage: HTTP 503")
+
+        self.codex_meter = fail
+        chains = self.write_chains(
+            '[dcfs-implementer]\nmodels = ["openai/a", "openai/b"]\n'
+            'non_deciding = ["openai/c"]\n')
+        self.mark("openai/a")
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", chains=chains)
+        self.assertEqual((code, out), (0, "openai/b\nnon-deciding openai/c\n"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(err.count("cannot read the ChatGPT Plus meter"), 1)
+
+    def test_a_codex_meter_that_fails_otherwise_says_only_the_type(self):
+        def broken():
+            raise ValueError("Invalid header value b'Bearer SECRET'")
+
+        self.codex_meter = broken
+        code, out, err = self.pick_sol()
+        self.assertEqual((code, out), (0, "openai/gpt-6.1-sol\n"))
+        self.assertIn("not checking its windows: ValueError\n", err)
+        self.assertNotIn("SECRET", err)
+
+    def test_from_error_usage_limit_marks_openai_until_the_reset(self):
+        # The refusal names no window: the mark runs to the reset of the
+        # window that is used up, the later one when both are.
+        for five, week, until in ((100, 1, self.FIVE_RESET),
+                                  (6, 100, self.WEEK_RESET),
+                                  (100, 100, self.WEEK_RESET)):
+            with self.subTest(five=five, week=week):
+                self.serve_codex(five=five, week=week)
+                code, out, _ = self.run_tool(
+                    "from-error", "--model", "openai/gpt-6.1-sol",
+                    "opencode error provider.quota: The usage limit has been "
+                    "reached")
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    out, "exhausted openai until %s: ChatGPT usage limit "
+                    "reached\n" % until)
+
+    def test_from_error_usage_limit_with_an_unreadable_meter_waits_five_hours(
+            self):
+        def refused():
+            raise codex_meter.CodexMeterError("wham usage: HTTP 503")
+
+        def broken():
+            raise ValueError("Invalid header value b'Bearer SECRET'")
+
+        for reader in (refused, broken):
+            with self.subTest(reader=reader.__name__):
+                self.codex_meter = reader
+                code, out, _ = self.run_tool(
+                    "from-error", "--model", "openai/gpt-6.1-sol",
+                    "The usage limit has been reached")
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    out, "exhausted openai until 2026-10-21T17:00:00Z: "
+                    "ChatGPT usage limit reached\n")
+                self.assertNotIn("SECRET", out)
+
+    def test_from_error_reads_the_codex_meter_only_for_its_text(self):
+        self.serve_codex(five=100)
+        self.run_tool("from-error", "--model", "pa/mid#medium", "HTTP 429")
+        self.assertEqual(self.codex_meter_calls, 0)
+        self.run_tool("from-error", "--model", "openai/gpt-6.1-sol",
+                      "The usage limit has been reached")
+        self.assertEqual(self.codex_meter_calls, 1)
+
+    def test_pick_skips_openai_after_from_error_marked_it(self):
+        self.serve_codex(five=100)
+        self.go_meter = lambda: self.go_status()
+        self.run_tool("from-error", "--model", "openai/gpt-6.1-sol",
+                      "The usage limit has been reached")
+        code, out, err = self.pick_sol()
+        self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
+        self.assertIn("openai/gpt-6.1-sol (openai until %s" % self.FIVE_RESET,
+                      err)
+
 
 
 # A role with tiers is chosen by expected cost: `price x per_merge` pool

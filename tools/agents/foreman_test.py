@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cost_reserve
 import dashboard_lanes
 import foreman
+import codex_meter
 import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
@@ -4700,7 +4701,21 @@ def go_status(five_hour=10, week=10, month=10):
     })
 
 
+def codex_status(five=6, week=1):
+    """A codex_meter.CodexStatus (the recorded Plus response) with the
+    windows used this many percent."""
+    path = os.path.join(TESTDATA, "codex_wham_usage.json")
+    with open(path, encoding="utf-8") as f:
+        body = json.load(f)
+    body["rate_limit"]["primary_window"]["used_percent"] = five
+    body["rate_limit"]["secondary_window"]["used_percent"] = week
+    return codex_meter.parse_status(json.dumps(body))
+
+
 GO_HAIKU = "opencode-go/claude-haiku-5-5"
+SOL = "openai/gpt-6.1-sol"
+FIVE_RESET = "2026-10-24T23:24:24Z"
+WEEK_RESET = "2026-10-31T18:24:24Z"
 FREE_MODEL = "opencode/glm-5.3-flash-free"
 
 
@@ -6230,6 +6245,123 @@ class OpencodeBackendTest(unittest.TestCase):
             self._run(go_meter=self._meter(go_status(five_hour=100)),
                       min_weekly_pct=0), 0)
         self.assertEqual(self.meter_reads, 0)
+
+    # The ChatGPT Plus guard (Sol, openai/*).
+
+    def _codex(self, status=None, error=None):
+        def read():
+            self.codex_reads += 1
+            if isinstance(error, Exception):
+                raise error
+            if error:
+                raise codex_meter.CodexMeterError(error)
+            return status or codex_status()
+        return read
+
+    def _sol_refused(self, status=None, error=None, **kwargs):
+        self.codex_reads = 0
+        stderr = io.StringIO()
+        ret = self._run(model=SOL, codex_meter=self._codex(status, error),
+                        stderr=stderr, **kwargs)
+        self.assertEqual(ret, 2)
+        self.assertEqual(self._calls(), [], "nothing started")
+        self.assertFalse(os.path.exists(self.out_dir))
+        self.assertFalse(
+            os.path.exists(os.path.join(self.lane, "hello.txt")))
+        return stderr.getvalue()
+
+    def test_a_used_up_plus_five_hour_window_refuses_and_marks_openai(self):
+        err = self._sol_refused(codex_status(five=100))
+        why = "openai five-hour window used up, resets " + FIVE_RESET
+        self.assertIn(why + "; not starting.", err)
+        self.assertEqual(self._chain_calls(), [[
+            "exhausted", "openai", "--until", FIVE_RESET, "--reason", why]])
+
+    def test_a_used_up_plus_week_refuses_and_marks_openai_to_its_reset(self):
+        err = self._sol_refused(codex_status(week=100))
+        why = "openai week window used up, resets " + WEEK_RESET
+        self.assertIn(why, err)
+        self.assertEqual(self._chain_calls(), [[
+            "exhausted", "openai", "--until", WEEK_RESET, "--reason", why]])
+
+    def test_both_plus_windows_used_up_name_the_five_hour_one_first(self):
+        err = self._sol_refused(codex_status(five=100, week=100))
+        self.assertIn("openai five-hour window used up", err)
+        self.assertEqual(self._chain_calls()[0][3], FIVE_RESET)
+
+    def test_a_plus_week_under_min_weekly_pct_refuses_and_marks_to_the_reset(
+            self):
+        err = self._sol_refused(codex_status(week=97), min_weekly_pct=5)
+        self.assertIn("3% left", err)
+        self.assertIn("--min-weekly-pct 5", err)
+        self.assertEqual(self._chain_calls()[0][:4],
+                         ["exhausted", "openai", "--until", WEEK_RESET])
+
+    def test_a_plus_week_with_exactly_the_minimum_left_starts(self):
+        self.codex_reads = 0
+        self.assertEqual(
+            self._run(model=SOL, codex_meter=self._codex(
+                codex_status(week=97)), min_weekly_pct=3), 0)
+        self.assertEqual(self._chain_calls(), [])
+
+    def test_a_high_five_hour_use_below_the_limit_starts(self):
+        self.codex_reads = 0
+        self.assertEqual(
+            self._run(model=SOL, codex_meter=self._codex(
+                codex_status(five=99)), min_weekly_pct=5), 0)
+
+    def test_an_unreadable_plus_meter_refuses_without_a_mark(self):
+        err = self._sol_refused(error="wham usage: HTTP 503")
+        self.assertIn("cannot read the ChatGPT Plus meter", err)
+        self.assertIn("wham usage: HTTP 503", err)
+        self.assertIn("not starting", err)
+        self.assertEqual(self._chain_calls(), [])
+
+    def test_a_plus_reader_that_breaks_says_only_the_exception_type(self):
+        err = self._sol_refused(
+            error=ValueError("Invalid header value b'Bearer SECRET'"))
+        self.assertIn("cannot read the ChatGPT Plus meter (ValueError)", err)
+        self.assertNotIn("SECRET", err)
+
+    def test_zero_min_weekly_pct_skips_the_plus_meter(self):
+        self.codex_reads = 0
+        self.assertEqual(
+            self._run(model=SOL, codex_meter=self._codex(
+                codex_status(five=100)), min_weekly_pct=0), 0)
+        self.assertEqual(self.codex_reads, 0)
+
+    def test_a_model_that_is_not_openai_does_not_read_the_plus_meter(self):
+        self.codex_reads = 0
+        self.assertEqual(
+            self._run(codex_meter=self._codex(codex_status(five=100))), 0)
+        self.assertEqual(self.codex_reads, 0)
+
+    def test_usage_before_holds_the_plus_windows(self):
+        self.codex_reads = 0
+        self.assertEqual(
+            self._run(model=SOL, codex_meter=self._codex()), 0)
+        text = self._out("usage.before")
+        self.assertIn("five-hour", text)
+        self.assertIn("6.0% used", text)
+        self.assertEqual(self.codex_reads, 1)
+
+    def test_a_review_on_an_openai_model_meets_the_plus_guard(self):
+        self.codex_reads = 0
+        stderr = io.StringIO()
+        ret = self._orchestrate(
+            review_model=SOL, codex_meter=self._codex(codex_status(five=100)),
+            stderr=stderr)
+        self.assertEqual(ret, 2)
+        self.assertIn("openai five-hour window used up", stderr.getvalue())
+
+    def test_the_default_plus_reader_reads_the_database_under_home(self):
+        # No database there: the reader's own error is the reason.
+        stderr = io.StringIO()
+        ret = self._run(model=SOL, stderr=stderr,
+                        env={"HOME": os.path.join(self.root, "nohome")})
+        self.assertEqual(ret, 2)
+        self.assertIn("cannot read the ChatGPT Plus meter", stderr.getvalue())
+        self.assertIn("opencode.db", stderr.getvalue())
 
     # The reserve gate.
 

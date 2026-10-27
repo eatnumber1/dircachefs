@@ -575,6 +575,34 @@ class ReadStatusTest(CredentialDb):
             "/home/someone/.local/share/opencode/opencode.db")
 
 
+def usage_body(five, week):
+    """The recorded response with the windows used this many percent."""
+    body = recorded()
+    body["rate_limit"]["primary_window"]["used_percent"] = five
+    body["rate_limit"]["secondary_window"]["used_percent"] = week
+    return json.dumps(body)
+
+
+class LimitResetTest(unittest.TestCase):
+    """The reset a refusal "usage limit has been reached" waits for."""
+
+    def reset(self, five, week):
+        status = codex_meter.parse_status(usage_body(five, week))
+        return codex_meter.limit_reset(status)
+
+    def test_a_used_up_five_hour_window_gives_its_reset(self):
+        self.assertEqual(self.reset(100, 50), at(1792884264))
+
+    def test_a_used_up_week_gives_its_reset(self):
+        self.assertEqual(self.reset(10, 100), at(1793471064))
+
+    def test_both_used_up_gives_the_later_reset(self):
+        self.assertEqual(self.reset(100, 100), at(1793471064))
+
+    def test_no_window_used_up_gives_none(self):
+        self.assertIsNone(self.reset(99.9, 99.9))
+
+
 class MainTest(CredentialDb):
     """The command line prints the windows, for a manual check."""
 
@@ -628,6 +656,32 @@ class MainTest(CredentialDb):
                 },
             },
         })
+
+    def test_reset_prints_only_the_reset_of_the_window_that_is_used_up(self):
+        self.add_chatgpt()
+        for five, week, want in ((100, 1, "2026-10-24T23:24:24Z"),
+                                 (6, 100, "2026-10-31T18:24:24Z"),
+                                 (100, 100, "2026-10-31T18:24:24Z")):
+            with self.subTest(five=five, week=week):
+                code, out, err = self.run_main(
+                    "--db", self.db, "--reset",
+                    urlopen=FakeUrlopen(usage_body(five, week)))
+                self.assertEqual((code, out, err), (0, want + "\n", ""))
+
+    def test_reset_with_no_window_used_up_says_so_and_exits_1(self):
+        self.add_chatgpt()
+        code, out, err = self.run_main("--db", self.db, "--reset")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "codex_meter: no window is used up\n")
+
+    def test_reset_with_an_unreadable_meter_exits_1_naming_the_cause(self):
+        self.add_chatgpt()
+        error = urllib.error.HTTPError(URL, 503, "x", {}, io.BytesIO(b""))
+        code, out, err = self.run_main(
+            "--db", self.db, "--reset", urlopen=FakeUrlopen(error=error))
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "codex_meter: wham usage: HTTP 503\n")
+        self.assertNotIn(TOKEN, err)
 
     def test_it_never_prints_the_token_or_the_account(self):
         self.add_chatgpt()

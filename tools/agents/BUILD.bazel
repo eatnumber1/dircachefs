@@ -141,6 +141,7 @@ py_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":codex_meter_lib",
         ":cost_reserve_lib",
         ":dashboard_lanes_lib",
         ":foreman_lib",
@@ -300,6 +301,7 @@ py_test(
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":codex_meter_lib",
         ":foreman_lib",
         ":model_chain_lib",
         ":opencode_go_lib",
