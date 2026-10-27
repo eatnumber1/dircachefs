@@ -39,9 +39,24 @@ ABSL_FLAG(std::string, existing, "continue",
           "launch: `continue` an existing branch as it is, or `refuse` one "
           "that has commits the base lacks.");
 ABSL_FLAG(std::string, worker_command, "true",
-          "launch: the worker's shell command line (there is no backend yet).");
+          "launch: the worker's shell command line (with no --backend).");
 ABSL_FLAG(std::string, reviewer_command, "true",
           "launch: the reviewer's shell command line.");
+ABSL_FLAG(std::string, backend, "",
+          "launch: the CLI that runs the roles: `opencode`, or empty to run "
+          "the --worker_command and --reviewer_command shell lines.");
+ABSL_FLAG(std::string, backend_binary, "",
+          "launch: the path of the backend's program (execv does not search "
+          "PATH).");
+ABSL_FLAG(std::string, model, "",
+          "launch: provider/model of the worker (and of the reviewer, unless "
+          "--reviewer_model).");
+ABSL_FLAG(std::string, reviewer_model, "",
+          "launch: provider/model of the "
+          "reviewer.");
+ABSL_FLAG(std::string, worker_prompt, "", "launch: what the worker is told.");
+ABSL_FLAG(std::string, reviewer_prompt, "",
+          "launch: what the reviewer is told.");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -129,7 +144,13 @@ int main(int argc, char **argv, char **envp) {
       .runs_dir = absl::GetFlag(FLAGS_runs),
       .launcher_address = absl::GetFlag(FLAGS_launcher_address),
       .worker_command = absl::GetFlag(FLAGS_worker_command),
-      .reviewer_command = absl::GetFlag(FLAGS_reviewer_command)};
+      .reviewer_command = absl::GetFlag(FLAGS_reviewer_command),
+      .backend = absl::GetFlag(FLAGS_backend),
+      .backend_binary = absl::GetFlag(FLAGS_backend_binary),
+      .model = absl::GetFlag(FLAGS_model),
+      .reviewer_model = absl::GetFlag(FLAGS_reviewer_model),
+      .worker_prompt = absl::GetFlag(FLAGS_worker_prompt),
+      .reviewer_prompt = absl::GetFlag(FLAGS_reviewer_prompt)};
   const std::string existing = absl::GetFlag(FLAGS_existing);
   if (existing != "continue" && existing != "refuse") {
     absl::FPrintF(stderr, "%s", kUsage);

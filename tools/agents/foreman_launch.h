@@ -28,10 +28,17 @@ struct LaunchOptions {
   // The directory that holds the run directories.
   std::string runs_dir;
   std::string launcher_address;
-  // The shell command lines of the two roles: there is no backend yet, a role
-  // is `/bin/sh -c COMMAND`.
+  // The shell command lines of the two roles, for the backend "".
   std::string worker_command;
   std::string reviewer_command;
+  // The backend of both roles (LaunchSpec.backend): "" runs the commands
+  // above, "opencode" runs the program and the prompts below.
+  std::string backend;
+  std::string backend_binary;
+  std::string model;
+  std::string reviewer_model;
+  std::string worker_prompt;
+  std::string reviewer_prompt;
   Existing existing = Existing::kContinue;
   // How the owner's start time is read for owner.pid: a test makes it fail,
   // which no owner can be made to cause from outside (/proc/PID/stat of a

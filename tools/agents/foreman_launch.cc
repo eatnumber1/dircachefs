@@ -121,6 +121,12 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
   spec.set_launcher_address(options.launcher_address);
   spec.set_worker_command(options.worker_command);
   spec.set_reviewer_command(options.reviewer_command);
+  spec.set_backend(options.backend);
+  spec.set_backend_binary(options.backend_binary);
+  spec.set_model(options.model);
+  spec.set_reviewer_model(options.reviewer_model);
+  spec.set_worker_prompt(options.worker_prompt);
+  spec.set_reviewer_prompt(options.reviewer_prompt);
   std::string json;
   RETURN_IF_ERROR(google::protobuf::json::MessageToJsonString(spec, &json));
   RETURN_IF_ERROR(
