@@ -73,7 +73,7 @@ class MergeLaneTest(lane_fixture.LaneFixture):
     def test_the_bound_on_unverified_merges_is_the_one_the_model_gives(self):
         # A deliberate second copy of N: formal/README-mergebound.md ("The
         # value of N") derives 8, so changing the constant means changing it.
-        self.assertEqual(getattr(merge_lane, "MAX_UNVERIFIED", None), 8)
+        self.assertEqual(merge_lane.MAX_UNVERIFIED, 8)
 
     def test_refuses_a_branch_main_has_moved_past(self):
         commit(self.lane, "1.2: lane work")
@@ -730,8 +730,7 @@ class BoundTest(lane_fixture.LaneFixture):
 
     def setUp(self):
         super().setUp()
-        patch = mock.patch.object(merge_lane, "MAX_UNVERIFIED", 2,
-                                  create=True)
+        patch = mock.patch.object(merge_lane, "MAX_UNVERIFIED", 2)
         patch.start()
         self.addCleanup(patch.stop)
         self.step = 0
@@ -964,7 +963,7 @@ class TraceScenarioTest(lane_fixture.LaneFixture):
             self.home, "trace")
         self.env.environ[TRACE_ENV] = trace
         self.env.runner = fake_gh({"1": full_jobs("success")})
-        with mock.patch.object(merge_lane, "MAX_UNVERIFIED", 3, create=True):
+        with mock.patch.object(merge_lane, "MAX_UNVERIFIED", 3):
             for step, name in (("c0", "code0"), ("c1", "code1"),
                                ("c2", "code2"), ("doc", "docs/note.md")):
                 self.assertIsNone(self.land("step-" + step, name))

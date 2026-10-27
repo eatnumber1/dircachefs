@@ -22,6 +22,12 @@ the step that fixes it:
     bazel run //tools/agents:merge_lane -- --clear-red //pkg:test
     bazel run //tools/agents:merge_lane -- --list-red
 
+A code merge is also refused once MAX_UNVERIFIED code merges have landed since
+main's last full large-tier pass (docs/rules/process/bound-unverified-merges.md;
+the message says how the foreman unblocks it); a merge of docs only is never
+counted. DCFS_MERGEBOUND_TRACE names a file to which it appends the events
+formal/MergeBoundTrace.tla validates.
+
 A merge is refused, naming the target, why and what clears it, when a red
 target is among the tests the changed files reach (the data-dependency graph
 of //tools:test_graph, Bazel's rdeps) or when the merge changes a global
@@ -47,6 +53,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +68,25 @@ import dashboard_lanes  # noqa: E402
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
 REPO_SHAPE = os.path.join("tools", "repo_shape.py")
 
+
+# The bound on code merges since main's last full large-tier pass
+# (docs/rules/process/bound-unverified-merges.md, formal/README-mergebound.md,
+# "The value of N"; the one place it is set).
+MAX_UNVERIFIED = 8
+# The record of merges, one JSON line per merge in the dashboard directory:
+# {"tip": commit, "kind": "code" or "doc"}. A pass is a main commit where the
+# large tier passed: a successful push run of workflow CI in ci.json whose
+# `full` jobs succeeded (only the last 12 runs, tools/agents/dashboard_lanes.py,
+# so merge_lane keeps each one it sees in SEEN_PASSES, append-only) or a
+# line of MANUAL_PASSES, which the foreman writes after a manual run. All
+# are in the dashboard directory.
+MERGES = "large_tier_merges.jsonl"
+MANUAL_PASSES = "large_tier_manual.txt"
+SEEN_PASSES = "large_tier_passes.txt"
+CI_WORKFLOW = "CI"
+# Where the trace TLC checks against formal/MergeBoundTrace.tla is written
+# (DCFS_MERGE_TRACE is formal/MergeTrace.tla's).
+BOUND_TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
 
 RED_RECORD = "red_main.json"
 ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
@@ -118,6 +144,168 @@ def check(repo, name, *command):
     if result.returncode != 0:
         raise Refusal("%s failed:\n%s" % (
             name, (result.stdout + result.stderr).strip()))
+
+
+def bound_trace(env, event):
+    """Appends one event to $DCFS_MERGEBOUND_TRACE, when it is set."""
+    path = env.environ.get(BOUND_TRACE_ENV)
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ev": event.pop("ev"), "n": MAX_UNVERIFIED,
+                                **event}) + "\n")
+
+
+def is_doc_file(path):
+    return path.startswith("docs/") or path.endswith(".md")
+
+
+def merge_kind(repo, old, tip):
+    """"doc" if the commits old..tip change only documents, else "code"."""
+    paths = git(repo, "diff", "--name-only", "--no-renames", "-z", old, tip)
+    if any(not is_doc_file(p) for p in paths.split("\0") if p):
+        return "code"
+    return "doc"
+
+
+def read_lines(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def recorded_merges(env):
+    merges = []
+    for line in read_lines(env.path(MERGES)):
+        try:
+            merges.append(json.loads(line))
+        except ValueError:
+            continue
+    return merges
+
+
+def resolve_pass(repo, sha, head):
+    """The full commit `sha` names if it is at or before head, else ""."""
+    if not re.fullmatch("[0-9a-f]{4,40}", sha):
+        return ""
+    result = run(repo, "git", "rev-parse", "--verify", "--quiet",
+                 sha + "^{commit}")
+    full = result.stdout.strip() if result.returncode == 0 else ""
+    return full if full and is_ancestor(repo, full, head) else ""
+
+
+def large_tier_passed(env, repo, run_id):
+    """Whether every `full` job of CI run `run_id` succeeded.
+
+    ci.json has only the run's conclusion, which is "success" for a run whose
+    `full` job was skipped (the large tier: .github/workflows/ci.yml, a matrix
+    named "full (SHARD)"); `gh run view --json jobs` has the jobs. A failing
+    gh, or a run with no such job, is no pass.
+    """
+    runner = getattr(env, "runner", None) or subprocess.run
+    result = runner(["gh", "run", "view", run_id, "--json", "jobs"],
+                    cwd=repo, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return False
+    try:
+        jobs = json.loads(result.stdout)["jobs"]
+    except (ValueError, KeyError):
+        return False
+    full = [j for j in jobs
+            if j.get("name") == "full" or
+            str(j.get("name")).startswith("full (")]
+    return bool(full) and all(j.get("conclusion") == "success" for j in full)
+
+
+def recorded_passes(env, repo, head, keep):
+    """The commits of main (at or before head) the large tier passed at.
+
+    With `keep`, a pass ci.json shows is appended to SEEN_PASSES, so that it
+    stays when ci.json's window has moved on and gh is asked once per run; a
+    check passes False and writes nothing.
+    """
+    try:
+        with open(env.path("ci.json"), encoding="utf-8") as f:
+            runs = json.load(f)
+    except (FileNotFoundError, ValueError):
+        runs = []
+    lines = (read_lines(env.path(SEEN_PASSES))
+             + read_lines(env.path(MANUAL_PASSES)))
+    passes = []
+    for line in lines:
+        full = resolve_pass(repo, line.strip(), head)
+        if full:
+            passes.append(full)
+    for run_ in runs:
+        if not (isinstance(run_, dict) and run_.get("workflow") == CI_WORKFLOW
+                and run_.get("result") == "success"
+                and run_.get("trigger") == "push"):
+            continue
+        full = resolve_pass(repo, str(run_.get("commit", "")), head)
+        if (not full or full in passes
+                or not large_tier_passed(env, repo, str(run_.get("run")))):
+            continue
+        passes.append(full)
+        if keep:
+            os.makedirs(env.dashboard_dir, exist_ok=True)
+            with open(env.path(SEEN_PASSES), "a", encoding="utf-8") as f:
+                f.write(full + "\n")
+    return passes
+
+
+def unverified(env, repo, head, keep):
+    """(code merges since the last pass, merges the last pass covers, it).
+
+    A pass at a main commit covers the merges whose tips it contains: a
+    prefix of the record, as main is linear.
+    """
+    merges = recorded_merges(env)
+    passes = recorded_passes(env, repo, head, keep)
+    covered, last = len(merges), ""
+    while covered > 0:
+        tip = str(merges[covered - 1].get("tip", ""))
+        last = next((p for p in passes if is_ancestor(repo, tip, p)), "")
+        if last:
+            break
+        covered -= 1
+    count = sum(1 for m in merges[covered:] if m.get("kind") == "code")
+    return count, covered, last
+
+
+def refusal_text(env, count, last):
+    return (
+        "%d code merges since main's last full large-tier pass (limit %d, "
+        "MAX_UNVERIFIED in tools/agents/merge_lane.py); last pass: %s. "
+        "It clears when the large tier passes at a main commit: CI's `full` "
+        "job (a successful push run of workflow CI in %s) or a manual run "
+        "recorded in %s (tools/agents/README.md, \"merge_lane\"). Doc-only "
+        "merges are not counted." % (
+            count, MAX_UNVERIFIED, last[:8] or "none",
+            env.path("ci.json"), env.path(MANUAL_PASSES)))
+
+
+def check_unverified(env, main, old, tip, keep):
+    """Refuses a code merge at the bound; returns (kind, count), the merge's
+    kind and the code merges unverified before it. `keep`: a merge, which
+    keeps the passes it sees and writes the trace; a check writes nothing."""
+    kind = merge_kind(main, old, tip)
+    count, covered, last = unverified(env, main, old, keep)
+    if keep and covered:
+        bound_trace(env, {"ev": "pass", "at": covered})
+    if kind == "code" and count >= MAX_UNVERIFIED:
+        if keep:
+            bound_trace(env, {"ev": "refuse", "unverified": count})
+        raise Refusal(refusal_text(env, count, last))
+    return kind, count
+
+
+def record_merge(env, tip, kind, count):
+    """Records a landed merge: the record the count reads, and the trace."""
+    os.makedirs(env.dashboard_dir, exist_ok=True)
+    with open(env.path(MERGES), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"tip": tip, "kind": kind}) + "\n")
+    bound_trace(env, {"ev": "merge_" + kind, "unverified": count})
 
 
 class TestGraph:
@@ -456,10 +644,11 @@ def parents_of(path):
 def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     """Every gate that runs before main moves, through `gate` (Gates).
 
-    Returns (old, tip, landing): tip is the branch's commit, None only when
+    Returns (old, tip, landing, bound): tip is the branch's commit, None only when
     it cannot be resolved (then `old` may be None too, when main cannot be
     read); landing is None when the gates that read old..tip did not run
-    because the branch is no fast-forward. `fetch`: take the branch into main
+    because the branch is no fast-forward; bound is (kind, count) of the
+    merge, None when the bound's gate refused or did not run. `fetch`: take the branch into main
     (a merge) or only read the lane (a check).
     """
     main = env.main_repo
@@ -467,7 +656,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     lane_dir = os.path.join(env.lanes_root, lane_name)
     if not os.path.isdir(lane_dir):
         gate.run(refuse, "no %s at %s" % (lane_name, lane_dir))
-        return None, None, None
+        return None, None, None, None
 
     def on_main():
         on = git(main, "symbolic-ref", "--short", "HEAD")
@@ -489,7 +678,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     tip = gate.run(lane_tip, main, lane_dir, branch, fetch)
     old = gate.run(git, main, "rev-parse", "HEAD")
     if not tip or not old:
-        return old, None, None
+        return old, None, None, None
 
     def fast_forward():
         if is_ancestor(main, tip, old):
@@ -503,13 +692,14 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
 
     # The gates below read old..tip, which says nothing unless it is one.
     if not gate.run(fast_forward):
-        return old, tip, None
+        return old, tip, None, None
     gate.run(untracked_in_the_way, main, old, tip)
     landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
                        graph_files, trace)
+    bound = gate.run(check_unverified, env, main, old, tip, fetch)
     gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
              "%s..%s" % (old, tip))
-    return old, tip, landing
+    return old, tip, landing, bound
 
 
 def refuse(message):
@@ -529,8 +719,8 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
     """
     main = env.main_repo
     lane_name = "lane-" + lane
-    old, tip, landing = gates(env, lane, branch, Gates(), graph, graph_files,
-                              trace, fetch=True)
+    old, tip, landing, bound = gates(env, lane, branch, Gates(), graph,
+                                     graph_files, trace, fetch=True)
     git(main, "merge", "--quiet", "--ff-only", tip)
     try:
         check_repo_shape(main)
@@ -541,6 +731,7 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
 
     if landing is not None:
         emit(trace, dict(landing, ev="land"))
+    record_merge(env, tip, *bound)
     with dashboard_lanes.lock(env):
         dashboard_lanes.lane_state(env, [lane_name, "clear"])
     count = git(main, "rev-list", "--count", "%s..%s" % (old, tip))
@@ -626,8 +817,8 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
         # repository is a reason here, as it is a refusal of a merge.
         with (objects_of(lane_dir) if os.path.isdir(lane_dir)
               else contextlib.nullcontext()):
-            _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
-                              graph_files, trace, fetch=False)
+            _, tip, _, _ = gates(env, lane, branch, Gates(reasons), graph,
+                                 graph_files, trace, fetch=False)
     except Refusal as refusal:
         reasons.append(str(refusal))
     # repo_shape reads the branch's tree, not old..tip, so it runs whenever
