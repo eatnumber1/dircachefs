@@ -46,3 +46,10 @@ message Holder {
   string run_id = 1;
   string run_dir = 2;
 }
+
+// One message in the durable outbox (design note section 3 rule 5).
+message OutboxEntry {
+  string id = 1;
+  string route = 2;
+  string body = 3;
+}

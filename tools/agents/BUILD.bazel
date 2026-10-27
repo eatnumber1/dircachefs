@@ -1237,6 +1237,44 @@ cc_test(
     ],
 )
 
+# Durable outbox.
+cc_library(
+    name = "foreman_outbox",
+    srcs = ["foreman_outbox.cc"],
+    hdrs = ["foreman_outbox.h"],
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_io",
+        ":foreman_journal",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "foreman_outbox_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_outbox_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_outbox",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "foreman_cc",
     visibility = ["//formal:__pkg__"],
