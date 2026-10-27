@@ -1263,11 +1263,14 @@ cc_library(
 
 cc_test(
     name = "foreman_outbox_test",
+    visibility = ["//formal:__pkg__"],
     size = "small",
     timeout = "short",
     srcs = ["foreman_outbox_test.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":foreman_io",
+        ":foreman_journal",
         ":foreman_outbox",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",

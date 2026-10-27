@@ -52,4 +52,6 @@ message OutboxEntry {
   string id = 1;
   string route = 2;
   string body = 3;
+  // The model's run number (formal/foreman.tla, Runs).
+  int32 run = 4;
 }

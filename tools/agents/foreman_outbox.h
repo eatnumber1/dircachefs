@@ -14,9 +14,13 @@ namespace dcfs::foreman {
 
 // A message managed by the durable outbox (design note section 3 rule 5).
 struct OutboxMessage {
+  // The notice kind of formal/foreman.tla (Notices): "complete", "escalation"
+  // and so on; it names the message's file.
   std::string id;
   std::string route;
   std::string body;
+  // The model's run number: with `id` the notice <<run, id>>.
+  int run = 1;
 };
 
 // Transport interface for delivering outbox messages.
