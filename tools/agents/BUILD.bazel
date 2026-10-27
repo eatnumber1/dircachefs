@@ -849,6 +849,9 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_lib",
+        ":merge_lane_lib",
+        ":quota_reading_lib",
+        ":setup_lane_lib",
         ":wake_orchestrator_lib",
     ],
 )

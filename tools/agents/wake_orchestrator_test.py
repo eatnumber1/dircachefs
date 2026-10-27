@@ -135,6 +135,21 @@ class WakeTest(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("usage:", err.getvalue())
 
+    def test_help_prints_usage_and_delivers_nothing(self):
+        self.write_switch("opencode s1")
+        env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
+        for flag in ["--help", "-h"]:
+            with self.subTest(flag=flag):
+                runner = FakeRunner()
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = wake_orchestrator.main(
+                        [flag], env, runner, self.log)
+                self.assertEqual(rc, 0)
+                self.assertIn("usage:", out.getvalue())
+                self.assertEqual(runner.calls, [])
+                self.assertFalse(os.path.exists(self.log))
+
     def unwritable_log(self):
         # A regular file where the log's directory should be.
         blocker = os.path.join(os.path.dirname(self.switch), "blocker")

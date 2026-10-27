@@ -16,7 +16,10 @@ import foreman
 import wake_orchestrator
 
 AGENTS_DIR = os.path.dirname(os.path.abspath(foreman.__file__))
-SCRIPTS = ["wake_orchestrator.py", "foreman_session.py", "foreman.py"]
+SCRIPTS = [
+    "wake_orchestrator.py", "foreman_session.py", "foreman.py",
+    "merge_lane.py", "setup_lane.py", "quota_reading.py",
+]
 
 
 class DirectInvocationTest(unittest.TestCase):
@@ -27,6 +30,7 @@ class DirectInvocationTest(unittest.TestCase):
         for script in SCRIPTS:
             path = os.path.join(AGENTS_DIR, script)
             with self.subTest(script=script):
+                self.assertTrue(os.path.exists(path), path)
                 with tempfile.TemporaryDirectory() as cwd:
                     res = subprocess.run(
                         [sys.executable, "-I", path, "--help"],
