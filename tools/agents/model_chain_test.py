@@ -807,6 +807,71 @@ class ModelChainTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.state))
         self.assertIn("--backend agy", out)
 
+    # foreman-args --review ROLE: foreman refuses an agy review of a claude
+    # or opencode worker without --review-model, so a chain-driven dispatch
+    # names the review the chain's reviewer role picks.
+
+    def test_foreman_args_review_names_the_reviewer_the_role_picks(self):
+        code, out, err = self.run_tool(
+            "foreman-args", "max/sonnet", "--review", "dcfs-reviewer"
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "--backend claude\n--model sonnet\n"
+                "--review-backend opencode\n"
+                "--review-model pa/big#high\n", ""),
+        )
+
+    def test_foreman_args_review_skips_an_exhausted_reviewer(self):
+        self.mark("pa")
+        code, out, _ = self.run_tool(
+            "foreman-args", "agy/gemini-3.8-flash-high",
+            "--review", "dcfs-reviewer",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("--review-model pb/large#high\n", out)
+
+    def test_foreman_args_review_maps_a_max_and_an_agy_reviewer(self):
+        for entry, flags in (
+            ("max/claude-haiku-5-5#low",
+             "--review-backend claude\n--review-model claude-haiku-5-5\n"),
+            ("agy/gemini-3.8-flash-high",
+             "--review-backend agy\n"
+             "--review-model gemini-3.8-flash-high\n"),
+        ):
+            with self.subTest(entry=entry):
+                chains = self.write_chains(
+                    '[dcfs-reviewer]\nmodels = ["%s"]\n' % entry)
+                code, out, _ = self.run_tool(
+                    "foreman-args", "pa/mid", "--review", "dcfs-reviewer",
+                    chains=chains,
+                )
+                self.assertEqual(code, 0)
+                self.assertTrue(out.endswith(flags), out)
+
+    def test_foreman_args_review_with_the_chain_exhausted_prints_nothing(self):
+        self.mark("pa")
+        self.mark("pb")
+        code, out, err = self.run_tool(
+            "foreman-args", "max/sonnet", "--review", "dcfs-reviewer"
+        )
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("every model in its chain is exhausted", err)
+
+    def test_foreman_args_review_refuses_an_unknown_role(self):
+        code, out, err = self.run_tool(
+            "foreman-args", "max/sonnet", "--review", "nobody"
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("unknown role 'nobody'", err)
+
+    def test_foreman_args_review_refuses_a_bad_worker_entry_first(self):
+        code, out, err = self.run_tool(
+            "foreman-args", "nomodel", "--review", "dcfs-reviewer"
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("'nomodel'", err)
+
     def test_foreman_args_refuses_a_bad_entry_and_says_why(self):
         for entry, why in (
             ("agy/gemini-3.8-flash#high", "agy takes no #variant"),
@@ -1925,6 +1990,33 @@ class ForemanInteropTest(unittest.TestCase):
             ("opencode", "opencode-go/kimi-k2.7-code#high", None),
         )
         self.assertIsNone(foreman.paid_api_refusal(got["model"]))
+
+    def test_foreman_takes_the_review_flags_of_a_chain_driven_dispatch(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        chains = os.path.join(tmp.name, "chains.toml")
+        with open(chains, "w", encoding="utf-8") as f:
+            f.write('[dcfs-reviewer]\nmodels = ["agy/gemini-3.8-flash-high"]\n')
+        out = io.StringIO()
+        code = model_chain.main(
+            ["--chains", chains, "--state", os.path.join(tmp.name, "s.json"),
+             "foreman-args", "max/claude-haiku-5-5#low",
+             "--review", "dcfs-reviewer"],
+            stdout=out, stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        argv = ["step", "/lane", "branch", "/prompt", *out.getvalue().split()]
+        with mock.patch.object(
+            foreman, "run_foreman", return_value=0
+        ) as run, mock.patch.object(
+            foreman, "refresh_dashboard"
+        ), mock.patch.object(foreman, "wake_orchestrator"):
+            self.assertEqual(foreman.main(argv), 0)
+        got = run.call_args.kwargs
+        self.assertEqual(
+            (got["backend"], got["model"], got["review_model"]),
+            ("claude", "claude-haiku-5-5", "gemini-3.8-flash-high"),
+        )
 
     def test_foreman_refuses_an_anthropic_entry_through_its_own_gate(self):
         entry = "anthropic/claude-haiku-5-5#low"
