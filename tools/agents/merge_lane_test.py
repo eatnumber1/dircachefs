@@ -736,10 +736,11 @@ class CheckTest(lane_fixture.LaneFixture):
             write(path, text)
             self.graph_files.append(path)
 
-    def check(self, lane="3", branch="step-F2"):
-        argv = ["--check", "--lane", lane, "--branch", branch,
-                "--test-graph", self.graph_files[0],
-                "--test-list", self.graph_files[1]]
+    def check(self, lane="3", branch="step-F2", graph=True):
+        argv = ["--check", "--lane", lane, "--branch", branch]
+        if graph:
+            argv += ["--test-graph", self.graph_files[0],
+                     "--test-list", self.graph_files[1]]
         out, err = io.StringIO(), io.StringIO()
         try:
             status = merge_lane.main(argv, env=self.env, stdout=out,
@@ -865,6 +866,23 @@ class CheckTest(lane_fixture.LaneFixture):
         self.assertIn("no branch v1", out)
         with self.assertRaisesRegex(merge_lane.Refusal, "no branch v1"):
             merge_lane.merge_lane(self.env, "3", "v1")
+
+    def test_a_trace_without_a_graph_is_refused_as_a_merge_refuses_it(self):
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        trace = os.path.join(self.home, "trace.jsonl")
+        self.env.environ["DCFS_MERGE_TRACE"] = trace
+        before = self.state()
+
+        status, out, _ = self.check(graph=False)
+
+        self.assertEqual(status, 1)
+        self.assertIn("trace", out)
+        self.assertIn("test graph", out)
+        self.assertEqual(self.state(), before)
+        self.assertFalse(os.path.exists(trace))
+        with self.assertRaisesRegex(merge_lane.Refusal, "trace.*test graph"):
+            merge_lane.merge_lane(self.env, "3", "step-F2",
+                                  trace=merge_lane.file_tracer(trace))
 
     def test_every_reason_is_listed_not_only_the_first(self):
         self.mark("//tools:a_test")

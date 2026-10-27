@@ -515,18 +515,24 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
 def check_lane(env, lane, branch, graph=None, graph_files=None):
     """The reasons a merge of lane-LANE's BRANCH would be refused, all of
     them (an empty list: it would land). It runs the gates of merge_lane
-    and changes nothing: no fetch, no trace, no merge, no lane state.
+    and changes nothing: no fetch, no merge, no lane state, and no trace
+    line (a no-op tracer stands in for the real one, so the trace gate still
+    applies).
 
     repo_shape runs over the branch's tree in a shared clone of the lane
     in a temporary directory, as the merge runs it over main's merged tree.
     """
     reasons = []
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
+    # A merge with DCFS_MERGE_TRACE set refuses when it has no test graph;
+    # a tracer that writes nothing makes the check refuse alike.
+    trace = (lambda event: None) if env.environ.get(
+        "DCFS_MERGE_TRACE") else None
     # A lane that is missing is gates' first reason.
     with (objects_of(lane_dir) if os.path.isdir(lane_dir)
           else contextlib.nullcontext()):
         _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
-                          graph_files, None, fetch=False)
+                          graph_files, trace, fetch=False)
     # repo_shape reads the branch's tree, not old..tip, so it runs whenever
     # the branch resolved.
     if tip is not None:
