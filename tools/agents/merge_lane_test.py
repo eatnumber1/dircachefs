@@ -925,6 +925,31 @@ class CheckTest(lane_fixture.LaneFixture):
         with self.assertRaises(merge_lane.Refusal):
             merge_lane.merge_lane(self.env, "3", "step-F2")
 
+    def test_a_nested_repository_the_branch_adds_a_file_in_is_reported(self):
+        commit(self.lane, "1.2: add x", name="nested/x")
+        nested = os.path.join(self.main, "nested")
+        os.makedirs(nested)
+        git(nested, "init", "-q")
+        before = self.state()
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("nested", out)
+        self.assertEqual(self.state(), before)
+        with self.assertRaises(merge_lane.Refusal):
+            merge_lane.merge_lane(self.env, "3", "step-F2")
+
+    def test_a_file_above_an_untracked_one_has_one_reason(self):
+        commit(self.lane, "1.2: add a", name="a")
+        write(os.path.join(self.main, "a/b"), "mine\n")
+
+        status, out, _ = self.check()
+
+        self.assertEqual(status, 1)
+        self.assertIn("1 reason:", out)
+        self.assertNotIn("cannot tell", out)
+
     def test_an_untracked_file_the_branch_does_not_add_is_no_reason(self):
         commit(self.lane, "1.2: change a", name="a.txt")
         write(os.path.join(self.main, "notes.txt"), "mine\n")
