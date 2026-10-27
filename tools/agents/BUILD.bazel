@@ -1238,6 +1238,7 @@ cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",

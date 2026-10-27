@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
@@ -171,25 +172,56 @@ TEST_F(WaitTest, AWaitStartedBeforeTheOwnerPidFileExistsFollowsTheOwner) {
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor watcher,
                        syscalls::inotify_init1(IN_NONBLOCK));
-  ASSERT_THAT(syscalls::inotify_add_watch(watcher, root_, IN_ACCESS | IN_OPEN),
+  ASSERT_THAT(syscalls::inotify_add_watch(watcher, root_,
+                                          IN_ACCESS | IN_OPEN | IN_CREATE),
               IsOk());
+  const std::string journal_path = absl::StrCat(root_, "/", kJournalFile);
+  const std::string done_path = absl::StrCat(root_, "/waiter.done");
   absl::StatusOr<WaitResult> result;
-  std::thread waiter(
-      [&] { result = WaitForRun({.run_dir = root_, .until_state = ""}); });
+  std::thread waiter([&] {
+    result = WaitForRun({.run_dir = root_, .until_state = ""});
+    // Tells the test the wait returned, so that a wait that ends early fails
+    // the test instead of leaving it blocked below.
+    Write(done_path, "");
+  });
+  // On every path the wait is ended (a completion in the journal), the thread
+  // joined and the child reaped: a joinable thread at scope exit would
+  // terminate the test binary.
+  auto cleanup = absl::MakeCleanup([&] {
+    if (absl::StatusOr<FileDescriptor> journal =
+            syscalls::open(journal_path, O_WRONLY | O_APPEND);
+        journal.ok()) {
+      const std::string complete = "[\"complete\",1,\"\",\"\"]\n";
+      backing::Write(*journal, complete.data(), complete.size()).IgnoreError();
+    }
+    if (waiter.joinable()) waiter.join();
+    syscalls::kill(child, SIGKILL).IgnoreError();
+    int reaped = 0;
+    syscalls::waitpid(child, &reaped, 0).IgnoreError();
+  });
 
-  // Blocks until the wait has read the journal. The descriptor is non-blocking
-  // for the drain below, so poll(2) with no timeout waits for each batch.
+  // Blocks until the wait has read the journal, or has returned. The
+  // descriptor is non-blocking for the drain below, so poll(2) with no
+  // timeout waits for each batch.
   std::vector<std::pair<uint32_t, std::string>> seen;
   bool read_journal = false;
-  while (!read_journal) {
+  bool returned = false;
+  while (!read_journal && !returned) {
     std::vector<syscalls::PollEntry> entries = {
         {.fd = watcher, .events = POLLIN}};
     ASSERT_THAT(syscalls::poll(entries, absl::InfiniteDuration()), IsOk());
     for (auto &event : ReadEvents(watcher)) {
       read_journal |=
           (event.first & IN_ACCESS) != 0 && event.second == kJournalFile;
+      returned |=
+          (event.first & IN_CREATE) != 0 && event.second == "waiter.done";
       seen.push_back(std::move(event));
     }
+  }
+  if (!read_journal) {
+    waiter.join();
+    FAIL() << "the wait returned before it read the journal: "
+           << result.status();
   }
 
   // Atomic, as the launcher writes it: the waiter never sees a torn file.
@@ -199,16 +231,12 @@ TEST_F(WaitTest, AWaitStartedBeforeTheOwnerPidFileExistsFollowsTheOwner) {
               IsOk());
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor journal,
-                         syscalls::open(absl::StrCat(root_, "/", kJournalFile),
-                                        O_WRONLY | O_APPEND));
+                         syscalls::open(journal_path, O_WRONLY | O_APPEND));
     const std::string complete = "[\"complete\",1,\"\",\"\"]\n";
     ASSERT_THAT(backing::Write(journal, complete.data(), complete.size()),
                 IsOk());
   }
   waiter.join();
-  ASSERT_THAT(syscalls::kill(child, SIGKILL), IsOk());
-  int status = 0;
-  ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOk());
 
   ASSERT_OK_AND_ASSIGN(WaitResult done, result);
   EXPECT_EQ(done.outcome, "complete");

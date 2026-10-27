@@ -4,6 +4,8 @@
 // the foreman binary, so the launcher is a process that ends while its run
 // goes on. The journals of the runs are exported for the TLC replay
 // (//formal:foreman_cc_journals) to $DCFS_FOREMAN_JOURNAL_DIR.
+#include "tools/agents/foreman_launch.h"
+
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -331,6 +333,33 @@ TEST_F(LaunchTest, ForemanWaitOnACorruptOwnerPidExitsWithTheErrorCode) {
   ASSERT_OK_AND_ASSIGN(test_first::CommandResult result,
                        Foreman({"wait", "--runs=" + runs_, "corrupt"}));
   EXPECT_EQ(result.exit_code, 1) << result.output;
+}
+
+absl::StatusOr<std::string> UnreadableStartTime(pid_t) {
+  return absl::InternalError("no /proc/PID/stat");
+}
+
+// A launch that fails once the owner is forked has told its caller there is no
+// run; no owner may go on holding the lane, with no pid file to find it by.
+// The worker blocks on a fifo, so a surviving owner would still hold the claim.
+TEST_F(LaunchTest, ALaunchThatFailsAfterTheForkLeavesNoOwner) {
+  LaunchOptions options = {.lane = lane_,
+                           .branch = "topic",
+                           .step = "F1",
+                           .runs_dir = runs_,
+                           .worker_command = BlockingWorker(false),
+                           .reviewer_command = "true",
+                           .start_ticks = UnreadableStartTime};
+  EXPECT_THAT(Launch(git_, options), StatusIs(absl::StatusCode::kInternal));
+
+  absl::StatusOr<Claim> claim = Claim::Acquire(lane_);
+  EXPECT_THAT(claim, IsOk()) << "an owner still holds the lane";
+  if (!claim.ok()) {
+    // Lets the surviving owner end: the worker is up, then released.
+    AwaitTheWorker();
+    ReleaseTheWorker();
+    WaitForTheRunToEnd();
+  }
 }
 
 TEST_F(LaunchTest, TheRunRecordsItsLaunchAndEachChildWithAStableHandle) {
