@@ -60,7 +60,7 @@ test/qemu/guest/mount_dcfs_systemd.sh 708
 test/qemu/guest/names.sh 131
 test/qemu/guest/names_random.sh 97
 test/qemu/guest/nfs.sh 472
-test/qemu/guest/nfs_backing.sh 257
+test/qemu/guest/nfs_backing.sh 263
 test/qemu/guest/noisy_kernel.sh 10
 test/qemu/guest/passthrough.sh 151
 test/qemu/guest/pjdfstest.sh 132
@@ -113,13 +113,13 @@ test/qemu/ram_disks_lib_test.sh 46
 test/qemu/request_lib_test.sh 32
 test/qemu/require_commands_test.sh 30
 test/qemu/run_qemu_cost_test.sh 364
-test/qemu/run_qemu_mkfs_test.sh 184
+test/qemu/run_qemu_mkfs_test.sh 193
 test/qemu/run_qemu_ram_disks_test.sh 107
 test/qemu/run_qemu_verdict_test.sh 475
 test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 45
 test/qemu/scripts/mkinitramfs.sh 222
-test/qemu/scripts/run-qemu.sh 904
+test/qemu/scripts/run-qemu.sh 894
 test/qemu/scripts/xfstests-notrun.sh 4
 test/qemu/sibylfs_lib_test.sh 136
 test/qemu/sqlite_durability_lib_test.sh 62

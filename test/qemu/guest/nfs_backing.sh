@@ -46,9 +46,17 @@
 FAILED=0
 . "$(dirname "$0")/lib.sh"
 require_commands awk cat cut dd grep ls md5sum mkdir mount rm stat sync \
-	umount uname rpcbind rpc.idmapd rpc.nfsd rpc.mountd exportfs pkill
+	umount uname rpcbind rpc.idmapd rpc.nfsd rpc.mountd exportfs pkill strace
 
 TESTUTIL=/usr/local/bin/testutil
+# The birth-time query is made under strace, which decodes the one statx the
+# coreutils stat makes (strace(1): -v dereferences structures, -X verbose
+# prints each number beside its name, -A -o appends to a file), so the mask it
+# asked for, its flags and the mask and btime it was given are in the log. The
+# trace is not a statx of our own: that would refresh the client's cached
+# attributes before the query under diagnosis.
+OBS=/tmp/btime-obs
+STATX="strace -A -o $OBS -X verbose -v -e trace=statx"
 
 EXP=/exp
 EXP2=/exp2
@@ -79,7 +87,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "nfs_backing.sh: kernel $(uname -r)"
+echo "nfs_backing.sh: kernel $(uname -a)"
 
 fact() { echo "FACT $1 $2"; }
 
@@ -123,12 +131,13 @@ source_of() {
 	awk -v m="$1" '$5 == m { for (i = 1; i <= NF; i++) if ($i == "-") { print $(i + 2); exit } }' /proc/self/mountinfo
 }
 
-# getattrs MOUNTPOINT: the GETATTR calls the client has sent for the mount
-# (its per-op statistics in /proc/self/mountstats).
-getattrs() {
-	awk -v m="$1" '
+# mountstat MOUNTPOINT KEY: the first value of KEY's line for the mount in
+# /proc/self/mountstats: "GETATTR:" is the GETATTR calls the client has sent
+# (its per-op statistics), "opts:" the options with their defaults.
+mountstat() {
+	awk -v m="$1" -v k="$2" '
 		$1 == "device" { f = ($5 == m) }
-		f && $1 == "GETATTR:" { print $2; exit }' /proc/self/mountstats
+		f && $1 == k { print $2; exit }' /proc/self/mountstats
 }
 
 # mount_nfs EXPORT MOUNTPOINT: a loopback NFSv4.2 hard mount.
@@ -213,9 +222,9 @@ fi
 
 expect open-by-handle "OK 19 $ino" "$(reopen "$NFS" a)"
 drop_caches
-before=$(getattrs "$NFS")
+before=$(mountstat "$NFS" GETATTR:)
 expect open-by-handle-after-drop-caches "OK 19 $ino" "$(reopen "$NFS" a)"
-after=$(getattrs "$NFS")
+after=$(mountstat "$NFS" GETATTR:)
 fact getattrs-around-reopen "$before $after"
 if [ -n "$before" ] && [ "$after" -gt "$before" ]; then
 	pass open-by-handle-after-drop-caches-asks-server
@@ -227,14 +236,17 @@ fi
 
 got=$("$TESTUTIL" getversion "$NFS/a.txt")
 fact_expect client-getversion client-getversion-enotty "ERR ENOTTY" "$got"
-got=$(stat -c %W "$NFS/a.txt")
+fact client-mount-opts "$(mountstat "$NFS" opts:)" >>"$OBS"
+# shellcheck disable=SC2086 # STATX is a command and its flags
+got=$($STATX stat -c %W "$NFS/a.txt")
 fact client-btime "$got"
-expect client-btime-is-servers "$(stat -c %W "$EXP/a.txt")" "$got"
-# What the birth-time query asked and was told, and the mount's attribute
-# cache timeouts (its defaults are listed too), are recorded in OBS, and a
-# run without them is a FAIL: a btime mismatch whose cause cannot be told
-# from the log is no evidence.
-OBS=/tmp/btime-obs
+# shellcheck disable=SC2086
+expect client-btime-is-servers "$($STATX stat -c %W "$EXP/a.txt")" "$got"
+cat "$OBS"
+# What the query asked and was told, and the mount's attribute cache timeouts
+# (their defaults are listed too), are in OBS, and a run without them is a
+# FAIL: a btime mismatch whose cause cannot be told from the log is no
+# evidence.
 expect statx-observed 2 "$(grep -c 'a.txt".*stx_mask=0x' "$OBS")"
 expect mount-opts-observed acregmin= "$(grep -o acregmin= "$OBS")"
 

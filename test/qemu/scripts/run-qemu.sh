@@ -487,14 +487,21 @@ if [ -z "$MKE2FS_BIN" ] || [ -z "$MKE2FS_CONF" ] || [ -z "$MKFS_XFS_BIN" ] ||
 	exit 1
 fi
 
-for tool in "$MKE2FS_BIN" "$MKE2FS_CONF" "$MKFS_XFS_BIN" "$MKFS_BTRFS_BIN"; do
-	case "$tool" in
+# refuse_host_path SUBJECT PATH HINT: exits if PATH is under /usr, /bin or
+# /sbin, the host's tools, where HINT (what SUBJECT should be) names the
+# Bazel-built target to pass.
+refuse_host_path() {
+	case "$2" in
 	/usr/* | /bin/* | /sbin/*)
-		echo "run-qemu.sh: ERROR: '$tool' looks like a host path," \
-			"not a Bazel-built //third_party target" >&2
+		echo "run-qemu.sh: ERROR: $1 looks like a host path," \
+			"not $3" >&2
 		exit 1
 		;;
 	esac
+}
+
+for tool in "$MKE2FS_BIN" "$MKE2FS_CONF" "$MKFS_XFS_BIN" "$MKFS_BTRFS_BIN"; do
+	refuse_host_path "'$tool'" "$tool" "a Bazel-built //third_party target"
 done
 
 KERNEL=$1
@@ -547,18 +554,26 @@ if [ -n "$RAM_DISKS" ] &&
 	exit 1
 fi
 
+BASE_INITRD=$INITRD
 if [ -n "$MODULES" ] || [ -n "$RAM_DISKS" ]; then
 	cat "$INITRD" ${MODULES:+"$MODULES"} ${RAM_DISKS:+"$RAM_DISKS"} >"$WORKDIR/initramfs-with-modules.cpio.gz"
 	INITRD="$WORKDIR/initramfs-with-modules.cpio.gz"
 fi
 
-# Record the mkfs tools, for anyone auditing a serial log.
-{
-	echo "run-qemu.sh: mke2fs: $MKE2FS_BIN"
-	echo "run-qemu.sh: mke2fs.conf: $MKE2FS_CONF"
-	echo "run-qemu.sh: mkfs.xfs: $MKFS_XFS_BIN"
-	echo "run-qemu.sh: mkfs.btrfs: $MKFS_BTRFS_BIN"
-} >>"$LOG"
+# Record the mkfs tools, and the digest of every file the guest boots from (the
+# initramfs as QEMU is handed it: the base, then the archives appended to it),
+# for anyone auditing a serial log: two runs of one source commit with other
+# bytes here are not the same experiment (nfs_backing_test passed and failed at
+# one commit, and the log could not say whether the guests were the same). A
+# file that cannot be read is "unavailable", never a digest.
+printf 'run-qemu.sh: %s: %s\n' mke2fs "$MKE2FS_BIN" mke2fs.conf "$MKE2FS_CONF" \
+	mkfs.xfs "$MKFS_XFS_BIN" mkfs.btrfs "$MKFS_BTRFS_BIN" >>"$LOG"
+for artifact in kernel:"$KERNEL" initramfs-base:"$BASE_INITRD" \
+	modules:"$MODULES" ram-disks:"$RAM_DISKS" initramfs:"$INITRD"; do
+	[ -n "${artifact#*:}" ] || continue
+	sum=$(sha256sum <"${artifact#*:}" 2>/dev/null) || sum=unavailable
+	echo "run-qemu.sh: sha256 ${artifact%%:*} ${sum%% *} ${artifact#*:}"
+done >>"$LOG"
 
 # --- lay out the disks in letter order, one -drive/-device pair per index -
 specs_file="$WORKDIR/disk-specs"
@@ -735,13 +750,8 @@ if [ -n "$SYSTEMD_IMAGE" ]; then
 		echo "run-qemu.sh: --systemd-image needs --qemu-img, and excludes --rootfs" >&2
 		exit 1
 	fi
-	case "$QEMU_IMG" in
-	/usr/* | /bin/* | /sbin/*)
-		echo "run-qemu.sh: ERROR: '$QEMU_IMG' looks like a host path," \
-			"not the Bazel-built @alpine_qemu_img target" >&2
-		exit 1
-		;;
-	esac
+	refuse_host_path "'$QEMU_IMG'" "$QEMU_IMG" \
+		"the Bazel-built @alpine_qemu_img target"
 	sysd_index=$((max_index + 1))
 	sysd_letter=$(awk -v i="$sysd_index" 'BEGIN{printf "%c", 97+i}')
 	sysd_overlay="$IMGDIR/systemd.qcow2"
@@ -922,20 +932,9 @@ fi
 # never "/usr/...".
 echo "run-qemu.sh: qemu binary: $QEMU_BIN ($("$QEMU_BIN" --version 2>&1 | head -1))" >>"$LOG"
 echo "run-qemu.sh: qboot rom: $QBOOT" >>"$LOG"
-case "$QEMU_BIN" in
-/usr/*| /bin/*)
-	echo "run-qemu.sh: ERROR: qemu binary '$QEMU_BIN' looks like a host path," \
-		"not a Bazel-built target" >&2
-	exit 1
-	;;
-esac
-case "$QBOOT" in
-/usr/*| /bin/*)
-	echo "run-qemu.sh: ERROR: qboot rom '$QBOOT' looks like a host path," \
-		"not the Bazel-built @alpine_qemu//:root/usr/share/qemu/qboot.rom target" >&2
-	exit 1
-	;;
-esac
+refuse_host_path "qemu binary '$QEMU_BIN'" "$QEMU_BIN" "a Bazel-built target"
+refuse_host_path "qboot rom '$QBOOT'" "$QBOOT" \
+	"the Bazel-built @alpine_qemu//:root/usr/share/qemu/qboot.rom target"
 
 # What a kernel failure looks like on the console (see the verdict below, which
 # also reads the kernel log's lines from the end of the serial log), and the
