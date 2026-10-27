@@ -28,11 +28,11 @@ constexpr std::string_view kGetattr =
     "   statx-7  [000] ..... 1.1: nfs_getattr_exit: error=0 (OK) "
     "fileid=00:2a:3 "
     "fhandle=0x1 type=8 version=1 size=0 cache_validity=0x0 "
-    "(INVALID_BTIME) nfs_flags=0x0 ()\n";
+    "() nfs_flags=0x0 ()\n";
 constexpr std::string_view kLookupRoot =
     "   mount-5  [000] ..... 1.0: nfs4_lookup_root: error=0 (OK) "
     "fileid=00:2a:1 "
-    "fhandle=0x2 valid=0x3 (BTIME)\n";
+    "fhandle=0x2 valid=0x3 (TYPE|MODE)\n";
 
 class NfsStockTraceTest : public testing::Test {
  protected:

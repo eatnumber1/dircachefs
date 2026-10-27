@@ -42,7 +42,7 @@ constexpr std::string_view kInstance =
 // instance holds at most this many KiB per CPU and, once full, overwrites its
 // oldest events (the "trace" header counts how many it lost, which verify
 // reports). From the mount to the btime pair, nfs_backing_test recorded 49
-// events on its one CPU (25.201 runs), so 1 MiB leaves room for a large
+// events on its one CPU, so 1 MiB leaves room for a large
 // multiple of that, and the buffer stays small when a run is not a failure.
 constexpr std::string_view kBufferKb = "1024";
 
