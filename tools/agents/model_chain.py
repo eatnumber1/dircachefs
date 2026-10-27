@@ -23,6 +23,11 @@ says why on stderr and goes by the marks alone. `from-error` reads the same
 meter for the plan's own quota refusal, and marks the provider until the
 used-up window's reset.
 
+An `openai` entry (Sol, ChatGPT Plus) is skipped the same way while the plan's
+five-hour window or week is used up, read from the Codex usage endpoint at that
+moment (codex_meter.py), and `from-error` marks `openai` until the reset that
+meter gives for "The usage limit has been reached", which carries none.
+
 The cost figures `pick` weighs are the dashboard's, cached in its state.json
 (`plan.facts`); when they cannot be read `pick` says so on stderr and goes by
 the chain order. A role without `tiers` is decided by its order and does not
@@ -45,6 +50,7 @@ import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import codex_meter  # noqa: E402
 import opencode_go  # noqa: E402
 import pick_cost  # noqa: E402
 
@@ -72,6 +78,9 @@ DECIDING_ROLES = ("dcfs-reviewer", "dcfs-style-reviewer")
 
 # The provider of the OpenCode Go plan, whose windows the console reports.
 GO_PROVIDER = "opencode-go"
+
+# The provider of Sol, whose ChatGPT Plus windows codex_meter.py reports.
+CODEX_PROVIDER = "openai"
 
 PROVIDER_KINDS = ("free", "local", "paid", "subscription")
 
@@ -108,6 +117,10 @@ MAX_RETRY_AFTER_MS = 15 * 60 * 1000
 # window that is really the one used up makes the mark end early and the
 # next refusal re-mark, as the 429 row's hour already does.
 GO_FALLBACK = datetime.timedelta(hours=5)
+# The Plus refusal names no window and the meter can be unreadable just then;
+# the five-hour window is the plan's shortest (codex_meter.py, WINDOW_LABELS),
+# so the same reasoning as GO_FALLBACK gives the same wait.
+CODEX_FALLBACK = GO_FALLBACK
 
 ErrorPattern = collections.namedtuple(
     "ErrorPattern",
@@ -119,7 +132,8 @@ ErrorClass = collections.namedtuple("ErrorClass", ["scope", "until", "reason"])
 # One table of the error messages that mean "this model or provider cannot be
 # used now". `until` is "midnight" (next UTC midnight), "cleared" (until the
 # user clears it), "go-reset" (the reset of the Go window the meter shows
-# used up) or a timedelta. `uses_retry_after` lets the provider's own wait,
+# used up), "codex-reset" (the same for the ChatGPT Plus windows) or a
+# timedelta. `uses_retry_after` lets the provider's own wait,
 # when the error carries one, replace a timedelta. The first matching row
 # wins.
 ERROR_PATTERNS = (
@@ -150,6 +164,21 @@ ERROR_PATTERNS = (
         'opencode error provider.quota: Go usage limit exceeded; foreman '
         "25.120 and 25.119b, 2026-10-24 (docs/plan/followups.tsv, F67); "
         "the windows: opencode_go.py",
+    ),
+    ErrorPattern(
+        re.compile(r"usage limit has been reached", re.I),
+        "provider",
+        "codex-reset",
+        "ChatGPT usage limit reached",
+        # OpenCode's quota error for the ChatGPT Plus plan (provider.quota:
+        # "The usage limit has been reached"), as foreman runs on
+        # openai/gpt-6.1-sol died with it (russ's brief for F201,
+        # 2026-10-26; docs/plan/followups.tsv, F201). It names no window and carries no reset, so
+        # the reset is read from the Codex usage meter (codex_meter.py) when
+        # the refusal is classified.
+        'opencode error provider.quota: "The usage limit has been '
+        'reached", foreman runs on openai/gpt-6.1-sol (russ, 2026-10-26; '
+        "docs/plan/followups.tsv, F201); the windows: codex_meter.py",
     ),
     ErrorPattern(
         re.compile(r"credit balance is too low", re.I),
@@ -675,14 +704,37 @@ def go_window_reset(read, now):
     return status.windows["week"].resets
 
 
-def classify_error(text, now, retry_after_ms=None, go_meter=None):
+def codex_window_reset(read, now):
+    """The reset time the Plus quota refusal marks, from the meter.
+
+    The later reset of the windows that are used up (codex_meter.limit_reset,
+    the reset `codex_meter.py --reset` prints). A meter that cannot be read
+    (or is not given) leaves it unknown, so CODEX_FALLBACK stands in; one
+    that shows no window used up means the refusal is stale, and the week's
+    reset is marked anyway, as go_window_reset does.
+    """
+    if read is None:
+        return now + CODEX_FALLBACK
+    try:
+        status = read()
+    except Exception:
+        # As in go_window_reset: the mark must not fail with the reader, and
+        # nothing of the exception, which may quote the credential, is kept.
+        return now + CODEX_FALLBACK
+    return (codex_meter.limit_reset(status)
+            or status.windows[codex_meter.WINDOWS[-1]].resets)
+
+
+def classify_error(text, now, retry_after_ms=None, go_meter=None,
+                   codex_meter_read=None):
     """Returns an ErrorClass for an availability error message, else None.
 
     `retry_after_ms` is OpenCode's retryAfterMs, if the error had one. A row
     that uses it marks until now plus that wait, capped; a zero or negative
     wait is not a reset time, so the row's own time stands. `go_meter` is
     the Go meter reader (main's); the Go row reads it for the reset of the
-    window the refusal used up (go_window_reset).
+    window the refusal used up (go_window_reset); `codex_meter_read` is the
+    Plus reader, which the "codex-reset" row reads the same way.
     """
     for pattern in ERROR_PATTERNS:
         if pattern.regex.search(text):
@@ -692,6 +744,8 @@ def classify_error(text, now, retry_after_ms=None, go_meter=None):
                 until = None
             elif pattern.until == "go-reset":
                 until = go_window_reset(go_meter, now)
+            elif pattern.until == "codex-reset":
+                until = codex_window_reset(codex_meter_read, now)
             elif pattern.uses_retry_after and (retry_after_ms or 0) > 0:
                 wait_ms = min(retry_after_ms, MAX_RETRY_AFTER_MS)
                 until = now + datetime.timedelta(milliseconds=wait_ms)
@@ -701,16 +755,19 @@ def classify_error(text, now, retry_after_ms=None, go_meter=None):
     return None
 
 
-class GoGate:
-    """Skips an `opencode-go` entry whose window is used up.
+class MeterGate:
+    """Skips an entry of one provider whose plan window is used up.
 
-    The meter varies, so it is read when the first Go entry of a pick is
-    reached, and only then: a pick that never reaches one does not touch the
-    network. A meter that cannot be read says why once and blocks nothing,
-    which is how `pick` behaved before the meter was read. A window used up
-    gates the entry as it would any other: nothing public says the account's
-    balance (Extra Usage) pays past it.
+    The meter varies, so it is read when the first entry of the provider in a
+    pick is reached, and only then: a pick that never reaches one does not
+    touch the network. A meter that cannot be read says why once and blocks
+    nothing, which is how `pick` behaved before the meter was read. A window
+    used up gates the entry as it would any other: nothing public says the
+    account's balance (Extra Usage) pays past it.
     """
+
+    provider = ""
+    meter_name = ""
 
     def __init__(self, read, err):
         self.read = read
@@ -720,35 +777,63 @@ class GoGate:
 
     def fail(self, why):
         self.err.write(
-            f"pick: cannot read the Go meter, not checking its windows: {why}\n"
+            f"pick: cannot read the {self.meter_name} meter, not checking "
+            f"its windows: {why}\n"
         )
+
+    def used_up_windows(self):
+        """[(label, reset)] of the windows of self.status that are used up."""
+        raise NotImplementedError
 
     def blocking(self, model):
         """Why `model` cannot be used now, or None."""
-        if provider_of(model) != GO_PROVIDER:
+        if provider_of(model) != self.provider:
             return None
         if not self.asked:
             self.asked = True
             try:
                 self.status = self.read()
-            except opencode_go.GoMeterError as e:
-                self.fail(str(e))
             except Exception as e:
                 # The one boundary where pick must not fall over: a reader
-                # that breaks in a way GoMeterError does not name still lets
-                # pick go by the marks. Only the type is said, since the
-                # text of an exception from the standard library may quote
-                # the credential (http.client does).
-                self.fail(type(e).__name__)
+                # that breaks in a way its own error type does not name still
+                # lets pick go by the marks. Only the type is said for those,
+                # since the text of an exception from the standard library
+                # may quote the credential (http.client does).
+                self.fail(
+                    str(e) if isinstance(e, self.meter_error)
+                    else type(e).__name__)
         if self.status is None:
             return None
         used_up = [
-            f"{GO_PROVIDER} {opencode_go.WINDOW_LABELS[w.name]} window used "
-            f"up, resets {format_time(w.resets)}"
-            for w in self.status.windows.values()
-            if w.used_up
+            f"{self.provider} {label} window used up, resets "
+            f"{format_time(reset)}"
+            for label, reset in self.used_up_windows()
         ]
         return "; ".join(used_up) or None
+
+
+class GoGate(MeterGate):
+    """The OpenCode Go plan's windows (opencode_go.py)."""
+
+    provider = GO_PROVIDER
+    meter_name = "Go"
+    meter_error = opencode_go.GoMeterError
+
+    def used_up_windows(self):
+        return [(opencode_go.WINDOW_LABELS[w.name], w.resets)
+                for w in self.status.windows.values() if w.used_up]
+
+
+class CodexGate(MeterGate):
+    """The ChatGPT Plus plan's windows (codex_meter.py)."""
+
+    provider = CODEX_PROVIDER
+    meter_name = "ChatGPT Plus"
+    meter_error = codex_meter.CodexMeterError
+
+    def used_up_windows(self):
+        return [(w.label, w.resets)
+                for w in self.status.windows.values() if w.used_up]
 
 
 def read_cost_facts(path, role):
@@ -803,7 +888,19 @@ def explain_lines(role_name, role, choice, excluded, source):
     return lines
 
 
-def cmd_pick(args, chains, avail, now, out, err, go_meter, cost_path):
+def default_codex_reader(environ):
+    """The reader of the ChatGPT Plus meter, with the credential under $HOME."""
+    return lambda: codex_meter.read_status(
+        codex_meter.db_path(environ.get("HOME", "/"))
+    )
+
+
+def meter_blocking(gates, model):
+    """Why a plan meter blocks `model`, or None."""
+    return next((w for w in (g.blocking(model) for g in gates) if w), None)
+
+
+def cmd_pick(args, chains, avail, now, out, err, gates, cost_path):
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
@@ -818,14 +915,13 @@ def cmd_pick(args, chains, avail, now, out, err, go_meter, cost_path):
     weighed = role.tiers is not None or args.explain
     excluded = {}
     available = []
-    go = GoGate(go_meter, err)
     deciding = args.role in DECIDING_ROLES
     for model in role.models:
         blocked = avail.blocking(model, now, deciding)
         if blocked is not None:
             why = describe_mark(*blocked)
         else:
-            why = go.blocking(model)
+            why = meter_blocking(gates, model)
         if why is not None:
             excluded[model] = why
             continue
@@ -867,7 +963,7 @@ def cmd_pick(args, chains, avail, now, out, err, go_meter, cost_path):
     out.write(choice.entry + "\n")
     for extra in role.non_deciding:
         if (avail.blocking(extra, now, deciding=False) is None
-                and go.blocking(extra) is None):
+                and meter_blocking(gates, extra) is None):
             out.write(f"non-deciding {extra}\n")
     if args.explain:
         out.write(
@@ -947,8 +1043,11 @@ def cmd_foreman_args(args, out, err):
     return EXIT_OK
 
 
-def cmd_from_error(args, chains, avail, now, out, go_meter):
-    found = classify_error(args.text, now, args.retry_after_ms, go_meter)
+def cmd_from_error(
+    args, chains, avail, now, out, go_meter, codex_meter_read
+):
+    found = classify_error(
+        args.text, now, args.retry_after_ms, go_meter, codex_meter_read)
     if found is None:
         out.write("not an availability error\n")
         return EXIT_NOTHING_MARKED
@@ -1029,12 +1128,15 @@ def build_parser():
 
 
 def main(
-    argv, stdout=None, stderr=None, clock=None, environ=None, go_meter=None
+    argv, stdout=None, stderr=None, clock=None, environ=None, go_meter=None,
+    codex_meter=None
 ):
     """Runs the tool; returns the exit code.
 
     `go_meter` returns an opencode_go.GoStatus or raises GoMeterError; by
     default it reads the console, with the credential under $HOME.
+    `codex_meter` is the same for the ChatGPT Plus windows: it returns a
+    codex_meter.CodexStatus or raises CodexMeterError.
     """
     out = stdout or sys.stdout
     err = stderr or sys.stderr
@@ -1050,6 +1152,7 @@ def main(
             opencode_go.db_path(environ.get("HOME", "/"))
         )
     )
+    codex_read = codex_meter or default_codex_reader(environ)
     # foreman-args maps one entry and reads neither file, so a broken state
     # or chain file cannot stop a dispatch.
     if args.command == "foreman-args":
@@ -1063,12 +1166,15 @@ def main(
         chains = load_chains(chains_path(args.chains, environ))
         if args.command == "pick":
             return cmd_pick(
-                args, chains, avail, now, out, err, go_meter,
+                args, chains, avail, now, out, err,
+                (GoGate(go_meter, err), CodexGate(codex_read, err)),
                 dashboard_state_path(args.dashboard_state, environ),
             )
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
-        return cmd_from_error(args, chains, avail, now, out, go_meter)
+        return cmd_from_error(
+            args, chains, avail, now, out, go_meter, codex_read
+        )
     except ChainError as e:
         err.write(f"{e}\n")
         return EXIT_ERROR

@@ -6336,14 +6336,15 @@ class OpencodeBackendTest(unittest.TestCase):
             self._run(codex_meter=self._codex(codex_status(five=100))), 0)
         self.assertEqual(self.codex_reads, 0)
 
-    def test_usage_before_holds_the_plus_windows(self):
+    def test_usage_before_and_after_hold_the_plus_windows(self):
         self.codex_reads = 0
         self.assertEqual(
             self._run(model=SOL, codex_meter=self._codex()), 0)
-        text = self._out("usage.before")
-        self.assertIn("five-hour", text)
-        self.assertIn("6.0% used", text)
-        self.assertEqual(self.codex_reads, 1)
+        for name in ("usage.before", "usage.after"):
+            text = self._out(name)
+            self.assertIn("five-hour", text)
+            self.assertIn("6.0% used", text)
+        self.assertEqual(self.codex_reads, 2)
 
     def test_a_review_on_an_openai_model_meets_the_plus_guard(self):
         self.codex_reads = 0

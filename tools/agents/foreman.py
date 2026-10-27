@@ -34,6 +34,16 @@ rounds of an orchestrated run continue the worker's session. The quota guard
 reads the Go windows (opencode_go.py) for opencode-go/* models. Models of
 the paid anthropic and google providers are refused.
 
+An openai/* model (Sol, ChatGPT Plus) is gated by the Plus windows, read from
+the Codex usage endpoint (codex_meter.py) at that moment: the job is refused,
+exit 2 with nothing changed, when the five-hour window is used up, the week has
+less than --min-weekly-pct left, or the meter cannot be read (the reason is
+said, never the token or account id; --min-weekly-pct 0 skips the meter). The
+refusal names the window and its reset and marks the openai pool unavailable
+until that reset through model_chain.py, so the chain falls through.
+`codex_meter.py --reset` prints the reset of the window that is used up, for a
+job that wants a time to resume at.
+
 An opencode-go/* job is also gated by the Go reserve (cost_reserve.py, read
 with cost_model.py reserve): a job that would dip into the points kept for
 deciding reviews is refused, unless --deciding-review (read-only jobs only)
@@ -58,6 +68,7 @@ import time
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import codex_meter as plus_meter  # noqa: E402
 import cost_reserve  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
@@ -1193,6 +1204,44 @@ def go_quota_refusal(status, min_weekly_pct):
                 f"{min_weekly_pct}: the plan is too low for this job; "
                 "not starting.")
     return None
+
+
+def plus_text(status):
+    """Returns the Plus plan's windows as usage.before shows them."""
+    return "\n".join(plus_meter.format_windows(status)) + "\n"
+
+
+def plus_quota_refusal(status, min_weekly_pct):
+    """Returns (reason, reset) for a run on the Plus plan that must not
+    start, or (None, None).
+
+    The same gate as go_quota_refusal, on the plan's two windows: one that is
+    used up (the five-hour window first), or a week with less than
+    min_weekly_pct left, is refused at any min_weekly_pct above 0. reset is
+    when the window that refused is open again; the reason does not end in
+    "not starting" (the mark keeps it).
+    """
+    if min_weekly_pct <= 0:
+        return None, None
+    for window in status.windows.values():
+        if window.used_up:
+            return (f"{model_chain.CODEX_PROVIDER} {window.label} window "
+                    "used up, resets "
+                    f"{model_chain.format_time(window.resets)}",
+                    window.resets)
+    week = status.windows[plus_meter.WINDOWS[-1]]
+    left = int(100 - week.used_percent)
+    if left < min_weekly_pct:
+        return (f"ChatGPT Plus week has {left}% left, under "
+                f"--min-weekly-pct {min_weekly_pct}: the plan is too low "
+                "for this job", week.resets)
+    return None, None
+
+
+def default_plus_reader(environ):
+    """Returns the reader of the Plus meter, with the credential under $HOME."""
+    return lambda: plus_meter.read_status(
+        plus_meter.db_path(environ.get("HOME", "/")))
 
 
 # At most this many opencode-go foreman jobs run at once (russ and the
@@ -2938,6 +2987,7 @@ def run_foreman(
     deepseek_meter=None,
     allow_expensive=False,
     continue_branch=False,
+    codex_meter=None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -2963,7 +3013,11 @@ def run_foreman(
     opencode_go.GoStatus or raises GoMeterError (default: read the console);
     for an opencode-go/* model it is read before and after the run, and the
     run is refused (exit 2) when the five-hour or week window is used up or
-    the week has less than min_weekly_pct left. model_chain_cmd runs
+    the week has less than min_weekly_pct left. codex_meter is the same for
+    an openai/* model: it returns a codex_meter.CodexStatus or raises
+    CodexMeterError (default: read the Codex usage endpoint), is read once
+    before the run, and a refusal marks the openai pool until the reset of the
+    window that is spent. model_chain_cmd runs
     model_chain.py (default: beside this file) on a failed opencode run's
     error, to mark the model unavailable.
     outcome, when given, is a dict that gets "verdict" (one line: "done",
@@ -3069,6 +3123,9 @@ def run_foreman(
             return end(2, f"refused: {refusal}")
     go_models = [m for m in opencode_models
                  if provider_of(m).strip().lower() == model_chain.GO_PROVIDER]
+    plus_models = [m for m in opencode_models
+                   if provider_of(m).strip().lower()
+                   == model_chain.CODEX_PROVIDER]
     uses_claude = claude or claude_reviews
     uses_agy = backend == "agy" or agy_reviews
     chain_cmd = model_chain_cmd or [
@@ -3185,6 +3242,31 @@ def run_foreman(
             f"cannot read the OpenCode Go meter ({why}); the plan is taken "
             "to be too low for this job; not starting.")
 
+    def read_plus_meter():
+        """Returns (text, why not to start, reason and reset to mark) for
+        the Plus plan's windows."""
+        if min_weekly_pct <= 0 or not plus_models:
+            return "", None, None
+        read = codex_meter or default_plus_reader(environ)
+        try:
+            status = read()
+        except plus_meter.CodexMeterError as e:
+            why = str(e)
+        except Exception as e:
+            # Only the type: the text of a standard-library error may quote
+            # the credential (model_chain.MeterGate does the same).
+            why = type(e).__name__
+        else:
+            reason, reset = plus_quota_refusal(status, min_weekly_pct)
+            if reason is None:
+                return plus_text(status), None, None
+            return (plus_text(status), f"{reason}; not starting.",
+                    (reason, reset))
+        # No reset is known, so there is nothing to mark.
+        return f"usage meter failed: {why}\n", (
+            f"cannot read the ChatGPT Plus meter ({why}); the plan is taken "
+            "to be too low for this job; not starting."), None
+
     def read_claude_meter():
         if min_weekly_pct <= 0:
             return ""
@@ -3201,10 +3283,13 @@ def run_foreman(
         agy_text = (
             read_usage(agy_bin, lane, environ=environ) if uses_agy else "")
         go_text_, go_refusal = read_go_meter()
-        return claude_text, agy_text, go_text_, go_refusal
+        plus_text_, plus_refusal, plus_mark = read_plus_meter()
+        return (claude_text, agy_text, go_text_, go_refusal, plus_text_,
+                plus_refusal, plus_mark)
 
-    claude_text, agy_text, go_meter_text, go_refusal = read_meters()
-    ub = claude_text + agy_text + go_meter_text
+    (claude_text, agy_text, go_meter_text, go_refusal, plus_meter_text,
+     plus_refusal, plus_mark) = read_meters()
+    ub = claude_text + agy_text + go_meter_text + plus_meter_text
     if router_before is not None:
         ub += router.format_status(router_before)
     refusals = []
@@ -3213,7 +3298,13 @@ def run_foreman(
     if uses_agy:
         refusals.append(quota_refusal(agy_text, min_weekly_pct))
     refusals.append(go_refusal)
+    refusals.append(plus_refusal)
     refusal = next((r for r in refusals if r), None)
+    if plus_mark is not None:
+        mark_unavailable(
+            chain_cmd, model_chain.CODEX_PROVIDER,
+            model_chain.format_time(plus_mark[1]), plus_mark[0],
+            environ=environ)
     if refusal:
         print(f"foreman: {refusal}", file=sys.stderr)
         return end(2, f"refused: {refusal}")
@@ -3261,7 +3352,8 @@ def run_foreman(
     opencode_so_far = None
 
     def finish(error=None):
-        ua = "".join(read_meters()[:3])
+        meters = read_meters()
+        ua = "".join(meters[:3]) + meters[4]
         router_sessions = [s for s in sessions
                            if provider_of(s.get("requested_model", "")).lower()
                            == "openrouter"]

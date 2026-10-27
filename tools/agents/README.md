@@ -1605,6 +1605,28 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   100 minus the week's percent used is under `--min-weekly-pct`, or when
   the meter cannot be read. 0 skips the meter. Free and local models have
   no meter.
+- ChatGPT Plus guard (follow-up F201), for an `openai/*` model (Sol on
+  ChatGPT Plus, 5-hour and weekly windows; "The usage limit has been reached"
+  names no reset). Before the run foreman reads the Plus windows with
+  `codex_meter.py` (`GET /backend-api/wham/usage`; the sources are in the
+  `codex_meter` section) and writes them to `usage.before` and `usage.after`.
+  It refuses, exit 2 with nothing started, when the five-hour window is used
+  up, when the week is used up or has less than `--min-weekly-pct` left, or
+  when the meter cannot be read (the reason is said: no credential, an expired
+  token, an HTTP status; never the token or account id). `--min-weekly-pct 0`
+  skips the meter. The refusal names the window that is spent and its reset
+  (`openai five-hour window used up, resets TIME; not starting.`) and marks the
+  `openai` pool unavailable until that reset through `model_chain.py`, so the
+  chain falls through; an unreadable meter marks nothing, since no reset is
+  known. The meter is read at the moment of use and never cached.
+  `model_chain.py pick` skips an `openai/*` entry the same way, and
+  `from-error` on "usage limit has been reached" marks `openai` until the
+  meter's reset (five hours when it cannot be read, as for Go). For a job that
+  wants the reset time (F194's resume on quota), `python3 -I
+  tools/agents/codex_meter.py --reset` prints it, `2026-10-31T18:24:24Z`, the
+  later reset of the windows that are used up; exit 1 if none is, or the meter
+  cannot be read. It is the one rule `from-error` and the gates use
+  (`codex_meter.limit_reset`).
 - The Go reserve and the job cap (plan step 25.128), for an `opencode-go/*`
   model. A pool that resets unspent is lost, but the deciding reviewer has to
   be of another family than the author, so the Go plan keeps points for
@@ -2641,7 +2663,12 @@ Commands:
   read, `pick` goes by the marks alone, as it did before, and writes
   `pick: cannot read the Go meter, not checking its windows: REASON` to
   stderr; REASON is the error's message, or only the exception's type when the
-  reader broke in a way it does not name.
+  reader broke in a way it does not name. An `openai/...` entry (Sol,
+  ChatGPT Plus) is gated the same way by the Plus windows,
+  `(openai five-hour window used up, resets TIME)`, read with `codex_meter`
+  (below) at the first such entry; its stderr line is
+  `pick: cannot read the ChatGPT Plus meter, not checking its windows: REASON`.
+  See "ChatGPT Plus guard" below.
 - `foreman-args ENTRY`: prints the foreman flags for a chain entry, one flag
   and its value per line, so a dispatcher passes them as they are
   (`$(... foreman-args ENTRY)` splits them into words). `max/M#E` gives
@@ -2984,11 +3011,13 @@ calls DeepSeek.
 Reads the ChatGPT Plus usage meter (plan step 25.142, follow-up F76): the plan's
 five-hour and weekly windows, each with the percent used and its reset, plus the
 plan, whether use is allowed and whether a limit is reached. OpenCode shows no
-such meter for the `openai/*` models. Nothing calls it yet: the dashboard and
-the reserve gate (25.128) are not wired to it.
+such meter for the `openai/*` models. The dashboard records it in
+`quota.json`; foreman refuses and `model_chain.py` skips a used-up `openai/*`
+model with it (F201, "ChatGPT Plus guard" under foreman). The reserve gate
+(25.128) is not wired to it.
 
 ```bash
-python3 -I tools/agents/codex_meter.py [--db PATH] [--json]
+python3 -I tools/agents/codex_meter.py [--db PATH] [--json | --reset]
 ```
 
 - It takes the active `openai` credential from OpenCode's database,
@@ -3026,6 +3055,10 @@ python3 -I tools/agents/codex_meter.py [--db PATH] [--json]
   `used_percent`, `window_seconds` and `resets_at`. `read_status`,
   `format_windows` and `main` have the signatures `opencode_go.py`'s have, with
   an added `now` (seconds since the epoch) for the expiry check.
+- `--reset` prints only the time the windows that are used up reset (the later
+  one), `2026-10-31T18:24:24Z`, for a caller that wants a time to wait for. It
+  exits 1 with `codex_meter: no window is used up` when none is, and as a
+  failed read does otherwise.
 - `testdata/codex_wham_usage.json` is a response recorded on 2026-10-24 with
   the user id, account id, email and credit balance replaced; it has no token.
   The tests (`//tools/agents:codex_meter_test`) run the parsing on it and the

@@ -26,6 +26,11 @@ login is accepted: it is for chatgpt.com/backend-api/codex
 (`packages/core/src/plugin/provider/chatgpt.ts`) and its token got HTTP 401
 from /wham/usage on 2026-10-24.
 
+`limit_reset` is the time a "usage limit has been reached" refusal waits for:
+the later reset of the windows that are used up. foreman.py and model_chain.py
+refuse and skip a used-up window with it, and `--reset` prints it for a foreman
+that wants a time to resume at (tools/agents/README.md, "ChatGPT Plus guard").
+
 Run `python3 -I tools/agents/codex_meter.py` to print the windows.
 """
 
@@ -111,6 +116,16 @@ class CodexStatus:
     allowed: bool
     limit_reached: bool
     windows: dict
+
+
+def limit_reset(status):
+    """When the windows that are used up reset: the latest of them, or None.
+
+    A window is open again once it resets, so while both are used up the
+    wait is for the later one.
+    """
+    resets = [w.resets for w in status.windows.values() if w.used_up]
+    return max(resets) if resets else None
 
 
 def db_path(home):
@@ -343,6 +358,10 @@ def main(argv, stdout=None, stderr=None, urlopen=None, environ=None,
         "--db", help="OpenCode's database (default: under $HOME)")
     parser.add_argument(
         "--json", action="store_true", help="print one JSON object")
+    parser.add_argument(
+        "--reset", action="store_true",
+        help="print only when the windows that are used up reset (exit 1 if "
+        "none is)")
     try:
         args = parser.parse_args(argv)
     except SystemExit as e:
@@ -353,6 +372,13 @@ def main(argv, stdout=None, stderr=None, urlopen=None, environ=None,
     except CodexMeterError as e:
         err.write("codex_meter: %s\n" % e)
         return 1
+    if args.reset:
+        reset = limit_reset(status)
+        if reset is None:
+            err.write("codex_meter: no window is used up\n")
+            return 1
+        out.write(_utc(reset.timestamp()) + "\n")
+        return 0
     if args.json:
         out.write(json.dumps(status_json(status), indent=2) + "\n")
     else:
