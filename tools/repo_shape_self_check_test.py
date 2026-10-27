@@ -2859,10 +2859,10 @@ class GoogleStubsTest(unittest.TestCase):
                             "outbase/external/+http_archive+google_styleguide")
 
     def test_a_given_pinned_copy_is_read_without_a_bazel_symlink(self):
-        # A fresh CI checkout has no bazel-* symlink while the first
-        # `bazel test` runs: Bazel makes them when the build ends, and the
-        # test starts before. The archive the test declares as data is
-        # handed in instead (25.187, CI run 40250280805).
+        # CI run 40250280805 (job 121340451234) found no pinned guides
+        # through the bazel-* symlinks: //tools:repo_shape_test failed at
+        # 00:43:53, and the build completed at 00:56:45. The archive the
+        # test declares as data is handed in instead.
         os.remove(os.path.join(self.root, "bazel-w"))
         self.assertIsNone(repo_shape.pinned_guides.find_pinned(self.root))
         self.assertEqual([], repo_shape.stub_source_anchor(

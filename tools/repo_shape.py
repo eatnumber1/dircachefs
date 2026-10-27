@@ -1289,8 +1289,9 @@ def stub_audience(root):
 def stub_source_anchor(root, pinned=None):
     """Every stub's source is a section of the pinned copy of its guide.
     `pinned` is the directory of the archive when the caller has it as
-    declared data (//tools:repo_shape_test: a fresh CI checkout has no
-    bazel-* symlink yet while its first `bazel test` runs, 25.187); the
+    declared data (//tools:repo_shape_test: CI run 40250280805, job
+    121340451234, found no pinned guides through the bazel-* symlinks when
+    it failed at 00:43:53, before the build completed at 00:56:45); the
     command line finds it through the symlinks."""
     found = stubs(root)
     if not found:
