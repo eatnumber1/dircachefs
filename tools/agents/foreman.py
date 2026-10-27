@@ -1645,10 +1645,11 @@ class RunJournal:
     fix rounds) and "reviewer".
 
     A record is a write(2) of one line (the rest again after a short write)
-    to a descriptor opened O_APPEND, so it is on its way to the file before the action it announces goes on
-    (the reserve before the Popen). SIGTERM and SIGINT are held while a
-    record is made: the stop handler writes records too, and one that ran
-    in the middle of another's decision would put them out of order.
+    to a descriptor opened O_APPEND, so it is on its way to the file before
+    the action it announces goes on (the reserve before the Popen). SIGTERM
+    and SIGINT are held while a record is made: the stop handler writes
+    records too, and one that ran in the middle of another's decision would
+    put them out of order.
 
     Sources: open(2), O_APPEND ("the file offset is positioned at the end
     of the file, as if with lseek(2)" and the write is atomic with it);
