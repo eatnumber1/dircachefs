@@ -288,6 +288,24 @@ completion heard by Main (`_misrouted`, rejected). The test records the
 owner's events before and the launcher's `wakeable`, `wait`, `crash` and
 `restart` itself: nothing in the foreman observes the launcher's dispatcher.
 
+A role runs as a turn of a backend (`tools/agents/foreman_backend.h`; stage 4a
+is `foreman_opencode.h`): the owner asks the backend for the command, reserves
+and spawns the child, reaps it, and has the backend read the child's output into
+`<role>.result.json`. Two events are the owner's and not the model's:
+`turn_failed` (the CLI exited non-zero or reported an error) and
+`no_job_complete` (it ended cleanly without a `JOB-COMPLETE` line), each with
+the role, after that child's `exit`. The run goes on to the next role (design
+note section 3: a turn ending is a journal event, never an exit), so a journal
+with one is a run the model cannot replay: `ForemanTrace.tla`'s `Action` has
+`OTHER -> FALSE`. Not changing the model is stage 4a's choice; a one-line case
+that leaves the state unchanged for these two actions would admit them, and is
+left to the maintainer. A refused model (`opencode`'s forbidden providers, a
+name that is not provider/model) is refused before the `reserve`, so no child
+is recorded for it. The `opencode session export` checks (the provider that
+answered, the directory) are in `OpencodeBackend::CheckExport` but are not run
+by the owner: the export would be a second child of the same role, and
+`Reserve` allows each role once.
+
 Still not recorded: `limit`, `reset`, `resume`, the other messages (`report`,
 `merge`, `clerk`), a failed run's end, and a second
 refusal (the journal's refused launch is always run 2, one per journal). A

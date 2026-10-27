@@ -146,3 +146,24 @@ lifecycle with fake children; (c) real backends.
    trace checked against `ForemanTrace.tla`.
 4. **Stage 2 after stage 1.** Claim, child table and a detached owner with a
    fake worker follow the recorder.
+
+## 8. Stage 4a: the Backend interface and opencode (F187s4a, 2026-10-27)
+
+What the code does where section 6 item 4 left it open:
+
+- `Backend` (`tools/agents/foreman_backend.h`) has two pure methods:
+  `Command(TurnRequest)`, the program, argv, environment, directory and stdin
+  text of one turn, and `Read(events, exit_code)`, a `TurnResult`
+  (`foreman.proto`) of the finished turn. The owner does the fork, the files
+  and the journal. `LaunchSpec.backend` names it (`""` is the shell roles of
+  the fake workers, `"opencode"`); `MakeBackend` is in `foreman_backends.h`.
+- A turn's prompt is a file the child reads as stdin; its stdout and stderr are
+  `<role>.out` and `<role>.err`; its result is `<role>.result.json`.
+- The stream is read line by line into `google.protobuf.Struct` (the session,
+  whatever the shape), then, for the event types the backend reads, into
+  `OpencodeEvent`. The inline config is written as text in order, not printed
+  from a `Struct`: opencode takes the last matching permission rule and a
+  protobuf map has no order.
+- `waitid` reports si_code and si_status (`syscalls::WaitIdResult`) so that the
+  owner has the exit code to give `Read`.
+
