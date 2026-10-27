@@ -170,6 +170,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Guard against a host Android SDK
+        # Hosted runners ship an Android SDK (ANDROID_HOME); Bazel's
+        # android repository rules read it and fail on a broken one ("No
+        # Android SDK apis found"). .bazelrc blanks it for repository
+        # rules; an empty directory makes the failure reproducible on any
+        # machine. `run` without `shell` is `bash -e {0}`
+        # (docs.github.com, workflow syntax, jobs.<job_id>.steps[*].shell).
+        run: |
+          d=$(mktemp -d)
+          ANDROID_HOME="$d" bazel build --nobuild //tools:ci_profile
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
