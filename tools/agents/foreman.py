@@ -1182,9 +1182,24 @@ def setup_git_branch(
     ).strip()
 
 
+# Markdown emphasis characters a model may put around the marker: bold or
+# italic with * or _, code with ` (CommonMark spec, "Emphasis and strong
+# emphasis" and "Code spans", https://spec.commonmark.org/0.31.2/).
+JOB_COMPLETE_EMPHASIS = "*_`"
+
+
+def is_job_complete_line(line):
+    """Returns True if line is JOB-COMPLETE, in whitespace or emphasis only.
+
+    The one definition of the marker for every backend: gpt-oss-120b-medium
+    ended a review with "**JOB-COMPLETE**" and the agy guard failed it.
+    """
+    return line.strip().strip(JOB_COMPLETE_EMPHASIS).strip() == "JOB-COMPLETE"
+
+
 def has_job_complete_line(text):
-    """Returns True if some line of text is exactly JOB-COMPLETE, stripped."""
-    return any(line.strip() == "JOB-COMPLETE" for line in text.split("\n"))
+    """Returns True if some line of text is_job_complete_line."""
+    return any(is_job_complete_line(line) for line in text.split("\n"))
 
 
 def read_usage(agy_bin, lane, timeout=120, environ=os.environ):
@@ -3185,7 +3200,7 @@ def generate_summary(
 def save_report(out_dir):
     """Saves the worker's text, minus its JOB-COMPLETE line, as report.md."""
     with open(os.path.join(out_dir, "worker.out"), "r", encoding="utf-8") as f:
-        kept = [line for line in f if line.strip() != "JOB-COMPLETE"]
+        kept = [line for line in f if not is_job_complete_line(line)]
     with open(os.path.join(out_dir, "report.md"), "w", encoding="utf-8") as f:
         f.writelines(kept)
 
