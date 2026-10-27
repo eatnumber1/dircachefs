@@ -59,12 +59,14 @@ class Runner:
     def __init__(self):
         self.rules = []
         self.calls = []
+        self.kwargs = []
 
     def on(self, words, stdout="", returncode=0, stderr=""):
         self.rules.append((tuple(words), stdout, returncode, stderr))
 
     def __call__(self, cmd, **kwargs):
         self.calls.append(list(cmd))
+        self.kwargs.append(kwargs)
         for words, stdout, returncode, stderr in reversed(self.rules):
             if all(w in cmd for w in words):
                 return subprocess.CompletedProcess(
@@ -786,6 +788,17 @@ class CollectPoolsTest(Fixture):
         self.assertEqual(pool["used_pct"], 9)
         self.assertEqual(pool["read_at"], NOW_ISO)
         self.assertIn("live", pool["source"])
+
+    def test_the_live_agy_read_gets_no_stdin(self):
+        # agy -p /usage given the caller's open stdin can wait on it forever
+        # (the hang of 2026-10-27); the prompt is the argument.
+        self.runner.on(("tools/agents/claude_usage.py",), claude_panel(2, 9))
+        self.runner.on(("agy", "-p", "/usage"), read_fixture("agy_usage.txt"))
+        dashboard.refresh(self.env, read_meters=True)
+        calls = [kw for cmd, kw in zip(self.runner.calls, self.runner.kwargs)
+                 if cmd == ["agy", "-p", "/usage"]]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].get("stdin"), subprocess.DEVNULL)
 
     def test_a_meter_that_fails_is_reported_and_the_old_reading_serves(self):
         self.write(os.path.join(self.dash, "quota.json"), json.dumps([

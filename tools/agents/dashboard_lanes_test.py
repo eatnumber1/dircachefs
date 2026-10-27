@@ -1594,6 +1594,18 @@ class QuotaCommandTest(Fixture):
 
         self.env.runner = fake_runner
 
+    def test_the_agy_meter_gets_no_stdin(self):
+        # agy -p /usage given the caller's open stdin can wait on it forever
+        # (the hang of 2026-10-27); the prompt is the argument.
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=io.StringIO(), env=self.env
+        )
+        calls = [kw for cmd, kw in self.run_calls
+                 if cmd == ["agy", "-p", "/usage"]]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].get("stdin"), subprocess.DEVNULL)
+
     def test_quota_success_writes_quota_and_budget(self):
         out, err = io.StringIO(), io.StringIO()
         code = dashboard_lanes.main(
