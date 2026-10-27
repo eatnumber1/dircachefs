@@ -73,6 +73,30 @@ TEST(SummarizeStockNfsTraceTest, UnreadableHeaderIsAnError) {
               StatusIs(absl::StatusCode::kInternal));
 }
 
+TEST(SummarizeStockNfsTraceTest, HeaderWithoutCountsIsAnError) {
+  // The header line cut short, or with nothing but blanks after its colon:
+  // there are no counts to read, which is an unreadable header and not an
+  // empty capture.
+  for (std::string_view header :
+       {"# entries-in-buffer/entries-written:\n",
+        "# entries-in-buffer/entries-written:   \n"}) {
+    SCOPED_TRACE(header);
+    EXPECT_THAT(SummarizeStockNfsTrace(absl::StrCat(header, kLookupRoot)),
+                StatusIs(absl::StatusCode::kInternal,
+                         HasSubstr("unreadable trace header")));
+  }
+}
+
+TEST(SummarizeStockNfsTraceTest, HeaderWithOneCountIsAnError) {
+  for (std::string_view counts : {"5", "5/", "/5"}) {
+    SCOPED_TRACE(counts);
+    EXPECT_THAT(
+        SummarizeStockNfsTrace(absl::StrCat(
+            "# entries-in-buffer/entries-written: ", counts, "   #P:1\n")),
+        StatusIs(absl::StatusCode::kInternal));
+  }
+}
+
 TEST_F(NfsStockTraceTest, UnknownCommandFails) {
   EXPECT_EQ(RunNfsStockTrace("bogus"), 1);
 }
