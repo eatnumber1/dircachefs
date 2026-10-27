@@ -4,8 +4,9 @@
 # have known sizes and mtimes, the least recently used files go first until
 # the cache fits the limit, Bazel's own order (DiskCacheGarbageCollector:
 # oldest mtime first, ties by path); a cache under the limit, an empty one and
-# a missing one are left alone; the bound is the blocks the files occupy. CI's disk cache grew to 8.30 GB compressed
-# (run 40418654162) because the flag that trims it only acts while Bazel idles.
+# a missing one are left alone; the bound is the blocks the files occupy. CI's
+# disk cache grew to 8.30 GB compressed (run 40418654162) because the flag that
+# trims it only acts while Bazel idles.
 set -euo pipefail
 
 script=$(realpath "$1")
@@ -20,7 +21,10 @@ trap 'rm -rf "${work}"' EXIT
 # on any file system.
 head -c 1 /dev/zero >"${work}/probe"
 unit=$(($(find "${work}/probe" -printf '%b') * 512))
-[ "${unit}" -ge 512 ] || { echo "FAIL: a 1-byte file occupies ${unit} bytes" >&2; exit 1; }
+if [ "${unit}" -lt 512 ]; then
+  echo "FAIL: a 1-byte file occupies ${unit} bytes" >&2
+  exit 1
+fi
 rm "${work}/probe"
 
 # make_entry NAME UNITS MTIME: a file of UNITS units under cas/ at MTIME
