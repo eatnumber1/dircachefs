@@ -47,6 +47,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 constexpr char kPath[] = "/usr/bin:/bin";
 
@@ -361,6 +362,23 @@ TEST_F(LaunchTest, ASecondLaunchOfAHeldLaneIsRefusedAndNothingChanges) {
                   [](const Line &line) { return line.action != "refuse"; });
   EXPECT_THAT(Shape(without_refusal), Shape(CleanRun()));
   ASSERT_NO_FATAL_FAILURE(ExportJournal("refused"));
+}
+
+TEST_F(LaunchTest, ARefusalBeforeTheHolderPublishesNamesNoEarlierRun) {
+  ASSERT_NO_FATAL_FAILURE(LaunchOk("topic", "true", "true"));
+  ASSERT_NO_FATAL_FAILURE(WaitForTheRunToEnd());
+  const std::string finished = run_id_;
+  const std::vector<Line> before = ReadJournal();
+
+  // Run B has the claim and has not published: the launch's preflight and
+  // apply come first.
+  ASSERT_OK_AND_ASSIGN(Claim unpublished, Claim::Acquire(lane_));
+  ASSERT_OK_AND_ASSIGN(test_first::CommandResult third,
+                       RunLaunch("other", "true"));
+
+  EXPECT_EQ(third.exit_code, kRefused);
+  EXPECT_THAT(third.output, Not(HasSubstr(finished)));
+  EXPECT_EQ(Shape(ReadJournal()), Shape(before));
 }
 
 TEST_F(LaunchTest, ADirtyLaneIsRefusedBeforeAnythingIsWritten) {

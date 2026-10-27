@@ -72,6 +72,16 @@ TEST_F(ClaimTest, AHolderThatHasNotPublishedIsAnEmptyHolder) {
   EXPECT_EQ(holder.run_id(), "");
 }
 
+TEST_F(ClaimTest, AClaimThatHasNotPublishedDoesNotShowTheEarlierHolder) {
+  {
+    ASSERT_OK_AND_ASSIGN(Claim earlier, Claim::Acquire(lane_));
+    ASSERT_THAT(earlier.Publish(HolderOf("F1-1")), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(Claim second, Claim::Acquire(lane_));
+  ASSERT_OK_AND_ASSIGN(Holder holder, Claim::ReadHolder(lane_));
+  EXPECT_EQ(holder.run_id(), "");
+}
+
 TEST_F(ClaimTest, APublishReplacesTheEarlierHolder) {
   ASSERT_OK_AND_ASSIGN(Claim first, Claim::Acquire(lane_));
   ASSERT_THAT(first.Publish(HolderOf("a-long-run-id-1")), IsOk());
