@@ -1187,6 +1187,11 @@ def read_usage(agy_bin, lane, timeout=120, environ=os.environ):
             cmd,
             cwd=lane,
             env=environ,
+            # `agy --help`: -p/--print "Run a single prompt non-interactively
+            # and print the response"; the prompt is the argument, so the
+            # child gets no stdin (an inherited one that nobody writes or
+            # closes hung a run).
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -2630,6 +2635,9 @@ def run_review(
     try:
         proc = start_child(
             cmd,
+            # The prompt is the -p argument (`agy --help`: --print runs "a
+            # single prompt non-interactively"), so the child gets no stdin.
+            stdin=subprocess.DEVNULL,
             cwd=lane,
             env=environ,
             stdout=subprocess.PIPE,

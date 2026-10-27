@@ -1336,7 +1336,11 @@ class ForemanTest(unittest.TestCase):
                 "2026-10-24T03:07:32Z')\n"
                 "else:\n"
                 "    print(json.dumps({'status': 'SUCCESS', "
-                "'response': 'NONE'}))\n" % STDIN_WAIT_S)
+                "'response': 'NONE', 'duration_seconds': 1.0, "
+                "'num_turns': 1, 'usage': {'input_tokens': 1, "
+                "'output_tokens': 1, 'thinking_tokens': 0, "
+                "'cache_read_tokens': 0, 'total_tokens': 2}}))\n"
+                % STDIN_WAIT_S)
         os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
         return path
 
