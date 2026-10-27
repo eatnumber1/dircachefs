@@ -22,10 +22,10 @@ import urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import codex_meter
 import cost_reserve
 import dashboard_lanes
 import foreman
-import codex_meter
 import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
@@ -6284,10 +6284,12 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._chain_calls(), [[
             "exhausted", "openai", "--until", WEEK_RESET, "--reason", why]])
 
-    def test_both_plus_windows_used_up_name_the_five_hour_one_first(self):
+    def test_both_plus_windows_used_up_name_the_five_hour_and_mark_the_later(self):
         err = self._sol_refused(codex_status(five=100, week=100))
         self.assertIn("openai five-hour window used up", err)
-        self.assertEqual(self._chain_calls()[0][3], FIVE_RESET)
+        # The mark runs to the later reset, the week's: the five-hour
+        # window opening again does not open the plan.
+        self.assertEqual(self._chain_calls()[0][3], WEEK_RESET)
 
     def test_a_plus_week_under_min_weekly_pct_refuses_and_marks_to_the_reset(
             self):

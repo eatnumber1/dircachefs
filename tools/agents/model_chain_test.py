@@ -10,9 +10,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+import codex_meter
 import foreman
 import model_chain
-import codex_meter
 import opencode_go
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
@@ -1290,6 +1290,14 @@ class ModelChainTest(unittest.TestCase):
                     "ChatGPT usage limit reached\n")
                 self.assertNotIn("SECRET", out)
 
+    def test_classify_error_without_a_reader_waits_five_hours(self):
+        # The caller that passes none: classify_error called directly, as a
+        # script importing model_chain would; main always passes a reader.
+        found = model_chain.classify_error(
+            "The usage limit has been reached", NOW)
+        self.assertEqual(
+            found.until, NOW + datetime.timedelta(hours=5))
+
     def test_from_error_reads_the_codex_meter_only_for_its_text(self):
         self.serve_codex(five=100)
         self.run_tool("from-error", "--model", "pa/mid#medium", "HTTP 429")
@@ -1307,7 +1315,6 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual((code, out), (0, "opencode-go/glm#high\n"))
         self.assertIn("openai/gpt-6.1-sol (openai until %s" % self.FIVE_RESET,
                       err)
-
 
 
 # A role with tiers is chosen by expected cost: `price x per_merge` pool

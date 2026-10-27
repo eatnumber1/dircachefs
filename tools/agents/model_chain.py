@@ -50,7 +50,7 @@ import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import codex_meter  # noqa: E402
+import codex_meter as plus_meter  # noqa: E402
 import opencode_go  # noqa: E402
 import pick_cost  # noqa: E402
 
@@ -173,9 +173,9 @@ ERROR_PATTERNS = (
         # OpenCode's quota error for the ChatGPT Plus plan (provider.quota:
         # "The usage limit has been reached"), as foreman runs on
         # openai/gpt-6.1-sol died with it (russ's brief for F201,
-        # 2026-10-26; docs/plan/followups.tsv, F201). It names no window and carries no reset, so
-        # the reset is read from the Codex usage meter (codex_meter.py) when
-        # the refusal is classified.
+        # 2026-10-26; docs/plan/followups.tsv, F201). It names no window
+        # and carries no reset, so the reset is read from the Codex usage
+        # meter (codex_meter.py) when the refusal is classified.
         'opencode error provider.quota: "The usage limit has been '
         'reached", foreman runs on openai/gpt-6.1-sol (russ, 2026-10-26; '
         "docs/plan/followups.tsv, F201); the windows: codex_meter.py",
@@ -721,8 +721,8 @@ def codex_window_reset(read, now):
         # As in go_window_reset: the mark must not fail with the reader, and
         # nothing of the exception, which may quote the credential, is kept.
         return now + CODEX_FALLBACK
-    return (codex_meter.limit_reset(status)
-            or status.windows[codex_meter.WINDOWS[-1]].resets)
+    return (plus_meter.limit_reset(status)
+            or status.windows[plus_meter.WINDOWS[-1]].resets)
 
 
 def classify_error(text, now, retry_after_ms=None, go_meter=None,
@@ -829,7 +829,7 @@ class CodexGate(MeterGate):
 
     provider = CODEX_PROVIDER
     meter_name = "ChatGPT Plus"
-    meter_error = codex_meter.CodexMeterError
+    meter_error = plus_meter.CodexMeterError
 
     def used_up_windows(self):
         return [(w.label, w.resets)
@@ -890,8 +890,8 @@ def explain_lines(role_name, role, choice, excluded, source):
 
 def default_codex_reader(environ):
     """The reader of the ChatGPT Plus meter, with the credential under $HOME."""
-    return lambda: codex_meter.read_status(
-        codex_meter.db_path(environ.get("HOME", "/"))
+    return lambda: plus_meter.read_status(
+        plus_meter.db_path(environ.get("HOME", "/"))
     )
 
 

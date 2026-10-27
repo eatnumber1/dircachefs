@@ -1218,17 +1218,19 @@ def plus_quota_refusal(status, min_weekly_pct):
     The same gate as go_quota_refusal, on the plan's two windows: one that is
     used up (the five-hour window first), or a week with less than
     min_weekly_pct left, is refused at any min_weekly_pct above 0. reset is
-    when the window that refused is open again; the reason does not end in
+    when the plan is open again; the reason does not end in
     "not starting" (the mark keeps it).
     """
     if min_weekly_pct <= 0:
         return None, None
     for window in status.windows.values():
         if window.used_up:
+            # Named by the first spent window, marked to the later reset
+            # (plus_meter.limit_reset): the plan is open again only then.
             return (f"{model_chain.CODEX_PROVIDER} {window.label} window "
                     "used up, resets "
                     f"{model_chain.format_time(window.resets)}",
-                    window.resets)
+                    plus_meter.limit_reset(status))
     week = status.windows[plus_meter.WINDOWS[-1]]
     left = int(100 - week.used_percent)
     if left < min_weekly_pct:
