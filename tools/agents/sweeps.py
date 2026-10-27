@@ -51,6 +51,8 @@ STEP = "25.69"
 # survey, far under the "<1% of the weekly quota" process.md measures for a
 # mid-sized Opus review, so 5 is a margin over the default, not a budget.
 MIN_WEEKLY_PCT = "5"
+# foreman has no default model; the sweeps name the Gemini they always ran.
+SWEEP_MODEL = "gemini-3.8-flash-medium"
 # Foreman runs older than this are listed in the report, never deleted: two
 # weekly sweeps, so a run is listed at most twice before someone decides.
 OLD_RUN_DAYS = 14
@@ -592,8 +594,8 @@ def run_foreman(config, host, run_dir, name, facts):
     write_file(prompt_path, prompt)
     argv = ["python3", "-I", os.path.join(HERE, "foreman.py"),
             "%s-%s" % (STEP, name), config.repo, prompt_path, "--single",
-            "--read-only", "--out", out_dir, "--min-weekly-pct",
-            MIN_WEEKLY_PCT]
+            "--read-only", "--model", SWEEP_MODEL, "--out", out_dir,
+            "--min-weekly-pct", MIN_WEEKLY_PCT]
     rc, _, err = host.run(argv, cwd=config.repo)
     if rc != 0:
         return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
@@ -606,14 +608,14 @@ def describe_pool(rc, picked, err):
 
     The pick is `provider/model#variant` (model_chain.py MODEL_SPEC), which
     foreman's --model, a bare agy model name, cannot take: the pick gates the
-    sweep (an exhausted chain skips it) and foreman runs its default Gemini,
+    sweep (an exhausted chain skips it) and foreman runs SWEEP_MODEL,
     never Claude Max.
     """
     picked = picked.strip()
     if rc != 0:
         return "no pool: model_chain.py pick survey exited %d: %s" % (
             rc, err.strip())
-    return ("%s (foreman runs its default Gemini: its --model takes a bare "
+    return ("%s (foreman runs SWEEP_MODEL: its --model takes a bare "
             "agy model name, not a provider/model pick)" % picked)
 
 

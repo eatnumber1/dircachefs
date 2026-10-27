@@ -198,7 +198,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertEqual(argv[argv.index("--model") + 1], sweeps.SWEEP_MODEL)
         self.assertEqual(argv[argv.index("--min-weekly-pct") + 1], "5")
         self.assertIn("yubaba/qwen3.8-27b#medium", self.summary("daily"))
-        self.assertIn("default Gemini", self.summary("daily"))
+        self.assertIn("SWEEP_MODEL", self.summary("daily"))
 
     def test_never_spends_claude_max(self):
         for picked in ("anthropic/claude-haiku-5-5#low", "haiku",

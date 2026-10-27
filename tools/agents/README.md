@@ -552,9 +552,9 @@ with a proposed one), `plan-hygiene` (done steps not on main, follow-ups
 whose trigger fired, review-findings rows open after their step merged) and
 `stale-state`. The pool is `model_chain.py pick survey`; it prints
 `provider/model#variant`, which foreman's `--model` (a bare agy model name)
-cannot take, so the pick only gates the sweep and foreman runs its default
-Gemini Flash, never Claude Max; the summary says so. A pick that fails (exit
-3, chain exhausted) skips the jobs and says so. Foreman's own
+cannot take, so the pick only gates the sweep and foreman runs the sweeps'
+named Gemini Flash, never Claude Max; the summary says so. A pick that fails
+(exit 3, chain exhausted) skips the jobs and says so. Foreman's own
 `--min-weekly-pct 5` check refuses a job when the Gemini week is nearly spent.
 
 The script itself acts in `stale-state`, and only on what it proves
@@ -1193,7 +1193,7 @@ How to use it as an agent (when, quota, prompt, ledger, report) is the
 Usage:
 
 ```bash
-python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE [--model M] [--review-model M] [--out DIR] \
+python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --model M [--review-model M] [--out DIR] \
     [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --model sonnet [--effort E] \
     [--review-backend claude] [--review-model M] [--compact-above PERCENT] \
@@ -1206,7 +1206,7 @@ below).
 Or via Bazel:
 
 ```bash
-bazel run //tools/agents:foreman -- STEP LANE BRANCH PROMPT_FILE [--model M] [--review-model M] [--out DIR] \
+bazel run //tools/agents:foreman -- STEP LANE BRANCH PROMPT_FILE --model M [--review-model M] [--out DIR] \
     [--parent S] [--min-weekly-pct N]
 ```
 
@@ -1214,9 +1214,9 @@ Single mode and read-only mode:
 
 ```bash
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
-    [--model M] [--out DIR] [--parent S] [--min-weekly-pct N]
+    --model M [--out DIR] [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP DIR PROMPT_FILE --single --read-only \
-    [--model M] [--out DIR] [--parent S] [--min-weekly-pct N]
+    --model M [--out DIR] [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
     --model sonnet [--effort E] [--compact-above PERCENT | --no-compact] \
     [--parent S] [--min-weekly-pct N]

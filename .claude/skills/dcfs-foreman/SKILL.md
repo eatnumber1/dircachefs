@@ -24,8 +24,8 @@ review round; add `--read-only` for plan mode, no git and a saved
 (`--model haiku`, `sonnet`, `opus`, `claude-...`), with `--effort LEVEL` for
 the effort. Pick claude when the work needs a Claude model's judgement and
 the maintainer has a Claude subscription to spend that API access does not
-reach (the CLI is the only way to spend it); pick agy for labour a Gemini
-model does well, which is the default. The claude backend needs claude CLI
+reach (the CLI is the only way to spend it); pick agy (a Gemini model name) for
+labour a Gemini model does well. The claude backend needs claude CLI
 2.1.259 or later and runs read-only jobs in plan mode and write jobs
 with `acceptEdits` and a fixed tool allowlist, never
 `--dangerously-skip-permissions`. A turn that ends without `JOB-COMPLETE`

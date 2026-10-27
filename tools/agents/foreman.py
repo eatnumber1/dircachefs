@@ -4246,11 +4246,11 @@ def main(argv, environ=os.environ):
         if refusal:
             print(f"foreman: {refusal}", file=sys.stderr)
             return 2
-    elif args.model is None:
+    elif not args.model:
         # No silent default: a run that took Flash unasked twice dropped
         # half its task without saying so. foreman has no task-class or role
         # flag whose chain could pick a model.
-        print("foreman: no default model: pass --model (and --backend)",
+        print("foreman: no default model: pass --model",
               file=sys.stderr)
         return 2
     backend = choose_backend(args.backend, args.model)
