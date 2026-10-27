@@ -230,6 +230,13 @@ fact_expect client-getversion client-getversion-enotty "ERR ENOTTY" "$got"
 got=$(stat -c %W "$NFS/a.txt")
 fact client-btime "$got"
 expect client-btime-is-servers "$(stat -c %W "$EXP/a.txt")" "$got"
+# What the birth-time query asked and was told, and the mount's attribute
+# cache timeouts (its defaults are listed too), are recorded in OBS, and a
+# run without them is a FAIL: a btime mismatch whose cause cannot be told
+# from the log is no evidence.
+OBS=/tmp/btime-obs
+expect statx-observed 2 "$(grep -c 'a.txt".*stx_mask=0x' "$OBS")"
+expect mount-opts-observed acregmin= "$(grep -o acregmin= "$OBS")"
 
 # A file deleted on the server and its inode number reused: ext4 hands the
 # lowest free number of the group out again, so the next create gets it.

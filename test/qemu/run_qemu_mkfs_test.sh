@@ -58,7 +58,7 @@ run() { # <extra args...>; sets RC; $VDB_SPEC overrides the vdb disk-spec
 	RC=0
 	PATH="$WORK/host:$PATH" TEST_TMPDIR="$WORK/t" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
 		sh "$RUN_QEMU" --unit --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" "$@" \
-		"$WORK/kernel" "$WORK/initrd" "${VDB_SPEC:-vdb:ext4:8M}" vdc:xfs:8M vdd:btrfs:8M \
+		"${KERNEL_FILE:-$WORK/kernel}" "$WORK/initrd" "${VDB_SPEC:-vdb:ext4:8M}" vdc:xfs:8M vdd:btrfs:8M \
 		>"$WORK/stdout" 2>&1 || RC=$?
 }
 
@@ -97,14 +97,26 @@ echo "PASS: mkfs options are refused for other filesystems"
 # guest is given: the kernel unpacks concatenated archives into one.
 printf 'MODULES' >"$WORK/modules.cpio.gz"
 printf 'BASE' >"$WORK/initrd"
+printf 'KERNEL' >"$WORK/kernel"
 rm -f "$WORK/initrd.seen"
 # shellcheck disable=SC2086
 run $good --modules "$WORK/modules.cpio.gz"
 [ "$(cat "$WORK/initrd.seen")" = BASEMODULES ] ||
 	fail "the guest's initramfs is not the base followed by the modules: '$(cat "$WORK/initrd.seen" 2>&1)'"
+# What the guest boots is recorded by digest, so that two runs can be told
+# apart: the initramfs is the bytes QEMU was handed, and a file that cannot
+# be read is said to be unavailable, not given a digest.
+for want in "kernel KERNEL" "initramfs-base BASE" "modules MODULES" \
+	"initramfs $(cat "$WORK/initrd.seen")"; do
+	sum=$(printf %s "${want#* }" | sha256sum)
+	grep -q "^run-qemu.sh: sha256 ${want%% *} ${sum%% *} " "$LOG" ||
+		fail "serial.log has no digest of $want: $(cat "$LOG")"
+done
 rm -f "$WORK/initrd.seen"
 # shellcheck disable=SC2086
-run $good
+KERNEL_FILE=/ run $good
+grep -q '^run-qemu.sh: sha256 kernel unavailable ' "$LOG" ||
+	fail "an unreadable kernel is not unavailable: $(cat "$LOG")"
 [ "$(cat "$WORK/initrd.seen")" = BASE ] ||
 	fail "without --modules the initramfs is not the base alone"
 echo "PASS: --modules appends the module archive to the initramfs"
