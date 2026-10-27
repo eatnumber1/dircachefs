@@ -2303,6 +2303,53 @@ tlc_test(
     ]
 ]
 
+# Trace validation of tools/agents/merge_lane.py against the bound
+# (MergeBoundTrace.tla; README-mergebound.md, "Trace validation"): a scenario
+# of merge_lane_test runs with DCFS_MERGEBOUND_TRACE set, and the lines it writes
+# become the module MCmergeboundReal. The synthetic traces show the faults
+# the model rejects.
+genrule(
+    name = "merge_lane_trace",
+    testonly = True,
+    outs = ["MCmergeboundReal.tla"],
+    cmd = r"""
+t=$$(mktemp) && DCFS_MERGEBOUND_TRACE=$$t $(location //tools/agents:merge_lane_test) TraceScenarioTest && {
+  echo '---- MODULE MCmergeboundReal ----'
+  echo 'EXTENDS MergeBoundTrace'
+  echo 'Real == <<'
+  sed -E 's/"([a-z_]+)": /\1 |-> /g; s/^[{]/[/; s/[}]$$/]/' $$t | paste -sd, -
+  echo '>>'
+  echo '===='
+} >$@
+""",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tools = ["//tools/agents:merge_lane_test"],
+)
+
+[
+    tlc_test(
+        name = "trace_mergebound%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "trace_tests/mergebound%s.cfg" % suffix,
+        expect_deadlock = reject,
+        spec = spec,
+        srcs = [
+            "MergeBoundTrace.tla",
+            "mergebound.tla",
+        ],
+    )
+    for suffix, reject, spec in [
+        ("", False, "MCmergeboundTrace.tla"),
+        ("_over_bound", True, "MCmergeboundTrace.tla"),
+        ("_wrong_count", True, "MCmergeboundTrace.tla"),
+        ("_needless_refuse", True, "MCmergeboundTrace.tla"),
+        ("_pass_ahead", True, "MCmergeboundTrace.tla"),
+        ("_real", False, ":merge_lane_trace"),
+    ]
+]
+
 # Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not
