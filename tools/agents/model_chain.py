@@ -14,7 +14,9 @@ Two provider names are foreman's own routes: `agy/MODEL` runs on the agy CLI
 `max/MODEL[#EFFORT]` on the claude CLI (the Claude subscription; the variant is
 claude's effort, and without it claude's default applies). Any other provider
 is an OpenCode provider and runs on foreman's `opencode` backend. The
-command `foreman-args ENTRY` prints the foreman flags for an entry.
+command `foreman-args ENTRY [--review ROLE]` prints the foreman flags for
+an entry, and with --review the review flags of the reviewer `pick ROLE`
+chooses.
 
 A chain entry of the `opencode-go` provider is also skipped by `pick` while a
 window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
@@ -40,6 +42,7 @@ chain exhausted, 4 `from-error` marked nothing.
 import argparse
 import collections
 import datetime
+import io
 import json
 import math
 import os
@@ -1031,15 +1034,38 @@ def cmd_clear(args, avail, out):
     return EXIT_OK
 
 
-def cmd_foreman_args(args, out, err):
+def foreman_flags(entry):
+    """The foreman flags `--backend`, `--model` and, if any, `--effort`."""
+    flags = f"--backend {entry.backend}\n--model {entry.model}\n"
+    if entry.effort:
+        flags += f"--effort {entry.effort}\n"
+    return flags
+
+
+def cmd_foreman_args(args, out, err, review_pick=None):
+    """Prints the flags for a worker entry; with --review ROLE also the
+    review flags of the reviewer `review_pick(role, out)` picks.
+
+    foreman refuses an agy review of a claude or opencode worker with no
+    --review-model, so a dispatch driven by the chain names the review too.
+    foreman has no review effort, so the reviewer's variant of a `max` entry
+    is dropped.
+    """
     try:
         entry = parse_entry(args.entry)
     except EntryError as e:
         err.write(f"foreman-args: {args.entry!r} {e}\n")
         return EXIT_ERROR
-    out.write(f"--backend {entry.backend}\n--model {entry.model}\n")
-    if entry.effort:
-        out.write(f"--effort {entry.effort}\n")
+    review = ""
+    if args.review:
+        picked = io.StringIO()
+        code = review_pick(args.review, picked)
+        if code != EXIT_OK:
+            return code
+        reviewer = parse_entry(picked.getvalue().splitlines()[0])
+        review = (f"--review-backend {reviewer.backend}\n"
+                  f"--review-model {reviewer.model}\n")
+    out.write(foreman_flags(entry) + review)
     return EXIT_OK
 
 
@@ -1114,6 +1140,12 @@ def build_parser():
         "foreman-args", help="print the foreman flags for a chain entry"
     )
     foreman_args.add_argument("entry", help="PROVIDER/MODEL[#VARIANT]")
+    foreman_args.add_argument(
+        "--review",
+        metavar="ROLE",
+        help="also print --review-backend and --review-model of the "
+        "reviewer `pick ROLE` chooses",
+    )
     from_error = sub.add_parser(
         "from-error", help="classify an error message, optionally mark"
     )
@@ -1154,8 +1186,8 @@ def main(
     )
     codex_read = codex_meter or default_codex_reader(environ)
     # foreman-args maps one entry and reads neither file, so a broken state
-    # or chain file cannot stop a dispatch.
-    if args.command == "foreman-args":
+    # or chain file cannot stop a dispatch, unless --review asks for a pick.
+    if args.command == "foreman-args" and not args.review:
         return cmd_foreman_args(args, out, err)
     try:
         avail = Availability(state_path(args.state, environ))
@@ -1164,12 +1196,17 @@ def main(
         if args.command == "exhausted":
             return cmd_exhausted(args, avail, now, out, err)
         chains = load_chains(chains_path(args.chains, environ))
+        gates = (GoGate(go_meter, err), CodexGate(codex_read, err))
+        cost_path = dashboard_state_path(args.dashboard_state, environ)
         if args.command == "pick":
             return cmd_pick(
-                args, chains, avail, now, out, err,
-                (GoGate(go_meter, err), CodexGate(codex_read, err)),
-                dashboard_state_path(args.dashboard_state, environ),
-            )
+                args, chains, avail, now, out, err, gates, cost_path)
+        if args.command == "foreman-args":
+            return cmd_foreman_args(
+                args, out, err,
+                lambda role, picked: cmd_pick(
+                    argparse.Namespace(role=role, explain=False),
+                    chains, avail, now, picked, err, gates, cost_path))
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
         return cmd_from_error(

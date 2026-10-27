@@ -2809,7 +2809,12 @@ Commands:
   `--model provider/model#variant`, the whole entry, as foreman's opencode
   backend passes `--model` to `opencode run` unchanged and takes a variant in
   the model name (foreman, "OpenCode backend"). It reads neither the chain
-  file nor the state. An entry that is not `provider/model[#variant]`, an `agy`
+  file nor the state, unless `--review ROLE` is given: foreman refuses an agy
+  review of a claude or opencode worker with no `--review-model`, so
+  `--review ROLE` also prints `--review-backend` and `--review-model` of the
+  reviewer `pick ROLE` chooses (a `max` reviewer's effort is dropped, foreman
+  has none for reviews); the pick's exit codes and stderr are `pick`'s (3: the
+  chain is exhausted, nothing on stdout). An entry that is not `provider/model[#variant]`, an `agy`
   entry with a variant, a `max` entry with an unknown effort or a reserved
   name in another case exits 2 with `foreman-args: 'ENTRY' why` on stderr and
   prints nothing.

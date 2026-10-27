@@ -235,7 +235,11 @@ its value per line) instead of translating the entry by hand:
 - any other `provider/model#variant` gives `--backend opencode` and
   `--model provider/model#variant`.
 
-Exit 2 means the entry is not valid.
+Add `--review ROLE` (usually `dcfs-reviewer`) to print also
+`--review-backend` and `--review-model` of the reviewer that `pick ROLE`
+chooses: foreman refuses an agy review of a claude or opencode worker with no
+`--review-model`. Exit 2 means the entry is not valid; with `--review`, exit 3
+means the reviewer chain is exhausted.
 
 ### Claude Code features
 
