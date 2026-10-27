@@ -430,8 +430,11 @@ def untracked_in_the_way(main, old, tip):
     added = set(git(main, "--no-optional-locks", "diff", "--name-only", "-z",
                     "--no-renames", "--diff-filter=A", old,
                     tip).split("\0")) - {""}
-    untracked = set(git(main, "--no-optional-locks", "ls-files", "--others",
-                        "--exclude-standard", "-z").split("\0")) - {""}
+    # A nested repository is listed as one entry with a trailing "/"
+    # (git-ls-files(1), --others); strip it to compare with added paths.
+    untracked = {path.rstrip("/") for path in git(
+        main, "--no-optional-locks", "ls-files", "--others",
+        "--exclude-standard", "-z").split("\0")} - {""}
     # An untracked "a" blocks an added a/b; an untracked a/b blocks an added
     # "a".
     above = {parent for path in added for parent in parents_of(path)}
@@ -555,8 +558,13 @@ def with_untracked_of(main, checkout):
     for path in filter(None, listed.split("\0")):
         source = os.path.join(main, path.rstrip("/"))
         target = os.path.join(checkout, path.rstrip("/"))
-        if os.path.lexists(target):
-            continue  # untracked_in_the_way's reason, or git's own
+        # The branch has a file at the path or above it: that is
+        # untracked_in_the_way's reason, and the copy has no place to go.
+        if os.path.lexists(target) or any(
+                os.path.exists(parent) and not os.path.isdir(parent)
+                for parent in (os.path.join(checkout, up) for up in
+                               parents_of(path.rstrip("/")))):
+            continue
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             if path.endswith("/"):  # a nested repository, listed as one entry
@@ -589,16 +597,15 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
     trace = (lambda event: None) if env.environ.get(
         "DCFS_MERGE_TRACE") else None
     tip = None
-    with contextlib.ExitStack() as stack:
-        def open_lane():
-            stack.enter_context(objects_of(lane_dir))
-            return True
-
+    try:
         # A lane that is missing is gates' first reason; one that is no
         # repository is a reason here, as it is a refusal of a merge.
-        if not os.path.isdir(lane_dir) or Gates(reasons).run(open_lane):
+        with (objects_of(lane_dir) if os.path.isdir(lane_dir)
+              else contextlib.nullcontext()):
             _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
                               graph_files, trace, fetch=False)
+    except Refusal as refusal:
+        reasons.append(str(refusal))
     # repo_shape reads the branch's tree, not old..tip, so it runs whenever
     # the branch resolved.
     if tip is not None:
@@ -608,7 +615,9 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
             gate.run(git, scratch, "clone", "--quiet", "--shared", "--branch",
                      branch, lane_dir, checkout)
             if os.path.isdir(checkout):
-                # A tree that lacks files a merge would have says nothing.
+                # A refused copy leaves the tree without files the merge's
+                # tree has, so repo_shape's verdict on it could differ from
+                # the merge's; the copy's refusal is already the reason.
                 if gate.run(with_untracked_of, env.main_repo, checkout):
                     gate.run(check_repo_shape, checkout)
     return reasons
