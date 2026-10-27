@@ -5343,3 +5343,36 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   round-2 nit rows (dcfs-reviewer/claude-haiku-5-5/high), all fixed a5b696bb
   per lane-13's r7 report; no deciding review yet, so 25.193 is not marked
   merged.
+- 2026-10-27, clerk batch 83 (drained 2026-10-26): 25.188 recorded as
+  BLOCKED (lane-1's step-25.188-cost-report 752456d7 is not ready; the
+  test-first code is implemented in 4442e717, 4ef0b574, e37e0c85 and
+  f1b5eaf5, review pending; direct tests 9/10 with nfs_backing_test red
+  against an unknown baseline; needs an exclusive test/QEMU window, a
+  direct-red disposition and possibly an authorized larger memory arm,
+  no 4096/default change; raw output
+  docs/plan/notes/xfstests-memory-ab-2026-10-26-output.txt, handoff
+  .review/25.188-blocked-handoff.md); F191's status column updated to
+  match, and 25.189 recorded as blocked behind 25.188. F220 added
+  (25.201; foreman-2, lane-1, now: main is red on nfs_backing_test and
+  the large tier has not run since CI broke on runner disk on/before
+  2026-10-23, so there is no known green point; correction: 24.11's
+  merge run was small/medium only (its targets file lacks
+  nfs_backing_test, size large), so it establishes no green point;
+  foreman-2 tests 122318b8 uncached first, walks back to a green
+  snapshot, then bisects; merges waiting behind the red: ci-disk-2,
+  step-deepseek (ed1660e8), F187m (b), 25.193; russ's 2026-10-26
+  formal-model note: if the cause is a dcfs protocol or attribute
+  property (e.g. btime over NFS backing equals the backing's), add it
+  to the TLA+ model with a known_bugs variant, trace-validated; if it
+  is outside dcfs, record why no model property applies and the guard
+  stays a test). F221 added (bound on unverified merges; foreman-5
+  owns the bound and the model, F186 when its lane frees; unscheduled:
+  merge_lane counts code merges since the last full large-tier pass on
+  main (CI's large-tier job or F186's runner) and refuses further code
+  merges past a fixed count until the large tier passes again, adding
+  no compute; the process-model property is 'no code merge while more
+  than N merges are unverified' with a known_bugs variant for CI
+  silently skipping the large tier, trace-validated against
+  merge_lane; F186's scope: CI large-tier results are the record,
+  bisect only the red test/merges in range, local runs only when CI
+  has no result, no per-merge large guest runs).
