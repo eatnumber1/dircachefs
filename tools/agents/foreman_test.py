@@ -121,6 +121,18 @@ def wait_for_worker_or_foreman_end(ready_fifo, stopped, exit_read):
         os.close(worker_fd)
 
 
+
+TEST_MODEL = "test-model"
+
+
+def main_with_model(argv, environ=os.environ):
+    """foreman.main with --model TEST_MODEL unless argv names a model: the
+    tests of everything else than the model default need one, since foreman
+    has none."""
+    if "--model" not in argv and "--deciding-review" not in argv:
+        argv = list(argv) + ["--model", TEST_MODEL]
+    return foreman.main(argv, environ)
+
 REVIEWER_CHECKLIST = (
     "# Reviewer checklist\n\n"
     "1. Did the diff start with a failing test? [rule](/docs/style.md)\n"
@@ -627,7 +639,7 @@ class ForemanTest(unittest.TestCase):
             DCFS_DASHBOARD_DIR=self.dashboard, DCFS_DISPATCHER_STATE=state,
             DCFS_DISPATCHER="opencode ses_launcher",
             PATH=bin_dir + os.pathsep + os.environ["PATH"])
-        ret = foreman.main([
+        ret = main_with_model([
             "25.96", self.lane, self.prompt_file, "--single", "--read-only",
             "--detached-run", "--out", self.out_dir,
             "--agy-bin", self.fake_agy_path,
@@ -662,7 +674,7 @@ class ForemanTest(unittest.TestCase):
                 or 4242), \
                 mock.patch.object(foreman, "run_foreman") as run, \
                 contextlib.redirect_stdout(stdout):
-            self.assertEqual(foreman.main(argv, fake_environ()), 0)
+            self.assertEqual(main_with_model(argv, fake_environ()), 0)
         run.assert_not_called()
         (command, out), = launched
         self.assertEqual(out, self.out_dir)
@@ -679,7 +691,7 @@ class ForemanTest(unittest.TestCase):
         with mock.patch.object(foreman, "run_foreman") as run, \
                 contextlib.redirect_stderr(stderr), \
                 self.assertRaises(SystemExit) as raised:
-            foreman.main(argv, fake_environ(DCFS_DISPATCHER_STATE="s.json"))
+            main_with_model(argv, fake_environ(DCFS_DISPATCHER_STATE="s.json"))
         self.assertEqual(raised.exception.code, 2)
         self.assertIn("--detach", stderr.getvalue())
         run.assert_not_called()
@@ -784,14 +796,14 @@ class ForemanTest(unittest.TestCase):
         with mock.patch.object(foreman, "launch_detached", launch), \
                 contextlib.redirect_stderr(stderr), \
                 contextlib.redirect_stdout(io.StringIO()):
-            ret = foreman.main(argv, env)
+            ret = main_with_model(argv, env)
             self.assertFalse(os.path.exists(self.out_dir))
             self.assertEqual(ret, 2)
             self.assertEqual(launched, [])
             self.assertIn("step-9", stderr.getvalue())
             self.assertIn("--continue-branch", stderr.getvalue())
             self.assertIn("25.96 finished: refused:", wake_messages(wake)[0])
-            self.assertEqual(foreman.main(argv + ["--continue-branch"], env), 0)
+            self.assertEqual(main_with_model(argv + ["--continue-branch"], env), 0)
         self.assertEqual(len(launched), 1)
         self.assertIn("--continue-branch", launched[0])
         self.assertEqual(subprocess.check_output(
@@ -1810,7 +1822,7 @@ class ForemanTest(unittest.TestCase):
     def test_main_takes_parent_and_min_weekly_pct(self):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
-            ret = foreman.main([
+            ret = main_with_model([
                 "25.97", self.lane, "--single", "--parent", "25.49",
                 "--min-weekly-pct", "90", "--out", self.out_dir,
                 "--agy-bin", self.fake_agy_path, "br", self.prompt_file,
@@ -1849,6 +1861,7 @@ class ForemanTest(unittest.TestCase):
         stopped = subprocess.Popen(
             [sys.executable, "-I", foreman_py, "25.172", self.lane,
              "step-25.172", self.prompt_file, "--single",
+             "--model", TEST_MODEL,
              "--agy-bin", self.fake_agy_path,
              "--out", os.path.join(self.root, "out")],
             pass_fds=(exit_write,),
@@ -2167,6 +2180,7 @@ class ForemanTest(unittest.TestCase):
         stopped = subprocess.Popen(
             [sys.executable, "-I", foreman_py, "25.172", self.lane,
              "step-25.172", self.prompt_file, "--single",
+             "--model", TEST_MODEL,
              "--agy-bin", os.path.join(self.root, "no-such-agy"),
              "--out", os.path.join(self.root, "out"),
              # The refusal still runs the end-of-run refresh; a command
@@ -2275,7 +2289,7 @@ class ForemanTest(unittest.TestCase):
                                                      "report.md")))
 
     def test_main_read_only_form_saves_report(self):
-        ret = foreman.main([
+        ret = main_with_model([
             "25.96", self.lane, self.prompt_file, "--single", "--read-only",
             "--out", self.out_dir, "--agy-bin", self.fake_agy_path,
             "--git-bin", os.path.join(self.root, "no-such-git"),
@@ -2314,7 +2328,7 @@ class ForemanTest(unittest.TestCase):
         environ = fake_environ(DCFS_MAIN_REPO=self.main_repo,
                                DCFS_DASHBOARD_DIR=self.dashboard)
         with contextlib.redirect_stderr(stderr):
-            return foreman.main(argv, environ), stderr.getvalue()
+            return main_with_model(argv, environ), stderr.getvalue()
 
     def test_a_finished_run_refreshes_the_dashboard(self):
         fake = write_fake_dashboard(self.root)
@@ -2377,7 +2391,7 @@ class ForemanTest(unittest.TestCase):
             DCFS_MAIN_REPO=self.main_repo, DCFS_DASHBOARD_DIR=self.dashboard,
             **(env or {}))
         with contextlib.redirect_stderr(stderr):
-            return foreman.main(argv, environ), stderr.getvalue()
+            return main_with_model(argv, environ), stderr.getvalue()
 
     def _summary_path(self):
         return os.path.join(self.out_dir, "summary.md")
@@ -2482,7 +2496,7 @@ class ForemanTest(unittest.TestCase):
             "--git-bin", os.path.join(self.root, "no-such-git"),
             "--dashboard-cmd", dashboard, "--wake-cmd", wake,
         ]
-        foreman.main(argv, fake_environ(DCFS_MAIN_REPO=self.main_repo,
+        main_with_model(argv, fake_environ(DCFS_MAIN_REPO=self.main_repo,
                                         DCFS_DASHBOARD_DIR=self.dashboard))
         with open(order, encoding="utf-8") as f:
             self.assertEqual(f.read().split(), ["dashboard", "wake"])
@@ -2514,7 +2528,7 @@ class ForemanTest(unittest.TestCase):
     def _parse_error(self, argv):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
-            foreman.main(argv)
+            main_with_model(argv)
         return stderr.getvalue()
 
     def test_review_model_with_single_is_refused(self):
@@ -3430,7 +3444,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIsNone(run.call_args.kwargs.get("timeout"))
 
     def test_main_takes_backend_flags(self):
-        ret = foreman.main([
+        ret = main_with_model([
             "25.94", self.lane, "br", self.prompt_file, "--single",
             "--model", "haiku", "--effort", "low", "--min-weekly-pct", "90",
             "--out", self.out_dir, "--claude-bin", self.fake_claude,
@@ -4454,7 +4468,7 @@ class ClaudeBackendTest(unittest.TestCase):
 
     def _main(self, argv, **env):
         """Runs foreman.main on the fake claude, with the fakes' environ."""
-        return foreman.main([
+        return main_with_model([
             "25.108", self.lane, "br", self.prompt_file,
             "--model", "haiku", "--out", self.out_dir,
             "--claude-bin", self.fake_claude,
@@ -4545,7 +4559,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(self._autocompact(), [])
 
     def test_main_runs_claude_in_orchestrator_mode(self):
-        ret = foreman.main([
+        ret = main_with_model([
             "25.93", self.lane, "br", self.prompt_file,
             "--model", "sonnet", "--review-backend", "claude",
             "--review-model", "haiku", "--compact-above", "50",
@@ -4604,7 +4618,7 @@ class ClaudeBackendTest(unittest.TestCase):
     def _parse_error(self, argv):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
-            foreman.main(argv)
+            main_with_model(argv)
         return stderr.getvalue()
 
     def test_effort_needs_the_claude_backend(self):
@@ -4837,8 +4851,8 @@ class ClaudeBackendTest(unittest.TestCase):
         with mock.patch.object(foreman, "run_foreman",
                                return_value=0) as run, \
                 mock.patch.object(foreman, "wake_orchestrator"):
-            self.assertEqual(foreman.main(argv), 0)
-            self.assertEqual(foreman.main(argv + ["--no-history-check"]), 0)
+            self.assertEqual(main_with_model(argv), 0)
+            self.assertEqual(main_with_model(argv + ["--no-history-check"]), 0)
         self.assertEqual(
             [c.kwargs["history_check"] for c in run.call_args_list],
             [True, False])
@@ -6928,7 +6942,7 @@ class OpencodeBackendTest(unittest.TestCase):
                                return_value=0) as run:
             with mock.patch.object(foreman, "refresh_dashboard"), \
                     mock.patch.object(foreman, "wake_orchestrator"):
-                foreman.main(argv, fake_environ(DCFS_MODEL_CHAINS=chains))
+                main_with_model(argv, fake_environ(DCFS_MODEL_CHAINS=chains))
         self.assertTrue(run.call_args.kwargs["deciding_review"])
         self.assertEqual(run.call_args.kwargs["reserve_cmd"], ["rc", "x"])
 
@@ -7213,7 +7227,7 @@ class OpencodeBackendTest(unittest.TestCase):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             with self.assertRaises(SystemExit) as raised:
-                foreman.main(argv)
+                main_with_model(argv)
         self.assertEqual(raised.exception.code, 2)
         return stderr.getvalue()
 
@@ -7226,7 +7240,7 @@ class OpencodeBackendTest(unittest.TestCase):
                                return_value=0) as run:
             with mock.patch.object(foreman, "refresh_dashboard"), \
                     mock.patch.object(foreman, "wake_orchestrator"):
-                self.assertEqual(foreman.main(argv), 0)
+                self.assertEqual(main_with_model(argv), 0)
         kwargs = run.call_args.kwargs
         self.assertEqual(kwargs["backend"], "opencode")
         self.assertEqual(kwargs["opencode_bin"], "oc")
@@ -7241,7 +7255,7 @@ class OpencodeBackendTest(unittest.TestCase):
                                return_value=0) as run:
             with mock.patch.object(foreman, "refresh_dashboard"), \
                     mock.patch.object(foreman, "wake_orchestrator"):
-                foreman.main(argv)
+                main_with_model(argv)
         self.assertEqual(run.call_args.kwargs["backend"], "opencode")
 
     def test_effort_and_compaction_are_not_opencodes(self):
@@ -7298,7 +7312,7 @@ models = ["opencode-go/implementer-only"]
                 mock.patch.object(foreman, "refresh_dashboard") as refresh, \
                 mock.patch.object(foreman, "wake_orchestrator") as wake, \
                 contextlib.redirect_stderr(stderr):
-            code = foreman.main(argv, self.environ)
+            code = main_with_model(argv, self.environ)
         if code == 2:
             run.assert_not_called()
             refresh.assert_not_called()
@@ -7360,16 +7374,6 @@ models = ["opencode-go/implementer-only"]
         code, err, _ = self._main("--model", "opencode-go/kimi-k2.7-code")
         self.assertEqual(code, 2)
         self.assertIn("cannot read chain file", err)
-
-    def test_another_run_keeps_its_default_model(self):
-        with mock.patch.object(foreman, "run_foreman",
-                               return_value=0) as run, \
-                mock.patch.object(foreman, "refresh_dashboard"), \
-                mock.patch.object(foreman, "wake_orchestrator"):
-            foreman.main(["s", self.root, "prompt.md", "--single",
-                          "--read-only"],
-                         self.environ)
-        self.assertEqual(run.call_args.kwargs["model"], foreman.DEFAULT_MODEL)
 
 
 if __name__ == "__main__":

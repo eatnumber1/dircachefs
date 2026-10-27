@@ -4073,8 +4073,8 @@ def main(argv, environ=os.environ):
         "--model",
         default=None,
         help="Model for worker/fix sessions "
-        f"(default: {DEFAULT_MODEL}; with --deciding-review there is no "
-        "default and --model is required)",
+        "(required: there is no default model; with --deciding-review it "
+        "must be a deciding entry)",
     )
     parser.add_argument(
         "--review-model",
@@ -4247,7 +4247,12 @@ def main(argv, environ=os.environ):
             print(f"foreman: {refusal}", file=sys.stderr)
             return 2
     elif args.model is None:
-        args.model = DEFAULT_MODEL
+        # No silent default: a run that took Flash unasked twice dropped
+        # half its task without saying so. foreman has no task-class or role
+        # flag whose chain could pick a model.
+        print("foreman: no default model: pass --model (and --backend)",
+              file=sys.stderr)
+        return 2
     backend = choose_backend(args.backend, args.model)
     if args.effort and backend != "claude":
         parser.error("--effort needs the claude backend")

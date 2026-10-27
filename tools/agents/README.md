@@ -1230,8 +1230,9 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 - `BRANCH` (required except with `--read-only`): branch name to check out from
   `FETCH_HEAD` of main.
 - `PROMPT_FILE` (required): path to the worker's initial prompt file.
-- `--model M`: model for worker and fix sessions (default:
-  `gemini-3.8-flash-medium`).
+- `--model M`: model for worker and fix sessions. Required: there is no
+  default model, and a run without it is refused with exit 2 (a silent Flash
+  default dropped half a task twice).
 - `--review-model M`: model for review sessions (default: same as `--model`
   when both are agy's; `gemini-3.8-flash-medium` for agy reviews of a claude
   worker; `haiku` with `--review-backend claude`).
@@ -1784,9 +1785,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   `~/.config/dcfs/model_chains.toml`, parsed by `model_chain.py`'s
   `load_chains`). A `non_deciding` entry, a model in no chain, a chain file
   that cannot be read and a missing `--model` are refused alike: under
-  `--deciding-review` there is no default model (the agy default
-  `gemini-3.8-flash-medium` is refused), and the refusal names the deciding
-  entries. The effort (`#EFFORT` of a `max/` entry) is not compared.
+  `--deciding-review` the refusal names the deciding entries. The effort
+  (`#EFFORT` of a `max/` entry) is not compared.
 - A failed run's error text (the `error` event's message, with its
   `retryAfterMs`, else the CLI's stderr) is passed to
   `model_chain.py from-error --model M`, so a "Free usage limit reached" or
