@@ -54,9 +54,11 @@ TESTUTIL=/usr/local/bin/testutil
 # prints each number beside its name, -A -o appends to a file), so the mask it
 # asked for, its flags and the mask and btime it was given are in the log. The
 # trace is not a statx of our own: that would refresh the client's cached
-# attributes before the query under diagnosis.
+# attributes before the query under diagnosis. strace searches the exported
+# PATH, which this guest's script does not have, so stat is named by the path
+# the shell finds it at (strace said "Can't stat 'stat'" for the bare name).
 OBS=/tmp/btime-obs
-STATX="strace -A -o $OBS -X verbose -v -e trace=statx"
+STATX="strace -A -o $OBS -X verbose -v -e trace=statx $(command -v stat)"
 
 EXP=/exp
 EXP2=/exp2
@@ -238,10 +240,10 @@ got=$("$TESTUTIL" getversion "$NFS/a.txt")
 fact_expect client-getversion client-getversion-enotty "ERR ENOTTY" "$got"
 fact client-mount-opts "$(mountstat "$NFS" opts:)" >>"$OBS"
 # shellcheck disable=SC2086 # STATX is a command and its flags
-got=$($STATX stat -c %W "$NFS/a.txt")
+got=$($STATX -c %W "$NFS/a.txt")
 fact client-btime "$got"
 # shellcheck disable=SC2086
-expect client-btime-is-servers "$($STATX stat -c %W "$EXP/a.txt")" "$got"
+expect client-btime-is-servers "$($STATX -c %W "$EXP/a.txt")" "$got"
 cat "$OBS"
 # What the query asked and was told, and the mount's attribute cache timeouts
 # (their defaults are listed too), are in OBS, and a run without them is a
