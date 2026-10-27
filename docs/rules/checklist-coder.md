@@ -31,23 +31,26 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    you name the input that reaches each branch you added?
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
    [reachable cause](/docs/rules/style/reachable-cause.md)
-8. Did you read `docs/abseil-utilities.md` before writing code it covers?
+8. Does the change copy a limit another component owns, or add a branch
+   where an existing path would do?
+   [reuse existing paths](/docs/rules/design/reuse-existing-paths.md)
+9. Did you read `docs/abseil-utilities.md` before writing code it covers?
    [reach for Abseil](/docs/rules/style/reach-for-abseil.md)
-9. Is the new code covered, error paths included, and the coverage baseline
-   untouched or higher?
-   [never lower coverage](/docs/rules/style/never-lower-coverage.md)
-10. Did `bazel test --config=fast //tools/...` pass on your diff, with
+10. Is the new code covered, error paths included, and the coverage baseline
+    untouched or higher?
+    [never lower coverage](/docs/rules/style/never-lower-coverage.md)
+11. Did `bazel test --config=fast //tools/...` pass on your diff, with
     warnings as errors?
     [run the style
     checks](/docs/rules/process/agent-runs-style-checks.md),
     [warnings are errors](/docs/rules/style/warnings-are-errors.md)
-11. Does each commit subject start with the plan step, and does each body say
+12. Does each commit subject start with the plan step, and does each body say
     why, show the failing-first run and end with the trailer naming the model
     that wrote it?
     [commit subject](/docs/rules/style/commit-subject.md),
     [commit body](/docs/rules/style/commit-body.md),
     [trailer](/docs/rules/process/coauthor-trailer.md)
-12. Does your report say only what you observed, give each design decision
+13. Does your report say only what you observed, give each design decision
     with its real alternative, and carry the `Delegated:` line?
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),

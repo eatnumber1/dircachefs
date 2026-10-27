@@ -72,6 +72,10 @@ indexes to read for which task.
 - One abstraction over variants; branching is discouraged, not forbidden (russ,
   2026-10-08). [style 1.10](/docs/rules/style/one-abstraction-over-variants.md),
   [style 1.10](/docs/rules/style/branching-discouraged.md)
+- Reuse the paths you have; don't restate another component's rules (russ,
+  2026-10-25). [design](/docs/rules/design/reuse-existing-paths.md)
+- Forward compatibility is a tiebreaker (russ, 2026-10-25).
+  [design](/docs/rules/design/forward-compatibility-tiebreaker.md)
 - Rely on library defaults and test the ones we rely on (russ, 2026-10-18).
   [style 1.13](/docs/rules/style/rely-on-defaults.md)
 - FUSE-only machinery is a fallback with an expiry (russ, 2026-10-11).

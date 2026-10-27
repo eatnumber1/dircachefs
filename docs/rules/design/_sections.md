@@ -2475,3 +2475,7 @@ None of this is built.
 ## Syscall fault injection stays link-time (russ, 2026-10-16)
 
 <!-- rules: link-time-fault-injection -->
+
+## General design guidance
+
+<!-- rules: general-design -->

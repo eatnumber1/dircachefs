@@ -3917,3 +3917,64 @@ three interfaces mirroring the three libraries, each its own Bazel
 library so the backing one stays reachable only from `backing.cc`,
 injected through `Context` with no global default other than the one
 `main` constructs, fakes as wrappers holding a delegate.
+
+## General design guidance
+
+When a new situation can be handled by a code path that already exists
+and is tested, route it there instead of adding a branch that detects the
+situation. When another component (a library, the kernel, a service) owns
+a limit or a policy, don't copy that limit into your own code to predict
+its answer. Give it the true input and handle its response through the
+path you already have for that response. The owner stays the single
+source of truth, there's one less path to test, and when the owner's
+rules change, your code follows without an edit. A cache remembers the
+owner's answers; it does not copy the owner's deciders: a cached fact the
+owner reported is the owner's answer, a copied limit or permission rule
+predicts an answer the owner never gave. Asking must not have a side
+effect that a refusal would not undo; where it would, decide first.
+
+Why: russ, 2026-10-25, on dcfs's FUSE stack depth (follow-up F169 in
+docs/plan/followups.tsv): "I would set the real stack depth and let our
+'passthrough rejected' path trigger instead." F169 records the general
+rule (reuse existing paths; don't restate another component's limits) as
+proposed to russ separately; the wording of this file, including its
+conditions, is the author's and is not a quotation of russ. The
+conditions are that the existing path must actually receive the case
+(the response reaches it and is handled correctly there) and asking must
+not cost meaningfully more than predicting would (if it does, remember
+the owner's first answer rather than copy its rule).
+
+The two sentences on caches and side effects above are the author's
+reasoning; no record in the repository shows russ agreeing to them.
+dcfs exists to answer without asking the backing, so
+"ask the owner" read literally would contradict caching; the line is facts
+versus policy. The audit's immutable-flag check
+(dcfs/dir_cache_fs.cc:1876-1890) applies copied policy to cached facts,
+and a FIFO or device is not opened to learn whether truncate fails
+(dcfs/backing.cc:2578).
+
+Weighing it against the I/O and syscall budgets (the author's reasoning, not
+recorded as russ's agreement): an extra call that lands only on the refusal
+path, and that the caller's own request would have made on the bare
+backing, is the backing's own cost and acceptable. An extra call on the
+success path is a meaningful cost the budgets exist to stop, and the answer
+is to remember the owner's first answer, not to copy its rule. The effect
+classes of backing calls that would make this checkable are follow-up F177
+(docs/plan/followups.tsv); the checks that would mechanize the rule are F170
+and F171.
+
+Worked example: dcfs declares its backing's real stack depth to libfuse
+(max_backing_stack_depth) rather than checking it against the kernel's
+FILESYSTEM_MAX_STACK_DEPTH; a declaration the kernel will not accept
+leaves passthrough off (fs/fuse/inode.c:1391-1398) and backing opens fail
+with EPERM (fs/fuse/backing.c:93-95), which the existing
+passthrough-rejected path handles like ELOOP.
+
+Forward compatibility is a tiebreaker, never a reason on its own: it
+never justifies extra code, an extra path or a meaningful cost.
+
+Why: russ, 2026-10-25, on F169 (docs/plan/followups.tsv): forward
+compatibility is nice-to-have, and a low priority next to reusing the
+existing code paths. F169 paraphrases that remark; the repository does not
+record russ's exact words, so this rule's wording is the author's and is
+not a quotation of russ.

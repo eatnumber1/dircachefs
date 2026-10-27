@@ -34,18 +34,21 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    [one way](/docs/rules/style/one-way-to-do-each-thing.md),
    [numbers cite their
    source](/docs/rules/style/numbers-cite-their-source.md)
-8. Did you run the reviewer checklist of `docs/abseil-utilities.md` section 3?
+8. Does the change copy a limit another component owns, or add a branch
+   where an existing path would do?
+   [reuse existing paths](/docs/rules/design/reuse-existing-paths.md)
+9. Did you run the reviewer checklist of `docs/abseil-utilities.md` section 3?
    [reach for Abseil](/docs/rules/style/reach-for-abseil.md)
-9. Do the tests fail without the fix, cover the failure paths, give the same
-   verdict under any host load, and keep the coverage baseline?
-   [load-agnostic tests](/docs/rules/style/load-agnostic-tests.md),
-   [never lower coverage](/docs/rules/style/never-lower-coverage.md)
-10. Do the commit subjects, bodies and trailers follow the rules, and is the
+10. Do the tests fail without the fix, cover the failure paths, give the same
+    verdict under any host load, and keep the coverage baseline?
+    [load-agnostic tests](/docs/rules/style/load-agnostic-tests.md),
+    [never lower coverage](/docs/rules/style/never-lower-coverage.md)
+11. Do the commit subjects, bodies and trailers follow the rules, and is the
     trailer the model that wrote the commit?
     [commit subject](/docs/rules/style/commit-subject.md),
     [commit body](/docs/rules/style/commit-body.md),
     [trailer](/docs/rules/process/coauthor-trailer.md)
-11. Does your report separate what you verified from what you suspect, give
+12. Does your report separate what you verified from what you suspect, give
     each finding a file:line, a failure scenario and a fix, and end with the
     findings block?
     [report only what you

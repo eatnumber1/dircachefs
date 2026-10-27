@@ -11,6 +11,13 @@ the guide. A rule a check enforces is in
 
 - [End-of-work checklists](/docs/rules/agents/end-of-work-checklists.md)
 
+## General design guidance
+
+- [Reuse the paths you have; don't restate another component's
+  rules](/docs/rules/design/reuse-existing-paths.md)
+- [Forward compatibility is a
+  tiebreaker](/docs/rules/design/forward-compatibility-tiebreaker.md)
+
 ## Google C++ Style Guide
 
 - [Header Files](/docs/rules/google/cpp-header-files.md)

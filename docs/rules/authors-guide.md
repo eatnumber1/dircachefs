@@ -116,6 +116,13 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Syscall fault injection stays
   link-time](/docs/rules/design/link-time-fault-injection.md)
 
+## General design guidance
+
+- [Reuse the paths you have; don't restate another component's
+  rules](/docs/rules/design/reuse-existing-paths.md)
+- [Forward compatibility is a
+  tiebreaker](/docs/rules/design/forward-compatibility-tiebreaker.md)
+
 ## Google C++ Style Guide
 
 - [Background](/docs/rules/google/cpp-background.md) (guidance)
