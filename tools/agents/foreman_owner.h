@@ -30,6 +30,7 @@ inline constexpr std::string_view kLaunchFile = "launch.json";
 inline constexpr std::string_view kJournalFile = "journal.jsonl";
 inline constexpr std::string_view kChildrenFile = "children.json";
 inline constexpr std::string_view kOwnerLog = "owner.log";
+inline constexpr std::string_view kOwnerPidFile = "owner.pid";
 // The directory the owner watches, and the file in it that asks for a stop.
 inline constexpr std::string_view kControlDir = "control";
 inline constexpr std::string_view kStopFile = "stop";

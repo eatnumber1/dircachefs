@@ -1197,6 +1197,46 @@ cc_library(
     ],
 )
 
+# `foreman wait RUN`.
+cc_library(
+    name = "foreman_wait",
+    srcs = ["foreman_wait.cc"],
+    hdrs = ["foreman_wait.h"],
+    deps = [
+        ":foreman_owner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "foreman_wait_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_wait_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_owner",
+        ":foreman_wait",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "foreman_cc",
     visibility = ["//formal:__pkg__"],
@@ -1205,6 +1245,7 @@ cc_binary(
     deps = [
         ":foreman_launch",
         ":foreman_preflight",
+        ":foreman_wait",
         "//tools:process_runner",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",

@@ -128,6 +128,8 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
   if (owner == 0) {
     syscalls::_exit(RunOwnerProcess(spec, result.run_dir, *std::move(claim)));
   }
+  RETURN_IF_ERROR(WriteNewFile(absl::StrCat(result.run_dir, "/", kOwnerPidFile),
+                               absl::StrCat(owner, "\n")));
   return result;
 }
 

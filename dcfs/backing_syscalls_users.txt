@@ -98,3 +98,4 @@
 //tools/agents:foreman_launch_test
 //tools/agents:foreman_owner
 //tools/agents:foreman_preflight_test
+//tools/agents:foreman_wait
