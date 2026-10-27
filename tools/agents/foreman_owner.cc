@@ -275,13 +275,15 @@ class Owner {
           syscalls::poll(entries, absl::InfiniteDuration());
       if (!ready.ok()) {
         // poll(2), ERRORS: EINVAL when nfds exceeds RLIMIT_NOFILE, which
-        // another process can lower under the open pidfds (prlimit(2));
-        // ENOMEM when the kernel cannot allocate. EINTR needs a signal
-        // handler and the owner installs none; EFAULT needs a bad array, and
-        // `entries` is not one. The children were signaled, so the owner
-        // waits for the last one in waitid(2), which needs no descriptor and
-        // no memory of the owner's, and polls again for the rest: an owner
-        // must not end with a recorded child alive (NoOrphans).
+        // another process can lower under the open pidfds (prlimit(2); the
+        // test drives it). ENOMEM, the kernel failing to allocate, is
+        // reachable only in principle: no test makes it happen without a
+        // test-only seam, so this branch is the same for any failure. EINTR
+        // needs a signal handler and the owner installs none; EFAULT needs a
+        // bad array, and `entries` is not one. The children were signaled, so
+        // the owner waits for the last one in waitid(2), which needs no
+        // descriptor and no memory of the owner's, and polls again for the
+        // rest: an owner must not end with a recorded child alive (NoOrphans).
         Absorb(first, ready.status());
         Absorb(first, Reap(live_.size() - 1));
         continue;

@@ -278,7 +278,7 @@ acknowledges: the model's `Deliver` is the acknowledgment, so there is no
 separate `ack` event. It records nothing for the notices the owner's `admit`,
 `complete` and `stopped` already generate, for a delivery nobody acknowledged
 (the message stays pending), or for a death notice to Main, which the model has
-no notice for. It refuses to deliver a notice to anyone but `Owner(n)`.
+no notice for. It refuses to deliver a model notice to anyone but `Owner(n)`.
 `foreman_outbox_test` exports journals (`$DCFS_FOREMAN_JOURNAL_DIR`) that
 `//formal:foreman_outbox_journals` makes modules and the
 `trace_foreman_outbox_journal*_test` targets replay: a clean delivery
