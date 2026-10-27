@@ -865,6 +865,14 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("unknown role 'nobody'", err)
 
+    def test_foreman_args_review_refuses_an_empty_role(self):
+        # An unset shell variable in $(...) must not drop the review.
+        code, out, err = self.run_tool(
+            "foreman-args", "max/sonnet", "--review", ""
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("unknown role ''", err)
+
     def test_foreman_args_review_refuses_a_bad_worker_entry_first(self):
         code, out, err = self.run_tool(
             "foreman-args", "nomodel", "--review", "dcfs-reviewer"
