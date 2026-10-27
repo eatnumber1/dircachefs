@@ -2274,6 +2274,35 @@ tlc_test(
     srcs = ["foreman.tla"],
 )
 
+# The bound on unverified merges (mergebound.tla; README-mergebound.md): the
+# passing check, the one with the operator's manual run when CI skips the
+# large tier, and the two known bugs (no refusal; the tier skipped for good).
+[
+    tlc_test(
+        name = name,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = config,
+        expect_violation = violation,
+        spec = "mergebound.tla",
+    )
+    for name, config, violation in [
+        ("mergebound_test", "MC_mergebound.cfg", ""),
+        ("mergebound_manual_test", "MC_mergebound_manual.cfg", ""),
+        (
+            "known_bug_mergebound_nobound_test",
+            "known_bugs/mergebound_nobound.cfg",
+            "Invariant Bounded is violated",
+        ),
+        (
+            "known_bug_mergebound_skip_test",
+            "known_bugs/mergebound_skip.cfg",
+            "Temporal properties were violated",
+        ),
+    ]
+]
+
 # Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not
