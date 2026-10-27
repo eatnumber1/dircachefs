@@ -1882,6 +1882,21 @@ tlc_test(
     srcs = ["foreman.tla"],
 )
 
+[
+    tlc_test(
+        name = "foreman_%s_%s_report_test" % (identity, outcome),
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/foreman_%s_%s_report.cfg" % (identity, outcome),
+        expect_violation = "Invariant Fresh%sReport is violated" % title if identity == "alias" else "",
+        spec = "known_bugs/foreman_report_identity.tla",
+        srcs = ["foreman.tla"],
+    )
+    for identity in ["alias", "fresh"]
+    for outcome, title in [("step", "Step"), ("clerk", "Clerk")]
+]
+
 tlc_test(
     name = "foreman_claim_test",
     resources = "small",
