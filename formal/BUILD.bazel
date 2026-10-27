@@ -2225,9 +2225,11 @@ test_suite(
     ],
 )
 
-# The modules and configurations of every run, as runfiles.
+# The modules and configurations of every run, as runfiles. Testonly: the
+# journals of the C++ foreman's tests are among them.
 filegroup(
     name = "model_files",
+    testonly = True,
     srcs = glob([
         "**/*.cfg",
         "**/*.tla",
