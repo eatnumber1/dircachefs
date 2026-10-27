@@ -1,0 +1,138 @@
+# The foreman in C++: design against the lifecycle model
+
+Status: a proposal by foreman-5 for Main and russ, written before any code
+(F187: new tools are C++; F187m: `formal/foreman.tla`, merged). It decides
+nothing that russ has not ruled; section 7 lists what needs his word.
+
+## 1. What this replaces, and why now
+
+`tools/agents/foreman.py` is 4,072 lines: one 770-line `run_foreman`, the
+backends (agy, claude, opencode), quota gates, review rounds, history checks
+and the summary. `formal/README-foreman.md` says what it does not do: a turn
+that ends while children live kills them (F194), a notice goes to whoever
+`wake_orchestrator` defaults to, a dirty or private branch is reset by
+`git checkout -B <branch> FETCH_HEAD` (`foreman.py:1107-1108`, the `checkout` and
+`dirty` known bugs) and no ordered event record exists, so the model cannot be
+checked against a real run (the model's "missing production events").
+
+Tonight's evidence, each tied to the model action that forbids it:
+
+| Observed | Model obligation |
+|---|---|
+| Haiku `--single` foremen end the turn with background tasks running; `foreman.py` exits and the runs die with it | `NoOrphans`, `StopsFinish`: a run ends only after every recorded child has exited |
+| A foreman exits after every report | a report is a message that needs its own acknowledgment (`EveryMessageAcknowledged`); the session outlives it |
+| `run5.sh`: an `until grep -q MARKER log; do sleep` loop outlived its run | `Wait` is a blocking consumer with no timer; `StopExact` reaps every recorded child of the run |
+| notices reached Main instead of the foreman that launched the run | `RoutingCorrect`: Main hears ready/finished/escalation, only the Launcher hears completion |
+
+## 2. Shape: one binary, three roles
+
+One C++ binary, `//tools/agents:foreman`, with subcommands. Python keeps only
+what it already has until each piece is ported (the freeze permits growth,
+not new tools).
+
+- `foreman launch`: the launcher the sub-orchestrator calls. It does the claim
+  and preflight (section 4), writes `launch.json` (lane, branch, step, the
+  **launcher's return address**, the child limits) and starts the run owner
+  detached (`setsid`, own process group). It returns the run id at once.
+- `foreman run`: the run owner. It is the only process that spawns children
+  (worker, reviewers, history checks), records each before it spawns, and
+  appends every lifecycle event to `journal.jsonl` (section 5). A turn ending
+  is a journal event, never an exit: the owner exits only when `Complete`
+  holds (all children reaped, the report acknowledged).
+- `foreman wait RUN`: blocks on the run's journal (inotify/`pidfd` on the owner)
+  until the run's state changes or it ends. This replaces every shell polling
+  loop an agent writes (`until grep`, `tail --pid`): the wait belongs to the
+  tool, dies with its caller, and cannot match its own command line.
+
+Session persistence (F194) is not the binary's job: a foreman is an opencode
+or claude session resumed by message. The binary guarantees that what the
+session started survives the session.
+
+## 3. State machine, taken from the model
+
+The owner's states are the model's `status[r]` values; transitions are the
+model's actions, one function each, so a reader can lay the TLA+ beside the
+code:
+
+`Admit`/`Refuse` (claim) → `Reserve` → `Spawn` → `ChildExit` → `Limit`/`Resume`
+(quota) → `Complete` → `Release`; `StandDown`/`Honor`/`Signal`/`EndStop` on a
+stop; `Escalate`/`Deliver`/`Ack` for every message.
+
+Rules the code follows because the model checks them:
+
+1. **No exit with live children.** Process exit is reached only through
+   `Complete` or `EndStop`; both require every recorded child reaped. A worker
+   turn that ends with a child still running (the Haiku case) moves the run to
+   `waiting` and the owner blocks in `wait` on that child.
+2. **Children are recorded before they exist** (`Reserve`, then `Spawn`): the
+   pid, start time and process group go to the journal and `children.json`
+   (stable handle, not a bare pid: the `reusedId` limitation). A worker's
+   descendants share the run's process group, so a loop the worker starts is
+   reaped by `Signal`; the owner kills the group, never `pkill -f`.
+3. **Stop is exact.** Only recorded live children of this run are signaled
+   (`StopExact`); a second signal to the same id is not sent.
+4. **Quota is a state, not a failure.** `Limit` records the source (reading or
+   error text) and the reset time; the run is `blocked` and `Resume`s itself
+   at the reset with no wake from Main (`QuotaEventuallyResumes`). Cancelled
+   runs stay cancelled.
+5. **One message, one id, one ack.** Every notice and report has an id in the
+   outbox; it is erased only on the receiver's acknowledgment, and a
+   redelivery on the next start covers a dead launcher (`noRedrive`).
+
+## 4. Claim and preflight (the checkout bug)
+
+`Admit` is atomic: `flock` on `<lane>/.foreman.lock` (outside the work tree),
+held for the run's life by the owner, so a second `launch` is `Refuse`d with
+the holder's run id and nothing changed (`RefusalUnchanged`). Preflight
+**reads before it writes**: dirty tree → refuse; the branch exists with
+commits main lacks → continue it (or refuse, per a flag), never reset;
+the fetch happens only after the decision. `git checkout -B ... FETCH_HEAD` is
+not ported.
+
+## 5. The journal and trace validation
+
+`journal.jsonl` is an append-only, `fsync`ed, one-line-per-event file in the
+run directory: `{seq, ts, run, action, role, peer}` in the shape of
+`ForemanTrace.tla`'s `<<action, run, role-or-notice, recipient-or-reset>>`.
+Events are the "needed recorder events" of `README-foreman.md`: claim/refuse/
+release, preflight with pre/post refs and dirty state, child reserve/spawn/
+signal/reap, stand-down record and receipt, outbox enqueue/receiver-wait/
+ack, quota block/resume, merged/blocked/clerk outcomes. Every run
+directory is then a trace; `foreman trace RUN` prints it for
+`tools/gate_trace_validate`-style checking against `ForemanTrace.tla`, and a
+Bazel test replays recorded fixtures from real runs through the validator
+(the model's `trace_foreman*` tests today only check hand-written fixtures).
+
+Order test first, as F182-F185 did for the gate: (a) journal writer and its
+reader, with the trace validator accepting a real run's journal; (b) the
+lifecycle with fake children; (c) real backends.
+
+## 6. Port order (smallest first, each its own step)
+
+1. `journal` library + `foreman trace`; validator accepts a run recorded by
+   today's Python through a thin recorder added to `foreman.py` (Python may
+   grow). This proves the model against reality before the rewrite.
+2. Claim, preflight, `launch`, detached owner with the child table: the
+   lifecycle with a fake worker (the orphan, stop, routing, quota tests).
+3. `wait` and the outbox/ack routing (launcher address in `launch.json`).
+4. Backends one at a time behind one `Backend` interface: opencode, claude,
+   agy last (agy is the least used).
+5. Review rounds, history checks, summary; then delete the Python.
+
+## 7. Questions for russ (nothing here starts without them)
+
+1. **A JSON library.** The tree has none (`third_party/` lists abseil, no
+   JSON). The journal and the CLIs' stream-json need one. Options: vendor
+   nlohmann/json (header only, MIT, one file), jsoncpp, or hand-parse.
+   Recommendation: nlohmann/json, pinned like the other third_party deps.
+2. **Launcher address.** `launch` records where completion goes (a session
+   name resumed by message). The return address of a session that dies
+   between launch and completion is the fallback: Main. Is that acceptable,
+   or must a notice for a dead foreman wait for its restart?
+3. **Port or wrap?** Stage 1 adds a recorder to the Python so the model is
+   checked against real runs first. That costs Python lines in a file the
+   freeze lets grow, and gives a trace before any rewrite. Recommendation:
+   do it.
+4. **Scope of the first C++ step.** Recommendation: stage 2 after stage 1
+   (claim + child table + detached owner with a fake worker), because it
+   removes the three incidents above without touching a backend.
