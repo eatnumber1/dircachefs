@@ -6284,7 +6284,7 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._chain_calls(), [[
             "exhausted", "openai", "--until", WEEK_RESET, "--reason", why]])
 
-    def test_both_plus_windows_used_up_name_the_five_hour_and_mark_the_later(self):
+    def test_both_plus_windows_used_up_name_five_hour_mark_the_later(self):
         err = self._sol_refused(codex_status(five=100, week=100))
         self.assertIn("openai five-hour window used up", err)
         # The mark runs to the later reset, the week's: the five-hour
