@@ -206,18 +206,22 @@ def large_tier_passed(env, repo, run_id):
     named "full (SHARD)"); `gh run view --json jobs` has the jobs. A failing
     gh, or a run with no such job, is no pass.
     """
-    runner = getattr(env, "runner", None) or subprocess.run
+    # Env.runner is the seam the dashboard's gh calls use
+    # (dashboard.py: `env.runner or subprocess.run`); `run` has none.
+    runner = env.runner or subprocess.run
     result = runner(["gh", "run", "view", run_id, "--json", "jobs"],
                     cwd=repo, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         return False
     try:
-        jobs = json.loads(result.stdout)["jobs"]
-    except (ValueError, KeyError):
+        data = json.loads(result.stdout)
+    except ValueError:
         return False
-    full = [j for j in jobs
-            if j.get("name") == "full" or
-            str(j.get("name")).startswith("full (")]
+    jobs = data.get("jobs") if isinstance(data, dict) else None
+    if not isinstance(jobs, list):
+        return False
+    full = [j for j in jobs if isinstance(j, dict) and (
+        j.get("name") == "full" or str(j.get("name")).startswith("full ("))]
     return bool(full) and all(j.get("conclusion") == "success" for j in full)
 
 
@@ -261,17 +265,27 @@ def unverified(env, repo, head, keep):
     """(code merges since the last pass, merges the last pass covers, it).
 
     A pass at a main commit covers the merges whose tips it contains: a
-    prefix of the record, as main is linear.
+    prefix of the record, as main is linear. So the newest pass covers the
+    most (one is_ancestor per pass finds it, passes being on one line) and
+    the covered merges are found by bisection over the record, in order of
+    landing: git runs are linear in the passes and logarithmic in the merges.
     """
     merges = recorded_merges(env)
     passes = recorded_passes(env, repo, head, keep)
-    covered, last = len(merges), ""
-    while covered > 0:
-        tip = str(merges[covered - 1].get("tip", ""))
-        last = next((p for p in passes if is_ancestor(repo, tip, p)), "")
-        if last:
-            break
-        covered -= 1
+    if not passes:
+        return sum(1 for m in merges if m.get("kind") == "code"), 0, ""
+    newest = passes[0]
+    for later in passes[1:]:
+        if is_ancestor(repo, newest, later):
+            newest = later
+    low, high = 0, len(merges)  # merges[:low] are covered
+    while low < high:
+        middle = (low + high + 1) // 2
+        if is_ancestor(repo, str(merges[middle - 1].get("tip", "")), newest):
+            low = middle
+        else:
+            high = middle - 1
+    covered, last = low, (newest if low else "")
     count = sum(1 for m in merges[covered:] if m.get("kind") == "code")
     return count, covered, last
 

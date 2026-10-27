@@ -596,8 +596,9 @@ py_binary(
 py_test(
     name = "merge_lane_test",
     size = "small",
-    # BoundAtTheRealLimitTest makes 17 real merges: 33 to 50 s in a run, past
-    # the 60 s of "short".
+    # BoundAtTheRealLimitTest makes 16 real merges and one refusal; with it
+    # the test ran 20.6 to 49.3 s here (2026-10-27, 110 tests), close to the
+    # 60 s of "short".
     timeout = "moderate",
     srcs = ["merge_lane_test.py"],
     # //formal:trace_merge_test runs this test with merge_lane's trace on.

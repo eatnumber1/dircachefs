@@ -888,6 +888,27 @@ class BoundTest(lane_fixture.LaneFixture):
 
         self.assertIn("2 code merges", self.refused("c"))
 
+    def test_gh_output_that_is_no_job_list_is_no_pass(self):
+        self.land("a")
+        head = self.land("b")
+        self.record_ci(head)
+        for stdout in ("null", "[1]", '{"jobs": null}', '{"jobs": [3]}',
+                       '{"jobs": {}}', "not json"):
+            self.env.runner = lambda cmd, out=stdout, **kwargs: (
+                subprocess.CompletedProcess(cmd, 0, out, ""))
+            self.assertIn("2 code merges", self.refused("x"), stdout)
+
+    def test_the_newest_of_several_passes_covers_the_most(self):
+        first = self.land("a")
+        self.land("docs/n.md")
+        second = self.land("b")
+        write(os.path.join(self.dashboard, "large_tier_manual.txt"),
+              "%s\n%s\n%s\n" % (second, first, second))
+
+        self.land("c")
+        self.land("d")
+        self.assertIn("2 code merges", self.refused("e"))
+
     def test_a_malformed_or_unknown_manual_pass_is_ignored(self):
         self.land("a")
         self.land("b")
