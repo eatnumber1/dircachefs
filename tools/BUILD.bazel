@@ -66,6 +66,7 @@ cc_library(
     deps = [
         "//dcfs:backing_syscalls",
         "//dcfs:status",
+        "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -85,6 +86,8 @@ qemu_cc_test(
     deps = [
         ":nfs_stock_trace",
         "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
