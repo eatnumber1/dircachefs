@@ -12,11 +12,16 @@
 // only when every child it recorded has been reaped: it blocks in poll(2) on
 // the children's pidfds and on the run's control directory, with no timer.
 
+#include <sys/types.h>
+
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_claim.h"
+#include "tools/agents/foreman_journal.h"
 
 namespace dcfs::foreman {
 
@@ -28,6 +33,18 @@ inline constexpr std::string_view kOwnerLog = "owner.log";
 // The directory the owner watches, and the file in it that asks for a stop.
 inline constexpr std::string_view kControlDir = "control";
 inline constexpr std::string_view kStopFile = "stop";
+
+// What reaps a child: syscalls::waitid in production. The owner takes it so
+// that a test can make the reap fail, which no child of the owner can be made
+// to do from outside (an ignored SIGCHLD is not passed through exec by sh or
+// env, and the launcher's own git runs would fail first).
+using WaitFn = absl::StatusOr<pid_t> (*)(pid_t pid, int options);
+
+// Runs the run in the calling process to its end: the owner without the
+// process work of RunOwnerProcess. When a step fails it stops what it started
+// and returns the first error.
+absl::Status RunOwner(const LaunchSpec &launch, std::string_view run_dir,
+                      Journal journal, WaitFn wait);
 
 // Turns the calling process, a fork of the launcher, into the run's owner:
 // its own session, no terminal, standard output and error in owner.log. Runs

@@ -86,10 +86,12 @@ struct LiveChild {
 
 class Owner {
  public:
-  Owner(const LaunchSpec &launch, std::string run_dir, Journal journal)
+  Owner(const LaunchSpec &launch, std::string run_dir, Journal journal,
+        WaitFn wait)
       : launch_(launch),
         run_dir_(std::move(run_dir)),
-        journal_(std::move(journal)) {}
+        journal_(std::move(journal)),
+        wait_(wait) {}
 
   // Runs the run to its end. When a step fails it stops what it started
   // before it returns the error: the owner never ends with a recorded child
@@ -195,7 +197,7 @@ class Owner {
   // ignored, so the blocking waitid ends.
   absl::Status Discard(pid_t pid, int index) {
     absl::Status status = SignalGroup(pid, SIGKILL);
-    Absorb(status, syscalls::waitid(pid, WEXITED).status());
+    Absorb(status, wait_(pid, WEXITED).status());
     table_.mutable_children(index)->set_state("exited");
     Absorb(status, SaveTable());
     return status;
@@ -233,7 +235,7 @@ class Owner {
   // ChildExit: the child has exited; reaping it records the exit.
   absl::Status Reap(size_t index) {
     LiveChild &child = live_[index];
-    RETURN_IF_ERROR(syscalls::waitid(child.pid, WEXITED).status());
+    RETURN_IF_ERROR(wait_(child.pid, WEXITED).status());
     table_.mutable_children(child.table_index)->set_state("exited");
     std::string role = child.role;
     pid_t pid = child.pid;
@@ -295,12 +297,19 @@ class Owner {
   const LaunchSpec &launch_;
   std::string run_dir_;
   Journal journal_;
+  WaitFn wait_;
   FileDescriptor inotify_;
   ChildTable table_;
   std::vector<LiveChild> live_;
 };
 
 }  // namespace
+
+absl::Status RunOwner(const LaunchSpec &launch, std::string_view run_dir,
+                      Journal journal, WaitFn wait) {
+  Owner owner(launch, std::string(run_dir), std::move(journal), wait);
+  return owner.Run();
+}
 
 int RunOwnerProcess(const LaunchSpec &launch, std::string_view run_dir,
                     Claim claim) {
@@ -318,8 +327,8 @@ int RunOwnerProcess(const LaunchSpec &launch, std::string_view run_dir,
                   journal.status().ToString());
     return 1;
   }
-  Owner owner(launch, std::string(run_dir), *std::move(journal));
-  absl::Status status = owner.Run();
+  absl::Status status =
+      RunOwner(launch, run_dir, *std::move(journal), syscalls::waitid);
   if (!status.ok()) {
     absl::FPrintF(stderr, "foreman: the run failed: %s\n", status.ToString());
     return 1;
