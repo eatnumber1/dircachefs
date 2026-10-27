@@ -1253,6 +1253,7 @@ cc_library(
         ":foreman_journal",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

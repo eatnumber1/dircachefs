@@ -44,10 +44,15 @@ class Journal {
   // announces goes on only after.
   absl::Status Record(const JournalEvent &event);
 
+  // Whether the journal already holds exactly this event's line.
+  absl::StatusOr<bool> Contains(const JournalEvent &event) const;
+
  private:
-  explicit Journal(FileDescriptor fd) : fd_(std::move(fd)) {}
+  Journal(FileDescriptor fd, std::string path)
+      : fd_(std::move(fd)), path_(std::move(path)) {}
 
   FileDescriptor fd_;
+  std::string path_;
 };
 
 }  // namespace dcfs::foreman

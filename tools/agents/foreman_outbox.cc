@@ -143,24 +143,32 @@ absl::Status Outbox::Deliver(const std::string &id,
                      ModelOwner(msg.id), ", not ", msg.route));
   }
 
+  JournalEvent delivered = {
+      .action = "deliver",
+      .run = msg.run,
+      .role = msg.id,
+      .recipient = msg.route,
+  };
+  bool record = journal_ != nullptr && modeled;
+
+  // A crash between the record and the erase below left the message with its
+  // event: the receiver acknowledged it already, and a second deliver would be
+  // rejected by the replay (the notice is no longer pending).
+  if (record) {
+    ASSIGN_OR_RETURN(bool acknowledged, journal_->Contains(delivered));
+    if (acknowledged) return syscalls::unlink(MessagePath(id));
+  }
+
   // Delivery is only erased upon receiver acknowledgment (rule one message, one
   // ack).
   RETURN_IF_ERROR(transport.Deliver(msg));
 
-  std::string path = MessagePath(id);
-  RETURN_IF_ERROR(syscalls::unlink(path));
-
   // The receiver's acknowledgment is the model's Deliver, which adds the
-  // notice to heard and acked in one step: there is no separate ack event.
-  if (journal_ != nullptr && modeled) {
-    RETURN_IF_ERROR(journal_->Record({
-        .action = "deliver",
-        .run = msg.run,
-        .role = msg.id,
-        .recipient = msg.route,
-    }));
-  }
-  return absl::OkStatus();
+  // notice to heard and acked in one step: there is no separate ack event. It
+  // is recorded before the erase, so that no failure leaves the message gone
+  // and the event missing.
+  if (record) RETURN_IF_ERROR(journal_->Record(delivered));
+  return syscalls::unlink(MessagePath(id));
 }
 
 absl::Status Outbox::RedeliverAll(DeliveryTransport &transport) {

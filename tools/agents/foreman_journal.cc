@@ -4,6 +4,8 @@
 #include <fcntl.h>
 #include <sys/types.h>
 
+#include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -11,6 +13,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -24,6 +27,9 @@ namespace {
 // What the journal files get: rw-r--r--, the usual mode of the run's other
 // files under umask 022 (chosen: the same as RunJournal in foreman.py).
 constexpr mode_t kJournalMode = 0644;
+
+// Buffer sized to read the journal in chunks.
+constexpr size_t kReadChunk = 4096;
 
 }  // namespace
 
@@ -52,7 +58,7 @@ absl::StatusOr<Journal> Journal::OpenFile(std::string_view path, Open how) {
   int flags = O_WRONLY | O_APPEND | (how == Open::kCreate ? O_CREAT : 0);
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, flags, kJournalMode));
-  return Journal(std::move(fd));
+  return Journal(std::move(fd), std::string(path));
 }
 
 absl::Status Journal::Record(const JournalEvent &event) {
@@ -60,6 +66,26 @@ absl::Status Journal::Record(const JournalEvent &event) {
   line.push_back('\n');
   RETURN_IF_ERROR(WriteAll(fd_, line));
   return backing::Fsync(fd_);
+}
+
+absl::StatusOr<bool> Journal::Contains(const JournalEvent &event) const {
+  ASSIGN_OR_RETURN(std::string line, FormatJournalLine(event));
+  ASSIGN_OR_RETURN(struct stat info, syscalls::stat(path_));
+  ASSIGN_OR_RETURN(FileDescriptor reader, syscalls::open(path_, O_RDONLY));
+  std::string text;
+  std::array<char, kReadChunk> chunk{};
+  // As many bytes as the file had: a device that never ends (/dev/full reads
+  // as zeros) holds no events.
+  while (std::cmp_less(text.size(), info.st_size)) {
+    ASSIGN_OR_RETURN(ssize_t n,
+                     backing::Read(reader, chunk.data(), chunk.size()));
+    if (n == 0) break;
+    text.append(chunk.data(), static_cast<size_t>(n));
+  }
+  for (std::string_view have : absl::StrSplit(text, '\n')) {
+    if (have == line) return true;
+  }
+  return false;
 }
 
 }  // namespace dcfs::foreman
