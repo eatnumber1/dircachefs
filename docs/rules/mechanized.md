@@ -8,6 +8,7 @@
 | [Rule index](/docs/rules/agents/rule-index.md) | `repo_shape:rule_index`, `repo_shape:rule_indexes_stale` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Followups file](/docs/rules/orchestrator/followups-file.md) | `repo_shape:followups_shape` |
+| [Broken main blocks code merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools/agents:merge_lane_test` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Commit subject](/docs/rules/style/commit-subject.md) | `//tools:commit_subjects_test` |
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |

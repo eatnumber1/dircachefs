@@ -401,7 +401,8 @@ merge's own affected tests pass. Fixing the red test stays top priority.
 Why: the rule exists to stop changes piling onto a broken test or
 hiding its cause; a merge provably outside the test's dependency
 closure can do neither, and the build graph decides "provably", not
-judgement.
+judgement. `merge_lane` enforces it (tools/agents/README.md, "The record
+of red targets"), modelled in formal/mergegate.tla.
 7. **Sync-point suites** run in a lane checked out at `main` (already
    built), not in `~/Sources/dircachefs`, whose Bazel server is russ's.
 

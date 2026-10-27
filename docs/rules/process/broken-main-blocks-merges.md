@@ -1,7 +1,7 @@
 ---
 id: rule-broken-main-blocks-merges
 kind: local
-mechanized: none
+mechanized: [//tools/agents:merge_lane_test]
 audience: [orchestrator]
 strength: rule
 section: broken-main-blocks-merges
@@ -42,4 +42,5 @@ merge's own affected tests pass. Fixing the red test stays top priority.
 Why: the rule exists to stop changes piling onto a broken test or
 hiding its cause; a merge provably outside the test's dependency
 closure can do neither, and the build graph decides "provably", not
-judgement.
+judgement. `merge_lane` enforces it (tools/agents/README.md, "The record
+of red targets"), modelled in formal/mergegate.tla.
