@@ -28,6 +28,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::AllOf;
+using ::testing::Field;
 
 TEST(SyscallsProcessTest, ForkWaitpidReportsTheChildsExitStatus) {
   absl::StatusOr<pid_t> pid = syscalls::fork();
@@ -106,6 +108,32 @@ TEST(SyscallsProcessTest, WaitidReportsAnExitWithoutReapingIt) {
   EXPECT_THAT(syscalls::waitid(*pid, WEXITED | WNOWAIT), IsOkAndHolds(*pid));
   EXPECT_THAT(syscalls::waitpid(*pid, &status, 0), IsOkAndHolds(*pid));
   EXPECT_EQ(StatusToErrno(syscalls::waitid(*pid, WEXITED).status()), ECHILD);
+}
+
+// waitid(2): "si_code ... CLD_EXITED, CLD_KILLED or CLD_DUMPED" and "si_status
+// ... the exit status of the child, or the signal that caused the child to
+// terminate, stop or continue".
+TEST(SyscallsProcessTest, WaitidReportsHowTheChildEnded) {
+  absl::StatusOr<pid_t> exits = syscalls::fork();
+  ASSERT_THAT(exits, IsOk());
+  if (*exits == 0) syscalls::_exit(7);
+  EXPECT_THAT(
+      syscalls::waitid(*exits, WEXITED),
+      IsOkAndHolds(AllOf(Field(&syscalls::WaitIdResult::pid, *exits),
+                         Field(&syscalls::WaitIdResult::code, CLD_EXITED),
+                         Field(&syscalls::WaitIdResult::status, 7))));
+
+  absl::StatusOr<pid_t> killed = syscalls::fork();
+  ASSERT_THAT(killed, IsOk());
+  if (*killed == 0) {
+    syscalls::pause().IgnoreError();
+    syscalls::_exit(0);
+  }
+  ASSERT_THAT(syscalls::kill(*killed, SIGKILL), IsOk());
+  EXPECT_THAT(
+      syscalls::waitid(*killed, WEXITED),
+      IsOkAndHolds(AllOf(Field(&syscalls::WaitIdResult::code, CLD_KILLED),
+                         Field(&syscalls::WaitIdResult::status, SIGKILL))));
 }
 
 TEST(SyscallsProcessTest, WaitpidOfNoChildIsEchild) {
