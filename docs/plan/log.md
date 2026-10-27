@@ -5414,3 +5414,13 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   at 2026-10-26T06:19Z ("use limit.input per model instead"; applied).
   Verified by the next Yubaba clerk batch after 06:19Z on 2026-10-26
   that ran without a compaction failure (fed25ecb, 2026-10-26 03:55 -0700).
+- 2026-10-27, clerk batch 86: recorded the F207 Step 0 independent
+  fact-check (four findings, one should, three nits) in
+  review-findings.tsv via review_findings.py, and the 25.193 DeepSeek
+  deciding round 1 finding (should, correctness, foreman.py:539) and
+  its recheck run as FAILED (ECONNRESET; not a clean run, not
+  accepted by Main, 25.187 held); added followups F225 (ledger
+  orch- row check, foreman-5), F226 (cache btime without
+  STATX_BTIME, orchestrator, when the product-work moratorium
+  lifts) and F227 (test_first_tool rejection message names the
+  directory, foreman-5).

@@ -1425,3 +1425,4 @@ orch-23ff164c-20261027	2026-10-27T13:58:25Z	orchestrator	orchestrator	orchestrat
 90a50648	2026-10-27T14:00:46Z	merge-runfiles		claude-cli	claude-sonnet-5-5		1139900	350	2						foreman mode=orchestrator; parent=F223; worker=8403; fix1=2833; fix2=3126; cost_usd=0.4382; requested=claude-sonnet-5-5	54	14308	1078755	46783
 5f2e9dcc	2026-10-27T14:00:47Z	merge-runfiles		claude-cli	claude-haiku-5-5		82258	70	0						foreman mode=orchestrator; parent=F223; review1=7517; review2=6693; cost_usd=0.0146; requested=haiku	6	14204	32210	35838
 orch-4db8aa83-20261027	2026-10-27T14:01:05Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		130935	8							orchestrator session=4db8aa83-1bbe-4a39-9f7f-7387b2c11936; day=2026-10-27	8	415	110372	20140
+7dd48f90	2026-10-27T14:08:16Z	25.201-stock-trace		claude-cli	claude-sonnet-5-5	high	11036548	1916	0						foreman mode=single; parent=25.201; worker=94264; cost_usd=3.2216; requested=claude-sonnet-5-5	226	94038	10675913	266371
