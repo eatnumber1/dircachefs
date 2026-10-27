@@ -198,6 +198,14 @@ CODER_CHECKLIST_INSTRUCTION = (
     "no, or say in the report why you did not."
 )
 
+# Said to every read-only run on every backend: a model that plans and asks
+# for approval (gpt-oss-120b-medium on agy, foreman-6's runs 8 and 10) would
+# otherwise end its turn with a question nobody reads.
+NON_INTERACTIVE_INSTRUCTION = (
+    "This run is non-interactive: nobody will answer questions or approve "
+    "plans. Do the task and give your full answer now."
+)
+
 # The run's lifecycle journal in its --out directory (RunJournal).
 JOURNAL_FILE = "journal.jsonl"
 
@@ -2529,7 +2537,8 @@ def build_review_prompt(
     the block or come after the instructions.
     """
     head = (
-        "Read-only review; do not modify anything and do not run builds. ")
+        "Read-only review; do not modify anything and do not run builds. "
+        + NON_INTERACTIVE_INSTRUCTION + " ")
     verdict = (
         " List only real defects, each as `path:line \u2014 rule \u2014 "
         "defect \u2014 fix`. If there are none")
@@ -3691,6 +3700,8 @@ def run_foreman(
         nonlocal cost_so_far, claude_session
         if not read_only:
             prompt += CODER_CHECKLIST_INSTRUCTION
+        else:
+            prompt += "\n\n" + NON_INTERACTIVE_INSTRUCTION
         if claude:
             jsonl = os.path.join(out_dir, f"{name}.jsonl")
             out_txt = os.path.join(out_dir, f"{name}.out")
