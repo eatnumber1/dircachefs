@@ -4,6 +4,7 @@
 import contextlib
 import datetime
 import fnmatch
+import inspect
 import io
 import itertools
 import json
@@ -4161,10 +4162,24 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(ret, 1)
         self.assertIn("review output is not JSON", self._out("summary.md"))
 
+    def test_an_agy_review_of_a_claude_worker_needs_a_review_model(self):
+        # No silent default: the review would run Flash unasked.
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = self._run(single=False, review_backend="agy")
+        self.assertEqual(ret, 2)
+        self.assertIn("--review-model", stderr.getvalue())
+        self.assertFalse(os.path.exists(self.out_dir))
+
+    def test_run_foreman_has_no_default_model(self):
+        model = inspect.signature(foreman.run_foreman).parameters["model"]
+        self.assertIs(model.default, inspect.Parameter.empty)
+
     def test_gemini_reviews_of_a_claude_worker_use_both_meters(self):
         agy_log = os.path.join(self.root, "agy.log")
         fake_agy = self._script("fake_agy.py", FAKE_AGY_SCRIPT)
         ret = self._run(single=False, review_backend="agy",
+                        review_model="gemini-test",
                         agy_bin=fake_agy, env={"FAKE_AGY_LOG": agy_log})
         self.assertEqual(ret, 0)
         with open(agy_log, "r", encoding="utf-8") as f:
@@ -4174,7 +4189,7 @@ class ClaudeBackendTest(unittest.TestCase):
         reviews = [c for c in agy_calls if "plan" in c]
         self.assertEqual(len(reviews), 1)
         self.assertEqual(reviews[0][reviews[0].index("--model") + 1],
-                         foreman.DEFAULT_MODEL)
+                         "gemini-test")
         self.assertEqual(
             [c for c in self._session_calls() if "--input-format" not in c],
             [])
