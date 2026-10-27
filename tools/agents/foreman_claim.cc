@@ -37,12 +37,24 @@ std::string LockPath(std::string_view lane) {
 }  // namespace
 
 absl::StatusOr<Claim> Claim::Acquire(std::string_view lane) {
-  // No O_TRUNC: a refused claim leaves the holder's record as it is.
+  // No O_TRUNC: a refused claim leaves the holder's record as it is; the
+  // holder truncates after the flock.
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(LockPath(lane), O_RDWR | O_CREAT, kLockMode));
   // LOCK_NB: flock(2) fails with EWOULDBLOCK, which is the refusal, instead
   // of waiting for the holder.
   RETURN_IF_ERROR(syscalls::flock(fd, LOCK_EX | LOCK_NB));
+  // Only the holder of the lock gets here (flock(2): "Only one process may
+  // hold an exclusive lock" on a file), and the lock file still has the last
+  // holder's record, of a run that has ended. Until this holder publishes
+  // (after preflight and apply), a refused launch reads the file, so empty
+  // it: ReadHolder then says "no record yet", not a finished run's id.
+  // ftruncate(2) changes the size only ("The file offset is not changed"),
+  // and Publish writes at explicit offsets. A refused reader that opened the
+  // file between the flock above and this call still reads the old record;
+  // that window is the two calls, and no order closes it: truncating before
+  // the flock would erase a live holder's record.
+  RETURN_IF_ERROR(backing::Ftruncate(fd, 0));
   return Claim(std::move(fd));
 }
 

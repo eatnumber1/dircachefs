@@ -26,7 +26,9 @@ class Claim {
  public:
   // Takes the lane's claim without waiting. The error is kUnavailable when
   // another run holds it (flock(2) says EWOULDBLOCK); the lock file is
-  // created if it is not there and otherwise left as it is.
+  // created if it is not there, and left as it is on that error. On success
+  // the previous holder's record is erased, so ReadHolder finds none until
+  // Publish.
   static absl::StatusOr<Claim> Acquire(std::string_view lane);
 
   // Who holds the lane's claim: what the holder published, or an empty
