@@ -11,6 +11,15 @@ from lane_fixture import commit, git, write
 import merge_lane
 
 
+def trace_for(test_id):
+    """The tracer of a test when the run records traces for the model
+    (DCFS_MERGE_TRACE_DIR, formal/MergeTrace.tla); else None."""
+    directory = os.environ.get("DCFS_MERGE_TRACE_DIR")
+    if not directory:
+        return None
+    return merge_lane.file_tracer(os.path.join(directory, test_id + ".jsonl"))
+
+
 class MergeLaneTest(lane_fixture.LaneFixture):
 
     def setUp(self):
@@ -120,6 +129,484 @@ class MergeLaneTest(lane_fixture.LaneFixture):
     def test_refuses_a_lane_that_does_not_exist(self):
         with self.assertRaisesRegex(merge_lane.Refusal, "lane-9"):
             merge_lane.merge_lane(self.env, "9", "step-1")
+
+
+# The test graph of Bazel's query (`--output=xml --noimplicit_deps`) for a
+# repository of two libraries, each with a test, and a docs test that reads a
+# doc; the list of the tests.
+GRAPH = """<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<query version="2">
+    <source-file name="//tools:BUILD.bazel"/>
+    <source-file name="//tools:a.cc"/>
+    <source-file name="//tools:b.cc"/>
+    <source-file name="//docs:plan.md"/>
+    <rule class="cc_library" location="/r/tools/BUILD.bazel:1:11" name="//tools:a_lib">
+        <list name="srcs">
+            <label value="//tools:a.cc"/>
+        </list>
+        <rule-input name="//tools:a.cc"/>
+        <rule-input name="//tools:BUILD.bazel"/>
+    </rule>
+    <rule class="cc_test" location="/r/tools/BUILD.bazel:5:8" name="//tools:a_test">
+        <rule-input name="//tools:a_lib"/>
+    </rule>
+    <rule class="cc_test" location="/r/tools/BUILD.bazel:9:8" name="//tools:b_test">
+        <list name="srcs">
+            <label value="//tools:b.cc"/>
+        </list>
+        <rule-input name="//tools:b.cc"/>
+    </rule>
+    <rule class="py_test" location="/r/docs/BUILD.bazel:1:8" name="//docs:plan_test">
+        <rule-input name="//docs:plan.md"/>
+    </rule>
+</query>
+"""
+TESTS = "//tools:a_test\n//tools:b_test\n//docs:plan_test\n"
+
+
+class TestGraphTest(unittest.TestCase):
+
+    def graph(self):
+        return merge_lane.TestGraph.parse(GRAPH, TESTS)
+
+    def test_a_test_reads_a_source_through_the_library_it_links(self):
+        self.assertEqual(
+            self.graph().tests_reading(["//tools:a.cc"]), ["//tools:a_test"])
+
+    def test_the_tests_of_several_files_are_sorted_and_not_repeated(self):
+        self.assertEqual(
+            self.graph().tests_reading(
+                ["//tools:b.cc", "//tools:a.cc", "//tools:a.cc"]),
+            ["//tools:a_test", "//tools:b_test"])
+
+    def test_only_tests_are_returned(self):
+        self.assertNotIn(
+            "//tools:a_lib", self.graph().tests_reading(["//tools:a.cc"]))
+
+    def test_a_changed_build_file_reaches_every_rule_of_its_package(self):
+        # b_test does not list its BUILD file as an input.
+        self.assertEqual(
+            self.graph().tests_reading(["//tools:BUILD.bazel"]),
+            ["//tools:a_test", "//tools:b_test"])
+
+    def test_a_file_no_rule_reads_affects_no_test(self):
+        self.assertEqual(self.graph().tests_reading(["//tools:new.cc"]), [])
+
+    def test_text_that_is_not_the_graph_is_refused(self):
+        with self.assertRaisesRegex(merge_lane.Refusal, "test graph"):
+            merge_lane.TestGraph.parse("not xml", TESTS)
+
+    def test_a_listed_test_the_graph_lacks_is_refused(self):
+        with self.assertRaisesRegex(merge_lane.Refusal, "//tools:c_test"):
+            merge_lane.TestGraph.parse(GRAPH, TESTS + "//tools:c_test\n")
+
+
+class RedMainTest(lane_fixture.LaneFixture):
+    """The broken-main rule: a red target on main blocks the merges it can
+    change (docs/rules/process/broken-main-blocks-merges.md)."""
+
+    def setUp(self):
+        super().setUp()
+        for path in ("tools/BUILD.bazel", "docs/BUILD.bazel"):
+            write(os.path.join(self.main, path), "# build\n")
+        git(self.main, "add", "tools", "docs")
+        git(self.main, "commit", "-q", "-m", "1.1: build files")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "checkout", "-q", "-b", "step-F2", "origin/main")
+        self.graph = merge_lane.TestGraph.parse(GRAPH, TESTS)
+        self.trace = trace_for(self.id())
+
+    def merge(self, branch="step-F2", graph="default"):
+        return merge_lane.merge_lane(
+            self.env, "3", branch,
+            graph=self.graph if graph == "default" else graph,
+            trace=self.trace)
+
+    def mark(self, target, owner="russ", step="F9"):
+        merge_lane.mark_red(self.env, target, owner, step, trace=self.trace)
+
+    def head(self):
+        return git(self.main, "rev-parse", "HEAD")
+
+    def test_refuses_a_merge_that_affects_a_red_target(self):
+        self.mark("//tools:a_test")
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        before = self.head()
+
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            self.merge()
+
+        text = str(caught.exception)
+        for part in ("//tools:a_test", "tools/a.cc", "owner russ",
+                     "step F9", "--clear-red"):
+            self.assertIn(part, text)
+        self.assertEqual(self.head(), before)
+
+    def test_the_refusal_clears_only_the_targets_that_block(self):
+        self.mark("//tools:a_test")
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            self.merge()
+
+        text = str(caught.exception)
+        self.assertIn("--clear-red //tools:a_test", text)
+        self.assertNotIn("--clear-red //tools:b_test", text)
+
+    def test_a_step_that_fixes_two_targets_marks_and_clears_both(self):
+        self.mark("//tools:a_test")
+        self.mark("//tools:b_test")
+        merge_lane.clear_red(self.env, "//tools:a_test", trace=self.trace)
+        merge_lane.clear_red(self.env, "//tools:b_test", trace=self.trace)
+
+        self.assertEqual(merge_lane.red_targets(self.env), {})
+
+    def test_merges_a_change_outside_the_red_targets_closure(self):
+        self.mark("//tools:a_test")
+        tip = commit(self.lane, "1.2: change b", name="tools/b.cc")
+
+        self.merge()
+
+        self.assertEqual(self.head(), tip)
+
+    def test_the_fix_lands_though_it_affects_the_red_target(self):
+        self.mark("//tools:a_test", step="F2")
+        tip = commit(self.lane, "F2: fix a", name="tools/a.cc")
+
+        self.merge()
+
+        self.assertEqual(self.head(), tip)
+
+    def test_the_fix_is_exempt_from_its_own_target_only(self):
+        self.mark("//tools:a_test", step="F2")
+        self.mark("//tools:b_test", step="F9")
+        commit(self.lane, "F2: fix a", name="tools/a.cc")
+        commit(self.lane, "F2: and touch b", name="tools/b.cc")
+
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            self.merge()
+
+        self.assertIn("//tools:b_test", str(caught.exception))
+        self.assertNotIn("//tools:a_test", str(caught.exception))
+
+    def test_refuses_a_change_of_a_global_input_while_anything_is_red(self):
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: set a flag", name=".bazelrc")
+        before = self.head()
+
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            self.merge()
+
+        for part in ("//tools:b_test", "global", ".bazelrc"):
+            self.assertIn(part, str(caught.exception))
+        self.assertEqual(self.head(), before)
+
+    def test_every_global_input_blocks(self):
+        self.mark("//tools:b_test")
+        for name in ("MODULE.bazel", ".bazelversion",
+                     ".github/workflows/ci.yml", "third_party/llvm/x.bzl"):
+            git(self.lane, "reset", "-q", "--hard", "origin/main")
+            commit(self.lane, "1.2: global", name=name)
+            with self.assertRaisesRegex(merge_lane.Refusal, "global"):
+                self.merge()
+
+    def test_a_bzl_file_is_a_global_input_for_the_loads_the_graph_hides(self):
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: macro", name="tools/macros.bzl")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "macros.bzl"):
+            self.merge()
+
+    def test_a_changed_build_file_affects_the_tests_of_its_package(self):
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: build", name="tools/BUILD.bazel", text="#\n")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "//tools:b_test"):
+            self.merge()
+
+    def test_a_global_input_change_lands_when_nothing_is_red(self):
+        tip = commit(self.lane, "1.2: set a flag", name=".bazelrc")
+
+        self.merge()
+
+        self.assertEqual(self.head(), tip)
+
+    def test_a_docs_only_change_lands_while_its_reader_is_red(self):
+        self.mark("//docs:plan_test")
+        tip = commit(self.lane, "1.2: plan", name="docs/plan.md")
+
+        self.merge()
+
+        self.assertEqual(self.head(), tip)
+
+    def test_a_deleted_file_affects_what_read_it(self):
+        commit(self.main, "1.1: a", name="tools/a.cc")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "reset", "-q", "--hard", "origin/main")
+        git(self.lane, "rm", "-q", "tools/a.cc")
+        git(self.lane, "commit", "-q", "-m", "1.2: drop a")
+        self.mark("//tools:a_test")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "//tools:a_test"):
+            self.merge()
+
+    def test_a_file_in_a_directory_without_a_build_file_is_its_packages(self):
+        self.mark("//tools:a_test")
+        # //tools:sub/x.cc, which no rule reads.
+        tip = commit(self.lane, "1.2: sub", name="tools/sub/x.cc")
+
+        self.merge()
+
+        self.assertEqual(self.head(), tip)
+
+    def test_refuses_without_a_graph_when_something_is_red(self):
+        self.mark("//tools:b_test")
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "test graph"):
+            self.merge(graph=None)
+
+    def test_needs_no_graph_when_nothing_is_red(self):
+        tip = commit(self.lane, "1.2: change a", name="tools/a.cc")
+
+        self.merge(graph=None)
+
+        self.assertEqual(self.head(), tip)
+
+    def test_merges_after_the_target_is_cleared(self):
+        self.mark("//tools:a_test", step="F2")
+        commit(self.lane, "F2: fix a", name="tools/a.cc")
+        self.merge()
+        merge_lane.clear_red(self.env, "//tools:a_test", trace=self.trace)
+        git(self.lane, "checkout", "-q", "-b", "step-F3")
+        tip = commit(self.lane, "F3: change a again", name="tools/a.cc",
+                     text="y\n")
+
+        self.merge("step-F3")
+
+        self.assertEqual(self.head(), tip)
+
+    def test_a_refused_merge_lands_once_the_blocker_is_cleared(self):
+        self.mark("//tools:a_test", step="F9")
+        tip = commit(self.lane, "1.2: change a", name="tools/a.cc")
+        with self.assertRaises(merge_lane.Refusal):
+            self.merge()
+        merge_lane.clear_red(self.env, "//tools:a_test", trace=self.trace)
+
+        self.merge()
+
+        self.assertEqual(self.head(), tip)
+
+
+class RedRecordTest(lane_fixture.LaneFixture):
+
+    def path(self):
+        return os.path.join(self.dashboard, "red_main.json")
+
+    def test_marks_a_target_with_its_owner_and_step(self):
+        merge_lane.mark_red(self.env, "//tools:a_test", "russ", "F9")
+
+        with open(self.path(), encoding="utf-8") as f:
+            self.assertEqual(
+                json.load(f)["//tools:a_test"],
+                {"owner": "russ", "step": "F9"})
+
+    def test_keeps_the_other_targets_when_it_marks_one(self):
+        merge_lane.mark_red(self.env, "//tools:a_test", "russ", "F9")
+        merge_lane.mark_red(self.env, "//tools:b_test", "main", "F10")
+
+        self.assertEqual(
+            sorted(merge_lane.red_targets(self.env)),
+            ["//tools:a_test", "//tools:b_test"])
+
+    def test_refuses_a_target_that_is_already_marked(self):
+        merge_lane.mark_red(self.env, "//tools:a_test", "russ", "F9")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "already"):
+            merge_lane.mark_red(self.env, "//tools:a_test", "main", "F10")
+
+    def test_refuses_a_target_without_an_owner_or_a_step(self):
+        for owner, step in (("", "F9"), ("russ", ""), (" ", "F9")):
+            with self.assertRaisesRegex(merge_lane.Refusal, "owner"):
+                merge_lane.mark_red(self.env, "//tools:a_test", owner, step)
+        self.assertEqual(merge_lane.red_targets(self.env), {})
+
+    def test_refuses_what_is_not_a_test_label(self):
+        with self.assertRaisesRegex(merge_lane.Refusal, "label"):
+            merge_lane.mark_red(self.env, "a_test", "russ", "F9")
+
+    def test_clears_a_target(self):
+        merge_lane.mark_red(self.env, "//tools:a_test", "russ", "F9")
+        merge_lane.mark_red(self.env, "//tools:b_test", "russ", "F9")
+
+        merge_lane.clear_red(self.env, "//tools:a_test")
+
+        self.assertEqual(
+            list(merge_lane.red_targets(self.env)), ["//tools:b_test"])
+
+    def test_refuses_to_clear_a_target_that_is_not_marked(self):
+        with self.assertRaisesRegex(merge_lane.Refusal, "not marked"):
+            merge_lane.clear_red(self.env, "//tools:a_test")
+
+    def test_refuses_a_record_that_is_not_json(self):
+        write(self.path(), "{")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "red_main.json"):
+            merge_lane.red_targets(self.env)
+
+    def test_refuses_an_entry_without_an_owner(self):
+        write(self.path(), json.dumps({"//tools:a_test": {"step": "F9"}}))
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "owner"):
+            merge_lane.red_targets(self.env)
+
+    def test_no_record_is_nothing_red(self):
+        self.assertEqual(merge_lane.red_targets(self.env), {})
+
+
+class RedMainCliTest(lane_fixture.LaneFixture):
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        status = merge_lane.main(argv, env=self.env, stdout=out, stderr=err)
+        return status, out.getvalue(), err.getvalue()
+
+    def test_marks_lists_and_clears(self):
+        self.assertEqual(
+            self.run_main(["--mark-red", "//tools:a_test", "--owner", "russ",
+                           "--step", "F9"])[0], 0)
+        status, out, err = self.run_main(["--list-red"])
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("//tools:a_test", out)
+        self.assertIn("russ", out)
+        self.assertIn("F9", out)
+
+        self.assertEqual(
+            self.run_main(["--clear-red", "//tools:a_test"])[0], 0)
+        self.assertEqual(self.run_main(["--list-red"])[1], "no red targets\n")
+
+    def test_a_mark_without_an_owner_exits_1(self):
+        status, out, err = self.run_main(["--mark-red", "//tools:a_test"])
+
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("owner", err)
+
+    def test_an_unreadable_graph_blocks_nothing_while_nothing_is_red(self):
+        git(self.lane, "checkout", "-q", "-b", "step-F2")
+        tip = commit(self.lane, "1.2: change a", name="tools/a.cc")
+
+        status, out, err = self.run_main(
+            ["--lane", "3", "--branch", "step-F2", "--test-graph",
+             "/nonexistent/graph.xml", "--test-list", "/nonexistent/t.txt"])
+
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_an_unreadable_graph_refuses_while_a_target_is_red(self):
+        git(self.lane, "checkout", "-q", "-b", "step-F2")
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        self.run_main(["--mark-red", "//tools:a_test", "--owner", "russ",
+                       "--step", "F9"])
+
+        status, out, err = self.run_main(
+            ["--lane", "3", "--branch", "step-F2", "--test-graph",
+             "/nonexistent/graph.xml", "--test-list", "/nonexistent/t.txt"])
+
+        self.assertEqual(status, 1)
+        self.assertIn("cannot read the test graph", err)
+
+    def test_a_runfiles_path_is_found_in_the_runfiles_tree(self):
+        write(os.path.join(self.home, "runs/_main/tools/graph.xml"), GRAPH)
+
+        found = merge_lane.runfile("_main/tools/graph.xml",
+                                   {"RUNFILES_DIR": os.path.join(
+                                       self.home, "runs")})
+
+        self.assertEqual(found, os.path.join(
+            self.home, "runs", "_main/tools/graph.xml"))
+
+    def test_a_path_that_exists_is_kept(self):
+        path = os.path.join(self.home, "graph.xml")
+        write(path, GRAPH)
+
+        self.assertEqual(merge_lane.runfile(path, {}), path)
+
+    def test_a_merge_reads_the_graph_the_build_gave_it(self):
+        write(os.path.join(self.main, "tools/BUILD.bazel"), "# build\n")
+        git(self.main, "add", "tools")
+        git(self.main, "commit", "-q", "-m", "1.1: build")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "checkout", "-q", "-b", "step-F2", "origin/main")
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        graph = os.path.join(self.home, "graph.xml")
+        tests = os.path.join(self.home, "tests.txt")
+        write(graph, GRAPH)
+        write(tests, TESTS)
+        self.run_main(["--mark-red", "//tools:a_test", "--owner", "russ",
+                       "--step", "F9"])
+
+        status, out, err = self.run_main(
+            ["--lane", "3", "--branch", "step-F2", "--test-graph", graph,
+             "--test-list", tests])
+
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("//tools:a_test", err)
+
+
+class MergeTraceTest(lane_fixture.LaneFixture):
+    """The lines merge_lane writes for formal/MergeTrace.tla."""
+
+    def setUp(self):
+        super().setUp()
+        write(os.path.join(self.main, "tools/BUILD.bazel"), "# build\n")
+        git(self.main, "add", "tools")
+        git(self.main, "commit", "-q", "-m", "1.1: build")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "checkout", "-q", "-b", "step-F2", "origin/main")
+        self.lines = []
+
+    def test_writes_the_lines_of_a_refusal_and_a_landing(self):
+        graph = merge_lane.TestGraph.parse(GRAPH, TESTS)
+        merge_lane.mark_red(self.env, "//tools:a_test", "russ", "F9",
+                            trace=self.lines.append)
+        commit(self.lane, "1.2: change a", name="tools/a.cc")
+        with self.assertRaises(merge_lane.Refusal):
+            merge_lane.merge_lane(self.env, "3", "step-F2", graph=graph,
+                                  trace=self.lines.append)
+        merge_lane.clear_red(self.env, "//tools:a_test",
+                             trace=self.lines.append)
+        merge_lane.merge_lane(self.env, "3", "step-F2", graph=graph,
+                              trace=self.lines.append)
+
+        self.assertEqual(self.lines, [
+            {"s": "F9", "ev": "mark", "t": "//tools:a_test"},
+            {"s": "F2", "ev": "refuse", "affects": ["//tools:a_test"],
+             "global": False, "docs": False},
+            {"s": "F9", "ev": "clear", "t": "//tools:a_test"},
+            {"s": "F2", "ev": "land", "affects": ["//tools:a_test"],
+             "global": False, "docs": False},
+        ])
+
+    def test_a_docs_only_merge_says_so(self):
+        commit(self.lane, "1.2: plan", name="docs/plan.md")
+
+        merge_lane.merge_lane(self.env, "3", "step-F2", trace=self.lines.append)
+
+        self.assertEqual(self.lines, [
+            {"s": "F2", "ev": "land", "affects": [], "global": False,
+             "docs": True}])
+
+    def test_a_file_tracer_appends_json_lines(self):
+        path = os.path.join(self.home, "trace.jsonl")
+        trace = merge_lane.file_tracer(path)
+
+        trace({"s": "F2", "ev": "mark", "t": "//a:b"})
+        trace({"s": "F2", "ev": "clear", "t": "//a:b"})
+
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(
+                [json.loads(line)["ev"] for line in f], ["mark", "clear"])
 
 
 class MainTest(lane_fixture.LaneFixture):
