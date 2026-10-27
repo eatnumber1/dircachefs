@@ -18,7 +18,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/syscalls.h"
 #include "google/protobuf/json/json.h"
 #include "google/protobuf/struct.pb.h"
 #include "tools/agents/foreman.pb.h"
@@ -305,7 +304,7 @@ bool HasJobCompleteLine(std::string_view text) {
 // `opencode run --help` (opencode 2.1.2): --standalone runs a private server
 // instead of the background service, so the run reads the
 // OPENCODE_CONFIG_CONTENT it is given and the CLI exits when the session is
-// idle; --format json prints the events; --session continues a session.
+// idle; --format json prints the events.
 absl::StatusOr<TurnCommand> OpencodeBackend::Command(
     const TurnRequest &request) const {
   ASSIGN_OR_RETURN(std::string model, CheckedModel(request.model));
@@ -318,10 +317,6 @@ absl::StatusOr<TurnCommand> OpencodeBackend::Command(
   command.program = binary_;
   command.argv = {binary_, "run",     "--standalone", "--format",
                   "json",  "--model", model};
-  if (!request.session.empty()) {
-    command.argv.emplace_back("--session");
-    command.argv.push_back(request.session);
-  }
   for (const std::string &entry : request.environment) {
     std::string_view name = std::string_view(entry).substr(0, entry.find('='));
     bool owned = false;
@@ -402,78 +397,6 @@ absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view events,
   result.set_ended_cleanly(!result.has_error());
   result.set_job_complete(HasJobCompleteLine(text));
   return result;
-}
-
-absl::StatusOr<std::string> OpencodeBackend::ExportModel(
-    std::string_view document) {
-  OpencodeExport session;
-  RETURN_IF_ERROR(google::protobuf::json::JsonStringToMessage(
-      document, &session, kIgnoreUnknown));
-  const OpencodeModel &model = session.info().model();
-  if (model.id().empty() || model.provider_id().empty()) {
-    return absl::NotFoundError("the export names no model");
-  }
-  std::string name = absl::StrCat(model.provider_id(), "/", model.id());
-  if (!model.variant().empty() && model.variant() != "default") {
-    absl::StrAppend(&name, "#", model.variant());
-  }
-  return name;
-}
-
-// The export, not the stream, says where the session ran and who answered
-// it: info.location.directory and the providerID of info.model and of each
-// assistant message (testdata/opencode_session_ok.json), where the stream's
-// step_start has neither. The directory check is tested only against exports
-// of runs in their lane; no recorded export from a run with a wrong PWD
-// exists yet.
-absl::Status OpencodeBackend::CheckExport(std::string_view document,
-                                          std::string_view asked_model,
-                                          std::string_view lane) {
-  OpencodeExport session;
-  if (absl::Status parsed = google::protobuf::json::JsonStringToMessage(
-          document, &session, kIgnoreUnknown);
-      !parsed.ok()) {
-    return absl::FailedPreconditionError(
-        absl::StrCat("opencode export unreadable: ", parsed,
-                     "; cannot verify session directory for lane ", lane));
-  }
-  // The model that answered is the export's, not the one asked for.
-  std::vector<std::string_view> providers = {
-      session.info().model().provider_id()};
-  for (const OpencodeExport::Message &message : session.messages()) {
-    if (message.type() == "assistant") {
-      providers.push_back(message.model().provider_id());
-    }
-  }
-  for (std::string_view provider : providers) {
-    std::string lower =
-        absl::AsciiStrToLower(absl::StripAsciiWhitespace(provider));
-    for (const auto &entry : kForbiddenProviders) {
-      if (lower == entry.first) {
-        return absl::FailedPreconditionError(absl::StrCat(
-            "opencode answered by ", provider,
-            ", a provider foreman never spends (asked for ", asked_model, ")"));
-      }
-    }
-  }
-  const std::string &directory = session.info().location().directory();
-  if (!directory.starts_with('/')) {
-    return absl::FailedPreconditionError(
-        absl::StrCat("cannot verify opencode session directory \"", directory,
-                     "\"; expected lane \"", lane, "\""));
-  }
-  // Aliases of the same checkout are the lane. A path that cannot be resolved
-  // (the directory is gone, or never was on this machine) is compared as it
-  // is: the sessions of a lane that does not exist are not in it.
-  absl::StatusOr<std::string> real_directory = syscalls::realpath(directory);
-  absl::StatusOr<std::string> real_lane = syscalls::realpath(lane);
-  if (real_directory.ok() && real_lane.ok() ? *real_directory != *real_lane
-                                            : directory != lane) {
-    return absl::FailedPreconditionError(
-        absl::StrCat("opencode session directory \"", directory,
-                     "\" differs from lane \"", lane, "\""));
-  }
-  return absl::OkStatus();
 }
 
 }  // namespace dcfs::foreman

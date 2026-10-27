@@ -21,8 +21,6 @@ struct TurnRequest {
   std::string model;
   // What the role is told. The shell backend's prompt is its command line.
   std::string prompt;
-  // Continues this session when it is not empty.
-  std::string session;
   // The role may read but not edit or run anything.
   bool read_only = false;
   // The working directory of the turn: the lane.

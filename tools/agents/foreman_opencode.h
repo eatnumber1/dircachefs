@@ -4,9 +4,10 @@
 
 // The opencode backend: one `opencode run` per turn, ported from
 // tools/agents/foreman.py (opencode_command, opencode_env, opencode_config,
-// opencode_denials, opencode_error, opencode_session_id,
-// opencode_model_name, opencode_directory_error, paid_api_refusal and
-// forbidden_answer).
+// opencode_denials, opencode_error, opencode_session_id and
+// paid_api_refusal). The checks of `opencode session export`
+// (opencode_model_name, opencode_directory_error, forbidden_answer) are not
+// ported: see the design note, section 8.
 
 #include <string>
 #include <string_view>
@@ -28,17 +29,6 @@ class OpencodeBackend final : public Backend {
       const TurnRequest &request) const override;
   absl::StatusOr<TurnResult> Read(std::string_view events,
                                   int exit_code) const override;
-
-  // The session's model as provider/model[#variant], from an
-  // `opencode session export` document. kNotFound when the export names none.
-  static absl::StatusOr<std::string> ExportModel(std::string_view document);
-
-  // Whether the export lets the session be accepted: kFailedPrecondition when
-  // a refused provider answered it or when it did not run in `lane`, and when
-  // either cannot be told from the document.
-  static absl::Status CheckExport(std::string_view document,
-                                  std::string_view asked_model,
-                                  std::string_view lane);
 
  private:
   std::string binary_;

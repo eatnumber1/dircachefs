@@ -301,10 +301,11 @@ with one is a run the model cannot replay: `ForemanTrace.tla`'s `Action` has
 that leaves the state unchanged for these two actions would admit them, and is
 left to the maintainer. A refused model (`opencode`'s forbidden providers, a
 name that is not provider/model) is refused before the `reserve`, so no child
-is recorded for it. The `opencode session export` checks (the provider that
-answered, the directory) are in `OpencodeBackend::CheckExport` but are not run
-by the owner: the export would be a second child of the same role, and
-`Reserve` allows each role once.
+is recorded for it. A shell role of a fake worker records neither event, even
+when it exits non-zero, so its journals replay as before. The
+`opencode session export` checks of foreman.py (the provider that answered,
+the directory) are not ported: the export would be a second child of the same
+role, and `Reserve` allows each role once.
 
 Still not recorded: `limit`, `reset`, `resume`, the other messages (`report`,
 `merge`, `clerk`), a failed run's end, and a second

@@ -52,8 +52,7 @@ ABSL_FLAG(std::string, model, "",
           "launch: provider/model of the worker (and of the reviewer, unless "
           "--reviewer_model).");
 ABSL_FLAG(std::string, reviewer_model, "",
-          "launch: provider/model of the "
-          "reviewer.");
+          "launch: provider/model of the reviewer.");
 ABSL_FLAG(std::string, worker_prompt, "", "launch: what the worker is told.");
 ABSL_FLAG(std::string, reviewer_prompt, "",
           "launch: what the reviewer is told.");

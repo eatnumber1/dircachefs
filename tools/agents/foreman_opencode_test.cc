@@ -11,7 +11,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -79,17 +78,6 @@ TEST(OpencodeCommandTest, StartsOneRunWithThePromptOnStandardInput) {
                           "--format", "json", "--model", kModel));
   EXPECT_EQ(command.stdin_text, "do the step");
   EXPECT_EQ(command.directory, kLane);
-}
-
-TEST(OpencodeCommandTest, ContinuesASession) {
-  OpencodeBackend backend("/opt/bin/opencode");
-  TurnRequest request = Request();
-  request.session = "ses_abc";
-  ASSERT_OK_AND_ASSIGN(TurnCommand command, backend.Command(request));
-  EXPECT_THAT(
-      command.argv,
-      ElementsAre("/opt/bin/opencode", "run", "--standalone", "--format",
-                  "json", "--model", kModel, "--session", "ses_abc"));
 }
 
 TEST(OpencodeCommandTest, TheEnvironmentLoadsNoConfigButTheInlineOne) {
@@ -389,135 +377,6 @@ TEST(OpencodeReadTest, ACallThatFailedForAnotherReasonIsNotADenial) {
       "\n";
   TurnResult result = Read(FailedCall("ENOENT: no such file") + completed);
   EXPECT_THAT(result.denials(), IsEmpty());
-}
-
-// An export of a session that ran in `directory`, answered by `provider`.
-std::string Export(const std::string &directory, const std::string &provider,
-                   const std::string &message_provider = "opencode-go") {
-  return absl::StrCat(
-      R"({"info":{"model":{"id":"m","providerID":")", provider,
-      R"(","variant":"default"},"location":{"directory":")", directory,
-      R"("}},"messages":[{"type":"user"},{"type":"assistant","model":)"
-      R"({"id":"m","providerID":")",
-      message_provider, R"("}}]})");
-}
-
-TEST(OpencodeExportTest, TheModelThatAnsweredIsTheExportsNotTheOneAskedFor) {
-  EXPECT_THAT(
-      OpencodeBackend::ExportModel(Recorded("opencode_session_ok.json")),
-      IsOkAndHolds("opencode-go/claude-haiku-5-5"));
-  EXPECT_THAT(
-      OpencodeBackend::ExportModel(Recorded("opencode_session_refused.json")),
-      IsOkAndHolds("opencode-go/claude-haiku-5-5"));
-}
-
-TEST(OpencodeExportTest, ASessionsVariantIsPartOfItsModelName) {
-  EXPECT_THAT(OpencodeBackend::ExportModel(
-                  R"({"info":{"model":{"id":"m","providerID":"p",)"
-                  R"("variant":"high"}}})"),
-              IsOkAndHolds("p/m#high"));
-  EXPECT_THAT(OpencodeBackend::ExportModel(
-                  R"({"info":{"model":{"id":"m","providerID":"p"}}})"),
-              IsOkAndHolds("p/m"));
-}
-
-TEST(OpencodeExportTest, AnExportThatNamesNoModelHasNone) {
-  EXPECT_THAT(OpencodeBackend::ExportModel(R"({"info":{}})"),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(OpencodeBackend::ExportModel(
-                  R"({"info":{"model":{"id":"","providerID":"p"}}})"),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(OpencodeBackend::ExportModel(
-                  R"({"info":{"model":{"id":"m","providerID":""}}})"),
-              StatusIs(absl::StatusCode::kNotFound));
-}
-
-TEST(OpencodeExportTest, ADocumentThatIsNotAnExportIsInvalid) {
-  EXPECT_THAT(OpencodeBackend::ExportModel("not json"),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-}
-
-TEST(OpencodeExportTest, TheRecordedSessionsRanInTheirLane) {
-  for (const char *name :
-       {"opencode_session_ok.json", "opencode_session_refused.json"}) {
-    EXPECT_THAT(OpencodeBackend::CheckExport(Recorded(name), kModel,
-                                             "/tmp/f49probe/ok"),
-                IsOk())
-        << name;
-  }
-}
-
-TEST(OpencodeExportTest, ASessionThatRanInAnotherDirectoryIsRefused) {
-  EXPECT_THAT(
-      OpencodeBackend::CheckExport(Recorded("opencode_session_ok.json"), kModel,
-                                   kLane),
-      StatusIs(absl::StatusCode::kFailedPrecondition,
-               AllOf(HasSubstr("/tmp/f49probe/ok"),
-                     HasSubstr("differs from lane"), HasSubstr(kLane))));
-}
-
-TEST(OpencodeExportTest, ADirectoryThatCannotBeToldIsRefused) {
-  for (const std::string &document :
-       {std::string(R"({"info":{"model":{"id":"m","providerID":"p"}}})"),
-        Export("relative/dir", "opencode-go"), Export("", "opencode-go")}) {
-    EXPECT_THAT(OpencodeBackend::CheckExport(document, kModel, kLane),
-                StatusIs(absl::StatusCode::kFailedPrecondition,
-                         HasSubstr("cannot verify opencode session directory")))
-        << document;
-  }
-}
-
-TEST(OpencodeExportTest, AnAliasOfTheLaneIsTheLane) {
-  ASSERT_OK_AND_ASSIGN(std::string dir,
-                       syscalls::mkdtemp("/tmp/opencode_export.XXXXXX"));
-  ASSERT_THAT(syscalls::symlink(dir, dir + ".alias"), IsOk());
-  EXPECT_THAT(OpencodeBackend::CheckExport(
-                  Export(dir + ".alias", "opencode-go"), kModel, dir),
-              IsOk());
-  EXPECT_THAT(OpencodeBackend::CheckExport(Export(dir, "opencode-go"), kModel,
-                                           dir + ".alias"),
-              IsOk());
-  ASSERT_THAT(syscalls::unlink(dir + ".alias"), IsOk());
-  testonly::RemoveAll(dir);
-}
-
-TEST(OpencodeExportTest, AnExportThatCannotBeReadCannotBeVerified) {
-  EXPECT_THAT(OpencodeBackend::CheckExport("not json", kModel, kLane),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("export unreadable")));
-  EXPECT_THAT(OpencodeBackend::CheckExport("", kModel, kLane),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("export unreadable")));
-  // A model that is not an object is not one a provider can be read from.
-  EXPECT_THAT(OpencodeBackend::CheckExport(
-                  R"({"info":{"model":"x","location":{"directory":"/l"}}})",
-                  kModel, "/l"),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("export unreadable")));
-}
-
-TEST(OpencodeExportTest, AForbiddenProviderThatAnsweredIsRefused) {
-  for (const char *provider :
-       {"anthropic", "Anthropic", "google", " GOOGLE ", "cloudflare-ai-gateway",
-        "cloudflare-workers-ai"}) {
-    EXPECT_THAT(
-        OpencodeBackend::CheckExport(Export(kLane, provider), kModel, kLane),
-        StatusIs(absl::StatusCode::kFailedPrecondition,
-                 AllOf(HasSubstr("answered by"), HasSubstr(provider),
-                       HasSubstr(kModel))))
-        << provider;
-    EXPECT_THAT(OpencodeBackend::CheckExport(
-                    Export(kLane, "opencode-go", provider), kModel, kLane),
-                StatusIs(absl::StatusCode::kFailedPrecondition,
-                         HasSubstr("answered by")))
-        << provider;
-  }
-}
-
-TEST(OpencodeExportTest, AnotherAllowedProviderAnsweringIsNotRefused) {
-  EXPECT_THAT(OpencodeBackend::CheckExport(
-                  Export(kLane, "deepseek", "deepseek"), kModel, kLane),
-              IsOk());
 }
 
 }  // namespace

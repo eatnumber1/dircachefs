@@ -119,25 +119,3 @@ message OpencodeEvent {
   OpencodePart part = 3;
   OpencodeEventError error = 4;
 }
-
-message OpencodeModel {
-  string id = 1;
-  string provider_id = 2 [json_name = "providerID"];
-  string variant = 3;
-}
-
-message OpencodeExport {
-  message Info {
-    OpencodeModel model = 1;
-    message Location {
-      string directory = 1;
-    }
-    Location location = 2;
-  }
-  Info info = 1;
-  message Message {
-    string type = 1;
-    OpencodeModel model = 2;
-  }
-  repeated Message messages = 2;
-}

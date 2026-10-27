@@ -166,4 +166,13 @@ What the code does where section 6 item 4 left it open:
   protobuf map has no order.
 - `waitid` reports si_code and si_status (`syscalls::WaitIdResult`) so that the
   owner has the exit code to give `Read`.
+- Not ported, and why: the checks of `opencode session export` in foreman.py
+  (`opencode_model_name`, `opencode_directory_error`, `forbidden_answer`: who
+  answered, and where the session ran). They need a second child of the same
+  role, which `Reserve` (one child per role) does not allow, so they need a
+  model decision first. They are not in the code until a step takes it; the
+  argv, the inline config's directory and provider lists, and the model
+  refusals are what keeps a run in its lane and off the paid providers
+  meanwhile. Session continuation (`--session`) is left out the same way:
+  nothing sets a session before the resume step.
 
