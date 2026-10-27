@@ -129,7 +129,8 @@ def main_with_model(argv, environ=os.environ):
     """foreman.main with --model TEST_MODEL unless argv names a model: the
     tests of everything else than the model default need one, since foreman
     has none."""
-    if "--model" not in argv and "--deciding-review" not in argv:
+    if (not any(a == "--model" or a.startswith("--model=") for a in argv)
+            and "--deciding-review" not in argv):
         argv = list(argv) + ["--model", TEST_MODEL]
     return foreman.main(argv, environ)
 
@@ -2300,6 +2301,12 @@ class ForemanTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.out_dir, "report.md")))
 
     def test_a_run_naming_no_model_is_refused(self):
+        self._assert_no_model_refused([])
+
+    def test_an_empty_model_is_no_model(self):
+        self._assert_no_model_refused(["--model", ""])
+
+    def _assert_no_model_refused(self, model_flags):
         # No silent default: Flash, the old default, dropped half a task
         # twice without saying so. foreman has no task-class or role flag
         # whose chain could pick a model, so --model is the missing flag.
@@ -2309,8 +2316,9 @@ class ForemanTest(unittest.TestCase):
                 "25.96", self.lane, self.prompt_file, "--single",
                 "--read-only", "--out", self.out_dir,
                 "--agy-bin", self.fake_agy_path,
-            ], fake_environ(DCFS_MAIN_REPO=self.main_repo,
-                            DCFS_DASHBOARD_DIR=self.dashboard))
+            ] + model_flags,
+                fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                             DCFS_DASHBOARD_DIR=self.dashboard))
         self.assertEqual(ret, 2)
         self.assertIn("--model", stderr.getvalue())
         self.assertIn("no default model", stderr.getvalue())
