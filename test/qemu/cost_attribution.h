@@ -39,7 +39,7 @@ using DiskCounts = std::array<uint64_t, 5>;
 // the disks' counters since the baseline, and the daemon's cgroup io.stat sums
 // (reads, writes and bytes) less `excluded` write bytes.
 std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
-                           absl::flat_hash_map<std::string, uint64_t> &io,
+                           const absl::flat_hash_map<std::string, uint64_t> &io,
                            uint64_t excluded);
 
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);

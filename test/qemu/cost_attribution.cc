@@ -277,14 +277,21 @@ absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger) {
 }
 
 std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
-                           absl::flat_hash_map<std::string, uint64_t> &io,
+                           const absl::flat_hash_map<std::string, uint64_t> &io,
                            uint64_t excluded) {
+  // find, never operator[]: an insertion rehashes and frees the slots of the
+  // references the other counters were passed by.
+  auto counter = [&io](const char *name) -> uint64_t {
+    auto it = io.find(name);
+    return it == io.end() ? 0 : it->second;
+  };
   return absl::StrFormat(
       "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
       "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
       "dcfs_write_bytes=%u",
-      usage, counts[0], counts[1], counts[2], counts[3], counts[4], io["rios"],
-      io["wios"], io["rbytes"], io["wbytes"] - excluded);
+      usage, counts[0], counts[1], counts[2], counts[3], counts[4],
+      counter("rios"), counter("wios"), counter("rbytes"),
+      counter("wbytes") - excluded);
 }
 
 }  // namespace dcfs::cost
