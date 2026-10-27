@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_opencode.h"
 
+#include <algorithm>
 #include <array>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +16,9 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "google/protobuf/json/json.h"
+#include "google/protobuf/struct.pb.h"
 #include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_backend.h"
 
@@ -200,6 +205,93 @@ std::string Config(std::string_view model, bool read_only) {
       "],\"disabled_providers\":[", absl::StrJoin(disabled, ","), "]}");
 }
 
+// The stream's events are objects, one per line. A line is first read into a
+// google.protobuf.Struct (JsonStringToMessage, google/protobuf/json/json.h),
+// which accepts any object, so that its type and session are known whatever
+// shape the rest has; the types the backend reads are then read into their
+// messages, with ignore_unknown_fields: only the fields foreman.proto names
+// are kept. A line that is not an object is skipped, as foreman.py skips an
+// undecodable one.
+constexpr google::protobuf::json::ParseOptions kIgnoreUnknown = {
+    .ignore_unknown_fields = true};
+
+// Python's json.dumps(value, sort_keys=True): ", " and ": " separators and
+// the keys in order. Scalars are printed by protobuf's JSON printer.
+void AppendJson(const google::protobuf::Value &value, std::string &out) {
+  switch (value.kind_case()) {
+    case google::protobuf::Value::kStructValue: {
+      std::map<std::string, const google::protobuf::Value *> sorted;
+      for (const auto &[key, member] : value.struct_value().fields()) {
+        sorted.emplace(key, &member);
+      }
+      out.push_back('{');
+      bool first = true;
+      for (const auto &[key, member] : sorted) {
+        if (!first) out.append(", ");
+        first = false;
+        google::protobuf::Value name;
+        name.set_string_value(key);
+        AppendJson(name, out);
+        out.append(": ");
+        AppendJson(*member, out);
+      }
+      out.push_back('}');
+      return;
+    }
+    case google::protobuf::Value::kListValue: {
+      out.push_back('[');
+      bool first = true;
+      for (const google::protobuf::Value &member :
+           value.list_value().values()) {
+        if (!first) out.append(", ");
+        first = false;
+        AppendJson(member, out);
+      }
+      out.push_back(']');
+      return;
+    }
+    default: {
+      std::string json;
+      if (google::protobuf::json::MessageToJsonString(value, &json).ok()) {
+        out.append(json);
+      }
+      return;
+    }
+  }
+}
+
+// A tool call that opencode refused. One a "deny" rule stops has the error
+// `Permission denied: KEY`, and one that would have asked has `This
+// non-interactive run cannot ask the user for permission` (both in
+// testdata/opencode_run_refused.jsonl and the probe of 2026-10-24); either is
+// a tool_use event with status error. SkillTool's rejection is `Unable to
+// load skill ID` (the 2.1.2 binary); skill is denied, so any failed load is a
+// refused call.
+bool IsDenial(const OpencodeToolState &state) {
+  return state.status() == "error" &&
+         (state.error().starts_with("Permission denied") ||
+          state.error().starts_with("Unable to load skill") ||
+          absl::StrContains(state.error(),
+                            "cannot ask the user for permission"));
+}
+
+std::string DescribeDenial(const OpencodePart &part) {
+  google::protobuf::Value input;
+  *input.mutable_struct_value() = part.state().input();
+  std::string json;
+  AppendJson(input, json);
+  return absl::StrCat(part.tool().empty() ? "unknown tool" : part.tool(), " ",
+                      json);
+}
+
+// A text line that is exactly JOB-COMPLETE, padding apart.
+bool HasJobCompleteLine(std::string_view text) {
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (absl::StripAsciiWhitespace(line) == "JOB-COMPLETE") return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 // `opencode run --help` (opencode 2.1.2): --standalone runs a private server
@@ -237,9 +329,59 @@ absl::StatusOr<TurnCommand> OpencodeBackend::Command(
   return command;
 }
 
-absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view /*events*/,
-                                                 int /*exit_code*/) const {
-  return absl::UnimplementedError("opencode: Read");
+// An error event is {"type": "error", "error": {"type", "message", ...}}
+// (testdata/opencode_run_error.jsonl); a provider error also carries status
+// and retryAfterMs, which the survey in
+// docs/plan/notes/25.90-survey-2026-10-22.md read in the binary.
+absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view events,
+                                                 int exit_code) const {
+  TurnResult result;
+  std::string text;
+  for (std::string_view line : absl::StrSplit(events, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    google::protobuf::Struct object;
+    if (line.empty() ||
+        !google::protobuf::json::JsonStringToMessage(line, &object).ok()) {
+      continue;
+    }
+    const auto &fields = object.fields();
+    if (result.session_id().empty() && fields.contains("sessionID") &&
+        fields.at("sessionID").kind_case() ==
+            google::protobuf::Value::kStringValue) {
+      result.set_session_id(fields.at("sessionID").string_value());
+    }
+    OpencodeEvent event;
+    if (!google::protobuf::json::JsonStringToMessage(line, &event,
+                                                     kIgnoreUnknown)
+             .ok()) {
+      continue;
+    }
+    if (event.type() == "text" && !event.part().text().empty()) {
+      text.append(event.part().text());
+      if (!event.part().text().ends_with('\n')) text.push_back('\n');
+    } else if (event.type() == "tool_use" && IsDenial(event.part().state())) {
+      result.add_denials(DescribeDenial(event.part()));
+    } else if (event.type() == "error" && !result.has_error()) {
+      const OpencodeEventError &error = event.error();
+      std::string message =
+          error.message().empty() ? "no message" : error.message();
+      TurnResult::Error *first = result.mutable_error();
+      first->set_description(absl::StrCat(
+          "opencode error ", error.type().empty() ? "unknown" : error.type(),
+          ": ", message));
+      first->set_message(message);
+      if (error.has_retry_after_ms()) {
+        first->set_retry_after_ms(error.retry_after_ms());
+      }
+    }
+  }
+  if (!result.has_error() && exit_code != 0) {
+    result.mutable_error()->set_description(
+        absl::StrCat("opencode exited with code ", exit_code));
+  }
+  result.set_ended_cleanly(!result.has_error());
+  result.set_job_complete(HasJobCompleteLine(text));
+  return result;
 }
 
 absl::StatusOr<std::string> OpencodeBackend::ExportModel(
