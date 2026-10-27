@@ -3150,6 +3150,11 @@ bazel test //formal:instance_test //formal:instance_hand_test \
 
 ## The gate model
 
+The separate [foreman lifecycle contract](README-foreman.md) checks lane and
+branch safety, child cleanup, detached handoff, acknowledged notices, quota
+self-resume, and lifecycle liveness. It reuses this gate's admission checks
+at an assume/guarantee boundary; its trace fixtures are not production traces.
+
 `gate.tla` models `tools/agents/bazel_gate.py`, the host-wide
 weighted admission of Bazel clients (`tools/agents/README.md`,
 "bazel_gate"). It shares nothing with the models above. The gate is a
@@ -3405,4 +3410,3 @@ its line first; the trace spec accepts that only where the model has the
 state (`T_SigForwarded` before `spawned`, `T_SigSwallowed` before
 `reaped`). The classification query and an invalid weight are not traced
 (see the model's "left out").
-

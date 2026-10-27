@@ -1,0 +1,207 @@
+# Foreman lifecycle contract
+
+`foreman.tla` specifies the requested lifecycle, **not a proof that today's
+Python implements it**. `MCforeman.tla` supplies finite scopes. The original
+acceptance configurations preceded the model; the added liveness requirements
+also failed before their definitions existed. Tooling and conventions follow
+[`README.md`](README.md#changing-the-model), `gate.tla`, `GateTrace.tla`, and
+`third_party/tlaplus/tlc.bzl`. No Python implementation is changed here.
+
+## Actors and abstraction
+
+- User and Main: `StandDown` atomically represents the user's request arriving
+  at Main and Main recording it durably. `Honor(r)` passes it to each run.
+- Launcher: the sub-orchestrator that launched the runs. `dispatcher` may die
+  once and restart independently of detached run owners.
+- Run owners: `status[r]`, `claims`, and `durable`; each run owns recorded
+  `(run, role)` child identities, including registration in flight.
+- Worker and reviewer: `Reserve`, `Spawn`, `ChildExit`. Both must have been
+  launched and exited for normal completion. This is not a review-round model.
+- Receivers: Main hears ready, finished and escalation notices; only Launcher
+  hears completion. `Wait` registers a blocking channel consumer, with no
+  timer. `Deliver` is **receiver acknowledgment**, not successful submission.
+- Provider: `Limit` supplies a reset time from a reading when available,
+  otherwise from its error. The source parameter represents that availability,
+  not an arbitrary choice to ignore an available reading. `ProviderReset`
+  advances abstract time; `Resume` is autonomous local work, without Main.
+- Merge and clerk services: a dispatched step merges or becomes blocked and
+  reported to Main. A queued clerk item lands or is reported to Main.
+
+One full lifecycle and two contenders sharing one lane are checked separately.
+The latter uses `ClaimSpec`: it explores both admission orders, including busy
+refusal, without multiplying unrelated child states. Branch values 0 and 1
+mean fetched main and a tip containing privately reachable commits. Dirty is
+an abstract uncommitted change that Git could carry on checkout. Times 1 and 2
+witness immediate-next and later resets; these are scope choices, not seconds
+or deployment limits. There is one quota event per run, one notice per kind,
+one clerk item per completed run, and one identity per child role.
+
+## Properties and fairness
+
+`MC_foreman.cfg` checks types, exclusive live lane ownership, branch/tree
+safety, no orphans, correct routing, retention, durable handoff, recorded quota
+resets and delivery only with acknowledgment. `RefusalUnchanged` permits only
+the refusal result to change. `StopExact` permits signaling only recorded live
+children of the stopping run; the signal action cannot repeat an id.
+
+All these temporal properties are checked under `FairSpec`:
+
+| Property | Obligation | Negative configuration in `known_bugs/` |
+|---|---|---|
+| `StopsFinish` | a requested stop reaps every child and ends | `foreman_stops.cfg` |
+| `StandDownHonored` | Main's stand-down ends all runs | `foreman_standDown.cfg` |
+| `NoticesEventuallyHeard` | every notice reaches its proper recipient | `foreman_notices.cfg` |
+| `EveryMessageAcknowledged` | every generated message gets an ack | `foreman_ack.cfg` |
+| `WaitingReceiverReads` | no pending message remains unread by a waiting receiver | `foreman_waiter.cfg` |
+| `QuotaEventuallyResumes` | a blocked run self-resumes after reset, or an explicit stop cancels it | `foreman_quota.cfg` |
+| `EveryStepEnds` | dispatched becomes merged, or blocked and acknowledged by Main | `foreman_step.cfg` |
+| `EveryClaimReleased` | every claim is eventually relinquished | `foreman_release.cfg` |
+| `EveryCompletionAcknowledged` | completion reaches Launcher | `foreman_completion.cfg` |
+| `EveryClerkItemEnds` | queued becomes landed, or reported and acknowledged by Main | `foreman_clerk.cfg` |
+
+The boxed comment above `FairSpec` justifies each named WF assumption.
+Fairness is per identity/message, not just on an aggregate scheduler. Enabled
+local actions eventually run; registration completes; cooperative children
+exit; downstream services finish or report failure. Provider reset is a fair
+**environment** action. Restart and wake/redrive eventually happen. Availability
+stabilizes after one outage, so WF is sufficient; repeated intermittent
+availability would instead require SF on delivery plus recurring availability.
+Optional crash, quota, stop and user events are not required to occur.
+
+Quota liveness does not force resurrection of a deliberately stopped run:
+stop explicitly records `cancelled`. Without stop, blocked must reach resumed;
+completion cannot bypass a pending quota event. Liveness permits scheduling
+delay after reset, not indefinite idleness or an exact wall-clock deadline.
+
+The passing configuration keeps TLC's deadlock check enabled. Negative
+liveness configurations disable that check **only to isolate temporal
+counterexamples** from the same mutant's terminal deadlock.
+
+### Admission reuse
+
+`foreman_admission_test` reuses `gate_env_test` (all gate invariants,
+`EveryGateEnds`, and deadlock freedom) and the existing nested-invocation
+deadlock witness. This is an assume/guarantee boundary, **not** a synchronized
+product or refinement proof: a child's admission obeys the existing gate
+contract and does not synchronously nest another metered gate. No copy of the
+gate algorithm is introduced. `ChildExit` abstracts eventual external work,
+including admission; arbitrary application deadlocks are not proved absent.
+
+## Premises and their executable limitations
+
+Every environment premise has a negative configuration under `limitations/`:
+
+| Configuration (`foreman_*.cfg`) | Removed premise and resulting failure |
+|---|---|
+| `disk` | durable state is not lost on dispatcher death; `HandoffDurable` fails |
+| `externalGit` | no external branch mutation outside the claim; `BranchSafe` fails |
+| `reusedId` | recorded child identities are stable, not recycled PIDs; `StopExact` fails |
+| `uncooperative` | signaled children eventually exit; `StopsFinish` fails |
+| `ignored` | Main's recorded stand-down is serviced; `StandDownHonored` fails |
+| `noRestart` | dead Launcher eventually restarts; notice liveness fails |
+| `noWake` | recipients eventually become available; notice liveness fails |
+| `noRedrive` | an external event redrives a saved notice; notice liveness fails |
+| `noReset` | the provider eventually reaches its promised reset; quota liveness fails |
+| `unfair` | runnable actions are fairly scheduled; stand-down can silently stall |
+
+Service fairness for merge, clerk, claim release, channel consumption and local
+resume is also made falsifiable by their individual known-bug configurations
+in the property table. Atomic claim/preflight, durable outbox creation and
+stable routing are implementation obligations, not assumed conclusions: the
+`claim`, `refusal`, `volatile`, `lost`, `routing` and `unacked` mutations remove
+them. Scopes, unsupported events and abstraction choices below are not claims
+about an unbounded real system.
+
+## What the counterexamples say about the checkout
+
+These are TLC traces projected onto the relevant fields (the full traces are
+printed by each named Bazel test). They are contract counterexamples, not
+recorded production executions.
+
+| Variant | TLC trace | Code connection |
+|---|---|---|
+| `checkout` | initial `private=TRUE, branch=1`; `Admit`: `branch=0`; `BranchSafe` fails | Original unconditional foreman reset; still present in `tools/agents/setup_lane.py:120-121`. Today's `foreman.py:1043-1079` guards extra commits, so this is not a claim that its guard is absent. |
+| `dirty` | initial `dirty=TRUE, private=FALSE`; `Admit`: `carried=TRUE`; `TreeSafe` fails | `foreman.py:1081-1106` checks commits but has no dirty-tree preflight before checkout. Git may carry nonconflicting changes. |
+| `refusal` | unsafe initial tree; `Refuse`: `fetched=TRUE`; `RefusalUnchanged` fails | `foreman.py:1051-1056` fetches before deciding to refuse; FETCH_HEAD/remote bookkeeping can change even if the worktree and branch do not. The requested strict refusal contract is stronger. |
+| `claim` | run 1 admits; run 2 admits in the same lane; `LaneExclusive` fails | `setup_lane.py:113-121` scans then fetches/checks out without a durable atomic lane claim; `foreman.py:3180-3192` calls branch setup directly. A scan is not the model's atomic refusal gate. |
+| `unacked` | admit ready; Main waits; wakeable; delivery erases pending and records heard while `acked={}`; `DeliveredOnlyAcknowledged` fails | `wake_orchestrator.py:102-107,180-182` treats OpenCode exit 0 as success and clears the queue; `foreman_session.py:136` clears it after successful CLI execution, not a message-id ack. |
+| `quota` | worker starts; `Limit(reset=2)`; worker exits; provider advances to 2; infinite stuttering with `quota=blocked` | `foreman.py` reads quota and errors but `foreman_session.py:117-137` returns after failure. No autonomous reset subscription/resume is implemented there. The mutant specifies that missing mechanism, not a reproduction of an actual provider log. |
+| `noRedrive` | a generated notice remains pending forever although scheduling is fair | `wake_orchestrator.py:154-156` replays saved notices on the **next** notice. Eventual replay of the last notice needs an external event. |
+
+The orphan, routing, lost-notice and volatile-state variants reinstate the
+incident classes in the brief; they are regression mutations, not newly
+discovered failures of the detached-run implementation.
+
+Observed full passing search: 771,014 generated / 163,176 distinct states,
+depth 28, with all invariants and temporal properties checked. This is finite
+model checking, not an unbounded proof.
+
+## Trace validation and missing production events
+
+`ForemanTrace.tla` replays an explicit sequence of
+`<<action, run, role-or-notice, recipient-or-reset>>` events. It allows **no
+hidden lifecycle actions** between records. `MCforemanTrace.tla` has synthetic
+fixtures; the `trace_foreman*` tests check a complete lifecycle, error-derived
+quota reset, and rejection of another run's child signal, a misrouted notice
+and resume before reset. Deadlock at a fixture position is rejection.
+
+Covered actions: admit, refuse, reserve, spawn, stop, honor, signal, exit,
+stopped, complete, escalate, deliver/ack, standDown, crash, restart, wakeable,
+wait, limit, reset, resume, release, merge, report and clerk (landed outcome).
+The explicit stop occurs in the rejected wrong-id fixture; normal cleanup
+uses Main's stand-down. The exhaustive model also explores clerk reporting.
+External branch writes and recycled ids are limitation actions, not recorder
+events. Refusal of dirty/private initial states is checked exhaustively,
+not reconstructed by the clean-start trace fixtures.
+
+Existing records are **not sufficient to reconstruct these traces**:
+
+- `foreman.py:3577-3591`: `run.pid` and redirected `run.log` identify a detached
+  owner, not a serialized record of claim acquisition/release or child ids.
+- `foreman.py:939-1009,3250-3283`: ledger and token records summarize sessions
+  and cost, not pre/post Git refs, dirty-tree state or refusal side effects.
+- `foreman.py:1538-1620`: child registration/signaling/reaping is in memory;
+  there is no ordered event stream for the registration/stop race.
+- `foreman_session.py:84-90` appends raw CLI events, and
+  `wake_orchestrator.py:198-200` logs route/outcome. Neither supplies stable
+  message ids plus receiver acknowledgments. Queue files are snapshots that
+  are removed on success, not an acknowledgment history.
+
+Needed recorder events are claim/refuse/release with lane and run identity;
+Git preflight/checkout with pre/post reachable refs and dirty state;
+child reserve/spawn/signal/reap with stable process identity; stand-down
+record/receipt; dispatcher save/death/restart; outbox enqueue/receiver-wait/
+receiver-ack with message id and launcher route; quota-block with source and
+reset and autonomous resume; and merged/blocked-reported/clerk outcomes.
+They need a shared ordering or explicit causal links across actors.
+
+No production exporter or trace-validation executable is added: inventing
+missing acknowledgments from CLI exit status would validate the wrong
+contract. The current trace checks validate the TLA+ adapter on fixtures only,
+not production foreman runs. A future validator/exporter must be C++, like
+`tools/gate_trace_validate*`; Python agents may add the recorder events.
+**Finite-trace validation cannot establish liveness**, fairness, future resets
+or eventual message delivery. TLC checks those on the finite model's infinite
+behaviors instead.
+
+## Targets and non-goals
+
+Added targets are `foreman_test`, `foreman_claim_test`,
+`foreman_admission_test`, `known_bug_foreman_{checkout,claim,dirty,orphan,
+routing,lost,volatile,refusal,ack,quota,step,release,completion,clerk,stops,
+standDown,notices,unacked,waiter}_test`,
+`limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,
+noRestart,noWake,noRedrive,noReset,unfair}_test`, and
+`trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test`.
+All TLC rules are registered with the existing spec checker.
+
+Not modeled: Git's object graph, reflogs, remote failures or worktree merge
+algorithm; unbounded lanes/runs/messages/review rounds; repeated provider
+limits/outages; wall-clock precision; loss of durable storage; run-owner
+SIGKILL or machine power loss; arbitrary descendants escaping their recorded
+process group; PID reuse without a stable handle; model output correctness;
+actual merge/clerk filesystem transactions; channel duplicates, ordering or
+exactly-once processing; or a synchronous product with Bazel admission.
+The launcher and Main each have one fixed identity; distinct launchers and
+route reconfiguration require a larger model. Unmodeled events must not be
+silently accepted as stuttering by any future production validator.

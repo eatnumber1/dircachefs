@@ -1883,12 +1883,146 @@ tlc_test(
 )
 
 tlc_test(
+    name = "foreman_claim_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_claim.cfg",
+    spec = "MCforeman.tla",
+    srcs = ["foreman.tla"],
+)
+
+[
+    tlc_test(
+        name = "known_bug_foreman_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/foreman_%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "MCforeman.tla",
+        srcs = ["foreman.tla"],
+    )
+    for bug, invariant in [
+        ("claim", "LaneExclusive"),
+        ("dirty", "TreeSafe"),
+        ("orphan", "NoOrphans"),
+        ("routing", "NoticeRouting"),
+        ("lost", "NoticeRetained"),
+        ("volatile", "HandoffDurable"),
+    ]
+]
+
+[
+    tlc_test(
+        name = "limitation_foreman_%s_test" % premise,
+        resources = "default",
+        size = "medium",
+        timeout = "moderate",
+        config = "limitations/foreman_%s.cfg" % premise,
+        expect_violation = violation,
+        spec = "MCforeman.tla",
+        srcs = ["foreman.tla"],
+    )
+    for premise, violation in [
+        ("noReset", "Temporal properties were violated"),
+        ("uncooperative", "Temporal properties were violated"),
+        ("ignored", "Temporal properties were violated"),
+        ("noRestart", "Temporal properties were violated"),
+        ("noWake", "Temporal properties were violated"),
+        ("noRedrive", "Temporal properties were violated"),
+        ("disk", "Invariant HandoffDurable is violated"),
+        ("externalGit", "Invariant BranchSafe is violated"),
+        ("reusedId", "Action property StopExact is violated"),
+        ("unfair", "Temporal properties were violated"),
+    ]
+]
+
+tlc_test(
     name = "known_bug_foreman_checkout_test",
     resources = "small",
     size = "small",
     timeout = "short",
     config = "known_bugs/foreman_checkout.cfg",
     expect_violation = "Invariant BranchSafe is violated",
+    spec = "MCforeman.tla",
+    srcs = ["foreman.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_refusal_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_refusal.cfg",
+    expect_violation = "Action property RefusalUnchanged is violated",
+    spec = "MCforeman.tla",
+    srcs = ["foreman.tla"],
+)
+
+[
+    tlc_test(
+        name = "trace_foreman%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "trace_tests/foreman%s.cfg" % suffix,
+        expect_deadlock = reject,
+        spec = "MCforemanTrace.tla",
+        srcs = [
+            "ForemanTrace.tla",
+            "foreman.tla",
+        ],
+    )
+    for suffix, reject in [
+        ("", False),
+        ("_wrong_id", True),
+        ("_routing", True),
+        ("_error_reset", False),
+        ("_early_resume", True),
+    ]
+]
+
+test_suite(
+    name = "foreman_admission_test",
+    tests = [
+        ":gate_env_test",
+        ":limitation_gate_nested_invocation_test",
+    ],
+)
+
+[
+    tlc_test(
+        name = "known_bug_foreman_%s_test" % bug,
+        resources = "small",
+        size = "medium",
+        timeout = "moderate",
+        config = "known_bugs/foreman_%s.cfg" % bug,
+        expect_violation = "Temporal properties were violated",
+        spec = "MCforeman.tla",
+        srcs = ["foreman.tla"],
+    )
+    for bug in [
+        "ack",
+        "quota",
+        "step",
+        "release",
+        "completion",
+        "clerk",
+        "stops",
+        "standDown",
+        "notices",
+        "waiter",
+    ]
+]
+
+tlc_test(
+    name = "known_bug_foreman_unacked_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_unacked.cfg",
+    expect_violation = "Invariant DeliveredOnlyAcknowledged is violated",
     spec = "MCforeman.tla",
     srcs = ["foreman.tla"],
 )

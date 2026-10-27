@@ -264,7 +264,29 @@ RefusalUnchanged == [] [\A r \in Runs :
        x' = [x EXCEPT !.status[r] = "refused"]]_vars
 StopExact == [] [\A id \in x'.signaled \ x.signaled :
                     id \in x.children /\ x.status[id[1]] = "stopping"]_vars
+StopsFinish == \A r \in Runs :
+    (x.status[r] = "stopping") ~> (x.status[r] = "stopped")
 StandDownHonored == x.standDown ~> (\A r \in Runs : x.status[r] \in Finals)
 NoticesEventuallyHeard == \A n \in Notices :
     (n \in x.generated) ~> (<<n, Owner(n)>> \in x.heard)
+DeliveredOnlyAcknowledged == {e[1] : e \in x.heard} = x.acked
+QuotaRecorded == \A r \in Runs : x.quota[r] = "blocked" =>
+                    x.reset[r] > 0 /\ x.source[r] \in {"reading", "error"}
+EveryMessageAcknowledged == \A n \in Notices :
+    (n \in x.generated) ~> (n \in x.acked)
+WaitingReceiverReads == \A n \in Notices :
+    (n \in x.pending /\ Owner(n) \in x.waiting) ~> (n \in x.acked)
+QuotaEventuallyResumes == \A r \in Runs :
+    (x.quota[r] = "blocked") ~> (x.quota[r] \in {"resumed", "cancelled"})
+EveryStepEnds == \A r \in Runs :
+    (x.step[r] = "dispatched") ~>
+       (x.step[r] = "merged" \/ (x.step[r] = "reported"
+                                 /\ <<<<r, "escalation">>, "Main">> \in x.heard))
+EveryClaimReleased == \A r \in Runs : (r \in x.claims) ~> (r \notin x.claims)
+EveryCompletionAcknowledged == \A r \in Runs :
+    (<<r, "complete">> \in x.generated) ~>
+       (<<<<r, "complete">>, "Launcher">> \in x.heard)
+EveryClerkItemEnds == \A r \in Runs : (x.clerk[r] = "queued") ~>
+    (x.clerk[r] = "landed" \/ (x.clerk[r] = "reported"
+                               /\ <<<<r, "escalation">>, "Main">> \in x.heard))
 =============================================================================
