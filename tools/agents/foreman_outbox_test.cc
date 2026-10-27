@@ -153,7 +153,8 @@ TEST_F(OutboxTest, AnEscalationThatCannotBeWrittenIsNotJournaled) {
 // a Deliver of a notice that was never generated.
 TEST_F(OutboxTest, ADeliverOfAnEscalationWhoseEventWasLostRecordsBothInOrder) {
   {
-    ASSERT_OK_AND_ASSIGN(Outbox crashed, Outbox::Open(root_ + "/outbox", nullptr));
+    ASSERT_OK_AND_ASSIGN(Outbox crashed,
+                         Outbox::Open(root_ + "/outbox", nullptr));
     OutboxMessage msg = {.id = "escalation", .route = "Main", .body = "stuck"};
     ASSERT_THAT(crashed.Enqueue(msg), IsOk());
   }

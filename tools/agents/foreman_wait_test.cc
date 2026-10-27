@@ -98,8 +98,7 @@ TEST_F(WaitTest, FailsWhenOwnerExitedWithoutCompletion) {
 // start time recorded with the pid (proc_pid_stat(5) field 22) differs.
 TEST_F(WaitTest, FailsWhenTheOwnerPidNowBelongsToAnotherProcess) {
   Write(absl::StrCat(root_, "/", kJournalFile), "[\"admit\",1,\"\",\"\"]\n");
-  Write(absl::StrCat(root_, "/", kOwnerPidFile),
-        OwnerPidText(getpid(), "1"));
+  Write(absl::StrCat(root_, "/", kOwnerPidFile), OwnerPidText(getpid(), "1"));
 
   EXPECT_THAT(WaitForRun({.run_dir = root_, .until_state = ""}),
               StatusIs(absl::StatusCode::kInternal,
@@ -138,9 +137,8 @@ TEST_F(WaitTest, AWaitStartedBeforeTheOwnerPidFileExistsFollowsTheOwner) {
   ASSERT_OK_AND_ASSIGN(std::string ticks, ProcessStartTicks(child));
 
   absl::StatusOr<WaitResult> result;
-  std::thread waiter([&] {
-    result = WaitForRun({.run_dir = root_, .until_state = ""});
-  });
+  std::thread waiter(
+      [&] { result = WaitForRun({.run_dir = root_, .until_state = ""}); });
   // Atomic, as the launcher writes it: the waiter never sees a torn file.
   Write(absl::StrCat(root_, "/pid.tmp"), OwnerPidText(child, ticks));
   ASSERT_THAT(syscalls::rename(absl::StrCat(root_, "/pid.tmp"),

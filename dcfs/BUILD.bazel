@@ -2440,7 +2440,9 @@ USERS_UNIVERSE = [
     "//tools/agents:foreman_claim_test",
     "//tools/agents:foreman_journal_test",
     "//tools/agents:foreman_launch_test",
+    "//tools/agents:foreman_outbox_test",
     "//tools/agents:foreman_preflight_test",
+    "//tools/agents:foreman_wait_test",
 ]
 
 USERS_QUERY = (

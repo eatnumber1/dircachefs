@@ -2,6 +2,7 @@
 #include "tools/agents/foreman_io.h"
 
 #include <fcntl.h>
+#include <sys/types.h>
 
 #include <cstddef>
 #include <string_view>
@@ -34,9 +35,9 @@ absl::Status FsyncDirectory(std::string_view dir) {
 }
 
 absl::Status MkdirDurable(std::string_view path, mode_t mode) {
-  const absl::Status made = syscalls::mkdir(path, mode);
+  absl::Status made = syscalls::mkdir(path, mode);
   if (!made.ok() && !absl::IsAlreadyExists(made)) return made;
-  const size_t slash = path.rfind('/');
+  size_t slash = path.rfind('/');
   std::string_view parent = ".";
   if (slash == 0) {
     parent = "/";

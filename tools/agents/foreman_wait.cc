@@ -70,8 +70,8 @@ absl::StatusOr<std::optional<OwnerRecord>> ReadOwnerRecord(
   RETURN_IF_ERROR(fd.status());
   std::array<char, kPidBufferSize> buf{};
   ASSIGN_OR_RETURN(ssize_t n, backing::Read(*fd, buf.data(), buf.size() - 1));
-  std::string_view text =
-      absl::StripAsciiWhitespace(std::string_view(buf.data(), static_cast<size_t>(n)));
+  std::string_view text = absl::StripAsciiWhitespace(
+      std::string_view(buf.data(), static_cast<size_t>(n)));
   std::vector<std::string_view> fields = absl::StrSplit(text, ' ');
   OwnerRecord record;
   if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &record.pid) ||
@@ -194,6 +194,17 @@ absl::StatusOr<WaitResult> CheckOwnerDead(JournalWatcher &watcher) {
       watcher.last_action().empty() ? "none" : watcher.last_action(), ")"));
 }
 
+// The launcher writes owner.pid after the fork: a wait that began before that
+// follows the owner once the file appears in the run directory. Opens the
+// pidfd if there is none yet; true when the owner is found gone.
+absl::StatusOr<bool> FollowOwner(std::string_view run_dir,
+                                 FileDescriptor &pidfd) {
+  if (pidfd.valid()) return false;
+  ASSIGN_OR_RETURN(Owner owner, OpenOwner(run_dir));
+  pidfd = std::move(owner.pidfd);
+  return owner.dead;
+}
+
 absl::StatusOr<WaitResult> EventLoop(std::string_view run_dir,
                                      const FileDescriptor &inotify,
                                      FileDescriptor pidfd,
@@ -209,13 +220,8 @@ absl::StatusOr<WaitResult> EventLoop(std::string_view run_dir,
 
     if (entries[0].revents != 0) {
       RETURN_IF_ERROR(DrainInotify(inotify));
-      // The launcher writes owner.pid after the fork: a wait that began before
-      // that follows the owner once the file appears in the run directory.
-      if (!pidfd.valid()) {
-        ASSIGN_OR_RETURN(Owner owner, OpenOwner(run_dir));
-        if (owner.dead) return CheckOwnerDead(watcher);
-        pidfd = std::move(owner.pidfd);
-      }
+      ASSIGN_OR_RETURN(bool owner_gone, FollowOwner(run_dir, pidfd));
+      if (owner_gone) return CheckOwnerDead(watcher);
       ASSIGN_OR_RETURN(std::optional<std::string> outcome,
                        watcher.ReadAvailable());
       if (outcome.has_value()) {
@@ -247,10 +253,9 @@ absl::StatusOr<WaitResult> WaitForRun(const WaitOptions &options) {
                    syscalls::open(journal_path, O_RDONLY));
   // The run directory is watched for the creation of owner.pid, before it is
   // read: a creation after the read is an event.
-  RETURN_IF_ERROR(
-      syscalls::inotify_add_watch(inotify, options.run_dir,
-                                  IN_CREATE | IN_MOVED_TO)
-          .status());
+  RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify, options.run_dir,
+                                              IN_CREATE | IN_MOVED_TO)
+                      .status());
   ASSIGN_OR_RETURN(Owner owner, OpenOwner(options.run_dir));
 
   JournalWatcher watcher(journal_fd, options.until_state);

@@ -133,8 +133,8 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
   // The file appears whole (rename), so a wait that finds it never reads a
   // torn one; a wait that began before it follows the run directory.
   ASSIGN_OR_RETURN(std::string start_ticks, ProcessStartTicks(owner));
-  const std::string pid_path = absl::StrCat(result.run_dir, "/", kOwnerPidFile);
-  const std::string pid_tmp = absl::StrCat(pid_path, ".tmp");
+  std::string pid_path = absl::StrCat(result.run_dir, "/", kOwnerPidFile);
+  std::string pid_tmp = absl::StrCat(pid_path, ".tmp");
   RETURN_IF_ERROR(
       WriteNewFile(pid_tmp, absl::StrCat(owner, " ", start_ticks, "\n")));
   RETURN_IF_ERROR(syscalls::rename(pid_tmp, pid_path));
