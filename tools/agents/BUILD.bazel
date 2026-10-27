@@ -1201,6 +1201,28 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "foreman_opencode_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_opencode_test.cc"],
+    data = glob(["testdata/opencode_*"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_backend",
+        ":foreman_cc_proto",
+        ":foreman_opencode",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # `foreman launch` and `foreman stop`.
 cc_library(
     name = "foreman_launch",
