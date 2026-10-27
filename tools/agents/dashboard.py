@@ -613,7 +613,8 @@ def meter_candidates(env, state):
         for source, cmd, kwargs in (
                 ("live claude_usage", usage_cmd,
                  {"cwd": env.main_repo, "timeout": 90}),
-                ("live agy", ["agy", "-p", "/usage"], {"timeout": 120})):
+                ("live agy", ["agy", "-p", "/usage"],
+                 {"timeout": 120, "stdin": subprocess.DEVNULL})):
             try:
                 found.append((now, source,
                               parse_panels(env, run(env, cmd, **kwargs),

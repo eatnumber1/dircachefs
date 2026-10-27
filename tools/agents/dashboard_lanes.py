@@ -758,6 +758,7 @@ def read_agy_meter(env, runner):
         runner,
         env,
         timeout=120,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
