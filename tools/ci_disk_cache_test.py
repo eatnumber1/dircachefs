@@ -298,14 +298,36 @@ REPORTS = (
 )
 
 
+def rm_is_github_only(text):
+    """Whether an rm -rf sits between the github-hosted `if` and its `fi`."""
+    return re.search(
+        r'^if \[ "\$\{RUNNER_ENVIRONMENT:-\}" = "github-hosted" \]; then\n'
+        r'(?:(?!fi$).*\n)*?[ \t]*\$SUDO rm -rf ',
+        text, re.MULTILINE)
+
+
+# prepare.sh's rm -rf without the github-hosted `if`: it still names
+# RUNNER_ENVIRONMENT in a comment above, as the real file does.
+UNGUARDED = """\
+# GitHub sets RUNNER_ENVIRONMENT=github-hosted on its own runners only.
+df -h / || true
+$SUDO rm -rf /usr/local/lib/android
+df -h / || true
+"""
+
+
 class RunnerSpaceTest(unittest.TestCase):
+    def test_the_github_only_check_needs_the_if(self):
+        self.assertTrue(rm_is_github_only(read(PREPARE[0])))
+        self.assertFalse(rm_is_github_only(UNGUARDED))
+
     def test_prepare_frees_the_preinstalled_toolchains_on_github_only(self):
         self.assertTrue(PREPARE)
         text = read(PREPARE[0])
         for path in PREINSTALLED:
             self.assertIn(path, text)
         # `act` and developer machines are not the hosted runner.
-        self.assertRegex(text, r'RUNNER_ENVIRONMENT.*\n(?:.*\n)*?.*rm -rf')
+        self.assertTrue(rm_is_github_only(text))
 
     def test_fast_reports_the_disk_at_each_stage(self):
         names = [s["name"] for s in steps(read(WORKFLOWS[0]))
