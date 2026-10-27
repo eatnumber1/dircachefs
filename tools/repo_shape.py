@@ -1286,12 +1286,17 @@ def stub_audience(root):
     ]
 
 
-def stub_source_anchor(root):
-    """Every stub's source is a section of the pinned copy of its guide."""
+def stub_source_anchor(root, pinned=None):
+    """Every stub's source is a section of the pinned copy of its guide.
+    `pinned` is the directory of the archive when the caller has it as
+    declared data (//tools:repo_shape_test: a fresh CI checkout has no
+    bazel-* symlink yet while its first `bazel test` runs, 25.187); the
+    command line finds it through the symlinks."""
     found = stubs(root)
     if not found:
         return []
-    pinned = pinned_guides.find_pinned(root)
+    if pinned is None:
+        pinned = pinned_guides.find_pinned(root)
     if pinned is None:
         return [problem(
             "docs/rules/google", "the pinned Google guides are not fetched",
