@@ -9,7 +9,7 @@ The first call needs lane and model. Later calls use the saved session,
 directory and model. Ending a turn is waiting; no completion marker is used.
 
 Three CLIs run a coordinator, one process per message, each resumed by the
-ID its first turn reported (read before this was written):
+ID its first turn reported:
   opencode: `opencode run --help`, --format json and --session.
   claude: `claude --help` (-p, -r/--resume SESSION_ID, --output-format
     stream-json) and https://code.claude.com/docs/en/cli-reference; the
@@ -83,6 +83,8 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run,
             worker_scratch=True)
     else:
         env = foreman.worker_env(environ, state["lane"])
+        # PWD names the lane for a child that reads it, as opencode_env sets
+        # it; the CLI stores a session per directory, which run(cwd=) sets.
         env["PWD"] = state["lane"]
 
     pending_path = state_path + ".pending.jsonl"
@@ -165,7 +167,12 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run,
         state["session"] = session
         dashboard_lanes.write_atomic(state_path, json.dumps(state) + "\n")
 
-    env["DCFS_DISPATCHER"] = f"{backend} {state['session']}"
+    # claude and agy routes carry the model too: a route-only wake
+    # (wake_orchestrator.py) has no state file to read it from.
+    route = f"{backend} {state['session']}"
+    if backend != "opencode":
+        route += " " + state["model"]
+    env["DCFS_DISPATCHER"] = route
     env["DCFS_DISPATCHER_STATE"] = state_path
     try:
         result = send("\n".join(notices), state["session"])

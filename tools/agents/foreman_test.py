@@ -1139,8 +1139,10 @@ else:
                     "permission denied: Bash" if mode == "deny" else "ok"}})
 """
 
-    def _fake_session_cli(self, kind):
-        path = os.path.join(self.root, "bin", "fake_" + kind)
+    def _fake_session_cli(self, kind, on_path=False):
+        # On a PATH directory the fake is named as the real binary.
+        path = (os.path.join(self.root, "path", kind) if on_path else
+                os.path.join(self.root, "bin", "fake_" + kind))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(self.FAKE_SESSION_CLI
@@ -1194,7 +1196,7 @@ else:
                 foreman.claude_command("x", "sonnet", None, False)[1:])
             self.assertEqual(os.path.realpath(call["cwd"]),
                              os.path.realpath(self.lane))
-            self.assertEqual(call["dispatcher"], "claude sess-1")
+            self.assertEqual(call["dispatcher"], "claude sess-1 sonnet")
             self.assertEqual(call["state"], state)
             self.assertIn(text, call["stdin"])
 
@@ -1220,7 +1222,8 @@ else:
             self.assertIn("-p=", argv)
             self.assertEqual(os.path.realpath(call["cwd"]),
                              os.path.realpath(self.lane))
-            self.assertEqual(call["dispatcher"], "agy conv-1")
+            self.assertEqual(call["dispatcher"],
+                             "agy conv-1 gemini-3.8-flash-medium")
             self.assertEqual(call["state"], state)
             self.assertIn(text, json.loads(call["stdin"])["message"]["content"])
 
@@ -1314,8 +1317,10 @@ else:
 
     def test_launcher_route_names_the_backend_and_its_wake_resumes_it(self):
         import wake_orchestrator
-        for route, binary, flag in (("claude sess-1", "claude", "--resume"),
-                                    ("agy conv-1", "agy", "--conversation")):
+        for route, binary, flag in (
+                ("claude sess-1 sonnet", "claude", "--resume"),
+                ("agy conv-1 gemini-3.8-flash-medium", "agy",
+                 "--conversation")):
             with self.subTest(route=route):
                 calls = []
 
@@ -1330,38 +1335,48 @@ else:
                 self.assertEqual(argv[0], binary)
                 self.assertEqual(argv[argv.index(flag) + 1],
                                  route.split()[1])
+                self.assertEqual(argv[argv.index("--model") + 1],
+                                 route.split()[2])
                 self.assertIn("F248 finished; summary s.md", stdin)
         with contextlib.redirect_stderr(io.StringIO()):
-            for bad in ("claude", "agy a b"):
+            for bad in ("claude", "claude id", "agy a b c", "opencode a b"):
                 self.assertEqual(wake_orchestrator.main(
                     ["done"], {"DCFS_DISPATCHER": bad},
                     lambda argv, stdin: self.fail("bad route delivered"),
                     os.path.join(self.root, "wake.log")), 1)
 
     def test_run_end_wake_resumes_a_claude_and_an_agy_coordinator(self):
-        import foreman_session
         for kind, model in (("claude", "sonnet"),
                             ("agy", "gemini-3.8-flash-medium")):
             with self.subTest(kind=kind):
-                fake = self._fake_session_cli(kind)
+                fake = self._fake_session_cli(kind, on_path=True)
                 state = os.path.join(self.root, kind + "-wake.json")
                 self.assertEqual(self._session_turn(
                     state, "dispatch", self.lane, model,
                     **{kind + "_bin": fake}), 0)
                 before = len(self._fake_calls(fake))
-                environ = {"DCFS_DISPATCHER_STATE": state,
-                           "DCFS_DISPATCHER": self._fake_calls(fake)[-1][
-                               "dispatcher"]}
+                # What a run started by the coordinator inherits.
+                environ = dict(
+                    os.environ,
+                    PATH=os.path.dirname(fake) + os.pathsep
+                    + os.environ["PATH"],
+                    DCFS_DISPATCHER_STATE=state,
+                    DCFS_DISPATCHER=self._fake_calls(fake)[-1]["dispatcher"])
                 wake = foreman.default_wake_cmd(environ)
-                self.assertEqual(os.path.basename(wake[-2]),
-                                 "foreman_session.py")
-                self.assertEqual(foreman_session.main(
-                    [state, "F248 finished", "--" + kind + "-bin", fake],
-                    {"PATH": os.environ["PATH"]}), 0)
-                call = self._fake_calls(fake)[before]
-                self.assertIn("--resume" if kind == "claude"
-                              else "--conversation", call["argv"])
-                self.assertIn("F248 finished", call["stdin"])
+                done = subprocess.run(
+                    wake + ["F248 finished; summary s.md"], env=environ,
+                    capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                call, = self._fake_calls(fake)[before:]
+                argv = call["argv"]
+                self.assertEqual(
+                    argv[argv.index("--resume" if kind == "claude"
+                                    else "--conversation") + 1],
+                    "sess-1" if kind == "claude" else "conv-1")
+                self.assertEqual(argv[argv.index("--model") + 1], model)
+                self.assertIn("F248 finished; summary s.md", call["stdin"])
+                self.assertEqual(os.path.realpath(call["cwd"]),
+                                 os.path.realpath(self.lane))
 
     def test_brief_mentioning_scratch_placeholder_starts_run(self):
         with open(self.prompt_file, "w", encoding="utf-8") as f:

@@ -28,10 +28,11 @@ and not the orchestrator. A malformed value is an error, not a fallback.
 It also takes two forms the switch file does not, the routes of a persistent
 coordinator (foreman_session.py) on the other two CLIs:
 
-    claude <session id>
-    agy <conversation id>
+    claude <session id> <model>
+    agy <conversation id> <model>
 
-delivered with `claude -p --resume ID` and `agy --conversation ID`, in the
+delivered with `claude -p --resume ID --model MODEL` and `agy --model MODEL
+--conversation ID`, the model the coordinator was created with, in the
 current directory, which must be the coordinator's lane (a Claude session is
 stored per directory). A foreman session also sets DCFS_DISPATCHER_STATE, and
 then a run's end goes through foreman_session.py, which knows lane and model.
@@ -60,6 +61,8 @@ DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
 DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
 SWITCH_KINDS = ("opencode",)
 ROUTE_KINDS = ("opencode", "claude", "agy")
+# Words after the kind: claude and agy routes name the model as well.
+ROUTE_WORDS = {"opencode": 1, "claude": 2, "agy": 2}
 SENT = "WAKE-SENT"
 FAILED = "WAKE-FAILED"
 
@@ -92,11 +95,12 @@ def parse_target(text, source, kinds=SWITCH_KINDS):
     if "\n" not in text and "\r" not in text:
         if kind == "claude-code" and target:
             return kind, target
-        if kind in kinds and target and len(target.split()) == 1:
+        if kind in kinds and len(target.split()) == ROUTE_WORDS[kind]:
             return kind, target
     raise ValueError(
         f"malformed {source}: want 'claude-code <session name>' or "
-        + " or ".join(f"'{k} <id>'" for k in kinds)
+        + " or ".join(f"'{k} <id>{' <model>' if k != 'opencode' else ''}'"
+                      for k in kinds)
         + f", got {text!r}")
 
 
@@ -123,12 +127,13 @@ def deliver(kind, target, message, run):
         # The flags of a foreman_session.py turn, from foreman.py. Imported
         # here: foreman.py is large and only these routes need it.
         import foreman
+        target, model = target.split()
         if kind == "claude":
             argv = foreman.claude_command(
-                "claude", None, None, False, resume=target)
+                "claude", model, None, False, resume=target)
             line = foreman.claude_user_line(message)
         else:
-            argv = foreman.agy_command("agy", None, conversation=target)
+            argv = foreman.agy_command("agy", model, conversation=target)
             line = foreman.agy_user_line(message)
         rc, out = run(argv, line)
         failure = foreman.coordinator_error(kind, foreman.stream_events(out))

@@ -1419,7 +1419,8 @@ python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
   MESSAGE as the second turn. Later calls resume the saved session with
   `opencode run --session ID` and need no flags.
 - Every turn runs with `DCFS_DISPATCHER=BACKEND ID` (`opencode`, `claude` or
-  `agy`; `wake_orchestrator.py` takes these routes, run in the lane) and
+  `agy`, the last two followed by the model; `wake_orchestrator.py` takes
+  these routes, run in the lane) and
   `DCFS_DISPATCHER_STATE=STATE` in its environment, so the runs it starts name
   it as their launcher (above). Turns are serialized with `flock(2)` on
   `STATE.lock`: a notice that arrives during a turn waits for the lock, with
