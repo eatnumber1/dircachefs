@@ -4887,6 +4887,34 @@ class ClaudeBackendTest(unittest.TestCase):
             capture_output=True, text=True).stdout.strip()
         self.assertNotEqual(gate_head, branch_head)
 
+    def _gate(self, lane=None, main_repo=None):
+        return foreman.prepare_gate_checkout(
+            lane or self.lane, main_repo or self.main_repo)
+
+    def test_a_gate_deleted_by_hand_is_made_again(self):
+        # git worktree keeps a registration for a deleted directory, and
+        # `worktree add` refuses the path until it is pruned
+        # (https://git-scm.com/docs/git-worktree#_details).
+        gate, err = self._gate()
+        self.assertIsNone(err)
+        shutil.rmtree(gate)
+        gate, err = self._gate()
+        self.assertIsNone(err)
+        self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
+
+    def test_a_relative_lane_gets_an_absolute_gate(self):
+        cwd = os.getcwd()
+        os.chdir(os.path.dirname(self.lane))
+        self.addCleanup(os.chdir, cwd)
+        gate, err = self._gate(lane=os.path.basename(self.lane))
+        self.assertIsNone(err)
+        self.assertEqual(gate, self.lane + ".gate")
+
+    def test_a_missing_main_repo_is_an_error_not_a_crash(self):
+        gate, err = self._gate(main_repo=os.path.join(self.root, "nope"))
+        self.assertIsNone(gate)
+        self.assertIn("could not read main", err)
+
     def test_a_plan_only_slice_skips_test_first(self):
         env = {"FAKE_CLAUDE_COMMIT_FILES": "docs/plan/revision.md"}
         self.assertEqual(self._orchestrate(env=env), 0)

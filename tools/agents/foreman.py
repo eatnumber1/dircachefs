@@ -3031,7 +3031,8 @@ def plan_only_slice(git_bin, lane, commits, environ=os.environ):
     """Whether every file the commits above the base touch is under
     docs/plan/.
 
-    Each commit's files are what `git diff-tree` lists for it alone, the
+    Each commit's files are what `git diff-tree`
+    (https://git-scm.com/docs/git-diff-tree) lists for it alone, the
     command and reading of a commit of test_first_tool's ChangedFiles
     (tools/test_first.cc): `-r` recurses into sub-trees and `--no-renames`
     turns rename detection off even when configuration enables it (git
@@ -3099,7 +3100,8 @@ def prepare_gate_checkout(lane, main_repo, git_bin="git",
     (build --disk_cache in .bazelrc) is shared by every checkout, so the
     gate's builds are mostly cache hits.
     """
-    gate = lane.rstrip("/") + ".gate"
+    lane = os.path.abspath(lane)
+    gate = lane + ".gate"
 
     def git(*args, cwd=lane):
         return subprocess.run(
@@ -3108,13 +3110,24 @@ def prepare_gate_checkout(lane, main_repo, git_bin="git",
             errors="replace")
 
     try:
-        for args in (("fetch", "-q", default_main_repo(environ), "main"),
-                     ("rev-parse", "--verify", "FETCH_HEAD^{commit}")):
-            res = git(*args)
-            if res.returncode != 0:
-                return None, (f"history check could not read main: git "
-                              f"{args[0]} failed: {res.stdout.strip()}")
+        # The tip is read from main's repository and fetched without
+        # writing the lane's FETCH_HEAD, which the lane's own work uses
+        # (https://git-scm.com/docs/git-fetch#Documentation/git-fetch.txt
+        # ---no-write-fetch-head).
+        res = subprocess.run(
+            [git_bin, "-C", main_repo, "rev-parse", "--verify",
+             "main^{commit}"], env=environ, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, errors="replace")
         tip = res.stdout.strip()
+        if res.returncode == 0:
+            res = git("fetch", "-q", "--no-write-fetch-head", main_repo,
+                      "main")
+        if res.returncode != 0:
+            return None, (f"history check could not read main: git "
+                          f"failed: {res.stdout.strip()}")
+        # A gate directory deleted by hand leaves a registration that makes
+        # `worktree add` refuse the path (git-worktree, "prune").
+        git("worktree", "prune")
         if os.path.exists(os.path.join(gate, ".git")):
             res = git("checkout", "-q", "--force", "--detach", tip, cwd=gate)
         else:
@@ -3470,8 +3483,9 @@ def run_foreman(
 
     In orchestrator mode, unless history_check is False, foreman runs
     commit_subjects.sh (through bash_bin) and test_first_tool (through
-    bazel_bin) on the branch in the lane after the worker and after each
-    fix round. A failure goes into the next fix round with the review's
+    bazel_bin) after the worker and after each fix round: main's copies, run
+    in `<lane>.gate` (prepare_gate_checkout) on the branch's history in the
+    lane. A failure goes into the next fix round with the review's
     findings, and a history still failing after the last fix round fails
     the run. Single and read-only runs never check.
     """
@@ -4397,9 +4411,10 @@ def main(argv, environ=os.environ):
     parser.add_argument(
         "--no-history-check",
         action="store_true",
-        help="Orchestrator mode: do not run commit_subjects.sh and "
-        "test_first_tool on the branch after the worker and after each fix "
-        "round (for jobs that are not plan steps)",
+        help="Orchestrator mode: do not run main's commit_subjects.sh and "
+        "test_first_tool (from <lane>.gate) on the branch's history after "
+        "the worker and after each fix round (for jobs that are not plan "
+        "steps)",
     )
     args = parser.parse_args(argv)
     if args.deciding_review and not args.read_only:
