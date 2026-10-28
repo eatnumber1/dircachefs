@@ -3427,8 +3427,9 @@ reach from its files, `Global[s]` that it changes a build input the graph
 does not show, `Docs[s]` that it changes docs only, and `Fixes[s]` the targets
 it fixes. The record is two variables: `red`, the targets it holds, and
 `fixer`, the step it names for each. `MarkRed(s)` records one of `Fixes[s]`
-as red with `s` as its fix, `ClearRed(s)` removes one (the fix landed, or
-`main` was repaired another way), `Land(s)` merges and `Refuse(s)` refuses.
+as red with `s` as its fix, `ClearRed(s)` blindly removes one (the operator
+asserts `main` is green; landing a fix is not proof), `Land(s)` merges and
+`Refuse(s)` refuses.
 The tool decides by the record alone (`Decided`); `Blocking` is the truth the
 property is stated in, which a bug can make differ.
 
@@ -3466,8 +3467,11 @@ ever land. In particular, two global-input fixes, each exempt only from its
 own red, can block each other forever without violating either invariant.
 
 `mergegate_owned.tla` **extends the same model**, sharing its record,
-ownership, landed set and safety history. It models a required multi-step
-policy, **not an implemented merge_lane feature**. A group is the exact
+ownership, landed set and safety history. It models the multi-step policy
+approved by russ on 2026-10-28: "Do your recommendation to break the
+deadlock". Its rule file is still to come; this model documentation does
+not create or ratify that rule file. This is **not an implemented merge_lane
+feature**. A group is the exact
 set of owning steps represented in the merged range, not a list of human
 operators or an exemption request. Abstraction assumes that set is derived
 correctly from the range; it does not verify commit parsing. The group's

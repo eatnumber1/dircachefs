@@ -16,8 +16,9 @@
 (*                                                                         *)
 (* The record is merge_lane's file of known-red targets on main. The model *)
 (* takes it to be the truth: an operator or CI marks a target red, with    *)
-(* the step that fixes it (MarkRed), and clears it once main is green      *)
-(* again (ClearRed: the fix landed, or main was repaired another way). A   *)
+(* the step that fixes it (MarkRed). Legacy ClearRed blindly removes the  *)
+(* record: the operator asserts main is green; a landed fix is not proof. *)
+(* The owned-red extension guards clearing with observed/current green. A *)
 (* merge either lands (Land) or is refused (Refuse); the model decides by  *)
 (* the record alone, as the tool does. "The merge's own affected tests     *)
 (* pass" is the orchestrator's, not the tool's, and is not modelled.       *)
@@ -96,7 +97,7 @@ MarkRed(s) ==
         /\ fixer' = [fixer EXCEPT ![t] = s]
     /\ UNCHANGED <<landed, bad>>
 
-\* Main is green on a target s fixes again.
+\* Legacy record removal: the operator asserts green; no evidence is checked.
 ClearRed(s) ==
     /\ \E t \in Fixes[s] \cap red :
         /\ fixer[t] = s
