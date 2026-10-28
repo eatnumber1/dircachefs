@@ -3730,6 +3730,18 @@ class ClaudeBackendTest(unittest.TestCase):
                       foreman.CLAUDE_FOREGROUND_INSTRUCTION)
         self.assertIn("Bazel", foreman.CLAUDE_FOREGROUND_INSTRUCTION)
 
+    def test_the_worker_is_told_how_to_list_processes_without_pgrep_f(self):
+        # A pgrep -f whose pattern is in its own command line is refused by
+        # bash_guard, and the denial guard ends the run on a refusal: a
+        # worker that does not know ends its run on its first such command.
+        self.assertEqual(self._orchestrate(), 0)
+        first = self._messages()[0]
+        self.assertIn("ps -eo pid,args | grep '[x]yz'", first)
+        self.assertIn("never `pgrep -f` or `pkill -f` with a pattern that "
+                      "appears in your own command line", first)
+        self.assertLess(first.index("pgrep -f"),
+                        first.index("Test task prompt"))
+
     def test_job_complete_split_across_blocks_without_newlines(self):
         ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "split_blocks"})
         self.assertEqual(ret, 0)
