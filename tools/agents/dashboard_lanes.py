@@ -2225,18 +2225,30 @@ def f_number_max(env):
     """The highest F number in use, 0 if none.
 
     In use means: a row id in followups.tsv on main (read with git, so no
-    checkout of main is needed), a token of a queued clerk item (its row is
-    not written yet) or a step-F<n>* branch (an in-flight step has no row).
+    checkout of main is needed), a token of a queued clerk item or of the
+    last drained brief (their rows are not written yet) or a step-F<n>*
+    branch (an in-flight step has no row). A git failure raises, so no
+    number is handed out; only a followups.tsv absent from main counts as
+    no rows.
     """
     used = [0]
-    shown = subprocess.run(
-        ["git", "show", "main:docs/plan/followups.tsv"], cwd=env.main_repo,
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    if shown.returncode == 0:
+    listed = subprocess.run(
+        ["git", "ls-tree", "--name-only", "main", "docs/plan/followups.tsv"],
+        cwd=env.main_repo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, check=True)
+    if listed.stdout.strip():
+        shown = subprocess.run(
+            ["git", "show", "main:docs/plan/followups.tsv"],
+            cwd=env.main_repo, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, check=True)
         for line in shown.stdout.split("\n"):
             used += f_numbers_in(line.split("\t")[0])
     for item in clerk_items(env):
         used += f_numbers_in(item)
+    brief = env.path("clerk_brief.last.md")
+    if os.path.exists(brief):
+        with open(brief, encoding="utf-8") as f:
+            used += f_numbers_in(f.read())
     branches = subprocess.run(
         ["git", "for-each-ref", "--format=%(refname:short)",
          "refs/heads/step-F*"], cwd=env.main_repo, stdout=subprocess.PIPE,
