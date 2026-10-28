@@ -75,9 +75,13 @@ def parse_iso_week(date_str):
 def git_all_lines_merged(repo_root):
     """Maps step -> lines merged from commits whose subject starts with STEP:
 
-    Runs a single git log --numstat pass in the repository root.
+    Runs a single git log --numstat pass in the repository root, and in no
+    repository above it: git does not search above GIT_CEILING_DIRECTORIES
+    (git(1), "Environment Variables", https://git-scm.com/docs/git), and the
+    root is a checkout's top level, so its parent is the ceiling.
     """
     merged_map = {}
+    ceiling = os.path.dirname(os.path.abspath(repo_root))
     try:
         proc = subprocess.run(
             [
@@ -92,6 +96,7 @@ def git_all_lines_merged(repo_root):
             capture_output=True,
             text=True,
             check=True,
+            env=dict(os.environ, GIT_CEILING_DIRECTORIES=ceiling),
         )
     except (subprocess.SubprocessError, OSError):
         return merged_map
