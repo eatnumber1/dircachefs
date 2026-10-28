@@ -223,6 +223,7 @@ ScriptedRunner HappyRunner() {
   ScriptedRunner r;
   r.answers["git status --porcelain"] = Exit(0, "");
   r.answers["git rev-parse --abbrev-ref HEAD"] = Exit(0, "step-x\n");
+  r.answers["git rev-parse --show-toplevel"] = Exit(0, "/ws\n");
   r.answers["git rev-parse --verify FIRST^{commit}"] = Exit(0, kFirstSha);
   r.answers["git rev-parse --verify LAST^{commit}"] = Exit(0, kLastSha);
   r.answers[std::string("git merge-base --is-ancestor ") + kFirstSha + " " +
@@ -1361,6 +1362,16 @@ ScriptedRunner BzlRunner() {
   return r;
 }
 
+// A new sh_test named `name` that reads the data file dcfs/testdata/new_case.cfg
+// the first commit adds.
+FileRule NewTest(std::string name = "new_test", int line = kDefaultStartLine) {
+  return {.kind = "sh_test",
+          .name = std::move(name),
+          .others = {{"data", "[\"testdata/new_case.cfg\"]",
+                      "[testdata/new_case.cfg]"}},
+          .line = line};
+}
+
 // A slice whose first commit adds the test target //dcfs:new_test to
 // dcfs/BUILD.bazel with the data file dcfs/testdata/new_case.cfg it owns. The
 // test graph is main's, so it has neither: only old_test, which reads nothing
@@ -1373,7 +1384,7 @@ ScriptedRunner NewTargetRunner() {
   r.graph = {TestRule("//dcfs:old_test")};
   ScriptBuildFile(r, kParentSha, "dcfs", {OldTest()});
   ScriptBuildFile(r, kFirstSha, "dcfs",
-                  {OldTest(), {.kind = "sh_test", .name = "new_test"}});
+                  {OldTest(), NewTest()});
   r.test_results[kFirstSha] = Exit(kBazelTestsFailed,
                                    "//dcfs:new_test                FAILED in "
                                    "1s\n");
@@ -1429,8 +1440,7 @@ TEST(CheckTest, ABuildErrorAtTheLinesOfANewTargetNamesTheTarget) {
   ScriptedRunner runner = NewTargetRunner();
   ScriptBuildFile(
       runner, kFirstSha, "dcfs",
-      {OldTest(),
-       {.kind = "sh_test", .name = "new_test", .line = kNewTargetLine}});
+      {OldTest(), NewTest("new_test", kNewTargetLine)});
   runner.test_results[kFirstSha] = Exit(
       1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:", kNewTargetLine + 1,
                       ":8: RunfilesTree dcfs/new_test.runfiles failed: "
@@ -1443,8 +1453,7 @@ TEST(CheckTest, ABuildErrorAtAnotherLineOfTheBuildFileIsRefused) {
   ScriptedRunner runner = NewTargetRunner();
   ScriptBuildFile(
       runner, kFirstSha, "dcfs",
-      {OldTest(),
-       {.kind = "sh_test", .name = "new_test", .line = kNewTargetLine}});
+      {OldTest(), NewTest("new_test", kNewTargetLine)});
   runner.test_results[kFirstSha] = Exit(
       1,
       "ERROR: /ws/dcfs/BUILD.bazel:4:8: RunfilesTree dcfs/old_test.runfiles "
@@ -1460,15 +1469,199 @@ TEST(CheckTest, ANewManualTestIsNotAnOwnerAndNeedNotPassAtTheLastCommit) {
   ScriptedRunner runner = NewTargetRunner();
   FileRule helper = {.kind = "py_test",
                      .name = "helper",
-                     .others = {{"tags", "[\"manual\"]", "[\"manual\"]"}}};
-  ScriptBuildFile(runner, kFirstSha, "dcfs",
-                  {OldTest(), {.kind = "sh_test", .name = "new_test"}, helper});
+                     .others = {{"tags", "[\"manual\"]", "[manual]"}}};
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), NewTest(), helper});
   // The last stage runs the owners only: the helper is not among them.
   runner.test_results[kLastSha] =
       Exit(0, "//dcfs:new_test                PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+// The skip is by the `tags` attribute as buildozer prints it, not by text in
+// the statement: a test named "manual", or with a comment that says "manual",
+// is a real owner, and one tagged with single quotes is a helper.
+TEST(CheckTest, ATestNamedManualIsAnOwner) {
+  ScriptedRunner runner = NewTargetRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), NewTest("manual")});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:manual                  FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:manual                  PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:manual"));
+}
+
+TEST(CheckTest, ATestWithACommentThatSaysManualIsAnOwner) {
+  ScriptedRunner runner = NewTargetRunner();
+  FileRule commented = NewTest();
+  commented.comment = "# Not a \"manual\" helper.\n";
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), commented});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+TEST(CheckTest, ATestWithOtherTagsThanManualIsAnOwner) {
+  ScriptedRunner runner = NewTargetRunner();
+  FileRule tagged = NewTest();
+  tagged.others.emplace_back("tags", "[\"manual_not\", \"small\"]",
+                             "[manual_not small]");
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), tagged});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+TEST(CheckTest, AHelperTaggedManualWithSingleQuotesIsNotAnOwner) {
+  ScriptedRunner runner = NewTargetRunner();
+  FileRule helper = NewTest("helper");
+  helper.others.emplace_back("tags", "['manual']", "[manual]");
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), NewTest(), helper});
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:new_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+// The only new test is a manual helper: no owner is left, whatever it says.
+TEST(CheckTest, ASliceWhoseOnlyNewTestIsAManualHelperHasNoOwner) {
+  ScriptedRunner runner = NewTargetRunner();
+  FileRule helper = NewTest("helper");
+  helper.others.emplace_back("tags", "[\"manual\"]", "[manual]");
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), helper});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
+}
+
+// A new target owns the test files its attributes name (srcs, data, a macro's
+// `config`), not every new file beside it.
+TEST(CheckTest, ANewTargetThatReadsNoChangedFileLeavesAnOrphanOwnerless) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/orphan_test.cc\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
+}
+
+TEST(CheckTest, ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath) {
+  for (const Attribute &reads : std::vector<Attribute>{
+           {"srcs", "[\"testdata/new_case.cfg\"]", "[testdata/new_case.cfg]"},
+           {"srcs", "[\"//dcfs:testdata/new_case.cfg\"]",
+            "[//dcfs:testdata/new_case.cfg]"},
+           {"data", "[\":testdata/new_case.cfg\"]",
+            "[:testdata/new_case.cfg]"},
+           {"config", "\"testdata/new_case.cfg\"", "testdata/new_case.cfg"}}) {
+    ScriptedRunner runner = NewTargetRunner();
+    ScriptBuildFile(runner, kFirstSha, "dcfs",
+                    {OldTest(),
+                     {.kind = "tlc_test", .name = "new_test", .others = {reads}}});
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_TRUE(report.Accepted()) << reads.text << FormatReport(report);
+    EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+  }
+}
+
+// The new target is not in main's graph, so the Starlark slice's loaders do
+// not list it: it is an owner all the same, and is run.
+TEST(CheckTest, AStarlarkSliceRunsItsNewTargetMainsGraphLacks) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:old_test\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_analysis_test",
+                                          "//dcfs:old_test"));
+}
+
+// Two new targets read the new file; one fails first, the other did not.
+ScriptedRunner TwoNewTargetsRunner() {
+  ScriptedRunner r = NewTargetRunner();
+  ScriptBuildFile(r, kFirstSha, "dcfs",
+                  {OldTest(), NewTest(), NewTest("second_test", kNewTargetLine)});
+  r.test_results[kLastSha] = Exit(0,
+                                  "//dcfs:new_test                PASSED in 1s\n"
+                                  "//dcfs:second_test             PASSED in 1s\n");
+  return r;
+}
+
+TEST(CheckTest, ANewTargetThatTimedOutIsRefusedWhileAnotherNewOneFailed) {
+  ScriptedRunner runner = TwoNewTargetsRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:new_test                FAILED in 1s\n"
+           "//dcfs:second_test             TIMEOUT in 60.0s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:second_test did not fail at the "
+                                    "first commit")));
+}
+
+TEST(CheckTest, NewTargetsWithNoStatusOrNotRunAreRefusedByName) {
+  ScriptedRunner runner = TwoNewTargetsRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:new_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report not_run, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(not_run.reasons,
+              ElementsAre(HasSubstr("//dcfs:second_test did not fail")));
+  ScriptedRunner other = TwoNewTargetsRunner();
+  other.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:new_test                FAILED in 1s\n"
+           "//dcfs:second_test             NO STATUS\n");
+  ASSERT_OK_AND_ASSIGN(Report no_status, Check(other, OptionsOf(other)));
+  EXPECT_THAT(no_status.reasons,
+              ElementsAre(HasSubstr("//dcfs:second_test did not fail")));
+}
+
+TEST(CheckTest, ANewTargetThatFailedToBuildAmongRunTestsIsRefused) {
+  ScriptedRunner runner = TwoNewTargetsRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:new_test                FAILED in 1s\n"
+           "//dcfs:second_test             FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:second_test did not fail")));
+}
+
+// A build error that names the new target (by label, or by its lines of the
+// BUILD file) is a failure of that target; one that names only another target
+// of the slice is not.
+TEST(CheckTest, ABuildErrorNamingTheTargetAcceptsItAndNamingNothingRefusesIt) {
+  ScriptedRunner named = TwoNewTargetsRunner();
+  named.test_results[kFirstSha] = Exit(
+      1,
+      "ERROR: dcfs/BUILD.bazel:9:8: //dcfs:new_test: missing input file\n"
+      "ERROR: dcfs/BUILD.bazel:9:8: //dcfs:second_test: missing input file\n");
+  ASSERT_OK_AND_ASSIGN(Report accepted, Check(named, OptionsOf(named)));
+  EXPECT_TRUE(accepted.Accepted()) << FormatReport(accepted);
+  ScriptedRunner unnamed = TwoNewTargetsRunner();
+  unnamed.test_results[kFirstSha] =
+      Exit(1, "ERROR: /elsewhere: no such tool\n");
+  ASSERT_OK_AND_ASSIGN(Report refused, Check(unnamed, OptionsOf(unnamed)));
+  EXPECT_FALSE(refused.Accepted());
+}
+
+// Where Bazel reports a line is the absolute path of the BUILD file: the same
+// line of another package's BUILD file is not the new target's.
+TEST(CheckTest, ABuildErrorAtTheSameLineOfAnotherPackagesBuildFileIsRefused) {
+  ScriptedRunner runner = NewTargetRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {OldTest(), NewTest("new_test", kNewTargetLine)});
+  runner.test_results[kFirstSha] = Exit(
+      1, absl::StrCat("ERROR: /ws/tools/dcfs/BUILD.bazel:", kNewTargetLine + 1,
+                      ":8: missing input file '//tools/dcfs:other'\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("name no test file")));
 }
 
 TEST(CheckTest, ATestFileNoTargetReadsStaysOwnerlessBesideOtherBuildChanges) {
