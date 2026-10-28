@@ -1410,6 +1410,34 @@ TEST(CheckTest, ANewTargetWhoseBuildFailureNamesNothingOfTheSliceIsRefused) {
   EXPECT_THAT(report.reasons, Contains(HasSubstr("name no test file")));
 }
 
+TEST(CheckTest, ANewTargetThatFailsToBuildNamingItAtTheFirstCommitIsAccepted) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.test_results[kFirstSha] = Exit(
+      1, "ERROR: dcfs/BUILD.bazel:9:8: //dcfs:new_test: missing input file\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
+// A trace-writing helper, tagged manual, that a trace test runs as its `test`:
+// it is no test of the slice, and fails if run alone.
+TEST(CheckTest, ANewManualTestIsNotAnOwnerAndNeedNotPassAtTheLastCommit) {
+  ScriptedRunner runner = NewTargetRunner();
+  const FileRule helper = {
+      .kind = "py_test",
+      .name = "helper",
+      .others = {{"tags", "[\"manual\"]", "[\"manual\"]"}}};
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {OldTest(), {.kind = "sh_test", .name = "new_test"}, helper});
+  runner.test_results[kLastSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:helper                  FAILED in 1s\n"
+           "//dcfs:new_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
 TEST(CheckTest, ATestFileNoTargetReadsStaysOwnerlessBesideOtherBuildChanges) {
   // The package's BUILD file changed, but adds no test target.
   ScriptedRunner runner = NewTargetRunner();
