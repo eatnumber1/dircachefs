@@ -84,7 +84,7 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# F207 slice 1: the bubblewrap the agent launcher runs is Alpine's
+# The bubblewrap the agent launcher runs is Alpine's
 # bubblewrap-static from the signed branch index: one package, the file of the
 # signed apk, a static program that runs straight from the Bazel tree.
 # Host-side: it needs neither root nor a kernel.

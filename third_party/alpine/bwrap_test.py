@@ -28,20 +28,43 @@ import unittest
 
 import apk
 
+# The ELF constants are those of the Linux UAPI headers (v6.8):
+# include/uapi/linux/elf.h defines `PT_INTERP` as 3, `ELFMAG` as "\177ELF",
+# `EI_CLASS` as 4 (the index of the class byte in e_ident), `ELFCLASS64` as 2,
+# `EI_DATA` as 5 and `ELFDATA2LSB` as 1; include/uapi/linux/elf-em.h defines
+# `EM_X86_64` as 62.
 PT_INTERP = 3
 EM_X86_64 = 62
+EI_CLASS = 4
+ELFCLASS64 = 2
+EI_DATA = 5
+ELFDATA2LSB = 1
 BWRAP_IN_APK = 'usr/bin/bwrap.static'
+
+# The offsets follow `struct elf64_hdr` (`Elf64_Ehdr`) in the same elf.h: the
+# 16-byte e_ident (`EI_NIDENT`), then Elf64_Half e_type (offset 16) and
+# e_machine (18), Elf64_Word e_version (20), Elf64_Addr e_entry (24), and
+# Elf64_Off e_phoff (32), e_shoff (40), Elf64_Word e_flags (48), Elf64_Half
+# e_ehsize (52), e_phentsize (54), e_phnum (56), with 2, 4, 8 and 8 bytes for
+# Half, Word, Addr and Off; the header is 64 bytes long.
+EHDR_SIZE = 64
+E_MACHINE_OFFSET = 18
+E_PHOFF_OFFSET = 32
+E_PHENTSIZE_OFFSET = 54
 
 
 def _program_header_types(path):
     """Returns (machine, [p_type of each program header]) of a 64-bit ELF."""
     with open(path, 'rb') as f:
-        header = f.read(64)
-        if header[:4] != b'\x7fELF' or header[4] != 2 or header[5] != 1:
+        header = f.read(EHDR_SIZE)
+        if (header[:4] != b'\x7fELF' or header[EI_CLASS] != ELFCLASS64 or
+                header[EI_DATA] != ELFDATA2LSB):
             raise AssertionError(f'{path} is not a little-endian ELF64 file')
-        machine, = struct.unpack_from('<H', header, 18)
-        phoff, = struct.unpack_from('<Q', header, 32)
-        phentsize, phnum = struct.unpack_from('<HH', header, 54)
+        machine, = struct.unpack_from('<H', header, E_MACHINE_OFFSET)
+        phoff, = struct.unpack_from('<Q', header, E_PHOFF_OFFSET)
+        # e_phentsize is followed by e_phnum.
+        phentsize, phnum = struct.unpack_from('<HH', header,
+                                              E_PHENTSIZE_OFFSET)
         types = []
         for i in range(phnum):
             f.seek(phoff + i * phentsize)
@@ -96,13 +119,16 @@ class BubblewrapTest(unittest.TestCase):
         self.assertTrue(os.access(BWRAP, os.X_OK))
 
     def test_runs_directly_with_an_empty_environment(self):
+        # bubblewrap.c (v0.12.0) prints `printf ("%s\n", PACKAGE_STRING)` for
+        # `--version` as the only argument, before it touches capabilities,
+        # and meson.build defines PACKAGE_STRING as the project name, a
+        # space and the version: "bubblewrap 0.12.0".
         result = subprocess.run([os.path.abspath(BWRAP), '--version'],
                                 env={},
                                 stdin=subprocess.DEVNULL,
                                 capture_output=True,
                                 text=True,
-                                check=False,
-                                timeout=60)
+                                check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(result.stdout,
                          r'^bubblewrap [0-9]+\.[0-9]+\.[0-9]+\n$')

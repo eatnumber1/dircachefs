@@ -337,7 +337,7 @@ alpine_package(
     packages = ["busybox-static"],
 )
 
-# bubblewrap for the F207 agent launcher: Alpine's bubblewrap-static, a static
+# bubblewrap for the agent launcher: Alpine's bubblewrap-static, a static
 # executable that runs straight from the Bazel tree (no `tools`, so no musl
 # loader wrapper; it has no dependencies, so no `closure`). Pinned to the
 # branch like the rest; keep_apks lets //third_party/alpine:bwrap_test check

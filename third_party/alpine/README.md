@@ -51,7 +51,7 @@ the repository (no binary blobs, `docs/style.md`, 3): it is the apk that
 `apks/` and exports as `@alpine_busybox//:apks`. The test derives its
 tampered variants from it at run time.
 
-## bubblewrap (F207)
+## bubblewrap
 
 `@alpine_bubblewrap` is the branch's `bubblewrap-static` (no `tools`, no
 `closure`: the program is statically linked, so no musl loader wrapper and no
