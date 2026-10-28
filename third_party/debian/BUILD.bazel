@@ -216,6 +216,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":tar_builder",
         ":tar_tree",
         "//dcfs/testonly:files",
         "@absl//absl/status",
@@ -231,11 +232,12 @@ cc_test(
     name = "lane_rootfs_links_test",
     size = "small",
     srcs = ["lane_rootfs_test.cc"],
-    args = ["--gtest_filter=LaneRootfs.Links"],
+    args = ["--gtest_filter=LaneRootfs.Links*"],
     data = ["@debian_lane//:flat"],
     env = {"LANE_ROOTFS_TAR": "$(rootpath @debian_lane//:flat)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":tar_builder",
         ":tar_tree",
         "//dcfs/testonly:files",
         "@absl//absl/status",

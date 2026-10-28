@@ -147,14 +147,15 @@ Tests (host-side, no root, no kernel):
   `debian`). A `.deb` both sets resolve is one repository in
   `MODULE.bazel.lock`, so the two lists overlap.
 - `//third_party/debian:lane_rootfs_files_test` reads `@debian_lane//:flat`
-  with GNU `tar -tvf` (a Bazel-run test tool only) and requires a fixed list
+  with its own reader (`tar_tree.h`; the flat tar is GNU format) and requires a fixed list
   of paths to exist, resolved through the tar's own symlinks.
 - `//third_party/debian:lane_rootfs_links_test` requires every symlink and
   hard link of the tar to stay inside it (an absolute target is read from
   the tar root, a target that climbs above the root fails); it first checks
   itself on small tars made in the test, one clean and several with an
   escaping link, and on a file that is not a tar.
-  Both are `scripts/lane_rootfs_test.sh` (shell, not Python: F187).
+  Both are `lane_rootfs_test.cc` (C++, not shell or Python: F187); the
+  reader and checks are `tar_tree`, tested in `tar_tree_test`.
 
 `tools/sbom` still reads only `debs.lock`: the lane set's `.deb` files are
 not in the SBOM yet.
