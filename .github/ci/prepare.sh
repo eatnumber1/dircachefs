@@ -20,6 +20,22 @@ if [ "$(id -u)" != 0 ]; then
 	SUDO="sudo"
 fi
 
+# --- Free the runner's disk -------------------------------------------------
+# Run 40426289656: a cold build alone filled the hosted runner's ~14 GB of free
+# disk ("No space left on device" in the test step, before the trim). The
+# runner image ships toolchains the build never uses (hermetic: the compiler,
+# Python, QEMU and the kernel all come from Bazel); deleting them leaves the
+# space to Bazel. GitHub sets RUNNER_ENVIRONMENT=github-hosted on its own
+# runners only, so `act` and a developer's machine keep their files. Their
+# sizes on the runner are not measured yet: the "Report disk use" steps of
+# ci.yml's fast job print them (tools/ci_disk_cache_test.py checks both).
+if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+	df -h / || true
+	$SUDO rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+		/usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+	df -h / || true
+fi
+
 # --- 0. Host tools ----------------------------------------------------------
 # What the build and the tests still take from the host (README.md, "Host
 # requirements"). GitHub's hosted image has most of it already; `act`'s
