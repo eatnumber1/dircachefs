@@ -68,7 +68,7 @@ RULE_SUMMARY = {
         "Never `git reset --hard` on a tree with uncommitted tracked "
         "changes; commit or stash first.",
     "rule-no-pipe-bazel":
-        "Never pipe Bazel through `tail` or `head` in an `&&` chain; "
+        "Never pipe Bazel through `tail`, `head` or `grep` in an `&&` chain; "
         "redirect to a file or `set -o pipefail` first.",
     "rule-parallelism-and-budget":
         "Run heavy Bazel commands as `python3 -I %s bazel ...`." %
