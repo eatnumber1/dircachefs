@@ -19,7 +19,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import struct
 import subprocess
 import sys
@@ -28,25 +27,33 @@ import unittest
 
 import apk
 
-# The ELF constants are those of the Linux UAPI headers (v6.8):
-# include/uapi/linux/elf.h defines `PT_INTERP` as 3, `ELFMAG` as "\177ELF",
-# `EI_CLASS` as 4 (the index of the class byte in e_ident), `ELFCLASS64` as 2,
-# `EI_DATA` as 5 and `ELFDATA2LSB` as 1; include/uapi/linux/elf-em.h defines
-# `EM_X86_64` as 62.
+# The ELF constants are those of the Linux UAPI headers (Linux v6.8):
+# `PT_INTERP` is 3 at include/uapi/linux/elf.h:29, `EI_CLASS` is 4 at
+# include/uapi/linux/elf.h:338 (the index of the class byte in e_ident),
+# `EI_DATA` is 5 at include/uapi/linux/elf.h:339, `ELFMAG` is "\177ELF" at
+# include/uapi/linux/elf.h:348, `ELFCLASS64` is 2 at
+# include/uapi/linux/elf.h:353, `ELFDATA2LSB` is 1 at
+# include/uapi/linux/elf.h:357 and `EM_X86_64` is 62 at
+# include/uapi/linux/elf-em.h:31.
 PT_INTERP = 3
 EM_X86_64 = 62
 EI_CLASS = 4
 ELFCLASS64 = 2
 EI_DATA = 5
 ELFDATA2LSB = 1
+ELFMAG = b'\x7fELF'
 BWRAP_IN_APK = 'usr/bin/bwrap.static'
 
-# The offsets follow `struct elf64_hdr` (`Elf64_Ehdr`) in the same elf.h: the
-# 16-byte e_ident (`EI_NIDENT`), then Elf64_Half e_type (offset 16) and
-# e_machine (18), Elf64_Word e_version (20), Elf64_Addr e_entry (24), and
-# Elf64_Off e_phoff (32), e_shoff (40), Elf64_Word e_flags (48), Elf64_Half
-# e_ehsize (52), e_phentsize (54), e_phnum (56), with 2, 4, 8 and 8 bytes for
-# Half, Word, Addr and Off; the header is 64 bytes long.
+# The offsets follow `struct elf64_hdr` (`Elf64_Ehdr`) at
+# include/uapi/linux/elf.h:226-241 (Linux v6.8): the 16-byte e_ident
+# (`EI_NIDENT`, line 207), then Elf64_Half e_type (offset 16) and e_machine
+# (18), Elf64_Word e_version (20), Elf64_Addr e_entry (24), and Elf64_Off
+# e_phoff (32), e_shoff (40), Elf64_Word e_flags (48), Elf64_Half e_ehsize
+# (52), e_phentsize (54), e_phnum (56), with 2, 4, 8 and 8 bytes for Half,
+# Word, Addr and Off (the typedefs at include/uapi/linux/elf.h:16-21); the
+# header is 64 bytes long. Each program header starts with Elf64_Word p_type
+# (`struct elf64_phdr`, include/uapi/linux/elf.h:260-269) and the table's
+# stride is e_phentsize.
 EHDR_SIZE = 64
 E_MACHINE_OFFSET = 18
 E_PHOFF_OFFSET = 32
@@ -57,7 +64,7 @@ def _program_header_types(path):
     """Returns (machine, [p_type of each program header]) of a 64-bit ELF."""
     with open(path, 'rb') as f:
         header = f.read(EHDR_SIZE)
-        if (header[:4] != b'\x7fELF' or header[EI_CLASS] != ELFCLASS64 or
+        if (header[:len(ELFMAG)] != ELFMAG or header[EI_CLASS] != ELFCLASS64 or
                 header[EI_DATA] != ELFDATA2LSB):
             raise AssertionError(f'{path} is not a little-endian ELF64 file')
         machine, = struct.unpack_from('<H', header, E_MACHINE_OFFSET)
