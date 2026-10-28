@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+// The program lane_sandbox_guest_test runs inside the sandbox, to see what the
+// sandbox shows it. One subcommand per question, one line per answer on
+// standard output:
+//   exists PATH...   `PATH yes` or `PATH no`
+//   list DIR         the names in DIR, one per line
+//   write PATH       opens PATH for writing, creating it: `write ok` or
+//                    `write ERRNO` (the number)
+//   read PATH        the contents of PATH
+//   readlink PATH    the target of the symbolic link PATH
+//   env              the environment, `NAME=VALUE` lines
+//   daemon           `ready app=PID daemon=PID` (pids as this process sees
+//                    them) once a daemonized grandchild is running; then waits
+//                    for a signal
+// The BUILD rule links it with fully_static_link (except under a sanitizer):
+// the sandbox shows it /usr, and no dynamic loader or library of the guest.
+
+#include <fcntl.h>
+#include <sys/socket.h>
+
+#include <cstddef>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/files.h"
+
+namespace {
+
+using dcfs::FileDescriptor;
+namespace syscalls = dcfs::syscalls;
+
+// What the daemon tells its parent: its pid in decimal, which has at most 7
+// digits (pid_max is at most 2^22 = 4194304, proc_sys_kernel(5)).
+constexpr size_t kPidTextBytes = 8;
+
+// The mode a file `write` creates gets.
+constexpr mode_t kCreatedMode = 0600;
+
+absl::Status Exists(const std::vector<std::string_view> &paths) {
+  for (std::string_view path : paths) {
+    absl::PrintF("%s %s\n", path, syscalls::stat(path).ok() ? "yes" : "no");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status List(std::string_view dir) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names,
+                   dcfs::testonly::ListDirectory(dir));
+  for (const std::string &name : names) absl::PrintF("%s\n", name);
+  return absl::OkStatus();
+}
+
+absl::Status Write(std::string_view path) {
+  absl::StatusOr<FileDescriptor> fd =
+      syscalls::open(path, O_WRONLY | O_CREAT, kCreatedMode);
+  if (fd.ok()) {
+    absl::PrintF("write ok\n");
+  } else {
+    absl::PrintF("write %d\n", dcfs::StatusToErrno(fd.status()));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Read(std::string_view path) {
+  ASSIGN_OR_RETURN(std::string contents,
+                   dcfs::testonly::ReadFileToString(path));
+  absl::PrintF("%s", contents);
+  return absl::OkStatus();
+}
+
+absl::Status Readlink(std::string_view path) {
+  ASSIGN_OR_RETURN(std::string target, syscalls::readlink(path));
+  absl::PrintF("%s\n", target);
+  return absl::OkStatus();
+}
+
+// /proc/self/environ holds the NAME=VALUE entries, each ended by a NUL
+// (proc_pid_environ(5)).
+absl::Status Env() {
+  ASSIGN_OR_RETURN(std::string environment,
+                   dcfs::testonly::ReadFileToString("/proc/self/environ"));
+  for (std::string_view entry :
+       absl::StrSplit(environment, '\0', absl::SkipEmpty())) {
+    absl::PrintF("%s\n", entry);
+  }
+  return absl::OkStatus();
+}
+
+// Leaves a grandchild that is in its own session and whose parent has gone,
+// the way a daemon is made: it is reparented to the sandbox's pid 1.
+absl::Status Daemon() {
+  ASSIGN_OR_RETURN(auto ready, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSIGN_OR_RETURN(pid_t middle, syscalls::fork());
+  if (middle == 0) {
+    absl::StatusOr<pid_t> daemon = syscalls::fork();
+    if (!daemon.ok()) syscalls::_exit(1);
+    if (*daemon != 0) syscalls::_exit(0);
+    if (!syscalls::setsid().ok()) syscalls::_exit(1);
+    std::string pid = absl::StrCat(syscalls::getpid());
+    if (!dcfs::backing::Write(ready.second, pid.data(), pid.size()).ok()) {
+      syscalls::_exit(1);
+    }
+    while (true) syscalls::pause().IgnoreError();
+  }
+  int wait_status = 0;
+  RETURN_IF_ERROR(syscalls::waitpid(middle, &wait_status, 0).status());
+  // Blocks until the daemon says it runs: the event, not a delay.
+  char buf[kPidTextBytes];
+  ASSIGN_OR_RETURN(size_t length,
+                   dcfs::backing::Read(ready.first, buf, sizeof(buf)));
+  absl::PrintF("ready app=%d daemon=%s\n", syscalls::getpid(),
+               std::string_view(buf, length));
+  if (std::fflush(stdout) != 0) return absl::InternalError("fflush failed");
+  while (true) syscalls::pause().IgnoreError();
+}
+
+// The answer of the subcommand `args[0]` with the arguments after it.
+absl::Status Dispatch(const std::vector<std::string_view> &args) {
+  if (args.empty()) {
+    return absl::InvalidArgumentError("usage: see the file header");
+  }
+  std::string_view command = args[0];
+  std::vector<std::string_view> rest(args.begin() + 1, args.end());
+  if (command == "exists") {
+    return Exists(rest);
+  }
+  if (command == "env") {
+    return Env();
+  }
+  if (command == "daemon") {
+    return Daemon();
+  }
+  if (rest.size() != 1) {
+    return absl::InvalidArgumentError("usage: see the file header");
+  }
+  if (command == "list") {
+    return List(rest[0]);
+  }
+  if (command == "write") {
+    return Write(rest[0]);
+  }
+  if (command == "read") {
+    return Read(rest[0]);
+  }
+  if (command == "readlink") {
+    return Readlink(rest[0]);
+  }
+  return absl::InvalidArgumentError("usage: see the file header");
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
+int main(int argc, char **argv) {
+  absl::Status status =
+      Dispatch(std::vector<std::string_view>(argv + 1, argv + argc));
+  if (std::fflush(stdout) != 0 && status.ok()) {
+    status = absl::InternalError("fflush failed");
+  }
+  if (!status.ok()) {
+    absl::FPrintF(stderr, "lane_sandbox_probe: %s\n", status.ToString());
+    return 1;
+  }
+  return 0;
+}
