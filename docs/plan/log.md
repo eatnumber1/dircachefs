@@ -5475,3 +5475,21 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   model or effort. Rows were added with the tool's --repo pointed at this
   worktree, not the main checkout's default. No row was skipped, and no
   item was missing its step, round, reviewer or file:line.
+- 2026-10-27, clerk batch 90: items 5 to 8 of the clerk queue, F207 slice 1
+  review records, step label F207-slice1 (as in the dispatch ledger), dated
+  2026-10-27. 16 rows are recorded; 2 findings are skipped. Item 5 (Haiku round
+  1): 4 rows; findings 5 (decision) and 6 (note) skipped, as neither gives a
+  file:line (MODULE.bazel alpine_index and alpine_bubblewrap; tools/sbom).
+  Item 5 gives no category, so its categories are inferred: finding 1
+  test-shape, findings 2 and 3 style-other, finding 4 docs. Item 5 gives no
+  mechanizable value, so all four are no; finding 3 keeps the first
+  location (BUILD.bazel:87-90), the other two in its summary. Item 6 (Haiku
+  round 2): 4 rows. Item 7 (DeepSeek round 1): 4 rows. Item 8 (DeepSeek round
+  2): 4 rows, all fixed 587473b4 (the footer's citation, phdr, import and
+  magic fixes). Mappings: item 5 should-fix to should; item 5 decision and
+  note not recorded (skipped above); item 6 and 8 should and nit as written;
+  item 7 outcome "no" to open (the item's own normalization); item 7 and 8
+  rule "kernel-citation-form (path)" and "numbers-cite-their-source (path)"
+  to the path alone; "python-2-1-lint" kept as written. Reviewer labels are
+  the items' own names (Haiku, DeepSeek). Rows added with the tool's --repo
+  pointed at this worktree. Round 1 rows stay open for the merge edit.
