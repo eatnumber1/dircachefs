@@ -122,10 +122,14 @@ class GitHooksTest(unittest.TestCase):
                                   check=True).stdout.strip(), "tools/githooks")
 
     def test_installer_propagates_git_failure_outside_a_checkout(self):
+        # git does not search above GIT_CEILING_DIRECTORIES (git(1),
+        # "Environment Variables", https://git-scm.com/docs/git), so a
+        # repository above TMPDIR is not found (F231).
         with tempfile.TemporaryDirectory() as outside:
             result = subprocess.run(
                 [str(self.repo / "tools/install_hooks.sh")], cwd=outside,
-                env=dict(self.environ, BUILD_WORKSPACE_DIRECTORY=outside),
+                env=dict(self.environ, BUILD_WORKSPACE_DIRECTORY=outside,
+                         GIT_CEILING_DIRECTORIES=os.path.dirname(outside)),
                 text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--local can only be used inside a git repository",
