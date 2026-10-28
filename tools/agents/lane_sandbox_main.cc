@@ -31,6 +31,9 @@ ABSL_FLAG(std::string, bazel_cache, "",
 ABSL_FLAG(std::vector<std::string>, credential_files, {},
           "comma-separated files below HOME bound read-only inside; none by "
           "default.");
+ABSL_FLAG(std::vector<std::string>, devices, {},
+          "comma-separated character devices below /dev bound read-write "
+          "inside, besides bubblewrap's minimal /dev; none by default.");
 ABSL_FLAG(std::vector<std::string>, pass_env, {},
           "comma-separated names of environment variables to pass in, besides "
           "HOME and PATH. The values appear in bubblewrap's argv, so they are "
@@ -79,6 +82,7 @@ int main(int argc, char **argv, char **envp) {
     config.bwrap = dcfs::lane_sandbox::PinnedBwrap(argv[0]);
   }
   config.credential_files = absl::GetFlag(FLAGS_credential_files);
+  config.devices = absl::GetFlag(FLAGS_devices);
   config.pass_environment = absl::GetFlag(FLAGS_pass_env);
 
   if (config.lane.empty() || rest.size() < 2) {

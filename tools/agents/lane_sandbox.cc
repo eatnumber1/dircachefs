@@ -137,6 +137,22 @@ absl::StatusOr<std::string> ResolveCredentialFile(std::string_view path,
   return resolved.path;
 }
 
+// The character device below /dev that `path` leads to. The destination is the
+// given path, which has to be below /dev: the sandbox's /dev is where a device
+// is, and a listed one is not bound anywhere else.
+absl::StatusOr<std::string> ResolveDevice(std::string_view path) {
+  ASSIGN_OR_RETURN(Resolved resolved, Resolve("device", path));
+  if (!absl::StartsWith(path, "/dev/")) {
+    return InvalidArgumentErrorBuilder()
+           << "device '" << path << "' is not below /dev/";
+  }
+  if (!S_ISCHR(resolved.st.st_mode)) {
+    return InvalidArgumentErrorBuilder()
+           << "device '" << path << "' is not a character device";
+  }
+  return resolved.path;
+}
+
 void Append(std::vector<std::string> &argv,
             std::initializer_list<std::string_view> words) {
   for (std::string_view word : words) argv.emplace_back(word);
@@ -159,6 +175,12 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   for (const std::string &file : config.credential_files) {
     ASSIGN_OR_RETURN(std::string resolved, ResolveCredentialFile(file, home));
     credentials.push_back(std::move(resolved));
+  }
+
+  std::vector<std::string> devices;
+  for (const std::string &device : config.devices) {
+    ASSIGN_OR_RETURN(std::string resolved, ResolveDevice(device));
+    devices.push_back(std::move(resolved));
   }
 
   std::vector<std::string> argv = {"bwrap"};
@@ -192,10 +214,12 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     Append(argv, {"--ro-bind-try", file, file});
   }
   Append(argv, {"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"});
-  // `-try`: a host without /dev/kvm (the QEMU guests of this repository have
-  // none) still gets a sandbox; the strict form exits with "Can't find source
-  // path /dev/kvm" (bubblewrap.c:1666).
-  Append(argv, {"--dev-bind-try", "/dev/kvm", "/dev/kvm"});
+  // The strict `--dev-bind`: a listed device is one the caller asked for, so
+  // its being missing is refused above rather than skipped (bwrap.xml of
+  // bubblewrap 0.12.0: "--dev-bind-try ... ignores non-existent SRC").
+  for (size_t i = 0; i < devices.size(); ++i) {
+    Append(argv, {"--dev-bind", devices[i], config.devices[i]});
+  }
 
   // HOME is an empty tmpfs that what follows is bound into; bubblewrap makes
   // the missing parent directories of a destination (bwrap.xml of bubblewrap

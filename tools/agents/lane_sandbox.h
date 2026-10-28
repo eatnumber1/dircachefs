@@ -31,6 +31,11 @@ struct Config {
   // Files below `home` that are bound read-only at their own paths. Empty
   // unless the caller deliberately lists some.
   std::vector<std::string> credential_files;
+  // Character devices below /dev that are bound, read-write, at their own
+  // paths on top of bubblewrap's minimal /dev (null, zero and so on). Empty
+  // unless the caller lists some: no device is named by this library, so a
+  // KVM guest's /dev/kvm is listed like any other.
+  std::vector<std::string> devices;
   // The names, of `host_environment`, the command is given besides HOME and
   // PATH. The values are NOT SECRET: each is an element of bubblewrap's argv,
   // which a local user reads from /proc/PID/cmdline unless /proc is mounted
@@ -44,14 +49,13 @@ struct Config {
 
 // bubblewrap's argv for `command`, its element 0 being "bwrap": the options
 // of the sandbox, `--`, and the command. Fails, with the argv unbuilt, when a
-// path is not a clean absolute one, a directory or file does not exist, the
-// lane or the cache would show HOME (it is HOME, or a directory above it), a
-// credential file is not a regular file below HOME, a passed name is empty,
-// has an '=' or is not in `host_environment`, or `command` is empty. The checks
-// are on where a path leads (realpath(3), as bubblewrap resolves a bind
-// source); the resolved path is the source and the given one the destination.
-// The note's section 3 has the limit: the checks and the mounts are not one
-// atomic step.
+// path is not a clean absolute one or does not exist, the lane or the cache
+// would show HOME, a credential file is not a regular file below HOME, a
+// device is not a character device below /dev, a passed name is empty, has an
+// '=' or is not in `host_environment`, or `command` is empty. The checks are
+// on where a path leads (realpath(3)): the resolved path is the bind source,
+// the given one the destination. The note's section 3 has the limit: the
+// checks and the mounts are not one atomic step.
 absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     const Config &config, std::span<const std::string> command);
 

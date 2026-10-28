@@ -22,7 +22,7 @@ writable by every lane on purpose (the maintainer's ruling for this slice).
 | `/usr` | the host's, read-only; `/bin`, `/sbin`, `/lib`, `/lib64` link into it |
 | `/etc/...` | the few files of `kEtcFiles`, read-only, when the host has them |
 | `/proc`, `/dev`, `/tmp` | a new procfs, a minimal devtmpfs, an empty tmpfs |
-| `/dev/kvm` | the host's device node, when the host has one (`--dev-bind-try`) |
+| the devices of `--devices` | the host's character device nodes the caller listed, below `/dev` (`--dev-bind`; a missing one is refused); none by default |
 | `HOME` | an empty tmpfs holding only the cache, the lane (if below HOME) and the credential files the caller listed |
 | the lane | read-write, at its own path; its parents are empty directories |
 | environment | cleared; HOME, PATH, bubblewrap's PWD and the names listed |
@@ -113,10 +113,12 @@ valid name (environ(7): entries are `NAME=VALUE`).
 
 ## 7. Limits
 
-- `/dev/kvm` is bound when the host has it, and the launcher's tests do not
-  open it: the QEMU guests of this repository have no `/dev/kvm`, and nested
-  KVM is not claimed. Whether a command in the sandbox can use KVM on a real
-  host is checked at the first user of that, not here.
+- No device is named by the launcher: `--devices=/dev/kvm` binds KVM like any
+  other node. The launcher's tests make a character device node of their own
+  in a QEMU guest and check that it is seen only when listed and opens; the
+  guests have no `/dev/kvm`, nested KVM is not claimed, and whether a command
+  in the sandbox can use KVM on a real host is checked at the first user of
+  that, not here.
 - `--new-session` protects the caller's terminal from TIOCSTI injection; it
   also detaches the command from the controlling terminal.
 - The SBOM class needs no change: the Alpine packages are already testonly

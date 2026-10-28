@@ -956,7 +956,7 @@ test_suite(
 # The C++ sources of this package, for //tools:approved_macros_test.
 filegroup(
     name = "all_cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
+    srcs = glob(["*.cc", "*.h", "testonly/**/*.cc"]),
     visibility = ["//tools:__pkg__"],
 )
 
