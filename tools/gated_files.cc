@@ -106,7 +106,7 @@ std::optional<int> ParseHundredths(std::string_view text) {
       })) {
     return std::nullopt;
   }
-  // The shape and digit checks above leave one to seven ASCII digits:
+  // The shape and digit checks above leave three to seven ASCII digits:
   // at most 9999999, within int's range, so SimpleAtoi always succeeds.
   static_cast<void>(absl::SimpleAtoi(digits, &value));
   return value;
