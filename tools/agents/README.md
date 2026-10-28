@@ -1108,8 +1108,7 @@ exits. Python's non-inheritable `open` descriptors and
 [`Popen(close_fds=True)`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen)
 keep locks out of the client and all servers or `bazel run` descendants.
 Unlike inheritable descriptors plus exec, an idle daemon cannot extend a
-claim. Forced `--batch` is no longer needed or inserted: it also caused a
-run tool's nested query to wait on its own parent's output-base lock.
+claim. Forced `--batch` is no longer needed or inserted.
 An explicitly requested `--batch` is still the caller's responsibility.
 The gate waits for the client, not daemon descendants; ordinary `bazel run`
 tools remain covered while their client waits for them.
