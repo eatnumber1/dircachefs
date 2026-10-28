@@ -1548,6 +1548,26 @@ TEST(CheckTest, ANewTargetThatReadsNoChangedFileLeavesAnOrphanOwnerless) {
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
 }
 
+// A new target is credited by the attributes that name files; the file in its
+// `args` or `tags` is only mentioned, so a target that does no more owns
+// nothing.
+TEST(CheckTest, ANewTargetThatOnlyMentionsAFileInArgsOrTagsIsNoOwner) {
+  for (const Attribute &mention : std::vector<Attribute>{
+           {"args", "[\"testdata/new_case.cfg\"]", "[testdata/new_case.cfg]"},
+           {"tags", "[\"testdata/new_case.cfg\"]",
+            "[testdata/new_case.cfg]"}}) {
+    ScriptedRunner runner = NewTargetRunner();
+    ScriptBuildFile(
+        runner, kFirstSha, "dcfs",
+        {OldTest(),
+         {.kind = "sh_test", .name = "new_test", .others = {mention}}});
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_FALSE(report.Accepted()) << mention.name << FormatReport(report);
+    EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")))
+        << mention.name;
+  }
+}
+
 TEST(CheckTest, ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath) {
   for (const Attribute &reads : std::vector<Attribute>{
            {"srcs", "[\"testdata/new_case.cfg\"]", "[testdata/new_case.cfg]"},
