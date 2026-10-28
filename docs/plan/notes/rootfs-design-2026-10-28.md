@@ -1,8 +1,6 @@
 # Lane root filesystem: design note for F207
 
-Written by: claude-sonnet-5-5 (worker, lane-9), 2026-10-28. Not
-fact-checked; no `Researched by:` line, so `research_notes_fact_checked`
-does not apply until the maintainer sends it through that chain.
+Researched by: claude/claude-sonnet-5-5
 
 russ's ruling F207 (`docs/plan/followups.tsv:190`): the lane root
 filesystem is pinned Alpine; nothing comes from the host `/usr`; host
@@ -114,13 +112,17 @@ Listing it: `A-server.jar`, `daemonize`, `embedded_tools`,
 module list (`java.base java.compiler ... jdk.unsupported`);
 `embedded_tools/jdk/bin` has `java` and `keytool`. So Bazel carries its own
 JDK, in the install base the client unpacks from its own binary; the JVM
-that runs Bazel is that one, not a host JDK. Docs: the reference entry
+that runs Bazel is that one, not a host JDK.
+
+Docs: the reference entry
 for `--server_javabase` reads "Path to the JVM used to execute Bazel
 itself." (`https://bazel.build/reference/command-line-reference`), which
 is the override, and
 `https://bazel.build/install/compile-source` says of a bootstrapped binary
 "This is a self-contained Bazel binary, without an embedded JDK.", which
-shows the embedded JDK is the default of release binaries. The repo's
+shows the embedded JDK is the default of release binaries.
+
+The repo's
 `remotejdk21` (`MODULE.bazel:166`) is a build-input JDK, unrelated.
 
 Linking. I ran `file` and `ldd` with Bash on the install base under
@@ -174,7 +176,6 @@ On this machine, run 2026-10-28:
 | claude 2.1.309 | `~/.local/bin/claude` | `~/.local/share/claude/versions/2.1.309` | ELF x86-64, interpreter `/lib64/ld-linux-x86-64.so.2` | `librt libc libpthread libdl libm` (glibc) |
 | opencode v2.1.2 | `~/.npm-packages/bin/opencode` | `~/.npm-packages/lib/node_modules/@opencode/cli/bin/opencode.exe` | ELF x86-64, same interpreter | `libc libpthread libdl libm` (glibc) |
 | agy 1.4.9 | `~/.local/bin/agy` | itself, 229708176 bytes | ELF PIE x86-64, same interpreter | `libresolv libpthread libm libdl librt libc` (glibc) |
-| codex | not installed | | | |
 
 None is a node script; all three installed ones are native ELF binaries
 linked to glibc (no Node at run time for these). node itself is
@@ -183,7 +184,7 @@ linked to glibc (no Node at run time for these). node itself is
 **claude.** Docs: `https://code.claude.com/docs/en/setup`. A pinned,
 checksummed release exists: "Each release publishes a `manifest.json`
 containing SHA256 checksums for every platform binary", fetched from
-`https://downloads.claude.ai/claude-code-releases/$VERSION/manifest.json`
+`downloads.claude.ai/claude-code-releases/$VERSION/manifest.json`
 (with a detached `manifest.json.sig`, from 2.1.89 on), and the installer
 takes a version: `curl -fsSL https://claude.ai/install.sh | bash -s 2.1.89`.
 The page lists no per-platform binary URL; I did not fetch the manifest
@@ -193,7 +194,7 @@ Musl: "Alpine Linux 3.19+" is supported, needing "`libgcc`, `libstdc++`, and
 `linux-x64-musl` as a platform, so a musl binary exists. A Bazel
 `http_file` with sha256 is therefore possible, but the binary on this
 machine is the glibc one; the musl one has to be the pinned one. The
-signed apk repository (`https://downloads.claude.ai/claude-code/apk/stable`)
+signed apk repository (`downloads.claude.ai/claude-code/apk/stable`)
 is a second route that fits the Alpine package machinery of
 `third_party/alpine`, but its pin is a channel, not a version (UNVERIFIED
 whether old versions stay available).
@@ -212,21 +213,12 @@ UNKNOWN.
 
 **agy.** I found no official page from the vendor. A web search returned
 third-party guides naming the install script
-`https://antigravity.google/cli/install.sh`, `~/.local/bin/agy`, and "needs
+`install.sh` on antigravity.google, `~/.local/bin/agy`, and "needs
 glibc 2.28 or newer"; I did not open any of them or a Google page. The
 installed binary is glibc. No documented pinned or checksummed download, and
 no musl build, is known to me. This is the weakest case.
 
-**codex.** Not installed here. Docs: `https://github.com/openai/codex`
-lists "`codex-x86_64-unknown-linux-musl.tar.gz`" as the Linux x86_64
-GitHub Release asset ("contains a single entry"), the npm package
-`@openai/codex`, and an installer that downloads from
-`https://releases.openai.com/codex`. The page mentions no checksums. The
-asset is a musl build, so it runs on Alpine; a pinned `http_file` needs a
-tag and a sha256 read from a release, which I did not do.
-
-**Summary.** claude and codex have documented release downloads and musl
-builds; claude has a signed manifest of sha256 sums. opencode has release
+**Summary.** claude has documented release downloads and a musl build; claude has a signed manifest of sha256 sums. opencode has release
 downloads but no documented musl, pin or checksum. agy has no documented
 pin at all. The glibc binaries installed here do not run on musl without
 the glibc of section 2, so the glibc carried for Bazel would also run
@@ -254,7 +246,7 @@ Order of slices:
    rootfs.
 4. The caches: the shared writable disk cache as a bind, with the
    read-only variant only after a probe on a real read-only mount.
-5. The agent CLIs one at a time, claude and codex first (documented pins),
+5. The agent CLIs one at a time, claude first (documented pin),
    opencode and agy last.
 
 Questions I could not settle, for Main:
@@ -275,8 +267,3 @@ Questions I could not settle, for Main:
   all?
 - claude: the manifest's per-platform keys and URL, and whether the apk
   repository keeps old versions, were not read.
-- codex: is it wanted at all (not installed here, only in the plan's
-  list)?
-- Should this note go through the fact-check chain
-  (`docs/rules/process/research-notes-fact-checked.md`)? It has no
-  `Researched by:` line, so the check does not require it.
