@@ -251,8 +251,7 @@ TEST(LaneSandboxLauncherTest, TheProfileVariableReachesBubblewrap) {
       LaunchWithProfile({absl::StrCat("LLVM_PROFILE_FILE=", kUncollected)},
                         {absl::StrCat("HOME=", world.home)}, BaseFlags(world),
                         Command()));
-  EXPECT_EQ(launched.profile, kUncollected)
-      << launched.run.output;
+  EXPECT_EQ(launched.profile, kUncollected) << launched.run.output;
   // Given none, the launcher has none: nothing else supplies it.
   ASSERT_OK_AND_ASSIGN(
       Launched without,
@@ -263,7 +262,8 @@ TEST(LaneSandboxLauncherTest, TheProfileVariableReachesBubblewrap) {
 
 // Launch itself: under `bazel coverage` the test has the variable and the
 // launcher must get the same value; otherwise both have none.
-TEST(LaneSandboxLauncherTest, LaunchGivesTheLauncherTheTestsOwnProfileVariable) {
+TEST(LaneSandboxLauncherTest,
+     LaunchGivesTheLauncherTheTestsOwnProfileVariable) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> own, ProfileEnvironment());
   ASSERT_OK_AND_ASSIGN(
@@ -271,7 +271,8 @@ TEST(LaneSandboxLauncherTest, LaunchGivesTheLauncherTheTestsOwnProfileVariable) 
       Launch({absl::StrCat("HOME=", world.home)}, BaseFlags(world), Command()));
   std::string expected;
   if (!own.empty()) {
-    expected = own.front().substr(std::string_view("LLVM_PROFILE_FILE=").size());
+    expected =
+        own.front().substr(std::string_view("LLVM_PROFILE_FILE=").size());
   }
   EXPECT_EQ(launched.profile, expected) << launched.run.output;
 }
@@ -393,16 +394,18 @@ TEST(LaneSandboxLauncherTest, ABubblewrapThatIsNotAnExecutableFileIsRefused) {
   // Each way not to be an executable file, with the words of its refusal
   // (lane_sandbox.cc Exec): a relative name, a missing file, a directory and
   // a regular file without the execute bit.
-  const struct {
+  struct {
     std::string bwrap;
     std::string message;
-  } kCases[] = {
-      {"bwrap", "must be a clean absolute path"},
-      {absl::StrCat(world.root, "/missing"), "(the bwrap to run)"},
-      {absl::StrCat(world.root, "/lanes"), "is not an executable file"},
-      {plain, "is not an executable file"},
+  } cases[] = {
+      {.bwrap = "bwrap", .message = "must be a clean absolute path"},
+      {.bwrap = absl::StrCat(world.root, "/missing"),
+       .message = "(the bwrap to run)"},
+      {.bwrap = absl::StrCat(world.root, "/lanes"),
+       .message = "is not an executable file"},
+      {.bwrap = plain, .message = "is not an executable file"},
   };
-  for (const auto &[bwrap, message] : kCases) {
+  for (const auto &[bwrap, message] : cases) {
     SCOPED_TRACE(bwrap);
     ASSERT_OK_AND_ASSIGN(
         Launched launched,
