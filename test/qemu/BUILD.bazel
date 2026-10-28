@@ -2666,6 +2666,13 @@ memory_test(
     sanitized = 768,
 )
 
+memory_test(
+    name = "memory_selection_test_large",
+    target = ":stress_long_test_ext4",
+    plain = 256,
+    sanitized = 832,
+)
+
 test_suite(
     name = "memory_selection_test",
     tests = [
@@ -2673,6 +2680,7 @@ test_suite(
         ":memory_selection_test_daemon",
         ":memory_selection_test_e2e",
         ":memory_selection_test_write",
+        ":memory_selection_test_large",
     ],
 )
 
