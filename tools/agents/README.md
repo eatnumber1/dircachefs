@@ -2751,20 +2751,21 @@ bazel run //tools:gated_files_tool -- --first=REV --last=REV [--workspace=DIR]
   `rule-coverage-baseline`). When any commit of the range changes it, the tool
   reads it at the first commit's parent and at `--last` (`lines 97.27` and
   `branches 83.97`, once each, two decimals) and refuses the range if a value
-  is lower, or if a value that rose does not equal a coverage run cited by a
-  line of any commit message of the range, at the first column:
+  is lower, or if no coverage run whose values equal every value that changed
+  is cited by a line of any commit message of the range, at the first column:
 
   ```
   Coverage-run: lines 97.31 branches 84.05 (CI run 18342)
   ```
 
-  the values the coverage gate printed, then where the run is in parentheses.
-  Only the values that changed must equal the run's; an unchanged value needs
-  none. A line that starts with `Coverage-run:` and is not of this form is
-  reported whole as malformed and refuses the range. A baseline that cannot be
-  read at `--last` or is not of the form is a refusal; one that cannot be read
-  before the range is no verdict. The tool cannot tell a run that happened from
-  one that did not: a baseline above what CI measures fails the coverage gate.
+  the values the coverage gate printed (rounded to two decimals, as its note
+  names them), then where the run is in parentheses. One run must have the new
+  value of every value that changed; an unchanged value needs none. A line that
+  starts with `Coverage-run:` and is not of this form is reported whole as
+  malformed and refuses the range. A baseline that cannot be read at `--last`
+  or is not of the form is a refusal; one that cannot be read before the range
+  is no verdict. The tool cannot tell a run that happened from one that did not:
+  a baseline above what CI measures fails the coverage gate.
 
 The report (stdout) is what the merge record quotes: `ACCEPTED` or `REFUSED`,
 the range, one `approved:` line per gated file the range changes (the quoted

@@ -201,7 +201,7 @@ tools/ci_profile_test.py 6
 tools/commit_subjects_test.sh 1
 tools/coverage_diff.py 1
 tools/coverage_gate_self_check_test.sh 1
-tools/coverage_gate.sh 12
+tools/coverage_gate.sh 10
 tools/kernel_bugs/btrfs_failed_inode_read/README.md 2
 tools/kernel_bugs/ext4_casefold_tune/README.md 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1

@@ -11,8 +11,10 @@
 #   - below the baseline on either: FAIL with the numbers;
 #   - above it by 0.1 or more on either: pass, with a NOTE (also appended to
 #     $GITHUB_STEP_SUMMARY when set) naming the values to put in the baseline
-#     in a later commit (the baseline only moves up; a rise is good news and
-#     must not turn a push red; 0.1 is the tolerance for noise);
+#     in a later commit, the values the run printed (rounded to two decimals),
+#     which the commit cites as `Coverage-run:` (the baseline only moves up; a
+#     rise is good news and must not turn a push red; 0.1 is the tolerance for
+#     noise);
 #   - otherwise pass.
 # Self-check: //tools:coverage_gate_self_check_test.
 set -eu
@@ -67,7 +69,6 @@ totals=$(awk '
 ' "$lcov")
 
 pct() { awk -v h="$1" -v f="$2" 'BEGIN { if (f == 0) print "0.00"; else printf "%.2f", 100 * h / f }'; }
-floor2() { awk -v h="$1" -v f="$2" 'BEGIN { if (f == 0) print "0.00"; else printf "%.2f", int(10000 * h / f) / 100 }'; }
 
 fail=0
 dcfs_lh=0 dcfs_lf=0 dcfs_brh=0 dcfs_brf=0
@@ -97,8 +98,8 @@ fi
 if [ "$(raised "$lines" "$base_lines")" -eq 1 ] || [ "$(raised "$branches" "$base_branches")" -eq 1 ]; then
 	new_lines=$base_lines
 	new_branches=$base_branches
-	[ "$(raised "$lines" "$base_lines")" -eq 1 ] && new_lines=$(floor2 "$dcfs_lh" "$dcfs_lf")
-	[ "$(raised "$branches" "$base_branches")" -eq 1 ] && new_branches=$(floor2 "$dcfs_brh" "$dcfs_brf")
+	[ "$(raised "$lines" "$base_lines")" -eq 1 ] && new_lines=$lines
+	[ "$(raised "$branches" "$base_branches")" -eq 1 ] && new_branches=$branches
 	note="coverage_gate.sh: NOTE: coverage rose (lines $lines, branches $branches; baseline $base_lines / $base_branches): raise dcfs/coverage_baseline.txt to $new_lines / $new_branches"
 	echo "$note"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

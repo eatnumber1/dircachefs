@@ -33,6 +33,18 @@ expect pass equal.lcov "ok: lines 80.00"
 expect pass within_tolerance.lcov "ok: lines 80.05"
 expect pass above_lines.lcov "NOTE: coverage rose.*raise dcfs/coverage_baseline.txt to 80.10 / 50.00"
 expect pass above_branches.lcov "NOTE: coverage rose.*raise dcfs/coverage_baseline.txt to 80.00 / 50.10"
+# A value with a third decimal of 5 or more (2411/3000 is 80.3667, 1505/3000 is
+# 50.1667): the value the gate prints for the run is the value the note names
+# for the baseline, so the run's citation (`Coverage-run:`) and the raise are
+# one number (the check at merge compares them exactly), never the value
+# truncated instead of rounded.
+expect pass above_thirds.lcov "ok: lines 80.37 (baseline 80.00), branches 50.17"
+expect pass above_thirds.lcov "baseline.txt to 80.37 / 50.17"
+if "$gate" "$dir/above_thirds.lcov" "$dir/baseline.txt" 2>&1 |
+	grep -q -e "80\.36" -e "50\.16"; then
+	echo "FAIL: above_thirds.lcov: the gate names a truncated value" >&2
+	exit 1
+fi
 # One metric up by 0.2 and the other down: a drop fails, and the note is
 # still printed for the rise.
 expect fail above_both_low_one.lcov "fell below the baseline"

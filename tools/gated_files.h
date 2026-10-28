@@ -3,8 +3,8 @@
 // change a file that only russ may change (tools/gated_files.txt) only if a
 // commit message of the range carries his approval for that file. The coverage
 // baseline is not gated: a range may change it only by a measured raise
-// (plan step F242). The logic only; git is run by a CommandRunner, so the unit
-// tests script it.
+// (docs/rules/process/coverage-baseline.md). The logic only; git is run by a
+// CommandRunner, so the unit tests script it.
 #ifndef DCFS_TOOLS_GATED_FILES_H_
 #define DCFS_TOOLS_GATED_FILES_H_
 
@@ -73,7 +73,8 @@ absl::StatusOr<Coverage> ParseBaseline(std::string_view text);
 //
 //   Coverage-run: lines 97.31 branches 84.05 (CI run 18342)
 //
-// the values the coverage gate printed for that run and where the run is. The
+// the values the coverage gate printed for that run (rounded to two decimals,
+// the values its note names) and where the run is. The
 // tool cannot tell a real run from an invented one: the baseline above what a
 // run measures fails the coverage gate of CI, so a false citation is found
 // there.
@@ -105,7 +106,7 @@ struct Touch {
 };
 
 // A change of the coverage baseline that the range may make: no value lower,
-// and each value that changed equal to a cited run's.
+// and one cited run's values equal to every value that changed.
 struct BaselineChange {
   Coverage before;
   Coverage after;
