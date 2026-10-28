@@ -694,6 +694,129 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
         self.assertEqual(err.getvalue(), "")
         return status
 
+    # `bazel run` with a fake client. As Bazel does, the client runs the
+    # program itself, unless --script_path names a file: then it writes a
+    # script that execs the program with the run's arguments and "$@", and
+    # runs nothing (`bazel help run`; the script's shape was read from a real
+    # `bazel run --script_path`).
+    def fake_run(self, program_body):
+        program = self.directory.parent / "program.py"
+        program.write_text("#!/usr/bin/python3\n" + program_body,
+                           encoding="utf-8")
+        program.chmod(0o755)
+        return self.fake_client(
+            "import os, shlex, sys\n"
+            "args = sys.argv[1:]\n"
+            "assert args[0] == 'run', args\n"
+            "rest = args[args.index('--') + 1:] if '--' in args else []\n"
+            "command = [%r] + rest\n"
+            "paths = [a for a in args if a.startswith('--script_path=')]\n"
+            "if not paths:\n"
+            "    os.execv(command[0], command)\n"
+            "path = paths[0].split('=', 1)[1]\n"
+            "with open(path, 'w') as out:\n"
+            "    out.write('#!/bin/sh\\nexec %%s \"$@\"\\n' %% shlex.join("
+            "command))\n"
+            "os.chmod(path, 0o755)\n" % str(program))
+
+    def start_run(self, executable, *program_args):
+        code = '''
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
+                         directory=pathlib.Path(sys.argv[2])))
+'''
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-c", code,
+             str(pathlib.Path(self.gate.__file__).parent), str(self.directory),
+             executable, *program_args], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, text=True)
+        self.children.append(child)
+        return child
+
+    def test_run_program_holds_no_units(self):
+        # F237d, formal/gate.tla (ProgramHoldsNothing): the run's units are
+        # let go before its program runs, so a gate the program starts is not
+        # counted against them.
+        child = self.start_run(self.fake_run(
+            "import os\nprint('program', flush=True)\nos.read(0, 1)\n"))
+        self.assertEqual(child.stdout.readline().strip(), "program")
+        for index in range(self.gate.UNITS):
+            with open(self.directory / ("unit-%d" % index), "a",
+                      encoding="utf-8") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    self.fail("unit-%d is held while the program runs" % index)
+        child.stdin.write("x")
+        child.stdin.flush()
+        self.assertEqual(child.wait(), 0)
+
+    def test_run_program_gets_its_arguments_stdin_and_status(self):
+        child = self.start_run(self.fake_run(
+            "import os, sys\nprint(sys.argv[1:], flush=True)\n"
+            "print(os.read(0, 1).decode(), flush=True)\nsys.exit(3)\n"),
+                               "a", "b c", "--config=fast")
+        self.assertEqual(child.stdout.readline().strip(),
+                         "['a', 'b c', '--config=fast']")
+        child.stdin.write("x")
+        child.stdin.flush()
+        self.assertEqual(child.stdout.readline().strip(), "x")
+        self.assertEqual(child.wait(), 3)
+
+    def test_run_signal_reaches_the_program(self):
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signum=signum):
+                child = self.start_run(self.fake_run(
+                    "import os, signal, sys\n"
+                    "def handler(signum, frame):\n"
+                    "    os.write(1, b'signal\\n')\n"
+                    "    sys.exit(5)\n"
+                    "signal.signal(%d, handler)\n" % signum +
+                    "print('program', flush=True)\nos.read(0, 1)\n"))
+                self.assertEqual(child.stdout.readline().strip(), "program")
+                child.send_signal(signum)
+                self.assertEqual(child.stdout.readline().strip(), "signal")
+                self.assertEqual(child.wait(), 5)
+
+    def test_run_program_starts_a_nested_gate(self):
+        # The program runs Bazel through the gate again (formal/gate.tla,
+        # Parents): the nested gate's begin line names this one. Another gate
+        # holds two units and the run weighs two, so the nested gate (two)
+        # fits only if the run let go of its units. The program says so
+        # before it starts the nested gate, which would otherwise wait.
+        holder = self.start(2)
+        self.acquired(holder)
+        nested = self.directory.parent / "nested" / "bazel"
+        nested.parent.mkdir()
+        nested.write_text("#!/usr/bin/python3\nprint('nested', flush=True)\n",
+                          encoding="utf-8")
+        nested.chmod(0o755)
+        child = self.start_run(self.fake_run(
+            "import fcntl, pathlib, sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import bazel_gate\n"
+            "free = 0\n"
+            "for index in range(bazel_gate.UNITS):\n"
+            "    path = pathlib.Path(sys.argv[2]) / ('unit-%d' % index)\n"
+            "    with open(path, 'a') as lock:\n"
+            "        try:\n"
+            "            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "            free += 1\n"
+            "        except BlockingIOError:\n"
+            "            pass\n"
+            "if free < bazel_gate.FULL:\n"
+            "    print('only %d units are free' % free, flush=True)\n"
+            "    sys.exit(9)\n"
+            "sys.exit(bazel_gate.main([sys.argv[3], 'test', '//...'],\n"
+            "                         directory=pathlib.Path(sys.argv[2])))\n"),
+                               str(pathlib.Path(self.gate.__file__).parent),
+                               str(self.directory), str(nested))
+        self.assertEqual(child.stdout.readline().strip(), "nested")
+        self.assertEqual(child.wait(), 0)
+        self.finish(holder)
+
     def test_signal_while_the_client_starts_is_queued_for_it(self):
         # The handler runs inside Popen's constructor: `launching` is set
         # and `child` is not bound, so the signal waits in `pending`
