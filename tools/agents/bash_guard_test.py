@@ -352,6 +352,11 @@ class RuleSummaryTest(unittest.TestCase):
         self.assertEqual(set(bash_guard.RULE_SUMMARY),
                          set(bash_guard.RULE_FILE))
 
+    def test_the_pipe_summary_names_every_pager_bash_guard_refuses(self):
+        for pager in bash_guard.PAGERS:
+            self.assertIn("`%s`" % pager,
+                          bash_guard.RULE_SUMMARY["rule-no-pipe-bazel"])
+
 
 class MainEntryTest(unittest.TestCase):
 
