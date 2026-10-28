@@ -45,6 +45,7 @@ using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::Optional;
 using ::testing::SizeIs;
 
 constexpr char kFixtures[] = "/test/data/testdata/gated_files";
@@ -426,9 +427,10 @@ TEST(BaselineTest, ABranchesOnlyRaiseNeedsOnlyBranchesToMatchTheRun) {
       Report report,
       CheckOf(BaselineChange("lines 97.27\nbranches 84.05\n", kRunCited)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  ASSERT_TRUE(report.baseline.has_value());
-  EXPECT_EQ(report.baseline->after.lines, 9727);
-  EXPECT_EQ(report.baseline->after.branches, 8405);
+  EXPECT_THAT(report.baseline,
+              Optional(Field(&BaselineChange::after,
+                             AllOf(Field(&Coverage::lines, 9727),
+                                   Field(&Coverage::branches, 8405)))));
 }
 
 TEST(BaselineTest, MatchingLinesDoNotExcuseMismatchedBranchesInTheRun) {

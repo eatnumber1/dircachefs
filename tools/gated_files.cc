@@ -101,14 +101,14 @@ std::optional<int> ParseHundredths(std::string_view text) {
   std::string digits =
       absl::StrCat(text.substr(0, point), text.substr(point + 1));
   int value = 0;
-  if (!absl::c_all_of(digits,
-                      [](char c) {
-                        return absl::ascii_isdigit(
-                            static_cast<unsigned char>(c));
-                      }) ||
-      !absl::SimpleAtoi(digits, &value)) {
+  if (!absl::c_all_of(digits, [](char c) {
+        return absl::ascii_isdigit(static_cast<unsigned char>(c));
+      })) {
     return std::nullopt;
   }
+  // The shape and digit checks above leave one to seven ASCII digits:
+  // at most 9999999, within int's range, so SimpleAtoi always succeeds.
+  static_cast<void>(absl::SimpleAtoi(digits, &value));
   return value;
 }
 
