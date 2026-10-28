@@ -81,7 +81,7 @@ struct Names {
 
 // The records "<length> <key>=<value>\n" of a pax extended header (POSIX.1-2001
 // pax, "Extended Header"; the length counts the whole record); only path and
-// linkpath matter here.
+// linkpath matter here (a size is refused).
 absl::Status ReadPax(std::string_view data, Names &names) {
   while (!data.empty()) {
     const size_t space = data.find(' ');
@@ -98,6 +98,9 @@ absl::Status ReadPax(std::string_view data, Names &names) {
       names.path = std::string(record.substr(5));
     } else if (record.starts_with("linkpath=")) {
       names.link = std::string(record.substr(9));
+    } else if (record.starts_with("size=")) {
+      // It would override the ustar size and so the framing of the tar.
+      return InvalidArgumentErrorBuilder() << "pax size is not supported";
     }
   }
   return absl::OkStatus();
@@ -139,7 +142,13 @@ absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view data) {
     }
     const std::string_view header = data.substr(pos, kBlock);
     pos += kBlock;
-    if (header.find_first_not_of('\0') == header.npos) return entries;
+    if (header.find_first_not_of('\0') == header.npos) {
+      // The zero blocks of the end, and the record padding after them.
+      if (data.substr(pos).find_first_not_of('\0') != data.npos) {
+        return InvalidArgumentErrorBuilder() << "tar data after the end block";
+      }
+      return entries;
+    }
     ASSIGN_OR_RETURN(size_t checksum, Octal(header, kChecksumAt, kChecksumLen));
     if (checksum != HeaderSum(header)) {
       return InvalidArgumentErrorBuilder() << "tar header with a bad checksum";
@@ -158,7 +167,10 @@ absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view data) {
           std::string(body.substr(0, body.find('\0')));
     } else if (type == 'x') {
       RETURN_IF_ERROR(ReadPax(body, pending));
-    } else if (type != 'g') {
+    } else if (type == 'g') {
+      // Global path and linkpath would apply to every member after it.
+      return InvalidArgumentErrorBuilder() << "global pax header is refused";
+    } else {
       std::string path(Field(header, kNameAt, kNameLen));
       if (header.substr(kMagicAt, kUstarMagic.size()) == kUstarMagic &&
           !Field(header, kPrefixAt, kPrefixLen).empty()) {
@@ -178,7 +190,11 @@ TarTree::TarTree(std::span<const TarEntry> entries) {
     const std::string path = Normalize(entry.path);
     if (path.empty()) continue;
     types_[path] = entry.type;
-    if (entry.type == '2') symlinks_[path] = entry.link;
+    if (entry.type == '2') {
+      symlinks_[path] = entry.link;
+    } else {
+      symlinks_.erase(path);  // A later member replaces the symlink.
+    }
   }
   // Every ancestor directory exists even without an entry of its own.
   std::vector<std::string> names;
@@ -225,7 +241,9 @@ std::vector<std::string> LinkProblems(std::span<const TarEntry> entries) {
   const TarTree tree(entries);
   std::vector<std::string> problems;
   for (const TarEntry &entry : entries) {
-    if (entry.type == '2') {
+    if (entry.type == '2' && entry.link.empty()) {
+      problems.push_back(absl::StrCat("symlink ", entry.path, " -> : empty"));
+    } else if (entry.type == '2') {
       const std::string from =
           absl::StrCat(Parent(Normalize(entry.path)), "/", entry.link);
       const Resolved resolved =
@@ -242,7 +260,7 @@ std::vector<std::string> LinkProblems(std::span<const TarEntry> entries) {
         why = "absolute";
       } else if (resolved.outcome != Outcome::kOk) {
         why = OutcomeName(resolved.outcome);
-      } else if (!tree.Contains(Normalize(entry.link))) {
+      } else if (!tree.Contains(resolved.path)) {
         why = "not a member";
       }
       if (!why.empty()) {

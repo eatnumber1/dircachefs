@@ -22,10 +22,11 @@ struct TarEntry {
 };
 
 // The members of the tar in `data`, in order. Reads ustar, GNU ('L' and 'K'
-// long names) and pax (POSIX.1-2001: 'x' records path and linkpath; 'g' is
-// skipped) tars.
-// Fails on a header with a bad checksum or number, on data cut short and on a
-// tar without its end-of-archive block, so a file that is not a tar is an
+// long names) and pax (POSIX.1-2001: 'x' records path and linkpath) tars.
+// Fails on a header with a bad checksum or number, on data cut short, on data
+// after the first zero block, on a pax size or a global pax header (which the
+// producer, bsdtar, does not write; reading past them could skip a link) and
+// on a tar without its end-of-archive block, so a file that is not a tar is an
 // error and not an empty listing.
 absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view data);
 
@@ -59,8 +60,9 @@ class TarTree {
 };
 
 // One line per symlink or hard link of `entries` that leaves the tree: a
-// symlink that resolves above the root or loops, a hard link whose name is
-// absolute, climbs above the root or is not a member.
+// symlink with an empty target or that resolves above the root or loops, a
+// hard link whose name is absolute, climbs above the root or is not a member
+// (found through the symlinks of its path).
 std::vector<std::string> LinkProblems(std::span<const TarEntry> entries);
 
 // One line per path of `wanted` missing from `entries` once resolved through

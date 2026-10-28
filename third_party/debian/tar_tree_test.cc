@@ -81,7 +81,6 @@ TEST(ReadTar, GnuLongNameAndLink) {
 
 TEST(ReadTar, PaxPathAndLinkpath) {
   const std::string tar = TarBuilder()
-                              .Pax('g', {{"path", "ignored"}})
                               .Pax('x', {{"mtime", "1"},
                                          {"path", "long/name"},
                                          {"linkpath", "long/target"}})
@@ -152,6 +151,34 @@ TEST(ReadTar, RefusesAMalformedPaxRecord) {
   }
 }
 
+// What the producer (bsdtar, through rules_distroless) does not write is an
+// error and not a skipped member: a link read past would pass unchecked.
+TEST(ReadTar, RefusesAGlobalPaxHeader) {
+  EXPECT_THAT(
+      ReadTar(TarBuilder().Pax('g', {{"path", "g"}}).File("f").Finish()),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("global pax header")));
+}
+
+TEST(ReadTar, RefusesAPaxSize) {
+  EXPECT_THAT(
+      ReadTar(TarBuilder().Pax('x', {{"size", "5"}}).File("f").Finish()),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("pax size")));
+}
+
+TEST(ReadTar, ZeroBlocksAfterTheEndAreAccepted) {
+  std::string tar = TarBuilder().File("f").Finish();
+  tar.append(10240, '\0');
+  EXPECT_THAT(Read(tar), ElementsAre(Entry("f", '0')));
+}
+
+TEST(ReadTar, RefusesAMemberAfterAZeroBlock) {
+  const std::string tar = TarBuilder().File("f").Finish() +
+                          TarBuilder().Hardlink("h", "../../x").Finish();
+  EXPECT_THAT(ReadTar(tar), StatusIs(absl::StatusCode::kInvalidArgument,
+                                     HasSubstr("after the end block")));
+}
+
 std::vector<std::string> Links(const std::string &tar) {
   return LinkProblems(Read(tar));
 }
@@ -214,6 +241,28 @@ TEST(LinkProblems, FortyHopsAreFollowedAndFortyOneAreALoop) {
   EXPECT_THAT(ChainOf(41), ElementsAre("symlink t -> l40/x: loop"));
 }
 
+TEST(LinkProblems, AnEmptySymlinkTargetFails) {
+  EXPECT_THAT(Links(TarBuilder().Dir("a/").Symlink("a/e", "").Finish()),
+              ElementsAre("symlink a/e -> : empty"));
+}
+
+TEST(LinkProblems, AHardLinkThroughASymlinkedDirectoryIsAMember) {
+  const std::string tar = TarBuilder()
+                              .Dir("usr/")
+                              .Dir("usr/bin/")
+                              .File("usr/bin/perl")
+                              .Symlink("bin", "usr/bin")
+                              .Hardlink("usr/bin/perl5", "bin/perl")
+                              .Finish();
+  EXPECT_THAT(Links(tar), IsEmpty());
+}
+
+TEST(LinkProblems, AHardLinkThroughADanglingSymlinkIsNotAMember) {
+  const std::string tar =
+      TarBuilder().Symlink("bin", "usr/bin").Hardlink("h", "bin/perl").Finish();
+  EXPECT_THAT(Links(tar), ElementsAre("hard link h -> bin/perl: not a member"));
+}
+
 TEST(LinkProblems, AHardLinkThroughALoopFails) {
   const std::string tar =
       TarBuilder().Symlink("c", "c/x").Hardlink("h", "c/y").Finish();
@@ -254,6 +303,12 @@ TEST(MissingPaths, FollowsTheTarsOwnSymlinks) {
   EXPECT_THAT(Missing(tar, {"bin/git", "usr/lib64/libc.so", "usr/bin",
                             "nothing|bin/git", "usr/bin/git|nothing"}),
               IsEmpty());
+}
+
+TEST(MissingPaths, ADirectoryThatReplacesASymlinkIsNotFollowedThroughIt) {
+  const std::string tar =
+      TarBuilder().Symlink("a", "b").File("b/y").Dir("a/").Finish();
+  EXPECT_THAT(Missing(tar, {"a/y"}), ElementsAre("missing from the tar: a/y"));
 }
 
 TEST(MissingPaths, ReportsWhatIsMissing) {
