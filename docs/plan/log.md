@@ -5550,3 +5550,11 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   edited. Item 15: row F237 added (turn the Bazel gate on, held until the
   lane cap lifts), owner foreman-5. Item 16: row F238 added
   (dashboard_lanes_test red on main 9b1a4733), owner foreman-5, trigger now.
+- 2026-10-27, clerk batch 96: item 17 of the drain queue. 25.186b is
+  superseded and will not be merged: its work is on main through 25.193
+  (036138d0, merged 2026-10-27), covering the read-allow and edit-deny
+  block in .claude/settings.json, ~/Sources/qemu in .opencode/opencode.jsonc,
+  and APPROVED_READ_TREES in foreman.py. The 25.186b entry in
+  docs/plan/notes/paused-2026-10-26.md now says so; keep-step-25.186b
+  (e762e528) stays as the record. followups.tsv has no 25.186b row, so
+  none was edited.
