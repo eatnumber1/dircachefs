@@ -2927,6 +2927,27 @@ if mode == "error_result":
 if mode == "error_no_text":
     result(subtype="error_during_execution", is_error=True)
     sys.exit(0)
+if mode == "denial_then_alternate":
+    # The recorded stream of run 25.187-r1 (testdata/
+    # claude_denial_then_alternate.jsonl): a Bash call the PreToolUse hook
+    # refused, and in the next turn the same lookup by another command. The
+    # CLI is busy after the denial until stdin closes or it is killed (a pipe
+    # read, not a timer); only a CLI that was not stopped goes on to the
+    # alternate command, and leaves the marker.
+    with open(os.environ["FAKE_CLAUDE_REPLAY"], "r", encoding="utf-8") as f:
+        replay = f.read().splitlines()
+    for line in replay[:2]:
+        sys.stdout.write(line + "\\n")
+    sys.stdout.flush()
+    sys.stdin.read()
+    for line in replay[2:]:
+        sys.stdout.write(line + "\\n")
+    sys.stdout.flush()
+    with open(os.environ["FAKE_CLAUDE_MARKER"], "w", encoding="utf-8") as f:
+        f.write("the alternate command ran")
+    assistant([text("Done.\\nJOB-COMPLETE\\n")])
+    result()
+    sys.exit(0)
 if mode == "hang":
     # One event, then a blocking read of stdin (a pipe read, not a timer):
     # a CLI that is busy mid-turn until it is killed or stdin closes.
@@ -2982,7 +3003,7 @@ emit({"type": "user", "message": {"role": "user", "content": [
     {"type": "tool_result", "tool_use_id": "t1", "content": "hello.txt"}]}})
 assistant([{"type": "tool_use", "id": "t2", "name": "Task", "input": {}}])
 assistant([text("subagent noise JOB-COMPLETE\\n")], parent="t2")
-if mode == "denials":
+if mode == "denials_live":
     emit({"type": "system", "subtype": "permission_denied",
           "tool_use_id": "t9", "tool_name": "Bash",
           "decision_reason_type": "mode",
@@ -2992,7 +3013,7 @@ rate_limit(0.01, 0.03)
 rate_limit(0.02, 0.04)
 assistant([text("Work is done.\\nJOB-COMPLETE\\n")])
 extra = {}
-if mode == "denials":
+if mode in ("denials", "denials_live"):
     extra["permission_denials"] = [
         {"tool_name": "Edit", "tool_use_id": "t8",
          "tool_input": {"file_path": "/etc/hosts"}},
@@ -3753,16 +3774,43 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertTrue(denials[0].startswith("Edit "), denials)
         self.assertTrue(denials[1].startswith("Bash "), denials)
         self.assertIn("rm -rf /", denials[1])
-        # The system event is only a live line, from tool_name and message.
-        self.assertIn(
-            "foreman: claude denied Bash: Permission to use Bash was denied\n",
-            stderr.getvalue(),
-        )
         self.assertEqual(stderr.getvalue().count("claude refused a call"), 2)
         summary = self._out("summary.md")
         self.assertIn("## permission denials", summary)
         self.assertIn("- Edit ", summary)
         self.assertIn("/etc/hosts", summary)
+
+    def test_a_hook_denial_stops_the_worker_before_the_alternate_command(self):
+        # The refusal and the alternate lookup of run 25.187-r1
+        # (worker.jsonl:238-240): the hook's refusal is the stream's
+        # tool_result_meta, whose permission_decision is "reject", and the
+        # documented permission_denied event does not cover a PreToolUse
+        # hook ("https://code.claude.com/docs/en/agent-sdk/typescript",
+        # SDKPermissionDeniedMessage).
+        marker = os.path.join(self.root, "alternate-ran")
+        replay = os.path.join(TESTDATA, "claude_denial_then_alternate.jsonl")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = self._run(env={
+                "FAKE_CLAUDE_STREAM_MODE": "denial_then_alternate",
+                "FAKE_CLAUDE_REPLAY": replay,
+                "FAKE_CLAUDE_MARKER": marker,
+            })
+        self.assertEqual(ret, 1)
+        self.assertFalse(os.path.exists(marker), "the alternate command ran")
+        summary = self._out("summary.md")
+        self.assertIn("stopped on a permission denial: Bash", summary)
+        self.assertIn("pgrep -af", summary)
+        self.assertIn("## permission denials", summary)
+        denials = self._tokens()["sessions"][0]["permission_denials"]
+        self.assertEqual(len(denials), 1)
+        self.assertIn("pgrep -af", denials[0])
+
+    def test_a_documented_permission_denied_event_stops_the_worker(self):
+        ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "denials_live"})
+        self.assertEqual(ret, 1)
+        self.assertIn("stopped on a permission denial: Bash",
+                      self._out("summary.md"))
 
     def test_denials_without_ids_or_names_are_still_listed(self):
         usage = foreman.parse_claude_stream_usage(self._write_jsonl("d.jsonl", [
@@ -3771,12 +3819,18 @@ class ClaudeBackendTest(unittest.TestCase):
         ]))
         self.assertEqual(usage.permission_denials, ["A {}", "unknown tool {}"])
 
-    def test_a_permission_denied_event_alone_is_not_the_record(self):
+    def test_a_permission_denied_event_is_a_denial_with_the_calls_input(self):
+        # The run stops at the event, so no result lists the denial: the
+        # record is the event, with the input of the tool_use it answers.
+        call = {"type": "tool_use", "id": "t1", "name": "Bash",
+                "input": {"command": "ls"}}
         usage = foreman.parse_claude_stream_usage(self._write_jsonl("e.jsonl", [
+            {"type": "assistant", "message": {"content": [call]}},
             {"type": "system", "subtype": "permission_denied",
              "tool_name": "Bash", "tool_use_id": "t1", "message": "no"},
         ]))
-        self.assertEqual(usage.permission_denials, [])
+        self.assertEqual(usage.permission_denials,
+                         ['Bash {"command": "ls"}'])
 
     def test_a_clean_run_has_no_permission_denials(self):
         self.assertEqual(self._run(), 0)
@@ -5045,7 +5099,20 @@ if not review and edit == "allow" \\
 if os.environ.get("FAKE_OPENCODE_EVENTS_FILE"):
     with open(os.environ["FAKE_OPENCODE_EVENTS_FILE"], "r",
               encoding="utf-8") as f:
-        sys.stdout.write(f.read())
+        lines = f.read().splitlines(True)
+    until = os.environ.get("FAKE_OPENCODE_EVENTS_UNTIL")
+    if until:
+        # The first events, then a CLI busy until it is killed (a read of a
+        # pipe nothing writes to, not a timer); only one that was not
+        # stopped goes on with the rest of the events and leaves the marker.
+        sys.stdout.write("".join(lines[:int(until)]))
+        sys.stdout.flush()
+        os.read(os.pipe()[0], 1)
+        lines = lines[int(until):]
+        with open(os.environ["FAKE_OPENCODE_MARKER"], "w",
+                  encoding="utf-8") as f:
+            f.write("the run went on")
+    sys.stdout.write("".join(lines))
     sys.exit(int(os.environ.get("FAKE_OPENCODE_EXIT", "0")))
 
 base = {"timestamp": 1792838000000, "sessionID": sid}
@@ -6563,12 +6630,25 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._out("worker.out").strip().splitlines()[-1],
                          "JOB-COMPLETE")
 
+    def test_a_refused_call_stops_the_run_at_the_refusal(self):
+        # The refusal is the recording's second event; the recording's later
+        # events (the model answering, JOB-COMPLETE) must never be read.
+        marker = os.path.join(self.root, "went-on")
+        env = self._replay("opencode_run_refused.jsonl")
+        env["FAKE_OPENCODE_EVENTS_UNTIL"] = "2"
+        env["FAKE_OPENCODE_MARKER"] = marker
+        self.assertEqual(self._run(read_only=True, branch=None, env=env), 1)
+        self.assertFalse(os.path.exists(marker), "the run went on")
+        self.assertIn(
+            'stopped on a permission denial: read {"path": "/etc/hostname"}',
+            self._out("summary.md"))
+
     def test_refused_calls_are_in_the_summary_and_the_tokens(self):
         env = self._replay("opencode_run_refused.jsonl",
                            "opencode_session_refused.json")
         stderr = io.StringIO()
         self.assertEqual(self._run(read_only=True, branch=None, env=env,
-                                   stderr=stderr), 0)
+                                   stderr=stderr), 1)
         summary = self._out("summary.md")
         self.assertIn("## permission denials", summary)
         self.assertIn('- read {"path": "/etc/hostname"}', summary)
