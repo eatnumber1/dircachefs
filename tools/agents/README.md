@@ -1479,6 +1479,63 @@ Tests: `//tools/agents:foreman_test` (a detached child outlives its parent's
 exit and hangup; the end of a run resumes the saved session and not the
 orchestrator's script).
 
+### Running a foreman persistently
+
+The commands for the two standing foremen (F105; the options are those of
+`foreman_session.py`'s docstring and `--help`). Both run on Claude Code with
+`sonnet`, so `--backend auto` picks `claude`. Run them from the main
+checkout, where `tools/agents` is:
+
+- foreman-5: state `~/.cache/dcfs/foreman-5.session.json`, lane
+  `~/Sources/dircachefs/lanes/lane-9`, model `sonnet`.
+- foreman-6: state `~/.cache/dcfs/foreman-6.session.json`, lane
+  `~/Sources/dircachefs/lanes/lane-14`, model `sonnet`.
+
+First message (creates the session; needs `--lane` and `--model`; the lane
+must be a directory Claude Code already trusts, which the contributor
+accepts interactively once per lane, `docs/contributing.md`, section 4):
+
+```
+cd ~/Sources/dircachefs
+python3 -I tools/agents/foreman_session.py \
+    ~/.cache/dcfs/foreman-5.session.json "BRIEF" \
+    --lane ~/Sources/dircachefs/lanes/lane-9 --model sonnet
+python3 -I tools/agents/foreman_session.py \
+    ~/.cache/dcfs/foreman-6.session.json "BRIEF" \
+    --lane ~/Sources/dircachefs/lanes/lane-14 --model sonnet
+```
+
+Later messages need no flags; the saved session, lane and model are used:
+
+```
+python3 -I tools/agents/foreman_session.py \
+    ~/.cache/dcfs/foreman-5.session.json "MESSAGE"
+```
+
+- The brief should tell the foreman to start every run with `--detach`
+  (an attached run is refused under a session, above).
+- A run's end wake is a message to the same session, sent by the run itself
+  through `foreman_session.py STATE "STEP finished: VERDICT; summary PATH"`
+  (`default_wake_cmd`). It resumes the session with that text as the next
+  turn, in the session's own lane, whichever lane the run used. A run that
+  ends while the foreman's turn is still running waits for `STATE.lock` and is
+  delivered after the turn. With no `DCFS_DISPATCHER_STATE` in its
+  environment a run wakes the orchestrator, as before (F105).
+- Pending notices live in `STATE.pending.jsonl` (one JSON string per line)
+  and are sent first with the next message; a failed turn leaves them there.
+  Turn output is in `STATE.turns.jsonl` and the lock file is `STATE.lock`.
+  Read them with `cat ~/.cache/dcfs/foreman-5.session.json.pending.jsonl`.
+- To stop: there is no process between turns. A turn that is running is a
+  `claude` process (`ps -eo pid,args | grep '[f]oreman_session.py'` finds the
+  caller; end it by PID, never by `pkill -f`). To retire a foreman, delete its
+  state, `.lock`, `.pending.jsonl` and `.turns.jsonl` files; the next call
+  with `--lane` and `--model` then makes a new session. Claude Code keeps the
+  old conversation in its own store.
+
+The test that pins this is `//tools/agents:foreman_test`
+(`test_detached_run_end_resumes_the_coordinator_that_started_it`, for all
+three backends, with fake CLIs).
+
 ### Claude backend
 
 `--backend claude` (or `--model` naming a Claude model: `haiku`, `sonnet`,
