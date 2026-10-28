@@ -6,6 +6,7 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 # Harness tool for the Gemini (Antigravity) orchestrator, not part of dcfs.
@@ -1448,6 +1449,28 @@ cc_test(
         "@googletest//:gtest_main",
         "@protobuf//:json",
         "@protobuf//:protobuf",
+    ],
+)
+
+# The one-lane sandbox launcher (lane_sandbox.h). Its tests run in QEMU guests
+# (docs/rules/style/tests-in-qemu.md): the argv test needs a root's fixture
+# directories and links, the end-to-end tests the guest's kernel namespaces.
+qemu_cc_test(
+    name = "lane_sandbox_argv_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lane_sandbox_argv_test.cc"],
+    deps = [
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
