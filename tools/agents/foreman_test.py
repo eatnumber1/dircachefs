@@ -11,6 +11,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -18,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 from unittest import mock
@@ -1386,6 +1388,198 @@ else:
                 self.assertIn("F248 finished; summary s.md", call["stdin"])
                 self.assertEqual(os.path.realpath(call["cwd"]),
                                  os.path.realpath(self.lane))
+
+    # A coordinator that dispatches a run end to end (F105). The fake CLI
+    # logs each turn, answers with the init event that names its session and
+    # runs every `RUN: COMMAND` line of the prompt in its own environment,
+    # as the tool call of a real coordinator does.
+    FAKE_COORDINATOR_CLI = """#!%(python)s
+import json, os, subprocess, sys
+me = os.path.abspath(__file__)
+kind = "%(kind)s"
+stdin = sys.stdin.read()
+text = stdin if kind == "opencode" else json.loads(stdin)["message"]["content"]
+with open(me + ".log", "a", encoding="utf-8") as f:
+    f.write(json.dumps({
+        "argv": sys.argv[1:], "text": text, "cwd": os.getcwd(),
+        "dispatcher": os.environ.get("DCFS_DISPATCHER"),
+        "state": os.environ.get("DCFS_DISPATCHER_STATE")}) + "\\n")
+for line in text.splitlines():
+    if not line.startswith("RUN: "):
+        continue
+    done = subprocess.run(line[5:], shell=True, capture_output=True, text=True)
+    with open(me + ".ran", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"code": done.returncode, "out": done.stdout,
+                            "err": done.stderr}) + "\\n")
+    if os.path.exists(me + ".ready"):
+        # Hold the turn open: say so, then wait for the test's release.
+        with open(me + ".ready", "w", encoding="utf-8") as f:
+            f.write("running\\n")
+        with open(me + ".release", encoding="utf-8") as f:
+            f.read()
+if kind == "claude":
+    print(json.dumps({"type": "system", "subtype": "init",
+                      "session_id": "sess-1"}))
+    print(json.dumps({"type": "result", "subtype": "success",
+                      "is_error": False, "result": "waiting"}))
+elif kind == "agy":
+    print(json.dumps({"event": "init", "conversation_id": "conv-1",
+                      "init": {}}))
+    print(json.dumps({"event": "result", "result": {
+        "status": "SUCCESS", "response": "ok"}}))
+else:
+    print(json.dumps({"sessionID": "ses_1"}))
+"""
+
+    COORDINATORS = (("opencode", "opencode/free-model", "ses_1", "--session"),
+                    ("claude", "sonnet", "sess-1", "--resume"),
+                    ("agy", "gemini-3.8-flash-medium", "conv-1",
+                     "--conversation"))
+
+    def _coordinator_setup(self, kind):
+        """Returns (fake CLI path, environment, coordinator lane, run argv).
+
+        The coordinator's lane is not the run's lane. HOME holds an
+        orchestrator wake script that only leaves a marker.
+        """
+        base = os.path.join(self.root, "e2e-" + kind)
+        bin_dir = os.path.join(base, "bin")
+        os.makedirs(bin_dir)
+        fake = os.path.join(bin_dir, kind)
+        with open(fake, "w", encoding="utf-8") as f:
+            f.write(self.FAKE_COORDINATOR_CLI
+                    % {"python": sys.executable, "kind": kind})
+        os.chmod(fake, 0o755)
+        home = os.path.join(base, "home")
+        script = os.path.join(home, ".config", "dcfs", "wake-orchestrator.sh")
+        os.makedirs(os.path.dirname(script))
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(f"#!/bin/sh\ntouch {base}/orchestrator-called\n")
+        os.chmod(script, 0o755)
+        coordinator_lane = os.path.join(base, "coordinator-lane")
+        os.makedirs(coordinator_lane)
+        environ = {
+            "PATH": bin_dir + os.pathsep + os.environ["PATH"], "HOME": home,
+            "DCFS_MAIN_REPO": self.main_repo,
+            "DCFS_DASHBOARD_DIR": self.dashboard}
+        run_argv = [
+            sys.executable, "-I",
+            os.path.join(os.path.dirname(foreman.__file__), "foreman.py"),
+            "25.96", self.lane, self.prompt_file, "--single",
+            "--read-only", "--detach", "--out",
+            os.path.join(base, "out"), "--model", TEST_MODEL,
+            "--agy-bin", self.fake_agy_path,
+            "--git-bin", os.path.join(base, "no-such-git"),
+            "--dashboard-cmd", write_fake_dashboard(base)]
+        return fake, environ, coordinator_lane, run_argv
+
+    def _release_turn(self, fake):
+        """Lets a held fake turn end, if the test failed before it did."""
+        try:
+            fd = os.open(fake + ".release", os.O_WRONLY | os.O_NONBLOCK)
+        except OSError:
+            return
+        os.write(fd, b"go\n")
+        os.close(fd)
+
+    def _wait_for_run_end(self, run_argv, timeout=None):
+        """Blocks until the detached run of run_argv has exited; returns
+        False when timeout seconds pass first. tail --pid waits on a process
+        that is not our child (os.pidfd_open is missing from Bazel's Python).
+        """
+        out = run_argv[run_argv.index("--out") + 1]
+        with open(os.path.join(out, "run.pid"), encoding="utf-8") as f:
+            pid = f.read().strip()
+        try:
+            subprocess.run(["tail", "--pid", pid, "-f", "/dev/null"],
+                           timeout=timeout or 120, check=True)
+        except subprocess.TimeoutExpired:
+            if timeout:
+                return False
+            self.fail(f"run {pid} did not end")
+        return True
+
+    def test_detached_run_end_resumes_the_coordinator_that_started_it(self):
+        import foreman_session
+        for kind, model, session, flag in self.COORDINATORS:
+            with self.subTest(kind=kind):
+                fake, environ, coordinator_lane, run_argv = (
+                    self._coordinator_setup(kind))
+                state = os.path.join(self.root, kind + "-e2e.json")
+                self.assertEqual(foreman_session.turn(
+                    state, "dispatch\nRUN: " + shlex.join(run_argv),
+                    coordinator_lane, model, fake, environ,
+                    claude_bin=fake, agy_bin=fake), 0)
+                with open(fake + ".ran", encoding="utf-8") as f:
+                    started = json.loads(f.readline())
+                self.assertEqual(started["code"], 0, started)
+                self._wait_for_run_end(run_argv)
+                bootstrap, dispatch, wake = self._fake_calls(fake)
+                # The wake is a turn of the same session, in the
+                # coordinator's lane, with the launcher still recorded; the
+                # orchestrator was not called.
+                self.assertEqual(wake["argv"][wake["argv"].index(flag) + 1],
+                                 session)
+                self.assertIn("25.96 finished: ", wake["text"])
+                self.assertNotIn("RUN:", wake["text"])
+                self.assertEqual(os.path.realpath(wake["cwd"]),
+                                 os.path.realpath(coordinator_lane))
+                self.assertEqual(wake["state"], state)
+                self.assertTrue(wake["dispatcher"].startswith(
+                    kind + " " + session))
+                self.assertFalse(os.path.exists(os.path.join(
+                    os.path.dirname(os.path.dirname(fake)),
+                    "orchestrator-called")))
+
+    def test_run_without_a_recorded_dispatcher_wakes_the_orchestrator(self):
+        fake, environ, _, run_argv = self._coordinator_setup("claude")
+        done = subprocess.run(run_argv, env=environ, capture_output=True,
+                              text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self._wait_for_run_end(run_argv)
+        self.assertTrue(os.path.exists(os.path.join(
+            os.path.dirname(os.path.dirname(fake)), "orchestrator-called")))
+        self.assertEqual(self._fake_calls(fake), [])
+
+    def test_run_ending_in_the_coordinators_turn_wakes_after_it(self):
+        import foreman_session
+        for kind, model, session, flag in self.COORDINATORS:
+            with self.subTest(kind=kind):
+                fake, environ, coordinator_lane, run_argv = (
+                    self._coordinator_setup(kind))
+                state = os.path.join(self.root, kind + "-nested.json")
+                # The first turn only reads the session ID.
+                self.assertEqual(foreman_session.turn(
+                    state, "hello", coordinator_lane, model, fake, environ,
+                    claude_bin=fake, agy_bin=fake), 0)
+                os.mkfifo(fake + ".ready")
+                os.mkfifo(fake + ".release")
+                result = []
+                turn = threading.Thread(target=lambda: result.append(
+                    foreman_session.turn(
+                        state, "dispatch\nRUN: " + shlex.join(run_argv),
+                        None, None, fake, environ,
+                        claude_bin=fake, agy_bin=fake)))
+                turn.daemon = True
+                turn.start()
+                self.addCleanup(self._release_turn, fake)
+                with open(fake + ".ready", encoding="utf-8") as f:
+                    f.read()
+                # The turn is open and holds the session lock: the run's
+                # worker is fast, but its wake must wait.
+                self.assertFalse(self._wait_for_run_end(run_argv, timeout=3))
+                self.assertEqual(len(self._fake_calls(fake)), 3)
+                with open(fake + ".release", "w", encoding="utf-8") as f:
+                    f.write("go\n")
+                turn.join(120)
+                self.assertFalse(turn.is_alive())
+                self.assertEqual(result, [0])
+                self._wait_for_run_end(run_argv)
+                _, _, dispatch, wake = self._fake_calls(fake)
+                self.assertIn("RUN:", dispatch["text"])
+                self.assertEqual(wake["argv"][wake["argv"].index(flag) + 1],
+                                 session)
+                self.assertIn("25.96 finished: ", wake["text"])
 
     def test_brief_mentioning_scratch_placeholder_starts_run(self):
         with open(self.prompt_file, "w", encoding="utf-8") as f:
