@@ -3276,7 +3276,7 @@ and 1, 3 units, one signal each: 2,100,274 distinct states found and 538,639
 on the queue after 9 min 40 s, 2026-10-26, when the run was stopped); two
 cover every action, and the run without the environment covers three.
 
-Coverage (`-coverage 1`): every action fires in the three configurations
+Coverage (`-coverage 1`): every action fires in the four configurations
 together except `GoOldWait` and `OldAcquire`, which belong to the gate before
 its supervisor (`BugHoldAcrossWait`).
 
