@@ -1,0 +1,12 @@
+{"s":"run.1","ev":"install"}
+{"s":"run.1","ev":"begin","w":2}
+{"s":"run.1","ev":"flock","op":"ex","f":"admission"}
+{"s":"run.1","ev":"flock","op":"nb","f":"unit-0","ok":true}
+{"s":"run.1","ev":"flock","op":"nb","f":"unit-1","ok":true}
+{"s":"run.1","ev":"flock","op":"un","f":"admission"}
+{"s":"run.1","ev":"launching"}
+{"s":"run.1","ev":"spawned"}
+{"s":"run.1","ev":"reaped","status":0}
+{"s":"run.1","ev":"released"}
+{"s":"run.1","ev":"program_exited","status":0}
+{"s":"run.1","ev":"exit","status":0}

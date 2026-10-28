@@ -19,6 +19,8 @@ Bind           T_Spawn
 LaunchFails    T_LaunchFails
 ReturnClaim    T_Released  (the same line as Released: reserve's body ends)
 Reaped         T_Reaped
+ReleaseForProgram T_Released  (the same line as Released: a run's units are let go; the next line, program_exited, says the program ran)
+ProgramExits   T_ProgramExits
 Released       T_Released
 Exit           T_Exit
 ClientExit     -  the client's own exit; the gate sees it when child.wait() returns (T_Reaped) or a signal finds the client gone (T_SigSwallowed)

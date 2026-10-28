@@ -3583,7 +3583,7 @@ tla_gate_trace_test(
     ]
 ]
 
-# Recorded traces of the gate (trace_tests/gate_recorded_*.jsonl, written by
+# Recorded traces of the gate (testdata/gate_recorded_*.jsonl, written by
 # //tools/agents:bazel_gate_test) checked against GateTrace.tla without running
 # the gate: the model's own tests of the trace spec. Each py_test copies the
 # traces in its data (see its script). The nested run is rejected
@@ -3592,9 +3592,9 @@ tla_gate_trace_test(
 py_test(
     name = "gate_recorded_nested_run",
     size = "small",
-    srcs = ["trace_tests/gate_write_recorded_traces.py"],
-    data = ["trace_tests/gate_recorded_nested_run.jsonl"],
-    main = "trace_tests/gate_write_recorded_traces.py",
+    srcs = ["testdata/gate_write_recorded_traces.py"],
+    data = ["testdata/gate_recorded_nested_run.jsonl"],
+    main = "testdata/gate_write_recorded_traces.py",
     tags = ["manual"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     visibility = ["//visibility:private"],
@@ -3609,6 +3609,32 @@ tla_gate_trace_test(
     expect_reject = "nested_run",
     expect_reject_event = "\"ev\":\"reaped\"",
     test = ":gate_recorded_nested_run",
+)
+
+py_test(
+    name = "gate_recorded_run_alone",
+    size = "small",
+    srcs = ["testdata/gate_write_recorded_traces.py"],
+    data = ["testdata/gate_recorded_run_alone.jsonl"],
+    main = "testdata/gate_write_recorded_traces.py",
+    tags = ["manual"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//visibility:private"],
+)
+
+# A run with no nested gate is valid only with GateTrace.cfg's override of
+# IsRun: without it the trace is rejected at the `program_exited` line. TLC
+# takes the override of the operator (the full check is
+# //formal:trace_gate_test).
+tla_gate_trace_test(
+    name = "trace_gate_recorded_run_without_override_test",
+    size = "small",
+    timeout = "short",
+    actions = "trace_tests/gate_actions.txt",
+    cfg = "trace_tests/gate_run_without_override.cfg",
+    expect_reject = "run_alone",
+    expect_reject_event = "\"ev\":\"program_exited\"",
+    test = ":gate_recorded_run_alone",
 )
 
 # Trace validation of merge_lane (README.md, "The merge gate model"): the

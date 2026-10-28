@@ -138,8 +138,9 @@ Weight(s) == Weights[s]
 Kids(s) == {t \in Sups : Parents[t] = s}
 \* A gate with nested gates is a `bazel run`: its client builds, and its
 \* program starts the nested gates. (GateTrace.tla overrides IsRun: a gate
-\* whose trace has a program line is a run, nested or not.) It lets go of its units between the two
-\* (BugHoldThroughProgram: it does not, and the client is the program).
+\* whose trace has a program line is a run, nested or not.) It lets go of its
+\* units between the two (BugHoldThroughProgram: it does not, and the client
+\* is the program).
 IsRun(s) == Kids(s) # {}
 RunsProgram(s) == IsRun(s) /\ ~BugHoldThroughProgram
 \* A gate is started by its parent's program (or, under
@@ -151,7 +152,9 @@ ParentRuns(s) == IF Parents[s] = 0 THEN TRUE
 \* The gates a gate started have ended, or it started none (a run's build
 \* starts none).
 KidsEnded(s) == RunsProgram(s) \/ \A t \in Kids(s) : pc[t] \in Finals
-\* A gate its parent never started: the parent ended without.
+\* A gate its parent never started: the parent ended without. A parent
+\* whose client ran and exited counts: a run's program starts its gates
+\* after the client is gone, so "none" would miss a run that ended first.
 NeverStarts(s) ==
     IF Parents[s] = 0 THEN FALSE
     ELSE /\ pc[s] = "new"

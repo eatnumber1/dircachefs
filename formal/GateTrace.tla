@@ -21,7 +21,9 @@
 (* Spawn and Bind (T_Spawn); the client's exit, which the gate sees when   *)
 (* child.wait() returns or a signal finds the client gone (T_Reaped,       *)
 (* T_SigSwallowed). README.md, "Trace validation of the gate", has the     *)
-(* events and the actions that have none.                                  *)
+(* events and the actions that have none. A nested gate's begin line names *)
+(* its parent; a run's units are let go at its `released` line, before its *)
+(* `program_exited` line.                                                  *)
 (***************************************************************************)
 EXTENDS gate, Json, IOUtils, Naturals, Sequences, TLC
 
@@ -45,8 +47,18 @@ WeightOf(id) ==
                                           /\ Log[i].s = id].w
     ELSE 0
 TraceWeights == [i \in 1..Len(Ids) |-> WeightOf(Ids[i])]
-\* No trace has a gate started by another's client.
-TraceParents == [i \in 1..Len(Ids) |-> 0]
+\* The gate that started a gate, from the `parent` field of its begin line (the
+\* gate's own, which its program's environment carried to it), or 0.
+ParentOf(id) ==
+    IF \E i \in 1..Len(Log) : Log[i].ev = "begin" /\ Log[i].s = id
+                              /\ "parent" \in DOMAIN Log[i]
+    THEN IdxOf(Log[CHOOSE i \in 1..Len(Log) : Log[i].ev = "begin"
+                                              /\ Log[i].s = id].parent)
+    ELSE 0
+TraceParents == [i \in 1..Len(Ids) |-> ParentOf(Ids[i])]
+\* A gate is a run when its trace has the line of its program's exit.
+TraceIsRun(s) ==
+    \E i \in 1..Len(Log) : Log[i].ev = "program_exited" /\ Log[i].s = Ids[s]
 
 \* The signals a gate may get: at most one per line.
 TraceMax == Len(Log)
@@ -115,13 +127,19 @@ T_LaunchFails == Ev("launch_failed") /\ LaunchFails(S) /\ Next1
 T_Reaped ==
     /\ Ev("reaped")
     /\ pc[S] = "running" /\ cl[S].c \in {"running", "exited"}
-    /\ \A t \in Kids(S) : pc[t] \in Finals
+    /\ KidsEnded(S)
     /\ pc' = [pc EXCEPT ![S] = "reaped"]
     /\ cl' = [cl EXCEPT ![S].c = "exited"]
     /\ refs' = RefsWithoutClient(S)
     /\ UNCHANGED <<adm, sc, sg>>
     /\ Next1
-T_Released == Ev("released") /\ (Released(S) \/ ReturnClaim(S)) /\ Next1
+\* A run's units are let go before its program: the line is the same as for a
+\* build's, and the next line says whether the program ran.
+T_Released ==
+    /\ Ev("released")
+    /\ (Released(S) \/ ReturnClaim(S) \/ ReleaseForProgram(S))
+    /\ Next1
+T_ProgramExits == Ev("program_exited") /\ ProgramExits(S) /\ Next1
 T_Exit == Ev("exit") /\ Exit(S) /\ Next1
 
 T_SigCancel ==
@@ -137,6 +155,7 @@ T_SigQueue ==
 T_SigForwarded ==
     /\ Ev("signal") /\ E.where = "forwarded"
     /\ \/ pc[S] = "running" /\ cl[S].c = "running" /\ SigChild(S)
+       \/ pc[S] = "program" /\ SigChild(S)
        \/ /\ pc[S] = "launching" /\ CanSignal(S)
           /\ pc' = [pc EXCEPT ![S] = "running"]
           /\ cl' = [cl EXCEPT ![S].c = "running"]
@@ -151,7 +170,7 @@ T_SigSwallowed ==
     /\ Ev("signal") /\ E.where = "swallowed"
     /\ \/ pc[S] \in {"reaped", "released"} /\ SigChild(S)
        \/ /\ pc[S] = "running" /\ CanSignal(S)
-          /\ \A t \in Kids(S) : pc[t] \in Finals
+          /\ KidsEnded(S)
           /\ cl' = [cl EXCEPT ![S].c = "exited"]
           /\ refs' = RefsWithoutClient(S)
           /\ sg' = [sg EXCEPT ![S].n = @ + 1, ![S].lost = TRUE]
@@ -167,6 +186,7 @@ TraceNext ==
     \/ T_Install \/ T_Begin \/ T_LockAdmission \/ T_TryUnit
     \/ T_ReleasePartial \/ T_Unadmit \/ T_WakeLock \/ T_WakeUnlock
     \/ T_FlockFail \/ T_Launch \/ T_Spawn \/ T_LaunchFails \/ T_Reaped
-    \/ T_Released \/ T_Exit \/ T_SigCancel \/ T_SigQueue \/ T_SigForwarded
+    \/ T_Released \/ T_ProgramExits \/ T_Exit \/ T_SigCancel \/ T_SigQueue
+    \/ T_SigForwarded
     \/ T_SigSwallowed \/ T_Kill \/ T_ServerStart \/ T_ServerExit
 =============================================================================
