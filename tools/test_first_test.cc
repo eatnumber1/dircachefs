@@ -1361,6 +1361,64 @@ ScriptedRunner BzlRunner() {
   return r;
 }
 
+// A slice whose first commit adds the test target //dcfs:new_test to
+// dcfs/BUILD.bazel with the data file dcfs/testdata/new_case.cfg it owns. The
+// test graph is main's, so it has neither: only old_test, which reads nothing
+// of the slice.
+ScriptedRunner NewTargetRunner() {
+  ScriptedRunner r = HappyRunner();
+  r.answers[DiffTree()] = Exit(0,
+                               "A\tdcfs/testdata/new_case.cfg\n"
+                               "M\tdcfs/BUILD.bazel\n");
+  r.graph = {TestRule("//dcfs:old_test")};
+  ScriptBuildFile(r, kParentSha, "dcfs", {OldTest()});
+  ScriptBuildFile(r, kFirstSha, "dcfs",
+                  {OldTest(), {.kind = "sh_test", .name = "new_test"}});
+  r.test_results[kFirstSha] = Exit(kBazelTestsFailed,
+                                   "//dcfs:new_test                FAILED in "
+                                   "1s\n");
+  r.test_results[kLastSha] =
+      Exit(0, "//dcfs:new_test                PASSED in 1s\n");
+  return r;
+}
+
+TEST(CheckTest, ANewTargetOwnsTheNewFilesItReadsAndMustFailFirst) {
+  ScriptedRunner runner = NewTargetRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+  EXPECT_THAT(report.at_first.failing, ElementsAre("//dcfs:new_test"));
+  EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
+}
+
+TEST(CheckTest, ANewTargetThatPassesAtTheFirstCommitIsRefused) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.test_results[kFirstSha] =
+      Exit(0, "//dcfs:new_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:new_test"),
+                             HasSubstr("passed at the first commit"))));
+}
+
+TEST(CheckTest, ANewTargetWhoseBuildFailureNamesNothingOfTheSliceIsRefused) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.test_results[kFirstSha] = Exit(1, "ERROR: /elsewhere: no such tool\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("name no test file")));
+}
+
+TEST(CheckTest, ATestFileNoTargetReadsStaysOwnerlessBesideOtherBuildChanges) {
+  // The package's BUILD file changed, but adds no test target.
+  ScriptedRunner runner = NewTargetRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest()});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
+}
+
 TEST(CheckTest, AStarlarkTestSliceWhoseNewTestFailsFirstIsAccepted) {
   ScriptedRunner runner = BzlRunner();
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
