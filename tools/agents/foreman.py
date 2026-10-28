@@ -3086,9 +3086,55 @@ def skipped_check(name, why):
             "output": why}
 
 
+def prepare_gate_checkout(lane, main_repo, git_bin="git",
+                          environ=os.environ):
+    """Checks out main's tip beside the lane; returns (path, error).
+
+    The gating checks run from here, never from the branch (F218): F187m's
+    branch changed tools/test_first.cc, its own history check ran that
+    modified tool and reported ACCEPTED, and main's tool rejected the slice.
+    The checkout is a detached worktree of the lane's own repository (git
+    worktree, https://git-scm.com/docs/git-worktree) at `<lane>.gate`, moved
+    to main's current tip on every call; Bazel's disk cache
+    (build --disk_cache in .bazelrc) is shared by every checkout, so the
+    gate's builds are mostly cache hits.
+    """
+    gate = lane.rstrip("/") + ".gate"
+
+    def git(*args, cwd=lane):
+        return subprocess.run(
+            [git_bin, "-C", cwd, *args], env=environ,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            errors="replace")
+
+    try:
+        for args in (("fetch", "-q", default_main_repo(environ), "main"),
+                     ("rev-parse", "--verify", "FETCH_HEAD^{commit}")):
+            res = git(*args)
+            if res.returncode != 0:
+                return None, (f"history check could not read main: git "
+                              f"{args[0]} failed: {res.stdout.strip()}")
+        tip = res.stdout.strip()
+        if os.path.exists(os.path.join(gate, ".git")):
+            res = git("checkout", "-q", "--force", "--detach", tip, cwd=gate)
+        else:
+            res = git("worktree", "add", "-q", "--detach", gate, tip)
+        if res.returncode != 0:
+            return None, ("history check could not check out main at "
+                          f"{gate}: {res.stdout.strip()}")
+    except (subprocess.SubprocessError, OSError) as e:
+        return None, f"history check could not run git: {e}"
+    return gate, None
+
+
 def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
                        environ=os.environ):
     """Runs the history checks on the commits above base, in the lane.
+
+    The checkers are main's, not the branch's (prepare_gate_checkout): the
+    commit subjects script is main's copy, run on the lane's range, and
+    test_first_tool is built and run in main's checkout with --workspace
+    naming the lane.
 
     Returns (results, skipped, error). results is a list of dicts with name,
     command (a string; None for a check that did not run), exit_code, ok and
@@ -3118,18 +3164,23 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     # A plan-only slice runs no test first (plan_only_slice); commit
     # subjects still judges its commits.
     plan_only = plan_only_slice(git_bin, lane, commits, environ)
+    gate, err = prepare_gate_checkout(lane, default_main_repo(environ),
+                                      git_bin, environ)
+    if err:
+        return [], None, err
     checks = [
-        ("commit subjects", [bash_bin, SUBJECTS_SCRIPT, f"{base}..HEAD"]),
+        ("commit subjects", lane,
+         [bash_bin, os.path.join(gate, SUBJECTS_SCRIPT), f"{base}..HEAD"]),
     ]
     if not plan_only:
-        checks.append(("test first", [
+        checks.append(("test first", gate, [
             bazel_bin, "run", TEST_FIRST_TARGET, "--",
-            f"--first={commits[0]}", "--last=HEAD"]))
+            f"--workspace={lane}", f"--first={commits[0]}", "--last=HEAD"]))
     results = []
-    for name, cmd in checks:
+    for name, cwd, cmd in checks:
         try:
             res = subprocess.run(
-                cmd, cwd=lane, env=environ, stdout=subprocess.PIPE,
+                cmd, cwd=cwd, env=environ, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, errors="replace")
         except (subprocess.SubprocessError, OSError) as e:
             return results, None, (

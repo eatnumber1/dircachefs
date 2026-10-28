@@ -1976,11 +1976,17 @@ commits, because the review rounds judge code and not history: in 25.83 S2 a
 run of a worker, two review rounds and two fix rounds still could not merge,
 since its first commit mixed tests and code and three subjects were 84 to 110
 columns, which only the merge check saw. After the worker's turn and after
-each fix round, foreman runs, in the lane:
+each fix round, foreman runs the checks of main, not of the branch (F218: a
+branch that changes a checker must not be judged by its own change). It
+fetches main into the lane, checks out main's tip as a detached worktree at
+`<lane>.gate` beside the lane, and runs from there; the Bazel disk cache is
+shared, so the builds are mostly hits:
 
 ```bash
-bash .github/ci/commit_subjects.sh BASE..HEAD
-bazel run //tools:test_first_tool -- --first=FIRST --last=HEAD
+# cwd: the lane
+bash LANE.gate/.github/ci/commit_subjects.sh BASE..HEAD
+# cwd: LANE.gate
+bazel run //tools:test_first_tool -- --workspace=LANE --first=FIRST --last=HEAD
 ```
 
 `BASE` is the commit the branch was made from and `FIRST` the first commit
