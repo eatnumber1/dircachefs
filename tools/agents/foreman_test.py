@@ -1558,7 +1558,8 @@ else:
                 fake, environ, coordinator_lane, run_argv = (
                     self._coordinator_setup(kind))
                 state = os.path.join(self.root, kind + "-nested.json")
-                # The first turn only reads the session ID.
+                # A new coordinator's first message is two CLI calls: a
+                # bootstrap that only reads the session ID, then the message.
                 self.assertEqual(foreman_session.turn(
                     state, "hello", coordinator_lane, model, fake, environ,
                     claude_bin=fake, agy_bin=fake), 0)
@@ -1584,6 +1585,7 @@ else:
                 # The turn is open and holds the session lock: no wake has
                 # been delivered, and the one that arrives later must find
                 # the release marker already written.
+                # bootstrap, hello, dispatch; the wake is still waiting.
                 self.assertEqual(len(self._fake_calls(fake)), 3)
                 with open(fake + ".released", "w", encoding="utf-8"):
                     pass
@@ -1593,6 +1595,7 @@ else:
                 self.assertFalse(turn.is_alive())
                 self.assertEqual(result, [0])
                 self._wait_for_run_end(run_argv)
+                # bootstrap, hello, dispatch, wake.
                 _, _, dispatch, wake = self._fake_calls(fake)
                 self.assertIn("RUN:", dispatch["text"])
                 self.assertFalse(dispatch["released"])
