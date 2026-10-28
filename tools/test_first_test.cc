@@ -1064,9 +1064,9 @@ TEST(CheckTest, ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest) {
                                                      "commit"))));
 }
 
-// `bazel run` holds its server's output-base lock while the tool runs, so a
-// `bazel query` of the tool would wait for itself: the owners come from a
-// graph Bazel built before the tool ran. Bazel is run for `bazel test` only.
+// The owners come from a graph Bazel built before the tool ran, so the tool
+// runs no `bazel query` of its own (tools/test_graph.h). Bazel is run for
+// `bazel test` only.
 TEST(CheckTest, StartsNoBazelButBazelTest) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_THAT(Check(runner, OptionsOf(runner)), IsOk());

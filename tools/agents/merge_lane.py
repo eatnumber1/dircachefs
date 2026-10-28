@@ -216,8 +216,8 @@ class TestGraph:
     //tools:test_graph (`bazel query --output=xml --noimplicit_deps` of the
     rules the tests reach) and //tools:test_list (the labels of the tests).
 
-    Bazel builds them before `bazel run` starts the tool, because the tool
-    cannot run `bazel query` under the output-base lock `bazel run` holds
+    Bazel builds them before `bazel run` starts the tool, as declared,
+    cached inputs, so the tool runs no `bazel query` of its own
     (tools/test_graph.h is the C++ reader of the same two files).
     """
 
