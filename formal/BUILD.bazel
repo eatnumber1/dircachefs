@@ -1186,8 +1186,44 @@ tlc_test(
     timeout = "short",
     config = "MC_mergegate_owned.cfg",
     spec = "testonly/MergeIncident.tla",
-    srcs = ["mergegate.tla"],
+    srcs = ["mergegate.tla", "mergegate_owned.tla"],
+    tlc_args = ["-coverage", "1"],
 )
+
+[
+    tlc_test(
+        name = "mergegate_owned_%s_test" % scenario,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_mergegate_owned_%s.cfg" % scenario,
+        spec = "testonly/MergeIncident.tla",
+        srcs = ["mergegate.tla", "mergegate_owned.tla"],
+    )
+    for scenario in ["safety", "conflict"]
+]
+
+# The original fair singleton cycle stays a known bug. The mutations pin
+# the observation and exemption contracts, not merely a state count.
+[
+    tlc_test(
+        name = "known_bug_merge_owned_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/merge_owned_%s.cfg" % bug,
+        expect_violation = violation,
+        spec = "testonly/MergeIncident.tla",
+        srcs = ["mergegate.tla", "mergegate_owned.tla"],
+    )
+    for bug, violation in [
+        ("singleton", "Temporal properties were violated"),
+        ("early_clear", "Action property NoNonGreenClear is violated"),
+        ("no_exemption", "Temporal properties were violated"),
+        ("global_bypass", "Invariant GlobalBlockersRespected is violated"),
+        ("individual_green", "Action property MergedTipGreen is violated"),
+    ]
+]
 
 tlc_test(
     name = "known_bug_merge_ignore_global_test",

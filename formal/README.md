@@ -3456,6 +3456,88 @@ pass, and never consults the record; `aff` lands while `t1` is red.
 `glob` changes a global input and lands while `t1` is red. Both violate
 `NoBlockedMerge`.
 
+### Owned-red progress
+
+The record-only model above checks **safety, not progress**. `Refuse` is a
+stutter, `Terminating` makes the built-in deadlock check pass at completion,
+and `Spec` has no fairness. `ClearRed` removes a record without checking
+green evidence. Neither `NoBlockedMerge` nor `RedHasFixer` says a fix can
+ever land. In particular, two global-input fixes, each exempt only from its
+own red, can block each other forever without violating either invariant.
+
+`mergegate_owned.tla` **extends the same model**, sharing its record,
+ownership, landed set and safety history. It models a required multi-step
+policy, **not an implemented merge_lane feature**. A group is the exact
+set of owning steps represented in the merged range, not a list of human
+operators or an exemption request. Abstraction assumes that set is derived
+correctly from the range; it does not verify commit parsing. The group's
+affected set is the union; it is global if any member is global, docs-only
+only if every member is docs-only. Each red is exempt only if its recorded
+fixing step is actually in that group. Missing owners, unrelated owners and
+incomplete groups get no exemption from the other reds.
+
+`GroupLand` requires both the generalized gate and successful validation of
+all affected tests, all represented owned reds, and (for a global change)
+every modelled target at **one combined candidate tip** (`landed \cup g`).
+Validation and publication are one atomic policy action: partial results
+cannot publish anything, and failure is `GroupRefuse`. This abstracts a
+stable base, validation completing, and publication of precisely the tested
+content. It does not prove a staged implementation, concurrent-main race
+handling or test-runner termination. `MergedTipGreen` checks the published
+content independently of the acceptance predicate. Individual-branch greens
+are not interchangeable with combined-tip greens.
+
+The finite incident (`testonly/MergeIncident.tla`) starts with two marked
+reds, `t246`/`t247`, owned by `F246`/`F247`, both ready global-input fixes.
+Targets are marked once, no new generations arrive, and no external repair
+oracle is allowed. `GreenAt` abstracts each ready fix as sufficient and
+non-regressing in the combination; it is a content fact, not an assumption
+that progress occurs. `ObserveMain` records a successful test at published
+main separately from the known-red record. Only `ClearGreenRed` may remove
+that record, requiring both this observation and green current main.
+`NoNonGreenClear`, `NoBlockedMerge`, `RedHasFixer` and the type invariant
+remain checked. A landed owner alone does not clear a red.
+
+`OwnedRedClears` says every recorded red eventually leaves the record.
+`FairMerges` is identical for the singleton and grouped policies: weak
+fairness of each group's available attempt, each main observation and each
+clear opportunity. Refused attempts flip per-group bits, so a fair refusal
+cycle contains actual attempts by both owners. It is not unfair idle
+stuttering. The full group is unavailable under the old singleton mechanism;
+no fairness rule asserts an unavailable merge must occur. With grouping it
+is continuously enabled and must eventually be attempted; its successful
+publication enables observation and then clearing. These claims apply only
+to this finite, ready incident, not arbitrary future or conflicting fixes.
+
+```sh
+bazel test //formal:mergegate_owned_liveness_test
+bazel test //formal:known_bug_merge_owned_singleton_test
+bazel test //formal:mergegate_owned_safety_test //formal:mergegate_owned_conflict_test
+```
+
+The singleton known-bug test must find the temporal counterexample (TLC
+status 13), not a built-in deadlock or a parse error. The first regression
+was committed unmasked and failing before the extension. The final tree
+retains it as a known bug with the same fairness/property. Further mutations
+must detect early clearing, missing owner exemption, global-input bypass,
+and accepting individual greens when the combination fails. The conflict
+configuration instead uses correct validation and verifies no partial
+publication; it deliberately makes readiness false and claims no liveness.
+The five-step/two-target safety configuration adds unrelated affected-only,
+global-only and docs-only steps and checks singleton decision equivalence.
+
+**Implementation and trace gap.** `merge_lane.check_red_main` still exempts
+only `step_of(branch)`; there is no group mechanism here in the Python tool.
+`merge_lane.clear_red` blindly pops the record: green-on-main is presently
+an actor contract, not a tool-enforced guard. The policy extension must not
+be read as an implementation proof. `mergegate.tla`, `MergeTrace.tla`, their
+configurations and `merge_actions.txt` keep the existing four-action recorded
+interface unchanged. Their positive/negative traces still test exactly the
+record-only decisions and record edits, including clears with no evidence.
+They cannot attest group membership, validation or green-on-main: no such
+fields/events are emitted. Policy actions are in the extension module, not
+silently mapped to invented trace events; old action coverage stays intact.
+
 ### Trace validation of the merge gate
 
 `MergeTrace.tla` validates a recorded run of `merge_lane.py` against

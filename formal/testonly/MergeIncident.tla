@@ -1,25 +1,32 @@
 \* SPDX-License-Identifier: MIT
 ---------------------------- MODULE MergeIncident ----------------------------
 (***************************************************************************)
-(* A finite incident under the existing mergegate decision rules. Both     *)
-(* fixes are ready and sufficient, but change global inputs. Ownership is  *)
-(* the record's fixing step, not the operator's human identity. See         *)
-(* docs/rules/process/broken-main-blocks-merges.md.                          *)
-(*                                                                         *)
-(* No future red generations or external repairs: a target becomes green   *)
-(* only after its fixing step lands. ObserveMain stands for a successful   *)
-(* test at published main, not a branch test. The actor contract guards     *)
-(* ClearRed; merge_lane.clear_red does not enforce that contract today.     *)
-(* Attempts flip a bit even on refusal, so fairness requires real attempts *)
-(* rather than imposing vacuous fairness on Refuse's unchanged state.       *)
+(* Finite ready incident: no future reds or external repair. Ownership is  *)
+(* the record's fixing step, not a human. See README.md, "Owned-red progress"*)
+(* and docs/rules/process/broken-main-blocks-merges.md for the contract.     *)
 (***************************************************************************)
-EXTENDS mergegate
+EXTENDS mergegate_owned
 
 ISteps == {"F246", "F247"}
 ITargets == {"t246", "t247"}
 IFixes == [s \in ISteps |-> IF s = "F246" THEN {"t246"} ELSE {"t247"}]
 IGlobal == [s \in ISteps |-> TRUE]
 IDocs == [s \in ISteps |-> FALSE]
+
+(***************************************************************************)
+(* The wider safety slice adds affected-only, global-only and docs merges. *)
+(* Keep attempts out of SafetyNext: toggling every subset's fairness bit   *)
+(* would multiply a safety-only graph without testing another decision.     *)
+(***************************************************************************)
+SSteps == ISteps \cup {"aff", "glob", "doc"}
+SFixes == [s \in SSteps |-> IF s \in ISteps THEN IFixes[s] ELSE {}]
+SAffects == [s \in SSteps |->
+    CASE s = "F246" -> {"t246"}
+      [] s = "F247" -> {"t247"}
+      [] s \in {"aff", "doc"} -> {"t246"}
+      [] OTHER -> {}]
+SGlobal == [s \in SSteps |-> s \in {"F246", "glob"}]
+SDocs == [s \in SSteps |-> s = "doc"]
 
 Groups == (SUBSET Sups) \ {{}}
 Owner(t) == CHOOSE s \in Sups : t \in Fixes[s]
@@ -35,21 +42,30 @@ IncidentInit ==
     /\ attempts = [g \in Groups |-> FALSE]
     /\ mainGreen = {}
 
-Attempt(g) ==
+SingletonStep(g) ==
     /\ Cardinality(g) = 1
     /\ \E s \in g : Step(s)
+
+MergeStep(g) == GroupStep(g)
+
+(***************************************************************************)
+(* Refusal flips a bit so fair attempts cannot be vacuous stutters. This   *)
+(* same fairness admits the old refusal cycle and forces the ready group.   *)
+(***************************************************************************)
+Attempt(g) ==
+    /\ MergeStep(g)
     /\ attempts' = [attempts EXCEPT ![g] = ~@]
     /\ UNCHANGED mainGreen
 
 ObserveMain(t) ==
     /\ t \notin mainGreen
-    /\ Owner(t) \in landed
+    /\ GreenAt(t, landed)
     /\ mainGreen' = mainGreen \cup {t}
     /\ UNCHANGED <<vars, attempts>>
 
 Clear(t) ==
     /\ t \in mainGreen
-    /\ ClearRed(Owner(t))
+    /\ ClearGreenRed(Owner(t), mainGreen)
     /\ red' = red \ {t}
     /\ UNCHANGED <<attempts, mainGreen>>
 
@@ -65,11 +81,44 @@ FairMerges ==
 
 IncidentSpec == IncidentInit /\ [][IncidentNext]_incidentVars /\ FairMerges
 
+SafetyNext ==
+    \/ (\E g \in Groups : GroupStep(g)) /\ UNCHANGED <<attempts, mainGreen>>
+    \/ \E t \in Targets : ObserveMain(t) \/ Clear(t)
+    \/ UNCHANGED incidentVars
+SafetySpec == IncidentInit /\ [][SafetyNext]_incidentVars
+
 IncidentTypeOK ==
     /\ TypeOK
     /\ attempts \in [Groups -> BOOLEAN]
     /\ mainGreen \subseteq Targets
-    /\ \A t \in mainGreen : Owner(t) \in landed
+    /\ \A t \in mainGreen : GreenAt(t, landed)
 
 OwnedRedClears == \A t \in Targets : (t \in red) ~> (t \notin red)
+
+NoNonGreenClear == [][red \ red' \subseteq mainGreen]_incidentVars
+
+GlobalBlockersRespected ==
+    \A g \in Groups :
+        (~GroupDocs(g) /\ GroupGlobal(g)
+         /\ (\E t \in red : fixer[t] \notin g)) => ~GroupAllowed(g)
+
+SingletonAgreement ==
+    \A s \in Sups : GroupBlocking({s}) = Blocking(s)
+                    /\ GroupDecided({s}) = Decided(s)
+
+NoPartialPublish == landed = {} /\ mainGreen = {} /\ red = Targets
+
+(***************************************************************************)
+(* Mutations isolate the obligations without adding tool trace events.     *)
+(* InterferingGreen makes individual branches pass but the combination fail:*)
+(* a content conflict a correct combined-tip validation must reject.        *)
+(***************************************************************************)
+BlindClear(t) ==
+    /\ ClearRed(Owner(t)) /\ red' = red \ {t}
+    /\ UNCHANGED <<attempts, mainGreen>>
+NoExemption(g) ==
+    {t \in red : t \in GroupAffects(g) \/ GroupGlobal(g)} = {}
+GlobalBypass(g) == GroupGlobal(g) \/ GroupDecided(g) = {}
+InterferingGreen(t, tip) == Owner(t) \in tip /\ ~ISteps \subseteq tip
+IndividualGreen(g) == \A s \in g : \A t \in Fixes[s] : GreenAt(t, {s})
 =============================================================================
