@@ -17,6 +17,8 @@ import tempfile
 import unittest
 
 GITIGNORE = ""  # set from the command line: gitignore=<path>
+GITATTRIBUTES = ""  # gitattributes=<path>
+FOLLOWUPS = ""  # followups=<path>
 
 REVIEW_FILE = ".review/tmp/scratch.txt"
 
@@ -75,9 +77,102 @@ class GitignoreTest(unittest.TestCase):
         self.assertNotIn(".review", status.stdout)
 
 
-if __name__ == "__main__":
-    prefix = "gitignore="
-    GITIGNORE = next(
-        a for a in sys.argv if a.startswith(prefix))[len(prefix):]
+FOLLOWUPS_PATH = "docs/plan/followups.tsv"
+
+
+class GitattributesTest(unittest.TestCase):
+    """The checked-in .gitattributes makes two branches that each append a
+    row to docs/plan/followups.tsv merge without a conflict.
+
+    gitattributes(5), "Built-in merge drivers"
+    (https://git-scm.com/docs/gitattributes): `union` runs a 3-way file
+    level merge for text files but takes the lines from both versions
+    instead of leaving conflict markers. So two appended rows both land.
+    Only conflicting hunks change: where one side's edit or deletion and
+    the other side's change fall in the same hunk, both versions survive
+    as duplicates; a non-overlapping edit or deletion merges cleanly.
+    """
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        self.home = os.path.join(tmp, "home")
+        self.repo = os.path.join(tmp, "repo")
+        os.makedirs(self.home)
+        subprocess.run(
+            ["git", "init", "-q", "-b", "main", self.repo], check=True,
+            capture_output=True)
+        os.makedirs(os.path.join(self.repo, "docs", "plan"))
+
+    def commit_all(self, message):
+        git(self.repo, self.home, "add", "-A")
+        result = git(
+            self.repo, self.home, "-c", "user.name=t", "-c",
+            "user.email=t@example.com", "commit", "-q", "-m", message)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def append_on_branch(self, branch, row):
+        result = git(self.repo, self.home, "checkout", "-q", "-b", branch,
+                     "main")
+        self.assertEqual(0, result.returncode, result.stderr)
+        with open(os.path.join(self.repo, FOLLOWUPS_PATH), "a") as f:
+            f.write(row)
+        self.commit_all("append " + branch)
+
+    def two_appending_branches(self, attributes):
+        """Commits the real followups.tsv (and, if `attributes` is not
+        None, that .gitattributes text) on main, then a and b that each
+        append a row; leaves b checked out."""
+        shutil.copy(FOLLOWUPS, os.path.join(self.repo, FOLLOWUPS_PATH))
+        if attributes is not None:
+            with open(os.path.join(self.repo, ".gitattributes"), "w") as f:
+                f.write(attributes)
+        self.commit_all("base")
+        self.append_on_branch("a", "F9001\t2026-10-28\tx\tt\trow a\topen\n")
+        git(self.repo, self.home, "checkout", "-q", "main")
+        self.append_on_branch("b", "F9002\t2026-10-28\tx\tt\trow b\topen\n")
+
+    def read_followups(self):
+        with open(os.path.join(self.repo, FOLLOWUPS_PATH)) as f:
+            return f.read()
+
+    def test_merge_without_the_attribute_conflicts(self):
+        self.two_appending_branches(None)
+        result = git(
+            self.repo, self.home, "-c", "user.name=t", "-c",
+            "user.email=t@example.com", "merge", "--no-edit", "a")
+        self.assertNotEqual(0, result.returncode, result.stdout)
+
+    def test_checked_in_gitattributes_merges_two_appended_rows(self):
+        with open(GITATTRIBUTES) as f:
+            attributes = f.read()
+        self.two_appending_branches(attributes)
+        result = git(
+            self.repo, self.home, "-c", "user.name=t", "-c",
+            "user.email=t@example.com", "merge", "--no-edit", "a")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        text = self.read_followups()
+        self.assertIn("row a", text)
+        self.assertIn("row b", text)
+        self.assertNotIn("<<<<<<<", text)
+
+    def test_gitattributes_has_only_the_followups_line(self):
+        with open(GITATTRIBUTES) as f:
+            lines = [line.strip() for line in f
+                     if line.strip() and not line.startswith("#")]
+        self.assertEqual([FOLLOWUPS_PATH + " merge=union"], lines)
+
+
+def _arg(prefix):
+    """Returns the value of the command-line argument `prefix`<value> and
+    removes it from sys.argv, so unittest does not see it."""
+    value = next(a for a in sys.argv if a.startswith(prefix))[len(prefix):]
     sys.argv = [a for a in sys.argv if not a.startswith(prefix)]
+    return value
+
+
+if __name__ == "__main__":
+    GITIGNORE = _arg("gitignore=")
+    GITATTRIBUTES = _arg("gitattributes=")
+    FOLLOWUPS = _arg("followups=")
     unittest.main()

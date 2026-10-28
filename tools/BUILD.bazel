@@ -1076,8 +1076,16 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["gitignore_test.py"],
-    args = ["gitignore=$(rootpath //:.gitignore)"],
-    data = ["//:.gitignore"],
+    args = [
+        "gitignore=$(rootpath //:.gitignore)",
+        "gitattributes=$(rootpath //:.gitattributes)",
+        "followups=$(rootpath //:docs/plan/followups.tsv)",
+    ],
+    data = [
+        "//:.gitattributes",
+        "//:.gitignore",
+        "//:docs/plan/followups.tsv",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
