@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: MIT
+// lane_sandbox_launcher as a program (lane_sandbox_main.cc): its flags, its
+// exit codes, and that it becomes bubblewrap. The bubblewrap here is a shell
+// script that prints what it was run with, so these tests need no namespace;
+// tools/agents/lane_sandbox_guest_test.cc runs the real one.
+
+#include <fcntl.h>
+#include <sys/wait.h>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/agents/lane_sandbox.h"
+#include "tools/agents/lane_sandbox_pinned.h"
+
+namespace dcfs::lane_sandbox {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+using ::testing::Contains;
+using ::testing::ElementsAreArray;
+using ::testing::HasSubstr;
+
+constexpr char kLauncher[] = "/test/data/lane_sandbox_launcher_static";
+
+// The bubblewrap of these tests: it prints its parent's PID and each argument
+// (the arguments are what the launcher built), then exits with the status the
+// test put in the environment.
+constexpr char kFakeBwrap[] = R"sh(#!/bin/sh
+printf 'parent=%s\n' "$PPID"
+for arg in "$@"; do printf 'arg=%s\n' "$arg"; done
+exit "${FAKE_BWRAP_EXIT:-0}"
+)sh";
+
+constexpr mode_t kDirectoryMode = 0755;
+constexpr mode_t kExecutableMode = 0755;
+constexpr mode_t kDataMode = 0644;
+
+// The tree of one test: HOME with the shared cache in it, one lane, and the
+// fake bubblewrap.
+//   root/home/.cache/bazel   root/lanes/lane-1   root/bwrap
+struct World {
+  std::string root;
+  std::string home;
+  std::string lane;
+  std::string bwrap;
+};
+
+absl::Status WriteFile(std::string_view path, std::string_view text,
+                       mode_t mode) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
+  RETURN_IF_ERROR(backing::Write(fd, text.data(), text.size()).status());
+  return backing::Fchmod(fd, mode);
+}
+
+// Makes `path` and every directory above it that is missing.
+absl::Status MakeDirectories(std::string_view path) {
+  std::string made;
+  for (std::string_view part : absl::StrSplit(path.substr(1), '/')) {
+    absl::StrAppend(&made, "/", part);
+    absl::Status status = syscalls::mkdir(made, kDirectoryMode);
+    if (!status.ok() && !absl::IsAlreadyExists(status)) return status;
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<World> MakeWorld() {
+  ASSIGN_OR_RETURN(std::string root,
+                   syscalls::mkdtemp("/tmp/lane_launcher.XXXXXX"));
+  World world{.root = root};
+  world.home = absl::StrCat(root, "/home");
+  world.lane = absl::StrCat(root, "/lanes/lane-1");
+  world.bwrap = absl::StrCat(root, "/bwrap");
+  RETURN_IF_ERROR(MakeDirectories(absl::StrCat(world.home, "/.cache/bazel")));
+  RETURN_IF_ERROR(MakeDirectories(world.lane));
+  RETURN_IF_ERROR(WriteFile(world.bwrap, kFakeBwrap, kExecutableMode));
+  return world;
+}
+
+// What the launcher did: the run, and the lines the fake printed.
+struct Launched {
+  ProgramRun run;
+  std::vector<std::string> args;  // bubblewrap's arguments (argv[1:])
+  std::string parent;             // the PID bubblewrap had as its parent
+};
+
+// Runs the launcher with exactly `environment` (NAME=VALUE) and `flags`, then
+// `command` after `--`. `env -i` is the way to give a child only that.
+absl::StatusOr<Launched> Launch(const std::vector<std::string> &environment,
+                                const std::vector<std::string> &flags,
+                                const std::vector<std::string> &command) {
+  std::vector<std::string> argv = {"env", "-i"};
+  argv.insert(argv.end(), environment.begin(), environment.end());
+  argv.emplace_back(kLauncher);
+  argv.insert(argv.end(), flags.begin(), flags.end());
+  argv.emplace_back("--");
+  argv.insert(argv.end(), command.begin(), command.end());
+  Launched launched;
+  ASSIGN_OR_RETURN(launched.run,
+                   RunProgram("/bin/env", argv, Capture::kOutput));
+  for (std::string_view line : absl::StrSplit(launched.run.output, '\n')) {
+    if (absl::ConsumePrefix(&line, "arg=")) {
+      launched.args.emplace_back(line);
+    } else if (absl::ConsumePrefix(&line, "parent=")) {
+      launched.parent = std::string(line);
+    }
+  }
+  return launched;
+}
+
+// The flags every test passes: the lane and the fake bubblewrap.
+std::vector<std::string> BaseFlags(const World &world) {
+  return {absl::StrCat("--lane=", world.lane),
+          absl::StrCat("--bwrap=", world.bwrap)};
+}
+
+std::vector<std::string> Command() { return {"/usr/bin/env", "true"}; }
+
+// The arguments bubblewrap should get for `config` and Command().
+std::vector<std::string> ExpectedArgs(const Config &config) {
+  absl::StatusOr<std::vector<std::string>> argv =
+      BuildBwrapArgv(config, Command());
+  EXPECT_THAT(argv, IsOk());
+  if (!argv.ok()) return {};
+  return {argv->begin() + 1, argv->end()};
+}
+
+Config ConfigOf(const World &world) {
+  Config config;
+  config.home = world.home;
+  config.lane = world.lane;
+  config.bazel_cache = absl::StrCat(world.home, "/.cache/bazel");
+  return config;
+}
+
+bool Ran(const Launched &launched) { return !launched.parent.empty(); }
+
+TEST(LaneSandboxLauncherTest, TheLauncherBecomesBubblewrapWithTheBuiltArgv) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, BaseFlags(world), Command()));
+  EXPECT_TRUE(WIFEXITED(launched.run.wait_status)) << launched.run.output;
+  EXPECT_EQ(WEXITSTATUS(launched.run.wait_status), 0);
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
+  // No process stands between the test and bubblewrap: env execs the launcher,
+  // the launcher execs bubblewrap, and the PID is the one RunProgram forked.
+  EXPECT_EQ(launched.parent, absl::StrCat(syscalls::getpid()));
+}
+
+TEST(LaneSandboxLauncherTest, TheExitStatusIsBubblewrapsOwn) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home), "FAKE_BWRAP_EXIT=7"},
+             BaseFlags(world), Command()));
+  EXPECT_TRUE(WIFEXITED(launched.run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(launched.run.wait_status), 7);
+}
+
+TEST(LaneSandboxLauncherTest, TheHomeAndCacheFlagsBeatTheEnvironmentAndGuess) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string other_home = absl::StrCat(world.root, "/other-home");
+  std::string cache = absl::StrCat(world.root, "/shared-cache");
+  ASSERT_THAT(MakeDirectories(other_home), IsOk());
+  ASSERT_THAT(MakeDirectories(cache), IsOk());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.emplace_back(absl::StrCat("--home=", other_home));
+  flags.emplace_back(absl::StrCat("--bazel_cache=", cache));
+  // HOME names nothing: if the launcher used it the run would be refused.
+  ASSERT_OK_AND_ASSIGN(Launched launched,
+                       Launch({"HOME=/nonexistent"}, flags, Command()));
+  ASSERT_TRUE(Ran(launched)) << launched.run.output;
+  Config config = ConfigOf(world);
+  config.home = other_home;
+  config.bazel_cache = cache;
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(config)));
+}
+
+TEST(LaneSandboxLauncherTest, CredentialFilesAndPassedNamesAreForwarded) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string netrc = absl::StrCat(world.home, "/.netrc");
+  std::string token = absl::StrCat(world.home, "/.token");
+  ASSERT_THAT(WriteFile(netrc, "", kDataMode), IsOk());
+  ASSERT_THAT(WriteFile(token, "", kDataMode), IsOk());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.emplace_back(absl::StrCat("--credential_files=", netrc, ",", token));
+  flags.emplace_back("--pass_env=FIRST,SECOND");
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home), "FIRST=1", "SECOND=two"},
+             flags, Command()));
+  ASSERT_TRUE(Ran(launched)) << launched.run.output;
+  Config config = ConfigOf(world);
+  config.credential_files = {netrc, token};
+  config.pass_environment = {"FIRST", "SECOND"};
+  config.host_environment = {{"FIRST", "1"}, {"SECOND", "two"}};
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(config)));
+  EXPECT_THAT(launched.args, Contains("FIRST"));
+}
+
+TEST(LaneSandboxLauncherTest, ARefusalRunsNothingAndExits125) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> flags = {
+      absl::StrCat("--lane=", world.root, "/lanes/missing"),
+      absl::StrCat("--bwrap=", world.bwrap)};
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  EXPECT_TRUE(WIFEXITED(launched.run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(launched.run.wait_status), 125);
+  EXPECT_THAT(launched.run.output, HasSubstr("refused"));
+  EXPECT_THAT(launched.run.output, HasSubstr("does not exist"));
+  EXPECT_FALSE(Ran(launched));
+}
+
+TEST(LaneSandboxLauncherTest, ALaneOrACommandMissingIsAUsageErrorExitTwo) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> environment = {absl::StrCat("HOME=", world.home)};
+  ASSERT_OK_AND_ASSIGN(
+      Launched no_lane,
+      Launch(environment, {absl::StrCat("--bwrap=", world.bwrap)}, Command()));
+  EXPECT_EQ(WEXITSTATUS(no_lane.run.wait_status), 2);
+  EXPECT_THAT(no_lane.run.output,
+              HasSubstr("lane_sandbox_launcher --lane=DIR"));
+  EXPECT_FALSE(Ran(no_lane));
+  ASSERT_OK_AND_ASSIGN(Launched no_command,
+                       Launch(environment, BaseFlags(world), {}));
+  EXPECT_EQ(WEXITSTATUS(no_command.run.wait_status), 2);
+  EXPECT_FALSE(Ran(no_command));
+}
+
+TEST(LaneSandboxLauncherTest, ABubblewrapThatIsNotAnExecutableFileIsRefused) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string plain = absl::StrCat(world.root, "/plain");
+  ASSERT_THAT(WriteFile(plain, "#!/bin/sh\n", kDataMode), IsOk());
+  for (const std::string &bwrap :
+       std::vector<std::string>{"bwrap", absl::StrCat(world.root, "/missing"),
+                                absl::StrCat(world.root, "/lanes"), plain}) {
+    SCOPED_TRACE(bwrap);
+    ASSERT_OK_AND_ASSIGN(
+        Launched launched,
+        Launch({absl::StrCat("HOME=", world.home)},
+               {absl::StrCat("--lane=", world.lane), "--bwrap=" + bwrap},
+               Command()));
+    EXPECT_EQ(WEXITSTATUS(launched.run.wait_status), 125)
+        << launched.run.output;
+    EXPECT_THAT(launched.run.output, HasSubstr("bwrap"));
+    EXPECT_FALSE(Ran(launched));
+  }
+}
+
+TEST(LaneSandboxLauncherTest, WithoutTheFlagTheRunfilesHoldTheBubblewrap) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> flags = {absl::StrCat("--lane=", world.lane)};
+  // No runfiles at all, as in a guest: nothing to run.
+  ASSERT_OK_AND_ASSIGN(
+      Launched none,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  EXPECT_EQ(WEXITSTATUS(none.run.wait_status), 125) << none.run.output;
+  EXPECT_THAT(none.run.output, HasSubstr("bwrap"));
+  EXPECT_FALSE(Ran(none));
+  // A runfiles tree that has the pinned bubblewrap at its runfiles path.
+  std::string runfiles = absl::StrCat(world.root, "/runfiles");
+  std::string pinned = absl::StrCat(runfiles, "/", PinnedBwrapRlocation());
+  ASSERT_THAT(MakeDirectories(pinned.substr(0, pinned.rfind('/'))), IsOk());
+  ASSERT_THAT(syscalls::symlink(world.bwrap, pinned), IsOk());
+  ASSERT_OK_AND_ASSIGN(Launched found,
+                       Launch({absl::StrCat("HOME=", world.home),
+                               absl::StrCat("RUNFILES_DIR=", runfiles)},
+                              flags, Command()));
+  EXPECT_TRUE(Ran(found)) << found.run.output;
+  EXPECT_THAT(found.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
+}
+
+// A stat that fails for a reason other than a missing file keeps its status:
+// a path below a regular file is ENOTDIR, which is not "not found".
+TEST(LaneSandboxLauncherTest, ExecKeepsTheStatusOfAStatThatFailed) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  Config config = ConfigOf(world);
+  config.bwrap = absl::StrCat(world.bwrap, "/below-a-file");
+  absl::Status stat_status = syscalls::stat(config.bwrap).status();
+  ASSERT_FALSE(stat_status.ok());
+  ASSERT_NE(stat_status.code(), absl::StatusCode::kNotFound);
+  EXPECT_THAT(Exec(config, Command()),
+              StatusIs(stat_status.code(), HasSubstr(config.bwrap)));
+}
+
+}  // namespace
+}  // namespace dcfs::lane_sandbox
