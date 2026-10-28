@@ -20,8 +20,8 @@ fails if total coverage drops. A change that would drop coverage adds tests to
 keep or raise the baseline, never lowers `dcfs/coverage_baseline.txt`. A raise
 of it needs no approval of russ's per change: it merges only if every value is
 greater than or equal to the old one and a coverage run whose values equal
-every new value is cited in the merge record (russ, 2026-10-27 ~22:15 PDT:
-"Yes", to the proposal that a measured raise of `dcfs/coverage_baseline.txt`
-needs no per-change approval under a mechanical check; the check is
-`gated_files_tool`,
+every value that changed is cited in the merge record (russ, 2026-10-27 ~22:15
+PDT: "Yes", to the proposal that a measured raise of
+`dcfs/coverage_baseline.txt` needs no per-change approval under a mechanical
+check; the check is `gated_files_tool`,
 [the coverage baseline rule](/docs/rules/process/coverage-baseline.md)).
