@@ -377,16 +377,17 @@ def note_claude_tool_calls(data, calls):
             calls[block["id"]] = block
 
 
-def claude_denial_in(data, calls):
-    """Returns the tool call a stream event shows refused, or None.
+def claude_denials_in(data, calls):
+    """Returns the tool calls a stream event shows refused, in order.
 
     Two events show a refusal as it happens. The permission_denied system
     event has tool_name and tool_use_id, and the SDK reference
     (https://code.claude.com/docs/en/agent-sdk/typescript,
     SDKPermissionDeniedMessage) says it skips a denial decided on the
     PreToolUse hook path and is best-effort. The hook's refusal is in the
-    user event's tool_result_meta (recorded in 25.187-r1's worker.jsonl:239,
-    testdata/claude_denial_then_alternate.jsonl): an entry whose
+    user event's tool_result_meta (the second line of
+    testdata/claude_denial_then_alternate.jsonl, from lane-13's
+    .review/25.187-r1-run/worker.jsonl:239): an entry whose
     permission_decision.decision is "reject". The SDK reference does not
     describe tool_result_meta, so this is what the recording shows, and the
     result's permission_denials stays the authoritative record. The call's
@@ -401,14 +402,15 @@ def claude_denial_in(data, calls):
             decision = (meta.get("permission_decision") or {}).get("decision")
             if decision == "reject":
                 refused.append((meta.get("id"), None))
+    denials = []
     for tool_use_id, name in refused:
         call = calls.get(tool_use_id) or {}
-        return {
+        denials.append({
             "tool_name": name or call.get("name"),
             "tool_use_id": tool_use_id,
             "tool_input": call.get("input"),
-        }
-    return None
+        })
+    return denials
 
 
 def parse_claude_stream_usage(jsonl_path):
@@ -499,8 +501,10 @@ def usage_from_claude_events(events):
     a sum would be wrong in the first case.
     Permission denials are the results' permission_denials (tool_name,
     tool_use_id, tool_input), once per tool call; the SDK reference calls
-    them the authoritative record. The permission_denied system event is
-    best-effort and has no tool_input, so it is not used here.
+    them the authoritative record. The run stops at a refusal the stream
+    shows (claude_denials_in), so no result may follow it: those are
+    recorded first, with the input of the tool_use they answer, and a
+    result's entry for the same tool_use_id adds nothing.
     """
     usage = SessionUsage(backend="claude")
     message_usage = {}
@@ -511,8 +515,7 @@ def usage_from_claude_events(events):
     for data in events:
         kind = data.get("type")
         note_claude_tool_calls(data, calls)
-        live = claude_denial_in(data, calls)
-        if live:
+        for live in claude_denials_in(data, calls):
             denials.setdefault(live["tool_use_id"] or json.dumps(live), live)
         # Every local command (/context, /compact) prints a fresh init, so
         # the first one is the requested model.
@@ -2083,15 +2086,15 @@ class ClaudeSession:
             for data in self.events(jsonl_f):
                 kind = data.get("type")
                 note_claude_tool_calls(data, calls)
-                denial = claude_denial_in(data, calls)
-                if denial:
+                denials = claude_denials_in(data, calls)
+                if denials:
                     # A brief does not keep a worker from going on after a
                     # refusal (25.187-r1 ran an alternate command): stop the
                     # CLI by its own PID, before its next turn.
                     self.kill()
                     return False, (
                         "stopped on a permission denial: "
-                        + describe_denial(denial))
+                        + "; ".join(describe_denial(d) for d in denials))
                 if kind == "assistant" and (
                     data.get("parent_tool_use_id") is None
                 ):
@@ -2189,6 +2192,9 @@ class ClaudeSession:
         closed pipe exits with an error.
         """
         close_stdin(self.proc)
+        if self.proc.stdout.closed:
+            # kill() already ended the session (a denial stopped it).
+            return self.proc.wait()
         leftover = self.proc.stdout.read().strip()
         if leftover:
             print(f"foreman: claude output at exit: {leftover}",

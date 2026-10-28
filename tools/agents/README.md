@@ -1561,7 +1561,8 @@ CLI is how it is spent.
   `--dangerously-skip-permissions`, which the claude backend never uses).
   Calls the CLI refused are listed once each, from the `result` events'
   `permission_denials` (`tool_name`, `tool_use_id`, `tool_input`; the SDK
-  reference calls it the authoritative record), in `summary.md` under
+  reference calls it the authoritative record) and from the live refusals
+  below, in `summary.md` under
   "permission denials", in the session's `tokens.json` record, and on stderr
   at the end. A refusal also stops the worker at once, because a brief does
   not (25.187-r1 ran an alternate command after the hook refused one):

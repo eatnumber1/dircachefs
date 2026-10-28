@@ -3806,6 +3806,34 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(len(denials), 1)
         self.assertIn("pgrep -af", denials[0])
 
+    def test_a_denial_ends_an_orchestrated_run_with_a_summary(self):
+        marker = os.path.join(self.root, "alternate-ran")
+        replay = os.path.join(TESTDATA, "claude_denial_then_alternate.jsonl")
+        ret = self._orchestrate(env={
+            "FAKE_CLAUDE_STREAM_MODE": "denial_then_alternate",
+            "FAKE_CLAUDE_REPLAY": replay,
+            "FAKE_CLAUDE_MARKER": marker,
+        })
+        self.assertEqual(ret, 1)
+        self.assertFalse(os.path.exists(marker), "the alternate command ran")
+        self.assertIn("stopped on a permission denial: Bash",
+                      self._out("summary.md"))
+
+    def test_two_refused_calls_of_one_event_are_both_listed(self):
+        calls = [{"type": "tool_use", "id": "a", "name": "Bash",
+                  "input": {"command": "x"}},
+                 {"type": "tool_use", "id": "b", "name": "Read",
+                  "input": {"file_path": "/y"}}]
+        reject = {"permission_decision": {"decision": "reject"}}
+        usage = foreman.parse_claude_stream_usage(self._write_jsonl("m.jsonl", [
+            {"type": "assistant", "message": {"content": calls}},
+            {"type": "user", "tool_result_meta": [
+                dict(reject, id="a"), dict(reject, id="b")]},
+        ]))
+        self.assertEqual(usage.permission_denials,
+                         ['Bash {"command": "x"}',
+                          'Read {"file_path": "/y"}'])
+
     def test_a_documented_permission_denied_event_stops_the_worker(self):
         ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "denials_live"})
         self.assertEqual(ret, 1)
