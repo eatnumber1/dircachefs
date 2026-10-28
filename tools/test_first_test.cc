@@ -1497,7 +1497,8 @@ TEST(CheckTest, ATestNamedManualIsAnOwner) {
 TEST(CheckTest, ATestWithACommentThatSaysManualIsAnOwner) {
   ScriptedRunner runner = NewTargetRunner();
   FileRule commented = NewTest();
-  commented.comment = "# Not a \"manual\" helper.\n";
+  commented.comment = R"(# Not a "manual" helper.
+)";
   ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), commented});
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
@@ -1507,7 +1508,7 @@ TEST(CheckTest, ATestWithACommentThatSaysManualIsAnOwner) {
 TEST(CheckTest, ATestWithOtherTagsThanManualIsAnOwner) {
   ScriptedRunner runner = NewTargetRunner();
   FileRule tagged = NewTest();
-  tagged.others.emplace_back("tags", "[\"manual_not\", \"small\"]",
+  tagged.others.emplace_back("tags", R"(["manual_not", "small"])",
                              "[manual_not small]");
   ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), tagged});
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));

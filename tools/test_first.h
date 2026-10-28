@@ -63,6 +63,7 @@ struct BuildRule {
   bool testonly = false;
   int startline = 0;  // where the statement starts and ends in the file
   int endline = 0;
+  std::vector<std::string> attributes;  // the names the statement sets
   // For a filegroup only: its srcs when a plain list (`print srcs`), and each
   // other attribute as `name = value` lines.
   std::optional<std::vector<std::string>> srcs;

@@ -426,41 +426,105 @@ void ReadFilegroupUsers(const TestGraph &graph, std::string_view package,
                         std::span<const BuildRule> before,
                         std::span<BuildRule> after);
 
+// A test target the first commit adds to a BUILD file.
+struct AddedTest {
+  std::string label;
+  // Where Bazel reports an error in it: `pkg/BUILD.bazel:LINE` for each line
+  // of its statement.
+  std::vector<std::string> sites;
+  // The labels its attributes name (srcs, data, a macro's config ...).
+  std::vector<std::string> reads;
+};
+
 // What the build files of the packages that changed say in the first commit.
 struct BuildChanges {
   std::vector<std::string> reasons;  // a rule that may not change there
-  // The labels of the test targets (`*_test` rules) the BUILD files add. The
+  // The `*_test` rules the BUILD files add, but not those tagged manual. The
   // test graph is main's, so it has no entry for them.
-  std::vector<std::string> added;
-  // Where Bazel reports an error in one of them: `pkg/BUILD.bazel:LINE` for
-  // each line of its statement.
-  std::vector<std::string> added_sites;
+  std::vector<AddedTest> added;
+  // The checkout's top directory, set when the build failed: Bazel reports a
+  // BUILD file's lines by its absolute path.
+  std::string toplevel;
   // The names of the targets each package's BUILD file adds or changes.
   absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> touched;
 };
 
+// The label that `entry`, a value of an attribute of a rule in `package`,
+// names: `//p:f`, `//p/f` (the target f of package p/f), `:f` and `f`.
+std::string LabelOfEntry(std::string_view entry, std::string_view package) {
+  if (absl::ConsumePrefix(&entry, "//")) {
+    if (absl::StrContains(entry, ':')) return absl::StrCat("//", entry);
+    size_t slash = entry.rfind('/');
+    return absl::StrCat("//", entry, ":",
+                        entry.substr(slash == std::string_view::npos
+                                         ? 0
+                                         : slash + 1));
+  }
+  absl::ConsumePrefix(&entry, ":");
+  return absl::StrCat("//", package, ":", entry);
+}
+
+// The values of an attribute as buildozer prints it: the entries of a list, or
+// the one word of a string; none for an expression (a glob, a concatenation).
+std::vector<std::string> PrintedValues(std::string_view value) {
+  if (std::optional<std::vector<std::string>> list = PrintedList(value)) {
+    return *std::move(list);
+  }
+  if (value.empty() || absl::StrContains(value, ' ')) return {};
+  return {std::string(value)};
+}
+
+// Reads a new test of `package`: its tags and what its attributes name, from
+// the syntax buildozer prints. Sets `skip` for a test tagged manual, a helper
+// that another target runs (the tags are those of the statement: a name or a
+// comment that says "manual" does not make it one).
+absl::Status ReadAddedTest(CommandRunner &runner, const std::string &buildozer,
+                           const BuildRule &rule, std::string_view package,
+                           AddedTest &added, bool &skip) {
+  for (const std::string &attribute : rule.attributes) {
+    if (attribute == "name") continue;
+    ASSIGN_OR_RETURN(std::string value,
+                     Print(runner, buildozer, attribute, added.label));
+    if (attribute == "tags") {
+      std::optional<std::vector<std::string>> tags = PrintedList(value);
+      if (tags.has_value() && absl::c_linear_search(*tags, "manual")) {
+        skip = true;
+        return absl::OkStatus();
+      }
+    }
+    for (const std::string &entry : PrintedValues(value)) {
+      added.reads.push_back(LabelOfEntry(entry, package));
+    }
+  }
+  return absl::OkStatus();
+}
+
 // Records in `changes` the test targets of `after` that are new against
 // `before`, and where Bazel reports an error in each.
-void AddedTests(std::span<const BuildRule> before,
-                std::span<const BuildRule> after, std::string_view package,
-                BuildChanges &changes) {
+absl::Status AddedTests(CommandRunner &runner, const std::string &buildozer,
+                        std::span<const BuildRule> before,
+                        std::span<const BuildRule> after,
+                        std::string_view package, BuildChanges &changes) {
   for (const BuildRule &rule : after) {
-    // A test tagged manual is a helper that another target runs (the tags
-    // are in the statement), not a test of the slice.
     if (!rule.kind.ends_with("_test") ||
-        absl::StrContains(rule.text, "\"manual\"") ||
         absl::c_any_of(before, [&](const BuildRule &old) {
           return old.name == rule.name;
         })) {
       continue;
     }
-    changes.added.push_back(absl::StrCat("//", package, ":", rule.name));
+    AddedTest added = {.label = absl::StrCat("//", package, ":", rule.name)};
+    bool manual = false;
+    RETURN_IF_ERROR(
+        ReadAddedTest(runner, buildozer, rule, package, added, manual));
+    if (manual) continue;
     for (int line = rule.startline; line <= rule.endline; ++line) {
-      changes.added_sites.push_back(
+      added.sites.push_back(
           absl::StrCat(package.empty() ? "" : absl::StrCat(package, "/"),
                        kBuildFile, ":", line));
     }
+    changes.added.push_back(std::move(added));
   }
+  return absl::OkStatus();
 }
 
 // What the build files of `packages` say in the first commit against its
@@ -485,7 +549,8 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     ReadFilegroupUsers(graph, package, before[package], after[package]);
     absl::c_move(BuildRuleViolations(before[package], after[package], package),
                  std::back_inserter(changes.reasons));
-    AddedTests(before[package], after[package], package, changes);
+    RETURN_IF_ERROR(AddedTests(runner, options.buildozer, before[package],
+                               after[package], package, changes));
     if (!want_touched) continue;
     const std::string path = package.empty()
                                  ? std::string(kBuildFile)
@@ -506,7 +571,8 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
 struct Owners {
   std::vector<std::string> all;      // the tests that read any of the files
   std::vector<std::string> own;      // those whose own source is among them
-  std::vector<std::string> added;    // new test targets, read from the BUILD
+  // New test targets main's graph lacks, that own a file of the slice.
+  std::vector<std::string> added;
   std::vector<std::string> loading;  // packages that load a Starlark test file
 };
 
@@ -644,14 +710,19 @@ absl::StatusOr<std::vector<std::string>> LoadingPackages(
   return std::vector<std::string>(packages.begin(), packages.end());
 }
 
+// Defined with the judgement below.
+bool AddedByTheSlice(const std::string &label, const Owners &owners,
+                     const BuildChanges &build);
+
 // The owners of the test files. For a `*_test.bzl`, every test of every
 // package that loads it: no target reads a .bzl file, so they cannot be
 // narrowed to the tests that use what it defines, and which of them the slice
 // itself adds is judged by `JudgeFirst`.
 //
 // A test target the first commit adds is not in the graph (it is main's), so
-// the new test targets of the BUILD files it changes own the new files too,
-// when it changes any.
+// the new test targets of the BUILD files it changes are owners too: those
+// whose attributes name a changed file, and, for a Starlark test file, those of
+// the packages that load it.
 absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
                                   const Changes &changes,
                                   const BuildChanges &build) {
@@ -668,13 +739,18 @@ absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
   }
   absl::c_sort(owners.all);
   owners.own = graph.TestsWithSource(changes.source_labels);
-  if (!changes.labels.empty()) {
-    owners.added = build.added;
-    for (const std::string &test : owners.added) {
-      if (!absl::c_linear_search(owners.all, test)) owners.all.push_back(test);
+  for (const AddedTest &test : build.added) {
+    bool reads = absl::c_any_of(test.reads, [&](const std::string &label) {
+      return absl::c_linear_search(changes.labels, label);
+    });
+    if (absl::c_linear_search(owners.all, test.label) ||
+        (!reads && !AddedByTheSlice(test.label, owners, build))) {
+      continue;
     }
-    absl::c_sort(owners.all);
+    owners.added.push_back(test.label);
+    owners.all.push_back(test.label);
   }
+  absl::c_sort(owners.all);
   return owners;
 }
 
@@ -746,6 +822,70 @@ void RefuseTargetsThatDidNotFail(const std::vector<std::string> &targets,
   }
 }
 
+// The lines Bazel reports an error in the new test `test` at, by the absolute
+// path of the BUILD file: another package's BUILD file has the same line.
+std::vector<std::string> SitesOf(const AddedTest &test,
+                                 const BuildChanges &build) {
+  std::vector<std::string> sites;
+  sites.reserve(test.sites.size());
+  for (const std::string &site : test.sites) {
+    sites.push_back(absl::StrCat(build.toplevel, "/", site));
+  }
+  return sites;
+}
+
+// Whether the new test `test` failed at the first commit: its tests ran and
+// failed, or the build failed with an error that names it (its label, its lines
+// of the BUILD file or a test file of the slice). A target that timed out, had
+// no status or was not run did not fail.
+bool NewTestFailed(const AddedTest &test, const Changes &changes,
+                   const BuildChanges &build, const Stage &stage) {
+  if (absl::c_linear_search(stage.failed, test.label)) return true;
+  return stage.outcome == Outcome::kBuildFailed &&
+         !absl::c_linear_search(stage.passed, test.label) &&
+         NamesSomethingOfTheSlice(stage.errors, changes, {test.label},
+                                  SitesOf(test, build));
+}
+
+// The lines of every new test of the BUILD files, by absolute path.
+std::vector<std::string> AllSites(const BuildChanges &build) {
+  std::vector<std::string> sites;
+  for (const AddedTest &test : build.added) {
+    absl::c_move(SitesOf(test, build), std::back_inserter(sites));
+  }
+  return sites;
+}
+
+// A reason for each new test the first commit adds that passed there, or did
+// not fail (see NewTestFailed); whether one passed. A Starlark slice judges the
+// targets its statements add in `JudgeFirst`.
+bool JudgeAddedTests(const Changes &changes, const Owners &owners,
+                     const BuildChanges &build, Report &report) {
+  const Stage &stage = report.at_first;
+  bool passed = false;
+  for (const AddedTest &test : build.added) {
+    if (!absl::c_linear_search(owners.added, test.label) ||
+        (!changes.starlark_files.empty() &&
+         AddedByTheSlice(test.label, owners, build))) {
+      continue;
+    }
+    if (absl::c_linear_search(stage.passed, test.label)) {
+      passed = true;
+      report.reasons.push_back(
+          absl::StrCat(test.label,
+                       " passed at the first commit, though the slice adds it "
+                       "(it must fail there)"));
+    } else if (!NewTestFailed(test, changes, build, stage)) {
+      report.reasons.push_back(absl::StrCat(
+          test.label,
+          " did not fail at the first commit, though the slice adds it (it "
+          "timed out, failed to build without an error that names it, had no "
+          "status or was not run; it must fail there)"));
+    }
+  }
+  return passed;
+}
+
 // What the first stage says against the slice.
 void JudgeFirst(const Changes &changes, const Owners &owners,
                 const BuildChanges &build, Report &report) {
@@ -753,20 +893,12 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
   if (stage.outcome == Outcome::kBuildFailed &&
       !NamesSomethingOfTheSlice(stage.errors, changes,
                                 SliceTargets(changes, owners, build),
-                                build.added_sites)) {
+                                AllSites(build))) {
     report.reasons.emplace_back(
         "the build failed at the first commit with errors that name no test "
         "file or target of the slice");
   }
-  bool own_passed = false;
-  for (const std::string &target : owners.added) {
-    if (!absl::c_linear_search(stage.passed, target)) continue;
-    own_passed = true;
-    report.reasons.push_back(
-        absl::StrCat(target,
-                     " passed at the first commit, though the slice adds it "
-                     "(it must fail there)"));
-  }
+  bool own_passed = JudgeAddedTests(changes, owners, build, report);
   for (const std::string &target : owners.own) {
     if (!absl::c_linear_search(stage.passed, target)) continue;
     own_passed = true;
@@ -824,6 +956,10 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
   }
   ASSIGN_OR_RETURN(report.at_first,
                    Test(runner, report.first, options, report.targets));
+  if (report.at_first.outcome == Outcome::kBuildFailed) {
+    ASSIGN_OR_RETURN(build.toplevel,
+                     Capture(runner, {"git", "rev-parse", "--show-toplevel"}));
+  }
   JudgeFirst(changes, owners, build, report);
   if (report.at_first.errors.size() > kErrorsQuoted) {
     report.at_first.errors.resize(kErrorsQuoted);
@@ -1062,7 +1198,8 @@ std::string RuleViolation(const std::string &label, const BuildRule *was,
   return "";
 }
 
-// Whether a diff line's text is blank or a comment (it has no `+` or `-`).
+// Whether the text of a diff line, without its sign, is code: neither blank nor
+// a comment.
 bool IsCodeLine(std::string_view text) {
   text = absl::StripAsciiWhitespace(text);
   return !text.empty() && !text.starts_with("#");
@@ -1188,6 +1325,7 @@ absl::StatusOr<std::vector<BuildRule>> ReadBuildFile(
     rule.name = listed.label.substr(listed.label.find(':') + 1);
     rule.startline = listed.startline;
     rule.endline = listed.endline;
+    rule.attributes = listed.attributes;
     ASSIGN_OR_RETURN(rule.text, Print(runner, buildozer, "rule", listed.label));
     if (sets("visibility")) {
       ASSIGN_OR_RETURN(rule.visibility,
