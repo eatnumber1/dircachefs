@@ -8,14 +8,14 @@
 #   1. the packages MODULE.bazel names (apt.install): the live resolution's
 #      versions, from rules_distroless's synthesized dpkg status file, equal
 #      packages.lock (name and full Debian version, epoch included);
-#   2. every package fetched, transitive ones too: the list of .deb files and
-#      their sha256, as recorded in MODULE.bazel.lock (which Bazel verifies at
-#      download time and, with `common --lockfile_mode=error`, never rewrites
-#      silently), equals debs.lock.
+#   2. every package fetched for the set, transitive ones too: the list of
+#      .deb files and their sha256, as recorded in MODULE.bazel.lock (which
+#      Bazel verifies at download time and, with `common
+#      --lockfile_mode=error`, never rewrites silently), equals debs.lock.
 #
 # Run as a Bazel sh_test (see ../BUILD.bazel's version_check_test):
 #   version_check.sh <dpkg_status.tar> <packages.lock> <lock_debs.sh> \
-#                    <MODULE.bazel.lock> <debs.lock>
+#                    <MODULE.bazel.lock> <debs.lock> <dependency set>
 set -eu
 export LC_ALL=C
 
@@ -24,6 +24,7 @@ LOCK=$2
 LOCK_DEBS=$3
 MODULE_LOCK=$4
 DEBS_LOCK=$5
+DEP_SET=$6
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -46,7 +47,7 @@ if ! diff -u "$WORK/expected.lock" "$WORK/actual.lock"; then
 	stale=1
 fi
 
-sh "$LOCK_DEBS" "$MODULE_LOCK" >"$WORK/actual.debs"
+sh "$LOCK_DEBS" "$MODULE_LOCK" "$DEP_SET" >"$WORK/actual.debs"
 if ! diff -u "$DEBS_LOCK" "$WORK/actual.debs"; then
 	echo
 	echo "version_check.sh: the .deb files and checksums in MODULE.bazel.lock" \
@@ -57,7 +58,7 @@ fi
 if [ "$stale" -ne 0 ]; then
 	echo "If this is an intentional snapshot/package-list update, run" \
 		"\`bazel mod deps --lockfile_mode=update\`, refresh $LOCK and" \
-		"$DEBS_LOCK (scripts/lock_debs.sh MODULE.bazel.lock >" \
+		"$DEBS_LOCK (scripts/lock_debs.sh MODULE.bazel.lock <set> >" \
 		"third_party/debian/debs.lock) and update README.md's pin." >&2
 	exit 1
 fi

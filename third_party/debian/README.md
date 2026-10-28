@@ -109,6 +109,56 @@ so this image is not re-pinned again soon (`systemd`/`systemd-sysv`,
 - **`btrfs-progs`**: `mkfs.btrfs` and friends, for the same reason.
 - **`quota`**: `quotacheck`/`repquota`/`edquota`, for the same reason.
 
+## The lane rootfs set
+
+The first slice of the lane rootfs (`docs/plan/notes/rootfs-design-2026-10-28.md`,
+Decision: Debian; Recommendation, slice 1). russ's F207 ruling
+(`docs/plan/followups.tsv`) is that the lane root filesystem is hermetic,
+nothing from the host `/usr`, kernel interfaces only; russ, 2026-10-28: "Ok
+to switch to Debian". A second dependency set, `apt.install(dependency_set =
+"debian_lane", ...)`, resolves from the same three suites and snapshots as
+`debian` (the `apt.sources_list` calls are shared and unchanged), and
+`@debian_lane//:flat` is the tar of the lane root filesystem. It is not an
+image yet: no bwrap, no Bazel, no CLIs and no boot test (later slices of the
+design note). The 14 named packages:
+
+- **`bash`, `coreutils`, `tar`, `grep`, `sed`, `findutils`, `gzip`,
+  `diffutils`**: the shell and the GNU userspace a lane's commands and
+  scripts use.
+- **`git`**: the lane's checkout operations.
+- **`python3`**: the repository's Python tools (`tools/`) run in the lane.
+- **`ca-certificates`**: the trust roots for TLS. The package ships
+  `/usr/share/ca-certificates/mozilla/*.crt` and `update-ca-certificates`,
+  but not `/etc/ssl/certs/ca-certificates.crt`: its postinst makes that and
+  no postinst runs here. The file list test therefore checks the sources,
+  and a later slice that needs the bundle must make it.
+- **`libc6`, `libstdc++6`, `zlib1g`**: the glibc runtime libraries Bazel's
+  embedded JDK needs (design note, section 2).
+
+Tests (host-side, no root, no kernel):
+
+- `//third_party/debian:lane_version_check_test` is `scripts/version_check.sh`
+  again, with `@debian_lane//:dpkg_status`, `testdata/packages-lane.lock`
+  (the named packages' versions) and `testdata/debs-lane.lock` (the 82
+  `.deb` files of the set's closure). `scripts/lock_debs.sh` takes the
+  dependency set as a second argument and then lists only the `.deb` files
+  reachable from the set's named packages through the lock's `depends_on`;
+  `debs.lock` stays the 149 files of `debian` (`version_check_test` passes
+  `debian`). A `.deb` both sets resolve is one repository in
+  `MODULE.bazel.lock`, so the two lists overlap.
+- `//third_party/debian:lane_rootfs_files_test` reads `@debian_lane//:flat`
+  with GNU `tar -tvf` (a Bazel-run test tool only) and requires a fixed list
+  of paths to exist, resolved through the tar's own symlinks.
+- `//third_party/debian:lane_rootfs_links_test` requires every symlink and
+  hard link of the tar to stay inside it (an absolute target is read from
+  the tar root, a target that climbs above the root fails); it first checks
+  itself on small tars made in the test, one clean and several with an
+  escaping link, and on a file that is not a tar.
+  Both are `scripts/lane_rootfs_test.sh` (shell, not Python: F187).
+
+`tools/sbom` still reads only `debs.lock`: the lane set's `.deb` files are
+not in the SBOM yet.
+
 ## Lockfile
 
 `rules_distroless` 0.9.4 (the latest version on the BCR as of 2026-10-05;
@@ -144,13 +194,14 @@ reading the extension source at the pinned version). Concretely:
   packages' resolved versions (name and full Debian version, epoch
   included), checked against the live resolution
   (`@debian//:dpkg_status`) by `//third_party/debian:version_check_test`.
-- `third_party/debian/debs.lock` (R3/L9): **every** fetched .deb, the
-  transitive ones too (149 lines of `<file name> <sha256>`), the human
+- `third_party/debian/debs.lock` (R3/L9): every .deb of the `debian`
+  set, the transitive ones too (149 lines of `<file name> <sha256>`), the human
   reviewable form of what `MODULE.bazel.lock` records, so a pin change shows
   up as a plain-text diff. `version_check_test` compares it with
   `MODULE.bazel.lock` (through `scripts/lock_debs.sh`); regenerate with
-  `sh third_party/debian/scripts/lock_debs.sh MODULE.bazel.lock >
-  third_party/debian/debs.lock`. (The live resolution cannot be queried for
+  `sh third_party/debian/scripts/lock_debs.sh MODULE.bazel.lock debian >
+  third_party/debian/debs.lock` (and `... debian_lane >
+  third_party/debian/testdata/debs-lane.lock` for the lane set). (The live resolution cannot be queried for
   the transitive packages from Bazel: only the 20 named ones have targets
   visible from the root module, so for those versions are checked live and
   for the rest the lock file is what is compared.)

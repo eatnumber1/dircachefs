@@ -110,7 +110,30 @@ apt.install(
     ],
     suites = ["bookworm", "bookworm-updates", "bookworm-security"],
 )
-use_repo(apt, "debian")
+# The lane root filesystem's packages (third_party/debian/README.md, "The lane
+# rootfs set"; docs/plan/notes/rootfs-design-2026-10-28.md, Recommendation,
+# slice 1): the same sources as "debian" above, a second dependency set.
+apt.install(
+    dependency_set = "debian_lane",
+    packages = [
+        "bash",
+        "ca-certificates",
+        "coreutils",
+        "diffutils",
+        "findutils",
+        "git",
+        "grep",
+        "gzip",
+        "libc6",
+        "libstdc++6",
+        "python3",
+        "sed",
+        "tar",
+        "zlib1g",
+    ],
+    suites = ["bookworm", "bookworm-updates", "bookworm-security"],
+)
+use_repo(apt, "debian", "debian_lane")
 
 # Phase 12.1: the TLA+ model checker (third_party/tlaplus/). TLC ships as
 # one jar (tla2tools.jar, the v1.7.4 stable release; v1.8.0 is a rolling
