@@ -549,6 +549,64 @@ TEST(CheckTest, ABuildFailureAtTheFirstCommitCountsAsFailingAndIsLabelled) {
   EXPECT_THAT(FormatReport(report), HasSubstr("build failed"));
 }
 
+// Two tests read the slice's test file; the first commit's outcome of the
+// second is the case.
+ScriptedRunner TwoOwnersRunner() {
+  ScriptedRunner r = HappyRunner();
+  r.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+             TestRule("//dcfs:foo_b_test", {"//dcfs:foo_test.cc"})};
+  r.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:foo_test                PASSED in 1s\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  return r;
+}
+
+TEST(CheckTest, AnOwnerThatTimedOutIsRefusedWhileAnotherOwnerFailed) {
+  ScriptedRunner runner = TwoOwnersRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "//dcfs:foo_b_test              TIMEOUT in 60.0s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:foo_b_test did not fail at the "
+                                    "first commit")));
+}
+
+TEST(CheckTest, AnOwnerWithNoStatusIsRefusedWhileAnotherOwnerFailed) {
+  ScriptedRunner runner = TwoOwnersRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "//dcfs:foo_b_test              NO STATUS\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:foo_b_test did not fail at the "
+                                    "first commit")));
+}
+
+TEST(CheckTest, OwnersThatAllFailedAreAccepted) {
+  ScriptedRunner runner = TwoOwnersRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "//dcfs:foo_b_test              FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ABuildFailureNamingTheTestFileAcceptsEveryOwner) {
+  ScriptedRunner runner = TwoOwnersRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, "ERROR: dcfs/foo_test.cc: no member 'Bar'\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
 TEST(CheckTest, RejectsAFirstCommitThatTouchesCode) {
   ScriptedRunner runner = HappyRunner();
   runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
