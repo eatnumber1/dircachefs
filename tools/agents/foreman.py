@@ -642,12 +642,25 @@ def worker_env(environ, lane):
 
 
 def worker_path_preamble(lane):
-    """States the lane's read boundary and scratch home before every turn."""
+    """States the lane's read boundary, scratch home and the way to list
+    processes before every turn.
+
+    A `pgrep -f` or `pkill -f` whose pattern is in the caller's own command
+    line matches the caller's shell: bash_guard refuses it (AGENTS.md), and
+    the denial guard ends a run on a refusal, so a worker that does not know
+    the rule ends its run on its first such command (2026-10-27: two
+    workers).
+    """
     return (
         "A writing worker reads only its lane and the approved trees "
         f"({', '.join(APPROVED_READ_TREES)}). "
         "Write any download, log or scratch file under "
-        f"{os.path.abspath(lane)}/.review/.\n\n")
+        f"{os.path.abspath(lane)}/.review/. "
+        "List processes with `ps -eo pid,args | grep '[x]yz'` (bracket the "
+        "first letter) or an anchored `pgrep -af '^cmd ...'`; never `pgrep "
+        "-f` or `pkill -f` with a pattern that appears in your own command "
+        "line (AGENTS.md); bash_guard refuses it, and a refusal ends your "
+        "run.\n\n")
 
 
 def opencode_env(environ, lane, config=None, worker_scratch=False):
