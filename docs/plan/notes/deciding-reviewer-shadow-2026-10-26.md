@@ -24,25 +24,30 @@ Guard note: the foreman JOB-COMPLETE check did not accept a trailing bold
 No candidate passed the bar, so none is deciding. Model chains are
 unchanged (tools/agents/model_chains.toml not touched).
 
-## Totoro (totoro/qwen3.5-9b): completion gate failed, not screened further
+## Totoro (totoro/qwen3.5-9b): first run was cut by a deadline; re-screen
 
-Main's ruling (2026-10-28): completion is the first gate. Totoro did not
-finish its prompts; the rest timed out in tool loops (Grep and Glob in
-closed-book runs). It fails every tool-using role it was screened for
-(clerk, fact check, survey). It stays out of the model chains. It is
-reconsidered only for a no-tool, single-shot role. No further Totoro runs.
+Correction (Main, 2026-10-28): the first run's timeouts do not show Totoro
+failed a role. Totoro thinks verbosely but finishes: a one-sentence question
+took 1641 tokens in 63 s, about 26 tokens/s. The 600 s per-prompt deadline,
+not tool loops, caused most of the timeouts. Two earlier claims are withdrawn:
+"fails every tool-using role" and "timed out in tool loops". Those roles were
+not scored. The clerk and survey roles map to the t5-d and t1 sets, and Totoro
+answered all six t5-d prompts. No answers have been scored yet.
 
-Counts, from the runner's output under `.review/totoro-screen/` (runner
-282367, done marker `totoro_qwen3.5-9b.done`, written 2026-10-28 10:02 UTC).
-An answer is a `NN.out` file; a prompt with only a `NN.out.err` file did
-not answer:
+The first run's counts, from the runner's output under `.review/totoro-screen/`
+(runner 282367, done marker `totoro_qwen3.5-9b.done`, written 2026-10-28 10:02
+UTC). An answer is a `NN.out` file; a prompt with only a `NN.out.err` file did
+not answer within the 600 s deadline:
 
-| set | prompts | answered (`.out`) | not answered |
+| set | prompts | answered (`.out`) | not answered (600 s) |
 |---|---|---|---|
 | t1a-d | 9 | 5 | 4 |
 | t1b-d | 14 | 12 | 2 |
 | t2-d | 14 | 4 | 10 |
 | t5-d | 6 | 6 | 0 |
 
-No scores were computed, because the completion gate was not met and
-Main ruled that no scorer is needed.
+The re-screen is pending: the 16 prompts that had no answer are re-run,
+closed-book (the closed-book agent denies read, glob, grep and list, run from a
+new empty directory), one at a time, with a 3600 s hang guard. Their wall times
+and token counts are recorded in `.review/totoro-rerun/`. Scores follow in a
+later commit.
