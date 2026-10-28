@@ -1177,6 +1177,18 @@ tlc_test(
     srcs = ["mergegate.tla", "MCmergegate.tla"],
 )
 
+# Fair attempts must eventually clear both owned reds in the finite incident.
+# Unlike the record-only safety check, clearing requires green at main.
+tlc_test(
+    name = "mergegate_owned_liveness_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_mergegate_owned.cfg",
+    spec = "testonly/MergeIncident.tla",
+    srcs = ["mergegate.tla"],
+)
+
 tlc_test(
     name = "known_bug_merge_ignore_global_test",
     resources = "small",
