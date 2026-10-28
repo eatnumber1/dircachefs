@@ -3209,6 +3209,13 @@ class OrchestratorSessionTest(Fixture):
 
 class FNumberTest(Fixture):
 
+    def setUp(self):
+        super().setUp()
+        # The fixture's lanes have a .git naming a git directory that is not
+        # one; here a lane with a .git is a real clone or a failure.
+        for n in (1, 2):
+            shutil.rmtree(os.path.join(self.lanes, "lane-%d" % n))
+
     def f_number(self, *args):
         out, err = io.StringIO(), io.StringIO()
         code = dashboard_lanes.main(
@@ -3394,6 +3401,16 @@ class FNumberTest(Fixture):
         self.followups("F2")
         os.makedirs(os.path.join(self.lanes, "lane-3"))
         self.assertEqual(self.f_number("allocate", "x")[0], "F3\n")
+
+    def test_a_lane_with_a_broken_git_refuses_to_allocate(self):
+        self.followups("F2")
+        lane = os.path.join(self.lanes, "lane-3")
+        os.makedirs(lane)
+        self.write(os.path.join(lane, ".git"), "gitdir: /nonexistent\n")
+        out, err = self.f_number("allocate", "x")
+        self.assertEqual(out, "")
+        self.assertIn("dashboard_lanes: f-number", err)
+        self.assertEqual(self.queued(), [])
 
     def test_check_with_a_failing_main_repo_gives_no_answer(self):
         self.followups("F2")

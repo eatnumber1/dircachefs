@@ -246,8 +246,9 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   command issued (`f_numbers.issued`), every `F<n>` in a
   queued clerk item or in the last drained brief (`clerk_brief.last.md`) and
   every `step-F<n>*` branch of the main repository and of each clone under
-  `lanes/lane-*` (a lane whose git fails is skipped). In the same locked call
-  it records the number in `f_numbers.issued` and queues the clerk item
+  `lanes/lane-*` (a lane directory with no `.git` is skipped; a lane whose
+  git fails refuses to allocate). In the same locked call it records the
+  number in `f_numbers.issued` and queues the clerk item
   `docs/plan/followups.tsv: add row F<n>: TEXT`, so a number stays taken
   across any number of drains and clerk runs. A git failure of the main
   repository refuses to allocate. Empty text or a flag-looking word is a usage

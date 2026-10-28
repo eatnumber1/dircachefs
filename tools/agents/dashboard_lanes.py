@@ -2225,10 +2225,10 @@ def f_numbers_in(text):
 
 
 F_ISSUED = "f_numbers.issued"
-# Issued before f_numbers.issued existed: F260 (the step that added it) was
-# taken by hand, and its followups row is only queued. Only check counts it:
-# its step branch and queued item already keep allocate past it, and a seed
-# in allocate would start every test fixture at F261.
+# Issued by hand before f_numbers.issued existed, and its followups row is
+# only queued. Only check counts it: its step branch and queued item already
+# keep allocate past it, and a seed in allocate would start every test
+# fixture at F261.
 F_SEEDED = (260,)
 # The step label of a commit subject: F258 in "process: F258: ...".
 SUBJECT_F_NUMBER = re.compile(r"^(?:[^:\s]+: )*F(\d+)")
@@ -2273,20 +2273,16 @@ def merged_f_numbers(env):
 
 def branch_f_numbers(env):
     """The numbers of the step-F<n>* branches of the main repository and of
-    every lane clone. A lane whose git fails is skipped (a clone being made
-    or removed); the main repository's failure raises.
+    every lane clone. A lane directory with no .git is skipped (a clone not
+    yet made); any other git failure raises, so no number is handed out.
     """
     used = []
     repos = [env.main_repo] + sorted(
-        glob.glob(os.path.join(env.lanes_root, "lane-*")))
+        path for path in glob.glob(os.path.join(env.lanes_root, "lane-*"))
+        if os.path.lexists(os.path.join(path, ".git")))
     for repo in repos:
-        try:
-            names = run_git(repo, "for-each-ref", "--format=%(refname:short)",
-                            "refs/heads/step-F*")
-        except (OSError, subprocess.CalledProcessError):
-            if repo == env.main_repo:
-                raise
-            continue
+        names = run_git(repo, "for-each-ref", "--format=%(refname:short)",
+                        "refs/heads/step-F*")
         for name in names.split("\n"):
             match = re.match(r"step-F(\d+)", name)
             if match:
