@@ -1563,9 +1563,17 @@ CLI is how it is spent.
   `permission_denials` (`tool_name`, `tool_use_id`, `tool_input`; the SDK
   reference calls it the authoritative record), in `summary.md` under
   "permission denials", in the session's `tokens.json` record, and on stderr
-  at the end. A `permission_denied` system event (best-effort, with
-  `tool_name` and `message` but no `tool_input`) only prints a live stderr
-  line. The run still ends as its text says, so read the list.
+  at the end. A refusal also stops the worker at once, because a brief does
+  not (25.187-r1 ran an alternate command after the hook refused one):
+  foreman kills the CLI by its PID at the `permission_denied` system event
+  (best-effort, and not sent for a PreToolUse hook's refusal) or at the user
+  event whose `tool_result_meta` has `permission_decision.decision` "reject"
+  (the hook's refusal; recorded in
+  `testdata/claude_denial_then_alternate.jsonl`, not in the SDK reference),
+  and fails the run with "stopped on a permission denial: TOOL INPUT". The
+  opencode backend does the same at a tool_use event with a permission error
+  (`opencode_denials`). agy has no denials to stop on: it runs with
+  `--dangerously-skip-permissions`.
 - Rate limit: Claude Code states the plan's use in the stream, as
   `rate_limit_event`s (the SDK reference, SDKRateLimitEvent,
   https://code.claude.com/docs/en/agent-sdk/typescript: `status`, and

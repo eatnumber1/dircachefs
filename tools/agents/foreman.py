@@ -368,6 +368,49 @@ def describe_denial(denial):
     return f"{tool} {detail}"
 
 
+def note_claude_tool_calls(data, calls):
+    """Records the tool_use blocks of an assistant event in calls, by id."""
+    if data.get("type") != "assistant":
+        return
+    for block in data.get("message", {}).get("content") or []:
+        if block.get("type") == "tool_use" and block.get("id"):
+            calls[block["id"]] = block
+
+
+def claude_denial_in(data, calls):
+    """Returns the tool call a stream event shows refused, or None.
+
+    Two events show a refusal as it happens. The permission_denied system
+    event has tool_name and tool_use_id, and the SDK reference
+    (https://code.claude.com/docs/en/agent-sdk/typescript,
+    SDKPermissionDeniedMessage) says it skips a denial decided on the
+    PreToolUse hook path and is best-effort. The hook's refusal is in the
+    user event's tool_result_meta (recorded in 25.187-r1's worker.jsonl:239,
+    testdata/claude_denial_then_alternate.jsonl): an entry whose
+    permission_decision.decision is "reject". The SDK reference does not
+    describe tool_result_meta, so this is what the recording shows, and the
+    result's permission_denials stays the authoritative record. The call's
+    input is looked up in calls, the tool_use blocks seen so far.
+    """
+    refused = []
+    if (data.get("type") == "system"
+            and data.get("subtype") == "permission_denied"):
+        refused.append((data.get("tool_use_id"), data.get("tool_name")))
+    elif data.get("type") == "user":
+        for meta in data.get("tool_result_meta") or []:
+            decision = (meta.get("permission_decision") or {}).get("decision")
+            if decision == "reject":
+                refused.append((meta.get("id"), None))
+    for tool_use_id, name in refused:
+        call = calls.get(tool_use_id) or {}
+        return {
+            "tool_name": name or call.get("name"),
+            "tool_use_id": tool_use_id,
+            "tool_input": call.get("input"),
+        }
+    return None
+
+
 def parse_claude_stream_usage(jsonl_path):
     """Reads a Claude stream-json recording and returns its SessionUsage."""
     events = []
@@ -464,8 +507,13 @@ def usage_from_claude_events(events):
     results = []
     message_model = ""
     denials = {}
+    calls = {}
     for data in events:
         kind = data.get("type")
+        note_claude_tool_calls(data, calls)
+        live = claude_denial_in(data, calls)
+        if live:
+            denials.setdefault(live["tool_use_id"] or json.dumps(live), live)
         # Every local command (/context, /compact) prints a fresh init, so
         # the first one is the requested model.
         if kind == "system" and data.get("subtype") == "init":
@@ -2028,11 +2076,22 @@ class ClaudeSession:
         # none is), and that list at the first result without JOB-COMPLETE.
         background = []
         left_running = None
+        calls = {}
         with open(out_jsonl_path, "w", encoding="utf-8") as jsonl_f, open(
             out_txt_path, "w", encoding="utf-8"
         ) as txt_f:
             for data in self.events(jsonl_f):
                 kind = data.get("type")
+                note_claude_tool_calls(data, calls)
+                denial = claude_denial_in(data, calls)
+                if denial:
+                    # A brief does not keep a worker from going on after a
+                    # refusal (25.187-r1 ran an alternate command): stop the
+                    # CLI by its own PID, before its next turn.
+                    self.kill()
+                    return False, (
+                        "stopped on a permission denial: "
+                        + describe_denial(denial))
                 if kind == "assistant" and (
                     data.get("parent_tool_use_id") is None
                 ):
@@ -2055,15 +2114,6 @@ class ClaudeSession:
                       and data.get("subtype") == "background_tasks_changed"):
                     background = [t.get("description") or t.get("task_id")
                                   for t in data.get("tasks") or []]
-                elif (kind == "system"
-                      and data.get("subtype") == "permission_denied"):
-                    # Best-effort and without tool_input: a live line only.
-                    # The record is the results' permission_denials.
-                    print(
-                        f"foreman: claude denied {data.get('tool_name')}: "
-                        f"{data.get('message')}",
-                        file=sys.stderr,
-                    )
                 elif kind == "result":
                     if data.get("is_error"):
                         error_result = (
@@ -2291,6 +2341,7 @@ def run_opencode(
     events = []
     text = ""
     saw_job_complete = False
+    stopped = None
     try:
         try:
             proc.stdin.write(prompt)
@@ -2315,6 +2366,13 @@ def run_opencode(
                           file=sys.stderr)
                     continue
                 events.append(data)
+                refused = opencode_denials([data])
+                if refused:
+                    # As for claude: stop the CLI by its PID at the refusal,
+                    # before it takes another step.
+                    proc.kill()
+                    stopped = "stopped on a permission denial: " + refused[0]
+                    break
                 if data.get("type") != "text":
                     continue
                 part = (data.get("part") or {}).get("text") or ""
@@ -2336,7 +2394,9 @@ def run_opencode(
         stderr_text = f.read().strip()
     failure = opencode_error(events)
     availability = None
-    if failure:
+    if stopped:
+        error = stopped
+    elif failure:
         error = failure[0]
         availability = (failure[1], failure[2])
     elif code != 0:
