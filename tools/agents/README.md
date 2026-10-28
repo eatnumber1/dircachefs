@@ -3142,7 +3142,8 @@ What it does:
 3. Finds the test targets that own those files and runs them at the first
    commit, expecting failure, and at the last, expecting a pass. The tool runs
    no `bazel query` of its own (F200: the graph is Bazel's cached build
-   output, not a lock workaround, see `tools/test_graph.h`): `bazel run` passes it two genquery outputs,
+   output, not a lock workaround, see `tools/test_graph.h`): `bazel run`
+   passes it two genquery outputs,
    `//tools:test_graph` (the repository rules the tests reach, with their
    `srcs` and inputs) and
    `//tools:test_list` (the test targets), as `--test_graph` and `--test_list`.
