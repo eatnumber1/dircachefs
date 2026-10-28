@@ -3299,6 +3299,97 @@ class FNumberTest(Fixture):
         b = self.f_number("allocate", "two")[0]
         self.assertEqual((a, b), ("F3\n", "F4\n"))
 
+    def commit_subject(self, subject):
+        subprocess.check_call(
+            ["git", "commit", "-q", "--allow-empty", "-m", subject],
+            cwd=self.main_repo)
+
+    def drain(self):
+        out = io.StringIO()
+        dashboard_lanes.main(
+            ["clerk-queue", "drain"], stdin=io.StringIO(""), stdout=out,
+            stderr=io.StringIO(), env=self.env)
+        return out.getvalue()
+
+    def add_item(self, text):
+        dashboard_lanes.main(
+            ["clerk-queue", "add", text], stdin=io.StringIO(""),
+            stdout=io.StringIO(), stderr=io.StringIO(), env=self.env)
+
+    def test_a_number_in_a_merged_commit_subject_is_taken(self):
+        # F255, F256 and F258 were step labels with no followups row yet.
+        self.followups("F2")
+        self.commit_subject("process: F258: do a thing")
+        self.commit_subject("F255: another")
+        self.commit_subject("3.2: F256: with a step")
+        self.assertEqual(self.f_number("allocate", "x")[0], "F259\n")
+
+    def test_a_number_inside_a_subject_text_is_not_a_step_label(self):
+        self.followups("F2")
+        self.commit_subject("plan: mention F90 in passing")
+        self.assertEqual(self.f_number("allocate", "x")[0], "F3\n")
+
+    def test_a_step_branch_of_another_lane_clone_is_taken(self):
+        self.followups("F2")
+        clone = os.path.join(self.lanes, "lane-3")
+        subprocess.check_call(
+            ["git", "clone", "-q", self.main_repo, clone],
+            stderr=subprocess.DEVNULL)
+        subprocess.check_call(["git", "branch", "step-F77-thing"], cwd=clone)
+        self.assertEqual(self.f_number("allocate", "x")[0], "F78\n")
+
+    def test_two_drains_before_a_clerk_commit_keep_numbers_taken(self):
+        self.followups("F2")
+        a = self.f_number("allocate", "one")[0]
+        self.assertIn("F3", self.drain())
+        self.add_item("an unrelated item")
+        self.assertNotIn("F3", self.drain())
+        b = self.f_number("allocate", "two")[0]
+        self.assertEqual((a, b), ("F3\n", "F4\n"))
+
+    def test_an_issued_number_stays_taken_after_its_queue_is_gone(self):
+        self.followups("F2")
+        a = self.f_number("allocate", "one")[0]
+        os.remove(self.env.path("clerk_queue.md"))
+        b = self.f_number("allocate", "two")[0]
+        self.assertEqual((a, b), ("F3\n", "F4\n"))
+
+    def check(self, number):
+        return self.f_number("check", number)[0]
+
+    def test_check_says_issued_for_an_allocated_number(self):
+        self.followups("F2")
+        n = self.f_number("allocate", "one")[0].strip()
+        self.assertEqual(self.check(n), "issued\n")
+
+    def test_check_says_unissued_for_a_number_nobody_took(self):
+        self.followups("F2")
+        self.assertEqual(self.check("F9001"), "unissued\n")
+
+    def test_check_counts_a_row_on_main(self):
+        self.followups("F2", "F9002")
+        self.assertEqual(self.check("F9002"), "issued\n")
+
+    def test_check_counts_merged_work_on_main(self):
+        self.followups("F2")
+        self.commit_subject("process: F9003: merged")
+        self.assertEqual(self.check("F9003"), "issued\n")
+
+    def test_check_does_not_count_a_step_branch(self):
+        self.followups("F2")
+        subprocess.check_call(["git", "branch", "step-F9004"],
+                              cwd=self.main_repo)
+        self.assertEqual(self.check("F9004"), "unissued\n")
+
+    def test_f260_counts_as_issued_from_the_start(self):
+        self.followups("F2")
+        self.assertEqual(self.check("F260"), "issued\n")
+
+    def test_check_with_a_bad_number_says_nothing(self):
+        out, err = self.f_number("check", "x")
+        self.assertEqual(out, "")
+        self.assertIn("usage: f-number check", err)
+
     def test_a_missing_followups_file_allocates_f1(self):
         self.assertEqual(self.f_number("allocate", "x")[0], "F1\n")
 

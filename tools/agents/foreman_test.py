@@ -2664,6 +2664,66 @@ else:
         self.assertEqual(ret, 0)
         self.assertTrue(os.path.exists(os.path.join(self.out_dir, "report.md")))
 
+    def _run_labelled(self, step):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = main_with_model([
+                step, self.lane, self.prompt_file, "--single", "--read-only",
+                "--out", self.out_dir, "--agy-bin", self.fake_agy_path,
+                "--git-bin", os.path.join(self.root, "no-such-git"),
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+            ], fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                            DCFS_DASHBOARD_DIR=self.dashboard))
+        return ret, stderr.getvalue()
+
+    def _assert_f_label_refused(self, step, number):
+        ret, stderr = self._run_labelled(step)
+        self.assertEqual(ret, 2)
+        self.assertIn(number, stderr)
+        self.assertIn("dashboard_lanes.py f-number allocate", stderr)
+        self.assertFalse(os.path.exists(self.out_dir))
+
+    def test_a_label_with_an_f_number_nobody_issued_is_refused(self):
+        self._assert_f_label_refused("F9001", "F9001")
+
+    def test_the_f_number_is_read_from_a_suffixed_label(self):
+        for step in ("F9001s3", "F9001c", "F9001-decide2", "review-F9001"):
+            with self.subTest(step=step):
+                self._assert_f_label_refused(step, "F9001")
+
+    def test_a_label_with_an_allocated_f_number_runs(self):
+        allocate = subprocess.run(
+            [sys.executable, "-I", os.path.join(
+                os.path.dirname(os.path.abspath(foreman.__file__)),
+                "dashboard_lanes.py"), "f-number", "allocate", "a", "task"],
+            env=fake_environ(DCFS_MAIN_REPO=self.main_repo,
+                             DCFS_DASHBOARD_DIR=self.dashboard),
+            capture_output=True, text=True, check=True)
+        number = allocate.stdout.strip()
+        self.assertRegex(number, r"^F\d+$")
+        ret, _ = self._run_labelled(number + "s2")
+        self.assertEqual(ret, 0)
+
+    def test_a_label_with_a_followups_row_on_main_runs(self):
+        path = os.path.join(self.main_repo, "docs", "plan", "followups.tsv")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("id\tdate\nF9002\tx\n")
+        self._git(self.main_repo, ["add", "."])
+        self._git(self.main_repo, ["commit", "-m", "add followups"])
+        self.assertEqual(self._run_labelled("F9002")[0], 0)
+
+    def test_a_label_with_a_number_in_merged_work_runs(self):
+        self._git(self.main_repo, [
+            "commit", "--allow-empty", "-m", "process: F9003: merged"])
+        self.assertEqual(self._run_labelled("F9003")[0], 0)
+
+    def test_labels_without_an_f_number_are_untouched(self):
+        for step in ("25.200", "merge-1028g"):
+            with self.subTest(step=step):
+                self.assertEqual(self._run_labelled(step)[0], 0)
+                shutil.rmtree(self.out_dir)
+
     def test_a_run_naming_no_model_is_refused(self):
         self._assert_no_model_refused([])
 
