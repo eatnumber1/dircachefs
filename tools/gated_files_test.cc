@@ -120,6 +120,10 @@ class HistoryRunner : public CommandRunner {
 
   static std::string Id(size_t index) { return absl::StrCat("c", index); }
 
+  void Fail(const std::string &command) {
+    answers_[command] = absl::UnavailableError("git could not start");
+  }
+
   std::vector<std::string> calls;
 
  private:
@@ -131,7 +135,7 @@ class HistoryRunner : public CommandRunner {
     return text ? Ok(*text) : CommandResult{.exit_code = test_first::kGitFatal};
   }
 
-  absl::flat_hash_map<std::string, CommandResult> answers_;
+  absl::flat_hash_map<std::string, absl::StatusOr<CommandResult>> answers_;
 };
 
 Commit Touching(std::string path, std::string message = "a commit") {
@@ -417,6 +421,25 @@ TEST(BaselineTest, ARaiseOfOneValueNeedsOnlyThatValueToMatchTheRun) {
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
 }
 
+TEST(BaselineTest, ABranchesOnlyRaiseNeedsOnlyBranchesToMatchTheRun) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      CheckOf(BaselineChange("lines 97.27\nbranches 84.05\n", kRunCited)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  ASSERT_TRUE(report.baseline.has_value());
+  EXPECT_EQ(report.baseline->after.lines, 9727);
+  EXPECT_EQ(report.baseline->after.branches, 8405);
+}
+
+TEST(BaselineTest, MatchingLinesDoNotExcuseMismatchedBranchesInTheRun) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      CheckOf(BaselineChange("lines 97.31\nbranches 84.06\n", kRunCited)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no Coverage-run line")));
+  EXPECT_FALSE(report.baseline.has_value());
+}
+
 TEST(BaselineTest, TheCitedRunMayBeInAnyCommitOfTheRange) {
   ASSERT_OK_AND_ASSIGN(
       Report report,
@@ -461,6 +484,10 @@ TEST(BaselineTest, ABaselineThatIsNotOfTheFormIsRefused) {
            "lines 97.3\nbranches 84.05\n",
            "lines 97.31%\nbranches 84.05\n",
            "lines -1.00\nbranches 84.05\n",
+           "lines .27\nbranches 84.05\n",
+           "lines 100000.00\nbranches 84.05\n",
+           "lines\nbranches 84.05\n",
+           "lines 97.31 extra\nbranches 84.05\n",
            "",
        }) {
     ASSERT_OK_AND_ASSIGN(Report report,
@@ -484,6 +511,51 @@ TEST(BaselineTest, ABaselineThatCannotBeReadBeforeTheRangeIsNoVerdict) {
                                          HasSubstr(kBaseline)));
 }
 
+TEST(BaselineTest, AMalformedBaselineBeforeTheRangeIsNoVerdict) {
+  History history = BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited);
+  history.baseline_before = "lines not-a-number\nbranches 83.97\n";
+  EXPECT_THAT(CheckOf(history), StatusIs(absl::StatusCode::kInvalidArgument,
+                                         HasSubstr("not-a-number")));
+}
+
+TEST(BaselineTest, FailureToStartEitherBaselineReadIsNoVerdict) {
+  for (std::string_view revision : {"c0^", "c0"}) {
+    HistoryRunner runner(
+        BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited));
+    runner.Fail(absl::StrCat("git show ", revision, ":", kBaseline));
+    EXPECT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}),
+                StatusIs(absl::StatusCode::kUnavailable,
+                         HasSubstr("git could not start")))
+        << revision;
+    if (revision == "c0^") {
+      EXPECT_THAT(runner.calls,
+                  Not(Contains("git show c0:dcfs/coverage_baseline.txt")));
+    }
+  }
+}
+
+TEST(CheckTest, FailureToReadACommitIsNoVerdictAndStopsTheRange) {
+  for (std::string_view command :
+       {"git diff-tree --no-commit-id --name-only -r --no-renames --root -m c0",
+        "git log -n 1 --format=%B c0"}) {
+    HistoryRunner runner(
+        {.commits = {Touching("dcfs/a.cc"), Touching("dcfs/b.cc")}});
+    runner.Fail(std::string(command));
+    EXPECT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}),
+                StatusIs(absl::StatusCode::kUnavailable,
+                         HasSubstr("git could not start")))
+        << command;
+    EXPECT_THAT(runner.calls, Not(Contains(HasSubstr("--root -m c1"))));
+  }
+}
+
+TEST(ParseBaselineTest, TheLongestAcceptedFigureFitsExactlyInHundredths) {
+  ASSERT_OK_AND_ASSIGN(Coverage coverage,
+                       ParseBaseline("lines 99999.99\nbranches 0.00\n"));
+  EXPECT_EQ(coverage.lines, 9999999);
+  EXPECT_EQ(coverage.branches, 0);
+}
+
 TEST(BaselineTest, AMalformedCoverageRunLineRefusesEvenWhenAnotherLineIsGood) {
   for (std::string_view bad : {
            "Coverage-run: lines 97.31 branches 84.05",
@@ -492,6 +564,8 @@ TEST(BaselineTest, AMalformedCoverageRunLineRefusesEvenWhenAnotherLineIsGood) {
            "Coverage-run: lines 97.3 branches 84.05 (CI run 18342)",
            "Coverage-run: branches 84.05 lines 97.31 (CI run 18342)",
            "Coverage-run: lines 97.31 branches 84.05 (CI run 18342) and more",
+           "Coverage-run: lines 97.31",
+           "Coverage-run: lines 97.31 branches 84.05 CI run 18342)",
            "Coverage-run:",
        }) {
     ASSERT_OK_AND_ASSIGN(
