@@ -283,6 +283,25 @@ def agy_panel(pool, remaining, resets):
     return "%s\tWeekly Limit Remaining\t%d%%\t%s\n" % (pool, remaining, resets)
 
 
+class GitBoundaryTest(unittest.TestCase):
+    """git_all_lines_merged reads the repository at the root it is given and
+    no other, wherever the root is (F250: a test root under TMPDIR inside
+    the lane read the lane's whole history)."""
+
+    def test_a_root_that_is_not_a_repository_has_no_merged_lines(self):
+        with tempfile.TemporaryDirectory() as above:
+            for args in (["init", "-b", "main"],
+                         ["-c", "user.name=T", "-c", "user.email=t@t",
+                          "commit", "--allow-empty", "-m", "25.1: landed"]):
+                subprocess.run(["git", "-C", above, *args], check=True,
+                               capture_output=True)
+            root = os.path.join(above, "not a repository")
+            os.mkdir(root)
+            self.assertEqual(harness_report.git_all_lines_merged(root), {})
+            self.assertEqual(
+                list(harness_report.git_all_lines_merged(above)), ["25.1"])
+
+
 class QuotaShareReportTest(unittest.TestCase):
     """The percent of each pool's weekly quota a merged step spent.
 
