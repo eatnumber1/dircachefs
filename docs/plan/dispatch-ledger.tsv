@@ -1818,3 +1818,8 @@ orch-899e5803-20261028	2026-10-28T09:44:43Z	orchestrator	orchestrator	orchestrat
 orch-242fc046-20261028	2026-10-28T09:46:26Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		129765	6							orchestrator session=242fc046-64cf-41a9-9f6e-b0d50cfddcd5; day=2026-10-28	8	400	109022	20335
 29aaa2c9	2026-10-28T10:01:40Z	clerk-b99		opencode	yubaba/qwen3.8-27b		1551902	619	0						foreman mode=single; worker=80561; cost_usd=0.0; requested=yubaba/qwen3.8-27b	63625	16936	1471341	0
 orch-b7193e21-20261028	2026-10-28T10:01:54Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		131405	7							orchestrator session=b7193e21-c6a6-412b-b69b-f884f415d555; day=2026-10-28	8	351	110793	20253
+orch-749fe294-20261028	2026-10-28T10:03:05Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		178765	26							orchestrator session=749fe294-0aeb-4f1b-a630-8e1e29a00154; day=2026-10-28	6	10891	112318	55550
+a3aea8ff	2026-10-28T10:12:58Z	F247-sol		opencode	openai/gpt-6.1-sol#high		4743004	501	0						foreman mode=single; parent=F247; worker=174812; cost_usd=0.0; requested=openai/gpt-6.1-sol#high	160591	14221	4568192	0
+orch-968bf3a2-20261028	2026-10-28T10:13:21Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		131955	6							orchestrator session=968bf3a2-3707-4d29-9c9c-9aba37862997; day=2026-10-28	8	544	110944	20459
+dcbafbe3	2026-10-28T10:15:22Z	clerk-b100		opencode	yubaba/qwen3.8-27b		537295	678	0						foreman mode=single; worker=48584; cost_usd=0.0; requested=yubaba/qwen3.8-27b	23789	24795	488711	0
+orch-18957675-20261028	2026-10-28T10:15:45Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99939	5							orchestrator session=18957675-708d-4025-9f01-88de3f25ebfe; day=2026-10-28	6	428	79163	20342
