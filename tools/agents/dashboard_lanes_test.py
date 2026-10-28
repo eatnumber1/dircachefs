@@ -3288,6 +3288,29 @@ class FNumberTest(Fixture):
         self.assertEqual(self.queued(), [
             "docs/plan/followups.tsv: add row F3: teach the tool"])
 
+    def test_a_drained_number_stays_taken_until_its_row_is_on_main(self):
+        self.followups("F2")
+        a = self.f_number("allocate", "one")[0]
+        out, err = io.StringIO(), io.StringIO()
+        dashboard_lanes.main(
+            ["clerk-queue", "drain"], stdin=io.StringIO(""), stdout=out,
+            stderr=err, env=self.env)
+        self.assertIn("F3", out.getvalue())
+        b = self.f_number("allocate", "two")[0]
+        self.assertEqual((a, b), ("F3\n", "F4\n"))
+
+    def test_a_missing_followups_file_allocates_f1(self):
+        self.assertEqual(self.f_number("allocate", "x")[0], "F1\n")
+
+    def test_a_git_failure_refuses_to_allocate(self):
+        self.followups("F2")
+        subprocess.check_call(["git", "branch", "-m", "main", "trunk"],
+                              cwd=self.main_repo)
+        out, err = self.f_number("allocate", "x")
+        self.assertEqual(out, "")
+        self.assertIn("dashboard_lanes: f-number", err)
+        self.assertEqual(self.queued(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
