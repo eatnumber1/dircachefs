@@ -1419,6 +1419,38 @@ TEST(CheckTest, ANewTargetThatFailsToBuildNamingItAtTheFirstCommitIsAccepted) {
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
 }
 
+// Bazel reports a missing input of a new target at its place in the BUILD file
+// (BUILD.bazel:LINE:COLUMN), by the runfiles' path and by files it names with
+// labels that are none of the slice's files, as the first commit of a slice
+// that misplaces its data files does.
+TEST(CheckTest, ABuildErrorAtTheLinesOfANewTargetNamesTheTarget) {
+  ScriptedRunner runner = NewTargetRunner();
+  constexpr int kNewLine = 40;
+  ScriptBuildFile(
+      runner, kFirstSha, "dcfs",
+      {OldTest(), {.kind = "sh_test", .name = "new_test", .line = kNewLine}});
+  runner.test_results[kFirstSha] = Exit(
+      1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:", kNewLine + 1,
+                      ":8: RunfilesTree dcfs/new_test.runfiles failed: "
+                      "missing input file '//dcfs:elsewhere/new_case.cfg'\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ABuildErrorAtAnotherLineOfTheBuildFileIsRefused) {
+  ScriptedRunner runner = NewTargetRunner();
+  ScriptBuildFile(
+      runner, kFirstSha, "dcfs",
+      {OldTest(), {.kind = "sh_test", .name = "new_test", .line = 40}});
+  runner.test_results[kFirstSha] = Exit(
+      1,
+      "ERROR: /ws/dcfs/BUILD.bazel:4:8: RunfilesTree dcfs/old_test.runfiles "
+      "failed: missing input file '//dcfs:other'\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("name no test file")));
+}
+
 // A trace-writing helper, tagged manual, that a trace test runs as its `test`:
 // it is no test of the slice, and fails if run alone.
 TEST(CheckTest, ANewManualTestIsNotAnOwnerAndNeedNotPassAtTheLastCommit) {
