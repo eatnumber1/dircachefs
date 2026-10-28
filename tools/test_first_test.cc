@@ -1640,6 +1640,28 @@ TEST(CheckTest, NewTargetsWithNoStatusOrNotRunAreRefusedByName) {
               ElementsAre(HasSubstr("//dcfs:second_test did not fail")));
 }
 
+// A build error that names a file only a sibling target reads is no failure of
+// a target that did not run.
+TEST(CheckTest, ABuildErrorNamingASiblingsFileDoesNotFailATargetThatDidNotRun) {
+  ScriptedRunner runner = TwoNewTargetsRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/testdata/new_case.cfg\n"
+                                    "A\tdcfs/testdata/other.cfg\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  FileRule second = NewTest("second_test", kNewTargetLine);
+  second.others = {
+      {"data", "[\"testdata/other.cfg\"]", "[testdata/other.cfg]"}};
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), NewTest(), second});
+  runner.test_results[kFirstSha] =
+      Exit(1, "ERROR: dcfs/testdata/other.cfg: missing input file\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:new_test did not fail")));
+  EXPECT_THAT(report.reasons,
+              Not(Contains(HasSubstr("//dcfs:second_test did not fail"))));
+}
+
 TEST(CheckTest, ANewTargetThatFailedToBuildAmongRunTestsIsRefused) {
   ScriptedRunner runner = TwoNewTargetsRunner();
   runner.test_results[kFirstSha] =
