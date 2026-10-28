@@ -2183,6 +2183,26 @@ TEST(CheckTest, ASkippedOwnerOfAStarlarkSliceIsDroppedFromTheTargets) {
   EXPECT_THAT(report.at_first.skipped, ElementsAre("//dcfs:old_test"));
 }
 
+// The slice changes the statement of the existing //dcfs:foo_analysis_test,
+// which its Starlark test file's package loads: the test is the slice's own
+// though it is no added target.
+TEST(CheckTest, ASkippedChangedTestOfAStarlarkSliceIsRefusedNamingIt) {
+  ScriptedRunner runner = BzlRunner();
+  FileRule before = FooAnalysisTest();
+  FileRule after = FooAnalysisTest();
+  before.comment = "# before\n";
+  after.comment = "# after\n";
+  ScriptDcfsRules(runner, {OldTest(), before}, {OldTest(), after});
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("//dcfs:foo_analysis_test") +
+                  "//dcfs:old_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:foo_analysis_test"),
+                             HasSubstr("run it under its config"))));
+}
+
 TEST(CheckTest, AStarlarkTestFileIsOwnedByTheTestsOfEveryPackageLoadingIt) {
   // The BUILD files that load it, directly or through another .bzl, name the
   // packages; the graph has no edge from a .bzl file, which is no target.
