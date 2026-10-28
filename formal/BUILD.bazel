@@ -2044,7 +2044,9 @@ tlc_test(
 # ForemanJournal, whose Journal MCforemanJournal.tla replays. A line of the
 # journal is a JSON array, which is a TLA+ tuple once its brackets are
 # angle brackets. no_reserve is the clean journal without the worker's
-# reserve record, a journal the model must reject.
+# reserve record, a journal the model must reject; foreman.py writes the
+# journal with no spaces after the commas, as the C++ foreman does (F187s2),
+# and the genrule fails if no record was removed.
 genrule(
     name = "foreman_journals",
     outs = [
@@ -2060,7 +2062,11 @@ DCFS_FOREMAN_JOURNAL_DIR="$$work" $(location //tools/agents:foreman_journal_test
     -k test_a_clean_run_journals_its_lifecycle \
     -k test_a_stopped_run_journals_the_stop >"$$work/tests.log" 2>&1 || status=$$?
 if [ "$$status" -ne 0 ]; then cat "$$work/tests.log"; exit 1; fi
-grep -v '"reserve", 1, "worker"' "$$work/clean.jsonl" >"$$work/no_reserve.jsonl"
+grep -v '"reserve",1,"worker"' "$$work/clean.jsonl" >"$$work/no_reserve.jsonl"
+if cmp -s "$$work/clean.jsonl" "$$work/no_reserve.jsonl"; then
+  echo "no_reserve is the clean journal: the reserve record was not found" >&2
+  exit 1
+fi
 for name in clean stop no_reserve; do
   {
     echo '\\* SPDX-License-Identifier: MIT'
