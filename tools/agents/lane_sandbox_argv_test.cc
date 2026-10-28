@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -144,15 +145,78 @@ TEST(BuildBwrapArgvTest, LaneAndSharedCacheAreBoundWritableAtTheirOwnPaths) {
   EXPECT_EQ(IndexOf(options, "--ro-bind", config.home, config.home), -1);
 }
 
-TEST(BuildBwrapArgvTest, DevKvmIsBoundWhenTheHostHasIt) {
+// The devices of the sandbox are bubblewrap's own minimal /dev and the ones the
+// caller lists: no device is named by the code (a KVM guest's /dev/kvm is
+// listed by whoever wants it, like any other).
+TEST(BuildBwrapArgvTest, NoDeviceIsBoundUnlessItIsListed) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   std::vector<std::string> options = Options(fixture);
-  // `-try`: a host without /dev/kvm (the QEMU guests of this repository have
-  // none) still gets a sandbox; the strict `--dev-bind` makes bubblewrap exit
-  // with "Can't find source path /dev/kvm" (bubblewrap.c, the source of a
-  // bind mount must exist).
-  EXPECT_GE(IndexOf(options, "--dev-bind-try", "/dev/kvm", "/dev/kvm"), 0);
+  EXPECT_GE(IndexOfPair(options, "--dev", "/dev"), 0);
   EXPECT_THAT(options, Not(Contains("--dev-bind")));
+  EXPECT_THAT(options, Not(Contains("--dev-bind-try")));
+  EXPECT_THAT(options, Not(Contains("/dev/kvm")));
+}
+
+TEST(BuildBwrapArgvTest, AListedDeviceIsBoundAfterTheMinimalDev) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  fixture.config.devices = {"/dev/null", "/dev/zero"};
+  std::vector<std::string> options = Options(fixture);
+  int dev = IndexOfPair(options, "--dev", "/dev");
+  int null = IndexOf(options, "--dev-bind", "/dev/null", "/dev/null");
+  int zero = IndexOf(options, "--dev-bind", "/dev/zero", "/dev/zero");
+  ASSERT_GE(dev, 0);
+  // The strict `--dev-bind`: a listed device that is not there is an error
+  // for the caller, who asked for it (bwrap.xml of bubblewrap 0.12.0:
+  // "--dev-bind-try ... ignores non-existent SRC").
+  EXPECT_GT(null, dev);
+  EXPECT_GT(zero, null);
+  EXPECT_THAT(options, Not(Contains("--dev-bind-try")));
+}
+
+TEST(BuildBwrapArgvTest, RefusesADeviceThatDoesNotExist) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  fixture.config.devices = {"/dev/lane_argv_no_such_device"};
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kNotFound, HasSubstr("device")));
+}
+
+TEST(BuildBwrapArgvTest, RefusesADeviceThatIsNotACharacterDevice) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  // A regular file and a directory, both below /dev (the guest's /dev is
+  // writable, and the test is root there).
+  std::string file = absl::StrCat("/dev/lane_argv_file.", syscalls::getpid());
+  std::string dir = absl::StrCat("/dev/lane_argv_dir.", syscalls::getpid());
+  ASSERT_THAT(MakeFile(file), IsOk());
+  absl::Cleanup remove_file = [&] { (void)syscalls::unlink(file); };
+  ASSERT_THAT(syscalls::mkdir(dir, 0755), IsOk());
+  absl::Cleanup remove_dir = [&] { (void)syscalls::rmdir(dir); };
+  for (const std::string &path : {file, dir}) {
+    fixture.config.devices = {path};
+    EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("not a character device")))
+        << path;
+  }
+}
+
+TEST(BuildBwrapArgvTest, RefusesADevicePathThatIsUncleanOrOutsideDev) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  for (const std::string &path :
+       {std::string("dev/null"), std::string("/dev//null"),
+        std::string("/dev/../dev/null")}) {
+    fixture.config.devices = {path};
+    EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("clean absolute path")))
+        << path;
+  }
+  // Clean, and a character device, but not below /dev: it would be bound
+  // where the sandbox's /dev is not.
+  ASSERT_THAT(syscalls::symlink("/dev/null", absl::StrCat(fixture.root, "/n")),
+              IsOk());
+  fixture.config.devices = {absl::StrCat(fixture.root, "/n")};
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("/dev/")));
 }
 
 TEST(BuildBwrapArgvTest, HomeIsAnEmptyTmpfsBeforeAnythingIsBoundInIt) {

@@ -9,9 +9,10 @@
 // test moved onto /, and busybox's chroot into it (EnterHostRoot). That
 // directory holds /usr (busybox, the launcher, bubblewrap, the probe), which
 // the sandbox binds, and the fixtures (HOME, the lane, "the main checkout"
-// and "another lane"). The guest has no /dev/kvm, and these tests do not
-// open it: the launcher binds the device when there is one (lane_sandbox.cc)
-// and what a command can do with it is checked at its first user.
+// and "another lane"). The guest has no /dev/kvm, and no test here uses nested
+// KVM: the devices the launcher binds are the ones it is told to
+// (`--devices`), and the test makes its own character device node in the
+// guest's /dev to see that the list, and only the list, decides.
 
 #include <fcntl.h>
 #include <poll.h>
@@ -19,6 +20,7 @@
 #include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 
@@ -73,8 +75,7 @@ constexpr std::string_view kBwrapData = "/test/data/root/usr/bin/bwrap.static";
 constexpr std::string_view kLauncherData =
     "/test/data/lane_sandbox_launcher_static";
 constexpr std::string_view kProbeData = "/test/data/lane_sandbox_probe";
-constexpr std::string_view kBusyboxApplets[] = {"true", "false", "test",
-                                                "touch"};
+constexpr std::string_view kBusyboxApplets[] = {"true", "false", "touch"};
 
 // Where things are inside the sandbox, which is also where the launcher sees
 // them; the test sees them below the host directory.
@@ -137,7 +138,9 @@ absl::Status EnterHostRoot(const std::string &host) {
   RETURN_IF_ERROR(backing::Mount("/dev", absl::StrCat(host, "/dev"), nullptr,
                                  MS_BIND, nullptr));
   // Under `bazel coverage` the guest collects the profiles of the programs it
-  // runs in /cov (test/qemu/README.md "Coverage"), the launcher's among them.
+  // runs in /cov (test/qemu/README.md "Coverage"): the launcher's, with the
+  // `cov_objects` of this test's BUILD rule, which names the binaries that
+  // the test starts.
   if (syscalls::stat("/cov").ok()) {
     RETURN_IF_ERROR(backing::Mount("/cov", absl::StrCat(host, "/cov"), nullptr,
                                    MS_BIND, nullptr));
@@ -377,6 +380,46 @@ TEST_F(LaneSandboxGuestTest, TheLauncherNeverPrintsCredentialContents) {
           {absl::StrCat("--credential_files=", kHome, "/.missing")}));
   EXPECT_EQ(refused.exit_status, 125) << refused.output;
   EXPECT_THAT(refused.output, Not(HasSubstr(kCredentialText)));
+}
+
+// --- Devices --------------------------------------------------------------
+
+// A character device node of the guest's own /dev that bubblewrap's minimal
+// /dev (--dev: null, zero and so on) does not have: the numbers are
+// /dev/zero's (devices.txt, "1 char Memory devices", 5 = zero), so that the
+// node opens and reads without any driver of its own.
+constexpr char kFixtureDevice[] = "/dev/lane_sandbox_fixture";
+constexpr unsigned kZeroMajor = 1;
+constexpr unsigned kZeroMinor = 5;
+
+TEST_F(LaneSandboxGuestTest, ADeviceIsSeenOnlyWhenListedAndThenItOpens) {
+  ASSERT_THAT(
+      syscalls::mknodat(DirFd::Cwd(), kFixtureDevice, S_IFCHR | kPrivateMode,
+                        makedev(kZeroMajor, kZeroMinor)),
+      IsOk());
+  absl::Cleanup remove = [] { (void)syscalls::unlink(kFixtureDevice); };
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       Probe({"exists", kFixtureDevice}));
+  EXPECT_THAT(before, ElementsAre(absl::StrCat(kFixtureDevice, " no")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> unlisted_open,
+                       Probe({"open", kFixtureDevice}));
+  EXPECT_THAT(unlisted_open, ElementsAre("open 2"));  // ENOENT
+  std::vector<std::string> flag = {absl::StrCat("--devices=", kFixtureDevice)};
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> after,
+                       Probe({"exists", kFixtureDevice}, flag));
+  EXPECT_THAT(after, ElementsAre(absl::StrCat(kFixtureDevice, " yes")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> opened,
+                       Probe({"open", kFixtureDevice}, flag));
+  EXPECT_THAT(opened, ElementsAre(absl::StrCat("open ok chr ", kZeroMajor, ":",
+                                               kZeroMinor)));
+}
+
+TEST_F(LaneSandboxGuestTest, ADeviceThatIsNotThereIsRefusedNotSkipped) {
+  ASSERT_OK_AND_ASSIGN(
+      Outcome refused,
+      Run({"/usr/bin/true"}, {"--devices=/dev/lane_sandbox_no_such_device"}));
+  EXPECT_EQ(refused.exit_status, 125) << refused.output;
+  EXPECT_THAT(refused.output, HasSubstr("device"));
 }
 
 // --- Environment, namespaces, exit status ---------------------------------

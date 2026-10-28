@@ -7,6 +7,9 @@
 //   write PATH       opens PATH for writing, creating it: `write ok` or
 //                    `write ERRNO` (the number)
 //   read PATH        the contents of PATH
+//   open PATH        opens PATH for reading and reads a byte: `open ok chr
+//                    MAJOR:MINOR` for a character device (`open ok other`
+//                    for anything else) or `open ERRNO` (the number)
 //   readlink PATH    the target of the symbolic link PATH
 //   env              the environment, `NAME=VALUE` lines
 //   daemon           `ready app=PID daemon=PID` (pids as this process sees
@@ -17,6 +20,8 @@
 
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 
 #include <cstddef>
 #include <cstdio>
@@ -78,6 +83,25 @@ absl::Status Read(std::string_view path) {
   ASSIGN_OR_RETURN(std::string contents,
                    dcfs::testonly::ReadFileToString(path));
   absl::PrintF("%s", contents);
+  return absl::OkStatus();
+}
+
+absl::Status Open(std::string_view path) {
+  absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
+  if (!fd.ok()) {
+    absl::PrintF("open %d\n", dcfs::StatusToErrno(fd.status()));
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(struct stat st, dcfs::backing::Fstat(*fd));
+  char byte = 0;
+  absl::StatusOr<size_t> got = dcfs::backing::Read(*fd, &byte, sizeof(byte));
+  if (!got.ok()) {
+    absl::PrintF("open %d\n", dcfs::StatusToErrno(got.status()));
+  } else if (S_ISCHR(st.st_mode)) {
+    absl::PrintF("open ok chr %u:%u\n", major(st.st_rdev), minor(st.st_rdev));
+  } else {
+    absl::PrintF("open ok other\n");
+  }
   return absl::OkStatus();
 }
 
@@ -154,6 +178,9 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
   }
   if (command == "read") {
     return Read(rest[0]);
+  }
+  if (command == "open") {
+    return Open(rest[0]);
   }
   if (command == "readlink") {
     return Readlink(rest[0]);

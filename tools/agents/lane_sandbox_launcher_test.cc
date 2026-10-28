@@ -290,6 +290,28 @@ TEST(LaneSandboxLauncherTest, ABubblewrapThatIsNotAnExecutableFileIsRefused) {
   }
 }
 
+TEST(LaneSandboxLauncherTest, TheDevicesFlagListsTheDevicesToBind) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.emplace_back("--devices=/dev/null,/dev/zero");
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  Config config = ConfigOf(world);
+  config.devices = {"/dev/null", "/dev/zero"};
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(config)))
+      << launched.run.output;
+  EXPECT_THAT(launched.args, Contains("--dev-bind"));
+  // A device that is not there is the caller's error, not a quiet skip.
+  flags.back() = "--devices=/dev/lane_launcher_no_such_device";
+  ASSERT_OK_AND_ASSIGN(
+      Launched refused,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  EXPECT_EQ(WEXITSTATUS(refused.run.wait_status), 125) << refused.run.output;
+  EXPECT_FALSE(Ran(refused));
+  EXPECT_THAT(refused.run.output, HasSubstr("device"));
+}
+
 TEST(LaneSandboxLauncherTest, WithoutTheFlagTheRunfilesHoldTheBubblewrap) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
   std::vector<std::string> flags = {absl::StrCat("--lane=", world.lane)};
