@@ -199,6 +199,32 @@ GRAPH = """<?xml version="1.1" encoding="UTF-8" standalone="no"?>
 TESTS = "//tools:a_test\n//tools:b_test\n//docs:plan_test\n"
 
 
+# A test reads a genrule's output file, not the genrule, and the genrule reads
+# its program through `tools` (F234): the XML links the test to the file and
+# the genrule to the program, and names the file only in the genrule's `outs`
+# (as an <output>).
+GENRULE_GRAPH = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<query version="2">
+    <source-file name="//tools:gen.py"/>
+    <rule class="py_binary" location="/r/tools/BUILD.bazel:1:10" name="//tools:gen_bin">
+        <rule-input name="//tools:gen.py"/>
+    </rule>
+    <rule class="genrule" location="/r/tools/BUILD.bazel:5:8" name="//tools:gen">
+        <list name="tools">
+            <label value="//tools:gen_bin"/>
+        </list>
+        <list name="outs">
+            <output value="//tools:out.txt"/>
+        </list>
+        <rule-input name="//tools:gen_bin"/>
+    </rule>
+    <rule class="sh_test" location="/r/tools/BUILD.bazel:9:8" name="//tools:gen_test">
+        <rule-input name="//tools:out.txt"/>
+    </rule>
+</query>
+"""
+
+
 class TestGraphTest(unittest.TestCase):
 
     def graph(self):
@@ -223,6 +249,12 @@ class TestGraphTest(unittest.TestCase):
         self.assertEqual(
             self.graph().tests_reading(["//tools:BUILD.bazel"]),
             ["//tools:a_test", "//tools:b_test"])
+
+    def test_a_test_reads_the_program_of_the_genrule_that_makes_its_input(self):
+        graph = merge_lane.TestGraph.parse(
+            GENRULE_GRAPH, "//tools:gen_test\n")
+        self.assertEqual(graph.tests_reading(["//tools:gen.py"]),
+                         ["//tools:gen_test"])
 
     def test_a_file_no_rule_reads_affects_no_test(self):
         self.assertEqual(self.graph().tests_reading(["//tools:new.cc"]), [])
