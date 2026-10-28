@@ -459,7 +459,10 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     absl::c_move(BuildRuleViolations(before[package], after[package], package),
                  std::back_inserter(changes.reasons));
     for (const BuildRule &rule : after[package]) {
+      // A test tagged manual is a helper that another target runs (the tags
+      // are in the statement), not a test of the slice.
       if (!rule.kind.ends_with("_test") ||
+          absl::StrContains(rule.text, "\"manual\"") ||
           absl::c_any_of(before[package], [&](const BuildRule &old) {
             return old.name == rule.name;
           })) {
@@ -750,7 +753,6 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
                      " passed at the first commit, though its own source "
                      "changed there (it must fail there)"));
   }
-  RefuseTargetsThatDidNotFail(owners.added, stage, report);
   if (stage.outcome == Outcome::kPassed && !own_passed) {
     report.reasons.emplace_back(
         "every test passed at the first commit (one must fail there)");

@@ -1423,16 +1423,14 @@ TEST(CheckTest, ANewTargetThatFailsToBuildNamingItAtTheFirstCommitIsAccepted) {
 // it is no test of the slice, and fails if run alone.
 TEST(CheckTest, ANewManualTestIsNotAnOwnerAndNeedNotPassAtTheLastCommit) {
   ScriptedRunner runner = NewTargetRunner();
-  const FileRule helper = {
-      .kind = "py_test",
-      .name = "helper",
-      .others = {{"tags", "[\"manual\"]", "[\"manual\"]"}}};
+  FileRule helper = {.kind = "py_test",
+                     .name = "helper",
+                     .others = {{"tags", "[\"manual\"]", "[\"manual\"]"}}};
   ScriptBuildFile(runner, kFirstSha, "dcfs",
                   {OldTest(), {.kind = "sh_test", .name = "new_test"}, helper});
+  // The last stage runs the owners only: the helper is not among them.
   runner.test_results[kLastSha] =
-      Exit(kBazelTestsFailed,
-           "//dcfs:helper                  FAILED in 1s\n"
-           "//dcfs:new_test                PASSED in 1s\n");
+      Exit(0, "//dcfs:new_test                PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
