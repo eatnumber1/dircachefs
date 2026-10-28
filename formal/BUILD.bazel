@@ -2129,6 +2129,10 @@ DCFS_FOREMAN_JOURNAL_DIR="$$work" FOREMAN="$$(pwd)/$(location //tools/agents:for
     >"$$work/tests.log" 2>&1 || status=$$?
 if [ "$$status" -ne 0 ]; then cat "$$work/tests.log"; exit 1; fi
 grep -v '"reserve",1,"worker"' "$$work/clean.jsonl" >"$$work/no_reserve.jsonl"
+if cmp -s "$$work/clean.jsonl" "$$work/no_reserve.jsonl"; then
+  echo "no_reserve is the clean journal: the reserve record was not found" >&2
+  exit 1
+fi
 for name in clean refused stop outlive no_reserve; do
   {
     echo '\\* SPDX-License-Identifier: MIT'
