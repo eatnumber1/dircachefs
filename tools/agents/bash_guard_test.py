@@ -330,6 +330,15 @@ class GitDirtyTest(unittest.TestCase):
             self.assertFalse(bash_guard.git_tree_is_dirty(other))
         self.assertFalse(bash_guard.git_tree_is_dirty(self.dir + "/missing"))
 
+    def test_that_test_does_not_depend_on_where_tmpdir_is(self):
+        # A worker's TMPDIR is inside its lane, a repository that is dirty
+        # while the worker works (F231): the test above must pass there too.
+        self.write("tracked", "two\n")
+        self.assertTrue(bash_guard.git_tree_is_dirty(self.dir))
+        with mock.patch.dict(os.environ, {"TMPDIR": self.dir}), \
+                mock.patch.object(tempfile, "tempdir", None):
+            self.test_a_directory_that_is_not_a_repository_is_not_dirty()
+
 
 class MainEntryTest(unittest.TestCase):
 
