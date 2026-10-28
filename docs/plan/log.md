@@ -5493,3 +5493,15 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   to the path alone; "python-2-1-lint" kept as written. Reviewer labels are
   the items' own names (Haiku, DeepSeek). Rows added with the tool's --repo
   pointed at this worktree. Round 1 rows stay open for the merge edit.
+- 2026-10-27, clerk batch 91: items 9 and 10 of the clerk queue. Item 9 (F207
+  slice 2, Haiku round 1): 12 rows, step F207-slice2, round 1, reviewer Haiku,
+  date 2026-10-27, outcome open; one blocker, five should (findings 2 to 6) and
+  six nit (findings 7 to 12). No `could` was a severity; the `could` cells are
+  mechanizable values and are recorded as written. Finding 2's rule cell holds
+  its contract reference, as the item gives it; finding 6's rule cell holds the
+  item's `(size bound from the brief)`, and its file cell names three files
+  without line numbers, both as written. Item 10 (25.187 stop-on-denial
+  incident): 1 row, step 25.187, round 2, reviewer Haiku (the item cites the
+  round 2 report), severity should, category correctness, outcome open. Ledger
+  rows were added with the tool's --repo set to this worktree, so the main
+  checkout was not touched.
