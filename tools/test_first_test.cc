@@ -1857,12 +1857,12 @@ TEST(CheckTest, ImplicitTargetLabelsInNewTestsNameTheirPackagesBasename) {
         absl::StrCat("A\t", package, "/testdata", "\nM\tdcfs/BUILD.bazel\n"));
     runner.answers[absl::StrCat("git cat-file -e ", kFirstSha, ":", package,
                                 "/BUILD.bazel")] = Exit(0);
-    ScriptBuildFile(
-        runner, kFirstSha, "dcfs",
-        {OldTest(),
-         {.kind = "sh_test",
-          .name = "new_test",
-          .others = {{"data", "[]", absl::StrCat("[//", package, "]")}}}});
+    ScriptBuildFile(runner, kFirstSha, "dcfs",
+                    {OldTest(),
+                     {.kind = "sh_test",
+                      .name = "new_test",
+                      .others = {{"data", absl::StrCat("[\"//", package, "\"]"),
+                                  absl::StrCat("[//", package, "]")}}}});
     ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
     EXPECT_TRUE(report.Accepted()) << FormatReport(report);
     EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
@@ -1878,7 +1878,8 @@ TEST(CheckTest, EmptyOrUnevaluatedFileAttributesNameNoFiles) {
         {OldTest(),
          {.kind = "tlc_test",
           .name = "new_test",
-          .others = {{"config", "EXPRESSION", std::string(printed)}}}});
+          .others = {{"config", printed.empty() ? "\"\"" : std::string(printed),
+                      std::string(printed)}}}});
     ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
     EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
   }
@@ -2541,11 +2542,11 @@ TEST(CheckTest, AMixedSliceCreditsANewDataReaderOutsideTheLoadingPackages) {
   runner.answers[absl::StrCat("git cat-file -e ", kParentSha,
                               ":tools/BUILD.bazel")] = Exit(0);
   ScriptBuildFile(runner, kParentSha, "tools", {});
-  ScriptBuildFile(
-      runner, kFirstSha, "tools",
-      {{.kind = "sh_test",
-        .name = "data_test",
-        .others = {{"data", "[]", "[//dcfs:testdata/new_case.cfg]"}}}});
+  ScriptBuildFile(runner, kFirstSha, "tools",
+                  {{.kind = "sh_test",
+                    .name = "data_test",
+                    .others = {{"data", "[\"//dcfs:testdata/new_case.cfg\"]",
+                                "[//dcfs:testdata/new_case.cfg]"}}}});
   runner.answers[absl::StrCat(
       "git diff-tree -p -U0 --no-commit-id --no-renames --root ", kFirstSha,
       " -- tools/BUILD.bazel")] = Exit(0, Hunk(kDefaultStartLine, kSliceLines));
