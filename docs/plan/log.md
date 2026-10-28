@@ -5591,3 +5591,42 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   reset. Item 18: row F250 added (five //tools tests fail locally on
   main 8de31af4 and pass in CI), owner foreman-5, trigger now; red on
   main, status open.
+- 2026-10-28, clerk batch 106: items 1 to 4 of the handoff queue.
+  Item 1: F246's row gains the partial owner repair state (lane-1
+  step-F246-asan-guests, clean tip d5a16fe8, base 8de31af4, not
+  merged; Haiku first screen FIX, deepseek-v4-pro --deciding-review
+  FIX one README value, d5a16fe8 docfix, scoped r2 MERGE;
+  090f97c8..6ae9b714 checker ACCEPTED, b0e381e3 mutation, tools
+  108/108, no live lane-1 jobs); F246 stays open, and the stress
+  broken-main freeze is not lifted on the 13 local AS greens.
+  Six findings rows recorded for step F246 (2026-10-28): Haiku
+  round 1, reviewer dcfs-reviewer/claude-haiku-5-5/medium, 4 rows
+  (raw .review/F246-haiku-run/report.md, triage
+  .review/F246-haiku-triage.md); DeepSeek round 1, reviewer
+  dcfs-reviewer/deepseek-v4-pro/default, 1 row (raw
+  .review/F246-deepseek-run/report.md); DeepSeek round 2, same
+  reviewer, 1 none row (raw
+  .review/F246-deepseek-r2-run/report.md). Rows F253 (unresolved
+  stress_long_test_btrfs/ext4 CI reds at unchanged 832 MiB) and
+  F254 (scheduler plain RAM +100 MiB under-reserves
+  sanitizer/coverage) added, owner foreman-2, status open.
+  Item 2: F247's row gains the tests-only checkpoint state (lane-1
+  clean e20ccedf, own parent 0741f953, Main ledger commits
+  1f122b55/0741f953 preserved; 11 of 16 NFS findings hit, 5 NFS and
+  13 tooling findings remain; mutation red/restored green; tools
+  108/108; Haiku/DeepSeek reviews pending); F247 stays open, NOT
+  fixed, NOT merge-ready, resume after the 2026-10-28T13:11:42Z
+  reset only when Main authorizes. Item 3: skipped as a standalone
+  edit: no F246b row exists under docs/plan/ (grep for F246b
+  matches nothing), so Main's 2026-10-28 ruling (stress targets
+  cleared from the merge red list, 25.201 precedent; the row stays
+  open until a CI failure shows the cause; russ may overturn) is
+  folded into the new F253 row instead. Item 4: skipped: no row or
+  step for the merge_lane --clear-red fix exists under docs/plan/
+  (only historical mentions in log.md, process.md and followups
+  F139/F206/F210/F218/F219/F220/F234), so no row is invented; the
+  incident is recorded here: 2026-10-28, lane-14
+  .review/F246-clear.log cleared 11 F246 asan red marks (each rc=0
+  in the invoking checkout) and .review/F246-remark.log re-marked
+  the same 11 red; the requested fix (owner foreman-5) is that
+  --clear-red should refuse unless the target passes at main's tip.
