@@ -268,10 +268,9 @@ are 25.117 and the meters.
       `tools/gated_files.txt`, with that rule, and a branch that changes one
       does not merge without his words in the merge record. Today:
       `tools/approved_macros.txt` (`rule-macros-discouraged`: a new macro
-      needs his approval), `dcfs/coverage_baseline.txt`
-      (`rule-never-lower-coverage`: "Only ever increase it", russ,
-      2026-10-11), `tools/approved_binaries.txt` (`rule-no-binary-blobs`: no
-      binary blobs without his permission, russ, 2026-10-21),
+      needs his approval), `tools/approved_binaries.txt`
+      (`rule-no-binary-blobs`: no binary blobs without his permission, russ,
+      2026-10-21),
       `tools/repo_shape_absl_macros.txt` (its header: the list only grows if
       he rules a case in) and the list itself, which is gated whatever it
       lists, so a branch cannot take a file off it. The tool reads the file,
@@ -284,17 +283,23 @@ are 25.117 and the meters.
       `Russ-approved: PATH (russ, YYYY-MM-DD: "HIS WORDS")`, one per file, at
       the start of the line, with the date of his answer and what he wrote,
       quoted. A standing ruling counts when its words cover the change (the
-      internal helpers of an approved macro, `rule-macros-discouraged`; a rise
-      of the coverage baseline). At merge the orchestrator runs, in the
-      lane with the branch,
+      internal helpers of an approved macro, `rule-macros-discouraged`). The
+      coverage baseline is not on the list: a raise merges without his words
+      under the check of
+      [the coverage baseline rule](/docs/rules/process/coverage-baseline.md),
+      which the same tool makes. At merge the orchestrator runs, in the lane
+      with the branch,
       `bazel run //tools:gated_files_tool -- --first=<the branch's first commit> --last=<its tip>`
       (`tools/agents/README.md`, "gated_files_tool"), over the whole branch
       (an approval may sit in a later slice than the change). Exit 0: no gated
-      file changed, or each has its line. Exit 3: the report names each file
-      and the commit that changed it; the orchestrator does not merge, asks
-      russ and quotes the file and the change, and when he answers adds the
-      line with his words to the branch (`git commit --allow-empty`, subject
-      `25.N: russ approved PATH`) and runs the tool again. Any other exit is no
+      file changed, or each has its line, and the baseline is unchanged or
+      raised to a cited run. Exit 3: the report names each gated file and the
+      commit that changed it; the orchestrator does not merge, asks russ and
+      quotes the file and the change, and when he answers adds the line with
+      his words to the branch (`git commit --allow-empty`, subject
+      `25.N: russ approved PATH`) and runs the tool again. A refusal that names
+      the baseline is not his to answer: the branch lowers a value or raises
+      one with no cited run, and its author fixes that. Any other exit is no
       verdict. The squashed commit on `main` carries the same lines, since
       the squash is what the history keeps.
       The tool cannot tell his words from invented ones. So the line is the
@@ -480,12 +485,28 @@ local run keeps merges moving when nobody is there to push.
   [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,
   2026-10-17: "Until we ship, a red CI is not a problem.").
 - Coverage baseline (russ, 2026-10-08, 2026-10-11): the gate fails on drops
-  only; a rise prints the suggested bump. The orchestrator bumps
-  `dcfs/coverage_baseline.txt` to a higher value when coverage rises. **Never
-  lower the coverage baseline** (russ, 2026-10-11: "You must not lower the
-  coverage baseline. That's why it exists. Only ever increase it."). If a change
-  would drop coverage, write tests to keep or raise the floor; never lower
-  `dcfs/coverage_baseline.txt`.
+  only; a rise prints the suggested bump. **Never lower the coverage baseline**
+  (russ, 2026-10-11: "You must not lower the coverage baseline. That's why it
+  exists. Only ever increase it."). If a change would drop coverage, write tests
+  to keep or raise the floor; never lower `dcfs/coverage_baseline.txt`.
+
+  A raise needs no per-change approval of russ's: a change to
+  `dcfs/coverage_baseline.txt` merges only if every value is greater than or
+  equal to the old value and each value that changed equals a coverage run cited
+  in the merge record (russ, 2026-10-27 ~22:15 PDT: "Yes", to the proposal that
+  a measured raise of `dcfs/coverage_baseline.txt` needs no per-change approval
+  under a mechanical check). The orchestrator bumps the file to the values the
+  gate's note names, `raise dcfs/coverage_baseline.txt to X / Y`, and cites that
+  run in a commit message of the branch, at the start of a line:
+  `Coverage-run: lines X branches Y (CI run ID or URL)`, with the values the
+  coverage gate printed for the run (two decimals). `gated_files_tool`
+  (`tools/agents/README.md`) makes the check at merge, over the whole branch,
+  with the russ-gated files check: it refuses a value that is lower than before
+  (whatever is cited), a raise with no `Coverage-run` line of the range that has
+  the new value, a baseline that is not `lines X` and `branches Y` with two
+  decimals each, and a malformed `Coverage-run` line. The tool cannot tell a run
+  that happened from one that did not; a baseline above what CI measures fails
+  the coverage gate of CI, which is what catches a false citation.
 - Push points (russ, 2026-10-08): while development is fast, a push point
   needs every merged branch green on its tiers and nothing more; CI catches
   the sanitizer-only, coverage and large-tier failures. After launch, when

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // The check of the russ-gated files (plan step 25.62): a range of commits may
 // change a file that only russ may change (tools/gated_files.txt) only if a
-// commit message of the range carries his approval for that file. The logic
-// only; git is run by a CommandRunner, so the unit tests script it.
+// commit message of the range carries his approval for that file. The coverage
+// baseline is not gated: a range may change it only by a measured raise
+// (plan step F242). The logic only; git is run by a CommandRunner, so the unit
+// tests script it.
 #ifndef DCFS_TOOLS_GATED_FILES_H_
 #define DCFS_TOOLS_GATED_FILES_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,6 +53,44 @@ struct Approvals {
 
 Approvals ReadApprovals(std::string_view message);
 
+// The coverage baseline (docs/rules/process/coverage-baseline.md): not on the
+// gated list, since a raise that equals a cited coverage run needs no ruling.
+inline constexpr char kCoverageBaseline[] = "dcfs/coverage_baseline.txt";
+
+// The two values of the baseline, or of a coverage run, in hundredths of a
+// percent: 97.27 is 9727.
+struct Coverage {
+  int lines = 0;
+  int branches = 0;
+};
+
+// The text of dcfs/coverage_baseline.txt: `lines 97.27` and `branches 83.97`,
+// each once, in either order, each value with two decimals. An error Status
+// says what is wrong.
+absl::StatusOr<Coverage> ParseBaseline(std::string_view text);
+
+// A coverage run cited in a commit message, at the start of a line:
+//
+//   Coverage-run: lines 97.31 branches 84.05 (CI run 18342)
+//
+// the values the coverage gate printed for that run and where the run is. The
+// tool cannot tell a real run from an invented one: the baseline above what a
+// run measures fails the coverage gate of CI, so a false citation is found
+// there.
+struct CoverageRun {
+  Coverage values;
+  std::string source;  // between the parentheses
+};
+
+struct CoverageRuns {
+  std::vector<CoverageRun> found;
+  // Lines that start with the keyword and are not of that form, whole: such a
+  // line cites nothing and refuses the range, so a typo is not skipped.
+  std::vector<std::string> malformed;
+};
+
+CoverageRuns ReadCoverageRuns(std::string_view message);
+
 struct Options {
   std::string first;  // the range's first commit (any revision git resolves)
   std::string last;   // the range's last commit
@@ -63,11 +104,21 @@ struct Touch {
   Approval approval;
 };
 
+// A change of the coverage baseline that the range may make: no value lower,
+// and each value that changed equal to a cited run's.
+struct BaselineChange {
+  Coverage before;
+  Coverage after;
+  CoverageRun run;
+  std::string run_in;  // the commit that cites the run
+};
+
 struct Report {
   std::string first;  // full commit ids
   std::string last;
   std::vector<Touch> touched;
-  std::vector<std::string> reasons;  // why the range is refused
+  std::optional<BaselineChange> baseline;  // set when the values changed
+  std::vector<std::string> reasons;        // why the range is refused
 
   bool Accepted() const { return reasons.empty(); }
 };

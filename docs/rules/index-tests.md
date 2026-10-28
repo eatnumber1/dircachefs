@@ -35,7 +35,9 @@ the date where there is one and a link to the section that holds its reasoning.
   [style 1.6b](/docs/rules/style/tests-may-crash.md)
 - Coverage (from phase 7/8): new code arrives covered, error paths included, and
   the baseline is never lowered (russ, 2026-10-11: "You must not lower the
-  coverage baseline. That's why it exists. Only ever increase it.").
+  coverage baseline. That's why it exists. Only ever increase it."); a raise
+  merges when it equals a coverage run cited in the merge record, with no
+  per-change approval (russ, 2026-10-27 ~22:15 PDT: "Yes").
   [style 2](/docs/rules/style/never-lower-coverage.md),
   [process](/docs/rules/process/coverage-baseline.md)
 - Test sizes are tiers: every test declares `size` and `timeout`; `small` runs

@@ -290,8 +290,9 @@ TEST(CheckTest, AnApprovalInAnyCommitOfTheRangeCoversTheFile) {
 
 TEST(CheckTest, AnApprovalCoversOnlyTheFileItNames) {
   ASSERT_OK_AND_ASSIGN(
-      Report report, CheckOf({.commits = {Touching("tools/approved_binaries.txt",
-                                                   kMacrosApproved)}}));
+      Report report,
+      CheckOf({.commits = {
+                   Touching("tools/approved_binaries.txt", kMacrosApproved)}}));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("tools/approved_binaries.txt")));
 }
@@ -379,7 +380,8 @@ TEST(BaselineTest, OneValueLoweredWhileTheOtherRisesIsRefused) {
                              "a commit\n\n"
                              "Coverage-run: lines 97.31 branches 83.90 "
                              "(CI run 18342)\n")));
-  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("branches 83.97 -> 83.90")));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("branches 83.97 -> 83.90")));
 }
 
 TEST(BaselineTest, AnUnmeasuredRaiseIsRefused) {
@@ -418,9 +420,10 @@ TEST(BaselineTest, ARaiseOfOneValueNeedsOnlyThatValueToMatchTheRun) {
 TEST(BaselineTest, TheCitedRunMayBeInAnyCommitOfTheRange) {
   ASSERT_OK_AND_ASSIGN(
       Report report,
-      CheckOf({.commits = {Touching(kBaseline), Touching("dcfs/a.cc", kRunCited)},
-               .baseline_before = kOldBaseline,
-               .baseline_after = "lines 97.31\nbranches 84.05\n"}));
+      CheckOf(
+          {.commits = {Touching(kBaseline), Touching("dcfs/a.cc", kRunCited)},
+           .baseline_before = kOldBaseline,
+           .baseline_after = "lines 97.31\nbranches 84.05\n"}));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(FormatReport(report), HasSubstr("in c1"));
 }
@@ -438,8 +441,7 @@ TEST(BaselineTest, TheValuesAreComparedAcrossTheRangeNotCommitByCommit) {
 
 TEST(BaselineTest, AChangeThatKeepsTheValuesNeedsNoRun) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CheckOf(BaselineChange("branches 83.97\nlines 97.27\n")));
+      Report report, CheckOf(BaselineChange("branches 83.97\nlines 97.27\n")));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
 }
 
@@ -452,7 +454,7 @@ TEST(BaselineTest, ARangeThatDoesNotTouchTheBaselineDoesNotReadIt) {
 }
 
 TEST(BaselineTest, ABaselineThatIsNotOfTheFormIsRefused) {
-  for (const std::string_view bad : {
+  for (std::string_view bad : {
            "lines 97.31\n",
            "lines 97.31\nbranches 84.05\nfunctions 90.00\n",
            "lines 97.31\nlines 97.32\nbranches 84.05\n",
@@ -483,7 +485,7 @@ TEST(BaselineTest, ABaselineThatCannotBeReadBeforeTheRangeIsNoVerdict) {
 }
 
 TEST(BaselineTest, AMalformedCoverageRunLineRefusesEvenWhenAnotherLineIsGood) {
-  for (const std::string_view bad : {
+  for (std::string_view bad : {
            "Coverage-run: lines 97.31 branches 84.05",
            "Coverage-run: lines 97.31 branches 84.05 ()",
            "Coverage-run: lines 97.31 (CI run 18342)",
@@ -518,7 +520,7 @@ TEST(BaselineTest, OnlyALineThatStartsWithTheKeywordCitesARun) {
 
 TEST(BaselineTest, TheCommandRefusesALoweredBaselineWithExitThree) {
   HistoryRunner runner(BaselineChange("lines 97.20\nbranches 83.97\n"));
-  const ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
+  ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
   EXPECT_EQ(result.exit_code, 3);
   EXPECT_THAT(result.out, HasSubstr("lowers the baseline"));
 }
@@ -526,7 +528,7 @@ TEST(BaselineTest, TheCommandRefusesALoweredBaselineWithExitThree) {
 TEST(BaselineTest, TheCommandAcceptsAMeasuredRaise) {
   HistoryRunner runner(
       BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited));
-  const ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
+  ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
   EXPECT_EQ(result.exit_code, 0) << result.out;
   EXPECT_THAT(result.out, HasSubstr("gated-files: ACCEPTED"));
 }

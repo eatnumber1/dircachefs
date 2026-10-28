@@ -45,10 +45,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   commits, with a review for each commit, before eventually asking for a PR into
   main."). [process](/docs/rules/process/reviewed-slices.md)
 - Files that change only by russ's ruling (`tools/gated_files.txt`: the macro
-  allowlist, the coverage baseline, the binary-blob list) do not merge without
-  his words in a `Russ-approved:` line of the merge record, which the
-  orchestrator copies from his answer and never writes before he gives it (russ
-  approved 2026-10-19: "ok"). [process](/docs/rules/process/russ-gated-files.md)
+  allowlist, the binary-blob list) do not merge without his words in a
+  `Russ-approved:` line of the merge record, which the orchestrator copies from
+  his answer and never writes before he gives it (russ approved 2026-10-19:
+  "ok"). [process](/docs/rules/process/russ-gated-files.md)
 - One reviewer per step: the same reviewer for a step's slice reviews and fix
   re-reviews, a fresh one for the last whole-branch check (russ, 2026-10-19:
   "Agreed, but let's write this down into the documentation on how reviews work

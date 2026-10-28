@@ -10,11 +10,17 @@ layout: bullet
 title: Never lower the coverage baseline
 index: tests
 index_order: 110
-index_text: Coverage (from phase 7/8): new code arrives covered, error paths included, and the baseline is never lowered (russ, 2026-10-11: "You must not lower the coverage baseline. That's why it exists. Only ever increase it.").
+index_text: Coverage (from phase 7/8): new code arrives covered, error paths included, and the baseline is never lowered (russ, 2026-10-11: "You must not lower the coverage baseline. That's why it exists. Only ever increase it."); a raise merges when it equals a coverage run cited in the merge record, with no per-change approval (russ, 2026-10-27 ~22:15 PDT: "Yes").
 ---
 
 New code arrives covered, error paths included (from phase 7/8).
 **Never lower the coverage baseline** (russ, 2026-10-11: "You must not lower
 the coverage baseline. That's why it exists. Only ever increase it."). CI
 fails if total coverage drops. A change that would drop coverage adds tests to
-keep or raise the baseline, never lowers `dcfs/coverage_baseline.txt`.
+keep or raise the baseline, never lowers `dcfs/coverage_baseline.txt`. A raise
+of it needs no approval of russ's per change: it merges only if every value is
+greater than or equal to the old one and the new values equal a coverage run
+cited in the merge record (russ, 2026-10-27 ~22:15 PDT: "Yes", to the proposal
+that a measured raise of `dcfs/coverage_baseline.txt` needs no per-change
+approval under a mechanical check; the check is `gated_files_tool`,
+[the coverage baseline rule](/docs/rules/process/coverage-baseline.md)).

@@ -2747,21 +2747,44 @@ bazel run //tools:gated_files_tool -- --first=REV --last=REV [--workspace=DIR]
 - The tool cannot tell his words from invented ones. The orchestrator asks russ
   and copies what he wrote; it never writes the line before he answers, and
   workers and subagents never write one (`rule-russ-gated-files`).
+- `dcfs/coverage_baseline.txt` is not gated but checked (plan step F242,
+  `rule-coverage-baseline`). When any commit of the range changes it, the tool
+  reads it at the first commit's parent and at `--last` (`lines 97.27` and
+  `branches 83.97`, once each, two decimals) and refuses the range if a value
+  is lower, or if a value that rose does not equal a coverage run cited by a
+  line of any commit message of the range, at the first column:
+
+  ```
+  Coverage-run: lines 97.31 branches 84.05 (CI run 18342)
+  ```
+
+  the values the coverage gate printed, then where the run is in parentheses.
+  Only the values that changed must equal the run's; an unchanged value needs
+  none. A line that starts with `Coverage-run:` and is not of this form is
+  reported whole as malformed and refuses the range. A baseline that cannot be
+  read at `--last` or is not of the form is a refusal; one that cannot be read
+  before the range is no verdict. The tool cannot tell a run that happened from
+  one that did not: a baseline above what CI measures fails the coverage gate.
 
 The report (stdout) is what the merge record quotes: `ACCEPTED` or `REFUSED`,
 the range, one `approved:` line per gated file the range changes (the quoted
-words and the commit that carries them) and one `refused:` line per reason
-(each file without a line, naming the commit that changed it; each malformed
-line). Exit code 0 is accepted and 3 refused. Any other code means no verdict:
-2 when the check could not be made or the usage is wrong (not an ancestor, a
-bad revision, an unreadable list), and 1 for a flag Abseil does not know.
+words and the commit that carries them), a `coverage-baseline:` line for a
+baseline that rose (the old and new values, the cited run and the commit that
+cites it) and one `refused:` line per reason (each file without a line, naming
+the commit that changed it; each lowered or unmeasured baseline value; each
+malformed line). Exit code 0 is accepted and 3 refused. Any other code means
+no verdict: 2 when the check could not be made or the usage is wrong (not an
+ancestor, a bad revision, an unreadable list), and 1 for a flag Abseil does not
+know.
 
 The tests are `//tools:gated_files_test`: the unit tests over a scripted git,
 and its self-check, the histories in `tools/testdata/gated_files/` (one
 `.history` file each: `expect: refused` or `accepted`, the commits with their
-files and messages, the list, optionally `range:`), which the tool must refuse
+files and messages, the list, optionally `range:`, and `before:` and `after:`
+lines for the text of the coverage baseline), which the tool must refuse
 (a change without a line, a line for another file, a malformed line, a line
-outside the range, an edit of the list, a deletion) or accept.
+outside the range, an edit of the list, a deletion, a lowered baseline, a raise
+with no cited run) or accept.
 
 ## model_chain
 
