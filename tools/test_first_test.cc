@@ -1461,12 +1461,13 @@ TEST(CheckTest, ABuildErrorAtAnotherLineOfTheBuildFileIsRefused) {
 }
 
 // A trace-writing helper, tagged manual, that a trace test runs as its `test`:
-// it is no test of the slice, and fails if run alone.
-TEST(CheckTest, ANewManualTestIsNotAnOwnerAndNeedNotPassAtTheLastCommit) {
+// it reads the new data file, but is no test of the slice (and fails if run
+// alone). Without the skip it would be an owner.
+TEST(CheckTest, AManualHelperThatReadsANewFileIsNotAnOwner) {
   ScriptedRunner runner = NewTargetRunner();
-  FileRule helper = {.kind = "py_test",
-                     .name = "helper",
-                     .others = {{"tags", "[\"manual\"]", "[manual]"}}};
+  FileRule helper = NewTest("helper");
+  helper.kind = "py_test";
+  helper.others.emplace_back("tags", "[\"manual\"]", "[manual]");
   ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), NewTest(), helper});
   // The last stage runs the owners only: the helper is not among them.
   runner.test_results[kLastSha] =
@@ -1474,6 +1475,31 @@ TEST(CheckTest, ANewManualTestIsNotAnOwnerAndNeedNotPassAtTheLastCommit) {
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+// A manual target whose srcs name a test source of the slice is a real owner:
+// it must fail at the first commit, not be skipped.
+TEST(CheckTest, AManualTargetWhoseSrcsNameASliceTestSourceIsAnOwner) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/testdata/new_case.cfg\n"
+                                    "A\tdcfs/traces_test.py\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  FileRule traces = {.kind = "py_test",
+                     .name = "traces_test",
+                     .srcs = {{"traces_test.py"}},
+                     .others = {{"tags", "[\"manual\"]", "[manual]"}},
+                     .line = kNewTargetLine};
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), NewTest(), traces});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:new_test                FAILED in 1s\n"
+           "//dcfs:traces_test             PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:traces_test"),
+                             HasSubstr("passed at the first commit"))));
 }
 
 // The skip is by the `tags` attribute as buildozer prints it, not by text in
