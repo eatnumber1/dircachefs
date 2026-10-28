@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 
 class GitHooksTest(unittest.TestCase):
@@ -129,6 +130,13 @@ class GitHooksTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--local can only be used inside a git repository",
                       result.stderr)
+
+    def test_that_test_does_not_depend_on_where_tmpdir_is(self):
+        # A worker's TMPDIR is inside its lane, a repository (F231): the
+        # test above must pass there too.
+        with mock.patch.dict(os.environ, {"TMPDIR": str(self.repo)}), \
+                mock.patch.object(tempfile, "tempdir", None):
+            self.test_installer_propagates_git_failure_outside_a_checkout()
 
 
 if __name__ == "__main__":
