@@ -242,6 +242,22 @@ std::vector<std::string> ParseFailedTargets(std::string_view output) {
   return names;
 }
 
+// The target a line names as incompatible, in either prefix (the platforms page
+// prints the notice with `ERROR:`); empty for another line or a name that is no
+// label.
+std::string_view IncompatibleName(std::string_view text) {
+  constexpr std::string_view kNotice =
+      " is incompatible and cannot be built, but was explicitly requested";
+  std::string_view line = absl::StripAsciiWhitespace(text);
+  line = absl::StripPrefix(absl::StripPrefix(line, "WARNING: "), "ERROR: ");
+  if (!absl::ConsumePrefix(&line, "Target ")) return {};
+  size_t at = line.find(kNotice);
+  if (at == std::string_view::npos) return {};
+  std::string_view name = line.substr(0, at);
+  return name.starts_with("//") || name.starts_with("@") ? name
+                                                         : std::string_view();
+}
+
 // The targets Bazel reports as incompatible with the configuration
 // (`target_compatible_with`) though explicitly requested, by its notice "Target
 // //pkg:t is incompatible and cannot be built, but was explicitly requested."
@@ -251,30 +267,43 @@ std::vector<std::string> ParseFailedTargets(std::string_view output) {
 // pass the flag, as a silent skip names no target. Without it `bazel test
 // --keep_going` names each one, runs the others and exits 1 (Bazel 9.2.0).
 std::vector<std::string> ParseIncompatible(std::string_view output) {
-  constexpr std::string_view kNotice =
-      " is incompatible and cannot be built, but was explicitly requested";
   std::vector<std::string> names;
   for (std::string_view line : absl::StrSplit(output, '\n')) {
-    line = absl::StripAsciiWhitespace(line);
-    absl::ConsumePrefix(&line, "WARNING: ");
-    absl::ConsumePrefix(&line, "ERROR: ");
-    if (!absl::ConsumePrefix(&line, "Target ")) continue;
-    size_t at = line.find(kNotice);
-    if (at == std::string_view::npos) continue;
-    std::string name(line.substr(0, at));
-    if (!absl::c_linear_search(names, name)) names.push_back(name);
+    std::string_view name = IncompatibleName(line);
+    if (!name.empty() && !absl::c_linear_search(names, name)) {
+      names.emplace_back(name);
+    }
   }
   return names;
 }
 
 // Bazel's own consequences of the notice, which say nothing else went wrong:
-// not an error of another reason.
+// not an error of another reason. The notice itself is one.
 bool IsIncompatibleConsequence(std::string_view error) {
   constexpr std::array<std::string_view, 3> kConsequences = {
       "ERROR: command succeeded, but not all targets were analyzed",
       "ERROR: Build did NOT complete successfully",
       "ERROR: No test targets were found, yet testing was requested"};
-  return absl::c_linear_search(kConsequences, error);
+  return !IncompatibleName(error).empty() ||
+         absl::c_linear_search(kConsequences, error);
+}
+
+// Whether a target other than `skipped` has the summary line "FAILED TO BUILD"
+// or "NO STATUS": the build broke there, whatever else Bazel printed.
+bool AnotherTargetDidNotBuild(std::string_view output,
+                              const std::vector<std::string> &skipped) {
+  for (std::string_view line : absl::StrSplit(output, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (!line.starts_with("//") && !line.starts_with("@")) continue;
+    std::vector<std::string_view> words =
+        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+    if (words.size() > 2 && !absl::c_linear_search(skipped, words[0]) &&
+        ((words[1] == "FAILED" && words[2] == "TO") ||
+         (words[1] == "NO" && words[2] == "STATUS"))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 absl::Status Detach(CommandRunner &runner, const std::string &commit) {
@@ -305,7 +334,8 @@ absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
   // The notice makes the build fail (exit 1) though nothing else did: judge
   // what is left. An error of another reason stays, and with it the failure.
   std::erase_if(stage.errors, IsIncompatibleConsequence);
-  if (outcome == Outcome::kBuildFailed && stage.errors.empty()) {
+  if (outcome == Outcome::kBuildFailed && stage.errors.empty() &&
+      !AnotherTargetDidNotBuild(result.output, stage.skipped)) {
     stage.outcome =
         stage.failing.empty() ? Outcome::kPassed : Outcome::kTestsFailed;
   }
@@ -1024,6 +1054,44 @@ void DropSkipped(const std::vector<std::string> &skipped, Owners &owners,
   std::erase_if(targets, is_skipped);
 }
 
+// Drops the owners skipped at the first commit and says whether the slice has
+// no verdict then: every owner was skipped, or a skipped one is the slice's
+// own.
+bool DropSkippedOwners(const Changes &changes, const BuildChanges &build,
+                       Owners &owners, Report &report) {
+  std::vector<std::string> skipped = report.at_first.skipped;
+  if (skipped.empty()) return false;
+  // SliceTargets is every owner for a slice without Starlark, whose data
+  // readers are not its own.
+  std::vector<std::string> own = changes.starlark_files.empty()
+                                     ? owners.own
+                                     : SliceTargets(changes, owners, build);
+  own.insert(own.end(), owners.added.begin(), owners.added.end());
+  DropSkipped(skipped, owners, report.targets);
+  if (report.targets.empty()) {
+    // No stage ran a test: leave it "not run" rather than "passed".
+    report.at_first.outcome = Outcome::kNotRun;
+    report.reasons.push_back(absl::StrCat(
+        "every owner of the test files was incompatible with the "
+        "configuration and skipped (",
+        absl::StrJoin(skipped, ", "),
+        "): nothing was shown to fail at the first commit, so there is no "
+        "verdict (run with the configuration they need)"));
+    return true;
+  }
+  // Only an owner that is not the slice's own may be dropped: the slice is
+  // about the tests it owns, and the others would judge it in their place.
+  for (const std::string &target : skipped) {
+    if (!absl::c_linear_search(own, target)) continue;
+    report.reasons.push_back(absl::StrCat(
+        target,
+        " is a test of the slice and was skipped as incompatible with the "
+        "configuration, so it was not shown to fail at the first commit "
+        "(run it under its config)"));
+  }
+  return !report.reasons.empty();
+}
+
 // Runs the tests at both commits of the slice, detached from the branch; the
 // report is filled in as far as it got.
 absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
@@ -1050,17 +1118,8 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
     ASSIGN_OR_RETURN(build.toplevel,
                      Capture(runner, {"git", "rev-parse", "--show-toplevel"}));
   }
-  if (!report.at_first.skipped.empty()) {
-    DropSkipped(report.at_first.skipped, owners, report.targets);
-    if (report.targets.empty()) {
-      report.reasons.push_back(absl::StrCat(
-          "every owner of the test files was incompatible with the "
-          "configuration and skipped (",
-          absl::StrJoin(report.at_first.skipped, ", "),
-          "): nothing was shown to fail at the first commit, so there is no "
-          "verdict (run with the configuration they need)"));
-      return absl::OkStatus();
-    }
+  if (DropSkippedOwners(changes, build, owners, report)) {
+    return absl::OkStatus();
   }
   JudgeFirst(changes, owners, build, report);
   if (report.at_first.errors.size() > kErrorsQuoted) {
@@ -1072,6 +1131,15 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
   if (report.at_last.outcome != Outcome::kPassed) {
     report.reasons.emplace_back(
         "the tests still fail at the last commit (they must pass there)");
+  }
+  // A skip never counts as a pass: the owner may have turned incompatible
+  // inside the slice.
+  for (const std::string &target : report.at_last.skipped) {
+    report.reasons.push_back(absl::StrCat(
+        target,
+        " was skipped as incompatible with the configuration at the last "
+        "commit, so it was not shown to pass there (run it under its "
+        "config)"));
   }
   return absl::OkStatus();
 }
@@ -1153,9 +1221,13 @@ std::string_view Describe(Outcome outcome) {
 }
 
 void AppendStage(std::string &text, std::string_view when, const Stage &stage) {
-  if (stage.outcome == Outcome::kNotRun) return;
-  absl::StrAppend(&text, "at ", when, " (", Short(stage.commit),
-                  "): ", Describe(stage.outcome), "\n");
+  // A stage whose targets were all skipped ran nothing: it has no verdict line.
+  if (stage.outcome != Outcome::kNotRun) {
+    absl::StrAppend(&text, "at ", when, " (", Short(stage.commit),
+                    "): ", Describe(stage.outcome), "\n");
+  } else if (stage.skipped.empty()) {
+    return;
+  }
   for (const std::string &name : stage.failing) {
     absl::StrAppend(&text, "  failing: ", name, "\n");
   }

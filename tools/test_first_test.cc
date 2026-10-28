@@ -761,8 +761,7 @@ TEST(CheckTest, ANoticeWithTheErrorPrefixIsASkipToo) {
 
 TEST(CheckTest, ANoticeThatNamesNoLabelIsNotASkip) {
   ScriptedRunner runner = HappyRunner();
-  runner.test_results[kFirstSha] =
-      Exit(1, IncompatibleNotice("something"));
+  runner.test_results[kFirstSha] = Exit(1, IncompatibleNotice("something"));
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
   EXPECT_THAT(FormatReport(report), Not(HasSubstr("skipped (incompatible)")));
