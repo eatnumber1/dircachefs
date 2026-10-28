@@ -5580,3 +5580,14 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   reset; red in CI, status open. Item 15: row F247 added, owner
   foreman-5, trigger after the Oct 30 reset; red in CI, status open.
   Item 16: row F248 added, owner foreman-5, trigger now, status open.
+- 2026-10-28, clerk batch 100: items 2, 9, 10 and 18 of the drain
+  queue. Item 2: F237's status gains the step 2 result (foreman-5,
+  2026-10-27 ~21:45): bazel run holds no lock after the build, so the
+  nesting deadlock is the gate's own; fix in step 3, and the comments
+  claiming otherwise are to be corrected. Item 9: F216's status gains
+  that Sol's second chance (russ, 2026-10-26) was dropped and re-queued
+  2026-10-27. Item 10: F236's status gains the test-log reading line
+  for the standard worker instructions, for foreman-5 after the Oct 30
+  reset. Item 18: row F250 added (five //tools tests fail locally on
+  main 8de31af4 and pass in CI), owner foreman-5, trigger now; red on
+  main, status open.
