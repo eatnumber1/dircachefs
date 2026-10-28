@@ -239,14 +239,19 @@ TEST(LaneSandboxLauncherTest, OnlyTheProfileVariableIsTakenFromTheEnvironment) {
   EXPECT_THAT(ProfileEntries(""), IsEmpty());
 }
 
+// A profile path the guest does not collect: a path below /cov would be
+// collected, and a launcher that execs bubblewrap leaves its (empty) file
+// there, which cov-lcov.sh refuses as an unreadable profile.
+constexpr char kUncollected[] = "/nonexistent/launcher-%p.profraw";
+
 TEST(LaneSandboxLauncherTest, TheProfileVariableReachesBubblewrap) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
   ASSERT_OK_AND_ASSIGN(
       Launched launched,
-      LaunchWithProfile({"LLVM_PROFILE_FILE=/cov/launcher-%p.profraw"},
+      LaunchWithProfile({absl::StrCat("LLVM_PROFILE_FILE=", kUncollected)},
                         {absl::StrCat("HOME=", world.home)}, BaseFlags(world),
                         Command()));
-  EXPECT_EQ(launched.profile, "/cov/launcher-%p.profraw")
+  EXPECT_EQ(launched.profile, kUncollected)
       << launched.run.output;
   // Given none, the launcher has none: nothing else supplies it.
   ASSERT_OK_AND_ASSIGN(

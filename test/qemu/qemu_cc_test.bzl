@@ -116,7 +116,7 @@ def qemu_cc_test(
             ordinary tests keep raw io.stat totals and never trace.
         cov_objects: instrumented binaries of `data` that the test runs, so
             that `bazel coverage` reads their profiles too (the test binary
-            and `dcfs` always are).
+            always is, and `dcfs` when `dcfs` is true).
         env: environment variables of the test run on the host, so of
             run-qemu.sh (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
