@@ -81,7 +81,10 @@ def git_all_lines_merged(repo_root):
     root is a checkout's top level, so its parent is the ceiling.
     """
     merged_map = {}
-    ceiling = os.path.dirname(os.path.abspath(repo_root))
+    # The caller's own ceilings stay (a colon-separated list).
+    ceiling = os.pathsep.join(filter(None, (
+        os.environ.get("GIT_CEILING_DIRECTORIES"),
+        os.path.dirname(os.path.abspath(repo_root)))))
     try:
         proc = subprocess.run(
             [

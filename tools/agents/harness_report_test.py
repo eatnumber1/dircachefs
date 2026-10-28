@@ -285,8 +285,8 @@ def agy_panel(pool, remaining, resets):
 
 class GitBoundaryTest(unittest.TestCase):
     """git_all_lines_merged reads the repository at the root it is given and
-    no other, wherever the root is (F250: a test root under TMPDIR inside
-    the lane read the lane's whole history)."""
+    no other, wherever the root is (a test root under TMPDIR inside the
+    lane read the lane's whole history)."""
 
     def test_a_root_that_is_not_a_repository_has_no_merged_lines(self):
         with tempfile.TemporaryDirectory() as above:
