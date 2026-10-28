@@ -121,7 +121,7 @@ class GitHooksTest(unittest.TestCase):
         self.assertEqual(self.git("config", "--local", "core.hooksPath",
                                   check=True).stdout.strip(), "tools/githooks")
 
-    def test_installer_propagates_git_failure_outside_a_checkout(self):
+    def assert_installer_fails_outside_a_checkout(self):
         # git does not search above GIT_CEILING_DIRECTORIES (git(1),
         # "Environment Variables", https://git-scm.com/docs/git), so a
         # repository above TMPDIR is not found.
@@ -135,12 +135,15 @@ class GitHooksTest(unittest.TestCase):
         self.assertIn("--local can only be used inside a git repository",
                       result.stderr)
 
+    def test_installer_propagates_git_failure_outside_a_checkout(self):
+        self.assert_installer_fails_outside_a_checkout()
+
     def test_that_test_does_not_depend_on_where_tmpdir_is(self):
-        # A worker's TMPDIR is inside its lane, a repository: the test above
-        # must pass there too.
+        # A worker's TMPDIR is inside its lane, a repository: the check
+        # above must pass there too.
         with mock.patch.dict(os.environ, {"TMPDIR": str(self.repo)}), \
                 mock.patch.object(tempfile, "tempdir", None):
-            self.test_installer_propagates_git_failure_outside_a_checkout()
+            self.assert_installer_fails_outside_a_checkout()
 
 
 if __name__ == "__main__":

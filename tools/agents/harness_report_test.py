@@ -289,6 +289,7 @@ class GitBoundaryTest(unittest.TestCase):
     lane read the lane's whole history)."""
 
     def test_a_root_that_is_not_a_repository_has_no_merged_lines(self):
+        # git-init(1), --initial-branch (git 2.28), as the tests above use.
         with tempfile.TemporaryDirectory() as above:
             for args in (["init", "-b", "main"],
                          ["-c", "user.name=T", "-c", "user.email=t@t",
