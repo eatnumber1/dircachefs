@@ -13,7 +13,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - The orchestrator oversees; it does not do the work (russ, 2026-10-06).
   [orchestrator](/docs/rules/orchestrator/orchestrator-delegates.md),
   [process](/docs/rules/process/roles.md)
-- Lanes: steps run in the two lane clones, with a `cd` into the lane in every
+- Lanes: steps run in the lane clones, with a `cd` into the lane in every
   command, never in the main checkout and never with worktree isolation.
   [process](/docs/rules/process/lane-clones.md),
   [AGENTS.md](/docs/rules/agents/cd-into-lane.md),

@@ -16,8 +16,8 @@ that does it.
   groups of Bazel's long-lived server, so run `bazel shutdown` if a server
   started before you joined the group (`README.md`, "The `kvm` group and the
   Bazel server"). Without KVM the tests fall back to software emulation and
-  run 2 to 9 times slower.
-- **Root where the design needs it.** dcfs runs as root and has no
+  run 2 to 9 times slower (`README.md`, "One-time setup").
+- **Root.** dcfs runs as root and has no
   unprivileged mode (`README.md`, "Requirements"); the tests run in QEMU
   guests, so your own account stays unprivileged.
 - The host tools `README.md` lists under "Host requirements" and "One-time
@@ -45,13 +45,14 @@ Create a lane once, by hand, since no tool does:
 
 ```
 git clone ~/Sources/dircachefs ~/Sources/dircachefs/lanes/lane-1
-cp ~/Sources/dircachefs/user.bazelrc ~/Sources/dircachefs/lanes/lane-1/
-```
-
-then, for each step, point it at main's tip on a new branch:
-
-```
 cd ~/Sources/dircachefs/lanes/lane-1
+echo 'startup --max_idle_secs=10800' > user.bazelrc
+```
+
+then, for each step, from inside the lane, point it at main's tip on a new
+branch:
+
+```
 bazel run //tools/agents:setup_lane -- --lane 1 --branch step-N.M
 ```
 
@@ -68,8 +69,9 @@ recorded there, or a process whose working directory is inside the lane).
   `try-import` and gitignored. It holds your machine's Bazel limits (`--jobs`,
   `--local_resources`) and `startup --max_idle_secs=...`, which keeps a
   lane's server warm between steps and lets it exit when idle.
-  `setup_lane.py` insists that it exists. Copy it from the main checkout, as
-  above, then size it to your machine.
+  `setup_lane.py` insists that it exists. The `echo` above writes the one line
+  `docs/rules/process/lane-clones.md` requires; add your own `--jobs` and
+  `--local_resources` limits to it.
 - `AGENTS.local.md` and `CLAUDE.local.md` at the root (`/*.local.md` in
   `.gitignore`): your machine's rules for agents. `CLAUDE.local.md` is one
   line, `@AGENTS.local.md`, which makes Claude Code load the other file.

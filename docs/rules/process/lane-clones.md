@@ -10,7 +10,7 @@ layout: block
 title: Lane clones
 index: process
 index_order: 30
-index_text: Lanes: steps run in the two lane clones, with a `cd` into the lane in every command, never in the main checkout and never with worktree isolation.
+index_text: Lanes: steps run in the lane clones, with a `cd` into the lane in every command, never in the main checkout and never with worktree isolation.
 ---
 
 1. **Prepare.** Steps run in long-lived lane clones,
