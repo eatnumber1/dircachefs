@@ -23,3 +23,26 @@ Guard note: the foreman JOB-COMPLETE check did not accept a trailing bold
 
 No candidate passed the bar, so none is deciding. Model chains are
 unchanged (tools/agents/model_chains.toml not touched).
+
+## Totoro (totoro/qwen3.5-9b): completion gate failed, not screened further
+
+Main's ruling (2026-10-28): completion is the first gate. Totoro did not
+finish its prompts; the rest timed out in tool loops (Grep and Glob in
+closed-book runs). It fails every tool-using role it was screened for
+(clerk, fact check, survey). It stays out of the model chains. It is
+reconsidered only for a no-tool, single-shot role. No further Totoro runs.
+
+Counts, from the runner's output under `.review/totoro-screen/` (runner
+282367, done marker `totoro_qwen3.5-9b.done`, written 2026-10-28 10:02 UTC).
+An answer is a `NN.out` file; a prompt with only a `NN.out.err` file did
+not answer:
+
+| set | prompts | answered (`.out`) | not answered |
+|---|---|---|---|
+| t1a-d | 9 | 5 | 4 |
+| t1b-d | 14 | 12 | 2 |
+| t2-d | 14 | 4 | 10 |
+| t5-d | 6 | 6 | 0 |
+
+No scores were computed, because the completion gate was not met and
+Main ruled that no scorer is needed.
