@@ -37,7 +37,9 @@ class Fixture(unittest.TestCase):
     """Not a test case by itself: the temp directories the tests share."""
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        # Not under TMPDIR: a worker's is inside its lane, and a path in a
+        # lane changes what the hooks do (F238).
+        tmp = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(tmp.cleanup)
         root = tmp.name
         self.dash = os.path.join(root, "dash")
