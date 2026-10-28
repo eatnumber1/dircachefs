@@ -5567,3 +5567,10 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Item 2: F237 status gains russ's 2026-10-27 ~20:40 PDT ruling to keep
   the gate; owner and trigger unchanged. Item 4: F239 is already used,
   so the row is F241 (foreman-5, now), open.
+- 2026-10-28, clerk batch 98: items 1 to 4 of the drain queue. Item 1:
+  row F251 added (tools row, low priority), owner foreman-5, status
+  open. Item 2: row F243 added, owner foreman-5, trigger small; after
+  the Oct 30 reset, status open. Item 3: row F244 added, owner
+  foreman-5, trigger first tools step after the Oct 30 reset, status
+  open. Item 4: row F245 added, owner foreman-5, trigger with the C++
+  foreman's next stage, status open.
