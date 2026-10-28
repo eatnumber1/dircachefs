@@ -1675,3 +1675,5 @@ orch-b9110af5-20261028	2026-10-28T03:17:19Z	orchestrator	orchestrator	orchestrat
 d95b39b2	2026-10-28T03:17:47Z	F187s4b-fix		claude-cli	claude-sonnet-5-5	medium	4983898	1080	2						foreman mode=orchestrator; worker=17650; fix1=6990; fix2=10596; cost_usd=1.2856; requested=claude-sonnet-5-5	116	35120	4836014	112648
 5024a7c6	2026-10-28T03:17:47Z	F187s4b-fix		claude-cli	claude-haiku-5-5		381225	126	0						foreman mode=orchestrator; review1=9984; review2=15388; cost_usd=0.0325; requested=haiku	18	25354	270459	85394
 orch-1ada2061-20261028	2026-10-28T03:17:57Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99997	4							orchestrator session=1ada2061-3b44-4552-b5fb-ad1582d28984; day=2026-10-28	6	629	78973	20389
+2762a97f	2026-10-28T03:22:56Z	f187s4b-rev-haiku		claude-cli	claude-haiku-5-5		1144012	192	0						foreman mode=read-only; worker=38522; cost_usd=0.1613; requested=claude-haiku-5-5	26	38496	964451	141039
+orch-ac2253cd-20261028	2026-10-28T03:23:05Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		99411	3							orchestrator session=ac2253cd-e9f4-4838-8a2d-866d708a2690; day=2026-10-28	6	441	78765	20199
