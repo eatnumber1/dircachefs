@@ -2157,6 +2157,24 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# F207.2: self-check that qemu_cc_test collects the binaries a test execs for
+# `bazel coverage` (cov_objects), and that the two lane_sandbox tests that run
+# the launcher name it.
+py_test(
+    name = "cov_objects_test",
+    size = "small",
+    srcs = ["cov_objects_test.py"],
+    args = [
+        "macro=$(rootpath qemu_cc_test.bzl)",
+        "agents_build=$(rootpath //tools/agents:BUILD.bazel)",
+    ],
+    data = [
+        "qemu_cc_test.bzl",
+        "//tools/agents:BUILD.bazel",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Step 26.2: self-check of the runtime invariant checks' tier selection: a
 # small test (so it boots :initramfs_checked, as every fast- and
 # presubmit-tier guest does) whose daemon must say at startup that its

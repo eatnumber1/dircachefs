@@ -9,6 +9,13 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
+# Read by //test/qemu:cov_objects_test, which checks the tests that run the
+# launcher name it in cov_objects.
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
 # Harness tool for the Gemini (Antigravity) orchestrator, not part of dcfs.
 # See README.md in this directory.
 py_library(
