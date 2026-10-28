@@ -5536,3 +5536,17 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   (any dcfs-mechanical stop clears the drain marker), both owner foreman-5,
   trigger none, status open, both from Haiku's F235 review and pre-existing.
   F237 and F238 are left for items 15 and 16. Rows checked at six columns.
+- 2026-10-27, clerk batch 95: items 13 to 16 of the drain queue. Item 13:
+  seven findings F-A1 to F-A7 of Haiku's review of F207's slice A (source
+  lanes/lane-13/.review/f207-r2-a-haiku-run/report.md) are recorded in
+  review-findings.tsv as F207-slice2, round 2, reviewer Haiku, all open:
+  three blockers (F-A1, F-A2, F-A3) and four shoulds (F-A4 to F-A7). The
+  item said slice 1, but the report reviews slice 2's sub-slice A (range
+  587473b4..b7ae4799), so the step is F207-slice2. F-A1's requested change
+  conflicts with its test's name and is marked to verify before adopting.
+  Item 14: russ approved 25.186b ('Yes', 2026-10-27 ~20:05 PDT). That
+  approval was superseded by Main's ruling on 2026-10-27 at ~20:30, and the
+  branch was not merged. followups.tsv has no 25.186b row, so none was
+  edited. Item 15: row F237 added (turn the Bazel gate on, held until the
+  lane cap lifts), owner foreman-5. Item 16: row F238 added
+  (dashboard_lanes_test red on main 9b1a4733), owner foreman-5, trigger now.
