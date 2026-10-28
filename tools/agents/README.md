@@ -563,8 +563,11 @@ the merge is refused, never guessed; with nothing red the graph is not read
 `bazel run` gives the two paths as runfiles paths (`$(rlocationpath ...)`),
 which the tool looks up in the runfiles tree.
 
-The affected set is **data, not a query**. A `bazel query` from the tool would
-wait for the output-base lock that `bazel run` holds (F200). `merge_lane` is a
+The affected set is **data, not a query** (F200). It was first thought that a
+`bazel query` from the tool would wait for an output-base lock that `bazel run`
+holds; on Bazel 9.2.0 none is held after the build (a nested
+`bazel --noblock_for_lock info` on the same output base ran while a
+`bazel run` program ran, F237 step 2, 2026-10-27). `merge_lane` is a
 `py_binary` with `//tools:test_graph` and `//tools:test_list` (the genquery
 outputs `test_first_tool` reads, `tools/test_graph.h`) as `data`, and its
 `TestGraph` reads the same XML. The graph is Bazel's, built from the checkout
@@ -3138,8 +3141,8 @@ What it does:
    shape.
 3. Finds the test targets that own those files and runs them at the first
    commit, expecting failure, and at the last, expecting a pass. The tool runs
-   no `bazel query` (under `bazel run` it would wait for the run's own
-   output-base lock): `bazel run` passes it two genquery outputs,
+   no `bazel query` of its own (F200: the graph is Bazel's cached build
+   output, not a lock workaround, see `tools/test_graph.h`): `bazel run` passes it two genquery outputs,
    `//tools:test_graph` (the repository rules the tests reach, with their
    `srcs` and inputs) and
    `//tools:test_list` (the test targets), as `--test_graph` and `--test_list`.

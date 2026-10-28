@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // What the test-first check (tools/test_first.h) knows about the tests of the
 // repository, read from the genquery targets Bazel builds before the tool runs
-// (//tools:test_graph and //tools:test_list). `bazel run` holds its
-// server's output-base lock while the tool runs, so the tool cannot ask
-// `bazel query` for the owners of a file.
+// (//tools:test_graph and //tools:test_list), so the tool does not ask
+// `bazel query` for the owners of a file. `bazel run` holds no output-base lock
+// while the tool runs (Bazel 9.2.0: a nested `bazel --noblock_for_lock info`
+// on the same output base ran during a `bazel run` program, F237 step 2,
+// 2026-10-27); the data is for the repeatable, cached graph, not for a lock.
 #ifndef DCFS_TOOLS_TEST_GRAPH_H_
 #define DCFS_TOOLS_TEST_GRAPH_H_
 

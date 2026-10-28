@@ -675,8 +675,8 @@ py_library(
     ],
 )
 
-# The test graph is data, not a `bazel query` of the tool: `bazel run` holds
-# the output-base lock while merge_lane runs (tools/test_graph.h). The
+# The test graph is data, not a `bazel query` of the tool: Bazel builds it as
+# a declared, cached input (tools/test_graph.h). The
 # args are runfiles paths, which `bazel run` does not start the tool in.
 py_binary(
     name = "merge_lane",
