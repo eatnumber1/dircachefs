@@ -5527,3 +5527,12 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   (trigger now if red on main), F232 (now, before F231/F218) and F233 (now,
   red on main) added, owner foreman-5, date 2026-10-27, status open, placed
   before F236. Rows checked at six columns each.
+- 2026-10-27, clerk batch 94: items 9 to 12 of the drain queue. Item 9: row
+  F234 added (merge_lane's red-closure check misses genrule tools edges),
+  owner foreman-5, trigger after F233, status open. Item 10: row F235 added
+  (the clerk-queue drain loses items when its output is truncated), owner
+  foreman-5, trigger soon, status open. Items 11 and 12 gave no row id:
+  added as F239 (foreground clerk never clears the drain marker) and F240
+  (any dcfs-mechanical stop clears the drain marker), both owner foreman-5,
+  trigger none, status open, both from Haiku's F235 review and pre-existing.
+  F237 and F238 are left for items 15 and 16. Rows checked at six columns.
