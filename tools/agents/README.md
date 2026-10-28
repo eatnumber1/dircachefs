@@ -241,14 +241,24 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   (effort low).
 - `f-number allocate TEXT...`: takes the next free F number and prints it
   (`F<n>`). In use are the ids in column 1 of `docs/plan/followups.tsv` on
-  main (read with `git show`, in `DCFS_MAIN_REPO`), every `F<n>` in a queued
-  clerk item or in the last drained brief (`clerk_brief.last.md`) and every
-  local branch `step-F<n>*`. In the same locked call it queues the clerk item
-  `docs/plan/followups.tsv: add row F<n>: TEXT`, so two callers never get one
-  number while the item is queued or in the last drained brief; a number
-  from an earlier drain is safe once its row is on main. A git failure
-  refuses to allocate. Empty text or a flag-looking word is a usage error.
-  Briefs and workers take F numbers only from this command.
+  main (read with `git show`, in `DCFS_MAIN_REPO`), the `F<n>` step label of
+  every commit subject on main (`process: F258: ...`), every number this
+  command issued (`f_numbers.issued`), every `F<n>` in a
+  queued clerk item or in the last drained brief (`clerk_brief.last.md`) and
+  every `step-F<n>*` branch of the main repository and of each clone under
+  `lanes/lane-*` (a lane whose git fails is skipped). In the same locked call
+  it records the number in `f_numbers.issued` and queues the clerk item
+  `docs/plan/followups.tsv: add row F<n>: TEXT`, so a number stays taken
+  across any number of drains and clerk runs. A git failure of the main
+  repository refuses to allocate. Empty text or a flag-looking word is a usage
+  error. Briefs and workers take F numbers only from this command.
+- `f-number check F<n>`: prints `issued` when the number is F260 (issued by
+  hand before the file existed), is in
+  `f_numbers.issued`, a followups row on main or a commit subject on main,
+  else `unissued` (a branch alone does not count). foreman runs it on the
+  digits after the first F of the step label and refuses a dispatch (exit 2,
+  nothing started) with `unissued`, or with no answer; a label with no F
+  number is not checked.
 
 The clerk rule: `stop` asks for a clerk when the queue is non-empty and either
 no agent is running or the queue holds 5 items (`CLERK_BATCH`), and the ask
@@ -384,7 +394,8 @@ State is in `$DCFS_DASHBOARD_DIR` (default `~/.cache/dcfs-dashboard/`):
 `quota.uploaded.sha256`, `quota.read_at`, `quota.log`, `budget.json`,
 `budget.uploaded.sha256`, `ci.json`, `ci.uploaded.sha256`, `ci.read_sha`,
 `ci.log`, `plan.json`, `plan.head`, `plan.uploaded.sha256`, `clerk_queue.md`,
-`clerk_queue.dispatched`, `mechanize.nudged`, and an optional config.json
+`clerk_brief.last.md`, `clerk_queue.dispatched`, `f_numbers.issued` (one
+`F<n>` per line, kept for good), `mechanize.nudged`, and an optional config.json
 (`{"model": ..., "effort": ...}`) for the orchestrator row.
 A malformed input or an unreadable state file prints one line to stderr and
 exits 0, because a failing hook can wedge the session.

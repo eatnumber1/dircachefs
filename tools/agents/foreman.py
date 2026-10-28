@@ -57,6 +57,11 @@ stderr) unless the resolved backend and --model are a deciding entry of the
 ($DCFS_MODEL_CHAINS, else ~/.config/dcfs/model_chains.toml, read by
 model_chain.py): a non_deciding entry, a model in no chain and a missing
 --model (a deciding review has no default model) are all refused.
+
+A step label with an F number (F187s3, F257-decide2: the digits after the
+first F) is refused too, exit 2 with nothing started, unless the number was
+issued by `dashboard_lanes.py f-number allocate`, has a followups.tsv row on
+main or is used by merged work on main. A label without one is not checked.
 """
 
 import argparse
@@ -1229,6 +1234,26 @@ def default_main_repo(environ):
     return environ.get(
         "DCFS_MAIN_REPO", os.path.expanduser("~/Sources/dircachefs")
     )
+
+
+def unissued_f_number(step, environ):
+    """The F number of a step label that nobody was issued, else None.
+
+    The digits after the first F of the label (F187s3, F257-decide2). It is
+    issued when dashboard_lanes.py says so: the allocator handed it out, or
+    main has a followups row or merged work for it. A label with no F number
+    is None; an answer that cannot be read counts as unissued.
+    """
+    match = re.search(r"F(\d+)", step)
+    if not match:
+        return None
+    number = "F" + match.group(1)
+    res = subprocess.run(
+        [sys.executable, "-I", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "dashboard_lanes.py"),
+         "f-number", "check", number],
+        env=environ, capture_output=True, text=True)
+    return None if res.stdout.strip() == "issued" else number
 
 
 class BranchHasCommitsError(Exception):
@@ -4577,6 +4602,13 @@ def main(argv, environ=os.environ):
         # flag whose chain could pick a model.
         print("foreman: no default model: pass --model",
               file=sys.stderr)
+        return 2
+    number = unissued_f_number(args.step, environ)
+    if number:
+        print(f"foreman: step {args.step}: {number} was not issued by "
+              "`dashboard_lanes.py f-number allocate` and has no followups "
+              "row or merged work on main; take a number with it and "
+              "dispatch again", file=sys.stderr)
         return 2
     backend = choose_backend(args.backend, args.model)
     if args.effort and backend != "claude":

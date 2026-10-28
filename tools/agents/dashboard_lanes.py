@@ -30,6 +30,7 @@ this directory for the hook configuration.
     dashboard_lanes.py clerk-queue add TEXT...  queue a bookkeeping item
     dashboard_lanes.py clerk-queue drain        print the clerk brief, empty it
     dashboard_lanes.py f-number allocate TEXT...  take the next free F number
+    dashboard_lanes.py f-number check F<n>  say issued or unissued
 
 State lives in $DCFS_DASHBOARD_DIR (default ~/.cache/dcfs-dashboard):
 running.json, finished.json, lanes.json, uploaded.sha256,
@@ -39,6 +40,8 @@ quota.uploaded.sha256, quota.read_at, quota.log, budget.json,
 budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
 plan.json, plan.head, plan.uploaded.sha256, clerk_queue.md,
 clerk_brief.last.md, clerk_queue.dispatched, mechanize.nudged,
+f_numbers.issued (one F<n> per line, every number f-number allocate handed
+out; a number stays taken until its row is on main, across drains),
 orchestrator_sessions.json, and an optional config.json with "model" and
 "effort" for the orchestrator row. Dispatch ledger is kept in
 docs/plan/dispatch-ledger.tsv under the main repository checkout.
@@ -2221,43 +2224,104 @@ def f_numbers_in(text):
     return [int(n) for n in re.findall(r"\bF(\d+)\b", text)]
 
 
+F_ISSUED = "f_numbers.issued"
+# Issued before f_numbers.issued existed: F260 (the step that added it) was
+# taken by hand, and its followups row is only queued. Only check counts it:
+# its step branch and queued item already keep allocate past it, and a seed
+# in allocate would start every test fixture at F261.
+F_SEEDED = (260,)
+# The step label of a commit subject: F258 in "process: F258: ...".
+SUBJECT_F_NUMBER = re.compile(r"^(?:[^:\s]+: )*F(\d+)")
+
+
+def run_git(cwd, *args):
+    """The stdout of a git command; a failure raises."""
+    return subprocess.run(
+        ["git"] + list(args), cwd=cwd, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, check=True).stdout
+
+
+def issued_f_numbers(env):
+    """The numbers f-number allocate handed out."""
+    used = []
+    path = env.path(F_ISSUED)
+    if os.path.exists(path):
+        used += f_numbers_in(read_text(path))
+    return used
+
+
+def merged_f_numbers(env):
+    """The numbers main shows as used: a followups row id or the step label
+    of a commit subject. Read with git, so no checkout of main is needed. A
+    git failure raises; only a followups.tsv absent from main counts as no
+    rows.
+    """
+    used = []
+    if run_git(env.main_repo, "ls-tree", "--name-only", "main",
+            "docs/plan/followups.tsv").strip():
+        shown = run_git(env.main_repo, "show", "main:docs/plan/followups.tsv")
+        for line in shown.split("\n"):
+            used += f_numbers_in(line.split("\t")[0])
+    for subject in run_git(
+            env.main_repo, "log", "--format=%s", "main").split("\n"):
+        match = SUBJECT_F_NUMBER.match(subject)
+        if match:
+            used.append(int(match.group(1)))
+    return used
+
+
+def branch_f_numbers(env):
+    """The numbers of the step-F<n>* branches of the main repository and of
+    every lane clone. A lane whose git fails is skipped (a clone being made
+    or removed); the main repository's failure raises.
+    """
+    used = []
+    repos = [env.main_repo] + sorted(
+        glob.glob(os.path.join(env.lanes_root, "lane-*")))
+    for repo in repos:
+        try:
+            names = run_git(repo, "for-each-ref", "--format=%(refname:short)",
+                            "refs/heads/step-F*")
+        except (OSError, subprocess.CalledProcessError):
+            if repo == env.main_repo:
+                raise
+            continue
+        for name in names.split("\n"):
+            match = re.match(r"step-F(\d+)", name)
+            if match:
+                used.append(int(match.group(1)))
+    return used
+
+
 def f_number_max(env):
     """The highest F number in use, 0 if none.
 
-    In use means: a row id in followups.tsv on main (read with git, so no
-    checkout of main is needed), a token of a queued clerk item or of the
-    last drained brief (their rows are not written yet) or a step-F<n>*
-    branch (an in-flight step has no row). A git failure raises, so no
-    number is handed out; only a followups.tsv absent from main counts as
-    no rows.
+    In use means: issued by this tool (f_numbers.issued, which outlives
+    drains and clerk runs), used by merged work on main, a token of a queued
+    clerk item or of the last drained brief (their rows are not written yet)
+    or a step-F<n>* branch of this or another lane (an in-flight step has no
+    row). A git failure raises, so no number is handed out.
     """
-    used = [0]
-    listed = subprocess.run(
-        ["git", "ls-tree", "--name-only", "main", "docs/plan/followups.tsv"],
-        cwd=env.main_repo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        text=True, check=True)
-    if listed.stdout.strip():
-        shown = subprocess.run(
-            ["git", "show", "main:docs/plan/followups.tsv"],
-            cwd=env.main_repo, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, check=True)
-        for line in shown.stdout.split("\n"):
-            used += f_numbers_in(line.split("\t")[0])
+    used = [0] + issued_f_numbers(env) + merged_f_numbers(env)
     for item in clerk_items(env):
         used += f_numbers_in(item)
     brief = env.path("clerk_brief.last.md")
     if os.path.exists(brief):
-        with open(brief, encoding="utf-8") as f:
-            used += f_numbers_in(f.read())
-    branches = subprocess.run(
-        ["git", "for-each-ref", "--format=%(refname:short)",
-         "refs/heads/step-F*"], cwd=env.main_repo, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, text=True, check=True)
-    for name in branches.stdout.split("\n"):
-        match = re.match(r"step-F(\d+)", name)
-        if match:
-            used.append(int(match.group(1)))
-    return max(used)
+        used += f_numbers_in(read_text(brief))
+    return max(used + branch_f_numbers(env))
+
+
+def f_number_check(env, args):
+    """Says issued or unissued for an F<n>: the allocator handed it out, or
+    main shows it as used. A step branch alone does not count: foreman asks
+    this before a dispatch, and a branch can be made by hand.
+    """
+    if len(args) != 1 or not re.fullmatch(r"F\d+", args[0]):
+        raise ValueError("usage: f-number check F<n>")
+    n = int(args[0][1:])
+    taken = (n in F_SEEDED or n in issued_f_numbers(env)
+             or n in merged_f_numbers(env))
+    return "issued\n" if taken else "unissued\n"
 
 
 def f_number(env, args):
@@ -2265,8 +2329,11 @@ def f_number(env, args):
 
     Runs under the dashboard lock, and the clerk item is queued in the same
     locked call, so two callers never get one number even before the clerk
-    runs. Prints the number.
+    runs. The number is also recorded in f_numbers.issued, where it stays
+    taken until it is a row on main. Prints the number.
     """
+    if args and args[0] == "check":
+        return f_number_check(env, args[1:])
     if not args or args[0] != "allocate":
         raise ValueError("usage: f-number allocate TEXT...")
     words = args[1:]
@@ -2274,6 +2341,8 @@ def f_number(env, args):
     if not text or any(w.startswith("-") for w in words):
         raise ValueError("usage: f-number allocate TEXT...")
     number = "F%d" % (f_number_max(env) + 1)
+    with open(env.path(F_ISSUED), "a", encoding="utf-8") as f:
+        f.write(number + "\n")
     clerk_add(env, ["docs/plan/followups.tsv: add row %s: %s" % (number, text)])
     return number + "\n"
 
