@@ -32,15 +32,16 @@ struct Config {
   // unless the caller deliberately lists some.
   std::vector<std::string> credential_files;
   // Character devices below /dev that are bound, read-write, at their own
-  // paths on top of bubblewrap's minimal /dev (null, zero and so on). Empty
+  // paths on top of the minimal /dev bubblewrap's --dev makes. Empty
   // unless the caller lists some: no device is named by this library, so a
   // KVM guest's /dev/kvm is listed like any other.
   std::vector<std::string> devices;
   // The names, of `host_environment`, the command is given besides HOME and
   // PATH. The values are NOT SECRET: each is an element of bubblewrap's argv,
   // which a local user reads from /proc/PID/cmdline unless /proc is mounted
-  // with hidepid=1 or more (proc(5): "hidepid=0 (default)", everybody may
-  // access all /proc/PID directories). A credential is a file in
+  // with hidepid=1 or more (proc(5): hidepid=0 is the default when the option
+  // is not given, and then everybody may see all /proc/PID directories). A
+  // credential is a file in
   // `credential_files`. A name that is empty or has an '=' is refused.
   std::vector<std::string> pass_environment;
   // The caller's environment, to take those from.

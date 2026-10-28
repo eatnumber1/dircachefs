@@ -138,9 +138,8 @@ absl::Status EnterHostRoot(const std::string &host) {
   RETURN_IF_ERROR(backing::Mount("/dev", absl::StrCat(host, "/dev"), nullptr,
                                  MS_BIND, nullptr));
   // Under `bazel coverage` the guest collects the profiles of the programs it
-  // runs in /cov (test/qemu/README.md "Coverage"): the launcher's, with the
-  // `cov_objects` of this test's BUILD rule, which names the binaries that
-  // the test starts.
+  // runs in /cov (test/qemu/README.md "Coverage"), so the launcher's profile
+  // is written there too.
   if (syscalls::stat("/cov").ok()) {
     RETURN_IF_ERROR(backing::Mount("/cov", absl::StrCat(host, "/cov"), nullptr,
                                    MS_BIND, nullptr));
@@ -384,10 +383,10 @@ TEST_F(LaneSandboxGuestTest, TheLauncherNeverPrintsCredentialContents) {
 
 // --- Devices --------------------------------------------------------------
 
-// A character device node of the guest's own /dev that bubblewrap's minimal
-// /dev (--dev: null, zero and so on) does not have: the numbers are
-// /dev/zero's (devices.txt, "1 char Memory devices", 5 = zero), so that the
-// node opens and reads without any driver of its own.
+// A character device node that the test makes in the guest's own /dev and
+// lists in `devices`; the test shows it absent from the sandbox unless listed.
+// The numbers are /dev/zero's (devices.txt, "1 char Memory devices", 5 =
+// zero), so that the node opens and reads without any driver of its own.
 constexpr char kFixtureDevice[] = "/dev/lane_sandbox_fixture";
 constexpr unsigned kZeroMajor = 1;
 constexpr unsigned kZeroMinor = 5;
@@ -432,7 +431,9 @@ TEST_F(LaneSandboxGuestTest, TheEnvironmentIsHomePathPwdAndTheNamesAskedFor) {
   for (const std::string &line : env) {
     names.insert(line.substr(0, line.find('=')));
   }
-  // PWD is bubblewrap's own, set to the --chdir directory (bubblewrap.c:3427).
+  // PWD is bubblewrap's own, set to the --chdir directory (docs/plan/notes/
+  // lane-sandbox-2026-10-27.md, the "environment" row; the PWD= check below
+  // shows the value).
   EXPECT_THAT(names, UnorderedElementsAre("HOME", "PATH", "PWD",
                                           "LANE_SANDBOX_GUEST_PASS"));
   EXPECT_THAT(env, Contains("LANE_SANDBOX_GUEST_PASS=value"));
