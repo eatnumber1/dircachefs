@@ -146,6 +146,7 @@ py_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":bash_guard_lib",
         ":codex_meter_lib",
         ":cost_reserve_lib",
         ":dashboard_lanes_lib",
@@ -169,6 +170,7 @@ py_binary(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     visibility = ["//formal:__pkg__"],
     deps = [
+        ":bash_guard_lib",
         ":codex_meter_lib",
         ":cost_reserve_lib",
         ":dashboard_lanes_lib",

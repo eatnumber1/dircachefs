@@ -345,6 +345,14 @@ class GitDirtyTest(unittest.TestCase):
             self.test_a_directory_that_is_not_a_repository_is_not_dirty()
 
 
+class RuleSummaryTest(unittest.TestCase):
+
+    def test_every_rule_has_a_summary_for_the_workers_instructions(self):
+        # foreman.py gives the summaries to every worker (F235).
+        self.assertEqual(set(bash_guard.RULE_SUMMARY),
+                         set(bash_guard.RULE_FILE))
+
+
 class MainEntryTest(unittest.TestCase):
 
     def run_main(self, text, project=LANE):

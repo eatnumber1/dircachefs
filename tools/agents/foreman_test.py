@@ -23,6 +23,7 @@ import urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bash_guard
 import codex_meter
 import cost_reserve
 import dashboard_lanes
@@ -3753,6 +3754,16 @@ class ClaudeBackendTest(unittest.TestCase):
                       "appears in your own command line", first)
         self.assertLess(first.index("pgrep -f"),
                         first.index("Test task prompt"))
+
+    def test_the_worker_is_told_every_rule_bash_guard_enforces(self):
+        # The text is built from bash_guard's own summaries, so it cannot
+        # drift: one line per rule bash_guard refuses for.
+        self.assertEqual(self._orchestrate(), 0)
+        first = self._messages()[0]
+        self.assertTrue(bash_guard.RULE_SUMMARY)
+        for rule, summary in bash_guard.RULE_SUMMARY.items():
+            self.assertIn(summary, first, rule)
+        self.assertIn("`bazel run --config=fast`", first)
 
     def test_job_complete_split_across_blocks_without_newlines(self):
         ret = self._run(env={"FAKE_CLAUDE_STREAM_MODE": "split_blocks"})
