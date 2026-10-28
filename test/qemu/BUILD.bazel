@@ -7,6 +7,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
+load(":memory_test.bzl", "memory_test")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "CONCURRENT_CPUS", "qemu_test", "qemu_test_matrix")
 load(":refusals_test.bzl", "refusals_test_suite")
@@ -2625,6 +2626,53 @@ style_findings_here()
 
 # Every refusal of qemu_test, qemu_test_matrix and qemu_cc_test (step 25.56).
 refusals_test_suite(name = "refusals_test")
+
+qemu_cc_test(
+    name = "memory_selection_test_unit_fixture_test",
+    srcs = [],
+    deps = ["@googletest//:gtest_main"],
+    size = "small",
+    timeout = "short",
+    tags = ["manual"],
+)
+
+memory_test(
+    name = "memory_selection_test_unit",
+    target = ":memory_selection_test_unit_fixture_test",
+    plain = 192,
+    sanitized = 640,
+)
+
+memory_test(
+    name = "memory_selection_test_daemon",
+    target = ":guest_test",
+    plain = 192,
+    sanitized = 960,
+)
+
+memory_test(
+    name = "memory_selection_test_e2e",
+    target = ":boot_test",
+    plain = 256,
+    sanitized = 704,
+)
+
+memory_test(
+    name = "memory_selection_test_write",
+    target = ":write_test_ext4",
+    plain = 320,
+    sanitized = 768,
+)
+
+test_suite(
+    name = "memory_selection_test",
+    tests = [
+        ":memory_selection_test_unit",
+        ":memory_selection_test_daemon",
+        ":memory_selection_test_e2e",
+        ":memory_selection_test_write",
+    ],
+)
 
 # Every C++ source of this package, for //tools:approved_macros_test (the
 # scan of macro definitions); tools/repo_shape.py checks that no package
