@@ -15,6 +15,9 @@ IDocs == [s \in ISteps |-> FALSE]
 
 (***************************************************************************)
 (* The wider safety slice adds affected-only, global-only and docs merges. *)
+(* Unlike IGlobal's two global owners, SGlobal reuses the owner names with *)
+(* F246 global and F247 non-global for deliberate decision diversity. See  *)
+(* README.md, "Owned-red progress"; this is not the same incident again.   *)
 (* Keep attempts out of SafetyNext: toggling every subset's fairness bit   *)
 (* would multiply a safety-only graph without testing another decision.     *)
 (***************************************************************************)

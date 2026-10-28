@@ -1187,6 +1187,8 @@ tlc_test(
     config = "MC_mergegate_owned.cfg",
     spec = "testonly/MergeIncident.tla",
     srcs = ["mergegate.tla", "mergegate_owned.tla"],
+    # Action counters, as in small_coverage_test/nolock_small_coverage_test;
+    # informational here, not a committed coverage= baseline/report gate.
     tlc_args = ["-coverage", "1"],
 )
 

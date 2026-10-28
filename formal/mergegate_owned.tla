@@ -30,6 +30,12 @@ GreenAt(t, tip) == \E s \in tip : t \in Fixes[s]
 (* Atomic validation/publication requires all results at the SAME content,  *)
 (* landed \cup g. Partial/failing validation cannot publish or clear reds.  *)
 (* A staged implementation must preserve this stable-base contract.         *)
+(* Explicit fix/owned-red targets document the generic same-tip contract   *)
+(* in README.md, "Owned-red progress". Content-truth GreenAt makes the      *)
+(* represented fixes automatically green in the ready incident, so these   *)
+(* requirements may be decision-redundant. GreenAt overrides model         *)
+(* conflicts, but global groups already validate Targets, subsuming both  *)
+(* sets in those configurations too. All tested results remain same-tip.  *)
 (***************************************************************************)
 ValidationTargets(g) ==
     IF GroupDocs(g) THEN {}

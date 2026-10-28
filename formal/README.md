@@ -3523,8 +3523,12 @@ must detect early clearing, missing owner exemption, global-input bypass,
 and accepting individual greens when the combination fails. The conflict
 configuration instead uses correct validation and verifies no partial
 publication; it deliberately makes readiness false and claims no liveness.
-The five-step/two-target safety configuration adds unrelated affected-only,
-global-only and docs-only steps and checks singleton decision equivalence.
+The five-step/two-target safety configuration reuses the `F246`/`F247` names
+with mixed `Global` flags: `F246` is global, `F247` is non-global. It adds
+unrelated affected-only (`aff`), global-only (`glob`) and docs-only (`doc`)
+steps and checks singleton decision equivalence. This deliberate decision
+diversity differs from the two-global-owner `IGlobal` liveness incident;
+the wider safety slice does not recheck an identical incident.
 
 **Implementation and trace gap.** `merge_lane.check_red_main` still exempts
 only `step_of(branch)`; there is no group mechanism here in the Python tool.
