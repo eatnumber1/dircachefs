@@ -429,6 +429,9 @@ void ReadFilegroupUsers(const TestGraph &graph, std::string_view package,
 // What the build files of the packages that changed say in the first commit.
 struct BuildChanges {
   std::vector<std::string> reasons;  // a rule that may not change there
+  // The labels of the test targets (`*_test` rules) the BUILD files add. The
+  // test graph is main's, so it has no entry for them.
+  std::vector<std::string> added;
   // The names of the targets each package's BUILD file adds or changes.
   absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> touched;
 };
@@ -455,6 +458,15 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     ReadFilegroupUsers(graph, package, before[package], after[package]);
     absl::c_move(BuildRuleViolations(before[package], after[package], package),
                  std::back_inserter(changes.reasons));
+    for (const BuildRule &rule : after[package]) {
+      if (!rule.kind.ends_with("_test") ||
+          absl::c_any_of(before[package], [&](const BuildRule &old) {
+            return old.name == rule.name;
+          })) {
+        continue;
+      }
+      changes.added.push_back(absl::StrCat("//", package, ":", rule.name));
+    }
     if (!want_touched) continue;
     const std::string path = package.empty()
                                  ? std::string(kBuildFile)
@@ -475,6 +487,7 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
 struct Owners {
   std::vector<std::string> all;      // the tests that read any of the files
   std::vector<std::string> own;      // those whose own source is among them
+  std::vector<std::string> added;    // new test targets, read from the BUILD
   std::vector<std::string> loading;  // packages that load a Starlark test file
 };
 
@@ -616,8 +629,13 @@ absl::StatusOr<std::vector<std::string>> LoadingPackages(
 // package that loads it: no target reads a .bzl file, so they cannot be
 // narrowed to the tests that use what it defines, and which of them the slice
 // itself adds is judged by `JudgeFirst`.
+//
+// A test target the first commit adds is not in the graph (it is main's), so
+// the new test targets of the BUILD files it changes own the new files too,
+// when it changes any.
 absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
-                                  const Changes &changes) {
+                                  const Changes &changes,
+                                  const BuildChanges &build) {
   Owners owners;
   if (!changes.starlark_files.empty()) {
     ASSIGN_OR_RETURN(owners.loading,
@@ -631,6 +649,13 @@ absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
   }
   absl::c_sort(owners.all);
   owners.own = graph.TestsWithSource(changes.source_labels);
+  if (!changes.labels.empty()) {
+    owners.added = build.added;
+    for (const std::string &test : owners.added) {
+      if (!absl::c_linear_search(owners.all, test)) owners.all.push_back(test);
+    }
+    absl::c_sort(owners.all);
+  }
   return owners;
 }
 
@@ -709,6 +734,14 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
         "file or target of the slice");
   }
   bool own_passed = false;
+  for (const std::string &target : owners.added) {
+    if (!absl::c_linear_search(stage.passed, target)) continue;
+    own_passed = true;
+    report.reasons.push_back(
+        absl::StrCat(target,
+                     " passed at the first commit, though the slice adds it "
+                     "(it must fail there)"));
+  }
   for (const std::string &target : owners.own) {
     if (!absl::c_linear_search(stage.passed, target)) continue;
     own_passed = true;
@@ -717,6 +750,7 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
                      " passed at the first commit, though its own source "
                      "changed there (it must fail there)"));
   }
+  RefuseTargetsThatDidNotFail(owners.added, stage, report);
   if (stage.outcome == Outcome::kPassed && !own_passed) {
     report.reasons.emplace_back(
         "every test passed at the first commit (one must fail there)");
@@ -757,7 +791,7 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
                                        !changes.starlark_files.empty()));
   report.reasons = std::move(build.reasons);
   if (!report.reasons.empty()) return absl::OkStatus();
-  ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, graph, changes));
+  ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, graph, changes, build));
   report.targets = owners.all;
   if (report.targets.empty()) {
     report.reasons.emplace_back(
