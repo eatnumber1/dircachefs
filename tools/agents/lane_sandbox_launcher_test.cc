@@ -5,16 +5,23 @@
 // tools/agents/lane_sandbox_guest_test.cc runs the real one.
 
 #include <fcntl.h>
-#include <sys/wait.h>
+// include-cleaner looks for setenv(3), unsetenv(3) and the W* macros in
+// <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): they are defined there.
+#include <stdlib.h>
+#include <unistd.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -36,6 +43,11 @@ using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAreArray;
 using ::testing::HasSubstr;
+using ::testing::Not;
+
+// The variable whose entry the test cuts at the '='.
+constexpr char kBareName[] = "LANE_SANDBOX_TEST_BARE_ENTRY";
+constexpr size_t kBareNameLength = sizeof(kBareName) - 1;
 
 constexpr char kLauncher[] = "/test/data/lane_sandbox_launcher_static";
 
@@ -299,6 +311,43 @@ TEST(LaneSandboxLauncherTest, WithoutTheFlagTheRunfilesHoldTheBubblewrap) {
                               flags, Command()));
   EXPECT_TRUE(Ran(found)) << found.run.output;
   EXPECT_THAT(found.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
+}
+
+// An envp entry without an '=' is not a variable: execve(2) puts no such rule
+// on envp (it says the entries are "key=value" strings by convention), and
+// env(1) cannot make one. So the test sets a variable and cuts its entry in
+// `environ` at the '=', then starts the launcher, which inherits `environ`
+// (execv passes it on), and puts the '=' back.
+TEST(LaneSandboxLauncherTest, AnEnvironmentEntryWithoutAnEqualsIsNotAVariable) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(setenv(kBareName, "value", 1), 0);
+  size_t cut = 0;
+  while (environ[cut] != nullptr &&
+         !absl::StartsWith(environ[cut], absl::StrCat(kBareName, "="))) {
+    ++cut;
+  }
+  ASSERT_NE(environ[cut], nullptr);
+  environ[cut][kBareNameLength] = '\0';
+  std::vector<std::string> argv = {"lane_sandbox_launcher"};
+  std::vector<std::string> flags = BaseFlags(world);
+  argv.insert(argv.end(), flags.begin(), flags.end());
+  argv.push_back(absl::StrCat("--home=", world.home));
+  argv.push_back(absl::StrCat("--pass_env=", kBareName));
+  argv.emplace_back("--");
+  std::vector<std::string> command = Command();
+  argv.insert(argv.end(), command.begin(), command.end());
+  absl::StatusOr<ProgramRun> run =
+      RunProgram(kLauncher, argv, Capture::kOutput);
+  environ[cut][kBareNameLength] = '=';
+  ASSERT_EQ(unsetenv(kBareName), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  ASSERT_OK_AND_ASSIGN(ProgramRun result, std::move(run));
+  // The entry is not in the launcher's environment, so passing it is refused;
+  // were it read as NAME=NAME the fake bubblewrap would have run.
+  EXPECT_EQ(WEXITSTATUS(result.wait_status), 125) << result.output;
+  EXPECT_THAT(result.output, HasSubstr(absl::StrCat("'", kBareName, "'")));
+  EXPECT_THAT(result.output, Not(HasSubstr("parent=")));
 }
 
 // Exec is called in this process, which it does not leave when it fails: the
