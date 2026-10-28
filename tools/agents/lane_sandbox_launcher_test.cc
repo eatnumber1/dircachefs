@@ -231,6 +231,17 @@ TEST(LaneSandboxLauncherTest, ARefusalRunsNothingAndExits125) {
   EXPECT_FALSE(Ran(launched));
 }
 
+TEST(LaneSandboxLauncherTest, WithoutAHomeFlagOrVariableTheRunIsRefused) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_OK_AND_ASSIGN(Launched launched,
+                       Launch({}, BaseFlags(world), Command()));
+  EXPECT_TRUE(WIFEXITED(launched.run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(launched.run.wait_status), 125);
+  EXPECT_THAT(launched.run.output, HasSubstr("refused"));
+  EXPECT_THAT(launched.run.output, HasSubstr("clean absolute path"));
+  EXPECT_FALSE(Ran(launched));
+}
+
 TEST(LaneSandboxLauncherTest, ALaneOrACommandMissingIsAUsageErrorExitTwo) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
   std::vector<std::string> environment = {absl::StrCat("HOME=", world.home)};
@@ -288,6 +299,29 @@ TEST(LaneSandboxLauncherTest, WithoutTheFlagTheRunfilesHoldTheBubblewrap) {
                               flags, Command()));
   EXPECT_TRUE(Ran(found)) << found.run.output;
   EXPECT_THAT(found.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
+}
+
+// Exec is called in this process, which it does not leave when it fails: the
+// refusals and the error of an execv that the kernel refuses.
+TEST(LaneSandboxLauncherTest, ExecReturnsTheReasonItDidNotBecomeBubblewrap) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  Config config = ConfigOf(world);
+  config.bwrap = world.bwrap;
+  EXPECT_THAT(Exec(config, {}), StatusIs(absl::StatusCode::kInvalidArgument,
+                                         HasSubstr("command")));
+  config.bwrap = "bwrap";
+  EXPECT_THAT(Exec(config, Command()),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("bwrap")));
+  config.bwrap = absl::StrCat(world.root, "/missing");
+  EXPECT_THAT(Exec(config, Command()),
+              StatusIs(absl::StatusCode::kNotFound, HasSubstr("bwrap")));
+  // Executable by mode, but not a program: the kernel's ENOEXEC.
+  std::string garbage = absl::StrCat(world.root, "/garbage");
+  ASSERT_THAT(WriteFile(garbage, "not a program", kExecutableMode), IsOk());
+  config.bwrap = garbage;
+  EXPECT_THAT(
+      Exec(config, Command()),
+      StatusIs(absl::StatusCode::kUnknown, HasSubstr("Exec format error")));
 }
 
 // A stat that fails for a reason other than a missing file keeps its status:
