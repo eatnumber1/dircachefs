@@ -12,6 +12,25 @@ recommends the order of slices. Versions in this note: Bazel 9.2.0
 v1.25.0 (`/usr/bin/bazel` is a link to it), run as uid 1000 on Linux
 6.8.0-146-generic. Nothing under `~/.cache/bazel-disk-cache` was touched.
 
+## Decision: Debian, not Alpine (russ, 2026-10-28)
+
+russ, 2026-10-28: "Ok to switch to Debian". The lane root filesystem is
+built from the pinned Debian set with the existing `third_party/debian`
+mechanism (a fixed `snapshot.debian.org` timestamp, sha256-pinned `.deb`
+files, assembled by Bazel, the path of the NFS guest rootfs;
+`third_party/debian/README.md:1-23`), not from Alpine. Why: Bazel's client
+and embedded JDK, `linux-sandbox` and `process-wrapper`, the pinned LLVM
+toolchain (`third_party/llvm/README.md:120-125`) and most of the agent CLIs
+are glibc programs (sections 2 and 3), so Alpine would need glibc layered
+under musl. `bwrap` stays the pinned static Alpine binary
+(`@alpine_bubblewrap`, `MODULE.bazel:340-350`): it is static, so the libc
+of the rootfs does not matter to it. F207's words "pinned Alpine"
+(`docs/plan/followups.tsv:190`) are superseded by this decision; the rest
+of the ruling (nothing from the host `/usr`, kernel interfaces only) stands.
+Sections 1 and 3 are written before the decision and kept for their
+evidence; where they speak of Alpine or musl, read the Debian consequence
+in section 2 and in the Recommendation.
+
 ## 1. A read-only disk cache
 
 ### What the docs say
@@ -145,27 +164,25 @@ a writable `$HOME`/output base and `/tmp`; plus what Bazel's actions use,
 which the survey and `third_party/llvm/README.md:108-135` list (a shell and
 coreutils, `python3` for `rules_python`, `tar`, `grep`).
 
-**What a musl rootfs does about it.** Alpine's libc is musl, which cannot
-run those binaries as they are. The options, none verified here:
-
-- carry a pinned glibc beside musl in the rootfs (a glibc loader and
-  libraries from a pinned package set; `MODULE.bazel:533` pins Debian's
-  `libc6_2.41-12+deb13u4_amd64.deb` by sha256 for the Debian rootfs of
-  `third_party/debian`, I did not read that rootfs's use of it), and run
-  Bazel with it; Bazel's embedded JDK is a glibc build, so this keeps the
-  stock release and its checksum;
-- a musl JDK from the pinned Alpine (`--server_javabase`, documented above)
-  would replace only the JVM; the client, `linux-sandbox`, `daemonize` and
-  `process-wrapper` are still glibc C++ binaries, so this alone does not
-  work;
-- Alpine's own Bazel package, or a musl build of Bazel: whether Alpine
-  packages Bazel 9.2.0, and whether Bazel supports musl, is UNKNOWN (the
-  compile-source page does not mention musl or Alpine); not checked.
-
-`third_party/llvm/README.md:120-125` is the precedent: glibc 2.36 or newer
-is "the one host input of the compiler's run" there. The rootfs would
-move that input from the host into the rootfs; it is a pinned input, not
-a host dependency, so it keeps F207.
+**Resolved by the decision.** With a Debian rootfs the glibc runtime is the
+rootfs's own: Bazel's client, its embedded JDK, `linux-sandbox`,
+`daemonize` and `process-wrapper` run as they are, with no second libc
+and no loader wrapper. The three options of the earlier draft (a pinned
+glibc beside musl, a musl JDK, a musl build of Bazel) are not needed.
+The repository already pins a glibc set: the LLVM toolchain's sysroot
+lists `libc6_2.41-12+deb13u4_amd64.deb` by sha256 (`MODULE.bazel:533`, in
+`sysroot_debs` of `dcfs_llvm`, `MODULE.bazel:500-540`), which is the
+toolchain's sysroot, not the rootfs; the rootfs gets its glibc from the
+`apt` extension's resolved set (`MODULE.bazel:62`, `:113`;
+`third_party/debian/README.md`: bookworm, 149 packages). What the
+rootfs must contain for Bazel to start: the Bazel client (bazelisk, or a
+checksummed download of the `.bazelversion` release), glibc and
+`libstdc++`, `libgcc_s`, `libz` (`libstdc++6` and `zlib1g` come from the
+Debian set), a writable `$HOME` and `/tmp`, and what Bazel's actions use
+(`bash`, coreutils, `python3`, `tar`, `grep`;
+`third_party/llvm/README.md:126-135`).
+Whether the `apt.install` list can be extended with `git` and `python3`
+without moving the pin is a slice-1 question.
 
 ## 3. How the agent CLIs get into the rootfs
 
@@ -227,43 +244,49 @@ usable in the rootfs on day one.
 
 ## Recommendation
 
-Order of slices:
+Order of slices (russ's decision above; Main's rulings of 2026-10-28):
 
-1. **A Bazel rule that assembles the pinned Alpine rootfs from the
-   `MODULE.bazel` pins** (`alpine_index`, `alpine_package`,
-   `MODULE.bazel:270-281`), with no host `/usr`: busybox, musl, `apk`
-   not needed at run time, `git`, `python3` (Alpine's), `bwrap` (the
-   existing `@alpine_bubblewrap` static binary), plus the standard
-   directories and empty mount points for `/proc`, `/dev`, `/sys`, `/tmp`,
-   `/home`. Output a tree or tarball plus a test that its file list is
-   fixed and that nothing in it resolves outside it. Left out: Bazel, a
-   JDK, node, the agent CLIs, glibc, the cache binds and the launcher.
+1. **The lane rootfs from the pinned Debian set**: extend
+   `third_party/debian` (reuse its rules; do not fork them) to produce the
+   lane rootfs from pinned packages (`bash`, coreutils, `git`, `python3`,
+   `tar`, `grep` and the glibc runtime libraries Bazel needs), with nothing
+   from the host `/usr`, plus the standard directories and empty mount
+   points. Test first: a fixed file list and nothing resolving outside the
+   tree. Any new tool is C++ (F187).
 2. A test that boots a command in it with bwrap and the kernel interfaces
    only (namespaces, cgroup v2 files), reading nothing from the host
    `/usr`.
-3. The glibc layer (decide the section-2 option first) and Bazel with its
-   embedded JDK; a probe that `bazel version` and a trivial build run in the
-   rootfs.
-4. The caches: the shared writable disk cache as a bind, with the
-   read-only variant only after a probe on a real read-only mount.
-5. The agent CLIs one at a time, claude first (documented pin),
-   opencode and agy last.
+3. Bazel with its embedded JDK, as is; a probe that `bazel version` and a
+   trivial build run in the rootfs.
+4. The caches: the shared writable disk cache as a bind; the read-only
+   variant, the `EROFS` and GC questions and the repository cache are
+   probes of this slice on a real read-only mount via bwrap (Main).
+5. The agent CLIs one at a time: claude first (documented pin), opencode and
+   agy last; their pin questions belong here (Main).
 
-Questions I could not settle, for Main:
+Questions not settled (for the slices named above):
 
 - Does an `EROFS` (real read-only mount) disk cache behave like the
-  `EACCES` case, a warning and a successful build? Needs a probe with
-  bwrap or a read-only mount, which I was told not to run.
+  `EACCES` case, a warning and a successful build? (slice 4)
 - Does the disk-cache GC error, warn or stay silent on a read-only cache?
-  No GC event was observed in my probe even once. Needs a read-write
-  control with a short idle delay.
-- The repository cache was not probed.
-- Which glibc to carry (Debian's pinned set, Alpine's `gcompat`, or a
-  musl-built Bazel), and whether Alpine packages Bazel 9.2.0.
+  No GC event was observed even once. Needs a read-write control with a
+  short idle delay. (slice 4)
+- The repository cache was not probed. (slice 4)
 - opencode: version mismatch (docs' latest tag v1.19.5, installed
-  v2.1.2), package name mismatch, and the Linux asset names, musl
-  support and checksums are unread.
+  v2.1.2), package name mismatch, and the Linux asset names and checksums
+  are unread. (slice 5)
 - agy: no vendor documentation was read; is there a pinned download at
-  all?
-- claude: the manifest's per-platform keys and URL, and whether the apk
-  repository keeps old versions, were not read.
+  all? (slice 5)
+- claude: the manifest's per-platform keys and URL were not read.
+  (slice 5)
+
+## Process incident
+
+The worker that wrote the first draft ran `file` and `ldd` by Bash on the
+install base under `~/.cache/bazel` and the bazelisk cache, against the
+standing line that allows only the Read and Grep tools there, and said so
+in the draft and in its report. Its output is not used as evidence; the
+glibc claims rest on the Grep matches of section 2. The draft was also
+labelled `Written by:` so that `research_notes_fact_checked` did not apply;
+that was getting around a check, and the note now carries `Researched by:`
+and goes through the fact check (Main, 2026-10-28).
