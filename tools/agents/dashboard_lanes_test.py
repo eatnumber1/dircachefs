@@ -2952,6 +2952,17 @@ class OrchestratorSessionTest(Fixture):
         self.assertEqual(len(self.readers()), 1)
         self.assertEqual(self.rows(), {})
 
+    def test_that_test_does_not_depend_on_where_tmpdir_is(self):
+        # A worker's TMPDIR is inside its lane, and a stop whose cwd is in a
+        # lane launches no reader (F238): the test above must pass there too.
+        lane_tmp = os.path.join(self.dash, "dircachefs", "lanes", "lane-3")
+        os.makedirs(lane_tmp)
+        with mock.patch.dict(os.environ, {"TMPDIR": lane_tmp}), \
+                mock.patch.object(tempfile, "tempdir", None):
+            self.setUp()
+            getattr(self, "test_a_stop_launches_the_reader_with_the_"
+                          "session_and_transcript")()
+
     def test_a_subagents_stop_launches_nothing(self):
         self.stop(agent_id="a1")
         self.assertEqual(self.readers(), [])
