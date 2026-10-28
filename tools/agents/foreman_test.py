@@ -4845,18 +4845,47 @@ class ClaudeBackendTest(unittest.TestCase):
             capture_output=True, text=True).stdout.strip()
         first = self._rev_list(["--reverse", f"{base}..HEAD"])[0]
         calls = self._history_calls()
+        # The checkers are main's (F218): a branch that changes one must not
+        # be judged by its own change. The scripts and the tool are main's
+        # checkout beside the lane; the tool is told the lane to check.
+        gate = self.lane + ".gate"
         self.assertEqual([c[:2] for c in calls], [
-            ["subjects", [".github/ci/commit_subjects.sh", f"{base}..HEAD"]],
+            ["subjects", [os.path.join(gate, ".github/ci/commit_subjects.sh"),
+                          f"{base}..HEAD"]],
             ["test_first", ["run", "//tools:test_first_tool", "--",
+                            f"--workspace={self.lane}",
                             f"--first={first}", "--last=HEAD"]],
         ])
-        for call in calls:
-            self.assertEqual(os.path.realpath(call[2]),
-                             os.path.realpath(self.lane))
+        self.assertEqual(os.path.realpath(calls[0][2]),
+                         os.path.realpath(self.lane))
+        self.assertEqual(os.path.realpath(calls[1][2]),
+                         os.path.realpath(gate))
+        gate_head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=gate, check=True,
+            capture_output=True, text=True).stdout.strip()
+        self.assertEqual(gate_head, base, "the gate is main's tip")
         self.assertIn(
             "## history check\n"
             "- after worker: commit subjects ok; test first ok\n",
             self._out("summary.md"))
+
+    def test_a_branch_that_changes_the_checker_is_judged_by_main(self):
+        env = {"FAKE_CLAUDE_COMMIT_FILES":
+               ".github/ci/commit_subjects.sh,tools/test_first.cc"}
+        self.assertEqual(self._orchestrate(env=env), 0)
+        gate = self.lane + ".gate"
+        for path in (".github/ci/commit_subjects.sh", "tools/test_first.cc"):
+            self.assertFalse(
+                os.path.exists(os.path.join(gate, path))
+                and "worked" in open(os.path.join(gate, path)).read(),
+                f"{path}: the gate holds the branch's change")
+        branch_head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.lane, check=True,
+            capture_output=True, text=True).stdout.strip()
+        gate_head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=gate, check=True,
+            capture_output=True, text=True).stdout.strip()
+        self.assertNotEqual(gate_head, branch_head)
 
     def test_a_plan_only_slice_skips_test_first(self):
         env = {"FAKE_CLAUDE_COMMIT_FILES": "docs/plan/revision.md"}
