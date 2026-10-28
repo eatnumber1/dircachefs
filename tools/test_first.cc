@@ -455,10 +455,9 @@ std::string LabelOfEntry(std::string_view entry, std::string_view package) {
   if (absl::ConsumePrefix(&entry, "//")) {
     if (absl::StrContains(entry, ':')) return absl::StrCat("//", entry);
     size_t slash = entry.rfind('/');
-    return absl::StrCat("//", entry, ":",
-                        entry.substr(slash == std::string_view::npos
-                                         ? 0
-                                         : slash + 1));
+    return absl::StrCat(
+        "//", entry, ":",
+        entry.substr(slash == std::string_view::npos ? 0 : slash + 1));
   }
   absl::ConsumePrefix(&entry, ":");
   return absl::StrCat("//", package, ":", entry);
@@ -569,8 +568,8 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
 }
 
 struct Owners {
-  std::vector<std::string> all;      // the tests that read any of the files
-  std::vector<std::string> own;      // those whose own source is among them
+  std::vector<std::string> all;  // the tests that read any of the files
+  std::vector<std::string> own;  // those whose own source is among them
   // New test targets main's graph lacks, that own a file of the slice.
   std::vector<std::string> added;
   std::vector<std::string> loading;  // packages that load a Starlark test file

@@ -1362,8 +1362,8 @@ ScriptedRunner BzlRunner() {
   return r;
 }
 
-// A new sh_test named `name` that reads the data file dcfs/testdata/new_case.cfg
-// the first commit adds.
+// A new sh_test named `name` that reads the data file
+// dcfs/testdata/new_case.cfg the first commit adds.
 FileRule NewTest(std::string name = "new_test", int line = kDefaultStartLine) {
   return {.kind = "sh_test",
           .name = std::move(name),
@@ -1383,8 +1383,7 @@ ScriptedRunner NewTargetRunner() {
                                "M\tdcfs/BUILD.bazel\n");
   r.graph = {TestRule("//dcfs:old_test")};
   ScriptBuildFile(r, kParentSha, "dcfs", {OldTest()});
-  ScriptBuildFile(r, kFirstSha, "dcfs",
-                  {OldTest(), NewTest()});
+  ScriptBuildFile(r, kFirstSha, "dcfs", {OldTest(), NewTest()});
   r.test_results[kFirstSha] = Exit(kBazelTestsFailed,
                                    "//dcfs:new_test                FAILED in "
                                    "1s\n");
@@ -1438,9 +1437,8 @@ constexpr int kNewTargetLine = 40;  // past old_test's statement
 // that misplaces its data files does.
 TEST(CheckTest, ABuildErrorAtTheLinesOfANewTargetNamesTheTarget) {
   ScriptedRunner runner = NewTargetRunner();
-  ScriptBuildFile(
-      runner, kFirstSha, "dcfs",
-      {OldTest(), NewTest("new_test", kNewTargetLine)});
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {OldTest(), NewTest("new_test", kNewTargetLine)});
   runner.test_results[kFirstSha] = Exit(
       1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:", kNewTargetLine + 1,
                       ":8: RunfilesTree dcfs/new_test.runfiles failed: "
@@ -1451,9 +1449,8 @@ TEST(CheckTest, ABuildErrorAtTheLinesOfANewTargetNamesTheTarget) {
 
 TEST(CheckTest, ABuildErrorAtAnotherLineOfTheBuildFileIsRefused) {
   ScriptedRunner runner = NewTargetRunner();
-  ScriptBuildFile(
-      runner, kFirstSha, "dcfs",
-      {OldTest(), NewTest("new_test", kNewTargetLine)});
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {OldTest(), NewTest("new_test", kNewTargetLine)});
   runner.test_results[kFirstSha] = Exit(
       1,
       "ERROR: /ws/dcfs/BUILD.bazel:4:8: RunfilesTree dcfs/old_test.runfiles "
@@ -1556,13 +1553,13 @@ TEST(CheckTest, ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath) {
            {"srcs", "[\"testdata/new_case.cfg\"]", "[testdata/new_case.cfg]"},
            {"srcs", "[\"//dcfs:testdata/new_case.cfg\"]",
             "[//dcfs:testdata/new_case.cfg]"},
-           {"data", "[\":testdata/new_case.cfg\"]",
-            "[:testdata/new_case.cfg]"},
+           {"data", "[\":testdata/new_case.cfg\"]", "[:testdata/new_case.cfg]"},
            {"config", "\"testdata/new_case.cfg\"", "testdata/new_case.cfg"}}) {
     ScriptedRunner runner = NewTargetRunner();
-    ScriptBuildFile(runner, kFirstSha, "dcfs",
-                    {OldTest(),
-                     {.kind = "tlc_test", .name = "new_test", .others = {reads}}});
+    ScriptBuildFile(
+        runner, kFirstSha, "dcfs",
+        {OldTest(),
+         {.kind = "tlc_test", .name = "new_test", .others = {reads}}});
     ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
     EXPECT_TRUE(report.Accepted()) << reads.text << FormatReport(report);
     EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
@@ -1576,18 +1573,20 @@ TEST(CheckTest, AStarlarkSliceRunsItsNewTargetMainsGraphLacks) {
   runner.graph = TestsNamed("//dcfs:old_test\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_analysis_test",
-                                          "//dcfs:old_test"));
+  EXPECT_THAT(report.targets,
+              ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
 }
 
 // Two new targets read the new file; one fails first, the other did not.
 ScriptedRunner TwoNewTargetsRunner() {
   ScriptedRunner r = NewTargetRunner();
-  ScriptBuildFile(r, kFirstSha, "dcfs",
-                  {OldTest(), NewTest(), NewTest("second_test", kNewTargetLine)});
-  r.test_results[kLastSha] = Exit(0,
-                                  "//dcfs:new_test                PASSED in 1s\n"
-                                  "//dcfs:second_test             PASSED in 1s\n");
+  ScriptBuildFile(
+      r, kFirstSha, "dcfs",
+      {OldTest(), NewTest(), NewTest("second_test", kNewTargetLine)});
+  r.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:new_test                PASSED in 1s\n"
+           "//dcfs:second_test             PASSED in 1s\n");
   return r;
 }
 
