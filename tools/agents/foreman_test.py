@@ -490,6 +490,15 @@ sys.exit(1)
 STDIN_WAIT_S = 20
 
 
+# The block foreman puts in every worker prompt, spelled out here so that the
+# tests pin its wording.
+EVIDENCE_INSTRUCTION = (
+    "Evidence: capture it at test time with `bazel test --test_output=errors "
+    "TARGET >| .review/NAME.log 2>&1` (a literal TARGET). Read anything "
+    "under ~/.cache/bazel or bazel-testlogs only with the Read or Grep tool, "
+    "never cp, cat or any Bash command.")
+
+
 class ForemanTest(unittest.TestCase):
 
     def setUp(self):
@@ -2557,6 +2566,14 @@ else:
             **kwargs,
         )
 
+    def test_a_read_only_agy_run_is_told_how_to_capture_evidence(self):
+        prompts = os.path.join(self.root, "prompts.jsonl")
+        self.assertEqual(
+            self._run_read_only(env={"FAKE_AGY_PROMPT_FILE": prompts}), 0)
+        with open(prompts, "r", encoding="utf-8") as f:
+            content = json.loads(f.readline())["message"]["content"]
+        self.assertEqual(content.count(EVIDENCE_INSTRUCTION), 1)
+
     def test_a_read_only_run_is_told_nobody_will_answer(self):
         prompts = os.path.join(self.root, "prompts.jsonl")
         self.assertEqual(
@@ -4471,6 +4488,35 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(session["model"], "claude-haiku-5-5")
         row = self._ledger_rows()[0]
         self.assertEqual(row["model"], "claude-haiku-5-5")
+
+    def test_every_worker_and_fix_prompt_carries_the_evidence_block(self):
+        # Four workers were denied a command that copied a test log out of
+        # the Bazel cache; a hand-written brief can omit the lines.
+        self.assertEqual(self._orchestrate(env=self._defects()), 0)
+        messages = self._messages()
+        self.assertGreaterEqual(len(messages), 2, messages)
+        for message in messages:
+            self.assertEqual(
+                message.count(EVIDENCE_INSTRUCTION), 1, message)
+        self.assertIn("--test_output=errors TARGET >| .review/NAME.log "
+                      "2>&1", EVIDENCE_INSTRUCTION)
+        self.assertIn("only with the Read or Grep tool",
+                      EVIDENCE_INSTRUCTION)
+        self.assertIn("never cp, cat or any Bash command",
+                      EVIDENCE_INSTRUCTION)
+
+    def test_a_single_mode_prompt_carries_the_evidence_block(self):
+        self.assertEqual(self._run(single=True), 0)
+        self.assertEqual(
+            self._messages()[0].count(EVIDENCE_INSTRUCTION), 1)
+
+    def test_a_brief_that_has_the_evidence_block_gets_it_once(self):
+        with open(self.prompt_file, "w", encoding="utf-8") as f:
+            f.write("Task.\n" + EVIDENCE_INSTRUCTION + "\n")
+        self.assertEqual(self._orchestrate(env=self._defects()), 0)
+        for message in self._messages():
+            self.assertEqual(
+                message.count(EVIDENCE_INSTRUCTION), 1, message)
 
     def test_a_fix_round_repeats_the_coder_checklist(self):
         self.assertEqual(self._orchestrate(env=self._defects()), 0)
