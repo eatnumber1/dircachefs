@@ -146,7 +146,23 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# A test builder of tars (hard links GNU tar cannot make).
+# The tar reader and the link and path checks on it (tar_tree.h), with a
+# test builder of tars (hard links GNU tar cannot make).
+cc_library(
+    name = "tar_tree",
+    srcs = ["tar_tree.cc"],
+    hdrs = ["tar_tree.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 cc_library(
     name = "tar_builder",
     testonly = True,

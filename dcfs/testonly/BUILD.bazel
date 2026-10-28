@@ -66,6 +66,7 @@ cc_library(
         "//bench:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
         "//tools:__pkg__",
         "//tools/agents:__pkg__",
     ],
