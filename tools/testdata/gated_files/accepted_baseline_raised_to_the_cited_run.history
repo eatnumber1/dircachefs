@@ -1,0 +1,16 @@
+# A raise that equals the run cited in the merge record: no russ approval is needed.
+expect: accepted
+reason: coverage-baseline: lines 97.27 -> 97.31, branches 83.97 -> 84.05
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/repo_shape_absl_macros.txt | its header: the list only grows if russ rules a case in
+list: tools/gated_files.txt | rule-russ-gated-files
+before: lines 97.27
+before: branches 83.97
+after: lines 97.31
+after: branches 84.05
+commit: F242: change the baseline
+file: dcfs/coverage_baseline.txt
+message: F242: change the baseline
+message:
+message: Coverage-run: lines 97.31 branches 84.05 (CI run 18342)

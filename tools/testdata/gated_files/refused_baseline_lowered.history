@@ -1,0 +1,16 @@
+# The coverage baseline is lowered (to make a gate pass), with a run cited that matches it: it only ever rises.
+expect: refused
+reason: lowers the baseline
+list: tools/approved_macros.txt | rule-macros-discouraged
+list: tools/approved_binaries.txt | rule-no-binary-blobs
+list: tools/repo_shape_absl_macros.txt | its header: the list only grows if russ rules a case in
+list: tools/gated_files.txt | rule-russ-gated-files
+before: lines 97.27
+before: branches 83.97
+after: lines 97.20
+after: branches 83.97
+commit: F242: change the baseline
+file: dcfs/coverage_baseline.txt
+message: F242: change the baseline
+message:
+message: Coverage-run: lines 97.20 branches 83.97 (CI run 18342)

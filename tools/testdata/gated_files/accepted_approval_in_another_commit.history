@@ -2,14 +2,14 @@
 # and parentheses.
 expect: accepted
 list: tools/approved_macros.txt | rule-macros-discouraged
-list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/repo_shape_absl_macros.txt | its header: the list only grows if russ rules a case in
 list: tools/approved_binaries.txt | rule-no-binary-blobs
 list: tools/gated_files.txt | rule-russ-gated-files
-commit: 25.13: raise the baseline
-file: dcfs/coverage_baseline.txt
-message: 25.13: raise the baseline
+commit: 25.13: grow the macro list
+file: tools/repo_shape_absl_macros.txt
+message: 25.13: grow the macro list
 commit: 25.13: record russ's words
 file: dcfs/x.cc
 message: 25.13: record russ's words
 message:
-message: Russ-approved: dcfs/coverage_baseline.txt (russ, 2026-10-11: "You must not lower it (ever). Only "ever" increase it.")
+message: Russ-approved: tools/repo_shape_absl_macros.txt (russ, 2026-10-11: "You must not lower it (ever). Only "ever" increase it.")

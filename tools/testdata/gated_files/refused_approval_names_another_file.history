@@ -1,12 +1,12 @@
-# A line for the coverage baseline does not cover the macro list.
+# A line for the absl macro list does not cover the macro list.
 expect: refused
 reason: tools/approved_macros.txt
 list: tools/approved_macros.txt | rule-macros-discouraged
-list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/repo_shape_absl_macros.txt | its header: the list only grows if russ rules a case in
 list: tools/approved_binaries.txt | rule-no-binary-blobs
 list: tools/gated_files.txt | rule-russ-gated-files
 commit: 25.4: change both
 file: tools/approved_macros.txt
 message: 25.4: change both
 message:
-message: Russ-approved: dcfs/coverage_baseline.txt (russ, 2026-10-11: "Only ever increase it.")
+message: Russ-approved: tools/repo_shape_absl_macros.txt (russ, 2026-10-11: "Only ever increase it.")

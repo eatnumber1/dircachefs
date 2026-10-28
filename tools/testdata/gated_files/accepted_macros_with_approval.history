@@ -2,7 +2,7 @@
 expect: accepted
 reason: approved: tools/approved_macros.txt (russ, 2026-10-19: "ok")
 list: tools/approved_macros.txt | rule-macros-discouraged
-list: dcfs/coverage_baseline.txt | rule-never-lower-coverage
+list: tools/repo_shape_absl_macros.txt | its header: the list only grows if russ rules a case in
 list: tools/approved_binaries.txt | rule-no-binary-blobs
 list: tools/gated_files.txt | rule-russ-gated-files
 commit: 25.12: allow FOO
