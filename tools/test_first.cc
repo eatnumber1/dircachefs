@@ -1017,6 +1017,13 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
     report.reasons.emplace_back(
         "every test passed at the first commit (one must fail there)");
   }
+  // A build failure naming the slice's test file is the accepted red; a run
+  // that ended in failing tests must show each own owner failing (a Starlark
+  // slice's targets are refused below).
+  if (stage.outcome == Outcome::kTestsFailed &&
+      changes.starlark_files.empty()) {
+    RefuseTargetsThatDidNotFail(owners.own, stage, report);
+  }
   // A Starlark test file is owned by every test of the packages that load it,
   // so a failure of one the slice did not add (it may fail already, or from
   // the file's change alone) proves nothing about the slice's tests.

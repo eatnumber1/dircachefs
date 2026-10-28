@@ -104,7 +104,7 @@ class SliceRunner : public CommandRunner {
     if (argv[1] != "test") return std::nullopt;
     if (head != "aaaa") return CommandResult{};
     return CommandResult{.exit_code = kBazelTestsFailed,
-                         .output = "//dcfs:x_test FAILED\n"};
+                         .output = "//dcfs:x_test FAILED in 1s\n"};
   }
 
   std::string touched = "A\tdcfs/x_test.cc\n";
