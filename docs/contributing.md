@@ -102,10 +102,10 @@ backends: the Claude Code CLI, OpenCode and agy (Antigravity). Only what the
 repository documents is repeated here; the details are in
 `tools/agents/README.md` ("foreman"):
 
-- OpenCode: the project's agents and permission allowlist are in
-  `.opencode/opencode.jsonc`; your providers and their credentials are
-  OpenCode's own configuration (`~/.config/opencode/opencode.json`), not part
-  of the repository.
+- OpenCode: the project's agents are the files under `.opencode/agents/` and
+  its permission allowlist is in `.opencode/opencode.jsonc`; your providers
+  and their credentials are OpenCode's own configuration
+  (`~/.config/opencode/opencode.json`), not part of the repository.
 - Claude Code: the project's rules are in `.claude/settings.json`, and the
   agents and skills under `.claude/`.
 - agy: its transcripts are under `~/.gemini/antigravity-cli/brain`.
