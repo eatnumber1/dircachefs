@@ -452,7 +452,10 @@ jobs:
             exit 0
           fi
           mkdir -p tools/diff_coverage/input
-          git -c core.quotepath=off diff -U0 --no-color --no-ext-diff "$BASE" HEAD >tools/diff_coverage/input/changes.diff
+          # User diff.algorithm must not change which lines coverage checks.
+          # git-diff(1), --diff-algorithm: myers is the basic greedy default.
+          # https://git-scm.com/docs/git-diff#Documentation/git-diff.txt---diff-algorithmpatienceminimalhistogrammyers
+          git -c core.quotepath=off diff --diff-algorithm=myers -U0 --no-color --no-ext-diff "$BASE" HEAD >tools/diff_coverage/input/changes.diff
           cp ci-coverage/coverage.lcov tools/diff_coverage/input/coverage.lcov
           bazel test //tools/diff_coverage:diff_coverage_check \
             --//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov \
