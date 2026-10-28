@@ -1239,16 +1239,65 @@ tlc_test(
 )
 
 # Allocation and drain are locked commands; delayed clerk commits need not
-# precede the next allocation. Initially exercises the historical brief rule.
+# precede the next allocation (README-allocator.md). Same race bounds as red.
 tlc_test(
     name = "allocator_test",
     resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_allocator.cfg",
-    spec = "testonly/AllocatorScenario.tla",
+    spec = "allocator.tla",
     tlc_args = ["-coverage", "1"],
 )
+
+[
+    tlc_test(
+        name = "allocator_%s_test" % source,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_allocator_%s.cfg" % source,
+        spec = "allocator.tla",
+    )
+    for source in ["missing", "subject", "main_branch", "lane_branch"]
+]
+
+# The historical race and small mutations must give the specific violation,
+# never a parser/build failure. Reachability pairs the race with a fresh F4.
+[
+    tlc_test(
+        name = name,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = config,
+        expect_violation = violation,
+        spec = "testonly/AllocatorScenario.tla",
+        srcs = ["allocator.tla"],
+    )
+    for name, config, violation in [
+        (
+            "known_bug_allocator_brief_only_test",
+            "known_bugs/allocator_brief_only.cfg",
+            "Invariant NeverTwice is violated",
+        ),
+        (
+            "known_bug_allocator_forget_issued_test",
+            "known_bugs/allocator_forget_issued.cfg",
+            "Invariant NeverTwice is violated",
+        ),
+        (
+            "known_bug_allocator_ignore_read_failure_test",
+            "known_bugs/allocator_ignore_read_failure.cfg",
+            "Invariant FailClosed is violated",
+        ),
+        (
+            "allocator_replacement_reachable_test",
+            "MC_allocator_replacement.cfg",
+            "Invariant ReplacementUnreachable is violated",
+        ),
+    ]
+]
 
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
 # nodeids the kernel holds and what dcfs keeps for each. Every invariant in

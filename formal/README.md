@@ -70,6 +70,7 @@ Contents:
 21. [The foreman model](#the-foreman-model)
 22. [The gate model](#the-gate-model)
 23. [The merge gate model](#the-merge-gate-model)
+24. [The allocator model](README-allocator.md)
 
 ## Running it
 
