@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 
 # Phase 4, part c (docs/plan/phases/04-pinned-host-tools.md): the Debian
 # NFS-test rootfs image, built by Bazel from packages rules_distroless
@@ -144,42 +146,88 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# The fixed file list: the paths a lane needs exist in the tar.
-sh_test(
-    name = "lane_rootfs_files_test",
-    size = "small",
-    srcs = ["scripts/lane_rootfs_test.sh"],
-    args = [
-        "files",
-        "$(location @debian_lane//:flat)",
-        "bin/bash",
-        "usr/bin/git",
-        "usr/bin/python3",
-        "bin/tar",
-        "bin/grep",
-        "usr/bin/env",
-        "lib/x86_64-linux-gnu/libc.so.6|usr/lib/x86_64-linux-gnu/libc.so.6",
-        "usr/lib/x86_64-linux-gnu/libstdc++.so.6",
-        # Not etc/ssl/certs/ca-certificates.crt: update-ca-certificates, a
-        # maintainer script that never runs here, makes it from these.
-        "usr/sbin/update-ca-certificates",
-        "usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt",
+# A test builder of tars (hard links GNU tar cannot make).
+cc_library(
+    name = "tar_builder",
+    testonly = True,
+    srcs = ["testonly/tar_builder.cc"],
+    hdrs = ["testonly/tar_builder.h"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
-    data = ["@debian_lane//:flat"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Nothing resolves outside the tar; self-checks on a tar with an escaping link.
-sh_test(
+qemu_cc_test(
+    name = "tar_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tar_tree_test.cc"],
+    deps = [
+        ":tar_builder",
+        ":tar_tree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The fixed file list: the paths a lane needs exist in the tar.
+cc_test(
+    name = "lane_rootfs_files_test",
+    size = "small",
+    srcs = ["lane_rootfs_test.cc"],
+    args = ["--gtest_filter=LaneRootfs.Files"],
+    data = ["@debian_lane//:flat"],
+    env = {
+        "LANE_ROOTFS_TAR": "$(rootpath @debian_lane//:flat)",
+        "LANE_ROOTFS_PATHS": " ".join([
+            "bin/bash",
+            "usr/bin/git",
+            "usr/bin/python3",
+            "bin/tar",
+            "bin/grep",
+            "usr/bin/env",
+            "lib/x86_64-linux-gnu/libc.so.6|usr/lib/x86_64-linux-gnu/libc.so.6",
+            "usr/lib/x86_64-linux-gnu/libstdc++.so.6",
+            # Not etc/ssl/certs/ca-certificates.crt: update-ca-certificates, a
+            # maintainer script that never runs here, makes it from these.
+            "usr/sbin/update-ca-certificates",
+            "usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt",
+        ]),
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":tar_tree",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Nothing resolves outside the tar.
+cc_test(
     name = "lane_rootfs_links_test",
     size = "small",
-    srcs = ["scripts/lane_rootfs_test.sh"],
-    args = [
-        "links",
-        "$(location @debian_lane//:flat)",
-    ],
+    srcs = ["lane_rootfs_test.cc"],
+    args = ["--gtest_filter=LaneRootfs.Links"],
     data = ["@debian_lane//:flat"],
+    env = {"LANE_ROOTFS_TAR": "$(rootpath @debian_lane//:flat)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":tar_tree",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The image has real ownership: before Phase 4's e2fsprogs follow-up every
