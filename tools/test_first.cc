@@ -475,7 +475,10 @@ std::vector<std::string> PrintedValues(std::string_view value) {
 
 // The attributes of a test that name files: only these credit a target with a
 // changed file. An attribute such as `args` or `tags` may mention one without
-// reading it.
+// reading it. It is a list because a macro names its files by its own
+// attributes: `tlc_test` reads its model by `config` and `spec`. A new macro
+// attribute is added here by a reviewed change; until then a slice that names
+// its file only there is rejected, which is the safe side.
 constexpr std::array<std::string_view, 4> kFileAttributes = {"srcs", "data",
                                                              "config", "spec"};
 
