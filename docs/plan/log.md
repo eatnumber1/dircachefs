@@ -5558,3 +5558,12 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   docs/plan/notes/paused-2026-10-26.md now says so; keep-step-25.186b
   (e762e528) stays as the record. followups.tsv has no 25.186b row, so
   none was edited.
+- 2026-10-27, clerk batch 97: items 1 to 4 of clerk-drain-2026-10-27-b.
+  Items 1 and 3: F207-slice2 round 2 (Haiku) findings for sub-slices B
+  and C, recorded as 15 rows (B: 1 should-or-nit row recorded as should,
+  8 should, 6 nit) and 10 rows (C: 1 blocker, 7 should, 2 nit), all
+  open. Categories the reviewers wrote as evidence or rule were recorded
+  as test-gap or commit-hygiene, since review_findings.py allows neither.
+  Item 2: F237 status gains russ's 2026-10-27 ~20:40 PDT ruling to keep
+  the gate; owner and trigger unchanged. Item 4: F239 is already used,
+  so the row is F241 (foreman-5, now), open.
