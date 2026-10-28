@@ -337,6 +337,18 @@ alpine_package(
     packages = ["busybox-static"],
 )
 
+# bubblewrap for the F207 agent launcher: Alpine's bubblewrap-static, a static
+# executable that runs straight from the Bazel tree (no `tools`, so no musl
+# loader wrapper; it has no dependencies, so no `closure`). Pinned to the
+# branch like the rest; keep_apks lets //third_party/alpine:bwrap_test check
+# that bin/bwrap.static is the file of the signed apk.
+alpine_package(
+    name = "alpine_bubblewrap",
+    index = "@alpine_index//:index.json",
+    keep_apks = True,
+    packages = ["bubblewrap-static"],
+)
+
 # strace for the syscall-trace goldens (step 26.3): a musl-linked dynamic
 # program, run in the guest with its closure (musl, and what strace needs)
 # installed at its Alpine paths by mkinitramfs.sh.

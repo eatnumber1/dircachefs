@@ -51,6 +51,20 @@ the repository (no binary blobs, `docs/style.md`, 3): it is the apk that
 `apks/` and exports as `@alpine_busybox//:apks`. The test derives its
 tampered variants from it at run time.
 
+## bubblewrap (F207)
+
+`@alpine_bubblewrap` is the branch's `bubblewrap-static` (no `tools`, no
+`closure`: the program is statically linked, so no musl loader wrapper and no
+dependencies). Use the label `@alpine_bubblewrap//:root/usr/bin/bwrap.static`;
+it runs directly, with no host `bwrap`. It is pinned like every other package
+here, by the branch (v3.24: bubblewrap 0.12), not by a version or a digest: an
+Alpine rebuild inside the branch is taken as it comes, and `bwrap_test` checks
+the version only for its shape. `//third_party/alpine:bwrap_test` checks that
+the repository holds exactly that package, that the executable is the file of
+the signed apk (kept by `keep_apks`, verified again against the checked-in
+keys) and that it is static and runs from the Bazel tree. It does not use
+namespaces; the launcher's own test does.
+
 ## Fetching, and getting a newer build
 
 Bazel re-runs a repository rule only when its inputs change, and the rules
