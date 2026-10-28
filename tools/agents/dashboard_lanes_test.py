@@ -3207,5 +3207,87 @@ class OrchestratorSessionTest(Fixture):
         self.assertIn("usage: orchestrator-session", err)
 
 
+class FNumberTest(Fixture):
+
+    def f_number(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        code = dashboard_lanes.main(
+            ["f-number"] + list(args), stdin=io.StringIO(""),
+            stdout=out, stderr=err, env=self.env)
+        self.assertEqual(code, 0)
+        return out.getvalue(), err.getvalue()
+
+    def followups(self, *ids):
+        rows = ["id\tdate\towner\ttrigger\twhat\tstatus"]
+        rows += ["%s\t2026-10-23\tx\ty\tz\topen" % i for i in ids]
+        self.commit_file("docs/plan/followups.tsv", "\n".join(rows) + "\n")
+
+    def queued(self):
+        path = self.env.path("clerk_queue.md")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    def test_allocates_the_next_after_the_files_maximum(self):
+        self.followups("F2", "F10", "F9")
+        self.assertEqual(self.f_number("allocate", "do", "it"),
+                         ("F11\n", ""))
+
+    def test_a_higher_number_in_a_queued_item_wins(self):
+        self.followups("F2")
+        self.write_queue(["note about F40 and F7"])
+        self.assertEqual(self.f_number("allocate", "x")[0], "F41\n")
+
+    def write_queue(self, items):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("clerk_queue.md"),
+                   "".join(i + "\n" for i in items))
+
+    def test_a_step_branch_wins(self):
+        self.followups("F2")
+        subprocess.check_call(["git", "branch", "step-F300-thing"],
+                              cwd=self.main_repo)
+        self.assertEqual(self.f_number("allocate", "x")[0], "F301\n")
+
+    def test_two_allocations_in_a_row_differ(self):
+        self.followups("F2")
+        a = self.f_number("allocate", "one")[0]
+        b = self.f_number("allocate", "two")[0]
+        self.assertEqual((a, b), ("F3\n", "F4\n"))
+
+    def test_two_concurrent_processes_never_share_a_number(self):
+        self.followups("F2")
+        script = (
+            "import sys, dashboard_lanes as d\n"
+            "env = d.Env(dashboard_dir=sys.argv[1], lanes_root='/nonexistent',"
+            " agents_dir='/nonexistent', proc_root='/nonexistent',"
+            " main_repo=sys.argv[2])\n"
+            "d.main(['f-number', 'allocate', 'x'], env=env)\n")
+        procs = [subprocess.Popen(
+            [sys.executable, "-c", script, self.dash, self.main_repo],
+            stdout=subprocess.PIPE, text=True,
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
+            for _ in range(4)]
+        outs = sorted(p.communicate()[0] for p in procs)
+        self.assertEqual(outs, ["F3\n", "F4\n", "F5\n", "F6\n"])
+
+    def test_empty_or_flag_text_is_refused(self):
+        self.followups("F2")
+        for args in (["allocate"], ["allocate", "  "],
+                     ["allocate", "--help"], ["allocate", "a", "-b"]):
+            with self.subTest(args=args):
+                out, err = self.f_number(*args)
+                self.assertEqual(out, "")
+                self.assertIn("usage: f-number allocate TEXT...", err)
+                self.assertEqual(self.queued(), [])
+
+    def test_the_queued_item_reads_as_stated(self):
+        self.followups("F2")
+        self.f_number("allocate", "teach", "the", "tool")
+        self.assertEqual(self.queued(), [
+            "docs/plan/followups.tsv: add row F3: teach the tool"])
+
+
 if __name__ == "__main__":
     unittest.main()
