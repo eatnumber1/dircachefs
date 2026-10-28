@@ -5505,3 +5505,18 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   round 2 report), severity should, category correctness, outcome open. Ledger
   rows were added with the tool's --repo set to this worktree, so the main
   checkout was not touched.
+- 2026-10-27, clerk batch 92: items 1 to 4 of the drain queue. Item 1: 2 rows
+  for F207-slice1 round 1, reviewer Haiku, date 2026-10-27, from Haiku's round
+  1 report (lanes/lane-13/.review/f207-s1-haiku-run/report.md, findings 5 and
+  6): finding 5 (decision, branch pin) as should, category docs, outcome
+  question; finding 6 (note, SBOM class) as nit, category docs, outcome open.
+  Location is the reviewed range 52ef5b80..9d06fb7f. DeepSeek round 1: its
+  three outside-scope policy bullets
+  (lanes/lane-13/.review/f207-s1-deepseek-run/report.md:36-40) as 3 rows: the
+  branch-pin bullet as should, question; the no-uapi-copies and SBOM-deferred
+  bullets as nit, open (DeepSeek labels no severity; this is the mapping of
+  its policy section to the decision and note classes). Item 2: F236 added
+  (foreman-5, done, merging). Item 3: the 25.201 ruling (nfs_backing_test
+  cleared from merge_lane's red record, 25.201 open) recorded on F220, the row
+  that carries step 25.201; there is no row with id 25.201. Item 4: F221 ruled
+  (cap 16, local large-tier unblock, foreman-5 then foreman-6), status open.
