@@ -1696,7 +1696,7 @@ def auto_compact_window(percent):
 
 
 def claude_command(claude_bin, model, effort, read_only,
-                   auto_compact_tokens=None):
+                   auto_compact_tokens=None, resume=None):
     """Returns the argument vector of a held-open Claude stream-json session.
 
     Needs claude CLI 2.1.259 or later (--permission-prompts). Permission
@@ -1723,6 +1723,11 @@ def claude_command(claude_bin, model, effort, read_only,
     CLAUDE_CODE_AUTO_COMPACT_WINDOW variable, when the caller's environment
     sets it, takes precedence over the flag (model-config.md, "Set the
     auto-compact window").
+    With resume (a session ID) the CLI continues that session
+    (`claude --help`: -r, --resume "Resume a conversation by session ID";
+    the CLI reference, https://code.claude.com/docs/en/cli-reference, lists
+    --resume with -p); a persistent coordinator (foreman_session.py) runs one
+    such CLI per message. Without a model, the CLI keeps its own choice.
     """
     cmd = [
         claude_bin,
@@ -1732,9 +1737,9 @@ def claude_command(claude_bin, model, effort, read_only,
         "--output-format",
         "stream-json",
         "--verbose",
-        "--model",
-        model,
     ]
+    if model:
+        cmd += ["--model", model]
     if effort:
         cmd += ["--effort", effort]
     if read_only:
@@ -1754,7 +1759,85 @@ def claude_command(claude_bin, model, effort, read_only,
         cmd += ["--allowedTools", CLAUDE_WRITE_TOOLS]
     if auto_compact_tokens:
         cmd += ["--autocompact", str(auto_compact_tokens)]
+    if resume:
+        cmd += ["--resume", resume]
     return cmd
+
+
+def claude_session_id(events):
+    """Returns the session_id of the system/init event, or None
+    (testdata/claude_session_excerpt.jsonl)."""
+    for data in events:
+        if (data.get("type") == "system" and data.get("subtype") == "init"
+                and data.get("session_id")):
+            return data["session_id"]
+    return None
+
+
+def claude_turn_error(events):
+    """Returns why a Claude turn failed, or None.
+
+    A result event with is_error is the CLI's failure (a quota or a login
+    error comes as one), and its permission_denials are calls it refused:
+    both fail the turn, so a coordinator never swallows them.
+    """
+    for data in events:
+        if data.get("type") != "result":
+            continue
+        denials = [describe_denial(d)
+                   for d in data.get("permission_denials") or []]
+        if denials:
+            return "permission denied: " + "; ".join(denials)
+        if data.get("is_error"):
+            return f"claude error: {data.get('result') or 'no message'}"
+    return None
+
+
+def agy_command(agy_bin, model, read_only=False, conversation=None):
+    """Returns the argument vector of an agy stream-json session.
+
+    Without a model the CLI keeps its own choice. Source: `agy --help`:
+    --input-format stream-json "reads one NDJSON message per line from stdin
+    and runs a turn for each"; --conversation "Resume a previous conversation
+    by ID". Without a conversation the
+    CLI starts one and names it in the init event (agy_conversation_id).
+    """
+    cmd = [agy_bin]
+    if model:
+        cmd += ["--model", model]
+    cmd += [
+        "--dangerously-skip-permissions",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "-p=",
+    ]
+    if read_only:
+        cmd += ["--mode", "plan"]
+    if conversation:
+        cmd += ["--conversation", conversation]
+    return cmd
+
+
+def agy_conversation_id(events):
+    """Returns the conversation_id of the init event, or None
+    (testdata/gemini_worker_excerpt.jsonl)."""
+    for data in events:
+        if data.get("event") == "init" and data.get("conversation_id"):
+            return data["conversation_id"]
+    return None
+
+
+def agy_turn_error(events):
+    """Returns why an agy turn failed, or None: a result with status ERROR
+    (its response says why, a quota or a refused call)."""
+    for data in events:
+        if data.get("event") == "result":
+            result = data.get("result") or {}
+            if result.get("status") == "ERROR":
+                return f"agy error: {result.get('response') or 'no message'}"
+    return None
 
 
 def close_stdin(proc):
@@ -2510,19 +2593,7 @@ def run_stream_session(
     Returns (success: bool, error_message: str | None).
     """
     del clock  # Clock parameter for consistency with injected harness tools.
-    cmd = [
-        agy_bin,
-        "--model",
-        model,
-        "--dangerously-skip-permissions",
-        "--input-format",
-        "stream-json",
-        "--output-format",
-        "stream-json",
-        "-p=",
-    ]
-    if read_only:
-        cmd += ["--mode", "plan"]
+    cmd = agy_command(agy_bin, model, read_only)
 
     prompt_with_instruction = prompt + COMPLETION_INSTRUCTION
     input_event = (

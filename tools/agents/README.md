@@ -1385,12 +1385,32 @@ and the reason is in `run.log` (the child's stderr) as well.
 A foreman that runs as one `foreman.py --single` turn ends when the model
 waits, and the worker runs it started end with it (F194: foreman-1 and
 foreman-2 died that way on 2026-10-25, foreman-6 on 2026-10-26). A foreman is
-instead a persistent opencode session that is resumed by message; a turn that
-ends means waiting.
+instead a persistent session that is resumed by message; a turn that ends
+means waiting. The session can be an opencode, a Claude Code or an agy one
+(F248).
 
 ```
 python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
+    [--backend auto|agy|claude|opencode]
 ```
+
+- The backend is chosen once, on the first call, from the model name as
+  `foreman.py` chooses (`--backend auto`: `provider/model` is opencode, `haiku`,
+  `sonnet`, `opus`, `fable` or `claude-*` is Claude, anything else is agy), or
+  by `--backend`, and saved as the `backend` field of STATE. A STATE file with
+  no `backend` is an opencode one and resumes as before. Each message is one
+  CLI process that ends with its turn, resumed by the saved ID:
+  `opencode run --session ID`; `claude -p --resume ID` with stream-json in
+  and out (the ID is the `session_id` of the `system`/`init` event; see
+  `claude --help` and the CLI reference); `agy --conversation ID` with
+  `--input-format stream-json` and `-p=` (the ID is the `conversation_id` of
+  the `init` event; see `agy --help`). A Claude coordinator has the
+  permissions of a `foreman.py` write job (`claude_command`), an agy one
+  `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and
+  `--agy-bin` name the binaries.
+- A Claude `result` with `is_error` or `permission_denials`, an agy `result`
+  with status `ERROR`, a non-zero exit and a first turn with no ID are
+  reported on stderr and keep the notice, as for opencode.
 
 - The first call (`--lane` and `--model`, an opencode `provider/model`, the
   same refusals as the opencode backend) runs a first turn that only says
@@ -1398,7 +1418,8 @@ python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
   `opencode run --help`), saves lane, model and ID in STATE, then runs
   MESSAGE as the second turn. Later calls resume the saved session with
   `opencode run --session ID` and need no flags.
-- Every turn runs with `DCFS_DISPATCHER=opencode ID` and
+- Every turn runs with `DCFS_DISPATCHER=BACKEND ID` (`opencode`, `claude` or
+  `agy`; `wake_orchestrator.py` takes these routes, run in the lane) and
   `DCFS_DISPATCHER_STATE=STATE` in its environment, so the runs it starts name
   it as their launcher (above). Turns are serialized with `flock(2)` on
   `STATE.lock`: a notice that arrives during a turn waits for the lock, with
@@ -1420,9 +1441,9 @@ python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
 - The foreman starts every run with `--detach`. An attached run under a
   session is refused (exit 2): its end would wake the session whose turn
   holds the lock, so the run would wait for the turn that waits for it.
-- A Claude-backed coordinator is a Claude Code session named by
-  `DCFS_DISPATCHER=claude-code NAME`; opencode-backed foremen are preferred
-  (`foreman_session.py` is opencode only). If its login has expired,
+- A Claude Code session of the maintainer, named by
+  `DCFS_DISPATCHER=claude-code NAME`, is delivered to with SendMessage, not
+  resumed. If its login has expired,
   delivering the notice fails and is reported and logged
   (`wake-orchestrator.log`), and the notice is kept in
   `~/.cache/dcfs/pending/`, one file per route. It goes out first, in order,

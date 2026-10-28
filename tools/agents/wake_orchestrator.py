@@ -25,6 +25,16 @@ Every call is logged with a timestamp and the outcome.
 DCFS_DISPATCHER, in the same two forms, replaces the switch file: a foreman
 session sets it for the runs it launches, so their end resumes that session
 and not the orchestrator. A malformed value is an error, not a fallback.
+It also takes two forms the switch file does not, the routes of a persistent
+coordinator (foreman_session.py) on the other two CLIs:
+
+    claude <session id>
+    agy <conversation id>
+
+delivered with `claude -p --resume ID` and `agy --conversation ID`, in the
+current directory, which must be the coordinator's lane (a Claude session is
+stored per directory). A foreman session also sets DCFS_DISPATCHER_STATE, and
+then a run's end goes through foreman_session.py, which knows lane and model.
 
 A notice that cannot be delivered to a DCFS_DISPATCHER route (an expired
 `claude` login, say) is kept in the `pending` directory beside the log, one
@@ -48,6 +58,8 @@ import dashboard_lanes  # noqa: E402
 
 DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
 DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
+SWITCH_KINDS = ("opencode",)
+ROUTE_KINDS = ("opencode", "claude", "agy")
 SENT = "WAKE-SENT"
 FAILED = "WAKE-FAILED"
 
@@ -72,7 +84,7 @@ def parse_switch(path):
     return parse_target(text, f"switch file {path}")
 
 
-def parse_target(text, source):
+def parse_target(text, source, kinds=SWITCH_KINDS):
     """Parses a dispatcher route or the contents of the orchestrator switch."""
     kind, _, target = text.partition(" ")
     target = target.strip()
@@ -80,11 +92,18 @@ def parse_target(text, source):
     if "\n" not in text and "\r" not in text:
         if kind == "claude-code" and target:
             return kind, target
-        if kind == "opencode" and target and len(target.split()) == 1:
+        if kind in kinds and target and len(target.split()) == 1:
             return kind, target
     raise ValueError(
-        f"malformed {source}: want 'claude-code <session name>' "
-        f"or 'opencode <session id>', got {text!r}")
+        f"malformed {source}: want 'claude-code <session name>' or "
+        + " or ".join(f"'{k} <id>'" for k in kinds)
+        + f", got {text!r}")
+
+
+def session_message(message):
+    """The stream-json line both coordinator CLIs read as a user message."""
+    return json.dumps({"type": "user", "message": {
+        "role": "user", "content": message}}) + "\n"
 
 
 def claude_prompt(session, message):
@@ -106,6 +125,32 @@ def deliver(kind, target, message, run):
             return None
         return (f"claude-code send to {target!r} gave no {SENT} "
                 f"(exit {rc}): {out.strip()}")
+    if kind in ("claude", "agy"):
+        # The flags of a foreman_session.py turn, from foreman.py. Imported
+        # here: foreman.py is large and only these routes need it.
+        import foreman
+        if kind == "claude":
+            argv = foreman.claude_command(
+                "claude", None, None, False, resume=target)
+            line = session_message(message)
+        else:
+            argv = foreman.agy_command("agy", None, conversation=target)
+            line = json.dumps({"event": "user",
+                               "message": {"content": message}}) + "\n"
+        rc, out = run(argv, line)
+        events = []
+        for text in out.splitlines():
+            try:
+                events.append(json.loads(text))
+            except ValueError:
+                continue
+        failure = (foreman.claude_turn_error if kind == "claude"
+                   else foreman.agy_turn_error)(
+                       [e for e in events if isinstance(e, dict)])
+        if rc == 0 and not failure:
+            return None
+        return (f"{kind} resume {target} exited {rc}: "
+                f"{failure or out.strip()}")
     rc, out = run(["opencode", "run", "--session", target, message], "")
     if rc == 0:
         return None
@@ -163,7 +208,8 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
     kept = False
     try:
         if dispatcher:
-            kind, target = parse_target(dispatcher, "DCFS_DISPATCHER")
+            kind, target = parse_target(
+                dispatcher, "DCFS_DISPATCHER", ROUTE_KINDS)
             if pending_dir:
                 os.makedirs(pending_dir, exist_ok=True)
                 name = urllib.parse.quote(f"{kind} {target}", safe="")

@@ -1227,6 +1227,7 @@ else:
             self.assertIn(text, json.loads(call["stdin"])["message"]["content"])
 
     def test_ended_turn_waits_and_a_failed_turn_keeps_the_notice(self):
+        import foreman_session
         import wake_orchestrator
         for kind, model in (("claude", "sonnet"),
                             ("agy", "gemini-3.8-flash-medium")):
@@ -1266,10 +1267,9 @@ else:
                 err = io.StringIO()
                 with contextlib.redirect_stderr(err):
                     try:
-                        code = self._session_turn(
-                            fresh, "start", self.lane, model, **bins)
-                    except self.failureException:
-                        raise
+                        code = foreman_session.turn(
+                            fresh, "start", self.lane, model, "opencode",
+                            {"PATH": os.environ["PATH"]}, **bins)
                     except ValueError:
                         code = 1
                 self.assertNotEqual(code, 0)

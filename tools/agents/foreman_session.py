@@ -3,9 +3,23 @@
 """Create or message a persistent coordinator, not a bounded --single job.
 
 Usage: foreman_session.py STATE_FILE MESSAGE [--lane DIR --model MODEL]
+                          [--backend auto|agy|claude|opencode]
 
 The first call needs lane and model. Later calls use the saved session,
 directory and model. Ending a turn is waiting; no completion marker is used.
+
+Three CLIs run a coordinator, one process per message, each resumed by the
+ID its first turn reported (read before this was written):
+  opencode: `opencode run --help`, --format json and --session.
+  claude: `claude --help` (-p, -r/--resume SESSION_ID, --output-format
+    stream-json) and https://code.claude.com/docs/en/cli-reference; the
+    session_id is on the system/init event.
+  agy: `agy --help` (--conversation resumes a conversation,
+    --input-format stream-json with -p= runs one turn per stdin line) and
+    docs/plan/notes/agy-long-sessions.md; the init event has conversation_id.
+The state file records the backend, chosen from the model name as foreman.py
+does (foreman.choose_backend) unless --backend names it; a state file without
+a backend field is an opencode one.
 """
 
 import argparse
@@ -21,8 +35,24 @@ import foreman  # noqa: E402
 import wake_orchestrator  # noqa: E402
 
 
+BACKENDS = ("agy", "claude", "opencode")
+
+
+def json_events(text):
+    events = []
+    for line in text.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
 def turn(state_path, message, lane, model, opencode_bin, environ,
-         run=subprocess.run):
+         run=subprocess.run, backend="auto", claude_bin="claude",
+         agy_bin="agy"):
     """Serializes messages to one saved coordinator; returns the CLI status."""
     state_path = os.path.abspath(state_path)
     os.makedirs(os.path.dirname(state_path), exist_ok=True)
@@ -30,24 +60,35 @@ def turn(state_path, message, lane, model, opencode_bin, environ,
     with open(state_path + ".lock", "a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         return locked_turn(state_path, message, lane, model, opencode_bin,
-                           environ, run)
+                           environ, run, backend, claude_bin, agy_bin)
 
 
-def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
+def locked_turn(state_path, message, lane, model, opencode_bin, environ, run,
+                backend="auto", claude_bin="claude", agy_bin="agy"):
     try:
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
     except FileNotFoundError:
         if not lane or not model:
             raise ValueError("new coordinator needs --lane and --model")
-        state = {"lane": os.path.abspath(lane), "model": model}
+        state = {"lane": os.path.abspath(lane), "model": model,
+                 "backend": foreman.choose_backend(backend, model)}
+    # A state file from before F248 has no backend: it is an opencode one.
+    backend = state.setdefault("backend", "opencode")
+    if backend not in BACKENDS:
+        raise ValueError(f"unknown backend {backend!r} in {state_path}")
 
-    refusal = foreman.paid_api_refusal(state["model"])
-    if refusal:
-        raise ValueError(refusal)
-    env = foreman.opencode_env(
-        environ, state["lane"],
-        foreman.opencode_config(False, state["model"]), worker_scratch=True)
+    if backend == "opencode":
+        refusal = foreman.paid_api_refusal(state["model"])
+        if refusal:
+            raise ValueError(refusal)
+        env = foreman.opencode_env(
+            environ, state["lane"],
+            foreman.opencode_config(False, state["model"]),
+            worker_scratch=True)
+    else:
+        env = foreman.worker_env(environ, state["lane"])
+        env["PWD"] = state["lane"]
 
     pending_path = state_path + ".pending.jsonl"
     try:
@@ -72,19 +113,46 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
               f"{len(notices)} notice(s) kept in {pending_path} "
               "for the next turn", file=sys.stderr)
 
+    def command_and_input(prompt, session):
+        # The first turn only learns the session ID: the real brief runs
+        # after the ID is saved and in the environment, so the runs it starts
+        # can name this session as their launcher. claude and agy read the
+        # prompt as one stream-json line and exit when stdin closes after
+        # the turn; foreman's own sessions write the same lines
+        # (ClaudeSession.send, run_stream_session).
+        if backend == "claude":
+            # The permission setup of a foreman write job.
+            cmd = foreman.claude_command(
+                claude_bin, state["model"], None, False, resume=session)
+            return cmd, json.dumps({"type": "user", "message": {
+                "role": "user", "content": prompt}}) + "\n"
+        if backend == "agy":
+            return foreman.agy_command(
+                agy_bin, state["model"], conversation=session), json.dumps({
+                    "event": "user", "message": {"content": prompt}}) + "\n"
+        return foreman.opencode_command(
+            opencode_bin, state["model"], session), prompt
+
     def send(prompt, session=None):
-        # `opencode run --help` (2.1.2): JSON events identify the session;
-        # --session resumes it. The first turn only learns the session ID:
-        # the real brief runs after the ID is saved and in the environment,
-        # so the runs it starts can name this session as their launcher.
-        result = run(
-            foreman.opencode_command(opencode_bin, state["model"], session),
-            input=prompt, cwd=state["lane"], env=env,
-            capture_output=True, text=True)
+        cmd, stdin = command_and_input(prompt, session)
+        result = run(cmd, input=stdin, cwd=state["lane"], env=env,
+                     capture_output=True, text=True)
         with open(state_path + ".turns.jsonl", "a", encoding="utf-8") as f:
             f.write(result.stdout)
             f.write(result.stderr or "")
         return result
+
+    def session_of(events):
+        return {"claude": foreman.claude_session_id,
+                "agy": foreman.agy_conversation_id,
+                "opencode": foreman.opencode_session_id}[backend](events)
+
+    def failure_of(events):
+        if backend == "opencode":
+            failure = foreman.opencode_error(events)
+            return failure[0] if failure else None
+        return (foreman.claude_turn_error if backend == "claude"
+                else foreman.agy_turn_error)(events)
 
     if "session" not in state:
         try:
@@ -92,20 +160,14 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
         except OSError as e:
             report_failure(f"coordinator bootstrap: {e}")
             return 1
-        events = []
-        for line in bootstrap.stdout.splitlines():
-            try:
-                events.append(json.loads(line))
-            except ValueError:
-                continue
-        session = foreman.opencode_session_id(events)
+        events = json_events(bootstrap.stdout)
+        session = session_of(events)
         if not session:
             error = ("coordinator bootstrap returned no session ID: "
                      f"{bootstrap.stdout} {bootstrap.stderr or ''}")
             report_failure(error)
             raise ValueError(error)
-        failure = foreman.opencode_error(events)
-        if bootstrap.returncode or failure:
+        if bootstrap.returncode or failure_of(events):
             report_failure(
                 f"coordinator bootstrap exited {bootstrap.returncode}: "
                 f"{bootstrap.stdout} {bootstrap.stderr or ''}")
@@ -113,20 +175,13 @@ def locked_turn(state_path, message, lane, model, opencode_bin, environ, run):
         state["session"] = session
         dashboard_lanes.write_atomic(state_path, json.dumps(state) + "\n")
 
-    env["DCFS_DISPATCHER"] = "opencode " + state["session"]
+    env["DCFS_DISPATCHER"] = f"{backend} {state['session']}"
     env["DCFS_DISPATCHER_STATE"] = state_path
     try:
         result = send("\n".join(notices), state["session"])
-        events = []
-        for line in result.stdout.splitlines():
-            try:
-                events.append(json.loads(line))
-            except ValueError:
-                continue
-        failure = foreman.opencode_error(events)
-        error = failure[0] if failure else None
+        error = failure_of(json_events(result.stdout))
         if result.returncode:
-            error = (f"opencode exited {result.returncode}: "
+            error = (f"{backend} exited {result.returncode}: "
                      f"{result.stderr or ''} {result.stdout}")
     except OSError as e:
         error = str(e)
@@ -143,11 +198,18 @@ def main(argv, environ=os.environ):
     parser.add_argument("message")
     parser.add_argument("--lane")
     parser.add_argument("--model")
+    parser.add_argument(
+        "--backend", choices=("auto",) + BACKENDS, default="auto",
+        help="the CLI of a new coordinator; auto picks it from the model "
+        "name as foreman.py does")
     parser.add_argument("--opencode-bin", default="opencode")
+    parser.add_argument("--claude-bin", default="claude")
+    parser.add_argument("--agy-bin", default="agy")
     args = parser.parse_args(argv)
     try:
         return turn(args.state_file, args.message, args.lane, args.model,
-                    args.opencode_bin, environ)
+                    args.opencode_bin, environ, backend=args.backend,
+                    claude_bin=args.claude_bin, agy_bin=args.agy_bin)
     except (OSError, ValueError) as e:
         print(f"foreman_session: {args.message!r}: {e}", file=sys.stderr)
         return 1
