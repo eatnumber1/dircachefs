@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// The one-lane sandbox: what bubblewrap (third_party/alpine: Alpine's
+// bubblewrap-static, verified by bwrap_test) is given to run a command with
+// what one agent lane needs and nothing else of the host's. Not a security
+// sandbox: it keeps one lane from seeing the main checkout and the other
+// lanes, and the shared Bazel cache is writable by every lane on purpose.
+
+#ifndef TOOLS_AGENTS_LANE_SANDBOX_H_
+#define TOOLS_AGENTS_LANE_SANDBOX_H_
+
+#include <span>
+#include <string>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+
+namespace dcfs::lane_sandbox {
+
+struct Config {
+  // bubblewrap's program (execv does not search PATH).
+  std::string bwrap;
+  // The home directory to hide, as a clean absolute path.
+  std::string home;
+  // The lane's checkout, read-write, at the same path inside.
+  std::string lane;
+  // The shared Bazel cache (~/.cache/bazel), read-write, at the same path.
+  std::string bazel_cache;
+  // Files below `home` that are bound read-only at their own paths. Empty
+  // unless the caller deliberately lists some.
+  std::vector<std::string> credential_files;
+  // The names, of `host_environment`, the command is given besides HOME and
+  // PATH. The values are NOT SECRET: each is an element of bubblewrap's argv,
+  // which a local user reads from /proc/PID/cmdline unless /proc is mounted
+  // with hidepid=1 or more (proc(5): "hidepid=0 (default)", everybody may
+  // access all /proc/PID directories). A credential is a file in
+  // `credential_files`. A name that is empty or has an '=' is refused.
+  std::vector<std::string> pass_environment;
+  // The caller's environment, to take those from.
+  absl::flat_hash_map<std::string, std::string> host_environment;
+};
+
+// bubblewrap's argv for `command`, its element 0 being "bwrap": the options
+// of the sandbox, `--`, and the command. Fails, with the argv unbuilt, when a
+// path is not a clean absolute one, a directory or file does not exist, the
+// lane or the cache would show HOME (it is HOME, or a directory above it), a
+// credential file is not a regular file below HOME, a passed name is empty,
+// has an '=' or is not in `host_environment`, or `command` is empty. The checks
+// are on where a path leads (realpath(3), as bubblewrap resolves a bind
+// source); the resolved path is the source and the given one the destination.
+// Limit: the checks and the mounts are not one atomic step.
+absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
+    const Config &config, std::span<const std::string> command);
+
+}  // namespace dcfs::lane_sandbox
+
+#endif  // TOOLS_AGENTS_LANE_SANDBOX_H_

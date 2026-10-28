@@ -1452,15 +1452,31 @@ cc_test(
     ],
 )
 
-# The one-lane sandbox launcher (lane_sandbox.h). Its tests run in QEMU guests
-# (docs/rules/style/tests-in-qemu.md): the argv test needs a root's fixture
-# directories and links, the end-to-end tests the guest's kernel namespaces.
+# The one-lane sandbox (lane_sandbox.h). Not HOST_ONLY_COMPATIBLE: its tests
+# run in QEMU guests (docs/rules/style/tests-in-qemu.md), under the coverage
+# build too.
+cc_library(
+    name = "lane_sandbox",
+    srcs = ["lane_sandbox.cc"],
+    hdrs = ["lane_sandbox.h"],
+    deps = [
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 qemu_cc_test(
     name = "lane_sandbox_argv_test",
     size = "small",
     timeout = "short",
     srcs = ["lane_sandbox_argv_test.cc"],
     deps = [
+        ":lane_sandbox",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
