@@ -5,6 +5,7 @@
 #include "third_party/debian/lane_rootfs_extract.h"
 
 #include <fcntl.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 
 #include <cstdlib>
@@ -61,6 +62,10 @@ class ExtractTest : public ::testing::Test {
   }
 
   void TearDown() override {
+    // The mounts first: RemoveAll must not reach through into them.
+    for (auto it = mounts_.rbegin(); it != mounts_.rend(); ++it) {
+      EXPECT_THAT(syscalls::umount2(*it, MNT_DETACH), IsOk());
+    }
     // Root removes a tree whose directories have no write bits.
     testonly::RemoveAll(dir_);
   }
@@ -78,6 +83,21 @@ class ExtractTest : public ::testing::Test {
         .tar_path = tar_path, .sha256_path = sha_path, .cache_root = cache_};
   }
 
+  // A tmpfs of `size` at `path` (made if missing), unmounted in TearDown;
+  // read-only if `read_only`. Root can mount in the guest.
+  void MountTmpfs(const std::string &path, const char *size,
+                  bool read_only = false) {
+    testonly::RemoveAll(path);
+    ASSERT_THAT(syscalls::mkdir(path, 0755), IsOk());
+    ASSERT_THAT(syscalls::mount("tmpfs", path, "tmpfs", 0, size), IsOk());
+    mounts_.push_back(path);
+    if (read_only) {
+      ASSERT_THAT(
+          syscalls::mount(nullptr, path, nullptr, MS_REMOUNT | MS_RDONLY, size),
+          IsOk());
+    }
+  }
+
   std::string Key() const { return absl::StrCat(cache_, "/", hash_, "-v1"); }
 
   // What is in the cache root: the key and any temporary directory.
@@ -93,6 +113,7 @@ class ExtractTest : public ::testing::Test {
   std::string cache_;
   std::string outside_;
   std::string hash_;
+  std::vector<std::string> mounts_;
 };
 
 TEST_F(ExtractTest, ExtractsEachKindOfMember) {
@@ -341,6 +362,156 @@ TEST_F(ExtractTest, TheTreeIsReadOnlyAfterwards) {
     EXPECT_EQ(st->st_mode & kWriteBits, 0u) << path;
     EXPECT_NE(st->st_mode & S_IRUSR, 0u) << path;
   }
+}
+
+// The tests below make the failures of the syscalls with causes that exist:
+// a read-only or full filesystem, a name over NAME_MAX, a file where a
+// directory is needed, a directory where a file is, a mount point that
+// cannot be removed.
+
+// The status of a failed extraction, with the strerror(3) text of its errno.
+auto FailsWith(std::string_view why) {
+  return StatusIs(::testing::_, HasSubstr(why));
+}
+
+TEST_F(ExtractTest, ATarPathThatIsADirectoryFailsToRead) {
+  Options options = Make(TarBuilder().File("f").Finish());
+  options.tar_path = dir_;  // read(2) on a directory: EISDIR.
+  EXPECT_THAT(Ensure(options), FailsWith("Is a directory"));
+}
+
+TEST_F(ExtractTest, AMissingTarOrHashFileIsAnError) {
+  Options options = Make(TarBuilder().File("f").Finish());
+  options.tar_path = dir_ + "/missing.tar";
+  EXPECT_THAT(Ensure(options), StatusIs(absl::StatusCode::kNotFound));
+  options = Make(TarBuilder().File("f").Finish());
+  options.sha256_path = dir_ + "/missing.sha256";
+  EXPECT_THAT(Ensure(options), StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(ExtractTest, AKeyThatIsAFileIsRefused) {
+  const Options options = Make(TarBuilder().File("f").Finish());
+  ASSERT_THAT(syscalls::mkdir(cache_, 0755), IsOk());
+  ASSERT_THAT(WriteFile(Key(), "not a directory"), IsOk());
+  EXPECT_THAT(Ensure(options), StatusIs(absl::StatusCode::kInvalidArgument,
+                                        HasSubstr("is not a directory")));
+}
+
+TEST_F(ExtractTest, ACacheRootBelowAFileIsAnError) {
+  Options options = Make(TarBuilder().File("f").Finish());
+  ASSERT_THAT(WriteFile(dir_ + "/afile", "x"), IsOk());
+  options.cache_root = dir_ + "/afile/cache";  // fstatat(2): ENOTDIR.
+  EXPECT_THAT(Ensure(options), FailsWith("Not a directory"));
+}
+
+TEST_F(ExtractTest, ACacheRootThatCannotBeMadeIsAnError) {
+  Options options = Make(TarBuilder().File("f").Finish());
+  MountTmpfs(dir_ + "/ro", "size=64k", true);
+  options.cache_root = dir_ + "/ro/cache";  // mkdir(2): EROFS.
+  EXPECT_THAT(Ensure(options), FailsWith("Read-only file system"));
+}
+
+TEST_F(ExtractTest, AReadOnlyCacheRootFailsAndLeavesNothing) {
+  const Options options = Make(TarBuilder().File("f").Finish());
+  MountTmpfs(cache_, "size=64k", true);  // mkdir of the tmp tree: EROFS.
+  EXPECT_THAT(Ensure(options), FailsWith("Read-only file system"));
+  EXPECT_THAT(CacheNames(), IsEmpty());
+}
+
+TEST_F(ExtractTest, AFullCacheRootFailsTheWriteAndRemovesTheTree) {
+  const Options options = Make(TarBuilder()
+                                   .File("small", "x")
+                                   .File("big", std::string(1 << 20, 'b'))
+                                   .Finish());
+  MountTmpfs(cache_, "size=64k");  // write(2): ENOSPC.
+  EXPECT_THAT(Ensure(options), FailsWith("No space left"));
+  EXPECT_THAT(CacheNames(), IsEmpty());
+}
+
+TEST_F(ExtractTest, AStaleTreeThatCannotBeRemovedFailsTheExtraction) {
+  const Options options = Make(TarBuilder().File("f", "x").Finish());
+  const std::string stale =
+      absl::StrCat(cache_, "/", hash_, "-v1.tmp.", syscalls::getpid());
+  ASSERT_THAT(syscalls::mkdir(cache_, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(stale, 0755), IsOk());
+  // A mount point cannot be unlinked or removed (rmdir(2), EBUSY): a
+  // directory that is one, and a file that is one (a bind mount).
+  ASSERT_THAT(syscalls::mkdir(stale + "/m", 0755), IsOk());
+  MountTmpfs(stale + "/m", "size=64k");
+  ASSERT_THAT(WriteFile(stale + "/file", "x"), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/source", "x"), IsOk());
+  ASSERT_THAT(syscalls::mount((dir_ + "/source").c_str(), stale + "/file",
+                              nullptr, MS_BIND, nullptr),
+              IsOk());
+  mounts_.push_back(stale + "/file");
+  // The removal is best effort, so the failure shows at the mkdir of the
+  // tmp tree that is still there.
+  EXPECT_THAT(Ensure(options), FailsWith("File exists"));
+  EXPECT_THAT(Lstat(Key()), Not(IsOk()));
+}
+
+TEST_F(ExtractTest, AStaleTreeInAReadOnlyMountCannotBeMadeWritable) {
+  const Options options = Make(TarBuilder().File("f", "x").Finish());
+  const std::string stale =
+      absl::StrCat(cache_, "/", hash_, "-v1.tmp.", syscalls::getpid());
+  ASSERT_THAT(syscalls::mkdir(cache_, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(stale, 0755), IsOk());
+  MountTmpfs(stale + "/ro", "size=64k", true);  // fchmod(2): EROFS.
+  EXPECT_THAT(Ensure(options), FailsWith("File exists"));
+}
+
+TEST_F(ExtractTest, ANameOverNameMaxFailsEachKindOfMember) {
+  const std::string name(300, 'n');  // NAME_MAX is 255 (path_resolution(7)).
+  const auto fails = [&](TarBuilder tar) {
+    testonly::RemoveAll(cache_);
+    EXPECT_THAT(Ensure(Make(tar.Finish())), FailsWith("File name too long"));
+    EXPECT_THAT(CacheNames(), IsEmpty());
+  };
+  fails(TarBuilder(true).GnuLong('L', name).File("x", "f"));
+  fails(TarBuilder(true).GnuLong('L', name).Dir("x"));
+  fails(TarBuilder(true).GnuLong('L', name + "/f").File("x", "f"));
+  fails(TarBuilder(true).GnuLong('L', name).Symlink("x", "t"));
+  fails(TarBuilder(true).File("f").GnuLong('L', name).Hardlink("x", "f"));
+}
+
+TEST_F(ExtractTest, ADirectoryOverAFileIsRefused) {
+  const Options options = Make(TarBuilder().File("a", "x").Dir("a").Finish());
+  EXPECT_THAT(Ensure(options),
+              FailsWith("Not a directory"));  // openat O_DIRECTORY: ENOTDIR.
+  EXPECT_THAT(CacheNames(), IsEmpty());
+}
+
+TEST_F(ExtractTest, AFileSymlinkOrLinkOverADirectoryIsRefused) {
+  // unlink(2) on a directory: EISDIR.
+  for (TarBuilder tar : {TarBuilder().Dir("d").File("d", "x"),
+                         TarBuilder().Dir("d").Symlink("d", "t"),
+                         TarBuilder().File("f").Dir("d").Hardlink("d", "f")}) {
+    testonly::RemoveAll(cache_);
+    EXPECT_THAT(Ensure(Make(tar.Finish())), FailsWith("Is a directory"));
+    EXPECT_THAT(CacheNames(), IsEmpty());
+  }
+}
+
+TEST_F(ExtractTest, AHardLinkBeforeItsTargetOrToADirectoryFails) {
+  // linkat(2): ENOENT for a target not placed yet, EPERM for a directory.
+  const Options before =
+      Make(TarBuilder().Hardlink("h", "f").File("f").Finish());
+  EXPECT_THAT(Ensure(before), FailsWith("No such file"));
+  testonly::RemoveAll(cache_);
+  const Options dir = Make(TarBuilder().Dir("d").Hardlink("h", "d").Finish());
+  EXPECT_THAT(Ensure(dir), FailsWith("not permitted"));
+  EXPECT_THAT(CacheNames(), IsEmpty());
+}
+
+TEST_F(ExtractTest, ASymlinkOrLinkNamedAsTheRootIsRefused) {
+  const Options symlink = Make(TarBuilder().Symlink(".", "x").Finish());
+  EXPECT_THAT(Ensure(symlink), FailsWith("a symlink cannot be the root"));
+  testonly::RemoveAll(cache_);
+  const Options link = Make(TarBuilder().File("f").Hardlink(".", "f").Finish());
+  EXPECT_THAT(Ensure(link), FailsWith("a link cannot be the root"));
+  testonly::RemoveAll(cache_);
+  const Options file = Make(TarBuilder().File(".", "x").Finish());
+  EXPECT_THAT(Ensure(file), FailsWith("a file cannot be the root"));
 }
 
 }  // namespace

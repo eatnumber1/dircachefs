@@ -116,6 +116,10 @@ absl::Status RemoveContents(const FileDescriptor &dir) {
   std::vector<std::pair<std::string, bool>> names;
   std::vector<char> buf(kDirentBytes);
   while (true) {
+    // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
+    // cannot happen (an open directory, a 32 KiB buffer); ENOENT is a
+    // directory removed while open, which only another process can do. All
+    // are returned as they are.
     ASSIGN_OR_RETURN(ssize_t n,
                      syscalls::getdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
@@ -133,6 +137,9 @@ absl::Status RemoveContents(const FileDescriptor &dir) {
       RETURN_IF_ERROR(syscalls::unlinkat(dir, name, 0));
       continue;
     }
+    // The d_type said directory a moment ago; openat(2) (ERRORS: ENOTDIR,
+    // ELOOP, ENOENT) fails here only if another process swapped the name
+    // since, and then the error is returned.
     ASSIGN_OR_RETURN(
         FileDescriptor child,
         syscalls::openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
@@ -217,6 +224,10 @@ class Unpacker {
   }
 
   // The modes and times of the directories, which only now are complete.
+  // Every path in `dirs_` is a directory this process made or checked, and
+  // owns, below a root it holds open: the fchmod, fchmodat, futimens and
+  // utimensat calls below fail (ERRORS: EPERM, EROFS, ENOENT, ENOTDIR) only
+  // if another process changed the tree, and then the error is returned.
   absl::Status Finish() {
     dirs_.try_emplace("", DirInfo());
     for (const auto &[path, info] : dirs_) {
@@ -241,6 +252,8 @@ class Unpacker {
   // one component at a time with O_NOFOLLOW; with `create`, a missing
   // component is made.
   absl::StatusOr<FileDescriptor> OpenOwned(std::string_view path, bool create) {
+    // dup(2) ERRORS: EBADF (root_ is open) cannot happen; EMFILE (the
+    // process's limit of descriptors) is returned as it is.
     ASSIGN_OR_RETURN(FileDescriptor cur, syscalls::dup(root_));
     std::string so_far;
     for (std::string_view part : absl::StrSplit(path, '/', absl::SkipEmpty())) {
@@ -250,6 +263,9 @@ class Unpacker {
       if (!next.ok() && create && ErrnoOf(next.status()) == ENOENT) {
         RETURN_IF_ERROR(syscalls::mkdirat(cur, part, kWorkDirMode));
         dirs_.try_emplace(so_far);
+        // The directory was made by the mkdirat above, so this openat fails
+        // only if another process replaced it since (openat(2): ENOENT,
+        // ENOTDIR, ELOOP), and then the error is returned.
         next = syscalls::openat(cur, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
       }
       RETURN_IF_ERROR(next.status());
@@ -313,10 +329,16 @@ class Unpacker {
     while (!rest.empty()) {
       ASSIGN_OR_RETURN(size_t n,
                        syscalls::write(*file, rest.data(), rest.size()));
+      // write(2) returns 0 only for a count of 0 (RETURN VALUE), and `rest`
+      // is not empty here; the branch only keeps the loop from spinning.
       if (n == 0)
         return InternalErrorBuilder() << entry.path << ": write of 0 bytes";
       rest.remove_prefix(n);
     }
+    // The file was created by this process, which owns it, on a filesystem
+    // that took the write: fchmod(2) and futimens(2) ERRORS (EPERM for a
+    // non-owner or an immutable file, EROFS, EBADF) cannot be reached, and
+    // are returned as they are.
     RETURN_IF_ERROR(syscalls::fchmod(*file, FinalMode(entry.mode, false)));
     const struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                                       {.tv_sec = entry.mtime, .tv_nsec = 0}};
@@ -334,6 +356,8 @@ class Unpacker {
     }));
     const struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                                       {.tv_sec = entry.mtime, .tv_nsec = 0}};
+    // The link was made by this process, which owns it: utimensat(2) ERRORS
+    // (EPERM, EACCES, EROFS) cannot be reached for it; returned as they are.
     return syscalls::utimensat(*parent, name, times, AT_SYMLINK_NOFOLLOW);
   }
 
@@ -342,6 +366,9 @@ class Unpacker {
     // The name the link points at, found through the tar's symlinks like the
     // check in LinkProblems does.
     const Resolved target = tree_.Resolve(entry.link, false);
+    // Ensure refused such a tar already (LinkProblems: absolute, loop,
+    // escape, not a member), so no tar reaches this guard; it keeps Place
+    // safe for a caller that skips that check.
     if (target.outcome != Outcome::kOk || target.path.empty()) {
       return Refuse(
           entry, absl::StrCat("hard link to ", entry.link, " leaves the tree"));
@@ -407,6 +434,9 @@ absl::StatusOr<std::string> Ensure(const Options &options) {
   RemoveTree(tmp);
   RETURN_IF_ERROR(syscalls::mkdir(tmp, kWorkDirMode));
 
+  // The root is a directory mkdir made a line above with mode 0700, owned by
+  // this process: open(2) ERRORS (EACCES, ENOENT, ENOTDIR, ELOOP) mean that
+  // another process replaced it; the error is returned.
   absl::Status built = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor root,
                      syscalls::open(tmp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
@@ -431,7 +461,11 @@ absl::StatusOr<std::string> Ensure(const Options &options) {
       DirFd::Cwd(), tmp, DirFd::Cwd(), key, RENAME_NOREPLACE);
   if (renamed.ok()) return key;
   RemoveTree(tmp);
-  // Another extractor won: its tree is the one wanted.
+  // Another extractor won: its tree is the one wanted. Any other renameat2(2)
+  // error is returned: tmp and key are in one directory of one filesystem
+  // (no EXDEV), the names fit (key is tmp without its suffix), and the cache
+  // root was writable a moment ago; EINVAL (a filesystem without
+  // RENAME_NOREPLACE) and EIO have no cause a test can make here.
   if (ErrnoOf(renamed) == EEXIST) return key;
   return renamed;
 }
