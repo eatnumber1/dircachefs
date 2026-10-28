@@ -654,21 +654,35 @@ BASH_RULES_INSTRUCTION = (
     + " ".join(bash_guard.RULE_SUMMARY.values()))
 
 
-def worker_path_preamble(lane):
-    """States the lane's read boundary, scratch home and the way to list
-    processes before every turn.
+# Said to every worker and fix round: how to capture test evidence and how
+# to read the Bazel cache. Four workers in one week were denied a Bash
+# command that copied a test log out of bazel-testlogs and had to stop (F256);
+# a hand-written brief can leave the lines out.
+EVIDENCE_INSTRUCTION = (
+    "Evidence: capture it at test time with `bazel test --test_output=errors "
+    "TARGET >| .review/NAME.log 2>&1` (a literal TARGET). Read anything "
+    "under ~/.cache/bazel or bazel-testlogs only with the Read or Grep tool, "
+    "never cp, cat or any Bash command.")
+
+
+def worker_path_preamble(lane, prompt=""):
+    """States the lane's read boundary, scratch home, the way to list
+    processes and the way to capture evidence before every turn.
 
     A `pgrep -f` or `pkill -f` whose pattern is in the caller's own command
     line matches the caller's shell, and the denial guard ends a claude run
     on a refusal, so the instruction tells a worker bash_guard's rules
-    (BASH_RULES_INSTRUCTION) before its first command.
+    (BASH_RULES_INSTRUCTION) before its first command. A prompt that
+    already contains EVIDENCE_INSTRUCTION verbatim does not get it twice.
     """
+    evidence = "" if EVIDENCE_INSTRUCTION in prompt else (
+        EVIDENCE_INSTRUCTION + " ")
     return (
         "A writing worker reads only its lane and the approved trees "
         f"({', '.join(APPROVED_READ_TREES)}). "
         "Write any download, log or scratch file under "
         f"{os.path.abspath(lane)}/.review/. "
-        + BASH_RULES_INSTRUCTION + "\n\n")
+        + evidence + BASH_RULES_INSTRUCTION + "\n\n")
 
 
 def opencode_env(environ, lane, config=None, worker_scratch=False):
@@ -4020,7 +4034,7 @@ def run_foreman(
 
     def run_session(role, name, prompt):
         nonlocal cost_so_far, claude_session
-        prompt = worker_path_preamble(lane) + prompt
+        prompt = worker_path_preamble(lane, prompt) + prompt
         if not read_only:
             prompt += CODER_CHECKLIST_INSTRUCTION
         else:
