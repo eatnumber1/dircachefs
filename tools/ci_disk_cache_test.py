@@ -28,6 +28,7 @@ import sys
 import unittest
 
 WORKFLOWS = []  # set from the command line: workflow=<path>, repeated
+PREPARE = []  # set from the command line: prepare=<path>
 
 # Bumped when a disk cache has to be abandoned. The value is the old
 # `bazel-<job>-` keys' successor; nothing else gives it meaning.
@@ -278,8 +279,59 @@ class CiDiskCacheTest(unittest.TestCase):
         self.assertEqual(problems(GOOD), [])
 
 
+# Run 40426289656: a cold build alone filled the hosted runner (14 GB) and
+# died with "No space left on device" before the trim and the save ran. The
+# runner image ships toolchains the build never uses; prepare.sh deletes them
+# (the Android SDK, .NET, GHC and CodeQL), and the `fast` job reports the disk
+# so that one run measures where the space goes.
+PREINSTALLED = (
+    "/usr/local/lib/android",
+    "/usr/share/dotnet",
+    "/opt/ghc",
+    "/usr/local/.ghcup",
+    "/opt/hostedtoolcache/CodeQL",
+)
+REPORTS = (
+    "Report disk use after the restores",
+    "Report disk use after the test",
+    "Report disk use before the trim",
+)
+
+
+class RunnerSpaceTest(unittest.TestCase):
+    def test_prepare_frees_the_preinstalled_toolchains_on_github_only(self):
+        self.assertTrue(PREPARE)
+        text = read(PREPARE[0])
+        for path in PREINSTALLED:
+            self.assertIn(path, text)
+        # `act` and developer machines are not the hosted runner.
+        self.assertRegex(text, r'RUNNER_ENVIRONMENT.*\n(?:.*\n)*?.*rm -rf')
+
+    def test_fast_reports_the_disk_at_each_stage(self):
+        names = [s["name"] for s in steps(read(WORKFLOWS[0]))
+                 if s["job"] == "fast"]
+        for report in REPORTS:
+            self.assertIn(report, names)
+        self.assertLess(names.index(REPORTS[0]), names.index("Test"))
+        self.assertGreater(names.index(REPORTS[1]), names.index("Test"))
+        self.assertGreater(names.index(REPORTS[2]),
+                           names.index("Test"))
+        self.assertLess(names.index(REPORTS[2]),
+                        names.index("Trim the Bazel disk cache"))
+
+    def test_the_reports_run_even_when_the_test_fails(self):
+        for s in steps(read(WORKFLOWS[0])):
+            if s["name"] in REPORTS:
+                self.assertIn("!cancelled()", s["if"] or "")
+                self.assertIn("df -h /", s["body"])
+                self.assertIn("du -sh", s["body"])
+
+
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]
-    sys.argv[1:] = [a for a in sys.argv[1:] if not a.startswith("workflow=")]
+    PREPARE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                  if a.startswith("prepare=")]
+    sys.argv[1:] = [a for a in sys.argv[1:]
+                    if not a.startswith(("workflow=", "prepare="))]
     unittest.main()
