@@ -2443,6 +2443,11 @@ class ClerkQueueTest(Fixture):
         with open(self.env.path("clerk_brief.last.md")) as f:
             self.assertEqual(f.read(), out)
 
+    def test_an_item_with_any_line_break_stays_one_item(self):
+        self.clerk("add", "a\rb\u2028c\x0bd")
+        self.clerk("add", "next")
+        self.assertEqual(len(dashboard_lanes.clerk_items(self.env)), 2)
+
     def test_drain_of_an_empty_queue_prints_nothing(self):
         self.assertEqual(self.clerk("drain"), ("", ""))
         self.assertFalse(
