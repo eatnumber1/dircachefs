@@ -432,9 +432,36 @@ struct BuildChanges {
   // The labels of the test targets (`*_test` rules) the BUILD files add. The
   // test graph is main's, so it has no entry for them.
   std::vector<std::string> added;
+  // Where Bazel reports an error in one of them: `pkg/BUILD.bazel:LINE` for
+  // each line of its statement.
+  std::vector<std::string> added_sites;
   // The names of the targets each package's BUILD file adds or changes.
   absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> touched;
 };
+
+// Records in `changes` the test targets of `after` that are new against
+// `before`, and where Bazel reports an error in each.
+void AddedTests(std::span<const BuildRule> before,
+                std::span<const BuildRule> after, std::string_view package,
+                BuildChanges &changes) {
+  for (const BuildRule &rule : after) {
+    // A test tagged manual is a helper that another target runs (the tags
+    // are in the statement), not a test of the slice.
+    if (!rule.kind.ends_with("_test") ||
+        absl::StrContains(rule.text, "\"manual\"") ||
+        absl::c_any_of(before, [&](const BuildRule &old) {
+          return old.name == rule.name;
+        })) {
+      continue;
+    }
+    changes.added.push_back(absl::StrCat("//", package, ":", rule.name));
+    for (int line = rule.startline; line <= rule.endline; ++line) {
+      changes.added_sites.push_back(
+          absl::StrCat(package.empty() ? "" : absl::StrCat(package, "/"),
+                       kBuildFile, ":", line));
+    }
+  }
+}
 
 // What the build files of `packages` say in the first commit against its
 // parent: a reason for each rule that may not change in a tests-only commit,
@@ -458,18 +485,7 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     ReadFilegroupUsers(graph, package, before[package], after[package]);
     absl::c_move(BuildRuleViolations(before[package], after[package], package),
                  std::back_inserter(changes.reasons));
-    for (const BuildRule &rule : after[package]) {
-      // A test tagged manual is a helper that another target runs (the tags
-      // are in the statement), not a test of the slice.
-      if (!rule.kind.ends_with("_test") ||
-          absl::StrContains(rule.text, "\"manual\"") ||
-          absl::c_any_of(before[package], [&](const BuildRule &old) {
-            return old.name == rule.name;
-          })) {
-        continue;
-      }
-      changes.added.push_back(absl::StrCat("//", package, ":", rule.name));
-    }
+    AddedTests(before[package], after[package], package, changes);
     if (!want_touched) continue;
     const std::string path = package.empty()
                                  ? std::string(kBuildFile)
@@ -664,14 +680,19 @@ absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
 
 bool NamesSomethingOfTheSlice(const std::vector<std::string> &errors,
                               const Changes &changes,
-                              const std::vector<std::string> &targets) {
+                              const std::vector<std::string> &targets,
+                              const std::vector<std::string> &sites) {
   return absl::c_any_of(errors, [&](const std::string &error) {
     return absl::c_any_of(changes.files,
                           [&](const std::string &file) {
                             return Mentions(error, file);
                           }) ||
-           absl::c_any_of(targets, [&](const std::string &target) {
-             return Mentions(error, target);
+           absl::c_any_of(targets,
+                          [&](const std::string &target) {
+                            return Mentions(error, target);
+                          }) ||
+           absl::c_any_of(sites, [&](const std::string &site) {
+             return Mentions(error, site);
            });
   });
 }
@@ -731,7 +752,8 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
   const Stage &stage = report.at_first;
   if (stage.outcome == Outcome::kBuildFailed &&
       !NamesSomethingOfTheSlice(stage.errors, changes,
-                                SliceTargets(changes, owners, build))) {
+                                SliceTargets(changes, owners, build),
+                                build.added_sites)) {
     report.reasons.emplace_back(
         "the build failed at the first commit with errors that name no test "
         "file or target of the slice");

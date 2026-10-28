@@ -1419,18 +1419,20 @@ TEST(CheckTest, ANewTargetThatFailsToBuildNamingItAtTheFirstCommitIsAccepted) {
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
 }
 
+constexpr int kNewTargetLine = 40;  // past old_test's statement
+
 // Bazel reports a missing input of a new target at its place in the BUILD file
 // (BUILD.bazel:LINE:COLUMN), by the runfiles' path and by files it names with
 // labels that are none of the slice's files, as the first commit of a slice
 // that misplaces its data files does.
 TEST(CheckTest, ABuildErrorAtTheLinesOfANewTargetNamesTheTarget) {
   ScriptedRunner runner = NewTargetRunner();
-  constexpr int kNewLine = 40;
   ScriptBuildFile(
       runner, kFirstSha, "dcfs",
-      {OldTest(), {.kind = "sh_test", .name = "new_test", .line = kNewLine}});
+      {OldTest(),
+       {.kind = "sh_test", .name = "new_test", .line = kNewTargetLine}});
   runner.test_results[kFirstSha] = Exit(
-      1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:", kNewLine + 1,
+      1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:", kNewTargetLine + 1,
                       ":8: RunfilesTree dcfs/new_test.runfiles failed: "
                       "missing input file '//dcfs:elsewhere/new_case.cfg'\n"));
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
@@ -1441,7 +1443,8 @@ TEST(CheckTest, ABuildErrorAtAnotherLineOfTheBuildFileIsRefused) {
   ScriptedRunner runner = NewTargetRunner();
   ScriptBuildFile(
       runner, kFirstSha, "dcfs",
-      {OldTest(), {.kind = "sh_test", .name = "new_test", .line = 40}});
+      {OldTest(),
+       {.kind = "sh_test", .name = "new_test", .line = kNewTargetLine}});
   runner.test_results[kFirstSha] = Exit(
       1,
       "ERROR: /ws/dcfs/BUILD.bazel:4:8: RunfilesTree dcfs/old_test.runfiles "
