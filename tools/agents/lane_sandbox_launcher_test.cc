@@ -42,6 +42,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -59,6 +60,7 @@ constexpr char kLauncher[] = "/test/data/lane_sandbox_launcher_static";
 // test put in the environment.
 constexpr char kFakeBwrap[] = R"sh(#!/bin/sh
 printf 'parent=%s\n' "$PPID"
+printf 'profile=%s\n' "$LLVM_PROFILE_FILE"
 for arg in "$@"; do printf 'arg=%s\n' "$arg"; done
 exit "${FAKE_BWRAP_EXIT:-0}"
 )sh";
@@ -114,6 +116,7 @@ struct Launched {
   ProgramRun run;
   std::vector<std::string> args;  // bubblewrap's arguments (argv[1:])
   std::string parent;             // the PID bubblewrap had as its parent
+  std::string profile;            // LLVM_PROFILE_FILE as bubblewrap had it
 };
 
 // Where `bazel coverage` has the guest collect the launcher's profile
@@ -156,6 +159,18 @@ absl::StatusOr<Launched> Launch(const std::vector<std::string> &environment,
     }
   }
   return launched;
+}
+
+// Stubs, so that this commit builds and the tests below fail on their
+// assertions: no entry is taken, and the profile given is not passed.
+std::vector<std::string> ProfileEntries(std::string_view) { return {}; }
+
+absl::StatusOr<Launched> LaunchWithProfile(
+    const std::vector<std::string> &,
+    const std::vector<std::string> &environment,
+    const std::vector<std::string> &flags,
+    const std::vector<std::string> &command) {
+  return Launch(environment, flags, command);
 }
 
 // The flags every test passes: the lane and the fake bubblewrap.
@@ -202,6 +217,50 @@ bool HasSetenv(const std::vector<std::string> &args, std::string_view name,
     }
   }
   return false;
+}
+
+// The coverage forwarding (qemu_cc_test.bzl `cov_objects`): without the
+// variable the launcher's profile has no file to go to and `bazel coverage`
+// reports no line of lane_sandbox_main.cc.
+TEST(LaneSandboxLauncherTest, OnlyTheProfileVariableIsTakenFromTheEnvironment) {
+  constexpr char kBlock[] =
+      "HOME=/h\0LLVM_PROFILE_FILE=/cov/x-%p\0NOT_LLVM_PROFILE_FILE=1\0"
+      "PATH=/bin";
+  EXPECT_THAT(ProfileEntries(std::string_view(kBlock, sizeof(kBlock))),
+              ElementsAre("LLVM_PROFILE_FILE=/cov/x-%p"));
+  EXPECT_THAT(ProfileEntries(""), IsEmpty());
+}
+
+TEST(LaneSandboxLauncherTest, TheProfileVariableReachesBubblewrap) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      LaunchWithProfile({"LLVM_PROFILE_FILE=/cov/launcher-%p.profraw"},
+                        {absl::StrCat("HOME=", world.home)}, BaseFlags(world),
+                        Command()));
+  EXPECT_EQ(launched.profile, "/cov/launcher-%p.profraw")
+      << launched.run.output;
+  // Given none, the launcher has none: nothing else supplies it.
+  ASSERT_OK_AND_ASSIGN(
+      Launched without,
+      LaunchWithProfile({}, {absl::StrCat("HOME=", world.home)},
+                        BaseFlags(world), Command()));
+  EXPECT_EQ(without.profile, "") << without.run.output;
+}
+
+// Launch itself: under `bazel coverage` the test has the variable and the
+// launcher must get the same value; otherwise both have none.
+TEST(LaneSandboxLauncherTest, LaunchGivesTheLauncherTheTestsOwnProfileVariable) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> own, ProfileEnvironment());
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, BaseFlags(world), Command()));
+  std::string expected;
+  if (!own.empty()) {
+    expected = own.front().substr(std::string_view("LLVM_PROFILE_FILE=").size());
+  }
+  EXPECT_EQ(launched.profile, expected) << launched.run.output;
 }
 
 TEST(LaneSandboxLauncherTest, TheLauncherBecomesBubblewrapWithTheBuiltArgv) {
