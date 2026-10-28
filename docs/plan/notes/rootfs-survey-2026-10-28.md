@@ -169,16 +169,17 @@ still the host's"):
 Bazel itself and its configuration:
 
 - Bazel runs on a JVM: `.bazelrc:8-12` carries the comment about "Bazel's Java
-  downloader" and sets `startup
-  --host_jvm_args=-Djava.net.preferIPv4Stack=true`. Where the JVM/JDK that runs
-  Bazel comes from is UNVERIFIED (the repo does fetch `remotejdk21` for Java
-  targets, `MODULE.bazel:165-166`; that is a build-input JDK, not evidence about
-  the launcher's JVM). The lane-13 probe used the bazelisk-cached Bazel 9.2.0
-  binary (`lanes/lane-13/.review/f207-namespaces-probe-report.md:51-52`).
+  downloader" and sets
+  `startup --host_jvm_args=-Djava.net.preferIPv4Stack=true`. Where the JVM/JDK
+  that runs Bazel comes from is UNVERIFIED (the repo does fetch `remotejdk21`
+  for Java targets, `MODULE.bazel:165-166`; that is a build-input JDK, not
+  evidence about the launcher's JVM). The lane-13 probe used the bazelisk-cached
+  Bazel 9.2.0 binary
+  (`lanes/lane-13/.review/f207-namespaces-probe-report.md:51-52`).
 - `.bazelrc:25` — no host C++ toolchain is configured; `.bazelrc:33` — empty
   `ANDROID_HOME`; `.bazelrc:21` — downloader config `tools/bazel_downloader.cfg`
-  (7 lines, one URL rewrite); `.bazelrc:164-166` — `try-import
-  %workspace%/user.bazelrc`; `user.bazelrc` (14 lines) sets
+  (7 lines, one URL rewrite); `.bazelrc:164-166` —
+  `try-import %workspace%/user.bazelrc`; `user.bazelrc` (14 lines) sets
   `max_idle_secs=10800` (`:1`), `-Xmx3g` (`:2`), `memory=20000` (`:3`), `jobs=4`
   (`:4`), `local_test_jobs=2` (`:5`), `cpu=4` (`:6`), quiet-output inlines
   (`:9-13`).
@@ -276,8 +277,8 @@ in lane-14. The bwrap probe artifacts live in lane-13's `.review/` tree.
   `max_idle_secs=10800` (`docs/rules/process/lane-clones.md:29-30`; identical
   text at `docs/plan/process.md:52-69`).
 - A repository cache was proposed but is not configured:
-  `docs/plan/notes/perf-spike-2026-10-24.md:301-319` (Fix 3) proposes `common
-  --repository_cache=~/.cache/bazel-repo-cache` plus
+  `docs/plan/notes/perf-spike-2026-10-24.md:301-319` (Fix 3) proposes
+  `common --repository_cache=~/.cache/bazel-repo-cache` plus
   `--experimental_repository_cache_hardlinks`; it is a proposal only and is not
   in `.bazelrc`.
 
@@ -310,13 +311,13 @@ archives (`:94-96`).
 `lanes/lane-13/.review/f207-namespaces-probe-report.md` (namespaces-only probe,
 pinned `bwrap.static` 0.12.0):
 
-- Bind layout (`:39-56`): tmpfs root, `--ro-bind /usr`, `/etc` binds, `--bind
-  ~/.cache/bazel ~/.cache/bazel` **rw, shared, not copied** (`:49-50`),
+- Bind layout (`:39-56`): tmpfs root, `--ro-bind /usr`, `/etc` binds,
+  `--bind ~/.cache/bazel ~/.cache/bazel` **rw, shared, not copied** (`:49-50`),
   `--ro-bind ~/.claude/.credentials.json` (`:51`), the bazelisk-cached Bazel
   9.2.0 binary ro-bound at `/opt/probe/bin/bazel` (`:51-52`).
-- Checks 1-2 PASS (`:12-13`): `/dev/kvm` + a genuine QEMU guest test, and `bazel
-  test` in the sandbox with Bazel's own linux-sandbox nested — i.e. Bazel works
-  against a shared rw `~/.cache/bazel` inside bwrap.
+- Checks 1-2 PASS (`:12-13`): `/dev/kvm` + a genuine QEMU guest test, and
+  `bazel test` in the sandbox with Bazel's own linux-sandbox nested — i.e. Bazel
+  works against a shared rw `~/.cache/bazel` inside bwrap.
 - Check 3b leak (`:127-135`): with the whole `~/.cache/bazel` bound rw, 45
   output bases were visible and the sandbox could see and write other lanes'
   output bases (also in the verdict table, `:14`).
@@ -381,9 +382,9 @@ read-only" (`:3099-3100`) and the token as "never printed, logged or stored"
 
 A fifth, local endpoint: the citation screen's llama.cpp/OpenAI path builds the
 endpoint from the opencode config — `apiKey` as `{file:...}` plus `baseURL`
-(`tools/agents/citation_screen.py:516-523`) — and POSTs `base_url +
-"/chat/completions"` with `Authorization: Bearer` (`:526-549`, header at
-`:539-542`). The `[[server]]` panel work behind it is "Not started"
+(`tools/agents/citation_screen.py:516-523`) — and POSTs
+`base_url + "/chat/completions"` with `Authorization: Bearer` (`:526-549`,
+header at `:539-542`). The `[[server]]` panel work behind it is "Not started"
 (`docs/plan/phases/25-style-convergence.md:4216-4222`).
 
 The Claude CLI: `tools/agents/claude_usage.py` drives the already-logged-in
@@ -407,18 +408,18 @@ path for a missing `gh` at `:215`).
 ### 3.3 How credentials reach children today (environment passthrough)
 
 - foreman passes the full inherited environment to CLI children, adding only
-  `TMPDIR` under the lane: `worker_env` = `dict(environ,
-  TMPDIR=lane/.review/tmp)` (`tools/agents/foreman.py:632-642`). No credential
-  environment variable is named by foreman itself; credentials reach children
-  via HOME (files) and the inherited environment.
+  `TMPDIR` under the lane: `worker_env` =
+  `dict(environ, TMPDIR=lane/.review/tmp)` (`tools/agents/foreman.py:632-642`).
+  No credential environment variable is named by foreman itself; credentials
+  reach children via HOME (files) and the inherited environment.
 - OpenCode config env: `OPENCODE_CONFIG_ENV` (`tools/agents/foreman.py:175`);
   `opencode_env` strips the config env vars and sets
   `PWD`/`OPENCODE_CONFIG_CONTENT`/`OPENCODE_DISABLE_PROJECT_CONFIG=1` (`:690`).
-- Children start in their own session: `start_child` uses `Popen(...,
-  start_new_session=True)` (`tools/agents/foreman.py:2057`,
+- Children start in their own session: `start_child` uses
+  `Popen(..., start_new_session=True)` (`tools/agents/foreman.py:2057`,
   `start_new_session=True` at `:2090`).
-- The dashboard's reader launcher passes the environment wholesale: `child_env =
-  dict(env.environ) if env.environ else dict(os.environ)`
+- The dashboard's reader launcher passes the environment wholesale:
+  `child_env = dict(env.environ) if env.environ else dict(os.environ)`
   (`tools/agents/dashboard_lanes.py:2298-2314`, at `:2302`); the dashboard's
   tool docs note "credentials under HOME" (`tools/agents/dashboard.py:183-190`).
 - The foreman's approved-read list for workers: `APPROVED_READ_TREES`
