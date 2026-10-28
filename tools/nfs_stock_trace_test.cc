@@ -326,7 +326,8 @@ TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
 TEST_F(NfsStockTraceTest, ControlWritesReturnTheFullCount) {
   ASSERT_EQ(RunNfsStockTrace("arm"), 0);
   // Pin the handlers' full-count contract, not write(2)'s general contract:
-  // trace.c:6969,9661 and trace_events.c:1813 (Linux 6.18.58).
+  // kernel/trace/trace.c:6969,9661 and kernel/trace/trace_events.c:1813
+  // (Linux 6.18.58).
   constexpr std::array<std::pair<std::string_view, std::string_view>, 3>
       kControls = {{{"/buffer_size_kb", "1024"},
                     {"/events/nfs/nfs_getattr_exit/enable", "1"},
