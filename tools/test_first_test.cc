@@ -658,11 +658,14 @@ TEST(CheckTest, ATargetThatPassesWhileAnotherFailsIsReportedNotRejected) {
 
 // What `bazel test --keep_going` prints for an explicitly named target that is
 // incompatible with the configuration (a `target_compatible_with` the host does
-// not satisfy), as Bazel 9.2.0 printed it for //dcfs:asan_runtime_test, and the
-// generic lines that follow from it.
-std::string IncompatibleNotice(std::string_view target) {
+// not satisfy), modelled on the text of Bazel's platforms page
+// (https://bazel.build/extending/platforms), not on a captured transcript, and
+// the generic lines that follow from it. The page prints the notice with the
+// `ERROR:` prefix, so `prefix` takes it too.
+std::string IncompatibleNotice(std::string_view target,
+                               std::string_view prefix = "WARNING") {
   return absl::StrCat(
-      "WARNING: Target ", target,
+      prefix, ": Target ", target,
       " is incompatible and cannot be built, but was explicitly requested.\n"
       "Dependency chain:\n"
       "    ",
@@ -674,9 +677,10 @@ std::string IncompatibleNotice(std::string_view target) {
 }
 
 TEST(CheckTest, AnIncompatibleOwnerIsSkippedNamedAndTheRestJudged) {
-  // //dcfs:asan_test compiles the changed source but needs --config=asan.
+  // //dcfs:asan_test reads the changed data file but needs --config=asan.
   ScriptedRunner runner = HappyRunner();
-  runner.graph.push_back(TestRule("//dcfs:asan_test", {"//dcfs:foo_test.cc"}));
+  runner.graph.push_back(
+      TestRule("//dcfs:asan_test", {}, {"//dcfs:testdata/case.txt"}));
   runner.test_results[kFirstSha] =
       Exit(1, IncompatibleNotice("//dcfs:asan_test") +
                   "//dcfs:foo_test                   FAILED in 1s\n");
@@ -708,6 +712,8 @@ TEST(CheckTest, ASliceWhoseEveryOwnerIsIncompatibleIsRejectedNamingThem) {
       report.reasons,
       ElementsAre(AllOf(HasSubstr("//dcfs:foo_test"), HasSubstr("skipped"),
                         HasSubstr("nothing was shown to fail"))));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kNotRun);
+  EXPECT_THAT(FormatReport(report), Not(HasSubstr("at first")));
   EXPECT_THAT(FormatReport(report),
               HasSubstr("skipped (incompatible): //dcfs:foo_test"));
   // Nothing passed or failed, so there is no last commit to run.
@@ -720,7 +726,8 @@ TEST(CheckTest, ASliceWhoseEveryOwnerIsIncompatibleIsRejectedNamingThem) {
 
 TEST(CheckTest, AnAnalysisErrorOfAnotherReasonBesideASkipIsStillAFailure) {
   ScriptedRunner runner = HappyRunner();
-  runner.graph.push_back(TestRule("//dcfs:asan_test", {"//dcfs:foo_test.cc"}));
+  runner.graph.push_back(
+      TestRule("//dcfs:asan_test", {}, {"//dcfs:testdata/case.txt"}));
   runner.test_results[kFirstSha] =
       Exit(1, IncompatibleNotice("//dcfs:asan_test") +
                   "ERROR: /ws/other/BUILD.bazel:3:1: Analysis of target "
@@ -734,6 +741,87 @@ TEST(CheckTest, AnAnalysisErrorOfAnotherReasonBesideASkipIsStillAFailure) {
               Contains(HasSubstr("errors that name no test file")));
   EXPECT_THAT(FormatReport(report),
               HasSubstr("skipped (incompatible): //dcfs:asan_test"));
+}
+
+TEST(CheckTest, ANoticeWithTheErrorPrefixIsASkipToo) {
+  ScriptedRunner runner = HappyRunner();
+  runner.graph.push_back(
+      TestRule("//dcfs:asan_test", {}, {"//dcfs:testdata/case.txt"}));
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("//dcfs:asan_test", "ERROR") +
+                  "//dcfs:foo_test                   FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:foo_test                   PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_EQ(report.at_first.outcome, Outcome::kTestsFailed);
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("skipped (incompatible): //dcfs:asan_test"));
+}
+
+TEST(CheckTest, ANoticeThatNamesNoLabelIsNotASkip) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("something"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+  EXPECT_THAT(FormatReport(report), Not(HasSubstr("skipped (incompatible)")));
+}
+
+TEST(CheckTest, ATargetThatFailedToBuildBesideASkipIsStillABuildFailure) {
+  ScriptedRunner runner = HappyRunner();
+  runner.graph.push_back(
+      TestRule("//dcfs:asan_test", {}, {"//dcfs:testdata/case.txt"}));
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("//dcfs:asan_test") +
+                  "//dcfs:foo_test                   FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
+TEST(CheckTest, AnOwnerSkippedAtTheLastCommitIsRejectedNamingIt) {
+  ScriptedRunner runner = HappyRunner();
+  runner.graph.push_back(
+      TestRule("//dcfs:asan_test", {}, {"//dcfs:testdata/case.txt"}));
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("//dcfs:asan_test") +
+                  "//dcfs:foo_test                   FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(1, IncompatibleNotice("//dcfs:asan_test") +
+                  "//dcfs:foo_test                   PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:asan_test"),
+                             HasSubstr("last commit"), HasSubstr("skipped"))));
+}
+
+TEST(CheckTest, EveryTargetSkippedAtTheLastCommitIsRejected) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kLastSha] =
+      Exit(1, IncompatibleNotice("//dcfs:foo_test") +
+                  "ERROR: No test targets were found, yet testing was "
+                  "requested\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:foo_test"),
+                             HasSubstr("last commit"), HasSubstr("skipped"))));
+}
+
+TEST(CheckTest, ASkippedOwnerTheSliceOwnsIsRefusedNamingIt) {
+  // //dcfs:asan_test compiles the changed source, so it is the slice's own; a
+  // data-only reader failing beside it must not carry the slice.
+  ScriptedRunner runner = HappyRunner();
+  runner.graph.push_back(TestRule("//dcfs:asan_test", {"//dcfs:foo_test.cc"}));
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("//dcfs:asan_test") +
+                  "//dcfs:foo_test                   FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:asan_test"),
+                             HasSubstr("run it under its config"))));
 }
 
 TEST(CheckTest, AnAnalysisErrorOfAnOwnerThatIsNotIncompatibleIsNotASkip) {
