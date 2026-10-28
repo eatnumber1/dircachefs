@@ -5574,3 +5574,9 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   foreman-5, trigger first tools step after the Oct 30 reset, status
   open. Item 4: row F245 added, owner foreman-5, trigger with the C++
   foreman's next stage, status open.
+- 2026-10-28, clerk batch 99: items 13 to 16 of the drain queue. Item 13:
+  row F252 added (tools row, small), owner foreman-5, status open.
+  Item 14: row F246 added, owner foreman-5, trigger after the Oct 30
+  reset; red in CI, status open. Item 15: row F247 added, owner
+  foreman-5, trigger after the Oct 30 reset; red in CI, status open.
+  Item 16: row F248 added, owner foreman-5, trigger now, status open.
