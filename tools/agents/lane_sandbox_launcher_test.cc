@@ -120,14 +120,13 @@ struct Launched {
 };
 
 // Where `bazel coverage` has the guest collect the launcher's profile
-// (test/qemu/README.md "Coverage"): the entries of this process's environment
-// that a launcher run has to be given again, since `env -i` would drop them.
-absl::StatusOr<std::vector<std::string>> ProfileEnvironment() {
-  ASSIGN_OR_RETURN(FileDescriptor environ_fd,
-                   syscalls::open("/proc/self/environ", O_RDONLY));
-  ASSIGN_OR_RETURN(std::string own, ReadAll(environ_fd));
+// (test/qemu/README.md "Coverage"): the entries of an environment block (what
+// /proc/PID/environ holds, NUL-terminated NAME=VALUE) that a launcher run has
+// to be given again, since `env -i` would drop them.
+std::vector<std::string> ProfileEntries(std::string_view block) {
   std::vector<std::string> entries;
-  for (std::string_view entry : absl::StrSplit(own, '\0', absl::SkipEmpty())) {
+  for (std::string_view entry :
+       absl::StrSplit(block, '\0', absl::SkipEmpty())) {
     if (absl::StartsWith(entry, "LLVM_PROFILE_FILE=")) {
       entries.emplace_back(entry);
     }
@@ -135,13 +134,24 @@ absl::StatusOr<std::vector<std::string>> ProfileEnvironment() {
   return entries;
 }
 
-// Runs the launcher with exactly `environment` (NAME=VALUE) and `flags`, then
-// `command` after `--`. `env -i` is the way to give a child only that.
-absl::StatusOr<Launched> Launch(const std::vector<std::string> &environment,
-                                const std::vector<std::string> &flags,
-                                const std::vector<std::string> &command) {
+// This process's own, read from /proc/self/environ rather than getenv, which
+// style_checks refuses (char_pointer_string and concurrency-mt-unsafe).
+absl::StatusOr<std::vector<std::string>> ProfileEnvironment() {
+  ASSIGN_OR_RETURN(FileDescriptor environ_fd,
+                   syscalls::open("/proc/self/environ", O_RDONLY));
+  ASSIGN_OR_RETURN(std::string own, ReadAll(environ_fd));
+  return ProfileEntries(own);
+}
+
+// Runs the launcher with exactly `profile` and `environment` (NAME=VALUE) and
+// `flags`, then `command` after `--`. `env -i` is the way to give a child only
+// that.
+absl::StatusOr<Launched> LaunchWithProfile(
+    const std::vector<std::string> &profile,
+    const std::vector<std::string> &environment,
+    const std::vector<std::string> &flags,
+    const std::vector<std::string> &command) {
   std::vector<std::string> argv = {"env", "-i"};
-  ASSIGN_OR_RETURN(std::vector<std::string> profile, ProfileEnvironment());
   argv.insert(argv.end(), profile.begin(), profile.end());
   argv.insert(argv.end(), environment.begin(), environment.end());
   argv.emplace_back(kLauncher);
@@ -156,21 +166,19 @@ absl::StatusOr<Launched> Launch(const std::vector<std::string> &environment,
       launched.args.emplace_back(line);
     } else if (absl::ConsumePrefix(&line, "parent=")) {
       launched.parent = std::string(line);
+    } else if (absl::ConsumePrefix(&line, "profile=")) {
+      launched.profile = std::string(line);
     }
   }
   return launched;
 }
 
-// Stubs, so that this commit builds and the tests below fail on their
-// assertions: no entry is taken, and the profile given is not passed.
-std::vector<std::string> ProfileEntries(std::string_view) { return {}; }
-
-absl::StatusOr<Launched> LaunchWithProfile(
-    const std::vector<std::string> &,
-    const std::vector<std::string> &environment,
-    const std::vector<std::string> &flags,
-    const std::vector<std::string> &command) {
-  return Launch(environment, flags, command);
+// LaunchWithProfile, given this process's own profile variable.
+absl::StatusOr<Launched> Launch(const std::vector<std::string> &environment,
+                                const std::vector<std::string> &flags,
+                                const std::vector<std::string> &command) {
+  ASSIGN_OR_RETURN(std::vector<std::string> profile, ProfileEnvironment());
+  return LaunchWithProfile(profile, environment, flags, command);
 }
 
 // The flags every test passes: the lane and the fake bubblewrap.
