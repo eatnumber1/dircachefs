@@ -41,7 +41,7 @@ budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
 plan.json, plan.head, plan.uploaded.sha256, clerk_queue.md,
 clerk_brief.last.md, clerk_queue.dispatched, mechanize.nudged,
 f_numbers.issued (one F<n> per line, every number f-number allocate handed
-out; a number stays taken until its row is on main, across drains),
+out; a number stays taken for good, across drains and clerk runs),
 orchestrator_sessions.json, and an optional config.json with "model" and
 "effort" for the orchestrator row. Dispatch ledger is kept in
 docs/plan/dispatch-ledger.tsv under the main repository checkout.
@@ -2257,8 +2257,9 @@ def merged_f_numbers(env):
     rows.
     """
     used = []
-    if run_git(env.main_repo, "ls-tree", "--name-only", "main",
-            "docs/plan/followups.tsv").strip():
+    listed = run_git(env.main_repo, "ls-tree", "--name-only", "main",
+                     "docs/plan/followups.tsv")
+    if listed.strip():
         shown = run_git(env.main_repo, "show", "main:docs/plan/followups.tsv")
         for line in shown.split("\n"):
             used += f_numbers_in(line.split("\t")[0])
@@ -2330,7 +2331,8 @@ def f_number(env, args):
     Runs under the dashboard lock, and the clerk item is queued in the same
     locked call, so two callers never get one number even before the clerk
     runs. The number is also recorded in f_numbers.issued, where it stays
-    taken until it is a row on main. Prints the number.
+    taken for good; rows on main only add to the taken set. Prints the
+    number.
     """
     if args and args[0] == "check":
         return f_number_check(env, args[1:])

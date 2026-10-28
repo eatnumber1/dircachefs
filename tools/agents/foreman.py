@@ -61,7 +61,9 @@ model_chain.py): a non_deciding entry, a model in no chain and a missing
 A step label with an F number (F187s3, F257-decide2: the digits after the
 first F) is refused too, exit 2 with nothing started, unless the number was
 issued by `dashboard_lanes.py f-number allocate`, has a followups.tsv row on
-main or is used by merged work on main. A label without one is not checked.
+main or is used by merged work on main. A label without one is not checked:
+the number is the digits right after the first F, so FIX-F5 has none. A check
+that gives no answer refuses too.
 """
 
 import argparse
@@ -1236,24 +1238,38 @@ def default_main_repo(environ):
     )
 
 
-def unissued_f_number(step, environ):
-    """The F number of a step label that nobody was issued, else None.
+def f_number_problem(step, environ):
+    """Why a step label may not be dispatched on its F number, else "".
 
-    The digits after the first F of the label (F187s3, F257-decide2). It is
-    issued when dashboard_lanes.py says so: the allocator handed it out, or
-    main has a followups row or merged work for it. A label with no F number
-    is None; an answer that cannot be read counts as unissued.
+    The number is the digits right after the first F of the label (F187s3,
+    F257-decide2; FIX-F5 has none, so it is not checked). It is issued when
+    dashboard_lanes.py says so: the allocator handed it out, or main has a
+    followups row or merged work for it. When the check gives no answer, the
+    problem says so and carries its stderr: nothing was established about
+    the number.
     """
-    match = re.search(r"F(\d+)", step)
+    first = step.find("F")
+    match = re.match(r"\d+", step[first + 1:]) if first >= 0 else None
     if not match:
-        return None
-    number = "F" + match.group(1)
+        return ""
+    number = "F" + match.group(0)
     res = subprocess.run(
         [sys.executable, "-I", os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "dashboard_lanes.py"),
          "f-number", "check", number],
         env=environ, capture_output=True, text=True)
-    return None if res.stdout.strip() == "issued" else number
+    answer = res.stdout.strip()
+    if answer == "issued":
+        return ""
+    how = ("`dashboard_lanes.py f-number allocate` gives a number; take one "
+           "and dispatch again")
+    if answer == "unissued":
+        return (f"{number} was not issued by `dashboard_lanes.py f-number "
+                f"allocate` and has no followups row or merged work on "
+                f"main; {how}")
+    return (f"could not check {number} (`dashboard_lanes.py f-number check` "
+            f"exit {res.returncode}, answer {answer!r}: "
+            f"{res.stderr.strip()}); refusing; {how}")
 
 
 class BranchHasCommitsError(Exception):
@@ -4603,12 +4619,9 @@ def main(argv, environ=os.environ):
         print("foreman: no default model: pass --model",
               file=sys.stderr)
         return 2
-    number = unissued_f_number(args.step, environ)
-    if number:
-        print(f"foreman: step {args.step}: {number} was not issued by "
-              "`dashboard_lanes.py f-number allocate` and has no followups "
-              "row or merged work on main; take a number with it and "
-              "dispatch again", file=sys.stderr)
+    problem = f_number_problem(args.step, environ)
+    if problem:
+        print(f"foreman: step {args.step}: {problem}", file=sys.stderr)
         return 2
     backend = choose_backend(args.backend, args.model)
     if args.effort and backend != "claude":

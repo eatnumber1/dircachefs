@@ -2718,6 +2718,26 @@ else:
             "commit", "--allow-empty", "-m", "process: F9003: merged"])
         self.assertEqual(self._run_labelled("F9003")[0], 0)
 
+    def test_the_number_is_the_digits_right_after_the_first_f(self):
+        # FIX has no digits after its F, so FIX-F5 is not an F number label.
+        self.assertEqual(self._run_labelled("FIX-F5")[0], 0)
+
+    def test_a_check_that_gives_no_answer_refuses_and_says_so(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = main_with_model([
+                "F9001", self.lane, self.prompt_file, "--single",
+                "--read-only", "--out", self.out_dir,
+                "--agy-bin", self.fake_agy_path,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+            ], fake_environ(
+                DCFS_MAIN_REPO=os.path.join(self.root, "no-such-repo"),
+                DCFS_DASHBOARD_DIR=self.dashboard))
+        self.assertEqual(ret, 2)
+        self.assertIn("could not check F9001", stderr.getvalue())
+        self.assertNotIn("was not issued", stderr.getvalue())
+        self.assertFalse(os.path.exists(self.out_dir))
+
     def test_labels_without_an_f_number_are_untouched(self):
         for step in ("25.200", "merge-1028g"):
             with self.subTest(step=step):

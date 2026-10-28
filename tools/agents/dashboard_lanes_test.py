@@ -3390,6 +3390,19 @@ class FNumberTest(Fixture):
         self.assertEqual(out, "")
         self.assertIn("usage: f-number check", err)
 
+    def test_a_lane_that_is_not_a_git_repo_is_skipped(self):
+        self.followups("F2")
+        os.makedirs(os.path.join(self.lanes, "lane-3"))
+        self.assertEqual(self.f_number("allocate", "x")[0], "F3\n")
+
+    def test_check_with_a_failing_main_repo_gives_no_answer(self):
+        self.followups("F2")
+        subprocess.check_call(["git", "branch", "-m", "main", "trunk"],
+                              cwd=self.main_repo)
+        out, err = self.f_number("check", "F2")
+        self.assertEqual(out, "")
+        self.assertIn("dashboard_lanes: f-number", err)
+
     def test_a_missing_followups_file_allocates_f1(self):
         self.assertEqual(self.f_number("allocate", "x")[0], "F1\n")
 
