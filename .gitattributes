@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Append-only edits to the follow-up ledger by two branches merge without
+# a conflict (russ, 2026-10-28: "Appending to follow-ups.tsv I agree").
+# gitattributes(5), "Built-in merge drivers"
+# (https://git-scm.com/docs/gitattributes): the union driver runs a 3-way
+# file level merge but takes the lines of both sides, so two appended rows
+# both land, in an order that may be random; verify the result (the
+# manual says the same). Only conflicting hunks change: where one side's
+# edit or deletion and the other side's change fall in the same hunk, both
+# versions of the row survive as duplicates; a non-overlapping edit or
+# deletion merges cleanly. A duplicate id fails followups_shape in
+# tools/repo_shape.py (unique ids); resolve it by hand. Only this path;
+# no other file's merge changes.
+docs/plan/followups.tsv merge=union
