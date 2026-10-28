@@ -326,8 +326,13 @@ class GitDirtyTest(unittest.TestCase):
         self.assertFalse(bash_guard.git_tree_is_dirty(self.dir))
 
     def test_a_directory_that_is_not_a_repository_is_not_dirty(self):
+        # The directory must not look for a repository above itself: git
+        # does not search above GIT_CEILING_DIRECTORIES (git(1),
+        # "Environment Variables", https://git-scm.com/docs/git).
         with tempfile.TemporaryDirectory() as other:
-            self.assertFalse(bash_guard.git_tree_is_dirty(other))
+            with mock.patch.dict(os.environ, {
+                    "GIT_CEILING_DIRECTORIES": os.path.dirname(other)}):
+                self.assertFalse(bash_guard.git_tree_is_dirty(other))
         self.assertFalse(bash_guard.git_tree_is_dirty(self.dir + "/missing"))
 
     def test_that_test_does_not_depend_on_where_tmpdir_is(self):
