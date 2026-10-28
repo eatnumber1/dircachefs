@@ -189,16 +189,20 @@ TEST(ReadTar, ReadsModeMtimeAndData) {
   EXPECT_EQ(entries[0].data, "hello");
 }
 
-// A field in another form (a base-256 mtime of a large or negative time, a
-// mode that is not octal) reads as 0 and the tar is still read.
-TEST(ReadTar, AModeOrMtimeThatIsNotOctalReadsAsZero) {
+// The producer (bsdtar through rules_distroless) writes octal, so a field in
+// another form is an error that names the member, not a default.
+TEST(ReadTar, RefusesAModeThatIsNotOctal) {
   const std::string tar =
-      TarBuilder().RawFields("zzzzzzz", "\x80\x01\x02\x03").File("f").Finish();
-  const std::vector<TarEntry> entries = Read(tar);
-  ASSERT_EQ(entries.size(), 1u);
-  EXPECT_EQ(entries[0].mode, 0u);
-  EXPECT_EQ(entries[0].mtime, 0);
-  EXPECT_THAT(entries[0], Entry("f", '0'));
+      TarBuilder().RawFields("zzzzzzz", "00000000001").File("f").Finish();
+  EXPECT_THAT(ReadTar(tar), StatusIs(absl::StatusCode::kInvalidArgument,
+                                     AllOf(HasSubstr("mode"), HasSubstr("f"))));
+}
+
+TEST(ReadTar, RefusesAnMtimeThatIsNotOctal) {
+  const std::string tar =
+      TarBuilder().RawFields("0000644", "\x80\x01\x02\x03").File("f").Finish();
+  EXPECT_THAT(ReadTar(tar), StatusIs(absl::StatusCode::kInvalidArgument,
+                                     AllOf(HasSubstr("mtime"), HasSubstr("f"))));
 }
 
 std::vector<std::string> Links(const std::string &tar) {
