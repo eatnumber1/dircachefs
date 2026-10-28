@@ -82,12 +82,21 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["nfs_stock_trace_test.cc"],
+    # Test-local libc faults; ordinary calls still reach the guest kernel.
+    linkopts = [
+        "-Wl,--wrap=fstatat64",
+        "-Wl,--wrap=mkdirat",
+        "-Wl,--wrap=unlinkat",
+        "-Wl,--wrap=write",
+    ],
     modules = ["nfsv4"],
     deps = [
         ":nfs_stock_trace",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
