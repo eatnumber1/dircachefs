@@ -1104,14 +1104,33 @@ or admission while it waits would prevent that starvation at the cost of
 the head-of-line blocking this gate must avoid.
 
 The gate remains the client's parent and owns the locks until the client
-exits. Python's non-inheritable `open` descriptors and
+exits, except for the program of `bazel run` (below). Python's non-inheritable
+`open` descriptors and
 [`Popen(close_fds=True)`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen)
 keep locks out of the client and all servers or `bazel run` descendants.
 Unlike inheritable descriptors plus exec, an idle daemon cannot extend a
 claim. Forced `--batch` is no longer needed or inserted.
 An explicitly requested `--batch` is still the caller's responsibility.
-The gate waits for the client, not daemon descendants; ordinary `bazel run`
-tools remain covered while their client waits for them.
+The gate waits for the client, not daemon descendants.
+
+**`bazel run`:** the claim covers the build, not the program (F237d). The
+gate adds `--script_path` to a `run` (one that names its own is left alone),
+so the client builds under the claim and writes a script instead of running
+the program; the gate lets go of the claim, then runs the script, which
+`exec`s the program with the arguments after `--` and the gate's stdin. A
+program that runs Bazel through the gate again (`tools/test_first_tool`,
+`merge_lane --check`) is then a nested gate that claims while its parent
+holds nothing; a claim held through the program deadlocked two such parents
+(`formal/README.md`, "The gate model": `gate_hold_through_program`;
+`gate_nested_test`). This is what `bazel help run` advises: "If your script
+needs stdin or execution not constrained by the bazel lock, use 'bazel run
+--script_path' to write a script and then execute it." The program's work
+is therefore not charged against the budget, which was already so for what
+it starts outside Bazel's scheduler (above). A failed build runs no program
+and returns the client's status. A signal in the program's phase is
+forwarded to the program as it is to the client; one that arrives between
+the end of the build and the program's start is queued and sent to the
+program.
 
 SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
 client; terminal process-group signals also reach the client directly.
@@ -1164,8 +1183,9 @@ pre-merge, one whose first client failed or wrote no record, and the signal
 after the coverage step returned.
 These guarantees start at admission, after any preliminary classification
 query.
-Forwarding is to the client, relying on Bazel to manage its own run children,
-not to a new session that would change terminal/job-control behaviour.
+Forwarding is to the client (a run's program, once it runs), relying on Bazel to
+manage its own run children, not to a new session that would change
+terminal/job-control behaviour.
 
 **SIGKILL tradeoff:** killing the gate closes its locks immediately but can
 leave its client and run children executing unclaimed. This is accepted;

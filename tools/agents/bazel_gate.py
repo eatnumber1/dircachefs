@@ -49,6 +49,10 @@ LOCK_DIRECTORY = pathlib.Path("/tmp/opencode/dcfs-bazel-slots")
 # formal/README.md, "Trace validation of the gate": when this names a file,
 # the gate appends one JSON line per step of formal/gate.tla.
 TRACE_ENV = "DCFS_BAZEL_GATE_TRACE"
+# A gate that traces names itself to the program of a run, and a gate the
+# program starts puts the name on its begin line as `parent`: the model's
+# Parents.
+TRACE_PARENT_ENV = "DCFS_BAZEL_GATE_TRACE_PARENT"
 _actors = itertools.count(1)
 
 OPTION_VALUES = frozenset((
@@ -204,6 +208,13 @@ def diff_coverage(run, executable, startup, units, spawn):
     return 0 if part["verdict"] in ("none", "ok") else 1
 
 
+def child_env(actor):
+    """The environment of a run's program."""
+    if not os.environ.get(TRACE_ENV):
+        return None
+    return dict(os.environ, **{TRACE_PARENT_ENV: actor})
+
+
 def gating_enabled(environ):
     """Off by default until the inherited-lock deadlock is fixed.
 
@@ -314,7 +325,18 @@ def capped_args(argv, units):
     return argv[:boundary] + caps + argv[boundary:]
 
 
-def client_args(argv, units):
+def runs_program(argv):
+    """Whether argv is a `bazel run` whose program the gate runs itself.
+
+    A run that names its own --script_path runs nothing, so it is a build.
+    """
+    command, args = command_parts(argv)
+    return command == "run" and not any(
+        arg.split("=", 1)[0] == "--script_path" for arg in args)
+
+
+def client_args(argv, units, script=None):
+    """The client's arguments: resource caps, and for a run the script path."""
     if not units:
         return argv
     boundary = startup_end(argv)
@@ -323,7 +345,11 @@ def client_args(argv, units):
         raise ValueError(
             "ambiguous startup options: use --name=value; "
             "bare options other than --batch/--nobatch are not supported")
-    return capped_args(argv, units)
+    argv = capped_args(argv, units)
+    if script is not None:
+        end = argv.index("--") if "--" in argv else len(argv)
+        argv = argv[:end] + ["--script_path=%s" % script] + argv[end:]
+    return argv
 
 
 @contextlib.contextmanager
@@ -337,7 +363,8 @@ def reserve(directory, units, flock=fcntl.flock, actor=None):
     if not 0 <= units <= UNITS:
         raise ValueError("invalid Bazel slot weight: %s" % units)
     actor = actor or new_actor()
-    trace(actor, "begin", w=units)
+    parent = os.environ.get(TRACE_PARENT_ENV)
+    trace(actor, "begin", w=units, **({"parent": parent} if parent else {}))
     with _claim(directory, units, flock, actor) as held:
         try:
             yield held
@@ -524,6 +551,18 @@ def main(argv, directory=LOCK_DIRECTORY):
                                   previous if previous is not None
                                   else signal.SIG_DFL)
             trace(actor, "install")
+            script = None
+            if runs_program(bazel_args):
+                # The client builds under the claim and writes a script; the
+                # gate lets go of the claim, then runs it. `bazel help run`:
+                # "If your script needs stdin or execution not constrained by
+                # the bazel lock, use 'bazel run --script_path' to write a
+                # script and then execute it." A program held under the claim
+                # deadlocks when it runs Bazel through the gate again
+                # (formal/gate.tla, BugHoldThroughProgram; README, bazel_gate).
+                script = pathlib.Path(handlers.enter_context(
+                    tempfile.TemporaryDirectory(prefix="bazel_gate_"))
+                                      ) / "run.sh"
             with reserve(directory, units, actor=actor):
                 # Python open's CLOEXEC default and Popen's close_fds keep
                 # server lifetimes out of flock ownership (flock(2), README).
@@ -543,7 +582,7 @@ def main(argv, directory=LOCK_DIRECTORY):
                                        premerge.dashboard_dir(os.environ))
                     bep_path = os.path.join(bep_directory, "bep.json")
                 try:
-                    client = list(client_args(bazel_args, units))
+                    client = list(client_args(bazel_args, units, script))
                     if recorded:
                         # The command has no `--`: a flag appended at the end
                         # is a flag of Bazel's.
@@ -575,6 +614,22 @@ def main(argv, directory=LOCK_DIRECTORY):
                             run, executable, bazel_args[:boundary], units,
                             spawn)
                         more = False
+                # A signal from here until the program is bound waits in
+                # `pending`, as while the client starts.
+                program = script is not None and status == 0
+                if program:
+                    child = None
+                    launching = True
+            # The claim is let go (the `released` line); a run's program runs
+            # without one. A failed build runs no program.
+            if program:
+                with subprocess.Popen(
+                        [str(script)], close_fds=True,
+                        env=child_env(actor)) as child:
+                    for signum in pending:
+                        child.send_signal(signum)
+                    status = child.wait()
+                    trace(actor, "program_exited", status=status)
     except AdmissionCancelled as error:
         # Bash Exit Status: a signal N maps to 128+N. No client ran, so there
         # is no Popen status to convert.

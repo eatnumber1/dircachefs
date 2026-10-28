@@ -3580,6 +3580,11 @@ tla_gate_trace_test(
             "test_signal_while_the_client_starts_is_queued_for_it",
             "Invariant NoSignalLostWhileClientRuns is violated",
         ),
+        (
+            "hold_through_program",
+            "test_run_program_starts_a_nested_gate",
+            "\"ev\":\"reaped\"",
+        ),
     ]
 ]
 
