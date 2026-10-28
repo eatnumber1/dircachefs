@@ -71,11 +71,12 @@ constexpr std::array<std::string_view, 14> kEvents = {
 absl::Status Write(std::string_view path, std::string_view text) {
   ASSIGN_OR_RETURN(
       auto fd, backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_TRUNC, 0600));
-  ASSIGN_OR_RETURN(auto n, backing::Write(fd, text.data(), text.size()),
-                   _ << " to " << path << ": " << text);
-  if (n != text.size()) {
-    return InternalErrorBuilder() << "short write " << path;
-  }
+  // These tracefs controls return an error or the full count: trace.c:6969,
+  // :9661 and trace_events.c:1813 (Linux 6.18.58). vfs_write
+  // (fs/read_write.c:666) passes our one- or four-byte count unchanged to their
+  // .write handlers.
+  RETURN_IF_ERROR(backing::Write(fd, text.data(), text.size()).status())
+      << " to " << path << ": " << text;
   return absl::OkStatus();
 }
 

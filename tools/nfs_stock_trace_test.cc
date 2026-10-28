@@ -1,22 +1,30 @@
 // SPDX-License-Identifier: MIT
 #include "tools/nfs_stock_trace.h"
 
-#include <sys/stat.h>
+#include <fcntl.h>
 #include <sys/types.h>
+#include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -38,6 +46,7 @@ struct TraceFaults {
   std::optional<int> unlink_errno;
   std::optional<int> mkdir_errno;
   std::optional<int> write_errno;
+  std::optional<std::string> trace_path;
 };
 
 TraceFaults &GetTraceFaults() {
@@ -56,6 +65,19 @@ int __real_fstatat64(int dirfd, const void *absl_nonnull path,
 int __real_unlinkat(int dirfd, const void *absl_nonnull path, int flags);
 int __real_mkdirat(int dirfd, const void *absl_nonnull path, mode_t mode);
 ssize_t __real_write(int fd, const void *absl_nonnull buf, size_t count);
+int __real_openat64(int dirfd, const void *absl_nonnull path, int flags,
+                    mode_t mode);
+
+int __wrap_openat64(int dirfd, const void *absl_nonnull path, int flags,
+                    mode_t mode) {
+  std::string_view name(static_cast<const char *>(path));
+  const auto &trace = dcfs::GetTraceFaults().trace_path;
+  if (name == "/sys/kernel/tracing/instances/dcfs_nfs_stock/trace" &&
+      trace.has_value()) {
+    return __real_openat64(dirfd, trace->c_str(), flags, mode);
+  }
+  return __real_openat64(dirfd, path, flags, mode);
+}
 
 int __wrap_fstatat64(int dirfd, const void *absl_nonnull path,
                      struct stat64 *absl_nonnull buf, int flags) {
@@ -265,6 +287,58 @@ TEST_F(NfsStockTraceTest, VerifyFailsWhenNothingWasTraced) {
 
 TEST_F(NfsStockTraceTest, VerifyFailsWithoutAnInstance) {
   EXPECT_EQ(RunNfsStockTrace("verify"), 1);
+}
+
+TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
+  // Redirect only the trace open to the parser's stock-event fixture. No NFS
+  // mount is needed, and Verify still opens, reads, summarizes and prints it.
+  ASSERT_OK_AND_ASSIGN(std::string dir,
+                       syscalls::mkdtemp("/tmp/nfs-trace.XXXXXX"));
+  absl::Cleanup remove = [&] { testonly::RemoveAll(dir); };
+  std::string trace_path = absl::StrCat(dir, "/trace");
+  ASSERT_OK_AND_ASSIGN(auto trace, backing::Openat(DirFd::Cwd(), trace_path,
+                                                   O_CREAT | O_WRONLY, 0600));
+  std::string capture = absl::StrCat(kHeader, kLookupRoot, kGetattr);
+  ASSERT_THAT(backing::Write(trace, capture.data(), capture.size()),
+              absl_testing::IsOkAndHolds(capture.size()));
+  GetTraceFaults().trace_path = trace_path;
+  absl::Cleanup reset = [] { GetTraceFaults().trace_path.reset(); };
+
+  ASSERT_OK_AND_ASSIGN(
+      auto saved, backing::Openat(DirFd::Cwd(), "/proc/self/fd/1", O_WRONLY));
+  std::string output_path = absl::StrCat(dir, "/output");
+  ASSERT_OK_AND_ASSIGN(auto output, backing::Openat(DirFd::Cwd(), output_path,
+                                                    O_CREAT | O_WRONLY, 0600));
+  ASSERT_EQ(std::fflush(stdout), 0);
+  ASSERT_THAT(syscalls::dup2(output, STDOUT_FILENO), absl_testing::IsOk());
+  absl::Cleanup restore = [&] {
+    EXPECT_EQ(std::fflush(stdout), 0);
+    EXPECT_THAT(syscalls::dup2(saved, STDOUT_FILENO), absl_testing::IsOk());
+  };
+  EXPECT_EQ(RunNfsStockTrace("verify"), 0);
+  std::move(restore).Invoke();
+  EXPECT_THAT(testonly::ReadFileToString(output_path),
+              absl_testing::IsOkAndHolds(testing::AllOf(
+                  HasSubstr("stock-trace:"), HasSubstr("2 events"),
+                  HasSubstr("1 nfs_getattr_exit"))));
+}
+
+TEST_F(NfsStockTraceTest, ControlWritesReturnTheFullCount) {
+  ASSERT_EQ(RunNfsStockTrace("arm"), 0);
+  // Pin the handlers' full-count contract, not write(2)'s general contract:
+  // trace.c:6969,9661 and trace_events.c:1813 (Linux 6.18.58).
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 3>
+      kControls = {{{"/buffer_size_kb", "1024"},
+                    {"/events/nfs/nfs_getattr_exit/enable", "1"},
+                    {"/tracing_on", "0"}}};
+  for (const auto &[suffix, text] : kControls) {
+    SCOPED_TRACE(suffix);
+    ASSERT_OK_AND_ASSIGN(
+        auto fd, backing::Openat(DirFd::Cwd(), absl::StrCat(kInstance, suffix),
+                                 O_WRONLY | O_TRUNC));
+    EXPECT_THAT(backing::Write(fd, text.data(), text.size()),
+                absl_testing::IsOkAndHolds(text.size()));
+  }
 }
 
 TEST_F(NfsStockTraceTest, DisarmWithoutArmSucceeds) {
