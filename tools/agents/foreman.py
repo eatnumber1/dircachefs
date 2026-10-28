@@ -665,17 +665,19 @@ EVIDENCE_INSTRUCTION = (
     "never cp, cat or any Bash command.")
 
 
-def worker_path_preamble(lane, prompt=""):
+def worker_path_preamble(lane, brief=""):
     """States the lane's read boundary, scratch home, the way to list
     processes and the way to capture evidence before every turn.
 
     A `pgrep -f` or `pkill -f` whose pattern is in the caller's own command
     line matches the caller's shell, and the denial guard ends a claude run
     on a refusal, so the instruction tells a worker bash_guard's rules
-    (BASH_RULES_INSTRUCTION) before its first command. A prompt that
-    already contains EVIDENCE_INSTRUCTION verbatim does not get it twice.
+    (BASH_RULES_INSTRUCTION) before its first command. A brief that
+    already contains EVIDENCE_INSTRUCTION verbatim does not get it twice;
+    only the brief decides, since a fix prompt embeds review text that may
+    quote the block.
     """
-    evidence = "" if EVIDENCE_INSTRUCTION in prompt else (
+    evidence = "" if EVIDENCE_INSTRUCTION in brief else (
         EVIDENCE_INSTRUCTION + " ")
     return (
         "A writing worker reads only its lane and the approved trees "
@@ -4034,7 +4036,10 @@ def run_foreman(
 
     def run_session(role, name, prompt):
         nonlocal cost_so_far, claude_session
-        prompt = worker_path_preamble(lane, prompt) + prompt
+        # Only the brief decides about the evidence block, and only when
+        # this prompt carries it: a continued fix does not repeat the brief.
+        brief = worker_prompt if worker_prompt in prompt else ""
+        prompt = worker_path_preamble(lane, brief) + prompt
         if not read_only:
             prompt += CODER_CHECKLIST_INSTRUCTION
         else:

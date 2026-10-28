@@ -1513,12 +1513,14 @@ CLI is how it is spent.
   `docs/rules/checklist-coder.md` before its report. Foreman copies neither
   text: the files are the home of the questions.
 - Evidence block (F256): every worker and fix prompt, in orchestrator and
-  single mode on all three backends, starts with `EVIDENCE_INSTRUCTION` (in
-  the preamble, after the lane's read boundary): capture test evidence with
+  single mode on all three backends, carries `EVIDENCE_INSTRUCTION` (in the
+  preamble, which follows the lane's read boundary and scratch home): capture
+  test evidence with
   `bazel test --test_output=errors TARGET >| .review/NAME.log 2>&1`, and read
   anything under `~/.cache/bazel` or `bazel-testlogs` only with Read or Grep.
-  A brief that already contains the block verbatim is not given it again;
-  a fix prompt, which does not repeat the brief, always gets it.
+  Only the brief decides: a brief that already contains the block verbatim is
+  not given it again, and review text quoted in a fix prompt does not count;
+  a continued fix prompt, which does not repeat the brief, always gets it.
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
   defines the worker environment and prompt instructions.
 - Claude reviews (`--review-backend claude`): one `claude -p` with `--model`,
