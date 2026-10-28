@@ -473,23 +473,31 @@ std::vector<std::string> PrintedValues(std::string_view value) {
   return {std::string(value)};
 }
 
-// Reads a new test of `package`: its tags and what its attributes name, from
-// the syntax buildozer prints. Sets `skip` for a test tagged manual, a helper
-// that another target runs (the tags are those of the statement: a name or a
-// comment that says "manual" does not make it one).
+// The attributes of a test that name files: only these credit a target with a
+// changed file. An attribute such as `args` or `tags` may mention one without
+// reading it.
+constexpr std::array<std::string_view, 4> kFileAttributes = {"srcs", "data",
+                                                             "config", "spec"};
+
+// Reads a new test of `package`: its tags and the labels its file attributes
+// name, from the syntax buildozer prints. Sets `skip` for a test tagged manual,
+// a helper that another target runs (the tags are those of the statement: a
+// name or a comment that says "manual" does not make it one).
 absl::Status ReadAddedTest(CommandRunner &runner, const std::string &buildozer,
                            const BuildRule &rule, std::string_view package,
                            AddedTest &added, bool &skip) {
   for (const std::string &attribute : rule.attributes) {
-    if (attribute == "name") continue;
+    const bool tags = attribute == "tags";
+    if (!tags && !absl::c_linear_search(kFileAttributes, attribute)) continue;
     ASSIGN_OR_RETURN(std::string value,
                      Print(runner, buildozer, attribute, added.label));
-    if (attribute == "tags") {
-      std::optional<std::vector<std::string>> tags = PrintedList(value);
-      if (tags.has_value() && absl::c_linear_search(*tags, "manual")) {
+    if (tags) {
+      std::optional<std::vector<std::string>> list = PrintedList(value);
+      if (list.has_value() && absl::c_linear_search(*list, "manual")) {
         skip = true;
         return absl::OkStatus();
       }
+      continue;
     }
     for (const std::string &entry : PrintedValues(value)) {
       added.reads.push_back(LabelOfEntry(entry, package));
