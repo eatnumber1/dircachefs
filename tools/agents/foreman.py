@@ -76,6 +76,7 @@ import time
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bash_guard  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
 import cost_reserve  # noqa: E402
 import model_chain  # noqa: E402
@@ -641,17 +642,16 @@ def worker_env(environ, lane):
     return dict(environ, TMPDIR=tmp)
 
 
-# Said to every worker and to a review that runs git itself: a process
-# listing whose pattern is in the caller's own command line is the habit that
-# ended two runs on 2026-10-27. The rule is no-pkill-self
-# (docs/rules/agents/no-pkill-self.md); the claude hook bash_guard refuses
-# it (tools/agents/bash_guard.py) and a refusal ends the run (F232).
-PROCESS_LISTING_INSTRUCTION = (
-    "List processes with `ps -eo pid,args | grep '[x]yz'` (bracket the first "
-    "letter) or an anchored `pgrep -af '^cmd ...'`; never `pgrep -f` or "
-    "`pkill -f` with a pattern that appears in your own command line "
-    "(docs/rules/agents/no-pkill-self.md); on the claude backend bash_guard "
-    "refuses it, and a refusal ends your run.")
+# Said to every worker and to a review that runs git itself: the rules of
+# bash_guard, the claude hook that refuses a Bash command (tools/agents/
+# bash_guard.py), which end a claude run when it refuses (F232). Two workers
+# ended on their first command on 2026-10-27, one on a self-matching
+# `pgrep -f`, one on `bazel run --config=fast`. Built from bash_guard's own
+# summaries, so it lists every rule it enforces.
+BASH_RULES_INSTRUCTION = (
+    "Rules of the shell: on the claude backend bash_guard refuses a command "
+    "that breaks one, and a refusal ends your run. "
+    + " ".join(bash_guard.RULE_SUMMARY.values()))
 
 
 def worker_path_preamble(lane):
@@ -659,16 +659,16 @@ def worker_path_preamble(lane):
     processes before every turn.
 
     A `pgrep -f` or `pkill -f` whose pattern is in the caller's own command
-    line matches the caller's shell (PROCESS_LISTING_INSTRUCTION), and the
-    denial guard ends a claude run on a refusal, so a worker that does not
-    know the rule ends its run on its first such command.
+    line matches the caller's shell, and the denial guard ends a claude run
+    on a refusal, so the instruction tells a worker bash_guard's rules
+    (BASH_RULES_INSTRUCTION) before its first command.
     """
     return (
         "A writing worker reads only its lane and the approved trees "
         f"({', '.join(APPROVED_READ_TREES)}). "
         "Write any download, log or scratch file under "
         f"{os.path.abspath(lane)}/.review/. "
-        + PROCESS_LISTING_INSTRUCTION + "\n\n")
+        + BASH_RULES_INSTRUCTION + "\n\n")
 
 
 def opencode_env(environ, lane, config=None, worker_scratch=False):
@@ -2698,7 +2698,7 @@ def build_review_prompt(
         "format above wins over the checklist's."
     )
     if diff is None:
-        head += PROCESS_LISTING_INSTRUCTION + " "
+        head += BASH_RULES_INSTRUCTION + " "
         return (
             f"{head}{where}, review `{git} diff {base} HEAD` and any "
             f"uncommitted changes{rules}{verdict} and the work is "

@@ -98,6 +98,8 @@ py_library(
     # wake_orchestrator.py and foreman_session.py (which imports foreman) for
     # the end-of-run wake that default_wake_cmd names.
     data = [
+        "bash_guard.py",
+        "bazel_gate.py",
         "codex_meter.py",
         "cost_data.py",
         "cost_model.py",

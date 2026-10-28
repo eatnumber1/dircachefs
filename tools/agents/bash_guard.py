@@ -48,6 +48,33 @@ RULE_FILE = {
         "docs/rules/process/parallelism-and-budget.md",
 }
 
+# What each rule asks of an agent, in one sentence. foreman.py puts them in
+# the instructions of every worker (BASH_RULES_INSTRUCTION), so a worker
+# learns the rules before bash_guard refuses a command, and a refusal ends
+# a claude run (F232); a rule with no summary fails bash_guard_test.
+RULE_SUMMARY = {
+    "rule-no-pkill-self":
+        "List processes with `ps -eo pid,args | grep '[x]yz'` (bracket the "
+        "first letter) or an anchored `pgrep -af '^cmd ...'`; never "
+        "`pgrep -f` or `pkill -f` with a pattern that appears in your own "
+        "command line.",
+    "rule-cd-into-lane":
+        "Start every command that runs Bazel with `cd` into your lane; "
+        "never run Bazel from the main checkout.",
+    "rule-no-bazel-run-fast":
+        "Never `bazel run --config=fast` (a test-only config); a flag for "
+        "the tool goes after `--`.",
+    "rule-no-reset-hard-dirty":
+        "Never `git reset --hard` on a tree with uncommitted tracked "
+        "changes; commit or stash first.",
+    "rule-no-pipe-bazel":
+        "Never pipe Bazel through `tail` or `head` in an `&&` chain; "
+        "redirect to a file or `set -o pipefail` first.",
+    "rule-parallelism-and-budget":
+        "Run heavy Bazel commands as `python3 -I %s bazel ...`." %
+        "tools/agents/bazel_gate.py",
+}
+
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
 PIPES = {"|", "|&"}
 ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")

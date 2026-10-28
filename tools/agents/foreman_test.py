@@ -2297,10 +2297,10 @@ class ForemanTest(unittest.TestCase):
     def test_a_review_that_runs_git_is_told_how_to_list_processes(self):
         # Only a review asked to run git has a shell (a review with the diff
         # in the prompt "cannot run commands").
-        self.assertIn(foreman.PROCESS_LISTING_INSTRUCTION,
+        self.assertIn(foreman.BASH_RULES_INSTRUCTION,
                       foreman.build_review_prompt(
                           "In the repo", "git", "base", "task", "checklist"))
-        self.assertNotIn(foreman.PROCESS_LISTING_INSTRUCTION,
+        self.assertNotIn(foreman.BASH_RULES_INSTRUCTION,
                          foreman.build_review_prompt(
                              "In the repo", "git", "base", "task",
                              "checklist", diff=("committed", "")))
@@ -3748,7 +3748,7 @@ class ClaudeBackendTest(unittest.TestCase):
         # worker that does not know ends its run on its first such command.
         self.assertEqual(self._orchestrate(), 0)
         first = self._messages()[0]
-        self.assertIn(foreman.PROCESS_LISTING_INSTRUCTION, first)
+        self.assertIn(foreman.BASH_RULES_INSTRUCTION, first)
         self.assertIn("ps -eo pid,args | grep '[x]yz'", first)
         self.assertIn("never `pgrep -f` or `pkill -f` with a pattern that "
                       "appears in your own command line", first)
