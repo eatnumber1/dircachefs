@@ -15,6 +15,14 @@
 (* alone; once that unit is free it takes admission and scans again. The   *)
 (* client may start a Bazel server that outlives it.                       *)
 (*                                                                         *)
+(* A gate of a `bazel run` has two phases: the build, under its claim, by  *)
+(* the Bazel client; then the program, which holds no unit (the claim is   *)
+(* let go between them). A program may run Bazel through the gate again:   *)
+(* a nested gate (Parents) starts only in its parent's program phase, so   *)
+(* it never waits for a unit its parent holds. Only a gate with nested     *)
+(* gates is modelled as a run; the others are builds. BugHoldThroughProgram*)
+(* is the gate that kept the units while the program ran.                  *)
+(*                                                                         *)
 (* README.md, "The gate model", has the abstractions, the properties and   *)
 (* the configurations. GateTrace.tla validates recorded runs of the code.  *)
 (***************************************************************************)
@@ -55,7 +63,10 @@ CONSTANTS
     BugAcceptShortClaim,
     \* Not the code: the signals queued while the client starts are never
     \* sent (the loop over `pending` gone).
-    BugPendingNotSent
+    BugPendingNotSent,
+    \* Not the code: a run keeps its units while its program runs, so a
+    \* nested gate (Parents) starts while the client holds the claim.
+    BugHoldThroughProgram
 
 ASSUME /\ NumUnits \in Nat \ {0}
        /\ Weights \in Seq(0..NumUnits)
@@ -68,7 +79,8 @@ ASSUME /\ NumUnits \in Nat \ {0}
                     BugPartialAcrossWait, BugInheritFds, BugNoAdmission,
                     BugSharedLock, BugCancelWhileLaunching,
                     BugDropSignalWhileLaunching, BugAcceptShortClaim,
-                    BugPendingNotSent} : c \in BOOLEAN
+                    BugPendingNotSent,
+                    BugHoldThroughProgram} : c \in BOOLEAN
 
 Sups == 1..Len(Weights)
 Units == 0..(NumUnits - 1)
@@ -83,15 +95,16 @@ Roles == {"sup", "cli", "srv"}
 \* and the client not started; "launching": `launching = True`, the client
 \* not yet created; "spawned": the client exists and `child` is not yet
 \* bound; "running": `child` is bound; "reaped": child.wait() has returned;
-\* "unwinding": an exception is leaving reserve's body; "released": the
-\* claim is let go, the handlers not yet restored. "done": it returned the
-\* client's status; "aborted": it returned without a client's status (a
-\* signal before the client, a failed launch, a failed flock); "dead":
-\* SIGKILL.
+\* "program": a run's build has ended and its units are let go, and its
+\* program runs; "unwinding": an exception is leaving reserve's body;
+\* "released": the claim is let go, the handlers not yet restored. "done": it
+\* returned the client's status; "aborted": it returned without a client's
+\* status (a signal before the client, a failed launch, a failed flock);
+\* "dead": SIGKILL.
 Finals == {"done", "aborted", "dead"}
 Pcs == {"new", "admit", "scan", "oldwait", "waiting", "woken", "claimed",
-        "launching", "spawned", "running", "reaped", "unwinding",
-        "released"} \cup Finals
+        "launching", "spawned", "running", "reaped", "program",
+        "unwinding", "released"} \cup Finals
 
 VARIABLES
     pc,    \* each gate's step
@@ -123,14 +136,26 @@ TypeOK ==
 Weight(s) == Weights[s]
 \* The gates started by s's client, which it waits for.
 Kids(s) == {t \in Sups : Parents[t] = s}
-\* A gate is started by its parent's client, which runs then.
+\* A gate with nested gates is a `bazel run`: its client builds, and its
+\* program starts the nested gates. (GateTrace.tla overrides IsRun: a gate
+\* whose trace has a program line is a run, nested or not.) It lets go of its units between the two
+\* (BugHoldThroughProgram: it does not, and the client is the program).
+IsRun(s) == Kids(s) # {}
+RunsProgram(s) == IsRun(s) /\ ~BugHoldThroughProgram
+\* A gate is started by its parent's program (or, under
+\* BugHoldThroughProgram, its parent's client), which runs then.
 ParentRuns(s) == IF Parents[s] = 0 THEN TRUE
-                 ELSE cl[Parents[s]].c = "running"
-\* A gate its parent's client never started: the parent ended without.
+                 ELSE IF RunsProgram(Parents[s])
+                      THEN pc[Parents[s]] = "program"
+                      ELSE cl[Parents[s]].c = "running"
+\* The gates a gate started have ended, or it started none (a run's build
+\* starts none).
+KidsEnded(s) == RunsProgram(s) \/ \A t \in Kids(s) : pc[t] \in Finals
+\* A gate its parent never started: the parent ended without.
 NeverStarts(s) ==
     IF Parents[s] = 0 THEN FALSE
     ELSE /\ pc[s] = "new"
-         /\ cl[Parents[s]].c = "none" /\ pc[Parents[s]] \in Finals
+         /\ cl[Parents[s]].c # "running" /\ pc[Parents[s]] \in Finals
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 
 \* No gate's file description of unit u has the flock.
@@ -305,6 +330,21 @@ Reaped(s) ==
     /\ pc' = [pc EXCEPT ![s] = "reaped"]
     /\ UNCHANGED <<refs, adm, sc, cl, sg>>
 
+\* A run whose build succeeded lets go of its units and runs its program,
+\* which holds none. (A build that failed runs no program: Released.)
+ReleaseForProgram(s) ==
+    /\ pc[s] = "reaped" /\ RunsProgram(s)
+    /\ pc' = [pc EXCEPT ![s] = "program"]
+    /\ ExitSup(s)
+    /\ UNCHANGED <<sc, cl, sg>>
+
+\* The program exits, its nested gates having ended.
+ProgramExits(s) ==
+    /\ pc[s] = "program"
+    /\ \A t \in Kids(s) : pc[t] \in Finals
+    /\ pc' = [pc EXCEPT ![s] = "released"]
+    /\ UNCHANGED <<refs, adm, sc, cl, sg>>
+
 \* reserve's body ends (normally, or by the exception): the file objects
 \* close, and the claim goes.
 Released(s) ==
@@ -326,7 +366,7 @@ Exit(s) ==
 \* The client exits. Its descriptors close.
 ClientExit(s) ==
     /\ cl[s].c = "running"
-    /\ \A t \in Kids(s) : pc[t] \in Finals
+    /\ KidsEnded(s)
     /\ cl' = [cl EXCEPT ![s].c = "exited"]
     /\ refs' = RefsWithoutClient(s)
     /\ UNCHANGED <<pc, adm, sc, sg>>
@@ -390,12 +430,15 @@ SigUnwinding(s) ==
 
 \* `child` is bound: send_signal. Popen.send_signal does nothing once the
 \* client has exited, so the signal is lost. After child.wait() returned
-\* (the client is gone) up to the handlers' restoration, the same.
+\* (the client is gone) up to the handlers' restoration, the same. In a
+\* run's program phase `child` is the program, which is alive: the signal
+\* reaches it.
 SigChild(s) ==
     /\ CanSignal(s)
-    /\ pc[s] \in {"running", "reaped", "released"}
+    /\ pc[s] \in {"running", "reaped", "program", "released"}
     /\ sg' = [sg EXCEPT ![s].n = @ + 1,
-                        ![s].lost = @ \/ cl[s].c # "running"]
+                        ![s].lost = @ \/ (cl[s].c # "running"
+                                          /\ pc[s] # "program")]
     /\ UNCHANGED <<pc, refs, adm, sc, cl>>
 
 \* SIGKILL: the process dies and the kernel closes its descriptors. A
@@ -430,8 +473,8 @@ Step(s) ==
     \/ Install(s) \/ Begin(s) \/ LockAdmission(s) \/ TryUnit(s)
     \/ ReleasePartial(s) \/ GoOldWait(s) \/ OldAcquire(s) \/ Unadmit(s)
     \/ WakeLock(s) \/ WakeUnlock(s) \/ Launch(s) \/ Spawn(s) \/ Bind(s)
-    \/ LaunchFails(s) \/ ReturnClaim(s) \/ Reaped(s) \/ Released(s)
-    \/ Exit(s)
+    \/ LaunchFails(s) \/ ReturnClaim(s) \/ Reaped(s) \/ ReleaseForProgram(s)
+    \/ ProgramExits(s) \/ Released(s) \/ Exit(s)
 Outside(s) ==
     \/ ClientExit(s) \/ ServerStart(s) \/ ServerExit(s)
     \/ SigCancel(s) \/ SigCancelClaimed(s) \/ SigQueue(s)
@@ -499,6 +542,10 @@ ClientRunsUnderClaim ==
     \A s \in Sups : cl[s].c = "running" /\ pc[s] # "dead" =>
         Cardinality(Mine(s)) = Weight(s)
 
+\* A program runs under no claim: its run let go of the units first.
+ProgramHoldsNothing ==
+    \A s \in Sups : pc[s] = "program" => Holds(s) = {}
+
 \* A signal is lost (not forwarded to the client) only once there is no
 \* client to forward it to.
 NoSignalLostWhileClientRuns ==
@@ -506,7 +553,8 @@ NoSignalLostWhileClientRuns ==
 
 \* A signal that waits for the client is sent once it is bound.
 QueuedSignalsSent ==
-    \A s \in Sups : pc[s] \in {"running", "reaped", "released"} => ~sg[s].pend
+    \A s \in Sups : pc[s] \in {"running", "reaped", "program", "released"}
+                    => ~sg[s].pend
 
 \* Every gate ends: no deadlock, no unit kept by a client for ever.
 EveryGateEnds == \A s \in Sups : <>(pc[s] \in Finals \/ NeverStarts(s))

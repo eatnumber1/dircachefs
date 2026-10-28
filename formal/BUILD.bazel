@@ -1068,6 +1068,17 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_gate_hold_through_program_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_hold_through_program.cfg",
+    expect_deadlock = True,
+    spec = "known_bugs/gate_hold_through_program.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
     name = "premise_gate_waiter_holds_no_units_test",
     resources = "small",
     size = "small",
@@ -1112,17 +1123,6 @@ tlc_test(
 )
 
 tlc_test(
-    name = "limitation_gate_nested_invocation_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "limitations/gate_nested_invocation.cfg",
-    expect_deadlock = True,
-    spec = "MCgate.tla",
-    srcs = ["gate.tla"],
-)
-
-tlc_test(
     name = "gate_test",
     resources = "default",
     size = "large",
@@ -1144,9 +1144,9 @@ tlc_test(
 
 tlc_test(
     name = "gate_nested_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
+    resources = "default",
+    size = "large",
+    timeout = "long",
     config = "MC_gate_nested.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],

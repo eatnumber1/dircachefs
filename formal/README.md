@@ -3187,15 +3187,23 @@ free it takes admission and scans again, so no waiter holds admission or a
 unit while it waits. The client may start a Bazel server that outlives it;
 it has the descriptors the client has, which are none.
 
+A gate of a `bazel run` has two phases (F237d): the build, under its claim,
+by the Bazel client; then the program, which holds no unit, because the gate
+let go of the claim between the two. A program may run Bazel through the gate
+again; that nested gate (`Parents`) starts only in its parent's program phase,
+so it never waits for a unit its parent holds. The model takes a gate with
+nested gates for a run and the others for builds.
+
 ```sh
-bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_test
+bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_test \
+           //formal:gate_nested_test
 ```
 
 ### What is in it
 
 | Variable | Meaning | In the gate |
 |---|---|---|
-| `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"oldwait"` (the gate before its supervisor only), `"waiting"`, `"woken"`, `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
+| `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"oldwait"` (the gate before its supervisor only), `"waiting"`, `"woken"`, `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"program"` (a run's build has ended, its units are let go, and its program runs), `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
 | `refs[s][u]` | the processes (`"sup"`, `"cli"`, `"srv"`) of gate `s` that hold the open file description of its `unit-u` file that has the flock on it | the flock on `locks[u]`; closing, `Popen`'s `close_fds` |
 | `adm` | the gate holding `admission` | `admission`'s flock |
 | `sc[s]` | the scan: `idx` (the next unit), `got` (units locked), `occ` (units found locked by another), `tgt` (the unit it waits on) | `claim`'s `held`, `occupied` |
@@ -3219,14 +3227,16 @@ a light build, 2 for a full invocation (`FULL`). `NumUnits` is `UNITS`.
 | `LaunchFails(s)` | `Popen` or `client_args` raises | `main`'s `except (OSError, ValueError)` |
 | `ReturnClaim(s)` | the body of `reserve` ends with no client (a library use, the tests'; `main` never does) | `reserve`'s caller |
 | `Reaped(s)` | `child.wait()` returns | `main` |
-| `Released(s)` | the body of `reserve` ends, normally or by an exception: the file objects close, the claim goes | `reserve`'s `finally`, `ExitStack` |
+| `Released(s)` | the body of `reserve` ends, normally or by an exception: the file objects close, the claim goes (a run whose build failed runs no program) | `reserve`'s `finally`, `ExitStack` |
+| `ReleaseForProgram(s)` | a run whose build succeeded lets go of its units and runs its program, which holds none; its nested gates may start | `main`, the claim's end before the program |
+| `ProgramExits(s)` | the program exits, its nested gates having ended | `main`, the program's `wait` |
 | `Exit(s)` | the handlers are restored and `main` returns the client's status | `main`'s `handlers` stack |
 | `ClientExit(s)` | the client exits; its descriptors close | Bazel |
 | `ServerStart(s)`, `ServerExit(s)` | the client starts a server, which has the client's descriptors, and outlives it | Bazel's `ExecuteDaemon` |
 | `SigCancel(s)` | a signal before the claim is whole: `forward` raises `AdmissionCancelled`, which closes what the gate holds | `forward`, the `else` |
 | `SigCancelClaimed(s)`, `SigUnwinding(s)` | the same with the claim whole and `launching` not set: the exception leaves `reserve`'s body; and a second signal while it does | `forward`, the `else` |
 | `SigQueue(s)` | `launching` is set and `child` is not: the signal waits in `pending` | `forward`, the `elif` |
-| `SigChild(s)` | `child` is bound: `send_signal`. `Popen.send_signal` does nothing once the client has exited ([`subprocess`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)): after `child.wait()` returned, until the handlers are restored, the signal is lost | `forward`, the `if` |
+| `SigChild(s)` | `child` is bound: `send_signal`. `Popen.send_signal` does nothing once the client has exited ([`subprocess`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)): after `child.wait()` returned, until the handlers are restored, the signal is lost; in a run's program phase `child` is the program, which is alive, and the signal reaches it | `forward`, the `if` |
 | `Kill(s)` | SIGKILL: the kernel closes the gate's descriptors; a client keeps running | `kill -9` |
 | `FlockFail(s)` | a `flock` raises `OSError` | `flock(2)` errors |
 
@@ -3241,6 +3251,7 @@ a light build, 2 for a full invocation (`FULL`). `NumUnits` is `UNITS`.
 | `ClientRunsUnderClaim` | invariant | a client runs only under its gate's claim, unless the gate was killed |
 | `NoSignalLostWhileClientRuns` | invariant | a signal is lost (not forwarded) only once there is no client to forward it to: the window after `child.wait()` returned |
 | `QueuedSignalsSent` | invariant | a signal that waited for the client is sent once `child` is bound |
+| `ProgramHoldsNothing` | invariant | a run's program runs under no claim: the run let go of its units first |
 | `EveryGateEnds` | temporal (`FairSpec`) | every gate ends, so no unit is kept for ever and no gate waits for ever |
 | no deadlock | TLC's check | the state of a finished run repeats (`Terminating`); any other state without a step is a deadlock |
 
@@ -3258,6 +3269,7 @@ that.
 | `MC_gate.cfg` | `gate_test` (large) | 4 units, gates of weight 2, 2 and 1; no signal, kill, server or failed flock; every property | 320,080 | 2 min (2026-10-26) |
 | `MC_gate_env.cfg` | `gate_env_test` (small) | 3 units, two gates of weight 2; up to 2 signals each, SIGKILL, a server, a failed flock; every property | 84,292 | 36 s |
 | `MC_gate_unmetered.cfg` | `gate_unmetered_test` (small) | 3 units, gates of weight 2 and 0; the same environment, 1 signal | 18,688 | 12 s |
+| `MC_gate_nested.cfg` | `gate_nested_test` (large) | 4 units, two runs of weight 2, a nested gate of weight 1 under each (`N2211`); no signal, kill, server or failed flock; every property | 168,236 | 1 min (2026-10-28) |
 
 Three gates with the environment were too many for one run (weights 2, 1
 and 1, 3 units, one signal each: 2,100,274 distinct states found and 538,639
@@ -3285,6 +3297,7 @@ violation (small tier, seconds each).
 | `gate_drop_signal_while_launching` | not the code: such a signal is dropped | `NoSignalLostWhileClientRuns` | the client never gets the SIGINT its gate was sent |
 | `gate_accept_short_claim` | not the code: a scan that did not reach the weight starts the client | `ClaimIsWhole` | a gate of weight 2 runs its client with one unit |
 | `gate_pending_not_sent` | not the code: the queued signals are never sent | `QueuedSignalsSent` | the signal is queued and never reaches the client |
+| `gate_hold_through_program` | the gate before F237d: a run kept its units while its program ran (`BugHoldThroughProgram`) | deadlock | on four units two runs of weight 2 hold two each, and the nested gate of each (weight 1) waits for a unit that only the other run's end would free, which waits for the nested gate (`MCgate`'s `N2211`) |
 
 The premises, each a property alone on a bug that breaks it (small tests):
 
@@ -3306,15 +3319,6 @@ What the model shows is a limit, kept as a test that expects the violation
   `ClientRunsUnderClaim` weakens for a killed gate). This is the SIGKILL
   tradeoff of the `bazel_gate` README: `PR_SET_PDEATHSIG` cannot cover the
   client's descendants.
-- `limitation_gate_nested_invocation_test`: no deadlock holds only among
-  gates that do not nest. A client that runs Bazel through the gate again
-  (`Parents`: the nested gate is started by its parent's client, which waits
-  for it) claims while its parent holds its own claim: on four units two
-  gates of weight 2 fill the budget, and the nested gate of each waits for a
-  unit that only the other's end would free, which waits for the nested one.
-  TLC reports the deadlock (`MCgate`'s `N2211`). The gate is off by default
-  (`gating_enabled`); a nested claim would need the parent to let go of its
-  own or to be counted in it, which is a decision for the plan, not the model.
 
 What is left out:
 
@@ -3326,6 +3330,8 @@ What is left out:
   SIGUSR1 and others kill the gate by default and are SIGKILL here.
 - The client's behaviour on a forwarded signal (Bazel's own).
 - Fairness among waiters (above).
+- A run without nested gates: it is a build here, since its program holds
+  no unit and starts no gate, so the two phases change nothing for the others.
 - `os.execvp` when the gate is switched off: no claim.
 
 ### Trace validation of the gate
