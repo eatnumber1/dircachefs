@@ -19,7 +19,8 @@
 namespace dcfs::lane_sandbox {
 
 struct Config {
-  // bubblewrap's program (execv does not search PATH).
+  // bubblewrap's program (execv does not search PATH). Only `Exec` reads it:
+  // `BuildBwrapArgv` builds the argv alone, its element 0 the literal "bwrap".
   std::string bwrap;
   // The home directory to hide, as a clean absolute path.
   std::string home;
@@ -49,9 +50,20 @@ struct Config {
 // has an '=' or is not in `host_environment`, or `command` is empty. The checks
 // are on where a path leads (realpath(3), as bubblewrap resolves a bind
 // source); the resolved path is the source and the given one the destination.
-// Limit: the checks and the mounts are not one atomic step.
+// The note's section 3 has the limit: the checks and the mounts are not one
+// atomic step.
 absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     const Config &config, std::span<const std::string> command);
+
+// Replaces this process by bubblewrap running `command` in the sandbox of
+// `config`, so the process's PID is bubblewrap's monitor and killing it ends
+// every process inside (the payload's daemonized children too:
+// `--die-with-parent`, and the PID namespace's init). Returns only on
+// failure, the command not run and never run another way: no setup failure
+// falls back to running it outside the sandbox. docs/plan/notes/
+// lane-sandbox-2026-10-27.md has what the command sees, the lifecycle, PID
+// ownership, exit and signal semantics, and the limits.
+absl::Status Exec(const Config &config, std::span<const std::string> command);
 
 }  // namespace dcfs::lane_sandbox
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/lane_sandbox.h"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 
 #include <cstddef>
@@ -12,12 +13,14 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 
 namespace dcfs::lane_sandbox {
 namespace {
@@ -207,6 +210,22 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   Append(argv, {"--chdir", config.lane, "--"});
   argv.insert(argv.end(), command.begin(), command.end());
   return argv;
+}
+
+absl::Status Exec(const Config &config, std::span<const std::string> command) {
+  ASSIGN_OR_RETURN(std::vector<std::string> argv,
+                   BuildBwrapArgv(config, command));
+  RETURN_IF_ERROR(RequireCleanAbsolute("bwrap", config.bwrap));
+  absl::StatusOr<struct stat> st = syscalls::stat(config.bwrap);
+  if (!st.ok()) {
+    return absl::StatusBuilder(st.status()) << " (the bwrap to run)";
+  }
+  if (!S_ISREG(st->st_mode) || (st->st_mode & S_IXUSR) == 0) {
+    return NotFoundErrorBuilder()
+           << "bwrap '" << config.bwrap << "' is not an executable file";
+  }
+  // execv(2) returns only on failure (dcfs/syscalls_process.h).
+  return syscalls::execv(config.bwrap, argv);
 }
 
 }  // namespace dcfs::lane_sandbox
