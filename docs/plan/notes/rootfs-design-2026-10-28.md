@@ -194,10 +194,10 @@ UNKNOWN.
 
 **agy.** I found no official page from the vendor. A web search returned
 third-party guides naming the install script
-`https://antigravity.google/cli/install.sh`, `~/.local/bin/agy`, and "needs glibc 2.28 or newer"; I did not
-open any of them or a Google page. The installed binary is glibc. No
-documented pinned or checksummed download, and no musl build, is known to
-me. This is the weakest case.
+`https://antigravity.google/cli/install.sh`, `~/.local/bin/agy`, and "needs
+glibc 2.28 or newer"; I did not open any of them or a Google page. The
+installed binary is glibc. No documented pinned or checksummed download, and
+no musl build, is known to me. This is the weakest case.
 
 **codex.** Not installed here. Docs: `https://github.com/openai/codex`
 lists "`codex-x86_64-unknown-linux-musl.tar.gz`" as the Linux x86_64
