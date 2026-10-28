@@ -2166,12 +2166,14 @@ def clerk_items(env):
     path = env.path("clerk_queue.md")
     if not os.path.exists(path):
         return []
-    return read_text(path).splitlines()
+    # Not splitlines(): it also breaks at \r, \x0b and \u2028.
+    return [line for line in read_text(path).split("\n") if line]
 
 
 def clerk_add(env, words):
-    # One item per line: a newline in the text would split it in two.
-    text = " ".join(words).replace("\n", " ").strip()
+    # One item per line: a newline in the text would split it in two (read
+    # back in text mode, a \r is a newline too).
+    text = " ".join(words).replace("\n", " ").replace("\r", " ").strip()
     # A flag is a mistaken invocation (--help), not an item.
     if not text or any(w.startswith("-") for w in words):
         raise ValueError("usage: clerk-queue add TEXT...")
