@@ -25,11 +25,13 @@ void TarBuilder::Member(std::string_view name, char type, std::string_view link,
                         std::string_view prefix, std::string_view contents) {
   std::string header(kBlock, '\0');
   Put(header, 0, name);
-  Put(header, 100, absl::StrFormat("%07o", mode_));
+  Put(header, 100,
+      raw_mode_.empty() ? absl::StrFormat("%07o", mode_) : raw_mode_);
   Put(header, 108, "0000000");
   Put(header, 116, "0000000");
   Put(header, 124, absl::StrFormat("%011o", contents.size()));
-  Put(header, 136, absl::StrFormat("%011o", mtime_));
+  Put(header, 136,
+      raw_mtime_.empty() ? absl::StrFormat("%011o", mtime_) : raw_mtime_);
   header[156] = type;
   Put(header, 157, link);
   Put(header, 257,

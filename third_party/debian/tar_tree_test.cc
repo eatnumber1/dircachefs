@@ -179,6 +179,28 @@ TEST(ReadTar, RefusesAMemberAfterAZeroBlock) {
                                      HasSubstr("after the end block")));
 }
 
+TEST(ReadTar, ReadsModeMtimeAndData) {
+  const std::string tar =
+      TarBuilder().Mode(04755).Mtime(1234567).File("f", "hello").Finish();
+  const std::vector<TarEntry> entries = Read(tar);
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries[0].mode, 04755u);
+  EXPECT_EQ(entries[0].mtime, 1234567);
+  EXPECT_EQ(entries[0].data, "hello");
+}
+
+// A field in another form (a base-256 mtime of a large or negative time, a
+// mode that is not octal) reads as 0 and the tar is still read.
+TEST(ReadTar, AModeOrMtimeThatIsNotOctalReadsAsZero) {
+  const std::string tar =
+      TarBuilder().RawFields("zzzzzzz", "\x80\x01\x02\x03").File("f").Finish();
+  const std::vector<TarEntry> entries = Read(tar);
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries[0].mode, 0u);
+  EXPECT_EQ(entries[0].mtime, 0);
+  EXPECT_THAT(entries[0], Entry("f", '0'));
+}
+
 std::vector<std::string> Links(const std::string &tar) {
   return LinkProblems(Read(tar));
 }

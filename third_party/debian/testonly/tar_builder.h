@@ -28,6 +28,14 @@ class TarBuilder {
     return *this;
   }
 
+  // The mode and mtime fields of the members added from now on, written as
+  // given (for a form that is not octal, as a base-256 mtime).
+  TarBuilder &RawFields(std::string_view mode, std::string_view mtime) {
+    raw_mode_ = std::string(mode);
+    raw_mtime_ = std::string(mtime);
+    return *this;
+  }
+
   // A member with `name` (at most 100 bytes) and, for a link, its target.
   TarBuilder &File(std::string_view name, std::string_view contents = "");
   TarBuilder &Dir(std::string_view name);
@@ -61,6 +69,8 @@ class TarBuilder {
   bool gnu_;
   unsigned mode_ = 0644;
   long long mtime_ = 0;
+  std::string raw_mode_;
+  std::string raw_mtime_;
   std::string data_;
 };
 

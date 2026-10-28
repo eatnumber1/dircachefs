@@ -192,6 +192,7 @@ TEST_F(ExtractTest, RefusesAMemberThatClimbsAboveTheRoot) {
     EXPECT_THAT(testonly::ListDirectory(dir_ + "/outside"),
                 IsOkAndHolds(IsEmpty()));
     EXPECT_THAT(Lstat(dir_ + "/evil"), Not(IsOk()));
+    EXPECT_THAT(Lstat(cache_ + "/evil"), Not(IsOk()));
   }
 }
 

@@ -11,7 +11,7 @@
 
 #include <cerrno>
 #include <cstddef>
-#include <cstdio>  // RENAME_NOREPLACE
+#include <cstdio>  // glibc'"'"'s <stdio.h> defines RENAME_NOREPLACE (as with _GNU_SOURCE).
 #include <map>
 #include <optional>
 #include <string>
@@ -55,10 +55,9 @@ constexpr mode_t kKeptBits = 0555;
 // A user must be able to read what it owns.
 constexpr mode_t kOwnerFile = 0400;
 constexpr mode_t kOwnerDir = 0500;
-// chosen: 1 MiB reads of the tar; the data read does not depend on it.
+// The sizes of the read buffer and of the getdents64 buffer are performance
+// choices only: both loops read to the end, so any size gives the same result.
 constexpr size_t kReadChunk = 1 << 20;
-// chosen: 32 KiB, room for many entries per getdents64; the loop reads to the
-// end, so any size removes the same names.
 constexpr size_t kDirentBytes = 32768;
 
 mode_t FinalMode(unsigned tar_mode, bool directory) {

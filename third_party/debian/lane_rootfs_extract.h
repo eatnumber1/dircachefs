@@ -11,8 +11,7 @@ namespace dcfs::lane_rootfs {
 
 // What the extractor changes about how it writes a tree: a change bumps it, so
 // the new tree gets a new directory. Design:
-// docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, section 1 (on the branch
-// step-F207-wire until it merges).
+// docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, section 1.
 inline constexpr int kFormatVersion = 1;
 
 struct Options {
@@ -23,8 +22,8 @@ struct Options {
   // The directory that holds the trees: `<cache_root>/<sha256>-v<N>`.
   std::string cache_root;
   int format_version = kFormatVersion;
-  // For tests: called when the tree is built and before it is renamed, where
-  // another extractor may win the race.
+  // A hook called when the tree is built and before it is renamed into place,
+  // the moment at which another extractor may have made the key first.
   std::function<void()> before_rename;
 };
 
