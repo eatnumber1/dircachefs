@@ -113,6 +113,9 @@ struct Stage {
   std::vector<std::string> failing;
   std::vector<std::string> passed;  // targets that passed (a mixed run)
   std::vector<std::string> failed;  // targets whose tests ran and failed
+  // Targets Bazel skipped as incompatible with the configuration (see
+  // ParseIncompatible in test_first.cc): neither passed nor failed.
+  std::vector<std::string> skipped;
   std::vector<std::string> errors;  // the first of Bazel's ERROR: lines
 };
 

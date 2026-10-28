@@ -681,7 +681,7 @@ TEST(CheckTest, AnIncompatibleOwnerIsSkippedNamedAndTheRestJudged) {
       Exit(1, IncompatibleNotice("//dcfs:asan_test") +
                   "//dcfs:foo_test                   FAILED in 1s\n");
   runner.test_results[kLastSha] =
-      Exit(1, "//dcfs:foo_test                   PASSED in 1s\n");
+      Exit(0, "//dcfs:foo_test                   PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons, IsEmpty());
   EXPECT_TRUE(report.Accepted());
@@ -704,10 +704,10 @@ TEST(CheckTest, ASliceWhoseEveryOwnerIsIncompatibleIsRejectedNamingThem) {
                   "requested\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
-  EXPECT_THAT(report.reasons,
-              ElementsAre(AllOf(HasSubstr("//dcfs:foo_test"),
-                                HasSubstr("skipped"),
-                                HasSubstr("nothing was shown to fail"))));
+  EXPECT_THAT(
+      report.reasons,
+      ElementsAre(AllOf(HasSubstr("//dcfs:foo_test"), HasSubstr("skipped"),
+                        HasSubstr("nothing was shown to fail"))));
   EXPECT_THAT(FormatReport(report),
               HasSubstr("skipped (incompatible): //dcfs:foo_test"));
   // Nothing passed or failed, so there is no last commit to run.
@@ -721,11 +721,11 @@ TEST(CheckTest, ASliceWhoseEveryOwnerIsIncompatibleIsRejectedNamingThem) {
 TEST(CheckTest, AnAnalysisErrorOfAnotherReasonBesideASkipIsStillAFailure) {
   ScriptedRunner runner = HappyRunner();
   runner.graph.push_back(TestRule("//dcfs:asan_test", {"//dcfs:foo_test.cc"}));
-  runner.test_results[kFirstSha] = Exit(
-      1, IncompatibleNotice("//dcfs:asan_test") +
-             "ERROR: /ws/other/BUILD.bazel:3:1: Analysis of target "
-             "'//other:lib' failed\n"
-             "//dcfs:foo_test                   FAILED TO BUILD\n");
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("//dcfs:asan_test") +
+                  "ERROR: /ws/other/BUILD.bazel:3:1: Analysis of target "
+                  "'//other:lib' failed\n"
+                  "//dcfs:foo_test                   FAILED TO BUILD\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
   EXPECT_THAT(report.at_first.errors,

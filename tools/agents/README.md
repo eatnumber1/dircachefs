@@ -2632,6 +2632,25 @@ What it does:
    does not count; the test's `_bin` beside it does), or if nothing failed at
    all.
 
+   An owner that is incompatible with the configuration the tool runs under (a
+   `target_compatible_with` the host does not satisfy, such as
+   `//dcfs:asan_runtime_test`, which needs `--config=asan`) is skipped: the
+   report lists it (`skipped (incompatible): TARGET`), it counts as neither
+   passed nor failed, and the slice is judged by the owners that ran, which are
+   the only ones run at the last commit. A slice whose every owner is skipped is
+   rejected with a reason naming them ("nothing was shown to fail"); pass the
+   configuration they need with `--bazel_flag` to run them. Source: Bazel's
+   platforms documentation, "Skipping incompatible targets"
+   (https://bazel.build/extending/platforms): an explicitly requested
+   incompatible target is an error ("Target //:t is incompatible and cannot
+   be built, but was explicitly requested."), and
+   `--skip_incompatible_explicit_targets` (listed by `bazel help test`) skips
+   it "silently". The tool does not pass that flag, because a silent skip
+   names nothing, and a target missing from the summary could as well have
+   failed to analyze. It reads Bazel's notice for each owner instead; an
+   `ERROR:` of another reason in the same run stays, and
+   with it the failure.
+
    A slice that changes a `.bzl` test file (a deleted one is refused: "deleting
    a Starlark test file is no tests-first slice") is held to more, since every
    test of the loading packages is an owner (orchestrator's ruling, 25.83
