@@ -1524,15 +1524,16 @@ python3 -I tools/agents/foreman_session.py \
 - Pending notices live in `STATE.pending.jsonl` (one JSON string per line)
   and are sent first with the next message; a failed turn leaves them there.
   Turn output is in `STATE.turns.jsonl` and the lock file is `STATE.lock`.
-  Read them with `cat ~/.cache/dcfs/foreman-5.session.json.pending.jsonl`.
+  For foreman-5 the pending file is
+  `~/.cache/dcfs/foreman-5.session.json.pending.jsonl`.
 - To stop: there is no process between turns. A turn that is running is a
-  `claude` process (`ps -eo pid,args | grep '[f]oreman_session.py'` finds the
-  caller; end it by PID, never by `pkill -f`). To retire a foreman, delete its
-  state, `.lock`, `.pending.jsonl` and `.turns.jsonl` files; the next call
-  with `--lane` and `--model` then makes a new session. Claude Code keeps the
-  old conversation in its own store.
+  `claude` process; end it by PID, never by `pkill -f`. To retire a
+  foreman, delete its state, `.lock`, `.pending.jsonl` and `.turns.jsonl`
+  files; the next call with `--lane` and `--model` then makes a new session.
+  Claude Code keeps the old conversation in its own store.
 
-The test that pins this is `//tools/agents:foreman_test`
+The row is F105 in `docs/plan/followups.tsv`. The test that pins this is
+`//tools/agents:foreman_test`
 (`test_detached_run_end_resumes_the_coordinator_that_started_it`, for all
 three backends, with fake CLIs).
 

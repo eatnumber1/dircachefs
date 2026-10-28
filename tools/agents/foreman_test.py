@@ -1389,7 +1389,8 @@ else:
                 self.assertEqual(os.path.realpath(call["cwd"]),
                                  os.path.realpath(self.lane))
 
-    # A coordinator that dispatches a run end to end (F105). The fake CLI
+    # A coordinator dispatches runs and must get their end wakes (see
+    # foreman_session.py's docstring). The fake CLI
     # logs each turn, answers with the init event that names its session and
     # runs every `RUN: COMMAND` line of the prompt in its own environment,
     # as the tool call of a real coordinator does.
@@ -1403,7 +1404,8 @@ with open(me + ".log", "a", encoding="utf-8") as f:
     f.write(json.dumps({
         "argv": sys.argv[1:], "text": text, "cwd": os.getcwd(),
         "dispatcher": os.environ.get("DCFS_DISPATCHER"),
-        "state": os.environ.get("DCFS_DISPATCHER_STATE")}) + "\\n")
+        "state": os.environ.get("DCFS_DISPATCHER_STATE"),
+        "released": os.path.exists(me + ".released")}) + "\\n")
 for line in text.splitlines():
     if not line.startswith("RUN: "):
         continue
@@ -1473,6 +1475,17 @@ else:
             "--dashboard-cmd", write_fake_dashboard(base)]
         return fake, environ, coordinator_lane, run_argv
 
+    def _read_fifo(self, path):
+        with open(path, encoding="utf-8") as f:
+            f.read()
+
+    def _open_fifo_writer(self, path):
+        """Ends a read of path that a failed test left waiting."""
+        try:
+            os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+
     def _release_turn(self, fake):
         """Lets a held fake turn end, if the test failed before it did."""
         try:
@@ -1482,22 +1495,19 @@ else:
         os.write(fd, b"go\n")
         os.close(fd)
 
-    def _wait_for_run_end(self, run_argv, timeout=None):
-        """Blocks until the detached run of run_argv has exited; returns
-        False when timeout seconds pass first. tail --pid waits on a process
-        that is not our child (os.pidfd_open is missing from Bazel's Python).
+    def _wait_for_run_end(self, run_argv):
+        """Blocks until the detached run of run_argv has exited. tail --pid
+        waits on a process that is not our child (os.pidfd_open is missing
+        from Bazel's Python); the timeout is a hang guard.
         """
         out = run_argv[run_argv.index("--out") + 1]
         with open(os.path.join(out, "run.pid"), encoding="utf-8") as f:
             pid = f.read().strip()
         try:
             subprocess.run(["tail", "--pid", pid, "-f", "/dev/null"],
-                           timeout=timeout or 120, check=True)
+                           timeout=120, check=True)
         except subprocess.TimeoutExpired:
-            if timeout:
-                return False
             self.fail(f"run {pid} did not end")
-        return True
 
     def test_detached_run_end_resumes_the_coordinator_that_started_it(self):
         import foreman_session
@@ -1563,12 +1573,20 @@ else:
                 turn.daemon = True
                 turn.start()
                 self.addCleanup(self._release_turn, fake)
-                with open(fake + ".ready", encoding="utf-8") as f:
-                    f.read()
-                # The turn is open and holds the session lock: the run's
-                # worker is fast, but its wake must wait.
-                self.assertFalse(self._wait_for_run_end(run_argv, timeout=3))
+                self.addCleanup(self._open_fifo_writer, fake + ".ready")
+                held = threading.Thread(target=self._read_fifo,
+                                        args=(fake + ".ready",))
+                held.daemon = True
+                held.start()
+                # A hang guard, not a measurement: the turn never held.
+                held.join(120)
+                self.assertFalse(held.is_alive(), "turn never held open")
+                # The turn is open and holds the session lock: no wake has
+                # been delivered, and the one that arrives later must find
+                # the release marker already written.
                 self.assertEqual(len(self._fake_calls(fake)), 3)
+                with open(fake + ".released", "w", encoding="utf-8"):
+                    pass
                 with open(fake + ".release", "w", encoding="utf-8") as f:
                     f.write("go\n")
                 turn.join(120)
@@ -1577,6 +1595,8 @@ else:
                 self._wait_for_run_end(run_argv)
                 _, _, dispatch, wake = self._fake_calls(fake)
                 self.assertIn("RUN:", dispatch["text"])
+                self.assertFalse(dispatch["released"])
+                self.assertTrue(wake["released"])
                 self.assertEqual(wake["argv"][wake["argv"].index(flag) + 1],
                                  session)
                 self.assertIn("25.96 finished: ", wake["text"])
