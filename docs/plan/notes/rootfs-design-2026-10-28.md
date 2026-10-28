@@ -1,6 +1,7 @@
 # Lane root filesystem: design note for F207
 
 Researched by: claude/claude-sonnet-5-5
+Fact-checked by: yubaba/qwen3.8-27b
 
 russ's ruling F207 (`docs/plan/followups.tsv:190`): the lane root
 filesystem is pinned Alpine; nothing comes from the host `/usr`; host
@@ -235,12 +236,13 @@ glibc 2.28 or newer"; I did not open any of them or a Google page. The
 installed binary is glibc. No documented pinned or checksummed download, and
 no musl build, is known to me. This is the weakest case.
 
-**Summary.** claude has documented release downloads and a musl build; claude has a signed manifest of sha256 sums. opencode has release
-downloads but no documented musl, pin or checksum. agy has no documented
-pin at all. The glibc binaries installed here do not run on musl without
-the glibc of section 2, so the glibc carried for Bazel would also run
-the installed opencode and agy; that is the one thing that makes all four
-usable in the rootfs on day one.
+**Summary.** claude has documented release downloads, a musl build and a
+signed manifest of sha256 sums. opencode has release downloads but no
+documented musl, pin or checksum. agy has no documented pin at all. The
+glibc binaries installed here do not run on musl without the glibc of
+section 2, so the glibc carried for Bazel would also run the installed
+opencode and agy; that is the one thing that makes all four usable in the
+rootfs on day one.
 
 ## Recommendation
 
