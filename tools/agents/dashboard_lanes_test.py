@@ -2431,6 +2431,18 @@ class ClerkQueueTest(Fixture):
         self.assertEqual(self.clerk("drain"), ("", ""))
         self.assertFalse(os.path.exists(self.env.path("clerk_queue.md")))
 
+    def test_drain_keeps_the_brief_it_printed(self):
+        # The queue is emptied by the drain: a caller that loses the output
+        # (a truncated tool result) must be able to read the brief again.
+        self.clerk("add", "one")
+        self.clerk("add", "two " * 400)
+        out, _ = self.clerk("drain")
+        with open(self.env.path("clerk_brief.last.md")) as f:
+            self.assertEqual(f.read(), out)
+        self.assertEqual(self.clerk("drain"), ("", ""))
+        with open(self.env.path("clerk_brief.last.md")) as f:
+            self.assertEqual(f.read(), out)
+
     def test_drain_of_an_empty_queue_prints_nothing(self):
         self.assertEqual(self.clerk("drain"), ("", ""))
         self.assertFalse(
