@@ -201,8 +201,9 @@ TEST(ReadTar, RefusesAModeThatIsNotOctal) {
 TEST(ReadTar, RefusesAnMtimeThatIsNotOctal) {
   const std::string tar =
       TarBuilder().RawFields("0000644", "\x80\x01\x02\x03").File("f").Finish();
-  EXPECT_THAT(ReadTar(tar), StatusIs(absl::StatusCode::kInvalidArgument,
-                                     AllOf(HasSubstr("mtime"), HasSubstr("f"))));
+  EXPECT_THAT(ReadTar(tar),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("mtime"), HasSubstr("f"))));
 }
 
 std::vector<std::string> Links(const std::string &tar) {

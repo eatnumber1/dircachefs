@@ -180,22 +180,28 @@ absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view data) {
           !Field(header, kPrefixAt, kPrefixLen).empty()) {
         path = absl::StrCat(Field(header, kPrefixAt, kPrefixLen), "/", path);
       }
-      // A mode in another form is taken as 0, like the mtime below: the
-      // checks never use it, and an unpacker keeps at least the owner's read
-      // bit.
-      const absl::StatusOr<size_t> mode = Octal(header, kModeAt, kModeLen);
-      // An mtime a tar writes in another form (a pax record, base 256) is
-      // taken as 0: the checks do not need it and an unpacker keeps it best
-      // effort.
-      const absl::StatusOr<size_t> mtime = Octal(header, kMtimeAt, kMtimeLen);
-      entries.push_back(
-          {.path = pending.path.value_or(path),
-           .type = type,
-           .link = pending.link.value_or(
-               std::string(Field(header, kLinkAt, kLinkLen))),
-           .mode = static_cast<unsigned>(mode.value_or(0) & 07777),
-           .mtime = static_cast<long long>(mtime.value_or(0)),
-           .data = body});
+      // The producer writes octal for both; a field in another form (base
+      // 256, a pax record) is refused with the member named, not defaulted.
+      const std::string name = pending.path.value_or(path);
+      absl::StatusOr<size_t> mode = Octal(header, kModeAt, kModeLen);
+      if (!mode.ok()) {
+        return InvalidArgumentErrorBuilder()
+               << "tar member " << name
+               << ": mode: " << mode.status().message();
+      }
+      absl::StatusOr<size_t> mtime = Octal(header, kMtimeAt, kMtimeLen);
+      if (!mtime.ok()) {
+        return InvalidArgumentErrorBuilder()
+               << "tar member " << name
+               << ": mtime: " << mtime.status().message();
+      }
+      entries.push_back({.path = name,
+                         .type = type,
+                         .link = pending.link.value_or(
+                             std::string(Field(header, kLinkAt, kLinkLen))),
+                         .mode = static_cast<unsigned>(*mode & 07777),
+                         .mtime = static_cast<long long>(*mtime),
+                         .data = body});
       pending = {};
     }
   }
