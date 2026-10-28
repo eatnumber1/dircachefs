@@ -348,7 +348,7 @@ class GitDirtyTest(unittest.TestCase):
 class RuleSummaryTest(unittest.TestCase):
 
     def test_every_rule_has_a_summary_for_the_workers_instructions(self):
-        # foreman.py gives the summaries to every worker (F235).
+        # foreman.py gives the summaries to every worker (F236).
         self.assertEqual(set(bash_guard.RULE_SUMMARY),
                          set(bash_guard.RULE_FILE))
 
