@@ -1238,6 +1238,18 @@ tlc_test(
     srcs = ["mergegate.tla", "MCmergegate.tla"],
 )
 
+# Allocation and drain are locked commands; delayed clerk commits need not
+# precede the next allocation. Initially exercises the historical brief rule.
+tlc_test(
+    name = "allocator_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_allocator.cfg",
+    spec = "testonly/AllocatorScenario.tla",
+    tlc_args = ["-coverage", "1"],
+)
+
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
 # nodeids the kernel holds and what dcfs keeps for each. Every invariant in
 # each: MC_lifetime; MC_lifetime_stubs, with boundary stubs going out of
