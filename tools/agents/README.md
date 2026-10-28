@@ -239,6 +239,13 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   `clerk_queue.dispatched`. An empty queue prints nothing and changes nothing.
   The orchestrator pastes the brief into one `dcfs-mechanical` dispatch
   (effort low).
+- `f-number allocate TEXT...`: takes the next free F number and prints it
+  (`F258`). In use are the ids in column 1 of `docs/plan/followups.tsv` on
+  main (read with `git show`, in `DCFS_MAIN_REPO`), every `F<n>` in a queued
+  clerk item and every local branch `step-F<n>*`. In the same locked call
+  it queues the clerk item `docs/plan/followups.tsv: add row F<n>: TEXT`, so
+  two callers never get one number. Empty text or a flag-looking word is a
+  usage error. Briefs and workers take F numbers only from this command.
 
 The clerk rule: `stop` asks for a clerk when the queue is non-empty and either
 no agent is running or the queue holds 5 items (`CLERK_BATCH`), and the ask

@@ -29,6 +29,7 @@ this directory for the hook configuration.
     dashboard_lanes.py ledger by-parent [STEP]  own vs delegated tokens
     dashboard_lanes.py clerk-queue add TEXT...  queue a bookkeeping item
     dashboard_lanes.py clerk-queue drain        print the clerk brief, empty it
+    dashboard_lanes.py f-number allocate TEXT...  take the next free F number
 
 State lives in $DCFS_DASHBOARD_DIR (default ~/.cache/dcfs-dashboard):
 running.json, finished.json, lanes.json, uploaded.sha256,
@@ -2215,6 +2216,56 @@ def clerk_queue(env, args):
     raise ValueError("unknown clerk-queue subcommand: %r" % args[0])
 
 
+def f_numbers_in(text):
+    """Every F<n> token in text, as ints."""
+    return [int(n) for n in re.findall(r"\bF(\d+)\b", text)]
+
+
+def f_number_max(env):
+    """The highest F number in use, 0 if none.
+
+    In use means: a row id in followups.tsv on main (read with git, so no
+    checkout of main is needed), a token of a queued clerk item (its row is
+    not written yet) or a step-F<n>* branch (an in-flight step has no row).
+    """
+    used = [0]
+    shown = subprocess.run(
+        ["git", "show", "main:docs/plan/followups.tsv"], cwd=env.main_repo,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    if shown.returncode == 0:
+        for line in shown.stdout.split("\n"):
+            used += f_numbers_in(line.split("\t")[0])
+    for item in clerk_items(env):
+        used += f_numbers_in(item)
+    branches = subprocess.run(
+        ["git", "for-each-ref", "--format=%(refname:short)",
+         "refs/heads/step-F*"], cwd=env.main_repo, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, check=True)
+    for name in branches.stdout.split("\n"):
+        match = re.match(r"step-F(\d+)", name)
+        if match:
+            used.append(int(match.group(1)))
+    return max(used)
+
+
+def f_number(env, args):
+    """Allocates the next free F number and queues its followups row.
+
+    Runs under the dashboard lock, and the clerk item is queued in the same
+    locked call, so two callers never get one number even before the clerk
+    runs. Prints the number.
+    """
+    if not args or args[0] != "allocate":
+        raise ValueError("usage: f-number allocate TEXT...")
+    words = args[1:]
+    text = " ".join(words).replace("\n", " ").replace("\r", " ").strip()
+    if not text or any(w.startswith("-") for w in words):
+        raise ValueError("usage: f-number allocate TEXT...")
+    number = "F%d" % (f_number_max(env) + 1)
+    clerk_add(env, ["docs/plan/followups.tsv: add row %s: %s" % (number, text)])
+    return number + "\n"
+
+
 def clear_clerk_marker(env):
     path = env.path(CLERK_MARKER)
     if os.path.exists(path):
@@ -2450,6 +2501,8 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
                     stdout.write(lane_state(env, argv[1:]))
                 elif argv[0] == "clerk-queue":
                     stdout.write(clerk_queue(env, argv[1:]))
+                elif argv[0] == "f-number":
+                    stdout.write(f_number(env, argv[1:]))
                 elif argv[0] == "mark-uploaded":
                     stdout.write(mark_uploaded(env, argv[1:]))
                 elif argv[0] in MANUAL:
