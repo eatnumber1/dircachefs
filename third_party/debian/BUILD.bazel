@@ -190,6 +190,15 @@ qemu_cc_test(
     ],
 )
 
+# SHA-256 for the key of lane_rootfs_extract's trees (no pinned hash library).
+cc_library(
+    name = "sha256",
+    srcs = ["sha256.cc"],
+    hdrs = ["sha256.h"],
+    visibility = ["//visibility:private"],
+    deps = ["@absl//absl/strings:str_format"],
+)
+
 qemu_cc_test(
     name = "sha256_test",
     size = "small",
@@ -198,6 +207,40 @@ qemu_cc_test(
     deps = [
         ":sha256",
         "@googletest//:gtest_main",
+    ],
+)
+
+# The unpacker of the lane rootfs tar into a content-addressed directory
+# (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, sections 1 and 7).
+cc_library(
+    name = "lane_rootfs_extract",
+    srcs = ["lane_rootfs_extract.cc"],
+    hdrs = ["lane_rootfs_extract.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":sha256",
+        ":tar_tree",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The command: prints the directory it ensured.
+cc_binary(
+    name = "lane_rootfs_extract_main",
+    srcs = ["lane_rootfs_extract_main.cc"],
+    deps = [
+        ":lane_rootfs_extract",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 

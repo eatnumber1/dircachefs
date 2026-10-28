@@ -14,11 +14,17 @@ namespace dcfs::tar_tree {
 
 // One member of a tar. `type` is the typeflag ('0' file, '1' hard link, '2'
 // symlink, '5' directory, ...; a NUL typeflag is read as '0'); `link` is the
-// link name of a hard link or symlink and empty for the others.
+// link name of a hard link or symlink and empty for the others. `mode` (the
+// permission bits of the header), `mtime` (seconds) and `data` (the member's
+// bytes, a view into the tar ReadTar was given) are for an unpacker; the
+// checks below do not use them.
 struct TarEntry {
   std::string path;
   char type;
   std::string link;
+  unsigned mode = 0;
+  long long mtime = 0;
+  std::string_view data;
 };
 
 // The members of the tar in `data`, in order. Reads ustar, GNU ('L' and 'K'

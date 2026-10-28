@@ -31,6 +31,10 @@ constexpr size_t kSizeAt = 124;
 constexpr size_t kSizeLen = 12;
 constexpr size_t kChecksumAt = 148;
 constexpr size_t kChecksumLen = 8;
+constexpr size_t kModeAt = 100;
+constexpr size_t kModeLen = 8;
+constexpr size_t kMtimeAt = 136;
+constexpr size_t kMtimeLen = 12;
 constexpr size_t kTypeAt = 156;
 constexpr size_t kLinkAt = 157;
 constexpr size_t kLinkLen = 100;
@@ -176,10 +180,22 @@ absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view data) {
           !Field(header, kPrefixAt, kPrefixLen).empty()) {
         path = absl::StrCat(Field(header, kPrefixAt, kPrefixLen), "/", path);
       }
-      entries.push_back({.path = pending.path.value_or(path),
-                         .type = type,
-                         .link = pending.link.value_or(
-                             std::string(Field(header, kLinkAt, kLinkLen)))});
+      // A mode in another form is taken as 0, like the mtime below: the
+      // checks never use it, and an unpacker keeps at least the owner's read
+      // bit.
+      const absl::StatusOr<size_t> mode = Octal(header, kModeAt, kModeLen);
+      // An mtime a tar writes in another form (a pax record, base 256) is
+      // taken as 0: the checks do not need it and an unpacker keeps it best
+      // effort.
+      const absl::StatusOr<size_t> mtime = Octal(header, kMtimeAt, kMtimeLen);
+      entries.push_back(
+          {.path = pending.path.value_or(path),
+           .type = type,
+           .link = pending.link.value_or(
+               std::string(Field(header, kLinkAt, kLinkLen))),
+           .mode = static_cast<unsigned>(mode.value_or(0) & 07777),
+           .mtime = static_cast<long long>(mtime.value_or(0)),
+           .data = body});
       pending = {};
     }
   }

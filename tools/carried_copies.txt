@@ -28,7 +28,15 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | ours | - | - | -
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | ours | - | - | -
 tools/testutil.c | ours | - | - | -
 tools/waitexit.c | ours | - | - | -
+third_party/debian/lane_rootfs_extract.cc | ours | - | - | -
+third_party/debian/lane_rootfs_extract.h | ours | - | - | -
+third_party/debian/lane_rootfs_extract_main.cc | ours | - | - | -
+third_party/debian/lane_rootfs_extract_main_test.cc | ours | - | - | -
+third_party/debian/lane_rootfs_extract_test.cc | ours | - | - | -
 third_party/debian/lane_rootfs_test.cc | ours | - | - | -
+third_party/debian/sha256.cc | ours | - | - | -
+third_party/debian/sha256.h | ours | - | - | -
+third_party/debian/sha256_test.cc | ours | - | - | -
 third_party/debian/testonly/tar_builder.cc | ours | - | - | -
 third_party/debian/testonly/tar_builder.h | ours | - | - | -
 third_party/debian/tar_tree.cc | ours | - | - | -
