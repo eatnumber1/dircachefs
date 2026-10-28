@@ -100,12 +100,6 @@ def parse_target(text, source, kinds=SWITCH_KINDS):
         + f", got {text!r}")
 
 
-def session_message(message):
-    """The stream-json line both coordinator CLIs read as a user message."""
-    return json.dumps({"type": "user", "message": {
-        "role": "user", "content": message}}) + "\n"
-
-
 def claude_prompt(session, message):
     return (
         "Use ListAgents, then SendMessage to deliver the text after "
@@ -132,21 +126,12 @@ def deliver(kind, target, message, run):
         if kind == "claude":
             argv = foreman.claude_command(
                 "claude", None, None, False, resume=target)
-            line = session_message(message)
+            line = foreman.claude_user_line(message)
         else:
             argv = foreman.agy_command("agy", None, conversation=target)
-            line = json.dumps({"event": "user",
-                               "message": {"content": message}}) + "\n"
+            line = foreman.agy_user_line(message)
         rc, out = run(argv, line)
-        events = []
-        for text in out.splitlines():
-            try:
-                events.append(json.loads(text))
-            except ValueError:
-                continue
-        failure = (foreman.claude_turn_error if kind == "claude"
-                   else foreman.agy_turn_error)(
-                       [e for e in events if isinstance(e, dict)])
+        failure = foreman.coordinator_error(kind, foreman.stream_events(out))
         if rc == 0 and not failure:
             return None
         return (f"{kind} resume {target} exited {rc}: "

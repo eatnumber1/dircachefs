@@ -1820,6 +1820,41 @@ def agy_command(agy_bin, model, read_only=False, conversation=None):
     return cmd
 
 
+def agy_user_line(message):
+    """The stream-json line agy reads as one user message."""
+    return json.dumps({"event": "user",
+                       "message": {"content": message}}) + "\n"
+
+
+def claude_user_line(message):
+    """The stream-json line claude reads as one user message (the line
+    ClaudeSession.send writes)."""
+    return json.dumps({"type": "user", "message": {
+        "role": "user", "content": message}}) + "\n"
+
+
+def stream_events(text):
+    """Returns the JSON objects among the lines of a CLI's output."""
+    events = []
+    for line in text.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def coordinator_error(backend, events):
+    """Returns why a coordinator turn on backend failed, or None."""
+    if backend == "opencode":
+        failure = opencode_error(events)
+        return failure[0] if failure else None
+    return (claude_turn_error if backend == "claude"
+            else agy_turn_error)(events)
+
+
 def agy_conversation_id(events):
     """Returns the conversation_id of the init event, or None
     (testdata/gemini_worker_excerpt.jsonl)."""

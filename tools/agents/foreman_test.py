@@ -1096,7 +1096,7 @@ class ForemanTest(unittest.TestCase):
                                  "opencode/free-model", "opencode", {}, run)
         self.assertFalse(os.path.exists(state))
 
-    # F248: persistent coordinators on the claude and agy CLIs. The fake
+    # Persistent coordinators on the claude and agy CLIs. The fake
     # CLIs record argv, stdin, cwd and the launcher variables, and answer
     # with the init event that names the session (claude: system/init
     # session_id, testdata/claude_session_excerpt.jsonl; agy: init
@@ -1190,10 +1190,8 @@ else:
             self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
             # The permission setup of a foreman write job, not a copy.
             self.assertEqual(
-                [a for a in foreman.claude_command(
-                    "x", "sonnet", None, False)[1:]],
-                [a for a in argv if a != fake][:len(
-                    foreman.claude_command("x", "sonnet", None, False)) - 1])
+                argv[:-2],
+                foreman.claude_command("x", "sonnet", None, False)[1:])
             self.assertEqual(os.path.realpath(call["cwd"]),
                              os.path.realpath(self.lane))
             self.assertEqual(call["dispatcher"], "claude sess-1")
@@ -1277,6 +1275,24 @@ else:
                 self.assertEqual(wake_orchestrator.read_pending(
                     fresh + ".pending.jsonl"), ["start"])
                 self.assertIn("no session ID", err.getvalue())
+
+    def test_explicit_backend_conflicting_with_the_saved_one_is_refused(self):
+        import foreman_session
+        fake = self._fake_session_cli("claude")
+        state = os.path.join(self.root, "conflict.json")
+        self.assertEqual(self._session_turn(
+            state, "start", self.lane, "sonnet", claude_bin=fake), 0)
+        calls = len(self._fake_calls(fake))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(foreman_session.main(
+                [state, "more", "--backend", "agy", "--claude-bin", fake],
+                {"PATH": os.environ["PATH"]}), 1)
+        self.assertIn("backend", err.getvalue())
+        self.assertEqual(len(self._fake_calls(fake)), calls)
+        self.assertEqual(foreman_session.main(
+            [state, "more", "--backend", "claude", "--claude-bin", fake],
+            {"PATH": os.environ["PATH"]}), 0)
 
     def test_opencode_state_without_a_backend_still_resumes(self):
         import foreman_session
