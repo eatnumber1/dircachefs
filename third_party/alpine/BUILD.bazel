@@ -84,6 +84,33 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# F207 slice 1: the bubblewrap the agent launcher runs is Alpine's
+# bubblewrap-static from the signed branch index: one package, the file of the
+# signed apk, a static program that runs straight from the Bazel tree.
+# Host-side: it needs neither root nor a kernel.
+py_test(
+    name = "bwrap_test",
+    size = "small",
+    srcs = ["bwrap_test.py"],
+    args = [
+        "$(location @alpine_bubblewrap//:root/usr/bin/bwrap.static)",
+        "$(location @alpine_bubblewrap//:resolved.json)",
+        "$(location @alpine_index//:index.json)",
+        "$(location @alpine_bubblewrap//:apks)",
+        "$(locations :keys)",
+    ],
+    data = [
+        ":keys",
+        "@alpine_bubblewrap//:apks",
+        "@alpine_bubblewrap//:resolved.json",
+        "@alpine_bubblewrap//:root/usr/bin/bwrap.static",
+        "@alpine_index//:index.json",
+    ],
+    main = "bwrap_test.py",
+    deps = [":apk"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Step 26.1: self-check of busybox_test: drives the real busybox_test.sh with
 # a fake busybox whose --list lacks an applet.
 sh_test(
