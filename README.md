@@ -1589,6 +1589,8 @@ recovery protocol, concurrency, and the test strategy.
 ## Further reading
 
 - [`docs/design.md`](docs/design.md): the detailed design.
+- [`docs/contributing.md`](docs/contributing.md): setting up to
+  contribute (prerequisites, lanes, local files, Claude Code trust).
 - [`docs/maintainability.md`](docs/maintainability.md): how style and code
   quality are enforced, and what is not yet.
 - [`docs/conformance.md`](docs/conformance.md): pjdfstest results.

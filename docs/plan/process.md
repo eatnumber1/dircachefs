@@ -50,7 +50,8 @@ process (its waves and file ownership table) is in `history.md`.
 ## A step, start to finish
 
 1. **Prepare.** Steps run in long-lived lane clones,
-   `~/Sources/dircachefs/lanes/lane-1` to `lane-8`. There is no limit on
+   `~/Sources/dircachefs/lanes/lane-N` (N is any number: `setup_lane.py`
+   accepts any lane whose directory exists). There is no limit on
    how many agents run at once. The lanes are git-ignored, so
    `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
    separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
@@ -66,8 +67,8 @@ process (its waves and file ownership table) is in `history.md`.
    create a new checkout per step. (Not the agent tool's automatic
    worktree isolation: on russ's machine it picked the home-directory
    dotfiles repository and triggered ssh prompts.)
-Dispatch every job into one of the eight lanes
-(`~/Sources/dircachefs/lanes/lane-1` to `lane-8`, set up with
+Dispatch every job into one of the lanes
+(`~/Sources/dircachefs/lanes/lane-N`, set up with
 `tools/agents/setup_lane.py`) or into a clone kept warm for the purpose;
 never a fresh clone per job (the orchestrator's ruling, 2026-10-24, from
 the perf spike russ asked for, `docs/plan/notes/perf-spike-2026-10-24.md`;

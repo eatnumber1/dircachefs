@@ -10,11 +10,11 @@ layout: block
 title: Warm lanes only
 index: process
 index_order: 35
-index_text: Dispatch into the eight lanes through setup_lane.py, or into a kept warm clone; never a fresh clone per job.
+index_text: Dispatch into the lanes through setup_lane.py, or into a kept warm clone; never a fresh clone per job.
 ---
 
-Dispatch every job into one of the eight lanes
-(`~/Sources/dircachefs/lanes/lane-1` to `lane-8`, set up with
+Dispatch every job into one of the lanes
+(`~/Sources/dircachefs/lanes/lane-N`, set up with
 `tools/agents/setup_lane.py`) or into a clone kept warm for the purpose;
 never a fresh clone per job (the orchestrator's ruling, 2026-10-24, from
 the perf spike russ asked for, `docs/plan/notes/perf-spike-2026-10-24.md`;
