@@ -761,12 +761,13 @@ absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
   return owners;
 }
 
-bool NamesSomethingOfTheSlice(const std::vector<std::string> &errors,
-                              const Changes &changes,
-                              const std::vector<std::string> &targets,
-                              const std::vector<std::string> &sites) {
+// Whether an error names one of `files`, `targets` or `sites`.
+bool NamesSomethingOf(const std::vector<std::string> &errors,
+                      const std::vector<std::string> &files,
+                      const std::vector<std::string> &targets,
+                      const std::vector<std::string> &sites) {
   return absl::c_any_of(errors, [&](const std::string &error) {
-    return absl::c_any_of(changes.files,
+    return absl::c_any_of(files,
                           [&](const std::string &file) {
                             return Mentions(error, file);
                           }) ||
@@ -841,17 +842,32 @@ std::vector<std::string> SitesOf(const AddedTest &test,
   return sites;
 }
 
+// The changed files that the new test `test` reads.
+std::vector<std::string> FilesRead(const AddedTest &test,
+                                   const Changes &changes) {
+  // `labels` hold the files that are no Starlark files, in order.
+  std::vector<std::string> files;
+  size_t label = 0;
+  for (const std::string &file : changes.files) {
+    if (absl::c_linear_search(changes.starlark_files, file)) continue;
+    if (absl::c_linear_search(test.reads, changes.labels[label++])) {
+      files.push_back(file);
+    }
+  }
+  return files;
+}
+
 // Whether the new test `test` failed at the first commit: its tests ran and
 // failed, or the build failed with an error that names it (its label, its lines
-// of the BUILD file or a test file of the slice). A target that timed out, had
+// of the BUILD file or a changed file it reads). A target that timed out, had
 // no status or was not run did not fail.
 bool NewTestFailed(const AddedTest &test, const Changes &changes,
                    const BuildChanges &build, const Stage &stage) {
   if (absl::c_linear_search(stage.failed, test.label)) return true;
   return stage.outcome == Outcome::kBuildFailed &&
          !absl::c_linear_search(stage.passed, test.label) &&
-         NamesSomethingOfTheSlice(stage.errors, changes, {test.label},
-                                  SitesOf(test, build));
+         NamesSomethingOf(stage.errors, FilesRead(test, changes), {test.label},
+                          SitesOf(test, build));
 }
 
 // The lines of every new test of the BUILD files, by absolute path.
@@ -898,9 +914,9 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
                 const BuildChanges &build, Report &report) {
   const Stage &stage = report.at_first;
   if (stage.outcome == Outcome::kBuildFailed &&
-      !NamesSomethingOfTheSlice(stage.errors, changes,
-                                SliceTargets(changes, owners, build),
-                                AllSites(build))) {
+      !NamesSomethingOf(stage.errors, changes.files,
+                        SliceTargets(changes, owners, build),
+                        AllSites(build))) {
     report.reasons.emplace_back(
         "the build failed at the first commit with errors that name no test "
         "file or target of the slice");
