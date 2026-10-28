@@ -836,6 +836,91 @@ TEST(CheckTest, ATargetThatFailedToBuildBesideASkipIsStillABuildFailure) {
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
 }
 
+// A skip beside one more output line, with the owner `//dcfs:asan_test` skipped
+// and `//dcfs:foo_test` failing: the first commit's output is the notice, then
+// `extra`, then foo_test's FAILED line.
+ScriptedRunner SkipRunner(std::string_view extra) {
+  ScriptedRunner runner = HappyRunner();
+  runner.graph.push_back(
+      TestRule("//dcfs:asan_test", {}, {"//dcfs:testdata/case.txt"}));
+  runner.test_results[kFirstSha] =
+      Exit(1, absl::StrCat(IncompatibleNotice("//dcfs:asan_test"), extra,
+                           "//dcfs:foo_test                   FAILED in 1s\n"));
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:foo_test                   PASSED in 1s\n");
+  return runner;
+}
+
+TEST(CheckTest, ATargetLineWithoutTheNoticeIsNotASkip) {
+  ScriptedRunner runner = SkipRunner(
+      "Target //dcfs:foo_test up-to-date:\n"
+      "WARNING: Target @other//pkg:t is no notice\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.at_first.skipped, ElementsAre("//dcfs:asan_test"));
+}
+
+TEST(CheckTest, ANoticeNamingAnExternalTargetIsASkip) {
+  ScriptedRunner runner = SkipRunner(IncompatibleNotice("@other//pkg:t"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.at_first.skipped,
+              ElementsAre("//dcfs:asan_test", "@other//pkg:t"));
+}
+
+TEST(CheckTest, ATargetNamedByTwoNoticesIsSkippedOnce) {
+  ScriptedRunner runner = SkipRunner(IncompatibleNotice("//dcfs:asan_test"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.at_first.skipped, ElementsAre("//dcfs:asan_test"));
+}
+
+TEST(CheckTest, AnExternalTargetThatFailedToBuildBesideASkipIsABuildFailure) {
+  ScriptedRunner runner = SkipRunner("@other//pkg:t   FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
+TEST(CheckTest, ATargetWithNoStatusBesideASkipIsABuildFailure) {
+  ScriptedRunner runner = SkipRunner("//dcfs:other_test   NO STATUS\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
+TEST(CheckTest, TheSkippedTargetsOwnBuildLineIsNotAnotherTargetFailing) {
+  ScriptedRunner runner = SkipRunner("//dcfs:asan_test   NO STATUS\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kTestsFailed);
+}
+
+TEST(CheckTest, OtherSummaryLinesDoNotHideATargetWithNoStatusBesideASkip) {
+  ScriptedRunner runner = SkipRunner(
+      "//dcfs:a_test   NO RESULT yet\n"
+      "//dcfs:b_test   FAILED in 1s\n"
+      "//dcfs:c_test   SKIPPED\n"
+      "//dcfs:e_test   NO STATUS\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
+TEST(CheckTest, SummaryLinesOfOtherWordsAloneBesideASkipJudgeTheTests) {
+  ScriptedRunner runner = SkipRunner(
+      "//dcfs:a_test   NO RESULT yet\n"
+      "//dcfs:b_test   FAILED in 1s\n"
+      "//dcfs:c_test   SKIPPED\n"
+      "//dcfs:e_test   NO BUILD\n"
+      "//dcfs:f_test   PASSED\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kTestsFailed);
+}
+
+TEST(CheckTest, ASkipBesideATestFailureKeepsTheTestsFailedOutcome) {
+  ScriptedRunner runner = SkipRunner("");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           IncompatibleNotice("//dcfs:asan_test") +
+               "//dcfs:foo_test                   FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_EQ(report.at_first.outcome, Outcome::kTestsFailed);
+}
+
 TEST(CheckTest, AnOwnerSkippedAtTheLastCommitIsRejectedNamingIt) {
   ScriptedRunner runner = HappyRunner();
   runner.graph.push_back(
@@ -2084,6 +2169,18 @@ TEST(CheckTest, AStarlarkTestSliceWhoseNewTestFailsFirstIsAccepted) {
               ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
   EXPECT_THAT(report.at_first.failing, ElementsAre("//dcfs:foo_analysis_test"));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, ASkippedOwnerOfAStarlarkSliceIsDroppedFromTheTargets) {
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, IncompatibleNotice("//dcfs:old_test") +
+                  "//dcfs:foo_analysis_test       FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:foo_analysis_test       PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_analysis_test"));
+  EXPECT_THAT(report.at_first.skipped, ElementsAre("//dcfs:old_test"));
 }
 
 TEST(CheckTest, AStarlarkTestFileIsOwnedByTheTestsOfEveryPackageLoadingIt) {
