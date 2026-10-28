@@ -2566,6 +2566,14 @@ else:
             **kwargs,
         )
 
+    def test_a_writing_agy_run_is_told_how_to_capture_evidence(self):
+        prompts = os.path.join(self.root, "prompts.jsonl")
+        self.assertEqual(
+            self._run(single=True, env={"FAKE_AGY_PROMPT_FILE": prompts}), 0)
+        with open(prompts, "r", encoding="utf-8") as f:
+            content = json.loads(f.readline())["message"]["content"]
+        self.assertEqual(content.count(EVIDENCE_INSTRUCTION), 1)
+
     def test_a_read_only_agy_run_is_told_how_to_capture_evidence(self):
         prompts = os.path.join(self.root, "prompts.jsonl")
         self.assertEqual(
@@ -4510,6 +4518,21 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(
             self._messages()[0].count(EVIDENCE_INSTRUCTION), 1)
 
+    def test_the_tests_copy_of_the_evidence_block_is_foremans(self):
+        self.assertEqual(EVIDENCE_INSTRUCTION, foreman.EVIDENCE_INSTRUCTION)
+
+    def test_a_review_that_quotes_the_block_does_not_hide_it_from_the_fix(
+            self):
+        # The fix prompt embeds the review's text; only the brief decides
+        # whether the preamble carries the block.
+        self.assertEqual(self._orchestrate(env=self._defects(
+            "foo.cc:10 \u2014 style.md:1.2 \u2014 "
+            + EVIDENCE_INSTRUCTION + " \u2014 fix")), 0)
+        fix = [m for m in self._messages() if "Findings:" in m]
+        self.assertEqual(len(fix), 1, fix)
+        self.assertEqual(
+            fix[0].split("Findings:")[0].count(EVIDENCE_INSTRUCTION), 1)
+
     def test_a_brief_that_has_the_evidence_block_gets_it_once(self):
         with open(self.prompt_file, "w", encoding="utf-8") as f:
             f.write("Task.\n" + EVIDENCE_INSTRUCTION + "\n")
@@ -5995,6 +6018,7 @@ class OpencodeBackendTest(unittest.TestCase):
                 self.assertIn("approved trees", prompt)
                 self.assertIn(self.lane + "/.review/", prompt)
                 self.assertIn("download, log or scratch file", prompt)
+                self.assertEqual(prompt.count(EVIDENCE_INSTRUCTION), 1)
 
     def test_openrouter_balance_daily_and_price_refuse_before_cli(self):
         cases = [(9.99, 0, '0', False), (20, 5.01, '0', False),
