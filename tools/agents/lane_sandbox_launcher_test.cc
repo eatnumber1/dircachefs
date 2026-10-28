@@ -113,12 +113,30 @@ struct Launched {
   std::string parent;             // the PID bubblewrap had as its parent
 };
 
+// Where `bazel coverage` has the guest collect the launcher's profile
+// (test/qemu/README.md "Coverage"): the entries of this process's environment
+// that a launcher run has to be given again, since `env -i` would drop them.
+absl::StatusOr<std::vector<std::string>> ProfileEnvironment() {
+  ASSIGN_OR_RETURN(FileDescriptor environ_fd,
+                   syscalls::open("/proc/self/environ", O_RDONLY));
+  ASSIGN_OR_RETURN(std::string own, ReadAll(environ_fd));
+  std::vector<std::string> entries;
+  for (std::string_view entry : absl::StrSplit(own, '\0', absl::SkipEmpty())) {
+    if (absl::StartsWith(entry, "LLVM_PROFILE_FILE=")) {
+      entries.emplace_back(entry);
+    }
+  }
+  return entries;
+}
+
 // Runs the launcher with exactly `environment` (NAME=VALUE) and `flags`, then
 // `command` after `--`. `env -i` is the way to give a child only that.
 absl::StatusOr<Launched> Launch(const std::vector<std::string> &environment,
                                 const std::vector<std::string> &flags,
                                 const std::vector<std::string> &command) {
   std::vector<std::string> argv = {"env", "-i"};
+  ASSIGN_OR_RETURN(std::vector<std::string> profile, ProfileEnvironment());
+  argv.insert(argv.end(), profile.begin(), profile.end());
   argv.insert(argv.end(), environment.begin(), environment.end());
   argv.emplace_back(kLauncher);
   argv.insert(argv.end(), flags.begin(), flags.end());

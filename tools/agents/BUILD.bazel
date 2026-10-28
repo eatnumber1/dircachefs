@@ -1563,6 +1563,7 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["lane_sandbox_launcher_test.cc"],
+    cov_objects = [":lane_sandbox_launcher_static"],
     data = [":lane_sandbox_launcher_static"],
     deps = [
         ":lane_sandbox",
@@ -1615,6 +1616,7 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["lane_sandbox_guest_test.cc"],
+    cov_objects = [":lane_sandbox_launcher_static"],
     data = [
         ":lane_sandbox_launcher_static",
         ":lane_sandbox_probe",

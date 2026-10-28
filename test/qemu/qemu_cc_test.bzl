@@ -76,6 +76,7 @@ def qemu_cc_test(
         modules = [],
         dcfs = False,
         cost_attribution = False,
+        cov_objects = [],
         env = {},
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
@@ -113,6 +114,9 @@ def qemu_cc_test(
         cost_attribution: exclude SQLite WAL-index writes from the final
             dcfs_write_bytes budget. Only //dcfs:backing_test requests this;
             ordinary tests keep raw io.stat totals and never trace.
+        cov_objects: instrumented binaries of `data` that the test runs, so
+            that `bazel coverage` reads their profiles too (the test binary
+            and `dcfs` always are).
         env: environment variables of the test run on the host, so of
             run-qemu.sh (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
@@ -233,10 +237,10 @@ def qemu_cc_test(
         srcs = ["//test/qemu:scripts/run-qemu.sh"],
         data = kernel_data + qemu_data + BUDGET_DATA + [
             ":" + initramfs_out,
-        ] + coverage_data([":" + bin_name] + dcfs_label),
+        ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
         args = [
             "--unit",
-        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label) + mem_args_for(mem, asan_mem) + sanitizer_args() + kernel_args + [
+        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + kernel_args + [
             "$(location :" + initramfs_out + ")",
         ] + disk_args,
         # run-qemu.sh --unit: -smp 1 and the allowance above.
