@@ -17,6 +17,17 @@ class TarBuilder {
   // the POSIX one.
   explicit TarBuilder(bool gnu = false) : gnu_(gnu) {}
 
+  // The permission bits and mtime (seconds) of the members added from now on
+  // (0644 and 0 at first).
+  TarBuilder &Mode(unsigned mode) {
+    mode_ = mode;
+    return *this;
+  }
+  TarBuilder &Mtime(long long mtime) {
+    mtime_ = mtime;
+    return *this;
+  }
+
   // A member with `name` (at most 100 bytes) and, for a link, its target.
   TarBuilder &File(std::string_view name, std::string_view contents = "");
   TarBuilder &Dir(std::string_view name);
@@ -48,6 +59,8 @@ class TarBuilder {
               std::string_view prefix, std::string_view contents);
 
   bool gnu_;
+  unsigned mode_ = 0644;
+  long long mtime_ = 0;
   std::string data_;
 };
 
