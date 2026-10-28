@@ -152,6 +152,27 @@ TEST(TestGraphTest, TheEntitiesOfAnXmlValueAreUndone) {
               ElementsAre("//dcfs:a&b_test"));
 }
 
+TEST(TestGraphTest, NativeRulesHaveNoGeneratorAndSelfInputsAreNotUsers) {
+  // Bazel query emits native filegroups without generator_name, including
+  // self-input edges (query does not analyze the resulting dependency cycle).
+  std::string xml =
+      "    <rule class=\"filegroup\" name=\"//dcfs:self\">\n"
+      "        <list name=\"srcs\">\n" +
+      Label("//dcfs:self") + "        </list>\n" + Input("//dcfs:self") +
+      "    </rule>\n" + Rule("//dcfs:t", "t", "", Input("//dcfs:self"));
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(xml, "//dcfs:t\n"));
+  EXPECT_THAT(graph.NonTestUsers("//dcfs:self"), IsEmpty());
+  EXPECT_THAT(graph.TestsWithSource({"//dcfs:self"}), IsEmpty());
+}
+
+TEST(TestGraphTest, AStringListNamedSrcsDoesNotNameSourceLabels) {
+  // A Starlark rule may declare srcs as attr.string_list, not attr.label_list.
+  std::string xml = Rule("//dcfs:t", "t",
+                         "            <string value=\"not-a-label\"/>\n", "");
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(xml, "//dcfs:t\n"));
+  EXPECT_THAT(graph.TestsWithSource({"not-a-label"}), IsEmpty());
+}
+
 TEST(TestGraphTest, ARuleWithoutANameIsAnError) {
   EXPECT_THAT(TestGraph::Parse(R"(    <rule class="x">)", kTests),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("no name")));

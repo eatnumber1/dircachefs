@@ -944,11 +944,11 @@ std::vector<std::string> FilesRead(const AddedTest &test,
 // failed, or the build failed with an error that names it (its label, its lines
 // of the BUILD file or a changed file it reads). A target that timed out, had
 // no status or was not run did not fail.
+// JudgeAddedTests handles passing tests before calling this.
 bool NewTestFailed(const AddedTest &test, const Changes &changes,
                    const BuildChanges &build, const Stage &stage) {
   if (absl::c_linear_search(stage.failed, test.label)) return true;
   return stage.outcome == Outcome::kBuildFailed &&
-         !absl::c_linear_search(stage.passed, test.label) &&
          NamesSomethingOf(stage.errors, FilesRead(test, changes), {test.label},
                           SitesOf(test, build));
 }

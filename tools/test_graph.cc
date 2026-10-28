@@ -36,20 +36,22 @@ constexpr std::string_view kTestonly = "<boolean name=\"testonly\"";
 constexpr std::string_view kRuleInput = "<rule-input name=\"";
 constexpr std::string_view kLabelItem = "<label value=\"";
 
-// The text between `marker` and the next quote of `line`, with the XML
-// entities of an attribute value undone; nullopt when `line` has no `marker`.
+// Bazel emits complete XML attributes, with quotes inside values escaped.
+// `rest` starts after the opening quote; its closing quote ends the value.
+std::string Unquoted(std::string_view rest) {
+  return absl::StrReplaceAll(rest.substr(0, rest.find('"')), {{"&quot;", "\""},
+                                                              {"&apos;", "'"},
+                                                              {"&lt;", "<"},
+                                                              {"&gt;", ">"},
+                                                              {"&amp;", "&"}});
+}
+
+// The XML value after `marker`, or nullopt when that attribute is absent.
 std::optional<std::string> QuotedAfter(std::string_view line,
                                        std::string_view marker) {
   size_t at = line.find(marker);
   if (at == std::string_view::npos) return std::nullopt;
-  std::string_view rest = line.substr(at + marker.size());
-  size_t end = rest.find('"');
-  if (end == std::string_view::npos) return std::nullopt;
-  return absl::StrReplaceAll(rest.substr(0, end), {{"&quot;", "\""},
-                                                   {"&apos;", "'"},
-                                                   {"&lt;", "<"},
-                                                   {"&gt;", ">"},
-                                                   {"&amp;", "&"}});
+  return Unquoted(line.substr(at + marker.size()));
 }
 
 // The package of a label: the text between `//` and the colon.
@@ -80,9 +82,7 @@ struct TestGraph::RuleReader {
     } else if (line.starts_with(kTestonly)) {
       rule->testonly = absl::StrContains(line, "value=\"true\"");
     } else if (line.starts_with(kRuleInput)) {
-      if (std::optional<std::string> input = QuotedAfter(line, kRuleInput)) {
-        rule->inputs.push_back(*std::move(input));
-      }
+      rule->inputs.push_back(Unquoted(line.substr(kRuleInput.size())));
     }
   }
 
@@ -101,7 +101,9 @@ struct TestGraph::RuleReader {
       if (std::optional<std::string> src = QuotedAfter(line, kLabelItem)) {
         rule->srcs.push_back(*std::move(src));
       }
-    } else if (line.starts_with(kAttributeIndent)) {
+    } else {
+      // Every remaining line inside a rule has at least attribute indentation
+      // in Bazel's XML layout above (including unconsumed list items).
       Attribute(line.substr(kAttributeIndent.size()));
     }
     return absl::OkStatus();

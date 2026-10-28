@@ -213,6 +213,29 @@ TEST(RunToolTest, MissingGraphFilesAreAUsageErrorBeforeAnyCommandRuns) {
   EXPECT_THAT(runner.calls, IsEmpty());
 }
 
+TEST(RunToolTest, EachRequiredArgumentIsCheckedBeforeAnyCommandRuns) {
+  for (const ToolArgs &args :
+       {ToolArgs{.last = "B", .test_graph = "g", .test_list = "l"},
+        ToolArgs{.first = "A", .last = "B", .test_graph = "g"}}) {
+    SliceRunner runner;
+    ToolResult result = RunTool(args, runner);
+    EXPECT_EQ(result.exit_code, 2);
+    EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));
+    EXPECT_THAT(runner.calls, IsEmpty());
+  }
+}
+
+TEST(RunToolTest, ACheckFailureAfterReadingTheGraphIsNoVerdict) {
+  SliceRunner runner;
+  // The file reads succeed, then Check rejects the unreadable git diff.
+  runner.touched = "not a name-status record\n";
+  ToolResult result = RunTool(Slice(), runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("unreadable line"));
+  EXPECT_THAT(result.out, IsEmpty());
+  EXPECT_THAT(runner.calls, testing::Contains("git status --porcelain"));
+}
+
 TEST(RunToolTest, BazelFlagsReachBazelTest) {
   SliceRunner runner;
   ToolArgs args = Slice();

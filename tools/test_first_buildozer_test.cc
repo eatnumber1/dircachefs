@@ -7,12 +7,14 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -183,6 +185,23 @@ TEST_F(BuildozerTest, AFileWithNoRuleHasNoRules) {
   Write("dcfs", "# Nothing here.\nEXTRA = 1\n");
   ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
   EXPECT_THAT(rules, IsEmpty());
+}
+
+TEST_F(BuildozerTest, EmptyStringsAndUnevaluatedAttributesKeepTheirSyntax) {
+  Write("dcfs",
+        "foo_test(name = \"t\", config = \"\", "
+        "data = glob([\"a\"]) + [], tags = TAGS)\n");
+  ProcessRunner runner("/bin");
+  for (const auto &[attribute, expected] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"config", ""}, {"data", "glob([\"a\"]) + []"}, {"tags", "TAGS"}}) {
+    SCOPED_TRACE(attribute);
+    ASSERT_OK_AND_ASSIGN(CommandResult printed,
+                         runner.Run(std::vector<std::string>{
+                             kBuildozer, "print " + attribute, "//dcfs:t"}));
+    EXPECT_EQ(printed.exit_code, 0);
+    EXPECT_EQ(absl::StripAsciiWhitespace(printed.output), expected);
+  }
 }
 
 // A statement ends at its own `)`, so a line after it in a block (the layout

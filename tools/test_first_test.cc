@@ -1849,6 +1849,103 @@ TEST(CheckTest, ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath) {
   }
 }
 
+TEST(CheckTest, ImplicitTargetLabelsInNewTestsNameTheirPackagesBasename) {
+  for (std::string_view package : {"testdata", "tools/testdata"}) {
+    ScriptedRunner runner = NewTargetRunner();
+    runner.answers[DiffTree()] = Exit(
+        0,
+        absl::StrCat("A\t", package, "/testdata", "\nM\tdcfs/BUILD.bazel\n"));
+    runner.answers[absl::StrCat("git cat-file -e ", kFirstSha, ":", package,
+                                "/BUILD.bazel")] = Exit(0);
+    ScriptBuildFile(
+        runner, kFirstSha, "dcfs",
+        {OldTest(),
+         {.kind = "sh_test",
+          .name = "new_test",
+          .others = {{"data", "[]", absl::StrCat("[//", package, "]")}}}});
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+    EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+  }
+}
+
+TEST(CheckTest, EmptyOrUnevaluatedFileAttributesNameNoFiles) {
+  // buildozer prints strings without quotes and expressions as syntax.
+  for (std::string_view printed : {"", "glob([\"a\"]) + []"}) {
+    ScriptedRunner runner = NewTargetRunner();
+    ScriptBuildFile(
+        runner, kFirstSha, "dcfs",
+        {OldTest(),
+         {.kind = "tlc_test",
+          .name = "new_test",
+          .others = {{"config", "EXPRESSION", std::string(printed)}}}});
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
+  }
+}
+
+TEST(CheckTest, UnevaluatedTagsDoNotProveThatANewTestIsManual) {
+  ScriptedRunner runner = NewTargetRunner();
+  FileRule added = NewTest();
+  added.others.emplace_back("tags", "TAGS", "TAGS");
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), added});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+TEST(CheckErrorsTest, ANewTestsAttributeThatCannotBePrintedIsNoVerdict) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha,
+                                    "|buildozer print data //dcfs:new_test")] =
+      Exit(2, "print failed");
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("print failed")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, ANewTestAtTheRepositoryRootOwnsItsSource) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.answers[DiffTree()] = Exit(0, "A\tx_test.cc\nM\tBUILD.bazel\n");
+  runner.answers[absl::StrCat("git cat-file -e ", kFirstSha, ":BUILD.bazel")] =
+      Exit(0);
+  runner.answers[absl::StrCat("git cat-file -e ", kParentSha, ":BUILD.bazel")] =
+      Exit(0);
+  ScriptBuildFile(runner, kParentSha, "", {});
+  ScriptBuildFile(
+      runner, kFirstSha, "",
+      {{.kind = "cc_test", .name = "new_test", .srcs = {{"x_test.cc"}}}});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//:new_test FAILED in 1s\n");
+  runner.test_results[kLastSha] = Exit(0, "//:new_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//:new_test"));
+}
+
+TEST(CheckTest, ANewTestThatPassedIsNotCreditedForAnotherTargetsBuildError) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: dcfs/testdata/new_case.cfg: missing input\n"
+           "//dcfs:new_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("passed at the first commit")));
+}
+
+TEST(CheckErrorsTest, GitToplevelFailureAfterABuildErrorIsNoVerdict) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, "ERROR: dcfs/testdata/new_case.cfg: missing input\n");
+  runner.answers["git rev-parse --show-toplevel"] =
+      Exit(kGitFatal, "lost repository");
+  EXPECT_THAT(
+      Check(runner, OptionsOf(runner)),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("lost repository")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
 // The new target is not in main's graph, so the Starlark slice's loaders do
 // not list it: it is an owner all the same, and is run.
 TEST(CheckTest, AStarlarkSliceRunsItsNewTargetMainsGraphLacks) {
@@ -2409,6 +2506,58 @@ TEST(CheckTest, LoadsAreFollowedThroughStarlarkFilesAndRelativeLabels) {
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.targets,
               ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
+}
+
+TEST(CheckTest, RootRelativeLoadsAndUnusableLoadLabelsAreDistinguished) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph.push_back(TestRule("//:root_test"));
+  runner.answers[kGrepLoads] =
+      Exit(0,
+           "BUILD.bazel:1:load(\":helper.bzl\", \"h\")\n"
+           "BUILD.bazel-2-# note:7: not a load call\n"
+           "helper.bzl:1:load(\"//dcfs:foo_test.bzl\", \"f\")\n"
+           "dcfs/BUILD.bazel:1:load(\"//missing.bzl\", \"m\")\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.targets, ElementsAre("//:root_test"));
+}
+
+TEST(CheckErrorsTest, ARunnerThatCannotStartGitGrepIsNoVerdict) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers.erase(kGrepLoads);
+  EXPECT_THAT(
+      Check(runner, OptionsOf(runner)),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+TEST(CheckTest, AMixedSliceCreditsANewDataReaderOutsideTheLoadingPackages) {
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[DiffTree()] =
+      Exit(0,
+           "A\tdcfs/foo_test.bzl\nA\tdcfs/testdata/new_case.cfg\n"
+           "M\tdcfs/BUILD.bazel\nM\ttools/BUILD.bazel\n");
+  runner.answers[absl::StrCat("git cat-file -e ", kFirstSha,
+                              ":tools/BUILD.bazel")] = Exit(0);
+  runner.answers[absl::StrCat("git cat-file -e ", kParentSha,
+                              ":tools/BUILD.bazel")] = Exit(0);
+  ScriptBuildFile(runner, kParentSha, "tools", {});
+  ScriptBuildFile(
+      runner, kFirstSha, "tools",
+      {{.kind = "sh_test",
+        .name = "data_test",
+        .others = {{"data", "[]", "[//dcfs:testdata/new_case.cfg]"}}}});
+  runner.answers[absl::StrCat(
+      "git diff-tree -p -U0 --no-commit-id --no-renames --root ", kFirstSha,
+      " -- tools/BUILD.bazel")] = Exit(0, Hunk(kDefaultStartLine, kSliceLines));
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: dcfs/testdata/new_case.cfg: missing input\n"
+           "//dcfs:foo_analysis_test FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets,
+              ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test",
+                          "//tools:data_test"));
 }
 
 // ---- A statement ends where buildozer says -----------------------------
