@@ -714,6 +714,16 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+py_test(
+    name = "ci_diff_coverage_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ci_diff_coverage_test.py"],
+    args = ["workflow=$(rootpath //:.github/workflows/ci.yml)"],
+    data = ["//:.github/workflows/ci.yml"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Self-check of .github/ci/pmu.sh (step 26.36), which reports into the CI log
 # and job summary whether the runner and the guests see a hardware counter.
 sh_test(
