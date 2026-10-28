@@ -5520,3 +5520,10 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   cleared from merge_lane's red record, 25.201 open) recorded on F220, the row
   that carries step 25.201; there is no row with id 25.201. Item 4: F221 ruled
   (cap 16, local large-tier unblock, foreman-5 then foreman-6), status open.
+- 2026-10-27, clerk batch 93: items 5 to 8 of the drain queue. Item 5: the
+  F207 row's status records russ's two decisions (crun at ~15:30 PDT, then
+  the namespaces-only phase 1 at ~16:30 PDT, 'Yes I agree'); its what cell is
+  unchanged and still describes the earlier phase 1. Items 6 to 8: rows F231
+  (trigger now if red on main), F232 (now, before F231/F218) and F233 (now,
+  red on main) added, owner foreman-5, date 2026-10-27, status open, placed
+  before F236. Rows checked at six columns each.
