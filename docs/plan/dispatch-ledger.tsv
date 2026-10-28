@@ -1816,3 +1816,5 @@ f378e0d6	2026-10-28T09:44:34Z	F246-deepseek-r2		opencode	deepseek/deepseek-v4-pr
 orch-899e5803-20261028	2026-10-28T09:44:43Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		129900	5							orchestrator session=899e5803-02c4-406d-a985-8cd9a8a1861a; day=2026-10-28	8	385	109146	20361
 278884fd	2026-10-28T09:46:17Z	clerk-b98		opencode	yubaba/qwen3.8-27b		1214096	597	0						foreman mode=single; worker=77072; cost_usd=0.0; requested=yubaba/qwen3.8-27b	60893	16179	1137024	0
 orch-242fc046-20261028	2026-10-28T09:46:26Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		129765	6							orchestrator session=242fc046-64cf-41a9-9f6e-b0d50cfddcd5; day=2026-10-28	8	400	109022	20335
+29aaa2c9	2026-10-28T10:01:40Z	clerk-b99		opencode	yubaba/qwen3.8-27b		1551902	619	0						foreman mode=single; worker=80561; cost_usd=0.0; requested=yubaba/qwen3.8-27b	63625	16936	1471341	0
+orch-b7193e21-20261028	2026-10-28T10:01:54Z	orchestrator	orchestrator	orchestrator	claude-haiku-5-5		131405	7							orchestrator session=b7193e21-c6a6-412b-b69b-f884f415d555; day=2026-10-28	8	351	110793	20253
