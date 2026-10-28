@@ -366,12 +366,12 @@ class TestGraph:
             names.add(name)
             for rule_input in rule.findall("rule-input"):
                 readers.setdefault(rule_input.get("name"), set()).add(name)
-            # A test lists the files a rule generates, not the rule, and the
-            # XML links a generated file to its rule only here, in the
-            # <output> of the rule's outs: the file reads what its rule reads
-            # (F234: a genrule's `tools` reached no test).
-            for output in rule.iter("output"):
-                readers.setdefault(name, set()).add(output.get("value"))
+            # A test lists the files a rule generates, not the rule. The XML
+            # links a generated file to its rule by the rule's <rule-output>
+            # (and by the file's generating-rule): the file reads what its
+            # rule reads (F234: a genrule's `tools` reached no test).
+            for output in rule.findall("rule-output"):
+                readers.setdefault(name, set()).add(output.get("name"))
         tests = set(test_list.split())
         missing = sorted(tests - names)
         if missing:

@@ -201,8 +201,8 @@ TESTS = "//tools:a_test\n//tools:b_test\n//docs:plan_test\n"
 
 # A test reads a genrule's output file, not the genrule, and the genrule reads
 # its program through `tools` (F234): the XML links the test to the file and
-# the genrule to the program, and names the file only in the genrule's `outs`
-# (as an <output>).
+# the genrule to the program, and the file to the genrule by the genrule's
+# <rule-output>.
 GENRULE_GRAPH = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <query version="2">
     <source-file name="//tools:gen.py"/>
@@ -213,10 +213,8 @@ GENRULE_GRAPH = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
         <list name="tools">
             <label value="//tools:gen_bin"/>
         </list>
-        <list name="outs">
-            <output value="//tools:out.txt"/>
-        </list>
         <rule-input name="//tools:gen_bin"/>
+        <rule-output name="//tools:out.txt"/>
     </rule>
     <rule class="sh_test" location="/r/tools/BUILD.bazel:9:8" name="//tools:gen_test">
         <rule-input name="//tools:out.txt"/>
