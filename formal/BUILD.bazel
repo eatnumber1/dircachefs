@@ -1143,6 +1143,16 @@ tlc_test(
 )
 
 tlc_test(
+    name = "gate_nested_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gate_nested.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
     name = "gate_unmetered_test",
     resources = "small",
     size = "small",
