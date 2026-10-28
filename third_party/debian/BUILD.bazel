@@ -103,6 +103,7 @@ sh_test(
         "$(location scripts/lock_debs.sh)",
         "$(location //:MODULE.bazel.lock)",
         "$(location debs.lock)",
+        "debian",
     ],
     data = [
         "debs.lock",
@@ -111,6 +112,73 @@ sh_test(
         "//:MODULE.bazel.lock",
         "@debian//:dpkg_status",
     ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The lane root filesystem (docs/plan/notes/rootfs-design-2026-10-28.md): a
+# second apt dependency set, @debian_lane, from the same pinned sources. See
+# README.md's "The lane rootfs set".
+#
+# The named packages' versions against testdata/packages-lane.lock, and the
+# set's own .deb files (its closure) against testdata/debs-lane.lock:
+# version_check.sh, as for the NFS set.
+sh_test(
+    name = "lane_version_check_test",
+    size = "small",
+    srcs = ["scripts/version_check.sh"],
+    args = [
+        "$(location @debian_lane//:dpkg_status)",
+        "$(location testdata/packages-lane.lock)",
+        "$(location scripts/lock_debs.sh)",
+        "$(location //:MODULE.bazel.lock)",
+        "$(location testdata/debs-lane.lock)",
+        "debian_lane",
+    ],
+    data = [
+        "scripts/lock_debs.sh",
+        "testdata/debs-lane.lock",
+        "testdata/packages-lane.lock",
+        "//:MODULE.bazel.lock",
+        "@debian_lane//:dpkg_status",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The fixed file list: the paths a lane needs exist in the tar.
+sh_test(
+    name = "lane_rootfs_files_test",
+    size = "small",
+    srcs = ["scripts/lane_rootfs_test.sh"],
+    args = [
+        "files",
+        "$(location @debian_lane//:flat)",
+        "bin/bash",
+        "usr/bin/git",
+        "usr/bin/python3",
+        "bin/tar",
+        "bin/grep",
+        "usr/bin/env",
+        "lib/x86_64-linux-gnu/libc.so.6|usr/lib/x86_64-linux-gnu/libc.so.6",
+        "usr/lib/x86_64-linux-gnu/libstdc++.so.6",
+        # Not etc/ssl/certs/ca-certificates.crt: update-ca-certificates, a
+        # maintainer script that never runs here, makes it from these.
+        "usr/sbin/update-ca-certificates",
+        "usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt",
+    ],
+    data = ["@debian_lane//:flat"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# Nothing resolves outside the tar; self-checks on a tar with an escaping link.
+sh_test(
+    name = "lane_rootfs_links_test",
+    size = "small",
+    srcs = ["scripts/lane_rootfs_test.sh"],
+    args = [
+        "links",
+        "$(location @debian_lane//:flat)",
+    ],
+    data = ["@debian_lane//:flat"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
