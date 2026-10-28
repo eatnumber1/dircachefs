@@ -138,7 +138,7 @@ test/qemu/kernel_mode_test.sh 1
 test/qemu/mkinitramfs_test.sh 1
 test/qemu/modules.bzl 1
 test/qemu/pjdfstest_suite_sane_test.sh 1
-test/qemu/qemu_cc_test.bzl 3
+test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 9
 test/qemu/ram_disks_lib_test.sh 1
 test/qemu/request_lib_test.sh 1

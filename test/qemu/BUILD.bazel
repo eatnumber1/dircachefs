@@ -1112,7 +1112,9 @@ qemu_test_matrix(
     ],
     guest_script = "guest/write.sh",
     mem = 320,  # dd and the page cache: peak 153 MiB
-    asan_mem = 448,  # 248
+    # The shared sanitizer budget plus write's larger ordinary working set;
+    # README.md "Sanitizer memory budget" (not a reduced quarantine).
+    asan_mem = 768,
     size = "small",
     other_size = "medium",
     timeout = "moderate",

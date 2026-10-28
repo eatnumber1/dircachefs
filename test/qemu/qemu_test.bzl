@@ -26,7 +26,7 @@ load("//test/qemu:refusals.bzl", "initramfs_refusal", "mem_refusal", "qemu_test_
 # killer's lines (run-qemu.sh).
 #
 # Sanitizer builds need more: the ASan runtime's libraries land in the
-# initramfs (about 60 MiB of tmpfs the plain static build does not have),
+# initramfs (the current sizes are in README.md "Sanitizer memory budget"),
 # dcfs's resident set grows several times over, and so does the benchmark
 # and test binaries'. mem= is the plain build's allowance and asan_mem= the
 # --config=asan and --config=ubsan builds' (picked by select() on
@@ -37,14 +37,16 @@ load("//test/qemu:refusals.bzl", "initramfs_refusal", "mem_refusal", "qemu_test_
 # the archives into a tmpfs that holds at most half of the RAM left once the
 # compressed archives are taken out, so the unpacked size U and the compressed
 # size G need 2 * U + G + the kernel's reservation before the guest has run a
-# command (README.md, "Guest memory"). The largest modules set (xfs, btrfs and
-# ext4) unpacks to 155,700 kB, requiring at least 512 MiB (a 209,400 kB cap).
+# command (README.md, "Guest memory"). The runtime allowance must also cover
+# retained freed allocations and their shadow after that boot-time peak.
 #
 # Plain `bazel coverage` has a floor of its own too (step 25.34): the
 # instrumented binaries and their /cov profiles fill the same tmpfs, so
 # mem_args_for adds `plain_cov_extra` (README.md, "Guest memory").
 E2E_MEM = 256
-E2E_ASAN_MEM = 512
+# Current image growth plus a full process quarantine and its 1:8 resident
+# shadow: README.md "Sanitizer memory budget". Runtime detection is unchanged.
+E2E_ASAN_MEM = 704
 
 # Step 26.14: guest vCPUs. One for every test that does not need more: with one
 # vCPU the kernel's concurrent activity (flusher threads, kswapd, the daemon

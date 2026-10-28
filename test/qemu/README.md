@@ -506,12 +506,86 @@ command, where `U` is the unpacked size of the e2e initramfs and of the test's
 modules archive (and its mkfs and RAM disk archives) and `G` their compressed
 size. A guest short of it says `Initramfs unpacking failed: write error`, then
 `No space left on device` for every file the init script writes, and its
-`peak_shmem` stops just under the cap. Under ASan the e2e initramfs is 134 MiB
-unpacked and 55 MiB compressed (the checking build's 136 and 56) and the
-modules archives add 0.6 to 16.3 MiB (xfs, btrfs and ext4 together) unpacked;
-at 512 the cap is 209,400 kB against 155,700 for the largest set (step 26.37).
+`peak_shmem` stops just under the cap. At the original 512 MiB floor change,
+the ASan e2e initramfs was 134 MiB unpacked and 55 MiB compressed (the checking
+build's 136 and 56); modules added 0.6 to 16.3 MiB unpacked. At 512 the cap
+was 209,400 kB against 155,700 for the largest set (step 26.37). Current
+images and the runtime budget are below.
 Raise `E2E_ASAN_MEM` (`qemu_test.bzl`), not one test's `asan_mem`, when the
 shared initramfs grows again: all of them share it.
+
+### Sanitizer memory budget
+
+The sanitizer defaults include the allocator's delayed frees, not just a
+short test's observed RSS. The pinned clang runtime's
+`ASAN_OPTIONS=help=1:verbosity=1` output (2026-10-28, x86-64, KVM) resolves
+`quarantine_size_mb=256`, `thread_local_quarantine_size_kb=1024`,
+`malloc_context_size=30`, and `SHADOW_GRANULARITY=8`. The help warns that a
+smaller quarantine increases false negatives. Keep those defaults: one
+process can retain 256 MiB of freed allocations, with another 32 MiB of
+resident shadow for that payload. A thread also has its local quarantine;
+the same runtime reports an 11.03 MiB initial fake-stack mapping. Neither
+all fake-stack pages nor the 16+ TiB virtual shadow are necessarily resident.
+The [Clang documentation](https://clang.llvm.org/docs/AddressSanitizer.html#limitations)
+also distinguishes virtual mappings from real memory and notes that stack
+and small-allocation overhead depend on the workload.
+
+Current ASan archives, measured without extraction on 2026-10-28, are larger
+than the older table below: `backing_test` is 136.4 MiB unpacked / 51.5 MiB
+compressed, `guest_test` 141.9 / 54.3, and the shared non-checking e2e image
+168.5 / 68.2 (checking image 170.5 / 68.9). The ext4 modules add 3.4 / 0.9
+MiB; xfs adds 8.7 / 2.0.
+Thus `guest_test` needs about 390 MiB at boot by `2*U+G+44`, before any
+sanitizer options can affect it. The shared e2e xfs image needs about
+469 MiB. Runtime RAM must exceed these independent boot floors.
+
+Use the existing plain working-set allowances, replace their approximately
+40 MiB unit / 46 MiB e2e images with the current archives plus modules, and
+budget a full 288 MiB quarantine-plus-shadow per long-lived instrumented
+process. Rounded up to the existing 64 MiB granularity:
+
+| Class | Budget (MiB) | Sanitizer RAM |
+|---|---|---|
+| unit | 192 + (160 - 40) + 288 = 600 | 640 |
+| unit with dcfs | 640 + 288 = 928 | 960 |
+| shared e2e | 256 + (176 - 46) + 288 = 674 | 704 |
+| write | 320 + (176 - 46) + 288 = 738 | 768 |
+
+The unit image envelope of 160 MiB covers the measured unit archives and
+filesystem modules; the e2e envelope of 176 MiB covers both current shared
+images with ext4 modules, rounded up. The larger xfs set fits the rounding
+remainder. These are working-set budgets, not allocator hard limits: plain
+allowances already cover the kernel, live objects and their existing margin;
+rounding also leaves room for local quarantines, stack instrumentation,
+redzones and allocator metadata. The unchanged-code backing OOM reported
+99.8 MiB anonymous RSS, not terabytes of physical shadow.
+
+`qemu_cc_test(dcfs=True)` has both the GoogleTest process and the daemon
+(`guest/guest.cc`, `DcfsMount::Spawn` forks and execs it). Ordinary unit
+guests have only the former. dcfs serves requests on `SessionLoop::Run`'s
+calling thread (`dcfs/session_loop.cc`), not a libfuse worker pool: do not
+multiply its thread-local quarantine by a hypothetical worker count. Small
+forked helpers and the allocator's live data still use the working-set
+allowance, not a guaranteed full quarantine for every short-lived process.
+Tests retaining more daemons or live objects need explicit allowances.
+
+The explicit 832 MiB long-stress allowance is unchanged: the unchanged-code
+ext4 run passed locally; `guest/stress.sh` deliberately outgrows page cache
+and tests reclaim. Its observed 505 MiB peak anonymous memory already
+includes sanitizer retention; adding another entire quarantine to that
+measurement as though it contained none would double-count the retained
+part. This peak does not establish a fully populated quarantine or a safe
+upper bound. Both long-stress targets are reported red in CI and pass
+locally at the unchanged 832 MiB; their CI cause remains unresolved. Local
+passes do not close that part of F246. Plain RAM, workload, diagnostic settings,
+coverage extras and scheduling tags are unchanged. UBSan continues to share
+the conservative sanitizer allowances; it does not acquire an ASan runtime.
+
+`memory_selection_test` checks resolved launcher arguments in plain,
+sanitizer and coverage configurations without building guest images. Its
+same-package unit fixture exercises `qemu_cc_test` without exposing private
+unit targets in other packages. The other cases inspect actual daemon-unit,
+default e2e, explicit write and large-stress declarations.
 
 **Coverage has a floor of its own (step 25.34, CI run 39147500488).** Under
 `bazel coverage` the instrumented dcfs and test binary are larger in the
@@ -534,14 +608,14 @@ ext4/xfs/btrfs variants) and the allowances (`mem=` plain, `asan_mem=` for
 
 | Test | peak plain | peak ASan | `mem` | `asan_mem` |
 |---|---|---|---|---|
-| unit tests (`qemu_cc_test`) | 22-35 | 52-612 (`dir_cache_fs_test` 612 under ASan, 383 without ReaddirWorkTest, `metadata_cache_test` 224, `backing_test` 187, the rest under 125) | 192 | 384 (`dir_cache_fs_test` 960) |
-| boot, cache_permissions, lifecycle, atime, removed, copy, boundary, credentials, create, crash, handles, power, readonly, rename, setattr, release_leak, nfs, passthrough (60-102 plain) | 52-102 | 179-224 (145-190 before the SibylFS files of step 12.18b, 2026-10-17; nfs 221) | 256 | 512 (384 before step 26.37: see the initramfs floor above) |
+| unit tests (`qemu_cc_test`) | 22-35 | 52-612 (`dir_cache_fs_test` 612 under ASan, 383 without ReaddirWorkTest, `metadata_cache_test` 224, `backing_test` 187, the rest under 125) | 192 | 640 default; 960 with dcfs (`dir_cache_fs_test` explicitly 960) |
+| boot, cache_permissions, lifecycle, atime, copy, boundary, credentials, create, crash, handles, power, readonly, rename, setattr, release_leak, nfs, passthrough (60-102 plain) | 52-102 | 179-224 (145-190 before the SibylFS files of step 12.18b, 2026-10-17; nfs 221) | 256 | 704 default; explicit allowances override it |
 | names, names_random, readdir_boundary, idle_short, idle_long, pjdfstest (3 shards) | 57-75 | 433-570 | 256 | 832 |
 | xfstests (6 shards per file system; step 17.1, 122-123 tests each; `holetest` and `fsx` in shards 3 and 5 hold 460-520 MiB of anonymous memory) | 716-739 at 1024 (min available 231 MiB, no OOM kill; the guest's MemTotal is 971 MiB; at 512 the OOM killer took `holetest`, at 768 min available fell to 33 MiB); `reclaim_scans` is nonzero in shards 3, 5 and 6 (xfstests drops the caches itself and the tests write more than the guest holds), which does not matter here: no check counts held inodes or FORGETs | not run (incompatible with `--config=asan` and `--config=ubsan`) | 1024 | - |
 | enospc_backing (step 11.4c; ASan measured at 1536, 2026-10-08) | 72-90 | 286-314 ext4/xfs, 486 btrfs (`reclaim_scans=0`; 384 ran out on btrfs in CI) | 256 | 832 |
 | enospc_cache (step 11.4c, the same way) | 69-88 | 284-312 | 256 | 576 |
 | fault_* and ACE tests on RAM disks (step 26.17; plain measured at 1024, ASan at 2048; see "RAM disks") | 176-333 (ext4 176-243, btrfs 193-226, xfs 243-333) | 306-519 | 384-576 | 512-832 |
-| write | 136-153 | 224-248 | 320 | 448 |
+| write | 136-153 | 224-248 | 320 | 768 |
 | sibylfs (step 12.18b; 51 scripts, or 526 for the sample, 2026-10-17; `reclaim_scans=0`; 512 under ASan ran out of memory) | 98-139 | 629-690 at 1024 | 320 | 1152 |
 | memory (sized by `reclaim_scans=0`, see above) | 104-270 at 576 | 354-478 at 768 | 704 | 832 |
 | mount_dcfs_systemd (a Debian cloud image booted by systemd, 5 daemons, step 15.6) | 61-81 | 368-457 | 256 | 768 |

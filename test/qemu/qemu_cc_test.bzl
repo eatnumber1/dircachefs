@@ -42,12 +42,12 @@ load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:refusals.bzl", "qemu_cc_test_refusal")
 load("//test/qemu:qemu_test.bzl", "BUDGET_ARGS", "BUDGET_DATA", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "sanitizer_args")
 
-# Unit guests (step 6.2): the plain tests peak at 35 MiB (MemTotal - MemAvailable
-# at its lowest), the ASan ones at 234 MiB (the sanitizer libraries in the
-# initramfs, 83 MiB, and the test binary's resident set). The rule and the
-# table are in test/qemu/README.md "Guest memory".
+# Keep the full ASan quarantine and budget its resident shadow, not the huge
+# virtual mapping. README.md "Sanitizer memory budget" derives these from
+# pinned runtime help, current images and the additional dcfs process.
 UNIT_MEM = 192
-UNIT_ASAN_MEM = 384
+UNIT_ASAN_MEM = 640
+UNIT_DAEMON_ASAN_MEM = 960
 
 def _relpath(label):
     """Best-effort package-relative path for a same-package source label."""
@@ -101,7 +101,8 @@ def qemu_cc_test(
         mem: guest RAM in MiB for the plain build (default UNIT_MEM), also the
             basis of the Bazel resource tag.
         asan_mem: guest RAM in MiB for --config=asan/ubsan builds (default
-            UNIT_ASAN_MEM, or mem if that is larger).
+            UNIT_DAEMON_ASAN_MEM with dcfs, otherwise UNIT_ASAN_MEM, or mem
+            if that is larger).
         modules: kernel modules the test needs beyond the defaults (fuse,
             and virtio_blk plus the filesystem modules of `disks`, and
             virtio_scsi and sd_mod for an sd<letter> disk); see qemu_test.bzl.
@@ -224,7 +225,8 @@ def qemu_cc_test(
         "$(location @alpine_qemu//:root/usr/share/qemu/qboot.rom)",
     ]
 
-    mem, asan_mem = resolve_mem(mem, asan_mem, UNIT_MEM, UNIT_ASAN_MEM)
+    sanitizer_default = UNIT_DAEMON_ASAN_MEM if dcfs else UNIT_ASAN_MEM
+    mem, asan_mem = resolve_mem(mem, asan_mem, UNIT_MEM, sanitizer_default)
 
     sh_test(
         name = name,
