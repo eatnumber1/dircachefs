@@ -5461,3 +5461,17 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   "every test passed at the first commit" when fast's size filter
   drops the slice's affected tests; name the excluded tests and
   treat "no test ran" as its own refusal reason).
+- 2026-10-27, clerk batch 89: items 1 to 4 of the clerk queue. Item 1
+  (F207 slice 2, status only): Haiku round 1 REQUEST_CHANGES on original
+  5468507e; that commit is preserved and not merged; Sonnet rederive
+  launched as 2289699 after Haiku completed; host-policy and size outcomes
+  stay pending new evidence, not closed from the ruling. Its twelve
+  findings are recorded from item 9, not here, so no rows from item 1.
+  Items 2 to 4 (25.187, dated 2026-10-27, all open): 6 rows from Haiku
+  round 1 (the stop-on-denial blocker and five others), 4 rows from Haiku
+  round 2, and 2 rows from DeepSeek round 1 (both non-blocking comment
+  items, each recorded once), 12 rows in all. Reviewer labels are the
+  items' own names (Haiku, DeepSeek); the items give no agent type,
+  model or effort. Rows were added with the tool's --repo pointed at this
+  worktree, not the main checkout's default. No row was skipped, and no
+  item was missing its step, round, reviewer or file:line.
