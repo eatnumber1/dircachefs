@@ -458,6 +458,10 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Foreground commands](/docs/rules/process/foreground-commands.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
 
+## The foreman is frozen (russ, 2026-10-28)
+
+- [Freeze foreman.py](/docs/rules/process/foreman-py-freeze.md)
+
 ## How the orchestrator works with russ
 
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)

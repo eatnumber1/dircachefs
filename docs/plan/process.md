@@ -775,6 +775,16 @@ slip he caught):
   this issue where we have a policy you're not following repeatedly. What can
   we do about it?").
 
+## The foreman is frozen (russ, 2026-10-28)
+
+**`tools/agents/foreman.py` takes fixes only; new foreman features go in the
+C++ foreman (F187).** russ, 2026-10-28, delegated the call to Main: "You make
+the call." Main's reasoning: every Python feature added to `foreman.py` is more
+code to port to the C++ foreman. This narrows F187's general rule (russ,
+2026-10-25: existing Python tools may grow) for this one tool. A change to
+`foreman.py` is a fix to behaviour that is already there; anything new is
+written in the C++ foreman. Row F267 in `docs/plan/followups.tsv` tracks it.
+
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the

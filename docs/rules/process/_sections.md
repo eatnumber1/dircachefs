@@ -147,6 +147,10 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: chores-to-subagents -->
 <!-- rules: handoff-cites-repo-tools -->
 
+## The foreman is frozen (russ, 2026-10-28)
+
+<!-- rules: foreman-py-freeze -->
+
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the

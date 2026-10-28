@@ -5630,3 +5630,15 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   in the invoking checkout) and .review/F246-remark.log re-marked
   the same 11 red; the requested fix (owner foreman-5) is that
   --clear-red should refuse unless the target passes at main's tip.
+- 2026-10-28, clerk batch 107: the drained queue (Main's brief). Items 1 and 2:
+  rows F255, F256, F258, F259 and F262 were already in followups.tsv from batch
+  h, so nothing was added. Item 3 (F263) and item 8 (F266) added as done rows
+  (F263 merged in the F246+F247+F263 stack, main 0dfa4e27; F266 merged
+  0d2632b4..8c158a34). Item 5 (F264) and item 6
+  (F265) added as open rows. Item 9: docs/rules/process/foreman-py-freeze.md, a
+  new section in process/_sections.md, the F267 row (done). Items 4, 7 and 10
+  (the F223 and F260 model handoffs): their findings recorded through
+  review_findings.py (F223 rounds 1 and 2 in 75ebd40d; F260-allocator-model
+  round 1 in 686d90a1, the DeepSeek nonblocking severities normalized to nit and
+  all three leads declined, as Main adjudicated). The F223 model and the F260
+  allocator model are not merged. F263 is not a new row: it was already merged.
