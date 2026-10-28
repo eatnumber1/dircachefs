@@ -37,8 +37,8 @@ sloc.json, sloc.head, sloc.uploaded.sha256, quota.json,
 quota.uploaded.sha256, quota.read_at, quota.log, budget.json,
 budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
 plan.json, plan.head, plan.uploaded.sha256, clerk_queue.md,
-clerk_queue.dispatched, mechanize.nudged, orchestrator_sessions.json,
-and an optional config.json with "model" and
+clerk_brief.last.md, clerk_queue.dispatched, mechanize.nudged,
+orchestrator_sessions.json, and an optional config.json with "model" and
 "effort" for the orchestrator row. Dispatch ledger is kept in
 docs/plan/dispatch-ledger.tsv under the main repository checkout.
 """
@@ -2194,9 +2194,13 @@ def clerk_drain(env):
     lines = [CLERK_BRIEF_HEAD]
     lines += ["%d. %s" % (n, item) for n, item in enumerate(items, 1)]
     lines.append(CLERK_CLOSING)
+    brief = "\n".join(lines) + "\n"
+    # Written before the queue goes: output the caller loses (F235) is
+    # otherwise 16 queued items gone.
+    write_atomic(env.path("clerk_brief.last.md"), brief)
     os.remove(env.path("clerk_queue.md"))
     write_atomic(env.path(CLERK_MARKER), "")
-    return "\n".join(lines) + "\n"
+    return brief
 
 
 def clerk_queue(env, args):
