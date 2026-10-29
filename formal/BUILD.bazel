@@ -1272,6 +1272,18 @@ tlc_test(
     spec = "lane_rootfs_trash_names.tla",
 )
 
+# Executed mkdtemp path-reuse schedule, starting empty. Not a fixed proof;
+# deliberately unmasked until Main rules on the actual naming obligation.
+tlc_test(
+    name = "lane_rootfs_mkdtemp_reuse_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_mkdtemp_reuse.cfg",
+    spec = "testonly/LaneRootfsMkdtempScenario.tla",
+    srcs = ["lane_rootfs_mkdtemp.tla"],
+)
+
 # Allocation and drain are locked commands; delayed clerk commits need not
 # precede the next allocation (README-allocator.md). Same race bounds as red.
 tlc_test(

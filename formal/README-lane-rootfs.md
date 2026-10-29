@@ -1,4 +1,4 @@
-# Lane-rootfs: red checkpoints, approved protocol still unproved
+# Lane-rootfs: mkdtemp pathname-reuse counterexample
 
 **F289 is not complete.** The original checkpoint demonstrates races in the
 naive proposed locking/sweeping protocol. It is neither a model of all the
@@ -6,11 +6,15 @@ current extractor nor a proof of a fixed protocol. The three historical
 targets remain deliberately red, without `expect_violation`. No runtime/cache
 code changes.
 
-The continuation uses Main's exact no-retry ruling below, not the rejected
-SH-to-EX-to-SH candidate. A separate, unmasked naming-obligation target is
-`//formal:lane_rootfs_trash_names_test`. It checks the literal `trash.K.pid`
-interpretation before attempting a full fixed proof. No fresh-name suffix
-or collision recovery is silently added.
+Main's new ruling replaces flat `trash.K.pid` with a per-sweep mkdtemp
+container and preserves complete source basenames. The executed schedule in
+`//formal:lane_rootfs_mkdtemp_reuse_test` still fails the required naming
+obligation for **pathname-based retirement**, with TLC status **12**. Another
+sweeper deletes an active parent; mkdtemp later reuses its pathname for a
+different directory. The stale sweeper then reaches an occupied destination.
+Model development stopped at this counterexample; no protocol repair added.
+The historical naive and flat-name targets remain unmasked pending a fixed
+proof, not silently converted to expected successes.
 
 ## Counterexamples first
 
@@ -145,13 +149,18 @@ alternative implementation contract. The ignored historical report
    bits, then atomically publish with NOREPLACE. Concurrent SH extractors
    may both build: winner and EEXIST loser both succeed; loser removes only
    its own tmp. Whole AND frozen precede the published name.
-4. Sweep follows ensure. For each other key K, try EX|NB on K's persistent
-   lockfile; conflict means skip. On success atomically retire K to
-   `trash.K.pid`, then retire each K.tmp.* separately under EX. An active
-   extractor's caller SH excludes this EX. Release EX before recursive
-   trash removal. Also collect found trash from crashed sweepers; racing
-   removers' ENOENT is acceptable. Own current key is protected by lifetime
-   SH, not merely by a special-case skip.
+4. Sweep follows ensure. Each sweep first calls mkdtemp on
+   `<root>/trash.XXXXXX`: choose an unused name and create the directory
+   atomically; fail rather than reuse an existing directory. No protocol
+   retry. For each other key K, try EX|NB on K's persistent lockfile;
+   conflict means skip. On success atomically rename each K and K.tmp.*
+   entry to `<sweep-trash-directory>/<complete-source-basename>`, on the
+   same filesystem. An active extractor's caller SH excludes this EX.
+   Release EX before recursive trash removal. Remove own trash AND found
+   trash.*, including another sweeper's active parent. Racing removal
+   ENOENT is acceptable. Lanes/extractors never resolve trash, and trash.*
+   cannot be a valid sha256-vN key. Lockfiles are not trash. Current keys
+   are protected by lifetime SH against every sweeper, not a special skip.
 5. Later use of retired K takes SH and ensures a new extraction. No retry.
 
 Process crashes retain filesystem entries and release only the crashed
@@ -160,10 +169,10 @@ An atomic rename's crash outcomes are before or after, not torn. Recursive
 removal can leave partial trash, never a partially removed published key.
 Power loss, torn writes, fsync durability and host reboot are excluded.
 
-## Literal trash-name obligation
+## Historical flat-name obligation (superseded rule)
 
-Main also requires every retired tree's trash name to be unique and never
-reused. Taken literally with K meaning the content key, `trash.K.pid` has
+The prior ruling required every retired tree's trash name to be unique and
+never reused. Taken with K meaning the content key, `trash.K.pid` has
 only one destination for the published key and all of its orphan tmp trees
 in the same sweep. No PID reuse is needed to exercise that collision.
 
@@ -210,12 +219,111 @@ states (eight queued), with this four-state witness:
 4. s1 attempts to retire an orphan to `trash.a.101`. Rename returns
    ENOTEMPTY. Neither source nor destination changes; EX is still held.
 
-**Stop for Main's naming ruling.** This does not establish a liveness
+**That checkpoint stopped for Main's naming ruling, now supplied above.**
+This does not establish a liveness
 violation under all error policies; those policies and the alternative
 source-basename interpretation are unspecified. Do not add counters,
 generation suffixes, cleanup between these retirements, or a retry as an
 unapproved fix. No full approved safety/liveness/mutation/trace proof was
 started after this counterexample.
+
+## New mkdtemp obligation: executed pathname-reuse witness
+
+The documentation supplied by the coordinator this turn is
+[mkdtemp(3)](https://man7.org/linux/man-pages/man3/mkdtemp.3.html): the last
+six XXXXXX are replaced with a unique name, a directory is created with
+mode 0700, and failure returns NULL with errno. This guarantees uniqueness
+against **existing names**, not permanent uniqueness across pathname
+history. The model permits a deleted path to name a fresh directory later.
+Fresh directory identity and globally never-reused pathname are different.
+
+`lane_rootfs_mkdtemp.tla` separates permanent lock inodes, tree generations,
+trash pathnames, and trash container identities. Its test-only scenario
+executes every call from empty **tree and trash namespaces**; permanent
+lock identities are abstracted eagerly as 11/12, not extracted-tree inodes.
+It is a selected legal call schedule, not exhaustive interleaving coverage
+or a completed full model. `ScenarioNext` conjoins each call with the model's
+`Next`; no seeded orphan or abstract instantaneous republish is used.
+
+The literal checked bounds are two lanes/builders (l1/l2), two sweepers
+(s1/s2), keys a/b, four tree generations, two trash pathnames, and three
+fresh container identities. These are a checking budget, not production
+limits. No identity wraps, VIEW, symmetry or TLC state constraint occurs.
+The call schedule restricts which behavior is checked, explicitly; it
+cannot support a general safety or liveness proof.
+
+The raw log `.review/F289-mkdtemp-reuse-red.log` reports 63 generated and
+63 distinct states, depth 63, and **RetirementDestinationAvailable**, TLC
+**12**, Bazel **3**. Its 62 transitions include:
+
+1. s1 takes SH on b, builds generation 1 completely, freezes, publishes,
+   and uses it. s1 creates trash.P as container 1, then pauses before EX.
+2. s2 takes SH on b, hits generation 1, and begins a sweep with trash.Q,
+   container 2. Its EX attempt on a succeeds; absent a gives source ENOENT.
+   s2 releases EX, then removes empty trash.P and its own empty trash.Q.
+   This is an ordinary completed sweep with no crash or leaked own trash.
+3. s2 starts its next sweep. mkdtemp legitimately selects now-unused
+   trash.P, creating **container 3**, not reviving container 1.
+4. l1/l2 both take SH on a and observe it absent. Both build whole, frozen
+   private trees (generations 2/3). l1 publishes; l2 gets EEXIST, removes
+   only its own tmp in partial/empty/final steps, then uses the winner.
+   Both lanes finish their dependencies and release SH.
+5. s2 takes EX on a, retires generation 2 to trash.P/a in container 3,
+   and releases EX before cleanup. It pauses there.
+6. l1 again takes SH on a, ensures fresh generation 4 through all build,
+   freeze and publish steps, uses it, finishes, and releases SH.
+7. s1 now takes EX on a. Its saved destination pathname is still trash.P,
+   although its saved allocation identity is container 1. Path resolution
+   reaches container 3, whose a entry still contains nonempty generation 2.
+   Rename of generation 4 fails ENOTEMPTY. Both trees remain unchanged.
+
+The final source basename is preserved exactly. The conflict is between
+**different generations of the same basename**, not a key/tmp collision.
+No mkdtemp reused an existing directory. No crash, PID reuse, retry, SH/EX
+overlap or partial published tree is necessary. The naming invariant records
+an actual attempted occupied destination; no guard prevents that attempt.
+A merely missing destination parent produces ENOENT and leaves the source
+unchanged, without setting the collision monitor.
+The diagnostic skips an attempted entry after a rename error, without
+retrying it. Main has not specified that per-entry error policy; the first
+sweep uses source-absent ENOENT, not parent-absent ENOENT. The collision is
+recorded at the failing call, before its subsequent error handling matters.
+No counterexample against every alternative error policy is claimed.
+
+This is a counterexample to the required **destination-availability
+obligation for pathname-based rename**, not to LaneNeverObservesPartial,
+and not a proved liveness failure under every possible error policy.
+Main must rule on destination identity and retirement-error policy before
+the model continues. A retained directory-fd interpretation is not modeled
+as an equivalent pathname: it would instead refer to the removed old
+directory and needs its own failure/progress contract. Neither that change,
+parent protection, permanent path-history uniqueness, nor a retry is added
+as an unauthorized repair.
+
+### Diagnostic action map and limits
+
+| Actions | Source / proposal boundary |
+|---|---|
+| `LockSH`, `Use`, `Release` | Proposed lifetime acquisition; first SH may precede a missing key; not current instrumentation |
+| `Probe`, `TmpMkdir` | Ensure:413-420 and 442-444; temp starts absent in this schedule |
+| `Build` partial/whole/frozen | Ensure:455/457; representative member/completion/final-mode boundaries, not all unpacker syscalls |
+| `Publish`, loser `Build`, `LoserFinal` | Ensure:469-478; actual winner/EEXIST and own-tmp cleanup |
+| `BeginSweep`, `Mkdtemp`, `MkdtempFail` | Proposed per-sweep allocation, with fresh identity but reusable absent pathname |
+| `TryEX`, `Retire`, `RetireDone`, `UnlockEX` | Proposed one target-key pass, one entry per rename, release before removal |
+| `OpenTrash`, `RemovePart`, `RmdirTrash` | Proposed cleanup using RemoveContents:113-133 / RemoveTree:370-375 as incremental-removal prior art |
+| `EndSweep` | Repeated sweep possible while caller retains current SH; scenario finishes both first-sweep removals |
+| `Crash` | Available at every model phase; only crashed actor's independent OFDs release; disk unchanged |
+
+The scenario checks TypeOK, LocksExclude, PublishedWholeFrozen and
+LaneNeverObservesPartial before the failed naming invariant, but only on
+this selected schedule. Crash, failed EX, absent-parent rename, mkdtemp
+failure and retired-child removal actions are **not exercised by this
+witness**. Partial/final loser removal is exercised. The diagnostic has no
+general inherited-OFD reference graph, syscall-error completeness, complete
+multi-key sweep traversal, cleanup-enumeration obligation, or fairness.
+It cannot prove every held tree/current key safe or every garbage
+generation eventually collected. Full mutations and trace development are
+stopped, not declared complete. No reboot/fsync/power-loss/torn-write proof.
 
 ## Invariants and pending proof obligations
 
