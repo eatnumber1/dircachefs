@@ -1329,6 +1329,23 @@ tlc_test(
     ],
 )
 
+[
+    tlc_test(
+        name = "lane_rootfs_%s_control_test" % scenario,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_lane_rootfs_%s_control.cfg" % scenario,
+        spec = "testonly/LaneRootfsRetirementScenario.tla",
+        srcs = [
+            "MClaneRootfs.tla",
+            "lane_rootfs_mkdtemp.tla",
+            "lane_rootfs_sweep_lock.tla",
+        ],
+    )
+    for scenario in ["inplace", "tmp"]
+]
+
 # Raw TLC-12 captured before adding the exact expected-violation assertion.
 tlc_test(
     name = "lane_rootfs_sweep_lock_no_global_test",
