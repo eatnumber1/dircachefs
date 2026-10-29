@@ -92,7 +92,8 @@ struct Record {
 // dirty [allow_dirty=1] digest=... date=... result=PASS|FAIL|FAIL-DIRTY
 // checks=name:value,...`. Refuses a field that the parser would not read back,
 // a record whose tree is kUnknown, and one that says PASS on a dirty tree
-// without allow_dirty (or FAIL-DIRTY on any other).
+// without allow_dirty (or FAIL-DIRTY on any other), and allow_dirty on a clean
+// tree (no exception was used).
 absl::StatusOr<std::string> FormatRecord(const Record &record);
 // Reads `lane_acceptance/2` lines and the older `lane_acceptance/1` ones (no
 // tree field: tree is kUnknown, allow_dirty false, result PASS or FAIL).

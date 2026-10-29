@@ -32,7 +32,8 @@ using ::testing::HasSubstr;
 
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDirectoryMode = 0755;
-// What git exits with for a fatal error.
+// What git exits with after a fatal error: die() in git's usage.c exits 128
+// (git's own source, not read in this checkout).
 constexpr int kGitFatal = 128;
 
 // Runs what follows `--` in its arguments, as the launcher runs its command.

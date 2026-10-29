@@ -547,6 +547,25 @@ std::string InputDigest(
 
 namespace {
 
+// A dirty tree passes only with the flag and is FAIL-DIRTY only without it;
+// the flag on a clean tree excused nothing.
+absl::Status ValidateTree(const Record &record) {
+  bool dirty_unexcused = record.tree == Tree::kDirty && !record.allow_dirty;
+  if (dirty_unexcused && record.result == Result::kPass) {
+    return absl::InvalidArgumentError(
+        "PASS on a dirty tree without allow_dirty");
+  }
+  if (record.allow_dirty && record.tree == Tree::kClean) {
+    return absl::InvalidArgumentError(
+        "allow_dirty on a clean tree: no exception was used");
+  }
+  if (record.result == Result::kFailDirty && !dirty_unexcused) {
+    return absl::InvalidArgumentError(
+        "FAIL-DIRTY needs a dirty tree without allow_dirty");
+  }
+  return absl::OkStatus();
+}
+
 // What every record, of either format, must satisfy to be read back.
 absl::Status ValidateRecord(const Record &record) {
   bool commit_size_ok =
@@ -566,17 +585,7 @@ absl::Status ValidateRecord(const Record &record) {
           absl::StrCat("check ", name, ":", value, " cannot be read back"));
     }
   }
-  // A dirty tree passes only with the flag, and is FAIL-DIRTY only without.
-  bool dirty_unexcused = record.tree == Tree::kDirty && !record.allow_dirty;
-  if (dirty_unexcused && record.result == Result::kPass) {
-    return absl::InvalidArgumentError(
-        "PASS on a dirty tree without allow_dirty");
-  }
-  if (record.result == Result::kFailDirty && !dirty_unexcused) {
-    return absl::InvalidArgumentError(
-        "FAIL-DIRTY needs a dirty tree without allow_dirty");
-  }
-  return absl::OkStatus();
+  return ValidateTree(record);
 }
 
 std::string_view ResultText(Result result) {
@@ -726,7 +735,8 @@ Record MakeRecord(const WorkspaceState &state, bool allow_dirty,
                   std::span<const CheckResult> results) {
   Record record{.commit = state.commit,
                 .tree = state.clean ? Tree::kClean : Tree::kDirty,
-                .allow_dirty = allow_dirty,
+                // Only a dirty tree is excused by the flag.
+                .allow_dirty = allow_dirty && !state.clean,
                 .digest = std::move(digest),
                 .date = std::move(date),
                 .result = Decide(AllPassed(results), state, allow_dirty)};

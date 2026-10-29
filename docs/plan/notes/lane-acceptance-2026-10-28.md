@@ -69,6 +69,10 @@ checks run on a dirty tree and are listed. Then:
 | dirty | no | `tree=dirty`, `result=FAIL-DIRTY` when the checks passed, `FAIL` when one failed | 1 |
 | dirty | yes | `tree=dirty allow_dirty=1`, `result=PASS` (or `FAIL`) | 0 (1 on FAIL) |
 
+`allow_dirty=1` is written only when the flag excused a dirty tree: on a clean
+tree the flag is not recorded (no exception was used), and such a line is not
+a record.
+
 Chosen: the run is recorded as `FAIL-DIRTY` instead of not recording, so the
 attempt and its checks stay in the file; it is never a pass. A git that cannot
 be run or exits non-zero is a refusal (exit 2), not "clean". The flag is
