@@ -265,6 +265,14 @@ absl::Status AppendRootfs(std::vector<std::string> &argv,
   ASSIGN_OR_RETURN(
       std::string usr,
       ResolveDirectory("rootfs usr", absl::StrCat(rootfs, "/usr")));
+  // The rootfs is the only source of /usr: a link out of it would show a host
+  // directory there (`rootfs` is resolved already; IsOrContains compares
+  // whole path components).
+  if (!IsOrContains(rootfs, usr)) {
+    return InvalidArgumentErrorBuilder()
+           << "rootfs usr '" << rootfs << "/usr' leads to '" << usr
+           << "', outside the rootfs";
+  }
   Append(argv, {"--ro-bind", usr, "/usr"});
   ASSIGN_OR_RETURN(std::vector<std::string> names, ListNames(rootfs));
   for (const std::string &name : names) {
