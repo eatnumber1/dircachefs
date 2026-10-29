@@ -74,12 +74,19 @@ is only on the host, by hand.
 
 ## 4. The first run on this machine (2026-10-29 UTC)
 
-Run as the user `russ` by the F207 acceptance worker, with `--kvm`. Logs:
-`.review/F207-acc-run-1-setsid.log` (the kill check failed with the message
-`setsid: command not found`: the lane set has no util-linux `setsid`, and the
-check's own payload asked for it; it was changed to `python3`),
-`.review/F207-acc-run-2.log` (every check passed) and
-`.review/F207-acc-record.txt` (both lines).
+Run as the user `russ` by the F207 acceptance worker, with `--kvm` and
+`--scratch=/tmp` (the worker's `TMPDIR` is inside the lane, which the check
+refuses, as it should). Three runs, logs in `.review/` and the three record
+lines in `.review/F207-acc-record.txt`:
+
+1. `F207-acc-run-1-setsid.log`: the kill check failed with the message
+   `setsid: command not found`. The lane set has no util-linux `setsid`, and
+   the check's own payload asked for it; it was changed to `python3`.
+2. `F207-acc-run-2.log`: every check passed, on a tree with that change not
+   yet committed (the recorded commit is the one before it).
+3. `F207-acc-run-3.log`: every check passed, on the committed code after the
+   style fixes. This is the record for the final binary: digest
+   `afdd86a0...`, `--stale` says current for it.
 
 Observed, not decided:
 
