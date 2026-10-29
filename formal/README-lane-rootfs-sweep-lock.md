@@ -117,14 +117,9 @@ SH/EX exclusion, one actual global holder and retirement collisions. A
 first SH on an absent key is not yet an observation. Finite bounds are not
 a parametric theorem or universal cleanup guarantee.
 
-Liveness, the remaining mutations and the full-consumption trace adapter
-are still pending in this continuation. Liveness needs repeated future
-Ensure/sweep opportunities, each particular target eventually permanently
-unheld/non-current/unowned, fair enumeration and progress in a crash-free
-suffix (or finitely many interrupting crashes), and no generation churn
-keeping that target current. Busy one-shot admission need not let a
-particular sweeper win; cleanup is shared work. Infinite crashes, forever
-holds or infinitely current targets have no eventual-cleanup guarantee.
+The remaining mutations and full-consumption trace adapter are pending.
+The conditional suffix collection check is described below; it does not
+establish unconditional collection during arbitrary churn or crashes.
 
 The four-actor run passed with 27,041,709 generated / 5,164,351 distinct
 states, depth 71, zero queued, TLC status 0. TLC's fingerprint-collision
@@ -216,7 +211,7 @@ counterexamples. Both positives report TLC 0 and completion, 34/27 distinct
 states respectively, with optimistic fingerprint estimate 0.0 as printed
 by TLC (not a collision-free theorem). Logs are indexed in
 `.review/F289-two-mutants-report.md`. No new full baseline graph is claimed;
-unlink-lock, inherited-OFD refinement, liveness and trace work remain pending.
+unlink-lock, inherited-OFD refinement and trace work remain pending.
 
 The historical five witnesses now expect their exact semantic violations,
 after the fixed four-actor result, retaining the original first-red logs
@@ -224,6 +219,61 @@ and history. Synthetic fixtures, when implemented, are NOT real
 trace evidence. F289 remains open until future foreman5 code emits and
 checks real racing extractor/lane/sweeper traces and lands that test with
 the code. No self-review or acceptance is implied by this document.
+
+## Conditional collection in a stabilized suffix
+
+`LaneRootfsLiveness.tla` reuses the baseline filesystem and lock actions.
+Its explicit admissible start contains frozen old generation a/1, frozen
+current b/2, crashed builder o's partial a.tmp.o/3 and partly removed
+crash-trash generation 4 in container 1. Holder h initially retains a's
+independent SH; fairness releases it. This is a suffix snapshot, NOT an
+empty-start reachability theorem or a full inherited-child OFD graph.
+The module describes a construction of these disk effects under SH/EX.
+The cleanup reachability test must actually remove generation 4; the
+positive checks each fixed garbage generation, not merely an empty start.
+
+`GenerationCollected` says each particular collectible generation leads
+to body gone and absence from every root/trash entry. Collectibility is
+stable here: no future caller requests a; no new garbage is added.
+`CrashParentCollected` also requires actual removal of the initial parent.
+`RecurringEnsures` independently checks infinitely recurring future probes,
+including after collection. There is no impossible finite-budget premise.
+
+Each collector slot denotes successive SEPARATE external invocations:
+SH, existing-key Ensure hit, use, one nonblocking sweep try, release SH.
+Busy global skips the WHOLE opportunity; busy key skips that key. There
+is no retry inside an invocation and no fairness that a particular actor
+wins global. Stable current b is held through its collector's whole sweep.
+No crashes interrupt this suffix; finitely many preceding crashes can
+leave the explicitly modeled partial tmp/trash. Infinite crashes, churn,
+forever-current generations and permanent holds have no guarantee.
+Successful allocation/syscalls and complete finite enumeration are suffix
+environment assumptions, not new runtime error handling or protocol fixes.
+
+`EnvironmentFairness` is weak fairness of h's dependency release, each
+slot's future SH/Ensure admission, and unreachable-identity bookkeeping.
+`FairSuffix` adds weak fairness of each caller's LOCAL work. Each admitted
+pass has finitely many paths/keys/entries and decreasing removal phases;
+local fairness therefore entails enumeration/cleanup progress, rather than
+assuming deletion or the desired temporal property as fairness. Different
+actors may win each time; shared collection, not personal victory, follows.
+`StarvingSuffix` drops ONLY s2 local fairness, keeping s1 and admission fair.
+The unfair-suffix and selective-starvation tests require TLC's exact temporal
+violation, never deadlock or parse failure.
+
+Only unreachable EMPTY container labels are recycled: no pathname, child,
+or saved actor reference may name one. `ForgetContainer` removes only its
+used-identity bit; it cannot remove garbage. For each reuse, choose a fresh
+concrete container and extend the identity renaming: all reachable equality
+tests and baseline guards/effects agree. Conversely any fresh allocation
+can use a free slot. Two slots cover the removed-old open reference plus
+fresh allocation; fair completed callers erase stale locals. Invocation
+counters/OFD acquisition labels reset only after last release. These are
+alpha abstractions of dead history, not baseline safety-model changes;
+tree generations are NEVER recycled. `LiveView` and fairness subscripts
+exclude output-only `last`: observation-only steps cannot count as progress.
+Future code/emission must establish these environment/lifetime contracts;
+this bounded conditional check is not evidence that it already does.
 
 ## Future real-trace emit contract (adapter still pending)
 

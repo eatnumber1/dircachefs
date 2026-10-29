@@ -7,6 +7,7 @@
 (***************************************************************************)
 EXTENDS MClaneRootfs
 
+liveVars == <<disk, actor, collision, sweep, starts>>
 Garbage == {1, 3, 4}
 SeedActor == [pc |-> "new", key |-> "b", sh |-> None, ex |-> None,
     opens |-> 0, tree |-> None, ownPath |-> "trash.P", ownContainer |-> None,
@@ -16,9 +17,10 @@ SeedActor == [pc |-> "new", key |-> "b", sh |-> None, ex |-> None,
 (***************************************************************************)
 (* Labels: 1 old published a, 2 stable current b, 3 crashed builder o's tmp, *)
 (* 4 crashed builder c's partly removed trash, container 1. h still holds a. *)
-(* Construction: publish a/b under SH, crash o during placement, retire c's *)
-(* tmp under a's EX before h acquires SH, remove one child phase, crash the *)
-(* cleaner. These are baseline Build/Retire/RemovePart/CrashOwner effects.   *)
+(* Construction: publish a/b under SH, crash c's builder, retire c's tmp    *)
+(* under a's EX and unlock a. Then h acquires a's SH; o builds/crashes its  *)
+(* tmp under SH. Partly remove c's trash and crash its cleaner. These are  *)
+(* baseline Build/Retire/UnlockKey/RemovePart/CrashOwner disk/lock effects.   *)
 (***************************************************************************)
 SuffixInit ==
     /\ disk = [root |-> [e \in Entries |->
@@ -83,6 +85,14 @@ Local(a) ==
 SuffixNext == ReleaseDependency("h") \/ Forget \/
     (\E a \in Sweepers : Opportunity(a) \/ Local(a))
 UnfairSuffix == SuffixInit /\ [][SuffixNext]_sweepVars
+EnvironmentFairness ==
+    /\ WF_liveVars(ReleaseDependency("h"))
+    /\ WF_liveVars(Forget)
+    /\ \A a \in Sweepers : WF_liveVars(Opportunity(a))
+FairSuffix == UnfairSuffix /\ EnvironmentFairness /\
+    (\A a \in Sweepers : WF_liveVars(Local(a)))
+StarvingSuffix == UnfairSuffix /\ EnvironmentFairness /\
+    WF_liveVars(Local("s1"))
 
 Collectible(t) == \A a \in Actors :
     actor[a].sh = None \/ actor[a].tree # t
@@ -92,6 +102,7 @@ Removed(t) ==
     /\ \A c \in Containers, e \in Entries : disk.child[c][e] # t
 GenerationCollected == \A t \in Garbage : Collectible(t) ~> Removed(t)
 CrashParentCollected == <> (disk.path["trash.P"] = None)
+RecurringEnsures == \A a \in Sweepers : []<> (actor[a].pc = "probe")
 CleanupNeverExecutes == disk.body[4] # "gone"
-LiveView == <<disk, actor, collision, sweep, starts>>
+LiveView == liveVars
 =============================================================================

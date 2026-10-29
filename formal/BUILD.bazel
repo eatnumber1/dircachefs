@@ -1399,6 +1399,53 @@ tlc_test(
         "lane_rootfs_mkdtemp.tla",
         "lane_rootfs_sweep_lock.tla",
     ],
+    expect_violation = "Temporal properties were violated.",
+)
+
+# Same executable graph, with explicit environment and per-caller progress.
+tlc_test(
+    name = "lane_rootfs_liveness_fair_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_liveness_fair.cfg",
+    spec = "LaneRootfsLiveness.tla",
+    srcs = [
+        "MClaneRootfs.tla",
+        "lane_rootfs_mkdtemp.tla",
+        "lane_rootfs_sweep_lock.tla",
+    ],
+    tlc_args = ["-coverage", "1"],
+)
+
+tlc_test(
+    name = "lane_rootfs_liveness_starves_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_liveness_starves.cfg",
+    spec = "LaneRootfsLiveness.tla",
+    srcs = [
+        "MClaneRootfs.tla",
+        "lane_rootfs_mkdtemp.tla",
+        "lane_rootfs_sweep_lock.tla",
+    ],
+    expect_violation = "Temporal properties were violated.",
+)
+
+tlc_test(
+    name = "lane_rootfs_liveness_cleanup_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_liveness_cleanup.cfg",
+    spec = "LaneRootfsLiveness.tla",
+    srcs = [
+        "MClaneRootfs.tla",
+        "lane_rootfs_mkdtemp.tla",
+        "lane_rootfs_sweep_lock.tla",
+    ],
+    expect_violation = "Invariant CleanupNeverExecutes is violated",
 )
 
 # Allocation and drain are locked commands; delayed clerk commits need not
