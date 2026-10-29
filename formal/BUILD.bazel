@@ -1291,8 +1291,9 @@ tlc_test(
 
 # Empty-cache sweep-lock proposal. See README-lane-rootfs-sweep-lock.md for
 # finite operation/identity budgets and the source-versus-proposal boundary.
-# 5,164,351 distinct states, 743 s with two workers: above the 70% threshold
-# of long's 900 s, so use the existing largest resource class (tlc.bzl).
+# Measured two-worker time 743 s exceeds 630 s (70% of long's 900 s);
+# use tlc.bzl's existing largest-class policy, not a new time estimate.
+# The final four-worker run took 357 s; see README-lane-rootfs-sweep-lock.md.
 tlc_test(
     name = "lane_rootfs_sweep_lock_test",
     resources = "largest",

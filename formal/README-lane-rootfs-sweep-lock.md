@@ -76,6 +76,13 @@ assumed. External mutation, corruption, filesystem/resource errors beyond
 mkdtemp failure, reboot/power-loss/fsync durability are outside this model.
 Errors are not silently converted into a completed lane Ensure.
 
+[flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html), DESCRIPTION,
+says locks are associated with an open file description (OFD). Separate
+opens are independent: incompatible locks can conflict even in one process.
+Descriptors duplicated by `dup` or `fork` share a lock, released by explicit
+`LOCK_UN` on any duplicate or "when all such file descriptors have been
+closed." Closing just one shared reference need not release the lock.
+
 Crash can occur in every actor phase, releasing only that actor's independent
 OFDs. Disk persists, including orphan tmp and partial trash. There is no
 restart of a crashed PID or pre-build stale-own-tmp cleanup yet. A surviving
@@ -120,7 +127,10 @@ particular sweeper win; cleanup is shared work. Infinite crashes, forever
 holds or infinitely current targets have no eventual-cleanup guarantee.
 
 The four-actor run passed with 27,041,709 generated / 5,164,351 distinct
-states, depth 71, zero queued, TLC status 0. The initial unprojected run
+states, depth 71, zero queued, TLC status 0. TLC's fingerprint-collision
+estimate is 2.9E-6 (optimistic 6.1E-6): this finite graph is complete up to
+TLC fingerprint collision, not a collision-free result or universal theorem.
+The initial unprojected run
 timed out at 900 seconds with 3,188,741 distinct states and an unfinished
 queue: it is not evidence of a complete proof. The initial projected run
 took 743 seconds; the final EXTENDS-based run produced the same counts in
@@ -132,6 +142,8 @@ The smaller two-actor graph passed with 1,003 distinct states, depth 36.
 Its coverage has no `OpenOld`: one sweeper with one opportunity cannot
 clean a previous crashed sweep. This is a coverage limit, not a reason to
 remove crash or cleanup actions from the four-actor model.
+An old-trash reachable path is `CreateTrash -> CrashOwner`, then another
+sweeper's `TryGlobal -> OpenOld`; this is not a measured coverage census.
 
 `LaneRootfsSweepLockScenario.tla` supplies two selected schedules, not more
 exhaustive graphs. The positive completes 62 transitions (63 states), with
