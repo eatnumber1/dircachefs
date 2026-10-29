@@ -33,7 +33,7 @@ ASAN_BIG_DCFS_MEM = 832  # names, names_random, readdir_boundary, idle, pjdfstes
 
 # stress_long under ASan (README.md "Sanitizer memory budget"): at 832
 # MiB CI's guests were OOM-killed with MemAvailable 0; the same guests locally
-# kept 7-13 MiB, at 960 61-83 MiB and at 1024 127-151 MiB. 1024 is the smallest
+# kept 7-13 MiB, at 960 60-82 MiB and at 1024 127-151 MiB. 1024 is the smallest
 # 64 MiB step that keeps 64 MiB at CI's anonymous peak on all three filesystems.
 ASAN_STRESS_LONG_MEM = 1024
 

@@ -571,21 +571,22 @@ Tests retaining more daemons or live objects need explicit allowances.
 
 The long-stress allowance is 1024 MiB (`ASAN_STRESS_LONG_MEM`), not the 832
 MiB of the other large-dcfs tests. CI run 40782487068 killed
-`stress_long_test_{btrfs,ext4,xfs}` with the OOM killer at 832 MiB: `MemTotal`
-800,312 kB, `peak_anon` 523,528 to 530,432 kB (`mount.dcfs` 417 to 447 MiB
-resident of it), `peak_shmem` 187,396 kB (the initramfs), `min_avail` 0. The
-same guests passed locally at 832 MiB, but with `min_avail` of only 7 to
-13 MiB, so the CI's anonymous peak, 14 to 56 MiB higher than the local one
-of the same filesystem, tips them over. `guest/stress.sh` deliberately
-outgrows the page cache, so the
-guest lives at the reclaim limit; `min_avail` moved one-for-one with the
-allowance (one local run per filesystem at each allowance, 2026-10-28; the
-`min_avail` columns are in MiB):
+`stress_long_test_{btrfs,ext4,xfs}` with the OOM killer at 832 MiB:
+`MemTotal` 799,300 to 800,312 kB, `peak_anon` 523,528 (xfs), 527,356 (btrfs)
+and 530,432 (ext4) kB, `mount.dcfs` `VmHWM` 421 to 440 MiB of it, `peak_shmem`
+182,040 to 187,396 kB (the initramfs), `min_avail` 0. The same guests passed
+locally at 832 MiB, but with `min_avail` of only 7 to 13 MiB and a
+`peak_anon` 31 to 49 MiB below CI's, so CI's peak tips them over.
+`guest/stress.sh` deliberately outgrows the page cache, so the guest lives at
+the reclaim limit; from 960 to 1024 MiB `min_avail` rose 56 to 72 MiB per
+64 MiB step. One local run per filesystem at each allowance, 2026-10-28; the
+`min_avail` columns are in MiB, the last column is the local `min_avail` minus
+CI's `peak_anon` excess over that run's:
 
 | Allowance (MiB) | local `min_avail` | after CI's `peak_anon` |
 |---|---|---|
-| 832 | 7 to 13 | below 0 |
-| 960 | 61 to 83 | 29 (btrfs), 48 (ext4), 60 (xfs) |
+| 832 | 7 to 13 | -25 (ext4), -35 (xfs, btrfs) |
+| 960 | 60 to 82 | 29 (btrfs), 48 (ext4), 60 (xfs) |
 | 1024 | 127 to 151 | 94 (btrfs), 112 (xfs), 113 (ext4) |
 
 The rule is a margin of 64 MiB of `MemAvailable` at CI's anonymous peak on every
