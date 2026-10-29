@@ -45,9 +45,9 @@ ABSL_FLAG(std::vector<std::string>, pass_env, {},
           "not secret; use --credential_files for a credential.");
 ABSL_FLAG(std::optional<int>, json_status_fd, std::nullopt,
           "an inherited file descriptor (3 or more) that bubblewrap writes "
-          "its JSON status to: a child-pid object once the command runs and "
-          "an exit-code object when it exits; no child-pid object means the "
-          "sandbox failed to set up.");
+          "its JSON status to: a child-pid object once the sandbox is being "
+          "set up and an exit-code object when the command exits; a stream "
+          "without exit-code is a sandbox that failed to set up.");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {

@@ -168,6 +168,7 @@ cc_library(
     testonly = True,
     srcs = ["testonly/tar_builder.cc"],
     hdrs = ["testonly/tar_builder.h"],
+    visibility = ["//tools/agents:__pkg__"],
     deps = [
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -195,7 +196,7 @@ cc_library(
     name = "sha256",
     srcs = ["sha256.cc"],
     hdrs = ["sha256.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tools/agents:__pkg__"],
     deps = ["@absl//absl/strings:str_format"],
 )
 
@@ -216,7 +217,7 @@ cc_library(
     name = "lane_rootfs_extract",
     srcs = ["lane_rootfs_extract.cc"],
     hdrs = ["lane_rootfs_extract.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tools/agents:__pkg__"],
     deps = [
         ":sha256",
         ":tar_tree",

@@ -3,8 +3,10 @@
 #define DCFS_THIRD_PARTY_DEBIAN_LANE_ROOTFS_EXTRACT_H_
 
 #include <string>
+#include <vector>
 
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 
 namespace dcfs::lane_rootfs {
 
@@ -33,6 +35,18 @@ struct Options {
 // TarTree::Resolve does. A member that cannot be placed (a device node, a
 // socket) fails the extraction.
 absl::StatusOr<std::string> Ensure(const Options &options);
+
+// A name in a directory and whether the filesystem says it is a directory.
+struct DirectoryEntry {
+  std::string name;
+  bool directory;
+};
+
+// The entries of the open directory `dir` except "." and "..", sorted by name
+// (so what is built from them does not depend on the order the filesystem
+// lists them in).
+absl::StatusOr<std::vector<DirectoryEntry>> ListDirectory(
+    const FileDescriptor &dir);
 
 }  // namespace dcfs::lane_rootfs
 

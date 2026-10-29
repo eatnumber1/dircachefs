@@ -1467,9 +1467,11 @@ cc_library(
     srcs = ["lane_sandbox.cc"],
     hdrs = ["lane_sandbox.h"],
     deps = [
+        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
+        "//third_party/debian:lane_rootfs_extract",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -1543,6 +1545,7 @@ qemu_cc_test(
     srcs = ["lane_sandbox_argv_test.cc"],
     deps = [
         ":lane_sandbox",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
@@ -1609,6 +1612,32 @@ cc_binary(
     ],
 )
 
+# What the tests that run the launcher in a guest share: the host root, the
+# launcher run in it, and the kill-path check.
+cc_library(
+    name = "lane_sandbox_guest",
+    testonly = 1,
+    srcs = ["testonly/lane_sandbox_guest.cc"],
+    hdrs = ["testonly/lane_sandbox_guest.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+    ],
+)
+
 # The launcher with the pinned bubblewrap, end to end, in a guest where the
 # test is root. The programs it runs are static and are copied into a root
 # of their own, so a sanitizer build (dynamic) has no such root to run in.
@@ -1629,6 +1658,7 @@ qemu_cc_test(
         "//conditions:default": [],
     }),
     deps = [
+        ":lane_sandbox_guest",
         ":lane_sandbox_pinned",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
@@ -1644,6 +1674,45 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The launcher with --rootfs and --json_status_fd, as an ordinary user in a
+# guest, over a tiny synthetic rootfs unpacked by the production extractor.
+qemu_cc_test(
+    name = "lane_sandbox_rootfs_guest_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lane_sandbox_rootfs_guest_test.cc"],
+    cov_objects = [":lane_sandbox_launcher_static"],
+    data = [
+        ":lane_sandbox_launcher_static",
+        ":lane_sandbox_probe",
+        "@alpine_bubblewrap//:root/usr/bin/bwrap.static",
+    ],
+    target_compatible_with = select({
+        "//test/qemu:asan_build": ["@platforms//:incompatible"],
+        "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":lane_sandbox_guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//third_party/debian:lane_rootfs_extract",
+        "//third_party/debian:sha256",
+        "//third_party/debian:tar_builder",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

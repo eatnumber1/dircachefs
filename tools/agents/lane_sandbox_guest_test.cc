@@ -14,9 +14,9 @@
 // (`--devices`), and the test makes its own character device node in the
 // guest's /dev to see that the list, and only the list, decides.
 
+#include "tools/agents/testonly/lane_sandbox_guest.h"
+
 #include <fcntl.h>
-#include <poll.h>
-#include <sched.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -67,10 +67,17 @@ using ::testing::HasSubstr;
 using ::testing::MatchesRegex;
 using ::testing::Not;
 using ::testing::UnorderedElementsAre;
+using testonly::CopyExecutable;
+using testonly::Finish;
+using testonly::MakeDirectories;
+using testonly::Outcome;
+using testonly::Start;
+using testonly::Started;
+using testonly::WriteFile;
 
 // The guest's own programs and the files `data` put in it
 // (test/qemu/qemu_cc_test.bzl).
-constexpr std::string_view kGuestBusybox = "/bin/busybox";
+using testonly::kGuestBusybox;
 constexpr std::string_view kBwrapData = "/test/data/root/usr/bin/bwrap.static";
 constexpr std::string_view kLauncherData =
     "/test/data/lane_sandbox_launcher_static";
@@ -89,112 +96,9 @@ constexpr std::string_view kLane = "/main/lanes/lane-1";
 constexpr std::string_view kOtherLane = "/main/lanes/lane-2";
 constexpr std::string_view kCredentialText = "the-secret-token-contents";
 
-constexpr mode_t kDirectoryMode = 0755;
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDataMode = 0644;
 constexpr mode_t kPrivateMode = 0600;
-
-absl::Status WriteFile(std::string_view path, std::string_view contents,
-                       mode_t mode) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
-  RETURN_IF_ERROR(
-      backing::Write(fd, contents.data(), contents.size()).status());
-  return backing::Fchmod(fd, mode);
-}
-
-// `path` is copied to `to`, which is made executable.
-absl::Status CopyExecutable(std::string_view path, std::string_view to) {
-  ASSIGN_OR_RETURN(std::string contents, testonly::ReadFileToString(path));
-  return WriteFile(to, contents, kExecutableMode);
-}
-
-// Makes `path` and every directory above it that is missing.
-absl::Status MakeDirectories(std::string_view path) {
-  std::string made;
-  for (std::string_view part : absl::StrSplit(path.substr(1), '/')) {
-    absl::StrAppend(&made, "/", part);
-    absl::Status status = syscalls::mkdir(made, kDirectoryMode);
-    if (!status.ok() && !absl::IsAlreadyExists(status)) return status;
-  }
-  return absl::OkStatus();
-}
-
-// The state of the process that will become the launcher, in its own mount
-// namespace: `host` is moved onto /, and busybox's chroot enters it. The
-// process stays what it was, a child of the test, so its pid is the
-// launcher's.
-absl::Status EnterHostRoot(const std::string &host) {
-  RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
-  // Nothing of this namespace's mounts reaches the guest's, and a move needs
-  // a parent that is not shared.
-  RETURN_IF_ERROR(
-      backing::Mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
-  // A mount of its own to move, with the guest's /dev and a procfs in it.
-  RETURN_IF_ERROR(
-      backing::Mount(host.c_str(), host, nullptr, MS_BIND, nullptr));
-  RETURN_IF_ERROR(
-      backing::Mount("proc", absl::StrCat(host, "/proc"), "proc", 0, nullptr));
-  RETURN_IF_ERROR(backing::Mount("/dev", absl::StrCat(host, "/dev"), nullptr,
-                                 MS_BIND, nullptr));
-  // Under `bazel coverage` the guest collects the profiles of the programs it
-  // runs in /cov (test/qemu/README.md "Coverage"), so the launcher's profile
-  // is written there too.
-  if (syscalls::stat("/cov").ok()) {
-    RETURN_IF_ERROR(backing::Mount("/cov", absl::StrCat(host, "/cov"), nullptr,
-                                   MS_BIND, nullptr));
-  }
-  RETURN_IF_ERROR(syscalls::chdir(host));
-  return backing::Mount(".", "/", nullptr, MS_MOVE, nullptr);
-}
-
-// What a launcher run did.
-struct Outcome {
-  int exit_status = -1;  // WEXITSTATUS, or -signal
-  std::string output;    // standard output and standard error, interleaved
-};
-
-// A started launcher: the child's pid, and the read end of its output.
-struct Started {
-  pid_t pid;
-  FileDescriptor output;
-};
-
-absl::StatusOr<Started> Start(const std::string &host,
-                              const std::vector<std::string> &launcher_argv) {
-  ASSIGN_OR_RETURN(auto channel, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
-  if (pid == 0) {
-    if (!syscalls::dup2(channel.second, STDOUT_FILENO).ok() ||
-        !syscalls::dup2(channel.second, STDERR_FILENO).ok()) {
-      syscalls::_exit(126);
-    }
-    absl::Status entered = EnterHostRoot(host);
-    if (!entered.ok()) {
-      absl::FPrintF(stderr, "EnterHostRoot: %s\n", entered.ToString());
-      syscalls::_exit(126);
-    }
-    // The guest's busybox, found through the root this process still has.
-    std::vector<std::string> argv = {"chroot", "."};
-    argv.insert(argv.end(), launcher_argv.begin(), launcher_argv.end());
-    absl::Status failed = syscalls::execv(kGuestBusybox, argv);
-    absl::FPrintF(stderr, "execv: %s\n", failed.ToString());
-    syscalls::_exit(127);
-  }
-  return Started{pid, std::move(channel.first)};
-}
-
-absl::StatusOr<Outcome> Finish(Started started) {
-  Outcome outcome;
-  // The child's copies of the write end are the only ones: the end of the
-  // stream is the end of every process that kept the output open.
-  ASSIGN_OR_RETURN(outcome.output, testonly::ReadAll(started.output));
-  int status = 0;
-  RETURN_IF_ERROR(syscalls::waitpid(started.pid, &status, 0).status());
-  outcome.exit_status =
-      WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status);
-  return outcome;
-}
 
 class LaneSandboxGuestTest : public ::testing::Test {
  protected:
@@ -518,183 +422,11 @@ TEST_F(LaneSandboxGuestTest, WithoutRunfilesTheLauncherRefusesAndRunsNothing) {
 
 // --- Killing the launcher ends everything inside --------------------------
 
-// The fields of /proc/PID/stat that name a process: its parent, its state and
-// its start time in clock ticks since boot, which with the pid identifies it
-// for good.
-struct ProcStat {
-  pid_t pid;
-  pid_t parent;
-  char state;
-  std::string start;
-};
-
-std::optional<ProcStat> ReadStat(pid_t pid) {
-  absl::StatusOr<std::string> text =
-      testonly::ReadFileToString(absl::StrCat("/proc/", pid, "/stat"));
-  if (!text.ok()) return std::nullopt;
-  // "pid (comm) state ppid ...": comm may hold spaces and parentheses, so
-  // the fields are those after the last ')' (proc_pid_stat(5)); starttime is
-  // field 22, the 20th after comm.
-  size_t close = text->rfind(')');
-  if (close == std::string::npos) return std::nullopt;
-  std::vector<std::string_view> fields =
-      absl::StrSplit(std::string_view(*text).substr(close + 2), ' ');
-  if (fields.size() < 20) return std::nullopt;
-  ProcStat stat{.pid = pid,
-                .parent = 0,
-                .state = fields[0][0],
-                .start = std::string(fields[19])};
-  if (!absl::SimpleAtoi(fields[1], &stat.parent)) return std::nullopt;
-  return stat;
-}
-
-// Every process of the guest, by what /proc says now.
-std::vector<ProcStat> AllProcesses() {
-  std::vector<ProcStat> all;
-  absl::StatusOr<std::vector<std::string>> names =
-      testonly::ListDirectory("/proc");
-  if (!names.ok()) return all;
-  for (const std::string &name : *names) {
-    pid_t pid = 0;
-    if (!absl::SimpleAtoi(name, &pid)) continue;
-    if (std::optional<ProcStat> stat = ReadStat(pid)) all.push_back(*stat);
-  }
-  return all;
-}
-
-// The innermost pid of `pid`: the last number of the NSpid line of
-// /proc/PID/status (proc_pid_status(5)), what the process calls itself.
-std::optional<pid_t> InnermostPid(pid_t pid) {
-  absl::StatusOr<std::string> status =
-      testonly::ReadFileToString(absl::StrCat("/proc/", pid, "/status"));
-  if (!status.ok()) return std::nullopt;
-  for (std::string_view line : absl::StrSplit(*status, '\n')) {
-    if (!absl::ConsumePrefix(&line, "NSpid:")) continue;
-    std::vector<std::string_view> ids =
-        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
-    pid_t inner = 0;
-    if (!ids.empty() && absl::SimpleAtoi(ids.back(), &inner)) return inner;
-  }
-  return std::nullopt;
-}
-
-// The pid the probe's daemon reported, from `ready app=PID daemon=PID`.
-std::optional<pid_t> DaemonPid(std::string_view said) {
-  size_t at = said.find("daemon=");
-  if (at == std::string_view::npos) return std::nullopt;
-  std::string_view text = said.substr(at + 7, said.find('\n') - at - 7);
-  pid_t pid = 0;
-  if (!absl::SimpleAtoi(text, &pid)) return std::nullopt;
-  return pid;
-}
-
-// The processes below `root` as `all` shows them, parents before children.
-std::vector<ProcStat> Descendants(const std::vector<ProcStat> &all,
-                                  pid_t root) {
-  std::set<pid_t> below;
-  for (bool grew = true; grew;) {
-    grew = false;
-    for (const ProcStat &stat : all) {
-      bool child = stat.parent == root || below.contains(stat.parent);
-      if (child && below.insert(stat.pid).second) grew = true;
-    }
-  }
-  std::vector<ProcStat> found;
-  for (const ProcStat &stat : all) {
-    if (below.contains(stat.pid)) found.push_back(stat);
-  }
-  return found;
-}
-
-// If the property fails, nothing ends the processes inside but the guest: the
-// test's own cleanups kill what they can, and a test that times out, or dies,
-// ends the guest, which ends every process in it (test/qemu/guest/init
-// reboots the VM when the test returns).
 TEST_F(LaneSandboxGuestTest, SigkillOfTheLauncherEndsEveryProcessInsideAnyway) {
   ASSERT_OK_AND_ASSIGN(Started started,
                        Start(host_, Argv({std::string(kProbe), "daemon"})));
-  pid_t launcher = started.pid;
-  bool reaped = false;
-  absl::Cleanup stop_launcher = [&] {
-    if (reaped) return;
-    syscalls::kill(launcher, SIGKILL).IgnoreError();
-    syscalls::waitpid(launcher, nullptr, 0).status().IgnoreError();
-  };
-  // Blocks until the probe says its daemon runs (the event, not a delay).
-  std::string said;
-  while (said.find('\n') == std::string::npos) {
-    char buf[256];
-    ASSERT_OK_AND_ASSIGN(size_t n,
-                         backing::Read(started.output, buf, sizeof(buf)));
-    ASSERT_THAT(n, Gt(0u)) << "the launcher ended before the daemon was up: "
-                           << said;
-    said.append(buf, n);
-  }
-  ASSERT_THAT(said, HasSubstr("ready app="));
-  std::optional<pid_t> inside_daemon = DaemonPid(said);
-  ASSERT_TRUE(inside_daemon.has_value()) << said;
-
-  // The launcher process is bwrap itself: it did not stay behind as a parent
-  // of one, so its death is the death of bwrap's monitor.
-  ASSERT_OK_AND_ASSIGN(std::string exe, syscalls::readlink(absl::StrCat(
-                                            "/proc/", launcher, "/exe")));
-  EXPECT_THAT(exe, HasSubstr("bwrap"));
-
-  // Everything below the launcher as /proc shows it now, and among it the
-  // daemon, found by the pid it calls itself.
-  std::vector<ProcStat> watched = Descendants(AllProcesses(), launcher);
-  bool found_daemon = false;
-  for (const ProcStat &stat : watched) {
-    if (InnermostPid(stat.pid) == inside_daemon) found_daemon = true;
-  }
-  EXPECT_TRUE(found_daemon) << "no process below the launcher is pid "
-                            << *inside_daemon << " of its namespace";
-  // bwrap's init (inside pid 1), the payload (2) and the daemon at least.
-  ASSERT_THAT(watched.size(), Gt(2u));
-
-  // A pidfd names a process for good (no reuse of a number), and polls
-  // readable once it has exited. Opened first, then checked against the start
-  // time read before, so that it is the process that was watched.
-  std::vector<std::pair<ProcStat, FileDescriptor>> pidfds;
-  for (const ProcStat &stat : watched) {
-    absl::StatusOr<FileDescriptor> fd = syscalls::pidfd_open(stat.pid);
-    ASSERT_THAT(fd, IsOk()) << "pid " << stat.pid;
-    std::optional<ProcStat> again = ReadStat(stat.pid);
-    ASSERT_TRUE(again.has_value() && again->start == stat.start)
-        << "pid " << stat.pid << " was not the process watched";
-    pidfds.emplace_back(stat, *std::move(fd));
-  }
-  // Whatever of the watched is still alive when the test ends is killed, by
-  // the number and the start time read before, so no other process is hit.
-  absl::Cleanup kill_survivors = [&] {
-    for (const auto &[stat, fd] : pidfds) {
-      std::optional<ProcStat> now = ReadStat(stat.pid);
-      if (now.has_value() && now->start == stat.start && now->state != 'Z') {
-        syscalls::kill(stat.pid, SIGKILL).IgnoreError();
-      }
-    }
-  };
-
-  ASSERT_THAT(syscalls::kill(launcher, SIGKILL), IsOk());
-  // The launcher was this test's child: reaped here.
-  int status = 0;
-  ASSERT_THAT(syscalls::waitpid(launcher, &status, 0), IsOk());
-  reaped = true;
-  EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
-
-  for (const auto &[stat, fd] : pidfds) {
-    std::vector<syscalls::PollEntry> entries = {{.fd = fd, .events = POLLIN}};
-    ASSERT_OK_AND_ASSIGN(int ready,
-                         syscalls::poll(entries, absl::InfiniteDuration()));
-    EXPECT_EQ(ready, 1) << "pid " << stat.pid;
-    // Dead, and not merely reported so: gone, a zombie nobody reaped, or a
-    // number a new process took (another start time). Never a live process.
-    std::optional<ProcStat> now = ReadStat(stat.pid);
-    if (now.has_value() && now->start == stat.start) {
-      EXPECT_THAT(std::string(1, now->state), testing::AnyOf("Z", "X"))
-          << "pid " << stat.pid << " still runs";
-    }
-  }
+  testonly::ExpectSigkillOfTheLauncherEndsEveryProcessInside(
+      std::move(started));
 }
 
 }  // namespace

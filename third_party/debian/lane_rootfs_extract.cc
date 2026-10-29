@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>  // glibc'"'"'s <stdio.h> defines RENAME_NOREPLACE (as with _GNU_SOURCE).
@@ -113,25 +114,7 @@ absl::Status MakeDirectories(const std::string &path) {
 // and making a directory writable first (the tree is read-only).
 absl::Status RemoveContents(const FileDescriptor &dir) {
   RETURN_IF_ERROR(syscalls::fchmod(dir, kWorkDirMode));
-  std::vector<std::pair<std::string, bool>> names;
-  std::vector<char> buf(kDirentBytes);
-  while (true) {
-    // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
-    // cannot happen (an open directory, a 32 KiB buffer); ENOENT is a
-    // directory removed while open, which only another process can do. All
-    // are returned as they are.
-    ASSIGN_OR_RETURN(ssize_t n,
-                     syscalls::getdents64(dir, buf.data(), buf.size()));
-    if (n == 0) break;
-    for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      const std::string_view name(entry->d_name);
-      if (name == "." || name == "..") continue;
-      names.emplace_back(name, entry->d_type == DT_DIR);
-    }
-  }
+  ASSIGN_OR_RETURN(std::vector<DirectoryEntry> names, ListDirectory(dir));
   for (const auto &[name, directory] : names) {
     if (!directory) {
       RETURN_IF_ERROR(syscalls::unlinkat(dir, name, 0));
@@ -393,6 +376,34 @@ class Unpacker {
 };
 
 }  // namespace
+
+absl::StatusOr<std::vector<DirectoryEntry>> ListDirectory(
+    const FileDescriptor &dir) {
+  std::vector<DirectoryEntry> entries;
+  std::vector<char> buf(kDirentBytes);
+  while (true) {
+    // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
+    // cannot happen (an open directory, a 32 KiB buffer); ENOENT is a
+    // directory removed while open, which only another process can do. All
+    // are returned as they are.
+    ASSIGN_OR_RETURN(ssize_t n,
+                     syscalls::getdents64(dir, buf.data(), buf.size()));
+    if (n == 0) break;
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      const std::string_view name(entry->d_name);
+      if (name == "." || name == "..") continue;
+      entries.push_back({std::string(name), entry->d_type == DT_DIR});
+    }
+  }
+  std::sort(entries.begin(), entries.end(),
+            [](const DirectoryEntry &a, const DirectoryEntry &b) {
+              return a.name < b.name;
+            });
+  return entries;
+}
 
 absl::StatusOr<std::string> Ensure(const Options &options) {
   ASSIGN_OR_RETURN(const std::string hash, ReadKey(options.sha256_path));

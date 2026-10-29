@@ -19,7 +19,8 @@ writable by every lane on purpose (the maintainer's ruling for this slice).
 
 | Path | What |
 |---|---|
-| `/usr` | the host's, read-only; `/bin`, `/sbin`, `/lib`, `/lib64` link into it |
+| `/usr` | the host's, read-only; `/bin`, `/sbin`, `/lib`, `/lib64` link into it, or, where the host's own is a directory (the lane rootfs is not usr-merged), are bound read-only; with `--rootfs`, the rootfs's (section 8) |
+| `/sys/fs/cgroup` | the host's cgroup v2 files, read-only, when the host has them |
 | `/etc/...` | the few files of `kEtcFiles`, read-only, when the host has them |
 | `/proc`, `/dev`, `/tmp` | a new procfs, a minimal devtmpfs, an empty tmpfs |
 | the devices of `--devices` | the host's character device nodes the caller listed, below `/dev` (`--dev-bind`; a missing one is refused); none by default |
@@ -127,8 +128,50 @@ valid name (environ(7): entries are `NAME=VALUE`).
   set is the external repositories of the dependency graph of `//dcfs:main`
   and `//dcfs:main_static`; the Alpine repositories are test-only pins).
 
-## 8. Later slices (a suggestion; nothing here implements them)
+## 8. `--rootfs` and `--json_status_fd`
 
-1. A rootfs of our own in place of the host's `/usr` and `/etc`.
+Design: `lane-rootfs-wiring-2026-10-28.md`, sections 1 to 3 and 6. Tests:
+`lane_sandbox_argv_test` (every mount and its order) and
+`lane_sandbox_rootfs_guest_test` (bubblewrap, as an ordinary user, in a guest).
+
+`--rootfs=DIR` (`Config::rootfs`), a directory the extractor made
+(`third_party/debian:lane_rootfs_extract`), replaces the host's `/usr`:
+
+- `DIR/usr` is bound read-only on `/usr`. Each other root-level entry of `DIR`
+  that is a directory is bound read-only at its name, a link is recreated
+  (`--symlink`), anything else is not shown. Not `proc`, `sys`, `dev`, `tmp`,
+  `home`, `run` or `etc`: the launcher mounts onto them.
+- `/etc` is `--tmpfs /etc`, then the entries of `DIR/etc` bound into it, then
+  the host's `resolv.conf`, `hosts`, `nsswitch.conf`, `localtime`,
+  `passwd` and `group` (`--ro-bind-try`) over them; the image's link for one
+  of those names is not made, since a bind cannot be laid over the link
+  bubblewrap made. The host's
+  `ld.so.cache`, `alternatives`, `ssl` and `ca-certificates` are not shown.
+- All of it comes before `--tmpfs HOME`, because the extractor's directory is
+  below HOME. `PATH` stays `/usr/bin:/bin`. A `DIR` that is HOME or above it,
+  that is not a directory, or that has no `usr` is refused like the lane.
+- Without `--rootfs` a root-level directory the host really has (`/bin` in a
+  host that is not usr-merged) is bound instead of linked into `/usr`; both
+  modes bind `/sys/fs/cgroup` read-only when the host has it.
+
+`--json_status_fd=N` (3 or more, an inherited descriptor) is passed as
+`--json-status-fd N`; the launcher still `execv`s and never reads it. Observed
+with the pinned bubblewrap 0.12.0: `child-pid` is written when bubblewrap has
+forked the process that sets the sandbox up, so a mount that cannot be made
+(a lane below a directory the rootfs binds read-only) gives `child-pid` and
+exit status 1, and no `exit-code`. A payload that exits gives both, with its
+own code. So the reader tells a payload's exit 1 from a setup failure by the
+`exit-code` object, not by `child-pid`. A refusal by the launcher (125) writes
+nothing.
+
+The guest test's rootfs is a tar made by `TarBuilder` of busybox, the probe and
+a small `etc/`, unpacked by `lane_rootfs::Ensure` as the ordinary user. The
+programs are static, so the dynamic loader and the lane set's glibc are not run
+by it. Unprivileged user namespaces work in the guest kernel as it is; nothing
+was changed for it.
+
+## 9. Later slices (a suggestion; nothing here implements them)
+
+1. The rootfs of section 8 for real lanes (the foreman wiring).
 2. Per-lane output bases, if the shared cache's contention shows.
 3. A foreman backend that starts its agent through the launcher.

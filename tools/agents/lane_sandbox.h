@@ -46,9 +46,11 @@ struct Config {
   std::string rootfs;
   // An inherited descriptor (3 or more) that bubblewrap writes its JSON status
   // to (`--json-status-fd`, bwrap.xml of bubblewrap 0.12.0): a `child-pid`
-  // object once the command runs and an `exit-code` object when it exits, so
-  // a stream without the first is a sandbox that failed to set up. The
-  // launcher keeps `execv`, so it cannot read the stream itself.
+  // object once it has forked the process that sets the sandbox up, and an
+  // `exit-code` object when the command exits. A stream with no `exit-code`
+  // is a bubblewrap that failed at setup (a `child-pid` may precede it) or was
+  // killed (lane_sandbox_rootfs_guest_test). The launcher keeps `execv`, so
+  // it cannot read the stream itself.
   std::optional<int> json_status_fd;
   // The names, of `host_environment`, the command is given besides HOME and
   // PATH. The values are NOT SECRET: each is an element of bubblewrap's argv,

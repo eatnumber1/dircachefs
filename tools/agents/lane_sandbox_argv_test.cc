@@ -19,6 +19,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -158,7 +159,7 @@ TEST(BuildBwrapArgvTest, ARootLevelDirectoryOfTheHostIsBoundNotLinked) {
   int shown = 0;
   for (std::string_view name : {"/bin", "/sbin", "/lib", "/lib64"}) {
     absl::StatusOr<struct stat> st =
-        syscalls::fstatat(DirFd::Cwd(), name, AT_SYMLINK_NOFOLLOW);
+        backing::Fstatat(DirFd::Cwd(), name, AT_SYMLINK_NOFOLLOW);
     if (!st.ok() || !S_ISDIR(st->st_mode)) continue;
     ++shown;
     EXPECT_GE(IndexOf(options, "--ro-bind", name, name), 0) << name;
@@ -267,7 +268,7 @@ TEST(BuildBwrapArgvTest, NamesTheLauncherMountsOntoAreNotBoundFromTheRootfs) {
 TEST(BuildBwrapArgvTest, EtcIsATmpfsWithTheImagesEntriesThenTheHostsFiles) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
-  const std::string etc = absl::StrCat(fixture.config.rootfs, "/etc");
+  std::string etc = absl::StrCat(fixture.config.rootfs, "/etc");
   std::vector<std::string> options = Options(fixture);
   int tmpfs = IndexOfPair(options, "--tmpfs", "/etc");
   int release = IndexOf(options, "--ro-bind", absl::StrCat(etc, "/os-release"),
@@ -387,10 +388,14 @@ TEST(BuildBwrapArgvTest, RefusesARootfsWithoutAUsrDirectory) {
 
 // --- --json_status_fd: bwrap.xml of bubblewrap 0.12.0, "--json-status-fd" ---
 
+// Any inherited descriptor will do (3 or more); the text is what follows the
+// option.
+constexpr int kStatusFd = 7;
+
 TEST(BuildBwrapArgvTest, TheJsonStatusDescriptorIsPassedToBubblewrap) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   EXPECT_EQ(IndexOfPair(Options(fixture), "--json-status-fd", "7"), -1);
-  fixture.config.json_status_fd = 7;
+  fixture.config.json_status_fd = kStatusFd;
   EXPECT_GE(IndexOfPair(Options(fixture), "--json-status-fd", "7"), 0);
   ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
   EXPECT_GE(IndexOfPair(Options(fixture), "--json-status-fd", "7"), 0);
@@ -398,10 +403,12 @@ TEST(BuildBwrapArgvTest, TheJsonStatusDescriptorIsPassedToBubblewrap) {
 
 // 0, 1 and 2 are the command's own input and output, and a negative number
 // is no descriptor.
+constexpr int kNoDescriptor = -1;
+
 TEST(BuildBwrapArgvTest,
      RefusesAJsonStatusDescriptorThatIsStandardIoOrNegative) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
-  for (int fd : {-1, 0, 1, 2}) {
+  for (int fd : {kNoDescriptor, 0, 1, 2}) {
     fixture.config.json_status_fd = fd;
     EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
                 StatusIs(absl::StatusCode::kInvalidArgument,

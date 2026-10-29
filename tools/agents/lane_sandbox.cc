@@ -20,10 +20,12 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "third_party/debian/lane_rootfs_extract.h"
 
 namespace dcfs::lane_sandbox {
 namespace {
@@ -74,10 +76,9 @@ constexpr std::string_view kLauncherOwnedNames[] = {
     "proc", "sys", "dev", "tmp", "home", "run", "etc",
 };
 
-// The size of the getdents64 buffer is a performance choice only: the loop
-// reads to the end, so any size lists the same names (as in
-// third_party/debian/lane_rootfs_extract.cc).
-constexpr size_t kDirentBytes = 32768;
+// The first descriptor number an inherited one can have: 0, 1 and 2 are the
+// command's own standard input, output and error (stdin(3)).
+constexpr int kFirstInheritedFd = 3;
 
 // A clean absolute path: leading '/', no '//', no trailing '/', no '.' or
 // '..' component, and not the root. `what` names it in the refusal.
@@ -193,7 +194,7 @@ void Append(std::vector<std::string> &argv,
 // Whether `path` is a directory itself, not a link to one.
 bool IsHostDirectory(std::string_view path) {
   absl::StatusOr<struct stat> st =
-      syscalls::fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+      backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
   return st.ok() && S_ISDIR(st->st_mode);
 }
 
@@ -209,29 +210,17 @@ void AppendRootLinks(std::vector<std::string> &argv) {
   }
 }
 
-// The names in the directory `path`, sorted (so the argv does not depend on
-// the order the filesystem lists them in).
+// The names in the directory `path`, sorted.
 absl::StatusOr<std::vector<std::string>> ListNames(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
                    syscalls::open(path, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(std::vector<lane_rootfs::DirectoryEntry> entries,
+                   lane_rootfs::ListDirectory(dir));
   std::vector<std::string> names;
-  std::vector<char> buf(kDirentBytes);
-  while (true) {
-    // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
-    // cannot happen (an open directory, a 32 KiB buffer); ENOENT is a
-    // directory removed while open. All are returned as they are.
-    ASSIGN_OR_RETURN(ssize_t n,
-                     syscalls::getdents64(dir, buf.data(), buf.size()));
-    if (n == 0) break;
-    for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      const std::string_view name(entry->d_name);
-      if (name != "." && name != "..") names.emplace_back(name);
-    }
+  names.reserve(entries.size());
+  for (lane_rootfs::DirectoryEntry &entry : entries) {
+    names.push_back(std::move(entry.name));
   }
-  absl::c_sort(names);
   return names;
 }
 
@@ -242,8 +231,8 @@ absl::StatusOr<std::vector<std::string>> ListNames(std::string_view path) {
 absl::Status AppendRootfsEntry(std::vector<std::string> &argv,
                                const std::string &source,
                                const std::string &dest, bool files) {
-  ASSIGN_OR_RETURN(struct stat st, syscalls::fstatat(DirFd::Cwd(), source,
-                                                     AT_SYMLINK_NOFOLLOW));
+  ASSIGN_OR_RETURN(struct stat st,
+                   backing::Fstatat(DirFd::Cwd(), source, AT_SYMLINK_NOFOLLOW));
   if (S_ISDIR(st.st_mode) || (files && S_ISREG(st.st_mode))) {
     Append(argv, {"--ro-bind", source, dest});
   } else if (S_ISLNK(st.st_mode)) {
@@ -277,14 +266,14 @@ absl::Status AppendRootfs(std::vector<std::string> &argv,
                                       absl::StrCat("/", name), false));
   }
   Append(argv, {"--tmpfs", "/etc"});
-  const std::string etc = absl::StrCat(rootfs, "/etc");
+  std::string etc = absl::StrCat(rootfs, "/etc");
   if (IsHostDirectory(etc)) {
     ASSIGN_OR_RETURN(std::vector<std::string> entries, ListNames(etc));
     for (const std::string &name : entries) {
       std::string dest = absl::StrCat("/etc/", name);
       // The host's file is bound over the image's regular file; over the link
       // bubblewrap would make there it cannot be.
-      absl::StatusOr<struct stat> st = syscalls::fstatat(
+      absl::StatusOr<struct stat> st = backing::Fstatat(
           DirFd::Cwd(), absl::StrCat(etc, "/", name), AT_SYMLINK_NOFOLLOW);
       if (IsHostEtcFile(dest) && st.ok() && S_ISLNK(st->st_mode)) continue;
       RETURN_IF_ERROR(
@@ -295,6 +284,50 @@ absl::Status AppendRootfs(std::vector<std::string> &argv,
     Append(argv, {"--ro-bind-try", file, file});
   }
   return absl::OkStatus();
+}
+
+absl::Status ValidateJsonStatusFd(const Config &config) {
+  if (config.json_status_fd.has_value() &&
+      *config.json_status_fd < kFirstInheritedFd) {
+    return InvalidArgumentErrorBuilder()
+           << "json_status_fd " << *config.json_status_fd
+           << " is not an inherited descriptor (" << kFirstInheritedFd
+           << " or more; 0, 1 and 2 are the command's own input and output)";
+  }
+  return absl::OkStatus();
+}
+
+// HOME and PATH, and the names of `host_environment` the caller passes.
+absl::Status AppendEnvironment(std::vector<std::string> &argv,
+                               const Config &config) {
+  Append(argv, {"--setenv", "HOME", config.home, "--setenv", "PATH", kPath});
+  for (const std::string &name : config.pass_environment) {
+    // environ(7): an entry is NAME=VALUE, so a name with an '=' or without
+    // characters is not one `--setenv` could set.
+    if (name.empty() || absl::StrContains(name, '=')) {
+      return InvalidArgumentErrorBuilder()
+             << "'" << name << "' is not a valid environment variable name";
+    }
+    auto value = config.host_environment.find(name);
+    if (value == config.host_environment.end()) {
+      return InvalidArgumentErrorBuilder()
+             << "environment variable '" << name << "' to pass is not set";
+    }
+    Append(argv, {"--setenv", name, value->second});
+  }
+  return absl::OkStatus();
+}
+
+// The host's /usr and the root-level and /etc files of it the sandbox shows.
+void AppendHostRoot(std::vector<std::string> &argv) {
+  Append(argv, {"--ro-bind", "/usr", "/usr"});
+  AppendRootLinks(argv);
+  for (std::string_view file : kEtcHostFiles) {
+    Append(argv, {"--ro-bind-try", file, file});
+  }
+  for (std::string_view file : kEtcSoftwareFiles) {
+    Append(argv, {"--ro-bind-try", file, file});
+  }
 }
 
 }  // namespace
@@ -327,12 +360,7 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     ASSIGN_OR_RETURN(rootfs,
                      ResolveBoundDirectory("rootfs", config.rootfs, home));
   }
-  if (config.json_status_fd.has_value() && *config.json_status_fd < 3) {
-    return InvalidArgumentErrorBuilder()
-           << "json_status_fd " << *config.json_status_fd
-           << " is not an inherited descriptor (3 or more; 0, 1 and 2 are the "
-           << "command's own input and output)";
-  }
+  RETURN_IF_ERROR(ValidateJsonStatusFd(config));
 
   std::vector<std::string> argv = {"bwrap"};
   // One user, one PID and one mount namespace; no network namespace. The user
@@ -344,31 +372,10 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   if (config.json_status_fd.has_value()) {
     Append(argv, {"--json-status-fd", absl::StrCat(*config.json_status_fd)});
   }
-  Append(argv, {"--setenv", "HOME", config.home, "--setenv", "PATH", kPath});
-  for (const std::string &name : config.pass_environment) {
-    // environ(7): an entry is NAME=VALUE, so a name with an '=' or without
-    // characters is not one `--setenv` could set.
-    if (name.empty() || absl::StrContains(name, '=')) {
-      return InvalidArgumentErrorBuilder()
-             << "'" << name << "' is not a valid environment variable name";
-    }
-    auto value = config.host_environment.find(name);
-    if (value == config.host_environment.end()) {
-      return InvalidArgumentErrorBuilder()
-             << "environment variable '" << name << "' to pass is not set";
-    }
-    Append(argv, {"--setenv", name, value->second});
-  }
+  RETURN_IF_ERROR(AppendEnvironment(argv, config));
 
   if (rootfs.empty()) {
-    Append(argv, {"--ro-bind", "/usr", "/usr"});
-    AppendRootLinks(argv);
-    for (std::string_view file : kEtcHostFiles) {
-      Append(argv, {"--ro-bind-try", file, file});
-    }
-    for (std::string_view file : kEtcSoftwareFiles) {
-      Append(argv, {"--ro-bind-try", file, file});
-    }
+    AppendHostRoot(argv);
   } else {
     RETURN_IF_ERROR(AppendRootfs(argv, rootfs));
   }

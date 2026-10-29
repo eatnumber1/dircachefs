@@ -26,6 +26,9 @@
 //dcfs:backing_test cpu_us 509000
 //dcfs:metadata_cache_test cpu_us 474000
 
+# Lane sandbox (4 runs: 3.80, 3.94, 3.98 and 5.20 s; the median of the four).
+//tools/agents:lane_sandbox_rootfs_guest_test cpu_us 3960000
+
 # Harness tests.
 //test/qemu:create_test_ext4 cpu_us 58000
 //test/qemu:request_counts_test cpu_us 136000
