@@ -51,3 +51,47 @@ closed-book (the closed-book agent denies read, glob, grep and list, run from a
 new empty directory), one at a time, with a 3600 s hang guard. Their wall times
 and token counts are recorded in `.review/totoro-rerun/`. Scores follow in a
 later commit.
+
+## Totoro re-screen, 2026-10-28: results
+
+Approved by russ ("Yes"). Closed-book agent: read, glob, grep, list, skill and
+question denied in the trial's config, run from a new empty directory. The 16
+prompts without an answer were re-run one at a time with a 3600 s hang guard.
+Their wall times and tokens (from the session messages) are in
+`.review/totoro-rerun/table.md`; the scorer is
+`.review/totoro-rerun/score_totoro.py`.
+
+Completion after the re-run: t1a-d 9 of 9 (5 first run, 4 re-run); t1b-d 14 of
+14 (12 first run, 2 re-run); t2-d 13 of 14 (4 first run, 9 re-run; 13 is a
+provider transport timeout after 1217 s, a timed-out response header error).
+Re-run answers made no tool calls.
+
+Scores, against the Yubaba bar in
+`docs/plan/notes/model-trial-2026-10-21/decomposed-screens-2026-10-24.md` (t1
+21/1/1 over 23 cells; t2 9/4/1 over 14). Closed-book answers only; three
+first-run answers were open-book (tool lines in their .err) and are excluded:
+t1b-d 08 and 11, t2-d 14.
+
+| set | closed-book answers | match / partial / miss | Yubaba |
+|---|---|---|---|
+| t1a-d | 9 | 5 / 2 / 2 | (t1 combined) |
+| t1b-d | 12 | 10 / 2 / 0 | (t1 combined) |
+| t1 total | 21 | 15 / 4 / 2 | 21 / 1 / 1 over 23 |
+| t2-d | 13 (one no answer) | 3 / 3 / 6 | 9 / 4 / 1 over 14 |
+
+Fails both. The partials include four keyed `-` answers that were not `-`
+(`line -1` on t1a-d 05 and 09 and t1b-d 14; `line 50` on t1b-d 07), so the t1
+misses are not all wrong answers; the rubric is the trial's, applied as
+written.
+
+t5-d: not scored. Its check scripts are in ~/.local/state/dcfs-trial-keys,
+mode 000 (left locked on 2026-10-25). Not unlocked here; stop on that step,
+reported to Main.
+
+Survey (T4b) is not re-run here. The trial's published result for Totoro is 5
+of 7 against Yubaba's 7 of 7.
+
+Per prompt, wall time for re-runs was 17 s to 1217 s (median near 240 s);
+output tokens 294 to 1305. The first run's 600 s deadline caused most of its
+timeouts; the rerun's slowest finish was 512 s.
+
