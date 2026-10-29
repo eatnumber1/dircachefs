@@ -71,6 +71,7 @@ Contents:
 22. [The gate model](#the-gate-model)
 23. [The merge gate model](#the-merge-gate-model)
 24. [The allocator model](README-allocator.md)
+25. [Lane-rootfs: initial red checkpoint](README-lane-rootfs.md)
 
 ## Running it
 
