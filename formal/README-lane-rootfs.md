@@ -1,9 +1,16 @@
-# Lane-rootfs: initial red model checkpoint
+# Lane-rootfs: red checkpoints, approved protocol still unproved
 
-**F289 is not complete.** This checkpoint demonstrates races in the naive
-proposed locking/sweeping protocol. It is neither a model of all the current
-extractor nor a proof of a fixed protocol. The three new TLC targets remain
-deliberately red, without `expect_violation`. No runtime/cache code changes.
+**F289 is not complete.** The original checkpoint demonstrates races in the
+naive proposed locking/sweeping protocol. It is neither a model of all the
+current extractor nor a proof of a fixed protocol. The three historical
+targets remain deliberately red, without `expect_violation`. No runtime/cache
+code changes.
+
+The continuation uses Main's exact no-retry ruling below, not the rejected
+SH-to-EX-to-SH candidate. A separate, unmasked naming-obligation target is
+`//formal:lane_rootfs_trash_names_test`. It checks the literal `trash.K.pid`
+interpretation before attempting a full fixed proof. No fresh-name suffix
+or collision recovery is silently added.
 
 ## Counterexamples first
 
@@ -118,49 +125,97 @@ explicit in the lifetime contract; killing one process does not release a
 flock still referenced by another process. No power-loss, fsync, filesystem
 torn-write or durability claim is made.
 
-## Candidate minimal fix contract: hand off BEFORE code
+## Main's approved no-retry contract: not yet proved
 
-This is a **candidate**, not yet minimality-checked or verified by a fixed
-model. Do not implement the naive protocol on the strength of flock alone.
+This replaces the prior candidate in full. That candidate's EX ensure,
+SH/EX conversion, revalidation and retry policy are **rejected**, not an
+alternative implementation contract. The ignored historical report
+`.review/F289-model-report.md` describes that superseded checkpoint only.
 
-1. Give each key a **stable lock identity**, for example a persistent sibling
-   lockfile never unlinked/recreated by sweep. All extractors, lanes and sweeps
-   must agree on it. Alternatively, model parent coordination protecting
-   identity lookup; a directory pathname is not a stable flock namespace.
-2. Acquire SH, **then** resolve/open and revalidate the published path, inode
-   identity, and whole/frozen status before any use. Retain SH for the entire
-   period in which a lane or its children depend on the tree. An earlier
-   resolved/opened object is not accepted without validation under that lock.
-3. If absent or invalid, do not use it: release/recover through a coordinated
-   ensure under the same stable EX identity, then reacquire SH and revalidate.
-   Do not hold SH while waiting for EX or assume an EX-to-SH conversion has no
-   gap. Every such gap needs the same revalidation. Retry/progress policy and
-   any necessary repository retry-rule approval remain pending.
-4. Ensure's proposed EX covers existence check, unique private tmp ownership,
-   build, freeze and NOREPLACE publication. Existing valid keys never
-   re-extract.
-   Keep the source's **freeze before rename**. Preserve winner/loser cleanup
-   semantics, while modeling any loser path actually reachable with the chosen
-   exclusion scheme; exclusive serialization must not fake a competing winner.
-5. A sweep, after its own ensure, skips its own current key and tries EX\|NB on
-   the stable identity for other entries. A conflicting try skips; success is
-   followed by path/identity revalidation. **Atomically retire/rename the tree
-   out of the published-key namespace before chmod or child deletion**, holding
-   EX through retirement/removal. Crash after retirement leaves garbage, never
-   a partial published key. Retired and temporary namespaces need distinct
-   ownership and subsequent cleanup rules; no sweeper can remove a live tmp.
-6. "Current" means this sweep operation's key, not every actor's historically
-   chosen key forever. s1 current a and s2 current b can otherwise evict one
-   another's trees after protection releases. If either tree must remain usable
-   across ensure-to-launch or across sweeping, retain a matching SH pin over
-   that interval. Merely skipping one's own current entry is insufficient.
+1. Open persistent `<root>/<key>.lock` with O_CREAT. No actor ever unlinks
+   any lockfile, including orphan lockfiles. The inode is the key's stable
+   lock identity. This permanently leaks one zero-byte file per image
+   version ever built; lockfiles are not sweep candidates.
+2. Lane takes SH first, then calls Ensure, then uses the tree. It holds SH
+   for the entire dependency lifetime, including dependent children. There
+   is no revalidation, retry, upgrade or SH-to-EX-to-SH transition. A lane
+   holding its first SH may have no tree yet; it is not yet viewing one.
+3. Ensure runs under caller SH. Existing key: success without extraction.
+   Otherwise build own `<key>.tmp.<pid>`, finish the whole tree, drop write
+   bits, then atomically publish with NOREPLACE. Concurrent SH extractors
+   may both build: winner and EEXIST loser both succeed; loser removes only
+   its own tmp. Whole AND frozen precede the published name.
+4. Sweep follows ensure. For each other key K, try EX|NB on K's persistent
+   lockfile; conflict means skip. On success atomically retire K to
+   `trash.K.pid`, then retire each K.tmp.* separately under EX. An active
+   extractor's caller SH excludes this EX. Release EX before recursive
+   trash removal. Also collect found trash from crashed sweepers; racing
+   removers' ENOENT is acceptable. Own current key is protected by lifetime
+   SH, not merely by a special-case skip.
+5. Later use of retired K takes SH and ensures a new extraction. No retry.
 
-Atomic retirement is needed for the **global** published-key-whole invariant.
-If only observing lanes need whole trees, a narrower contract might allow
-in-place deletion under EX; that weakens the requested global promise and
-still needs crash recovery and lane post-SH validation. No such weakening is
-silently taken here. Persistent lockfile metadata is not an old rootfs tree;
-its retention policy must not destroy the identity it supplies.
+Process crashes retain filesystem entries and release only the crashed
+actor's OFD references. Surviving fork/dup references retain their flock.
+An atomic rename's crash outcomes are before or after, not torn. Recursive
+removal can leave partial trash, never a partially removed published key.
+Power loss, torn writes, fsync durability and host reboot are excluded.
+
+## Literal trash-name obligation
+
+Main also requires every retired tree's trash name to be unique and never
+reused. Taken literally with K meaning the content key, `trash.K.pid` has
+only one destination for the published key and all of its orphan tmp trees
+in the same sweep. No PID reuse is needed to exercise that collision.
+
+`lane_rootfs_trash_names.tla` is a small **prefix witness**, not the full
+fixed protocol. The config seeds two sweepers with distinct PIDs, two keys,
+permanent distinct lock inodes and four distinct tree generations. Both
+sweepers have ensured b and hold SH on b. Key a and two a.tmp.* orphans are
+nonempty; a and b are whole/frozen. Orphans may also be fully built/frozen
+trees, from extractors that crashed before publication.
+
+The seed is reachable under the approved protocol: two SH extractors for
+absent a build distinct tmp trees and crash before rename; a later lane
+ensures/publishes a and exits. The two sweepers then ensure b under SH.
+No crash removes those orphans. This prefix model starts after that history;
+it does **not** execute or verify extraction or competing publication.
+
+Each successful retirement preserves tree identity and atomically changes
+the namespace. `RetireTmp` actually attempts the rename even if its computed
+destination is occupied: the collision monitor records ENOTEMPTY, without
+changing either tree. Ordinary directory rename cannot replace a nonempty
+directory (`~/Sources/linux/fs/ext4/namei.c:3902-3904`, `ext4_rename`). With
+NOREPLACE the error would instead be EEXIST, still a collision. The prefix
+ends before EX release and removal; no removal interleaving or assumed
+retry makes the destination fresh. Crashes release only the chosen actor's
+modeled SH and EX, preserving filesystem state and other actors' locks.
+
+`RetirementDestinationAvailable` checks this required naming obligation,
+not the four requested lane/tree safety invariants. A violation establishes
+an ambiguity in the literal name contract, **not** a proof that a lane sees
+a partial tree or that every possible interpretation fails. If K instead
+means the entire source basename, tmp/key distinction changes, but repeated
+generations and PID reuse still need an explicit non-reuse contract from
+Main. Neither interpretation is silently strengthened in this model.
+
+The raw run in `.review/F289-approved-trash-names-semantic-red.log` gives
+TLC **12**, `RetirementDestinationAvailable`, after 18 generated / 15 distinct
+states (eight queued), with this four-state witness:
+
+1. Initially a names frozen generation 1; b names frozen generation 2;
+   orphan generations 3 and 4 remain. Both sweepers hold SH on lock inode 12
+   for current b. No one holds a's lock inode 11.
+2. s1 (PID 101) successfully takes EX on inode 11.
+3. s1 atomically renames a to `trash.a.101`; generation 1 remains nonempty.
+4. s1 attempts to retire an orphan to `trash.a.101`. Rename returns
+   ENOTEMPTY. Neither source nor destination changes; EX is still held.
+
+**Stop for Main's naming ruling.** This does not establish a liveness
+violation under all error policies; those policies and the alternative
+source-basename interpretation are unspecified. Do not add counters,
+generation suffixes, cleanup between these retirements, or a retry as an
+unapproved fix. No full approved safety/liveness/mutation/trace proof was
+started after this counterexample.
 
 ## Invariants and pending proof obligations
 
@@ -178,15 +233,16 @@ Still pending, in order:
 1. Full parameterized extractor/lane/sweeper model: tmp begin, bounded member
    placement, whole, freeze, NOREPLACE win/lose, loser cleanup, existing-key
    fast path; crash at each actor phase; stable lockfile and tree identities;
-   SH revalidation and ensure recovery; retirement and incremental deletion.
+   caller-SH ensure with no revalidation or retries; incremental retirement.
 2. Fixed safety runs with competing extractors/lanes/sweepers and two keys;
    preserve these naive witnesses in `known_bugs/`. Only after a real fixed
    result should expected-counterexample masks replace these unmasked reds.
-3. Three targeted mutations, each with its **specific invariant** failure:
-   remove lock exclusion (`TreeWithHolderNeverRemoved` or the corresponding
-   history monitor), release lane SH before use completes
-   (`LaneNeverObservesPartial`), publish before whole (`ExistingKeyWhole`).
-   Parser/build errors are not acceptable mutation results.
+3. Targeted mutations, each with its **specific invariant** failure: unlink
+   and recreate the lockfile (distinct stale/new OFDs); SH after ensure;
+   removal in place; skip EX on TMP; publish before whole; release lane SH
+   early; and drop general EX exclusion. None was run at this naming stop.
+   Parser/build errors are not acceptable mutation results. No historical
+   red is masked before the same fixed property has passed.
 4. Conditional liveness: each **particular** old generation that eventually
    stays non-current, unheld and unowned is eventually removed, and each
    orphan tmp is eventually removed. Require fair background enumeration,
@@ -200,7 +256,15 @@ Still pending, in order:
    suite and official history gate remain integration work, not inferred from
    the mechanical spec checks.
 
-## Trace contract draft: PENDING REAL TRACE
+## Historical trace draft: superseded, PENDING REAL TRACE
+
+The table below belongs to the rejected candidate, **not** the approved
+handoff. In particular extractor EX and revalidation events are not approved.
+The replacement must use `lock_sh`, `lock_ex_try`, `ensure_hit`, `extract`,
+`rename_publish`, `retire`, `remove_trash` and `crash`, with subphases and
+outcomes, and distinguish permanent lock inode/OFD from tree generation.
+`LaneRootfsTrace.tla` and its adapter tests remain unimplemented; no claim
+of real trace validation or completed F289 acceptance is made.
 
 Prior art read before this design: `GateTrace.tla`, `MergeTrace.tla`, their
 configs and `formal/README.md` ("Trace validation", "Changing the model",

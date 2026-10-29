@@ -1261,6 +1261,17 @@ tlc_test(
     for scenario in ["unlinked", "named_partial"]
 ]
 
+# Literal trash.K.pid naming obligation. Deliberately unmasked; do not add a
+# fresh-name assumption to make the approved protocol appear proved.
+tlc_test(
+    name = "lane_rootfs_trash_names_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_trash_names.cfg",
+    spec = "lane_rootfs_trash_names.tla",
+)
+
 # Allocation and drain are locked commands; delayed clerk commits need not
 # precede the next allocation (README-allocator.md). Same race bounds as red.
 tlc_test(
