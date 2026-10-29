@@ -380,20 +380,33 @@ TEST_F(StatementTest, UniqueViolationMapsToAlreadyExists) {
   EXPECT_EQ(code, SQLITE_CONSTRAINT_PRIMARYKEY);
 }
 
+// Turns on the VLOG(3) of sqlite.cc (Statement::Step logs at that level) while
+// it lives, whichever way the test returns.
+class VerboseSqliteLogging {
+ public:
+  VerboseSqliteLogging() : old_level_(absl::SetVLogLevel("sqlite", kLevel)) {}
+  VerboseSqliteLogging(const VerboseSqliteLogging &) = delete;
+  VerboseSqliteLogging &operator=(const VerboseSqliteLogging &) = delete;
+  VerboseSqliteLogging(VerboseSqliteLogging &&) = delete;
+  VerboseSqliteLogging &operator=(VerboseSqliteLogging &&) = delete;
+  ~VerboseSqliteLogging() { absl::SetVLogLevel("sqlite", old_level_); }
+
+ private:
+  static constexpr int kLevel = 3;
+  int old_level_;
+};
+
 // VLOG(3) in Statement::Step names the result (a row, done, or sqlite's own
 // words for the error), so with verbose logging on a step of each kind runs
 // the code that builds the message.
 TEST_F(StatementTest, StepsOfEveryKindRunWithVerboseLoggingOn) {
-  // Statement::Step logs at VLOG(3).
-  constexpr int kStepLogLevel = 3;
-  int old_level = absl::SetVLogLevel("sqlite", kStepLogLevel);
+  VerboseSqliteLogging verbose;
   ASSERT_THAT(conn_.Exec("INSERT INTO t (id) VALUES (1)"), IsOk());
   ASSERT_OK_AND_ASSIGN(Statement * select, conn_.Prepared("SELECT id FROM t"));
   EXPECT_THAT(select->Step(), IsOkAndHolds(true));
   EXPECT_THAT(select->Step(), IsOkAndHolds(false));
   EXPECT_THAT(conn_.Exec("INSERT INTO t (id) VALUES (1)"),
               StatusIs(absl::StatusCode::kAlreadyExists));
-  absl::SetVLogLevel("sqlite", old_level);
 }
 
 // A failure of the cache database's own storage reaches the kernel as EIO

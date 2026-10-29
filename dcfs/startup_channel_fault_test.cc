@@ -10,6 +10,9 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
 #include <sys/socket.h>
+// include-cleaner credits pid_t to <signal.h>, which also defines it.
+// NOLINTNEXTLINE(misc-include-cleaner): pid_t's own header
+#include <sys/types.h>
 #include <sys/wait.h>
 
 #include <cerrno>
