@@ -94,6 +94,12 @@ absl::StatusOr<Started> Start(const std::string &host,
 // Reads the output and the status to their ends and waits for the child.
 absl::StatusOr<Outcome> Finish(Started started);
 
+// The launcher `started` runs the probe's `daemon` subcommand: waits until
+// the daemon is up and returns its pid as the guest sees it (the host pid
+// namespace of the test), found among the processes below the launcher by the
+// pid the daemon calls itself.
+absl::StatusOr<pid_t> WaitForDaemon(const Started &started);
+
 // The launcher `started` runs the probe's `daemon` subcommand: kills it with
 // SIGKILL and expects every process below it, the daemon the probe left
 // behind in its own session included, to be dead. Fatal failures of gtest.

@@ -334,6 +334,19 @@ void ExpectEveryProcessDead(
 
 }  // namespace
 
+absl::StatusOr<pid_t> WaitForDaemon(const Started &started) {
+  ASSIGN_OR_RETURN(std::string said, ReadFirstLine(started.output));
+  std::optional<pid_t> reported = DaemonPid(said);
+  if (!reported.has_value()) {
+    return absl::InternalError(absl::StrCat("not a ready line: ", said));
+  }
+  for (const ProcStat &stat : Descendants(AllProcesses(), started.pid)) {
+    if (InnermostPid(stat.pid) == reported) return stat.pid;
+  }
+  return absl::NotFoundError(absl::StrCat(
+      "no process below the launcher is pid ", *reported, " of its namespace"));
+}
+
 // If the property fails, nothing ends the processes inside but the guest: the
 // test's own cleanups kill what they can, and a test that times out, or dies,
 // ends the guest, which ends every process in it (test/qemu/guest/init

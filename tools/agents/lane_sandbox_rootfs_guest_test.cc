@@ -18,6 +18,7 @@
 // subcommand (testonly/lane_sandbox_probe.cc) drops to the ids (setgroups,
 // setresgid, setresuid) and execs it.
 
+#include <signal.h>
 #include <sys/mount.h>
 #include <sys/wait.h>
 
@@ -29,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -37,6 +39,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
@@ -430,13 +433,122 @@ TEST_F(LaneSandboxRootfsGuestTest,
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> map,
                        Probe({"read", "/proc/self/uid_map"}));
   // "ID-inside ID-outside length" (user_namespaces(7)): one id, the user's.
-  // The second field is not asserted: the pinned bubblewrap's namespace shows
-  // 0 there although the files of the user's own show as the user's.
+  // Read from inside, the second field is relative to the parent namespace
+  // (the same-namespace case of the man page). It is 0, not the user's id:
+  // the lane set mounts /dev, which makes bubblewrap 0.12.0 map the user to 0
+  // first (to mount devpts) and then unshare a second user namespace in which
+  // the user is its own id again (bubblewrap.c: opt_needs_devpts, then
+  // write_uid_gid_map (opt_sandbox_uid, ns_uid, ...) with ns_uid 0). The
+  // parent is therefore that first namespace. What the user's id is outside is
+  // asserted by TheNamespaceIsMadeByTheOrdinaryUser.
   std::vector<std::string_view> fields =
       absl::StrSplit(map.front(), absl::ByAnyChar(" \t"), absl::SkipEmpty());
   ASSERT_EQ(fields.size(), 3u) << map.front();
   EXPECT_EQ(fields[0], absl::StrCat(kUser));
+  EXPECT_EQ(fields[1], "0");
   EXPECT_EQ(fields[2], "1");
+}
+
+// The value of `key` (`Uid`, `CapEff`) in a /proc/PID/status, tabs and all
+// (proc_pid_status(5)), or "" if there is none.
+std::string StatusField(std::string_view status, std::string_view key) {
+  for (std::string_view line : absl::StrSplit(status, '\n')) {
+    if (absl::ConsumePrefix(&line, absl::StrCat(key, ":"))) {
+      return std::string(absl::StripAsciiWhitespace(line));
+    }
+  }
+  return "";
+}
+
+constexpr std::string_view kNoCapabilities = "0000000000000000";
+
+// What an ordinary user has: its ids four times, no supplementary group, and
+// no capability in any set but the bounding set, which only limits what
+// execve can grant.
+void ExpectOrdinaryCredentials(std::string_view status) {
+  const std::string uid =
+      absl::StrCat(kUser, "\t", kUser, "\t", kUser, "\t", kUser);
+  const std::string gid =
+      absl::StrCat(kGroup, "\t", kGroup, "\t", kGroup, "\t", kGroup);
+  EXPECT_EQ(StatusField(status, "Uid"), uid) << status;
+  EXPECT_EQ(StatusField(status, "Gid"), gid) << status;
+  EXPECT_EQ(StatusField(status, "Groups"), "") << status;
+  for (std::string_view set : {"CapInh", "CapPrm", "CapEff", "CapAmb"}) {
+    EXPECT_EQ(StatusField(status, set), kNoCapabilities) << set << status;
+  }
+}
+
+// The user the launcher runs as is an ordinary user when it starts: the
+// state the probe's `runas` leaves at its exec, which the launcher (it makes
+// no id or capability call, lane_sandbox.cc) passes to bubblewrap unchanged.
+// Added as a strengthening, not a fix: the drop was already complete, found
+// by printing these lines in the guest while explaining the uid_map above. The
+// mutation that proves the check, `runas` without its setresuid, leaves
+// Uid 0 and every capability set full, and this test fails.
+TEST_F(LaneSandboxRootfsGuestTest, TheLauncherStartsAsAnOrdinaryUser) {
+  ASSERT_OK_AND_ASSIGN(
+      Started started,
+      Start(host_, {std::string(kDropper), "read", "/proc/self/status"},
+            Options()));
+  ASSERT_OK_AND_ASSIGN(Outcome outcome, Finish(std::move(started)));
+  ASSERT_EQ(outcome.exit_status, 0) << outcome.output;
+  ExpectOrdinaryCredentials(outcome.output);
+  // Not asked for by anyone before bubblewrap: it sets the bit itself
+  // (bubblewrap.c: prctl (PR_SET_NO_NEW_PRIVS)), so the launcher does not.
+  EXPECT_EQ(StatusField(outcome.output, "NoNewPrivs"), "0");
+}
+
+// The namespace is made by an ordinary user: seen from the guest's root, in
+// the initial user namespace, the processes of the sandbox are the user's and
+// hold no capability, and the user's id inside maps to the user's id outside
+// (field two of uid_map is relative to the reader when it is in another
+// namespace, user_namespaces(7)). Together with TheUserIsTheOrdinaryUsers...
+// whose reading from inside is "4711 0 1", this is the whole chain: host
+// 4711 is 0 in bubblewrap's first namespace and 4711 in its second.
+TEST_F(LaneSandboxRootfsGuestTest, TheNamespaceIsMadeByTheOrdinaryUser) {
+  ASSERT_OK_AND_ASSIGN(
+      Started started,
+      Start(host_, Argv({"/usr/bin/probe", "daemon"}), Options()));
+  const pid_t launcher = started.pid;
+  absl::Cleanup stop = [&] {
+    syscalls::kill(launcher, SIGKILL).IgnoreError();
+    syscalls::waitpid(launcher, nullptr, 0).status().IgnoreError();
+  };
+  ASSERT_OK_AND_ASSIGN(pid_t daemon, testonly::WaitForDaemon(started));
+
+  // bubblewrap itself, which is the launcher's pid, outside every sandbox
+  // namespace: an ordinary user's process, with no capability.
+  ASSERT_OK_AND_ASSIGN(
+      std::string bwrap,
+      testonly::ReadFileToString(absl::StrCat("/proc/", launcher, "/status")));
+  ExpectOrdinaryCredentials(bwrap);
+  EXPECT_EQ(StatusField(bwrap, "NoNewPrivs"), "1") << bwrap;
+  ASSERT_OK_AND_ASSIGN(
+      std::string bwrap_map,
+      testonly::ReadFileToString(absl::StrCat("/proc/", launcher, "/uid_map")));
+  // The initial namespace's dummy map (user_namespaces(7)): it has not made
+  // itself the root of a namespace.
+  EXPECT_EQ(absl::StrJoin(absl::StrSplit(bwrap_map, absl::ByAnyChar(" \n"),
+                                         absl::SkipEmpty()),
+                          " "),
+            "0 0 4294967295");
+
+  // The daemon, in the sandbox's innermost user namespace.
+  ASSERT_OK_AND_ASSIGN(
+      std::string status,
+      testonly::ReadFileToString(absl::StrCat("/proc/", daemon, "/status")));
+  ExpectOrdinaryCredentials(status);
+  for (const auto &[file, id] : std::vector<std::pair<std::string, int>>{
+           {"uid_map", kUser}, {"gid_map", kGroup}}) {
+    ASSERT_OK_AND_ASSIGN(
+        std::string map,
+        testonly::ReadFileToString(absl::StrCat("/proc/", daemon, "/", file)));
+    EXPECT_EQ(absl::StrJoin(absl::StrSplit(map, absl::ByAnyChar(" \n"),
+                                           absl::SkipEmpty()),
+                            " "),
+              absl::StrCat(id, " ", id, " 1"))
+        << file;
+  }
 }
 
 // --- The status stream (bwrap.xml of bubblewrap 0.12.0, --json-status-fd) ---

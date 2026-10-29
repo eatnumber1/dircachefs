@@ -1707,6 +1707,7 @@ qemu_cc_test(
         "//third_party/debian:lane_rootfs_extract",
         "//third_party/debian:sha256",
         "//third_party/debian:tar_builder",
+        "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
