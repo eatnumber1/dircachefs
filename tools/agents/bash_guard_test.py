@@ -30,7 +30,9 @@ RUN_FAST = "rule-no-bazel-run-fast"
 RESET_HARD = "rule-no-reset-hard-dirty"
 PIPE_BAZEL = "rule-no-pipe-bazel"
 ADMISSION = "rule-parallelism-and-budget"
-ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION]
+BAZEL_CACHE = "rule-no-bash-bazel-cache"
+ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION,
+             BAZEL_CACHE]
 GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
@@ -75,6 +77,64 @@ REFUSED = [
     ("bazel test //x | tail -1 && \\\n git commit -m x", PIPE_BAZEL),
     ("FOO=1 bazel test //x |& tail -3 && ls", PIPE_BAZEL),
     ("bazelisk test //x | tail -1 && ls", PIPE_BAZEL),
+    # The F207-cov incident, as the worker ran it.
+    ("cp ~/.cache/bazel/_bazel_russ/abc/execroot/_main/bazel-out/k8-fastbuild"
+     "/testlogs/tools/foo_test/coverage.dat .review/", BAZEL_CACHE),
+    ("cp ~/.cache/bazel/_bazel_russ/abc/execroot/_main/bazel-out/_coverage/"
+     "_coverage_report.dat .review/x.dat", BAZEL_CACHE),
+    ("find ~/.cache/bazel -name x", BAZEL_CACHE),
+    ("find /home/russ/.cache/bazel/_bazel_russ -name '*.dat'", BAZEL_CACHE),
+    ("grep -r foo bazel-testlogs/", BAZEL_CACHE),
+    ("grep foo ./bazel-testlogs/tools/foo_test/test.log", BAZEL_CACHE),
+    ("cat bazel-testlogs/tools/foo_test/test.log", BAZEL_CACHE),
+    ("ls $HOME/.cache/bazel", BAZEL_CACHE),
+    ("ls ${HOME}/.cache/bazel/_bazel_russ", BAZEL_CACHE),
+    ('ls "$HOME/.cache/bazel"', BAZEL_CACHE),
+    ("ls ~/.cache/bazel/", BAZEL_CACHE),
+    ("mv ~/.cache/bazel/x /tmp/x", BAZEL_CACHE),
+    ("cp x ~/.cache/bazel/y", BAZEL_CACHE),
+    ("head -5 bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("tail -n 20 bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("less bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("rg foo ~/.cache/bazel", BAZEL_CACHE),
+    ("sed -n 1,5p bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("awk '{print}' bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("tar tf ~/.cache/bazel/x.tar", BAZEL_CACHE),
+    ("wc -l bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("diff bazel-testlogs/a/test.log .review/a.log", BAZEL_CACHE),
+    ("sort < bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("sort <bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("echo x > ~/.cache/bazel/y", BAZEL_CACHE),
+    ("echo x >> bazel-testlogs/y", BAZEL_CACHE),
+    ("cat bazel-testlogs/a/test.log | grep FAIL", BAZEL_CACHE),
+    ("cd x && cat bazel-testlogs/a/test.log && ls", BAZEL_CACHE),
+    ("ls; find ~/.cache/bazel -name x", BAZEL_CACHE),
+    ("FOO=1 cat bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("time cat bazel-testlogs/a/test.log", BAZEL_CACHE),
+    ("grep --include=*.log -r x --exclude-dir=y bazel-testlogs", BAZEL_CACHE),
+    ("tar -C ~/.cache/bazel -cf x.tar .", BAZEL_CACHE),
+    ("cp --target-directory=.review ~/.cache/bazel/x", BAZEL_CACHE),
+    ("cp ~/.cache/bazel/x .review/ 2>&1", BAZEL_CACHE),
+    ("cd ~/.cache/bazel && ls", BAZEL_CACHE),
+    ("cd bazel-testlogs/tools && cat foo_test/test.log", BAZEL_CACHE),
+    ("git commit -m x bazel-testlogs/a", BAZEL_CACHE),
+    ("echo ok && cp a.dat ~/.cache/bazel/b", BAZEL_CACHE),
+    # Relative forms resolve against the directory and `..` is normalised.
+    ("cd ~/.cache && cat bazel/_bazel_russ/x", BAZEL_CACHE),
+    ("cat ~/.cache/x/../bazel/y", BAZEL_CACHE),
+    ("cat bazel-testlogs/../bazel-testlogs/x", BAZEL_CACHE),
+    ("cd $HOME/.cache && ls bazel", BAZEL_CACHE),
+    # A path with a space in it is still a path.
+    ('cat "$HOME/.cache/bazel/_bazel_russ/a b"', BAZEL_CACHE),
+    ('cat "bazel-testlogs/x y/test.log"', BAZEL_CACHE),
+    ('cat "/home/russ/.cache/bazel/a b"', BAZEL_CACHE),
+    ('cat "./bazel-testlogs/a b"', BAZEL_CACHE),
+    # A redirection on a Bazel command is refused too.
+    ("bazel test //x >| ~/.cache/bazel/x.log", BAZEL_CACHE),
+    (GATE + "test //x > bazel-testlogs/x.log 2>&1", BAZEL_CACHE),
+    # A quoted word with no white space is indistinguishable from a path.
+    ('grep "bazel-testlogs" tools/agents/foreman.py', BAZEL_CACHE),
+    ("grep 'bazel-testlogs' tools/agents/foreman.py", BAZEL_CACHE),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -126,6 +186,49 @@ ALLOWED = [
     ("git log | head -3 && ls", False),
     ("cat <<EOF\nbazel test //x | tail -1 && ls\nEOF", False),
     ("", False),
+    # rule-no-bash-bazel-cache: bazel takes such paths as flags.
+    ("bazel --output_base=$HOME/.cache/bazel/x info", False),
+    ("bazelisk --output_base=~/.cache/bazel/x info", False),
+    (GATE + "info output_base --output_base=~/.cache/bazel/_x", False),
+    (GATE + "test //x --symlink_prefix=bazel-testlogs/", False),
+    (GATE + "bazel test //x >| .review/x.log 2>&1", False),
+    ("cd ~/.cache && " + GATE + "info", False),
+    ("cd bazel-testlogs/x && " + GATE + "info", False),
+    ("cd ~/.cache/bazel", False),
+    # Text, not a path: echo, printf, messages, white space in the word.
+    ("echo bazel-testlogs/a/test.log", False),
+    ("echo 'see ~/.cache/bazel for the logs'", False),
+    ('printf "%s\\n" ~/.cache/bazel', False),
+    ('git commit -m "read bazel-testlogs with Read only"', False),
+    ("git commit -m bazel-testlogs", False),
+    ("git commit --message=bazel-testlogs", False),
+    ("git commit -am 'F272: refuse cat of ~/.cache/bazel files'", False),
+    ('gh pr create --title "x" --body "cat bazel-testlogs/a is refused"',
+     False),
+    ("gh issue comment 3 -b bazel-testlogs", False),
+    ("grep 'under ~/.cache/bazel' docs/plan/followups.tsv", False),
+    ("grep -rn bazel-testlogs-notes docs", False),
+    # Look-alikes: a different path component.
+    ("cat my-bazel-testlogs-notes.txt", False),
+    ("cat bazel-testlogs-old/x", False),
+    ("cat xbazel-testlogs/x", False),
+    ("ls ~/.cache/bazelisk", False),
+    ("ls ~/.cache/bazel-old/x", False),
+    ("ls ~/.cache/bazel.bak", False),
+    ("ls ~/.cache/not-bazel/x", False),
+    ("ls ~/.cache", False),
+    ("ls ~/bazel", False),
+    ("ls .cache", False),
+    ("ls bazel-bin/tools bazel-out/x", False),
+    ("cat .review/F272-red.log", False),
+    ("sort < .review/a.log > .review/b.log", False),
+    # Unparseable commands are allowed.
+    ("cat ~/.cache/x/y/../../bazelisk", False),
+    ("cd ~/.cache && cat bazelisk/x", False),
+    ('cat "my notes on bazel-testlogs/x"', False),
+    ("grep 'see bazel-testlogs for more' docs/x.md", False),
+    ("cat 'bazel-testlogs/a", False),
+    ("cat <<EOF\nbazel-testlogs/a\nEOF", False),
 ]
 
 
@@ -343,6 +446,37 @@ class GitDirtyTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"TMPDIR": self.dir}), \
                 mock.patch.object(tempfile, "tempdir", None):
             self.test_a_directory_that_is_not_a_repository_is_not_dirty()
+
+
+class BazelCacheTest(unittest.TestCase):
+
+    def test_the_message_names_the_path_and_the_tool_to_use(self):
+        found = decide("cat bazel-testlogs/a/test.log")
+        self.assertEqual(rules(found), [BAZEL_CACHE])
+        self.assertIn("bazel-testlogs/a/test.log", found[0].message)
+        self.assertIn("Read or Grep", found[0].message)
+
+    def test_a_pipeline_is_refused_once_per_command(self):
+        found = decide("cat bazel-testlogs/a | cp ~/.cache/bazel/b c")
+        self.assertEqual(rules(found), [BAZEL_CACHE, BAZEL_CACHE])
+
+    def test_a_cache_directory_other_than_the_users_is_refused(self):
+        self.assertEqual(rules(decide("ls /root/.cache/bazel/x")),
+                         [BAZEL_CACHE])
+
+    def test_a_command_run_inside_the_cache_is_refused(self):
+        # `cd` is allowed, so a later command's relative paths are not.
+        self.assertEqual(rules(decide("cat test.log",
+                                      cwd=HOME + "/.cache/bazel/x")),
+                         [BAZEL_CACHE])
+        self.assertEqual(decide(GATE + "info", cwd=HOME + "/.cache/bazel"),
+                         [])
+
+    def test_the_summary_names_the_path_and_the_tool(self):
+        sentence = bash_guard.RULE_SUMMARY[BAZEL_CACHE]
+        self.assertIn("~/.cache/bazel", sentence)
+        self.assertIn("bazel-testlogs", sentence)
+        self.assertIn("Read or Grep", sentence)
 
 
 class RuleSummaryTest(unittest.TestCase):
