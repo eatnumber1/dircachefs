@@ -145,7 +145,12 @@ Design: `lane-rootfs-wiring-2026-10-28.md`, sections 1 to 3 and 6. Tests:
   the host's `resolv.conf`, `hosts`, `nsswitch.conf`, `localtime`,
   `passwd` and `group` (`--ro-bind-try`) over them; the image's link for one
   of those names is not made, since a bind cannot be laid over the link
-  bubblewrap made. The host's
+  bubblewrap made. The limit of that: for a name the host supplies, the
+  host's file wins, so the image's own link (its `localtime`, say) is never
+  shown, and where the host lacks the file (`--ro-bind-try` binds nothing)
+  the name is absent from `/etc` although the image has a link for it. A
+  regular file of the image is bound first and the host's over it, so there
+  too the host's wins. The host's
   `ld.so.cache`, `alternatives`, `ssl` and `ca-certificates` are not shown.
 - All of it comes before `--tmpfs HOME`, because the extractor's directory is
   below HOME. `PATH` stays `/usr/bin:/bin`. A `DIR` that is HOME or above it,

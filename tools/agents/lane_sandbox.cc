@@ -236,6 +236,14 @@ absl::Status AppendRootfsEntry(std::vector<std::string> &argv,
   if (S_ISDIR(st.st_mode) || (files && S_ISREG(st.st_mode))) {
     Append(argv, {"--ro-bind", source, dest});
   } else if (S_ISLNK(st.st_mode)) {
+    // The lstat above found a link, in a tree nothing writes while the
+    // launcher runs (the extractor renames a finished tree into place), so
+    // readlink(2) has no reachable failure here: its ERRORS are a path prefix
+    // that lstat just walked (EACCES, ENOENT, ENOTDIR, ELOOP, ENAMETOOLONG),
+    // an argument of ours (EFAULT, EINVAL for a zero-size buffer), and EIO and
+    // ENOMEM. The only one a test could cause, EINVAL for a file that is no
+    // link any more, needs the entry replaced between the two calls, so there
+    // is no test; the error is returned, not ignored, for those.
     ASSIGN_OR_RETURN(std::string target, syscalls::readlink(source));
     Append(argv, {"--symlink", target, dest});
   }
@@ -272,7 +280,12 @@ absl::Status AppendRootfs(std::vector<std::string> &argv,
     for (const std::string &name : entries) {
       std::string dest = absl::StrCat("/etc/", name);
       // The host's file is bound over the image's regular file; over the link
-      // bubblewrap would make there it cannot be.
+      // bubblewrap would make there it cannot be. So for a name the host
+      // supplies the host's file wins and the image's link is not made: the
+      // image's own target (its /etc/localtime, say) is never shown, and where
+      // the host lacks the file, --ro-bind-try binds nothing and the name is
+      // absent from /etc although the image has a link for it
+      // (docs/plan/notes/lane-sandbox-2026-10-27.md, section 8).
       absl::StatusOr<struct stat> st = backing::Fstatat(
           DirFd::Cwd(), absl::StrCat(etc, "/", name), AT_SYMLINK_NOFOLLOW);
       if (IsHostEtcFile(dest) && st.ok() && S_ISLNK(st->st_mode)) continue;
