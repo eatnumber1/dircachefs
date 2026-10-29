@@ -14,11 +14,15 @@
 #include <vector>
 
 #include "absl/log/globals.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -396,17 +400,46 @@ class VerboseSqliteLogging {
   int old_level_;
 };
 
-// VLOG(3) in Statement::Step names the result (a row, done, or sqlite's own
-// words for the error), so with verbose logging on a step of each kind runs
-// the code that builds the message.
-TEST_F(StatementTest, StepsOfEveryKindRunWithVerboseLoggingOn) {
+// Collects the text of every log line while it lives (RAII, so the sink is
+// removed whichever way the test returns).
+class LogLines : public absl::LogSink {
+ public:
+  LogLines() { absl::AddLogSink(this); }
+  LogLines(const LogLines &) = delete;
+  LogLines &operator=(const LogLines &) = delete;
+  LogLines(LogLines &&) = delete;
+  LogLines &operator=(LogLines &&) = delete;
+  ~LogLines() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    lines.emplace_back(entry.text_message());
+  }
+
+  std::vector<std::string> lines;
+};
+
+// VLOG(3) in Statement::Step names the result: "row", "done", or sqlite's own
+// words for the error. The "sqlite3_step: ->" lines are what the step of each
+// kind logged.
+TEST_F(StatementTest, VerboseLoggingNamesTheResultOfEachStep) {
   VerboseSqliteLogging verbose;
   ASSERT_THAT(conn_.Exec("INSERT INTO t (id) VALUES (1)"), IsOk());
   ASSERT_OK_AND_ASSIGN(Statement * select, conn_.Prepared("SELECT id FROM t"));
+  LogLines log;
   EXPECT_THAT(select->Step(), IsOkAndHolds(true));
   EXPECT_THAT(select->Step(), IsOkAndHolds(false));
   EXPECT_THAT(conn_.Exec("INSERT INTO t (id) VALUES (1)"),
               StatusIs(absl::StatusCode::kAlreadyExists));
+  std::vector<std::string> results;
+  for (const std::string &line : log.lines) {
+    if (absl::StartsWith(line, "sqlite3_step: -> ")) results.push_back(line);
+  }
+  // The error is sqlite3_errstr of the extended code the failed INSERT
+  // returned; Exec steps the statement, so the line is the third.
+  EXPECT_THAT(results,
+              ::testing::ElementsAre(
+                  "sqlite3_step: -> row", "sqlite3_step: -> done",
+                  absl::StrCat("sqlite3_step: -> ",
+                               sqlite3_errstr(SQLITE_CONSTRAINT_PRIMARYKEY))));
 }
 
 // A failure of the cache database's own storage reaches the kernel as EIO
