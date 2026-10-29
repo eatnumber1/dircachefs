@@ -74,6 +74,9 @@ constexpr std::string_view kDivider = "---\n";
 // gid, the owner of the file touched in the lane, the owner of bash.
 constexpr size_t kOwnedLine = 3;
 constexpr size_t kBashLine = 4;
+constexpr size_t kUidMapLine = 5;
+// /proc/PID/uid_map: ID-inside, ID-outside, length.
+constexpr size_t kUidMapFields = 3;
 constexpr int64_t kNanosPerSecond = 1000000000;
 
 int ErrnoOf(const absl::Status &status) {
@@ -281,7 +284,15 @@ CheckResult IdentityCheck(Asker &asker, const Facts &facts) {
       absl::StartsWith(id_line, uid_text) &&
       (id_line.size() == uid_text.size() || id_line[uid_text.size()] == '(' ||
        id_line[uid_text.size()] == ' ');
-  bool ok = response.exit_status == 0 && id_ok &&
+  // The map has one range: the user's id inside, length 1. The outside id is
+  // read relative to the reader's namespace (user_namespaces(7)) and is 0 in
+  // the real run, so it is shown and not asserted.
+  std::vector<std::string_view> map =
+      absl::StrSplit(LineWith(response.output, kUidMapLine),
+                     absl::ByAnyChar(" \t"), absl::SkipEmpty());
+  bool map_ok = map.size() == kUidMapFields &&
+                map[0] == absl::StrCat(facts.uid) && map[2] == "1";
+  bool ok = response.exit_status == 0 && id_ok && map_ok &&
             LineWith(response.output, 1) == absl::StrCat(facts.uid) &&
             LineWith(response.output, 2) == absl::StrCat(facts.gid) &&
             LineWith(response.output, kOwnedLine) == ids &&
@@ -405,9 +416,8 @@ CheckResult KvmCheck(Asker &asker, const Facts &facts) {
   request.kvm = true;
   Response response;
   if (std::optional<CheckResult> failed = asker.Ask(request, &response)) {
-    result.answer = "other";
-    result.detail = failed->detail;
-    return result;
+    // The sandbox never answered: that is a failure, not an answer.
+    return *failed;
   }
   if (response.exit_status == 0 &&
       absl::StrContains(response.output, "opened")) {

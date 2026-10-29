@@ -649,7 +649,7 @@ TEST_F(ChecksTest, ALoaderFileThatIsTheHostsFails) {
 
 TEST_F(ChecksTest, TheKillPathFailsWhenAProcessSurvives) {
   ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
-  for (KillReport report :
+  for (const KillReport &report :
        {KillReport{.watched = 4, .survivors = 1, .launcher_killed = true},
         KillReport{.watched = 4, .survivors = 0, .launcher_killed = false},
         KillReport{.watched = 1, .survivors = 0, .launcher_killed = true},
@@ -716,6 +716,41 @@ TEST_F(ChecksTest, KvmRecordsTheAnswerAndNeverDecides) {
     EXPECT_TRUE(runner.Asked("kvm")->kvm);
     EXPECT_TRUE(AllPassed(results)) << c.answer;
   }
+}
+
+TEST_F(ChecksTest, AKvmRunnerErrorFailsTheResult) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  facts.host_has_kvm = true;
+  FakeRunner runner = PassingRunner(facts);
+  runner.errors["kvm"] = absl::InternalError("launcher did not start");
+  std::vector<CheckResult> results = RunChecks(runner, facts, true);
+  EXPECT_EQ(Find(results, "kvm")->outcome, Outcome::kFail);
+  EXPECT_THAT(Find(results, "kvm")->detail, HasSubstr("did not start"));
+  EXPECT_FALSE(AllPassed(results));
+}
+
+TEST_F(ChecksTest, IdentityNeedsTheUserIdInsideAndOneIdInTheMap) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
+  std::string head = absl::StrCat("uid=", facts.uid, "(u)\n", facts.uid, "\n",
+                                  facts.gid, "\n", ids, ids);
+  std::string other = absl::StrCat(facts.uid + 1);
+  for (const std::string &map :
+       {absl::StrCat(other, " 0 1\n"),      // another id inside
+        absl::StrCat(facts.uid, " 0 2\n"),  // two ids
+        std::string(), std::string("garbage\n")}) {
+    FakeRunner runner = PassingRunner(facts);
+    runner.responses["identity"] = Ok(absl::StrCat(head, map));
+    EXPECT_EQ(Find(RunChecks(runner, facts, false), "identity")->outcome,
+              Outcome::kFail)
+        << map;
+  }
+  // The real run's map: the outside id is 0 and is not asserted.
+  FakeRunner runner = PassingRunner(facts);
+  runner.responses["identity"] =
+      Ok(absl::StrCat(head, "      ", facts.uid, "          0          1\n"));
+  EXPECT_EQ(Find(RunChecks(runner, facts, false), "identity")->outcome,
+            Outcome::kPass);
 }
 
 TEST_F(ChecksTest, KvmOnAHostWithoutItIsNotPresentWithoutLaunching) {

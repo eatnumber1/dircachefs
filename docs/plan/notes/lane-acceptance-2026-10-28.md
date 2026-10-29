@@ -95,6 +95,14 @@ Observed, not decided:
   group is unmapped, so shown as the overflow id) and the open of `/dev/kvm`
   read-write still succeeded: `opened`. The kernel checked the real group, not
   the displayed one.
-- `/proc/self/uid_map` inside reads `1000 0 1`; the check does not interpret it.
+- `/proc/self/uid_map` inside reads `1000 0 1` (run 3 log: the same three
+  numbers, padded with spaces; transcribed right). The first column is the id
+  inside, the second the id in the parent namespace as the reader sees it
+  (user_namespaces(7): a reader in the same namespace sees the parent's), the
+  third the length. So the user is 1000 inside, one id long; that the outside
+  id reads 0 would fit a namespace that is a child of another one
+  (bubblewrap's own); that is an inference, not checked. `identity` now
+  asserts the inside id and the length 1 and shows the outside id; it does
+  not assert that.
 - bubblewrap's status stream also has `mnt-namespace` and `pid-namespace`
   objects with `child-pid`.
