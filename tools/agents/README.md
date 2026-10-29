@@ -1308,9 +1308,13 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   `single`; the ledger row says `mode=single` and `rounds=0`; `summary.md` has
   no "last review" section. With `--single`, `--review-model` and
   `--review-backend` are refused.
-- `--read-only` (requires `--single`; refused without it): the worker writes
-  nothing (plan mode on agy, dontAsk on claude, a deny-edit-and-bash config
-  on opencode), and
+- `--read-only` (requires `--single`; refused without it): requests no writes
+  (plan mode on agy, dontAsk on claude, a deny-edit-and-bash config
+  on opencode). Agy stream sessions omit `--dangerously-skip-permissions`,
+  as one-shot agy reviews already do; write-session argv is unchanged.
+  `agy --help` defines the bypass flag as auto-approving all tool permission
+  requests. Omitting it does not create a filesystem sandbox: agy plan mode
+  is not a trusted filesystem boundary. Foreman runs
   no git at all: nothing is fetched or checked out and `DIR` (the second
   argument) is the working directory; foreman still creates `.review/tmp`
   there. There is no `BRANCH` argument, so

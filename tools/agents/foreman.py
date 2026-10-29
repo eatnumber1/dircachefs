@@ -1861,8 +1861,9 @@ def agy_command(agy_bin, model, read_only=False, conversation=None):
     cmd = [agy_bin]
     if model:
         cmd += ["--model", model]
+    if not read_only:
+        cmd += ["--dangerously-skip-permissions"]
     cmd += [
-        "--dangerously-skip-permissions",
         "--input-format",
         "stream-json",
         "--output-format",
