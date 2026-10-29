@@ -6,7 +6,7 @@
 (* Completion requires actual retirement/cleanup or a busy-key skip followed *)
 (* by successful publication; a disabled selected prefix cannot pass.       *)
 (***************************************************************************)
-EXTENDS MClaneRootfs
+EXTENDS LaneRootfsRetirementMutants
 
 CONSTANT Scenario
 ASSUME Scenario \in {"inplace", "tmp"}
@@ -21,6 +21,8 @@ RetirementPrefix == Acquire("l1", "a") \o
 Calls == RetirementPrefix \o Acquire("s1", "b") \o Extract("s1", 3)
     \o << <<"global", "s1">>, <<"old_done", "s1">>,
           <<"mkdtemp", "s1", 1>>, <<"key", "s1", "a">> >>
+    \o (IF Mutation = "tmp"
+        THEN << <<"retire", "s1", Tmp("l1", "a")>> >> ELSE << >>)
     \o (IF Scenario = "inplace"
         THEN << <<"retire", "s1", "a">>, <<"retire_done", "s1">>,
                 <<"unlock_key", "s1">> >> ELSE << >>)
@@ -46,8 +48,8 @@ Dispatch(d) ==
       [] d[1] = "global" -> TryGlobal(d[2])
       [] d[1] = "old_done" -> OldDone(d[2])
       [] d[1] = "mkdtemp" -> CreateTrash(d[2], "trash.P", d[3])
-      [] d[1] = "key" -> TryKey(d[2], d[3])
-      [] d[1] = "retire" -> RetireEntry(d[2], d[3])
+      [] d[1] = "key" -> RetirementTryKey(d[2], d[3])
+      [] d[1] = "retire" -> RetirementEntry(d[2], d[3])
       [] d[1] = "retire_done" -> FinishRetire(d[2])
       [] d[1] = "unlock_key" -> UnlockKey(d[2])
       [] d[1] = "pass_done" -> PassDone(d[2])
@@ -58,7 +60,7 @@ Dispatch(d) ==
       [] d[1] = "unlock_global" -> UnlockGlobal(d[2])
       [] OTHER -> FALSE
 ScenarioNext ==
-    /\ call <= Len(Calls) /\ Dispatch(Calls[call]) /\ SweepLockNext
+    /\ call <= Len(Calls) /\ Dispatch(Calls[call]) /\ RetirementNext
     /\ call' = call + 1
 ScenarioSpec == ScenarioInit /\ [][ScenarioNext]_scenarioVars
                 /\ WF_scenarioVars(ScenarioNext)

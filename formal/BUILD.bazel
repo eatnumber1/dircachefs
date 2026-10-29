@@ -1339,11 +1339,30 @@ tlc_test(
         spec = "testonly/LaneRootfsRetirementScenario.tla",
         srcs = [
             "MClaneRootfs.tla",
+            "known_bugs/LaneRootfsRetirementMutants.tla",
             "lane_rootfs_mkdtemp.tla",
             "lane_rootfs_sweep_lock.tla",
         ],
     )
     for scenario in ["inplace", "tmp"]
+]
+
+[
+    tlc_test(
+        name = "lane_rootfs_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_lane_rootfs_%s.cfg" % mutation,
+        spec = "testonly/LaneRootfsRetirementScenario.tla",
+        srcs = [
+            "MClaneRootfs.tla",
+            "known_bugs/LaneRootfsRetirementMutants.tla",
+            "lane_rootfs_mkdtemp.tla",
+            "lane_rootfs_sweep_lock.tla",
+        ],
+    )
+    for mutation in ["remove_inplace", "skip_tmp_ex"]
 ]
 
 # Raw TLC-12 captured before adding the exact expected-violation assertion.
