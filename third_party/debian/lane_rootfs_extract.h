@@ -23,9 +23,8 @@ struct Options {
   std::string cache_root;
   int format_version = kFormatVersion;
   // Called when the tree is built and before it is renamed into place, the
-  // moment at which another extractor may have made the key first. Only the
-  // test of that race sets it (the tmp name holds the pid, so two extractors
-  // of one process cannot be made to meet there any other way).
+  // moment at which another extractor (another process: the tmp name holds the
+  // pid) may have made the key first and the rename lose.
   std::function<void()> before_rename;
 };
 

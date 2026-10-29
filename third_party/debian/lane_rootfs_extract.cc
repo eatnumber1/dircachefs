@@ -329,8 +329,9 @@ class Unpacker {
     while (!rest.empty()) {
       ASSIGN_OR_RETURN(size_t n,
                        syscalls::write(*file, rest.data(), rest.size()));
-      // write(2) returns 0 only for a count of 0 (RETURN VALUE), and `rest`
-      // is not empty here; the branch only keeps the loop from spinning.
+      // write(2) DESCRIPTION names a return of 0 only for a count of 0, and
+      // `rest` is not empty here; the branch only keeps the loop from
+      // spinning if a filesystem returned 0 anyway.
       if (n == 0)
         return InternalErrorBuilder() << entry.path << ": write of 0 bytes";
       rest.remove_prefix(n);
@@ -366,13 +367,8 @@ class Unpacker {
     // The name the link points at, found through the tar's symlinks like the
     // check in LinkProblems does.
     const Resolved target = tree_.Resolve(entry.link, false);
-    // Ensure refused such a tar already (LinkProblems: absolute, loop,
-    // escape, not a member), so no tar reaches this guard; it keeps Place
-    // safe for a caller that skips that check.
-    if (target.outcome != Outcome::kOk || target.path.empty()) {
-      return Refuse(
-          entry, absl::StrCat("hard link to ", entry.link, " leaves the tree"));
-    }
+    // Ensure refused a link that is absolute, loops, escapes or names no
+    // member (LinkProblems), so the target is a placed-or-later member path.
     ASSIGN_OR_RETURN(FileDescriptor source,
                      OpenOwned(Parent(target.path), false));
     ASSIGN_OR_RETURN(const FileDescriptor *parent,

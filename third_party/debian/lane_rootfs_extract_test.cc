@@ -436,7 +436,6 @@ TEST_F(ExtractTest, AStaleTreeThatCannotBeRemovedFailsTheExtraction) {
   ASSERT_THAT(syscalls::mkdir(stale, 0755), IsOk());
   // A mount point cannot be unlinked or removed (rmdir(2), EBUSY): a
   // directory that is one, and a file that is one (a bind mount).
-  ASSERT_THAT(syscalls::mkdir(stale + "/m", 0755), IsOk());
   MountTmpfs(stale + "/m", "size=64k");
   ASSERT_THAT(WriteFile(stale + "/file", "x"), IsOk());
   ASSERT_THAT(WriteFile(dir_ + "/source", "x"), IsOk());
@@ -450,13 +449,15 @@ TEST_F(ExtractTest, AStaleTreeThatCannotBeRemovedFailsTheExtraction) {
   EXPECT_THAT(Lstat(Key()), Not(IsOk()));
 }
 
-TEST_F(ExtractTest, AStaleTreeInAReadOnlyMountCannotBeMadeWritable) {
+TEST_F(ExtractTest, AStaleTreeWithAReadOnlyMountPointFailsTheExtraction) {
   const Options options = Make(TarBuilder().File("f", "x").Finish());
   const std::string stale =
       absl::StrCat(cache_, "/", hash_, "-v1.tmp.", syscalls::getpid());
   ASSERT_THAT(syscalls::mkdir(cache_, 0755), IsOk());
   ASSERT_THAT(syscalls::mkdir(stale, 0755), IsOk());
-  MountTmpfs(stale + "/ro", "size=64k", true);  // fchmod(2): EROFS.
+  // The mount point makes the stale tree unremovable (rmdir(2): EBUSY, which
+  // RemoveTree ignores), so mkdir of the tmp tree returns EEXIST.
+  MountTmpfs(stale + "/ro", "size=64k", true);
   EXPECT_THAT(Ensure(options), FailsWith("File exists"));
 }
 
@@ -509,6 +510,9 @@ TEST_F(ExtractTest, ASymlinkOrLinkNamedAsTheRootIsRefused) {
   testonly::RemoveAll(cache_);
   const Options link = Make(TarBuilder().File("f").Hardlink(".", "f").Finish());
   EXPECT_THAT(Ensure(link), FailsWith("a link cannot be the root"));
+  testonly::RemoveAll(cache_);
+  const Options dot = Make(TarBuilder().File("f").Hardlink("h", ".").Finish());
+  EXPECT_THAT(Ensure(dot), FailsWith("leave the tree"));
   testonly::RemoveAll(cache_);
   const Options file = Make(TarBuilder().File(".", "x").Finish());
   EXPECT_THAT(Ensure(file), FailsWith("a file cannot be the root"));
