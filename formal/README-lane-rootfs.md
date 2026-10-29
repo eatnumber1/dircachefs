@@ -1,20 +1,24 @@
-# Lane-rootfs: mkdtemp pathname-reuse counterexample
+# Lane-rootfs: historical counterexamples
 
 **F289 is not complete.** The original checkpoint demonstrates races in the
 naive proposed locking/sweeping protocol. It is neither a model of all the
-current extractor nor a proof of a fixed protocol. The three historical
-targets remain deliberately red, without `expect_violation`. No runtime/cache
-code changes.
+current extractor nor a proof of a fixed protocol. No runtime/cache code
+changes. **The remainder of this document records superseded checkpoints.**
+The current global sweep-lock ruling and its bounded safety result are in
+[the continuation](README-lane-rootfs-sweep-lock.md). The five historical
+semantic reds now expect their exact violations, after that fixed result;
+their original raw-red evidence is unchanged.
 
-Main's new ruling replaces flat `trash.K.pid` with a per-sweep mkdtemp
+The preceding ruling replaced flat `trash.K.pid` with a per-sweep mkdtemp
 container and preserves complete source basenames. The executed schedule in
 `//formal:lane_rootfs_mkdtemp_reuse_test` still fails the required naming
 obligation for **pathname-based retirement**, with TLC status **12**. Another
 sweeper deletes an active parent; mkdtemp later reuses its pathname for a
 different directory. The stale sweeper then reaches an occupied destination.
-Model development stopped at this counterexample; no protocol repair added.
-The historical naive and flat-name targets remain unmasked pending a fixed
-proof, not silently converted to expected successes.
+That checkpoint stopped at the counterexample. Main subsequently approved
+persistent global sweep exclusion, cleanup-before-allocation, and own cleanup
+before global unlock. The continuation models that explicit ruling, not an
+unapproved naming or directory-fd repair.
 
 ## Counterexamples first
 

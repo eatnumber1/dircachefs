@@ -1238,7 +1238,7 @@ tlc_test(
     srcs = ["mergegate.tla", "MCmergegate.tla"],
 )
 
-# Initial F289 checkpoint: no expected-counterexample mask before real red.
+# Historical semantic reds, retained after the sweep-lock bounded safety pass.
 # This is the naive PROPOSAL, not the source (which has no rootfs locks).
 tlc_test(
     name = "lane_rootfs_gap_test",
@@ -1247,6 +1247,7 @@ tlc_test(
     timeout = "short",
     config = "MC_lane_rootfs_gap.cfg",
     spec = "known_bugs/lane_rootfs_naive.tla",
+    expect_violation = "Invariant LaneNeverObservesPartial is violated",
 )
 
 [
@@ -1257,12 +1258,15 @@ tlc_test(
         timeout = "short",
         config = "MC_lane_rootfs_%s.cfg" % scenario,
         spec = "known_bugs/lane_rootfs_naive.tla",
+        expect_violation = "Invariant %s is violated" % invariant,
     )
-    for scenario in ["unlinked", "named_partial"]
+    for scenario, invariant in [
+        ("unlinked", "LaneNeverObservesPartial"),
+        ("named_partial", "ExistingKeyWhole"),
+    ]
 ]
 
-# Literal trash.K.pid naming obligation. Deliberately unmasked; do not add a
-# fresh-name assumption to make the approved protocol appear proved.
+# Literal trash.K.pid naming obligation; no fresh-name assumption added.
 tlc_test(
     name = "lane_rootfs_trash_names_test",
     resources = "small",
@@ -1270,10 +1274,10 @@ tlc_test(
     timeout = "short",
     config = "MC_lane_rootfs_trash_names.cfg",
     spec = "lane_rootfs_trash_names.tla",
+    expect_violation = "Invariant RetirementDestinationAvailable is violated",
 )
 
-# Executed mkdtemp path-reuse schedule, starting empty. Not a fixed proof;
-# deliberately unmasked until Main rules on the actual naming obligation.
+# Historical mkdtemp path-reuse schedule, starting empty. Not a fixed proof.
 tlc_test(
     name = "lane_rootfs_mkdtemp_reuse_test",
     resources = "small",
@@ -1282,6 +1286,62 @@ tlc_test(
     config = "MC_lane_rootfs_mkdtemp_reuse.cfg",
     spec = "testonly/LaneRootfsMkdtempScenario.tla",
     srcs = ["lane_rootfs_mkdtemp.tla"],
+    expect_violation = "Invariant RetirementDestinationAvailable is violated",
+)
+
+# Empty-cache sweep-lock proposal. See README-lane-rootfs-sweep-lock.md for
+# finite operation/identity budgets and the source-versus-proposal boundary.
+# 5,164,351 distinct states, 743 s with two workers: above the 70% threshold
+# of long's 900 s, so use the existing largest resource class (tlc.bzl).
+tlc_test(
+    name = "lane_rootfs_sweep_lock_test",
+    resources = "largest",
+    size = "medium",
+    timeout = "long",
+    config = "MC_lane_rootfs_sweep_lock.cfg",
+    spec = "MClaneRootfs.tla",
+    srcs = ["lane_rootfs_mkdtemp.tla", "lane_rootfs_sweep_lock.tla"],
+)
+
+tlc_test(
+    name = "lane_rootfs_sweep_lock_small_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_sweep_lock_small.cfg",
+    spec = "MClaneRootfs.tla",
+    srcs = ["lane_rootfs_mkdtemp.tla", "lane_rootfs_sweep_lock.tla"],
+    tlc_args = ["-coverage", "1"],
+)
+
+tlc_test(
+    name = "lane_rootfs_sweep_lock_control_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_sweep_lock_control.cfg",
+    spec = "testonly/LaneRootfsSweepLockScenario.tla",
+    srcs = [
+        "MClaneRootfs.tla",
+        "lane_rootfs_mkdtemp.tla",
+        "lane_rootfs_sweep_lock.tla",
+    ],
+)
+
+# Raw TLC-12 captured before adding the exact expected-violation assertion.
+tlc_test(
+    name = "lane_rootfs_sweep_lock_no_global_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_sweep_lock_no_global.cfg",
+    spec = "testonly/LaneRootfsSweepLockScenario.tla",
+    srcs = [
+        "MClaneRootfs.tla",
+        "lane_rootfs_mkdtemp.tla",
+        "lane_rootfs_sweep_lock.tla",
+    ],
+    expect_violation = "Invariant RetirementDestinationAvailable is violated",
 )
 
 # Allocation and drain are locked commands; delayed clerk commits need not

@@ -1,0 +1,206 @@
+# Lane-rootfs sweep-lock continuation
+
+**Proposed protocol, not runtime code. F289 NOT DONE; REAL TRACE PENDING.**
+This ruling supersedes concurrent trash removal in
+[the historical checkpoints](README-lane-rootfs.md). Their actions and raw
+semantic-red evidence are retained. The new model is
+`lane_rootfs_sweep_lock.tla`; no runtime/cache operations are performed here.
+
+## Protocol and action map
+
+Persistent O_CREAT `<key>.lock` and `.sweep.lock` are never unlinked. This
+leaks one zero-byte file per image version plus one global file. `SweepLockInit`
+abstracts their successful creation, injective stable inode identities and
+an empty tree/trash namespace; it is not a model of failed O_CREAT.
+
+| Actions | Effect / source versus proposal |
+|---|---|
+| `AcquireSH` | PROPOSED caller lifetime SH, before Ensure, no upgrade/revalidation |
+| `EnsureStep`, underlying `Probe` | Existing hit has no extraction; Ensure:413-420 in `third_party/debian/lane_rootfs_extract.cc` |
+| `TmpMkdir`, `Build` through partial/whole/frozen | Ensure:444,455,457; whole AND frozen before publication |
+| `Publish`, loser `Build`, `LoserFinal` | Ensure:469-478; NOREPLACE winner/EEXIST loser; own-tmp incremental cleanup |
+| `Use`, `ReleaseDependency` | PROPOSED dependency use and last-reference SH release |
+| `TryGlobal` | PROPOSED EX\|NB on `.sweep.lock` after Ensure; busy skips whole opportunity, no retry |
+| `OpenOld`, `RemoveTrashPart`, `RemoveTrashParent`, `OldDone` | PROPOSED remove every pre-existing trash parent before allocation; partial removal crash prefixes |
+| `CreateTrash`, `CreateTrashFail` | PROPOSED fresh unused pathname/fresh container, or failed opportunity |
+| `TryKey`, `RetireEntry`, `FinishRetire`, `UnlockKey` | PROPOSED once-per-key EX\|NB, busy skips key; atomic retirement of full source basenames, then key unlock |
+| `PassDone`, `OpenOwn`, removal, `OwnDone` | PROPOSED finish own trash removal while retaining global EX |
+| `UnlockGlobal` | PROPOSED global release LAST; lane's lifetime SH still held |
+| `CrashOwner` | Last-close of this independent actor's SH/key/global OFDs, disk retained |
+
+The extractor actions are reused by EXTENDS from the executed mkdtemp
+diagnostic, **not its old sweep Step/Next**. `SweepLockNext` selects only
+the new framed wrappers and sweep actions. The first version used a named
+INSTANCE; the repository frame analyzer rejected its SubstInNode, so this
+uses the existing EXTENDS convention without changing that checker.
+There is currently no flock
+in that extractor. Recursive-removal prior art is `RemoveContents:113-133`
+and `RemoveTree:370-375`, not an atomic recursive-delete syscall.
+
+`mkdtemp(3)` ([documentation supplied by Main](
+https://man7.org/linux/man-pages/man3/mkdtemp.3.html)) guarantees uniqueness
+against existing pathnames, not permanent pathname history. Removed paths
+may recur; neither tree nor container object identity is recycled.
+
+Global EX orders sweepers only. It never substitutes for per-key EX or
+excludes caller SH. Own-current key is visited too and its EX try is busy
+because of SH, not a special skip. After retirement a later SH/Ensure may
+extract a fresh generation. No release/revalidate/reensure loop exists.
+
+## Enumeration, errors and crashes
+
+`oldPaths` snapshots existing trash entries on successful global acquisition.
+In the fixed protocol only crashed/completed sweeps can have left them.
+No live valid actor can create/remove/retire into that namespace until the
+holder finishes. Each selected path is fully cleaned before the next.
+Afterwards a fresh container is allocated. Each key is tried once per pass;
+its entries are snapshotted under key EX, so no SH builder can add one until
+retirements finish. These finite snapshots abstract enumeration, not a
+production allocation/memory bound. Future code must visit every entry
+without silently omitting candidates; a crash may leave any visited prefix.
+
+Every retirement is a separate atomic rename, before OR after crash, never
+torn. It records absent source/parent ENOENT or occupied-destination
+ENOTEMPTY without assuming success as a guard. Under correct locks a
+present source has a retained fresh destination parent and an unused own
+basename: EX excludes builders, global EX excludes another sweeper, and
+one pass visits each key once. Absent published key can normally yield
+ENOENT. Recursive removal opens an identity, removes children incrementally,
+then resolves the pathname for final rmdir. Missing cleanup paths are fine.
+Final rmdir is attempted only after the opened directory is empty, not as
+a fictional early successful recursive deletion.
+
+Only valid cache participants, same filesystem renames, fresh live inode
+identities, valid key/tmp/trash namespaces and normal syscall behavior are
+assumed. External mutation, corruption, filesystem/resource errors beyond
+mkdtemp failure, reboot/power-loss/fsync durability are outside this model.
+Errors are not silently converted into a completed lane Ensure.
+
+Crash can occur in every actor phase, releasing only that actor's independent
+OFDs. Disk persists, including orphan tmp and partial trash. There is no
+restart of a crashed PID or pre-build stale-own-tmp cleanup yet. A surviving
+dependent child MUST retain the same actual SH OFD: model the lifetime owner
+as alive until its last dependent reference closes. A parent's death with a
+surviving child is NOT this last-close `CrashOwner`. This is an explicit
+lifetime abstraction, not a proved fork/dup reference graph; future code
+and trace supervisor observations must establish it.
+
+## Checks and limits
+
+The safety config starts empty, with two a lanes/builders and two b
+sweepers, four fresh tree identities, two fresh containers, and one reusable
+trash pathname. Each actor has one Ensure opportunity; each sweeper one
+sweep opportunity. A shared pathname deliberately allows reuse after
+completed/crashed sweeps. Per-actor supplies remove arbitrary allocation
+label permutations but keep competing SH extraction/publication. There is
+no symmetry, state constraint, seeded orphan or one-step extraction.
+The safety-only `SafetyView` drops output-only `last` and dead actors'
+saved locals. Their references are already zero and no action can use those
+locals again. All disk identities, live locals, bounds and collision history
+remain; every invariant is insensitive to the omitted values. This is not
+a path-nonreuse assumption or an invariant assumed as a transition guard.
+Trace checking must not use this VIEW. A separate two-actor config records
+action coverage without the four-actor run's expensive cost statistics.
+Identity exhaustion disables only allocation, not crashes or retirement.
+Terminal/budget-exhausted states are allowed (`CHECK_DEADLOCK FALSE`).
+
+The invariants check frozen current use, frozen published keys, live tmp
+namespace retention, every sweeper's current against ALL sweeps, stable
+SH/EX exclusion, one actual global holder and retirement collisions. A
+first SH on an absent key is not yet an observation. Finite bounds are not
+a parametric theorem or universal cleanup guarantee.
+
+Liveness, the remaining mutations and the full-consumption trace adapter
+are still pending in this continuation. Liveness needs repeated future
+Ensure/sweep opportunities, each particular target eventually permanently
+unheld/non-current/unowned, fair enumeration and progress in a crash-free
+suffix (or finitely many interrupting crashes), and no generation churn
+keeping that target current. Busy one-shot admission need not let a
+particular sweeper win; cleanup is shared work. Infinite crashes, forever
+holds or infinitely current targets have no eventual-cleanup guarantee.
+
+The four-actor run passed with 27,041,709 generated / 5,164,351 distinct
+states, depth 71, zero queued, TLC status 0. The initial unprojected run
+timed out at 900 seconds with 3,188,741 distinct states and an unfinished
+queue: it is not evidence of a complete proof. The initial projected run
+took 743 seconds; the final EXTENDS-based run produced the same counts in
+357 seconds with the documented largest resource class. Counts come from
+the actual TLC test log, read with Read/Grep;
+test-time command logs are listed in `.review/F289-sweep-lock-report.md`.
+
+The smaller two-actor graph passed with 1,003 distinct states, depth 36.
+Its coverage has no `OpenOld`: one sweeper with one opportunity cannot
+clean a previous crashed sweep. This is a coverage limit, not a reason to
+remove crash or cleanup actions from the four-actor model.
+
+`LaneRootfsSweepLockScenario.tla` supplies two selected schedules, not more
+exhaustive graphs. The positive completes 62 transitions (63 states), with
+legitimate reuse after completed cleanup, competing publication/EEXIST,
+re-extraction and busy global admission. `Completes` under weak fairness
+of the selected next action rejects a prematurely stopped prefix. This
+is schedule-completion fairness, NOT garbage-collection liveness.
+
+The negative changes only global admission in the protocol model. A paused
+s1 allocates trash.P/container 1; s2 cleans that old-looking parent and
+reuses trash.P as fresh container 2. Competing SH builders publish/lose;
+s2 retires a, and a later SH Ensure rebuilds it. s1's stale destination
+now reaches container 2's occupied a basename. TLC reports the specific
+`RetirementDestinationAvailable` violation, status 12, 56 distinct states,
+depth 56. Both callers retain correct current SH and all key EX checks.
+The positive schedule differs where fixed global exclusion requires it;
+neither schedule is sold as a same-schedule unrestricted proof. Bounds
+allow two Ensures/two sweeps, five fresh trees, two containers/one path;
+there is no VIEW, identity recycling, seeded state or invariant flag check.
+
+The historical five witnesses now expect their exact semantic violations,
+after the fixed four-actor result, retaining the original first-red logs
+and history. Synthetic fixtures, when implemented, are NOT real
+trace evidence. F289 remains open until future foreman5 code emits and
+checks real racing extractor/lane/sweeper traces and lands that test with
+the code. No self-review or acceptance is implied by this document.
+
+## Future real-trace emit contract (adapter still pending)
+
+Before foreman5 writes runtime code, use `GateTrace.tla`/`MergeTrace.tla`,
+their configs, `formal/trace.bzl` and `tools/gate_trace_validate*` as prior
+art. The current runner verifies full depth, not merely a TLC-valid prefix.
+Its action-map parser is gate-shaped; rootfs must not claim mapping coverage
+from that parser without adapting and testing it. This checkpoint adds no
+`LaneRootfsTrace.tla`, trace config, adapter or synthetic fixture.
+
+Every versioned event needs non-reused actor/incarnation and operation IDs,
+key, tree generation, permanent lock inode, actual OFD/reference ownership,
+container identity AND pathname, phase, actual outcome, and invocation/
+completion interval or an equally justified effect-order mechanism.
+
+| Event | Actual observation / future emit point |
+|---|---|
+| `lock_sh` | Proposed successful caller SH, before probe; failed/error acquisition is not a holder |
+| `lock_ex_try` | Proposed scope key/sweep, actual success/busy/error; busy global skips whole opportunity |
+| `ensure_hit` / missing | Actual Ensure:413-420 under caller SH; missing is not use |
+| `extract` | Ensure:444 mkdir, 455 bounded member placement, 457 completion/freeze; distinguish partial/whole/frozen and errors |
+| `rename_publish` | Ensure:469-478 actual success/EEXIST/error, same tree identity; loser cleanup must be observed |
+| `mkdtemp` | Proposed successful unused-path/fresh-container creation or actual failure |
+| `retire` | Proposed per-basename rename under key EX; success versus absent source/parent or collision |
+| `remove_trash` | Proposed open/chmod/child/final-rmdir phases; actual partial/final/ENOENT/error, not intent as completion |
+| `use`, `unlock`, dependency/reference events | Proposed actual first use and last dependent reference; key/global OFD identity and scope |
+| `crash` | Supervisor-observed death/last-close and surviving child references, never just SIGKILL intent |
+
+Do not derive effect order from a logging mutex taken only AFTER concurrent
+syscalls: that order can reverse filesystem effects. Retain invocation and
+completion intervals, actor order, observations and crash/OFD evidence; the
+future checker must find a legal linearization consistent with real-time
+precedence. Overlapping calls may be ordered either way only when their
+observations allow it. A crash during a rename has before/after outcomes,
+not a torn rename. Unobserved calls/effects or ambiguous incomplete capture
+must reject or be explicitly resolved by supervisor evidence, never skipped.
+Do not serialize whole Ensure/acquire/sweep operations to fake race coverage.
+
+Reject unknown/malformed/dropped records, wrong identities/results, accepted
+prefixes and unexplained state changes. Require every capture record consumed
+and schema/version/end-of-capture completeness checks. Label all invented
+positive/negative fixtures SYNTHETIC. The eventual real integration test must
+race several extractors/lanes/sweepers and consume actual winner, loser,
+busy-key, busy-global and crash/old-trash-cleanup observations through TLC.
+It must land with the future runtime implementation; fixtures alone cannot
+close REAL TRACE PENDING or justify a cross-check claim.
