@@ -136,6 +136,28 @@ Observed, not decided:
 - bubblewrap's status stream also has `mnt-namespace` and `pid-namespace`
   objects with `child-pid`.
 
+After the dirty-tree rule, on commit `28f306d2` (the host's clock, `date -u`,
+read 2026-10-29T04:32:51Z just after), as `russ`, with `--kvm` and
+`--scratch=/tmp`, appending to `.review/F207-acc-record.txt`. Both runs ran
+all fifteen checks; every one passed and `kvm` recorded `opened`.
+
+1. A clean, committed tree (log `.review/F207-acc2-run-clean.log`, exit 0):
+
+```
+lane_acceptance/2 commit=28f306d2916af6e64891d0b798c95242e83aeb25 tree=clean digest=d7a090e769346a8bb9f752dc8b85b1b555127b54f8a69428d3c746fb9b3fc8b3 date=2026-10-29T04:31:30Z result=PASS checks=shell:pass,git:pass,python:pass,tar:pass,loader:pass,usr:pass,host-hidden:pass,identity:pass,etc:pass,cgroup:pass,exit:pass,status:pass,kill:pass,kvm:opened,writes:pass
+```
+
+2. The same tree with an untracked `docs/plan/notes/zz-dirty-probe.md` (deleted
+   afterwards; `git status --porcelain` empty), no `--allow_dirty` (log
+   `.review/F207-acc2-run-dirty.log`, exit 1, last line "the tree has
+   uncommitted changes: commit them, or pass --allow_dirty."):
+
+```
+lane_acceptance/2 commit=28f306d2916af6e64891d0b798c95242e83aeb25 tree=dirty digest=d7a090e769346a8bb9f752dc8b85b1b555127b54f8a69428d3c746fb9b3fc8b3 date=2026-10-29T04:32:45Z result=FAIL-DIRTY checks=shell:pass,git:pass,python:pass,tar:pass,loader:pass,usr:pass,host-hidden:pass,identity:pass,etc:pass,cgroup:pass,exit:pass,status:pass,kill:pass,kvm:opened,writes:pass
+```
+
+The `--allow_dirty` path was tested in the guest, not run on the host.
+
 ## 5. Not covered yet
 
 What this check does not show, stated plainly (the rule it follows is
