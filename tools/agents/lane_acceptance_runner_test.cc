@@ -32,6 +32,8 @@ using ::testing::HasSubstr;
 
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDirectoryMode = 0755;
+// What git exits with for a fatal error.
+constexpr int kGitFatal = 128;
 
 // Runs what follows `--` in its arguments, as the launcher runs its command.
 constexpr char kRunsTheCommand[] = R"sh(#!/bin/sh
@@ -167,6 +169,78 @@ TEST_F(RunnerTest, APayloadThatDoesNotStartIsAnErrorNotAPass) {
 TEST_F(RunnerTest, ALauncherThatEndsBeforeSayingReadyIsAnError) {
   LauncherRunner runner = RunnerFor(Script("silent", "#!/bin/sh\nexit 0\n"));
   EXPECT_THAT(runner.KillPath(), StatusIs(absl::StatusCode::kUnavailable));
+}
+
+class GitWorkspaceTest : public RunnerTest {
+ protected:
+  // A GitWorkspace over a fake git (a shell script): `rev-parse` prints a
+  // commit and exits `rev_exit_`; `status` prints `status_text_` and exits
+  // `status_exit_`; every call's arguments are appended to `log_`.
+  GitWorkspace MakeWorkspace(const std::string &commit = "") {
+    log_ = dir_ + "/log";
+    std::string script = absl::StrCat(
+        "#!/bin/sh\necho \"$*\" >> ", log_, "\ncase \"$*\" in\n",
+        "  *rev-parse*) echo 0123456789abcdef0123456789abcdef01234567; exit ",
+        rev_exit_, " ;;\n  *status*) printf '%s' '", status_text_, "'; exit ",
+        status_exit_, " ;;\nesac\nexit 99\n");
+    return {Script("git", script), "/the/workspace", commit};
+  }
+
+  std::string status_text_;
+  int status_exit_ = 0;
+  int rev_exit_ = 0;
+  std::string log_;
+};
+
+TEST_F(GitWorkspaceTest, ACleanTreeHasNothingInItsStatus) {
+  GitWorkspace workspace = MakeWorkspace();
+  ASSERT_OK_AND_ASSIGN(WorkspaceState state, workspace.State());
+  EXPECT_EQ(state.commit, "0123456789abcdef0123456789abcdef01234567");
+  EXPECT_TRUE(state.clean);
+}
+
+TEST_F(GitWorkspaceTest, AnyStatusLineMakesTheTreeDirty) {
+  status_text_ = "?? docs/plan/notes/zz-dirty-probe.md\n";
+  GitWorkspace workspace = MakeWorkspace();
+  ASSERT_OK_AND_ASSIGN(WorkspaceState state, workspace.State());
+  EXPECT_FALSE(state.clean);
+}
+
+TEST_F(GitWorkspaceTest, AsksGitInTheWorkspaceForThePorcelainStatus) {
+  GitWorkspace workspace = MakeWorkspace();
+  ASSERT_THAT(workspace.State(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, testonly::ReadFileToString(log_));
+  EXPECT_THAT(log, HasSubstr("-C /the/workspace rev-parse HEAD"));
+  EXPECT_THAT(log, HasSubstr("-C /the/workspace status --porcelain"));
+}
+
+TEST_F(GitWorkspaceTest, ACommitGivenIsUsedButTheTreeIsStillAsked) {
+  status_text_ = " M a\n";
+  GitWorkspace workspace =
+      MakeWorkspace("fedcba9876543210fedcba9876543210fedcba98");
+  ASSERT_OK_AND_ASSIGN(WorkspaceState state, workspace.State());
+  EXPECT_EQ(state.commit, "fedcba9876543210fedcba9876543210fedcba98");
+  EXPECT_FALSE(state.clean);
+}
+
+TEST_F(GitWorkspaceTest, AGitThatFailsIsAnErrorNotClean) {
+  status_exit_ = kGitFatal;
+  GitWorkspace failing_status = MakeWorkspace();
+  EXPECT_THAT(failing_status.State(),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  status_exit_ = 0;
+  rev_exit_ = kGitFatal;
+  GitWorkspace failing_revision = MakeWorkspace();
+  EXPECT_THAT(failing_revision.State(),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
+TEST_F(GitWorkspaceTest, AGitThatCannotStartIsAnError) {
+  // RunProgram's child exits 127 when it cannot execute the program
+  // (dcfs/subprocess.h), which is a failure of git like any other.
+  GitWorkspace workspace("/no/such/git", "/the/workspace", "");
+  EXPECT_THAT(workspace.State(),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
 }  // namespace

@@ -214,15 +214,16 @@ TEST(Digest, IsStableAndChangesWithAnyInput) {
 Record SomeRecord() {
   return Record{
       .commit = std::string(kCommit),
+      .tree = Tree::kClean,
       .digest = InputDigest(SomeInputs()),
       .date = "2026-10-28T12:34:56Z",
-      .passed = true,
+      .result = Result::kPass,
       .checks = {{"shell", "pass"}, {"cgroup", "skipped"}, {"kvm", "EACCES"}}};
 }
 
 TEST(RecordLine, ParsesBackWhatWasWritten) {
   ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(SomeRecord()));
-  EXPECT_THAT(line, StartsWith("lane_acceptance/1 commit="));
+  EXPECT_THAT(line, StartsWith("lane_acceptance/2 commit="));
   EXPECT_THAT(line, HasSubstr("result=PASS"));
   EXPECT_THAT(line, HasSubstr("checks=shell:pass,cgroup:skipped,kvm:EACCES"));
   EXPECT_EQ(line.find('\n'), std::string::npos);
@@ -231,14 +232,16 @@ TEST(RecordLine, ParsesBackWhatWasWritten) {
   EXPECT_EQ(parsed.commit, expected.commit);
   EXPECT_EQ(parsed.digest, expected.digest);
   EXPECT_EQ(parsed.date, expected.date);
-  EXPECT_TRUE(parsed.passed);
+  EXPECT_EQ(parsed.result, Result::kPass);
+  EXPECT_EQ(parsed.tree, Tree::kClean);
+  EXPECT_FALSE(parsed.allow_dirty);
   EXPECT_EQ(parsed.checks, expected.checks);
 
-  expected.passed = false;
+  expected.result = Result::kFail;
   ASSERT_OK_AND_ASSIGN(std::string failed, FormatRecord(expected));
   EXPECT_THAT(failed, HasSubstr("result=FAIL"));
   ASSERT_OK_AND_ASSIGN(Record again, ParseRecord(failed));
-  EXPECT_FALSE(again.passed);
+  EXPECT_EQ(again.result, Result::kFail);
 }
 
 TEST(RecordLine, RefusesWhatItCouldNotReadBack) {
@@ -269,7 +272,7 @@ TEST(RecordLine, ParseRefusesGarbage) {
   EXPECT_THAT(ParseRecord("hello"),
               StatusIs(absl::StatusCode::kInvalidArgument));
   ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(SomeRecord()));
-  EXPECT_THAT(ParseRecord(absl::StrCat("lane_acceptance/2", line.substr(17))),
+  EXPECT_THAT(ParseRecord(absl::StrCat("lane_acceptance/3", line.substr(17))),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(ParseRecord(line.substr(0, line.find(" digest="))),
               StatusIs(absl::StatusCode::kInvalidArgument));
@@ -291,6 +294,206 @@ TEST(Staleness, IsDecidedByTheDigestOfTheLastRecord) {
   EXPECT_FALSE(LastRecord("").has_value());
   EXPECT_FALSE(LastRecord("junk\nmore junk\n").has_value());
   EXPECT_TRUE(IsStale(std::nullopt, newer.digest));
+}
+
+// --- The tree the commit is read from
+// ---------------------------------------------
+
+constexpr std::string_view kAllowDirtyField = " allow_dirty=1";
+constexpr std::string_view kCleanField = "tree=clean";
+constexpr std::string_view kV1Line =
+    "lane_acceptance/1 commit=0123456789abcdef0123456789abcdef01234567 "
+    "digest=7777777777777777777777777777777777777777777777777777777777777777 "
+    "date=2026-10-27T01:02:03Z result=PASS checks=shell:pass,kvm:opened";
+
+std::string LineOf(Tree tree, bool allow_dirty, Result result) {
+  Record record = SomeRecord();
+  record.tree = tree;
+  record.allow_dirty = allow_dirty;
+  record.result = result;
+  absl::StatusOr<std::string> line = FormatRecord(record);
+  return line.ok() ? *line : absl::StrCat("error: ", line.status());
+}
+
+TEST(TreeRecord, ACleanTreeIsWrittenNextToTheCommit) {
+  std::string line = LineOf(Tree::kClean, false, Result::kPass);
+  EXPECT_THAT(line, HasSubstr(absl::StrCat("commit=", kCommit, " tree=clean ",
+                                           "digest=")));
+  EXPECT_THAT(line, Not(HasSubstr("allow_dirty")));
+}
+
+TEST(TreeRecord, ADirtyTreeAndTheFlagAreWrittenAndParsedBack) {
+  std::string line = LineOf(Tree::kDirty, true, Result::kPass);
+  EXPECT_THAT(line, HasSubstr(" tree=dirty allow_dirty=1 digest="));
+  EXPECT_THAT(line, HasSubstr("result=PASS"));
+  ASSERT_OK_AND_ASSIGN(Record parsed, ParseRecord(line));
+  EXPECT_EQ(parsed.tree, Tree::kDirty);
+  EXPECT_TRUE(parsed.allow_dirty);
+  EXPECT_EQ(parsed.result, Result::kPass);
+
+  std::string refused = LineOf(Tree::kDirty, false, Result::kFailDirty);
+  EXPECT_THAT(refused, HasSubstr(" tree=dirty digest="));
+  EXPECT_THAT(refused, HasSubstr("result=FAIL-DIRTY"));
+  ASSERT_OK_AND_ASSIGN(Record again, ParseRecord(refused));
+  EXPECT_EQ(again.tree, Tree::kDirty);
+  EXPECT_FALSE(again.allow_dirty);
+  EXPECT_EQ(again.result, Result::kFailDirty);
+}
+
+TEST(TreeRecord, RefusesWhatItWouldNotReadBackAsTrue) {
+  // PASS on a dirty tree needs the flag; FAIL-DIRTY needs a dirty tree
+  // without it; the tree must be said.
+  for (const Record &bad : {Record{.commit = std::string(kCommit),
+                                   .tree = Tree::kDirty,
+                                   .digest = InputDigest(SomeInputs()),
+                                   .date = "2026-10-28T12:34:56Z",
+                                   .result = Result::kPass},
+                            Record{.commit = std::string(kCommit),
+                                   .tree = Tree::kClean,
+                                   .digest = InputDigest(SomeInputs()),
+                                   .date = "2026-10-28T12:34:56Z",
+                                   .result = Result::kFailDirty},
+                            Record{.commit = std::string(kCommit),
+                                   .tree = Tree::kUnknown,
+                                   .digest = InputDigest(SomeInputs()),
+                                   .date = "2026-10-28T12:34:56Z",
+                                   .result = Result::kPass}}) {
+    EXPECT_THAT(FormatRecord(bad),
+                StatusIs(absl::StatusCode::kInvalidArgument));
+  }
+  // A Record that never says its tree is not a clean one.
+  Record unset = SomeRecord();
+  unset.tree = Record{}.tree;
+  EXPECT_EQ(unset.tree, Tree::kUnknown);
+  EXPECT_THAT(FormatRecord(unset),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  // A line that says what the writer would not.
+  std::string line = LineOf(Tree::kDirty, true, Result::kPass);
+  std::string without_flag = line;
+  without_flag.erase(without_flag.find(kAllowDirtyField),
+                     kAllowDirtyField.size());
+  EXPECT_THAT(ParseRecord(without_flag),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  std::string bad_tree = LineOf(Tree::kClean, false, Result::kPass);
+  bad_tree.replace(bad_tree.find(kCleanField), kCleanField.size(),
+                   "tree=maybe");
+  EXPECT_THAT(ParseRecord(bad_tree),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(TreeRecord, TheOlderFormatStillParsesWithTheTreeUnknown) {
+  ASSERT_OK_AND_ASSIGN(Record old, ParseRecord(kV1Line));
+  EXPECT_EQ(old.commit, kCommit);
+  EXPECT_EQ(old.tree, Tree::kUnknown);
+  EXPECT_FALSE(old.allow_dirty);
+  EXPECT_EQ(old.result, Result::kPass);
+  EXPECT_THAT(
+      old.checks,
+      ElementsAre(std::pair<std::string, std::string>("shell", "pass"),
+                  std::pair<std::string, std::string>("kvm", "opened")));
+  // A /1 line has no tree field to carry.
+  std::string with_tree(kV1Line);
+  with_tree.insert(with_tree.find(" digest="), " tree=clean");
+  EXPECT_THAT(ParseRecord(with_tree),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(TreeRecord, StalenessReadsBothFormatsAndDistrustsFailDirty) {
+  std::string digest(kHexDigits, '7');
+  // The older line is current for its digest, found among newer ones.
+  std::optional<Record> old = LastRecord(std::string(kV1Line) + "\n");
+  if (!old.has_value()) FAIL() << "the /1 line was not read";
+  EXPECT_FALSE(IsStale(old, digest));
+  EXPECT_TRUE(IsStale(old, std::string(kHexDigits, '8')));
+  // A newer line is the last one.
+  Record newer = SomeRecord();
+  newer.digest = std::string(kHexDigits, '8');
+  ASSERT_OK_AND_ASSIGN(std::string newer_line, FormatRecord(newer));
+  std::optional<Record> last =
+      LastRecord(absl::StrCat(kV1Line, "\n", newer_line, "\n"));
+  if (!last.has_value()) FAIL() << "no record";
+  EXPECT_EQ(last->digest, newer.digest);
+  EXPECT_FALSE(IsStale(last, newer.digest));
+  // A run refused for a dirty tree checked nothing a commit names.
+  Record refused = SomeRecord();
+  refused.tree = Tree::kDirty;
+  refused.result = Result::kFailDirty;
+  EXPECT_TRUE(IsStale(refused, refused.digest));
+}
+
+TEST(TreeDecision, ACleanTreePassesAndADirtyOneNeedsTheFlag) {
+  WorkspaceState clean{.commit = std::string(kCommit), .clean = true};
+  WorkspaceState dirty{.commit = std::string(kCommit), .clean = false};
+  EXPECT_EQ(Decide(true, clean, false), Result::kPass);
+  EXPECT_EQ(Decide(true, clean, true), Result::kPass);
+  EXPECT_EQ(Decide(true, dirty, false), Result::kFailDirty);
+  EXPECT_EQ(Decide(true, dirty, true), Result::kPass);
+  // A failed check is FAIL on any tree.
+  EXPECT_EQ(Decide(false, clean, false), Result::kFail);
+  EXPECT_EQ(Decide(false, dirty, false), Result::kFail);
+  EXPECT_EQ(Decide(false, dirty, true), Result::kFail);
+}
+
+// A Workspace that answers from a table, as the test says.
+class FakeWorkspace : public Workspace {
+ public:
+  explicit FakeWorkspace(absl::StatusOr<WorkspaceState> answer)
+      : answer_(std::move(answer)) {}
+  absl::StatusOr<WorkspaceState> State() override { return answer_; }
+
+ private:
+  absl::StatusOr<WorkspaceState> answer_;
+};
+
+std::vector<CheckResult> AllPassing() {
+  return {{.name = "shell", .outcome = Outcome::kPass},
+          {.name = "kvm", .outcome = Outcome::kRecorded, .answer = "opened"}};
+}
+
+TEST(TreeRecord, ACleanTreeGivesTreeCleanAndPass) {
+  FakeWorkspace workspace(
+      WorkspaceState{.commit = std::string(kCommit), .clean = true});
+  ASSERT_OK_AND_ASSIGN(WorkspaceState state, workspace.State());
+  std::vector<CheckResult> results = AllPassing();
+  Record record = MakeRecord(state, false, InputDigest(SomeInputs()),
+                             "2026-10-28T12:34:56Z", results);
+  EXPECT_EQ(record.tree, Tree::kClean);
+  EXPECT_EQ(record.result, Result::kPass);
+  ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(record));
+  EXPECT_THAT(line, HasSubstr(" tree=clean "));
+  EXPECT_THAT(line, HasSubstr("result=PASS"));
+  EXPECT_THAT(line, HasSubstr("checks=shell:pass,kvm:opened"));
+}
+
+TEST(TreeRecord, ADirtyTreeWithoutTheFlagIsFailDirtyAndTheChecksAreListed) {
+  std::vector<CheckResult> results = AllPassing();
+  Record record =
+      MakeRecord({.commit = std::string(kCommit), .clean = false}, false,
+                 InputDigest(SomeInputs()), "2026-10-28T12:34:56Z", results);
+  EXPECT_EQ(record.tree, Tree::kDirty);
+  EXPECT_FALSE(record.allow_dirty);
+  EXPECT_EQ(record.result, Result::kFailDirty);
+  ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(record));
+  EXPECT_THAT(line, HasSubstr(" tree=dirty digest="));
+  EXPECT_THAT(line, HasSubstr("result=FAIL-DIRTY"));
+  EXPECT_THAT(line, HasSubstr("checks=shell:pass,kvm:opened"));
+}
+
+TEST(TreeRecord, ADirtyTreeWithTheFlagPassesAndSaysSo) {
+  std::vector<CheckResult> results = AllPassing();
+  Record record =
+      MakeRecord({.commit = std::string(kCommit), .clean = false}, true,
+                 InputDigest(SomeInputs()), "2026-10-28T12:34:56Z", results);
+  EXPECT_EQ(record.result, Result::kPass);
+  ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(record));
+  EXPECT_THAT(line, HasSubstr(" tree=dirty allow_dirty=1 digest="));
+  EXPECT_THAT(line, HasSubstr("result=PASS"));
+}
+
+TEST(TreeRecord, AWorkspaceThatCannotBeReadIsAnErrorNotClean) {
+  FakeWorkspace workspace(absl::FailedPreconditionError("git status failed"));
+  EXPECT_THAT(workspace.State(),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
 // --- The launcher's argv confines the writes to the scratch
