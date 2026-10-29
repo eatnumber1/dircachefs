@@ -433,13 +433,15 @@ TEST_F(StatementTest, VerboseLoggingNamesTheResultOfEachStep) {
   for (const std::string &line : log.lines) {
     if (absl::StartsWith(line, "sqlite3_step: -> ")) results.push_back(line);
   }
-  // The error is sqlite3_errstr of the extended code the failed INSERT
-  // returned; Exec steps the statement, so the line is the third.
-  EXPECT_THAT(results,
-              ::testing::ElementsAre(
-                  "sqlite3_step: -> row", "sqlite3_step: -> done",
-                  absl::StrCat("sqlite3_step: -> ",
-                               sqlite3_errstr(SQLITE_CONSTRAINT_PRIMARYKEY))));
+  // The error is sqlite3_errstr of what sqlite3_step returned for the failed
+  // INSERT: the primary code SQLITE_CONSTRAINT, as the connection does not
+  // enable extended result codes for sqlite3_step's return value (sqlite.cc
+  // reads the extended code with sqlite3_extended_errcode afterwards). Exec
+  // steps the statement, so the line is the third.
+  EXPECT_THAT(results, ::testing::ElementsAre(
+                           "sqlite3_step: -> row", "sqlite3_step: -> done",
+                           absl::StrCat("sqlite3_step: -> ",
+                                        sqlite3_errstr(SQLITE_CONSTRAINT))));
 }
 
 // A failure of the cache database's own storage reaches the kernel as EIO

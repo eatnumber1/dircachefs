@@ -2141,7 +2141,7 @@ check (a check never creates one).
 
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
 combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,
-16 usage, 32 cancelled (a checker killed by SIGINT).
+16 usage.
 
 **Remount** (decision 10). `mount -o remount` reaches the wrapper through
 `mount.fuse.dcfs` with `remount` among the options. It never touches the
