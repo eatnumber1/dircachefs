@@ -2,8 +2,7 @@
 #include "dcfs/fsck.h"
 
 #include <fcntl.h>
-#include <signal.h>
-// WIFEXITED, WEXITSTATUS, WIFSIGNALED and WTERMSIG: misc-include-cleaner
+// WIFEXITED and WEXITSTATUS: misc-include-cleaner
 // attributes the POSIX macros to this C header (docs/style.md, "A POSIX
 // macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
@@ -53,8 +52,8 @@ constexpr char kUsage[] =
 
 // Runs `path` as `argv0 words...`, its standard output collected in `captured`
 // when it is given (standard input and error are ours). The exit status, as
-// fsck(8) would see it from a checker: the program's own; kFsckCancelled if it
-// died of SIGINT; kFsckOperational for any other signal.
+// fsck(8) would see it from a checker: the program's own; kFsckOperational if
+// it died of a signal (the one caller only asks whether the status is zero).
 absl::StatusOr<int> RunChecker(const std::string &path,
                                const std::string &argv0,
                                const std::vector<std::string> &words,
@@ -67,8 +66,7 @@ absl::StatusOr<int> RunChecker(const std::string &path,
                  captured != nullptr ? Capture::kStdout : Capture::kNothing));
   if (captured != nullptr) *captured = std::move(run.output);
   if (WIFEXITED(run.wait_status)) return WEXITSTATUS(run.wait_status);
-  return WTERMSIG(run.wait_status) == SIGINT ? kFsckCancelled
-                                             : kFsckOperational;
+  return kFsckOperational;
 }
 
 // The options of the fstab line whose source is `device`, as findmnt prints

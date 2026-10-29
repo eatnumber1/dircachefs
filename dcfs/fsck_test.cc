@@ -112,13 +112,12 @@ TEST(CombineFsckStatusTest, BitsAreOred) {
   EXPECT_EQ(
       CombineFsckStatus(kFsckUncorrected | kFsckOperational, kFsckCorrected),
       13);
-  EXPECT_EQ(CombineFsckStatus(kFsckCancelled, kFsckUsage), 48);
+  EXPECT_EQ(CombineFsckStatus(kFsckReboot, kFsckUsage), 18);
   EXPECT_EQ(kFsckCorrected, 1);
   EXPECT_EQ(kFsckReboot, 2);
   EXPECT_EQ(kFsckUncorrected, 4);
   EXPECT_EQ(kFsckOperational, 8);
   EXPECT_EQ(kFsckUsage, 16);
-  EXPECT_EQ(kFsckCancelled, 32);
 }
 
 TEST(ParseFsckArgsTest, DeviceAlone) {
@@ -554,8 +553,8 @@ TEST_F(FsckMainTest, ARefusedLineLogsTheWholeStatus) {
 
 // findmnt that died of a signal after printing a line was not read to the
 // end: its output is not trusted, whichever signal it was (fsck.cc,
-// RunChecker maps SIGINT to kFsckCancelled and any other signal to
-// kFsckOperational; FstabOptions refuses both).
+// RunChecker answers kFsckOperational for any signal; FstabOptions refuses
+// every nonzero status).
 TEST_F(FsckMainTest, AFindmntKilledBySignalIsNotTrusted) {
   std::string db = TestFile("fsck_main_signal.db");
   for (std::string_view signal : {"INT", "KILL"}) {

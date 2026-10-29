@@ -40,7 +40,6 @@ inline constexpr int kFsckReboot = 2;
 inline constexpr int kFsckUncorrected = 4;
 inline constexpr int kFsckOperational = 8;
 inline constexpr int kFsckUsage = 16;
-inline constexpr int kFsckCancelled = 32;
 
 // How fsck(8) combines the statuses of several checkers: the bits are or'ed.
 int CombineFsckStatus(int a, int b);

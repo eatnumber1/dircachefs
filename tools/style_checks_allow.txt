@@ -282,7 +282,6 @@ dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/file_handle_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|10
 dcfs/file_handle_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/fixed_string_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/fsck.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/fsck.cc|CheckCacheDatabase|const_local_value|1
 dcfs/fsck.cc|FsckMain|const_local_value|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
