@@ -386,6 +386,36 @@ TEST(BuildBwrapArgvTest, RefusesARootfsWithoutAUsrDirectory) {
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("usr")));
 }
 
+// The rootfs is the only source of what the sandbox shows: a usr that is a
+// link leading out of it would bind a host directory at /usr (the deciding
+// review of the --rootfs slice;
+// docs/plan/notes/lane-rootfs-wiring-2026-10-28.md section 6 lists what the
+// host may supply, and /usr is not in it).
+TEST(BuildBwrapArgvTest, RefusesARootfsWhoseUsrLeadsOutsideIt) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::string usr = absl::StrCat(fixture.config.rootfs, "/usr");
+  ASSERT_THAT(syscalls::rmdir(usr), IsOk());
+  ASSERT_THAT(syscalls::symlink(absl::StrCat(fixture.root, "/lanes"), usr),
+              IsOk());
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("usr"), HasSubstr("outside"))));
+}
+
+// A link inside the rootfs is the rootfs's own business, and still shown.
+TEST(BuildBwrapArgvTest, ARootfsWhoseUsrIsALinkWithinItIsBoundFromThere) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::string usr = absl::StrCat(fixture.config.rootfs, "/usr");
+  std::string real = absl::StrCat(fixture.config.rootfs, "/usr.real");
+  ASSERT_THAT(syscalls::rmdir(usr), IsOk());
+  ASSERT_THAT(syscalls::mkdir(real, 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink("usr.real", usr), IsOk());
+  std::vector<std::string> options = Options(fixture);
+  EXPECT_GE(IndexOf(options, "--ro-bind", real, "/usr"), 0);
+}
+
 // --- --json_status_fd: bwrap.xml of bubblewrap 0.12.0, "--json-status-fd" ---
 
 // Any inherited descriptor will do (3 or more); the text is what follows the
