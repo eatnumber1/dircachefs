@@ -26,11 +26,11 @@
 //dcfs:backing_test cpu_us 509000
 //dcfs:metadata_cache_test cpu_us 474000
 
-# Lane sandbox (8 runs: 3.96, 3.98, 4.05, 4.43, 4.82, 4.95, 5.00 and 5.04 s; the
-# median, 4.62 s, rounded up. Re-measured after the tests of the ordinary
-# user's credentials and of a rootfs that cannot be listed were added; the
-# first budget, 3.96 s, was the median of 4 runs.)
-//tools/agents:lane_sandbox_rootfs_guest_test cpu_us 4623000
+# Lane sandbox (8 runs: 3.96, 3.98, 4.05, 4.43, 4.82, 4.95, 5.00 and 5.04 s;
+# the median, (4.43 + 4.82) / 2 = 4.625 s. Re-measured after the tests of the
+# ordinary user's credentials and of a rootfs that cannot be listed were
+# added; the first budget, 3.96 s, was the median of 4 runs.)
+//tools/agents:lane_sandbox_rootfs_guest_test cpu_us 4625000
 
 # Harness tests.
 //test/qemu:create_test_ext4 cpu_us 58000

@@ -238,12 +238,13 @@ absl::Status AppendRootfsEntry(std::vector<std::string> &argv,
   } else if (S_ISLNK(st.st_mode)) {
     // The lstat above found a link, in a tree nothing writes while the
     // launcher runs (the extractor renames a finished tree into place), so
-    // readlink(2) has no reachable failure here: its ERRORS are a path prefix
-    // that lstat just walked (EACCES, ENOENT, ENOTDIR, ELOOP, ENAMETOOLONG),
-    // an argument of ours (EFAULT, EINVAL for a zero-size buffer), and EIO and
-    // ENOMEM. The only one a test could cause, EINVAL for a file that is no
-    // link any more, needs the entry replaced between the two calls, so there
-    // is no test; the error is returned, not ignored, for those.
+    // readlink(2) has no failure a test can reach (its ERRORS): EACCES,
+    // ELOOP, ENAMETOOLONG and ENOTDIR for the path prefix lstat just walked;
+    // EFAULT and EINVAL for a zero-size buffer are ours; EIO and ENOMEM are
+    // not caused by a test. What is left needs the entry changed between the
+    // two calls: ENOENT if it vanishes, EINVAL if it is replaced by a file that
+    // is no link, ENOTDIR if a prefix component becomes a non-directory. That
+    // race has no test; the error is returned, not ignored.
     ASSIGN_OR_RETURN(std::string target, syscalls::readlink(source));
     Append(argv, {"--symlink", target, dest});
   }
