@@ -1310,7 +1310,8 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   `--review-backend` are refused.
 - `--read-only` (requires `--single`; refused without it): requests no writes
   (plan mode on agy, dontAsk on claude, a deny-edit-and-bash config
-  on opencode). Agy stream sessions omit `--dangerously-skip-permissions`,
+  on opencode). Read-only agy stream sessions omit
+  `--dangerously-skip-permissions`,
   as one-shot agy reviews already do; write-session argv is unchanged.
   `agy --help` defines the bypass flag as auto-approving all tool permission
   requests. Omitting it does not create a filesystem sandbox: agy plan mode
@@ -1694,8 +1695,8 @@ CLI is how it is spent.
   `testdata/claude_denial_then_alternate.jsonl`, not in the SDK reference),
   and fails the run with "stopped on a permission denial: TOOL INPUT". The
   opencode backend does the same at a tool_use event with a permission error
-  (`opencode_denials`). agy has no denials to stop on: it runs with
-  `--dangerously-skip-permissions`.
+  (`opencode_denials`). agy write sessions run with
+  `--dangerously-skip-permissions`; read-only stream sessions omit the flag.
 - Rate limit: Claude Code states the plan's use in the stream, as
   `rate_limit_event`s (the SDK reference, SDKRateLimitEvent,
   https://code.claude.com/docs/en/agent-sdk/typescript: `status`, and
