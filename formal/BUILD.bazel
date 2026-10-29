@@ -1238,6 +1238,29 @@ tlc_test(
     srcs = ["mergegate.tla", "MCmergegate.tla"],
 )
 
+# Initial F289 checkpoint: no expected-counterexample mask before real red.
+# This is the naive PROPOSAL, not the source (which has no rootfs locks).
+tlc_test(
+    name = "lane_rootfs_gap_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_gap.cfg",
+    spec = "known_bugs/lane_rootfs_naive.tla",
+)
+
+[
+    tlc_test(
+        name = "lane_rootfs_%s_test" % scenario,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_lane_rootfs_%s.cfg" % scenario,
+        spec = "known_bugs/lane_rootfs_naive.tla",
+    )
+    for scenario in ["unlinked", "named_partial"]
+]
+
 # Allocation and drain are locked commands; delayed clerk commits need not
 # precede the next allocation (README-allocator.md). Same race bounds as red.
 tlc_test(
