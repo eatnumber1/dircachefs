@@ -3,7 +3,8 @@
 // Runner: the digest and the staleness decision, the record line, the refusal
 // as root, the confinement of the scratch, and the aggregation of the checks
 // (a failing check makes the result fail). The host check itself, with the
-// real launcher, is run by hand (docs/plan/notes/lane-acceptance-2026-10-28.md).
+// real launcher, is run by hand
+// (docs/plan/notes/lane-acceptance-2026-10-28.md).
 #include "tools/agents/lane_acceptance.h"
 
 #include <fcntl.h>
@@ -74,16 +75,18 @@ class AcceptanceTest : public ::testing::Test {
   std::string dir_;
 };
 
-// --- Refusing root ------------------------------------------------------------
+// --- Refusing root
+// ------------------------------------------------------------
 
 TEST(Rules, RefusesRoot) {
-  EXPECT_THAT(CheckInvokingUser(0),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("root")));
+  EXPECT_THAT(
+      CheckInvokingUser(0),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("root")));
   EXPECT_THAT(CheckInvokingUser(1000), IsOk());
 }
 
-// --- The scratch is the check's own ----------------------------------------------
+// --- The scratch is the check's own
+// ----------------------------------------------
 
 TEST_F(AcceptanceTest, ScratchIsNewAndPrivate) {
   ASSERT_OK_AND_ASSIGN(std::string scratch,
@@ -99,9 +102,9 @@ TEST_F(AcceptanceTest, ScratchIsNewAndPrivate) {
 
 TEST_F(AcceptanceTest, ScratchRefusesAParentTheUserDoesNotOwn) {
   // The test is root: a directory it owns is not kOtherUser's.
-  EXPECT_THAT(MakeScratch(dir_, kOtherUser, {}),
-              StatusIs(absl::StatusCode::kPermissionDenied,
-                       HasSubstr("owned")));
+  EXPECT_THAT(
+      MakeScratch(dir_, kOtherUser, {}),
+      StatusIs(absl::StatusCode::kPermissionDenied, HasSubstr("owned")));
 }
 
 TEST_F(AcceptanceTest, ScratchAcceptsAStickyParentLikeTmp) {
@@ -118,15 +121,15 @@ TEST_F(AcceptanceTest, ScratchRefusesAWorldWritableParentWithoutTheStickyBit) {
 }
 
 TEST_F(AcceptanceTest, ScratchRefusesWhatIsNotAnAbsoluteDirectory) {
-  EXPECT_THAT(MakeScratch("relative/path", 0, {}),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("absolute")));
+  EXPECT_THAT(
+      MakeScratch("relative/path", 0, {}),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("absolute")));
   EXPECT_THAT(MakeScratch(dir_ + "/missing", 0, {}),
               StatusIs(absl::StatusCode::kNotFound));
   ASSERT_THAT(WriteFile(dir_ + "/file", "x"), IsOk());
-  EXPECT_THAT(MakeScratch(dir_ + "/file", 0, {}),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("directory")));
+  EXPECT_THAT(
+      MakeScratch(dir_ + "/file", 0, {}),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("directory")));
 }
 
 TEST_F(AcceptanceTest, ScratchRefusesWhereTheParentLeadsIntoAForbiddenRoot) {
@@ -134,9 +137,9 @@ TEST_F(AcceptanceTest, ScratchRefusesWhereTheParentLeadsIntoAForbiddenRoot) {
   std::string below = absl::StrCat(workspace, "/sub");
   ASSERT_THAT(syscalls::mkdir(below, 0755), IsOk());
   const std::vector<std::string> forbidden = {workspace};
-  EXPECT_THAT(MakeScratch(workspace, 0, forbidden),
-              StatusIs(absl::StatusCode::kPermissionDenied,
-                       HasSubstr("forbidden")));
+  EXPECT_THAT(
+      MakeScratch(workspace, 0, forbidden),
+      StatusIs(absl::StatusCode::kPermissionDenied, HasSubstr("forbidden")));
   EXPECT_THAT(MakeScratch(below, 0, forbidden),
               StatusIs(absl::StatusCode::kPermissionDenied));
   // A link to it is refused by where it leads.
@@ -155,9 +158,9 @@ TEST_F(AcceptanceTest, SnapshotsSeeWhatChangedInADirectory) {
   ASSERT_THAT(WriteFile(watched + "/change", "1"), IsOk());
   ASSERT_THAT(WriteFile(watched + "/gone", "1"), IsOk());
   ASSERT_OK_AND_ASSIGN(DirectorySnapshot before, SnapshotDirectory(watched));
-  EXPECT_THAT(before, UnorderedElementsAre(testing::Key("keep"),
-                                           testing::Key("change"),
-                                           testing::Key("gone")));
+  EXPECT_THAT(before,
+              UnorderedElementsAre(testing::Key("keep"), testing::Key("change"),
+                                   testing::Key("gone")));
   EXPECT_THAT(Changes(before, before), IsEmpty());
   ASSERT_THAT(WriteFile(watched + "/new", "1"), IsOk());
   ASSERT_THAT(syscalls::unlink(watched + "/gone"), IsOk());
@@ -171,7 +174,8 @@ TEST_F(AcceptanceTest, SnapshotsSeeWhatChangedInADirectory) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
-// --- Inputs, digest and staleness ------------------------------------------------
+// --- Inputs, digest and staleness
+// ------------------------------------------------
 
 using Inputs = std::vector<std::pair<std::string, std::string>>;
 
@@ -202,13 +206,12 @@ TEST(Digest, IsStableAndChangesWithAnyInput) {
 }
 
 Record SomeRecord() {
-  return Record{.commit = std::string(kCommit),
-                .digest = InputDigest(SomeInputs()),
-                .date = "2026-10-28T12:34:56Z",
-                .passed = true,
-                .checks = {{"shell", "pass"},
-                           {"cgroup", "skipped"},
-                           {"kvm", "EACCES"}}};
+  return Record{
+      .commit = std::string(kCommit),
+      .digest = InputDigest(SomeInputs()),
+      .date = "2026-10-28T12:34:56Z",
+      .passed = true,
+      .checks = {{"shell", "pass"}, {"cgroup", "skipped"}, {"kvm", "EACCES"}}};
 }
 
 TEST(RecordLine, ParsesBackWhatWasWritten) {
@@ -284,7 +287,8 @@ TEST(Staleness, IsDecidedByTheDigestOfTheLastRecord) {
   EXPECT_TRUE(IsStale(std::nullopt, newer.digest));
 }
 
-// --- The launcher's argv confines the writes to the scratch ------------------------
+// --- The launcher's argv confines the writes to the scratch
+// ------------------------
 
 TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
   const LauncherSpec spec = {.launcher = "/runfiles/lane_sandbox_launcher",
@@ -293,8 +297,8 @@ TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
                              .lane = "/tmp/s/lane",
                              .rootfs = "/tmp/s/cache/key",
                              .bazel_cache = "/tmp/s/bazel-cache"};
-  std::vector<std::string> argv = LauncherArgv(
-      spec, {.name = "x", .command = {"bash", "-c", "echo ok"}});
+  std::vector<std::string> argv =
+      LauncherArgv(spec, {.name = "x", .command = {"bash", "-c", "echo ok"}});
   ASSERT_FALSE(argv.empty());
   EXPECT_EQ(argv[0], spec.launcher);
   EXPECT_THAT(argv, Contains("--bwrap=/runfiles/bwrap.static"));
@@ -317,14 +321,15 @@ TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
 }
 
 TEST(LauncherFlags, KvmAndTheStatusStreamAreAskedFor) {
-  const LauncherSpec spec = {.launcher = "l", .bwrap = "b", .home = "h",
-                             .lane = "/s/lane", .rootfs = "/s/r",
+  const LauncherSpec spec = {.launcher = "l",
+                             .bwrap = "b",
+                             .home = "h",
+                             .lane = "/s/lane",
+                             .rootfs = "/s/r",
                              .bazel_cache = "/s/c"};
-  std::vector<std::string> argv =
-      LauncherArgv(spec, {.name = "x",
-                          .command = {"true"},
-                          .kvm = true,
-                          .status_stream = true});
+  std::vector<std::string> argv = LauncherArgv(
+      spec,
+      {.name = "x", .command = {"true"}, .kvm = true, .status_stream = true});
   EXPECT_THAT(argv, Contains("--devices=/dev/kvm"));
   EXPECT_THAT(argv, Contains(absl::StrCat("--json_status_fd=", kStatusFd)));
 }
@@ -337,7 +342,8 @@ TEST(Processes, DescendantsAreEveryProcessBelowTheRoot) {
   EXPECT_THAT(Descendants(table, 99), IsEmpty());
 }
 
-// --- The facts and the checks, over a fake runner ------------------------------------
+// --- The facts and the checks, over a fake runner
+// ------------------------------------
 
 // The rootfs of the fake image: bash and the loader, a usr, an etc with a file
 // of its own and files the host supplies.
@@ -351,10 +357,9 @@ class ChecksTest : public AcceptanceTest {
       Make(absl::StrCat("rootfs/", d));
     }
     ASSERT_THAT(WriteFile(rootfs_ + "/usr/bin/bash", "elf"), IsOk());
-    ASSERT_THAT(WriteFile(
-                    rootfs_ + "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
-                    "ld"),
-                IsOk());
+    ASSERT_THAT(
+        WriteFile(rootfs_ + "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2", "ld"),
+        IsOk());
     ASSERT_THAT(WriteFile(rootfs_ + "/etc/os-release", "image"), IsOk());
     ASSERT_THAT(WriteFile(rootfs_ + "/etc/hosts", "image-hosts"), IsOk());
     ASSERT_THAT(WriteFile(rootfs_ + "/etc/resolv.conf", "image"), IsOk());
@@ -367,6 +372,8 @@ class ChecksTest : public AcceptanceTest {
     cgroup_ = dir_ + "/cgroup.controllers";
     ASSERT_THAT(WriteFile(cgroup_, "cpu\n"), IsOk());
     lane_ = Make("lane");
+    // What the identity check's `touch` leaves in the lane.
+    ASSERT_THAT(WriteFile(lane_ + "/dcfs_acceptance_owned", ""), IsOk());
     host_ = {.usr_bin = host_usr_bin_,
              .resolv = resolv_,
              .cgroup = cgroup_,
@@ -451,7 +458,7 @@ Response Ok(std::string output) {
 
 std::string InodeOf(const std::string &path) {
   absl::StatusOr<struct stat> st = syscalls::stat(path);
-  return st.ok() ? absl::StrCat(st->st_ino) : "none";
+  return st.ok() ? absl::StrCat(st->st_dev, ":", st->st_ino) : "none";
 }
 
 // What a sandbox that works says to each request of the checks.
@@ -470,21 +477,21 @@ FakeRunner PassingRunner(const Facts &facts) {
   r["usr"] = Ok(absl::StrCat(absl::StrJoin(facts.usr, "\n"), "\n"));
   r["host-hidden"] = Ok("done\n");
   const std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
-  r["identity"] = Ok(absl::StrCat("uid=", facts.uid, "(u) gid=", facts.gid,
-                                  "(g) groups=", facts.gid, "(g)\n", facts.uid,
-                                  "\n", facts.gid, "\n", ids, ids,
-                                  "         ", facts.uid, "         ", facts.uid,
-                                  "          1\n"));
-  r["etc"] = Ok(absl::StrCat("---\n", facts.resolv.value_or(""), "\n"));
-  r["cgroup"] = Ok(
-      "bash: /sys/fs/cgroup/dcfs_acc_probe: Read-only file system\nrc=1\n"
-      "controllers\n");
+  r["identity"] = Ok(absl::StrCat(
+      "uid=", facts.uid, "(u) gid=", facts.gid, "(g) groups=", facts.gid,
+      "(g)\n", facts.uid, "\n", facts.gid, "\n", ids, ids, "         ",
+      facts.uid, "         ", facts.uid, "          1\n"));
+  r["etc"] = Ok(absl::StrCat("---\n", facts.resolv.value_or("")));
+  r["cgroup"] =
+      Ok("bash: /sys/fs/cgroup/dcfs_acc_probe: Read-only file system\nrc=1\n"
+         "controllers\n");
   r["exit"] = Response{.exit_status = 7, .output = ""};
   r["exit-signal"] = Response{.exit_status = 137, .output = ""};
   r["status"] = Response{.exit_status = 0,
                          .output = "",
-                         .status_stream = "{\n    \"child-pid\": 1234\n}\n"
-                                          "{\n    \"exit-code\": 0\n}\n"};
+                         .status_stream =
+                             "{\n    \"child-pid\": 1234\n}\n"
+                             "{\n    \"exit-code\": 0\n}\n"};
   r["kvm"] = Ok("opened\n");
   return runner;
 }
@@ -573,13 +580,15 @@ TEST_F(ChecksTest, EachCheckFailsOnItsOwnWrongAnswer) {
       {"loader", Ok("/usr/bin/bash\n/lib/ld.so\n1\n2\n")},
       {"usr", Ok("bin\nshare\nlocal\n")},
       {"host-hidden", Ok("VISIBLE /usr/bin/only_on_the_host\ndone\n")},
-      {"identity", Ok("uid=0(root) gid=0(root)\n0\n0\n0:0\n0:0\n")},
-      {"etc", Ok("MISSING:os-release\n---\nnameserver 192.0.2.1\n\n")},
+      // The sandbox maps the user to another id (the test is root, 0).
+      {"identity",
+       Ok("uid=4711(u) gid=4711(u)\n4711\n4711\n4711:4711\n4711:4711\n")},
+      {"etc", Ok("MISSING:os-release\n---\nnameserver 192.0.2.1\n")},
       {"cgroup", Ok("rc=0\ncontrollers\n")},
       {"exit", Response{.exit_status = 1}},
       {"exit-signal", Response{.exit_status = 0}},
-      {"status", Response{.exit_status = 0,
-                          .status_stream = "{ \"child-pid\": 1 }\n"}},
+      {"status",
+       Response{.exit_status = 0, .status_stream = "{ \"child-pid\": 1 }\n"}},
   };
   for (const auto &[name, response] : wrong) {
     FakeRunner runner = PassingRunner(facts);
@@ -656,8 +665,7 @@ TEST_F(ChecksTest, KvmRecordsTheAnswerAndNeverDecides) {
   for (const Case &c : std::vector<Case>{
            {"opened\n", 0, "opened"},
            {"bash: line 1: /dev/kvm: Permission denied\n", 1, "EACCES"},
-           {"bash: line 1: /dev/kvm: No such file or directory\n", 1,
-            "ENOENT"},
+           {"bash: line 1: /dev/kvm: No such file or directory\n", 1, "ENOENT"},
            {"something else\n", 1, "other"}}) {
     FakeRunner runner = PassingRunner(facts);
     runner.responses["kvm"] =
@@ -685,10 +693,10 @@ TEST(RecordValues, AreTheOutcomeOrTheRecordedAnswer) {
   EXPECT_EQ(RecordValue({.name = "a", .outcome = Outcome::kFail}), "fail");
   EXPECT_EQ(RecordValue({.name = "a", .outcome = Outcome::kSkipped}),
             "skipped");
-  EXPECT_EQ(RecordValue({.name = "a",
-                         .outcome = Outcome::kRecorded,
-                         .answer = "EACCES"}),
-            "EACCES");
+  EXPECT_EQ(
+      RecordValue(
+          {.name = "a", .outcome = Outcome::kRecorded, .answer = "EACCES"}),
+      "EACCES");
 }
 
 TEST(Aggregation, OnlyVerdictsDecide) {

@@ -1,42 +1,707 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/lane_acceptance.h"
 
-// Red stub: every function answers as if nothing were checked.
-namespace dcfs::lane_acceptance {
+#include <fcntl.h>
+#include <sys/stat.h>
 
-absl::Status CheckInvokingUser(uid_t) { return absl::OkStatus(); }
-absl::StatusOr<std::string> MakeScratch(std::string_view, uid_t,
-                                        std::span<const std::string>) {
-  return absl::UnimplementedError("stub");
+#include <algorithm>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "third_party/debian/lane_rootfs_extract.h"
+#include "third_party/debian/sha256.h"
+#include "tools/agents/lane_sandbox.h"
+
+namespace dcfs::lane_acceptance {
+namespace {
+
+// mkdtemp(3) makes the directory 0700; the check holds it to that.
+constexpr mode_t kScratchMode = 0700;
+constexpr std::string_view kScratchPattern = "dcfs-lane-acceptance.XXXXXX";
+constexpr std::string_view kRecordTag = "lane_acceptance/1";
+// The least processes the kill path must have watched: bubblewrap's init, the
+// payload and the daemon the payload leaves behind
+// (testonly/lane_sandbox_guest.cc,
+// ExpectSigkillOfTheLauncherEndsEveryProcessInside).
+constexpr size_t kLeastWatched = 3;
+// 128 + SIGKILL(9): the launcher's exit status for a payload killed by
+// signal 9 (docs/plan/notes/lane-sandbox-2026-10-27.md, section 5).
+constexpr int kKilledStatus = 137;
+// A git commit id in hex: SHA-1 (40) or SHA-256 (64) object names.
+constexpr size_t kSha1Hex = 40;
+constexpr size_t kSha256Hex = 64;
+constexpr size_t kDateChars = 20;  // 2026-10-28T12:34:56Z
+
+int ErrnoOf(const absl::Status &status) {
+  return GetErrnoFromStatus(status).value_or(0);
 }
-absl::StatusOr<DirectorySnapshot> SnapshotDirectory(std::string_view) {
-  return DirectorySnapshot{};
+
+// A missing path is kNotFound whatever code the syscall wrapper gave it.
+absl::Status Classify(const absl::Status &status) {
+  if (ErrnoOf(status) == ENOENT) return absl::NotFoundError(status.message());
+  return status;
 }
-std::vector<std::string> Changes(const DirectorySnapshot &,
-                                 const DirectorySnapshot &) {
-  return {};
+
+bool AllOf(std::string_view text, bool (*pred)(char)) {
+  return !text.empty() && absl::c_all_of(text, pred);
 }
-std::string InputDigest(std::span<const std::pair<std::string, std::string>>) {
-  return "";
+bool IsLowerHex(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
 }
-absl::StatusOr<std::string> FormatRecord(const Record &) { return ""; }
-absl::StatusOr<Record> ParseRecord(std::string_view) { return Record{}; }
-std::optional<Record> LastRecord(std::string_view) { return std::nullopt; }
-bool IsStale(const std::optional<Record> &, std::string_view) { return false; }
-std::vector<std::string> LauncherArgv(const LauncherSpec &, const Request &) {
-  return {};
+bool IsNameChar(char c) {
+  return absl::ascii_isalnum(c) || c == '_' || c == '-';
 }
-std::vector<pid_t> Descendants(std::span<const std::pair<pid_t, pid_t>>,
-                               pid_t) {
-  return {};
+bool IsValueChar(char c) { return absl::ascii_isalnum(c) || c == '_'; }
+
+bool IsDate(std::string_view d) {
+  if (d.size() != kDateChars) return false;
+  for (size_t i = 0; i < d.size(); ++i) {
+    const bool digit = absl::ascii_isdigit(d[i]);
+    switch (i) {
+      case 4:
+      case 7:
+        if (d[i] != '-') return false;
+        break;
+      case 10:
+        if (d[i] != 'T') return false;
+        break;
+      case 13:
+      case 16:
+        if (d[i] != ':') return false;
+        break;
+      case 19:
+        if (d[i] != 'Z') return false;
+        break;
+      default:
+        if (!digit) return false;
+    }
+  }
+  return true;
 }
-absl::StatusOr<Facts> GatherFacts(std::string_view, std::string_view,
-                                  std::string_view, uid_t, gid_t,
-                                  const HostPaths &) {
-  return Facts{};
+
+absl::StatusOr<std::string> ReadWholeFile(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
+  return ReadAll(fd);
 }
-std::string RecordValue(const CheckResult &) { return ""; }
-std::vector<CheckResult> RunChecks(Runner &, const Facts &, bool) { return {}; }
-bool AllPassed(std::span<const CheckResult>) { return true; }
+
+// The names in the directory at `path`, sorted.
+absl::StatusOr<std::vector<std::string>> Names(std::string_view path) {
+  absl::StatusOr<FileDescriptor> dir =
+      syscalls::open(path, O_RDONLY | O_DIRECTORY);
+  if (!dir.ok()) return Classify(dir.status());
+  ASSIGN_OR_RETURN(std::vector<lane_rootfs::DirectoryEntry> entries,
+                   lane_rootfs::ListDirectory(*dir));
+  std::vector<std::string> names;
+  for (const lane_rootfs::DirectoryEntry &entry : entries) {
+    names.push_back(entry.name);
+  }
+  return names;
+}
+
+std::string_view LineWith(std::string_view output, size_t index) {
+  std::vector<std::string_view> lines = absl::StrSplit(output, '\n');
+  return index < lines.size() ? lines[index] : std::string_view();
+}
+
+std::string Describe(const Response &response) {
+  return absl::StrCat("exit ", response.exit_status, ", output: ",
+                      absl::StripAsciiWhitespace(response.output));
+}
+
+CheckResult Verdict(std::string_view name, bool passed, std::string detail) {
+  return CheckResult{.name = std::string(name),
+                     .outcome = passed ? Outcome::kPass : Outcome::kFail,
+                     .detail = std::move(detail)};
+}
+
+// Runs `request`; a runner error is the check's failure.
+class Asker {
+ public:
+  explicit Asker(Runner &runner) : runner_(runner) {}
+
+  // The response, or the failed result to return.
+  std::optional<CheckResult> Ask(const Request &request, Response *out) {
+    absl::StatusOr<Response> response = runner_.Run(request);
+    if (!response.ok()) {
+      return Verdict(request.name, false,
+                     absl::StrCat("could not run: ", response.status()));
+    }
+    *out = *std::move(response);
+    return std::nullopt;
+  }
+
+ private:
+  Runner &runner_;
+};
+
+Request Bash(std::string_view name, std::string_view script,
+             std::vector<std::string> args = {}) {
+  Request request{.name = std::string(name),
+                  .command = {"bash", "-c", std::string(script)}};
+  if (!args.empty()) {
+    request.command.push_back("_");
+    for (std::string &arg : args) request.command.push_back(std::move(arg));
+  }
+  return request;
+}
+
+// A program run with its output compared to what it must print.
+CheckResult RunsAndSays(Asker &asker, std::string_view name,
+                        std::vector<std::string> command,
+                        std::string_view prefix) {
+  Request request{.name = std::string(name), .command = std::move(command)};
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  const bool ok =
+      response.exit_status == 0 && absl::StartsWith(response.output, prefix);
+  return Verdict(name, ok, Describe(response));
+}
+
+std::string DeviceAndInode(const struct stat &st) {
+  return absl::StrCat(st.st_dev, ":", st.st_ino);
+}
+
+CheckResult LoaderCheck(Asker &asker, const Facts &facts) {
+  // $$ is the shell; its /proc/PID/exe and the loader in its maps are what the
+  // kernel resolved, so neither path holds a link.
+  Request request =
+      Bash("loader",
+           "exe=$(readlink /proc/$$/exe); "
+           "ld=$(grep -o '/[^ ]*ld-linux[^ ]*' /proc/$$/maps | head -n 1); "
+           "echo \"$exe\"; echo \"$ld\"; "
+           "stat -c %d:%i \"$exe\"; stat -c %d:%i \"$ld\"");
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  if (response.exit_status != 0) {
+    return Verdict("loader", false, Describe(response));
+  }
+  std::string detail;
+  bool ok = true;
+  for (size_t i : {0, 1}) {
+    const std::string_view path = LineWith(response.output, i);
+    const std::string_view inside = LineWith(response.output, i + 2);
+    const std::string image = absl::StrCat(facts.rootfs, path);
+    absl::StatusOr<struct stat> st =
+        path.empty() ? absl::NotFoundError("no path") : syscalls::stat(image);
+    const bool same = st.ok() && DeviceAndInode(*st) == inside;
+    absl::StrAppend(&detail, same ? "" : "NOT the image's: ", path, " is ",
+                    inside, "; ", image, " is ",
+                    st.ok() ? DeviceAndInode(*st) : "missing", "\n");
+    ok = ok && same;
+  }
+  return Verdict("loader", ok, detail);
+}
+
+CheckResult UsrCheck(Asker &asker, const Facts &facts) {
+  Request request{.name = "usr", .command = {"ls", "-A", "/usr"}};
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  std::vector<std::string> seen =
+      absl::StrSplit(response.output, '\n', absl::SkipEmpty());
+  absl::c_sort(seen);
+  std::vector<std::string> expected = facts.usr;
+  absl::c_sort(expected);
+  return Verdict("usr", response.exit_status == 0 && seen == expected,
+                 absl::StrCat("/usr shows: ", absl::StrJoin(seen, " "),
+                              "; the image's: ", absl::StrJoin(expected, " ")));
+}
+
+CheckResult HostHiddenCheck(Asker &asker, const Facts &facts) {
+  std::vector<std::string> paths = {facts.host_marker};
+  if (!facts.host_only_program.empty()) {
+    paths.push_back(absl::StrCat("/usr/bin/", facts.host_only_program));
+  }
+  Request request =
+      Bash("host-hidden",
+           "for p in \"$@\"; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then "
+           "echo \"VISIBLE $p\"; fi; done; echo done",
+           paths);
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  return Verdict("host-hidden",
+                 response.exit_status == 0 &&
+                     !absl::StrContains(response.output, "VISIBLE") &&
+                     absl::EndsWith(response.output, "done\n"),
+                 absl::StrCat("looked for ", absl::StrJoin(paths, " "), ". ",
+                              Describe(response)));
+}
+
+CheckResult IdentityCheck(Asker &asker, const Facts &facts) {
+  const std::string owned = absl::StrCat(facts.lane, "/dcfs_acceptance_owned");
+  Request request =
+      Bash("identity",
+           "id; id -u; id -g; touch \"$1\"; stat -c %u:%g \"$1\"; "
+           "stat -c %u:%g \"$(command -v bash)\"; cat /proc/self/uid_map",
+           {owned});
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  const std::string ids = absl::StrCat(facts.uid, ":", facts.gid);
+  // `id` prints `uid=N(name)`, or `uid=N` where no name resolves.
+  const std::string_view id_line = LineWith(response.output, 0);
+  const std::string uid_text = absl::StrCat("uid=", facts.uid);
+  const bool id_ok =
+      absl::StartsWith(id_line, uid_text) &&
+      (id_line.size() == uid_text.size() || id_line[uid_text.size()] == '(' ||
+       id_line[uid_text.size()] == ' ');
+  const bool ok = response.exit_status == 0 && id_ok &&
+                  LineWith(response.output, 1) == absl::StrCat(facts.uid) &&
+                  LineWith(response.output, 2) == absl::StrCat(facts.gid) &&
+                  LineWith(response.output, 3) == ids &&
+                  LineWith(response.output, 4) == ids;
+  // The file the sandbox made is the user's on the host too.
+  absl::StatusOr<struct stat> st = syscalls::stat(owned);
+  const bool host_owner =
+      st.ok() && st->st_uid == facts.uid && st->st_gid == facts.gid;
+  return Verdict("identity", ok && host_owner,
+                 absl::StrCat(Describe(response), "; on the host ", owned,
+                              host_owner ? " is the user's" : " is not"));
+}
+
+CheckResult EtcCheck(Asker &asker, const Facts &facts) {
+  Request request = Bash(
+      "etc",
+      "for n in \"$@\"; do [ -e \"/etc/$n\" ] || [ -L \"/etc/$n\" ] || "
+      "echo \"MISSING:$n\"; done; echo ---; cat /etc/resolv.conf 2>/dev/null",
+      facts.etc);
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  const size_t divider = response.output.find("---\n");
+  if (response.exit_status != 0 || divider == std::string::npos) {
+    return Verdict("etc", false, Describe(response));
+  }
+  const std::string_view missing =
+      std::string_view(response.output).substr(0, divider);
+  const std::string_view resolv =
+      std::string_view(response.output).substr(divider + 4);
+  const bool resolv_ok = !facts.resolv.has_value() || resolv == *facts.resolv;
+  return Verdict(
+      "etc", missing.empty() && resolv_ok,
+      absl::StrCat("missing from /etc: ", absl::StripAsciiWhitespace(missing),
+                   "; resolv.conf is the host's: ", resolv_ok));
+}
+
+CheckResult CgroupCheck(Asker &asker, const Facts &facts) {
+  if (!facts.host_has_cgroup) {
+    return CheckResult{.name = "cgroup",
+                       .outcome = Outcome::kSkipped,
+                       .detail = "the host has no cgroup v2 files"};
+  }
+  Request request =
+      Bash("cgroup",
+           "( : > /sys/fs/cgroup/dcfs_acc_probe ) 2>&1; echo \"rc=$?\"; "
+           "[ -e /sys/fs/cgroup/cgroup.controllers ] && echo controllers");
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  const bool refused =
+      absl::StrContains(response.output, "Read-only file system") &&
+      absl::StrContains(response.output, "rc=1");
+  return Verdict("cgroup",
+                 refused && absl::StrContains(response.output, "controllers"),
+                 Describe(response));
+}
+
+CheckResult ExitCheck(Asker &asker) {
+  Response plain;
+  if (auto failed = asker.Ask(Bash("exit", "exit 7"), &plain)) return *failed;
+  Response killed;
+  if (auto failed = asker.Ask(Bash("exit-signal", "kill -KILL $$"), &killed)) {
+    return *failed;
+  }
+  return Verdict("exit",
+                 plain.exit_status == 7 && killed.exit_status == kKilledStatus,
+                 absl::StrCat("exit 7 gave ", plain.exit_status,
+                              "; SIGKILL gave ", killed.exit_status));
+}
+
+CheckResult StatusCheck(Asker &asker) {
+  Request request = Bash("status", "exit 0");
+  request.status_stream = true;
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  const std::string &stream = response.status_stream;
+  const size_t child = stream.find("\"child-pid\"");
+  const size_t code = stream.find("\"exit-code\"");
+  bool zero = false;
+  if (code != std::string::npos) {
+    std::string_view after = std::string_view(stream).substr(code + 11);
+    absl::ConsumePrefix(&after, " ");
+    if (absl::ConsumePrefix(&after, ":")) {
+      zero = absl::StartsWith(absl::StripLeadingAsciiWhitespace(after), "0");
+    }
+  }
+  return Verdict(
+      "status",
+      response.exit_status == 0 && child != std::string::npos &&
+          code != std::string::npos && child < code && zero,
+      absl::StrCat("status stream: ", absl::StripAsciiWhitespace(stream)));
+}
+
+CheckResult KillCheck(Runner &runner) {
+  absl::StatusOr<KillReport> report = runner.KillPath();
+  if (!report.ok()) {
+    return Verdict("kill", false,
+                   absl::StrCat("could not run: ", report.status()));
+  }
+  return Verdict(
+      "kill",
+      report->launcher_killed && report->watched >= kLeastWatched &&
+          report->survivors == 0,
+      absl::StrCat("SIGKILL of the launcher; watched ", report->watched,
+                   " processes, ", report->survivors, " alive after"));
+}
+
+CheckResult KvmCheck(Asker &asker, const Facts &facts) {
+  CheckResult result{.name = "kvm", .outcome = Outcome::kRecorded};
+  if (!facts.host_has_kvm) {
+    result.answer = "ENOENT";
+    result.detail = "the host has no /dev/kvm; the sandbox was not started";
+    return result;
+  }
+  Request request = Bash("kvm", "exec 3<>/dev/kvm && echo opened");
+  request.kvm = true;
+  Response response;
+  if (std::optional<CheckResult> failed = asker.Ask(request, &response)) {
+    result.answer = "other";
+    result.detail = failed->detail;
+    return result;
+  }
+  if (response.exit_status == 0 &&
+      absl::StrContains(response.output, "opened")) {
+    result.answer = "opened";
+  } else if (absl::StrContains(response.output, "Permission denied")) {
+    result.answer = "EACCES";
+  } else if (absl::StrContains(response.output, "No such file")) {
+    result.answer = "ENOENT";
+  } else {
+    result.answer = "other";
+  }
+  result.detail = Describe(response);
+  return result;
+}
+
+}  // namespace
+
+absl::Status CheckInvokingUser(uid_t uid) {
+  if (uid == 0) {
+    return absl::FailedPreconditionError(
+        "lane_acceptance refuses to run as root: it checks what the ordinary "
+        "user gets (the user namespace, the ids, /dev/kvm)");
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::string> MakeScratch(
+    std::string_view parent, uid_t uid,
+    std::span<const std::string> forbidden_roots) {
+  if (!parent.starts_with('/')) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the scratch parent must be an absolute path: ", parent));
+  }
+  absl::StatusOr<std::string> resolved = syscalls::realpath(parent);
+  if (!resolved.ok()) return Classify(resolved.status());
+  ASSIGN_OR_RETURN(struct stat st, syscalls::stat(*resolved));
+  if (!S_ISDIR(st.st_mode)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the scratch parent is not a directory: ", parent));
+  }
+  for (const std::string &root : forbidden_roots) {
+    absl::StatusOr<std::string> forbidden = syscalls::realpath(root);
+    const std::string &where = forbidden.ok() ? *forbidden : root;
+    if (*resolved == where || resolved->starts_with(absl::StrCat(where, "/"))) {
+      return absl::PermissionDeniedError(
+          absl::StrCat("the scratch parent ", parent, " leads into ", where,
+                       ", a forbidden root"));
+    }
+  }
+  // The user's own directory that others cannot write, or a sticky one that
+  // everyone can (/tmp), where mkdtemp(3)'s directory can be renamed or
+  // removed only by its owner.
+  const bool sticky = (st.st_mode & S_ISVTX) != 0;
+  const bool others_write = (st.st_mode & (S_IWGRP | S_IWOTH)) != 0;
+  const bool ours = st.st_uid == uid && (sticky || !others_write);
+  const bool shared_sticky = sticky && (st.st_mode & S_IWOTH) != 0;
+  if (!ours && !shared_sticky) {
+    return absl::PermissionDeniedError(absl::StrCat(
+        "the scratch parent ", parent, " is not owned by uid ", uid,
+        " (or is writable by others without the sticky bit)"));
+  }
+  ASSIGN_OR_RETURN(std::string scratch, syscalls::mkdtemp(absl::StrCat(
+                                            parent, "/", kScratchPattern)));
+  ASSIGN_OR_RETURN(struct stat made, syscalls::stat(scratch));
+  if ((made.st_mode & 07777) != kScratchMode) {
+    lane_rootfs::RemoveTree(scratch);
+    return absl::InternalError(
+        absl::StrCat(scratch, " is not mode 0700 as mkdtemp(3) promises"));
+  }
+  return scratch;
+}
+
+absl::StatusOr<DirectorySnapshot> SnapshotDirectory(std::string_view dir) {
+  absl::StatusOr<FileDescriptor> fd =
+      syscalls::open(dir, O_RDONLY | O_DIRECTORY);
+  if (!fd.ok()) return Classify(fd.status());
+  ASSIGN_OR_RETURN(std::vector<lane_rootfs::DirectoryEntry> entries,
+                   lane_rootfs::ListDirectory(*fd));
+  DirectorySnapshot snapshot;
+  for (const lane_rootfs::DirectoryEntry &entry : entries) {
+    ASSIGN_OR_RETURN(struct stat st,
+                     syscalls::fstatat(*fd, entry.name, AT_SYMLINK_NOFOLLOW));
+    constexpr int64_t kNanosPerSecond = 1000000000;
+    snapshot[entry.name] =
+        int64_t{st.st_mtim.tv_sec} * kNanosPerSecond + st.st_mtim.tv_nsec;
+  }
+  return snapshot;
+}
+
+std::vector<std::string> Changes(const DirectorySnapshot &before,
+                                 const DirectorySnapshot &after) {
+  std::set<std::string> names;
+  for (const auto &entry : before) names.insert(entry.first);
+  for (const auto &entry : after) names.insert(entry.first);
+  std::vector<std::string> changes;
+  for (const std::string &name : names) {
+    auto was = before.find(name);
+    auto now = after.find(name);
+    if (was == before.end()) {
+      changes.push_back(absl::StrCat("added ", name));
+    } else if (now == after.end()) {
+      changes.push_back(absl::StrCat("removed ", name));
+    } else if (was->second != now->second) {
+      changes.push_back(absl::StrCat("changed ", name));
+    }
+  }
+  return changes;
+}
+
+std::string InputDigest(
+    std::span<const std::pair<std::string, std::string>> inputs) {
+  // Length-prefixed, so no two sets of inputs make the same text.
+  std::string text;
+  for (const auto &[name, hash] : inputs) {
+    absl::StrAppend(&text, name.size(), ":", name, "=", hash.size(), ":", hash,
+                    "\n");
+  }
+  return sha256::Hex(text);
+}
+
+absl::StatusOr<std::string> FormatRecord(const Record &record) {
+  if (!(record.commit.size() == kSha1Hex ||
+        record.commit.size() == kSha256Hex) ||
+      !AllOf(record.commit, IsLowerHex)) {
+    return absl::InvalidArgumentError("commit is not 40 or 64 hex digits");
+  }
+  if (record.digest.size() != kSha256Hex || !AllOf(record.digest, IsLowerHex)) {
+    return absl::InvalidArgumentError("digest is not 64 hex digits");
+  }
+  if (!IsDate(record.date)) {
+    return absl::InvalidArgumentError("date is not YYYY-MM-DDTHH:MM:SSZ");
+  }
+  std::vector<std::string> checks;
+  for (const auto &[name, value] : record.checks) {
+    if (!AllOf(name, IsNameChar) || !AllOf(value, IsValueChar)) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("check ", name, ":", value, " cannot be read back"));
+    }
+    checks.push_back(absl::StrCat(name, ":", value));
+  }
+  return absl::StrCat(kRecordTag, " commit=", record.commit,
+                      " digest=", record.digest, " date=", record.date,
+                      " result=", record.passed ? "PASS" : "FAIL",
+                      " checks=", absl::StrJoin(checks, ","));
+}
+
+absl::StatusOr<Record> ParseRecord(std::string_view line) {
+  constexpr size_t kFields = 6;
+  std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+  if (fields.size() != kFields || fields[0] != kRecordTag) {
+    return absl::InvalidArgumentError("not a lane_acceptance/1 record");
+  }
+  Record record;
+  std::string_view commit = fields[1];
+  std::string_view digest = fields[2];
+  std::string_view date = fields[3];
+  std::string_view result = fields[4];
+  std::string_view checks = fields[5];
+  if (!absl::ConsumePrefix(&commit, "commit=") ||
+      !absl::ConsumePrefix(&digest, "digest=") ||
+      !absl::ConsumePrefix(&date, "date=") ||
+      !absl::ConsumePrefix(&result, "result=") ||
+      !absl::ConsumePrefix(&checks, "checks=")) {
+    return absl::InvalidArgumentError("fields out of order or missing");
+  }
+  if (result != "PASS" && result != "FAIL") {
+    return absl::InvalidArgumentError("result is neither PASS nor FAIL");
+  }
+  record.commit = std::string(commit);
+  record.digest = std::string(digest);
+  record.date = std::string(date);
+  record.passed = result == "PASS";
+  if (!checks.empty()) {
+    for (std::string_view check : absl::StrSplit(checks, ',')) {
+      std::pair<std::string, std::string> parsed =
+          absl::StrSplit(check, absl::MaxSplits(':', 1));
+      record.checks.push_back(std::move(parsed));
+    }
+  }
+  // Only what FormatRecord would write is a record.
+  RETURN_IF_ERROR(FormatRecord(record).status());
+  return record;
+}
+
+std::optional<Record> LastRecord(std::string_view contents) {
+  std::optional<Record> last;
+  for (std::string_view line : absl::StrSplit(contents, '\n')) {
+    absl::StatusOr<Record> record = ParseRecord(line);
+    if (record.ok()) last = *std::move(record);
+  }
+  return last;
+}
+
+bool IsStale(const std::optional<Record> &last, std::string_view digest) {
+  return !last.has_value() || last->digest != digest;
+}
+
+std::vector<std::string> LauncherArgv(const LauncherSpec &spec,
+                                      const Request &request) {
+  std::vector<std::string> argv = {
+      spec.launcher,
+      absl::StrCat("--bwrap=", spec.bwrap),
+      absl::StrCat("--lane=", spec.lane),
+      absl::StrCat("--rootfs=", spec.rootfs),
+      absl::StrCat("--home=", spec.home),
+      // The launcher's default is the user's own ~/.cache/bazel, read-write.
+      absl::StrCat("--bazel_cache=", spec.bazel_cache),
+  };
+  if (request.kvm) argv.push_back("--devices=/dev/kvm");
+  if (request.status_stream) {
+    argv.push_back(absl::StrCat("--json_status_fd=", kStatusFd));
+  }
+  argv.push_back("--");
+  argv.insert(argv.end(), request.command.begin(), request.command.end());
+  return argv;
+}
+
+std::vector<pid_t> Descendants(
+    std::span<const std::pair<pid_t, pid_t>> processes, pid_t root) {
+  std::vector<pid_t> found;
+  std::deque<pid_t> queue = {root};
+  while (!queue.empty()) {
+    const pid_t parent = queue.front();
+    queue.pop_front();
+    for (const auto &[pid, ppid] : processes) {
+      if (ppid == parent && pid != root) {
+        found.push_back(pid);
+        queue.push_back(pid);
+      }
+    }
+  }
+  return found;
+}
+
+absl::StatusOr<Facts> GatherFacts(std::string_view rootfs,
+                                  std::string_view lane,
+                                  std::string_view host_marker, uid_t uid,
+                                  gid_t gid, const HostPaths &host) {
+  Facts facts;
+  facts.uid = uid;
+  facts.gid = gid;
+  facts.rootfs = std::string(rootfs);
+  facts.lane = std::string(lane);
+  facts.host_marker = std::string(host_marker);
+  ASSIGN_OR_RETURN(facts.usr, Names(absl::StrCat(rootfs, "/usr")));
+  ASSIGN_OR_RETURN(std::vector<std::string> etc,
+                   Names(absl::StrCat(rootfs, "/etc")));
+  for (std::string &name : etc) {
+    const bool host_supplies =
+        absl::c_any_of(lane_sandbox::kEtcHostFiles, [&](std::string_view file) {
+          return file == absl::StrCat("/etc/", name);
+        });
+    if (!host_supplies) facts.etc.push_back(std::move(name));
+  }
+  ASSIGN_OR_RETURN(std::vector<std::string> host_programs, Names(host.usr_bin));
+  absl::StatusOr<std::vector<std::string>> image_programs =
+      Names(absl::StrCat(rootfs, "/usr/bin"));
+  for (const std::string &name : host_programs) {
+    if (!image_programs.ok() || !absl::c_binary_search(*image_programs, name)) {
+      facts.host_only_program = name;
+      break;
+    }
+  }
+  absl::StatusOr<std::string> resolv = ReadWholeFile(host.resolv);
+  if (resolv.ok()) facts.resolv = *std::move(resolv);
+  facts.host_has_cgroup = syscalls::stat(host.cgroup).ok();
+  facts.host_has_kvm = syscalls::stat(host.kvm).ok();
+  return facts;
+}
+
+std::string RecordValue(const CheckResult &result) {
+  switch (result.outcome) {
+    case Outcome::kPass:
+      return "pass";
+    case Outcome::kFail:
+      return "fail";
+    case Outcome::kSkipped:
+      return "skipped";
+    case Outcome::kRecorded:
+      return result.answer;
+  }
+  return "fail";
+}
+
+std::vector<CheckResult> RunChecks(Runner &runner, const Facts &facts,
+                                   bool kvm) {
+  Asker asker(runner);
+  std::vector<CheckResult> results;
+  results.push_back(
+      RunsAndSays(asker, "shell", {"bash", "-c", "echo ok"}, "ok\n"));
+  results.push_back(
+      RunsAndSays(asker, "git", {"git", "--version"}, "git version "));
+  results.push_back(
+      RunsAndSays(asker, "python", {"python3", "-c", "print(1)"}, "1\n"));
+  results.push_back(
+      RunsAndSays(asker, "tar", {"tar", "--version"}, "tar (GNU tar)"));
+  results.push_back(LoaderCheck(asker, facts));
+  results.push_back(UsrCheck(asker, facts));
+  results.push_back(HostHiddenCheck(asker, facts));
+  results.push_back(IdentityCheck(asker, facts));
+  results.push_back(EtcCheck(asker, facts));
+  results.push_back(CgroupCheck(asker, facts));
+  results.push_back(ExitCheck(asker));
+  results.push_back(StatusCheck(asker));
+  results.push_back(KillCheck(runner));
+  if (kvm) results.push_back(KvmCheck(asker, facts));
+  return results;
+}
+
+bool AllPassed(std::span<const CheckResult> results) {
+  return absl::c_none_of(results, [](const CheckResult &result) {
+    return result.outcome == Outcome::kFail;
+  });
+}
 
 }  // namespace dcfs::lane_acceptance

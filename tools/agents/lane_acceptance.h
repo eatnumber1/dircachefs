@@ -136,7 +136,8 @@ std::vector<std::string> LauncherArgv(const LauncherSpec &spec,
 std::vector<pid_t> Descendants(
     std::span<const std::pair<pid_t, pid_t>> processes, pid_t root);
 
-// --- The checks ---------------------------------------------------------------
+// --- The checks
+// ---------------------------------------------------------------
 
 // What the checks compare the sandbox with: the host's files and the image,
 // read once before the first command runs.
@@ -195,9 +196,8 @@ bool AllPassed(std::span<const CheckResult> results);
 
 // The names of the checks, in order (the opt-in "kvm" last).
 inline constexpr std::string_view kCheckNames[] = {
-    "shell",  "git",         "python",       "tar",         "loader",
-    "usr",    "host-hidden", "identity",     "etc",         "cgroup",
-    "exit",   "status",      "kill",         "kvm",
+    "shell",    "git", "python", "tar",  "loader", "usr",  "host-hidden",
+    "identity", "etc", "cgroup", "exit", "status", "kill", "kvm",
 };
 
 }  // namespace dcfs::lane_acceptance
