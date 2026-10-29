@@ -137,9 +137,10 @@ absl::Status RemoveContents(const FileDescriptor &dir) {
       RETURN_IF_ERROR(syscalls::unlinkat(dir, name, 0));
       continue;
     }
-    // The d_type said directory a moment ago; openat(2) (ERRORS: ENOTDIR,
-    // ELOOP, ENOENT) fails here only if another process swapped the name
-    // since, and then the error is returned.
+    // The d_type said directory a moment ago; openat(2) ERRORS: ENOTDIR,
+    // ELOOP, ENOENT need another process to have swapped the name since;
+    // EMFILE, ENFILE and ENOMEM are resource limits. All are returned as
+    // they are.
     ASSIGN_OR_RETURN(
         FileDescriptor child,
         syscalls::openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
@@ -263,9 +264,10 @@ class Unpacker {
       if (!next.ok() && create && ErrnoOf(next.status()) == ENOENT) {
         RETURN_IF_ERROR(syscalls::mkdirat(cur, part, kWorkDirMode));
         dirs_.try_emplace(so_far);
-        // The directory was made by the mkdirat above, so this openat fails
-        // only if another process replaced it since (openat(2): ENOENT,
-        // ENOTDIR, ELOOP), and then the error is returned.
+        // The directory was made by the mkdirat above, so openat(2) ERRORS
+        // ENOENT, ENOTDIR, ELOOP need another process to have replaced it;
+        // EMFILE, ENFILE and ENOMEM are resource limits. All are returned as
+        // they are.
         next = syscalls::openat(cur, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
       }
       RETURN_IF_ERROR(next.status());
@@ -329,17 +331,18 @@ class Unpacker {
     while (!rest.empty()) {
       ASSIGN_OR_RETURN(size_t n,
                        syscalls::write(*file, rest.data(), rest.size()));
-      // write(2) DESCRIPTION names a return of 0 only for a count of 0, and
-      // `rest` is not empty here; the branch only keeps the loop from
-      // spinning if a filesystem returned 0 anyway.
+      // write(2) DESCRIPTION describes a return of 0 only for a count of 0,
+      // and `rest` is not empty. I know of no filesystem that returns 0 for
+      // a nonzero count; the page allows a partial write, so a 0 would make
+      // this loop spin forever, and it is refused instead.
       if (n == 0)
         return InternalErrorBuilder() << entry.path << ": write of 0 bytes";
       rest.remove_prefix(n);
     }
-    // The file was created by this process, which owns it, on a filesystem
-    // that took the write: fchmod(2) and futimens(2) ERRORS (EPERM for a
-    // non-owner or an immutable file, EROFS, EBADF) cannot be reached, and
-    // are returned as they are.
+    // This process created and owns the file, so fchmod(2) and futimens(2)
+    // ERRORS (EPERM, EROFS, EIO) arise only if another process changes the
+    // tree meanwhile (an immutable flag, a read-only remount); as in Finish,
+    // they are returned as they are.
     RETURN_IF_ERROR(syscalls::fchmod(*file, FinalMode(entry.mode, false)));
     const struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                                       {.tv_sec = entry.mtime, .tv_nsec = 0}};
@@ -357,8 +360,9 @@ class Unpacker {
     }));
     const struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                                       {.tv_sec = entry.mtime, .tv_nsec = 0}};
-    // The link was made by this process, which owns it: utimensat(2) ERRORS
-    // (EPERM, EACCES, EROFS) cannot be reached for it; returned as they are.
+    // This process created and owns the link, so utimensat(2) ERRORS (EPERM,
+    // EACCES, EROFS) arise only if another process changes the tree
+    // meanwhile; as in Finish, they are returned as they are.
     return syscalls::utimensat(*parent, name, times, AT_SYMLINK_NOFOLLOW);
   }
 
@@ -431,8 +435,9 @@ absl::StatusOr<std::string> Ensure(const Options &options) {
   RETURN_IF_ERROR(syscalls::mkdir(tmp, kWorkDirMode));
 
   // The root is a directory mkdir made a line above with mode 0700, owned by
-  // this process: open(2) ERRORS (EACCES, ENOENT, ENOTDIR, ELOOP) mean that
-  // another process replaced it; the error is returned.
+  // this process: open(2) ERRORS EACCES, ENOENT, ENOTDIR, ELOOP need another
+  // process to have replaced it; EMFILE, ENFILE and ENOMEM are resource
+  // limits. All are returned as they are.
   absl::Status built = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor root,
                      syscalls::open(tmp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
