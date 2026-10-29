@@ -1386,6 +1386,21 @@ tlc_test(
     expect_violation = "Invariant RetirementDestinationAvailable is violated",
 )
 
+# Stabilized-suffix temporal obligation; baseline safety actions unchanged.
+tlc_test(
+    name = "lane_rootfs_liveness_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_rootfs_liveness.cfg",
+    spec = "LaneRootfsLiveness.tla",
+    srcs = [
+        "MClaneRootfs.tla",
+        "lane_rootfs_mkdtemp.tla",
+        "lane_rootfs_sweep_lock.tla",
+    ],
+)
+
 # Allocation and drain are locked commands; delayed clerk commits need not
 # precede the next allocation (README-allocator.md). Same race bounds as red.
 tlc_test(
