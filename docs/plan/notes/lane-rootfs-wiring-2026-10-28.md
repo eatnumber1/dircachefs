@@ -194,10 +194,12 @@ owner through the launcher as `lane-sandbox-2026-10-27.md` section 5 says
 125 for a setup the launcher refuses). A bubblewrap setup failure exits 1,
 the same as a payload's 1 (that note, section 5). Slice 2 closes that gap with
 bubblewrap's `--json-status-fd FD` (bwrap(1), `bwrap.xml:547-562`):
-bubblewrap writes a `child-pid` object once the child is running in the
-sandbox, and an `exit-code` object when it exits, so a status stream with no
-`child-pid` object is a setup failure, and one with `exit-code` carries the
-payload's own status. The launcher keeps `execv` (its PID stays bubblewrap's
+bubblewrap writes a `child-pid` object when the child is started and an
+`exit-code` object when it exits. The slice 2 guest test found that
+`child-pid` comes before the mounts are made: a mount that fails still gives
+`child-pid`, exit 1 and no `exit-code`. So the reliable mark of a setup
+failure is a stream with no `exit-code` object, and one with `exit-code`
+carries the payload's own status (the guest test pins this). The launcher keeps `execv` (its PID stays bubblewrap's
 monitor), so it cannot read the stream itself: it takes `--json_status_fd N`,
 an inherited descriptor, and passes it on; the foreman owner makes the pipe,
 reads it, and records which of the two happened in the journal. That the
