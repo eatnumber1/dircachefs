@@ -28,7 +28,9 @@ a `cd` into a variable, an invalid regex).
 
 import dataclasses
 import json
+import fnmatch
 import os
+import pwd
 import re
 import shlex
 import subprocess
@@ -89,6 +91,8 @@ WRAPPERS = {"time", "command", "exec", "nohup", "env", "sudo", "!"}
 BAZELS = {"bazel", "bazelisk"}
 BAZEL_GATE = "tools/agents/bazel_gate.py"
 PAGERS = {"tail", "head", "grep"}
+# Shells whose -c option runs a script string.
+SHELLS = {"sh", "bash", "zsh", "dash"}
 # Options of git and gh whose value is a message, not a path.
 TEXT_OPTIONS = {"-m", "--message", "-b", "--body", "-t", "--title"}
 # Subcommands that leave tracked files clean for a later `git reset --hard`;
@@ -191,7 +195,7 @@ def parse(command):
             skip_target = False
             redirects.append(token.translate(UNMASK))
         elif token in OPERATORS:
-            if words:
+            if words or redirects:
                 simples.append(Simple(words, pending, redirects))
                 words = []
                 redirects = []
@@ -202,7 +206,7 @@ def parse(command):
             skip_target = True
         else:
             words.append(token.translate(UNMASK))
-    if words:
+    if words or redirects:
         simples.append(Simple(words, pending, redirects))
     return simples
 
@@ -449,23 +453,47 @@ def check_pipe_bazel(pipeline, following, pipefail_before):
 PATH_START = re.compile(r"^(/|~|\$HOME|\$\{HOME\}|\./|\.\./|bazel-testlogs/)")
 
 
+def home_of(part, home):
+    """Resolves a leading `~`, `~name`, `$HOME` or `${HOME}` in a path."""
+    match = re.match(r"^~([^/]*)", part)
+    if match:
+        if match.group(1):
+            try:
+                user_home = pwd.getpwnam(match.group(1)).pw_dir
+            except KeyError:
+                user_home = "/home/" + match.group(1)
+        else:
+            user_home = home
+        return user_home + part[match.end():]
+    return re.sub(r"^\$(\{HOME\}|HOME)", lambda m: home, part)
+
+
+def glob_matches(pattern, name, min_prefix):
+    """Whether a path component, as a shell glob, can expand to name. A glob
+    needs a literal prefix of min_prefix characters, so `ls *` is not a
+    read of the cache."""
+    if not re.search(r"[*?\[]", pattern):
+        return pattern == name
+    prefix = re.split(r"[*?\[]", pattern, maxsplit=1)[0]
+    return len(prefix) >= min_prefix and fnmatch.fnmatchcase(name, pattern)
+
+
 def names_bazel_cache(word, home, cwd=None):
     """Returns whether a word is a path at or under ~/.cache/bazel or with a
-    bazel-testlogs component, once `~`, `$HOME` and `..` are resolved and a
-    relative path is joined to cwd. Whole components are compared, so
-    `~/.cache/bazelisk` and `my-bazel-testlogs-notes.txt` are other names."""
+    bazel-testlogs component, once `~`, `$HOME` and `..` are resolved, a
+    relative path is joined to cwd and a glob is taken to match. Whole
+    components are compared, so `~/.cache/bazelisk` and
+    `my-bazel-testlogs-notes.txt` are other names."""
     if any(c.isspace() for c in word) and not PATH_START.match(word):
         return False  # text, not a path
     for part in (word, word.split("=", 1)[-1]):
-        if part.startswith("~"):
-            part = home + part[1:]
-        part = re.sub(r"^\$(\{HOME\}|HOME)", lambda m: home, part)
+        part = home_of(part, home)
         if cwd is not None and not os.path.isabs(part):
             part = os.path.join(cwd, part)
         parts = [c for c in os.path.normpath(part).split("/")
                  if c not in ("", ".")]
-        if "bazel-testlogs" in parts or any(
-                a == ".cache" and b == "bazel"
+        if any(glob_matches(c, "bazel-testlogs", 5) for c in parts) or any(
+                glob_matches(a, ".cache", 2) and glob_matches(b, "bazel", 0)
                 for a, b in zip(parts, parts[1:])):
             return True
     return False
@@ -481,24 +509,43 @@ def text_argument_indexes(args):
         elif arg.startswith("--") and arg.split("=", 1)[0] in TEXT_OPTIONS:
             indexes.add(i)
         elif (len(arg) > 2 and arg[0] == "-" and arg[1] != "-"
-              and "m" in arg[1:] and i + 1 < len(args)):
+              and arg.endswith("m") and i + 1 < len(args)):
             indexes.add(i + 1)  # a cluster ending in -m, as in `-am`
     return indexes
 
 
-def check_bazel_cache(simple, cwd, home):
+def shell_script(name, args):
+    """Returns the script text of `sh -c` and the like, or of `eval`."""
+    if name == "eval":
+        return " ".join(args)
+    if name in SHELLS:
+        for i, arg in enumerate(args[:-1]):
+            if arg.startswith("-") and not arg.startswith("--") and (
+                    "c" in arg):
+                return args[i + 1]
+    return None
+
+
+def check_bazel_cache(simple, cwd, home, in_pipeline=False):
     """rule-no-bash-bazel-cache: a path under the Bazel cache in a command.
 
-    Bazel itself takes such paths as flags, `cd` is not a read and the
-    arguments of echo and printf are text, so those are allowed; so is a git
-    or gh message. A redirection to or from such a path is always refused,
-    even on a Bazel command.
+    Bazel itself takes such paths as flags and `cd` is not a read, so those
+    are allowed; so is a git or gh message. The arguments of echo and printf
+    are text unless they sit in a pipeline, where they feed the next
+    command. A redirection to or from such a path is always refused, even on
+    a Bazel command. The script of `sh -c` and `eval` is checked as commands.
     """
     name = name_of(simple)
     args = args_of(simple) if name else []
+    script = shell_script(name, args)
+    for inner in (parse(script) if script else None) or []:
+        found = check_bazel_cache(inner, cwd, home, in_pipeline)
+        if found:
+            return found
     skip = (text_argument_indexes(args) if name in ("git", "gh") else set())
-    candidates = [] if name in ("cd", "echo", "printf") or is_bazel(
-        simple) else [a for i, a in enumerate(args) if i not in skip]
+    text = name in ("echo", "printf") and not in_pipeline
+    candidates = [] if name == "cd" or text or is_bazel(simple) else [
+        a for i, a in enumerate(args) if i not in skip]
     candidates += simple.redirects
     if (cwd is not None and names_bazel_cache(cwd, home)
             and not (name == "cd" or is_bazel(simple))):
@@ -551,7 +598,9 @@ def decide(hook, project_dir, home, tree_is_dirty):
             pipefail_before = pipefail
         if name == "set":
             pipefail = pipefail_after_set(simple.words, pipefail)
-        refusals.append(check_bazel_cache(simple, cwd, home))
+        in_pipeline = simple.op_before in PIPES or (
+            index + 1 < len(simples) and simples[index + 1].op_before in PIPES)
+        refusals.append(check_bazel_cache(simple, cwd, home, in_pipeline))
         if name == "cd":
             cwd = resolve_cd(simple, cwd, home)
         elif name in ("pkill", "pgrep"):
