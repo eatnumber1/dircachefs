@@ -452,7 +452,6 @@ absl::StatusOr<std::string> Ensure(const Options &options) {
     return built;
   }
 
-  if (options.before_rename) options.before_rename();
   // The tree is already read-only: the rename of a directory within one parent
   // needs no write permission on it (rename(2), EACCES), so a crash after the
   // rename never leaves a writable tree under the key. RENAME_NOREPLACE makes
