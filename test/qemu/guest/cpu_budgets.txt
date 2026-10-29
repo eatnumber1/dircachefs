@@ -26,7 +26,10 @@
 //dcfs:backing_test cpu_us 509000
 //dcfs:metadata_cache_test cpu_us 474000
 
-# Lane sandbox (4 runs: 3.80, 3.94, 3.98 and 5.20 s; the median of the four).
+# Lane sandbox (4 runs, not the 8 above: 3.80, 3.94, 3.98 and 5.20 s; the
+# median of the four. A new test, measured once on the day it was written; the
+# 100% tolerance covers the 5.20 s run. Re-measure with 8 runs when it is next
+# touched).
 //tools/agents:lane_sandbox_rootfs_guest_test cpu_us 3960000
 
 # Harness tests.

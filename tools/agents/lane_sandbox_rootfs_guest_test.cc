@@ -13,9 +13,10 @@
 // comes from, not the dynamic loader. The lane set's own glibc programs are
 // not run here.
 //
-// The launcher is run as the same ordinary user, which the root test makes
-// (setgroups, setresgid, setresuid, then exec) after it has entered the host
-// root as testonly/lane_sandbox_guest.h does.
+// The launcher is run as the same ordinary user: after the test has entered
+// the host root as testonly/lane_sandbox_guest.h does, the probe's `runas`
+// subcommand (testonly/lane_sandbox_probe.cc) drops to the ids (setgroups,
+// setresgid, setresuid) and execs it.
 
 #include <sys/mount.h>
 #include <sys/wait.h>
@@ -33,7 +34,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
