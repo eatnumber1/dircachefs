@@ -42,6 +42,9 @@ identify subjects still awaiting a rule file, not additional ratified rules.
     acceptance?
     [cheapest environment](/docs/rules/process/cheapest-environment.md),
     [design note path](/docs/rules/process/design-note-path.md)
+11. Is the stateful or concurrent part of the change in the formal model in
+    `formal/`, in this change or an earlier model step of it?
+    [formal model everything](/docs/rules/process/formal-model-everything.md)
 
 ## before-merge
 

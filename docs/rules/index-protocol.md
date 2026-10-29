@@ -14,7 +14,8 @@ which indexes to read for which task.
 - A protocol change updates the TLA+ model in the same change.
   [style 1.8](/docs/rules/style/protocol-change-updates-model.md),
   [design](/docs/rules/design/design-protocol-model.md),
-  [style 6](/docs/rules/style/tla-conventions.md)
+  [style 6](/docs/rules/style/tla-conventions.md),
+  [process](/docs/rules/process/formal-model-everything.md)
 - Requests are cancellable at interruption points (from phase 22).
   [style 1.8](/docs/rules/style/requests-cancellable.md),
   [design](/docs/rules/design/design-cancellation.md)

@@ -474,6 +474,11 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Host acceptance checks for properties only the maintainer's host
   has](/docs/rules/process/host-acceptance-check.md)
 
+## The formal model (russ, 2026-10-29)
+
+- [Model everything stateful or
+  concurrent](/docs/rules/process/formal-model-everything.md)
+
 ## How the orchestrator works with russ
 
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)

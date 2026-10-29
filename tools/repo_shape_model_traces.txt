@@ -1,0 +1,13 @@
+# Formal models that add or change actions but have no *Trace.tla that
+# EXTENDS them (docs/rules/process/formal-model-everything.md). Every model
+# in formal/ that is not a *Trace.tla spec or an MC*.tla TLC configuration
+# and that adds or changes actions must be EXTENDed by a *Trace.tla that
+# cross-checks it against the traces the real code emits, or listed here, a
+# list that only shrinks (give it its own *Trace.tla, or a ruling that TLC
+# alone covers it, and take it off). tools/repo_shape.py, model_trace_specs.
+# FORMAT: formal/<model>.tla | reason
+
+formal/allocator.tla | models dashboard_lanes.py's F-number allocation, drain and delayed clerk commits; a Python tool that emits no protocol trace to replay, so its properties are checked by TLC against the seed rows
+formal/durability.tla | models the cache's durability lag (step 25.28b) with a discrete clock; checked by TLC against the bug variants and the limitation configurations
+formal/instance.tla | models daemon shutdown, start and the umount helper (step 12.30); checked by TLC against the bug and candidate variants
+formal/mergegate_owned.tla | a policy extension of mergegate that adds group-land/refuse and clear-red actions MergeTrace does not cover; checked by TLC directly

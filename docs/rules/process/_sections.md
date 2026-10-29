@@ -161,6 +161,10 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: simplest-design-proves-property -->
 <!-- rules: host-acceptance-check -->
 
+## The formal model (russ, 2026-10-29)
+
+<!-- rules: formal-model-everything -->
+
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the
