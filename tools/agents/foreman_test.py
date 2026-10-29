@@ -1692,6 +1692,7 @@ else:
         reviews = [c for c in calls if "plan" in c and "--input-format"
                    not in c and "/usage" not in c]
         self.assertEqual(1, len(reviews), calls)
+        self.assertNotIn("--dangerously-skip-permissions", reviews[0])
         prompt = reviews[0][reviews[0].index("-p") + 1]
         self.assertIn(REVIEWER_CHECKLIST, prompt)
         self.assertNotIn("Coder checklist", prompt)
@@ -2248,6 +2249,9 @@ else:
         with open(log_file, "r", encoding="utf-8") as f:
             calls = [json.loads(line) for line in f]
         self.assertFalse([c for c in calls if "plan" in c])
+        stream = [c for c in calls if "--input-format" in c]
+        self.assertEqual(len(stream), 1)
+        self.assertIn("--dangerously-skip-permissions", stream[0])
         row = self._ledger_rows()[0]
         self.assertEqual(row["rounds"], "0")
         self.assertEqual(row["notes"], "foreman mode=single; worker=2200")
@@ -2827,6 +2831,32 @@ else:
                              "In the repo", "git", "base", "task",
                              "checklist", diff=("committed", "")))
 
+    def test_agy_read_only_commands_never_bypass_permissions(self):
+        for model in (None, "gemini-3.8-flash-medium"):
+            for conversation in (None, "conv-1"):
+                with self.subTest(model=model, conversation=conversation):
+                    cmd = foreman.agy_command(
+                        "agy", model, read_only=True,
+                        conversation=conversation)
+                    self.assertNotIn("--dangerously-skip-permissions", cmd)
+                    self.assertEqual(cmd[cmd.index("--mode") + 1], "plan")
+
+    def test_agy_write_command_is_unchanged(self):
+        for model in (None, "gemini-3.8-flash-medium"):
+            for conversation in (None, "conv-1"):
+                with self.subTest(model=model, conversation=conversation):
+                    expected = ["agy"]
+                    if model:
+                        expected += ["--model", model]
+                    expected += [
+                        "--dangerously-skip-permissions", "--input-format",
+                        "stream-json", "--output-format", "stream-json", "-p=",
+                    ]
+                    if conversation:
+                        expected += ["--conversation", conversation]
+                    self.assertEqual(foreman.agy_command(
+                        "agy", model, conversation=conversation), expected)
+
     def test_read_only_runs_plan_mode_without_touching_the_lane(self):
         log_file = os.path.join(self.root, "agy_args.log")
         self.assertEqual(
@@ -2836,6 +2866,7 @@ else:
             calls = [json.loads(line) for line in f]
         stream = [c for c in calls if "stream-json" in c]
         self.assertEqual(len(stream), 1)
+        self.assertNotIn("--dangerously-skip-permissions", stream[0])
         self.assertEqual(stream[0][stream[0].index("--mode") + 1], "plan")
         with open(
             os.path.join(self.out_dir, "report.md"), "r", encoding="utf-8"
