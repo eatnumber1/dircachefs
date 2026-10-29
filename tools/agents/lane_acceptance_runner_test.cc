@@ -6,24 +6,21 @@
 // are what the acceptance check itself runs.
 #include "tools/agents/lane_acceptance_runner.h"
 
-#include <fcntl.h>
-#include <sys/stat.h>
+#include <sys/types.h>
 
-#include <cstdlib>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/agents/lane_acceptance.h"
+#include "tools/agents/testonly/lane_sandbox_guest.h"
 
 namespace dcfs::lane_acceptance {
 namespace {
@@ -34,6 +31,7 @@ using ::testing::Ge;
 using ::testing::HasSubstr;
 
 constexpr mode_t kExecutableMode = 0755;
+constexpr mode_t kDirectoryMode = 0755;
 
 // Runs what follows `--` in its arguments, as the launcher runs its command.
 constexpr char kRunsTheCommand[] = R"sh(#!/bin/sh
@@ -69,25 +67,19 @@ exit 127
 class RunnerTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *tmp = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmp, nullptr);
-    dir_ = absl::StrCat(tmp, "/runner.", syscalls::getpid());
+    dir_ = absl::StrCat(::testing::TempDir(), "/runner.", syscalls::getpid());
     testonly::RemoveAll(dir_);
-    ASSERT_THAT(syscalls::mkdir(dir_, 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(dir_, kDirectoryMode), IsOk());
   }
   void TearDown() override { testonly::RemoveAll(dir_); }
 
   std::string Script(std::string_view name, std::string_view text) {
     std::string path = absl::StrCat(dir_, "/", name);
-    absl::StatusOr<FileDescriptor> fd =
-        syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, kExecutableMode);
-    EXPECT_THAT(fd, IsOk());
-    EXPECT_THAT(syscalls::write(*fd, text.data(), text.size()), IsOk());
-    EXPECT_THAT(syscalls::chmod(path, kExecutableMode), IsOk());
+    EXPECT_THAT(testonly::WriteFile(path, text, kExecutableMode), IsOk());
     return path;
   }
 
-  LauncherRunner RunnerFor(const std::string &launcher) {
+  static LauncherRunner RunnerFor(const std::string &launcher) {
     return LauncherRunner({.launcher = launcher,
                            .bwrap = "/pinned/bwrap",
                            .home = "/home/u",

@@ -1728,6 +1728,7 @@ cc_library(
     hdrs = ["lane_acceptance.h"],
     deps = [
         ":lane_sandbox",
+        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -1788,10 +1789,12 @@ cc_binary(
         ":lane_acceptance_checks",
         ":lane_acceptance_runner",
         ":lane_sandbox_pinned",
+        "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//third_party/debian:lane_rootfs_extract",
         "//third_party/debian:sha256",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -1812,6 +1815,7 @@ qemu_cc_test(
     srcs = ["lane_acceptance_test.cc"],
     deps = [
         ":lane_acceptance_checks",
+        ":lane_sandbox_guest",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -1833,6 +1837,7 @@ qemu_cc_test(
     deps = [
         ":lane_acceptance_checks",
         ":lane_acceptance_runner",
+        ":lane_sandbox_guest",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",

@@ -116,6 +116,15 @@ class Runner {
   virtual ~Runner() = default;
   virtual absl::StatusOr<Response> Run(const Request &request) = 0;
   virtual absl::StatusOr<KillReport> KillPath() = 0;
+
+ protected:
+  // Copied and moved by the implementations only, never through the interface
+  // (slicing).
+  Runner() = default;
+  Runner(const Runner &) = default;
+  Runner &operator=(const Runner &) = default;
+  Runner(Runner &&) = default;
+  Runner &operator=(Runner &&) = default;
 };
 
 // The launcher's argv (element 0 its program) for a request: the flags below

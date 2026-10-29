@@ -1,0 +1,93 @@
+# The host acceptance check of the lane sandbox
+
+Status: the note of F207's host acceptance check (the files
+`tools/agents/lane_acceptance*`), written with the code. russ (2026-10-28):
+"Yes, this is ok with me to run the host acceptance check on the machine. Can
+we frame this as a general rule and not a one-off exception?" The general rule
+is being recorded through the clerk (not here): a property that exists only on
+the host is checked on the host: unprivileged, writing only its own scratch,
+opt-in, triggered by its inputs changing, recording commit and result. This
+note says how the check keeps each part of it.
+
+Sources read: `AGENTS.md` and the indexes it names for `tools/` work;
+`lane-sandbox-2026-10-27.md` (sections 2, 4, 5, 7 and 8);
+`lane-rootfs-wiring-2026-10-28.md` of branch `step-F207-wire` (sections 1, 5, 6
+and 7); `rootfs-design-2026-10-28.md`; the sources `lane_sandbox.h`,
+`lane_sandbox.cc`, `lane_sandbox_main.cc`, `lane_sandbox_rootfs_guest_test.cc`,
+`testonly/lane_sandbox_guest.h` and `.cc` (all in `tools/agents`),
+`lane_rootfs_extract.h` and `.cc` and `BUILD.bazel` (in `third_party/debian`).
+
+## 1. What it is
+
+`bazel run //tools/agents:lane_acceptance -- --record=PATH`, with `--kvm`,
+`--keep`, `--scratch=DIR` and `--commit=HEX` as options, as the ordinary
+user, with the real inputs: the lane tar (`@debian_lane//:flat`), the
+launcher, the pinned bubblewrap. It extracts the tar through
+`lane_rootfs::Ensure` into a cache inside its scratch, runs
+`lane_sandbox_launcher --rootfs` on a throwaway lane in the scratch, and
+appends one line to `PATH`. The tar's sha256 is computed from the tar: the
+Bazel rule that writes `lane_rootfs.tar.sha256` (wiring note, section 1) does
+not exist yet.
+
+| Check | What it asks of the sandbox |
+|---|---|
+| `shell` `git` `python` `tar` | `bash -c 'echo ok'`, `git --version`, `python3 -c 'print(1)'`, `tar --version` |
+| `loader` | the shell's `/proc/$$/exe` and the loader in its maps have the device and inode of the files in the extracted image (so not the host's) |
+| `usr` | `ls -A /usr` is the image's `usr` |
+| `host-hidden` | a marker in the scratch's fake host `/usr`, and the first `/usr/bin` name the host has and the image lacks, are not visible |
+| `identity` | `id`, `id -u`, `id -g` are the user's; a file `touch`ed in the lane and the image's bash are owned `uid:gid` inside, and the file is the user's on the host; the `uid_map` is in the output |
+| `etc` | every `etc/` name of the image that the host does not supply exists in `/etc`; `/etc/resolv.conf` is the host's |
+| `cgroup` | writing in `/sys/fs/cgroup` fails with "Read-only file system" (skipped where the host has no cgroup v2 files) |
+| `exit` | exit 7 gives 7, SIGKILL of the payload gives 137 |
+| `status` | the `--json_status_fd` stream has `child-pid` before `exit-code` 0 |
+| `kill` | SIGKILL of the launcher, a daemon in a session of its own below it: every process below the launcher is dead (pidfds) |
+| `kvm` (`--kvm`) | `exec 3<>/dev/kvm` inside; the answer is `opened`, `EACCES` or `ENOENT`, recorded, never asserted |
+| `writes` | the top level of the workspace and `~/.cache/dcfs/lane-rootfs` are listed before and after and are the same |
+
+Not in this check (later slices): nested Bazel, agent CLIs. Its output says so.
+
+## 2. The rules, as code
+
+| Part of the rule | How |
+|---|---|
+| Unprivileged | refuses to run when the effective or the real uid is 0 (`CheckInvokingUser`); the sandbox is made as that user |
+| Its own scratch only | `MakeScratch`: `mkdtemp(3)` mode 0700 in `--scratch`, else `$TMPDIR`, else `/tmp`; the parent is absolute, a directory, owned by the user and not writable by others, or sticky and world-writable (`/tmp`); refused when `realpath` leads into the workspace, `~/.cache/dcfs` or `~/.cache/bazel`. The launcher is given `--lane`, `--rootfs` and `--bazel_cache` inside the scratch (the default `--bazel_cache` is the user's own, read-write) and the real `HOME`, which it hides. Removed at the end unless `--keep` |
+| Never writes elsewhere | the argv test (`LauncherFlags`) pins what is named writable; the `writes` check lists the workspace's top level and the shared rootfs cache before and after. Not a deep walk of the workspace: `.git` and the `bazel-*` trees would make it costly, and a write below the top level that changes no top-level mtime is not seen. The record file is the one write the caller names |
+| Opt-in | a `manual`-tagged `cc_binary`, not a test: it is not built by `//...` and not run by CI. It does nothing unless `bazel run` |
+| Triggered by its inputs | the digest is the sha256 of the lane tar's sha256, the launcher, the pinned bubblewrap and the check's own binary, each named and length-prefixed. `--stale --record=PATH` exits 0 when the last parseable line's digest differs (or there is none), 1 when it is current, 2 on an error |
+| Recording | `--record` is required. The line: `lane_acceptance/1 commit=C digest=D date=T result=PASS|FAIL checks=name:value,...` with the commit from `--commit` or `git rev-parse HEAD` of `BUILD_WORKSPACE_DIRECTORY`; a kept value is the outcome (`pass`, `fail`, `skipped`) or, for `kvm`, the answer. Exit 0 only if every check that gives a verdict passed |
+
+Limits: a kill path that does not end every process makes the check wait
+forever on a pidfd (no timer; the death is the event); the record's commit is
+`HEAD` of the workspace, not a statement that the tree was clean.
+
+## 3. Tests
+
+`lane_acceptance_test` (QEMU guest) tests the logic over a fake `Runner`, which
+is the same interface the production `LauncherRunner` implements: the refusal as
+root, the scratch rules, the digest and the staleness decision, the record line
+parsed back, the aggregation (a failing check or a runner error fails the
+result; a recorded answer or a skipped check does not decide), the argv.
+`lane_acceptance_runner_test` runs `LauncherRunner` over fake launchers (shell
+scripts) in a guest, kill path included. The real launcher with the real tar
+is only on the host, by hand.
+
+## 4. The first run on this machine (2026-10-29 UTC)
+
+Run as the user `russ` by the F207 acceptance worker, with `--kvm`. Logs:
+`.review/F207-acc-run-1-setsid.log` (the kill check failed with the message
+`setsid: command not found`: the lane set has no util-linux `setsid`, and the
+check's own payload asked for it; it was changed to `python3`),
+`.review/F207-acc-run-2.log` (every check passed) and
+`.review/F207-acc-record.txt` (both lines).
+
+Observed, not decided:
+
+- `/dev/kvm` is `crw-rw---- root:kvm` and the user is in `kvm`; inside the
+  sandbox `id` shows `groups=1000(russ),65534(nogroup)` (the supplementary
+  group is unmapped, so shown as the overflow id) and the open of `/dev/kvm`
+  read-write still succeeded: `opened`. The kernel checked the real group, not
+  the displayed one.
+- `/proc/self/uid_map` inside reads `1000 0 1`; the check does not interpret it.
+- bubblewrap's status stream also has `mnt-namespace` and `pid-namespace`
+  objects with `child-pid`.

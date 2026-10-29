@@ -5,13 +5,15 @@
 // (a failing check makes the result fail). The host check itself, with the
 // real launcher, is run by hand
 // (docs/plan/notes/lane-acceptance-2026-10-28.md).
+
 #include "tools/agents/lane_acceptance.h"
 
-#include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
-#include <cstdlib>
+#include <cstddef>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,12 +25,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/agents/testonly/lane_sandbox_guest.h"
 
 namespace dcfs::lane_acceptance {
 namespace {
@@ -45,28 +47,32 @@ using ::testing::UnorderedElementsAre;
 
 constexpr std::string_view kCommit = "0123456789abcdef0123456789abcdef01234567";
 constexpr uid_t kOtherUser = 4711;
+constexpr mode_t kDirectoryMode = 0755;
+constexpr mode_t kDataMode = 0644;
+constexpr mode_t kStickyWorldWritable = 01777;
+constexpr mode_t kWorldWritable = 0777;
+constexpr size_t kHexDigits = 64;  // a sha256
+// What the exit check's payloads give: exit 7, SIGKILL (128 + 9), and an exit
+// status that is neither.
+constexpr int kPayloadExit = 7;
+constexpr int kKilledStatus = 137;
+constexpr int kCommandNotFound = 127;
 
 absl::Status WriteFile(const std::string &path, std::string_view contents) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644));
-  ASSIGN_OR_RETURN(size_t n,
-                   syscalls::write(fd, contents.data(), contents.size()));
-  if (n != contents.size()) return absl::InternalError("short write");
-  return absl::OkStatus();
+  return testonly::WriteFile(path, contents, kDataMode);
 }
 
 class AcceptanceTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *tmp = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmp, nullptr);
-    dir_ = absl::StrCat(tmp, "/acceptance.", syscalls::getpid());
+    dir_ =
+        absl::StrCat(::testing::TempDir(), "/acceptance.", syscalls::getpid());
     testonly::RemoveAll(dir_);
-    ASSERT_THAT(syscalls::mkdir(dir_, 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(dir_, kDirectoryMode), IsOk());
   }
   void TearDown() override { testonly::RemoveAll(dir_); }
 
-  std::string Make(std::string_view name, mode_t mode = 0755) {
+  std::string Make(std::string_view name, mode_t mode = kDirectoryMode) {
     std::string path = absl::StrCat(dir_, "/", name);
     EXPECT_THAT(syscalls::mkdir(path, mode), IsOk());
     return path;
@@ -108,14 +114,14 @@ TEST_F(AcceptanceTest, ScratchRefusesAParentTheUserDoesNotOwn) {
 }
 
 TEST_F(AcceptanceTest, ScratchAcceptsAStickyParentLikeTmp) {
-  std::string sticky = Make("sticky", 01777);
-  ASSERT_THAT(syscalls::chmod(sticky, 01777), IsOk());
+  std::string sticky = Make("sticky", kStickyWorldWritable);
+  ASSERT_THAT(syscalls::chmod(sticky, kStickyWorldWritable), IsOk());
   EXPECT_THAT(MakeScratch(sticky, kOtherUser, {}), IsOk());
 }
 
 TEST_F(AcceptanceTest, ScratchRefusesAWorldWritableParentWithoutTheStickyBit) {
-  std::string open_dir = Make("open", 0777);
-  ASSERT_THAT(syscalls::chmod(open_dir, 0777), IsOk());
+  std::string open_dir = Make("open", kWorldWritable);
+  ASSERT_THAT(syscalls::chmod(open_dir, kWorldWritable), IsOk());
   EXPECT_THAT(MakeScratch(open_dir, kOtherUser, {}),
               StatusIs(absl::StatusCode::kPermissionDenied));
 }
@@ -136,7 +142,7 @@ TEST_F(AcceptanceTest, ScratchRefusesWhereTheParentLeadsIntoAForbiddenRoot) {
   std::string workspace = Make("workspace");
   std::string below = absl::StrCat(workspace, "/sub");
   ASSERT_THAT(syscalls::mkdir(below, 0755), IsOk());
-  const std::vector<std::string> forbidden = {workspace};
+  std::vector<std::string> forbidden = {workspace};
   EXPECT_THAT(
       MakeScratch(workspace, 0, forbidden),
       StatusIs(absl::StatusCode::kPermissionDenied, HasSubstr("forbidden")));
@@ -180,14 +186,14 @@ TEST_F(AcceptanceTest, SnapshotsSeeWhatChangedInADirectory) {
 using Inputs = std::vector<std::pair<std::string, std::string>>;
 
 Inputs SomeInputs() {
-  return {{"lane_tar", std::string(64, 'a')},
-          {"launcher", std::string(64, 'b')},
-          {"bwrap", std::string(64, 'c')},
-          {"self", std::string(64, 'd')}};
+  return {{"lane_tar", std::string(kHexDigits, 'a')},
+          {"launcher", std::string(kHexDigits, 'b')},
+          {"bwrap", std::string(kHexDigits, 'c')},
+          {"self", std::string(kHexDigits, 'd')}};
 }
 
 TEST(Digest, IsStableAndChangesWithAnyInput) {
-  const std::string digest = InputDigest(SomeInputs());
+  std::string digest = InputDigest(SomeInputs());
   EXPECT_EQ(digest.size(), 64u);
   EXPECT_EQ(digest, InputDigest(SomeInputs()));
   for (size_t i = 0; i < SomeInputs().size(); ++i) {
@@ -272,12 +278,12 @@ TEST(RecordLine, ParseRefusesGarbage) {
 TEST(Staleness, IsDecidedByTheDigestOfTheLastRecord) {
   ASSERT_OK_AND_ASSIGN(std::string first, FormatRecord(SomeRecord()));
   Record newer = SomeRecord();
-  newer.digest = std::string(64, '7');
+  newer.digest = std::string(kHexDigits, '7');
   ASSERT_OK_AND_ASSIGN(std::string second, FormatRecord(newer));
-  const std::string file =
+  std::string file =
       absl::StrCat("noise\n", first, "\n", second, "\nnot a record\n");
   std::optional<Record> last = LastRecord(file);
-  ASSERT_TRUE(last.has_value());
+  if (!last.has_value()) FAIL() << "no record found in " << file;
   EXPECT_EQ(last->digest, newer.digest);
   EXPECT_FALSE(IsStale(last, newer.digest));
   EXPECT_TRUE(IsStale(last, InputDigest(SomeInputs())));
@@ -291,12 +297,12 @@ TEST(Staleness, IsDecidedByTheDigestOfTheLastRecord) {
 // ------------------------
 
 TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
-  const LauncherSpec spec = {.launcher = "/runfiles/lane_sandbox_launcher",
-                             .bwrap = "/runfiles/bwrap.static",
-                             .home = "/home/u",
-                             .lane = "/tmp/s/lane",
-                             .rootfs = "/tmp/s/cache/key",
-                             .bazel_cache = "/tmp/s/bazel-cache"};
+  LauncherSpec spec = {.launcher = "/runfiles/lane_sandbox_launcher",
+                       .bwrap = "/runfiles/bwrap.static",
+                       .home = "/home/u",
+                       .lane = "/tmp/s/lane",
+                       .rootfs = "/tmp/s/cache/key",
+                       .bazel_cache = "/tmp/s/bazel-cache"};
   std::vector<std::string> argv =
       LauncherArgv(spec, {.name = "x", .command = {"bash", "-c", "echo ok"}});
   ASSERT_FALSE(argv.empty());
@@ -321,12 +327,12 @@ TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
 }
 
 TEST(LauncherFlags, KvmAndTheStatusStreamAreAskedFor) {
-  const LauncherSpec spec = {.launcher = "l",
-                             .bwrap = "b",
-                             .home = "h",
-                             .lane = "/s/lane",
-                             .rootfs = "/s/r",
-                             .bazel_cache = "/s/c"};
+  LauncherSpec spec = {.launcher = "l",
+                       .bwrap = "b",
+                       .home = "h",
+                       .lane = "/s/lane",
+                       .rootfs = "/s/r",
+                       .bazel_cache = "/s/c"};
   std::vector<std::string> argv = LauncherArgv(
       spec,
       {.name = "x", .command = {"true"}, .kvm = true, .status_stream = true});
@@ -335,11 +341,24 @@ TEST(LauncherFlags, KvmAndTheStatusStreamAreAskedFor) {
 }
 
 TEST(Processes, DescendantsAreEveryProcessBelowTheRoot) {
-  const std::vector<std::pair<pid_t, pid_t>> table = {
-      {1, 0}, {10, 1}, {11, 10}, {12, 11}, {13, 10}, {20, 1}, {21, 20}};
-  EXPECT_THAT(Descendants(table, 10), UnorderedElementsAre(11, 12, 13));
-  EXPECT_THAT(Descendants(table, 21), IsEmpty());
-  EXPECT_THAT(Descendants(table, 99), IsEmpty());
+  // {pid, parent}: init, a tree of four below kRoot, and another of two.
+  constexpr pid_t kInit = 1;
+  constexpr pid_t kRoot = 10;
+  constexpr pid_t kChild = 11;
+  constexpr pid_t kGrandchild = 12;
+  constexpr pid_t kSibling = 13;
+  constexpr pid_t kOther = 20;
+  constexpr pid_t kOtherChild = 21;
+  constexpr pid_t kUnknown = 99;
+  std::vector<std::pair<pid_t, pid_t>> table = {
+      {kInit, 0},           {kRoot, kInit},
+      {kChild, kRoot},      {kGrandchild, kChild},
+      {kSibling, kRoot},    {kOther, kInit},
+      {kOtherChild, kOther}};
+  EXPECT_THAT(Descendants(table, kRoot),
+              UnorderedElementsAre(kChild, kGrandchild, kSibling));
+  EXPECT_THAT(Descendants(table, kOtherChild), IsEmpty());
+  EXPECT_THAT(Descendants(table, kUnknown), IsEmpty());
 }
 
 // --- The facts and the checks, over a fake runner
@@ -397,7 +416,7 @@ TEST_F(ChecksTest, FactsReadTheImageAndTheHost) {
   // image: the host's file is the one shown.
   EXPECT_THAT(facts.etc, ElementsAre("os-release"));
   EXPECT_EQ(facts.host_only_program, "only_on_the_host");
-  ASSERT_TRUE(facts.resolv.has_value());
+  if (!facts.resolv.has_value()) FAIL() << "the host's resolv.conf is unread";
   EXPECT_EQ(*facts.resolv, "nameserver 192.0.2.1\n");
   EXPECT_TRUE(facts.host_has_cgroup);
   EXPECT_FALSE(facts.host_has_kvm);
@@ -476,7 +495,7 @@ FakeRunner PassingRunner(const Facts &facts) {
       "\n"));
   r["usr"] = Ok(absl::StrCat(absl::StrJoin(facts.usr, "\n"), "\n"));
   r["host-hidden"] = Ok("done\n");
-  const std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
+  std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
   r["identity"] = Ok(absl::StrCat(
       "uid=", facts.uid, "(u) gid=", facts.gid, "(g) groups=", facts.gid,
       "(g)\n", facts.uid, "\n", facts.gid, "\n", ids, ids, "         ",
@@ -485,8 +504,8 @@ FakeRunner PassingRunner(const Facts &facts) {
   r["cgroup"] =
       Ok("bash: /sys/fs/cgroup/dcfs_acc_probe: Read-only file system\nrc=1\n"
          "controllers\n");
-  r["exit"] = Response{.exit_status = 7, .output = ""};
-  r["exit-signal"] = Response{.exit_status = 137, .output = ""};
+  r["exit"] = Response{.exit_status = kPayloadExit, .output = ""};
+  r["exit-signal"] = Response{.exit_status = kKilledStatus, .output = ""};
   r["status"] = Response{.exit_status = 0,
                          .output = "",
                          .status_stream =
@@ -509,6 +528,7 @@ TEST_F(ChecksTest, EveryCheckRunsAndPassesAgainstASandboxThatWorks) {
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, /*kvm=*/false);
   std::vector<std::string> names;
+  names.reserve(results.size());
   for (const CheckResult &r : results) names.push_back(r.name);
   // The documented list, without the opt-in one.
   std::vector<std::string> expected(std::begin(kCheckNames),
@@ -551,7 +571,7 @@ TEST_F(ChecksTest, AFailingCheckMakesTheResultFail) {
   ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
   FakeRunner runner = PassingRunner(facts);
   runner.responses["git"] =
-      Response{.exit_status = 127, .output = "git: not found\n"};
+      Response{.exit_status = kCommandNotFound, .output = "git: not found\n"};
   std::vector<CheckResult> results = RunChecks(runner, facts, false);
   EXPECT_EQ(Find(results, "git")->outcome, Outcome::kFail);
   EXPECT_THAT(Find(results, "git")->detail, HasSubstr("127"));
@@ -572,7 +592,7 @@ TEST_F(ChecksTest, ARunnerErrorFailsOnlyTheCheckThatAsked) {
 
 TEST_F(ChecksTest, EachCheckFailsOnItsOwnWrongAnswer) {
   ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
-  const std::map<std::string, Response> wrong = {
+  std::map<std::string, Response> wrong = {
       {"shell", Ok("nope\n")},
       {"python", Ok("2\n")},
       {"tar", Ok("bsdtar 3\n")},
@@ -595,7 +615,7 @@ TEST_F(ChecksTest, EachCheckFailsOnItsOwnWrongAnswer) {
     runner.responses[name] = response;
     std::vector<CheckResult> results = RunChecks(runner, facts, false);
     // exit-signal is part of the "exit" check.
-    const std::string checked = name == "exit-signal" ? "exit" : name;
+    std::string checked = name == "exit-signal" ? "exit" : name;
     ASSERT_NE(Find(results, checked), nullptr) << name;
     EXPECT_EQ(Find(results, checked)->outcome, Outcome::kFail) << name;
     EXPECT_FALSE(AllPassed(results)) << name;
@@ -663,10 +683,16 @@ TEST_F(ChecksTest, KvmRecordsTheAnswerAndNeverDecides) {
   ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
   facts.host_has_kvm = true;
   for (const Case &c : std::vector<Case>{
-           {"opened\n", 0, "opened"},
-           {"bash: line 1: /dev/kvm: Permission denied\n", 1, "EACCES"},
-           {"bash: line 1: /dev/kvm: No such file or directory\n", 1, "ENOENT"},
-           {"something else\n", 1, "other"}}) {
+           {.output = "opened\n", .exit_status = 0, .answer = "opened"},
+           {.output = "bash: line 1: /dev/kvm: Permission denied\n",
+            .exit_status = 1,
+            .answer = "EACCES"},
+           {.output = "bash: line 1: /dev/kvm: No such file or directory\n",
+            .exit_status = 1,
+            .answer = "ENOENT"},
+           {.output = "something else\n",
+            .exit_status = 1,
+            .answer = "other"}}) {
     FakeRunner runner = PassingRunner(facts);
     runner.responses["kvm"] =
         Response{.exit_status = c.exit_status, .output = c.output};
@@ -701,7 +727,7 @@ TEST(RecordValues, AreTheOutcomeOrTheRecordedAnswer) {
 
 TEST(Aggregation, OnlyVerdictsDecide) {
   EXPECT_TRUE(AllPassed({}));
-  const std::vector<CheckResult> mixed = {
+  std::vector<CheckResult> mixed = {
       {.name = "a", .outcome = Outcome::kPass},
       {.name = "b", .outcome = Outcome::kSkipped},
       {.name = "c", .outcome = Outcome::kRecorded, .answer = "EACCES"}};

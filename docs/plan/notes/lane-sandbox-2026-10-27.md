@@ -119,7 +119,8 @@ valid name (environ(7): entries are `NAME=VALUE`).
   in a QEMU guest and check that it is seen only when listed and opens; the
   guests have no `/dev/kvm`, nested KVM is not claimed, and whether a command
   in the sandbox can use KVM on a real host is checked at the first user of
-  that, not here.
+  that, not here (`lane-acceptance-2026-10-28.md` records it for this
+  machine).
 - `--new-session` protects the caller's terminal from TIOCSTI injection; it
   also detaches the command from the controlling terminal.
 - The SBOM class needs no change: the Alpine packages are already testonly

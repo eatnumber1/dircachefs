@@ -3,8 +3,8 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
-#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -24,11 +24,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
@@ -44,6 +44,12 @@ namespace {
 constexpr mode_t kScratchMode = 0700;
 constexpr std::string_view kScratchPattern = "dcfs-lane-acceptance.XXXXXX";
 constexpr std::string_view kRecordTag = "lane_acceptance/1";
+// The keys of a record line after the tag, in order, and their positions.
+constexpr std::string_view kKeys[] = {
+    "commit=", "digest=", "date=", "result=", "checks="};
+enum Key : size_t { kCommit, kDigest, kDate, kResult, kChecks };
+constexpr std::string_view kPass = "PASS";
+constexpr std::string_view kFail = "FAIL";
 // The least processes the kill path must have watched: bubblewrap's init, the
 // payload and the daemon the payload leaves behind
 // (testonly/lane_sandbox_guest.cc,
@@ -55,7 +61,20 @@ constexpr int kKilledStatus = 137;
 // A git commit id in hex: SHA-1 (40) or SHA-256 (64) object names.
 constexpr size_t kSha1Hex = 40;
 constexpr size_t kSha256Hex = 64;
-constexpr size_t kDateChars = 20;  // 2026-10-28T12:34:56Z
+// The shape of a date: '0' is a digit, anything else is itself.
+constexpr std::string_view kDateShape = "0000-00-00T00:00:00Z";
+// The permission bits of a mode, setuid, setgid and sticky included.
+constexpr mode_t kPermissionBits = 07777;
+// The exit status the exit check's payload gives (any value that is not the
+// launcher's own 0, 1, 2 or 125 tells that it is the payload's).
+constexpr int kPayloadExit = 7;
+constexpr std::string_view kExitCodeKey = "\"exit-code\"";
+constexpr std::string_view kDivider = "---\n";
+// Lines of the identity check's output, counting from 0: `id`, the uid, the
+// gid, the owner of the file touched in the lane, the owner of bash.
+constexpr size_t kOwnedLine = 3;
+constexpr size_t kBashLine = 4;
+constexpr int64_t kNanosPerSecond = 1000000000;
 
 int ErrnoOf(const absl::Status &status) {
   return GetErrnoFromStatus(status).value_or(0);
@@ -63,7 +82,9 @@ int ErrnoOf(const absl::Status &status) {
 
 // A missing path is kNotFound whatever code the syscall wrapper gave it.
 absl::Status Classify(const absl::Status &status) {
-  if (ErrnoOf(status) == ENOENT) return absl::NotFoundError(status.message());
+  if (ErrnoOf(status) == ENOENT) {
+    return absl::NotFoundError(absl::StrCat(status));
+  }
   return status;
 }
 
@@ -78,28 +99,12 @@ bool IsNameChar(char c) {
 }
 bool IsValueChar(char c) { return absl::ascii_isalnum(c) || c == '_'; }
 
-bool IsDate(std::string_view d) {
-  if (d.size() != kDateChars) return false;
-  for (size_t i = 0; i < d.size(); ++i) {
-    const bool digit = absl::ascii_isdigit(d[i]);
-    switch (i) {
-      case 4:
-      case 7:
-        if (d[i] != '-') return false;
-        break;
-      case 10:
-        if (d[i] != 'T') return false;
-        break;
-      case 13:
-      case 16:
-        if (d[i] != ':') return false;
-        break;
-      case 19:
-        if (d[i] != 'Z') return false;
-        break;
-      default:
-        if (!digit) return false;
-    }
+bool IsDate(std::string_view date) {
+  if (date.size() != kDateShape.size()) return false;
+  for (size_t i = 0; i < date.size(); ++i) {
+    bool fits = kDateShape[i] == '0' ? absl::ascii_isdigit(date[i])
+                                     : date[i] == kDateShape[i];
+    if (!fits) return false;
   }
   return true;
 }
@@ -117,6 +122,7 @@ absl::StatusOr<std::vector<std::string>> Names(std::string_view path) {
   ASSIGN_OR_RETURN(std::vector<lane_rootfs::DirectoryEntry> entries,
                    lane_rootfs::ListDirectory(*dir));
   std::vector<std::string> names;
+  names.reserve(entries.size());
   for (const lane_rootfs::DirectoryEntry &entry : entries) {
     names.push_back(entry.name);
   }
@@ -164,8 +170,8 @@ Request Bash(std::string_view name, std::string_view script,
   Request request{.name = std::string(name),
                   .command = {"bash", "-c", std::string(script)}};
   if (!args.empty()) {
-    request.command.push_back("_");
-    for (std::string &arg : args) request.command.push_back(std::move(arg));
+    request.command.emplace_back("_");
+    for (std::string &arg : args) request.command.emplace_back(std::move(arg));
   }
   return request;
 }
@@ -177,7 +183,7 @@ CheckResult RunsAndSays(Asker &asker, std::string_view name,
   Request request{.name = std::string(name), .command = std::move(command)};
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
-  const bool ok =
+  bool ok =
       response.exit_status == 0 && absl::StartsWith(response.output, prefix);
   return Verdict(name, ok, Describe(response));
 }
@@ -203,12 +209,12 @@ CheckResult LoaderCheck(Asker &asker, const Facts &facts) {
   std::string detail;
   bool ok = true;
   for (size_t i : {0, 1}) {
-    const std::string_view path = LineWith(response.output, i);
-    const std::string_view inside = LineWith(response.output, i + 2);
-    const std::string image = absl::StrCat(facts.rootfs, path);
+    std::string_view path = LineWith(response.output, i);
+    std::string_view inside = LineWith(response.output, i + 2);
+    std::string image = absl::StrCat(facts.rootfs, path);
     absl::StatusOr<struct stat> st =
         path.empty() ? absl::NotFoundError("no path") : syscalls::stat(image);
-    const bool same = st.ok() && DeviceAndInode(*st) == inside;
+    bool same = st.ok() && DeviceAndInode(*st) == inside;
     absl::StrAppend(&detail, same ? "" : "NOT the image's: ", path, " is ",
                     inside, "; ", image, " is ",
                     st.ok() ? DeviceAndInode(*st) : "missing", "\n");
@@ -252,7 +258,7 @@ CheckResult HostHiddenCheck(Asker &asker, const Facts &facts) {
 }
 
 CheckResult IdentityCheck(Asker &asker, const Facts &facts) {
-  const std::string owned = absl::StrCat(facts.lane, "/dcfs_acceptance_owned");
+  std::string owned = absl::StrCat(facts.lane, "/dcfs_acceptance_owned");
   Request request =
       Bash("identity",
            "id; id -u; id -g; touch \"$1\"; stat -c %u:%g \"$1\"; "
@@ -260,22 +266,22 @@ CheckResult IdentityCheck(Asker &asker, const Facts &facts) {
            {owned});
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
-  const std::string ids = absl::StrCat(facts.uid, ":", facts.gid);
+  std::string ids = absl::StrCat(facts.uid, ":", facts.gid);
   // `id` prints `uid=N(name)`, or `uid=N` where no name resolves.
-  const std::string_view id_line = LineWith(response.output, 0);
-  const std::string uid_text = absl::StrCat("uid=", facts.uid);
-  const bool id_ok =
+  std::string_view id_line = LineWith(response.output, 0);
+  std::string uid_text = absl::StrCat("uid=", facts.uid);
+  bool id_ok =
       absl::StartsWith(id_line, uid_text) &&
       (id_line.size() == uid_text.size() || id_line[uid_text.size()] == '(' ||
        id_line[uid_text.size()] == ' ');
-  const bool ok = response.exit_status == 0 && id_ok &&
-                  LineWith(response.output, 1) == absl::StrCat(facts.uid) &&
-                  LineWith(response.output, 2) == absl::StrCat(facts.gid) &&
-                  LineWith(response.output, 3) == ids &&
-                  LineWith(response.output, 4) == ids;
+  bool ok = response.exit_status == 0 && id_ok &&
+            LineWith(response.output, 1) == absl::StrCat(facts.uid) &&
+            LineWith(response.output, 2) == absl::StrCat(facts.gid) &&
+            LineWith(response.output, kOwnedLine) == ids &&
+            LineWith(response.output, kBashLine) == ids;
   // The file the sandbox made is the user's on the host too.
   absl::StatusOr<struct stat> st = syscalls::stat(owned);
-  const bool host_owner =
+  bool host_owner =
       st.ok() && st->st_uid == facts.uid && st->st_gid == facts.gid;
   return Verdict("identity", ok && host_owner,
                  absl::StrCat(Describe(response), "; on the host ", owned,
@@ -290,19 +296,19 @@ CheckResult EtcCheck(Asker &asker, const Facts &facts) {
       facts.etc);
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
-  const size_t divider = response.output.find("---\n");
+  size_t divider = response.output.find(kDivider);
   if (response.exit_status != 0 || divider == std::string::npos) {
     return Verdict("etc", false, Describe(response));
   }
-  const std::string_view missing =
+  std::string_view missing =
       std::string_view(response.output).substr(0, divider);
-  const std::string_view resolv =
-      std::string_view(response.output).substr(divider + 4);
-  const bool resolv_ok = !facts.resolv.has_value() || resolv == *facts.resolv;
+  std::string_view resolv =
+      std::string_view(response.output).substr(divider + kDivider.size());
+  bool resolv_ok = !facts.resolv.has_value() || resolv == *facts.resolv;
   return Verdict(
       "etc", missing.empty() && resolv_ok,
       absl::StrCat("missing from /etc: ", absl::StripAsciiWhitespace(missing),
-                   "; resolv.conf is the host's: ", resolv_ok));
+                   "; resolv.conf is the host's: ", resolv_ok ? "yes" : "no"));
 }
 
 CheckResult CgroupCheck(Asker &asker, const Facts &facts) {
@@ -317,9 +323,8 @@ CheckResult CgroupCheck(Asker &asker, const Facts &facts) {
            "[ -e /sys/fs/cgroup/cgroup.controllers ] && echo controllers");
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
-  const bool refused =
-      absl::StrContains(response.output, "Read-only file system") &&
-      absl::StrContains(response.output, "rc=1");
+  bool refused = absl::StrContains(response.output, "Read-only file system") &&
+                 absl::StrContains(response.output, "rc=1");
   return Verdict("cgroup",
                  refused && absl::StrContains(response.output, "controllers"),
                  Describe(response));
@@ -327,15 +332,19 @@ CheckResult CgroupCheck(Asker &asker, const Facts &facts) {
 
 CheckResult ExitCheck(Asker &asker) {
   Response plain;
-  if (auto failed = asker.Ask(Bash("exit", "exit 7"), &plain)) return *failed;
+  Request exits = Bash("exit", absl::StrCat("exit ", kPayloadExit));
+  if (auto failed = asker.Ask(exits, &plain)) {
+    return *failed;
+  }
   Response killed;
   if (auto failed = asker.Ask(Bash("exit-signal", "kill -KILL $$"), &killed)) {
     return *failed;
   }
-  return Verdict("exit",
-                 plain.exit_status == 7 && killed.exit_status == kKilledStatus,
-                 absl::StrCat("exit 7 gave ", plain.exit_status,
-                              "; SIGKILL gave ", killed.exit_status));
+  return Verdict(
+      "exit",
+      plain.exit_status == kPayloadExit && killed.exit_status == kKilledStatus,
+      absl::StrCat("exit ", kPayloadExit, " gave ", plain.exit_status,
+                   "; SIGKILL gave ", killed.exit_status));
 }
 
 CheckResult StatusCheck(Asker &asker) {
@@ -344,11 +353,12 @@ CheckResult StatusCheck(Asker &asker) {
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
   const std::string &stream = response.status_stream;
-  const size_t child = stream.find("\"child-pid\"");
-  const size_t code = stream.find("\"exit-code\"");
+  size_t child = stream.find("\"child-pid\"");
+  size_t code = stream.find(kExitCodeKey);
   bool zero = false;
   if (code != std::string::npos) {
-    std::string_view after = std::string_view(stream).substr(code + 11);
+    std::string_view after =
+        std::string_view(stream).substr(code + kExitCodeKey.size());
     absl::ConsumePrefix(&after, " ");
     if (absl::ConsumePrefix(&after, ":")) {
       zero = absl::StartsWith(absl::StripLeadingAsciiWhitespace(after), "0");
@@ -441,10 +451,10 @@ absl::StatusOr<std::string> MakeScratch(
   // The user's own directory that others cannot write, or a sticky one that
   // everyone can (/tmp), where mkdtemp(3)'s directory can be renamed or
   // removed only by its owner.
-  const bool sticky = (st.st_mode & S_ISVTX) != 0;
-  const bool others_write = (st.st_mode & (S_IWGRP | S_IWOTH)) != 0;
-  const bool ours = st.st_uid == uid && (sticky || !others_write);
-  const bool shared_sticky = sticky && (st.st_mode & S_IWOTH) != 0;
+  bool sticky = (st.st_mode & S_ISVTX) != 0;
+  bool others_write = (st.st_mode & (S_IWGRP | S_IWOTH)) != 0;
+  bool ours = st.st_uid == uid && (sticky || !others_write);
+  bool shared_sticky = sticky && (st.st_mode & S_IWOTH) != 0;
   if (!ours && !shared_sticky) {
     return absl::PermissionDeniedError(absl::StrCat(
         "the scratch parent ", parent, " is not owned by uid ", uid,
@@ -453,7 +463,7 @@ absl::StatusOr<std::string> MakeScratch(
   ASSIGN_OR_RETURN(std::string scratch, syscalls::mkdtemp(absl::StrCat(
                                             parent, "/", kScratchPattern)));
   ASSIGN_OR_RETURN(struct stat made, syscalls::stat(scratch));
-  if ((made.st_mode & 07777) != kScratchMode) {
+  if ((made.st_mode & kPermissionBits) != kScratchMode) {
     lane_rootfs::RemoveTree(scratch);
     return absl::InternalError(
         absl::StrCat(scratch, " is not mode 0700 as mkdtemp(3) promises"));
@@ -470,10 +480,9 @@ absl::StatusOr<DirectorySnapshot> SnapshotDirectory(std::string_view dir) {
   DirectorySnapshot snapshot;
   for (const lane_rootfs::DirectoryEntry &entry : entries) {
     ASSIGN_OR_RETURN(struct stat st,
-                     syscalls::fstatat(*fd, entry.name, AT_SYMLINK_NOFOLLOW));
-    constexpr int64_t kNanosPerSecond = 1000000000;
+                     backing::Fstatat(*fd, entry.name, AT_SYMLINK_NOFOLLOW));
     snapshot[entry.name] =
-        int64_t{st.st_mtim.tv_sec} * kNanosPerSecond + st.st_mtim.tv_nsec;
+        (int64_t{st.st_mtim.tv_sec} * kNanosPerSecond) + st.st_mtim.tv_nsec;
   }
   return snapshot;
 }
@@ -510,9 +519,9 @@ std::string InputDigest(
 }
 
 absl::StatusOr<std::string> FormatRecord(const Record &record) {
-  if (!(record.commit.size() == kSha1Hex ||
-        record.commit.size() == kSha256Hex) ||
-      !AllOf(record.commit, IsLowerHex)) {
+  bool commit_size_ok =
+      record.commit.size() == kSha1Hex || record.commit.size() == kSha256Hex;
+  if (!commit_size_ok || !AllOf(record.commit, IsLowerHex)) {
     return absl::InvalidArgumentError("commit is not 40 or 64 hex digits");
   }
   if (record.digest.size() != kSha256Hex || !AllOf(record.digest, IsLowerHex)) {
@@ -522,6 +531,7 @@ absl::StatusOr<std::string> FormatRecord(const Record &record) {
     return absl::InvalidArgumentError("date is not YYYY-MM-DDTHH:MM:SSZ");
   }
   std::vector<std::string> checks;
+  checks.reserve(record.checks.size());
   for (const auto &[name, value] : record.checks) {
     if (!AllOf(name, IsNameChar) || !AllOf(value, IsValueChar)) {
       return absl::InvalidArgumentError(
@@ -529,40 +539,35 @@ absl::StatusOr<std::string> FormatRecord(const Record &record) {
     }
     checks.push_back(absl::StrCat(name, ":", value));
   }
-  return absl::StrCat(kRecordTag, " commit=", record.commit,
-                      " digest=", record.digest, " date=", record.date,
-                      " result=", record.passed ? "PASS" : "FAIL",
-                      " checks=", absl::StrJoin(checks, ","));
+  return absl::StrCat(kRecordTag, " ", kKeys[kCommit], record.commit, " ",
+                      kKeys[kDigest], record.digest, " ", kKeys[kDate],
+                      record.date, " ", kKeys[kResult],
+                      record.passed ? kPass : kFail, " ", kKeys[kChecks],
+                      absl::StrJoin(checks, ","));
 }
 
 absl::StatusOr<Record> ParseRecord(std::string_view line) {
-  constexpr size_t kFields = 6;
   std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
-  if (fields.size() != kFields || fields[0] != kRecordTag) {
+  if (fields.size() != std::size(kKeys) + 1 || fields[0] != kRecordTag) {
     return absl::InvalidArgumentError("not a lane_acceptance/1 record");
   }
-  Record record;
-  std::string_view commit = fields[1];
-  std::string_view digest = fields[2];
-  std::string_view date = fields[3];
-  std::string_view result = fields[4];
-  std::string_view checks = fields[5];
-  if (!absl::ConsumePrefix(&commit, "commit=") ||
-      !absl::ConsumePrefix(&digest, "digest=") ||
-      !absl::ConsumePrefix(&date, "date=") ||
-      !absl::ConsumePrefix(&result, "result=") ||
-      !absl::ConsumePrefix(&checks, "checks=")) {
-    return absl::InvalidArgumentError("fields out of order or missing");
+  std::string_view values[std::size(kKeys)];
+  for (size_t i = 0; i < std::size(kKeys); ++i) {
+    values[i] = fields[i + 1];
+    if (!absl::ConsumePrefix(&values[i], kKeys[i])) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("expected ", kKeys[i], " in field ", i + 1));
+    }
   }
-  if (result != "PASS" && result != "FAIL") {
+  if (values[kResult] != kPass && values[kResult] != kFail) {
     return absl::InvalidArgumentError("result is neither PASS nor FAIL");
   }
-  record.commit = std::string(commit);
-  record.digest = std::string(digest);
-  record.date = std::string(date);
-  record.passed = result == "PASS";
-  if (!checks.empty()) {
-    for (std::string_view check : absl::StrSplit(checks, ',')) {
+  Record record{.commit = std::string(values[kCommit]),
+                .digest = std::string(values[kDigest]),
+                .date = std::string(values[kDate]),
+                .passed = values[kResult] == kPass};
+  if (!values[kChecks].empty()) {
+    for (std::string_view check : absl::StrSplit(values[kChecks], ',')) {
       std::pair<std::string, std::string> parsed =
           absl::StrSplit(check, absl::MaxSplits(':', 1));
       record.checks.push_back(std::move(parsed));
@@ -597,11 +602,11 @@ std::vector<std::string> LauncherArgv(const LauncherSpec &spec,
       // The launcher's default is the user's own ~/.cache/bazel, read-write.
       absl::StrCat("--bazel_cache=", spec.bazel_cache),
   };
-  if (request.kvm) argv.push_back("--devices=/dev/kvm");
+  if (request.kvm) argv.emplace_back("--devices=/dev/kvm");
   if (request.status_stream) {
-    argv.push_back(absl::StrCat("--json_status_fd=", kStatusFd));
+    argv.emplace_back(absl::StrCat("--json_status_fd=", kStatusFd));
   }
-  argv.push_back("--");
+  argv.emplace_back("--");
   argv.insert(argv.end(), request.command.begin(), request.command.end());
   return argv;
 }
@@ -611,7 +616,7 @@ std::vector<pid_t> Descendants(
   std::vector<pid_t> found;
   std::deque<pid_t> queue = {root};
   while (!queue.empty()) {
-    const pid_t parent = queue.front();
+    pid_t parent = queue.front();
     queue.pop_front();
     for (const auto &[pid, ppid] : processes) {
       if (ppid == parent && pid != root) {
@@ -637,7 +642,7 @@ absl::StatusOr<Facts> GatherFacts(std::string_view rootfs,
   ASSIGN_OR_RETURN(std::vector<std::string> etc,
                    Names(absl::StrCat(rootfs, "/etc")));
   for (std::string &name : etc) {
-    const bool host_supplies =
+    bool host_supplies =
         absl::c_any_of(lane_sandbox::kEtcHostFiles, [&](std::string_view file) {
           return file == absl::StrCat("/etc/", name);
         });

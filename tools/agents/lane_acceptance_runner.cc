@@ -2,10 +2,16 @@
 #include "tools/agents/lane_acceptance_runner.h"
 
 #include <fcntl.h>
+// include-cleaner looks for the W* macros in <stdlib.h>, not <cstdlib>, for
+// SIGKILL in <signal.h> and for POLLIN in <sys/poll.h>.
+// NOLINTBEGIN(modernize-deprecated-headers): the macros are defined there.
 #include <poll.h>
 #include <signal.h>
+#include <stdlib.h>
+#include <sys/poll.h>
 #include <sys/socket.h>
-#include <sys/wait.h>
+#include <sys/types.h>
+// NOLINTEND(modernize-deprecated-headers)
 #include <unistd.h>
 
 #include <cstddef>
@@ -19,11 +25,11 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -31,6 +37,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "third_party/debian/lane_rootfs_extract.h"
+#include "tools/agents/lane_acceptance.h"
 
 namespace dcfs::lane_acceptance {
 namespace {
@@ -108,7 +115,7 @@ int Decode(int wait_status) {
 // event, not a delay).
 absl::StatusOr<std::string> ReadFirstLine(const FileDescriptor &output) {
   std::string said;
-  while (said.find('\n') == std::string::npos) {
+  while (!absl::StrContains(said, '\n')) {
     char buf[kReadBytes];
     ASSIGN_OR_RETURN(size_t n, backing::Read(output, buf, sizeof(buf)));
     if (n == 0) {
@@ -135,7 +142,7 @@ std::optional<ProcessInfo> ReadProcess(pid_t pid) {
   if (!text.ok()) return std::nullopt;
   // "pid (comm) state ppid ...": comm may hold spaces and parentheses, so
   // the fields are those after the last ')'.
-  const size_t close = text->rfind(')');
+  size_t close = text->rfind(')');
   if (close == std::string::npos) return std::nullopt;
   std::vector<std::string_view> fields =
       absl::StrSplit(std::string_view(*text).substr(close + 2), ' ');
@@ -199,6 +206,39 @@ absl::StatusOr<Response> LauncherRunner::Run(const Request &request) {
   return response;
 }
 
+namespace {
+
+// The pidfds of the processes below `root` as `table` has them, each with
+// what /proc said of it. A pidfd names a process for good, and polls readable
+// once it has exited. A process gone already, or not the one listed (its
+// number reused), has nothing left to wait for. `seen` counts the processes
+// found below `root`.
+using Watched = std::vector<std::pair<ProcessInfo, FileDescriptor>>;
+
+Watched WatchBelow(pid_t root, const std::vector<ProcessInfo> &table,
+                   size_t &seen) {
+  std::vector<std::pair<pid_t, pid_t>> pairs;
+  pairs.reserve(table.size());
+  for (const ProcessInfo &info : table) {
+    pairs.emplace_back(info.pid, info.parent);
+  }
+  Watched watched;
+  for (pid_t pid : Descendants(pairs, root)) {
+    ++seen;
+    for (const ProcessInfo &info : table) {
+      if (info.pid != pid) continue;
+      absl::StatusOr<FileDescriptor> fd = syscalls::pidfd_open(pid);
+      std::optional<ProcessInfo> again = ReadProcess(pid);
+      if (fd.ok() && again.has_value() && again->start == info.start) {
+        watched.emplace_back(info, *std::move(fd));
+      }
+    }
+  }
+  return watched;
+}
+
+}  // namespace
+
 absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   ASSIGN_OR_RETURN(auto input, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   Request request{.name = "kill",
@@ -206,11 +246,11 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   ASSIGN_OR_RETURN(Child child,
                    Spawn(LauncherArgv(spec_, request), input.second, false));
   bool reaped = false;
+  Watched watched;
   // Whatever of the launcher and of the watched processes is alive when this
   // returns is killed: an error must not leave a daemon behind.
-  std::vector<ProcessInfo> watched;
   absl::Cleanup cleanup = [&] {
-    for (const ProcessInfo &info : watched) {
+    for (const auto &[info, fd] : watched) {
       if (IsAlive(info)) syscalls::kill(info.pid, SIGKILL).IgnoreError();
     }
     if (reaped) return;
@@ -226,25 +266,8 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   // The launcher is bubblewrap itself (it execs), so these are bubblewrap's
   // monitor's descendants: init, the payload and the daemon, which was
   // reparented to init.
-  std::vector<ProcessInfo> table = AllProcesses();
-  std::vector<std::pair<pid_t, pid_t>> pairs;
-  for (const ProcessInfo &info : table)
-    pairs.emplace_back(info.pid, info.parent);
   KillReport report;
-  // A pidfd names a process for good, and polls readable once it has exited.
-  std::vector<std::pair<ProcessInfo, FileDescriptor>> pidfds;
-  for (pid_t pid : Descendants(pairs, child.pid)) {
-    ++report.watched;
-    for (const ProcessInfo &info : table) {
-      if (info.pid != pid) continue;
-      absl::StatusOr<FileDescriptor> fd = syscalls::pidfd_open(pid);
-      std::optional<ProcessInfo> again = ReadProcess(pid);
-      // Gone already, or not the process listed: nothing left to wait for.
-      if (!fd.ok() || !again.has_value() || again->start != info.start) break;
-      watched.push_back(info);
-      pidfds.emplace_back(info, *std::move(fd));
-    }
-  }
+  watched = WatchBelow(child.pid, AllProcesses(), report.watched);
 
   RETURN_IF_ERROR(syscalls::kill(child.pid, SIGKILL));
   int wait_status = 0;
@@ -252,7 +275,7 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   reaped = true;
   report.launcher_killed =
       WIFSIGNALED(wait_status) && WTERMSIG(wait_status) == SIGKILL;
-  for (const auto &[info, fd] : pidfds) {
+  for (const auto &[info, fd] : watched) {
     // No timeout: the death of the process is the event. A kill path that
     // does not end every process makes this wait forever, and a person
     // interrupts it.
