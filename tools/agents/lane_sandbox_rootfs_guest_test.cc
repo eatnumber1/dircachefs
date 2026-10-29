@@ -20,6 +20,7 @@
 
 #include <signal.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 
 #include <cstddef>
@@ -315,6 +316,26 @@ class LaneSandboxRootfsGuestTest : public ::testing::Test {
         absl::StrSplit(outcome.output, '\n', absl::SkipEmpty()));
   }
 
+  // The launcher run as the ordinary user, with `directory` (in the host root)
+  // at `mode`: root bypasses the permission bits, so only here, after the drop
+  // to the user, can opendir(3) of a directory fail with EACCES. The mode is
+  // put back for the tests that follow.
+  static void ExpectLauncherRefusesDirectoryWithMode(
+      const std::string &directory, mode_t mode) {
+    const std::string path = Outside(directory);
+    absl::StatusOr<struct stat> before = syscalls::stat(path);
+    ASSERT_THAT(before, IsOk());
+    absl::Cleanup restore = [&] {
+      syscalls::chmod(path, before->st_mode & 07777).IgnoreError();
+    };
+    ASSERT_THAT(syscalls::chmod(path, mode), IsOk());
+    ASSERT_OK_AND_ASSIGN(Outcome outcome, Run({"/bin/true"}));
+    EXPECT_EQ(outcome.exit_status, 125) << outcome.output;
+    EXPECT_THAT(outcome.output, HasSubstr(directory)) << outcome.output;
+    EXPECT_THAT(outcome.output, HasSubstr("ermission denied"))
+        << outcome.output;
+  }
+
   static inline std::string host_;
   static inline std::string rootfs_;  // in the host root
   static inline absl::Status suite_status_;
@@ -549,6 +570,19 @@ TEST_F(LaneSandboxRootfsGuestTest, TheNamespaceIsMadeByTheOrdinaryUser) {
               absl::StrCat(id, " ", id, " 1"))
         << file;
   }
+}
+
+// --- A rootfs the user cannot read ----------------------------------------
+
+// The rootfs can be searched (its usr resolves) but not listed: the names of
+// its root cannot be read.
+TEST_F(LaneSandboxRootfsGuestTest, ARootfsThatCannotBeListedIsRefused) {
+  ExpectLauncherRefusesDirectoryWithMode(rootfs_, 0111);
+}
+
+// Its etc can be searched (it is a directory) but not listed.
+TEST_F(LaneSandboxRootfsGuestTest, AnEtcThatCannotBeListedIsRefused) {
+  ExpectLauncherRefusesDirectoryWithMode(absl::StrCat(rootfs_, "/etc"), 0111);
 }
 
 // --- The status stream (bwrap.xml of bubblewrap 0.12.0, --json-status-fd) ---
