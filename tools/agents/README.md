@@ -870,7 +870,8 @@ and `additionalContext`, without a permission decision, per Claude Code's
 [PreToolUse decision control](https://code.claude.com/docs/en/hooks#pretooluse-decision-control)
 (read 2026-10-25). Existing refusals still exit 2; reminders never grant
 permission or introduce a refusal. Unrelated commands remain silent.
-The parser does not inspect shell strings, substitutions or here-documents.
+The checklist parser does not inspect shell strings, substitutions or
+here-documents.
 
 A PreToolUse hook on Bash (step 25.67, with 25.45 item 6) that refuses the
 commands the process rules forbid, before they run. Claude Code passes the
@@ -891,8 +892,10 @@ session. Each message names the rule's anchor and gives the one-line fix.
 | any command (`cat`, `cp`, `find`, `grep`, `ls` ...) with an argument or redirection that names a path at or under `~/.cache/bazel` (`~`, `$HOME`, `${HOME}` or `/home/<user>` forms) or a `bazel-testlogs` path component, in a pipeline or `&&` chain too, in the script of `sh -c`/`bash -c`/`eval`, with a glob that can reach it or a `~name` home; the arguments of `echo` and `printf` count in a pipeline; not `bazel`/`bazelisk` (the gate wrapper too), `cd`, the arguments of `echo` and `printf` outside a pipeline, the `-m`/`--message`/`-b`/`--body`/`-t`/`--title` value of `git` and `gh`, or an argument with white space that does not start like a path (text); a redirection on a `bazel` command is still checked; a command run with its directory inside the cache is refused as well | [`rule-no-bash-bazel-cache`](/docs/rules/process/no-bash-bazel-cache.md) |
 
 It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
-here-document, a `cd` into a variable, an invalid regex); it does not look
-inside `bash -c` strings. Polling loops and Docker without `sg docker` are not
+here-document, a `cd` into a variable, an invalid regex). It looks inside the
+script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` only for
+`rule-no-bash-bazel-cache`, not inside `python -c` code or here-documents.
+Polling loops and Docker without `sg docker` are not
 refused (russ, 2026-10-20). Registered in the checked-in `.claude/settings.json`:
 
 Wrapped Bazel commands still get the existing lane, run-fast and pipeline
@@ -1597,8 +1600,10 @@ CLI is how it is spent.
   single mode on all three backends, carries `EVIDENCE_INSTRUCTION` (in the
   preamble, which follows the lane's read boundary and scratch home): capture
   test evidence with
-  `bazel test --test_output=errors TARGET >| .review/NAME.log 2>&1`, and read
-  anything under `~/.cache/bazel` or `bazel-testlogs` only with Read or Grep.
+  `bazel test --test_output=errors TARGET >| .review/NAME.log 2>&1`. The
+  sentence that anything under `~/.cache/bazel` or `bazel-testlogs` is read only
+  with Read or Grep is not in this block: it is `rule-no-bash-bazel-cache`'s
+  summary, in the shell-rules block (`BASH_RULES_INSTRUCTION`).
   Only the brief decides: a brief that already contains the block verbatim is
   not given it again, and review text quoted in a fix prompt does not count;
   a continued fix prompt, which does not repeat the brief, always gets it.

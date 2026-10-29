@@ -758,8 +758,11 @@ the hook refuses the command before it runs, with the fix in the message.
     `//tools:style_checks_test`). The repo-wide style test runs once before
     reporting, not after each edit: uncached it cost 8 to 10 minutes, and the
     17.2e final round ran it about 12 times in its edit loop.
-  - Read a test log or a CI log with `grep` or `tail` on the failing target,
-    never `cat` a whole `test.log`, the `bazel-testlogs` tree or a `gh run log`
+  - Read a test log by capturing it to `.review/NAME.log` and using `grep` or
+    `tail` on that copy, or search it under `bazel-testlogs` with the Grep tool
+    (Bash is refused there: `rule-no-bash-bazel-cache`); read a CI log with
+    `grep` or `tail` on the failing target. Never `cat` a whole `test.log`, the
+    `bazel-testlogs` tree or a `gh run log`
     (`gh run view --log-failed | grep ...`).
   - Never pipe Bazel through `tail` or `head` in an `&&` chain
     ([`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md)).
