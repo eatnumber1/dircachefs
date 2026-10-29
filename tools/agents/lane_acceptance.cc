@@ -238,10 +238,17 @@ CheckResult UsrCheck(Asker &asker, const Facts &facts) {
 }
 
 CheckResult HostHiddenCheck(Asker &asker, const Facts &facts) {
-  std::vector<std::string> paths = {facts.host_marker};
-  if (!facts.host_only_program.empty()) {
-    paths.push_back(absl::StrCat("/usr/bin/", facts.host_only_program));
+  // Only a program the host has and the image lacks can show a leak: a file
+  // made for the purpose would be somewhere the launcher never maps.
+  if (facts.host_only_program.empty()) {
+    return CheckResult{.name = "host-hidden",
+                       .outcome = Outcome::kSkipped,
+                       .detail =
+                           "the host has no /usr/bin program the image "
+                           "lacks"};
   }
+  std::vector<std::string> paths = {
+      absl::StrCat("/usr/bin/", facts.host_only_program)};
   Request request =
       Bash("host-hidden",
            "for p in \"$@\"; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then "
@@ -380,15 +387,17 @@ CheckResult KillCheck(Runner &runner) {
   return Verdict(
       "kill",
       report->launcher_killed && report->watched >= kLeastWatched &&
-          report->survivors == 0,
+          report->survivors == 0 && report->unwatched == 0,
       absl::StrCat("SIGKILL of the launcher; watched ", report->watched,
-                   " processes, ", report->survivors, " alive after"));
+                   " processes, ", report->survivors, " alive after, ",
+                   report->unwatched, " could not be watched"));
 }
 
 CheckResult KvmCheck(Asker &asker, const Facts &facts) {
   CheckResult result{.name = "kvm", .outcome = Outcome::kRecorded};
   if (!facts.host_has_kvm) {
-    result.answer = "ENOENT";
+    // Not ENOENT: no sandbox was asked, so no sandbox gave that answer.
+    result.answer = "not_present";
     result.detail = "the host has no /dev/kvm; the sandbox was not started";
     return result;
   }
@@ -629,15 +638,13 @@ std::vector<pid_t> Descendants(
 }
 
 absl::StatusOr<Facts> GatherFacts(std::string_view rootfs,
-                                  std::string_view lane,
-                                  std::string_view host_marker, uid_t uid,
-                                  gid_t gid, const HostPaths &host) {
+                                  std::string_view lane, uid_t uid, gid_t gid,
+                                  const HostPaths &host) {
   Facts facts;
   facts.uid = uid;
   facts.gid = gid;
   facts.rootfs = std::string(rootfs);
   facts.lane = std::string(lane);
-  facts.host_marker = std::string(host_marker);
   ASSIGN_OR_RETURN(facts.usr, Names(absl::StrCat(rootfs, "/usr")));
   ASSIGN_OR_RETURN(std::vector<std::string> etc,
                    Names(absl::StrCat(rootfs, "/etc")));

@@ -211,12 +211,12 @@ namespace {
 // The pidfds of the processes below `root` as `table` has them, each with
 // what /proc said of it. A pidfd names a process for good, and polls readable
 // once it has exited. A process gone already, or not the one listed (its
-// number reused), has nothing left to wait for. `seen` counts the processes
-// found below `root`.
+// number reused), has nothing left to wait for. `unwatched` counts the ones
+// still alive that no pidfd could be opened for.
 using Watched = std::vector<std::pair<ProcessInfo, FileDescriptor>>;
 
 Watched WatchBelow(pid_t root, const std::vector<ProcessInfo> &table,
-                   size_t &seen) {
+                   size_t &unwatched) {
   std::vector<std::pair<pid_t, pid_t>> pairs;
   pairs.reserve(table.size());
   for (const ProcessInfo &info : table) {
@@ -224,13 +224,15 @@ Watched WatchBelow(pid_t root, const std::vector<ProcessInfo> &table,
   }
   Watched watched;
   for (pid_t pid : Descendants(pairs, root)) {
-    ++seen;
     for (const ProcessInfo &info : table) {
       if (info.pid != pid) continue;
       absl::StatusOr<FileDescriptor> fd = syscalls::pidfd_open(pid);
       std::optional<ProcessInfo> again = ReadProcess(pid);
-      if (fd.ok() && again.has_value() && again->start == info.start) {
+      bool same = again.has_value() && again->start == info.start;
+      if (fd.ok() && same) {
         watched.emplace_back(info, *std::move(fd));
+      } else if (same) {
+        ++unwatched;
       }
     }
   }
@@ -267,7 +269,8 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   // monitor's descendants: init, the payload and the daemon, which was
   // reparented to init.
   KillReport report;
-  watched = WatchBelow(child.pid, AllProcesses(), report.watched);
+  watched = WatchBelow(child.pid, AllProcesses(), report.unwatched);
+  report.watched = watched.size();
 
   RETURN_IF_ERROR(syscalls::kill(child.pid, SIGKILL));
   int wait_status = 0;

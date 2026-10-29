@@ -400,8 +400,8 @@ class ChecksTest : public AcceptanceTest {
   }
 
   absl::StatusOr<Facts> Gather() {
-    return GatherFacts(rootfs_, lane_, dir_ + "/fakehost/usr/marker",
-                       syscalls::getuid(), syscalls::getgid(), host_);
+    return GatherFacts(rootfs_, lane_, syscalls::getuid(), syscalls::getgid(),
+                       host_);
   }
 
   std::string rootfs_, host_usr_bin_, resolv_, cgroup_, lane_;
@@ -558,9 +558,8 @@ TEST_F(ChecksTest, AskTheSandboxTheRightCommands) {
   EXPECT_TRUE(runner.Asked("status")->status_stream);
   EXPECT_FALSE(runner.Asked("shell")->status_stream);
   EXPECT_FALSE(runner.Asked("shell")->kvm);
-  // The host-hidden script names the marker and the program only the host has.
+  // The host-hidden script names the program only the host has.
   const auto &script = runner.Asked("host-hidden")->command;
-  EXPECT_THAT(absl::StrJoin(script, " "), HasSubstr(facts.host_marker));
   EXPECT_THAT(absl::StrJoin(script, " "), HasSubstr("only_on_the_host"));
   // The etc check passes the image's names as arguments, not in the script.
   EXPECT_THAT(runner.Asked("etc")->command, Contains("os-release"));
@@ -653,12 +652,26 @@ TEST_F(ChecksTest, TheKillPathFailsWhenAProcessSurvives) {
   for (KillReport report :
        {KillReport{.watched = 4, .survivors = 1, .launcher_killed = true},
         KillReport{.watched = 4, .survivors = 0, .launcher_killed = false},
-        KillReport{.watched = 1, .survivors = 0, .launcher_killed = true}}) {
+        KillReport{.watched = 1, .survivors = 0, .launcher_killed = true},
+        // A descendant that could not be watched is not known to be dead.
+        KillReport{.watched = 4,
+                   .survivors = 0,
+                   .launcher_killed = true,
+                   .unwatched = 1}}) {
     FakeRunner runner = PassingRunner(facts);
     runner.kill = report;
     EXPECT_EQ(Find(RunChecks(runner, facts, false), "kill")->outcome,
               Outcome::kFail);
   }
+}
+
+TEST_F(ChecksTest, HostHiddenIsSkippedWhenThereIsNoHostOnlyProgram) {
+  ASSERT_THAT(syscalls::unlink(host_usr_bin_ + "/only_on_the_host"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  EXPECT_EQ(Find(results, "host-hidden")->outcome, Outcome::kSkipped);
+  EXPECT_EQ(runner.Asked("host-hidden"), nullptr);
 }
 
 TEST_F(ChecksTest, CgroupAndEtcFollowWhatTheHostHas) {
@@ -705,12 +718,13 @@ TEST_F(ChecksTest, KvmRecordsTheAnswerAndNeverDecides) {
   }
 }
 
-TEST_F(ChecksTest, KvmOnAHostWithoutItIsENOENTWithoutLaunching) {
+TEST_F(ChecksTest, KvmOnAHostWithoutItIsNotPresentWithoutLaunching) {
   ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
   ASSERT_FALSE(facts.host_has_kvm);
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, true);
-  EXPECT_EQ(RecordValue(*Find(results, "kvm")), "ENOENT");
+  // Not ENOENT: no sandbox was asked, so nothing was observed in one.
+  EXPECT_EQ(RecordValue(*Find(results, "kvm")), "not_present");
   EXPECT_EQ(runner.Asked("kvm"), nullptr);
 }
 

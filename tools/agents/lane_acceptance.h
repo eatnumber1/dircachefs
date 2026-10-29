@@ -107,6 +107,9 @@ struct KillReport {
   size_t watched = 0;
   size_t survivors = 0;
   bool launcher_killed = false;
+  // Processes below the launcher that were alive but could not be watched
+  // (no pidfd): nothing says they died.
+  size_t unwatched = 0;
 };
 
 // "Run this command in the sandbox". The production implementation starts the
@@ -155,7 +158,6 @@ struct Facts {
   gid_t gid = 0;
   std::string rootfs;
   std::string lane;                   // the throwaway lane, host path
-  std::string host_marker;            // a file only the fake host /usr holds
   std::vector<std::string> usr;       // names in rootfs/usr, sorted
   std::vector<std::string> etc;       // names in rootfs/etc the host does not
                                       // supply, sorted
@@ -173,9 +175,8 @@ struct HostPaths {
   std::string kvm = "/dev/kvm";
 };
 absl::StatusOr<Facts> GatherFacts(std::string_view rootfs,
-                                  std::string_view lane,
-                                  std::string_view host_marker, uid_t uid,
-                                  gid_t gid, const HostPaths &host = {});
+                                  std::string_view lane, uid_t uid, gid_t gid,
+                                  const HostPaths &host = {});
 
 enum class Outcome {
   kPass,

@@ -283,7 +283,6 @@ struct Layout {
   std::string cache;        // the lane rootfs is extracted into it
   std::string lane;         // the throwaway lane
   std::string bazel_cache;  // the launcher's default is the user's own
-  std::string marker;       // in the fake host /usr
   std::string sha_file;     // the tar's hash, for the extractor
 };
 
@@ -292,16 +291,11 @@ absl::StatusOr<Layout> MakeLayout(const std::string &scratch,
   Layout layout{.cache = absl::StrCat(scratch, "/cache"),
                 .lane = absl::StrCat(scratch, "/lane"),
                 .bazel_cache = absl::StrCat(scratch, "/bazel-cache"),
-                .marker = absl::StrCat(scratch, "/fakehost/usr/marker"),
                 .sha_file = absl::StrCat(scratch, "/lane_rootfs.tar.sha256")};
-  for (const std::string &dir : {layout.cache, layout.lane, layout.bazel_cache,
-                                 absl::StrCat(scratch, "/fakehost"),
-                                 absl::StrCat(scratch, "/fakehost/usr")}) {
+  for (const std::string &dir :
+       {layout.cache, layout.lane, layout.bazel_cache}) {
     RETURN_IF_ERROR(dcfs::syscalls::mkdir(dir, kDirectoryMode));
   }
-  ASSIGN_OR_RETURN(
-      dcfs::FileDescriptor marker,
-      dcfs::syscalls::open(layout.marker, O_WRONLY | O_CREAT, kFileMode));
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor sha,
       dcfs::syscalls::open(layout.sha_file, O_WRONLY | O_CREAT, kFileMode));
@@ -328,8 +322,8 @@ absl::Status ExtractAndCheck(const Run &run,
                                               .cache_root = layout.cache}));
   ASSIGN_OR_RETURN(dcfs::lane_acceptance::Facts facts,
                    dcfs::lane_acceptance::GatherFacts(
-                       rootfs, layout.lane, layout.marker,
-                       dcfs::syscalls::geteuid(), dcfs::syscalls::getegid()));
+                       rootfs, layout.lane, dcfs::syscalls::geteuid(),
+                       dcfs::syscalls::getegid()));
   dcfs::lane_acceptance::LauncherRunner runner(
       {.launcher = run.inputs.launcher,
        .bwrap = run.inputs.bwrap,

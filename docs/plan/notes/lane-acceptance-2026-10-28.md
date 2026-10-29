@@ -34,14 +34,14 @@ not exist yet.
 | `shell` `git` `python` `tar` | `bash -c 'echo ok'`, `git --version`, `python3 -c 'print(1)'`, `tar --version` |
 | `loader` | the shell's `/proc/$$/exe` and the loader in its maps have the device and inode of the files in the extracted image (so not the host's) |
 | `usr` | `ls -A /usr` is the image's `usr` |
-| `host-hidden` | a marker in the scratch's fake host `/usr`, and the first `/usr/bin` name the host has and the image lacks, are not visible |
+| `host-hidden` | the first `/usr/bin` name the host has and the image lacks is not visible; skipped where there is none. (A marker file in a fake host `/usr` was dropped: the launcher never maps such a path, so it could not fail) |
 | `identity` | `id`, `id -u`, `id -g` are the user's; a file `touch`ed in the lane and the image's bash are owned `uid:gid` inside, and the file is the user's on the host; the `uid_map` is in the output |
 | `etc` | every `etc/` name of the image that the host does not supply exists in `/etc`; `/etc/resolv.conf` is the host's |
 | `cgroup` | writing in `/sys/fs/cgroup` fails with "Read-only file system" (skipped where the host has no cgroup v2 files) |
 | `exit` | exit 7 gives 7, SIGKILL of the payload gives 137 |
 | `status` | the `--json_status_fd` stream has `child-pid` before `exit-code` 0 |
-| `kill` | SIGKILL of the launcher, a daemon in a session of its own below it: every process below the launcher is dead (pidfds) |
-| `kvm` (`--kvm`) | `exec 3<>/dev/kvm` inside; the answer is `opened`, `EACCES` or `ENOENT`, recorded, never asserted |
+| `kill` | SIGKILL of the launcher, a daemon in a session of its own below it: every process below the launcher is dead (pidfds); fails when a live descendant could not be given a pidfd |
+| `kvm` (`--kvm`) | `exec 3<>/dev/kvm` inside; the answer is `opened`, `EACCES` or `ENOENT`, as the sandbox gave it, recorded, never asserted. A host with no `/dev/kvm` records `not_present` and starts no sandbox |
 | `writes` | the top level of the workspace and `~/.cache/dcfs/lane-rootfs` are listed before and after and are the same |
 
 Not in this check (later slices): nested Bazel, agent CLIs. Its output says so.
