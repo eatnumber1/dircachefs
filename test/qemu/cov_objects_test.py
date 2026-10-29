@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Self-check of qemu_cc_test's cov_objects (F207.2), on the host.
+"""Self-check of qemu_cc_test's cov_objects on the host.
 
 Under `bazel coverage` the guest's profile of a binary the test starts is
 exported only if that binary is named among the objects of the run
@@ -56,8 +56,13 @@ class CovObjectsTest(unittest.TestCase):
             name = re.search(r'^    name = "(.*)",$', rule, re.M).group(1)
             running[name] = (
                 '    cov_objects = ["%s"],\n' % LAUNCHER) in rule
-        # lane_sandbox_launcher_test and lane_sandbox_guest_test.
-        self.assertEqual(2, len(running), running)
+        # The three tests that run the launcher: lane_sandbox_launcher_test,
+        # lane_sandbox_guest_test and lane_sandbox_rootfs_guest_test.
+        # The exact set, not a count, so a renamed or dropped rule fails too.
+        self.assertEqual(
+            {"lane_sandbox_launcher_test", "lane_sandbox_guest_test",
+             "lane_sandbox_rootfs_guest_test"},
+            set(running), running)
         self.assertEqual({}, {n: c for n, c in running.items() if not c})
 
 
