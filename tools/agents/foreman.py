@@ -661,15 +661,14 @@ BASH_RULES_INSTRUCTION = (
     + " ".join(bash_guard.RULE_SUMMARY.values()))
 
 
-# Said to every worker and fix round: how to capture test evidence and how
-# to read the Bazel cache. Four workers in one week were denied a Bash
-# command that copied a test log out of bazel-testlogs and had to stop (F256);
-# a hand-written brief can leave the lines out.
+# Said to every worker and fix round: how to capture test evidence. Four
+# workers in one week were denied a Bash command that copied a test log out of
+# bazel-testlogs and had to stop (F256); a hand-written brief can leave the
+# line out. How to read the Bazel cache is bash_guard's rule-no-bash-bazel-
+# cache (F272), in BASH_RULES_INSTRUCTION.
 EVIDENCE_INSTRUCTION = (
     "Evidence: capture it at test time with `bazel test --test_output=errors "
-    "TARGET >| .review/NAME.log 2>&1` (a literal TARGET). Read anything "
-    "under ~/.cache/bazel or bazel-testlogs only with the Read or Grep tool, "
-    "never cp, cat or any Bash command.")
+    "TARGET >| .review/NAME.log 2>&1` (a literal TARGET).")
 
 
 def worker_path_preamble(lane, brief=""):

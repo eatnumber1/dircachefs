@@ -65,6 +65,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   and scratch belong under the lane's .review/, and foreman gives every worker a
   lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).
   [process](/docs/rules/process/worker-readable-scratch.md)
+- Read anything under ~/.cache/bazel or bazel-testlogs only with the Read or
+  Grep tool, never with a Bash command (cp, cat, find, grep, ls ...);
+  `tools/agents/bash_guard.py` refuses it (Main's ruling in F272, 2026-10-28).
+  [process](/docs/rules/process/no-bash-bazel-cache.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, logs are read by
   grep, a subagent returns a summary (russ, 2026-10-18: "In general both pieces

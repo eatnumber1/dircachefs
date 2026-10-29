@@ -496,9 +496,7 @@ STDIN_WAIT_S = 20
 # tests pin its wording.
 EVIDENCE_INSTRUCTION = (
     "Evidence: capture it at test time with `bazel test --test_output=errors "
-    "TARGET >| .review/NAME.log 2>&1` (a literal TARGET). Read anything "
-    "under ~/.cache/bazel or bazel-testlogs only with the Read or Grep tool, "
-    "never cp, cat or any Bash command.")
+    "TARGET >| .review/NAME.log 2>&1` (a literal TARGET).")
 
 
 class ForemanTest(unittest.TestCase):
@@ -4805,10 +4803,12 @@ class ClaudeBackendTest(unittest.TestCase):
                 message.count(EVIDENCE_INSTRUCTION), 1, message)
         self.assertIn("--test_output=errors TARGET >| .review/NAME.log "
                       "2>&1", EVIDENCE_INSTRUCTION)
-        self.assertIn("only with the Read or Grep tool",
-                      EVIDENCE_INSTRUCTION)
-        self.assertIn("never cp, cat or any Bash command",
-                      EVIDENCE_INSTRUCTION)
+        # The cache-read sentence is bash_guard's rule summary (F272), said
+        # once, in the shell rules.
+        sentence = bash_guard.RULE_SUMMARY["rule-no-bash-bazel-cache"]
+        self.assertNotIn("Read or Grep", EVIDENCE_INSTRUCTION)
+        for message in messages:
+            self.assertEqual(message.count(sentence), 1, message)
 
     def test_a_single_mode_prompt_carries_the_evidence_block(self):
         self.assertEqual(self._run(single=True), 0)

@@ -134,6 +134,8 @@ What every agent that works a step does, wherever its brief is silent:
 
 <!-- rules: worker-readable-scratch -->
 
+<!-- rules: no-bash-bazel-cache -->
+
 <!-- rules: report-design-decisions -->
 <!-- rules: foreground-commands -->
 <!-- rules: quiet-output -->
