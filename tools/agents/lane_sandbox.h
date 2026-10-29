@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
@@ -18,6 +19,17 @@
 #include "absl/status/statusor.h"
 
 namespace dcfs::lane_sandbox {
+
+// The files of /etc that name the host's network and users, not software: name
+// resolution, user names and the time zone. The sandbox shows them, read-only,
+// when the host has them, also over a lane rootfs's own /etc
+// (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, section 6, item 1).
+// `--ro-bind-try` skips a missing one (bwrap.xml of bubblewrap 0.12.0: "Equal
+// to --ro-bind but ignores non-existent SRC").
+inline constexpr std::string_view kEtcHostFiles[] = {
+    "/etc/resolv.conf", "/etc/hosts",  "/etc/nsswitch.conf",
+    "/etc/localtime",   "/etc/passwd", "/etc/group",
+};
 
 struct Config {
   // bubblewrap's program (execv does not search PATH). Only `Exec` reads it:

@@ -133,16 +133,6 @@ absl::Status RemoveContents(const FileDescriptor &dir) {
   return absl::OkStatus();
 }
 
-// Removes the tree at `path` if there is one. Best effort: a failure here
-// never hides the error that led to it.
-void RemoveTree(const std::string &path) {
-  absl::StatusOr<FileDescriptor> dir =
-      syscalls::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-  if (!dir.ok()) return;
-  RemoveContents(*dir).IgnoreError();
-  syscalls::rmdir(path).IgnoreError();
-}
-
 absl::Status Refuse(const TarEntry &entry, std::string_view why) {
   return InvalidArgumentErrorBuilder() << entry.path << ": " << why;
 }
@@ -376,6 +366,14 @@ class Unpacker {
 };
 
 }  // namespace
+
+void RemoveTree(const std::string &path) {
+  absl::StatusOr<FileDescriptor> dir =
+      syscalls::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  if (!dir.ok()) return;
+  RemoveContents(*dir).IgnoreError();
+  syscalls::rmdir(path).IgnoreError();
+}
 
 absl::StatusOr<std::vector<DirectoryEntry>> ListDirectory(
     const FileDescriptor &dir) {

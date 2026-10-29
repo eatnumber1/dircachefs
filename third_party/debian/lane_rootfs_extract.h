@@ -36,6 +36,11 @@ struct Options {
 // socket) fails the extraction.
 absl::StatusOr<std::string> Ensure(const Options &options);
 
+// Removes the tree at `path` if there is one, making each directory writable
+// first (an extracted tree is read-only) and not following a symlink. Best
+// effort: a failure here never hides the error that led to it.
+void RemoveTree(const std::string &path);
+
 // A name in a directory and whether the filesystem says it is a directory.
 struct DirectoryEntry {
   std::string name;
