@@ -569,17 +569,30 @@ forked helpers and the allocator's live data still use the working-set
 allowance, not a guaranteed full quarantine for every short-lived process.
 Tests retaining more daemons or live objects need explicit allowances.
 
-The explicit 832 MiB long-stress allowance is unchanged: the unchanged-code
-ext4 run passed locally; `guest/stress.sh` deliberately outgrows page cache
-and tests reclaim. Its observed 505 MiB peak anonymous memory already
-includes sanitizer retention; adding another entire quarantine to that
-measurement as though it contained none would double-count the retained
-part. This peak does not establish a fully populated quarantine or a safe
-upper bound. Both long-stress targets are reported red in CI and pass
-locally at the unchanged 832 MiB; their CI cause remains unresolved. Local
-passes do not close that part of F246. Plain RAM, workload, diagnostic settings,
-coverage extras and scheduling tags are unchanged. UBSan continues to share
-the conservative sanitizer allowances; it does not acquire an ASan runtime.
+The long-stress allowance is 1024 MiB (`ASAN_STRESS_LONG_MEM`), not the 832
+MiB of the other large-dcfs tests. CI run 40782487068 killed
+`stress_long_test_{btrfs,ext4,xfs}` with the OOM killer at 832 MiB: `MemTotal`
+800,312 kB, `peak_anon` 523,528 to 530,432 kB (`mount.dcfs` 417 to 447 MiB
+resident of it), `peak_shmem` 187,396 kB (the initramfs), `min_avail` 0. The
+same guests passed locally at 832 MiB, but with `min_avail` of only 7 to
+13 MiB, so the CI's anonymous peak, 14 to 56 MiB higher than the local one
+of the same filesystem, tips them over. `guest/stress.sh` deliberately
+outgrows the page cache, so the
+guest lives at the reclaim limit; `min_avail` moved one-for-one with the
+allowance (one local run per filesystem at each allowance, 2026-10-28; the
+`min_avail` columns are in MiB):
+
+| Allowance (MiB) | local `min_avail` | after CI's `peak_anon` |
+|---|---|---|
+| 832 | 7 to 13 | below 0 |
+| 960 | 61 to 83 | 29 (btrfs), 48 (ext4), 60 (xfs) |
+| 1024 | 127 to 151 | 94 (btrfs), 112 (xfs), 113 (ext4) |
+
+The rule is a margin of 64 MiB of `MemAvailable` at CI's anonymous peak on every
+filesystem; 1024 MiB is the smallest 64 MiB step that keeps it. The workload,
+the sanitizer options (quarantine, redzones), plain RAM, coverage extras and
+scheduling tags are unchanged: the allowance grows, ASan's detection does not.
+UBSan continues to share the sanitizer allowances.
 
 `memory_selection_test` checks resolved launcher arguments in plain,
 sanitizer and coverage configurations without building guest images. Its

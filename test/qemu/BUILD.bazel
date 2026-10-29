@@ -31,6 +31,12 @@ GUEST_SHELL_SCRIPTS = ["guest/init"] + glob(["guest/*.sh"]) + [
 # thousands of objects grow to 430-520 MiB.
 ASAN_BIG_DCFS_MEM = 832  # names, names_random, readdir_boundary, idle, pjdfstest
 
+# stress_long under ASan (README.md "Sanitizer memory budget"): at 832
+# MiB CI's guests were OOM-killed with MemAvailable 0; the same guests locally
+# kept 7-13 MiB, at 960 61-83 MiB and at 1024 127-151 MiB. 1024 is the smallest
+# 64 MiB step that keeps 64 MiB at CI's anonymous peak on all three filesystems.
+ASAN_STRESS_LONG_MEM = 1024
+
 # The two cancellation tests list a cold 20,000-entry directory (step 22.1,
 # 22.2): under ASan their dcfs holds 480-490 MiB of anonymous memory, peak_used
 # 733 and 766 MiB at 1536 MiB with reclaim_scans=0, +62 MiB for the kernel's
@@ -1390,7 +1396,7 @@ qemu_test_matrix(
     cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/stress_long.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
+    asan_mem = ASAN_STRESS_LONG_MEM,
     size = "large",
     other_size = "large",
     timeout = "long",
