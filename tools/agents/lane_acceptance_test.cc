@@ -1,0 +1,707 @@
+// SPDX-License-Identifier: MIT
+// The logic of lane_acceptance (lane_acceptance.h) in a QEMU guest, with a fake
+// Runner: the digest and the staleness decision, the record line, the refusal
+// as root, the confinement of the scratch, and the aggregation of the checks
+// (a failing check makes the result fail). The host check itself, with the
+// real launcher, is run by hand (docs/plan/notes/lane-acceptance-2026-10-28.md).
+#include "tools/agents/lane_acceptance.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs::lane_acceptance {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+using ::testing::Contains;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Not;
+using ::testing::StartsWith;
+using ::testing::UnorderedElementsAre;
+
+constexpr std::string_view kCommit = "0123456789abcdef0123456789abcdef01234567";
+constexpr uid_t kOtherUser = 4711;
+
+absl::Status WriteFile(const std::string &path, std::string_view contents) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644));
+  ASSIGN_OR_RETURN(size_t n,
+                   syscalls::write(fd, contents.data(), contents.size()));
+  if (n != contents.size()) return absl::InternalError("short write");
+  return absl::OkStatus();
+}
+
+class AcceptanceTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    const char *tmp = std::getenv("TEST_TMPDIR");
+    ASSERT_NE(tmp, nullptr);
+    dir_ = absl::StrCat(tmp, "/acceptance.", syscalls::getpid());
+    testonly::RemoveAll(dir_);
+    ASSERT_THAT(syscalls::mkdir(dir_, 0755), IsOk());
+  }
+  void TearDown() override { testonly::RemoveAll(dir_); }
+
+  std::string Make(std::string_view name, mode_t mode = 0755) {
+    std::string path = absl::StrCat(dir_, "/", name);
+    EXPECT_THAT(syscalls::mkdir(path, mode), IsOk());
+    return path;
+  }
+
+  std::string dir_;
+};
+
+// --- Refusing root ------------------------------------------------------------
+
+TEST(Rules, RefusesRoot) {
+  EXPECT_THAT(CheckInvokingUser(0),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("root")));
+  EXPECT_THAT(CheckInvokingUser(1000), IsOk());
+}
+
+// --- The scratch is the check's own ----------------------------------------------
+
+TEST_F(AcceptanceTest, ScratchIsNewAndPrivate) {
+  ASSERT_OK_AND_ASSIGN(std::string scratch,
+                       MakeScratch(dir_, syscalls::getuid(), {}));
+  EXPECT_THAT(scratch, StartsWith(dir_ + "/dcfs-lane-acceptance."));
+  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(scratch));
+  EXPECT_TRUE(S_ISDIR(st.st_mode));
+  EXPECT_EQ(st.st_mode & 07777, 0700u);
+  ASSERT_OK_AND_ASSIGN(std::string again,
+                       MakeScratch(dir_, syscalls::getuid(), {}));
+  EXPECT_NE(scratch, again);
+}
+
+TEST_F(AcceptanceTest, ScratchRefusesAParentTheUserDoesNotOwn) {
+  // The test is root: a directory it owns is not kOtherUser's.
+  EXPECT_THAT(MakeScratch(dir_, kOtherUser, {}),
+              StatusIs(absl::StatusCode::kPermissionDenied,
+                       HasSubstr("owned")));
+}
+
+TEST_F(AcceptanceTest, ScratchAcceptsAStickyParentLikeTmp) {
+  std::string sticky = Make("sticky", 01777);
+  ASSERT_THAT(syscalls::chmod(sticky, 01777), IsOk());
+  EXPECT_THAT(MakeScratch(sticky, kOtherUser, {}), IsOk());
+}
+
+TEST_F(AcceptanceTest, ScratchRefusesAWorldWritableParentWithoutTheStickyBit) {
+  std::string open_dir = Make("open", 0777);
+  ASSERT_THAT(syscalls::chmod(open_dir, 0777), IsOk());
+  EXPECT_THAT(MakeScratch(open_dir, kOtherUser, {}),
+              StatusIs(absl::StatusCode::kPermissionDenied));
+}
+
+TEST_F(AcceptanceTest, ScratchRefusesWhatIsNotAnAbsoluteDirectory) {
+  EXPECT_THAT(MakeScratch("relative/path", 0, {}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("absolute")));
+  EXPECT_THAT(MakeScratch(dir_ + "/missing", 0, {}),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(WriteFile(dir_ + "/file", "x"), IsOk());
+  EXPECT_THAT(MakeScratch(dir_ + "/file", 0, {}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("directory")));
+}
+
+TEST_F(AcceptanceTest, ScratchRefusesWhereTheParentLeadsIntoAForbiddenRoot) {
+  std::string workspace = Make("workspace");
+  std::string below = absl::StrCat(workspace, "/sub");
+  ASSERT_THAT(syscalls::mkdir(below, 0755), IsOk());
+  const std::vector<std::string> forbidden = {workspace};
+  EXPECT_THAT(MakeScratch(workspace, 0, forbidden),
+              StatusIs(absl::StatusCode::kPermissionDenied,
+                       HasSubstr("forbidden")));
+  EXPECT_THAT(MakeScratch(below, 0, forbidden),
+              StatusIs(absl::StatusCode::kPermissionDenied));
+  // A link to it is refused by where it leads.
+  std::string link = absl::StrCat(dir_, "/link");
+  ASSERT_THAT(syscalls::symlink(below, link), IsOk());
+  EXPECT_THAT(MakeScratch(link, 0, forbidden),
+              StatusIs(absl::StatusCode::kPermissionDenied));
+  // A sibling that only shares the name's prefix is not below it.
+  std::string sibling = Make("workspace-other");
+  EXPECT_THAT(MakeScratch(sibling, 0, forbidden), IsOk());
+}
+
+TEST_F(AcceptanceTest, SnapshotsSeeWhatChangedInADirectory) {
+  std::string watched = Make("watched");
+  ASSERT_THAT(WriteFile(watched + "/keep", "1"), IsOk());
+  ASSERT_THAT(WriteFile(watched + "/change", "1"), IsOk());
+  ASSERT_THAT(WriteFile(watched + "/gone", "1"), IsOk());
+  ASSERT_OK_AND_ASSIGN(DirectorySnapshot before, SnapshotDirectory(watched));
+  EXPECT_THAT(before, UnorderedElementsAre(testing::Key("keep"),
+                                           testing::Key("change"),
+                                           testing::Key("gone")));
+  EXPECT_THAT(Changes(before, before), IsEmpty());
+  ASSERT_THAT(WriteFile(watched + "/new", "1"), IsOk());
+  ASSERT_THAT(syscalls::unlink(watched + "/gone"), IsOk());
+  DirectorySnapshot after = before;
+  after.erase("gone");
+  after["new"] = 1;
+  after["change"] += 1;
+  EXPECT_THAT(Changes(before, after),
+              ElementsAre("changed change", "removed gone", "added new"));
+  EXPECT_THAT(SnapshotDirectory(dir_ + "/missing"),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// --- Inputs, digest and staleness ------------------------------------------------
+
+using Inputs = std::vector<std::pair<std::string, std::string>>;
+
+Inputs SomeInputs() {
+  return {{"lane_tar", std::string(64, 'a')},
+          {"launcher", std::string(64, 'b')},
+          {"bwrap", std::string(64, 'c')},
+          {"self", std::string(64, 'd')}};
+}
+
+TEST(Digest, IsStableAndChangesWithAnyInput) {
+  const std::string digest = InputDigest(SomeInputs());
+  EXPECT_EQ(digest.size(), 64u);
+  EXPECT_EQ(digest, InputDigest(SomeInputs()));
+  for (size_t i = 0; i < SomeInputs().size(); ++i) {
+    Inputs changed = SomeInputs();
+    changed[i].second[0] = 'e';
+    EXPECT_NE(InputDigest(changed), digest) << changed[i].first;
+    Inputs renamed = SomeInputs();
+    renamed[i].first += "x";
+    EXPECT_NE(InputDigest(renamed), digest) << renamed[i].first;
+  }
+  Inputs fewer = SomeInputs();
+  fewer.pop_back();
+  EXPECT_NE(InputDigest(fewer), digest);
+  // Not the concatenation of two values that would read the same.
+  EXPECT_NE(InputDigest(Inputs{{"a", "bc"}}), InputDigest(Inputs{{"ab", "c"}}));
+}
+
+Record SomeRecord() {
+  return Record{.commit = std::string(kCommit),
+                .digest = InputDigest(SomeInputs()),
+                .date = "2026-10-28T12:34:56Z",
+                .passed = true,
+                .checks = {{"shell", "pass"},
+                           {"cgroup", "skipped"},
+                           {"kvm", "EACCES"}}};
+}
+
+TEST(RecordLine, ParsesBackWhatWasWritten) {
+  ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(SomeRecord()));
+  EXPECT_THAT(line, StartsWith("lane_acceptance/1 commit="));
+  EXPECT_THAT(line, HasSubstr("result=PASS"));
+  EXPECT_THAT(line, HasSubstr("checks=shell:pass,cgroup:skipped,kvm:EACCES"));
+  EXPECT_EQ(line.find('\n'), std::string::npos);
+  ASSERT_OK_AND_ASSIGN(Record parsed, ParseRecord(line));
+  Record expected = SomeRecord();
+  EXPECT_EQ(parsed.commit, expected.commit);
+  EXPECT_EQ(parsed.digest, expected.digest);
+  EXPECT_EQ(parsed.date, expected.date);
+  EXPECT_TRUE(parsed.passed);
+  EXPECT_EQ(parsed.checks, expected.checks);
+
+  expected.passed = false;
+  ASSERT_OK_AND_ASSIGN(std::string failed, FormatRecord(expected));
+  EXPECT_THAT(failed, HasSubstr("result=FAIL"));
+  ASSERT_OK_AND_ASSIGN(Record again, ParseRecord(failed));
+  EXPECT_FALSE(again.passed);
+}
+
+TEST(RecordLine, RefusesWhatItCouldNotReadBack) {
+  Record bad_commit = SomeRecord();
+  bad_commit.commit = "HEAD";
+  EXPECT_THAT(FormatRecord(bad_commit),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  Record bad_digest = SomeRecord();
+  bad_digest.digest = "xyz";
+  EXPECT_THAT(FormatRecord(bad_digest),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  Record bad_name = SomeRecord();
+  bad_name.checks[0].first = "two words";
+  EXPECT_THAT(FormatRecord(bad_name),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  Record bad_value = SomeRecord();
+  bad_value.checks[0].second = "a,b";
+  EXPECT_THAT(FormatRecord(bad_value),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  Record bad_date = SomeRecord();
+  bad_date.date = "yesterday";
+  EXPECT_THAT(FormatRecord(bad_date),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(RecordLine, ParseRefusesGarbage) {
+  EXPECT_THAT(ParseRecord(""), StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ParseRecord("hello"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(SomeRecord()));
+  EXPECT_THAT(ParseRecord(absl::StrCat("lane_acceptance/2", line.substr(17))),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ParseRecord(line.substr(0, line.find(" digest="))),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(Staleness, IsDecidedByTheDigestOfTheLastRecord) {
+  ASSERT_OK_AND_ASSIGN(std::string first, FormatRecord(SomeRecord()));
+  Record newer = SomeRecord();
+  newer.digest = std::string(64, '7');
+  ASSERT_OK_AND_ASSIGN(std::string second, FormatRecord(newer));
+  const std::string file =
+      absl::StrCat("noise\n", first, "\n", second, "\nnot a record\n");
+  std::optional<Record> last = LastRecord(file);
+  ASSERT_TRUE(last.has_value());
+  EXPECT_EQ(last->digest, newer.digest);
+  EXPECT_FALSE(IsStale(last, newer.digest));
+  EXPECT_TRUE(IsStale(last, InputDigest(SomeInputs())));
+  // Nothing recorded: run it.
+  EXPECT_FALSE(LastRecord("").has_value());
+  EXPECT_FALSE(LastRecord("junk\nmore junk\n").has_value());
+  EXPECT_TRUE(IsStale(std::nullopt, newer.digest));
+}
+
+// --- The launcher's argv confines the writes to the scratch ------------------------
+
+TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
+  const LauncherSpec spec = {.launcher = "/runfiles/lane_sandbox_launcher",
+                             .bwrap = "/runfiles/bwrap.static",
+                             .home = "/home/u",
+                             .lane = "/tmp/s/lane",
+                             .rootfs = "/tmp/s/cache/key",
+                             .bazel_cache = "/tmp/s/bazel-cache"};
+  std::vector<std::string> argv = LauncherArgv(
+      spec, {.name = "x", .command = {"bash", "-c", "echo ok"}});
+  ASSERT_FALSE(argv.empty());
+  EXPECT_EQ(argv[0], spec.launcher);
+  EXPECT_THAT(argv, Contains("--bwrap=/runfiles/bwrap.static"));
+  EXPECT_THAT(argv, Contains("--lane=/tmp/s/lane"));
+  EXPECT_THAT(argv, Contains("--rootfs=/tmp/s/cache/key"));
+  EXPECT_THAT(argv, Contains("--bazel_cache=/tmp/s/bazel-cache"));
+  EXPECT_THAT(argv, Contains("--home=/home/u"));
+  // The default bazel cache is the user's own: never left to the default, and
+  // nothing else writable is named.
+  for (const std::string &arg : argv) {
+    EXPECT_THAT(arg, Not(HasSubstr("--credential_files")));
+    EXPECT_THAT(arg, Not(HasSubstr("--devices")));
+    EXPECT_THAT(arg, Not(HasSubstr("--json_status_fd")));
+  }
+  // The command follows `--`.
+  auto dashes = absl::c_find(argv, "--");
+  ASSERT_NE(dashes, argv.end());
+  EXPECT_THAT(std::vector<std::string>(dashes + 1, argv.end()),
+              ElementsAre("bash", "-c", "echo ok"));
+}
+
+TEST(LauncherFlags, KvmAndTheStatusStreamAreAskedFor) {
+  const LauncherSpec spec = {.launcher = "l", .bwrap = "b", .home = "h",
+                             .lane = "/s/lane", .rootfs = "/s/r",
+                             .bazel_cache = "/s/c"};
+  std::vector<std::string> argv =
+      LauncherArgv(spec, {.name = "x",
+                          .command = {"true"},
+                          .kvm = true,
+                          .status_stream = true});
+  EXPECT_THAT(argv, Contains("--devices=/dev/kvm"));
+  EXPECT_THAT(argv, Contains(absl::StrCat("--json_status_fd=", kStatusFd)));
+}
+
+TEST(Processes, DescendantsAreEveryProcessBelowTheRoot) {
+  const std::vector<std::pair<pid_t, pid_t>> table = {
+      {1, 0}, {10, 1}, {11, 10}, {12, 11}, {13, 10}, {20, 1}, {21, 20}};
+  EXPECT_THAT(Descendants(table, 10), UnorderedElementsAre(11, 12, 13));
+  EXPECT_THAT(Descendants(table, 21), IsEmpty());
+  EXPECT_THAT(Descendants(table, 99), IsEmpty());
+}
+
+// --- The facts and the checks, over a fake runner ------------------------------------
+
+// The rootfs of the fake image: bash and the loader, a usr, an etc with a file
+// of its own and files the host supplies.
+class ChecksTest : public AcceptanceTest {
+ protected:
+  void SetUp() override {
+    AcceptanceTest::SetUp();
+    rootfs_ = Make("rootfs");
+    for (std::string_view d : {"usr", "usr/bin", "usr/share", "lib",
+                               "lib/x86_64-linux-gnu", "etc"}) {
+      Make(absl::StrCat("rootfs/", d));
+    }
+    ASSERT_THAT(WriteFile(rootfs_ + "/usr/bin/bash", "elf"), IsOk());
+    ASSERT_THAT(WriteFile(
+                    rootfs_ + "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                    "ld"),
+                IsOk());
+    ASSERT_THAT(WriteFile(rootfs_ + "/etc/os-release", "image"), IsOk());
+    ASSERT_THAT(WriteFile(rootfs_ + "/etc/hosts", "image-hosts"), IsOk());
+    ASSERT_THAT(WriteFile(rootfs_ + "/etc/resolv.conf", "image"), IsOk());
+    host_usr_bin_ = Make("host_usr_bin");
+    for (std::string_view p : {"bash", "only_on_the_host"}) {
+      ASSERT_THAT(WriteFile(absl::StrCat(host_usr_bin_, "/", p), "h"), IsOk());
+    }
+    resolv_ = dir_ + "/host_resolv.conf";
+    ASSERT_THAT(WriteFile(resolv_, "nameserver 192.0.2.1\n"), IsOk());
+    cgroup_ = dir_ + "/cgroup.controllers";
+    ASSERT_THAT(WriteFile(cgroup_, "cpu\n"), IsOk());
+    lane_ = Make("lane");
+    host_ = {.usr_bin = host_usr_bin_,
+             .resolv = resolv_,
+             .cgroup = cgroup_,
+             .kvm = dir_ + "/kvm"};
+  }
+
+  absl::StatusOr<Facts> Gather() {
+    return GatherFacts(rootfs_, lane_, dir_ + "/fakehost/usr/marker",
+                       syscalls::getuid(), syscalls::getgid(), host_);
+  }
+
+  std::string rootfs_, host_usr_bin_, resolv_, cgroup_, lane_;
+  HostPaths host_;
+};
+
+TEST_F(ChecksTest, FactsReadTheImageAndTheHost) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  EXPECT_EQ(facts.rootfs, rootfs_);
+  EXPECT_THAT(facts.usr, ElementsAre("bin", "share"));
+  // The names the host supplies (kEtcHostFiles) are not expected from the
+  // image: the host's file is the one shown.
+  EXPECT_THAT(facts.etc, ElementsAre("os-release"));
+  EXPECT_EQ(facts.host_only_program, "only_on_the_host");
+  ASSERT_TRUE(facts.resolv.has_value());
+  EXPECT_EQ(*facts.resolv, "nameserver 192.0.2.1\n");
+  EXPECT_TRUE(facts.host_has_cgroup);
+  EXPECT_FALSE(facts.host_has_kvm);
+}
+
+TEST_F(ChecksTest, FactsForAHostThatLacksThings) {
+  host_.resolv = dir_ + "/none";
+  host_.cgroup = dir_ + "/none2";
+  ASSERT_THAT(WriteFile(host_usr_bin_ + "/bash", "h"), IsOk());
+  ASSERT_THAT(syscalls::unlink(host_usr_bin_ + "/only_on_the_host"), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/kvm", ""), IsOk());
+  host_.kvm = dir_ + "/kvm";
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  EXPECT_FALSE(facts.resolv.has_value());
+  EXPECT_FALSE(facts.host_has_cgroup);
+  EXPECT_TRUE(facts.host_has_kvm);
+  EXPECT_EQ(facts.host_only_program, "");
+}
+
+TEST_F(ChecksTest, FactsRefuseARootfsWithoutUsr) {
+  testonly::RemoveAll(rootfs_ + "/usr");
+  EXPECT_THAT(Gather(), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A runner that answers a request by its name, and records what was asked.
+class FakeRunner : public Runner {
+ public:
+  absl::StatusOr<Response> Run(const Request &request) override {
+    requests.push_back(request);
+    auto failing = errors.find(request.name);
+    if (failing != errors.end()) return failing->second;
+    auto answer = responses.find(request.name);
+    if (answer != responses.end()) return answer->second;
+    return absl::NotFoundError(absl::StrCat("no answer for ", request.name));
+  }
+  absl::StatusOr<KillReport> KillPath() override {
+    ++kill_runs;
+    return kill;
+  }
+
+  const Request *Asked(std::string_view name) const {
+    for (const Request &request : requests) {
+      if (request.name == name) return &request;
+    }
+    return nullptr;
+  }
+
+  std::map<std::string, Response> responses;
+  std::map<std::string, absl::Status> errors;
+  std::vector<Request> requests;
+  KillReport kill = {.watched = 4, .survivors = 0, .launcher_killed = true};
+  int kill_runs = 0;
+};
+
+Response Ok(std::string output) {
+  return Response{.exit_status = 0, .output = std::move(output)};
+}
+
+std::string InodeOf(const std::string &path) {
+  absl::StatusOr<struct stat> st = syscalls::stat(path);
+  return st.ok() ? absl::StrCat(st->st_ino) : "none";
+}
+
+// What a sandbox that works says to each request of the checks.
+FakeRunner PassingRunner(const Facts &facts) {
+  FakeRunner runner;
+  auto &r = runner.responses;
+  r["shell"] = Ok("ok\n");
+  r["git"] = Ok("git version 2.39.5\n");
+  r["python"] = Ok("1\n");
+  r["tar"] = Ok("tar (GNU tar) 1.34\n");
+  r["loader"] = Ok(absl::StrCat(
+      "/usr/bin/bash\n/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\n",
+      InodeOf(facts.rootfs + "/usr/bin/bash"), "\n",
+      InodeOf(facts.rootfs + "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"),
+      "\n"));
+  r["usr"] = Ok(absl::StrCat(absl::StrJoin(facts.usr, "\n"), "\n"));
+  r["host-hidden"] = Ok("done\n");
+  const std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
+  r["identity"] = Ok(absl::StrCat("uid=", facts.uid, "(u) gid=", facts.gid,
+                                  "(g) groups=", facts.gid, "(g)\n", facts.uid,
+                                  "\n", facts.gid, "\n", ids, ids,
+                                  "         ", facts.uid, "         ", facts.uid,
+                                  "          1\n"));
+  r["etc"] = Ok(absl::StrCat("---\n", facts.resolv.value_or(""), "\n"));
+  r["cgroup"] = Ok(
+      "bash: /sys/fs/cgroup/dcfs_acc_probe: Read-only file system\nrc=1\n"
+      "controllers\n");
+  r["exit"] = Response{.exit_status = 7, .output = ""};
+  r["exit-signal"] = Response{.exit_status = 137, .output = ""};
+  r["status"] = Response{.exit_status = 0,
+                         .output = "",
+                         .status_stream = "{\n    \"child-pid\": 1234\n}\n"
+                                          "{\n    \"exit-code\": 0\n}\n"};
+  r["kvm"] = Ok("opened\n");
+  return runner;
+}
+
+const CheckResult *Find(const std::vector<CheckResult> &results,
+                        std::string_view name) {
+  for (const CheckResult &result : results) {
+    if (result.name == name) return &result;
+  }
+  return nullptr;
+}
+
+TEST_F(ChecksTest, EveryCheckRunsAndPassesAgainstASandboxThatWorks) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  std::vector<CheckResult> results = RunChecks(runner, facts, /*kvm=*/false);
+  std::vector<std::string> names;
+  for (const CheckResult &r : results) names.push_back(r.name);
+  // The documented list, without the opt-in one.
+  std::vector<std::string> expected(std::begin(kCheckNames),
+                                    std::end(kCheckNames));
+  expected.pop_back();
+  EXPECT_EQ(names, expected);
+  for (const CheckResult &r : results) {
+    EXPECT_EQ(r.outcome, Outcome::kPass) << r.name << ": " << r.detail;
+  }
+  EXPECT_TRUE(AllPassed(results));
+  EXPECT_EQ(runner.kill_runs, 1);
+  EXPECT_EQ(runner.Asked("kvm"), nullptr);
+}
+
+TEST_F(ChecksTest, AskTheSandboxTheRightCommands) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  RunChecks(runner, facts, false);
+  EXPECT_EQ(runner.Asked("shell")->command,
+            (std::vector<std::string>{"bash", "-c", "echo ok"}));
+  EXPECT_EQ(runner.Asked("git")->command,
+            (std::vector<std::string>{"git", "--version"}));
+  EXPECT_EQ(runner.Asked("python")->command,
+            (std::vector<std::string>{"python3", "-c", "print(1)"}));
+  EXPECT_EQ(runner.Asked("tar")->command,
+            (std::vector<std::string>{"tar", "--version"}));
+  EXPECT_TRUE(runner.Asked("status")->status_stream);
+  EXPECT_FALSE(runner.Asked("shell")->status_stream);
+  EXPECT_FALSE(runner.Asked("shell")->kvm);
+  // The host-hidden script names the marker and the program only the host has.
+  const auto &script = runner.Asked("host-hidden")->command;
+  EXPECT_THAT(absl::StrJoin(script, " "), HasSubstr(facts.host_marker));
+  EXPECT_THAT(absl::StrJoin(script, " "), HasSubstr("only_on_the_host"));
+  // The etc check passes the image's names as arguments, not in the script.
+  EXPECT_THAT(runner.Asked("etc")->command, Contains("os-release"));
+  EXPECT_THAT(runner.Asked("etc")->command, Not(Contains("hosts")));
+}
+
+TEST_F(ChecksTest, AFailingCheckMakesTheResultFail) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  runner.responses["git"] =
+      Response{.exit_status = 127, .output = "git: not found\n"};
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  EXPECT_EQ(Find(results, "git")->outcome, Outcome::kFail);
+  EXPECT_THAT(Find(results, "git")->detail, HasSubstr("127"));
+  EXPECT_EQ(Find(results, "shell")->outcome, Outcome::kPass);
+  EXPECT_FALSE(AllPassed(results));
+}
+
+TEST_F(ChecksTest, ARunnerErrorFailsOnlyTheCheckThatAsked) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  runner.errors["tar"] = absl::InternalError("fork failed");
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  EXPECT_EQ(Find(results, "tar")->outcome, Outcome::kFail);
+  EXPECT_THAT(Find(results, "tar")->detail, HasSubstr("fork failed"));
+  EXPECT_EQ(Find(results, "python")->outcome, Outcome::kPass);
+  EXPECT_FALSE(AllPassed(results));
+}
+
+TEST_F(ChecksTest, EachCheckFailsOnItsOwnWrongAnswer) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  const std::map<std::string, Response> wrong = {
+      {"shell", Ok("nope\n")},
+      {"python", Ok("2\n")},
+      {"tar", Ok("bsdtar 3\n")},
+      // The host's inode of the loader: the host's file, not the image's.
+      {"loader", Ok("/usr/bin/bash\n/lib/ld.so\n1\n2\n")},
+      {"usr", Ok("bin\nshare\nlocal\n")},
+      {"host-hidden", Ok("VISIBLE /usr/bin/only_on_the_host\ndone\n")},
+      {"identity", Ok("uid=0(root) gid=0(root)\n0\n0\n0:0\n0:0\n")},
+      {"etc", Ok("MISSING:os-release\n---\nnameserver 192.0.2.1\n\n")},
+      {"cgroup", Ok("rc=0\ncontrollers\n")},
+      {"exit", Response{.exit_status = 1}},
+      {"exit-signal", Response{.exit_status = 0}},
+      {"status", Response{.exit_status = 0,
+                          .status_stream = "{ \"child-pid\": 1 }\n"}},
+  };
+  for (const auto &[name, response] : wrong) {
+    FakeRunner runner = PassingRunner(facts);
+    runner.responses[name] = response;
+    std::vector<CheckResult> results = RunChecks(runner, facts, false);
+    // exit-signal is part of the "exit" check.
+    const std::string checked = name == "exit-signal" ? "exit" : name;
+    ASSERT_NE(Find(results, checked), nullptr) << name;
+    EXPECT_EQ(Find(results, checked)->outcome, Outcome::kFail) << name;
+    EXPECT_FALSE(AllPassed(results)) << name;
+  }
+}
+
+TEST_F(ChecksTest, TheStatusStreamNeedsChildPidBeforeExitCodeZero) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  for (std::string_view stream :
+       {"{ \"exit-code\": 0 }\n{ \"child-pid\": 5 }\n",
+        "{ \"child-pid\": 5 }\n{ \"exit-code\": 1 }\n", ""}) {
+    FakeRunner runner = PassingRunner(facts);
+    runner.responses["status"] =
+        Response{.exit_status = 0, .status_stream = std::string(stream)};
+    EXPECT_EQ(Find(RunChecks(runner, facts, false), "status")->outcome,
+              Outcome::kFail)
+        << stream;
+  }
+}
+
+TEST_F(ChecksTest, ALoaderFileThatIsTheHostsFails) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  // The image's inode is reported for bash, but the path is the host's.
+  FakeRunner runner = PassingRunner(facts);
+  runner.responses["loader"] = Ok(absl::StrCat(
+      "/usr/bin/bash\n/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\n",
+      InodeOf(facts.rootfs + "/usr/bin/bash"), "\n",
+      InodeOf(host_usr_bin_ + "/bash"), "\n"));
+  EXPECT_EQ(Find(RunChecks(runner, facts, false), "loader")->outcome,
+            Outcome::kFail);
+}
+
+TEST_F(ChecksTest, TheKillPathFailsWhenAProcessSurvives) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  for (KillReport report :
+       {KillReport{.watched = 4, .survivors = 1, .launcher_killed = true},
+        KillReport{.watched = 4, .survivors = 0, .launcher_killed = false},
+        KillReport{.watched = 1, .survivors = 0, .launcher_killed = true}}) {
+    FakeRunner runner = PassingRunner(facts);
+    runner.kill = report;
+    EXPECT_EQ(Find(RunChecks(runner, facts, false), "kill")->outcome,
+              Outcome::kFail);
+  }
+}
+
+TEST_F(ChecksTest, CgroupAndEtcFollowWhatTheHostHas) {
+  host_.cgroup = dir_ + "/none";
+  host_.resolv = dir_ + "/none";
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  runner.responses.erase("cgroup");
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  EXPECT_EQ(Find(results, "cgroup")->outcome, Outcome::kSkipped);
+  EXPECT_EQ(runner.Asked("cgroup"), nullptr);
+  EXPECT_EQ(Find(results, "etc")->outcome, Outcome::kPass);
+  EXPECT_TRUE(AllPassed(results));
+}
+
+TEST_F(ChecksTest, KvmRecordsTheAnswerAndNeverDecides) {
+  struct Case {
+    std::string output;
+    int exit_status;
+    std::string answer;
+  };
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  facts.host_has_kvm = true;
+  for (const Case &c : std::vector<Case>{
+           {"opened\n", 0, "opened"},
+           {"bash: line 1: /dev/kvm: Permission denied\n", 1, "EACCES"},
+           {"bash: line 1: /dev/kvm: No such file or directory\n", 1,
+            "ENOENT"},
+           {"something else\n", 1, "other"}}) {
+    FakeRunner runner = PassingRunner(facts);
+    runner.responses["kvm"] =
+        Response{.exit_status = c.exit_status, .output = c.output};
+    std::vector<CheckResult> results = RunChecks(runner, facts, true);
+    ASSERT_NE(Find(results, "kvm"), nullptr);
+    EXPECT_EQ(Find(results, "kvm")->outcome, Outcome::kRecorded);
+    EXPECT_EQ(RecordValue(*Find(results, "kvm")), c.answer);
+    EXPECT_TRUE(runner.Asked("kvm")->kvm);
+    EXPECT_TRUE(AllPassed(results)) << c.answer;
+  }
+}
+
+TEST_F(ChecksTest, KvmOnAHostWithoutItIsENOENTWithoutLaunching) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  ASSERT_FALSE(facts.host_has_kvm);
+  FakeRunner runner = PassingRunner(facts);
+  std::vector<CheckResult> results = RunChecks(runner, facts, true);
+  EXPECT_EQ(RecordValue(*Find(results, "kvm")), "ENOENT");
+  EXPECT_EQ(runner.Asked("kvm"), nullptr);
+}
+
+TEST(RecordValues, AreTheOutcomeOrTheRecordedAnswer) {
+  EXPECT_EQ(RecordValue({.name = "a", .outcome = Outcome::kPass}), "pass");
+  EXPECT_EQ(RecordValue({.name = "a", .outcome = Outcome::kFail}), "fail");
+  EXPECT_EQ(RecordValue({.name = "a", .outcome = Outcome::kSkipped}),
+            "skipped");
+  EXPECT_EQ(RecordValue({.name = "a",
+                         .outcome = Outcome::kRecorded,
+                         .answer = "EACCES"}),
+            "EACCES");
+}
+
+TEST(Aggregation, OnlyVerdictsDecide) {
+  EXPECT_TRUE(AllPassed({}));
+  const std::vector<CheckResult> mixed = {
+      {.name = "a", .outcome = Outcome::kPass},
+      {.name = "b", .outcome = Outcome::kSkipped},
+      {.name = "c", .outcome = Outcome::kRecorded, .answer = "EACCES"}};
+  EXPECT_TRUE(AllPassed(mixed));
+  std::vector<CheckResult> failing = mixed;
+  failing.push_back({.name = "d", .outcome = Outcome::kFail});
+  EXPECT_FALSE(AllPassed(failing));
+}
+
+}  // namespace
+}  // namespace dcfs::lane_acceptance

@@ -1719,4 +1719,24 @@ qemu_cc_test(
     ],
 )
 
+qemu_cc_test(
+    name = "lane_acceptance_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lane_acceptance_test.cc"],
+    deps = [
+        ":lane_acceptance",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
