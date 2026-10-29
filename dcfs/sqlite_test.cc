@@ -401,7 +401,10 @@ class VerboseSqliteLogging {
 };
 
 // Collects the text of every log line while it lives (RAII, so the sink is
-// removed whichever way the test returns).
+// removed whichever way the test returns). absl::LogSink::Send is the hook
+// and absl::AddLogSink / RemoveLogSink register it (absl/log/log_sink.h,
+// absl/log/log_sink_registry.h; the same use as ErrorLinesTo in
+// startup_channel_fault_test.cc).
 class LogLines : public absl::LogSink {
  public:
   LogLines() { absl::AddLogSink(this); }
