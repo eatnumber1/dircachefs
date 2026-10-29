@@ -33,15 +33,15 @@
 //tools/agents:lane_sandbox_rootfs_guest_test cpu_us 4625000
 
 # Lane sandbox acceptance check, the logic and the runner over fake launchers
-# (8 runs each on russ's 8-CPU machine, load average about 1; the earlier
-# 5-run budgets were replaced by these). lane_acceptance_test: 225176, 229456,
-# 235898, 237717, 241309, 243169, 244999 and 249061 us, the median
-# (237717 + 241309) / 2 = 239513 rounded up. lane_acceptance_runner_test:
-# 35210, 35479, 37024, 37763, 38376, 39122, 41407 and 44026 us, the median
-# (37763 + 38376) / 2 = 38070 rounded up. An earlier set of 5 runs of the first
-# had two groups, 0.22 s and 0.36 s; these 8 did not.
-//tools/agents:lane_acceptance_test cpu_us 240000
-//tools/agents:lane_acceptance_runner_test cpu_us 39000
+# (8 runs each on russ's 8-CPU machine, after the tests of the record's tree
+# state and of GitWorkspace were added; .review/F207-acc2-cost.log).
+# lane_acceptance_test: 239202, 241912, 271092, 271541, 272547, 280874, 284890
+# and 285987 us, the median (271541 + 272547) / 2 = 272044 rounded up.
+# lane_acceptance_runner_test: 53098, 56395, 58893, 72789, 73066, 81313, 81454
+# and 88592 us, the median (72789 + 73066) / 2 = 72927.5 rounded up. The runs
+# of the first test fall in two groups, near 0.24 s and near 0.28 s.
+//tools/agents:lane_acceptance_test cpu_us 273000
+//tools/agents:lane_acceptance_runner_test cpu_us 73000
 
 # Harness tests.
 //test/qemu:create_test_ext4 cpu_us 58000
