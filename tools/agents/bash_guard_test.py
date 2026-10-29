@@ -132,6 +132,33 @@ REFUSED = [
     # A redirection on a Bazel command is refused too.
     ("bazel test //x >| ~/.cache/bazel/x.log", BAZEL_CACHE),
     (GATE + "test //x > bazel-testlogs/x.log 2>&1", BAZEL_CACHE),
+    # A cache read inside a shell string.
+    ('bash -c "cat ~/.cache/bazel/x"', BAZEL_CACHE),
+    ("sh -c 'cat bazel-testlogs/a'", BAZEL_CACHE),
+    ("zsh -ec 'ls ~/.cache/bazel'", BAZEL_CACHE),
+    ('bash -c "echo hi && cat bazel-testlogs/a"', BAZEL_CACHE),
+    ('eval "cat bazel-testlogs/a"', BAZEL_CACHE),
+    ("eval cat bazel-testlogs/a", BAZEL_CACHE),
+    # A glob the shell can expand into the cache.
+    ("cat ~/.cache/b*/x", BAZEL_CACHE),
+    ("cat ~/.cache/bazel*/x", BAZEL_CACHE),
+    ("cat bazel-test*/x", BAZEL_CACHE),
+    ("ls ~/.cache/*", BAZEL_CACHE),
+    ("cat bazel-testlog?/a", BAZEL_CACHE),
+    # echo and printf feed a path to the next command in a pipeline.
+    ("echo ~/.cache/bazel/x | xargs cat", BAZEL_CACHE),
+    ("echo bazel-testlogs/a | xargs cat", BAZEL_CACHE),
+    ("printf '%s\\n' ~/.cache/bazel/x | xargs cat", BAZEL_CACHE),
+    ("ls | echo bazel-testlogs/a", BAZEL_CACHE),
+    # A redirection on a command with no words.
+    ("true && > ~/.cache/bazel/x", BAZEL_CACHE),
+    ("> bazel-testlogs/x", BAZEL_CACHE),
+    ("< bazel-testlogs/x", BAZEL_CACHE),
+    # Only a cluster that ends in m takes a message.
+    ("git diff -mp ~/.cache/bazel/x", BAZEL_CACHE),
+    # ~name is that user's home.
+    ("cat ~root/.cache/bazel/x", BAZEL_CACHE),
+    ("cat ~russ/.cache/bazel/x", BAZEL_CACHE),
     # A quoted word with no white space is indistinguishable from a path.
     ('grep "bazel-testlogs" tools/agents/foreman.py', BAZEL_CACHE),
     ("grep 'bazel-testlogs' tools/agents/foreman.py", BAZEL_CACHE),
@@ -222,11 +249,26 @@ ALLOWED = [
     ("ls bazel-bin/tools bazel-out/x", False),
     ("cat .review/F272-red.log", False),
     ("sort < .review/a.log > .review/b.log", False),
-    # Unparseable commands are allowed.
+    # Relative and `..` look-alikes, and text with white space.
     ("cat ~/.cache/x/y/../../bazelisk", False),
     ("cd ~/.cache && cat bazelisk/x", False),
     ('cat "my notes on bazel-testlogs/x"', False),
     ("grep 'see bazel-testlogs for more' docs/x.md", False),
+    # Shell strings with no cache path, globs that cannot reach it, a
+    # redirect-only command elsewhere, and echo outside a pipeline.
+    ('bash -c "cat docs/x.md"', False),
+    ("bash script.sh", False),
+    ("sh -c 'echo hi && ls'", False),
+    ('eval "ls docs"', False),
+    ("ls *", False),
+    ("ls b*", False),
+    ("cat docs/*/x.md", False),
+    ("true && > .review/x", False),
+    ("git diff -mp docs/a", False),
+    ("cat ~root/.cache/other/x", False),
+    ("echo ~/.cache/bazel/x", False),
+    ("echo hi | cat", False),
+    # Unparseable commands are allowed.
     ("cat 'bazel-testlogs/a", False),
     ("cat <<EOF\nbazel-testlogs/a\nEOF", False),
 ]
