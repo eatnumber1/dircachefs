@@ -31,8 +31,11 @@ failed a role. Totoro thinks verbosely but finishes: a one-sentence question
 took 1641 tokens in 63 s, about 26 tokens/s. The 600 s per-prompt deadline,
 not tool loops, caused most of the timeouts. Two earlier claims are withdrawn:
 "fails every tool-using role" and "timed out in tool loops". Those roles were
-not scored. The clerk and survey roles map to the t5-d and t1 sets, and Totoro
-answered all six t5-d prompts. No answers have been scored yet.
+not scored. Correction (Main, 2026-10-28): t5-d is test writing (six prompts,
+each one Python function to a quoted spec), not the clerk or survey role. The
+clerk and survey roles are the agentic tasks T4a (clerk-batch replay) and T4b
+(survey). Neither was run on Totoro in the first screen. Totoro answered all
+six t5-d prompts in the first run; they were scored later (see below).
 
 The first run's counts, from the runner's output under `.review/totoro-screen/`
 (runner 282367, done marker `totoro_qwen3.5-9b.done`, written 2026-10-28 10:02
@@ -84,12 +87,20 @@ Fails both. The partials include four keyed `-` answers that were not `-`
 misses are not all wrong answers; the rubric is the trial's, applied as
 written.
 
-t5-d: not scored. Its check scripts are in ~/.local/state/dcfs-trial-keys,
-mode 000 (left locked on 2026-10-25). Not unlocked here; stop on that step,
-reported to Main.
+t5-d (test writing), scored 2026-10-28 by the procedure russ approved on
+2026-10-25 (decomposed-screens-2026-10-24.md, "t5-d scored"): the keys were
+copied out of ~/.local/state/dcfs-trial-keys into a scratch directory, the
+key directory was relocked to mode 000 at once and checked with stat, each
+answer ran under `timeout 20 unshare -rn python3 -I` in its own scratch
+directory, and the scratch directory was deleted afterwards. The six reference
+answers all scored ok under that command. Totoro: 02, 05 and 06 ok; 03 and 04
+fail an assertion; 01 fails at import (an invalid regex, `(?^|; )`). So 3 of 6.
+Each answer is the first fenced python block of the run's .out file. All six
+runs made no tool calls (empty .err tool lines).
 
-Survey (T4b) is not re-run here. The trial's published result for Totoro is 5
-of 7 against Yubaba's 7 of 7.
+The clerk and survey roles (T4a and T4b) were not scored in this section. The
+trial's published T4b result for Totoro is 5 of 7 against Yubaba's 7 of 7.
+T4a and T4b are run below, with the agentic setup, once they finish.
 
 Per prompt, wall time for re-runs was 17 s to 1217 s (median near 240 s);
 output tokens 294 to 1305. The first run's 600 s deadline caused most of its
