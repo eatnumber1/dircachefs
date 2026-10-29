@@ -19,6 +19,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -143,6 +144,270 @@ TEST(BuildBwrapArgvTest, LaneAndSharedCacheAreBoundWritableAtTheirOwnPaths) {
   // Nothing of HOME is bound but the cache and what was asked for.
   EXPECT_EQ(IndexOf(options, "--bind", config.home, config.home), -1);
   EXPECT_EQ(IndexOf(options, "--ro-bind", config.home, config.home), -1);
+}
+
+// The root-level directories of the host the sandbox shows are /usr's links in
+// a merged-/usr host (/bin -> usr/bin), and the host's own directories in one
+// that is not (the lane rootfs, whose /bin, /lib, /lib64 and /sbin are real
+// directories holding bash and glibc;
+// docs/plan/notes/rootfs-design-2026-10-28.md). The guest's own root is one of
+// the second kind.
+TEST(BuildBwrapArgvTest, ARootLevelDirectoryOfTheHostIsBoundNotLinked) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::vector<std::string> options = Options(fixture);
+  int shown = 0;
+  for (std::string_view name : {"/bin", "/sbin", "/lib", "/lib64"}) {
+    absl::StatusOr<struct stat> st =
+        syscalls::fstatat(DirFd::Cwd(), name, AT_SYMLINK_NOFOLLOW);
+    if (!st.ok() || !S_ISDIR(st->st_mode)) continue;
+    ++shown;
+    EXPECT_GE(IndexOf(options, "--ro-bind", name, name), 0) << name;
+    EXPECT_EQ(IndexOfPair(options, "--symlink", absl::StrCat("usr", name)), -1)
+        << name;
+  }
+  // The guest's /bin is busybox's directory.
+  EXPECT_GE(shown, 1);
+}
+
+// The cgroup v2 files of the host (a lane's Bazel reads them; docs/plan/notes/
+// rootfs-design-2026-10-28.md), read-only, when the host has them.
+TEST(BuildBwrapArgvTest, TheCgroupFilesAreBoundReadOnlyWhenTheHostHasThem) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  EXPECT_GE(IndexOf(Options(fixture), "--ro-bind-try", "/sys/fs/cgroup",
+                    "/sys/fs/cgroup"),
+            0);
+}
+
+// --- --rootfs: docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, section 3 ---
+
+// A rootfs below HOME (where ~/.cache/dcfs/lane-rootfs is), shaped like the
+// lane set: not usr-merged, so /bin is a directory and /lib64 may be a link,
+// and holding the names the launcher mounts onto (proc sys dev tmp home run)
+// and a file at the root, none of which is bound from it.
+//   usr bin lib sbin var opt srv   directories
+//   lib64 -> lib                   a link
+//   etc/alternatives -> /usr/lib   a link
+//   etc/os-release etc/passwd      files (passwd is also a host file)
+//   etc/ssl                        a directory
+//   etc/localtime -> /usr/zi       a link that is also a host file
+absl::StatusOr<std::string> MakeRootfs(const Fixture &fixture) {
+  std::string rootfs = absl::StrCat(fixture.config.home, "/.cache/dcfs/rootfs");
+  for (const std::string &dir :
+       {absl::StrCat(fixture.config.home, "/.cache/dcfs"), rootfs}) {
+    RETURN_IF_ERROR(syscalls::mkdir(dir, 0755));
+  }
+  for (std::string_view name :
+       {"usr", "bin", "lib", "sbin", "var", "opt", "srv", "proc", "sys", "dev",
+        "tmp", "home", "run", "etc", "etc/ssl"}) {
+    RETURN_IF_ERROR(syscalls::mkdir(absl::StrCat(rootfs, "/", name), 0755));
+  }
+  RETURN_IF_ERROR(syscalls::symlink("lib", absl::StrCat(rootfs, "/lib64")));
+  RETURN_IF_ERROR(MakeFile(absl::StrCat(rootfs, "/stray")));
+  RETURN_IF_ERROR(MakeFile(absl::StrCat(rootfs, "/etc/os-release")));
+  RETURN_IF_ERROR(MakeFile(absl::StrCat(rootfs, "/etc/passwd")));
+  RETURN_IF_ERROR(
+      syscalls::symlink("/usr/lib", absl::StrCat(rootfs, "/etc/alternatives")));
+  RETURN_IF_ERROR(
+      syscalls::symlink("/usr/zi", absl::StrCat(rootfs, "/etc/localtime")));
+  return rootfs;
+}
+
+TEST(BuildBwrapArgvTest, WithARootfsUsrIsTheRootfsAndNotTheHosts) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::vector<std::string> options = Options(fixture);
+  EXPECT_GE(IndexOf(options, "--ro-bind",
+                    absl::StrCat(fixture.config.rootfs, "/usr"), "/usr"),
+            0);
+  EXPECT_EQ(IndexOf(options, "--ro-bind", "/usr", "/usr"), -1);
+  EXPECT_EQ(IndexOfPair(options, "--symlink", "usr/bin"), -1);
+}
+
+TEST(BuildBwrapArgvTest, ARootfsDirectoryIsBoundAndALinkIsRecreated) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::vector<std::string> options = Options(fixture);
+  for (std::string_view name : {"bin", "lib", "sbin", "var", "opt", "srv"}) {
+    EXPECT_GE(IndexOf(options, "--ro-bind",
+                      absl::StrCat(fixture.config.rootfs, "/", name),
+                      absl::StrCat("/", name)),
+              0)
+        << name;
+  }
+  // The link keeps its target as the image has it, relative here.
+  EXPECT_GE(IndexOf(options, "--symlink", "lib", "/lib64"), 0);
+}
+
+// The launcher mounts onto these (/proc, /dev, /tmp, the HOME tmpfs, the
+// cgroup files, the lane), and a destination the image lacks cannot be made
+// under a read-only bind; /etc is a tmpfs of its own.
+TEST(BuildBwrapArgvTest, NamesTheLauncherMountsOntoAreNotBoundFromTheRootfs) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::vector<std::string> options = Options(fixture);
+  for (std::string_view name :
+       {"proc", "sys", "dev", "tmp", "home", "run", "etc", "stray"}) {
+    EXPECT_EQ(IndexOf(options, "--ro-bind",
+                      absl::StrCat(fixture.config.rootfs, "/", name),
+                      absl::StrCat("/", name)),
+              -1)
+        << name;
+  }
+  EXPECT_EQ(IndexOfPair(options, "--symlink", "stray"), -1);
+  // Made as before.
+  EXPECT_GE(IndexOfPair(options, "--proc", "/proc"), 0);
+  EXPECT_GE(IndexOfPair(options, "--dev", "/dev"), 0);
+  EXPECT_GE(IndexOfPair(options, "--tmpfs", "/tmp"), 0);
+  EXPECT_GE(
+      IndexOf(options, "--ro-bind-try", "/sys/fs/cgroup", "/sys/fs/cgroup"), 0);
+}
+
+// A tmpfs /etc first (a bind onto a read-only /etc could not make its mount
+// point), then the image's entries in it, then the host files over them.
+TEST(BuildBwrapArgvTest, EtcIsATmpfsWithTheImagesEntriesThenTheHostsFiles) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  const std::string etc = absl::StrCat(fixture.config.rootfs, "/etc");
+  std::vector<std::string> options = Options(fixture);
+  int tmpfs = IndexOfPair(options, "--tmpfs", "/etc");
+  int release = IndexOf(options, "--ro-bind", absl::StrCat(etc, "/os-release"),
+                        "/etc/os-release");
+  int ssl =
+      IndexOf(options, "--ro-bind", absl::StrCat(etc, "/ssl"), "/etc/ssl");
+  int image_passwd = IndexOf(options, "--ro-bind", absl::StrCat(etc, "/passwd"),
+                             "/etc/passwd");
+  int alternatives =
+      IndexOf(options, "--symlink", "/usr/lib", "/etc/alternatives");
+  ASSERT_GE(tmpfs, 0);
+  for (int entry : {release, ssl, image_passwd, alternatives}) {
+    EXPECT_GT(entry, tmpfs);
+  }
+  for (std::string_view name : {"resolv.conf", "hosts", "nsswitch.conf",
+                                "localtime", "passwd", "group"}) {
+    std::string path = absl::StrCat("/etc/", name);
+    int host = IndexOf(options, "--ro-bind-try", path, path);
+    ASSERT_GE(host, 0) << name;
+    // After every one of the image's entries, so it is bound over.
+    for (int entry : {release, ssl, image_passwd, alternatives}) {
+      EXPECT_GT(host, entry) << name;
+    }
+  }
+}
+
+// /etc/localtime is a link in the image, and the host's file is bound over
+// it: a bind cannot be laid over the link bubblewrap made, so the image's
+// entry for a name the host supplies is not made.
+TEST(BuildBwrapArgvTest, AnImageLinkTheHostSuppliesIsNotMadeBeforeTheBind) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::vector<std::string> options = Options(fixture);
+  EXPECT_EQ(IndexOf(options, "--symlink", "/usr/zi", "/etc/localtime"), -1);
+}
+
+TEST(BuildBwrapArgvTest, WithARootfsTheHostsSoftwareFilesOfEtcAreNotBound) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::vector<std::string> options = Options(fixture);
+  for (std::string_view name : {"/etc/ld.so.cache", "/etc/alternatives",
+                                "/etc/ssl", "/etc/ca-certificates"}) {
+    EXPECT_EQ(IndexOf(options, "--ro-bind-try", name, name), -1) << name;
+  }
+}
+
+TEST(BuildBwrapArgvTest, WithoutARootfsEtcIsNotATmpfs) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::vector<std::string> options = Options(fixture);
+  EXPECT_EQ(IndexOfPair(options, "--tmpfs", "/etc"), -1);
+  EXPECT_GE(IndexOf(options, "--ro-bind-try", "/etc/ssl", "/etc/ssl"), 0);
+}
+
+// The rootfs is below HOME, and a tmpfs mounted on HOME first would hide it.
+TEST(BuildBwrapArgvTest, TheRootfsBindsComeBeforeTheTmpfsOfHome) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  std::vector<std::string> options = Options(fixture);
+  int tmpfs = IndexOfPair(options, "--tmpfs", fixture.config.home);
+  ASSERT_GE(tmpfs, 0);
+  int usr = IndexOf(options, "--ro-bind",
+                    absl::StrCat(fixture.config.rootfs, "/usr"), "/usr");
+  int bin = IndexOf(options, "--ro-bind",
+                    absl::StrCat(fixture.config.rootfs, "/bin"), "/bin");
+  int etc = IndexOfPair(options, "--tmpfs", "/etc");
+  int link = IndexOf(options, "--symlink", "lib", "/lib64");
+  for (int index : {usr, bin, etc, link}) {
+    ASSERT_GE(index, 0);
+    EXPECT_LT(index, tmpfs);
+  }
+}
+
+TEST(BuildBwrapArgvTest, PathStaysUsrBinAndBinWithARootfs) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  EXPECT_GE(IndexOf(Options(fixture), "--setenv", "PATH", "/usr/bin:/bin"), 0);
+}
+
+TEST(BuildBwrapArgvTest, RefusesARootfsThatIsHomeOrAboveIt) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::string to_root = absl::StrCat(fixture.root, "/rootfs-link");
+  ASSERT_THAT(syscalls::symlink(fixture.root, to_root), IsOk());
+  for (const std::string &rootfs :
+       {fixture.config.home, fixture.root, to_root}) {
+    fixture.config.rootfs = rootfs;
+    EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         AllOf(HasSubstr("rootfs"), HasSubstr("home"))))
+        << rootfs;
+  }
+}
+
+TEST(BuildBwrapArgvTest, RefusesARootfsThatIsNotAnExistingDirectory) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  fixture.config.rootfs = absl::StrCat(fixture.root, "/lanes/missing");
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kNotFound, HasSubstr("rootfs")));
+  std::string file = absl::StrCat(fixture.root, "/lanes/file");
+  ASSERT_THAT(MakeFile(file), IsOk());
+  fixture.config.rootfs = file;
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("rootfs"), HasSubstr("directory"))));
+  fixture.config.rootfs = "relative/rootfs";
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("clean absolute path")));
+}
+
+// Without a /usr there is nothing to run: the directory is not a rootfs.
+TEST(BuildBwrapArgvTest, RefusesARootfsWithoutAUsrDirectory) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  fixture.config.rootfs = absl::StrCat(fixture.root, "/lanes");
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kNotFound, HasSubstr("usr")));
+}
+
+// --- --json_status_fd: bwrap.xml of bubblewrap 0.12.0, "--json-status-fd" ---
+
+TEST(BuildBwrapArgvTest, TheJsonStatusDescriptorIsPassedToBubblewrap) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  EXPECT_EQ(IndexOfPair(Options(fixture), "--json-status-fd", "7"), -1);
+  fixture.config.json_status_fd = 7;
+  EXPECT_GE(IndexOfPair(Options(fixture), "--json-status-fd", "7"), 0);
+  ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));
+  EXPECT_GE(IndexOfPair(Options(fixture), "--json-status-fd", "7"), 0);
+}
+
+// 0, 1 and 2 are the command's own input and output, and a negative number
+// is no descriptor.
+TEST(BuildBwrapArgvTest,
+     RefusesAJsonStatusDescriptorThatIsStandardIoOrNegative) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  for (int fd : {-1, 0, 1, 2}) {
+    fixture.config.json_status_fd = fd;
+    EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("json_status_fd")))
+        << fd;
+  }
 }
 
 // The devices of the sandbox are bubblewrap's own minimal /dev and the ones the
