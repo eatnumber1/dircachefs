@@ -490,6 +490,24 @@ TEST(TreeRecord, ADirtyTreeWithTheFlagPassesAndSaysSo) {
   EXPECT_THAT(line, HasSubstr("result=PASS"));
 }
 
+TEST(TreeRecord, TheFlagOnACleanTreeIsNotRecordedAsUsed) {
+  std::vector<CheckResult> results = AllPassing();
+  Record record =
+      MakeRecord({.commit = std::string(kCommit), .clean = true}, true,
+                 InputDigest(SomeInputs()), "2026-10-28T12:34:56Z", results);
+  EXPECT_EQ(record.tree, Tree::kClean);
+  EXPECT_FALSE(record.allow_dirty);
+  EXPECT_EQ(record.result, Result::kPass);
+  ASSERT_OK_AND_ASSIGN(std::string line, FormatRecord(record));
+  EXPECT_THAT(line, Not(HasSubstr("allow_dirty")));
+  // Nor is a record that says so written or read back.
+  EXPECT_THAT(LineOf(Tree::kClean, true, Result::kPass), StartsWith("error: "));
+  std::string said = LineOf(Tree::kDirty, true, Result::kPass);
+  said.replace(said.find("tree=dirty"), std::string_view("tree=dirty").size(),
+               "tree=clean");
+  EXPECT_THAT(ParseRecord(said), StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 TEST(TreeRecord, AWorkspaceThatCannotBeReadIsAnErrorNotClean) {
   FakeWorkspace workspace(absl::FailedPreconditionError("git status failed"));
   EXPECT_THAT(workspace.State(),
