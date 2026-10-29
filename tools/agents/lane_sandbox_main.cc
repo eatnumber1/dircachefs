@@ -5,6 +5,7 @@
 // everything inside. Exit codes: the command's (128+N for signal N); 2 usage;
 // 125 refused or failed to start, with the command not run.
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,10 @@ ABSL_FLAG(std::string, bwrap, "",
           "bubblewrap's program; default: the pinned Alpine bubblewrap-static "
           "of this launcher's runfiles.");
 ABSL_FLAG(std::string, lane, "", "the lane's checkout, read-write inside.");
+ABSL_FLAG(std::string, rootfs, "",
+          "the lane root filesystem, an extracted directory (see "
+          "lane_rootfs_extract): its /usr, root-level directories and /etc "
+          "are shown instead of the host's; default: the host's /usr.");
 ABSL_FLAG(std::string, home, "", "the home directory to hide; default: $HOME.");
 ABSL_FLAG(std::string, bazel_cache, "",
           "the shared Bazel cache, read-write inside; default: "
@@ -38,6 +43,11 @@ ABSL_FLAG(std::vector<std::string>, pass_env, {},
           "comma-separated names of environment variables to pass in, besides "
           "HOME and PATH. The values appear in bubblewrap's argv, so they are "
           "not secret; use --credential_files for a credential.");
+ABSL_FLAG(std::optional<int>, json_status_fd, std::nullopt,
+          "an inherited file descriptor (3 or more) that bubblewrap writes "
+          "its JSON status to: a child-pid object once the command runs and "
+          "an exit-code object when it exits; no child-pid object means the "
+          "sandbox failed to set up.");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -68,6 +78,8 @@ int main(int argc, char **argv, char **envp) {
                                     text.substr(equals + 1));
   }
   config.lane = absl::GetFlag(FLAGS_lane);
+  config.rootfs = absl::GetFlag(FLAGS_rootfs);
+  config.json_status_fd = absl::GetFlag(FLAGS_json_status_fd);
   config.home = absl::GetFlag(FLAGS_home);
   if (config.home.empty()) {
     auto home = config.host_environment.find("HOME");

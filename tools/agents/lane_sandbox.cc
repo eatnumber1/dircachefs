@@ -12,12 +12,15 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -25,27 +28,56 @@
 namespace dcfs::lane_sandbox {
 namespace {
 
-// The files of /etc the sandbox shows, read-only, when the host has them:
-// name resolution, user names, and the certificates TLS clients trust.
+// The files of /etc that name the host's network and users, not software: name
+// resolution, user names and the time zone. The sandbox shows them, read-only,
+// when the host has them, also over a lane rootfs's own /etc
+// (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, section 6, item 1).
 // `--ro-bind-try` skips a missing one (bwrap.xml of bubblewrap 0.12.0: "Equal
 // to --ro-bind but ignores non-existent SRC").
-constexpr std::string_view kEtcFiles[] = {
-    "/etc/resolv.conf",     "/etc/hosts",     "/etc/nsswitch.conf",
-    "/etc/passwd",          "/etc/group",     "/etc/ld.so.cache",
-    "/etc/alternatives",    "/etc/localtime", "/etc/ssl",
+constexpr std::string_view kEtcHostFiles[] = {
+    "/etc/resolv.conf", "/etc/hosts",  "/etc/nsswitch.conf",
+    "/etc/localtime",   "/etc/passwd", "/etc/group",
+};
+
+// The rest of the host's /etc the sandbox shows without a rootfs: the loader's
+// cache, the alternatives and the certificates TLS clients trust, which are
+// software, and with a rootfs the image's own.
+constexpr std::string_view kEtcSoftwareFiles[] = {
+    "/etc/ld.so.cache",
+    "/etc/alternatives",
+    "/etc/ssl",
     "/etc/ca-certificates",
 };
 
 // What `PATH` is inside: the host's /usr, through the links below.
 constexpr std::string_view kPath = "/usr/bin:/bin";
 
-// The root-level links of a merged-/usr host, to /usr.
+// The root-level links of a merged-/usr host, to /usr. A host whose own
+// directory is there instead (the lane rootfs, which is not merged: bash is
+// /bin/bash) has that directory bound.
 constexpr std::pair<std::string_view, std::string_view> kUsrLinks[] = {
     {"usr/bin", "/bin"},
     {"usr/sbin", "/sbin"},
     {"usr/lib", "/lib"},
     {"usr/lib64", "/lib64"},
 };
+
+// Where the host's cgroup v2 hierarchy is mounted.
+constexpr std::string_view kCgroupFiles = "/sys/fs/cgroup";
+
+// The root-level names of a rootfs that are not bound from it: the launcher
+// mounts onto /proc, /dev, /tmp, the HOME tmpfs (/home is where HOME usually
+// is), the cgroup files (/sys) and /run's users, and a destination the image
+// lacks cannot be made under a read-only bind; /etc is a tmpfs of its own
+// (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, section 3).
+constexpr std::string_view kLauncherOwnedNames[] = {
+    "proc", "sys", "dev", "tmp", "home", "run", "etc",
+};
+
+// The size of the getdents64 buffer is a performance choice only: the loop
+// reads to the end, so any size lists the same names (as in
+// third_party/debian/lane_rootfs_extract.cc).
+constexpr size_t kDirentBytes = 32768;
 
 // A clean absolute path: leading '/', no '//', no trailing '/', no '.' or
 // '..' component, and not the root. `what` names it in the refusal.
@@ -158,6 +190,113 @@ void Append(std::vector<std::string> &argv,
   for (std::string_view word : words) argv.emplace_back(word);
 }
 
+// Whether `path` is a directory itself, not a link to one.
+bool IsHostDirectory(std::string_view path) {
+  absl::StatusOr<struct stat> st =
+      syscalls::fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+  return st.ok() && S_ISDIR(st->st_mode);
+}
+
+// The root-level /bin, /sbin, /lib and /lib64: links into /usr, or, where the
+// host has a directory of its own, that directory bound.
+void AppendRootLinks(std::vector<std::string> &argv) {
+  for (const auto &[target, link] : kUsrLinks) {
+    if (IsHostDirectory(link)) {
+      Append(argv, {"--ro-bind", link, link});
+    } else {
+      Append(argv, {"--symlink", target, link});
+    }
+  }
+}
+
+// The names in the directory `path`, sorted (so the argv does not depend on
+// the order the filesystem lists them in).
+absl::StatusOr<std::vector<std::string>> ListNames(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   syscalls::open(path, O_RDONLY | O_DIRECTORY));
+  std::vector<std::string> names;
+  std::vector<char> buf(kDirentBytes);
+  while (true) {
+    // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
+    // cannot happen (an open directory, a 32 KiB buffer); ENOENT is a
+    // directory removed while open. All are returned as they are.
+    ASSIGN_OR_RETURN(ssize_t n,
+                     syscalls::getdents64(dir, buf.data(), buf.size()));
+    if (n == 0) break;
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      const std::string_view name(entry->d_name);
+      if (name != "." && name != "..") names.emplace_back(name);
+    }
+  }
+  absl::c_sort(names);
+  return names;
+}
+
+// What the rootfs entry at `source` becomes at `dest`: a directory is bound
+// read-only, a link recreated with its target as the image has it, and a
+// regular file bound too if `files`. Anything else (a root-level file, a
+// socket) is not shown.
+absl::Status AppendRootfsEntry(std::vector<std::string> &argv,
+                               const std::string &source,
+                               const std::string &dest, bool files) {
+  ASSIGN_OR_RETURN(struct stat st, syscalls::fstatat(DirFd::Cwd(), source,
+                                                     AT_SYMLINK_NOFOLLOW));
+  if (S_ISDIR(st.st_mode) || (files && S_ISREG(st.st_mode))) {
+    Append(argv, {"--ro-bind", source, dest});
+  } else if (S_ISLNK(st.st_mode)) {
+    ASSIGN_OR_RETURN(std::string target, syscalls::readlink(source));
+    Append(argv, {"--symlink", target, dest});
+  }
+  return absl::OkStatus();
+}
+
+bool IsHostEtcFile(std::string_view path) {
+  return absl::c_linear_search(kEtcHostFiles, path);
+}
+
+// The mounts of /usr, the root-level directories and /etc for a rootfs
+// (resolved), as docs/plan/notes/lane-rootfs-wiring-2026-10-28.md section 3
+// has them. /etc is a tmpfs before anything is bound into it, or the binds
+// would be hidden, and so that a file the image lacks can be added: a bind
+// onto a read-only /etc could not make its mount point.
+absl::Status AppendRootfs(std::vector<std::string> &argv,
+                          const std::string &rootfs) {
+  ASSIGN_OR_RETURN(
+      std::string usr,
+      ResolveDirectory("rootfs usr", absl::StrCat(rootfs, "/usr")));
+  Append(argv, {"--ro-bind", usr, "/usr"});
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListNames(rootfs));
+  for (const std::string &name : names) {
+    if (name == "usr" || absl::c_linear_search(kLauncherOwnedNames, name)) {
+      continue;
+    }
+    RETURN_IF_ERROR(AppendRootfsEntry(argv, absl::StrCat(rootfs, "/", name),
+                                      absl::StrCat("/", name), false));
+  }
+  Append(argv, {"--tmpfs", "/etc"});
+  const std::string etc = absl::StrCat(rootfs, "/etc");
+  if (IsHostDirectory(etc)) {
+    ASSIGN_OR_RETURN(std::vector<std::string> entries, ListNames(etc));
+    for (const std::string &name : entries) {
+      std::string dest = absl::StrCat("/etc/", name);
+      // The host's file is bound over the image's regular file; over the link
+      // bubblewrap would make there it cannot be.
+      absl::StatusOr<struct stat> st = syscalls::fstatat(
+          DirFd::Cwd(), absl::StrCat(etc, "/", name), AT_SYMLINK_NOFOLLOW);
+      if (IsHostEtcFile(dest) && st.ok() && S_ISLNK(st->st_mode)) continue;
+      RETURN_IF_ERROR(
+          AppendRootfsEntry(argv, absl::StrCat(etc, "/", name), dest, true));
+    }
+  }
+  for (std::string_view file : kEtcHostFiles) {
+    Append(argv, {"--ro-bind-try", file, file});
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
@@ -183,6 +322,18 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     devices.push_back(std::move(resolved));
   }
 
+  std::string rootfs;
+  if (!config.rootfs.empty()) {
+    ASSIGN_OR_RETURN(rootfs,
+                     ResolveBoundDirectory("rootfs", config.rootfs, home));
+  }
+  if (config.json_status_fd.has_value() && *config.json_status_fd < 3) {
+    return InvalidArgumentErrorBuilder()
+           << "json_status_fd " << *config.json_status_fd
+           << " is not an inherited descriptor (3 or more; 0, 1 and 2 are the "
+           << "command's own input and output)";
+  }
+
   std::vector<std::string> argv = {"bwrap"};
   // One user, one PID and one mount namespace; no network namespace. The user
   // namespace is the strict option: `--unshare-user-try` would carry on
@@ -190,6 +341,9 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   // TIOCSTI injection into the caller's terminal.
   Append(argv, {"--unshare-user", "--unshare-pid", "--die-with-parent",
                 "--new-session", "--clearenv"});
+  if (config.json_status_fd.has_value()) {
+    Append(argv, {"--json-status-fd", absl::StrCat(*config.json_status_fd)});
+  }
   Append(argv, {"--setenv", "HOME", config.home, "--setenv", "PATH", kPath});
   for (const std::string &name : config.pass_environment) {
     // environ(7): an entry is NAME=VALUE, so a name with an '=' or without
@@ -206,13 +360,21 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     Append(argv, {"--setenv", name, value->second});
   }
 
-  Append(argv, {"--ro-bind", "/usr", "/usr"});
-  for (const auto &[target, link] : kUsrLinks) {
-    Append(argv, {"--symlink", target, link});
+  if (rootfs.empty()) {
+    Append(argv, {"--ro-bind", "/usr", "/usr"});
+    AppendRootLinks(argv);
+    for (std::string_view file : kEtcHostFiles) {
+      Append(argv, {"--ro-bind-try", file, file});
+    }
+    for (std::string_view file : kEtcSoftwareFiles) {
+      Append(argv, {"--ro-bind-try", file, file});
+    }
+  } else {
+    RETURN_IF_ERROR(AppendRootfs(argv, rootfs));
   }
-  for (std::string_view file : kEtcFiles) {
-    Append(argv, {"--ro-bind-try", file, file});
-  }
+  // The host's cgroup v2 files, read-only (a lane's tools read their own
+  // cgroup's limits and controllers); `-try`: a host without them has none.
+  Append(argv, {"--ro-bind-try", kCgroupFiles, kCgroupFiles});
   Append(argv, {"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"});
   // The strict `--dev-bind`: a listed device is one the caller asked for, so
   // its being missing is refused above rather than skipped (bwrap.xml of

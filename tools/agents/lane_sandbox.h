@@ -8,6 +8,7 @@
 #ifndef TOOLS_AGENTS_LANE_SANDBOX_H_
 #define TOOLS_AGENTS_LANE_SANDBOX_H_
 
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -36,6 +37,19 @@ struct Config {
   // unless the caller lists some: no device is named by this library, so a
   // KVM guest's /dev/kvm is listed like any other.
   std::vector<std::string> devices;
+  // The lane root filesystem, an extracted directory (third_party/debian:
+  // lane_rootfs_extract; docs/plan/notes/lane-rootfs-wiring-2026-10-28.md,
+  // sections 3 and 6): its /usr, its other root-level directories and its
+  // /etc are what the sandbox shows, and the host's /usr is not. Empty: the
+  // host's /usr and root-level links, as before. A directory that is HOME or
+  // above it is refused like the lane and the cache.
+  std::string rootfs;
+  // An inherited descriptor (3 or more) that bubblewrap writes its JSON status
+  // to (`--json-status-fd`, bwrap.xml of bubblewrap 0.12.0): a `child-pid`
+  // object once the command runs and an `exit-code` object when it exits, so
+  // a stream without the first is a sandbox that failed to set up. The
+  // launcher keeps `execv`, so it cannot read the stream itself.
+  std::optional<int> json_status_fd;
   // The names, of `host_environment`, the command is given besides HOME and
   // PATH. The values are NOT SECRET: each is an element of bubblewrap's argv,
   // which a local user reads from /proc/PID/cmdline unless /proc is mounted
