@@ -199,17 +199,15 @@ bubblewrap writes a `child-pid` object when the child is started and an
 `child-pid` comes before the mounts are made: a mount that fails still gives
 `child-pid`, exit 1 and no `exit-code`. So the reliable mark of a setup
 failure is a stream with no `exit-code` object, and one with `exit-code`
-carries the payload's own status (the guest test pins this). The launcher keeps `execv` (its PID stays bubblewrap's
-monitor), so it cannot read the stream itself: it takes `--json_status_fd N`,
-an inherited descriptor, and passes it on; the foreman owner makes the pipe,
-reads it, and records which of the two happened in the journal. That the
-descriptor survives the launcher's `execv` and the sandbox's `--clearenv` is
-tested.
-The option is a field of
-`LaunchOptions` and of
-`launch.json` (`sandbox`, `rootfs`, `credential_files`, `pass_env`; named in
-the slice, with the proto/JSON change test first), off by default, so
-nothing changes until Main switches lanes on.
+carries the payload's own status (the guest test pins this). The launcher keeps
+`execv` (its PID stays bubblewrap's monitor), so it cannot read the stream
+itself: it takes `--json_status_fd N`, an inherited descriptor, and passes it
+on; the foreman owner makes the pipe, reads it, and records which of the two
+happened in the journal. That the descriptor survives the launcher's `execv`
+and the sandbox's `--clearenv` is tested. The option is a field of
+`LaunchOptions` and of `launch.json` (`sandbox`, `rootfs`, `credential_files`,
+`pass_env`; named in the slice, with the proto/JSON change test first), off by
+default, so nothing changes until Main switches lanes on.
 
 The run owner stays outside the sandbox: it journals and signals children
 (`foreman_owner.cc`, `formal/foreman.tla`). The child is a session and group
