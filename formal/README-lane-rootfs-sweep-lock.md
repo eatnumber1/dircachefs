@@ -164,6 +164,60 @@ neither schedule is sold as a same-schedule unrestricted proof. Bounds
 allow two Ensures/two sweeps, five fresh trees, two containers/one path;
 there is no VIEW, identity recycling, seeded state or invariant flag check.
 
+### In-place removal and live-tmp sensitivity
+
+`known_bugs/LaneRootfsRetirementMutants.tla` leaves the approved baseline
+module, guards and nine invariants unchanged. `Mutation = "none"` selects
+exactly `SweepLockNext`; `"inplace"` and `"tmp"` replace only the indicated
+retirement/selection actions. These are diagnostic model variants, not
+runtime fixes. `LaneRootfsRetirementScenario.tla` selects executable
+witnesses by conjoining dispatch with that protocol's Next. No safety
+VIEW or state constraint is used. `Completes` with selected-action weak
+fairness rejects truncated positive prefixes, not general GC starvation.
+
+All four configs start empty with actors l1/s1, keys a/b, fresh trees 1/3,
+one container/one pathname, one Ensure each and one sweep. The paired
+positive uses the same bounds and scenario, not an unrestricted graph.
+
+- `remove_inplace`: l1 builds, freezes and publishes a, then releases SH.
+  s1 ensures b, holds global EX and acquires a's key EX. `InPlaceEntry`
+  changes tree 1 from frozen to partial while root a still names it.
+  TLC reports `PublishedKeyWholeFrozen`, status 12 at state 23 (22 steps).
+  No actor holds SH on a. The intended wrong operation is `RemoveTree(key)`
+  instead of rename-to-trash: `RemoveContents:113-133` makes directories
+  writable/removes members before `RemoveTree:375` unlinks the parent.
+  Partial, empty and final-unlink phases are separate and permit crash
+  prefixes in the variant's Next. The first partial phase already fails;
+  this witness does not claim execution of its later phases or a crash.
+  `inplace_control` uses the identical call schedule, atomically retires a
+  while frozen, and finishes incremental trash cleanup: 33 transitions.
+- `skip_tmp_ex`: l1 retains a's SH in build pc `whole`, with tree 1 partial
+  at a.tmp.l1. s1 ensures b and holds global EX. The variant's busy-key
+  selection explicitly enumerates only tmp basenames and enters retirement
+  without EX; it does not silently keep the baseline busy skip. Unchanged
+  `RetireEntry` really renames a.tmp.l1 into container 1, losing the live
+  builder's namespace. TLC reports `HeldDependencyTreeNeverRemoved`, status
+  12 at state 18 (17 steps). No general key EX bypass or early SH release
+  exists. `tmp_control` instead skips that entire busy key and completes
+  the SAME builder's whole/freeze/publish/use: 26 transitions. Its schedule
+  necessarily omits the forbidden tmp rename; the pre-try prefix is shared.
+
+The proposed contract requires per-key EX before enumerating/retiring ANY
+key or associated tmp, including a live extraction's `Ensure:442-457`
+namespace. Global EX excludes sweepers, not builders. Published keys must
+stay whole AND frozen until atomic namespace retirement, even with no
+current readers. Only trash may be recursively changed afterwards. Current
+source is `third_party/debian/lane_rootfs_extract.cc`; sweep/lock operations
+remain proposed. The controls do not model restart's stale-own-tmp cleanup.
+
+Unmasked test-time output for both exact invariant failures was retained
+before `expect_violation` registration; final tests still emit raw TLC
+counterexamples. Both positives report TLC 0 and completion, 34/27 distinct
+states respectively, with optimistic fingerprint estimate 0.0 as printed
+by TLC (not a collision-free theorem). Logs are indexed in
+`.review/F289-two-mutants-report.md`. No new full baseline graph is claimed;
+unlink-lock, inherited-OFD refinement, liveness and trace work remain pending.
+
 The historical five witnesses now expect their exact semantic violations,
 after the fixed four-actor result, retaining the original first-red logs
 and history. Synthetic fixtures, when implemented, are NOT real

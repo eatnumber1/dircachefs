@@ -1347,6 +1347,7 @@ tlc_test(
     for scenario in ["inplace", "tmp"]
 ]
 
+# Both unmasked TLC-12 witnesses were captured before these expectations.
 [
     tlc_test(
         name = "lane_rootfs_%s_test" % mutation,
@@ -1361,8 +1362,12 @@ tlc_test(
             "lane_rootfs_mkdtemp.tla",
             "lane_rootfs_sweep_lock.tla",
         ],
+        expect_violation = "Invariant %s is violated" % invariant,
     )
-    for mutation in ["remove_inplace", "skip_tmp_ex"]
+    for mutation, invariant in [
+        ("remove_inplace", "PublishedKeyWholeFrozen"),
+        ("skip_tmp_ex", "HeldDependencyTreeNeverRemoved"),
+    ]
 ]
 
 # Raw TLC-12 captured before adding the exact expected-violation assertion.
