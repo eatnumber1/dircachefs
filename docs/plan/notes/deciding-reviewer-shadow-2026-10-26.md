@@ -106,3 +106,18 @@ Per prompt, wall time for re-runs was 17 s to 1217 s (median near 240 s);
 output tokens 294 to 1305. The first run's 600 s deadline caused most of its
 timeouts; the rerun's slowest finish was 512 s.
 
+## Totoro, the agentic tasks T4a and T4b, 2026-10-28
+
+Run with the trial's agentic setup: `opencode run --auto --format json`, T4a
+in a detached worktree of lane-14 at its base 49fd8264, T4b from the trial's
+empty directory, one at a time, with a 3600 s hang guard (`.review/totoro-agentic/`).
+Neither produced an answer. Each run ended with a provider error,
+"Timed out waiting for response headers", after about 1215 s, with only the
+session start in the stream. The 3600 s guard was not reached. The Totoro
+endpoint answered its health check (200) after the failure. The cause is not
+known. Two earlier runs hit the same provider error (t2-d 13 in the re-screen).
+
+T4a and T4b are unscored: their answer keys are in ~/.local/state/dcfs-trial-keys,
+which is mode 000 again. The russ-approved key procedure covers t5-d only, so
+they need a new ruling before anyone opens that directory.
+
