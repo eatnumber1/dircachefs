@@ -11,12 +11,15 @@
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/synchronization/notification.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
@@ -302,13 +305,73 @@ TEST_F(ExtractTest, ANotTarFileIsRefused) {
 }
 
 TEST_F(ExtractTest, ALostRaceIsSuccessAndLeavesNoTemporaryDirectory) {
-  Options options = Make(TarBuilder().File("f", "mine").Finish());
-  options.before_rename = [&] {
-    // Another extractor finishes first.
-    ASSERT_THAT(syscalls::mkdir(Key(), 0555), IsOk());
-    ASSERT_THAT(WriteFile(Key() + "/theirs", "theirs"), IsOk());
+  const std::string tar = TarBuilder().File("f", "mine").Finish();
+  Options options = Make(tar);
+  // The tar is a FIFO: the extractor has passed its check for the key and
+  // blocks in open(2) until a writer comes, as it does when another extractor
+  // is busy with the same tar.
+  ASSERT_THAT(syscalls::unlinkat(DirFd::Cwd(), options.tar_path, 0), IsOk());
+  ASSERT_THAT(
+      syscalls::mknodat(DirFd::Cwd(), options.tar_path, S_IFIFO | 0644, 0),
+      IsOk());
+  absl::StatusOr<std::string> result = absl::InternalError("not run");
+  absl::Notification writer_open;
+  std::thread thread([&] {
+    result = Ensure(options);
+    // An extractor that failed before it opened the FIFO leaves the test
+    // blocked in its open for writing. A reader opened here (O_NONBLOCK, so
+    // that this open does not itself wait for a writer) lets that open return,
+    // so the failure is reported by the assertions on `result` and not as a
+    // hang. It is held until the test has opened the FIFO.
+    const absl::StatusOr<FileDescriptor> reader =
+        syscalls::open(options.tar_path, O_RDONLY | O_NONBLOCK);
+    writer_open.WaitForNotification();
+  });
+  absl::StatusOr<FileDescriptor> writer = absl::InternalError("not opened");
+  // Joins on every exit, early returns of the assertions below included: a
+  // joinable std::thread destroyed would call std::terminate.
+  const absl::Cleanup join = [&] {
+    if (!writer.ok()) {
+      // The test's open for writing failed, so nothing will open the FIFO's
+      // write end and the extractor stays blocked opening its read end. Open
+      // the FIFO for reading and writing (that open does not wait), then put
+      // an empty regular file in its place: an extractor already blocked in
+      // open(2) is woken by this open, one that has not reached open(2) yet
+      // opens the regular file. Either way it reads an empty tar, fails on the
+      // hash and returns, so the join below ends and the test fails on the
+      // assertion on `writer`.
+      const absl::StatusOr<FileDescriptor> wake =
+          syscalls::open(options.tar_path, O_RDWR);
+      const std::string empty = options.tar_path + ".empty";
+      if (WriteFile(empty, "").ok()) {
+        (void)syscalls::renameat2(DirFd::Cwd(), empty, DirFd::Cwd(),
+                                  options.tar_path, 0);
+      }
+    }
+    if (!writer_open.HasBeenNotified()) writer_open.Notify();
+    if (thread.joinable()) thread.join();
   };
-  EXPECT_THAT(Ensure(options), IsOkAndHolds(Key()));
+  // open(2) for writing returns only when a reader has opened the FIFO.
+  writer = syscalls::open(options.tar_path, O_WRONLY);
+  writer_open.Notify();
+  ASSERT_THAT(writer, IsOk());
+  // Another extractor finishes first: it made the cache root too.
+  ASSERT_THAT(syscalls::mkdir(cache_, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(Key(), 0555), IsOk());
+  ASSERT_THAT(WriteFile(Key() + "/theirs", "theirs"), IsOk());
+  std::string_view rest = tar;
+  while (!rest.empty()) {
+    absl::StatusOr<size_t> n =
+        syscalls::write(*writer, rest.data(), rest.size());
+    ASSERT_THAT(n, IsOk());
+    // A return of 0 for a nonzero count would make this loop spin forever
+    // (as Unpacker::PlaceFile refuses).
+    ASSERT_GT(*n, 0u);
+    rest.remove_prefix(*n);
+  }
+  ASSERT_THAT(writer->Close(), IsOk());
+  thread.join();
+  EXPECT_THAT(result, IsOkAndHolds(Key()));
   EXPECT_THAT(CacheNames(), ElementsAre(absl::StrCat(hash_, "-v1")));
   EXPECT_THAT(testonly::ReadFileToString(Key() + "/theirs"),
               IsOkAndHolds("theirs"));
