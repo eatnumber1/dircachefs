@@ -44,9 +44,17 @@ constexpr int kExecFailed = 127;
 // choice, the loop reads to the first line end whatever the size.
 constexpr size_t kReadBytes = 256;
 // The payload of the kill path: a daemon in a session of its own, then the
-// line the runner waits for, then a process that waits for input forever.
+// line the runner waits for, then a process that waits for input forever. It
+// is python3, not setsid(1): the lane set has python3 and not util-linux's
+// setsid (the first real run: "setsid: command not found").
 constexpr std::string_view kKillPayload =
-    "setsid -f cat; echo ready; exec cat";
+    "import os, sys\n"
+    "if os.fork() == 0:\n"
+    "    os.setsid()\n"
+    "    os.execvp('cat', ['cat'])\n"
+    "sys.stdout.write('ready\\n')\n"
+    "sys.stdout.flush()\n"
+    "os.execvp('cat', ['cat'])\n";
 // The fields of /proc/PID/stat after `(comm)` (proc_pid_stat(5), counting
 // from 1 at the pid): state is field 3, parent 4, starttime 22.
 constexpr size_t kStateField = 0;
@@ -194,7 +202,7 @@ absl::StatusOr<Response> LauncherRunner::Run(const Request &request) {
 absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   ASSIGN_OR_RETURN(auto input, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   Request request{.name = "kill",
-                  .command = {"bash", "-c", std::string(kKillPayload)}};
+                  .command = {"python3", "-c", std::string(kKillPayload)}};
   ASSIGN_OR_RETURN(Child child,
                    Spawn(LauncherArgv(spec_, request), input.second, false));
   bool reaped = false;
@@ -220,7 +228,8 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   // reparented to init.
   std::vector<ProcessInfo> table = AllProcesses();
   std::vector<std::pair<pid_t, pid_t>> pairs;
-  for (const ProcessInfo &info : table) pairs.emplace_back(info.pid, info.parent);
+  for (const ProcessInfo &info : table)
+    pairs.emplace_back(info.pid, info.parent);
   KillReport report;
   // A pidfd names a process for good, and polls readable once it has exited.
   std::vector<std::pair<ProcessInfo, FileDescriptor>> pidfds;
@@ -241,14 +250,14 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
   int wait_status = 0;
   RETURN_IF_ERROR(syscalls::waitpid(child.pid, &wait_status, 0).status());
   reaped = true;
-  report.launcher_killed = WIFSIGNALED(wait_status) && WTERMSIG(wait_status) == SIGKILL;
+  report.launcher_killed =
+      WIFSIGNALED(wait_status) && WTERMSIG(wait_status) == SIGKILL;
   for (const auto &[info, fd] : pidfds) {
     // No timeout: the death of the process is the event. A kill path that
     // does not end every process makes this wait forever, and a person
     // interrupts it.
     std::vector<syscalls::PollEntry> entries = {{.fd = fd, .events = POLLIN}};
-    RETURN_IF_ERROR(
-        syscalls::poll(entries, absl::InfiniteDuration()).status());
+    RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
     if (IsAlive(info)) ++report.survivors;
   }
   return report;

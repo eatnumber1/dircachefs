@@ -167,9 +167,9 @@ absl::StatusOr<std::string> ReadRecordFile(const std::string &path) {
 }
 
 absl::Status AppendLine(const std::string &path, std::string_view line) {
-  ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                   dcfs::syscalls::open(path, O_WRONLY | O_CREAT | O_APPEND,
-                                        kRecordMode));
+  ASSIGN_OR_RETURN(
+      dcfs::FileDescriptor fd,
+      dcfs::syscalls::open(path, O_WRONLY | O_CREAT | O_APPEND, kRecordMode));
   const std::string text = absl::StrCat(line, "\n");
   ASSIGN_OR_RETURN(size_t n,
                    dcfs::syscalls::write(fd, text.data(), text.size()));
@@ -229,12 +229,13 @@ CheckResult WritesConfined(const std::vector<Watch> &watches) {
   }
   std::string watched;
   for (const Watch &watch : watches) absl::StrAppend(&watched, " ", watch.path);
-  return CheckResult{.name = "writes",
-                     .outcome = changes.empty() ? Outcome::kPass : Outcome::kFail,
-                     .detail = absl::StrCat("listed before and after (top "
-                                            "level only):",
-                                            watched, "; changed: ",
-                                            absl::StrJoin(changes, "; "))};
+  return CheckResult{
+      .name = "writes",
+      .outcome = changes.empty() ? Outcome::kPass : Outcome::kFail,
+      .detail =
+          absl::StrCat("listed before and after (top "
+                       "level only):",
+                       watched, "; changed: ", absl::StrJoin(changes, "; "))};
 }
 
 std::string OutcomeText(const CheckResult &result) {
@@ -311,8 +312,8 @@ int main(int argc, char **argv) {
   if (home == nullptr) {
     return Refused(absl::FailedPreconditionError("HOME is not set"));
   }
-  std::vector<std::string> forbidden = {
-      absl::StrCat(home, "/.cache/dcfs"), absl::StrCat(home, "/.cache/bazel")};
+  std::vector<std::string> forbidden = {absl::StrCat(home, "/.cache/dcfs"),
+                                        absl::StrCat(home, "/.cache/bazel")};
   const char *workspace = Env("BUILD_WORKSPACE_DIRECTORY");
   if (workspace != nullptr) forbidden.emplace_back(workspace);
   std::string parent = absl::GetFlag(FLAGS_scratch);
@@ -344,36 +345,34 @@ int main(int argc, char **argv) {
     }
     const std::string marker = absl::StrCat(fake_usr, "/lane_host_marker");
     {
-      ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                       dcfs::syscalls::open(marker, O_WRONLY | O_CREAT,
-                                            kRecordMode));
+      ASSIGN_OR_RETURN(
+          dcfs::FileDescriptor fd,
+          dcfs::syscalls::open(marker, O_WRONLY | O_CREAT, kRecordMode));
     }
-    const std::string sha_file = absl::StrCat(*scratch, "/lane_rootfs.tar.sha256");
+    const std::string sha_file =
+        absl::StrCat(*scratch, "/lane_rootfs.tar.sha256");
     {
-      ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                       dcfs::syscalls::open(sha_file, O_WRONLY | O_CREAT,
-                                            kRecordMode));
+      ASSIGN_OR_RETURN(
+          dcfs::FileDescriptor fd,
+          dcfs::syscalls::open(sha_file, O_WRONLY | O_CREAT, kRecordMode));
       const std::string text = absl::StrCat(digest->tar_sha256, "  lane.tar\n");
       RETURN_IF_ERROR(
           dcfs::syscalls::write(fd, text.data(), text.size()).status());
     }
     // The production path, into the scratch cache.
-    ASSIGN_OR_RETURN(
-        std::string rootfs,
-        dcfs::lane_rootfs::Ensure({.tar_path = inputs->tar,
-                                   .sha256_path = sha_file,
-                                   .cache_root = cache}));
-    ASSIGN_OR_RETURN(
-        dcfs::lane_acceptance::Facts facts,
-        dcfs::lane_acceptance::GatherFacts(rootfs, lane, marker, uid,
-                                           dcfs::syscalls::getgid()));
-    dcfs::lane_acceptance::LauncherRunner runner(
-        {.launcher = inputs->launcher,
-         .bwrap = inputs->bwrap,
-         .home = home,
-         .lane = lane,
-         .rootfs = rootfs,
-         .bazel_cache = bazel_cache});
+    ASSIGN_OR_RETURN(std::string rootfs,
+                     dcfs::lane_rootfs::Ensure({.tar_path = inputs->tar,
+                                                .sha256_path = sha_file,
+                                                .cache_root = cache}));
+    ASSIGN_OR_RETURN(dcfs::lane_acceptance::Facts facts,
+                     dcfs::lane_acceptance::GatherFacts(
+                         rootfs, lane, marker, uid, dcfs::syscalls::getgid()));
+    dcfs::lane_acceptance::LauncherRunner runner({.launcher = inputs->launcher,
+                                                  .bwrap = inputs->bwrap,
+                                                  .home = home,
+                                                  .lane = lane,
+                                                  .rootfs = rootfs,
+                                                  .bazel_cache = bazel_cache});
     results = dcfs::lane_acceptance::RunChecks(runner, facts,
                                                absl::GetFlag(FLAGS_kvm));
     return absl::OkStatus();
@@ -405,7 +404,8 @@ int main(int argc, char **argv) {
   } else {
     dcfs::lane_rootfs::RemoveTree(*scratch);
   }
-  absl::StatusOr<std::string> line = dcfs::lane_acceptance::FormatRecord(record);
+  absl::StatusOr<std::string> line =
+      dcfs::lane_acceptance::FormatRecord(record);
   if (!line.ok()) return Refused(line.status());
   if (absl::Status appended = AppendLine(record_path, *line); !appended.ok()) {
     return Refused(appended);

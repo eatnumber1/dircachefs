@@ -79,8 +79,8 @@ class RunnerTest : public ::testing::Test {
 
   std::string Script(std::string_view name, std::string_view text) {
     std::string path = absl::StrCat(dir_, "/", name);
-    absl::StatusOr<FileDescriptor> fd = syscalls::open(
-        path, O_WRONLY | O_CREAT | O_TRUNC, kExecutableMode);
+    absl::StatusOr<FileDescriptor> fd =
+        syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, kExecutableMode);
     EXPECT_THAT(fd, IsOk());
     EXPECT_THAT(syscalls::write(*fd, text.data(), text.size()), IsOk());
     EXPECT_THAT(syscalls::chmod(path, kExecutableMode), IsOk());
@@ -168,9 +168,8 @@ TEST_F(RunnerTest, SigkillOfTheLauncherEndsTheProcessesBelowIt) {
 
 TEST_F(RunnerTest, APayloadThatDoesNotStartIsAnErrorNotAPass) {
   LauncherRunner runner = RunnerFor(Script("never", kNeverReady));
-  EXPECT_THAT(runner.KillPath(),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("did not start")));
+  EXPECT_THAT(runner.KillPath(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                          HasSubstr("did not start")));
 }
 
 TEST_F(RunnerTest, ALauncherThatEndsBeforeSayingReadyIsAnError) {
