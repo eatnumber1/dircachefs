@@ -248,3 +248,7 @@ F267	2026-10-28	foreman-5	Main ruling 2026-10-28 ~16:15Z: every Python feature a
 F268	2026-10-29	foreman-5	none	dashboard_lanes.py f-number allocate has no side-effect-free usage: a bare call or a help option should print usage and allocate nothing	open
 F270	2026-10-29	foreman-5	none	test_first_tool: a slice whose test files are owned by a target added in an earlier commit of the same branch is rejected under main's graph	open
 F269	2026-10-29	foreman-5	from F207 slice 2 (lane_sandbox_rootfs_guest_test; tools/sbom/BUILD.bazel lists only @debian and the alpine repos)	tools/sbom ignores the lane package set (@debian_lane)	open
+F271	2026-10-29	foreman-5	found when F207 slice 2 raised dcfs/coverage_baseline.txt to 97.69/85.16 from a local measurement and CI measured 97.68/85.14 (run 40782487068)	a coverage-baseline raise must cite CI's measurement at the merged tip, not a lane's local run (F242's check), so a raise can't exceed what CI measures	open
+F272	2026-10-29	foreman-5	none	bash_guard refuses a Bash command that reads, copies or searches under ~/.cache/bazel or bazel-testlogs (Read or Grep only), test first	open
+F273	2026-10-29	foreman-5	none	test_first_tool: an edit to a test rule's own attributes in BUILD (an analysis test macro's expected value) is a test change; count it as one, test first	open
+F274	2026-10-29	foreman-5	none	OpenCode workers: enforce no-bash-bazel-cache mechanically (a permission pattern denying those paths, or an equivalent), not only by prompt	open
