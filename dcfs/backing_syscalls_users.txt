@@ -101,3 +101,6 @@
 //tools/agents:foreman_preflight_test
 //tools/agents:foreman_wait
 //tools/agents:foreman_wait_test
+
+# the lane sandbox acceptance check's runner reads the launcher's output and the daemon's readiness line from sockets
+//tools/agents:lane_acceptance_runner

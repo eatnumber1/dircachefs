@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: MIT
+#include "tools/agents/lane_acceptance_runner.h"
+
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "third_party/debian/lane_rootfs_extract.h"
+
+namespace dcfs::lane_acceptance {
+namespace {
+
+// What the child exits with when it cannot get to the launcher: sh(1)'s
+// convention (126: found but not executable or redirection failed, 127: not
+// found).
+constexpr int kRedirectFailed = 126;
+constexpr int kExecFailed = 127;
+// How many bytes of the payload's output one read takes: a performance
+// choice, the loop reads to the first line end whatever the size.
+constexpr size_t kReadBytes = 256;
+// The payload of the kill path: a daemon in a session of its own, then the
+// line the runner waits for, then a process that waits for input forever.
+constexpr std::string_view kKillPayload =
+    "setsid -f cat; echo ready; exec cat";
+// The fields of /proc/PID/stat after `(comm)` (proc_pid_stat(5), counting
+// from 1 at the pid): state is field 3, parent 4, starttime 22.
+constexpr size_t kStateField = 0;
+constexpr size_t kParentField = 1;
+constexpr size_t kStartTimeField = 19;
+
+struct Child {
+  pid_t pid;
+  FileDescriptor output;
+  FileDescriptor status;  // invalid without a status stream
+};
+
+// Forks and executes `argv` (element 0 is the program's path) with standard
+// input `input` (the child's own copy), output and error to a socket, and the
+// write end of a status socket as descriptor kStatusFd when `with_status`.
+absl::StatusOr<Child> Spawn(const std::vector<std::string> &argv,
+                            const FileDescriptor &input, bool with_status) {
+  ASSIGN_OR_RETURN(auto channel, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  std::pair<FileDescriptor, FileDescriptor> status_pipe;
+  if (with_status) {
+    ASSIGN_OR_RETURN(status_pipe,
+                     syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  }
+  ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+  if (pid == 0) {
+    if (!syscalls::dup2(input, STDIN_FILENO).ok() ||
+        !syscalls::dup2(channel.second, STDOUT_FILENO).ok() ||
+        !syscalls::dup2(channel.second, STDERR_FILENO).ok()) {
+      syscalls::_exit(kRedirectFailed);
+    }
+    // socketpair sets close-on-exec (dcfs/syscalls.h), so the originals close
+    // at the exec; dup2 clears it on the copy only.
+    if (with_status && !syscalls::dup2(status_pipe.second, kStatusFd).ok()) {
+      syscalls::_exit(kRedirectFailed);
+    }
+    absl::Status failed = syscalls::execv(argv[0], argv);
+    absl::FPrintF(stderr, "execv %s: %s\n", argv[0], failed.ToString());
+    syscalls::_exit(kExecFailed);
+  }
+  return Child{.pid = pid,
+               .output = std::move(channel.first),
+               .status = std::move(status_pipe.first)};
+}
+
+int Decode(int wait_status) {
+  return WIFEXITED(wait_status) ? WEXITSTATUS(wait_status)
+                                : -WTERMSIG(wait_status);
+}
+
+// The output up to its first line end. Blocks until the line is there (the
+// event, not a delay).
+absl::StatusOr<std::string> ReadFirstLine(const FileDescriptor &output) {
+  std::string said;
+  while (said.find('\n') == std::string::npos) {
+    char buf[kReadBytes];
+    ASSIGN_OR_RETURN(size_t n, backing::Read(output, buf, sizeof(buf)));
+    if (n == 0) {
+      return absl::UnavailableError(
+          absl::StrCat("the launcher ended before the daemon was up: ", said));
+    }
+    said.append(buf, n);
+  }
+  return said;
+}
+
+struct ProcessInfo {
+  pid_t pid = 0;
+  pid_t parent = 0;
+  char state = '?';
+  std::string start;
+};
+
+std::optional<ProcessInfo> ReadProcess(pid_t pid) {
+  absl::StatusOr<FileDescriptor> fd =
+      syscalls::open(absl::StrCat("/proc/", pid, "/stat"), O_RDONLY);
+  if (!fd.ok()) return std::nullopt;
+  absl::StatusOr<std::string> text = ReadAll(*fd);
+  if (!text.ok()) return std::nullopt;
+  // "pid (comm) state ppid ...": comm may hold spaces and parentheses, so
+  // the fields are those after the last ')'.
+  const size_t close = text->rfind(')');
+  if (close == std::string::npos) return std::nullopt;
+  std::vector<std::string_view> fields =
+      absl::StrSplit(std::string_view(*text).substr(close + 2), ' ');
+  if (fields.size() <= kStartTimeField) return std::nullopt;
+  ProcessInfo info{.pid = pid,
+                   .state = fields[kStateField][0],
+                   .start = std::string(fields[kStartTimeField])};
+  if (!absl::SimpleAtoi(fields[kParentField], &info.parent)) {
+    return std::nullopt;
+  }
+  return info;
+}
+
+// Every process /proc shows now.
+std::vector<ProcessInfo> AllProcesses() {
+  std::vector<ProcessInfo> all;
+  absl::StatusOr<FileDescriptor> dir =
+      syscalls::open("/proc", O_RDONLY | O_DIRECTORY);
+  if (!dir.ok()) return all;
+  absl::StatusOr<std::vector<lane_rootfs::DirectoryEntry>> entries =
+      lane_rootfs::ListDirectory(*dir);
+  if (!entries.ok()) return all;
+  for (const lane_rootfs::DirectoryEntry &entry : *entries) {
+    pid_t pid = 0;
+    if (!absl::SimpleAtoi(entry.name, &pid)) continue;
+    // A process that exited since the listing is not in the table.
+    if (std::optional<ProcessInfo> info = ReadProcess(pid)) {
+      all.push_back(*info);
+    }
+  }
+  return all;
+}
+
+// Whether `watched` still names a live process: the number and the start time
+// read before, so that no other process is taken for it.
+bool IsAlive(const ProcessInfo &watched) {
+  std::optional<ProcessInfo> now = ReadProcess(watched.pid);
+  return now.has_value() && now->start == watched.start && now->state != 'Z' &&
+         now->state != 'X';
+}
+
+}  // namespace
+
+absl::StatusOr<Response> LauncherRunner::Run(const Request &request) {
+  ASSIGN_OR_RETURN(FileDescriptor null, syscalls::open("/dev/null", O_RDONLY));
+  std::vector<std::string> argv = LauncherArgv(spec_, request);
+  ASSIGN_OR_RETURN(Child child, Spawn(argv, null, request.status_stream));
+  Response response;
+  absl::StatusOr<std::string> output = ReadAll(child.output);
+  absl::StatusOr<std::string> status =
+      child.status.valid() ? ReadAll(child.status) : std::string();
+  // A child that was started is always waited for.
+  int wait_status = 0;
+  absl::Status waited = syscalls::waitpid(child.pid, &wait_status, 0).status();
+  RETURN_IF_ERROR(output.status());
+  RETURN_IF_ERROR(status.status());
+  RETURN_IF_ERROR(waited);
+  response.output = *std::move(output);
+  response.status_stream = *std::move(status);
+  response.exit_status = Decode(wait_status);
+  return response;
+}
+
+absl::StatusOr<KillReport> LauncherRunner::KillPath() {
+  ASSIGN_OR_RETURN(auto input, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  Request request{.name = "kill",
+                  .command = {"bash", "-c", std::string(kKillPayload)}};
+  ASSIGN_OR_RETURN(Child child,
+                   Spawn(LauncherArgv(spec_, request), input.second, false));
+  bool reaped = false;
+  // Whatever of the launcher and of the watched processes is alive when this
+  // returns is killed: an error must not leave a daemon behind.
+  std::vector<ProcessInfo> watched;
+  absl::Cleanup cleanup = [&] {
+    for (const ProcessInfo &info : watched) {
+      if (IsAlive(info)) syscalls::kill(info.pid, SIGKILL).IgnoreError();
+    }
+    if (reaped) return;
+    syscalls::kill(child.pid, SIGKILL).IgnoreError();
+    syscalls::waitpid(child.pid, nullptr, 0).status().IgnoreError();
+  };
+
+  ASSIGN_OR_RETURN(std::string said, ReadFirstLine(child.output));
+  if (said != "ready\n") {
+    return absl::FailedPreconditionError(
+        absl::StrCat("the kill path's payload did not start: ", said));
+  }
+  // The launcher is bubblewrap itself (it execs), so these are bubblewrap's
+  // monitor's descendants: init, the payload and the daemon, which was
+  // reparented to init.
+  std::vector<ProcessInfo> table = AllProcesses();
+  std::vector<std::pair<pid_t, pid_t>> pairs;
+  for (const ProcessInfo &info : table) pairs.emplace_back(info.pid, info.parent);
+  KillReport report;
+  // A pidfd names a process for good, and polls readable once it has exited.
+  std::vector<std::pair<ProcessInfo, FileDescriptor>> pidfds;
+  for (pid_t pid : Descendants(pairs, child.pid)) {
+    ++report.watched;
+    for (const ProcessInfo &info : table) {
+      if (info.pid != pid) continue;
+      absl::StatusOr<FileDescriptor> fd = syscalls::pidfd_open(pid);
+      std::optional<ProcessInfo> again = ReadProcess(pid);
+      // Gone already, or not the process listed: nothing left to wait for.
+      if (!fd.ok() || !again.has_value() || again->start != info.start) break;
+      watched.push_back(info);
+      pidfds.emplace_back(info, *std::move(fd));
+    }
+  }
+
+  RETURN_IF_ERROR(syscalls::kill(child.pid, SIGKILL));
+  int wait_status = 0;
+  RETURN_IF_ERROR(syscalls::waitpid(child.pid, &wait_status, 0).status());
+  reaped = true;
+  report.launcher_killed = WIFSIGNALED(wait_status) && WTERMSIG(wait_status) == SIGKILL;
+  for (const auto &[info, fd] : pidfds) {
+    // No timeout: the death of the process is the event. A kill path that
+    // does not end every process makes this wait forever, and a person
+    // interrupts it.
+    std::vector<syscalls::PollEntry> entries = {{.fd = fd, .events = POLLIN}};
+    RETURN_IF_ERROR(
+        syscalls::poll(entries, absl::InfiniteDuration()).status());
+    if (IsAlive(info)) ++report.survivors;
+  }
+  return report;
+}
+
+}  // namespace dcfs::lane_acceptance
