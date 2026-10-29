@@ -25,6 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -287,6 +288,44 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
     if (IsAlive(info)) ++report.survivors;
   }
   return report;
+}
+
+}  // namespace dcfs::lane_acceptance
+
+namespace dcfs::lane_acceptance {
+
+namespace {
+
+// What `git -C directory ARGS...` printed on standard output; a git that
+// cannot start, or does not exit 0, is an error.
+absl::StatusOr<std::string> AskGit(std::string_view git,
+                                   std::string_view directory,
+                                   std::vector<std::string> args) {
+  std::vector<std::string> argv = {"git", "-C", std::string(directory)};
+  argv.insert(argv.end(), args.begin(), args.end());
+  ASSIGN_OR_RETURN(ProgramRun run, RunProgram(git, argv, Capture::kStdout));
+  if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("git ", args.front(), " failed in ", directory));
+  }
+  return run.output;
+}
+
+}  // namespace
+
+absl::StatusOr<WorkspaceState> GitWorkspace::State() {
+  WorkspaceState state;
+  if (commit_.empty()) {
+    ASSIGN_OR_RETURN(std::string head,
+                     AskGit(git_, directory_, {"rev-parse", "HEAD"}));
+    state.commit = std::string(absl::StripAsciiWhitespace(head));
+  } else {
+    state.commit = commit_;
+  }
+  ASSIGN_OR_RETURN(std::string status,
+                   AskGit(git_, directory_, {"status", "--porcelain"}));
+  state.clean = status.empty();
+  return state;
 }
 
 }  // namespace dcfs::lane_acceptance

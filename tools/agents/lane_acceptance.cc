@@ -43,13 +43,21 @@ namespace {
 // mkdtemp(3) makes the directory 0700; the check holds it to that.
 constexpr mode_t kScratchMode = 0700;
 constexpr std::string_view kScratchPattern = "dcfs-lane-acceptance.XXXXXX";
-constexpr std::string_view kRecordTag = "lane_acceptance/1";
+// The record's format: /2 added tree= and allow_dirty=; /1 lines are still
+// read.
+constexpr std::string_view kRecordTag = "lane_acceptance/2";
+constexpr std::string_view kRecordTagV1 = "lane_acceptance/1";
+constexpr std::string_view kTreeKey = "tree=";
+constexpr std::string_view kAllowDirty = "allow_dirty=1";
+constexpr std::string_view kClean = "clean";
+constexpr std::string_view kDirty = "dirty";
 // The keys of a record line after the tag, in order, and their positions.
 constexpr std::string_view kKeys[] = {
     "commit=", "digest=", "date=", "result=", "checks="};
 enum Key : size_t { kCommit, kDigest, kDate, kResult, kChecks };
 constexpr std::string_view kPass = "PASS";
 constexpr std::string_view kFail = "FAIL";
+constexpr std::string_view kFailDirty = "FAIL-DIRTY";
 // The least processes the kill path must have watched: bubblewrap's init, the
 // payload and the daemon the payload leaves behind
 // (testonly/lane_sandbox_guest.cc,
@@ -537,7 +545,10 @@ std::string InputDigest(
   return sha256::Hex(text);
 }
 
-absl::StatusOr<std::string> FormatRecord(const Record &record) {
+namespace {
+
+// What every record, of either format, must satisfy to be read back.
+absl::Status ValidateRecord(const Record &record) {
   bool commit_size_ok =
       record.commit.size() == kSha1Hex || record.commit.size() == kSha256Hex;
   if (!commit_size_ok || !AllOf(record.commit, IsLowerHex)) {
@@ -549,51 +560,144 @@ absl::StatusOr<std::string> FormatRecord(const Record &record) {
   if (!IsDate(record.date)) {
     return absl::InvalidArgumentError("date is not YYYY-MM-DDTHH:MM:SSZ");
   }
-  std::vector<std::string> checks;
-  checks.reserve(record.checks.size());
   for (const auto &[name, value] : record.checks) {
     if (!AllOf(name, IsNameChar) || !AllOf(value, IsValueChar)) {
       return absl::InvalidArgumentError(
           absl::StrCat("check ", name, ":", value, " cannot be read back"));
     }
-    checks.push_back(absl::StrCat(name, ":", value));
   }
-  return absl::StrCat(kRecordTag, " ", kKeys[kCommit], record.commit, " ",
-                      kKeys[kDigest], record.digest, " ", kKeys[kDate],
-                      record.date, " ", kKeys[kResult],
-                      record.passed ? kPass : kFail, " ", kKeys[kChecks],
-                      absl::StrJoin(checks, ","));
+  // A dirty tree passes only with the flag, and is FAIL-DIRTY only without.
+  bool dirty_unexcused = record.tree == Tree::kDirty && !record.allow_dirty;
+  if (dirty_unexcused && record.result == Result::kPass) {
+    return absl::InvalidArgumentError(
+        "PASS on a dirty tree without allow_dirty");
+  }
+  if (record.result == Result::kFailDirty && !dirty_unexcused) {
+    return absl::InvalidArgumentError(
+        "FAIL-DIRTY needs a dirty tree without allow_dirty");
+  }
+  return absl::OkStatus();
 }
 
-absl::StatusOr<Record> ParseRecord(std::string_view line) {
-  std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
-  if (fields.size() != std::size(kKeys) + 1 || fields[0] != kRecordTag) {
-    return absl::InvalidArgumentError("not a lane_acceptance/1 record");
+std::string_view ResultText(Result result) {
+  switch (result) {
+    case Result::kPass:
+      return kPass;
+    case Result::kFail:
+      return kFail;
+    case Result::kFailDirty:
+      return kFailDirty;
   }
-  std::string_view values[std::size(kKeys)];
-  for (size_t i = 0; i < std::size(kKeys); ++i) {
-    values[i] = fields[i + 1];
-    if (!absl::ConsumePrefix(&values[i], kKeys[i])) {
+  return kFail;
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> FormatRecord(const Record &record) {
+  RETURN_IF_ERROR(ValidateRecord(record));
+  if (record.tree == Tree::kUnknown) {
+    return absl::InvalidArgumentError("the tree is not known");
+  }
+  std::vector<std::string> checks;
+  checks.reserve(record.checks.size());
+  for (const auto &[name, value] : record.checks) {
+    checks.push_back(absl::StrCat(name, ":", value));
+  }
+  return absl::StrCat(
+      kRecordTag, " ", kKeys[kCommit], record.commit, " ", kTreeKey,
+      record.tree == Tree::kDirty ? kDirty : kClean,
+      record.allow_dirty ? absl::StrCat(" ", kAllowDirty) : std::string(), " ",
+      kKeys[kDigest], record.digest, " ", kKeys[kDate], record.date, " ",
+      kKeys[kResult], ResultText(record.result), " ", kKeys[kChecks],
+      absl::StrJoin(checks, ","));
+}
+
+namespace {
+
+// The space-separated fields of a record line, taken in order.
+class Fields {
+ public:
+  explicit Fields(std::string_view line) : fields_(absl::StrSplit(line, ' ')) {}
+
+  std::string_view First() const { return fields_.front(); }
+
+  // The next field with `key` removed, or an error.
+  absl::StatusOr<std::string_view> Take(std::string_view key) {
+    if (next_ >= fields_.size()) {
+      return absl::InvalidArgumentError(absl::StrCat("no ", key, " field"));
+    }
+    std::string_view value = fields_[next_];
+    if (!absl::ConsumePrefix(&value, key)) {
       return absl::InvalidArgumentError(
-          absl::StrCat("expected ", kKeys[i], " in field ", i + 1));
+          absl::StrCat("expected ", key, " in field ", next_));
     }
+    ++next_;
+    return value;
   }
-  if (values[kResult] != kPass && values[kResult] != kFail) {
-    return absl::InvalidArgumentError("result is neither PASS nor FAIL");
+
+  // Takes the next field if it is exactly `text`.
+  bool TakeIf(std::string_view text) {
+    if (next_ >= fields_.size() || fields_[next_] != text) return false;
+    ++next_;
+    return true;
   }
-  Record record{.commit = std::string(values[kCommit]),
-                .digest = std::string(values[kDigest]),
-                .date = std::string(values[kDate]),
-                .passed = values[kResult] == kPass};
-  if (!values[kChecks].empty()) {
-    for (std::string_view check : absl::StrSplit(values[kChecks], ',')) {
-      std::pair<std::string, std::string> parsed =
-          absl::StrSplit(check, absl::MaxSplits(':', 1));
-      record.checks.push_back(std::move(parsed));
+
+  bool AtEnd() const { return next_ == fields_.size(); }
+
+ private:
+  std::vector<std::string_view> fields_;
+  size_t next_ = 1;  // the tag was field 0
+};
+
+absl::StatusOr<Result> ParseResult(std::string_view text, bool v1) {
+  if (text == kPass) return Result::kPass;
+  if (text == kFail) return Result::kFail;
+  if (text == kFailDirty && !v1) return Result::kFailDirty;
+  return absl::InvalidArgumentError("result is not PASS, FAIL or FAIL-DIRTY");
+}
+
+std::vector<std::pair<std::string, std::string>> ParseChecks(
+    std::string_view text) {
+  std::vector<std::pair<std::string, std::string>> checks;
+  if (text.empty()) return checks;
+  for (std::string_view check : absl::StrSplit(text, ',')) {
+    checks.push_back(absl::StrSplit(check, absl::MaxSplits(':', 1)));
+  }
+  return checks;
+}
+
+}  // namespace
+
+absl::StatusOr<Record> ParseRecord(std::string_view line) {
+  Fields fields(line);
+  bool v1 = fields.First() == kRecordTagV1;
+  if (!v1 && fields.First() != kRecordTag) {
+    return absl::InvalidArgumentError("not a lane_acceptance record");
+  }
+  Record record;
+  record.tree = Tree::kUnknown;
+  ASSIGN_OR_RETURN(std::string_view commit, fields.Take(kKeys[kCommit]));
+  record.commit = std::string(commit);
+  if (!v1) {
+    ASSIGN_OR_RETURN(std::string_view tree, fields.Take(kTreeKey));
+    if (tree != kClean && tree != kDirty) {
+      return absl::InvalidArgumentError("tree is neither clean nor dirty");
     }
+    record.tree = tree == kDirty ? Tree::kDirty : Tree::kClean;
+    record.allow_dirty = fields.TakeIf(kAllowDirty);
   }
-  // Only what FormatRecord would write is a record.
-  RETURN_IF_ERROR(FormatRecord(record).status());
+  ASSIGN_OR_RETURN(std::string_view digest, fields.Take(kKeys[kDigest]));
+  ASSIGN_OR_RETURN(std::string_view date, fields.Take(kKeys[kDate]));
+  ASSIGN_OR_RETURN(std::string_view result, fields.Take(kKeys[kResult]));
+  ASSIGN_OR_RETURN(std::string_view checks, fields.Take(kKeys[kChecks]));
+  if (!fields.AtEnd()) return absl::InvalidArgumentError("trailing fields");
+  record.digest = std::string(digest);
+  record.date = std::string(date);
+  ASSIGN_OR_RETURN(record.result, ParseResult(result, v1));
+  record.checks = ParseChecks(checks);
+  // Only what the writer would write (or, for /1, would have written) is a
+  // record.
+  RETURN_IF_ERROR(ValidateRecord(record));
   return record;
 }
 
@@ -607,7 +711,29 @@ std::optional<Record> LastRecord(std::string_view contents) {
 }
 
 bool IsStale(const std::optional<Record> &last, std::string_view digest) {
-  return !last.has_value() || last->digest != digest;
+  return !last.has_value() || last->digest != digest ||
+         last->result == Result::kFailDirty;
+}
+
+Result Decide(bool checks_passed, const WorkspaceState &state,
+              bool allow_dirty) {
+  if (!checks_passed) return Result::kFail;
+  return state.clean || allow_dirty ? Result::kPass : Result::kFailDirty;
+}
+
+Record MakeRecord(const WorkspaceState &state, bool allow_dirty,
+                  std::string digest, std::string date,
+                  std::span<const CheckResult> results) {
+  Record record{.commit = state.commit,
+                .tree = state.clean ? Tree::kClean : Tree::kDirty,
+                .allow_dirty = allow_dirty,
+                .digest = std::move(digest),
+                .date = std::move(date),
+                .result = Decide(AllPassed(results), state, allow_dirty)};
+  for (const CheckResult &result : results) {
+    record.checks.emplace_back(result.name, RecordValue(result));
+  }
+  return record;
 }
 
 std::vector<std::string> LauncherArgv(const LauncherSpec &spec,

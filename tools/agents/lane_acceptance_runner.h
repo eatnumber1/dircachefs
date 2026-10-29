@@ -7,6 +7,9 @@
 #ifndef TOOLS_AGENTS_LANE_ACCEPTANCE_RUNNER_H_
 #define TOOLS_AGENTS_LANE_ACCEPTANCE_RUNNER_H_
 
+#include <string>
+#include <utility>
+
 #include "absl/status/statusor.h"
 #include "tools/agents/lane_acceptance.h"
 
@@ -29,6 +32,24 @@ class LauncherRunner : public Runner {
 
  private:
   LauncherSpec spec_;
+};
+
+// The production Workspace: asks `git` (the program's path) in `directory`
+// for `rev-parse HEAD` (or uses `commit` when it is not empty) and for `status
+// --porcelain`, the tree being clean when that prints nothing.
+class GitWorkspace : public Workspace {
+ public:
+  GitWorkspace(std::string git, std::string directory, std::string commit)
+      : git_(std::move(git)),
+        directory_(std::move(directory)),
+        commit_(std::move(commit)) {}
+
+  absl::StatusOr<WorkspaceState> State() override;
+
+ private:
+  std::string git_;
+  std::string directory_;
+  std::string commit_;
 };
 
 }  // namespace dcfs::lane_acceptance

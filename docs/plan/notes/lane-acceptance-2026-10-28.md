@@ -20,10 +20,10 @@ and 7); `rootfs-design-2026-10-28.md`; the sources `lane_sandbox.h`,
 ## 1. What it is
 
 `bazel run //tools/agents:lane_acceptance -- --record=PATH`, with `--kvm`,
-`--keep`, `--scratch=DIR` and `--commit=HEX` as options, as the ordinary
-user, with the real inputs: the lane tar (`@debian_lane//:flat`), the
-launcher, the pinned bubblewrap. It extracts the tar through
-`lane_rootfs::Ensure` into a cache inside its scratch, runs
+`--keep`, `--scratch=DIR`, `--commit=HEX` and `--allow_dirty` as options, as
+the ordinary user, with the real inputs: the lane tar
+(`@debian_lane//:flat`), the launcher, the pinned bubblewrap. It extracts
+the tar through `lane_rootfs::Ensure` into a cache inside its scratch, runs
 `lane_sandbox_launcher --rootfs` on a throwaway lane in the scratch, and
 appends one line to `PATH`. The tar's sha256 is computed from the tar: the
 Bazel rule that writes `lane_rootfs.tar.sha256` (wiring note, section 1) does
@@ -44,7 +44,7 @@ not exist yet.
 | `kvm` (`--kvm`) | `exec 3<>/dev/kvm` inside; the answer is `opened`, `EACCES` or `ENOENT`, as the sandbox gave it, recorded, never asserted. A host with no `/dev/kvm` records `not_present` and starts no sandbox |
 | `writes` | the top level of the workspace and `~/.cache/dcfs/lane-rootfs` are listed before and after and are the same |
 
-Not in this check (later slices): nested Bazel, agent CLIs. Its output says so.
+Not in this check: see "Not covered yet" (section 5). Its output says so.
 
 ## 2. The rules, as code
 
@@ -55,11 +55,39 @@ Not in this check (later slices): nested Bazel, agent CLIs. Its output says so.
 | Never writes elsewhere | the argv test (`LauncherFlags`) pins what is named writable; the `writes` check lists the workspace's top level and the shared rootfs cache before and after. Not a deep walk of the workspace: `.git` and the `bazel-*` trees would make it costly, and a write below the top level that changes no top-level mtime is not seen. The record file is the one write the caller names |
 | Opt-in | a `manual`-tagged `cc_binary`, not a test: it is not built by `//...` and not run by CI. It does nothing unless `bazel run` |
 | Triggered by its inputs | the digest is the sha256 of the lane tar's sha256, the launcher, the pinned bubblewrap and the check's own binary, each named and length-prefixed. `--stale --record=PATH` exits 0 when the last parseable line's digest differs (or there is none), 1 when it is current, 2 on an error |
-| Recording | `--record` is required. The line: `lane_acceptance/1 commit=C digest=D date=T result=PASS|FAIL checks=name:value,...` with the commit from `--commit` or `git rev-parse HEAD` of `BUILD_WORKSPACE_DIRECTORY`; a kept value is the outcome (`pass`, `fail`, `skipped`) or, for `kvm`, the answer. Exit 0 only if every check that gives a verdict passed |
+| Recording | `--record` is required. The line: `lane_acceptance/2 commit=C tree=clean\|dirty [allow_dirty=1] digest=D date=T result=PASS\|FAIL\|FAIL-DIRTY checks=name:value,...`. The commit is `--commit` or `git rev-parse HEAD`, and the tree is `git status --porcelain` (empty is clean), both of `BUILD_WORKSPACE_DIRECTORY`, through one interface (`Workspace`; the production `GitWorkspace`). A kept value is the outcome (`pass`, `fail`, `skipped`) or, for `kvm`, the answer. Exit 0 only if every check that gives a verdict passed and the tree rule below holds |
+| A record names what ran | The dirty-tree rule, below |
+
+The dirty-tree rule (the "records the commit it ran on" part of
+`docs/rules/process/host-acceptance-check.md`: a commit names what ran only if
+the tree is that commit). The tree state is read once, before the checks. All
+checks run on a dirty tree and are listed. Then:
+
+| Tree | `--allow_dirty` | Record | Exit |
+|---|---|---|---|
+| clean | no | `tree=clean`, `result=PASS` (or `FAIL` when a check failed) | 0 (1 on FAIL) |
+| dirty | no | `tree=dirty`, `result=FAIL-DIRTY` when the checks passed, `FAIL` when one failed | 1 |
+| dirty | yes | `tree=dirty allow_dirty=1`, `result=PASS` (or `FAIL`) | 0 (1 on FAIL) |
+
+Chosen: the run is recorded as `FAIL-DIRTY` instead of not recording, so the
+attempt and its checks stay in the file; it is never a pass. A git that cannot
+be run or exits non-zero is a refusal (exit 2), not "clean". The flag is
+spelled `--allow_dirty`, not `--allow-dirty`: `ABSL_FLAG(T, name, ...)`
+makes the flag `name` the C++ variable `FLAGS_name`, so the name is an
+identifier and cannot hold a hyphen (`absl/flags/flag.h`, the comment above
+`ABSL_FLAG`). With `--commit` the
+commit is the one named but the tree is still the workspace's: naming another
+commit does not make a dirty tree clean.
+
+Format change: the tag went from `/1` to `/2`, adding `tree=` and the optional
+`allow_dirty=1`. `/1` lines still parse (tree unknown, never written again), so
+`--stale` reads records made before the change: a `/1` or `/2` record with the
+current digest is current. A `FAIL-DIRTY` record is stale (it checked no
+commit), so `--stale` says to run again.
 
 Limits: a kill path that does not end every process makes the check wait
-forever on a pidfd (no timer; the death is the event); the record's commit is
-`HEAD` of the workspace, not a statement that the tree was clean.
+forever on a pidfd (no timer; the death is the event); the tree is read before
+the checks, so a change made during the run is not seen.
 
 ## 3. Tests
 
@@ -69,7 +97,8 @@ root, the scratch rules, the digest and the staleness decision, the record line
 parsed back, the aggregation (a failing check or a runner error fails the
 result; a recorded answer or a skipped check does not decide), the argv.
 `lane_acceptance_runner_test` runs `LauncherRunner` over fake launchers (shell
-scripts) in a guest, kill path included. The real launcher with the real tar
+scripts) in a guest, kill path included, and `GitWorkspace` over a fake `git`
+(clean, dirty, the failures). The real launcher with the real tar
 is only on the host, by hand.
 
 ## 4. The first run on this machine (2026-10-29 UTC)
@@ -106,3 +135,25 @@ Observed, not decided:
   not assert that.
 - bubblewrap's status stream also has `mnt-namespace` and `pid-namespace`
   objects with `child-pid`.
+
+## 5. Not covered yet
+
+What this check does not show, stated plainly (the rule it follows is
+`docs/rules/process/host-acceptance-check.md`; each is a later slice or a
+known gap, none is claimed as checked):
+
+- Nested Bazel in the lane: no check runs Bazel inside the sandbox.
+- The agent CLIs (`claude`, `opencode`, `agy`): none is started inside it.
+- A deeper writes walk: `writes` lists only the workspace's top level and
+  `~/.cache/dcfs/lane-rootfs`, so a write below the top level that changes no
+  top-level mtime is not seen.
+- The Bazel rule that writes `lane_rootfs.tar.sha256` does not exist yet; the
+  check hashes the tar itself, so that rule is not exercised.
+- The runner tests (`lane_acceptance_runner_test`) were written with the code
+  and have no red: no test of them was seen failing first.
+- `main()` (`lane_acceptance_main.cc`: flag handling, the layout, the exit
+  codes, the report) has no test; only the host runs of section 4 exercise it.
+- The check is not run as root by a test: the refusal as root is tested on
+  `CheckInvokingUser`, not through the binary.
+- The kill path waits on a pidfd with no timer: a process that never dies hangs
+  the check rather than failing it.

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 // lane_acceptance --record=FILE [--kvm] [--keep] [--scratch=DIR] [--commit=HEX]
+//                 [--allow_dirty]
 // lane_acceptance --stale --record=FILE
 // The host-only acceptance check of the lane sandbox
 // (docs/plan/notes/lane-acceptance-2026-10-28.md), run by hand with `bazel
-// run`. Exit codes: 0 every check that gives a verdict passed (with --stale:
-// the inputs changed, run it); 1 a check failed (with --stale: the record is
-// current); 2 refused, usage or an error.
+// run`. Exit codes: 0 every check that gives a verdict passed, on a clean tree
+// or with --allow_dirty (with --stale: the inputs changed, run it); 1 a check
+// failed, or the tree was dirty without --allow_dirty (result=FAIL-DIRTY; with
+// --stale: the record is current); 2 refused, usage or an error.
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 
 #include <cstddef>
 #include <memory>
@@ -58,6 +59,10 @@ ABSL_FLAG(bool, keep, false, "keep the scratch directory.");
 ABSL_FLAG(std::string, scratch, "",
           "the directory to make the scratch directory in; default: $TMPDIR, "
           "or /tmp.");
+ABSL_FLAG(bool, allow_dirty, false,
+          "record PASS even if the workspace has uncommitted changes "
+          "(`git status --porcelain` not empty). Without it such a run "
+          "records result=FAIL-DIRTY and exits 1.");
 ABSL_FLAG(std::string, commit, "",
           "the commit to record; default: git rev-parse HEAD of the "
           "workspace.");
@@ -187,23 +192,18 @@ absl::Status AppendLine(const std::string &path, std::string_view line) {
   return WriteWhole(fd, absl::StrCat(line, "\n"));
 }
 
-absl::StatusOr<std::string> CommitToRecord(const Environment &environment) {
-  std::string commit = absl::GetFlag(FLAGS_commit);
-  if (!commit.empty()) return commit;
+// The workspace `bazel run` was started from, asked through git for its commit
+// (--commit overrides HEAD) and whether its tree is clean.
+absl::StatusOr<dcfs::lane_acceptance::GitWorkspace> WorkspaceToRecord(
+    const Environment &environment) {
   std::optional<std::string> workspace =
       Lookup(environment, "BUILD_WORKSPACE_DIRECTORY");
   if (!workspace.has_value()) {
     return absl::FailedPreconditionError(
-        "no --commit, and no BUILD_WORKSPACE_DIRECTORY to ask git in");
+        "no BUILD_WORKSPACE_DIRECTORY to ask git in");
   }
-  std::vector<std::string> argv = {"git", "-C", *workspace, "rev-parse",
-                                   "HEAD"};
-  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
-                   dcfs::RunProgram(kGit, argv, dcfs::Capture::kStdout));
-  if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
-    return absl::FailedPreconditionError("git rev-parse HEAD failed");
-  }
-  return std::string(absl::StripAsciiWhitespace(run.output));
+  return dcfs::lane_acceptance::GitWorkspace(std::string(kGit), *workspace,
+                                             absl::GetFlag(FLAGS_commit));
 }
 
 // A directory the check must leave alone, as it was before.
@@ -337,19 +337,12 @@ absl::Status ExtractAndCheck(const Run &run,
 }
 
 dcfs::lane_acceptance::Record MakeRecord(
-    std::string commit, const Digest &digest,
+    const dcfs::lane_acceptance::WorkspaceState &state, const Digest &digest,
     const std::vector<CheckResult> &results) {
-  dcfs::lane_acceptance::Record record{
-      .commit = std::move(commit),
-      .digest = digest.digest,
-      .date = absl::FormatTime("%Y-%m-%dT%H:%M:%SZ", absl::Now(),
-                               absl::UTCTimeZone()),
-      .passed = dcfs::lane_acceptance::AllPassed(results)};
-  for (const CheckResult &result : results) {
-    record.checks.emplace_back(result.name,
-                               dcfs::lane_acceptance::RecordValue(result));
-  }
-  return record;
+  return dcfs::lane_acceptance::MakeRecord(
+      state, absl::GetFlag(FLAGS_allow_dirty), digest.digest,
+      absl::FormatTime("%Y-%m-%dT%H:%M:%SZ", absl::Now(), absl::UTCTimeZone()),
+      results);
 }
 
 // The record file's text; no file yet is an empty record.
@@ -389,11 +382,12 @@ absl::StatusOr<std::string> MakeScratch(const Environment &environment,
   return dcfs::lane_acceptance::MakeScratch(parent, uid, forbidden);
 }
 
-void Report(const std::string &commit, const Digest &digest,
-            const std::string &scratch,
+void Report(const dcfs::lane_acceptance::WorkspaceState &state,
+            const Digest &digest, const std::string &scratch,
             const std::vector<CheckResult> &results) {
-  absl::PrintF("lane_acceptance: commit %s, inputs %s, scratch %s\n", commit,
-               digest.digest, scratch);
+  absl::PrintF("lane_acceptance: commit %s, tree %s, inputs %s, scratch %s\n",
+               state.commit, state.clean ? "clean" : "dirty", digest.digest,
+               scratch);
   for (const CheckResult &result : results) Print(result);
   absl::PrintF("%s\n", kNotChecked);
 }
@@ -401,8 +395,12 @@ void Report(const std::string &commit, const Digest &digest,
 int Check(const Environment &environment, const Inputs &inputs,
           const Digest &digest, const std::string &record_path) {
   // Everything that can refuse comes before anything is written.
-  absl::StatusOr<std::string> commit = CommitToRecord(environment);
-  if (!commit.ok()) return Refused(commit.status());
+  absl::StatusOr<dcfs::lane_acceptance::GitWorkspace> workspace =
+      WorkspaceToRecord(environment);
+  if (!workspace.ok()) return Refused(workspace.status());
+  absl::StatusOr<dcfs::lane_acceptance::WorkspaceState> state =
+      workspace->State();
+  if (!state.ok()) return Refused(state.status());
   absl::StatusOr<std::string> scratch =
       MakeScratch(environment, dcfs::syscalls::geteuid());
   if (!scratch.ok()) return Refused(scratch.status());
@@ -425,14 +423,14 @@ int Check(const Environment &environment, const Inputs &inputs,
                                   .detail = setup.ToString()});
   }
   results.push_back(WritesConfined(watches));
-  Report(*commit, digest, *scratch, results);
+  Report(*state, digest, *scratch, results);
   if (absl::GetFlag(FLAGS_keep)) {
     absl::PrintF("scratch kept: %s\n", *scratch);
   } else {
     dcfs::lane_rootfs::RemoveTree(*scratch);
   }
 
-  dcfs::lane_acceptance::Record record = MakeRecord(*commit, digest, results);
+  dcfs::lane_acceptance::Record record = MakeRecord(*state, digest, results);
   absl::StatusOr<std::string> line =
       dcfs::lane_acceptance::FormatRecord(record);
   if (!line.ok()) return Refused(line.status());
@@ -440,7 +438,13 @@ int Check(const Environment &environment, const Inputs &inputs,
     return Refused(appended);
   }
   absl::PrintF("record (%s):\n%s\n", record_path, *line);
-  return record.passed ? 0 : kFailedExit;
+  if (record.result == dcfs::lane_acceptance::Result::kFailDirty) {
+    absl::PrintF(
+        "the tree has uncommitted changes: commit them, or pass "
+        "--allow_dirty.\n");
+  }
+  return record.result == dcfs::lane_acceptance::Result::kPass ? 0
+                                                               : kFailedExit;
 }
 
 }  // namespace

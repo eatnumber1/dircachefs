@@ -66,25 +66,67 @@ std::vector<std::string> Changes(const DirectorySnapshot &before,
 std::string InputDigest(
     std::span<const std::pair<std::string, std::string>> inputs);
 
+// Whether the tree the commit is read from had changes (`git status
+// --porcelain` not empty) when the check ran. kUnknown is only what a
+// `lane_acceptance/1` line says: it did not record it.
+enum class Tree { kUnknown, kClean, kDirty };
+
+// The result of a record: kFailDirty is "every check that gives a verdict
+// passed, on a dirty tree, without --allow_dirty": not a pass, for the commit
+// does not say what ran.
+enum class Result { kPass, kFail, kFailDirty };
+
 struct Record {
-  std::string commit;  // 40 or 64 lower-case hex digits
-  std::string digest;  // InputDigest
-  std::string date;    // UTC, 2026-10-28T12:00:00Z
-  bool passed = false;
+  std::string commit;          // 40 or 64 lower-case hex digits
+  Tree tree = Tree::kUnknown;  // FormatRecord refuses it unset
+  bool allow_dirty = false;    // --allow_dirty was given
+  std::string digest;          // InputDigest
+  std::string date;            // UTC, 2026-10-28T12:00:00Z
+  Result result = Result::kFail;
   // Each check's name and value (the outcome, or for a recorded answer the
   // answer: opened, EACCES, ENOENT).
   std::vector<std::pair<std::string, std::string>> checks;
 };
 
-// One line, without the line end: `lane_acceptance/1 commit=... digest=...
-// date=... result=PASS|FAIL checks=name:value,...`. Refuses a field that the
-// parser would not read back.
+// One line, without the line end: `lane_acceptance/2 commit=... tree=clean|
+// dirty [allow_dirty=1] digest=... date=... result=PASS|FAIL|FAIL-DIRTY
+// checks=name:value,...`. Refuses a field that the parser would not read back,
+// a record whose tree is kUnknown, and one that says PASS on a dirty tree
+// without allow_dirty (or FAIL-DIRTY on any other).
 absl::StatusOr<std::string> FormatRecord(const Record &record);
+// Reads `lane_acceptance/2` lines and the older `lane_acceptance/1` ones (no
+// tree field: tree is kUnknown, allow_dirty false, result PASS or FAIL).
 absl::StatusOr<Record> ParseRecord(std::string_view line);
 // The last line of a record file that parses, if any.
 std::optional<Record> LastRecord(std::string_view contents);
-// Whether the check should run again: no record, or one made on other inputs.
+// Whether the check should run again: no record, one made on other inputs, or
+// one that is FAIL-DIRTY (it checked nothing a commit names). A record of
+// either format, PASS or FAIL, with the digest is current.
 bool IsStale(const std::optional<Record> &last, std::string_view digest);
+
+// --- The workspace the commit is read from
+// ------------------------------------
+
+struct WorkspaceState {
+  std::string commit;  // HEAD, or what --commit named
+  bool clean = false;  // `git status --porcelain` printed nothing
+};
+
+// "What commit is this, and is the tree clean". The production implementation
+// asks git in the workspace; a test's answers from a table. A failure to run
+// git is an error, never "clean".
+class Workspace {
+ public:
+  virtual ~Workspace() = default;
+  virtual absl::StatusOr<WorkspaceState> State() = 0;
+
+ protected:
+  Workspace() = default;
+  Workspace(const Workspace &) = default;
+  Workspace &operator=(const Workspace &) = default;
+  Workspace(Workspace &&) = default;
+  Workspace &operator=(Workspace &&) = default;
+};
 
 // --- Running commands in the sandbox -----------------------------------------
 
@@ -203,6 +245,17 @@ std::vector<CheckResult> RunChecks(Runner &runner, const Facts &facts,
 // Whether every check that gives a verdict passed: a recorded answer and a
 // skipped check do not decide.
 bool AllPassed(std::span<const CheckResult> results);
+
+// The result of a run: kPass when every check that gives a verdict passed and
+// the tree was clean or `allow_dirty` was given; kFailDirty when they passed
+// and the tree was dirty without it; kFail when a check failed.
+Result Decide(bool checks_passed, const WorkspaceState &state,
+              bool allow_dirty);
+
+// The record of a run: the state, the digest, the date (UTC) and the checks.
+Record MakeRecord(const WorkspaceState &state, bool allow_dirty,
+                  std::string digest, std::string date,
+                  std::span<const CheckResult> results);
 
 // The names of the checks, in order (the opt-in "kvm" last).
 inline constexpr std::string_view kCheckNames[] = {
