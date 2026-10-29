@@ -212,6 +212,19 @@ the guide. A rule a check enforces is in
 
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 
+## Tests exercise the production path (russ, 2026-10-29)
+
+- [Test the production path in the cheapest
+  environment](/docs/rules/process/cheapest-environment.md)
+- [Design notes describe the production path before
+  slicing](/docs/rules/process/design-note-path.md)
+- [Check whether either option is needed before ruling a
+  choice](/docs/rules/process/binary-choice-needed.md)
+- [The simplest design that proves the
+  property](/docs/rules/process/simplest-design-proves-property.md)
+- [Host acceptance checks for properties only the maintainer's host
+  has](/docs/rules/process/host-acceptance-check.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

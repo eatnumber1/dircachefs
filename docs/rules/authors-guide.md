@@ -462,6 +462,17 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Freeze foreman.py](/docs/rules/process/foreman-py-freeze.md)
 
+## Tests exercise the production path (russ, 2026-10-29)
+
+- [Test the production path in the cheapest
+  environment](/docs/rules/process/cheapest-environment.md)
+- [Design notes describe the production path before
+  slicing](/docs/rules/process/design-note-path.md)
+- [The simplest design that proves the
+  property](/docs/rules/process/simplest-design-proves-property.md)
+- [Host acceptance checks for properties only the maintainer's host
+  has](/docs/rules/process/host-acceptance-check.md)
+
 ## How the orchestrator works with russ
 
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)

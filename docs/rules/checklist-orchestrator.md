@@ -37,6 +37,11 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [mechanical first](/docs/rules/process/mechanical-first.md)
 9. Are the brief's claims supported by this turn's evidence?
    [check before claiming](/docs/rules/orchestrator/check-before-claiming.md)
+10. Does each test in the brief name the production path it exercises, and the
+    cheapest environment that shows its property: host-static, a guest, or host
+    acceptance?
+    [cheapest environment](/docs/rules/process/cheapest-environment.md),
+    [design note path](/docs/rules/process/design-note-path.md)
 
 ## before-merge
 

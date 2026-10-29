@@ -243,6 +243,27 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   scratch scripts only read (russ, 2026-10-24: "I've been noticing this issue
   where we have a policy you're not following repeatedly. What can we do about
   it?"). [process](/docs/rules/process/repository-tools.md)
+- Each test exercises a production path, in the cheapest environment that shows
+  its property: host-static, a QEMU guest, or host acceptance (russ, 2026-10-29:
+  "I agree with your rule adjustments.").
+  [process](/docs/rules/process/cheapest-environment.md)
+- A design note describes the production path end to end before it is sliced,
+  and each slice names the step of that path it builds or tests (russ,
+  2026-10-29: "I agree with your rule adjustments.").
+  [process](/docs/rules/process/design-note-path.md)
+- Before ruling a binary choice, check whether either option is needed at all
+  (russ, 2026-10-29: "I agree with your rule adjustments.").
+  [process](/docs/rules/process/binary-choice-needed.md)
+- At design review, ask whether this is the simplest design that proves the
+  property (russ, 2026-10-29: "I agree with your rule adjustments.").
+  [process](/docs/rules/process/simplest-design-proves-property.md)
+- A property that exists only on the maintainer's host (kernel policy, devices,
+  real caches) is checked by an unprivileged, opt-in host acceptance check that
+  is triggered by changes to its inputs and records the commit and result;
+  everything else stays in QEMU guests (russ, 2026-10-28: "Yes, this is ok with
+  me to run the host acceptance check on the machine. Can we frame this as a
+  general rule and not a one-off exception?").
+  [process](/docs/rules/process/host-acceptance-check.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

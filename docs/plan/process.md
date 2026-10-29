@@ -785,6 +785,82 @@ code to port to the C++ foreman. This narrows F187's general rule (russ,
 `foreman.py` is a fix to behaviour that is already there; anything new is
 written in the C++ foreman. Row F267 in `docs/plan/followups.tsv` tracks it.
 
+## Tests exercise the production path (russ, 2026-10-29)
+
+**Each test exercises a production path, and it runs in the cheapest
+environment that shows the property it checks: host-static (no kernel), a
+QEMU guest, or the host acceptance check (see the host acceptance rule).** A
+test that exercises a path production never takes is a detour, however cheap
+it looks.
+
+Why: a slice of the Debian lane rootfs (F207 slice 2) built an ext4 image and
+a guest test for it. Production never mounts that image: the extract path
+writes the tree directly. The test proved a property of a path no lane takes,
+and it cost a guest run per check. The check that matters goes through the
+real extract path, on a small synthetic root. russ agreed with the rule
+adjustments on 2026-10-29.
+
+How to apply: before a test is written or dispatched, name the production
+path it exercises (the design note's step, see the design-note rule) and the
+cheapest environment that shows the property. Ask the question in the
+orchestrator's before-dispatch checklist and the reviewer's checklist.
+**A design note describes the production path end to end before it is
+sliced, and each slice names the step of that path it builds or tests.**
+
+Why: the Debian lane rootfs slice 2 was sliced before its path was written
+down, and the ext4 image and guest test it added were not a step production
+takes. A written path makes each slice's place visible, so a step with no
+production caller shows up before anyone builds it. russ agreed with the rule
+adjustments on 2026-10-29.
+
+How to apply: a design note lists the path from the first input to the last
+output (for the lane rootfs, the tar, the extract, the mount, the launch). Each
+slice's text names the step it builds or tests. A slice that names no step is
+sent back before dispatch.
+**Before a binary choice is ruled, check whether either option is needed.** A
+choice between two mechanisms is often a choice between two things nothing
+needs, so the ruling should first ask whether the property needs either one.
+
+Why: the Debian rootfs debate weighed a guest image against a host extract
+path. Neither was needed for the property that mattered (that the extract
+writes a tree that matches the tar). russ agreed with the rule adjustments on
+2026-10-29.
+
+How to apply: the reviewer asks, for each option in a choice, which property
+it is the only way to check. If neither is, the answer is to drop both, and a
+ruling on which to keep waits.
+**At design review, ask: is this the simplest design that proves the
+property?** A design that adds an image, a guest or a second path to prove
+what a smaller one proves is over-built.
+
+Why: the Debian lane rootfs slice 2 added an ext4 image and a guest test where
+a tiny synthetic root through the real extract path proves the same property.
+russ agreed with the rule adjustments on 2026-10-29.
+
+How to apply: at design review, the author names the property and the smallest
+design that shows it. If a larger design is kept, the note says what the small
+one cannot show.
+**A property that exists only on the maintainer's host (its kernel policy, its
+devices, its real caches) is checked there, by a host acceptance check. Every
+other property stays in QEMU guests.** The "tests run in QEMU guests" rule
+(AGENTS.md) keeps its force for everything else.
+
+A host acceptance check:
+
+- is unprivileged, and writes only its own scratch directory;
+- is opt-in: it is not in `bazel test //...` and not in CI;
+- is triggered by changes to the inputs it checks, and says which inputs
+  those are;
+- records the commit it ran on and its result, in a file the merge record cites.
+
+Why: russ asked for this as a general rule, not a one-off exception, on
+2026-10-28, when the Debian lane rootfs slice 2 needed a host check for a
+property no guest can show. russ agreed with the rule adjustments on
+2026-10-29.
+
+How to apply: before a check is written for the host, name the host-only
+property. If a guest or a host-static test can show it, use that instead.
+
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the

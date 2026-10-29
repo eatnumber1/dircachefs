@@ -5642,3 +5642,10 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   round 1 in 686d90a1, the DeepSeek nonblocking severities normalized to nit and
   all three leads declined, as Main adjudicated). The F223 model and the F260
   allocator model are not merged. F263 is not a new row: it was already merged.
+- 2026-10-29, clerk batch 108: five process rules from russ's 2026-10-29
+  "I agree with your rule adjustments" and his 2026-10-28 host acceptance
+  answer: cheapest-environment, design-note-path, binary-choice-needed,
+  simplest-design-proves-property, host-acceptance-check (docs/rules/process/).
+  Checklists: orchestrator before-dispatch 10, reviewer 13, and the reviewer's
+  two guidance lines under the list. Written by foreman-6 rather than Yubaba,
+  because the batch was small and needed the rule text verbatim.

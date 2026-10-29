@@ -55,3 +55,12 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     observed](/docs/rules/process/report-only-observed.md),
     [track review
     findings](/docs/rules/process/track-review-findings.md)
+13. Does each test exercise a production path, in the cheapest environment that
+    shows its property: host-static, a guest, or host acceptance?
+    [cheapest environment](/docs/rules/process/cheapest-environment.md)
+
+Guidance, not questions: before you rule a binary choice, check whether either
+option is needed for the property at all
+([binary choice](/docs/rules/process/binary-choice-needed.md)). At design
+review, ask whether this is the simplest design that proves the property
+([simplest design](/docs/rules/process/simplest-design-proves-property.md)).
