@@ -468,7 +468,9 @@ warning below are about. `dcfs_hwm` is the kernel's own `VmHWM` of the daemon. T
 `run-qemu.sh` that reads the line prints a summary of it, warns when a guest
 came within 10% of running out (or 40% of `MemTotal` in tmpfs, which is
 capped at half of it), and refuses to pass a run that lacks the line.
-`grep '^MEM ' bazel-testlogs/test/qemu/<test>/test.log` for any test.
+Search a test's `bazel-testlogs/test/qemu/<test>/test.log` for the line `^MEM `
+with the Grep tool (an agent may not use Bash there), or run the test with
+`--test_output=all` and read the log it writes.
 
 **`peak_used` alone is not enough: a sizing run must show `reclaim_scans=0`.**
 `MemAvailable` counts the reclaimable caches (cached inodes, dentries, page
@@ -683,8 +685,9 @@ A test that outgrows its allowance fails visibly instead of hanging:
 
 `bazel test --test_env=DCFS_MEM=<MiB> ...` overrides every guest's allowance
 (to measure a test with room to spare, or to see how one fails). To
-re-measure after a change: run the tier with `--test_output=all` (or read
-`bazel-testlogs/**/test.log`) and compare the `MEM` lines with the table.
+re-measure after a change: run the tier with `--test_output=all` into a log
+(`>| .review/NAME.log 2>&1`; or read `bazel-testlogs/**/test.log` with Read
+or Grep) and compare the `MEM` lines with the table.
 
 ## CI
 

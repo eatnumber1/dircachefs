@@ -925,8 +925,8 @@ bazel test --config=fast //tools/...
 
 # The clang-tidy / clang-query verdict, with per-check counts and the
 # report-only lines in the log.
-bazel test --config=fast //tools:style_checks_test
-cat bazel-testlogs/tools/style_checks_test/test.log
+bazel test --test_output=errors --config=fast //tools:style_checks_test >| .review/style_checks.log 2>&1
+# then read .review/style_checks.log (an agent: with the Read tool)
 
 # The matchers against their known-bad and known-good fixtures.
 bazel test --config=fast //tools:style_matchers_test
