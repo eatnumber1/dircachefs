@@ -552,6 +552,23 @@ TEST_F(FsckMainTest, ARefusedLineLogsTheWholeStatus) {
   EXPECT_THAT(logged.lines[2], StartsWith("INVALID_ARGUMENT: "));
 }
 
+// findmnt that died of a signal after printing a line was not read to the
+// end: its output is not trusted, whichever signal it was (fsck.cc,
+// RunChecker maps SIGINT to kFsckCancelled and any other signal to
+// kFsckOperational; FstabOptions refuses both).
+TEST_F(FsckMainTest, AFindmntKilledBySignalIsNotTrusted) {
+  std::string db = TestFile("fsck_main_signal.db");
+  for (std::string_view signal : {"INT", "KILL"}) {
+    ErrorLines logged;
+    programs_.InstallScript(
+        "/bin/findmnt", TestFile("findmnt.args"),
+        absl::StrCat("echo dcfs.cache_db=", db, "\nkill -", signal, " $$"));
+    EXPECT_EQ(Run({"-n", "/dev/signalled"}), kFsckOperational) << signal;
+    ASSERT_THAT(logged.lines, SizeIs(1)) << signal;
+    EXPECT_THAT(logged.lines[0], StartsWith("NOT_FOUND: ")) << signal;
+  }
+}
+
 TEST_F(FsckMainTest, NoFstabLineIsOperational) {
   programs_.InstallScript("/bin/findmnt", TestFile("findmnt.args"), "exit 1");
   EXPECT_EQ(Run({"-n", "/dev/nowhere"}), kFsckOperational);

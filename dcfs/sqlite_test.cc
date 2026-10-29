@@ -13,10 +13,12 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/globals.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/cord.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -378,6 +380,22 @@ TEST_F(StatementTest, UniqueViolationMapsToAlreadyExists) {
   EXPECT_EQ(code, SQLITE_CONSTRAINT_PRIMARYKEY);
 }
 
+// VLOG(3) in Statement::Step names the result (a row, done, or sqlite's own
+// words for the error), so with verbose logging on a step of each kind runs
+// the code that builds the message.
+TEST_F(StatementTest, StepsOfEveryKindRunWithVerboseLoggingOn) {
+  // Statement::Step logs at VLOG(3).
+  constexpr int kStepLogLevel = 3;
+  int old_level = absl::SetVLogLevel("sqlite", kStepLogLevel);
+  ASSERT_THAT(conn_.Exec("INSERT INTO t (id) VALUES (1)"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Statement * select, conn_.Prepared("SELECT id FROM t"));
+  EXPECT_THAT(select->Step(), IsOkAndHolds(true));
+  EXPECT_THAT(select->Step(), IsOkAndHolds(false));
+  EXPECT_THAT(conn_.Exec("INSERT INTO t (id) VALUES (1)"),
+              StatusIs(absl::StatusCode::kAlreadyExists));
+  absl::SetVLogLevel("sqlite", old_level);
+}
+
 // A failure of the cache database's own storage reaches the kernel as EIO
 // (step 11.1b): the status keeps its code (UNAVAILABLE, which callers that
 // retry on BUSY and LOCKED see as before) and carries an errno, so that
@@ -471,6 +489,32 @@ TEST(StorageErrorTest, CanonicalCodeOfEachPrimaryCode) {
 TEST(StorageErrorTest, AStatusNotFromSqliteHasNoCode) {
   EXPECT_THAT(GetSqliteCodeFromStatus(absl::InternalError("not from sqlite")),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST(StorageErrorTest, ASqlitePayloadThatIsNotANumberIsInternal) {
+  absl::Status status = absl::InternalError("from somewhere else");
+  status.SetPayload(kSqliteTypeUrl, absl::Cord("not a code"));
+  EXPECT_THAT(GetSqliteCodeFromStatus(status),
+              StatusIs(absl::StatusCode::kInternal,
+                       testing::HasSubstr("Malformed sqlite status payload")));
+  EXPECT_FALSE(IsStorageFailure(status));
+}
+
+// sqlite3_close refuses a handle something still references, here a backup
+// in progress (not one of our cached statements, which Close finalizes). The
+// handle stays usable and a later Close, once the backup is finished, works.
+TEST(ConnectionTest, CloseFailsWhileABackupStillReferencesTheHandle) {
+  ASSERT_OK_AND_ASSIGN(Connection source, OpenMemory());
+  ASSERT_OK_AND_ASSIGN(Connection destination, OpenMemory());
+  ASSERT_THAT(source.Exec("CREATE TABLE t (id INTEGER)"), IsOk());
+  sqlite3_backup *backup =
+      sqlite3_backup_init(destination.Get(), "main", source.Get(), "main");
+  ASSERT_NE(backup, nullptr);
+  EXPECT_THAT(source.Close(), StatusIs(absl::StatusCode::kUnavailable));
+  EXPECT_THAT(source.Exec("INSERT INTO t (id) VALUES (1)"), IsOk());
+  ASSERT_EQ(sqlite3_backup_finish(backup), SQLITE_OK);
+  EXPECT_THAT(source.Close(), IsOk());
+  EXPECT_THAT(destination.Close(), IsOk());
 }
 
 TEST(ExecScriptTest, RunsMultipleStatementsAndSkipsCommentSemicolons) {

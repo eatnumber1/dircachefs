@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Step 15.2: ForkDaemon's parent side and its failure paths: a daemon that
-// reports ready, one that reports a failure, one that dies without a word,
-// and one that cannot detach (a link-time wrap of setsid fails it). The
-// forked child is the "daemon": it runs `body` and exits. The wrapper is a
-// process of its own, since ForkDaemon exits in it (step 26.14f). A target of
-// its own because of the wrap (BUILD.bazel).
+// reports ready, one that reports a failure, one that dies without a word
+// (exiting or killed), and one that cannot detach (a link-time wrap of
+// setsid fails it). The forked child is the "daemon": it runs `body` and exits.
+// The wrapper is a process of its own, since ForkDaemon exits in it
+// (step 26.14f). A target of its own because of the wrap (BUILD.bazel).
 
+// include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <signal.h>
 #include <sys/socket.h>
-#include <sys/types.h>
 #include <sys/wait.h>
 
 #include <cerrno>
@@ -129,6 +131,15 @@ TEST(ForkDaemonTest, ADaemonThatDiesSilentlyIsReportedWithHow) {
   EXPECT_EQ(run.exit_status, 32);
   EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("before it was ready"),
                                             HasSubstr("exit status 7"))));
+}
+
+TEST(ForkDaemonTest, ADaemonKilledBeforeItReportsIsReportedWithTheSignal) {
+  WrapperRun run = RunWrapper([](StartupReporter &) {
+    syscalls::kill(syscalls::getpid(), SIGKILL).IgnoreError();
+  });
+  EXPECT_EQ(run.exit_status, 32);
+  EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("before it was ready"),
+                                            HasSubstr("killed by signal 9"))));
 }
 
 TEST(ForkDaemonTest, ADaemonThatCannotDetachReportsWhy) {
