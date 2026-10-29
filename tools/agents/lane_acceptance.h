@@ -139,8 +139,10 @@ struct Request {
 };
 
 struct Response {
-  int exit_status = -1;  // the command's, or 128+N for signal N (the launcher)
-  std::string output;    // standard output and error, interleaved
+  // The command's status; 128+N if the launcher exited that way for a payload
+  // killed by signal N; -N if the launcher itself was killed by signal N.
+  int exit_status = -1;
+  std::string output;  // standard output and error, interleaved
   std::string status_stream;
 };
 

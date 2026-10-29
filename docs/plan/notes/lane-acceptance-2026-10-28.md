@@ -175,8 +175,10 @@ known gap, none is claimed as checked):
   top-level mtime is not seen.
 - The Bazel rule that writes `lane_rootfs.tar.sha256` does not exist yet; the
   check hashes the tar itself, so that rule is not exercised.
-- The runner tests (`lane_acceptance_runner_test`) were written with the code
-  and have no red: no test of them was seen failing first.
+- The `LauncherRunner` tests (`lane_acceptance_runner_test`) were written with
+  the code and have no red: none was seen failing first (a mutated signal
+  decode makes one fail). The `GitWorkspace` tests there did have a red, a
+  build failure at the commit that added them.
 - `main()` (`lane_acceptance_main.cc`: flag handling, the layout, the exit
   codes, the report) has no test; only the host runs of section 4 exercise it.
 - The check is not run as root by a test: the refusal as root is tested on

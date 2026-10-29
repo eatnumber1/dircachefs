@@ -267,8 +267,8 @@ absl::StatusOr<KillReport> LauncherRunner::KillPath() {
         absl::StrCat("the kill path's payload did not start: ", said));
   }
   // The launcher is bubblewrap itself (it execs), so these are bubblewrap's
-  // monitor's descendants: init, the payload and the daemon, which was
-  // reparented to init.
+  // monitor's descendants: init, the payload and the daemon (still the
+  // payload's child here, not yet reparented).
   KillReport report;
   watched = WatchBelow(child.pid, AllProcesses(), report.unwatched);
   report.watched = watched.size();
