@@ -499,13 +499,10 @@ void ExpectOrdinaryCredentials(std::string_view status) {
   }
 }
 
-// The user the launcher runs as is an ordinary user when it starts: the
-// state the probe's `runas` leaves at its exec, which the launcher (it makes
-// no id or capability call, lane_sandbox.cc) passes to bubblewrap unchanged.
-// Added as a strengthening, not a fix: the drop was already complete, found
-// by printing these lines in the guest while explaining the uid_map above. The
-// mutation that proves the check, `runas` without its setresuid, leaves
-// Uid 0 and every capability set full, and this test fails.
+// The launcher starts as an ordinary user: the state the probe's `runas`
+// leaves at its exec (setgroups, setresgid, setresuid, in that order,
+// testonly/lane_sandbox_probe.cc), which the launcher passes to bubblewrap
+// unchanged (it makes no id or capability call, lane_sandbox.cc).
 TEST_F(LaneSandboxRootfsGuestTest, TheLauncherStartsAsAnOrdinaryUser) {
   ASSERT_OK_AND_ASSIGN(
       Started started,
@@ -514,8 +511,8 @@ TEST_F(LaneSandboxRootfsGuestTest, TheLauncherStartsAsAnOrdinaryUser) {
   ASSERT_OK_AND_ASSIGN(Outcome outcome, Finish(std::move(started)));
   ASSERT_EQ(outcome.exit_status, 0) << outcome.output;
   ExpectOrdinaryCredentials(outcome.output);
-  // Not asked for by anyone before bubblewrap: it sets the bit itself
-  // (bubblewrap.c: prctl (PR_SET_NO_NEW_PRIVS)), so the launcher does not.
+  // bubblewrap sets the bit itself (bubblewrap.c:2888, prctl
+  // (PR_SET_NO_NEW_PRIVS)), so the launcher does not.
   EXPECT_EQ(StatusField(outcome.output, "NoNewPrivs"), "0");
 }
 
@@ -523,9 +520,10 @@ TEST_F(LaneSandboxRootfsGuestTest, TheLauncherStartsAsAnOrdinaryUser) {
 // the initial user namespace, the processes of the sandbox are the user's and
 // hold no capability, and the user's id inside maps to the user's id outside
 // (field two of uid_map is relative to the reader when it is in another
-// namespace, user_namespaces(7)). Together with TheUserIsTheOrdinaryUsers...
-// whose reading from inside is "4711 0 1", this is the whole chain: host
-// 4711 is 0 in bubblewrap's first namespace and 4711 in its second.
+// namespace, user_namespaces(7)). Together with
+// TheUserIsTheOrdinaryUsersAndOwnersAreMapped, whose reading from inside is
+// "4711 0 1", this is the whole chain: host 4711 is 0 in bubblewrap's first
+// namespace and 4711 in its second.
 TEST_F(LaneSandboxRootfsGuestTest, TheNamespaceIsMadeByTheOrdinaryUser) {
   ASSERT_OK_AND_ASSIGN(
       Started started,

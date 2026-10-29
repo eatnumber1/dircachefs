@@ -242,9 +242,9 @@ absl::Status AppendRootfsEntry(std::vector<std::string> &argv,
     // ELOOP, ENAMETOOLONG and ENOTDIR for the path prefix lstat just walked;
     // EFAULT and EINVAL for a zero-size buffer are ours; EIO and ENOMEM are
     // not caused by a test. What is left needs the entry changed between the
-    // two calls: ENOENT if it vanishes, EINVAL if it is replaced by a file that
-    // is no link, ENOTDIR if a prefix component becomes a non-directory. That
-    // race has no test; the error is returned, not ignored.
+    // two calls: ENOENT if it vanishes, EINVAL if it is replaced by a file
+    // that is no link, ENOTDIR if a prefix component becomes a non-directory.
+    // That race has no test; the error is returned, not ignored.
     ASSIGN_OR_RETURN(std::string target, syscalls::readlink(source));
     Append(argv, {"--symlink", target, dest});
   }

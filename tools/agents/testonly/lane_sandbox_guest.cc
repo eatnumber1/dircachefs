@@ -359,11 +359,8 @@ void ExpectSigkillOfTheLauncherEndsEveryProcessInside(Started started) {
     syscalls::kill(launcher, SIGKILL).IgnoreError();
     syscalls::waitpid(launcher, nullptr, 0).status().IgnoreError();
   };
-  ASSERT_OK_AND_ASSIGN(std::string said, ReadFirstLine(started.output));
-  ASSERT_THAT(said, HasSubstr("ready app="));
-  std::optional<pid_t> reported = DaemonPid(said);
-  ASSERT_TRUE(reported.has_value()) << said;
-  pid_t inside_daemon = reported.value_or(0);
+  // The daemon is up, and among the processes below the launcher.
+  ASSERT_THAT(WaitForDaemon(started), IsOk());
 
   // The launcher process is bwrap itself: it did not stay behind as a parent
   // of one, so its death is the death of bwrap's monitor.
@@ -371,15 +368,8 @@ void ExpectSigkillOfTheLauncherEndsEveryProcessInside(Started started) {
                                             "/proc/", launcher, "/exe")));
   EXPECT_THAT(exe, HasSubstr("bwrap"));
 
-  // Everything below the launcher as /proc shows it now, and among it the
-  // daemon, found by the pid it calls itself.
+  // Everything below the launcher as /proc shows it now.
   std::vector<ProcStat> watched = Descendants(AllProcesses(), launcher);
-  bool found_daemon = false;
-  for (const ProcStat &stat : watched) {
-    if (InnermostPid(stat.pid) == inside_daemon) found_daemon = true;
-  }
-  EXPECT_TRUE(found_daemon) << "no process below the launcher is pid "
-                            << inside_daemon << " of its namespace";
   // bwrap's init (inside pid 1), the payload (2) and the daemon at least.
   ASSERT_THAT(watched.size(), Gt(2u));
 
