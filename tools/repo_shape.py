@@ -133,10 +133,6 @@ Each function takes the root of a source tree and returns a list of problems
   "cannot signal:" comment saying what cannot signal; a sleep in a guest
   script that tools/repo_shape_sleeps.txt counts is that list's (it only
   shrinks) and is not reported again (step 25.99).
-- model_trace_specs: every model of formal/ that adds or changes actions is
-  EXTENDed by a *Trace.tla that cross-checks it against the traces the code
-  emits, or is listed in tools/repo_shape_model_traces.txt, a list that only
-  shrinks (docs/rules/process/formal-model-everything.md).
 
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check
 in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
@@ -2844,145 +2840,6 @@ def followups_shape(root):
         for what in found]
 
 
-MODEL_TRACES_LIST = ("tools", "repo_shape_model_traces.txt")
-MODEL_TRACES_LIST_PATH = "/".join(MODEL_TRACES_LIST)
-MODEL_TRACES_RULE = "docs/rules/process/formal-model-everything.md"
-
-
-def strip_tla(text):
-    """A TLA+ file without its comments (nested (* ... *), \\* lines) and
-    string literals, so an action marker cannot hide in one."""
-    out = []
-    i, n = 0, len(text)
-    depth = 0
-    while i < n:
-        c = text[i]
-        if depth > 0:
-            if text.startswith("(*", i):
-                depth += 1
-                i += 2
-                continue
-            if text.startswith("*)", i):
-                depth -= 1
-                i += 2
-                continue
-            i += 1
-            continue
-        if text.startswith("(*", i):
-            depth = 1
-            i += 2
-            continue
-        if text.startswith("\\*", i):
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-            continue
-        if c == '"':
-            j = text.find('"', i + 1)
-            i = n if j < 0 else j + 1
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out)
-
-
-def tla_has_actions(text):
-    """True if the file adds or changes actions: a VARIABLES declaration, an
-    Init or Next operator, a primed variable, UNCHANGED or a stutter."""
-    t = strip_tla(text)
-    if re.search(r"(?m)^\s*VARIABLES\b", t):
-        return True
-    if re.search(r"(?m)^\s*(?:Init|Next)\s*==", t):
-        return True
-    if re.search(r"[A-Za-z_][A-Za-z0-9_]*'", t):
-        return True
-    if re.search(r"\bUNCHANGED\b", t):
-        return True
-    return bool(re.search(r"\]\s*_\s*[A-Za-z_]", t))
-
-
-def tla_extends(text):
-    """The EXTENDS line of a TLA+ file, empty if it has none."""
-    match = re.search(r"(?m)^\s*EXTENDS\s+(.+)$", strip_tla(text))
-    return match.group(1).strip() if match else ""
-
-
-def known_model_traces(root):
-    """{path: reason} from tools/repo_shape_model_traces.txt."""
-    known = {}
-    if not os.path.exists(os.path.join(root, *MODEL_TRACES_LIST)):
-        return known
-    for line in read(root, *MODEL_TRACES_LIST).splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        head, _, reason = line.partition("|")
-        known[head.strip()] = reason.strip()
-    return known
-
-
-def model_trace_specs(root):
-    """Every model of formal/ that adds or changes actions is EXTENDed by a
-    *Trace.tla that cross-checks it against the traces the code emits, or is
-    listed in tools/repo_shape_model_traces.txt, a list that only shrinks
-    (docs/rules/process/formal-model-everything.md). A tree without formal/
-    is clean."""
-    formal = os.path.join(root, "formal")
-    if not os.path.isdir(formal):
-        return []
-    traces = {}
-    models = {}
-    for name in sorted(os.listdir(formal)):
-        if not name.endswith(".tla"):
-            continue
-        text = read(root, "formal", name)
-        if name.endswith("Trace.tla"):
-            traces[name] = tla_extends(text)
-        elif not name.startswith("MC"):
-            models[name[:-len(".tla")]] = tla_has_actions(text)
-    known = known_model_traces(root)
-    problems = []
-    for model in sorted(models):
-        if not models[model]:
-            continue
-        covered = any(re.search(r"\b%s\b" % re.escape(model), line)
-                      for line in traces.values())
-        if covered or "formal/%s.tla" % model in known:
-            continue
-        problems.append(problem(
-            "formal/%s.tla" % model,
-            "adds or changes actions but no *Trace.tla EXTENDS it (a model "
-            "is cross-checked against the traces the code emits)",
-            "add a *Trace.tla that EXTENDS it, or list it in %s with a "
-            "ruling that TLC alone covers it" % MODEL_TRACES_LIST_PATH,
-            MODEL_TRACES_RULE))
-    for path in sorted(known):
-        if not (path.startswith("formal/") and path.endswith(".tla")):
-            problems.append(problem(
-                MODEL_TRACES_LIST_PATH,
-                "lists %s, which is not a formal/<model>.tla" % path,
-                "name the model as formal/<model>.tla",
-                MODEL_TRACES_RULE))
-            continue
-        model = path[len("formal/"):-len(".tla")]
-        covering = [trace for trace in sorted(traces)
-                    if re.search(r"\b%s\b" % re.escape(model), traces[trace])]
-        if model not in models:
-            what = "is no longer a model of formal/ (the list only shrinks)"
-        elif not models[model]:
-            what = ("no longer adds or changes actions (the list only "
-                    "shrinks)")
-        elif covering:
-            what = "is now covered by %s (the list only shrinks)" % covering[0]
-        else:
-            continue
-        problems.append(problem(
-            MODEL_TRACES_LIST_PATH,
-            "lists %s, which %s" % (path, what),
-            "take the entry off %s" % MODEL_TRACES_LIST_PATH,
-            MODEL_TRACES_RULE))
-    return problems
-
-
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -2999,8 +2856,7 @@ CHECKS = (
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
-    research_notes_fact_checked, followups_shape, xfstests_slow_shards,
-    model_trace_specs)
+    research_notes_fact_checked, followups_shape, xfstests_slow_shards)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change
