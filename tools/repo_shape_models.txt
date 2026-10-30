@@ -22,10 +22,11 @@
 # come from.
 
 # The lane launcher and its sandbox (the mount, user and PID namespaces a
-# lane's agent runs in). Its model is the lane-containment model of an
-# unmerged lane branch.
-lane_sandbox | tools/agents/lane_sandbox* | - | -
-gap: lane_sandbox | model in progress on an unmerged lane branch (formal/lane_containment.tla, LaneContainmentTrace.tla there), not on main yet; on main formal/README-lane-rootfs.md (lines 80, 88) and formal/known_bugs/lane_rootfs_naive.tla:56 only mention lane_sandbox, and none models it
+# lane's agent runs in). formal/lane_containment.tla models what a lane can
+# see, use and write and the kill path; LaneContainmentTrace.tla checks
+# SYNTHETIC hand-written traces only (formal/README-lane-containment.md): no
+# code emits the DCFS-LANE events yet, so the row says the files exist and fit.
+lane_sandbox | tools/agents/lane_sandbox* | formal/lane_containment.tla | formal/LaneContainmentTrace.tla
 
 # The rootfs cache's extraction, sweep and lock protocol. formal/
 # LaneRootfsTrace.tla validates traces that lane_rootfs_extract itself emits
