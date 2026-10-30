@@ -46,8 +46,9 @@ check (`//tools/diff_coverage:diff_coverage_check`, step 25.39a) holds the
 rule of `AGENTS.md`, "new code arrives fully covered", line by line: every
 added or touched line and every branch of one has a hit in the combined lcov
 report, or is listed below with its reason. It fails naming each line
-(`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each new `dcfs/`
-`.cc` that no instrumented binary links.
+(`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed
+non-test `.cc` (under `dcfs/`, `bench/` or `tools/`) that no instrumented
+binary links.
 
 It checks `.cc` and `.h` files under `dcfs/`, `bench/` and `tools/`. A line
 with no DA record in the report (a comment, a declaration) is not executable
@@ -62,8 +63,9 @@ One row per exemption: the file, a substring of the line's text (the line as
 the change wrote it) and the reason. A changed line is listed when the file is
 the changed file and the text occurs in the line; it then needs no hit, and no
 branch of it needs one. Write a `|` in a cell as `\|`; the backticks around the
-text are dropped. A new `dcfs/` `.cc` file that no instrumented binary links
-is listed by the text `(no coverage record)`. A row without a reason is an
+text are dropped. A changed non-test `.cc` file that no instrumented binary
+links (a `main` that no test runs, under `tools/` or `bench/` as under
+`dcfs/`) is listed by the text `(no coverage record)`. A row without a reason is an
 error, and so is a table that is missing. The rows of "Gaps that cannot be
 covered" above are prose: when a change touches one of those lines, add its
 row here.

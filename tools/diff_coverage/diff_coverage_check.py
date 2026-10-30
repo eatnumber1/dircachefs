@@ -37,7 +37,6 @@ import coverage_diff
 
 DEFAULT_PREFIXES = ("dcfs/", "bench/", "tools/")
 CODE_SUFFIXES = (".cc", ".h")
-RECORD_REQUIRED_PREFIX = "dcfs/"
 NO_RECORD = "(no coverage record)"
 SECTION = "Exempt changed lines"
 
@@ -155,11 +154,15 @@ def checked(name, prefixes):
     return name.startswith(prefixes) and name.endswith(CODE_SUFFIXES)
 
 
-def record_required(name, report_empty):
+def record_required(name):
+    """Whether a changed file that the report has no record of is a finding:
+    a non-test .cc, wherever it is checked. A report with no record of it
+    means no instrumented binary links it, so none of its lines ran; skipped
+    for tools/ and bench/, that let a change through with no test (F277c).
+    A header has its lines in the records of the objects that include it."""
     if name.endswith("_test.cc") or "/testonly/" in name:
         return False
-    return name.endswith(".cc") and (
-        name.startswith(RECORD_REQUIRED_PREFIX) or report_empty)
+    return name.endswith(".cc")
 
 
 def branch_order(key):
@@ -179,7 +182,7 @@ def findings(changed, coverage, prefixes=DEFAULT_PREFIXES):
             continue
         record = coverage.get(name)
         if record is None:
-            if record_required(name, not coverage):
+            if record_required(name):
                 found.append((name, None, "no coverage record", NO_RECORD))
             continue
         for number, text in changed[name]:

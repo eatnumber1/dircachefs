@@ -3077,8 +3077,9 @@ bazel test //tools/diff_coverage:diff_coverage_check \
   missing, and the build then fails instead of passing on nothing.
 - What it names: `dcfs/a.cc:12: branch 0.1 was never taken: <line text>` for a
   branch of a changed line, `dcfs/a.cc:11: line has no hit: <text>` for a
-  changed line, and `dcfs/b.cc: no coverage record` for a new non-test
-  `dcfs/` `.cc` that no instrumented binary links. A changed line with no DA
+  changed line, and `dcfs/b.cc: no coverage record` for a changed non-test
+  `.cc` (under `dcfs/`, `bench/` or `tools/`: a `tools/` or `bench/` one passed
+  unnamed until F277c) that no instrumented binary links. A changed line with no DA
   record is not executable and is not checked; a line the change did not touch
   is not named however uncovered. Checked: `.cc` and `.h` files under `dcfs/`,
   `bench/` and `tools/`. Exit 0 when nothing is uncovered, 1 when something is,
