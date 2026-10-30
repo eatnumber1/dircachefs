@@ -3367,7 +3367,7 @@ from TLC, 2026-10-30):
 | 1a, a signal between two clients | holds for the claims; `NoSignalDroppedBeforeNextClient` is violated (59) | n/a: the search stops at the violation | n/a |
 | 1c with the gate in front, a run of weight 1 and its nested gate of weight 2 beside a gate of weight 2 | holds (21,800) | holds | no deadlock |
 | 1c, a run of weight 2 on two units, a nested gate of weight 1 and a gate of weight 1 (F237d: the run lets go of its units) | holds (10,076; 168,236 for two runs of weight 2 on four units with a nested gate each) | holds | no deadlock |
-| 1c, main: the run keeps its units through its program | holds | violated: the nested gates wait for ever (`BugHoldThroughProgram`) | **deadlock** (`known_bug_gate_hold_through_program_test`, 2 units, a run of weight 2 and its nested gate of weight 1) |
+| 1c, main: the run keeps its units through its program | holds up to the deadlock | not checked: the search stops at the deadlock, where the nested gates wait for ever (`BugHoldThroughProgram`; no cell checks `EveryGateEnds` here) | **deadlock** (`known_bug_gate_hold_through_program_test`, 2 units, a run of weight 2 and its nested gate of weight 1) |
 | 1c as it is: the nested `bazel test` is no gate (weight 0, cost 2) beside a gate of weight 2 on 3 units | **violated**: `NoOverloadTimeout` (4,373): work 4 on 3 units | not checked | not checked |
 | 1d with the gate: a query, then a test in turn, beside a gate of weight 2 | holds (20,256) | holds | no deadlock |
 | 1d as it is, the unmetered heavy client | **violated**: `NoOverloadTimeout` (502): a gate of weight 0 and cost 2 beside a gate of weight 2 on 3 units; `LoadWithinCapacity` alone is violated too (394) | not checked | not checked |
@@ -3375,7 +3375,7 @@ from TLC, 2026-10-30):
 | 1e, the sandbox sees slots of its own | **violated**: `NoOverloadTimeout` (785): each gate of weight 2 claims two units of its own budget of 3, so 4 units of work on 3 | not checked | not checked |
 | `DCFS_BAZEL_GATE` unset | **violated**: `NoOverloadTimeout` (286): every client runs with no claim, two of weight 2 on 3 units | not checked | not checked |
 | a killed gate (SIGKILL), 3 units | **violated**: `NoOverloadTimeout` (2,575): the client of the dead gate runs on while the next gate is admitted | not checked | not checked |
-| output-base lock held by a run's client, weights 1 and 1 on 4 units | holds | violated | **deadlock** (131 states) |
+| output-base lock held by a run's client, weights 1 and 1 on 4 units | holds up to the deadlock | not checked: the search stops at the deadlock | **deadlock** (131 states) |
 
 The number in brackets is TLC's distinct states: the total for a cell that
 holds, the states found when it stopped for a violation. The cells for P2 and

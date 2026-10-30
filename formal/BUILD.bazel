@@ -3225,7 +3225,7 @@ test_suite(
     name = "foreman_admission_test",
     tests = [
         ":gate_env_test",
-        ":limitation_gate_nested_invocation_test",
+        ":limitation_gate_test_first_nested_ungated_test",
     ],
 )
 
