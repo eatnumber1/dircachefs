@@ -1,35 +1,14 @@
 // SPDX-License-Identifier: MIT
-// The real-trace test of the lane-rootfs protocol (docs/plan/notes/
-// lane-rootfs-trace-2026-10-30.md, "Checker and tests"): extractors, lanes and
-// sweepers of the testonly program (lane_rootfs_extract_static), each its own
-// process with its own open file descriptions, race on one cache root. Every
-// process records its events (DCFS_ROOTFS_TRACE) into one file per round,
-// which this test reads for the features below and then copies to the console,
-// where //third_party/debian:lane_rootfs_race_test (formal/trace.bzl,
-// tla_trace_test) checks each round's trace with TLC against
-// formal/LaneRootfsTrace.tla.
-//
-// A round, on a fresh cache root, with two keys a and b (two tars):
-//   0. a's lock file is made and one lane of b runs, so both keys have their
-//      lock file before any sweep (the note, "Order of events": the model's
-//      keys are all there from the start) and b is an old version;
-//   1. four lanes of a and two sweepers of each key start together, after a
-//      lock barrier, and race: one publish wins, the others lose (EEXIST);
-//      sweepers race for the global lock and find a's key busy; one lane and
-//      one sweeper of a stop at a crash point that depends on the round;
-//   2. one at a time: a sweeper of b collects what phase 1 left; a lane of a
-//      crashes after its first member; a sweeper of b collects that tmp (and
-//      retires the absent key a: ENOENT); a sweeper of a crashes after its
-//      mkdtemp; a sweeper of b collects that trash as old trash.
-// Every round runs: kRounds is the fixed size of the experiment, not a retry
-// bound, and the test fails if a feature never occurred in it (fail-no-answer,
-// docs/rules/process/fail-no-answer.md: a run that raced nothing is no
-// answer). Phase 2 makes the crash features certain; phase 1's winner and
-// loser, busy key and busy global come from the real race.
-//
-// The fault tests run the same rounds with a code fault of the testonly build
-// (DCFS_LANE_ROOTFS_FAULT): the first round whose trace shows the fault is
-// copied to the console as trace "fault", which the checker must reject.
+// The real-trace test of the lane-rootfs protocol: extractors, lanes and
+// sweepers of the testonly program race as processes on one cache root, each
+// round's trace is read for the features below and copied to the console, and
+// //third_party/debian:lane_rootfs_race_test checks it with TLC against
+// formal/LaneRootfsTrace.tla. The rounds' phases, and why each feature must
+// occur, are in docs/plan/notes/lane-rootfs-trace-2026-10-30.md ("The race
+// test"); a run that raced nothing is no answer
+// (docs/rules/process/fail-no-answer.md). The fault and BusyGlobal cases copy
+// one round, which the checker (or the model without the global lock) must
+// reject.
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -68,10 +47,17 @@ using ::absl_testing::IsOk;
 using ::dcfs::tar_tree::TarBuilder;
 
 constexpr char kMain[] = "/test/data/lane_rootfs_extract_static";
-// The size of the experiment: rounds run, all of them. Four rounds of
-// phase 1 showed every racing feature in the first passing run (the step
-// report gives the counts); TLC checks each round's trace.
-constexpr int kRounds = 4;
+// The size of the experiment: rounds run, all of them. Each round of the
+// first passing run showed every feature (four of four, on one vCPU; the
+// step report has the counts); TLC takes about two minutes a round's trace,
+// so three keep //third_party/debian:lane_rootfs_race_test near ten.
+constexpr int kRounds = 3;
+// The tests that copy one round to the console (BusyGlobal and the faults)
+// run more: a round costs about a second and a half of the guest, and TLC
+// checks only the one copied. Two sweeps overlapped in no round of three in
+// the first fault run (two vCPUs); in the next two (one vCPU) the first
+// overlap came in the second round and in the first.
+constexpr int kSearchRounds = 8;
 // The tars' size, a choice: enough members that an extraction or a removal
 // spans several scheduler ticks of the guest, so that the processes of
 // phase 1 interleave.
@@ -119,11 +105,11 @@ std::string Get(const Line &line, const std::string &name) {
 
 // What the trace of the correct build shows, over all rounds.
 struct Features {
-  int winners = 0;          // rename_publish success
-  int losers = 0;           // rename_publish EEXIST
-  int busy_key_other = 0;   // a busy key try of a key the sweeper does not hold
-  int busy_key_own = 0;     // the sweeper's own key
-  int busy_global = 0;      // a busy try of the sweep lock
+  int winners = 0;         // rename_publish success
+  int losers = 0;          // rename_publish EEXIST
+  int busy_key_other = 0;  // a busy key try of a key the sweeper does not hold
+  int busy_key_own = 0;    // the sweeper's own key
+  int busy_global = 0;     // a busy try of the sweep lock
   int crashes = 0;
   int crash_collected = 0;  // a crashed actor's trash or tmp, taken by another
   int retire_enoent = 0;
@@ -161,8 +147,8 @@ void Count(const std::vector<Line> &lines, Features &f) {
     }
     if (ev == "remove_trash_open") {
       const auto it = trash_of.find(Get(line, "p"));
-      f.crash_collected +=
-          it != trash_of.end() && it->second != a && crashed.contains(it->second);
+      f.crash_collected += it != trash_of.end() && it->second != a &&
+                           crashed.contains(it->second);
     }
     if (ev == "retire") {
       const std::string res = Get(line, "res");
@@ -177,18 +163,24 @@ void Count(const std::vector<Line> &lines, Features &f) {
 }
 
 // Whether a round's trace shows the fault: a sweep that got the global lock
-// while another sweeper held it (no_global), or a key try that got the key
-// while an actor held it shared (no_key_lock).
+// while another sweeper held it (no_global); a key try that got the key while
+// an actor held it shared, or a lane's shared lock taken while a sweep's try
+// got the key (no_key_lock: no flock stops either).
 bool ShowsFault(const std::vector<Line> &lines, std::string_view fault) {
   std::set<std::string> sweeping;
   std::map<std::string, std::set<std::string>> holders;
   std::map<std::string, std::string> held;
+  std::map<std::string, std::set<std::string>> exclusive;
   for (const Line &line : lines) {
     const std::string ev = Get(line, "ev");
     const std::string a = Get(line, "a");
     if (ev == "lock_sh") {
       held[a] = Get(line, "k");
+      if (fault == "no_key_lock" && !exclusive[held[a]].empty()) return true;
       holders[held[a]].insert(a);
+    }
+    if (ev == "release_ex" && Get(line, "scope") == "key") {
+      exclusive[Get(line, "k")].erase(a);
     }
     if (ev == "release_sh" || ev == "crash") holders[held[a]].erase(a);
     if (ev == "crash" ||
@@ -201,6 +193,8 @@ bool ShowsFault(const std::vector<Line> &lines, std::string_view fault) {
       sweeping.insert(a);
     } else if (fault == "no_key_lock" && !holders[Get(line, "k")].empty()) {
       return true;
+    } else {
+      exclusive[Get(line, "k")].insert(a);
     }
   }
   return false;
@@ -208,7 +202,7 @@ bool ShowsFault(const std::vector<Line> &lines, std::string_view fault) {
 
 // One process of a round.
 struct Actor {
-  std::string tar;    // "a" or "b"
+  std::string tar;  // "a" or "b"
   bool sweep = false;
   std::string crash;  // DCFS_LANE_ROOTFS_CRASH_AT, or ""
 };
@@ -236,8 +230,8 @@ class Race {
       const std::string bytes = tar.Finish();
       hash_[name] = sha256::Hex(bytes);
       RETURN_IF_ERROR(WriteFile(Path(name + ".tar"), bytes));
-      RETURN_IF_ERROR(WriteFile(Path(name + ".tar.sha256"),
-                                hash_[name] + "  x.tar\n"));
+      RETURN_IF_ERROR(
+          WriteFile(Path(name + ".tar.sha256"), hash_[name] + "  x.tar\n"));
     }
     return absl::OkStatus();
   }
@@ -271,6 +265,7 @@ class Race {
             {.tar = "a", .sweep = true},
             {.tar = "b", .sweep = true},
             {.tar = "b", .sweep = true},
+            {.tar = "b", .sweep = true},
         },
         true));
     // Phase 2, one at a time.
@@ -285,7 +280,8 @@ class Race {
     }
     ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(trace_));
     const std::string prefix = absl::StrCat(kPrefix, name_, " ");
-    for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    for (std::string_view line :
+         absl::StrSplit(text, '\n', absl::SkipEmpty())) {
       if (line.size() + 1 >= kMaxLine || !line.starts_with(prefix)) {
         return absl::InternalError(absl::StrCat("bad trace line: ", line));
       }
@@ -310,9 +306,9 @@ class Race {
   // features); under a fault, exits are not checked.
   absl::Status RunAll(const std::vector<Actor> &actors, bool barrier) {
     const std::string gate = Path("barrier");
-    ASSIGN_OR_RETURN(FileDescriptor held,
-                     syscalls::open(gate, O_RDONLY | O_CREAT | O_CLOEXEC,
-                                    0644));
+    ASSIGN_OR_RETURN(
+        FileDescriptor held,
+        syscalls::open(gate, O_RDONLY | O_CREAT | O_CLOEXEC, 0644));
     if (barrier) RETURN_IF_ERROR(syscalls::flock(held, LOCK_EX));
     std::vector<std::pair<pid_t, const Actor *>> children;
     for (const Actor &actor : actors) {
@@ -327,10 +323,9 @@ class Race {
       RETURN_IF_ERROR(syscalls::waitpid(pid, &status, 0).status());
       const bool clean = WIFEXITED(status) && WEXITSTATUS(status) == 0;
       if (!clean && actor->crash.empty() && fault_.empty() && result.ok()) {
-        result = absl::InternalError(
-            absl::StrCat("actor ", pid, " (tar ", actor->tar,
-                         actor->sweep ? ", sweep" : "", ") ended with status ",
-                         status));
+        result = absl::InternalError(absl::StrCat(
+            "actor ", pid, " (tar ", actor->tar, actor->sweep ? ", sweep" : "",
+            ") ended with status ", status));
       }
     }
     return result;
@@ -388,7 +383,8 @@ absl::Status ToConsole(const std::string &trace,
                    syscalls::open("/dev/console", O_WRONLY | O_NOCTTY));
   for (const std::string &json : raw) {
     const std::string line = absl::StrCat(kPrefix, trace, " ", json, "\n");
-    RETURN_IF_ERROR(syscalls::write(console, line.data(), line.size()).status());
+    RETURN_IF_ERROR(
+        syscalls::write(console, line.data(), line.size()).status());
   }
   return absl::OkStatus();
 }
@@ -397,7 +393,6 @@ TEST(LaneRootfsRace, Correct) {
   Race race("");
   ASSERT_THAT(race.SetUp(), IsOk());
   Features f;
-  bool busy_global_copied = false;
   for (int round = 0; round < kRounds; ++round) {
     std::vector<std::string> raw;
     std::vector<Line> lines;
@@ -405,13 +400,6 @@ TEST(LaneRootfsRace, Correct) {
     Features here;
     Count(lines, here);
     ASSERT_THAT(ToConsole(absl::StrCat("r", round), raw), IsOk());
-    // The first round with a busy global try, once more under its own name:
-    // //third_party/debian:lane_rootfs_race_no_global_model_test checks it
-    // against the model without the global lock, which must reject it there.
-    if (here.busy_global > 0 && !busy_global_copied) {
-      ASSERT_THAT(ToConsole("busy_global", raw), IsOk());
-      busy_global_copied = true;
-    }
     for (auto [total, part] : {std::pair{&f.winners, here.winners},
                                {&f.losers, here.losers},
                                {&f.busy_key_other, here.busy_key_other},
@@ -443,14 +431,41 @@ TEST(LaneRootfsRace, Correct) {
   EXPECT_EQ(f.retire_enotempty, 0);
 }
 
+// The correct build's first round with a busy global try, alone, as trace
+// "busy_global": //third_party/debian:lane_rootfs_race_model_no_global_test
+// checks it against the model without the global lock (BugNoGlobal), whose
+// sweep always gets, so that model must reject it at that try.
+TEST(LaneRootfsRace, BusyGlobal) {
+  Race race("");
+  ASSERT_THAT(race.SetUp(), IsOk());
+  bool shown = false;
+  for (int round = 0; round < kSearchRounds; ++round) {
+    std::vector<std::string> raw;
+    std::vector<Line> lines;
+    ASSERT_THAT(race.Round(round, raw, lines), IsOk()) << "round " << round;
+    Features here;
+    Count(lines, here);
+    if (!shown && here.busy_global > 0) {
+      ASSERT_THAT(ToConsole("busy_global", raw), IsOk());
+      shown = true;
+    }
+  }
+  EXPECT_TRUE(shown) << "no round had a busy global try";
+}
+
 void RunFault(const std::string &fault) {
   Race race(fault);
   ASSERT_THAT(race.SetUp(), IsOk());
   bool shown = false;
-  for (int round = 0; round < kRounds; ++round) {
+  for (int round = 0; round < kSearchRounds; ++round) {
     std::vector<std::string> raw;
     std::vector<Line> lines;
     ASSERT_THAT(race.Round(round, raw, lines), IsOk()) << "round " << round;
+    Features here;
+    Count(lines, here);
+    std::cout << "round " << round << ": " << lines.size() << " lines, "
+              << here.busy_global << " busy global, " << here.busy_key_other
+              << " busy keys of another\n";
     if (!shown && ShowsFault(lines, fault)) {
       ASSERT_THAT(ToConsole("fault", raw), IsOk());
       std::cout << "round " << round << " shows " << fault << "\n";

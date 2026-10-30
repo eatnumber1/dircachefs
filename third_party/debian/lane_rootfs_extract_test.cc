@@ -10,9 +10,11 @@
 #include <sys/stat.h>
 
 #include <cstdlib>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
@@ -27,6 +29,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "third_party/debian/lane_rootfs_events.h"
 #include "third_party/debian/sha256.h"
 #include "third_party/debian/testonly/tar_builder.h"
 
@@ -105,13 +108,14 @@ class ExtractTest : public ::testing::Test {
 
   std::string Key() const { return absl::StrCat(cache_, "/", hash_, "-v1"); }
 
-  // What is in the cache root but the key's lock file, which Ensure makes
+  // What is in the cache root but the keys' lock files, which Ensure makes
   // before it looks for the tree and never removes: the key and any
   // temporary directory.
   std::vector<std::string> CacheNames() const {
     std::vector<std::string> names =
         testonly::ListDirectory(cache_).value_or(std::vector<std::string>());
-    std::erase(names, absl::StrCat(hash_, "-v1.lock"));
+    std::erase_if(
+        names, [](const std::string &name) { return name.ends_with(".lock"); });
     return names;
   }
 
@@ -362,8 +366,8 @@ TEST_F(ExtractTest, ALostRaceIsSuccessAndLeavesNoTemporaryDirectory) {
   writer = syscalls::open(options.tar_path, O_WRONLY);
   writer_open.Notify();
   ASSERT_THAT(writer, IsOk());
-  // Another extractor finishes first: it made the cache root too.
-  ASSERT_THAT(syscalls::mkdir(cache_, 0755), IsOk());
+  // Another extractor finishes first (the cache root is there: Ensure made
+  // it to take its lock).
   ASSERT_THAT(syscalls::mkdir(Key(), 0555), IsOk());
   ASSERT_THAT(WriteFile(Key() + "/theirs", "theirs"), IsOk());
   std::string_view rest = tar;
@@ -399,8 +403,8 @@ TEST_F(ExtractTest, EnsureLeavesTheKeysLockFileUnlocked) {
   ASSERT_THAT(fd, IsOk());
   EXPECT_THAT(syscalls::flock(*fd, LOCK_EX | LOCK_NB), IsOk());
 
-  const Options refused = Make(TarBuilder().File("g", "y").Finish(),
-                               sha256::Hex("some other tar"));
+  const Options refused =
+      Make(TarBuilder().File("g", "y").Finish(), sha256::Hex("some other tar"));
   EXPECT_THAT(Ensure(refused), Not(IsOk()));
   EXPECT_THAT(Lstat(absl::StrCat(cache_, "/", sha256::Hex("some other tar"),
                                  "-v1.lock")),
@@ -433,9 +437,8 @@ TEST_F(ExtractTest, EnsureHoldsTheKeySharedWhileItWorks) {
       syscalls::open(options.tar_path, O_WRONLY);
   absl::StatusOr<FileDescriptor> lock =
       syscalls::open(Key() + ".lock", O_RDONLY);
-  const absl::Status busy = lock.ok()
-                                ? syscalls::flock(*lock, LOCK_EX | LOCK_NB)
-                                : lock.status();
+  const absl::Status busy =
+      lock.ok() ? syscalls::flock(*lock, LOCK_EX | LOCK_NB) : lock.status();
   if (writer.ok()) {
     std::string_view rest = tar;
     while (!rest.empty()) {
@@ -655,6 +658,66 @@ TEST_F(ExtractTest, ASymlinkOrLinkNamedAsTheRootIsRefused) {
   testonly::RemoveAll(cache_);
   const Options file = Make(TarBuilder().File(".", "x").Finish());
   EXPECT_THAT(Ensure(file), FailsWith("a file cannot be the root"));
+}
+
+// The events of a run, in process: each line its event's name, then its
+// fields as name=value.
+class Lines : public Events {
+ public:
+  bool Recording() const override { return true; }
+  void Emit(std::string_view ev, std::initializer_list<Field> fields) override {
+    std::string line(ev);
+    for (const Field &field : fields) {
+      absl::StrAppend(&line, " ", field.name, "=", field.value);
+    }
+    lines.push_back(std::move(line));
+  }
+  std::vector<std::string> Events() const {
+    std::vector<std::string> events;
+    for (const std::string &line : lines) {
+      events.push_back(line.substr(0, line.find(' ')));
+    }
+    return events;
+  }
+  std::vector<std::string> lines;
+};
+
+TEST_F(ExtractTest, ASweepComesAfterAnEnsure) {
+  Options options = Make(TarBuilder().File("f", "x").Finish());
+  absl::StatusOr<Lease> lease = Lease::Take(options);
+  ASSERT_THAT(lease, IsOk());
+  EXPECT_THAT(lease->Sweep(), StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
+// The model's CreateTrashFail: a sweep whose mkdtemp fails (here the cache
+// root is a read-only tmpfs, mkdir(2) EROFS) ends there, lets the sweep lock
+// go, and returns the error; the lease is let go once, when the last owner
+// goes.
+TEST_F(ExtractTest, ASweepWhoseTrashCannotBeMadeEndsAndReportsIt) {
+  MountTmpfs(cache_, "size=1m");
+  Lines events;
+  Options options = Make(TarBuilder().File("f", "x").Finish());
+  options.events = &events;
+  {
+    absl::StatusOr<Lease> taken = Lease::Take(options);
+    ASSERT_THAT(taken, IsOk());
+    Lease lease = *std::move(taken);
+    ASSERT_THAT(lease.Ensure(), IsOkAndHolds(Key()));
+    // The first sweep makes the sweep lock's file.
+    ASSERT_THAT(lease.Sweep(), IsOk());
+    ASSERT_THAT(syscalls::mount(nullptr, cache_, nullptr,
+                                MS_REMOUNT | MS_RDONLY, "size=1m"),
+                IsOk());
+    events.lines.clear();
+    EXPECT_THAT(lease.Sweep(), FailsWith("Read-only file system"));
+    EXPECT_THAT(events.Events(), ElementsAre("lock_ex_try", "old_trash_done",
+                                             "mkdtemp", "release_ex"));
+    ASSERT_EQ(events.lines.size(), 4u);
+    EXPECT_EQ(events.lines[2], "mkdtemp res=error_return");
+    events.lines.clear();
+  }
+  EXPECT_THAT(events.lines, ElementsAre("release_sh"));
+  EXPECT_THAT(Ensure(options), IsOkAndHolds(Key()));
 }
 
 }  // namespace

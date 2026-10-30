@@ -7,6 +7,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -31,6 +32,8 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_flock.h"
+#include "third_party/debian/lane_rootfs_events.h"
 #include "third_party/debian/sha256.h"
 #include "third_party/debian/tar_tree.h"
 
@@ -110,27 +113,140 @@ absl::Status MakeDirectories(const std::string &path) {
   return absl::OkStatus();
 }
 
+absl::Status RemoveContents(const FileDescriptor &dir);
+
+// Removes the entry `entry` of the open directory `dir`, a directory with
+// everything below it.
+absl::Status RemoveEntry(const FileDescriptor &dir,
+                         const DirectoryEntry &entry) {
+  if (!entry.directory) return syscalls::unlinkat(dir, entry.name, 0);
+  // The d_type said directory a moment ago; openat(2) ERRORS: ENOTDIR,
+  // ELOOP, ENOENT need another process to have swapped the name since;
+  // EMFILE, ENFILE and ENOMEM are resource limits. All are returned as
+  // they are.
+  ASSIGN_OR_RETURN(
+      FileDescriptor child,
+      syscalls::openat(dir, entry.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+  RETURN_IF_ERROR(RemoveContents(child));
+  return syscalls::unlinkat(dir, entry.name, AT_REMOVEDIR);
+}
+
 // Removes what is below `dir`, an open directory, without following a symlink
 // and making a directory writable first (the tree is read-only).
 absl::Status RemoveContents(const FileDescriptor &dir) {
   RETURN_IF_ERROR(syscalls::fchmod(dir, kWorkDirMode));
   ASSIGN_OR_RETURN(std::vector<DirectoryEntry> names, ListDirectory(dir));
-  for (const auto &[name, directory] : names) {
-    if (!directory) {
-      RETURN_IF_ERROR(syscalls::unlinkat(dir, name, 0));
-      continue;
-    }
-    // The d_type said directory a moment ago; openat(2) ERRORS: ENOTDIR,
-    // ELOOP, ENOENT need another process to have swapped the name since;
-    // EMFILE, ENFILE and ENOMEM are resource limits. All are returned as
-    // they are.
-    ASSIGN_OR_RETURN(
-        FileDescriptor child,
-        syscalls::openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
-    RETURN_IF_ERROR(RemoveContents(child));
-    RETURN_IF_ERROR(syscalls::unlinkat(dir, name, AT_REMOVEDIR));
+  for (const DirectoryEntry &entry : names) {
+    RETURN_IF_ERROR(RemoveEntry(dir, entry));
   }
   return absl::OkStatus();
+}
+
+// The names in the cache root besides the trees
+// (formal/README-lane-rootfs-sweep-lock.md, "Protocol and action map").
+constexpr std::string_view kLockSuffix = ".lock";
+constexpr std::string_view kSweepLock = ".sweep.lock";
+constexpr std::string_view kTrashPrefix = "trash.";
+constexpr std::string_view kTmpInfix = ".tmp.";
+// A choice: the lock files hold nothing, and the trees beside them are
+// readable by everyone (kKeptBits).
+constexpr mode_t kLockMode = 0644;
+// How far a tree that is not published got, on its root's mode, for whoever
+// removes it after a crash (the model's bodies, lane_rootfs_mkdtemp.tla:
+// empty, partial, then whole or frozen). The sticky bit marks the first two;
+// a whole tree's root is kWorkDirMode and a frozen one's has FinalMode,
+// which never has it (kKeptBits).
+constexpr mode_t kEmptyMark = S_ISVTX | 0700;
+constexpr mode_t kPartialMark = S_ISVTX | 0710;
+// The note's short key (docs/plan/notes/lane-rootfs-trace-2026-10-30.md,
+// "Events"): the first 8 hex digits and the version.
+constexpr size_t kShortDigits = 8;
+constexpr long long kNanosPerSecond = 1000000000;
+
+// A key, `<64 hex digits>-v<N>`.
+bool IsKey(std::string_view name) {
+  if (name.size() <= kHashDigits + 2 ||
+      name.substr(0, kHashDigits).find_first_not_of("0123456789abcdef") !=
+          std::string_view::npos ||
+      name.substr(kHashDigits, 2) != "-v") {
+    return false;
+  }
+  return name.substr(kHashDigits + 2).find_first_not_of("0123456789") ==
+         std::string_view::npos;
+}
+
+// A key, or a key's tmp, as the events name it: the hash shortened, the rest
+// kept. Another name is kept whole.
+std::string ShortName(std::string_view name) {
+  const size_t end = name.find('.', kHashDigits);
+  if (!IsKey(name.substr(0, end))) return std::string(name);
+  return absl::StrCat(name.substr(0, kShortDigits), name.substr(kHashDigits));
+}
+
+// A lock file of the cache root, made if missing and never removed, so that
+// every open of one name is the same inode (open(2), O_CREAT). Read-only is
+// enough: flock(2) "can be placed on a file regardless of the mode in which
+// the file was opened".
+absl::StatusOr<FileDescriptor> OpenLock(const std::string &cache_root,
+                                        std::string_view name) {
+  return syscalls::open(absl::StrCat(cache_root, "/", name),
+                        O_RDONLY | O_CREAT | O_CLOEXEC, kLockMode);
+}
+
+// The lock file's inode number, which names its lock in the events: the file
+// is never unlinked, so the number is stable.
+std::string Inode(const FileDescriptor &fd) {
+  const absl::StatusOr<struct stat> st = syscalls::fstat(fd);
+  return st.ok() ? absl::StrCat(st->st_ino) : "unreadable";
+}
+
+// The entries of the directory `dir` is open on, read through a descriptor
+// of its own: getdents(2) reads on from the descriptor's position, so a
+// second listing through `dir` itself would find it at the end.
+absl::StatusOr<std::vector<DirectoryEntry>> ListAgain(
+    const FileDescriptor &dir) {
+  ASSIGN_OR_RETURN(const FileDescriptor again,
+                   syscalls::openat(dir, ".", O_RDONLY | O_DIRECTORY));
+  return ListDirectory(again);
+}
+
+// One nonblocking exclusive try: `got` is whether it got the lock;
+// flock(2)'s EWOULDBLOCK ("the file is locked and the LOCK_NB flag was
+// selected") is a busy lock, not an error. Busy skips; nothing retries.
+absl::Status TryExclusive(const FileDescriptor &fd, bool &got) {
+  const absl::Status locked = syscalls::flock(fd, LOCK_EX | LOCK_NB);
+  got = locked.ok();
+  if (locked.ok() || ErrnoOf(locked) == EWOULDBLOCK) return absl::OkStatus();
+  return locked;
+}
+
+// One phase of removing the directory `name` below `parent`, by the stage
+// its root's mode records, and what it leaves: a tree (whole or frozen)
+// becomes partial, its root marked and one entry removed; a partial one
+// becomes empty; an empty one is gone. These are the model's RemovePart
+// steps and the loser's Build to partial and empty and LoserFinal, each a
+// crash boundary.
+absl::StatusOr<std::string_view> RemovePhase(DirFd parent,
+                                             std::string_view name) {
+  ASSIGN_OR_RETURN(const struct stat st,
+                   syscalls::fstatat(parent, name, AT_SYMLINK_NOFOLLOW));
+  if ((st.st_mode & 07777) == kEmptyMark) {
+    RETURN_IF_ERROR(syscalls::unlinkat(parent, name, AT_REMOVEDIR));
+    return "gone";
+  }
+  ASSIGN_OR_RETURN(
+      const FileDescriptor dir,
+      syscalls::openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+  if ((st.st_mode & 07777) == kPartialMark) {
+    RETURN_IF_ERROR(RemoveContents(dir));
+    RETURN_IF_ERROR(syscalls::fchmod(dir, kEmptyMark));
+    return "empty";
+  }
+  RETURN_IF_ERROR(syscalls::fchmod(dir, kPartialMark));
+  ASSIGN_OR_RETURN(const std::vector<DirectoryEntry> entries,
+                   ListDirectory(dir));
+  if (!entries.empty()) RETURN_IF_ERROR(RemoveEntry(dir, entries.front()));
+  return "partial";
 }
 
 absl::Status Refuse(const TarEntry &entry, std::string_view why) {
@@ -403,34 +519,134 @@ absl::StatusOr<std::vector<DirectoryEntry>> ListDirectory(
   return entries;
 }
 
-absl::StatusOr<std::string> Ensure(const Options &options) {
+Lease::Lease(const Options &options, std::string name)
+    : options_(options),
+      events_(options.events == nullptr ? &NoEvents() : options.events),
+      name_(std::move(name)),
+      key_(absl::StrCat(options.cache_root, "/", name_)),
+      short_key_(ShortName(name_)) {}
+
+Lease::Lease(Lease &&other) noexcept
+    : options_(std::move(other.options_)),
+      events_(other.events_),
+      name_(std::move(other.name_)),
+      key_(std::move(other.key_)),
+      short_key_(std::move(other.short_key_)),
+      shared_(std::move(other.shared_)),
+      held_(std::exchange(other.held_, false)),
+      sweep_(std::move(other.sweep_)),
+      key_ex_(std::move(other.key_ex_)),
+      ensured_(std::exchange(other.ensured_, false)),
+      unreadable_(other.unreadable_) {}
+
+Lease::~Lease() {
+  if (!held_) return;
+  // The model's ReleaseDependency: the line and the unlock inside the trace
+  // mutex (the note, "Order of events"). flock(2) ERRORS: EBADF and EINVAL
+  // cannot happen (an open descriptor, LOCK_UN); LOCK_UN does not wait, so
+  // neither EINTR nor EWOULDBLOCK; the close at the end drops the lock in
+  // any case.
+  events_->Serialized([&] {
+    if (events_->Recording()) events_->Emit("release_sh", {});
+    syscalls::flock(shared_, LOCK_UN).IgnoreError();
+  });
+}
+
+absl::StatusOr<Lease> Lease::Take(const Options &options) {
   ASSIGN_OR_RETURN(const std::string hash, ReadKey(options.sha256_path));
-  const std::string key =
-      absl::StrCat(options.cache_root, "/", hash, "-v", options.format_version);
+  RETURN_IF_ERROR(MakeDirectories(options.cache_root));
+  Lease lease(options, absl::StrCat(hash, "-v", options.format_version));
+  ASSIGN_OR_RETURN(
+      lease.shared_,
+      OpenLock(options.cache_root, absl::StrCat(lease.name_, kLockSuffix)));
+  Events &events = *lease.events_;
+  // The blocking flock(SH) cannot be inside the trace mutex (a sweep holding
+  // the key exclusive needs the mutex to log its release): its effect lies
+  // between these two lines (LaneRootfsTrace.tla, T_EarlySH).
+  if (events.Recording()) {
+    events.Emit("lock_sh_attempt", {{"k", lease.short_key_}});
+  }
+  // flock(2): blocks while a sweep holds the key's lock exclusive; EINTR (a
+  // signal caught meanwhile) and ENOLCK are returned, not retried.
+  RETURN_IF_ERROR(syscalls::flock(lease.shared_, LOCK_SH));
+  lease.held_ = true;
+  // AcquireSH. No crash point lies between the flock and this line.
+  if (events.Recording()) {
+    events.Emit("lock_sh",
+                {{"k", lease.short_key_}, {"lock", Inode(lease.shared_)}});
+  }
+  lease.CrashPoint("lock_sh");
+  return lease;
+}
+
+std::string Lease::Identity(DirFd dir, std::string_view path) {
+  // statx(2): AT_EMPTY_PATH, with an empty path, "operate on the file
+  // referred to by dirfd".
+  const absl::StatusOr<struct statx> st = syscalls::statx(
+      dir, path, path.empty() ? AT_EMPTY_PATH : AT_SYMLINK_NOFOLLOW,
+      STATX_INO | STATX_BTIME);
+  if (!st.ok() && ErrnoOf(st.status()) == ENOENT) return "0";
+  // An identity that cannot be read is one no other line names, so the
+  // trace is rejected where it matters rather than matched by accident.
+  if (!st.ok() || (st->stx_mask & STATX_BTIME) == 0) {
+    return absl::StrCat("unreadable-", ++unreadable_);
+  }
+  return absl::StrCat(
+      st->stx_ino, ".",
+      st->stx_btime.tv_sec * kNanosPerSecond + st->stx_btime.tv_nsec);
+}
+
+std::string Lease::Identity(const FileDescriptor &fd) {
+  return Identity(fd, "");
+}
+
+void Lease::CrashPoint(std::string_view point) {
+  events_->CrashPoint(point, [&] {
+    for (FileDescriptor *fd : {&shared_, &sweep_, &key_ex_}) {
+      if (fd->valid()) fd->Close().IgnoreError();
+    }
+    held_ = false;
+  });
+}
+
+absl::StatusOr<std::string> Lease::Ensure() {
+  if (!held_) return absl::FailedPreconditionError("the lease is not held");
+  Events &events = *events_;
+  const bool recording = events.Recording();
 
   // A tree that is there is not extracted again, and its tar is not read.
-  const absl::StatusOr<struct stat> found =
-      syscalls::fstatat(DirFd::Cwd(), key, AT_SYMLINK_NOFOLLOW);
+  // Probe: inside the trace mutex, as a publish of another lane is.
+  absl::StatusOr<struct stat> found = absl::UnknownError("not probed");
+  events.Serialized([&] {
+    found = syscalls::fstatat(DirFd::Cwd(), key_, AT_SYMLINK_NOFOLLOW);
+    if (recording) {
+      events.Emit("ensure_probe",
+                  {{"k", short_key_},
+                   {"tree", found.ok() ? Identity(DirFd::Cwd(), key_) : "0"}});
+    }
+  });
+  CrashPoint("probe");
   if (found.ok()) {
     if (!S_ISDIR(found->st_mode)) {
-      return InvalidArgumentErrorBuilder() << key << " is not a directory";
+      return InvalidArgumentErrorBuilder() << key_ << " is not a directory";
     }
-    return key;
+    return Use();
   }
   if (ErrnoOf(found.status()) != ENOENT) return found.status();
 
-  ASSIGN_OR_RETURN(const std::string tar, ReadFile(options.tar_path));
+  const std::string hash(name_.substr(0, kHashDigits));
+  ASSIGN_OR_RETURN(const std::string tar, ReadFile(options_.tar_path));
   const std::string actual = sha256::Hex(tar);
   if (actual != hash) {
     return InvalidArgumentErrorBuilder()
-           << options.tar_path << " has sha256 " << actual << ", which differs "
-           << "from " << hash << " in " << options.sha256_path;
+           << options_.tar_path << " has sha256 " << actual
+           << ", which differs from " << hash << " in " << options_.sha256_path;
   }
   ASSIGN_OR_RETURN(const std::vector<TarEntry> entries, tar_tree::ReadTar(tar));
   const std::vector<std::string> problems = tar_tree::LinkProblems(entries);
   if (!problems.empty()) {
     return InvalidArgumentErrorBuilder()
-           << "links of " << options.tar_path
+           << "links of " << options_.tar_path
            << " leave the tree: " << absl::StrJoin(problems, "; ");
   }
   const TarTree tree(entries);
@@ -438,23 +654,58 @@ absl::StatusOr<std::string> Ensure(const Options &options) {
     RETURN_IF_ERROR(Check(tree, entry).status());
   }
 
-  RETURN_IF_ERROR(MakeDirectories(options.cache_root));
-  const std::string tmp = absl::StrCat(key, ".tmp.", syscalls::getpid());
+  const std::string tmp = absl::StrCat(key_, kTmpInfix, syscalls::getpid());
   RemoveTree(tmp);
   RETURN_IF_ERROR(syscalls::mkdir(tmp, kWorkDirMode));
 
   // The root is a directory mkdir made a line above with mode 0700, owned by
   // this process: open(2) ERRORS EACCES, ENOENT, ENOTDIR, ELOOP need another
   // process to have replaced it; EMFILE, ENFILE and ENOMEM are resource
-  // limits. All are returned as they are.
+  // limits. All are returned as they are. The stages are the model's
+  // crash boundaries (TmpMkdir, then Build to partial, whole and frozen),
+  // each recorded on the root's mode (kEmptyMark, kPartialMark, then a mode
+  // without the sticky bit) so that whoever removes the tree after a crash
+  // knows how far it got.
+  std::string id;
   absl::Status built = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor root,
                      syscalls::open(tmp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+    RETURN_IF_ERROR(syscalls::fchmod(root, kEmptyMark));
+    if (recording) {
+      id = Identity(root);
+      events.Emit("extract_mkdir", {{"tree", id}});
+    }
+    CrashPoint("extract_mkdir");
+    const auto stage = [&](mode_t mode, std::string_view value,
+                           std::string_view point) -> absl::Status {
+      RETURN_IF_ERROR(syscalls::fchmod(root, mode));
+      if (recording) {
+        events.Emit("extract", {{"value", std::string(value)}, {"tree", id}});
+      }
+      CrashPoint(point);
+      return absl::OkStatus();
+    };
     Unpacker unpacker(root, tree);
+    bool first = true;
     for (const TarEntry &entry : entries) {
       RETURN_IF_ERROR(unpacker.Place(entry));
+      if (first) {
+        RETURN_IF_ERROR(stage(kPartialMark, "partial", "extract_partial"));
+      }
+      first = false;
     }
-    return unpacker.Finish();
+    // A tar without members is partial and whole at once.
+    if (first) {
+      RETURN_IF_ERROR(stage(kPartialMark, "partial", "extract_partial"));
+    }
+    RETURN_IF_ERROR(stage(kWorkDirMode, "whole", "extract_whole"));
+    RETURN_IF_ERROR(unpacker.Finish());
+    if (recording) {
+      events.Emit("extract", {{"value", "frozen"}, {"tree", id}});
+    }
+    // Also the crash point before the rename (never one inside it).
+    CrashPoint("extract_frozen");
+    return absl::OkStatus();
   }();
   if (!built.ok()) {
     RemoveTree(tmp);
@@ -465,18 +716,328 @@ absl::StatusOr<std::string> Ensure(const Options &options) {
   // needs no write permission on it (rename(2), EACCES), so a crash after the
   // rename never leaves a writable tree under the key. RENAME_NOREPLACE makes
   // an existing key EEXIST (renameat2(2)), where plain rename would replace an
-  // empty directory.
-  const absl::Status renamed = syscalls::renameat2(
-      DirFd::Cwd(), tmp, DirFd::Cwd(), key, RENAME_NOREPLACE);
-  if (renamed.ok()) return key;
-  RemoveTree(tmp);
+  // empty directory. Inside the trace mutex, as a probe of another lane is.
+  absl::Status renamed;
+  events.Serialized([&] {
+    renamed = syscalls::renameat2(DirFd::Cwd(), tmp, DirFd::Cwd(), key_,
+                                  RENAME_NOREPLACE);
+    if (!recording) return;
+    if (renamed.ok()) {
+      events.Emit("rename_publish", {{"res", "success"}, {"tree", id}});
+    } else if (ErrnoOf(renamed) == EEXIST) {
+      // The winner's tree: no sweep can retire it while this lease holds
+      // the key.
+      events.Emit("rename_publish",
+                  {{"res", "EEXIST"}, {"tree", Identity(DirFd::Cwd(), key_)}});
+    } else {
+      events.Emit("rename_publish",
+                  {{"res", ErrnoToErrorName(ErrnoOf(renamed))}, {"tree", "0"}});
+    }
+  });
+  CrashPoint("publish");
+  if (renamed.ok()) return Use();
   // Another extractor won: its tree is the one wanted. Any other renameat2(2)
   // error is returned: tmp and key are in one directory of one filesystem
   // (no EXDEV), the names fit (key is tmp without its suffix), and the cache
   // root was writable a moment ago; EINVAL (a filesystem without
   // RENAME_NOREPLACE) and EIO have no cause a test can make here.
-  if (ErrnoOf(renamed) == EEXIST) return key;
+  if (ErrnoOf(renamed) != EEXIST) {
+    RemoveTree(tmp);
+    return renamed;
+  }
+  // The loser's own tmp, removed in the model's phases (Build to partial and
+  // empty, then LoserFinal). Best effort as RemoveTree is: the tree the
+  // caller wants is the winner's.
+  if (const absl::Status removed = RemoveOwnTmp(tmp, id); !removed.ok()) {
+    RemoveTree(tmp);
+  }
+  return Use();
+}
+
+absl::Status Lease::RemoveOwnTmp(const std::string &tmp,
+                                 const std::string &tree) {
+  for (const auto &[want, point] :
+       {std::pair{"partial", "loser_partial"}, {"empty", "loser_empty"}}) {
+    ASSIGN_OR_RETURN(const std::string_view left,
+                     RemovePhase(DirFd::Cwd(), tmp));
+    if (left != want) {
+      return InternalErrorBuilder()
+             << tmp << ": its removal left it " << left << ", not " << want;
+    }
+    if (events_->Recording()) {
+      events_->Emit("loser_extract", {{"value", want}, {"tree", tree}});
+    }
+    CrashPoint(point);
+  }
+  ASSIGN_OR_RETURN(const std::string_view left, RemovePhase(DirFd::Cwd(), tmp));
+  if (left != "gone") {
+    return InternalErrorBuilder() << tmp << ": not removed but " << left;
+  }
+  if (events_->Recording()) {
+    events_->Emit("loser_remove_final", {{"tree", tree}});
+  }
+  CrashPoint("loser_final");
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::string> Lease::Use() {
+  // Use: the tree the caller gets; held under the key's shared lock, it is
+  // the key's until the lease goes.
+  if (events_->Recording()) {
+    events_->Emit("use", {{"tree", Identity(DirFd::Cwd(), key_)}});
+  }
+  ensured_ = true;
+  CrashPoint("use");
+  return key_;
+}
+
+absl::Status Lease::Sweep() {
+  if (!ensured_) {
+    return absl::FailedPreconditionError("a sweep comes after an ensure");
+  }
+  Events &events = *events_;
+  const std::string &cache = options_.cache_root;
+  ASSIGN_OR_RETURN(sweep_, OpenLock(cache, kSweepLock));
+  // TryGlobal: one nonblocking try, inside the trace mutex.
+  bool got = false;
+  absl::Status tried;
+  events.Serialized([&] {
+    if (events.Has(Fault::kNoGlobalLock)) {
+      got = true;
+    } else {
+      tried = TryExclusive(sweep_, got);
+    }
+    if (tried.ok() && events.Recording()) {
+      events.Emit("lock_ex_try", {{"scope", "sweep"},
+                                  {"lock", Inode(sweep_)},
+                                  {"got", got ? "true" : "false", true}});
+    }
+  });
+  if (!tried.ok() || !got) {
+    sweep_.Close().IgnoreError();
+    return tried;
+  }
+  CrashPoint("global");
+  // open(2) ERRORS: the cache root is a directory this lease made or found
+  // (Take); EMFILE, ENFILE and ENOMEM are resource limits, returned.
+  absl::Status swept = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor root,
+                     syscalls::open(cache, O_RDONLY | O_DIRECTORY));
+    return SweepHeld(root);
+  }();
+  // UnlockGlobal, last: the line and the unlock inside the mutex.
+  events.Serialized([&] {
+    if (events.Recording()) events.Emit("release_ex", {{"scope", "sweep"}});
+    syscalls::flock(sweep_, LOCK_UN).IgnoreError();
+  });
+  sweep_.Close().IgnoreError();
+  return swept;
+}
+
+absl::Status Lease::SweepHeld(const FileDescriptor &root) {
+  Events &events = *events_;
+  // Under the sweep lock no other sweeper creates, fills or removes trash:
+  // every trash directory there is was left by a crashed sweep (OpenOld).
+  ASSIGN_OR_RETURN(const std::vector<DirectoryEntry> names, ListAgain(root));
+  for (const DirectoryEntry &entry : names) {
+    if (entry.name.starts_with(kTrashPrefix)) {
+      RETURN_IF_ERROR(RemoveTrash(root, entry.name));
+    }
+  }
+  if (events.Recording()) events.Emit("old_trash_done", {});
+  CrashPoint("old_trash_done");
+
+  // CreateTrash: a fresh directory under a name no entry has (mkdtemp(3):
+  // "the directory name unique", made with permissions 0700). Its failure
+  // ends the sweep (CreateTrashFail), and is returned.
+  absl::StatusOr<std::string> made = syscalls::mkdtemp(
+      absl::StrCat(options_.cache_root, "/", kTrashPrefix, "XXXXXX"));
+  if (!made.ok()) {
+    if (events.Recording()) {
+      events.Emit("mkdtemp", {{"res", "error_return"}});
+    }
+    return made.status();
+  }
+  const std::string trash(BaseName(*made));
+  if (events.Recording()) {
+    events.Emit(
+        "mkdtemp",
+        {{"res", "success"}, {"p", trash}, {"c", Identity(root, trash)}});
+  }
+  CrashPoint("mkdtemp");
+
+  // Every key, its own included: a key is a lock file's name (README-lane-
+  // rootfs-sweep-lock.md: the keys are all there from the start).
+  for (const DirectoryEntry &entry : names) {
+    if (entry.name.ends_with(kLockSuffix)) {
+      const std::string key =
+          entry.name.substr(0, entry.name.size() - kLockSuffix.size());
+      if (IsKey(key)) RETURN_IF_ERROR(TryKey(root, key, trash));
+    }
+  }
+  if (events.Recording()) events.Emit("pass_done", {});
+  CrashPoint("pass_done");
+  RETURN_IF_ERROR(RemoveTrash(root, trash));
+  if (events.Recording()) events.Emit("own_trash_done", {});
+  CrashPoint("own_trash_done");
+  return absl::OkStatus();
+}
+
+absl::Status Lease::TryKey(const FileDescriptor &root, const std::string &key,
+                           const std::string &trash) {
+  Events &events = *events_;
+  // Another open of the lock file than the lease's: this lease's own shared
+  // lock makes the try of its key busy (flock(2): separate opens "are
+  // treated independently").
+  ASSIGN_OR_RETURN(
+      key_ex_, OpenLock(options_.cache_root, absl::StrCat(key, kLockSuffix)));
+  bool got = false;
+  absl::Status tried;
+  events.Serialized([&] {
+    if (events.Has(Fault::kNoKeyLock)) {
+      got = true;
+    } else {
+      tried = TryExclusive(key_ex_, got);
+    }
+    if (tried.ok() && events.Recording()) {
+      events.Emit("lock_ex_try", {{"scope", "key"},
+                                  {"k", ShortName(key)},
+                                  {"lock", Inode(key_ex_)},
+                                  {"got", got ? "true" : "false", true}});
+    }
+  });
+  if (!tried.ok() || !got) {
+    key_ex_.Close().IgnoreError();
+    return tried;
+  }
+  CrashPoint("key_try");
+  // Under the key's exclusive lock no lane holds the key and no extractor
+  // works on it, so what is listed now is all there is: the key, which is
+  // tried even when absent (ENOENT), and each tmp of it.
+  absl::Status retired = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(const std::vector<DirectoryEntry> names, ListAgain(root));
+    RETURN_IF_ERROR(Retire(root, key, trash));
+    const std::string tmp = key + std::string(kTmpInfix);
+    for (const DirectoryEntry &entry : names) {
+      if (entry.name.starts_with(tmp)) {
+        RETURN_IF_ERROR(Retire(root, entry.name, trash));
+      }
+    }
+    return absl::OkStatus();
+  }();
+  if (retired.ok()) {
+    if (events.Recording()) events.Emit("retire_done", {});
+    CrashPoint("retire_done");
+  }
+  // UnlockKey: the line and the unlock inside the mutex.
+  events.Serialized([&] {
+    if (events.Recording()) {
+      events.Emit("release_ex", {{"scope", "key"}, {"k", ShortName(key)}});
+    }
+    syscalls::flock(key_ex_, LOCK_UN).IgnoreError();
+  });
+  key_ex_.Close().IgnoreError();
+  CrashPoint("release_key");
+  return retired;
+}
+
+absl::Status Lease::Retire(const FileDescriptor &root, const std::string &entry,
+                           const std::string &trash) {
+  Events &events = *events_;
+  const std::string to = absl::StrCat(trash, "/", entry);
+  absl::Status renamed;
+  events.Serialized([&] {
+    // A published tree's directory has no write bit, and moving a directory
+    // to another parent needs one (rename(2), EACCES: "needed to update the
+    // .. entry"; Linux checks it for any caller without CAP_DAC_OVERRIDE,
+    // fs/namei.c, vfs_rename). The owner adds it; no lane can see the tree
+    // under the key's exclusive lock.
+    const absl::StatusOr<struct stat> st =
+        syscalls::fstatat(root, entry, AT_SYMLINK_NOFOLLOW);
+    if (st.ok() && S_ISDIR(st->st_mode) && (st->st_mode & S_IWUSR) == 0) {
+      renamed =
+          syscalls::fchmodat(root, entry, (st->st_mode & 07777) | S_IWUSR, 0);
+    }
+    // Plain rename, by the full basename: the model's Retire has no
+    // collision guard and records an occupied destination's ENOTEMPTY
+    // (rename(2): "newpath is a nonempty directory").
+    if (renamed.ok()) renamed = syscalls::renameat2(root, entry, root, to, 0);
+    if (!events.Recording()) return;
+    const std::string e = ShortName(entry);
+    if (renamed.ok()) {
+      events.Emit("retire", {{"e", e},
+                             {"res", "success"},
+                             {"c", Identity(root, trash)},
+                             {"tree", Identity(root, to)}});
+    } else if (ErrnoOf(renamed) == ENOENT) {
+      events.Emit("retire", {{"e", e}, {"res", "ENOENT"}});
+    } else {
+      events.Emit("retire", {{"e", e},
+                             {"res", ErrnoToErrorName(ErrnoOf(renamed))},
+                             {"c", Identity(root, trash)}});
+    }
+  });
+  CrashPoint("retire");
+  // An absent key or tmp, and an occupied destination, are recorded and not
+  // retried (README-lane-rootfs-sweep-lock.md, "Enumeration, errors and
+  // crashes").
+  if (renamed.ok() || ErrnoOf(renamed) == ENOENT ||
+      ErrnoOf(renamed) == ENOTEMPTY) {
+    return absl::OkStatus();
+  }
   return renamed;
+}
+
+absl::Status Lease::RemoveTrash(const FileDescriptor &root,
+                                const std::string &trash) {
+  Events &events = *events_;
+  // OpenTrash: removal works on the directory it opened; the final rmdir
+  // resolves the name again (the model's RmdirTrash).
+  absl::StatusOr<FileDescriptor> dir =
+      syscalls::openat(root, trash, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  if (!dir.ok() && ErrnoOf(dir.status()) != ENOENT) return dir.status();
+  const std::string c = dir.ok() && events.Recording() ? Identity(*dir) : "0";
+  if (events.Recording()) {
+    events.Emit("remove_trash_open", {{"p", trash}, {"c", c}});
+  }
+  CrashPoint("trash_open");
+  if (!dir.ok()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(const std::vector<DirectoryEntry> children,
+                   ListDirectory(*dir));
+  for (const DirectoryEntry &child : children) {
+    const std::string tree =
+        events.Recording() ? Identity(*dir, child.name) : "";
+    // Each phase takes the child one step towards gone (a tree, then
+    // partial, then empty: RemovePhase), so this ends after three.
+    std::string_view left;
+    do {
+      ASSIGN_OR_RETURN(left, RemovePhase(*dir, child.name));
+      if (events.Recording()) {
+        events.Emit("remove_trash_child", {{"c", c},
+                                           {"e", ShortName(child.name)},
+                                           {"tree", tree},
+                                           {"value", std::string(left)}});
+      }
+      CrashPoint("trash_child");
+    } while (left != "gone");
+  }
+  const absl::Status removed = syscalls::unlinkat(root, trash, AT_REMOVEDIR);
+  if (events.Recording()) {
+    const std::string res =
+        removed.ok() ? "success" : ErrnoToErrorName(ErrnoOf(removed));
+    if (ErrnoOf(removed) == ENOENT) {
+      events.Emit("remove_trash_rmdir", {{"p", trash}, {"res", res}});
+    } else {
+      events.Emit("remove_trash_rmdir", {{"p", trash}, {"res", res}, {"c", c}});
+    }
+  }
+  CrashPoint("trash_rmdir");
+  return removed;
+}
+
+absl::StatusOr<std::string> Ensure(const Options &options) {
+  ASSIGN_OR_RETURN(Lease lease, Lease::Take(options));
+  return lease.Ensure();
 }
 
 }  // namespace dcfs::lane_rootfs

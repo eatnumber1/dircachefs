@@ -228,18 +228,65 @@ qemu_cc_test(
     ],
 )
 
+# The protocol's trace events (lane_rootfs_events.h): an interface whose
+# every method does nothing unless a recorder overrides it.
+cc_library(
+    name = "lane_rootfs_events",
+    srcs = ["lane_rootfs_events.cc"],
+    hdrs = ["lane_rootfs_events.h"],
+    visibility = ["//tools/agents:__pkg__"],
+    deps = [
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The production program's events: none.
+cc_library(
+    name = "lane_rootfs_events_main",
+    srcs = ["lane_rootfs_events_main.cc"],
+    deps = [
+        ":lane_rootfs_events",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The testonly program's events: the trace lines (DCFS_ROOTFS_TRACE), the
+# crash points and the code faults (testonly/lane_rootfs_recorder.cc).
+cc_library(
+    name = "lane_rootfs_recorder",
+    testonly = True,
+    srcs = ["testonly/lane_rootfs_recorder.cc"],
+    deps = [
+        ":lane_rootfs_events",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_flock",
+        "//dcfs:syscalls_process",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # The unpacker of the lane rootfs tar into a content-addressed directory
-# (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, sections 1 and 7).
+# (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, sections 1 and 7), its
+# key locks and its sweep (formal/README-lane-rootfs-sweep-lock.md).
 cc_library(
     name = "lane_rootfs_extract",
     srcs = ["lane_rootfs_extract.cc"],
     hdrs = ["lane_rootfs_extract.h"],
     visibility = ["//tools/agents:__pkg__"],
     deps = [
+        ":lane_rootfs_events",
         ":sha256",
         ":tar_tree",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "//dcfs:syscalls_flock",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -247,23 +294,27 @@ cc_library(
     ],
 )
 
+LANE_ROOTFS_MAIN_DEPS = [
+    ":lane_rootfs_events",
+    ":lane_rootfs_extract",
+    "@absl//absl/flags:flag",
+    "@absl//absl/flags:parse",
+    "@absl//absl/flags:usage",
+    "@absl//absl/status",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/strings:str_format",
+]
+
 # The command: prints the directory it ensured.
 cc_binary(
     name = "lane_rootfs_extract_main",
     srcs = ["lane_rootfs_extract_main.cc"],
-    deps = [
-        ":lane_rootfs_extract",
-        "@absl//absl/flags:flag",
-        "@absl//absl/flags:parse",
-        "@absl//absl/flags:usage",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
+    deps = LANE_ROOTFS_MAIN_DEPS + [":lane_rootfs_events_main"],
 )
 
 # The command linked statically, for the guest test (same select() as
-# //tools/agents:lane_sandbox_launcher_static).
+# //tools/agents:lane_sandbox_launcher_static), with the recorder.
 cc_binary(
     name = "lane_rootfs_extract_static",
     testonly = 1,
@@ -274,15 +325,7 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
-    deps = [
-        ":lane_rootfs_extract",
-        "@absl//absl/flags:flag",
-        "@absl//absl/flags:parse",
-        "@absl//absl/flags:usage",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
+    deps = LANE_ROOTFS_MAIN_DEPS + [":lane_rootfs_recorder"],
 )
 
 # The command in a guest: extracts a tar of a script and runs the script from
@@ -314,6 +357,7 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["lane_rootfs_extract_test.cc"],
     deps = [
+        ":lane_rootfs_events",
         ":lane_rootfs_extract",
         ":sha256",
         ":tar_builder",
@@ -364,6 +408,17 @@ qemu_cc_test(
 )
 
 qemu_cc_test(
+    name = "lane_rootfs_race_busy_global_guest_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["lane_rootfs_race_test.cc"],
+    args = ["--gtest_filter=LaneRootfsRace.BusyGlobal"],
+    cov_objects = [":lane_rootfs_extract_static"],
+    data = [":lane_rootfs_extract_static"],
+    deps = LANE_ROOTFS_PROGRAM_TEST_DEPS,
+)
+
+qemu_cc_test(
     name = "lane_rootfs_race_fault_no_global_guest_test",
     size = "medium",
     timeout = "moderate",
@@ -386,13 +441,29 @@ qemu_cc_test(
 )
 
 # Two vCPUs (tla_trace_test's cpus): the processes run in parallel, not only
-# by preemption.
+# by preemption. A timeout guards against hangs only: TLC took about two
+# minutes for each round's trace (230 lines) in the first run.
 tla_trace_test(
     name = "lane_rootfs_race_test",
     size = "medium",
-    timeout = "long",
+    timeout = "eternal",
     cpus = 2,
     initramfs = ":lane_rootfs_race_guest_test.cpio.gz",
+    unit = True,
+)
+
+# The model's mutant against the correct code's trace: without the global
+# lock (BugNoGlobal, //formal:trace_tests/rootfs_no_global.cfg) a sweep's try
+# always gets, so a real busy global try is rejected.
+tla_trace_test(
+    name = "lane_rootfs_race_model_no_global_test",
+    size = "medium",
+    timeout = "long",
+    cpus = 2,
+    expect_reject = "rootfs/busy_global",
+    expect_reject_event = "^\\{\"ev\":\"lock_ex_try\",\"a\":\"[0-9]+\",\"scope\":\"sweep\",.*\"got\":false\\}$",
+    initramfs = ":lane_rootfs_race_busy_global_guest_test.cpio.gz",
+    rootfs_cfg = "//formal:trace_tests/rootfs_no_global.cfg",
     unit = True,
 )
 
@@ -410,15 +481,17 @@ tla_trace_test(
     unit = True,
 )
 
-# Without the key lock a sweep gets a key an actor holds shared: rejected at
-# that got, which the model's TryKey cannot give (CanEX).
+# Without the key lock a sweep gets a key an actor holds shared, which the
+# model's TryKey cannot give (CanEX), or a lane takes a key's shared lock
+# while a sweep's try got the key, which its LockSH cannot (CanSH): rejected
+# at whichever comes first.
 tla_trace_test(
     name = "lane_rootfs_race_fault_no_key_lock_test",
     size = "medium",
     timeout = "long",
     cpus = 2,
     expect_reject = "rootfs/fault",
-    expect_reject_event = "^\\{\"ev\":\"lock_ex_try\",\"a\":\"[0-9]+\",\"scope\":\"key\",.*\"got\":true\\}$",
+    expect_reject_event = "^\\{\"ev\":\"(lock_ex_try\",\"a\":\"[0-9]+\",\"scope\":\"key\",.*\"got\":true|lock_sh\",\"a\":\"[0-9]+\",\"k\":\"[0-9a-f]+-v[0-9]+\",\"lock\":\"[0-9]+\")\\}$",
     initramfs = ":lane_rootfs_race_fault_no_key_lock_guest_test.cpio.gz",
     unit = True,
 )

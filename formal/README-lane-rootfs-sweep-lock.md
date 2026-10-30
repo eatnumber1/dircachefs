@@ -1,9 +1,13 @@
 # Lane-rootfs sweep-lock continuation
 
-**Proposed protocol, not runtime code. F289 NOT DONE; REAL TRACE PENDING.**
-This ruling supersedes concurrent trash removal in
+**Implemented and checked by real traces (F289-C).** The protocol below is
+the code of `third_party/debian/lane_rootfs_extract.cc` (`Lease::Take`,
+`Lease::Ensure`, `Lease::Sweep`); its racing processes' traces are checked
+against the model by `//third_party/debian:lane_rootfs_race_test` ("Real
+traces" below). Holding the lease across a lane's life is the launcher's
+(foreman-5). This ruling supersedes concurrent trash removal in
 [the historical checkpoints](README-lane-rootfs.md). Their actions and raw
-semantic-red evidence are retained. The new model is
+semantic-red evidence are retained. The model is
 `lane_rootfs_sweep_lock.tla`; no runtime/cache operations are performed here.
 
 ## Protocol and action map
@@ -13,29 +17,30 @@ leaks one zero-byte file per image version plus one global file. `SweepLockInit`
 abstracts their successful creation, injective stable inode identities and
 an empty tree/trash namespace; it is not a model of failed O_CREAT.
 
-| Actions | Effect / source versus proposal |
+| Actions | Effect / code (`third_party/debian/lane_rootfs_extract.cc`) |
 |---|---|
-| `AcquireSH` | PROPOSED caller lifetime SH, before Ensure, no upgrade/revalidation |
-| `EnsureStep`, underlying `Probe` | Existing hit has no extraction; Ensure:413-420 in `third_party/debian/lane_rootfs_extract.cc` |
-| `TmpMkdir`, `Build` through partial/whole/frozen | Ensure:444,455,457; whole AND frozen before publication |
-| `Publish`, loser `Build`, `LoserFinal` | Ensure:469-478; NOREPLACE winner/EEXIST loser; own-tmp incremental cleanup |
-| `Use`, `ReleaseDependency` | PROPOSED dependency use and last-reference SH release |
-| `TryGlobal` | PROPOSED EX\|NB on `.sweep.lock` after Ensure; busy skips whole opportunity, no retry |
-| `OpenOld`, `RemoveTrashPart`, `RemoveTrashParent`, `OldDone` | PROPOSED remove every pre-existing trash parent before allocation; partial removal crash prefixes |
-| `CreateTrash`, `CreateTrashFail` | PROPOSED fresh unused pathname/fresh container, or failed opportunity |
-| `TryKey`, `RetireEntry`, `FinishRetire`, `UnlockKey` | PROPOSED once-per-key EX\|NB, busy skips key; atomic retirement of full source basenames, then key unlock |
-| `PassDone`, `OpenOwn`, removal, `OwnDone` | PROPOSED finish own trash removal while retaining global EX |
-| `UnlockGlobal` | PROPOSED global release LAST; lane's lifetime SH still held |
-| `CrashOwner` | Last-close of this independent actor's SH/key/global OFDs, disk retained |
+| `AcquireSH` | `Lease::Take`: caller lifetime SH, before Ensure, no upgrade/revalidation |
+| `EnsureStep`, underlying `Probe` | `Lease::Ensure`'s probe; an existing hit has no extraction |
+| `TmpMkdir`, `Build` through partial/whole/frozen | `Lease::Ensure`: mkdir, first member, last member, `Unpacker::Finish`; whole AND frozen before publication |
+| `Publish`, loser `Build`, `LoserFinal` | `Lease::Ensure`, `Lease::RemoveOwnTmp`: NOREPLACE winner/EEXIST loser; own-tmp incremental cleanup |
+| `Use`, `ReleaseDependency` | `Lease::Use`; `~Lease`, the last owner's SH release |
+| `TryGlobal` | `Lease::Sweep`: EX\|NB on `.sweep.lock` after Ensure; busy skips whole opportunity, no retry |
+| `OpenOld`, `RemoveTrashPart`, `RemoveTrashParent`, `OldDone` | `Lease::SweepHeld`, `Lease::RemoveTrash`, `RemovePhase`: remove every pre-existing trash parent before allocation; partial removal crash prefixes |
+| `CreateTrash`, `CreateTrashFail` | `Lease::SweepHeld`'s mkdtemp: fresh unused pathname/fresh container, or failed opportunity |
+| `TryKey`, `RetireEntry`, `FinishRetire`, `UnlockKey` | `Lease::TryKey`, `Lease::Retire`: once-per-key EX\|NB, busy skips key; atomic retirement of full source basenames, then key unlock |
+| `PassDone`, `OpenOwn`, removal, `OwnDone` | `Lease::SweepHeld`: finish own trash removal while retaining global EX |
+| `UnlockGlobal` | `Lease::Sweep`: global release LAST; lane's lifetime SH still held |
+| `CrashOwner` | Last-close of this independent actor's SH/key/global OFDs, disk retained (the testonly crash points close them, `Lease::CrashPoint`) |
 
 The extractor actions are reused by EXTENDS from the executed mkdtemp
 diagnostic, **not its old sweep Step/Next**. `SweepLockNext` selects only
 the new framed wrappers and sweep actions. The first version used a named
 INSTANCE; the repository frame analyzer rejected its SubstInNode, so this
 uses the existing EXTENDS convention without changing that checker.
-There is currently no flock
-in that extractor. Recursive-removal prior art is `RemoveContents:113-133`
-and `RemoveTree:370-375`, not an atomic recursive-delete syscall.
+Recursive removal is `RemoveContents` and `RemoveTree`, not an atomic
+recursive-delete syscall; the phases the model's bodies count are
+`RemovePhase`'s, recorded on the root's mode (the design note, "Corrections
+by F289-C").
 
 `mkdtemp(3)` ([documentation supplied by Main](
 https://man7.org/linux/man-pages/man3/mkdtemp.3.html)) guarantees uniqueness
@@ -117,8 +122,8 @@ SH/EX exclusion, one actual global holder and retirement collisions. A
 first SH on an absent key is not yet an observation. Finite bounds are not
 a parametric theorem or universal cleanup guarantee.
 
-The full-consumption trace spec exists and is tested on SYNTHETIC traces
-only ("Trace validation" below); no code emits its events yet. The
+The full-consumption trace spec is tested on SYNTHETIC traces ("Trace
+validation" below) and checks the code's real traces ("Real traces"). The
 conditional suffix collection check is described below; it does not
 establish unconditional collection during arbitrary churn or crashes.
 
@@ -203,8 +208,9 @@ key or associated tmp, including a live extraction's `Ensure:442-457`
 namespace. Global EX excludes sweepers, not builders. Published keys must
 stay whole AND frozen until atomic namespace retirement, even with no
 current readers. Only trash may be recursively changed afterwards. Current
-source is `third_party/debian/lane_rootfs_extract.cc`; sweep/lock operations
-remain proposed. The controls do not model restart's stale-own-tmp cleanup.
+source is `third_party/debian/lane_rootfs_extract.cc`, which implements the
+sweep and locks (F289-C). The controls do not model restart's stale-own-tmp
+cleanup.
 
 Unmasked test-time output for both exact invariant failures was retained
 before `expect_violation` registration; final tests still emit raw TLC
@@ -217,9 +223,8 @@ unlink-lock, inherited-OFD refinement and trace work remain pending.
 The historical five witnesses now expect their exact semantic violations,
 after the fixed four-actor result, retaining the original first-red logs
 and history. The synthetic fixtures ("Trace validation") are NOT real
-trace evidence. F289 remains open until future foreman5 code emits and
-checks real racing extractor/lane/sweeper traces and lands that test with
-the code. No self-review or acceptance is implied by this document.
+trace evidence; the real traces are F289-C's ("Real traces"). No
+self-review or acceptance is implied by this document.
 
 ## Conditional collection in a stabilized suffix
 
@@ -276,7 +281,7 @@ exclude output-only `last`: observation-only steps cannot count as progress.
 Future code/emission must establish these environment/lifetime contracts;
 this bounded conditional check is not evidence that it already does.
 
-## Trace validation (synthetic traces only)
+## Trace validation
 
 `LaneRootfsTrace.tla` and `LaneRootfsTrace.cfg` check a trace against
 `lane_rootfs_sweep_lock.tla` (F289-T; the design and the event table are
@@ -362,8 +367,8 @@ note lists them under "Order of events"):
   treated independently").
 - No crash point lies between `flock(SH)`'s return and the `lock_sh` line.
 
-What is not checked: no code emits these events (F289-C); a synthetic
-trace is not evidence about the code.
+A synthetic trace is not evidence about the code; the real traces are
+below.
 `known_bugs/LaneRootfsRetirementMutants.tla` (in-place removal, live-tmp
 retirement) has no trace-spec variant: it replaces the model's retirement
 actions, and a variant would need its own trace spec over them. Only
@@ -371,7 +376,35 @@ actions, and a variant would need its own trace spec over them. Only
 `RmdirTrash`'s `ENOENT` and `ENOTEMPTY` results, which correct locking does
 not reach, are in the spec but in no valid trace.
 
-## Future real-trace emit contract (spec done, emitter pending)
+## Real traces
+
+`third_party/debian/lane_rootfs_extract.cc` emits the events through
+`lane_rootfs_events.h` (a no-op in production; the testonly program's
+recorder, `testonly/lane_rootfs_recorder.cc`, writes them when
+`DCFS_ROOTFS_TRACE` names an output, and only it has the crash points,
+`DCFS_LANE_ROOTFS_CRASH_AT`, and the code faults, `DCFS_LANE_ROOTFS_FAULT`).
+`third_party/debian/lane_rootfs_race_test.cc` runs, in a unit guest, rounds
+of extractors, lanes and sweepers of two keys as separate processes on one
+cache root (the design note, "The race test"), and fails unless the
+rounds' traces show a winner, an EEXIST loser, a busy key another holds, a
+busy global, crashes whose leftovers a later sweep collects and a retire
+ENOENT.
+
+| Test | Shows |
+|---|---|
+| `//third_party/debian:lane_rootfs_race_test` | every round's real trace is valid (three rounds, two vCPUs) |
+| `//third_party/debian:lane_rootfs_race_fault_no_global_test` | the code without the sweep lock: rejected at the overlapping sweep's `got` |
+| `//third_party/debian:lane_rootfs_race_fault_no_key_lock_test` | the code without the key lock: rejected at a key `got` while an actor holds the key shared, or at a lane's `lock_sh` while a sweep's try got the key (both seen) |
+| `//third_party/debian:lane_rootfs_race_model_no_global_test` | the correct code's busy global try against `BugNoGlobal`: rejected there |
+
+In the run the step report cites: 3 of 3 rounds valid, 219 to 228 events
+each, about two and a half minutes of TLC each; over them 12 winners, 13
+losers, 2 busy keys of another and 17 of the sweeper's own, 7 busy global
+tries, 11 crashes with 10 leftovers collected, 5 retire ENOENT, no
+ENOTEMPTY and no `T_EarlySH` step. The model's retirement mutants
+(`known_bugs/LaneRootfsRetirementMutants.tla`) still have no trace spec.
+
+## Real-trace emit contract
 
 The trace spec above follows `GateTrace.tla`/`MergeTrace.tla`; its runner
 is `formal/trace_validate.sh`, not `tools/gate_trace_validate*`, whose
@@ -412,5 +445,5 @@ and schema/version/end-of-capture completeness checks. Label all invented
 positive/negative fixtures SYNTHETIC. The eventual real integration test must
 race several extractors/lanes/sweepers and consume actual winner, loser,
 busy-key, busy-global and crash/old-trash-cleanup observations through TLC.
-It must land with the future runtime implementation; fixtures alone cannot
-close REAL TRACE PENDING or justify a cross-check claim.
+It landed with the runtime implementation (F289-C, "Real traces" above);
+fixtures alone could not justify a cross-check claim.

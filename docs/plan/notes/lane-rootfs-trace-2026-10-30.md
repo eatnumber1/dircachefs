@@ -154,3 +154,75 @@ fields by result, `release_ex` `k` only for a key); releases and the
 crash's lock closes are made inside the trace mutex rather than logged
 before an unlock outside it; the busy-try relaxation is `T_EarlySH`; the
 trace's keys must all have lock files before the first sweep.
+
+## The race test (F289-C)
+
+`third_party/debian/lane_rootfs_race_test.cc` runs rounds on a fresh cache
+root each, with two keys a and b (two tars of 20 directories of 20 files,
+so that an extraction or a removal spans several scheduler ticks):
+
+0. a's lock file is made (the test opens it with O_CREAT; the model's keys
+   all have their lock from the start, "Order of events") and one lane of
+   b runs, so b is an old version;
+1. four lanes of a, two sweepers of a and three of b start together after a
+   lock barrier (each child takes a shared flock of a file the test holds
+   exclusive, then execs) and race: one publish wins and the others lose;
+   sweepers race for the global lock and find a busy; one lane and one
+   sweeper of a stop at a crash point that cycles with the round;
+2. one at a time: a sweeper of b collects what phase 1 left; a lane of a
+   crashes after its first member; a sweeper of b collects that tmp and
+   retires the absent a (ENOENT); a sweeper of a crashes after its mkdtemp;
+   a sweeper of b collects that trash as old trash.
+
+Phase 2 makes the crash features certain; the winner and loser, the busy
+key and the busy global come from phase 1's race. Every round runs (a fixed
+experiment, not a retry): three for the checked test, eight for the tests
+that copy one round to the console (the faults and the busy global against
+`BugNoGlobal`).
+
+## Corrections by F289-C (2026-10-30)
+
+Where the code needed what the text above did not say:
+
+- **Output.** The race test's processes write their lines to one file per
+  round (`DCFS_ROOTFS_TRACE` names it, opened O_APPEND, one write a line);
+  the test reads it for the features and then copies it to `/dev/console`
+  line by line, in the file's order, which is the order of the writes. The
+  console cannot be read back by the guest test. `DCFS_ROOTFS_TRACE_NAME`
+  names the trace (`t` without it).
+- **Bodies on disk.** A remover must know how far a crashed tree got, to
+  write the model's `value`s (a partial tmp starts at `empty`). The
+  extractor records it on the tmp's root mode: `01700` after mkdir
+  (`empty`), `01710` after the first member (`partial`), `0700` after the
+  last (`whole`), the tar's final mode (`frozen`, never sticky). The
+  removal phases (`RemovePhase`) mark `01710` and remove one entry
+  (`partial`), remove the rest and mark `01700` (`empty`), then rmdir
+  (`gone`); the loser's own tmp takes the same three.
+- **Retire as a user.** rename(2) moves a directory to another parent only
+  with write permission on it (EACCES, "needed to update the .. entry"),
+  and a published tree has none. Inside the retire's trace-mutex section,
+  under the key's EX, the sweep adds the owner's write bit to a directory
+  without it before the rename. A real crash between the two (not an
+  injected one) leaves a published tree with its owner's write bit, which
+  the model does not have; no injected crash point lies there.
+- **Retire's rename** is plain (flags 0), as the model's `Retire`, which
+  has no collision guard and records an occupied destination's
+  `ENOTEMPTY`.
+- **Crash.** The extractor passes the closes of its own lock descriptors
+  (the lease's SH, the sweep lock, a key's EX) to the crash hook, which runs
+  them inside the trace mutex after the `crash` line, then `_exit(3)`. The
+  points are `lock_sh`, `probe`, `extract_mkdir`, `extract_partial`,
+  `extract_whole`, `extract_frozen` (also the one before the publish),
+  `publish`, `loser_partial`, `loser_empty`, `loser_final`, `use`,
+  `global`, `old_trash_done`, `mkdtemp`, `key_try`, `retire`,
+  `retire_done`, `release_key`, `pass_done`, `trash_open`, `trash_child`,
+  `trash_rmdir`, `own_trash_done`, each after the line of its step.
+- **A failed mkdtemp** ends the sweep (`CreateTrashFail`, then the global
+  release) and is returned: the program exits 1.
+- **Faults.** `DCFS_LANE_ROOTFS_FAULT` (`no_global`, `no_key_lock`), read
+  only by the testonly recorder, makes the sweep's global or key try
+  "get" without a flock; the checker rejects their traces at that `got`,
+  or, without the key lock, at a lane's `lock_sh` that the missing EX did
+  not stop.
+- **tla_trace_test** takes `rootfs_cfg` (as `tla_trace_log_test` does),
+  for the guest test against `BugNoGlobal`.

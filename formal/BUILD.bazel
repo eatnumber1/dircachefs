@@ -1714,6 +1714,9 @@ exports_files(
         "lifetime.tla",
         "reval.tla",
         "trace_validate.sh",
+        # The model without the global lock, for
+        # //third_party/debian:lane_rootfs_race_model_no_global_test.
+        "trace_tests/rootfs_no_global.cfg",
     ],
     visibility = ["//visibility:public"],
 )

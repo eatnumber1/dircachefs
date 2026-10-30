@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: MIT
-// lane_rootfs_extract --tar=FILE --sha256=FILE [--cache_root=DIR]
+// lane_rootfs_extract --tar=FILE --sha256=FILE [--cache_root=DIR] [--sweep]
 // Ensures the tar is unpacked, read-only, in DIR/<sha256>-v<N> (lane_rootfs_
-// extract.h) and prints that directory on standard output. Exit codes: 0; 1
-// the tar was refused or the extraction failed (the reason on standard
-// error); 2 usage.
+// extract.h), under a lease of that key, and prints that directory on
+// standard output; with --sweep it then tries one sweep of DIR (Lease::Sweep)
+// before it lets the lease go and exits. Exit codes: 0; 1 the tar was refused,
+// the extraction or the sweep failed (the reason on standard error); 2
+// usage.
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <string_view>
 
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "third_party/debian/lane_rootfs_events.h"
 #include "third_party/debian/lane_rootfs_extract.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
@@ -25,13 +30,16 @@ ABSL_FLAG(std::string, sha256, "",
 ABSL_FLAG(
     std::string, cache_root, "",
     "the directory of the trees; default: $HOME/.cache/dcfs/lane-rootfs.");
+ABSL_FLAG(bool, sweep, false,
+          "after the ensure, try one sweep of the cache root: old trees and "
+          "the leftovers of crashed runs are collected.");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
 
 constexpr std::string_view kUsage =
-    "lane_rootfs_extract --tar=FILE --sha256=FILE [--cache_root=DIR]: ensures "
-    "the tar is unpacked and prints the directory.";
+    "lane_rootfs_extract --tar=FILE --sha256=FILE [--cache_root=DIR] "
+    "[--sweep]: ensures the tar is unpacked and prints the directory.";
 constexpr int kFailedExit = 1;
 constexpr int kUsageExit = 2;
 
@@ -55,12 +63,32 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "%s\n", kUsage);
     return kUsageExit;
   }
-  const absl::StatusOr<std::string> root = dcfs::lane_rootfs::Ensure(options);
+  absl::StatusOr<std::unique_ptr<dcfs::lane_rootfs::Events>> events =
+      dcfs::lane_rootfs::MainEvents(options.cache_root);
+  if (!events.ok()) {
+    absl::FPrintF(stderr, "lane_rootfs_extract: %s\n",
+                  events.status().ToString());
+    return kFailedExit;
+  }
+  options.events = events->get();
+  absl::StatusOr<dcfs::lane_rootfs::Lease> lease =
+      dcfs::lane_rootfs::Lease::Take(options);
+  absl::StatusOr<std::string> root =
+      lease.ok() ? lease->Ensure() : lease.status();
   if (!root.ok()) {
     absl::FPrintF(stderr, "lane_rootfs_extract: %s\n",
                   root.status().ToString());
     return kFailedExit;
   }
   absl::FPrintF(stdout, "%s\n", *root);
+  // Before the sweep: the caller has its directory even if the sweep fails.
+  std::fflush(stdout);
+  if (absl::GetFlag(FLAGS_sweep)) {
+    if (const absl::Status swept = lease->Sweep(); !swept.ok()) {
+      absl::FPrintF(stderr, "lane_rootfs_extract: sweep: %s\n",
+                    swept.ToString());
+      return kFailedExit;
+    }
+  }
   return 0;
 }

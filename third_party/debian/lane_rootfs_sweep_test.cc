@@ -147,8 +147,8 @@ class SweepTest : public ::testing::Test {
     const std::string out = Path("stdout");
     ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
     if (pid == 0) {
-      absl::StatusOr<FileDescriptor> fd = syscalls::open(
-          out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+      absl::StatusOr<FileDescriptor> fd =
+          syscalls::open(out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
       if (!fd.ok() || !syscalls::dup2(*fd, STDOUT_FILENO).ok()) {
         syscalls::_exit(125);
       }
@@ -169,15 +169,14 @@ class SweepTest : public ::testing::Test {
   }
 
   // Runs it and expects exit 0 and the key's directory on standard output.
-  void Extract(const std::string &name, bool sweep,
-               const std::vector<std::pair<std::string, std::string>> &env =
-                   {}) {
+  void Extract(
+      const std::string &name, bool sweep,
+      const std::vector<std::pair<std::string, std::string>> &env = {}) {
     absl::StatusOr<Ran> run = Run(name, sweep, env);
     ASSERT_THAT(run, IsOk());
     ASSERT_TRUE(WIFEXITED(run->wait_status)) << run->wait_status;
     ASSERT_EQ(WEXITSTATUS(run->wait_status), 0) << name;
-    EXPECT_EQ(run->output,
-              Key(name == "a" ? hash_a_ : hash_b_) + "\n");
+    EXPECT_EQ(run->output, Key(name == "a" ? hash_a_ : hash_b_) + "\n");
   }
 
   std::vector<std::string> CacheNames() const {
@@ -342,10 +341,9 @@ TEST_F(SweepTest, ATracedSweepWritesItsEvents) {
   const auto lines = TraceLines(trace, "sweep");
   // The keys are tried in the order of their names: a's own try is busy, b's
   // gets, and b is retired (its tree, frozen, removed in three phases).
-  std::vector<std::string> want = {"lock_sh_attempt", "lock_sh",
-                                   "ensure_probe",    "use",
-                                   "lock_ex_try",     "old_trash_done",
-                                   "mkdtemp"};
+  std::vector<std::string> want = {
+      "lock_sh_attempt", "lock_sh",        "ensure_probe", "use",
+      "lock_ex_try",     "old_trash_done", "mkdtemp"};
   const std::vector<std::string> b = {"lock_ex_try", "retire", "retire_done",
                                       "release_ex"};
   if (hash_b_ < hash_a_) want.insert(want.end(), b.begin(), b.end());
@@ -395,15 +393,16 @@ TEST_F(SweepTest, ACrashPointEndsTheRunAndFreesItsLock) {
       syscalls::open(Key(hash_a_) + ".lock", O_RDONLY);
   ASSERT_THAT(lock, IsOk());
   EXPECT_THAT(syscalls::flock(*lock, LOCK_EX | LOCK_NB), IsOk());
+  ASSERT_THAT(lock->Close(), IsOk());
 
   // A later sweep of another key's lane collects it, and a second crash
   // point, after a sweep's mkdtemp, leaves a trash directory a third sweep
   // collects as old trash.
   Extract("b", true);
-  EXPECT_THAT(CacheNames(),
-              UnorderedElementsAre(hash_a_ + "-v1.lock", hash_b_ + "-v1",
-                                   hash_b_ + "-v1.lock", ".sweep.lock",
-                                   ".trace.lock"));
+  EXPECT_THAT(
+      CacheNames(),
+      UnorderedElementsAre(hash_a_ + "-v1.lock", hash_b_ + "-v1",
+                           hash_b_ + "-v1.lock", ".sweep.lock", ".trace.lock"));
   run = Run("b", true,
             {{"DCFS_ROOTFS_TRACE", trace},
              {"DCFS_ROOTFS_TRACE_NAME", "crash"},
