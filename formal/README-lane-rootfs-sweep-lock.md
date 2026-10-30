@@ -331,6 +331,17 @@ code.
 | `trace_rootfs_unparsable_test` | a line that is not JSON fails the validator (TLC error) |
 | `trace_rootfs_busy_global_no_global_test` | the busy-global trace against `BugNoGlobal` (`trace_tests/rootfs_no_global.cfg`): rejected at the busy try |
 
+No trace test shows `GlobalSweepExclusive` rejecting a trace: no
+configuration of the model lets it fail. In the real model `TryGlobal`
+sets a sweeper's `global` only when no other sweeper holds it, so the
+two-sweeps trace is rejected at the second try (`trace_rootfs_two_sweeps_test`),
+before the invariant is checked; under `BugNoGlobal` it sets `global`
+for nobody (`lane_rootfs_sweep_lock.tla`, `TryGlobal`), so the invariant
+holds in every state and the two-sweeps trace is valid there. A variant in
+which the invariant could fail needs a new bug constant in
+`lane_rootfs_sweep_lock.tla` (a try that gets the lock while another
+sweeper holds it), a change to the model this step does not make.
+
 What the model asks of the emitter, beyond the design note's table (the
 note lists them under "Order of events"):
 
