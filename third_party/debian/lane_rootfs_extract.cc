@@ -667,8 +667,8 @@ absl::StatusOr<std::string> Lease::Ensure() {
   // model has no step for its removal (lane_rootfs_sweep_lock.tla, Crash:
   // "Restart/own-PID stale-tmp cleanup is not modeled"), so its event is
   // one the checker cannot take, and a trace with it is rejected.
-  if (recording && syscalls::fstatat(DirFd::Cwd(), tmp, AT_SYMLINK_NOFOLLOW)
-                       .ok()) {
+  if (recording &&
+      syscalls::fstatat(DirFd::Cwd(), tmp, AT_SYMLINK_NOFOLLOW).ok()) {
     events.Emit("stale_tmp", {{"e", ShortName(BaseName(tmp))},
                               {"tree", Identity(DirFd::Cwd(), tmp)}});
   }

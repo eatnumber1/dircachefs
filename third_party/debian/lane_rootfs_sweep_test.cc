@@ -164,8 +164,8 @@ class SweepTest : public ::testing::Test {
     }
     if (leftover_tmp_) {
       // The tmp name the program will use: its key's, with this pid.
-      const std::string tmp = absl::StrCat(
-          Key(name == "a" ? hash_a_ : hash_b_), ".tmp.", syscalls::getpid());
+      const std::string tmp = absl::StrCat(Key(name == "a" ? hash_a_ : hash_b_),
+                                           ".tmp.", syscalls::getpid());
       if (!syscalls::mkdir(tmp, 0700).ok() ||
           !WriteFile(tmp + "/left", "x").ok()) {
         syscalls::_exit(125);
@@ -485,8 +485,7 @@ TEST_F(SweepTest, ARemovalCutShortLeavesAPartialTreeMarkedPartial) {
       absl::StrCat(hash_a_, "-v1.tmp.", lines[0].at("a"));
   const std::string tmp = cache_ + "/" + tmp_name;
   ASSERT_THAT(syscalls::mkdir(tmp + "/m", 0700), IsOk());
-  ASSERT_THAT(syscalls::mount("none", tmp + "/m", "tmpfs", 0, nullptr),
-              IsOk());
+  ASSERT_THAT(syscalls::mount("none", tmp + "/m", "tmpfs", 0, nullptr), IsOk());
   // A sweep of b's lane retires the tmp into its trash and stops there.
   run = Run("b", true);
   ASSERT_THAT(run, IsOk());
