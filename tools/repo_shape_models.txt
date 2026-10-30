@@ -1,0 +1,91 @@
+# The stateful or concurrent components of the repository and the formal/
+# model and trace spec that cover each (docs/rules/process/formal-model-
+# everything.md). tools/repo_shape.py, formal_model_registry.
+#
+# FORMAT, one row per component:
+#   component | sources | model | trace spec
+# sources: comma-separated repository paths or globs, each matching a file or
+# a directory. model, trace spec: formal/<module>.tla, which must exist (the
+# trace spec's EXTENDS line must name the model), or `-` for none.
+#
+# A component with `-` for its model, or with a model and `-` for its trace
+# spec, needs a gap line with the reason (evidence included), one line:
+#   gap: component | reason
+# The gap lines are a list that only shrinks: when the component gets its
+# model and trace spec, name them in its row and take its gap line off (a gap
+# for a component that has both is reported). A component is listed here
+# before its model is written, not after: an unlisted stateful or concurrent
+# component is the gap nobody can see.
+#
+# A row naming a model and a trace spec says the files exist and fit, not
+# that the code emits the trace: the notes above a row say where the events
+# come from.
+
+# The lane launcher and its sandbox (the mount, user and PID namespaces a
+# lane's agent runs in). Its model is the lane-containment model of an
+# unmerged lane branch.
+lane_sandbox | tools/agents/lane_sandbox* | - | -
+gap: lane_sandbox | model in progress on an unmerged lane branch (formal/lane_containment.tla, LaneContainmentTrace.tla there), not on main yet; on main formal/README-lane-rootfs.md (lines 80, 88) and formal/known_bugs/lane_rootfs_naive.tla:56 only mention lane_sandbox, and none models it
+
+# The rootfs cache's extraction, sweep and lock protocol. formal/
+# LaneRootfsTrace.tla checks SYNTHETIC hand-written traces only (formal/README-
+# lane-rootfs-sweep-lock.md:306): on main nothing in third_party/debian/
+# lane_rootfs_extract* emits the events (README-lane-rootfs-sweep-lock.md:365),
+# so no trace of the real code is checked and the trace field is `-`.
+lane_rootfs_extract | third_party/debian/lane_rootfs_extract* | formal/lane_rootfs_sweep_lock.tla | -
+gap: lane_rootfs_extract | formal/LaneRootfsTrace.tla EXTENDS the model but validates only SYNTHETIC hand-written traces (formal/README-lane-rootfs-sweep-lock.md:306, 365), and lane_rootfs_extract on main emits no events to replay; name the trace spec in this row and take this line off when it lands
+
+# merge_lane's gate: the merge decision, the red-main rule, the pass records.
+# MergeTrace validates recorded runs of merge_lane.py (formal/README.md, "Trace
+# validation of the merge gate").
+merge_gate | tools/agents/merge_lane.py | formal/mergegate.tla | formal/MergeTrace.tla
+# The bound on unverified code merges (formal/README-mergebound.md).
+merge_bound | tools/agents/merge_lane.py | formal/mergebound.tla | formal/MergeBoundTrace.tla
+# The owned-group policy extension of the gate: group-land/refuse and clear-red
+# actions MergeTrace does not take.
+merge_gate_owned | tools/agents/merge_lane.py | formal/mergegate_owned.tla | -
+gap: merge_gate_owned | formal/mergegate_owned.tla adds group-land/refuse and clear-red actions that MergeTrace.tla (EXTENDS mergegate) does not take; checked by TLC alone
+# Every merge gate together, with the culprit pipeline.
+merge_gate_combined | tools/agents/merge_lane.py | formal/mergegate_combined.tla | -
+gap: merge_gate_combined | formal/mergegate_combined.tla EXTENDS no module of the gate and no *Trace.tla EXTENDS it; its header grounds its rules in merge_lane.py by reading, and TLC is the only check
+
+# The foreman's run lifecycle: lane claim, children, stop, quota, notices.
+# foreman.py writes journal.jsonl in the shape ForemanTrace.tla replays and the
+# C++ foreman's foreman_journal.* writes the same shape (formal/README-
+# foreman.md, "Trace validation and missing production events", lists the
+# events still missing).
+foreman | tools/agents/foreman.py, tools/agents/foreman_*.cc, tools/agents/foreman.proto | formal/foreman.tla | formal/ForemanTrace.tla
+
+# foreman_session.py: the persistent session's turn, its flock, the pending
+# file of notices and its clearing after a CLI run. foreman.tla's Deliver and
+# acknowledgment are an abstraction of delivery, not this code.
+foreman_session | tools/agents/foreman_session.py, tools/agents/wake_orchestrator.py | - | -
+gap: foreman_session | no model: formal/README-foreman.md ("unacked", "quota") finds that it clears the pending file after a CLI success, not after an acknowledgment, and returns after a failure with no resume; deadlocks and out-of-order delivery were reported by the maintainer's brief and are unverified here (no record in the repository)
+
+# The Bazel gate (weighted admission of Bazel clients).
+bazel_gate | tools/agents/bazel_gate.py | formal/gate.tla | formal/GateTrace.tla
+
+# premerge.py: the pre-merge record of a lane's passing run, consulted by the
+# merge gate.
+premerge | tools/agents/premerge.py | - | -
+gap: premerge | no model: no formal/ file mentions premerge, and MergeTrace.tla replays merge_lane.py runs, not the records premerge.py writes
+
+# test_first: the red-then-green verdict over a commit range, its cache of
+# results and the test selection.
+test_first | tools/test_first* | - | -
+gap: test_first | no model: no formal/ file models it (formal/ mentions it only in README-lane-rootfs-sweep-lock.md's note on IsTestFile), and its verdict state already misled once: a cached 'passed' at a red commit
+
+# dashboard_lanes.py: F-number allocation, drain and delayed clerk commits.
+dashboard_lanes_allocator | tools/agents/dashboard_lanes.py | formal/allocator.tla | -
+gap: dashboard_lanes_allocator | formal/allocator.tla has no *Trace.tla: a Python tool that emits no protocol trace to replay, so TLC checks its properties against the seed rows
+
+# The dcfs daemon (dcfs/): the write-through protocol, then what the other
+# models of formal/ cover of the same directory.
+dcfs_protocol | dcfs | formal/dcfs.tla | formal/Trace.tla
+dcfs_revalidation | dcfs | formal/reval.tla | formal/RevalTrace.tla
+dcfs_lifetime | dcfs | formal/lifetime.tla | formal/LifetimeTrace.tla
+dcfs_identity | dcfs | formal/ident.tla | formal/IdentTrace.tla
+dcfs_durability | dcfs | formal/durability.tla | -
+gap: dcfs_durability | formal/durability.tla models the cache's durability lag with a discrete clock and has no *Trace.tla; checked by TLC against the bug variants and the limitation configurations
+dcfs_instance | dcfs | formal/instance.tla | -
+gap: dcfs_instance | formal/instance.tla models daemon shutdown, start and the umount helper and has no *Trace.tla; checked by TLC against the bug and candidate variants

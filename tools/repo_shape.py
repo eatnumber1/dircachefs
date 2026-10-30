@@ -132,7 +132,14 @@ Each function takes the root of a source tree and returns a list of problems
   the behaviour has no authoritative model, or, if it only sleeps, a
   "cannot signal:" comment saying what cannot signal; a sleep in a guest
   script that tools/repo_shape_sleeps.txt counts is that list's (it only
-  shrinks) and is not reported again (step 25.99).
+  shrinks) and is not reported again (step 25.99);
+- formal_model_registry: every stateful or concurrent component listed in
+  tools/repo_shape_models.txt names the formal/ model and the trace spec that
+  cover it, both of which exist, the trace spec EXTENDing the model, and
+  source paths that exist; a component without a model or a trace spec needs
+  a `gap:` line with its reason, and a `gap:` line for a component that now
+  has both is reported (the list only shrinks); a registry of no component is
+  no answer (docs/rules/process/formal-model-everything.md).
 
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check
 in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
@@ -141,6 +148,7 @@ any (step 25.51). Commit subjects are checked by
 """
 
 import ast
+import glob
 import hashlib
 import io
 import os
@@ -2840,6 +2848,208 @@ def followups_shape(root):
         for what in found]
 
 
+MODELS_LIST = ("tools", "repo_shape_models.txt")
+MODELS_LIST_PATH = "/".join(MODELS_LIST)
+MODELS_RULE = "docs/rules/process/formal-model-everything.md"
+MODELS_GAP = "gap:"
+MODELS_NONE = "-"
+
+
+def strip_tla(text):
+    """A TLA+ file without its comments (nested (* ... *), \\* lines) and
+    string literals, so an EXTENDS in a comment cannot count."""
+    out = []
+    i, n = 0, len(text)
+    depth = 0
+    while i < n:
+        c = text[i]
+        if depth > 0:
+            if text.startswith("(*", i):
+                depth += 1
+                i += 2
+                continue
+            if text.startswith("*)", i):
+                depth -= 1
+                i += 2
+                continue
+            i += 1
+            continue
+        if text.startswith("(*", i):
+            depth = 1
+            i += 2
+            continue
+        if text.startswith("\\*", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c == '"':
+            j = text.find('"', i + 1)
+            i = n if j < 0 else j + 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def tla_extends(text):
+    """The EXTENDS line of a TLA+ file, empty if it has none."""
+    match = re.search(r"(?m)^\s*EXTENDS\s+(.+)$", strip_tla(text))
+    return match.group(1).strip() if match else ""
+
+
+def registry_problem(what, fix):
+    return problem(MODELS_LIST_PATH, what, fix, MODELS_RULE)
+
+
+def model_registry(root):
+    """(components, gaps, problems) of tools/repo_shape_models.txt: the rows
+    `component | sources | model | trace spec` in order as {name: (sources,
+    model, trace)}, the `gap: component | reason` lines as {name: reason}
+    (a gap with no reason is a problem and excuses nothing), and the rows
+    and lines that do not parse."""
+    components, gaps, problems = {}, {}, []
+    if not os.path.isfile(os.path.join(root, *MODELS_LIST)):
+        return components, gaps, [registry_problem(
+            "is missing, so no component is known to have a model or a "
+            "gap (no answer)",
+            "write it: one `component | sources | model | trace spec` row "
+            "per stateful or concurrent component")]
+    for number, line in enumerate(read(root, *MODELS_LIST).splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith(MODELS_GAP):
+            name, _, reason = line[len(MODELS_GAP):].partition("|")
+            name, reason = name.strip(), reason.strip()
+            if name in gaps:
+                problems.append(registry_problem(
+                    "has a gap for %s twice (line %d)" % (name, number),
+                    "keep one `gap:` line per component"))
+            elif not reason:
+                problems.append(registry_problem(
+                    "has a gap for %s with no reason (line %d)" %
+                    (name, number),
+                    "write `gap: %s | <one line: why it has no model or no "
+                    "trace spec, with its evidence>`" % name))
+            else:
+                gaps[name] = reason
+            continue
+        fields = [field.strip() for field in line.split("|")]
+        name = fields[0] or "?"
+        if len(fields) != 4 or not all(fields):
+            problems.append(registry_problem(
+                "row for %s (line %d) is not `component | sources | model | "
+                "trace spec`" % (name, number),
+                "write four non-empty fields, `-` for none"))
+        elif name in components:
+            problems.append(registry_problem(
+                "lists %s twice (line %d)" % (name, number),
+                "keep one row per component"))
+        else:
+            components[name] = tuple(fields[1:])
+    return components, gaps, problems
+
+
+def registry_source_problems(root, name, sources):
+    """The paths or globs of `sources` (comma-separated) that match nothing."""
+    problems = []
+    for source in (part.strip() for part in sources.split(",")):
+        matches = glob.glob(glob.escape(root) + "/" + source)
+        if not source or not matches:
+            problems.append(registry_problem(
+                "lists %s with the source path %s, which does not exist" %
+                (name, source),
+                "name the component's real files, as a path or a glob that "
+                "matches"))
+    return problems
+
+
+def registry_model_file(root, name, kind, path, problems):
+    """Whether `path` is an existing formal/<name>.tla; if it names a file
+    and is not one, a problem is added."""
+    if path == MODELS_NONE:
+        return False
+    if not (path.startswith("formal/") and path.endswith(".tla") and
+            path.count("/") == 1):
+        problems.append(registry_problem(
+            "lists %s with the %s %s, which is not a formal/<module>.tla" %
+            (name, kind, path),
+            "name a TLA+ module of formal/, or `-` and a `gap:` line"))
+        return False
+    if not os.path.isfile(os.path.join(root, path)):
+        problems.append(registry_problem(
+            "lists %s with the %s %s, which does not exist" %
+            (name, kind, path),
+            "write %s, or name the file that exists, or `-` and a `gap:` "
+            "line" % path))
+        return False
+    return True
+
+
+def formal_model_registry(root):
+    """Every stateful or concurrent component of tools/repo_shape_models.txt
+    has a formal/ model and a trace spec that EXTENDs it, or a `gap:` line
+    with its reason; the files and source paths it names exist; a gap for a
+    component that has both is stale (the list only shrinks); a registry of
+    no component is no answer (docs/rules/process/formal-model-everything.md).
+    A trace spec covers a model if its EXTENDS line names it (the same reading
+    as the trace specs of formal/)."""
+    components, gaps, problems = model_registry(root)
+    if not os.path.isfile(os.path.join(root, *MODELS_LIST)):
+        return problems
+    if not components:
+        problems.append(registry_problem(
+            "lists no component, so it says nothing about which models "
+            "cover what (no answer)",
+            "list every stateful or concurrent component"))
+    complete = set()
+    for name, (sources, model, trace) in components.items():
+        problems += registry_source_problems(root, name, sources)
+        has_model = registry_model_file(root, name, "model", model, problems)
+        has_trace = registry_model_file(root, name, "trace spec", trace,
+                                        problems)
+        gap = "has a gap line" if name in gaps else None
+        fix = ("add the %s to formal/ (in the same change as the code or in "
+               "an earlier model step), or give it a `gap:` line with the "
+               "reason it has none")
+        if model == MODELS_NONE and trace != MODELS_NONE:
+            problems.append(registry_problem(
+                "lists %s with the trace spec %s but no model, which it "
+                "cannot EXTEND" % (name, trace),
+                "name the model, or drop the trace spec"))
+        elif model == MODELS_NONE and not gap:
+            problems.append(registry_problem(
+                "lists %s with no model and no gap" % name,
+                fix % "model and its trace spec"))
+        elif has_model and trace == MODELS_NONE and not gap:
+            problems.append(registry_problem(
+                "lists %s with the model %s but no trace spec and no gap" %
+                (name, model), fix % "trace spec"))
+        elif has_model and has_trace:
+            module = os.path.basename(model)[:-len(".tla")]
+            extends = tla_extends(read(root, trace))
+            if re.search(r"\b%s\b" % re.escape(module), extends):
+                complete.add(name)
+            else:
+                problems.append(registry_problem(
+                    "lists %s with the trace spec %s, whose EXTENDS line "
+                    "(%s) does not name the model %s" %
+                    (name, trace, extends or "none", module),
+                    "make %s EXTEND %s, or name the trace spec that does" %
+                    (trace, module)))
+    for name in gaps:
+        if name not in components:
+            problems.append(registry_problem(
+                "has a gap for %s, which is no listed component" % name,
+                "take the `gap:` line off, or list the component"))
+        elif name in complete:
+            problems.append(registry_problem(
+                "has a gap for %s, which now has a model and a trace spec "
+                "(the list only shrinks)" % name,
+                "take the `gap:` line off %s" % MODELS_LIST_PATH))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -2856,7 +3066,8 @@ CHECKS = (
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
-    research_notes_fact_checked, followups_shape, xfstests_slow_shards)
+    research_notes_fact_checked, followups_shape, xfstests_slow_shards,
+    formal_model_registry)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

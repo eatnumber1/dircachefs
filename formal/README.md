@@ -2147,6 +2147,9 @@ model in the same change (AGENTS.md). In practice:
   helper follows), what the helper waits on, or what a start checks before
   it serves updates `instance.tla` (see
   [The instance model](#the-instance-model)).
+- A stateful or concurrent component of the repository is a row of
+  `tools/repo_shape_models.txt`; the rule is
+  `docs/rules/process/formal-model-everything.md`.
 - Every table or column that mirrors the backing filesystem (a row, a
   dentry, a mark, a completeness flag) has its row lifecycle in the
   model, not only its contents: where the code creates and deletes it,
