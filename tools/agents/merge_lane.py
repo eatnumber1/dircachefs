@@ -93,6 +93,14 @@ MERGES = "large_tier_merges.jsonl"
 MANUAL_PASSES = "large_tier_manual.txt"
 SEEN_PASSES = "large_tier_passes.txt"
 CI_WORKFLOW = "CI"
+# The local large tier (the sizes of CI's `full` job). test.sh applies --sizes
+# only with --shard (its "Sharding" header), and `--config=fast` adds
+# --test_size_filters=small (`test:fast` in .bazelrc), so neither --config=fast
+# nor a missing --shard may be in it: with them it ran 578 small tests and no
+# large one (docs/plan/notes/test-regime-2026-10-29.md, "Why"). One guest at a
+# time and uncached, so that the pass is a run and not a cache hit.
+LARGE_TIER_COMMAND = (".github/ci/test.sh --sizes=large,enormous --shard=0/1 "
+                      "--local_test_jobs=1 --cache_test_results=no")
 # Where the trace TLC checks against formal/MergeBoundTrace.tla is written
 # (DCFS_MERGE_TRACE is formal/MergeTrace.tla's).
 BOUND_TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
@@ -314,10 +322,9 @@ def refusal_text(env, count, last):
         "To unblock: the merging foreman runs the large tier locally at "
         "main's tip, in a worktree of main (a lane checked out at main, not "
         "the main checkout), one guest at a time and uncached "
-        "(`.github/ci/test.sh --config=fast --sizes=large,enormous "
-        "--local_test_jobs=1 --cache_test_results=no`, with access to "
-        "/dev/kvm). Only if it passes, record the commit it ran at, which "
-        "clears the count: `git -C WORKTREE rev-parse HEAD >> %s`. If it is "
+        "(`%s`, without `--config=fast`, which keeps only small tests, and "
+        "with access to /dev/kvm). Only if it passes, record the commit it "
+        "ran at, which clears the count: `git -C WORKTREE rev-parse HEAD >> %s`. If it is "
         "red, record "
         "nothing: mark each red target with an owner and a step "
         "(`merge_lane --mark-red TARGET --owner OWNER --step STEP`); the "
@@ -325,7 +332,7 @@ def refusal_text(env, count, last):
         "(docs/rules/process/bound-unverified-merges.md). A successful `full` "
         "job of a push run of CI (in %s) at a main commit clears it too. "
         "Doc-only merges are not counted." % (
-            count, MAX_UNVERIFIED, last[:8] or "none",
+            count, MAX_UNVERIFIED, last[:8] or "none", LARGE_TIER_COMMAND,
             env.path(MANUAL_PASSES), env.path("ci.json")))
 
 
