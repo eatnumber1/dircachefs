@@ -11,6 +11,7 @@ DCFS-LANE t {"ev":"crash","p":"W"}
 DCFS-LANE t {"ev":"fm_restart"}
 DCFS-LANE t {"ev":"kill_begin"}
 DCFS-LANE t {"ev":"kill","targets":["L"]}
+DCFS-LANE t {"ev":"exit","p":"L","why":"kill"}
 DCFS-LANE t {"ev":"exit","p":"I","why":"trigger"}
 DCFS-LANE t {"ev":"exit","p":"I","why":"reaped"}
 DCFS-LANE t {"ev":"done"}

@@ -10,4 +10,6 @@ DCFS-LANE t {"ev":"spawn","par":"W","c":"S1","sess":"own"}
 DCFS-LANE t {"ev":"stop_requested"}
 DCFS-LANE t {"ev":"kill_begin"}
 DCFS-LANE t {"ev":"kill","targets":["L","W"]}
+DCFS-LANE t {"ev":"exit","p":"L","why":"kill"}
+DCFS-LANE t {"ev":"exit","p":"W","why":"kill"}
 DCFS-LANE t {"ev":"done"}

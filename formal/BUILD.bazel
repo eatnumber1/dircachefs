@@ -1449,7 +1449,7 @@ tlc_test(
     expect_violation = "Invariant CleanupNeverExecutes is violated",
 )
 
-# The lane-containment model (P2-L; docs/plan/notes/
+# The lane-containment model (docs/plan/notes/
 # lane-containment-model-2026-10-30.md, README-lane-containment.md): what a
 # lane can execute, write and leave running. The model, then one known bug per
 # incident or gap, each with a control of the same constants and Bug = "none".
@@ -2339,7 +2339,7 @@ tla_trace_log_test(
     log = "trace_tests/testdata/rootfs_unparsable.log",
 )
 
-# LaneContainmentTrace.tla's own tests (P2-L): hand-written SYNTHETIC
+# LaneContainmentTrace.tla's own tests: hand-written SYNTHETIC
 # lane-containment traces (trace_tests/testdata/lane_*.log, README-lane-
 # containment.md, "Trace validation"), checked against lane_containment.tla.
 # No code emits these events yet. Each test says the event the first rejection
@@ -2463,6 +2463,17 @@ tla_trace_log_test(
     expect_reject = "lane/t",
     expect_reject_event = "^\\{\"ev\":\"done\"\\}",
     log = "trace_tests/testdata/lane_watch_launcher_only.log",
+)
+
+# The kill signals the launcher alone; the payload's death is reported as the
+# kill's.
+tla_trace_log_test(
+    name = "trace_lane_kill_unsignalled_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"exit\",\"p\":\"W\",\"why\":\"kill\"\\}",
+    log = "trace_tests/testdata/lane_kill_unsignalled.log",
 )
 
 # An event the spec does not know.

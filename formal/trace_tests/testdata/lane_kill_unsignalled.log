@@ -1,0 +1,11 @@
+# SYNTHETIC: hand-written, not recorded from code. The kill signals the
+# launcher alone (the lane has a PID namespace); the launcher's death is
+# reported as the kill's, and then the payload's. Rejected at the second exit:
+# the payload was not signalled, its death comes from the namespace's
+# teardown (`zap`).
+DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"stop_requested"}
+DCFS-LANE t {"ev":"kill_begin"}
+DCFS-LANE t {"ev":"kill","targets":["L"]}
+DCFS-LANE t {"ev":"exit","p":"L","why":"kill"}
+DCFS-LANE t {"ev":"exit","p":"W","why":"kill"}
