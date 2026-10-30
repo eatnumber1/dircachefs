@@ -177,20 +177,20 @@ a guest.
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
 | CI `subjects` | commit subject format on the pushed range | `.github/ci/commit_subjects.sh` |
-| CI `fast` | small tier | `ci.yml:126` |
-| CI `presubmit` | small and medium; needs `fast` | `ci.yml:223` |
-| CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | `ci.yml:314` |
-| CI `reproducible` | two builds in two output bases, byte-identical | `ci.yml:448` |
-| CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | `ci.yml:517` |
-| CI `full` | large and enormous, three shards (`test.sh --sizes=large,enormous --shard=I/3`) | `ci.yml:613` |
-| CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (test.sh:66-76); it would run under TCG but takes hours | `ci.yml:732` |
-| CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:818`, `:917` |
-| CI `osv` | dependency vulnerability scan | `ci.yml:1016` |
-| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>`; six runners; a report of findings, not a gate | `ci.yml:1183` |
+| CI `fast` | small tier | `ci.yml:159` |
+| CI `presubmit` | small and medium; needs `fast` | `ci.yml:287` |
+| CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | `ci.yml:384` |
+| CI `reproducible` | two builds in two output bases, byte-identical | `ci.yml:523` |
+| CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | `ci.yml:592` |
+| CI `full` | large and enormous, three shards (`test.sh --sizes=large,enormous --shard=I/3`) | `ci.yml:688` |
+| CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (test.sh:66-76); it would run under TCG but takes hours | `ci.yml:814` |
+| CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:907`, `:1016` |
+| CI `osv` | dependency vulnerability scan | `ci.yml:1125` |
+| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>`; six runners; a report of findings, not a gate | `ci.yml:1292` |
 | Weekly mutation | about 340 C++ mutants over six shards and 90 TLA+ mutants over three | `.github/workflows/mutation.yml` |
 | By name only | the 96 `manual` targets: 24 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, `stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`, 14 TLC bisections of the state-merging `VIEW`, and the three weekly ones above (`kernel_facts`, `fault_ace_mixed_long`, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
 
-CI runs only on pushes to main and on pull requests (`ci.yml:69-73`); steps
+CI runs only on pushes to main and on pull requests (`ci.yml:96-98`); steps
 merge locally first, after the orchestrator has run the tier russ expects for
 them. No CI job gates a merge until milestone M5 ("red CI then gates merges",
 `docs/plan/README.md`; `docs/plan/process.md`, "Running tests"). So in this
@@ -306,7 +306,7 @@ mechanical check.
 **Counts.** 836 `TEST`, `TEST_F` and `TEST_P` invocations in 46 files under
 `dcfs/`, `test/`, `bench/` and `tools/`; 38 `dcfs/*_test.cc` files, with the
 large `dir_cache_fs_test.cc` split by `--gtest_filter` into the trace, fault
-sweep, interrupt sweep and slope targets (`dcfs/BUILD.bazel:1200-1331`). They
+sweep, interrupt sweep and slope targets (`dcfs/BUILD.bazel:1498-1597`). They
 run in guests as `qemu_cc_test` (44 call sites in `dcfs/BUILD.bazel`, one a
 loop over eight fault builds: 51 targets). The same filters also split off
 `PoisonedBackingTest`.
@@ -334,10 +334,10 @@ wrapped call aborts the harness if a transaction or statement cursor is open
 made inside a transaction fails there. The backstop does not detect a backing
 syscall added without its hook outside a transaction, and `open`, `pread`,
 `pwrite`, `ftruncate`, `ioctl` and `getdents64` are not wrapped at all
-(`dcfs/BUILD.bazel:1138`; `docs/design.md`, "Runtime invariant checks").
+(`dcfs/BUILD.bazel:1447-1496`; `docs/design.md`, "Runtime invariant checks").
 This is a decision, not a gap: `docs/design.md` "Syscall fault injection stays
 link-time (russ, 2026-10-16)". Step **25.41** (drafted, awaiting russ's
-review, `docs/plan/phases/25-style-convergence.md:1733`) proposes replacing
+review, `docs/plan/phases/25-style-convergence.md:1881`) proposes replacing
 the wraps with injected syscall interfaces; it is not built.
 
 **Runtime invariant checks (step 26.2).** The testonly checking build and the
@@ -514,7 +514,7 @@ reachable by today's single-threaded code: a stub's nodeid handed out again; a
 removed object's row surviving a crash between an unlink's syscall and phase
 3; a `DESTROY` with an unlinked file open for reading (all three fixed in step
 12.4b); and a crash during the start's probe (fixed in 12.6b). The directory
-`formal/findings/` no longer exists (removed with 12.6b; `AGENTS.md` still
+`formal/findings/` no longer exists (removed with 12.6b; `AGENTS.md` no longer
 names it). The model found real bugs, in the code's behaviour under crashes as
 well as in its concurrency rules.
 
@@ -624,7 +624,7 @@ From `formal/README.md`, "What is modelled, and what is not" (lines 140-298):
 ### Planned: unit tests of the specification (step 12.27)
 
 Queued, not started
-(`docs/plan/phases/12-formal-model-and-trace-validation.md:1003`):
+(`docs/plan/phases/12-formal-model-and-trace-validation.md:1143`):
 every `.cfg` assigns every `CONSTANT` (this would have caught 22.5's
 configurations lacking `LongNames`); frame completeness (every action primes
 or lists `UNCHANGED` for every variable); no orphaned properties; vacuity
@@ -714,7 +714,7 @@ of the backing file (`fs/fuse/passthrough.c:170`, `fs/backing-file.c:34-57`),
 made through the mount, a passthrough write raises `IN_MODIFY` on both, a
 backing change raises no event on the mount. Each runs the same steps natively
 and through dcfs and compares. The tests are `manual` and run only in the weekly
-`noisy` job (`ci.yml:1303`, with `DCFS_NOISY=1`), where a test failure exits 0
+`noisy` job (`ci.yml:1292`, with `DCFS_NOISY=1`), where a test failure exits 0
 as a finding (`.github/ci/noisy.sh`). The Alpine kernel is fetched fresh on each
 run (`ci.yml` header), so a kernel change surfaces at best as a weekly report,
 not as a red push. `tools/kernel_bugs/` holds two standalone reproducers of
@@ -806,7 +806,7 @@ lookup in a directory populates it.
 `--config=asan` (AddressSanitizer, `-O1`) and `--config=ubsan` (undefined
 behaviour with `-fsanitize=vptr` and `-fno-sanitize-recover=all`) are defined in
 `.bazelrc`, and each runs the whole suite, every tier, in three shards in its
-own CI job (`ci.yml:818`, `:917`); the weekly `noisy` job also runs three ASan
+own CI job (`ci.yml:907`, `:1016`); the weekly `noisy` job also runs three ASan
 shards, but only of the small and medium tiers (three runs each). Both
 sanitizers have a self-check that the sanitized build reports and dies
 (`//dcfs:asan_runtime_test`, `//dcfs:ubsan_runtime_test`; the vptr check once
@@ -832,8 +832,8 @@ coverage of `dcfs/*.cc` must not fall below the committed baseline
 
 | | Baseline |
 |---|---:|
-| lines | 97.27% |
-| branches | 83.97% |
+| lines | 97.69% |
+| branches | 85.16% |
 
 The baseline can only rise (russ, 2026-10-11: "You must not lower the coverage
 baseline. That's why it exists. Only ever increase it."). Any fall below the
@@ -1138,7 +1138,7 @@ or unmodelled and the planned step that would address it, if there is one.
 
 **Coverage and mutation.**
 
-- Branch coverage is 83.97% and line coverage 97.27% over the small and medium
+- Branch coverage is 85.16% and line coverage 97.69% over the small and medium
   tiers, against a rule that new code is fully covered. Large-tier-only paths
   count as uncovered; documented unreachable gaps are few and listed. Closing
   this is phase 8 ("coverage to 100"), still in progress, and milestone M4
@@ -1249,7 +1249,7 @@ bazel test --config=ubsan //dcfs:all
 
 # Coverage and its gate (the same steps as CI's coverage job)
 bazel coverage --config=presubmit //...
-cat dcfs/coverage_baseline.txt                                   # 97.27 / 83.97
+cat dcfs/coverage_baseline.txt                                   # 97.69 / 85.16
 .github/ci/coverage.sh --config=presubmit
 
 # Mutation testing (see tools/mutation/README.md for the full workflow)

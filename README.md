@@ -930,13 +930,13 @@ The report covers the small and medium tiers only (`--config=presubmit`):
 the large and enormous tests, and the trace-validation tests, are not in it.
 CI publishes it as the `coverage-lcov` artifact (dcfs, bench and tools only);
 the gate below runs only there. The baseline (small and medium tiers) is
-`dcfs/coverage_baseline.txt`: today 97.27% of the lines and 83.97% of the
+`dcfs/coverage_baseline.txt`: today 97.69% of the lines and 85.16% of the
 branches of `dcfs/*.cc`.
 
 The gate (step 8.1, `tools/coverage_gate.sh`, run by `.github/ci/coverage.sh`
 in the CI coverage job only, not in the local tiers): `dcfs/*.cc` line and
 branch coverage of the published report must not fall below the committed
-baseline `dcfs/coverage_baseline.txt` (`lines 97.27` and `branches 83.97` today,
+baseline `dcfs/coverage_baseline.txt` (`lines 97.69` and `branches 85.16` today,
 two decimals). Below it on either, the job fails with the numbers. Above it by 0.1
 or more on either, the job passes and prints (and adds to the job summary) a
 note, `raise dcfs/coverage_baseline.txt to X / Y`: the baseline only moves up,

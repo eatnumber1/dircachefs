@@ -3950,7 +3950,7 @@ The two sentences on caches and side effects above are the author's
 reasoning. dcfs exists to answer without asking the backing, so
 "ask the owner" read literally would contradict caching; the line is facts
 versus policy. The audit's immutable-flag check
-(dcfs/dir_cache_fs.cc:1876-1890) applies copied policy to cached facts,
+(dcfs/dir_cache_fs.cc:1846-1854) applies copied policy to cached facts,
 and a FIFO or device is not opened to learn whether truncate fails
 (dcfs/backing.cc:2578).
 
