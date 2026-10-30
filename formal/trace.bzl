@@ -8,7 +8,8 @@ formal/trace_validate.sh: it collects the traces from the serial log and
 checks each with TLC against formal/Trace.tla (a file's trace against
 formal/RevalTrace.tla, a nodeid's against formal/LifetimeTrace.tla and
 formal/IdentTrace.tla, a lane-rootfs trace against
-formal/LaneRootfsTrace.tla). TLC
+formal/LaneRootfsTrace.tla, a lane-containment trace against
+formal/LaneContainmentTrace.tla). TLC
 runs on the host on the pinned JDK; the guest under the pinned QEMU and
 kernel, exactly as qemu_test/qemu_cc_test run them
 (test/qemu/scripts/run-qemu.sh).
@@ -27,6 +28,13 @@ ROOTFS_TRACE_FILES = [
     "//formal:LaneRootfsTrace.cfg",
     "//formal:lane_rootfs_sweep_lock.tla",
     "//formal:lane_rootfs_mkdtemp.tla",
+]
+
+# The lane-containment trace spec, its configuration and the model it extends.
+LANE_TRACE_FILES = [
+    "//formal:LaneContainmentTrace.tla",
+    "//formal:LaneContainmentTrace.cfg",
+    "//formal:lane_containment.tla",
 ]
 
 def _tla_trace_test_impl(ctx):
@@ -136,7 +144,7 @@ def _tla_trace_test_impl(ctx):
         ctx.file._ident_trace_tla,
         ctx.file._ident_trace_cfg,
         ctx.file._ident_tla,
-    ] + ctx.files._rootfs_trace
+    ] + ctx.files._rootfs_trace + ctx.files._lane_trace
     if ctx.file.rootfs_cfg:
         files.append(ctx.file.rootfs_cfg)
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
@@ -228,6 +236,10 @@ _tla_trace_test = rule(
         "_ident_tla": attr.label(default = "//formal:ident.tla", allow_single_file = True),
         "_rootfs_trace": attr.label_list(
             default = ROOTFS_TRACE_FILES,
+            allow_files = True,
+        ),
+        "_lane_trace": attr.label_list(
+            default = LANE_TRACE_FILES,
             allow_files = True,
         ),
         "_run_qemu": attr.label(
@@ -334,6 +346,8 @@ def _tla_trace_log_test_impl(ctx):
         variant_cfgs += ["--ident-cfg", "$PWD/" + sp(ctx.file.ident_cfg)]
     if ctx.file.rootfs_cfg:
         variant_cfgs += ["--rootfs-cfg", "$PWD/" + sp(ctx.file.rootfs_cfg)]
+    if ctx.file.lane_cfg:
+        variant_cfgs += ["--lane-cfg", "$PWD/" + sp(ctx.file.lane_cfg)]
     if ctx.file.trace_cfg:
         variant_cfgs += ["--trace-cfg", "$PWD/" + sp(ctx.file.trace_cfg)]
     classpath = ":".join([
@@ -390,13 +404,14 @@ def _tla_trace_log_test_impl(ctx):
         ctx.file._ident_trace_tla,
         ctx.file._ident_trace_cfg,
         ctx.file._ident_tla,
-    ] + ctx.files._rootfs_trace + [
+    ] + ctx.files._rootfs_trace + ctx.files._lane_trace + [
         cfg
         for cfg in [
             ctx.file.reval_cfg,
             ctx.file.life_cfg,
             ctx.file.ident_cfg,
             ctx.file.rootfs_cfg,
+            ctx.file.lane_cfg,
             ctx.file.trace_cfg,
         ]
         if cfg
@@ -452,6 +467,12 @@ _tla_trace_log_test = rule(
                   "with instead of LaneRootfsTrace.cfg (a known-bug " +
                   "variant of lane_rootfs_sweep_lock.tla as the model).",
         ),
+        "lane_cfg": attr.label(
+            allow_single_file = [".cfg"],
+            doc = "The configuration the lane-containment traces are " +
+                  "checked with instead of LaneContainmentTrace.cfg (a " +
+                  "known bug of lane_containment.tla as the model).",
+        ),
         "_validate": attr.label(default = "//formal:trace_validate.sh", allow_single_file = True),
         "_trace_tla": attr.label(default = "//formal:Trace.tla", allow_single_file = True),
         "_trace_cfg": attr.label(default = "//formal:Trace.cfg", allow_single_file = True),
@@ -467,6 +488,10 @@ _tla_trace_log_test = rule(
         "_ident_tla": attr.label(default = "//formal:ident.tla", allow_single_file = True),
         "_rootfs_trace": attr.label_list(
             default = ROOTFS_TRACE_FILES,
+            allow_files = True,
+        ),
+        "_lane_trace": attr.label_list(
+            default = LANE_TRACE_FILES,
             allow_files = True,
         ),
         "_overrides": attr.label(default = "//third_party/tlaplus:tlc_overrides", allow_single_file = True),

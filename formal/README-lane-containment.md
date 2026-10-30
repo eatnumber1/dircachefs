@@ -124,4 +124,84 @@ spawn event names it).
 
 ## Trace validation
 
-Not yet written (this file is extended when it is).
+**Real-trace emission is not done.** No code emits these events: not
+`lane_acceptance`, not the launcher, not the foreman. The trace spec is tested
+on SYNTHETIC, hand-written traces only, and this model is not covered by real
+traces until the next code step emits them (F289-N and I3 are where the
+emission lands). The rule it falls under is
+[model everything](../docs/rules/process/formal-model-everything.md); until the
+emission and the test that checks it land, a claim that the code follows this
+model is a claim about the model, not about the code.
+
+`LaneContainmentTrace.tla` and `LaneContainmentTrace.cfg` check a trace against
+`lane_containment.tla`. Each line selects one action of the model's `Next`, by
+its `ev` and the `last'` observation the model writes for it; the spec adds no
+action. The constants come from the model (`WorkerOps` all of `AllOps`; the
+counters bounded by the trace's length), `Bug = "none"`, and every invariant is
+checked in every state. There is no `VIEW`.
+`formal/trace_validate.sh` reads `DCFS-LANE <trace> <json>` lines, one trace per
+`<trace>`, with no begin line, and accepts a trace only if TLC's depth is its
+number of lines plus one: every record consumed.
+
+```sh
+bazel test $(bazel query 'filter("^//formal:trace_lane_", //formal:all)')
+```
+
+Every step of the model is a line, the kernel's teardown included: an `exit`
+line is `WorkerExits`, `InitExits`, `NsZap`, `InitReaped` or `MonitorExits`,
+by its process and reason.
+
+| `ev` | Action | Fields |
+|---|---|---|
+| `launch` | `Launch` | `declared`, `made`: lists of `[root, mode]`; the model's must be the same |
+| `exec`, `read` | `Access` | `p`, `res` (`ok`, `ENOENT`) |
+| `write` | `Write` | `by` (`worker`, `bazel`, `check`), `p`, `res` (`ok`, `EROFS`, `ENOENT`) |
+| `spawn` | `Spawn` | `par`, `c`, `sess` (`lane`, `own`) |
+| `exit` | `WorkerExits`, `InitExits`, `NsZap`, `InitReaped`, `MonitorExits` | `p`, `why` (`self`, `trigger`, `zap`, `reaped`, `monitor`) |
+| `crash` | `Crash` | `p` (`L`, `W`) |
+| `stop_requested`, `kill_begin`, `done` | `FmAsk`, `FmKillBegin`, `FmDone` | none |
+| `kill` | `FmKillSend` | `targets`: the processes signalled |
+| `fm_crash`, `fm_restart` | `FmCrash`, `FmRestart` | none |
+| `check_begin`, `check_result` | `CheckBegin`, `CheckEnd` | `scratch` (`sd_tmp`, `sd_lane`, `sd_cov`); `res` (`pass`, `fail`) |
+
+`EACCES` is not an outcome of the model (the note's section 7): a `write` with
+it is rejected. The note's section 11 says how each check of
+`lane_acceptance.cc` would emit these events.
+
+`formal/trace_tests/testdata/lane_*.log` are SYNTHETIC, hand-written traces;
+they sit in a `testdata/` directory so that the commit that adds them holds only
+test files.
+
+| Test | Shows |
+|---|---|
+| `trace_lane_clean_test` | valid: the image's bash, a host `/etc` read, a lane write, an `EROFS` cgroup write, a host-only program not visible, the exit |
+| `trace_lane_nested_bazel_test` | valid: a nested Bazel with the disk cache bound; a check with its scratch in `/tmp` |
+| `trace_lane_kill_daemon_test` | valid: a kill that ends a daemon in a session of its own |
+| `trace_lane_fm_crash_test` | valid: the foreman crashes after the kill's record, restarts and kills |
+| `trace_lane_host_binary_test` | rejected at the `launch` that mounts a host cache directory no declaration names |
+| `trace_lane_host_binary_exec_test` | rejected at an `exec` of the host's bazelisk download reported `ok` |
+| `trace_lane_scratch_in_source_test` | rejected at the `check_begin` with its scratch in the evidence |
+| `trace_lane_no_disk_cache_bind_test` | rejected at the `launch` whose declaration lacks the disk cache |
+| `trace_lane_daemon_survives_test` | rejected at a `kill` that signals the lane's process group (`L`, `W`), not the monitor alone |
+| `trace_lane_write_main_checkout_test` | rejected at the `launch` whose lane bind is a parent directory |
+| `trace_lane_undeclared_rw_bind_test` | rejected at the `launch` with a read-write bind that no declaration names |
+| `trace_lane_watch_launcher_only_test` | rejected at the `done` recorded while init is alive |
+| `trace_lane_unknown_event_test` | rejected at an unknown event |
+| `trace_lane_malformed_test` | rejected at a `write` without its path |
+| `trace_lane_<bug>_flagged_test` (seven) | the bug's own trace against the model of that bug (`trace_tests/testdata/lane_<bug>.cfg`, `--lane-cfg`): every line is explained and TLC names the invariant it breaks (`expect_validator_failure`). The rejections above are then for the bug, not for a mistake in the trace |
+
+What a real emitter must keep, beyond the note's table:
+
+- `launch` reports the mounts the sandbox really has (read from the
+  sandbox's mount table or the argv), not a copy of the configuration, or
+  `Made = Declared` is true by construction.
+- A line for every step, the kernel's included: a process's death is a
+  pidfd's report, with its reason (`why`) taken from the order of the
+  deaths, not guessed.
+- The wait of `done` is the foreman's: the line is written when it records
+  the lane done, after the waits that decide it.
+- A `write` line is the syscall's result; a write that fails with
+  `EACCES` is not in the vocabulary and is rejected, not mapped to `EROFS`.
+
+What is not checked: that any code emits these events, the contents of files,
+the ids and permissions (`identity`), and `/dev/kvm`.

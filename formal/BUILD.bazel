@@ -1801,6 +1801,8 @@ exports_files(
     [
         "IdentTrace.cfg",
         "IdentTrace.tla",
+        "LaneContainmentTrace.cfg",
+        "LaneContainmentTrace.tla",
         "LaneRootfsTrace.cfg",
         "LaneRootfsTrace.tla",
         "LifetimeTrace.cfg",
@@ -1814,6 +1816,7 @@ exports_files(
         "dcfs.tla",
         "gate.tla",
         "ident.tla",
+        "lane_containment.tla",
         "lane_rootfs_mkdtemp.tla",
         "lane_rootfs_sweep_lock.tla",
         "lifetime.tla",
@@ -2481,6 +2484,31 @@ tla_trace_log_test(
     expect_reject_event = "^\\{\"ev\":\"write\",\"by\":\"worker\",\"res\":\"ok\"\\}",
     log = "trace_tests/testdata/lane_malformed.log",
 )
+
+# Each known bug's SYNTHETIC trace against the model of that bug (the
+# configuration trace_tests/testdata/lane_<bug>.cfg): the trace is a behavior
+# of it (the launch and every line is explained), and TLC names the invariant
+# it breaks. So the traces above are rejected for the bug they show, and not
+# for a mistake in the trace.
+[
+    tla_trace_log_test(
+        name = "trace_lane_%s_flagged_test" % bug,
+        size = "small",
+        timeout = "short",
+        expect_validator_failure = "Invariant %s is violated" % invariant,
+        lane_cfg = "trace_tests/testdata/lane_%s.cfg" % bug,
+        log = "trace_tests/testdata/lane_%s.log" % log,
+    )
+    for bug, log, invariant in [
+        ("host_binary", "host_binary", "Hermetic"),
+        ("scratch_in_source", "scratch_in_source", "ScratchOutsideEvidence"),
+        ("no_disk_cache_bind", "no_disk_cache_bind", "CacheShared"),
+        ("daemon_survives_kill", "daemon_survives", "KillEndsAll"),
+        ("write_main_checkout", "write_main_checkout", "NoCrossWrite"),
+        ("undeclared_rw_bind", "undeclared_rw_bind", "WritesOnlyDeclared"),
+        ("watch_launcher_only", "watch_launcher_only", "KillEndsAll"),
+    ]
+]
 
 # Trace.tla against a known-bug variant of dcfs.tla (step 12.6): the root's
 # trace of CrashDuringRecoveryRecoversAgain as recorded by

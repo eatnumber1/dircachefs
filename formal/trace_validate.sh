@@ -7,7 +7,7 @@
 #   trace_validate.sh --java JAVA --cp CLASSPATH --spec-dir DIR --lock BOOL
 #       [--allow-cuts CATS] [--root TRACE --root-cuts CATS]
 #       [--expect-reject TRACE ERE] [--reval-cfg CFG] [--life-cfg CFG]
-#       [--ident-cfg CFG] [--rootfs-cfg CFG] [--trace-cfg CFG]
+#       [--ident-cfg CFG] [--rootfs-cfg CFG] [--lane-cfg CFG] [--trace-cfg CFG]
 #       -- RUN_QEMU [RUN_QEMU_ARGS...]
 #   trace_validate.sh ... --log LOG
 #
@@ -19,8 +19,9 @@
 # RevalTrace.cfg and reval.tla, LifetimeTrace.tla, LifetimeTrace.cfg and
 # lifetime.tla, IdentTrace.tla, IdentTrace.cfg and ident.tla, and
 # LaneRootfsTrace.tla, LaneRootfsTrace.cfg, lane_rootfs_sweep_lock.tla and
-# lane_rootfs_mkdtemp.tla. --lock says whether the run kept the
-# kernel's directory lock (the model's KernelDirLock).
+# lane_rootfs_mkdtemp.tla, and LaneContainmentTrace.tla,
+# LaneContainmentTrace.cfg and lane_containment.tla. --lock says whether the
+# run kept the kernel's directory lock (the model's KernelDirLock).
 #
 # Files' traces (formal/reval.tla): the lines "DCFS-REVAL <trace> <file>
 # <json>" are one trace per (trace, file) pair too, checked against
@@ -43,6 +44,11 @@
 # no begin line, checked against LaneRootfsTrace.tla with
 # LaneRootfsTrace.cfg, or CFG if --rootfs-cfg names one; named
 # "rootfs/<trace>".
+#
+# Lane-containment traces (formal/lane_containment.tla): the lines "DCFS-LANE
+# <trace> <json>" are one trace per <trace>, every line, with no begin line,
+# checked against LaneContainmentTrace.tla with LaneContainmentTrace.cfg, or
+# CFG if --lane-cfg names one (a known bug as the model); named "lane/<trace>".
 #
 # --trace-cfg CFG checks the directories' traces with CFG instead of
 # Trace.cfg (a known-bug variant of dcfs.tla as the model, put in by a
@@ -79,6 +85,7 @@ reval_cfg=""
 life_cfg=""
 ident_cfg=""
 rootfs_cfg=""
+lane_cfg=""
 trace_cfg=""
 allow_cuts=""
 root=""
@@ -99,6 +106,7 @@ while [[ $# -gt 0 ]]; do
     --life-cfg) life_cfg="$2"; shift 2 ;;
     --ident-cfg) ident_cfg="$2"; shift 2 ;;
     --rootfs-cfg) rootfs_cfg="$2"; shift 2 ;;
+    --lane-cfg) lane_cfg="$2"; shift 2 ;;
     --trace-cfg) trace_cfg="$2"; shift 2 ;;
     --) shift; break ;;
     *) echo "trace_validate.sh: unknown argument $1" >&2; exit 2 ;;
@@ -108,7 +116,7 @@ done
 work="${TEST_TMPDIR:?}/trace"
 rm -rf "$work"
 mkdir -p "$work/traces" "$work/reval" "$work/life" "$work/ident" \
-  "$work/rootfs" "$work/tlc" "$work/tmp"
+  "$work/rootfs" "$work/lane" "$work/tlc" "$work/tmp"
 
 # --- the guest run ----------------------------------------------------------
 if [[ -n "$log" ]]; then
@@ -241,17 +249,32 @@ awk -v dir="$work/rootfs" '
     print json > (dir "/" safe($2) ".jsonl")
   }' "$work/rootfs_lines"
 
+# The lane-containment traces: every line of a <trace>, from its first on.
+tr -d '\r' <"$serial" | grep -a '^DCFS-LANE ' >"$work/lane_lines" || true
+echo "trace_validate.sh: $(wc -l <"$work/lane_lines") lane-containment trace lines"
+awk -v dir="$work/lane" '
+  function safe(s) { gsub(/[^A-Za-z0-9._-]/, "_", s); return s }
+  {
+    json = $0
+    sub(/^DCFS-LANE [^ ]+ /, "", json)
+    print json > (dir "/" safe($2) ".jsonl")
+  }' "$work/lane_lines"
+
 cp "$spec_dir/Trace.tla" "$spec_dir/Trace.cfg" "$spec_dir/dcfs.tla" \
   "$spec_dir/RevalTrace.tla" "$spec_dir/reval.tla" \
   "$spec_dir/LifetimeTrace.tla" "$spec_dir/lifetime.tla" \
   "$spec_dir/IdentTrace.tla" "$spec_dir/ident.tla" \
   "$spec_dir/LaneRootfsTrace.tla" "$spec_dir/lane_rootfs_sweep_lock.tla" \
-  "$spec_dir/lane_rootfs_mkdtemp.tla" "$work/tlc/"
+  "$spec_dir/lane_rootfs_mkdtemp.tla" \
+  "$spec_dir/LaneContainmentTrace.tla" "$spec_dir/lane_containment.tla" \
+  "$work/tlc/"
 cp "${reval_cfg:-$spec_dir/RevalTrace.cfg}" "$work/tlc/RevalTrace.cfg"
 cp "${life_cfg:-$spec_dir/LifetimeTrace.cfg}" "$work/tlc/LifetimeTrace.cfg"
 cp "${ident_cfg:-$spec_dir/IdentTrace.cfg}" "$work/tlc/IdentTrace.cfg"
 cp "${rootfs_cfg:-$spec_dir/LaneRootfsTrace.cfg}" \
   "$work/tlc/LaneRootfsTrace.cfg"
+cp "${lane_cfg:-$spec_dir/LaneContainmentTrace.cfg}" \
+  "$work/tlc/LaneContainmentTrace.cfg"
 cp "${trace_cfg:-$spec_dir/Trace.cfg}" "$work/tlc/Trace.cfg"
 
 valid=0
@@ -267,7 +290,8 @@ tlc_time() {
 
 # check_trace FILE NAME MODULE [HEADER]: runs TLC with MODULE.cfg on one
 # trace and counts the outcome. HEADER is the number of lines before the
-# first event: 1 (the begin line), or 0 for a lane-rootfs trace.
+# first event: 1 (the begin line), or 0 for a lane-rootfs or lane-containment
+# trace.
 check_trace() {
   local f="$1" name="$2" module="$3" header="${4:-1}"
   local events out tlc_status depth bad explained safe_name
@@ -353,6 +377,10 @@ done
 for f in "$work"/rootfs/*.jsonl; do
   [[ -e "$f" ]] || continue
   check_trace "$f" "rootfs/$(basename "$f" .jsonl)" LaneRootfsTrace 0
+done
+for f in "$work"/lane/*.jsonl; do
+  [[ -e "$f" ]] || continue
+  check_trace "$f" "lane/$(basename "$f" .jsonl)" LaneContainmentTrace 0
 done
 
 # The cuts: each must be of a category this run allows.

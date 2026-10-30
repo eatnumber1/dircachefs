@@ -1,0 +1,121 @@
+\* SPDX-License-Identifier: MIT
+------------------------ MODULE LaneContainmentTrace ------------------------
+(***************************************************************************)
+(* Trace validation for the lane-containment model                         *)
+(* (lane_containment.tla): is a recorded run of a lane, its launcher and    *)
+(* its foreman a behavior of the model? The method is LaneRootfsTrace's     *)
+(* (formal/README.md, "Trace validation"): each line selects one action of  *)
+(* the model's Next, constrained by the observation `last'` the model       *)
+(* writes for it; no action is new or changed. The trace is valid iff some  *)
+(* behavior consumes every line, and then TLC's search depth is the number  *)
+(* of lines plus one. README-lane-containment.md, "Trace validation", has   *)
+(* the events; docs/plan/notes/lane-containment-model-2026-10-30.md, 11,    *)
+(* maps them to lane_acceptance's checks.                                  *)
+(*                                                                         *)
+(* A trace is the lines "DCFS-LANE <trace> <json>" of one <trace>. An event *)
+(* the kernel or the foreman takes unobserved is not allowed: every step of *)
+(* the model is a line, the PID namespace's teardown included (`exit`).     *)
+(* The model's invariants are checked in every state, so a trace that is a  *)
+(* behavior but breaks one is an error TLC names, not a rejection.          *)
+(***************************************************************************)
+EXTENDS lane_containment, Json, IOUtils, TLC
+
+Log == ndJsonDeserialize(IOEnv.DCFS_TRACE)
+NumEvents == Len(Log)
+Has(e, f) == f \in DOMAIN e
+
+\* The fields each event must carry besides `ev`; a line without them, or
+\* with another `ev`, is no event.
+Schema == [
+    launch |-> {"declared", "made"}, exec |-> {"p", "res"},
+    read |-> {"p", "res"}, write |-> {"by", "p", "res"},
+    spawn |-> {"par", "c", "sess"}, exit |-> {"p", "why"},
+    crash |-> {"p"}, stop_requested |-> {}, kill_begin |-> {},
+    kill |-> {"targets"}, done |-> {}, fm_crash |-> {}, fm_restart |-> {},
+    check_begin |-> {"scratch"}, check_result |-> {"res"}]
+
+\* The bound of the model's counters is the trace's own length.
+TraceMax == NumEvents
+
+VARIABLE l    \* the next line
+
+E == Log[l]
+Ev(name) ==
+    /\ l <= NumEvents
+    /\ Has(E, "ev") /\ E.ev = name
+    /\ Schema[name] \subseteq DOMAIN E
+Advance == l' = l + 1
+
+TraceInit == Init /\ l = 1
+
+(***************************************************************************)
+(* The launch: the configuration and the mounts made are the trace's own,   *)
+(* and the model must say the same (Declared, and Made = ExtraMade \o       *)
+(* Declared): a bind that no declaration names, or a declaration that is    *)
+(* not the design's, is rejected here.                                     *)
+(***************************************************************************)
+T_Launch ==
+    /\ Ev("launch")
+    /\ E.declared = Declared /\ E.made = ExtraMade \o Declared
+    /\ Launch /\ Advance
+
+(***************************************************************************)
+(* The worker.                                                              *)
+(***************************************************************************)
+T_Access(ev) ==
+    /\ Ev(ev) /\ E.p \in Paths
+    /\ Access(ev, E.p) /\ last' = <<ev, E.p, E.res>>
+    /\ Advance
+
+T_Write ==
+    /\ Ev("write") /\ E.by \in {"worker", "bazel", "check"} /\ E.p \in Paths
+    /\ Write(E.by, E.p) /\ last' = <<"write", E.by, E.p, E.res>>
+    /\ Advance
+
+T_Spawn ==
+    /\ Ev("spawn")
+    /\ \E s \in {"lane", "own"} : Spawn(E.par, E.c, s)
+    /\ last' = <<"spawn", E.par, E.c, E.sess>>
+    /\ Advance
+
+T_CheckBegin ==
+    /\ Ev("check_begin") /\ E.scratch \in ScratchDirs
+    /\ CheckBegin(E.scratch) /\ Advance
+
+T_CheckResult ==
+    /\ Ev("check_result") /\ E.res \in {"pass", "fail"}
+    /\ CheckEnd(E.res) /\ Advance
+
+(***************************************************************************)
+(* Ends, and the kernel's teardown: an `exit` line is the model action whose *)
+(* observation is its process and reason.                                   *)
+(***************************************************************************)
+T_Exit ==
+    /\ Ev("exit")
+    /\ (WorkerExits \/ InitExits \/ (\E q \in NsOthers : NsZap(q))
+        \/ InitReaped \/ MonitorExits)
+    /\ last' = <<"exit", E.p, E.why>>
+    /\ Advance
+
+T_Crash ==
+    /\ Ev("crash") /\ Crash(E.p) /\ last' = <<"crash", E.p>> /\ Advance
+
+(***************************************************************************)
+(* The foreman.                                                             *)
+(***************************************************************************)
+T_Ask == Ev("stop_requested") /\ FmAsk /\ Advance
+T_KillBegin == Ev("kill_begin") /\ FmKillBegin /\ Advance
+T_Kill ==
+    /\ Ev("kill") /\ FmKillSend
+    /\ last' = <<"kill", {E.targets[i] : i \in 1..Len(E.targets)}>>
+    /\ Advance
+T_Done == Ev("done") /\ FmDone /\ Advance
+T_FmCrash == Ev("fm_crash") /\ FmCrash /\ Advance
+T_FmRestart == Ev("fm_restart") /\ FmRestart /\ Advance
+
+TraceNext ==
+    \/ T_Launch \/ T_Access("exec") \/ T_Access("read") \/ T_Write
+    \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
+    \/ T_Exit \/ T_Crash
+    \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash \/ T_FmRestart
+=============================================================================

@@ -257,8 +257,8 @@ action and the fields:
 | `ev` | Action | Fields |
 |---|---|---|
 | `launch` | `Launch` | `declared`, `made`: lists of `[root, mode]` |
-| `exec` | `Exec` | `p`, `res` (`ok`, `ENOENT`) |
-| `read` | `Read` | `p`, `res` |
+| `exec` | `Access` (`Exec`) | `p`, `res` (`ok`, `ENOENT`) |
+| `read` | `Access` (`Read`) | `p`, `res` |
 | `write` | `Write` | `by`, `p`, `res` (`ok`, `EROFS`, `ENOENT`) |
 | `spawn` | `Spawn` | `par`, `c`, `sess` (`lane`, `own`) |
 | `exit` | `WorkerExits`, `NsZap`, `InitExits`, `InitReaped`, `MonitorExits` | `p`, `why` (`self`, `zap`, `trigger`, `reaped`, `monitor`) |
@@ -282,9 +282,12 @@ and `writes`: `write` `ok` in the lane, and one `write` per host change the
 ## 12. Order of work and slices
 
 1. This note and the red tests (the targets name a model that does not exist).
+   Done.
 2. The model and its configurations; the known bugs fail as named, the
-   controls pass.
+   controls pass. Done: `formal/README-lane-containment.md` has the results.
 3. The trace spec, `trace_validate.sh` kind `DCFS-LANE`, SYNTHETIC traces.
+   Done; no code emits the events, so the model has no real trace.
 4. Later, the code (not this step): a second cache field in `Config` and its
    bind (finding 1), the foreman watching init (finding 2), and the emission of
-   the trace events by `lane_acceptance` (F289-N / I3).
+   the trace events by `lane_acceptance` (F289-N / I3). Until the emission
+   lands, this model is not covered by real traces.
