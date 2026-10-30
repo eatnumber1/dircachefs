@@ -1,0 +1,6 @@
+diff --git a/bench/run.cc b/bench/run.cc
+index 1111111..2222222 100644
+--- a/bench/run.cc
++++ b/bench/run.cc
+@@ -1,0 +2 @@
++int Run() { return 1; }

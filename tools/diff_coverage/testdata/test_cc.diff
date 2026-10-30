@@ -1,0 +1,12 @@
+diff --git a/tools/check_test.cc b/tools/check_test.cc
+index 1111111..2222222 100644
+--- a/tools/check_test.cc
++++ b/tools/check_test.cc
+@@ -1,0 +2 @@
++int CheckTest() { return 1; }
+diff --git a/tools/testonly/fake.cc b/tools/testonly/fake.cc
+index 1111111..2222222 100644
+--- a/tools/testonly/fake.cc
++++ b/tools/testonly/fake.cc
+@@ -1,0 +2 @@
++int Fake() { return 1; }

@@ -198,8 +198,35 @@ class GateTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("tools/check.cc: no coverage record", out)
 
-    def test_a_report_without_a_tools_cc_does_not_refuse_it(self):
-        status, _ = check("tools_cc.diff")
+    def test_a_changed_tools_cc_with_no_record_is_refused(self):
+        # The report has no record of tools/check.cc: no instrumented binary
+        # links it, so none of its lines ran. Skipped silently, a per-merge
+        # run on too few tests passed (F277c, the cost note, "The fail-open
+        # case").
+        status, out = check("tools_cc.diff")
+        self.assertEqual(status, 1)
+        self.assertIn("tools/check.cc: no coverage record", out)
+        self.assertIn("files 1)", out.splitlines()[-1])
+
+    def test_a_changed_bench_cc_with_no_record_is_refused(self):
+        status, out = check("bench_cc.diff")
+        self.assertEqual(status, 1)
+        self.assertIn("bench/run.cc: no coverage record", out)
+
+    def test_a_changed_tools_cc_with_no_record_can_be_listed(self):
+        status, out = check("tools_cc.diff", exemptions="exempt_tools_cc.md")
+        self.assertEqual(status, 0)
+        self.assertIn("tools/check.cc: listed in docs/coverage.md", out)
+
+    def test_a_test_source_with_no_record_is_not_demanded(self):
+        # A test is run, not measured as code under test.
+        status, out = check("test_cc.diff")
+        self.assertEqual(status, 0)
+        self.assertIn("0 changed lines checked", out)
+
+    def test_a_changed_header_with_no_record_is_not_demanded(self):
+        # A header's lines have a record in the object that includes it.
+        status, _ = check("header.diff", lcov="empty.diff")
         self.assertEqual(status, 0)
 
     def test_a_diff_with_no_report_is_refused(self):
