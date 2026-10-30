@@ -109,11 +109,14 @@ COVERAGE_ARGS = ["coverage", "--config=presubmit", "--keep_going",
                  "--test_output=errors"]
 # CI's check, its target and its two inputs (ci.yml), then what the step adds
 # to read the verdict: the tool's output, whole, and no cached result, whose
-# output Bazel would not print.
+# output Bazel would not print. A user.bazelrc may filter the output away
+# (`common --ui_event_filters=-info,...`, the agent setup, which prints no test
+# output under --test_output=all): the later flag brings it back.
 CHECK_ARGS = ["//tools/diff_coverage:diff_coverage_check",
               "--//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov",
               "--//tools/diff_coverage:diff=//tools/diff_coverage:input_diff"]
-CHECK_FLAGS = ["--test_output=all", "--nocache_test_results"]
+CHECK_FLAGS = ["--test_output=all", "--nocache_test_results",
+               "--ui_event_filters=+info,+stdout,+stderr,+fail"]
 CHECK_INPUT_DIR = os.path.join("tools", "diff_coverage", "input")
 # https://bazel.build/run/scripts ("What exit code will I get?", for build and
 # test): "3 - Build OK, but some tests failed or timed out." and "4 - Build
