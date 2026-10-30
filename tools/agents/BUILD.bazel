@@ -611,6 +611,25 @@ py_test(
     ],
 )
 
+# The listing of .github/ci/test.sh (F299, F298): run against a stand-in
+# `bazel`, and with the large-tier command merge_lane's refusal prints.
+py_test(
+    name = "test_sh_listing_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_sh_listing_test.py"],
+    args = [
+        "test=$(rootpath //:.github/ci/test.sh)",
+        "shard=$(rootpath //:.github/ci/shard.sh)",
+    ],
+    data = [
+        "//:.github/ci/shard.sh",
+        "//:.github/ci/test.sh",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":merge_lane_lib"],
+)
+
 # PreToolUse hook on Bash that refuses the commands our process rules forbid.
 # See README.md in this directory.
 py_library(

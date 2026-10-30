@@ -1,0 +1,244 @@
+# SPDX-License-Identifier: MIT
+"""The listing of .github/ci/test.sh: the targets a `--shard` run tests.
+
+A listing that is empty because something failed, or because it ran on nothing,
+is no answer (docs/rules/process/fail-no-answer.md): from 2026-10-23 CI's `full`
+job listed 0 targets on every shard and passed (F299, `bazel cquery` of
+`tests(//...)` analyses a target that fails analysis by design, and test.sh
+did not look at its status). test.sh runs here against a stand-in `bazel`
+that answers `query` and `cquery` from a table, the way Bazel does:
+
+  `bazel query`   a loading-phase query; it never analyses a target.
+  `bazel cquery`  analyses the universe of its expression, so an expression
+                  that reaches `tests(//...)` reaches the fixture
+                  //third_party/tlaplus:tlc_classes_test_unknown_fixture,
+                  which fails analysis by design (tlc.bzl: a resource class
+                  it does not know), and exits 1. A query of explicit labels
+                  analyses only those.
+
+The path of test.sh and of shard.sh come as test=<path> shard=<path>.
+"""
+
+import json
+import os
+import shlex
+import stat
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+
+import merge_lane
+
+TEST_SH = ""  # set from the command line: test=<//:.github/ci/test.sh>
+SHARD_SH = ""  # set from the command line: shard=<//:.github/ci/shard.sh>
+
+FIXTURE = "//third_party/tlaplus:tlc_classes_test_unknown_fixture"
+SIZES = {
+    "small": ["//a:small_1", "//a:small_2"],
+    "medium": ["//m:medium_1"],
+    "large": ["//t:large_a", "//t:large_b", "//t:large_c"],
+    "enormous": ["//e:enormous_a"],
+}
+
+# The stand-in. Its table is the JSON in $STUB_TABLE; it appends every call
+# to $STUB_CALLS, one JSON array per line.
+STUB = r'''#!%(python)s
+import json, os, re, sys
+
+args = sys.argv[1:]
+with open(os.environ["STUB_CALLS"], "a") as f:
+    f.write(json.dumps(args) + "\n")
+table = json.load(open(os.environ["STUB_TABLE"]))
+command = args[0]
+if command == "query":
+    if table.get("query_status"):
+        sys.stderr.write("ERROR: query failed (stand-in)\n")
+        sys.exit(table["query_status"])
+    size = re.search(r"attr\(size, '\^(\w+)\$'", args[1]).group(1)
+    for label in table["sizes"][size]:
+        print(label)
+elif command == "cquery":
+    if table.get("cquery_status"):
+        sys.stderr.write("ERROR: cquery failed (stand-in)\n")
+        sys.exit(table["cquery_status"])
+    expression = " ".join(a for a in args[1:] if not a.startswith("--"))
+    for arg in args[1:]:
+        if arg.startswith("--query_file="):
+            expression += open(arg.split("=", 1)[1]).read()
+    if "tests(//...)" in expression or %(fixture)r in expression:
+        sys.stderr.write("ERROR: %(fixture)s: analysis failed "
+                         "(stand-in: unknown resource class)\n")
+        sys.exit(1)
+    for label in re.findall(r"//[\w/.@-]*:[\w.@-]+", expression):
+        print("" if label in table["incompatible"] else label)
+else:
+    sys.stderr.write("stand-in bazel: unexpected %%r\n" %% (args,))
+    sys.exit(2)
+'''
+
+
+class Listing:
+    """One run of test.sh against the stand-in."""
+
+    def __init__(self, status, out, err, calls):
+        self.status, self.out, self.err, self.calls = status, out, err, calls
+
+    @property
+    def labels(self):
+        return self.out.split()
+
+
+class TestShListingTest(unittest.TestCase):
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = self.directory.name
+        self.work = os.path.join(root, "work")
+        os.makedirs(os.path.join(self.work, ".github", "ci"))
+        # test.sh runs ./.github/ci/shard.sh from its working directory.
+        os.symlink(os.path.abspath(SHARD_SH),
+                   os.path.join(self.work, ".github", "ci", "shard.sh"))
+        self.bin = os.path.join(root, "bin")
+        os.makedirs(self.bin)
+        stub = os.path.join(self.bin, "bazel")
+        with open(stub, "w", encoding="utf-8") as f:
+            f.write(STUB % {"python": sys.executable, "fixture": FIXTURE})
+        os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
+        self.table = {"sizes": dict(SIZES), "incompatible": []}
+        self.calls = os.path.join(root, "calls")
+
+    def run_test_sh(self, *args):
+        table = os.path.join(self.directory.name, "table.json")
+        with open(table, "w", encoding="utf-8") as f:
+            json.dump(self.table, f)
+        environ = dict(os.environ, STUB_TABLE=table, STUB_CALLS=self.calls,
+                       PATH=self.bin + os.pathsep + os.environ["PATH"])
+        environ.pop("DCFS_CI_KVM", None)
+        done = subprocess.run(
+            ["bash", os.path.abspath(TEST_SH), *args], cwd=self.work,
+            env=environ, capture_output=True, text=True, check=False)
+        calls = []
+        if os.path.exists(self.calls):
+            with open(self.calls, encoding="utf-8") as f:
+                calls = [json.loads(line) for line in f]
+        return Listing(done.returncode, done.stdout, done.stderr, calls)
+
+    def test_a_fixture_that_fails_analysis_is_not_in_the_listing(self):
+        # Today the cquery of `tests(//...)` reaches the fixture, fails, and
+        # the shard lists 0 targets and exits 0 (run 40782487068).
+        listing = self.run_test_sh("--sizes=large,enormous", "--shard=0/1",
+                                   "--list")
+
+        self.assertEqual(
+            (listing.status, sorted(listing.labels)),
+            (0, sorted(SIZES["large"] + SIZES["enormous"])), listing.err)
+
+    def test_the_printed_large_tier_command_lists_a_large_test(self):
+        # The command merge_lane's refusal prints, with --list added: it
+        # must list the large tests, and only those sizes.
+        env = types.SimpleNamespace(path=lambda name: name)
+        text = merge_lane.refusal_text(env, 16, "")
+        printed = [part for part in text.split("`")
+                   if part.startswith(".github/ci/test.sh ")]
+        self.assertEqual(len(printed), 1, text)
+
+        listing = self.run_test_sh(*shlex.split(printed[0])[1:], "--list")
+
+        self.assertEqual(listing.status, 0, listing.err)
+        self.assertIn("//t:large_a", listing.labels)
+        self.assertIn("//e:enormous_a", listing.labels)
+        self.assertEqual(
+            [label for label in listing.labels if "small" in label
+             or "medium" in label], [])
+
+    def test_an_incompatible_target_is_not_in_the_listing(self):
+        self.table["incompatible"] = ["//t:large_b"]
+
+        listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
+
+        self.assertEqual(
+            (listing.status, sorted(listing.labels)),
+            (0, ["//t:large_a", "//t:large_c"]), listing.err)
+
+    def test_the_set_is_listed_with_query_and_only_it_is_analysed(self):
+        # cquery gets the labels `bazel query` listed (the platform
+        # compatibility filter), never the expression `tests(//...)`.
+        listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
+
+        queries = [c for c in listing.calls if c[0] == "query"]
+        cqueries = [c for c in listing.calls if c[0] == "cquery"]
+        self.assertEqual(len(queries), 1, listing.calls)
+        self.assertIn("tests(//...)", queries[0][1])
+        self.assertTrue(cqueries, listing.calls)
+        for call in cqueries:
+            self.assertFalse(
+                any("tests(//...)" in arg for arg in call), call)
+
+    def test_a_failing_query_fails_the_listing(self):
+        self.table["query_status"] = 1
+
+        listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
+
+        self.assertNotEqual(listing.status, 0, listing.out)
+        self.assertEqual(listing.labels, [])
+        self.assertIn("query", listing.err)
+
+    def test_a_failing_cquery_fails_the_listing(self):
+        # A real test whose analysis breaks must not be dropped: no
+        # --keep_going, which would list the rest and look like a pass.
+        self.table["cquery_status"] = 1
+
+        listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
+
+        self.assertNotEqual(listing.status, 0, listing.out)
+        self.assertEqual(listing.labels, [])
+
+    def test_a_failing_listing_does_not_run_bazel_test(self):
+        self.table["query_status"] = 1
+
+        listing = self.run_test_sh("--sizes=large", "--shard=0/1")
+
+        self.assertNotEqual(listing.status, 0)
+        self.assertEqual(
+            [c for c in listing.calls if c[0] == "test"], [])
+
+    def test_an_empty_listing_fails(self):
+        self.table["sizes"] = {size: [] for size in SIZES}
+
+        for args in (["--shard=0/1"], ["--shard=0/1", "--list"],
+                     ["--tag=nfs"]):
+            listing = self.run_test_sh("--sizes=large,enormous", *args)
+
+            self.assertNotEqual(listing.status, 0, args)
+            self.assertIn("empty", listing.err, args)
+            self.assertEqual(
+                [c for c in listing.calls if c[0] == "test"], [], args)
+
+    def test_a_listing_whose_every_target_is_incompatible_is_empty(self):
+        self.table["incompatible"] = SIZES["large"]
+
+        listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
+
+        self.assertNotEqual(listing.status, 0)
+
+    def test_a_shard_that_is_dealt_no_target_of_a_listed_suite_is_fine(self):
+        # 4 targets, 8 shards: shard 7 gets none, and that is not an empty
+        # listing.
+        listing = self.run_test_sh("--sizes=large,enormous", "--shard=7/8",
+                                   "--list")
+
+        self.assertEqual((listing.status, listing.labels), (0, []),
+                         listing.err)
+
+
+if __name__ == "__main__":
+    for argument in sys.argv[1:]:
+        name, _, value = argument.partition("=")
+        if name == "test":
+            TEST_SH = value
+        elif name == "shard":
+            SHARD_SH = value
+    unittest.main(argv=sys.argv[:1])

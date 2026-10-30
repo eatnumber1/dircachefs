@@ -12,8 +12,8 @@ exports_files([
     ".github/ci/filter_lcov.sh",  # //tools/agents:premerge_test
     ".github/ci/pmu.sh",  # //tools:pmu_report_test (26.36)
     ".github/ci/prepare.sh",
-    ".github/ci/shard.sh",  # //tools:shard_test (7.4b)
-    ".github/ci/test.sh",  # //tools:test_sh_test (17.1)
+    ".github/ci/shard.sh",  # //tools:shard_test (7.4b), //tools/agents:test_sh_listing_test
+    ".github/ci/test.sh",  # //tools:test_sh_test (17.1), //tools/agents:test_sh_listing_test
     ".github/ci/trim-disk-cache.sh",  # //tools:trim_disk_cache_test
     ".github/workflows/ci.yml",  # //tools:ci_disk_cache_test
     ".github/workflows/mutation.yml",  # //tools:ci_disk_cache_test
