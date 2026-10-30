@@ -53,13 +53,17 @@ Each slice below names the step it builds.
    action key for that test: its binary, data, kernel, rootfs, toolchain and
    flags. That is Bazel's own definition of "the same test", and it's why the
    test cache is sound (`.github/ci/test.sh` header).
-3. **Results ledger.** Each row is (test, fingerprint, result, source,
-   duration, time). It's local, next to merge_lane's records in
-   `~/.cache/dcfs-dashboard/`. A result applies to every tree with that
-   fingerprint, wherever it was produced.
-4. **Stale set.** The large tests whose fingerprint at main's tip has no
-   recorded pass. Only these ever run (requirement 1). A merge that changes no
-   large test's inputs (docs, records, unrelated code) adds nothing.
+3. **Results ledger.** Reduced to two jobs: when each large test went stale
+   (for the maximum stale age, D), and CI's results (for requirement 3). Each
+   row is (test, time stale since, CI result, source, time). It's local, next to
+   merge_lane's records in `~/.cache/dcfs-dashboard/`. Local passes are not
+   rows: Bazel's test cache holds them, keyed by the fingerprint of step 2.
+4. **Stale set.** Computed by Bazel, not by our own fingerprint code:
+   `bazel test --check_tests_up_to_date` reports which large tests are not up
+   to date at main's tip, without running them. Only these ever run
+   (requirement 1). A merge that changes no large test's inputs (docs, records,
+   unrelated code) adds nothing. Its semantics with the disk cache shared across
+   lanes are to be confirmed from the docs before the slice starts.
 5. **CI import (requirements 2-4).** If russ pushed, CI's `full` job saves
    Bazel's per-target results as a workflow artifact. Today it already saves
    its profile and compact execution log. The verifier fetches them read-only
@@ -70,13 +74,18 @@ Each slice below names the step it builds.
    merge_lane after each merge, with no timer or polling. When the machine is
    free of foreground work (gates, bisection, lane builds), it runs one
    `bazel test --local_test_jobs=N` over the whole stale set at main's tip,
-   after importing CI rows first. Pre-emption means stopping it. Finished tests
+   after importing CI rows first. Pre-emption means stopping it. Once a stale
+   test reaches D/2, the verifier pre-empts foreground work below a priority
+   line (lane builds and fast tiers, not a gate or a bisection) and runs that
+   test. Finished tests
    are already cached and in the ledger, so a restart reruns only those that
    were in flight. N comes from the machine: cores, RAM and guest memory (for
    example, ASan stress guests take 1024 MiB). With nothing stale it idles and
    blocks nothing.
 7. **Gate.** merge_lane refuses a code merge only if it would push some large
-   test past the bound below, which means the verifier has fallen behind.
+   test past the bound below, or while any large test has been stale longer
+   than D. Either means the verifier has fallen behind; D is the gate's lever
+   for the age bound, so no timer is needed.
    Results attach to fingerprints, not commits, so a fix whose tests passed at
    its own tree carries those passes with it, and the 2026-10-29 deadlock
    can't recur.
@@ -89,13 +98,17 @@ Each slice below names the step it builds.
 
 Exposure is per large test, at main's tip:
 
+- **Age:** the time since the test went stale.
 - **Changes:** the number of merges that changed its fingerprint since it
   went stale. Unrelated merges don't count.
 
-Bound: no test stays stale across more than **maximum unverified changes**
-fingerprint-changing merges. Starting value:
+Bound: no test stays stale longer than **D**, or across more than **maximum
+unverified changes** fingerprint-changing merges. Starting values:
 
 - **Maximum unverified changes = 16,** the current bisection bound.
+- **D = 6 h,** from the measured serial sweep of 2 h 9 min. //formal:large_test
+  (1173 s) is the parallel floor: no sweep finishes faster than its longest
+  test.
 
 ## Smaller units: fewer slow tests
 
@@ -167,15 +180,33 @@ combine.
 - Are CI's per-target results enough, or should CI also record the
   fingerprints it saw? It does, through the execution log.
 
-## Revision 1 (2026-10-30)
+## Revision 1 (russ, 2026-10-30)
 
-- The gate rule is being designed as the combined merge-gate model first.
-  Its environment comes from incident history, with three gate variants, the
-  intent's liveness properties, the known-bug scenarios, and the culprit
-  pipeline included. The rest of the earlier revision is superseded until the
-  model reports.
-- The maximum stale age is removed (russ, 2026-10-30: "I agree with removing
-  the stale age entirely"). The stale set comes from Bazel's
-  `--check_tests_up_to_date`.
-- The bound's K is renamed "maximum unverified changes" throughout, and D is
-  removed wherever it appeared (russ, 2026-10-30: "Use descriptive names").
+This revision changes the body above, and supersedes the earlier 2026-10-30
+revision, which removed the maximum stale age. Source: DeepSeek's read-only
+review (verdict CHANGE), judged by Main against the note's intent: main's code
+is verified by the large tests, and when it isn't, the unverified part is
+bounded and cheap to localize. Accepted:
+
+- The maximum stale age has a lever. The gate also refuses a code merge while
+  any large test has been stale longer than D (step 7).
+- An idle-only verifier can starve. Once a stale test reaches D/2, the verifier
+  pre-empts foreground work below a priority line and runs that test (step 6).
+  In the normal case the age bound is met by the verifier, not enforced by
+  blocking merges.
+- Bazel already knows what is known good. The stale set is computed by
+  `bazel test --check_tests_up_to_date` (step 4), not by our own fingerprint
+  code, and the ledger shrinks to time-stale and CI rows (step 3).
+- D = 6 h, from the measured serial sweep of 2 h 9 min, with //formal:large_test
+  (1173 s) as the parallel floor.
+- K = 16, the maximum unverified changes, unchanged.
+
+Rejected, with reasons: a timer that runs the whole tier every D (it reruns
+known-good tests unless Bazel's cache is used, which the revision does anyway,
+and it breaks the no-timers rule); dropping the gate, the ledger, the formal
+model or the suite split. The formal model is required by the
+formal-model-everything rule. Bisection counts commits, not change size, so K
+stays; change size is F281's question. Splitting shrinks the stale set per
+change, so it stays too.
+
+The model gets the same changes, before the code.
