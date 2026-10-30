@@ -221,8 +221,10 @@ Where the code needed what the text above did not say:
   injected one) leaves a published tree with its owner's write bit, which
   the model does not have; no injected crash point lies there.
 - **Retire's rename** is plain (flags 0), as the model's `Retire`, which
-  has no collision guard and records an occupied destination's
-  `ENOTEMPTY`.
+  has no collision guard. The code never meets an occupied destination (the
+  trash is one this sweep just made, and the names of a sweep are distinct),
+  so an `ENOTEMPTY` is returned as an error; the model keeps the action, as
+  the witness of the retirement mutants.
 - **Crash.** The extractor passes the closes of its own lock descriptors
   (the lease's SH, the sweep lock, a key's EX) to the crash hook, which runs
   them inside the trace mutex after the `crash` line, then `_exit(3)`. The

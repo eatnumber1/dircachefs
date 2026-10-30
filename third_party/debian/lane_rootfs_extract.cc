@@ -185,8 +185,8 @@ std::string ShortName(std::string_view name) {
 
 // A lock file of the cache root, made if missing and never removed, so that
 // every open of one name is the same inode (open(2), O_CREAT). Read-only is
-// enough: flock(2) "can be placed on a file regardless of the mode in which
-// the file was opened".
+// enough: flock(2), DESCRIPTION, places a lock whatever the mode the file was
+// opened in.
 absl::StatusOr<FileDescriptor> OpenLock(const std::string &cache_root,
                                         std::string_view name) {
   return syscalls::open(absl::StrCat(cache_root, "/", name),
@@ -976,8 +976,10 @@ absl::Status Lease::Retire(const FileDescriptor &root, const std::string &entry,
           syscalls::fchmodat(root, entry, (st->st_mode & 07777) | S_IWUSR, 0);
     }
     // Plain rename, by the full basename: the model's Retire has no
-    // collision guard and records an occupied destination's ENOTEMPTY
-    // (rename(2): "newpath is a nonempty directory").
+    // collision guard. The destination is in a trash directory this sweep
+    // just made, and the names of one sweep are distinct, so an occupied
+    // destination (ENOTEMPTY) is not reachable; it is returned like any
+    // other error.
     if (renamed.ok()) renamed = syscalls::renameat2(root, entry, root, to, 0);
     if (!events.Recording()) return;
     const std::string e = ShortName(entry);
@@ -995,13 +997,9 @@ absl::Status Lease::Retire(const FileDescriptor &root, const std::string &entry,
     }
   });
   CrashPoint("retire");
-  // An absent key or tmp, and an occupied destination, are recorded and not
-  // retried (README-lane-rootfs-sweep-lock.md, "Enumeration, errors and
-  // crashes").
-  if (renamed.ok() || ErrnoOf(renamed) == ENOENT ||
-      ErrnoOf(renamed) == ENOTEMPTY) {
-    return absl::OkStatus();
-  }
+  // An absent key or tmp is recorded and not retried
+  // (README-lane-rootfs-sweep-lock.md, "Enumeration, errors and crashes").
+  if (renamed.ok() || ErrnoOf(renamed) == ENOENT) return absl::OkStatus();
   return renamed;
 }
 
@@ -1012,13 +1010,15 @@ absl::Status Lease::RemoveTrash(const FileDescriptor &root,
   // resolves the name again (the model's RmdirTrash).
   absl::StatusOr<FileDescriptor> dir =
       syscalls::openat(root, trash, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-  if (!dir.ok() && ErrnoOf(dir.status()) != ENOENT) return dir.status();
+  // Only the sweep lock's holder removes a trash directory (a crashed sweep's
+  // leftover is listed under it), so the name is there: any error, ENOENT
+  // included, is returned.
   const std::string c = dir.ok() && events.Recording() ? Identity(*dir) : "0";
   if (events.Recording()) {
     events.Emit("remove_trash_open", {{"p", trash}, {"c", c}});
   }
   CrashPoint("trash_open");
-  if (!dir.ok()) return absl::OkStatus();
+  if (!dir.ok()) return dir.status();
   ASSIGN_OR_RETURN(const std::vector<DirectoryEntry> children,
                    ListDirectory(*dir));
   for (const DirectoryEntry &child : children) {

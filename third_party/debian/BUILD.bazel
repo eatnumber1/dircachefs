@@ -459,8 +459,8 @@ qemu_cc_test(
 )
 
 # Two vCPUs (tla_trace_test's cpus): the processes run in parallel, not only
-# by preemption. A timeout guards against hangs only: TLC took four to six
-# minutes for each round's trace (275 to 306 lines), about fifteen in all.
+# by preemption. A timeout guards against hangs only: TLC took 4 min 44 s to
+# 5 min 21 s for each round's trace (283 to 296 events), about fifteen in all.
 tla_trace_test(
     name = "lane_rootfs_race_test",
     size = "medium",

@@ -10,12 +10,12 @@
 // events") has the table of events and the order the lines must keep.
 //
 // As with dcfs/protocol_events.h, production calls a no-op: the program gets
-// its events from MainEvents(), which lane_rootfs_events_main.cc defines as
-// NoEvents(), and which the testonly program (lane_rootfs_extract_static)
-// links from testonly/lane_rootfs_recorder.cc instead. That recorder writes
-// the lines when DCFS_ROOTFS_TRACE names an output, and only it has the crash
-// points (DCFS_LANE_ROOTFS_CRASH_AT) and the code faults
-// (DCFS_LANE_ROOTFS_FAULT).
+// its events from MainEvents(), which lane_rootfs_events_main.cc defines as a
+// new Events (a no-op, as NoEvents() is), and which the testonly program
+// (lane_rootfs_extract_static) links from testonly/lane_rootfs_recorder.cc
+// instead. That recorder writes the lines when DCFS_ROOTFS_TRACE names an
+// output, and only it has the crash points (DCFS_LANE_ROOTFS_CRASH_AT) and
+// the code faults (DCFS_LANE_ROOTFS_FAULT).
 
 #include <initializer_list>
 #include <memory>
@@ -75,9 +75,9 @@ class Events {
 Events &NoEvents();
 
 // The program's events, for the cache root `cache_root` (where the trace
-// mutex's lock file is): NoEvents() in production; the recorder's in the
-// testonly program, or an error when its environment names an output it
-// cannot open, a malformed crash point or an unknown fault.
+// mutex's lock file is): a new Events, which records nothing, in production;
+// the recorder's in the testonly program, or an error when its environment
+// names an output it cannot open, a malformed crash point or an unknown fault.
 absl::StatusOr<std::unique_ptr<Events>> MainEvents(
     const std::string &cache_root);
 
