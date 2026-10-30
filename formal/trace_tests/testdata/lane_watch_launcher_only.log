@@ -1,0 +1,8 @@
+# SYNTHETIC: hand-written, not recorded from code. The launcher crashes and the
+# foreman, which watches the launcher's pidfd only, records the lane done
+# while init and the payload still run. Rejected at the done: the model waits
+# for init too. Against the watch_launcher_only model the done breaks
+# KillEndsAll.
+DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"crash","p":"L"}
+DCFS-LANE t {"ev":"done"}

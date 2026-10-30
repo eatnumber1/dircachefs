@@ -1,0 +1,17 @@
+# SYNTHETIC: hand-written, not recorded from code. A kill that ends a daemon
+# (the acceptance `kill` check): the payload starts a daemon in a session of
+# its own and a child in the lane's, a stop is asked for, the foreman signals
+# the launcher, and the namespace's teardown ends every process before the
+# foreman records done.
+DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"spawn","par":"W","c":"S1","sess":"own"}
+DCFS-LANE t {"ev":"spawn","par":"W","c":"S2","sess":"lane"}
+DCFS-LANE t {"ev":"stop_requested"}
+DCFS-LANE t {"ev":"kill_begin"}
+DCFS-LANE t {"ev":"kill","targets":["L"]}
+DCFS-LANE t {"ev":"exit","p":"I","why":"trigger"}
+DCFS-LANE t {"ev":"exit","p":"S1","why":"zap"}
+DCFS-LANE t {"ev":"exit","p":"W","why":"zap"}
+DCFS-LANE t {"ev":"exit","p":"S2","why":"zap"}
+DCFS-LANE t {"ev":"exit","p":"I","why":"reaped"}
+DCFS-LANE t {"ev":"done"}

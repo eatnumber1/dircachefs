@@ -1,0 +1,13 @@
+# SYNTHETIC: hand-written, not recorded from code. A lane with no PID
+# namespace (the foreman.py Popen path): a daemon starts a session of its own,
+# a stop is asked for, and the kill is a signal to the lane's process group, so
+# the launcher and the payload die and the daemon does not. Rejected at the
+# kill: the model's launcher is in a PID namespace and its kill reaches the
+# monitor alone. Against the daemon_survives_kill model the done breaks
+# KillEndsAll.
+DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"spawn","par":"W","c":"S1","sess":"own"}
+DCFS-LANE t {"ev":"stop_requested"}
+DCFS-LANE t {"ev":"kill_begin"}
+DCFS-LANE t {"ev":"kill","targets":["L","W"]}
+DCFS-LANE t {"ev":"done"}

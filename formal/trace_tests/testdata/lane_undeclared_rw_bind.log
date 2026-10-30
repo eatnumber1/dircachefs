@@ -1,0 +1,7 @@
+# SYNTHETIC: hand-written, not recorded from code. The launcher mounted a
+# read-write bind of the host's ~/.config (d_cfg) that no declaration names,
+# and the worker wrote through it. Rejected at the launch: the mounts made are
+# not the declared ones. Against the undeclared_rw_bind model the write breaks
+# WritesOnlyDeclared.
+DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_cfg","rw"],["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"write","by":"worker","p":"h_cfg","res":"ok"}

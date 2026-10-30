@@ -2336,6 +2336,152 @@ tla_trace_log_test(
     log = "trace_tests/testdata/rootfs_unparsable.log",
 )
 
+# LaneContainmentTrace.tla's own tests (P2-L): hand-written SYNTHETIC
+# lane-containment traces (trace_tests/testdata/lane_*.log, README-lane-
+# containment.md, "Trace validation"), checked against lane_containment.tla.
+# No code emits these events yet. Each test says the event the first rejection
+# must be at, or is valid.
+
+# A clean lane: the image's bash, a host /etc file, a lane write, a cgroup
+# write that gets EROFS, a host-only program that is not visible, the exit.
+tla_trace_log_test(
+    name = "trace_lane_clean_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/lane_clean.log",
+)
+
+# A nested Bazel build with the disk cache bound, and a check with its scratch
+# in /tmp.
+tla_trace_log_test(
+    name = "trace_lane_nested_bazel_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/lane_nested_bazel.log",
+)
+
+# A kill that ends a daemon in a session of its own.
+tla_trace_log_test(
+    name = "trace_lane_kill_daemon_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/lane_kill_daemon.log",
+)
+
+# The foreman crashes between the kill's record and its signal, and the
+# restart kills.
+tla_trace_log_test(
+    name = "trace_lane_fm_crash_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/lane_fm_crash.log",
+)
+
+# F289-N run 3: the mounts made are not the declared ones (a host cache
+# directory, read-only), and the worker executes the host's bazelisk download.
+tla_trace_log_test(
+    name = "trace_lane_host_binary_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"launch\".*\"d_cachehome\"",
+    log = "trace_tests/testdata/lane_host_binary.log",
+)
+
+# The same, seen from the worker: an exec of a host file reported ok.
+tla_trace_log_test(
+    name = "trace_lane_host_binary_exec_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"exec\",\"p\":\"h_bazelisk\",\"res\":\"ok\"",
+    log = "trace_tests/testdata/lane_host_binary_exec.log",
+)
+
+# F207: a check's scratch directory is in the evidence tree.
+tla_trace_log_test(
+    name = "trace_lane_scratch_in_source_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"check_begin\",\"scratch\":\"sd_cov\"",
+    log = "trace_tests/testdata/lane_scratch_in_source.log",
+)
+
+# The configuration binds no disk cache.
+tla_trace_log_test(
+    name = "trace_lane_no_disk_cache_bind_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = (
+        "^\\{\"ev\":\"launch\",\"declared\":\\[\\[\"d_etc\",\"ro\"\\]," +
+        "\\[\"d_cgroup\",\"ro\"\\],\\[\"d_bazel\",\"rw\"\\]"
+    ),
+    log = "trace_tests/testdata/lane_no_disk_cache_bind.log",
+)
+
+# No PID namespace: the kill reaches the lane's process group, not a daemon in
+# a session of its own.
+tla_trace_log_test(
+    name = "trace_lane_daemon_survives_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"kill\",\"targets\":\\[\"L\",\"W\"\\]",
+    log = "trace_tests/testdata/lane_daemon_survives.log",
+)
+
+# The lane bind's source is a parent of the lane.
+tla_trace_log_test(
+    name = "trace_lane_write_main_checkout_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"launch\".*\"d_repo\"",
+    log = "trace_tests/testdata/lane_write_main_checkout.log",
+)
+
+# A read-write bind that no declaration names.
+tla_trace_log_test(
+    name = "trace_lane_undeclared_rw_bind_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"launch\".*\\[\\[\"d_cfg\",\"rw\"\\]",
+    log = "trace_tests/testdata/lane_undeclared_rw_bind.log",
+)
+
+# The foreman records done when the launcher is gone, init still running.
+tla_trace_log_test(
+    name = "trace_lane_watch_launcher_only_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"done\"\\}",
+    log = "trace_tests/testdata/lane_watch_launcher_only.log",
+)
+
+# An event the spec does not know.
+tla_trace_log_test(
+    name = "trace_lane_unknown_event_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"remount\"",
+    log = "trace_tests/testdata/lane_unknown_event.log",
+)
+
+# A write without its path.
+tla_trace_log_test(
+    name = "trace_lane_malformed_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"write\",\"by\":\"worker\",\"res\":\"ok\"\\}",
+    log = "trace_tests/testdata/lane_malformed.log",
+)
+
 # Trace.tla against a known-bug variant of dcfs.tla (step 12.6): the root's
 # trace of CrashDuringRecoveryRecoversAgain as recorded by
 # //dcfs:dir_cache_fs_crash_during_recovery_test (a crash in RecoverDirty,

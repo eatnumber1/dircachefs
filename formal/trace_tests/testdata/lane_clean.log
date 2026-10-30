@@ -1,0 +1,15 @@
+# SYNTHETIC: hand-written, not recorded from code. A clean lane: the image's
+# bash runs, the host's /etc file is read, a lane file is written, a write to
+# the cgroup files gets EROFS, a host-only program is not visible (ENOENT),
+# and the payload exits: init, then the monitor, and the foreman records done.
+DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"exec","p":"i_bash","res":"ok"}
+DCFS-LANE t {"ev":"read","p":"h_etc","res":"ok"}
+DCFS-LANE t {"ev":"write","by":"worker","p":"l_src","res":"ok"}
+DCFS-LANE t {"ev":"write","by":"worker","p":"h_cgroup","res":"EROFS"}
+DCFS-LANE t {"ev":"exec","p":"h_bazelisk","res":"ENOENT"}
+DCFS-LANE t {"ev":"exit","p":"W","why":"self"}
+DCFS-LANE t {"ev":"exit","p":"I","why":"trigger"}
+DCFS-LANE t {"ev":"exit","p":"I","why":"reaped"}
+DCFS-LANE t {"ev":"exit","p":"L","why":"monitor"}
+DCFS-LANE t {"ev":"done"}
