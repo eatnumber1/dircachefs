@@ -3612,7 +3612,9 @@ DCFS_BAZEL_GATE=1 DCFS_BAZEL_GATE_TRACE=/tmp/x.jsonl \
     python3 -I tools/agents/bazel_gate.py bazel info workspace
 ```
 
-The runs are light (`info`, `canonicalize-flags`, a build of one
+The runs are light (`info`, `canonicalize-flags` (`bazel help canonicalize-flags`,
+Bazel 9.2.0: "canonicalizes a list of bazel options", the flags after `--`; a
+command `weight` does not know, so full weight, and no build), a build of one
 `py_library`, and a `sh_binary` in a scratch package at the workspace root,
 removed afterwards, that sleeps and runs a gate: `bazel run //scratch:n`, with
 `DCFS_BAZEL_GATE_TRACE` and `NESTED_GATE` in the environment), never more than
