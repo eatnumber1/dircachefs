@@ -23,7 +23,10 @@
 #                    must not look like one that passed (F299: from 2026-10-23
 #                    CI's `full` job listed 0 targets per shard and passed);
 #   --list           print the targets this invocation would test, one per
-#                    line, and exit (no `bazel test`);
+#                    line, and exit (no `bazel test`). On standard error each
+#                    target of the shard is logged as `test.sh: listed SIZE
+#                    LABEL` (also without --list), the evidence of a
+#                    large-tier pass (tools/agents/large_tier.py);
 #   --sizes=a,b      only tests of these sizes (default: all); the `full`
 #                    job's shards take large and enormous, small and medium
 #                    having run in `presubmit`.
@@ -205,6 +208,10 @@ if [ -n "$shard" ]; then
 	targets=()
 	[ -z "$dealt" ] || mapfile -t targets <<<"$dealt"
 	echo "test.sh: shard $shard of sizes $sizes: ${#targets[@]} test targets" >&2
+	# The evidence of a large-tier pass is this log (tools/agents/large_tier.py):
+	# Bazel's summary names neither the tests the run was to test nor their sizes.
+	printf '%s\n' "$listing" |
+		awk -v list="${targets[*]}" 'BEGIN { n = split(list, a, " "); for (i = 1; i <= n; i++) keep[a[i]] = 1 } $2 in keep { print "test.sh: listed " $1 " " $2 }' >&2
 	if [ "${#targets[@]}" = 0 ]; then
 		# Only a shard of N dealt out of fewer than N targets: the listing is not
 		# empty (above).
