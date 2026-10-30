@@ -542,6 +542,46 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+py_test(
+    name = "premerge_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["premerge_test.py"],
+    # bazel_gate.py runs as a process, as in production; the README's flag
+    # table is checked against premerge.py.
+    data = [
+        "README.md",
+        "bazel_gate.py",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":bazel_gate_lib",
+        ":dashboard_lanes_lib",
+        ":premerge_lib",
+    ],
+)
+
+# The set `bazel test --config=presubmit //...` runs, over the real test graph
+# (//tools:test_graph, //tools:test_list); README.md, "The pre-merge record".
+py_test(
+    name = "premerge_set_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["premerge_set_test.py"],
+    args = [
+        "bazelrc=$(rootpath //:.bazelrc)",
+        "graph=$(rootpath //tools:test_graph)",
+        "list=$(rootpath //tools:test_list)",
+    ],
+    data = [
+        "//:.bazelrc",
+        "//tools:test_graph",
+        "//tools:test_list",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":merge_lane_lib"],
+)
+
 # PreToolUse hook on Bash that refuses the commands our process rules forbid.
 # See README.md in this directory.
 py_library(

@@ -13,6 +13,7 @@ from unittest import mock
 import lane_fixture
 from lane_fixture import commit, git, write
 import merge_lane
+import premerge
 
 
 # The file merge_lane appends the events of formal/MergeBoundTrace.tla to; not
@@ -50,7 +51,18 @@ def full_jobs(conclusion):
     return jobs
 
 
-class MergeLaneTest(lane_fixture.LaneFixture):
+class MergeFixture(lane_fixture.LaneFixture):
+    """A lane whose merges need no pre-merge record, so that the tests of the
+    other gates need not write one (PremergeTest is the one that does)."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(merge_lane, "check_premerge")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+class MergeLaneTest(MergeFixture):
 
     def setUp(self):
         super().setUp()
@@ -266,7 +278,7 @@ class TestGraphTest(unittest.TestCase):
             merge_lane.TestGraph.parse(GRAPH, TESTS + "//tools:c_test\n")
 
 
-class RedMainTest(lane_fixture.LaneFixture):
+class RedMainTest(MergeFixture):
     """The broken-main rule: a red target on main blocks the merges it can
     change (docs/rules/process/broken-main-blocks-merges.md)."""
 
@@ -488,7 +500,7 @@ class RedMainTest(lane_fixture.LaneFixture):
         self.assertEqual(self.head(), tip)
 
 
-class RedRecordTest(lane_fixture.LaneFixture):
+class RedRecordTest(MergeFixture):
 
     def path(self):
         return os.path.join(self.dashboard, "red_main.json")
@@ -554,7 +566,7 @@ class RedRecordTest(lane_fixture.LaneFixture):
         self.assertEqual(merge_lane.red_targets(self.env), {})
 
 
-class RedMainCliTest(lane_fixture.LaneFixture):
+class RedMainCliTest(MergeFixture):
 
     def run_main(self, argv):
         out, err = io.StringIO(), io.StringIO()
@@ -700,7 +712,7 @@ class RedMainCliTest(lane_fixture.LaneFixture):
         self.assertIn("//tools:a_test", err)
 
 
-class MergeTraceTest(lane_fixture.LaneFixture):
+class MergeTraceTest(MergeFixture):
     """The lines merge_lane writes for formal/MergeTrace.tla."""
 
     def setUp(self):
@@ -755,7 +767,7 @@ class MergeTraceTest(lane_fixture.LaneFixture):
                 [json.loads(line)["ev"] for line in f], ["mark", "clear"])
 
 
-class BoundTest(lane_fixture.LaneFixture):
+class BoundTest(MergeFixture):
     """The bound on unverified code merges (formal/README-mergebound.md)."""
 
     def setUp(self):
@@ -1039,7 +1051,7 @@ class BoundTest(lane_fixture.LaneFixture):
         self.assertEqual({e["n"] for e in events}, {2})
 
 
-class BoundAtTheRealLimitTest(lane_fixture.LaneFixture):
+class BoundAtTheRealLimitTest(MergeFixture):
     """The limit as shipped (russ, 2026-10-27: 16): sixteen unverified code
     merges land and the seventeenth is refused."""
 
@@ -1064,7 +1076,7 @@ class BoundAtTheRealLimitTest(lane_fixture.LaneFixture):
             merge_lane.merge_lane(self.env, "3", branch)
 
 
-class TraceScenarioTest(lane_fixture.LaneFixture):
+class TraceScenarioTest(MergeFixture):
     """The run //formal:merge_lane_trace records and TLC checks against
     formal/MergeBoundTrace.tla: with DCFS_MERGEBOUND_TRACE set, merge_lane
     writes the trace of these merges to that file; without it, to a file of
@@ -1120,7 +1132,7 @@ class TraceScenarioTest(lane_fixture.LaneFixture):
         self.assertEqual({e["n"] for e in events}, {3})
 
 
-class MainTest(lane_fixture.LaneFixture):
+class MainTest(MergeFixture):
 
     def run_main(self, argv):
         out, err = io.StringIO(), io.StringIO()
@@ -1147,7 +1159,7 @@ class MainTest(lane_fixture.LaneFixture):
         self.assertIn("nothing to merge", err)
 
 
-class CheckTest(lane_fixture.LaneFixture):
+class CheckTest(MergeFixture):
     """`--check`: what a real merge would refuse, with nothing changed."""
 
     def setUp(self):
@@ -1484,6 +1496,170 @@ class CheckTest(lane_fixture.LaneFixture):
         status, out, _ = self.check(lane="9")
         self.assertEqual(status, 1)
         self.assertIn("lane-9", out)
+
+
+class PremergeTest(lane_fixture.LaneFixture):
+    """A code merge needs a passing pre-merge record for the tree it lands
+    (tools/agents/README.md, "The pre-merge record")."""
+
+    TESTS = {"small": {"executed": 3, "cached": 2},
+             "medium": {"executed": 0, "cached": 4}}
+
+    def setUp(self):
+        super().setUp()
+        git(self.lane, "checkout", "-q", "-b", "step-1")
+
+    def merge(self):
+        return merge_lane.merge_lane(self.env, "3", "step-1")
+
+    def tree(self):
+        return git(self.lane, "rev-parse", "HEAD^{tree}")
+
+    def record(self, tree=None, **changes):
+        """Writes the record of `tree` (the lane's), changed by `changes`."""
+        tree = tree or self.tree()
+        record = dict({
+            "tree": tree, "commit": git(self.lane, "rev-parse", "HEAD"),
+            "result": "pass", "date": "2026-10-30T00:00:00Z",
+            "command": premerge.COMMAND, "tests": self.TESTS}, **changes)
+        write(premerge.record_path(self.env.dashboard_dir, tree),
+              json.dumps(record))
+
+    def refused(self):
+        before = git(self.main, "rev-parse", "HEAD")
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), before)
+        return str(caught.exception)
+
+    def test_refuses_a_code_merge_without_a_record_naming_the_command(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+
+        message = self.refused()
+
+        self.assertIn("pre-merge", message)
+        self.assertIn(self.tree()[:12], message)
+        self.assertIn("cd " + self.lane, message)
+        self.assertIn(premerge.COMMAND, message)
+        self.assertIn(">| .review/", message)
+
+    def test_refuses_a_record_for_another_tree(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        other = git(self.main, "rev-parse", "HEAD^{tree}")
+        self.record(tree=other)
+
+        self.assertIn("pre-merge", self.refused())
+
+    def test_refuses_a_record_that_is_not_a_pass_of_counted_tests(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        for changes in ({"result": "fail"}, {"result": None},
+                        {"tests": "unknown"}, {"tests": {}},
+                        {"tests": {"small": {"executed": 0, "cached": 0}}},
+                        {"tree": "somebody else's"}):
+            with self.subTest(changes=changes):
+                self.record(**changes)
+                self.assertIn("pre-merge", self.refused())
+
+    def test_refuses_a_record_that_is_not_json_or_not_a_map(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        for text in ("{not json", "[1]", "null", ""):
+            with self.subTest(text=text):
+                write(premerge.record_path(self.env.dashboard_dir,
+                                           self.tree()), text)
+                self.assertIn("pre-merge", self.refused())
+
+    def test_refuses_a_record_that_cannot_be_read(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        # The path exists and is no file: open() raises IsADirectoryError, an
+        # OSError that is not FileNotFoundError.
+        os.makedirs(premerge.record_path(self.env.dashboard_dir, self.tree()))
+
+        message = self.refused()
+
+        self.assertIn("pre-merge", message)
+        self.assertIn("cannot be read", message)
+        self.assertIn(premerge.COMMAND, message)
+
+    def test_merges_a_code_change_whose_tree_has_a_passing_record(self):
+        tip = commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record()
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_the_record_belongs_to_the_tree_not_to_the_commit(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record()
+        git(self.lane, "commit", "-q", "--amend", "-m", "1.2: reworded")
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_a_later_commit_needs_its_own_record(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record()
+        commit(self.lane, "1.2: more work", name="dcfs/b.cc")
+
+        self.assertIn("pre-merge", self.refused())
+
+    def test_merges_a_change_of_docs_only_without_a_record(self):
+        tip = commit(self.lane, "1.2: plan", name="docs/plan/notes/x.md")
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_a_docs_build_file_or_a_markdown_file_outside_docs_is_code(self):
+        # The broken-main rule's classification (is_docs): a BUILD file or
+        # .bzl file is a build input wherever it is, and tests read the
+        # README files outside docs/.
+        for name in ("docs/BUILD.bazel", "docs/rules.bzl",
+                     "tools/agents/README.md"):
+            with self.subTest(name=name):
+                git(self.lane, "reset", "-q", "--hard", "main")
+                commit(self.lane, "1.2: work", name=name)
+                self.assertIn("pre-merge", self.refused())
+
+    def test_a_change_of_docs_and_code_needs_a_record(self):
+        commit(self.lane, "1.2: plan", name="docs/plan/notes/x.md")
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+
+        self.assertIn("pre-merge", self.refused())
+
+    def test_the_check_reports_the_missing_record_and_changes_nothing(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+
+        reasons = merge_lane.check_lane(self.env, "3", "step-1")
+        self.assertEqual(len([r for r in reasons if "pre-merge" in r]), 1)
+        self.assertFalse(os.path.exists(
+            os.path.join(self.env.dashboard_dir, "premerge")))
+
+        self.record()
+        self.assertEqual(
+            [r for r in merge_lane.check_lane(self.env, "3", "step-1")
+             if "pre-merge" in r], [])
+
+    def test_a_record_the_gate_wrote_is_one_the_merge_accepts(self):
+        # The two halves agree on the directory, the name and the shape.
+        write(os.path.join(self.lane, "MODULE.bazel"), "")
+        git(self.lane, "add", "MODULE.bazel")
+        git(self.lane, "commit", "-q", "-m", "1.2: workspace")
+        tip = git(self.lane, "rev-parse", "HEAD")
+        bep = os.path.join(self.home, "bep.json")
+        write(bep, "".join(json.dumps(e) + "\n" for e in (
+            {"id": {"targetConfigured": {"label": "//a:t"}},
+             "configured": {"testSize": "SMALL"}},
+            {"id": {"testSummary": {"label": "//a:t"}},
+             "testSummary": {"totalRunCount": 1, "overallStatus": "PASSED"}},
+        )))
+
+        premerge.Run(self.lane, self.env.dashboard_dir).finish(0, bep)
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
 
 if __name__ == "__main__":
