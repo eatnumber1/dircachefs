@@ -7,6 +7,7 @@ import importlib
 import io
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -873,6 +874,118 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
         self.assertTrue((self.directory / "unit-1").exists())
         with self.gate.reserve(self.directory, 4):
             pass
+
+
+class ExecLoopTest(unittest.TestCase):
+    """The `bazel` the gate would run must not be a wrapper of the gate: a
+    shim named `bazel` first on PATH, whose script runs the gate, made two
+    processes exec each other with no Bazel ever started (F277c, the cost
+    note, "Mistake of mine")."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        # The gate and its module, as copies that are executable (the file in
+        # the repository is not, and a symlink to it could not run at all).
+        source = pathlib.Path(bash_guard.bazel_gate.__file__).resolve().parent
+        self.gate_dir = self.root / "gate"
+        self.gate_dir.mkdir()
+        for name in ("bazel_gate.py", "premerge.py"):
+            copy = self.gate_dir / name
+            shutil.copy(source / name, copy)
+            copy.chmod(0o755)
+        self.gate_file = self.gate_dir / "bazel_gate.py"
+        self.args_file = self.root / "args"
+
+    def install(self, name, text, executable=True):
+        path = self.bin / name
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o755 if executable else 0o644)
+        return path
+
+    def run_gate(self, args, path=None):
+        environ = {"PATH": str(self.bin) if path is None else path,
+                   "HOME": str(self.root), "ARGS": str(self.args_file)}
+        # A loop never ends: the timeout turns it into a failure, not a hang.
+        # A refusal or a fake bazel takes well under a second.
+        try:
+            return subprocess.run(
+                [sys.executable, "-I", str(self.gate_file)] + args,
+                cwd=self.root, env=environ, capture_output=True, text=True,
+                check=False, timeout=5)
+        except subprocess.TimeoutExpired:
+            self.fail("the gate did not end in 5 s: it loops through %s" %
+                      args[0])
+
+    def shim_text(self):
+        return '#!/bin/sh\nexec %s -I %s bazel "$@"\n' % (
+            sys.executable, self.gate_file)
+
+    def test_a_shim_named_bazel_that_runs_the_gate_is_refused(self):
+        shim = self.install("bazel", self.shim_text())
+
+        done = self.run_gate(["bazel", "test", "//x"])
+
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(str(shim), done.stderr)
+        self.assertIn("bazel_gate", done.stderr)
+
+    def test_the_implicit_executable_is_checked_too(self):
+        shim = self.install("bazel", self.shim_text())
+
+        done = self.run_gate(["test", "//x"])
+
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(str(shim), done.stderr)
+
+    def test_a_link_to_the_gate_itself_is_refused(self):
+        link = self.bin / "bazel"
+        link.symlink_to(self.gate_file)
+        done = self.run_gate(["bazel", "test", "//x"])
+
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(str(link), done.stderr)
+
+    def test_a_copy_of_the_gate_named_bazel_is_refused(self):
+        copy = self.install(
+            "bazel", self.gate_file.read_text(encoding="utf-8"))
+
+        done = self.run_gate(["bazel", "test", "//x"])
+
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(str(copy), done.stderr)
+
+    def test_a_shim_given_by_path_is_refused(self):
+        shim = self.install("bazel", self.shim_text())
+
+        done = self.run_gate([str(shim), "test", "//x"], path="/nonexistent")
+
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(str(shim), done.stderr)
+
+    def test_an_ordinary_bazel_on_path_still_runs(self):
+        self.install("bazel", '#!/bin/sh\nprintf "%s\\n" "$@" >| "$ARGS"\n')
+
+        done = self.run_gate(["bazel", "query", "//x"])
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            self.args_file.read_text(encoding="utf-8").split(),
+            ["query", "//x"])
+
+    def test_a_script_that_does_not_name_the_gate_runs(self):
+        # Another wrapper is none of the gate's business: only a loop is.
+        self.install("bazel", '#!/bin/sh\n# a bazelisk shim\n'
+                     'printf "%s\\n" "$@" >| "$ARGS"\n')
+
+        done = self.run_gate(["bazel", "version"])
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            self.args_file.read_text(encoding="utf-8").split(), ["version"])
 
 
 if __name__ == "__main__":
