@@ -113,18 +113,15 @@ SHIM_BYTES = 65536
 
 def looping_wrapper(path):
     """Why the file `path` is a wrapper of this gate (the exec would start
-    the gate again), or None.
+    the gate again), or None: it is a script whose text names bazel_gate.
 
-    A wrapper is this file itself (by realpath or inode, so a link counts) or
-    a script whose text names bazel_gate: the shape a PATH shim has when it
-    exists to send `bazel` through the gate. F277c: such a shim named `bazel`
-    made `os.execvp("bazel")` find it again, and two processes exec'd each
-    other with no Bazel started.
+    That is the shape a PATH shim has when it exists to send `bazel` through
+    the gate, and the gate's own file has it too, so a link or a copy of the
+    gate is one (no inode comparison: nothing could tell it from this).
+    F277c: such a shim named `bazel` made `os.execvp("bazel")` find it again,
+    and two processes exec'd each other with no Bazel started.
     """
-    own = os.path.realpath(__file__)
     try:
-        if os.path.realpath(path) == own or os.path.samefile(path, own):
-            return "it is the gate itself (%s)" % own
         with open(path, "rb") as f:
             head = f.read(SHIM_BYTES)
     except OSError:
