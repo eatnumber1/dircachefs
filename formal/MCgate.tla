@@ -12,9 +12,41 @@ W211 == <<2, 1, 1>>
 W20 == <<2, 0>>
 W2211 == <<2, 2, 1, 1>>
 
+W2 == <<2>>
+W11 == <<1, 1>>
+W022 == <<0, 2, 2>>
+W122 == <<1, 2, 2>>
+W222 == <<2, 2, 2>>
+W1022 == <<1, 0, 2, 2>>
+
 \* No gate starts another, and gates 3 and 4 are started by 1 and 2.
+Z1 == <<0>>
 Z2 == <<0, 0>>
 Z3 == <<0, 0, 0>>
 Z4 == <<0, 0, 0, 0>>
 N2211 == <<0, 0, 1, 2>>
+\* Gate 2 is started by gate 1's program (a nested gate), and the others by no
+\* gate.
+P01 == <<0, 1>>
+P010 == <<0, 1, 0>>
+P0100 == <<0, 1, 0, 0>>
+
+\* The load each gate's client puts on the host, in units, where it is not
+\* the weight (Costs): an unmetered gate that is heavy, a nested `bazel test`
+\* that no gate sees.
+C22 == <<2, 2>>
+C1222 == <<1, 2, 2, 2>>
+
+\* How many Bazel clients each gate's supervisor runs under one claim (Steps).
+S2 == <<2>>
+S211 == <<2, 1, 1>>
+
+\* The gate that must have ended before gate i starts (Afters): gate 2 runs
+\* after gate 1.
+A010 == <<0, 1, 0>>
+
+\* The slots directory each gate sees (Domains): all the host's, or the third
+\* gate in a sandbox with a directory of its own.
+D111 == <<1, 1, 1>>
+D112 == <<1, 1, 2>>
 =============================================================================

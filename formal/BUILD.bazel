@@ -1113,12 +1113,111 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_gate_unmetered_heavy_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_unmetered_heavy.cfg",
+    expect_violation = "Invariant NoOverloadTimeout is violated",
+    spec = "known_bugs/gate_unmetered_heavy.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_sandbox_bypass_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_sandbox_bypass.cfg",
+    expect_violation = "Invariant NoOverloadTimeout is violated",
+    spec = "known_bugs/gate_sandbox_bypass.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_disabled_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_disabled.cfg",
+    expect_violation = "Invariant NoOverloadTimeout is violated",
+    spec = "known_bugs/gate_disabled.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "known_bug_gate_run_holds_output_base_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_run_holds_output_base.cfg",
+    expect_deadlock = True,
+    spec = "known_bugs/gate_run_holds_output_base.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "premise_gate_load_within_capacity_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_gate_load_within_capacity.cfg",
+    expect_violation = "Invariant LoadWithinCapacity is violated",
+    spec = "known_bugs/gate_unmetered_heavy.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
+    name = "premise_gate_admitted_within_capacity_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_gate_admitted_within_capacity.cfg",
+    expect_violation = "Invariant AdmittedWithinCapacity is violated",
+    spec = "known_bugs/gate_shared_lock.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
     name = "limitation_gate_sigkill_unclaimed_client_test",
     resources = "small",
     size = "small",
     timeout = "short",
     config = "limitations/gate_sigkill_unclaimed_client.cfg",
     expect_violation = "Invariant ClientAlwaysClaimed is violated",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "limitation_gate_test_first_nested_ungated_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/gate_test_first_nested_ungated.cfg",
+    expect_violation = "Invariant NoOverloadTimeout is violated",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "limitation_gate_sigkill_overload_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/gate_sigkill_overload.cfg",
+    expect_violation = "Invariant NoOverloadTimeout is violated",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "limitation_gate_sequential_signal_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/gate_sequential_signal.cfg",
+    expect_violation = "Invariant NoSignalDroppedBeforeNextClient is violated",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
 )
@@ -1149,6 +1248,46 @@ tlc_test(
     size = "large",
     timeout = "long",
     config = "MC_gate_nested.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_sequential_test",
+    resources = "default",
+    size = "large",
+    timeout = "long",
+    config = "MC_gate_sequential.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_wrapper_test",
+    resources = "default",
+    size = "large",
+    timeout = "long",
+    config = "MC_gate_wrapper.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_nested_gated_test",
+    resources = "default",
+    size = "large",
+    timeout = "long",
+    config = "MC_gate_nested_gated.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_sandbox_bound_test",
+    resources = "default",
+    size = "large",
+    timeout = "long",
+    config = "MC_gate_sandbox_bound.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
 )
