@@ -3757,6 +3757,12 @@ The targets are "long"; liveness is checked once, at the end
 state graph" (Current Versions of the TLA+ Tools, Command-Line Options,
 https://github.com/tlaplus/tlaplus/blob/master/general/docs/current-tools.md).
 
+**Sizes.** N is 2 or 4 where the bound matters or is kept out of the way
+(16 in `merge_lane.py`; the bisection bound is checked at 16), `PileCap` is 1
+(the smallest cap that lets one merge in), `BadBudget` is 1 (one false result
+shows the effect; two only repeat it), and the flaky-red and pre-emption
+budgets are 1 or 0 as in slice 1: the liveness graph grows with each.
+
 **Left out.** The gate learns a case's state from the test's last known row
 and the model's truth (a run reports its cases); a fingerprint never comes
 back (no reverts of a fingerprint: a revert is a merge with a new one); two
