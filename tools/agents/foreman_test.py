@@ -270,6 +270,11 @@ if "--input-format" in args and "stream-json" in args:
             f.write("worked\\n")
         subprocess.run(["git", "add", "-A"], check=True)
         subprocess.run(["git", "commit", "-qm", "worker"], check=True)
+    dirty_file = os.environ.get("FAKE_AGY_DIRTY_FILE")
+    if dirty_file:
+        # A worker that writes outside its lane (F293).
+        with open(dirty_file, "w", encoding="utf-8") as f:
+            f.write("stray\\n")
 
     if mode == "block":
         # The worker of the stopped-foreman test: it records the SIGTERM it
@@ -3731,6 +3736,146 @@ sys.stdout.write("fake %s: accepted\\n" % name)
 """
 
 
+class MainCheckoutContainmentTest(unittest.TestCase):
+    """F293: a run leaves the main checkout alone, on every backend.
+
+    The layout is the repository's: the lane is <main>/lanes/lane-N, and
+    <main> gitignores lanes/. The fake agy stands for every backend, since
+    the check sits in run_foreman before and after the worker.
+    """
+
+    _runs = itertools.count()
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.root = self.temp_dir.name
+        self.main = os.path.join(self.root, "main")
+        self.lane = os.path.join(self.main, "lanes", "lane-1")
+        self.other_lane = os.path.join(self.main, "lanes", "lane-2")
+        os.makedirs(self.lane)
+        os.makedirs(self.other_lane)
+        for repo in (self.main, self.lane):
+            self._git(repo, ["init", "-b", "main"])
+            self._git(repo, ["config", "user.email", "test@example.com"])
+            self._git(repo, ["config", "user.name", "Test User"])
+        with open(os.path.join(self.main, ".gitignore"), "w") as f:
+            f.write("lanes/\n")
+        with open(os.path.join(self.main, "hello.txt"), "w") as f:
+            f.write("hello\n")
+        self._git(self.main, ["add", ".gitignore", "hello.txt"])
+        self._git(self.main, ["commit", "-m", "initial commit"])
+        commit_checklists(self._git, self.main)
+        self._git(self.lane, ["remote", "add", "origin", self.main])
+        self.fake_agy = os.path.join(self.root, "fake_agy.py")
+        with open(self.fake_agy, "w", encoding="utf-8") as f:
+            f.write(FAKE_AGY_SCRIPT)
+        os.chmod(self.fake_agy, 0o755)
+        self.agy_log = os.path.join(self.root, "agy.log")
+
+    def _git(self, cwd, args):
+        subprocess.run(["git"] + args, cwd=cwd, check=True, capture_output=True)
+
+    def _run(self, brief="Test task prompt\n", env=None, read_only=False,
+             **kwargs):
+        """Runs foreman on the lane; returns (exit code, stderr, out_dir)."""
+        number = next(self._runs)
+        prompt_file = os.path.join(self.root, f"prompt{number}.txt")
+        with open(prompt_file, "w", encoding="utf-8") as f:
+            f.write(brief)
+        out_dir = os.path.join(self.root, f"out{number}")
+        environ = {"DCFS_MAIN_REPO": self.main,
+                   "DCFS_DASHBOARD_DIR": os.path.join(self.root, "dash"),
+                   "FAKE_AGY_LOG": self.agy_log}
+        environ.update(env or {})
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = run_foreman_with_model(
+                step=f"F293-{number}", lane=self.lane,
+                branch=None if read_only else f"step-F293-{number}",
+                prompt_file=prompt_file, out_dir=out_dir,
+                agy_bin=self.fake_agy, single=True, read_only=read_only,
+                environ=environ, **kwargs)
+        return code, stderr.getvalue(), out_dir
+
+    def _agy_ran(self):
+        if not os.path.exists(self.agy_log):
+            return False
+        with open(self.agy_log, encoding="utf-8") as f:
+            return any("stream-json" in line for line in f)
+
+    def test_a_clean_main_passes_and_foremans_own_ledger_row_is_not_dirt(self):
+        # The run's ledger row lands in <main>/docs/plan/dispatch-ledger.tsv
+        # (record_ledger_row); the next run must not take it for a stray.
+        for _ in range(2):
+            code, stderr, _ = self._run()
+            self.assertEqual(code, 0, stderr)
+
+    def test_a_worker_that_dirties_main_fails_the_run_naming_the_file(self):
+        stray = os.path.join(self.main, "stray.txt")
+        code, stderr, out_dir = self._run(env={"FAKE_AGY_DIRTY_FILE": stray})
+        self.assertEqual(code, 1, stderr)
+        with open(os.path.join(out_dir, "summary.md"), encoding="utf-8") as f:
+            summary = f.read()
+        self.assertIn("stray.txt", summary)
+        self.assertIn("main checkout", summary)
+
+    def test_a_worker_that_edits_a_tracked_file_of_main_fails_the_run(self):
+        # `git status --porcelain` shows a modified tracked file, too.
+        code, stderr, out_dir = self._run(
+            env={"FAKE_AGY_DIRTY_FILE": os.path.join(self.main, "hello.txt")})
+        self.assertEqual(code, 1, stderr)
+        with open(os.path.join(out_dir, "summary.md"), encoding="utf-8") as f:
+            self.assertIn("hello.txt", f.read())
+
+    def test_a_dirty_main_refuses_the_run_before_the_worker_starts(self):
+        for read_only in (False, True):
+            with self.subTest(read_only=read_only):
+                stray = os.path.join(self.main, "dirty.txt")
+                with open(stray, "w", encoding="utf-8") as f:
+                    f.write("x\n")
+                try:
+                    code, stderr, out_dir = self._run(read_only=read_only)
+                finally:
+                    os.unlink(stray)
+                self.assertEqual(code, 2, stderr)
+                self.assertIn("dirty.txt", stderr)
+                self.assertFalse(os.path.exists(out_dir))
+                self.assertFalse(self._agy_ran())
+
+    def test_a_git_that_cannot_run_is_never_a_clean_main(self):
+        code, stderr, out_dir = self._run(
+            git_bin=os.path.join(self.root, "no-such-git"))
+        self.assertEqual(code, 2, stderr)
+        self.assertIn("main checkout", stderr)
+        self.assertFalse(self._agy_ran())
+
+    def test_a_brief_naming_a_file_of_main_is_refused(self):
+        for target in ("docs/plan/problems.md", "dcfs/new.cc"):
+            with self.subTest(target=target):
+                code, stderr, out_dir = self._run(
+                    brief=f"Edit {self.main}/{target} to add a row.\n")
+                self.assertEqual(code, 2, stderr)
+                self.assertIn(f"{self.main}/{target}", stderr)
+                self.assertFalse(os.path.exists(out_dir))
+                self.assertFalse(self._agy_ran())
+
+    def test_a_brief_naming_no_edit_target_in_main_is_not_refused(self):
+        for text in (
+                f"Work in {self.lane}/dcfs/a.cc and {self.lane}/.review/x.log",
+                f"Compare with {self.other_lane}/dcfs/a.cc",
+                f"The main checkout is {self.main} (hands off).",
+                "Read /usr/include/stdio.h and docs/plan/problems.md"):
+            with self.subTest(text=text):
+                code, stderr, _ = self._run(brief=text + "\n")
+                self.assertEqual(code, 0, stderr)
+
+    def test_a_read_only_run_may_name_main_files(self):
+        code, stderr, _ = self._run(
+            brief=f"Read {self.main}/docs/plan/problems.md\n", read_only=True)
+        self.assertEqual(code, 0, stderr)
+
+
 class ClaudeBackendTest(unittest.TestCase):
 
     def test_worker_tmpdir_and_path_preamble(self):
@@ -6979,6 +7124,34 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(perm["external_directory"], {"*": "deny", **expected})
         self.assertEqual(perm["edit"], {
             "*": "allow", **{pattern: "deny" for pattern in expected}})
+
+    def test_write_runs_cannot_edit_outside_the_lane(self):
+        # F293. opencode matches an edit pattern against the path relative
+        # to the directory it runs in when the file is inside it, and
+        # against the absolute path otherwise (live probe of opencode 2.1.2,
+        # 2026-10-29, .review/probe/two.jsonl: with {"*": "allow", "/**":
+        # "deny", "../**": "deny"} ok.txt, sub/ok2.txt and the absolute path
+        # of a file in the lane were written, ../sib/x, the absolute path of
+        # a sibling and sub/../../sib/x were refused; an absolute
+        # "<lane>/**" allow refused the in-lane write). Last match wins
+        # (https://opencode.ai/docs/permissions/).
+        perm = json.loads(foreman.opencode_config(False, GO_HAIKU))[
+            "permission"]
+        rules = perm["edit"]
+
+        def action(path):
+            result = "deny"
+            for pattern, value in rules.items():
+                if fnmatch.fnmatchcase(path, os.path.expanduser(pattern)):
+                    result = value
+            return result
+
+        for inside in ("ok.txt", "sub/ok2.txt", ".review/x.log"):
+            self.assertEqual(action(inside), "allow", inside)
+        for outside in ("../sib/no.txt", "/home/russ/Sources/dircachefs/x",
+                        os.path.expanduser("~/Sources/linux/Makefile"),
+                        "/tmp/x"):
+            self.assertEqual(action(outside), "deny", outside)
 
     def test_external_tree_permissions_match_project_config(self):
         path = os.path.join(os.path.dirname(__file__), "..", "..",
