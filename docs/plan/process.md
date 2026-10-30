@@ -246,10 +246,15 @@ are 25.117 and the meters.
       also runs the check at merge, once per step branch at its tip, on a
       report made at that tip, and a failure goes back to the implementer
       as a fix round. The report is the expensive input: one
-      `bazel coverage --config=presubmit` is about 37 minutes with warm
-      externals (`ci.yml`, the `coverage` job's comment), so it would not
-      run per slice; the check itself takes seconds and is cached on its
-      three inputs.
+      `bazel coverage --config=presubmit` took 40:50 with the test cache
+      off and a warm build cache (F277c,
+      `docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md`), so it
+      would not run per slice; the check itself takes seconds and is cached
+      on its three inputs. The pre-merge record now holds the check's
+      answer for the lane's change, run on the tests that read the changed
+      C++ (13 to 42 s; none for a change without C++; about 34 minutes
+      when core `dcfs/` code changed), and `merge_lane` refuses a merge of
+      C++ without it (`tools/agents/README.md`, "The diff-coverage part").
    4b. (russ, 2026-10-19: "Agreed, but let's write this down into the
       documentation on how reviews work so you don't forget.")
       One reviewer per step. The orchestrator keeps the same reviewer for all
@@ -423,11 +428,13 @@ writes a record for the tree when Bazel exits 0 on a clean tree, and
 `merge_lane` refuses a code merge without a passing record for the tip's tree
 (a merge of docs only needs none). A hand-picked set once missed
 `//test/qemu:cov_objects_test`, which reads `//tools/agents:BUILD.bazel`
-(found at F207-w2); `premerge_set_test` keeps that case. The tier is small and
-medium tests only. It leaves the merge-time run of a step's directly affected
-tests, described above in the sentence that starts "At merge", unchanged:
-those still run at merge, large ones too. The large and enormous tiers are
-verified after the merge by the verifier and CI, as before.
+(found at F207-w2); `premerge_set_test` keeps that case. For a merge that
+changes C++ the record also holds the diff-coverage part (F277c: CI's check on
+the lane's change, run on the tests that read it), which `merge_lane` requires.
+The tier is small and medium tests only. It leaves the merge-time run of a
+step's directly affected tests, described above in the sentence that starts
+"At merge", unchanged: those still run at merge, large ones too. The large and
+enormous tiers are verified after the merge by the verifier and CI, as before.
 
 Code merges land faster than the large tier verifies them, and a red
 large-tier result that arrives after many merges is expensive to bisect
@@ -1023,7 +1030,13 @@ refuses an empty listing, results that are not the listing (a cached result
 counts as a result: "Executed 0 out of 19 tests: 19 tests pass" is 19), a
 record without its completion marker, a record of another tree and a record it
 cannot read, each with its own test in `premerge_test` and `merge_lane_test`.
-Its refusal message names this file and the shape. The planned checks are F299
+For a merge that changes C++ it also refuses the diff-coverage part of the
+record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
+(`coverage_missing`), one taken on another tree or range (`coverage_stale`), a
+changed non-test `.cc` that the report has no record of (`no_lcov_record`),
+uncovered changed lines (`uncovered`), a tool or run error (`coverage_error`)
+and deferred coverage, which has no verifier yet (`coverage_deferred`). Its
+refusal message names this file and the shape. The planned checks are F299
 (executed == listed; test.sh fails on an empty listing) and F230 (test_first:
 zero selected targets is no answer). Each check's failure message names this
 file.

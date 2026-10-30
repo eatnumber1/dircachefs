@@ -82,7 +82,12 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       also runs the check at merge, once per step branch at its tip, on a
       report made at that tip, and a failure goes back to the implementer
       as a fix round. The report is the expensive input: one
-      `bazel coverage --config=presubmit` is about 37 minutes with warm
-      externals (`ci.yml`, the `coverage` job's comment), so it would not
-      run per slice; the check itself takes seconds and is cached on its
-      three inputs.
+      `bazel coverage --config=presubmit` took 40:50 with the test cache
+      off and a warm build cache (F277c,
+      `docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md`), so it
+      would not run per slice; the check itself takes seconds and is cached
+      on its three inputs. The pre-merge record now holds the check's
+      answer for the lane's change, run on the tests that read the changed
+      C++ (13 to 42 s; none for a change without C++; about 34 minutes
+      when core `dcfs/` code changed), and `merge_lane` refuses a merge of
+      C++ without it (`tools/agents/README.md`, "The diff-coverage part").

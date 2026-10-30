@@ -626,7 +626,9 @@ directory (`DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard`, where
 `executed` the tests with a result, **a cached result counted as one**, and
 `marker` is the completion marker. `tests` is the same results by size, with
 the ones that ran apart from the cached ones. See "The record is evidence"
-below for what the three mean to `merge_lane`.
+below for what the three mean to `merge_lane`. A run that changes C++ also
+carries a `coverage` part, written after these two writes (see "The
+diff-coverage part").
 
 Each write is atomic (a temporary file in the same directory, `fsync`,
 `rename`) and nothing is timed. There are two writes: the record with
@@ -669,6 +671,12 @@ parts of the combined merge-gate model's `Check` (`list`, `exec`, `marker`,
 | `no_marker` | `marker` | `marker` is not `true` | the run was killed after the first write, or an old format |
 | `stale_tree` | `fp` | `tree` is not the tree of the tip, or there is no record for the tip's tree | main moved since the run |
 | `unparseable` | | not JSON, not an object, a count that is no count, a result that is not `pass`, a file that cannot be read, sizes that do not add up to `executed` | a record that cannot be read is not read as a pass |
+| `coverage_missing` | `coverage` | a merge that changes C++ and a record with no `coverage` part, one with no marker, of another version or unreadable | the run ended before the part, or an older gate wrote the record |
+| `coverage_stale` | `coverage` | the part is of another tree, of a `base` that is not main's tip or before it, or never saw a C++ file the merge changes | the part measured another change |
+| `no_lcov_record` | `coverage` | `no_record` is not empty: a changed non-test `.cc` has no record in the report | no test that ran links it, so none of its lines ran |
+| `uncovered` | `coverage` | the tool exited 1 | changed lines or branches have no hit |
+| `coverage_error` | `coverage` | the tool exited 2, or `bazel coverage`, the test graph or the tree failed | no verdict |
+| `coverage_deferred` | `coverage` | the policy switch was `defer` for core code | "deferred coverage is not available yet" |
 
 The tests of the sizes must add up to `executed` too (else `unparseable`). A
 fully cached run with 19 listed and 19 cached results is an answer; a
@@ -681,12 +689,14 @@ parser that took "Executed 0" for the count of results would see 0 of 19, and
 tip is the tree main fast-forwards to, so a record of an earlier tree is
 refused as `stale_tree`. The message names
 `docs/rules/process/fail-no-answer.md`, the shape in backticks, the command
-above and the lane's directory. The record belongs to the tree: a reworded or
-rebased commit with the same tree needs no new run. A merge whose every
-changed file is under `docs/` and is not a `BUILD`, `BUILD.bazel` or `.bzl`
-file (`is_docs`, as in the broken-main rule above; a `.md` outside `docs/` is
-code, the tests read it) needs none. `--check` reports a missing record as a
-reason and changes nothing.
+above and the lane's directory. A merge that changes C++ (`premerge.is_code`
+over its own changed files) is also judged by `premerge.coverage_problem`, on
+the `coverage` part (the shapes below the first five). The record belongs to
+the tree: a reworded or rebased commit with the same tree needs no new run. A
+merge whose every changed file is under `docs/` and is not a `BUILD`,
+`BUILD.bazel` or `.bzl` file (`is_docs`, as in the broken-main rule above; a
+`.md` outside `docs/` is code, the tests read it) needs none. `--check`
+reports a missing record as a reason and changes nothing.
 
 **The trace of the evidence.** With `DCFS_EVIDENCE_TRACE` set to a file, both
 tools append one JSON line per event (one `O_APPEND` write each; `s` is the
@@ -697,11 +707,114 @@ not know. The events stand for the actions of
 
 | Event | Written by | Fields | Model action |
 |---|---|---|---|
-| `record` | `bazel_gate.py`, once per write of the record | `tree`, `listed`, `executed` (null when the summary was unreadable), `marker` | the lane's run: `Fresh`, or `RunBad(m, "empty")` and `RunBad(m, "nomarker")` |
+| `record` | `bazel_gate.py`, once per write of the record | `tree`, `listed`, `executed` (null when the summary was unreadable), `marker`, `coverage` (the verdict of the part that write carried, else null) and `coverage_marker` | the lane's run: `Fresh`, or `RunBad(m, "empty")` and `RunBad(m, "nomarker")`; the model has no coverage part, so these two fields are outside it |
 | `check_accept` | `merge_lane` (a merge, not `--check`) | `tree` | `EvValid(m)` where `Land(m)` follows |
-| `check_refuse` | `merge_lane` (a merge) | `tree`, `reason`: `empty`, `count_mismatch`, `no_marker`, `stale_tree` or `unparseable` | `~EvValid(m)`, then the lane's `Redo(m)` |
+| `check_refuse` | `merge_lane` (a merge) | `tree`, `reason`: `empty`, `count_mismatch`, `no_marker`, `stale_tree`, `unparseable`, `coverage_missing`, `coverage_stale`, `no_lcov_record`, `uncovered`, `coverage_error` or `coverage_deferred` | `~EvValid(m)`, then the lane's `Redo(m)` |
 
 A merge of docs only checks nothing and traces nothing.
+
+### The diff-coverage part
+
+CI checks that every line and branch a push adds or touches has a hit
+(`diff_coverage_check`, below). The pre-merge record holds the same answer for
+the lane's change, so that a merge does not wait for CI to say it. The form
+and its cost are measured in
+`docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md`: the full CI run took
+40:50 here (the "37 minutes" that this document used to say), the affected
+tests of a small C++ change 13 to 42 s, a change with no C++ nothing, and a
+core `dcfs/` change about 34 minutes whatever the form.
+
+**What runs**, in `bazel_gate.py`, right after the presubmit command exits 0
+on a clean tree and its record is written (`premerge.Run.cover`), inside the
+same Bazel claim, with the same startup options and caps, and with signals
+reaching what it starts. The tree must be clean again at the end.
+
+1. **No changed C++** (no `.cc` or `.h` under `dcfs/`, `bench/` or `tools/`
+   that `git diff` of the merge base and HEAD adds or changes: the files the
+   check reads, `premerge.is_code`): verdict `none`, "0 changed lines",
+   nothing is run, cost 0. That is a step of Python, shell, docs or formal.
+2. **Changed C++:** the affected tests are `TestGraph.tests_reading` of
+   `merge_lane.py` over `//tools:test_graph` and `//tools:test_list`, in the
+   presubmit tier (`bazel_gate.affected_tests`): the same function and data
+   as the broken-main rule's, not a second `rdeps` query, so that the gate and
+   the merge cannot disagree. Bazel builds the two outputs
+   (`bazel build`) and `bazel info bazel-bin` says where they are; the tool
+   cannot query from inside `bazel run`, which is why `merge_lane` itself
+   never runs tests and the step runs here instead. Then `bazel coverage` runs
+   the tests (`premerge.COVERAGE_ARGS`: `--config=presubmit`, `--keep_going`,
+   `--skip_incompatible_explicit_targets`, `--test_output=errors`), with the
+   repo's own instrumentation filter (`.bazelrc`, `coverage`) and the test
+   cache on; the report of any earlier run is removed first (a run that finds no
+   test leaves the old one); `.github/ci/filter_lcov.sh` cuts the report as
+   `coverage.sh` does (one script, both call it); and
+   `bazel test //tools/diff_coverage:diff_coverage_check` runs with CI's inputs
+   and the `git diff --diff-algorithm=myers -U0` of merge base and HEAD
+   (`premerge_test` compares both commands with `ci.yml`). The inputs are
+   written to the gitignored `tools/diff_coverage/input/` and removed.
+3. **The base** is `git merge-base HEAD origin/main` (the lane's clone of
+   main), or the ref in `DCFS_PREMERGE_BASE`. A lane whose `origin/main` is
+   behind main measures a larger range, which is more than the merge needs,
+   never less.
+
+**The part**, in the record (`coverage`):
+
+```
+{"version": 1, "marker": true, "tree": "...", "tip": "...", "base": "...",
+ "changed_cc": ["tools/agents/a.cc"], "changed_lines": 30,
+ "verdict": "ok", "tool_exit": 0,
+ "tool_last_line": "diff_coverage: ok: 30 changed lines checked, none ...",
+ "no_record": [], "tests": ["//tools/agents:a_test"],
+ "lcov": {"tools/agents/a.cc": {"LF": 20, "LH": 20, "BRF": 6, "BRH": 6}},
+ "policy": "run", "reason": null}
+```
+
+`verdict` is `none`, `ok`, `uncovered` (the tool exited 1), `error` (the tool
+exited 2, or `bazel coverage`, the test graph, git or the tree failed: `reason`
+says which) or `deferred`. `no_record` lists the changed non-test `.cc` files
+that the tool names as having no record in the report. The part has its own
+completion marker: it is written once when nothing ran (`none`, `deferred`,
+an error before the run) and in two writes otherwise, the first with
+`"marker": false` before anything runs, so a run killed in between leaves a
+part that `coverage_problem` refuses as `coverage_missing`. The command exits 1
+when the verdict is not `none` or `ok`, and prints the tool's findings.
+
+**What `merge_lane` asks** (`premerge.coverage_problem`), for a merge whose own
+changed files (`old..tip`) include C++: the part is there, finished and of this
+`version`; its `tree` is the tip's tree; its `base` is main's tip or before it
+(`git merge-base --is-ancestor`), so the range holds what the merge changes;
+every changed C++ file of the merge is in `changed_cc`; `no_record` is empty;
+and the verdict is `ok`. The shapes are in the table above, in that order.
+**A record of the F277/F277b code has no part**, so it lands a merge with no
+changed C++ and only that: for one that changes C++ it is `coverage_missing`,
+and running the pre-merge command again on the same tree writes the whole
+record anew, part included. A change of the part's format is a new `version`,
+and the older records are read the same way (missing).
+
+**The fail-open case (closed in CI too).** `diff_coverage_check` demanded a
+record only for a non-test `dcfs/*.cc`; a changed `tools/` or `bench/` `.cc`
+that the report had no record of was skipped without a word, and a per-merge
+run on too few tests could pass it. The tool now names it under every prefix
+(`no coverage record`, listable in `docs/coverage.md` by the text
+`(no coverage record)`), so CI refuses it too. That tightens CI: a change to
+a `main` that no instrumented test links now needs its row. The gate records
+the same files in `no_record`, and `merge_lane` refuses them as
+`no_lcov_record`.
+
+**The policy switch** (russ decides the policy). `DCFS_COVERAGE_POLICY` is
+`run` (the default: the step runs, however long) or `defer`. For a change that
+includes core code (a non-test `.cc` or `.h` under `dcfs/`, whose tests make
+the step take about 34 minutes), `defer` records verdict `deferred` with the
+reason and runs nothing, and `merge_lane` refuses it as `coverage_deferred`:
+"deferred coverage is not available yet", because the verifier that would
+own it does not exist. The switch is there so that the choice is one value
+and nothing drops coverage silently. Any other value is an error. A change
+without core code is unaffected by `defer`.
+
+**Limits.** The affected set can be wrong about a test that runs a binary the
+graph does not declare; for `dcfs/` it cannot turn a CI failure into a pass,
+because a file with no record is named. The coverage gate (the total against
+the baseline) stays in CI, and so does the full `coverage.sh`, as the
+backstop. `docs/coverage.md` exemptions apply as in CI.
 
 **What it does not change.** The broken-main rule's merge-time run of a step's
 directly affected tests, large ones too
@@ -741,10 +854,12 @@ not seen, but the counts in the record are: a record whose counts are far below
 `//tools:test_list`'s presubmit tests shows it.
 
 Tests: `premerge_test.py` (the classifier table, the build event counts, the
-record against real git repositories, `problem` shape by shape, `bazel_gate.py`
-as a process with a fake `bazel`, gate on and off, and its trace),
-`merge_lane_test.py` (`PremergeTest`: one refusal per shape, with its message
-and its trace event) and `premerge_set_test.py`.
+record against real git repositories, `problem` and `coverage_problem` shape by
+shape, the coverage step against a fake Bazel with the real check and filter,
+`bazel_gate.py` as a process with a fake `bazel`, gate on and off, and its
+trace), `merge_lane_test.py` (`PremergeTest`: one refusal per shape, with its
+message and its trace event) and `premerge_set_test.py` (the set, and the
+affected tests over the real graph).
 
 ## sweeps
 
@@ -892,7 +1007,14 @@ The wrapper forwards startup options,
 program arguments after `run --`, exit status and signals. It writes the
 pre-merge record when the command is `test --config=presubmit //...`, the one
 command it supervises with the gate off: see merge_lane, "The pre-merge
-record".
+record". It refuses (exit 1, naming the file) to run a `bazel` that is a
+wrapper of itself: the file that exec would find (`shutil.which` over `PATH`)
+is a script, with a `#!` line, whose text names `bazel_gate`. A shim named
+`bazel` first on `PATH` that runs the gate once made the gate's own
+`os.execvp("bazel")` find the shim again, and two processes exec'd each other
+for hours with no Bazel started (F277c). Name the real Bazel by path
+(`python3 -I tools/agents/bazel_gate.py /usr/bin/bazel ...`) or put it first
+on `PATH`.
 `build`, `test`, `run` and `coverage` take units;
 `query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
 `help` and `license` are also unmetered. Any unrecognized or missing
@@ -3067,7 +3189,10 @@ bazel test //tools/diff_coverage:diff_coverage_check \
   `bench/` and `tools/`), made at `LAST`: the line numbers of the diff are the
   line numbers of the report. Take it from the CI run of the pushed commit
   (artifact `coverage-lcov`) or make it by running
-  `.github/ci/coverage.sh --config=presubmit`, about 37 minutes warm.
+  `.github/ci/coverage.sh --config=presubmit`: 40:50 with the test cache off
+  and the build cache warm, 12 s when nothing changed (F277c cost note). A
+  lane does not make it: the pre-merge record runs the check on the affected
+  tests ("The diff-coverage part").
 - Why it stays hermetic: the test reads no git state and no clock. Its inputs
   are two label flags, each a declared file (`lcov`, `diff`; by default an empty
   file, so `bazel test //tools/...` passes on an empty diff) and
@@ -3079,12 +3204,12 @@ bazel test //tools/diff_coverage:diff_coverage_check \
   branch of a changed line, `dcfs/a.cc:11: line has no hit: <text>` for a
   changed line, and `dcfs/b.cc: no coverage record` for a changed non-test
   `.cc` (under `dcfs/`, `bench/` or `tools/`: a `tools/` or `bench/` one passed
-  unnamed until F277c) that no instrumented binary links. A changed line with no DA
-  record is not executable and is not checked; a line the change did not touch
-  is not named however uncovered. Checked: `.cc` and `.h` files under `dcfs/`,
-  `bench/` and `tools/`. Exit 0 when nothing is uncovered, 1 when something is,
-  2 when an input cannot be read (a table row without a reason, a missing
-  section, a file name git quoted).
+  unnamed until F277c) that no instrumented binary links. A changed line with
+  no DA record is not executable and is not checked; a line the change did not
+  touch is not named however uncovered. Checked: `.cc` and `.h` files under
+  `dcfs/`, `bench/` and `tools/`. Exit 0 when nothing is uncovered, 1 when
+  something is, 2 when an input cannot be read (a table row without a reason, a
+  missing section, a file name git quoted).
 - Exemptions are the table under `## Exempt changed lines` in
   `docs/coverage.md`: file, a substring of the line's text, a reason.
 - Self-check: `//tools/diff_coverage:diff_coverage_test` (an lcov file and

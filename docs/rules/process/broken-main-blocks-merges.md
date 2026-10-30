@@ -54,8 +54,10 @@ writes a record for the tree when Bazel exits 0 on a clean tree, and
 `merge_lane` refuses a code merge without a passing record for the tip's tree
 (a merge of docs only needs none). A hand-picked set once missed
 `//test/qemu:cov_objects_test`, which reads `//tools/agents:BUILD.bazel`
-(found at F207-w2); `premerge_set_test` keeps that case. The tier is small and
-medium tests only. It leaves the merge-time run of a step's directly affected
-tests, described above in the sentence that starts "At merge", unchanged:
-those still run at merge, large ones too. The large and enormous tiers are
-verified after the merge by the verifier and CI, as before.
+(found at F207-w2); `premerge_set_test` keeps that case. For a merge that
+changes C++ the record also holds the diff-coverage part (F277c: CI's check on
+the lane's change, run on the tests that read it), which `merge_lane` requires.
+The tier is small and medium tests only. It leaves the merge-time run of a
+step's directly affected tests, described above in the sentence that starts
+"At merge", unchanged: those still run at merge, large ones too. The large and
+enormous tiers are verified after the merge by the verifier and CI, as before.

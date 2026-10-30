@@ -63,12 +63,12 @@ One row per exemption: the file, a substring of the line's text (the line as
 the change wrote it) and the reason. A changed line is listed when the file is
 the changed file and the text occurs in the line; it then needs no hit, and no
 branch of it needs one. Write a `|` in a cell as `\|`; the backticks around the
-text are dropped. A changed non-test `.cc` file that no instrumented binary
-links (a `main` that no test runs, under `tools/` or `bench/` as under
-`dcfs/`) is listed by the text `(no coverage record)`. A row without a reason is an
-error, and so is a table that is missing. The rows of "Gaps that cannot be
-covered" above are prose: when a change touches one of those lines, add its
-row here.
+text are dropped. A changed non-test `.cc` file that no instrumented
+binary links (a `main` that no test runs, under `tools/` or `bench/` as
+under `dcfs/`) is listed by the text `(no coverage record)`. A row without a
+reason is an error, and so is a table that is missing. The rows of "Gaps that
+cannot be covered" above are prose: when a change touches one of those lines,
+add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
