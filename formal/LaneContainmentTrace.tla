@@ -127,9 +127,16 @@ T_Done == Ev("done") /\ FmDone /\ Advance
 T_FmCrash == Ev("fm_crash") /\ FmCrash /\ Advance
 T_FmRestart == Ev("fm_restart") /\ FmRestart /\ Advance
 
+\* An emitter writes one report for every process in a `kill`'s targets: no
+\* other event comes while one is still unreported.
+NoKillReportPending == last[1] = "kill" => last[2] = {}
+
 TraceNext ==
-    \/ T_Launch \/ T_Access("exec") \/ T_Access("read") \/ T_Write
-    \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
-    \/ T_Exit \/ T_KillReport \/ T_Crash
-    \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash \/ T_FmRestart
+    \/ T_KillReport
+    \/ /\ NoKillReportPending
+       /\ \/ T_Launch \/ T_Access("exec") \/ T_Access("read") \/ T_Write
+          \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
+          \/ T_Exit \/ T_Crash
+          \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash
+          \/ T_FmRestart
 =============================================================================

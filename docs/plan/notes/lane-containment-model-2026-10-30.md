@@ -229,8 +229,9 @@ code:
    measured. A fix would also watch init (its `child-pid` from
    `--json-status-fd`), whose exit waits for the namespace.
 3. `BuildBwrapArgv` accepts any directory as the lane, as long as it is not
-   HOME or above (`lane_sandbox.h:84-87`). Nothing in the launcher says that
-   it is a lane: that is the foreman's configuration, and
+   HOME or above (`ResolveBoundDirectory`, `lane_sandbox.cc:130-144`; the
+   header says so at `lane_sandbox.h:79-83`). Nothing in the launcher says
+   that it is a lane: that is the foreman's configuration, and
    `write_main_checkout` is that configuration wrong.
 
 ## 10. Not covered

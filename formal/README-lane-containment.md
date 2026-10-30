@@ -188,6 +188,7 @@ test files.
 | `trace_lane_scratch_in_source_test` | rejected at the `check_begin` with its scratch in the evidence |
 | `trace_lane_no_disk_cache_bind_test` | rejected at the `launch` whose declaration lacks the disk cache |
 | `trace_lane_daemon_survives_test` | rejected at a `kill` that signals the lane's process group (`L`, `W`), not the monitor alone |
+| `trace_lane_kill_report_missing_test` | rejected at the first line after a `kill` that is not a death report of a process the `kill` signalled (here the init's `exit`), as long as one is unreported |
 | `trace_lane_kill_unsignalled_test` | rejected at the `exit` with `why` `kill` of a process the `kill` did not signal (the launcher's own report before it is accepted) |
 | `trace_lane_write_main_checkout_test` | rejected at the `launch` whose lane bind is a parent directory |
 | `trace_lane_undeclared_rw_bind_test` | rejected at the `launch` with a read-write bind that no declaration names |
