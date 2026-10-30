@@ -662,7 +662,17 @@ file cannot be read or has no event, the record says `"tests": "unknown"` and
 that ran on nothing, or did not finish, is no answer, not a pass. The record
 is the lane's evidence and `premerge.problem` is the check; it reads the
 parts of the combined merge-gate model's `Check` (`list`, `exec`, `marker`,
-`fp`; `formal/mergegate_combined.tla` of commit `3308282b`, `EvValid`):
+`fp`; `EvValid` in the model of commit `3308282b`, which the current
+`formal/mergegate_combined.tla` no longer names: the trace spec of the next
+model slice re-adds it).
+
+**Trust.** The record is self-attestation, not proof. It is a file in the
+dashboard directory that the lane writes under its own user, and `merge_lane`
+checks its shape, not who wrote it. Deliberate forgery (a hand-written record,
+a fake `bazel` on `PATH`, a narrowing flag in `user.bazelrc`) is out of scope
+here; the deciding review, the orchestrator and CI are the net behind it. The
+check is made to catch honest mistakes: a hand-picked set, a run that tested
+nothing, a run that did not finish, a record of another tree.
 
 | Shape (`reason`) | Part | The record | Why it is no answer |
 |---|---|---|---|
@@ -703,7 +713,9 @@ tools append one JSON line per event (one `O_APPEND` write each; `s` is the
 step, the branch less `step-`). It is a file of its own, not
 `DCFS_MERGE_TRACE`, because `formal/MergeTrace.tla` rejects an event it does
 not know. The events stand for the actions of
-`formal/mergegate_combined.tla` (of commit `3308282b`):
+the evidence actions of the combined merge-gate model (of commit `3308282b`;
+the current `formal/mergegate_combined.tla` does not name them yet, the trace
+spec of the next model slice does):
 
 | Event | Written by | Fields | Model action |
 |---|---|---|---|
@@ -810,7 +822,15 @@ own it does not exist. The switch is there so that the choice is one value
 and nothing drops coverage silently. Any other value is an error. A change
 without core code is unaffected by `defer`.
 
-**Limits.** The affected set can be wrong about a test that runs a binary the
+**Limits.** Outside the diff-coverage part, and covered only by the presubmit
+test run and by CI's full coverage: C++ under `third_party/` (for example
+`third_party/debian`'s `tar_tree` and `lane_rootfs_extract`, which the
+`.bazelrc:143` filter does not instrument, F276), and changes to `.bzl`,
+`BUILD`, `BUILD.bazel` and `MODULE.bazel` files (not C++, though they can change
+what is instrumented or which tests run). A step that changes only these
+records "0 changed lines". CI has the same blind spot.
+
+The affected set can be wrong about a test that runs a binary the
 graph does not declare; for `dcfs/` it cannot turn a CI failure into a pass,
 because a file with no record is named. The coverage gate (the total against
 the baseline) stays in CI, and so does the full `coverage.sh`, as the
