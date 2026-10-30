@@ -1879,6 +1879,24 @@ class PremergeTest(lane_fixture.LaneFixture):
 
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
+    def test_a_merge_that_only_deletes_cpp_needs_no_coverage(self):
+        # The gate leaves a deleted file out of the part's changed_cc
+        # (changed_code); the merge must leave it out of what it asks.
+        commit(self.main, "1.1: main has C++", name="dcfs/gone.cc")
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "rebase", "-q", "FETCH_HEAD")
+        git(self.lane, "rm", "-q", "dcfs/gone.cc")
+        git(self.lane, "commit", "-q", "-m", "1.2: delete it")
+        tip = git(self.lane, "rev-parse", "HEAD")
+        self.record(part={"changed_cc": [], "changed_lines": 0,
+                          "verdict": "none", "tool_exit": None,
+                          "tool_last_line": None, "tests": [],
+                          "base": git(self.main, "rev-parse", "HEAD")})
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
     def test_a_part_that_found_cpp_does_not_block_a_merge_without_any(self):
         # The part is for the range the lane's base opens; the merge is
         # judged on its own changed files.
@@ -1893,6 +1911,7 @@ class PremergeTest(lane_fixture.LaneFixture):
     def test_refuses_a_part_without_its_marker_or_unreadable(self):
         self.cpp_commit()
         for part in ({"marker": False}, {"marker": None}, {"version": 0},
+                     {"version": True},
                      {"verdict": "great"}, {"changed_lines": "2"},
                      {"changed_cc": "dcfs/a.cc"}):
             with self.subTest(part=part):

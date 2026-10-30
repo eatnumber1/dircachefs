@@ -201,7 +201,7 @@ class GateTest(unittest.TestCase):
     def test_a_changed_tools_cc_with_no_record_is_refused(self):
         # The report has no record of tools/check.cc: no instrumented binary
         # links it, so none of its lines ran. Skipped silently, a per-merge
-        # run on too few tests passed (F277c, the cost note, "The fail-open
+        # run on too few tests passed (the cost note, "The fail-open
         # case").
         status, out = check("tools_cc.diff")
         self.assertEqual(status, 1)

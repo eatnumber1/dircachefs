@@ -65,11 +65,12 @@ class PresubmitSetTest(unittest.TestCase):
 
 class AffectedTestsTest(unittest.TestCase):
     """The tests the coverage step runs for a change of C++ are the graph's
-    own `tests_reading`, in the presubmit tier (F277c): the files of the
+    own `tests_reading`, in the presubmit tier: the files of the
     change measured in the cost note, B2 (`lane_acceptance{.cc,.h,
     _runner.cc,_runner_test.cc}`, two tests ran)."""
 
-    FILES = ["tools/agents/lane_acceptance.cc", "tools/agents/lane_acceptance.h",
+    FILES = ["tools/agents/lane_acceptance.cc",
+             "tools/agents/lane_acceptance.h",
              "tools/agents/lane_acceptance_runner.cc",
              "tools/agents/lane_acceptance_runner_test.cc"]
 

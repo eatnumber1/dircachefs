@@ -893,7 +893,7 @@ class CoverageRunTest(CoverageCase):
     def test_the_check_prints_the_tools_output_whatever_an_rc_file_says(self):
         # A user.bazelrc has `common --ui_event_filters=-info`, under which
         # `--test_output=all` prints nothing, and the step found no verdict
-        # line (the first run of the step against a real Bazel, F277c).
+        # line (the first run of the step against a real Bazel).
         self.commit_cc()
         self.cover()
 
@@ -1119,6 +1119,11 @@ class CoverageRunTest(CoverageCase):
         self.assertEqual(part["verdict"], "error")
         self.assertIn("origin/main", part["reason"])
         self.assertEqual(self.bazel.calls, [])
+        # merge_lane names the reason, not an unreadable part.
+        problem = premerge.coverage_problem(
+            self.written(), self.tree(), ["tools/a.cc"], lambda base: True)
+        self.assertEqual(problem.reason, "coverage_error")
+        self.assertIn("origin/main", str(problem))
 
     def test_the_base_is_the_merge_base_and_can_be_named(self):
         self.commit_cc()
@@ -1284,6 +1289,7 @@ class CoverageProblemTest(unittest.TestCase):
 
     def test_a_part_of_another_version_or_unparseable_is_missing(self):
         for changes in ({"version": 0}, {"version": None},
+                        {"version": True}, {"version": 1.0},
                         {"verdict": "great"}, {"verdict": None},
                         {"changed_cc": "a.cc"}, {"changed_cc": [1]},
                         {"no_record": "a.cc"}, {"changed_lines": -1},
@@ -1306,6 +1312,9 @@ class CoverageProblemTest(unittest.TestCase):
             (self.record(verdict="error", tool_exit=2), "coverage_error"),
             (self.record(verdict="error", tool_exit=None),
              "coverage_error"),
+            # No merge base: no range was measured, the reason is the error's.
+            (self.record(verdict="error", tool_exit=None, base=None,
+                         reason="no merge base"), "coverage_error"),
             (self.record(verdict="deferred", tool_exit=None,
                          reason="defer"), "coverage_deferred"),
         ]

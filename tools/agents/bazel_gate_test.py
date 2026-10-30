@@ -879,8 +879,8 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
 class ExecLoopTest(unittest.TestCase):
     """The `bazel` the gate would run must not be a wrapper of the gate: a
     shim named `bazel` first on PATH, whose script runs the gate, made two
-    processes exec each other with no Bazel ever started (F277c, the cost
-    note, "Mistake of mine")."""
+    processes exec each other with no Bazel ever started (the cost note,
+    "Mistake of mine")."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
