@@ -412,12 +412,15 @@ qemu_cc_test(
 # the test fails if the rounds raced nothing (lane_rootfs_race_test.cc). The
 # guest test checks the features; the tla_trace_test below checks every
 # trace with TLC against formal/LaneRootfsTrace.tla. The fault guests build
-# the same rounds with a code fault of the testonly program
-# (DCFS_LANE_ROOTFS_FAULT): the checker must reject their trace "fault".
+# a short round with a code fault of the testonly program
+# (DCFS_LANE_ROOTFS_FAULT): the checker must reject their trace "fault". The
+# guests take no TLC, so they are small: 15 s (the full race, two rounds), 2.5
+# s (the small race), 2.0 s, 2.7 s and 2.0 s (the fault guests and the busy
+# global's) in the latest run.
 qemu_cc_test(
     name = "lane_rootfs_race_guest_test",
-    size = "medium",
-    timeout = "moderate",
+    size = "small",
+    timeout = "short",
     srcs = ["lane_rootfs_race_test.cc"],
     args = ["--gtest_filter=LaneRootfsRace.Correct"],
     cov_objects = [":lane_rootfs_extract_static"],
@@ -426,9 +429,20 @@ qemu_cc_test(
 )
 
 qemu_cc_test(
+    name = "lane_rootfs_race_small_guest_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lane_rootfs_race_test.cc"],
+    args = ["--gtest_filter=LaneRootfsRace.CorrectSmall"],
+    cov_objects = [":lane_rootfs_extract_static"],
+    data = [":lane_rootfs_extract_static"],
+    deps = LANE_ROOTFS_PROGRAM_TEST_DEPS,
+)
+
+qemu_cc_test(
     name = "lane_rootfs_race_busy_global_guest_test",
-    size = "medium",
-    timeout = "moderate",
+    size = "small",
+    timeout = "short",
     srcs = ["lane_rootfs_race_test.cc"],
     args = ["--gtest_filter=LaneRootfsRace.BusyGlobal"],
     cov_objects = [":lane_rootfs_extract_static"],
@@ -438,8 +452,8 @@ qemu_cc_test(
 
 qemu_cc_test(
     name = "lane_rootfs_race_fault_no_global_guest_test",
-    size = "medium",
-    timeout = "moderate",
+    size = "small",
+    timeout = "short",
     srcs = ["lane_rootfs_race_test.cc"],
     args = ["--gtest_filter=LaneRootfsRace.FaultNoGlobal"],
     cov_objects = [":lane_rootfs_extract_static"],
@@ -449,8 +463,8 @@ qemu_cc_test(
 
 qemu_cc_test(
     name = "lane_rootfs_race_fault_no_key_lock_guest_test",
-    size = "medium",
-    timeout = "moderate",
+    size = "small",
+    timeout = "short",
     srcs = ["lane_rootfs_race_test.cc"],
     args = ["--gtest_filter=LaneRootfsRace.FaultNoKeyLock"],
     cov_objects = [":lane_rootfs_extract_static"],
@@ -459,24 +473,47 @@ qemu_cc_test(
 )
 
 # Two vCPUs (tla_trace_test's cpus): the processes run in parallel, not only
-# by preemption. A timeout guards against hangs only: TLC took 4 min 44 s to
-# 5 min 21 s for each round's trace (283 to 296 events), about fifteen in all.
+# by preemption. The full race has two rounds of 293 and 296 events, and TLC
+# took 10 min 43 s and 10 min 44 s for them: 1300 s the whole test, alone, so
+# it is enormous (CI) with the longest timeout, 2.8 times that. Three rounds
+# took 2885 s in an earlier run, under 1.25 times the longest timeout, too
+# near to guard; the rounds' features are the same, a round repeats phase 1's
+# free race only.
 tla_trace_test(
     name = "lane_rootfs_race_test",
-    size = "medium",
+    size = "enormous",
     timeout = "eternal",
     cpus = 2,
     initramfs = ":lane_rootfs_race_guest_test.cpio.gz",
     unit = True,
 )
 
+# The small race (kSmallShape in lane_rootfs_race_test.cc): one round of 107
+# events that shows every feature the full race does, bar the free race of
+# phase 1. TLC took 51 s, the whole test 60 s, alone: medium, with the
+# timeout at 5 times that.
+tla_trace_test(
+    name = "lane_rootfs_race_small_test",
+    size = "medium",
+    timeout = "moderate",
+    cpus = 2,
+    initramfs = ":lane_rootfs_race_small_guest_test.cpio.gz",
+    unit = True,
+)
+
+# The three witnesses of a known bug run the least that shows it (the shapes
+# of lane_rootfs_race_test.cc: one round of 37 to 46 events, TLC stops at the
+# 20th or 22nd), so they are small: 13 s, 18 s and 17 s in the latest runs,
+# alone, the whole test with the guest. They reject at the same events, with
+# the same violation, as the full rounds' traces did.
+#
 # The model's mutant against the correct code's trace: without the global
 # lock (BugNoGlobal, //formal:trace_tests/rootfs_no_global.cfg) a sweep's try
-# always gets, so a real busy global try is rejected.
+# always gets, so a real busy global try is rejected (13 s).
 tla_trace_test(
     name = "lane_rootfs_race_model_no_global_test",
-    size = "medium",
-    timeout = "long",
+    size = "small",
+    timeout = "short",
     cpus = 2,
     expect_reject = "rootfs/busy_global",
     expect_reject_event = "^\\{\"ev\":\"lock_ex_try\",\"a\":\"[0-9]+\",\"scope\":\"sweep\",.*\"got\":false\\}$",
@@ -487,11 +524,11 @@ tla_trace_test(
 
 # Without the global lock two sweeps overlap: rejected at the second sweep's
 # got, which the model's TryGlobal cannot give while another sweeper holds
-# the lock.
+# the lock (18 s).
 tla_trace_test(
     name = "lane_rootfs_race_fault_no_global_test",
-    size = "medium",
-    timeout = "long",
+    size = "small",
+    timeout = "short",
     cpus = 2,
     expect_reject = "rootfs/fault",
     expect_reject_event = "^\\{\"ev\":\"lock_ex_try\",\"a\":\"[0-9]+\",\"scope\":\"sweep\",.*\"got\":true\\}$",
@@ -502,11 +539,11 @@ tla_trace_test(
 # Without the key lock a sweep gets a key an actor holds shared, which the
 # model's TryKey cannot give (CanEX), or a lane takes a key's shared lock
 # while a sweep's try got the key, which its LockSH cannot (CanSH): rejected
-# at whichever comes first.
+# at whichever comes first (17 s).
 tla_trace_test(
     name = "lane_rootfs_race_fault_no_key_lock_test",
-    size = "medium",
-    timeout = "long",
+    size = "small",
+    timeout = "short",
     cpus = 2,
     expect_reject = "rootfs/fault",
     expect_reject_event = "^\\{\"ev\":\"(lock_ex_try\",\"a\":\"[0-9]+\",\"scope\":\"key\",.*\"got\":true|lock_sh\",\"a\":\"[0-9]+\",\"k\":\"[0-9a-f]+-v[0-9]+\",\"lock\":\"[0-9]+\")\\}$",

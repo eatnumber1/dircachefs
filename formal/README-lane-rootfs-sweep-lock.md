@@ -393,21 +393,38 @@ rounds' traces show a winner, an EEXIST loser, a busy key another holds, a
 busy global, crashes whose leftovers a later sweep collects and a retire
 ENOENT.
 
-| Test | Shows |
+| Test (size, measured alone) | Shows |
 |---|---|
-| `//third_party/debian:lane_rootfs_race_test` | every round's real trace is valid (three rounds, two vCPUs) |
-| `//third_party/debian:lane_rootfs_race_fault_no_global_test` | the code without the sweep lock: rejected at the overlapping sweep's `got` |
-| `//third_party/debian:lane_rootfs_race_fault_no_key_lock_test` | the code without the key lock: rejected at a key `got` while an actor holds the key shared, or at a lane's `lock_sh` while a sweep's try got the key (both seen) |
-| `//third_party/debian:lane_rootfs_race_model_no_global_test` | the correct code's busy global try against `BugNoGlobal`: rejected there |
+| `//third_party/debian:lane_rootfs_race_test` (enormous, 1300 s) | every round's real trace is valid (two rounds, two vCPUs) |
+| `//third_party/debian:lane_rootfs_race_small_test` (medium, 60 s) | the small race's one round of 107 events is valid |
+| `//third_party/debian:lane_rootfs_race_fault_no_global_test` (small, 18 s) | the code without the sweep lock: rejected at the overlapping sweep's `got` |
+| `//third_party/debian:lane_rootfs_race_fault_no_key_lock_test` (small, 17 s) | the code without the key lock: rejected at a key `got` while an actor holds the key shared, or at a lane's `lock_sh` while a sweep's try got the key (either) |
+| `//third_party/debian:lane_rootfs_race_model_no_global_test` (small, 13 s) | the correct code's busy global try against `BugNoGlobal`: rejected there |
 
-In the run the step report cites: 3 of 3 rounds valid, 283 to 296 events
-each, 4 min 44 s to 5 min 21 s of TLC each, no
-`T_EarlySH` step; over that run's three rounds 15 winners, 13
-losers, 7 busy keys of another and 27 of the sweeper's own, 6 busy global
-tries, 11 crashes with 11 leftovers collected, 8 retire ENOENT and no
-ENOTEMPTY (the code cannot produce one). Phase 3 of each round (a testonly pause
-point, `DCFS_LANE_ROOTFS_PAUSE_AT`) makes a busy key of another and a busy
-global certain; phase 1's free race adds its own. The model's retirement mutants
+Presubmit (small and medium) runs the small race and the three witnesses;
+the full race is CI's. The witnesses run the least that shows their bug (a
+sweeper of one key held at the sweep lock while a sweeper of the other tries
+it, or a lane held after its use while a sweeper runs; 37 to 46 events, TLC
+rejects at the 20th or 22nd) and reject at the events their regexes name.
+The small race has real processes, every phase held or run one at a time,
+and fails (`EXPECT_GT` on each) unless its trace shows a winner, an EEXIST
+loser, a busy key of another, a busy global, a crash, a leftover collected and
+a retire ENOENT: the features of the full race, bar phase 1's free race and
+the chance interleavings it gives. Its latest run: 107 events, TLC 51 s, 2
+winners, 1 loser, 1 busy key of another and 3 of the sweeper's own, 1 busy
+global try, 1 crash with its leftover collected, 1 retire ENOENT and no
+ENOTEMPTY.
+
+In the latest run of the full race: 2 of 2 rounds valid, 296 and 293 events,
+TLC 10 min 43 s and 10 min 44 s each (1300 s the test), no `T_EarlySH` step.
+Three rounds took 2885 s in an earlier run, too near the 3600 s limit to
+guard, so the race has two. The guest's features over those two rounds (a
+separate run of the same guest): 10 winners, 8 losers, 5 busy keys of another
+and 16 of the sweeper's own, 6 busy global tries, 7 crashes with 7 leftovers
+collected, 3 retire ENOENT and no ENOTEMPTY (the code cannot produce one).
+Phase 3 of each round (a testonly pause point, `DCFS_LANE_ROOTFS_PAUSE_AT`)
+makes a busy key of another and a busy global certain; phase 1's free race
+adds its own. The model's retirement mutants
 (`known_bugs/LaneRootfsRetirementMutants.tla`) still have no trace spec.
 
 ## Real-trace emit contract

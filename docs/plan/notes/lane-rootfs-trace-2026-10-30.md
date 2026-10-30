@@ -183,8 +183,12 @@ certain in every round; phase 1's race adds its own and is where the
 winner and the losers come from. Before phase 3, in 17 checked rounds, the
 busy key of another and the busy global were each absent in about three,
 two of them in a row once. Every round runs (a fixed experiment, not a
-retry): three, for the checked test and for those that copy one round to
-the console (the faults and the busy global against `BugNoGlobal`).
+retry): two for the full race (three took 2885 s, too near the 3600 s limit),
+one for the small race, and one, cut to the least that shows the bug, for the
+witnesses that copy a round to the console (the faults and the busy global
+against `BugNoGlobal`). The small race keeps real processes and every
+feature (a held loser and a short phase 2 stand for phase 1's free race and
+the full cleanup), so presubmit's checker still fails without one.
 
 ## Corrections by F289-C (2026-10-30)
 

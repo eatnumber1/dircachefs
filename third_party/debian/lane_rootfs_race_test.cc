@@ -48,17 +48,84 @@ using ::absl_testing::IsOk;
 using ::dcfs::tar_tree::TarBuilder;
 
 constexpr char kMain[] = "/test/data/lane_rootfs_extract_static";
-// The size of the experiment: rounds run, all of them. Phases 2 and 3 make
-// the crashes, the busy key of another and the busy global certain in every
-// round; more rounds race phase 1 more often. TLC took 4 min 44 s to 5 min 21 s
-// a round's trace (283 to 296 events) in the latest run, so three rounds are a
-// quarter of an hour of //third_party/debian:lane_rootfs_race_test.
-constexpr int kRounds = 3;
-// The tars' size, a choice: enough members that an extraction or a removal
-// spans several scheduler ticks of the guest, so that the processes of
-// phase 1 interleave.
-constexpr int kDirs = 20;
-constexpr int kFilesPerDir = 20;
+// How much of a round runs and how big its tars are: the size of the
+// experiment, which each test picks. Every round runs, all of them (a fixed
+// experiment, not a retry). The phases are those of the design note, "The race
+// test" (docs/plan/notes/lane-rootfs-trace-2026-10-30.md).
+struct Shape {
+  enum class Cleanup { kNone, kShort, kFull };
+
+  int rounds;
+  // The tars' size, a choice: in the full race enough members that an
+  // extraction or a removal spans several scheduler ticks of the guest, so
+  // that the processes of phase 1 interleave.
+  int dirs;
+  int files_per_dir;
+  bool old_b;        // phase 0: a lane of b runs (b is an old version), else
+                     // the test makes b's lock file as it makes a's
+  bool free_race;    // phase 1
+  Cleanup cleanup;   // phase 2: the crashes and what a later sweep collects
+  bool loser;        // a lane that loses the publish, held so that it does
+  bool held_key;     // phase 3: a busy key of another
+  bool held_global;  // phase 3: a busy global
+};
+
+// The full race: phases 2 and 3 make the crashes, the busy key of another and
+// the busy global certain in every round; more rounds race phase 1 more
+// often. Two rounds, of 293 and 296 events, are the real-trace test
+// //third_party/debian:lane_rootfs_race_test (TLC took 10 min 43 s and 10 min
+// 44 s for them, 1300 s the whole test, in the latest run; three rounds took
+// 2885 s in an earlier one, too near the 3600 s limit of the longest timeout).
+constexpr Shape kFullShape = {.rounds = 2,
+                              .dirs = 20,
+                              .files_per_dir = 20,
+                              .old_b = true,
+                              .free_race = true,
+                              .cleanup = Shape::Cleanup::kFull,
+                              .loser = false,
+                              .held_key = true,
+                              .held_global = true};
+// The small race, for the checker in presubmit: one round of real processes,
+// each phase held or run one at a time, so that every feature is certain and
+// the trace is 107 events, not the full round's 293 or 296 (TLC 51 s, the test
+// 60 s, in the latest run). The test "CorrectSmall" below requires every
+// feature of the full race: a winner (phase 0's lane of b), the crash, its
+// leftover tmp collected and a retire ENOENT (the short phase 2: a lane of a
+// crashes after its first member, and a sweeper of b retires the absent a and
+// the tmp), an EEXIST loser (held, where phase 1's free race gives one only
+// sometimes), a busy key of another and the busy global (phase 3). What it
+// lacks is the free race itself, and so its chance interleavings.
+constexpr Shape kSmallShape = {.rounds = 1,
+                               .dirs = 2,
+                               .files_per_dir = 2,
+                               .old_b = true,
+                               .free_race = false,
+                               .cleanup = Shape::Cleanup::kShort,
+                               .loser = true,
+                               .held_key = true,
+                               .held_global = true};
+// The witnesses of a known bug need one violation each, in the least that
+// shows it: a sweeper of a held with the sweep lock while a sweeper of b tries
+// it (two sweeps overlap, or a busy global try), or a lane of a held after
+// its use while a sweeper of b runs (a sweep gets a key a lane holds).
+constexpr Shape kGlobalWitnessShape = {.rounds = 1,
+                                       .dirs = 2,
+                                       .files_per_dir = 2,
+                                       .old_b = false,
+                                       .free_race = false,
+                                       .cleanup = Shape::Cleanup::kNone,
+                                       .loser = false,
+                                       .held_key = false,
+                                       .held_global = true};
+constexpr Shape kKeyWitnessShape = {.rounds = 1,
+                                    .dirs = 2,
+                                    .files_per_dir = 2,
+                                    .old_b = false,
+                                    .free_race = false,
+                                    .cleanup = Shape::Cleanup::kNone,
+                                    .loser = false,
+                                    .held_key = true,
+                                    .held_global = false};
 // docs/plan/notes/lane-rootfs-trace-2026-10-30.md, "Events".
 constexpr size_t kMaxLine = 500;
 constexpr std::string_view kPrefix = "DCFS-ROOTFS ";
@@ -206,7 +273,8 @@ struct Actor {
 
 class Race {
  public:
-  explicit Race(std::string fault) : fault_(std::move(fault)) {}
+  Race(std::string fault, const Shape &shape)
+      : fault_(std::move(fault)), shape_(shape) {}
 
   absl::Status SetUp() {
     const char *tmp = std::getenv("TEST_TMPDIR");
@@ -217,10 +285,10 @@ class Race {
     for (const std::string name : {"a", "b"}) {
       TarBuilder tar;
       tar.Mode(0755);
-      for (int d = 0; d < kDirs; ++d) {
+      for (int d = 0; d < shape_.dirs; ++d) {
         const std::string sub = absl::StrCat("d", d);
         tar.Dir(sub);
-        for (int i = 0; i < kFilesPerDir; ++i) {
+        for (int i = 0; i < shape_.files_per_dir; ++i) {
           tar.File(absl::StrCat(sub, "/f", i), absl::StrCat(name, d, ".", i));
         }
       }
@@ -241,47 +309,74 @@ class Race {
     trace_ = Path(absl::StrCat("trace", round));
     name_ = absl::StrCat("r", round);
     RETURN_IF_ERROR(syscalls::mkdir(cache_, 0755));
-    // Phase 0: a's lock file, then b's first lane.
+    // Phase 0: a's lock file, then b's first lane (or its lock file).
     RETURN_IF_ERROR(
         WriteFile(absl::StrCat(cache_, "/", hash_["a"], "-v1.lock"), ""));
-    RETURN_IF_ERROR(RunAll({{.tar = "b"}}, false));
+    if (shape_.old_b) {
+      RETURN_IF_ERROR(RunAll({{.tar = "b"}}, false));
+    } else {
+      RETURN_IF_ERROR(
+          WriteFile(absl::StrCat(cache_, "/", hash_["b"], "-v1.lock"), ""));
+    }
     // Phase 1: the race. The crash points cycle with the round.
     const std::vector<std::string> lane_crash = {
         "extract_whole", "extract_frozen", "publish", "loser_partial"};
     const std::vector<std::string> sweep_crash = {"retire", "trash_child",
                                                   "key_try", "global"};
-    RETURN_IF_ERROR(RunAll(
-        {
-            {.tar = "a", .crash = lane_crash[round % lane_crash.size()]},
-            {.tar = "a"},
-            {.tar = "a"},
-            {.tar = "a"},
-            {.tar = "a",
-             .sweep = true,
-             .crash = sweep_crash[round % sweep_crash.size()]},
-            {.tar = "a", .sweep = true},
-            {.tar = "b", .sweep = true},
-            {.tar = "b", .sweep = true},
-            {.tar = "b", .sweep = true},
-        },
-        true));
+    if (shape_.free_race) {
+      RETURN_IF_ERROR(RunAll(
+          {
+              {.tar = "a", .crash = lane_crash[round % lane_crash.size()]},
+              {.tar = "a"},
+              {.tar = "a"},
+              {.tar = "a"},
+              {.tar = "a",
+               .sweep = true,
+               .crash = sweep_crash[round % sweep_crash.size()]},
+              {.tar = "a", .sweep = true},
+              {.tar = "b", .sweep = true},
+              {.tar = "b", .sweep = true},
+              {.tar = "b", .sweep = true},
+          },
+          true));
+    }
     // Phase 2, one at a time.
-    for (const Actor &actor : std::vector<Actor>{
-             {.tar = "b", .sweep = true},
-             {.tar = "a", .crash = "extract_partial"},
-             {.tar = "b", .sweep = true},
-             {.tar = "a", .sweep = true, .crash = "mkdtemp"},
-             {.tar = "b", .sweep = true},
-         }) {
-      RETURN_IF_ERROR(RunAll({actor}, false));
+    if (shape_.cleanup == Shape::Cleanup::kFull) {
+      for (const Actor &actor : std::vector<Actor>{
+               {.tar = "b", .sweep = true},
+               {.tar = "a", .crash = "extract_partial"},
+               {.tar = "b", .sweep = true},
+               {.tar = "a", .sweep = true, .crash = "mkdtemp"},
+               {.tar = "b", .sweep = true},
+           }) {
+        RETURN_IF_ERROR(RunAll({actor}, false));
+      }
+    } else if (shape_.cleanup == Shape::Cleanup::kShort) {
+      for (const Actor &actor : std::vector<Actor>{
+               {.tar = "a", .crash = "extract_partial"},
+               {.tar = "b", .sweep = true},
+           }) {
+        RETURN_IF_ERROR(RunAll({actor}, false));
+      }
+    }
+    // Where no sweeper has published a (it is absent after phase 2): a lane of
+    // a held before its rename while another lane of a publishes, so that the
+    // held one loses (EEXIST).
+    if (shape_.loser) {
+      RETURN_IF_ERROR(
+          RunHeld({.tar = "a", .pause = "extract_frozen"}, {.tar = "a"}));
     }
     // Phase 3: a lane of a held after its use while a sweeper of b runs
     // (a's key busy for another), then a sweeper of a held with the sweep
     // lock while a sweeper of b tries it (busy global).
-    RETURN_IF_ERROR(
-        RunHeld({.tar = "a", .pause = "use"}, {.tar = "b", .sweep = true}));
-    RETURN_IF_ERROR(RunHeld({.tar = "a", .sweep = true, .pause = "global"},
-                            {.tar = "b", .sweep = true}));
+    if (shape_.held_key) {
+      RETURN_IF_ERROR(
+          RunHeld({.tar = "a", .pause = "use"}, {.tar = "b", .sweep = true}));
+    }
+    if (shape_.held_global) {
+      RETURN_IF_ERROR(RunHeld({.tar = "a", .sweep = true, .pause = "global"},
+                              {.tar = "b", .sweep = true}));
+    }
     ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(trace_));
     const std::string prefix = absl::StrCat(kPrefix, name_, " ");
     for (std::string_view line :
@@ -397,6 +492,7 @@ class Race {
   }
 
   std::string fault_;
+  Shape shape_;
   std::string dir_;
   std::map<std::string, std::string> hash_;
   std::string cache_;
@@ -418,11 +514,13 @@ absl::Status ToConsole(const std::string &trace,
   return absl::OkStatus();
 }
 
-TEST(LaneRootfsRace, Correct) {
-  Race race("");
+// Runs `shape`'s rounds of the correct build, copies each trace to the
+// console, and fails unless together they show every feature.
+void RunCorrect(const Shape &shape) {
+  Race race("", shape);
   ASSERT_THAT(race.SetUp(), IsOk());
   Features f;
-  for (int round = 0; round < kRounds; ++round) {
+  for (int round = 0; round < shape.rounds; ++round) {
     std::vector<std::string> raw;
     std::vector<Line> lines;
     ASSERT_THAT(race.Round(round, raw, lines), IsOk()) << "round " << round;
@@ -460,15 +558,22 @@ TEST(LaneRootfsRace, Correct) {
   EXPECT_EQ(f.retire_enotempty, 0);
 }
 
-// The correct build's first round with a busy global try, alone, as trace
+// All rounds of the full race.
+TEST(LaneRootfsRace, Correct) { RunCorrect(kFullShape); }
+
+// The small race: the same features, so the same checker, in a fraction of
+// the time (kSmallShape).
+TEST(LaneRootfsRace, CorrectSmall) { RunCorrect(kSmallShape); }
+
+// The correct build's round with a busy global try, alone, as trace
 // "busy_global": //third_party/debian:lane_rootfs_race_model_no_global_test
 // checks it against the model without the global lock (BugNoGlobal), whose
 // sweep always gets, so that model must reject it at that try.
 TEST(LaneRootfsRace, BusyGlobal) {
-  Race race("");
+  Race race("", kGlobalWitnessShape);
   ASSERT_THAT(race.SetUp(), IsOk());
   bool shown = false;
-  for (int round = 0; round < kRounds; ++round) {
+  for (int round = 0; round < kGlobalWitnessShape.rounds; ++round) {
     std::vector<std::string> raw;
     std::vector<Line> lines;
     ASSERT_THAT(race.Round(round, raw, lines), IsOk()) << "round " << round;
@@ -482,11 +587,11 @@ TEST(LaneRootfsRace, BusyGlobal) {
   EXPECT_TRUE(shown) << "no round had a busy global try";
 }
 
-void RunFault(const std::string &fault) {
-  Race race(fault);
+void RunFault(const std::string &fault, const Shape &shape) {
+  Race race(fault, shape);
   ASSERT_THAT(race.SetUp(), IsOk());
   bool shown = false;
-  for (int round = 0; round < kRounds; ++round) {
+  for (int round = 0; round < shape.rounds; ++round) {
     std::vector<std::string> raw;
     std::vector<Line> lines;
     ASSERT_THAT(race.Round(round, raw, lines), IsOk()) << "round " << round;
@@ -505,10 +610,14 @@ void RunFault(const std::string &fault) {
 }
 
 // The sweep takes no global lock: two sweeps overlap.
-TEST(LaneRootfsRace, FaultNoGlobal) { RunFault("no_global"); }
+TEST(LaneRootfsRace, FaultNoGlobal) {
+  RunFault("no_global", kGlobalWitnessShape);
+}
 
 // The sweep takes no key lock: it retires a key a lane holds.
-TEST(LaneRootfsRace, FaultNoKeyLock) { RunFault("no_key_lock"); }
+TEST(LaneRootfsRace, FaultNoKeyLock) {
+  RunFault("no_key_lock", kKeyWitnessShape);
+}
 
 }  // namespace
 }  // namespace dcfs::lane_rootfs
