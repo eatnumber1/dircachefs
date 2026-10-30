@@ -460,15 +460,14 @@ merge (`{"tip", "kind"}`; absent, the count is zero), and the passes: a run of
 workflow `CI` with result `success` and trigger `push` in `ci.json` (the
 dashboard `ci` dataset, the last 12 runs) whose `full` jobs all succeeded,
 which merge_lane asks `gh run view RUN --json jobs` (a skipped, failed or
-unfinished run, or a run with a skipped `full` job, is no pass), or a commit on
-a line of `large_tier_manual.txt` (one commit per line; a line that is no
-commit of main is ignored).
+unfinished run, or a run with a skipped `full` job, is no pass), or a line of
+`large_tier_manual.jsonl` that is the evidence of a pass (below; a line whose
+commit is no commit of main is ignored).
 merge_lane appends each CI pass it sees to `large_tier_passes.txt`, so that a
 pass stays when `ci.json`'s window moves on. A pass at a main commit clears the
 merges whose tips it contains. The manual record is the foreman's way to
-unblock: after the large tier passed locally at main's tip, in a worktree of
-main, `git -C WORKTREE rev-parse HEAD >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`
-(a red run records nothing). With `DCFS_MERGEBOUND_TRACE` set it appends one
+unblock; see "The large-tier pass" below.
+With `DCFS_MERGEBOUND_TRACE` set it appends one
 JSON line per merge, refusal and pass seen to that file: the trace
 `formal/MergeBoundTrace.tla` checks (`//formal:trace_mergebound_real_test`,
 which runs `TraceScenarioTest` of `merge_lane_test`).
@@ -479,6 +478,59 @@ lock). It never pushes, never squashes and never runs `test_first_tool`: those
 stay with the orchestrator, in the lane. The tests are
 `//tools/agents:merge_lane_test`, over fake repositories
 (`testonly/lane_fixture.py`) with stand-ins for the two checks.
+
+### The large-tier pass
+
+The large tier is the tests of size large and enormous, CI's `full` job. The
+refusal of the bound prints the command that runs it locally:
+
+```
+.github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no
+```
+
+(`merge_lane.LARGE_TIER_COMMAND`), in a worktree of main, with its output,
+stdout and stderr, in a file. It has no `--config=fast`, whose `test:fast`
+adds `--test_size_filters=small` (`.bazelrc`), and it has `--shard`, because
+test.sh applies `--sizes` only on the shard path: with `--config=fast` and no
+`--shard` it ran 578 small tests and none of the 58 large or enormous ones, and
+three passes were recorded on that evidence (F295, F298).
+test.sh lists the tests with `bazel query` and asks `bazel cquery` of exactly
+those labels which of them the configuration can run, fails when either fails
+or the listing is empty, and logs `test.sh: listed SIZE LABEL` for each target
+of the shard (F299: from 2026-10-23 CI's `full` job listed 0 targets on every
+shard and passed).
+
+```
+python3 -I tools/agents/merge_lane.py --record-large-tier LOG --worktree WORKTREE
+```
+
+reads that log and, only if it is the evidence of a pass, appends one JSON line
+to `large_tier_manual.jsonl` in the dashboard directory:
+`{"commit", "date", "marker", "listed", "executed", "unmatched", "tests"}`.
+`listed` is the number of `test.sh: listed` lines, `executed` the tests that
+passed (a cached result is a result: "Executed 0 out of 19 tests: 19 tests
+pass." is 19), `unmatched` the labels that are in only one of the two, `tests`
+the results per size, `{"large": {"executed": n, "cached": m}, ...}`, and
+`marker` that Bazel's summary says every test passed and no test line says
+otherwise. The commit is the worktree's `HEAD`, which must be clean. The
+gate reads each line again (`large_tier.problem`, the same check) and does not
+count one that is no answer, each with its shape and
+[`docs/rules/process/fail-no-answer.md`](../../docs/rules/process/fail-no-answer.md),
+named in the refusal:
+
+| shape | the line |
+|---|---|
+| `empty` | lists no test (a log without `test.sh: listed` lines is the one of an older test.sh, or of a command without `--shard`) |
+| `count_mismatch` | has a result count that is not the listed count, or a target in only one of them |
+| `no_marker` | is of a run that did not end with every test passing |
+| `no_large_result` | has no result of a large or enormous test |
+| `unparseable` | is not JSON, has no commit or counts, or has counts that are not the results |
+
+The older record, a commit per line in `large_tier_manual.txt`, is not read:
+none of its passes had a log that showed a large test (F295), and there is no
+other way to tell. Trust model and limits: the log is the foreman's own; the
+check refuses a record that shows no large test, not one a person forged, and
+the tree is checked clean at the recording, not at the run.
 
 ### Asking before merging: `--check`
 

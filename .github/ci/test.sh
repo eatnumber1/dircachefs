@@ -145,17 +145,14 @@ if [ "$print_queries" = 1 ]; then
 	exit 0
 fi
 
-# The `SIZE LABEL` lines of the tests this shard may run, before sharding. The
-# set is `bazel query`'s, a loading-phase query that analyses nothing: a target
-# that fails analysis by design, such as the `manual` fixture
-# //third_party/tlaplus:tlc_classes_test_unknown_fixture, is only named, and
-# `except attr(tags, 'manual', ...)` drops it. `bazel cquery` of exactly those
-# labels then drops the ones incompatible with the configuration. cquery of the
-# expression itself would analyse `tests(//...)`, fixture included, and fail
-# (F299). A failure of either is a failure of the listing, never --keep_going:
-# a real test whose analysis breaks must not drop out of the listing. The
-# status is returned, so call this as `x=$(suite_tests)`, not in a pipeline or
-# a process substitution, which lose it.
+# The `SIZE LABEL` lines of the tests this shard may run, before sharding.
+# `bazel query` lists the set without analysing it, so the `manual` fixture
+# //third_party/tlaplus:tlc_classes_test_unknown_fixture, which fails analysis
+# by design, is only named and dropped by `except`; cquery of the expression
+# would analyse `tests(//...)` and fail (F299). `bazel cquery` of exactly those
+# labels drops the ones incompatible with the configuration. Either failing
+# fails the listing (no --keep_going: a test whose analysis breaks must not
+# drop out). Call this as `x=$(suite_tests)`: a pipeline loses its status.
 suite_tests() {
 	local size labels
 	for size in ${sizes//,/ }; do

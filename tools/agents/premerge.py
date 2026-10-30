@@ -244,10 +244,13 @@ class Problem(str):
     """Why a record is no answer: the text, and in `reason` the shape, one of
     SHAPES. Each stands for a part of the Check of the combined merge-gate
     model (formal/mergegate_combined.tla of commit 3308282b: PassesList,
-    PassesExec, PassesMarker, PassesFP)."""
+    PassesExec, PassesMarker, PassesFP). large_tier.Problem has the shapes of
+    the large-tier pass (`shapes`)."""
+
+    shapes = SHAPES
 
     def __new__(cls, reason, why):
-        assert reason in SHAPES, reason
+        assert reason in cls.shapes, reason
         problem = str.__new__(
             cls, "%s (shape `%s`: no answer, %s)" % (why, reason, NO_ANSWER))
         problem.reason = reason

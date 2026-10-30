@@ -445,7 +445,8 @@ A large-tier pass at a main commit verifies every merge up to and including it.
 A merge whose files are all under `docs/` or Markdown is a doc merge: never
 counted, never refused. A pass is a successful push run of workflow CI in the
 dashboard's `ci.json` whose `full` jobs succeeded (a skipped job is no pass),
-or a manual run recorded in `large_tier_manual.txt` there. The refusal exits 1
+or a manual run recorded in `large_tier_manual.jsonl` there, as
+evidence (below). The refusal exits 1
 like the others and names the count, the limit and the procedure below.
 
 russ, 2026-10-27: "Adopt it with a modification. I won't always be around to
@@ -456,14 +457,21 @@ blocks less often)."
 To unblock, the merging foreman runs the large tier locally at main's tip:
 in a worktree of main (a lane checked out at `main`, not the main checkout,
 whose Bazel server is russ's), one guest at a time and uncached, with access
-to `/dev/kvm`:
+to `/dev/kvm`, with its output, stdout and stderr, in a file:
 `.github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no`
 (the sizes of CI's `full` job; not `--config=fast`, which keeps only small
-tests, and with `--shard`, without which test.sh ignores `--sizes`). Only if it passes, the foreman records the
-commit the run was at with merge_lane's manual record,
-`git -C WORKTREE rev-parse HEAD >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`,
-which clears the count of every merge up to that commit. If it is red, the
-foreman records nothing: each red target is marked with an owner and a step
+tests, and with `--shard`, without which test.sh ignores `--sizes`). Only if it
+passes, the foreman records the run with merge_lane,
+`python3 -I tools/agents/merge_lane.py --record-large-tier LOG --worktree WORKTREE`,
+which clears the count of every merge up to the commit of the worktree. The
+record is evidence, not a commit: merge_lane reads the log, and refuses one
+that lists no test, has no result for a listed test (a cached result is a
+result), has no result of a large or enormous test or has not the summary of a
+run that passed, and the merge gate checks each line again
+([`rule-fail-no-answer`](/docs/rules/process/fail-no-answer.md); three passes
+were recorded on 2026-10-29 for a run of 578 small tests and no large one). If
+it is red, the foreman records nothing: each red target is marked with an owner
+and a step
 (`merge_lane --mark-red TARGET --owner OWNER --step STEP`,
 [`rule-broken-main-blocks-merges`](/docs/rules/process/broken-main-blocks-merges.md)),
 and the bisection over the unverified merges is at most 4 large runs
@@ -1037,10 +1045,17 @@ record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
 changed non-test `.cc` that the report has no record of (`no_lcov_record`),
 uncovered changed lines (`uncovered`), a tool or run error (`coverage_error`)
 and deferred coverage, which has no verifier yet (`coverage_deferred`). Its
-refusal message names this file and the shape. The planned checks are F299
-(executed == listed; test.sh fails on an empty listing) and F230 (test_first:
-zero selected targets is no answer). Each check's failure message names this
-file.
+refusal message names this file and the shape. Two more exist. test.sh
+(`.github/ci/test.sh`) exits 1 when the listing of a shard fails or is empty,
+and never runs `bazel test` on it (`tools/agents/test_sh_listing_test.py`).
+The evidence of a large-tier pass (`tools/agents/large_tier.py`, `problem`,
+used by `merge_lane`) refuses a log that lists no test (`empty`), results that
+are not the listing (`count_mismatch`, a cached result counting as one), no
+summary of a run in which every test passed (`no_marker`), no result of a large
+or enormous test (`no_large_result`) and a record it cannot read
+(`unparseable`), with a test of each in `merge_lane_test`. The planned check is
+F230 (test_first: zero selected targets is no answer). Each check's failure
+message names this file.
 
 ## How the orchestrator works with russ
 

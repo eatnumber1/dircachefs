@@ -49,7 +49,14 @@ record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
 changed non-test `.cc` that the report has no record of (`no_lcov_record`),
 uncovered changed lines (`uncovered`), a tool or run error (`coverage_error`)
 and deferred coverage, which has no verifier yet (`coverage_deferred`). Its
-refusal message names this file and the shape. The planned checks are F299
-(executed == listed; test.sh fails on an empty listing) and F230 (test_first:
-zero selected targets is no answer). Each check's failure message names this
-file.
+refusal message names this file and the shape. Two more exist. test.sh
+(`.github/ci/test.sh`) exits 1 when the listing of a shard fails or is empty,
+and never runs `bazel test` on it (`tools/agents/test_sh_listing_test.py`).
+The evidence of a large-tier pass (`tools/agents/large_tier.py`, `problem`,
+used by `merge_lane`) refuses a log that lists no test (`empty`), results that
+are not the listing (`count_mismatch`, a cached result counting as one), no
+summary of a run in which every test passed (`no_marker`), no result of a large
+or enormous test (`no_large_result`) and a record it cannot read
+(`unparseable`), with a test of each in `merge_lane_test`. The planned check is
+F230 (test_first: zero selected targets is no answer). Each check's failure
+message names this file.

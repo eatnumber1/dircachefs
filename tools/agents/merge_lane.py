@@ -33,8 +33,14 @@ branch covered. merge_lane never runs the tests.
 A code merge is also refused once MAX_UNVERIFIED code merges have landed since
 main's last full large-tier pass (docs/rules/process/bound-unverified-merges.md;
 the message says how the foreman unblocks it); a merge of docs only is never
-counted. DCFS_MERGEBOUND_TRACE names a file to which it appends the events
-formal/MergeBoundTrace.tla validates.
+counted. The foreman records a manual pass from the log of the run:
+
+    python3 -I tools/agents/merge_lane.py --record-large-tier LOG \
+        --worktree WORKTREE
+
+which refuses a log that is no evidence of a pass (tools/agents/large_tier.py,
+tools/agents/README.md, "The large-tier pass"). DCFS_MERGEBOUND_TRACE names a
+file to which it appends the events formal/MergeBoundTrace.tla validates.
 
 A merge is refused, naming the target, why and what clears it, when a red
 target is among the tests the changed files reach (the data-dependency graph
@@ -72,6 +78,7 @@ import xml.etree.ElementTree as ElementTree
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
+import large_tier  # noqa: E402
 import premerge  # noqa: E402
 
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
@@ -87,10 +94,13 @@ MAX_UNVERIFIED = 16
 # large tier passed: a successful push run of workflow CI in ci.json whose
 # `full` jobs succeeded (only the last 12 runs, tools/agents/dashboard_lanes.py,
 # so merge_lane keeps each one it sees in SEEN_PASSES, append-only) or a
-# line of MANUAL_PASSES, which the foreman writes after a manual run. All
-# are in the dashboard directory.
+# line of MANUAL_PASSES, which `--record-large-tier` writes from the log of a
+# manual run: a JSON line with the evidence (large_tier.py), checked again when
+# it is read. The older file of the same name, large_tier_manual.txt, a commit
+# per line with no counts, is not read: none of its passes was valid (F295).
+# All are in the dashboard directory.
 MERGES = "large_tier_merges.jsonl"
-MANUAL_PASSES = "large_tier_manual.txt"
+MANUAL_PASSES = "large_tier_manual.jsonl"
 SEEN_PASSES = "large_tier_passes.txt"
 CI_WORKFLOW = "CI"
 # The local large tier (the sizes of CI's `full` job). test.sh applies --sizes
@@ -101,6 +111,10 @@ CI_WORKFLOW = "CI"
 # time and uncached, so that the pass is a run and not a cache hit.
 LARGE_TIER_COMMAND = (".github/ci/test.sh --sizes=large,enormous --shard=0/1 "
                       "--local_test_jobs=1 --cache_test_results=no")
+# What records the run (record_large_tier), from the checkout of the repository
+# the foreman is in: no Bazel, and no test graph, which it does not read.
+LARGE_TIER_RECORD = ("python3 -I tools/agents/merge_lane.py "
+                     "--record-large-tier LOG --worktree WORKTREE")
 # Where the trace TLC checks against formal/MergeBoundTrace.tla is written
 # (DCFS_MERGE_TRACE is formal/MergeTrace.tla's).
 BOUND_TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
@@ -250,6 +264,38 @@ def large_tier_passed(env, repo, run_id):
     return bool(full) and all(j.get("conclusion") == "success" for j in full)
 
 
+def manual_passes(env, repo, head):
+    """(the commits of main at or before head that MANUAL_PASSES has an
+    accepted pass at, the lines of the passes it does not accept, as text).
+
+    A line is accepted when large_tier.problem finds the evidence of a pass in
+    it and its commit is main's, at or before head; one that is evidence of
+    nothing is no answer, never a pass (docs/rules/process/fail-no-answer.md),
+    and is named in the refusal. A line for a commit that main does not have
+    is ignored, as the commits of the other records are.
+    """
+    passes, rejected = [], []
+    for number, line in enumerate(read_lines(env.path(MANUAL_PASSES)), 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+            why = large_tier.problem(record)
+        except ValueError:
+            record, why = None, large_tier.Problem(
+                "unparseable", "the line is not JSON")
+        if why is not None:
+            commit = record.get("commit") if isinstance(record, dict) else None
+            rejected.append("%s: %s" % (
+                commit[:8] if isinstance(commit, str) else "line %d" % number,
+                why))
+            continue
+        full = resolve_pass(repo, record["commit"], head)
+        if full:
+            passes.append(full)
+    return passes, rejected
+
+
 def recorded_passes(env, repo, head, keep):
     """The commits of main (at or before head) the large tier passed at.
 
@@ -262,13 +308,12 @@ def recorded_passes(env, repo, head, keep):
             runs = json.load(f)
     except (FileNotFoundError, ValueError):
         runs = []
-    lines = (read_lines(env.path(SEEN_PASSES))
-             + read_lines(env.path(MANUAL_PASSES)))
     passes = []
-    for line in lines:
+    for line in read_lines(env.path(SEEN_PASSES)):
         full = resolve_pass(repo, line.strip(), head)
         if full:
             passes.append(full)
+    passes.extend(manual_passes(env, repo, head)[0])
     for run_ in runs:
         if not (isinstance(run_, dict) and run_.get("workflow") == CI_WORKFLOW
                 and run_.get("result") == "success"
@@ -315,17 +360,20 @@ def unverified(env, repo, head, keep):
     return count, covered, last
 
 
-def refusal_text(env, count, last):
-    return (
+def refusal_text(env, count, last, rejected=()):
+    text = (
         "%d code merges since main's last full large-tier pass (limit %d, "
         "MAX_UNVERIFIED in tools/agents/merge_lane.py); last pass: %s.\n"
         "To unblock: the merging foreman runs the large tier locally at "
         "main's tip, in a worktree of main (a lane checked out at main, not "
         "the main checkout), one guest at a time and uncached "
         "(`%s`, without `--config=fast`, which keeps only small tests, and "
-        "with access to /dev/kvm). Only if it passes, record the commit it "
-        "ran at, which clears the count: `git -C WORKTREE rev-parse HEAD >> %s`. If it is "
-        "red, record "
+        "with access to /dev/kvm), with its output, stdout and stderr, in a "
+        "file LOG. Only if it passes, record the run, which clears the "
+        "count: `%s` (it appends the evidence to %s, and refuses a log that "
+        "lists no test, has not a result for each listed test, has no result "
+        "of a large or enormous test or has not the summary of a run that "
+        "passed: docs/rules/process/fail-no-answer.md). If it is red, record "
         "nothing: mark each red target with an owner and a step "
         "(`merge_lane --mark-red TARGET --owner OWNER --step STEP`); the "
         "bisection is at most 4 large runs "
@@ -333,7 +381,11 @@ def refusal_text(env, count, last):
         "job of a push run of CI (in %s) at a main commit clears it too. "
         "Doc-only merges are not counted." % (
             count, MAX_UNVERIFIED, last[:8] or "none", LARGE_TIER_COMMAND,
-            env.path(MANUAL_PASSES), env.path("ci.json")))
+            LARGE_TIER_RECORD, env.path(MANUAL_PASSES), env.path("ci.json")))
+    if rejected:
+        text += ("\nRecorded large-tier passes not accepted (%s):\n%s" % (
+            env.path(MANUAL_PASSES), "\n".join("- " + r for r in rejected)))
+    return text
 
 
 def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
@@ -417,8 +469,40 @@ def check_unverified(env, main, old, tip, keep):
     if kind == "code" and count >= MAX_UNVERIFIED:
         if keep:
             bound_trace(env, {"ev": "refuse", "unverified": count})
-        raise Refusal(refusal_text(env, count, last))
+        raise Refusal(refusal_text(
+            env, count, last, manual_passes(env, main, old)[1]))
     return kind, count
+
+
+def record_large_tier(env, log, worktree, now=premerge.utc_now):
+    """Records the large-tier pass the log of a run shows, at the commit of
+    the worktree it ran in; returns the line to print. A Refusal, with nothing
+    recorded, when the log is no evidence of a pass (large_tier.problem) or
+    the worktree is not a clean checkout (the run was of its commit, and not of
+    a commit and changes)."""
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError as error:
+        raise Refusal("cannot read the log %s: %s" % (log, error))
+    try:
+        _, head, _, clean = premerge.tree_state(worktree)
+    except premerge.GitFailure as error:
+        raise Refusal("%s is no git checkout (%s)" % (worktree, error))
+    if not clean:
+        raise Refusal("the worktree %s is not clean (git status --porcelain): "
+                      "the run was of its commit, and a pass is recorded "
+                      "at a commit" % worktree)
+    record = large_tier.make_record(large_tier.read_log(text), head, now())
+    why = large_tier.problem(record)
+    if why is not None:
+        raise Refusal("the log %s is no evidence of a large-tier pass: %s" % (
+            log, why))
+    os.makedirs(env.dashboard_dir, exist_ok=True)
+    with open(env.path(MANUAL_PASSES), "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, sort_keys=True) + "\n")
+    return "recorded a large-tier pass at %s: %s" % (
+        head[:12], large_tier.summary(record))
 
 
 def record_merge(env, tip, kind, count):
@@ -1062,6 +1146,11 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
                         help="remove TARGET from the record")
     parser.add_argument("--list-red", action="store_true",
                         help="print the record")
+    parser.add_argument("--record-large-tier", metavar="LOG",
+                        help="record the large-tier pass that the log of "
+                        "the run shows, at the commit of --worktree")
+    parser.add_argument("--worktree", help="with --record-large-tier: the "
+                        "clean checkout the run was in")
     args = parser.parse_args(argv)
     env = env or dashboard_lanes.Env.from_environ(os.environ)
     path = env.environ.get("DCFS_MERGE_TRACE")
@@ -1075,6 +1164,11 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
             stdout.write("cleared %s\n" % args.clear_red)
         elif args.list_red:
             stdout.write(list_red(env))
+        elif args.record_large_tier:
+            if not args.worktree:
+                parser.error("--record-large-tier needs --worktree")
+            stdout.write(record_large_tier(
+                env, args.record_large_tier, args.worktree) + "\n")
         elif args.lane and args.branch:
             files = None
             if args.test_graph and args.test_list:
@@ -1089,7 +1183,7 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
                                     graph_files=files, trace=trace) + "\n")
         else:
             parser.error("give --lane and --branch, or one of --mark-red, "
-                         "--clear-red, --list-red")
+                         "--clear-red, --list-red, --record-large-tier")
     except Refusal as refusal:
         stderr.write("merge_lane: %s\n" % refusal)
         return 1
