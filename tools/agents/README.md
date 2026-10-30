@@ -1835,9 +1835,17 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
 - Permissions are a fixed allowlist, never `--auto`
   (`opencode_config`): everything not named is `ask`, which a run with no
   one to ask rejects; `read`, `grep`, `glob` and `list` are allowed; a
-  write run may `edit` and run `bash` and has `external_directory` denied
+  write run may `edit` inside its lane only (F293: `edit` is
+  `{"*": "allow", "/**": "deny", "../**": "deny"}`; a live probe of
+  opencode 2.1.2 on 2026-10-29,
+  `testdata/opencode_edit_probe_*.jsonl`, showed that a file
+  inside the run's directory is matched by its path relative to it and a
+  file outside by its absolute path, so an absolute `<lane>/**` allow
+  refused the in-lane write; the docs say only that the last match wins)
+  and run `bash` and has `external_directory` denied
   except for the approved read-only trees in `opencode_config`, pinned equal
-  to `.opencode/opencode.jsonc` and `.claude/settings.json` by `foreman_test`;
+  to `.opencode/opencode.jsonc` and `.claude/settings.json` by `foreman_test`
+  (the edit denies of those trees are the `/**` deny now);
   a read-only run reads anywhere, as the
   go-feeder's `ro-review` agent does, and has `edit` and `bash` denied.
   `webfetch`, `websearch`, `task`, `execute` (a JavaScript runtime that
@@ -1974,6 +1982,34 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   cache-write count in `cache_creation_tokens` and `requested=` in `notes`,
   as the claude rows do. `--effort` and `--compact-above` are claude's;
   put a variant in the model name (`provider/model#high`).
+
+### Containment of a run (F293)
+
+A worker changes its lane only (the first item of the moratorium exit, F297).
+The main checkout is `<main>` when the lane is `<main>/lanes/lane-N`; a lane
+elsewhere has none, and none of the three checks below runs for it.
+
+- **Edit permission (OpenCode write runs)**: see "OpenCode backend". It is a
+  first line only: `edit` does not constrain `bash` (`sed -i`, a redirect),
+  and the claude and agy backends have no such rule at all.
+- **Brief refusal** (write runs, every backend; exit 2, nothing changed): a
+  brief that contains an absolute path (or `~/...`) that resolves strictly
+  below `<main>`, and not under `<main>/lanes/` (so not the worker's own
+  lane or its `.review`, nor another lane) and not under an approved
+  read-only tree, is refused. The brief's verb is not read, so naming a
+  main-checkout file to read refuses too: say "the lane has it". `<main>`
+  itself, a relative path such as `docs/plan/x.md` (it is the lane's) and a
+  read-only run are not refused.
+- **Main-checkout-clean check** (every run, read-only too, every backend):
+  `git -C <main> status --porcelain` must list nothing before the run, or
+  the run is refused (exit 2, with the listing), and nothing after it, or
+  the run fails with the files named in `summary.md` and the ledger row. A
+  git that cannot run, or fails, is a failure, never "clean". One file is
+  left out, the dispatch ledger `docs/plan/dispatch-ledger.tsv`, because
+  foreman itself appends the row when a run ends. Consequences: a run is
+  refused while the orchestrator has uncommitted work in the main checkout,
+  and a run fails if the orchestrator changes the main checkout while it
+  goes.
 
 ### Compaction
 

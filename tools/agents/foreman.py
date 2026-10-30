@@ -744,10 +744,11 @@ def opencode_directory_error(export, lane, export_errors=()):
 def opencode_config(read_only, model):
     """Returns OPENCODE_CONFIG_CONTENT: the fixed permissions of a run.
 
-    See OPENCODE_DENIED for the source of the rules. A write run may edit and
-    run shell commands, and read inside its directory and approved external
-    trees; a read-only run may read anywhere, as the go-feeder's ro-review
-    agent does, and edit and run nothing.
+    See OPENCODE_DENIED for the source of the rules. A write run may edit
+    inside its directory (the lane) only, run shell commands, and read inside
+    its directory and approved external trees; a read-only run may read
+    anywhere, as the go-feeder's ro-review agent does, and edit and run
+    nothing.
     """
     permission = {"*": "ask"}
     permission.update({tool: "allow" for tool in OPENCODE_READ_TOOLS})
@@ -761,7 +762,6 @@ def opencode_config(read_only, model):
         # configs' parity; project config is disabled here, so it cannot help.
         # https://opencode.ai/docs/permissions/: external_directory inherits
         # tool defaults, expands leading ~, and the last matching rule wins.
-        # Put the catch-all first and deny edits in every allowed tree.
         # edit does not constrain bash: this is not a read-only sandbox.
         # bash stays allowed for builds; OPENCODE.md records the shell risk.
         # https://opencode.ai/docs/config/: inline config overrides project
@@ -770,7 +770,14 @@ def opencode_config(read_only, model):
         permission.update(
             external_directory={"*": "deny",
                                 **{tree: "allow" for tree in trees}},
-            edit={"*": "allow", **{tree: "deny" for tree in trees}},
+            # F293: opencode 2.1.2 matches an edit pattern on the path
+            # relative to the lane for a file inside it and on the absolute
+            # path for one outside (probe of 2026-10-29, README "OpenCode
+            # backend"), so an absolute "<lane>/**" allow refuses the lane
+            # too. Last match wins: catch-all first, then the denies of every
+            # absolute path (the approved trees too) and of ../. Only a
+            # first line: run_foreman checks the main checkout clean as well.
+            edit={"*": "allow", "/**": "deny", "../**": "deny"},
             bash="allow")
     # A call opencode makes by itself, as titling a session, must not reach a
     # refused provider (https://opencode.ai/docs/config/): small_model is "a
@@ -1235,6 +1242,81 @@ def default_main_repo(environ):
     return environ.get(
         "DCFS_MAIN_REPO", os.path.expanduser("~/Sources/dircachefs")
     )
+
+
+# The one file of the main checkout that foreman itself writes: the run's
+# ledger row (record_ledger_row), which lands after the run and, from a run
+# that ends while another is going, inside that other run. It is not a stray.
+MAIN_LEDGER = "docs/plan/dispatch-ledger.tsv"
+# A path token of a brief: absolute or ~/, not the tail of a longer word or
+# relative path.
+BRIEF_PATH = re.compile(r"(?<![\w.~/-])(~?/[^\s'\"`<>()\[\]{}|;,]*)")
+
+
+def under(path, root):
+    """Returns whether path is root or below it (both resolved)."""
+    return path == root or path.startswith(root + os.sep)
+
+
+def main_checkout_of(lane):
+    """Returns <main> when lane is <main>/lanes/lane-N, else None.
+
+    The layout of AGENTS.md ("Lane checkouts for agents"); a lane anywhere
+    else has no main checkout to guard.
+    """
+    parent = os.path.dirname(os.path.realpath(lane))
+    if os.path.basename(parent) != "lanes":
+        return None
+    return os.path.dirname(parent)
+
+
+def brief_main_target(brief, lane):
+    """Returns the first path of the brief that names the main checkout as
+    an edit target, else None.
+
+    A path counts when it is absolute (or ~/), resolves strictly below
+    <main> and not under <main>/lanes/ (any lane, so the worker's own lane
+    and its .review), nor under an approved read-only tree. The brief's
+    verb is not read: a path to read in the main checkout is refused too,
+    and the brief says "the lane has it" instead.
+    """
+    main = main_checkout_of(lane)
+    if main is None:
+        return None
+    lanes = os.path.join(main, "lanes")
+    approved = [os.path.realpath(os.path.expanduser(tree))
+                for tree in APPROVED_READ_TREES]
+    for token in BRIEF_PATH.findall(brief):
+        path = os.path.realpath(os.path.expanduser(token.rstrip(".:")))
+        if (under(path, main) and path != main and not under(path, lanes)
+                and not any(under(path, tree) for tree in approved)):
+            return token
+    return None
+
+
+def main_checkout_dirt(main, git_bin):
+    """Returns why the main checkout is not known clean, else None.
+
+    `git status --porcelain` lists modified, staged and untracked files
+    (git-status(1)); the ledger row foreman writes is left out
+    (MAIN_LEDGER). A git that cannot run, or fails, says nothing about the
+    checkout, so it is a problem, never "clean".
+    """
+    try:
+        res = subprocess.run(
+            [git_bin, "-C", main, "status", "--porcelain", "--", ".",
+             f":(exclude){MAIN_LEDGER}"],
+            capture_output=True, text=True, check=False)
+    except OSError as e:
+        return f"cannot tell whether the main checkout {main} is clean: {e}"
+    if res.returncode != 0:
+        return (f"cannot tell whether the main checkout {main} is clean: "
+                f"git status exit {res.returncode}: {res.stderr.strip()}")
+    listing = res.stdout.rstrip()
+    if not listing:
+        return None
+    return (f"the main checkout {main} is not clean: "
+            + "; ".join(listing.splitlines()))
 
 
 def f_number_problem(step, environ):
@@ -3730,6 +3812,20 @@ def run_foreman(
     with open(prompt_file, "r", encoding="utf-8") as f:
         worker_prompt = f.read()
 
+    # F293: the main checkout is the orchestrator's. Both refusals come
+    # before anything else is touched.
+    main = main_checkout_of(lane)
+    target = None if read_only else brief_main_target(worker_prompt, lane)
+    if target:
+        why = (f"the brief names {target}, a path of the main checkout "
+               f"{main}; a worker edits its lane only; not starting")
+        print(f"foreman: {why}", file=sys.stderr)
+        return end(2, f"refused: {why}")
+    dirt = main_checkout_dirt(main, git_bin) if main else None
+    if dirt:
+        print(f"foreman: {dirt}; not starting.", file=sys.stderr)
+        return end(2, f"refused: {dirt}")
+
     opencode_models = []
     if opencode:
         opencode_models.append(model)
@@ -4352,6 +4448,12 @@ def run_foreman(
             raise
         if error is None and exit_code != 0:
             error = f"claude exited with code {exit_code}"
+        # F293: the second line behind the edit permissions, for every
+        # backend; a failure of the run already is kept, with this after it.
+        dirt = main_checkout_dirt(main, git_bin) if main else None
+        if dirt:
+            dirt += " after the run: the worker wrote outside its lane"
+            error = f"{error}; {dirt}" if error else dirt
         # A failed run has no event, not even a release: the model has no
         # failed end, and its Release needs a final status.
         if error is None:

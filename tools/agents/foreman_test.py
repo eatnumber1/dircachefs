@@ -7122,8 +7122,9 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(action("edit", "inside-the-lane/file"), "allow")
         expected = {tree + "/**": "allow" for tree in trees}
         self.assertEqual(perm["external_directory"], {"*": "deny", **expected})
+        # F293: every absolute path is denied, which the trees are among.
         self.assertEqual(perm["edit"], {
-            "*": "allow", **{pattern: "deny" for pattern in expected}})
+            "*": "allow", "/**": "deny", "../**": "deny"})
 
     def test_write_runs_cannot_edit_outside_the_lane(self):
         # F293. opencode matches an edit pattern against the path relative
@@ -7160,9 +7161,14 @@ class OpencodeBackendTest(unittest.TestCase):
             project = json.load(f)["permission"]
         perm = json.loads(foreman.opencode_config(False, GO_HAIKU))[
             "permission"]
-        for tool in ("external_directory", "edit"):
-            self.assertEqual({k: v for k, v in perm[tool].items() if k != "*"},
-                             project[tool])
+        self.assertEqual(
+            {k: v for k, v in perm["external_directory"].items() if k != "*"},
+            project["external_directory"])
+        # F293: the run's edit rules deny all absolute paths, so the trees
+        # need no line of their own; the project config keeps its denies,
+        # which every other session of the repository still uses.
+        trees = [k for k in project["edit"] if project["edit"][k] == "deny"]
+        self.assertEqual(sorted(trees), sorted(project["external_directory"]))
 
     def test_external_tree_permissions_match_claude_config(self):
         path = os.path.join(os.path.dirname(__file__), "..", "..",
