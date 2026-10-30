@@ -23,6 +23,10 @@ TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
 # name (premerge.TRACE_ENV; docs/rules/process/fail-no-answer.md).
 EVIDENCE_TRACE_ENV = "DCFS_EVIDENCE_TRACE"
 FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
+# The version of the diff-coverage part of the record that this reads
+# (COVERAGE_VERSION), and the C++ it covers (premerge.is_code).
+COVERAGE_VERSION = 1
+CODE_PREFIXES = ("dcfs/", "bench/", "tools/")
 
 
 def trace_for(test_id):
@@ -1519,16 +1523,38 @@ class PremergeTest(lane_fixture.LaneFixture):
     def tree(self):
         return git(self.lane, "rev-parse", "HEAD^{tree}")
 
-    def record(self, tree=None, drop=(), **changes):
+    def coverage_part(self, **changes):
+        """The diff-coverage part of a good run of the lane: the changed C++
+        of main..HEAD, every line covered, the tool's `ok`."""
+        files = [f for f in git(self.lane, "diff", "--name-only",
+                                "--no-renames", "main", "HEAD").split()
+                 if f.startswith(CODE_PREFIXES)
+                 and f.endswith((".cc", ".h"))]
+        part = {
+            "version": COVERAGE_VERSION, "marker": True,
+            "tree": self.tree(), "tip": git(self.lane, "rev-parse", "HEAD"),
+            "base": git(self.main, "rev-parse", "HEAD"),
+            "changed_cc": files, "changed_lines": 2 * len(files),
+            "verdict": "ok" if files else "none",
+            "tool_exit": 0 if files else None,
+            "tool_last_line": "diff_coverage: ok: %d changed lines checked, "
+            "none uncovered" % (2 * len(files)), "no_record": [],
+            "tests": ["//dcfs:a_test"] if files else [], "lcov": {},
+            "policy": "run", "reason": None}
+        part.update(changes)
+        return part
+
+    def record(self, tree=None, drop=(), part=None, **changes):
         """Writes the record of `tree` (the lane's), changed by `changes`,
-        without the keys of `drop`: the 9 tests of TESTS listed and run."""
+        without the keys of `drop`: the 9 tests of TESTS listed and run, and
+        the diff-coverage part of a good run (`part`: what differs in it)."""
         tree = tree or self.tree()
         record = dict({
             "tree": tree, "commit": git(self.lane, "rev-parse", "HEAD"),
             "result": "pass", "date": "2026-10-30T00:00:00Z",
             "command": premerge.COMMAND, "tests": self.TESTS,
-            "listed": 9, "executed": 9, "skipped": 0, "marker": True},
-            **changes)
+            "listed": 9, "executed": 9, "skipped": 0, "marker": True,
+            "coverage": self.coverage_part(**(part or {}))}, **changes)
         for key in drop:
             del record[key]
         write(premerge.record_path(self.env.dashboard_dir, tree),
@@ -1815,6 +1841,219 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertEqual(
             [r for r in merge_lane.check_lane(self.env, "3", "step-1")
              if "pre-merge" in r], [])
+
+    # The diff-coverage part (tools/agents/README.md, "The pre-merge record"):
+    # a merge that changes C++ needs the part, taken on this tree, whose
+    # tool said ok.
+
+    def cpp_commit(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+
+    def test_a_good_coverage_part_lets_the_merge_land_and_traces_accept(self):
+        tip = commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record()
+        self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
+            self.home, "evidence.jsonl")
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+        self.assertEqual([e["ev"] for e in self.trace_events()],
+                         ["check_accept"])
+
+    def test_refuses_cpp_whose_record_has_no_coverage_part(self):
+        # A record of the F277/F277b code, which wrote none.
+        self.cpp_commit()
+        self.record(drop=("coverage",))
+
+        message = self.assert_no_answer("coverage_missing")
+
+        self.assertIn("diff-coverage part", message)
+        self.assertIn(premerge.COMMAND, message)
+
+    def test_merges_a_record_without_a_coverage_part_when_no_cpp_changed(self):
+        tip = commit(self.lane, "1.2: lane work", name="tools/x.py")
+        self.record(drop=("coverage",))
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_a_part_that_found_cpp_does_not_block_a_merge_without_any(self):
+        # The part is for the range the lane's base opens; the merge is
+        # judged on its own changed files.
+        tip = commit(self.lane, "1.2: lane work", name="tools/x.py")
+        self.record(part={"verdict": "uncovered", "tool_exit": 1,
+                          "changed_cc": ["dcfs/other.cc"]})
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_refuses_a_part_without_its_marker_or_unreadable(self):
+        self.cpp_commit()
+        for part in ({"marker": False}, {"marker": None}, {"version": 0},
+                     {"verdict": "great"}, {"changed_lines": "2"},
+                     {"changed_cc": "dcfs/a.cc"}):
+            with self.subTest(part=part):
+                self.record(part=part)
+                self.assert_no_answer("coverage_missing")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_refuses_a_part_that_is_not_a_map(self):
+        self.cpp_commit()
+        for part in (None, "ok", [1], 3):
+            with self.subTest(part=part):
+                self.record(coverage=part)
+                self.assert_no_answer("coverage_missing")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_refuses_uncovered_changed_lines_with_the_tools_last_line(self):
+        self.cpp_commit()
+        last = "diff_coverage: FAIL: 3 uncovered (lines 1, branches 2, " \
+               "files 0) among 2 changed lines"
+        self.record(part={"verdict": "uncovered", "tool_exit": 1,
+                          "tool_last_line": last})
+
+        message = self.assert_no_answer("uncovered")
+
+        self.assertIn(last, message)
+
+    def test_refuses_a_changed_cc_the_report_has_no_record_of(self):
+        self.cpp_commit()
+        self.record(part={"verdict": "uncovered", "tool_exit": 1,
+                          "no_record": ["dcfs/a.cc"]})
+
+        message = self.assert_no_answer("no_lcov_record")
+
+        self.assertIn("dcfs/a.cc", message)
+
+    def test_a_missing_record_is_refused_even_when_the_tool_said_ok(self):
+        self.cpp_commit()
+        self.record(part={"no_record": ["dcfs/a.cc"]})
+
+        self.assert_no_answer("no_lcov_record")
+
+    def test_refuses_a_tool_error(self):
+        self.cpp_commit()
+        for part in ({"verdict": "error", "tool_exit": 2},
+                     {"verdict": "error", "tool_exit": None,
+                      "reason": "bazel coverage exited with status 3"}):
+            with self.subTest(part=part):
+                self.record(part=part)
+                self.assert_no_answer("coverage_error")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_refuses_deferred_coverage_for_it_is_not_available_yet(self):
+        self.cpp_commit()
+        self.record(part={"verdict": "deferred", "tool_exit": None,
+                          "policy": "defer", "reason": "core dcfs/a.cc"})
+
+        message = self.assert_no_answer("coverage_deferred")
+
+        self.assertIn("deferred coverage is not available yet", message)
+
+    def test_refuses_a_part_taken_on_another_tree(self):
+        self.cpp_commit()
+        self.record(part={"tree": git(self.main, "rev-parse", "HEAD^{tree}")})
+
+        self.assert_no_answer("coverage_stale")
+
+    def test_refuses_a_part_whose_base_is_not_main_or_before_it(self):
+        self.cpp_commit()
+        tip = git(self.lane, "rev-parse", "HEAD")
+        for base in (tip, "0" * 40, "not a commit"):
+            with self.subTest(base=base):
+                self.record(part={"base": base})
+                self.assert_no_answer("coverage_stale")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_accepts_a_part_whose_base_is_before_main(self):
+        # The lane's origin/main was older than main: a larger range, still
+        # one that holds everything the merge changes.
+        base = git(self.main, "rev-parse", "HEAD")
+        commit(self.main, "1.2: main moves", name="docs/x.md")
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "rebase", "-q", "FETCH_HEAD")
+        tip = commit(self.lane, "1.3: lane work", name="dcfs/a.cc")
+        self.record(part={"base": base})
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_refuses_a_part_that_misses_a_changed_cpp_file(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        commit(self.lane, "1.3: more", name="dcfs/b.cc")
+        self.record(part={"changed_cc": ["dcfs/a.cc"], "changed_lines": 2})
+
+        self.assert_no_answer("coverage_stale")
+
+    def test_the_coverage_part_is_checked_after_the_listing(self):
+        # The presubmit evidence is judged first: its shape is named.
+        self.cpp_commit()
+        self.record(listed=0, executed=0, tests={},
+                    part={"verdict": "uncovered", "tool_exit": 1})
+
+        self.assert_no_answer("empty")
+
+    def test_the_check_reports_the_coverage_reasons_and_changes_nothing(self):
+        self.cpp_commit()
+        self.record(part={"verdict": "uncovered", "tool_exit": 1})
+
+        reasons = merge_lane.check_lane(self.env, "3", "step-1")
+
+        self.assertEqual(len([r for r in reasons if "`uncovered`" in r]), 1)
+        self.record()
+        self.assertEqual(
+            [r for r in merge_lane.check_lane(self.env, "3", "step-1")
+             if "pre-merge" in r], [])
+
+    def test_a_record_the_gate_wrote_with_its_coverage_is_accepted(self):
+        # The gate's writer and merge_lane's reader agree on the part.
+        write(os.path.join(self.lane, "MODULE.bazel"), "")
+        write(os.path.join(self.lane, "docs", "coverage.md"),
+              "## Exempt changed lines\n\n| File | Text | Reason |\n"
+              "|---|---|---|\n")
+        write(os.path.join(self.lane, ".github", "ci", "filter_lcov.sh"),
+              open(os.path.join(os.path.dirname(os.path.abspath(
+                  premerge.__file__)), "..", "..", ".github", "ci",
+                  "filter_lcov.sh"), encoding="utf-8").read())
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc",
+               text="int a;\nint b;\n")
+        tip = git(self.lane, "rev-parse", "HEAD")
+        bep = os.path.join(self.home, "bep.json")
+        write(bep, "".join(json.dumps(e) + "\n" for e in (
+            {"id": {"targetConfigured": {"label": "//a:t"}},
+             "configured": {"testSize": "SMALL"}},
+            {"id": {"testSummary": {"label": "//a:t"}},
+             "testSummary": {"totalRunCount": 1,
+                             "overallStatus": "PASSED"}},
+        )))
+        git(self.lane, "add", "-A")
+        git(self.lane, "commit", "-q", "-m", "1.3: workspace")
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        def bazel(args, capture):
+            if args[0] == "info":
+                return 0, os.path.join(self.home, "out") + "\n"
+            if args[0] == "coverage":
+                write(os.path.join(self.home, "out", "_coverage",
+                                   "_coverage_report.dat"),
+                      "SF:dcfs/a.cc\nDA:1,1\nDA:2,1\nLF:2\nLH:2\n"
+                      "end_of_record\n")
+                return 0, ""
+            return 0, "diff_coverage: ok: 2 changed lines checked, none " \
+                "uncovered\n"
+
+        run = premerge.Run(self.lane, self.env.dashboard_dir)
+        run.finish(0, bep)
+        self.assertTrue(hasattr(run, "cover"), "Run has no cover yet")
+        part, _ = run.cover(bazel, lambda changed: ["//dcfs:a_test"])
+        self.assertEqual(part["verdict"], "ok", part)
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
     def test_a_record_the_gate_wrote_is_one_the_merge_accepts(self):
         # The two halves agree on the directory, the name and the shape.

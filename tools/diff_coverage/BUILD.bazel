@@ -10,6 +10,9 @@ py_library(
     name = "diff_coverage_lib",
     srcs = ["diff_coverage_check.py"],
     imports = ["."],
+    # The pre-merge record's tests run the check as CI does
+    # (tools/agents/premerge_test.py).
+    visibility = ["//tools/agents:__pkg__"],
     deps = ["//tools:coverage_diff_lib"],
 )
 

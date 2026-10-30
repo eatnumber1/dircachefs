@@ -8,9 +8,13 @@ and //tools:test_list that merge_lane reads (TestGraph), given on the command
 line as graph=<path> list=<path>; the .bazelrc as bazelrc=<path>.
 """
 
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 
+import bazel_gate
 import merge_lane
 
 BAZELRC = ""  # set from the command line: bazelrc=<//:.bazelrc>
@@ -57,6 +61,53 @@ class PresubmitSetTest(unittest.TestCase):
             self.assertTrue(
                 self.graph.size_of(test) in ("large", "enormous")
                 or "manual" in self.graph.tags_of(test), test)
+
+
+class AffectedTestsTest(unittest.TestCase):
+    """The tests the coverage step runs for a change of C++ are the graph's
+    own `tests_reading`, in the presubmit tier (F277c): the files of the
+    change measured in the cost note, B2 (`lane_acceptance{.cc,.h,
+    _runner.cc,_runner_test.cc}`, two tests ran)."""
+
+    FILES = ["tools/agents/lane_acceptance.cc", "tools/agents/lane_acceptance.h",
+             "tools/agents/lane_acceptance_runner.cc",
+             "tools/agents/lane_acceptance_runner_test.cc"]
+
+    def test_it_is_tests_reading_in_the_tier_over_the_real_graph(self):
+        graph = merge_lane.TestGraph.load(GRAPH, TEST_LIST)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = os.path.join(tmp, "repo")
+            for build in ("tools/BUILD.bazel", "tools/agents/BUILD.bazel"):
+                path = os.path.join(repo, build)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "w").close()
+            identity = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
+                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
+            for args in (["init", "-q"], ["add", "-A"],
+                         ["commit", "-q", "-m", "1.1: x"]):
+                subprocess.run(["git", "-C", repo] + args, check=True,
+                               env={**os.environ, **identity})
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(os.path.join(bin_dir, "tools"))
+            os.symlink(os.path.abspath(GRAPH),
+                       os.path.join(bin_dir, "tools", "test_graph"))
+            os.symlink(os.path.abspath(TEST_LIST),
+                       os.path.join(bin_dir, "tools", "test_list"))
+
+            def bazel(args, capture):
+                return 0, bin_dir + "\n"
+
+            self.assertTrue(hasattr(bazel_gate, "affected_tests"),
+                            "bazel_gate has no affected_tests yet")
+            got = bazel_gate.affected_tests(bazel, repo, self.FILES)
+
+        labels = ["//tools/agents:" + os.path.basename(f) for f in self.FILES]
+        expected = [t for t in graph.tests_reading(labels)
+                    if t in set(graph.presubmit_tests())]
+        self.assertEqual(got, expected)
+        for test in ("//tools/agents:lane_acceptance_test",
+                     "//tools/agents:lane_acceptance_runner_test"):
+            self.assertIn(test, got)
 
 
 if __name__ == "__main__":

@@ -541,7 +541,12 @@ py_library(
     srcs = ["bazel_gate.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":premerge_lib"],
+    # merge_lane's TestGraph: the affected tests of the coverage step are its
+    # `tests_reading`, not a second query (imported when a change has C++).
+    deps = [
+        ":merge_lane_lib",
+        ":premerge_lib",
+    ],
 )
 
 # The pre-merge tier: the command bazel_gate.py recognises, the record it writes
@@ -557,19 +562,28 @@ py_library(
 py_test(
     name = "premerge_test",
     size = "small",
-    timeout = "short",
+    # The coverage tests make many repositories: 60 s ("short") is too close.
+    timeout = "moderate",
     srcs = ["premerge_test.py"],
     # bazel_gate.py runs as a process, as in production; the README's flag
-    # table is checked against premerge.py.
+    # table is checked against premerge.py. The coverage step is run against
+    # real git repositories with the real diff-coverage check, the filter of
+    # coverage.sh and the exemption table, and its commands are compared with
+    # the ones CI has (ci.yml).
     data = [
         "README.md",
         "bazel_gate.py",
+        "//:.github/ci/filter_lcov.sh",
+        "//:.github/workflows/ci.yml",
+        "//:docs/coverage.md",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":bazel_gate_lib",
         ":dashboard_lanes_lib",
+        ":merge_lane_lib",
         ":premerge_lib",
+        "//tools/diff_coverage:diff_coverage_lib",
     ],
 )
 
@@ -591,7 +605,10 @@ py_test(
         "//tools:test_list",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":merge_lane_lib"],
+    deps = [
+        ":bazel_gate_lib",
+        ":merge_lane_lib",
+    ],
 )
 
 # PreToolUse hook on Bash that refuses the commands our process rules forbid.
@@ -668,6 +685,9 @@ py_test(
     # 60 s of "short".
     timeout = "moderate",
     srcs = ["merge_lane_test.py"],
+    # The record the coverage step writes is read back by the merge: the test
+    # runs the step with the filter of coverage.sh.
+    data = ["//:.github/ci/filter_lcov.sh"],
     # //formal:trace_merge_test runs this test with merge_lane's trace on.
     visibility = ["//formal:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

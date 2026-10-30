@@ -7,6 +7,7 @@ against real git repositories in a temporary directory, with a fake `bazel`
 that writes the build event file Bazel would.
 """
 
+import io
 import json
 import os
 import pathlib
@@ -19,7 +20,10 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import bazel_gate  # noqa: E402
 import dashboard_lanes  # noqa: E402
+import diff_coverage_check  # noqa: E402
+import merge_lane  # noqa: E402
 import premerge  # noqa: E402
 
 GATE = pathlib.Path(__file__).resolve().parent / "bazel_gate.py"
@@ -32,6 +36,16 @@ PREMERGE = ["test", "--config=presubmit", "//..."]
 FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 # The file the evidence events are appended to (premerge.TRACE_ENV).
 TRACE_ENV = "DCFS_EVIDENCE_TRACE"
+
+
+def need(module, name):
+    """The attribute `name` of the code under test. Missing, it fails the
+    assertion that says so, in place of an AttributeError: the tests of a
+    step come before its code (docs/rules/style/test-first.md)."""
+    if not hasattr(module, name):
+        raise AssertionError("%s has no %s yet" % (
+            getattr(module, "__name__", type(module).__name__), name))
+    return getattr(module, name)
 
 
 def git(repo, *args):
@@ -266,6 +280,8 @@ class RepoCase(unittest.TestCase):
         write(self.repo / ".gitignore", "bazel-*\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.1: ignore")
+        # What a lane clone has: main as it was when the lane was set up.
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         self.bep = str(self.root / "bep.json")
         write(self.bep, GOOD_BEP)
 
@@ -613,6 +629,730 @@ class ProblemTest(unittest.TestCase):
                 self.assertEqual(self.reason(record), "unparseable")
 
 
+CI_YML = (pathlib.Path(__file__).resolve().parents[2] / ".github" /
+          "workflows" / "ci.yml")
+FILTER_LCOV = (pathlib.Path(__file__).resolve().parents[2] / ".github" /
+               "ci" / "filter_lcov.sh")
+COVERAGE_MD = (pathlib.Path(__file__).resolve().parents[2] / "docs" /
+               "coverage.md")
+
+# What bazel coverage leaves in _coverage_report.dat: our code, and records
+# that .github/ci/filter_lcov.sh (the awk of coverage.sh) drops: a file
+# outside dcfs/, bench/ and tools/, and one that measured no line (LF:0).
+RAW_REPORT = """TN:
+SF:tools/a.cc
+DA:1,1
+DA:2,%(second)s
+BRDA:2,0,0,%(second)s
+BRDA:2,0,1,1
+LF:2
+LH:%(lh)s
+BRF:2
+BRH:%(brh)s
+end_of_record
+SF:third_party/x/x.cc
+DA:1,1
+LF:1
+LH:1
+end_of_record
+SF:tools/script.sh
+LF:0
+LH:0
+end_of_record
+"""
+COVERED = RAW_REPORT % {"second": 1, "lh": 2, "brh": 2}
+UNCOVERED = RAW_REPORT % {"second": 0, "lh": 1, "brh": 1}
+A_TEST = "//tools:a_test"
+BUILD_FILE = 'cc_test(name = "a_test", srcs = ["a.cc"])\n'
+LCOV_OF_A = {"tools/a.cc": {"LF": 2, "LH": 2, "BRF": 2, "BRH": 2}}
+
+
+class FakeBazel:
+    """The Bazel the coverage step talks to, as the callable
+    `bazel(args, capture) -> (status, output)` of Run.cover: it answers
+    `info`, writes the combined report for `coverage`, and for the
+    diff-coverage check runs the real tool over the files the step wrote."""
+
+    def __init__(self, case):
+        self.case = case
+        self.calls = []
+        self.output_path = case.root / "out"
+        self.report = COVERED
+        self.coverage_status = 0
+        self.during_coverage = None
+        self.lcov_seen = None
+
+    def __call__(self, args, capture):
+        self.calls.append((list(args), capture))
+        verb = args[0]
+        if verb == "info":
+            return 0, "%s\n" % self.output_path
+        if verb == "coverage":
+            if self.during_coverage:
+                self.during_coverage()
+            if self.report is not None:
+                write(self.output_path / "_coverage" /
+                      "_coverage_report.dat", self.report)
+            return self.coverage_status, ""
+        if verb == "test":
+            return self.check()
+        raise AssertionError("unexpected bazel command: %r" % (args,))
+
+    def check(self):
+        inputs = self.case.repo / "tools" / "diff_coverage" / "input"
+        self.lcov_seen = (inputs / "coverage.lcov").read_text(
+            encoding="utf-8")
+        out = io.StringIO()
+        status = diff_coverage_check.main(
+            ["--lcov", str(inputs / "coverage.lcov"),
+             "--diff", str(inputs / "changes.diff"),
+             "--exemptions", str(self.case.repo / "docs" / "coverage.md")],
+            out)
+        text = ("INFO: Analyzed target\n==================== Test output for "
+                "//tools/diff_coverage:diff_coverage_check:\n%s"
+                "=====================================\nINFO: Build "
+                "completed\n" % out.getvalue())
+        return (0 if status == 0 else 3), text
+
+    def verbs(self):
+        return [args[0] for args, _ in self.calls]
+
+
+class CoverageCase(RepoCase):
+    """A lane with a commit of C++ on top of main (origin/main), the
+    exemption table the check reads, and a fake Bazel."""
+
+    def setUp(self):
+        super().setUp()
+        self.bazel = FakeBazel(self)
+        self.affected_calls = []
+        self.environ = {}
+
+    def affected(self, changed):
+        self.affected_calls.append(list(changed))
+        return [A_TEST]
+
+    def commit_cc(self, name="tools/a.cc", text="int a;\nint b;\n"):
+        write(self.repo / "docs" / "coverage.md", COVERAGE_MD.read_text(
+            encoding="utf-8"))
+        write(self.repo / ".github" / "ci" / "filter_lcov.sh",
+              FILTER_LCOV.read_text(encoding="utf-8"))
+        write(self.repo / name, text)
+        write(self.repo / "tools" / "BUILD.bazel", BUILD_FILE)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: work")
+
+    def commit_py(self):
+        write(self.repo / "tools" / "x.py", "x = 1\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: python")
+
+    def start(self):
+        return premerge.Run(str(self.repo), self.dashboard, now=lambda: NOW,
+                            environ=self.environ)
+
+    def cover(self):
+        run = self.start()
+        run.finish(0, self.bep)
+        return need(run, "cover")(self.bazel, self.affected)
+
+    def part(self):
+        record = self.written()
+        self.assertIn("coverage", record)
+        return record["coverage"]
+
+    def events_of(self, trace):
+        with open(trace, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+
+class CoverageNoCppTest(CoverageCase):
+
+    def test_a_change_without_cpp_records_zero_lines_and_runs_nothing(self):
+        self.commit_py()
+
+        part, message = self.cover()
+
+        self.assertEqual(self.bazel.calls, [])
+        self.assertEqual(self.affected_calls, [])
+        self.assertEqual(self.part(), part)
+        self.assertEqual(
+            {k: part[k] for k in ("verdict", "changed_lines", "changed_cc",
+                                  "tests", "marker", "tree", "base")},
+            {"verdict": "none", "changed_lines": 0, "changed_cc": [],
+             "tests": [], "marker": True, "tree": self.tree(),
+             "base": git(self.repo, "rev-parse", "origin/main")})
+        self.assertIn("0 changed lines", message)
+        self.assertEqual(self.written()["marker"], True)
+
+    def test_docs_shell_and_formal_changes_are_no_cpp(self):
+        for name in ("docs/x.md", "tools/x.sh", "formal/x.tla", "BUILD.bazel",
+                     "third_party/x/y.cc", "test/qemu/a.cc", "tools/x.py"):
+            with self.subTest(name=name):
+                git(self.repo, "reset", "-q", "--hard", "origin/main")
+                write(self.repo / name, "x\n")
+                git(self.repo, "add", "-A")
+                git(self.repo, "commit", "-q", "-m", "1.2: work")
+                part, _ = self.cover()
+                self.assertEqual(
+                    (part["verdict"], part["changed_cc"]), ("none", []))
+
+    def test_cpp_under_dcfs_bench_and_tools_is_the_changed_cpp(self):
+        for name in ("dcfs/a.cc", "dcfs/a.h", "bench/a.cc", "tools/a.h",
+                     "tools/agents/a_test.cc"):
+            with self.subTest(name=name):
+                git(self.repo, "reset", "-q", "--hard", "origin/main")
+                self.commit_cc(name)
+                self.bazel = FakeBazel(self)
+                part, _ = self.cover()
+                self.assertEqual(part["changed_cc"], [name])
+                self.assertNotEqual(part["verdict"], "none")
+
+    def test_a_deleted_cc_file_is_not_changed_cpp(self):
+        self.commit_cc()
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "rm", "-q", "tools/a.cc")
+        git(self.repo, "commit", "-q", "-m", "1.3: remove")
+
+        part, _ = self.cover()
+
+        self.assertEqual((part["verdict"], part["changed_cc"]), ("none", []))
+
+    def test_the_part_is_one_write_and_the_record_keeps_the_presubmit(self):
+        self.commit_py()
+        writes = []
+        real = premerge.write_record
+
+        def spy(directory, record):
+            writes.append(dict(record))
+            return real(directory, record)
+
+        run = self.start()
+        run.finish(0, self.bep)
+        with mock.patch.object(premerge, "write_record", spy):
+            need(run, "cover")(self.bazel, self.affected)
+
+        self.assertEqual([w["coverage"]["marker"] for w in writes], [True])
+        self.assertEqual(
+            {k: self.written()[k] for k in ("listed", "executed", "marker")},
+            {"listed": 3, "executed": 3, "marker": True})
+        self.assertIsNone(premerge.problem(self.written(), self.tree()))
+
+
+class CoverageRunTest(CoverageCase):
+
+    def test_the_affected_tests_run_under_the_ci_flags_and_the_tool_decides(
+            self):
+        self.commit_cc()
+
+        part, message = self.cover()
+
+        self.assertEqual(self.affected_calls, [["tools/a.cc"]])
+        self.assertEqual(self.bazel.verbs(),
+                         ["info", "coverage", "test"])
+        coverage = self.bazel.calls[1][0]
+        self.assertEqual(
+            coverage, need(premerge, "COVERAGE_ARGS") + ["--", A_TEST])
+        for flag in ("--config=presubmit", "--keep_going",
+                     "--skip_incompatible_explicit_targets"):
+            self.assertIn(flag, coverage)
+        self.assertNotIn("--nocache_test_results", coverage)
+        self.assertNotIn("--instrumentation_filter", " ".join(coverage))
+        self.assertEqual(part["verdict"], "ok")
+        self.assertEqual(part["tool_exit"], 0)
+        self.assertEqual(part["changed_lines"], 2)
+        self.assertEqual(
+            part["tool_last_line"],
+            "diff_coverage: ok: 2 changed lines checked, none uncovered")
+        self.assertEqual(part["tests"], [A_TEST])
+        self.assertEqual(part["changed_cc"], ["tools/a.cc"])
+        self.assertEqual(part["no_record"], [])
+        self.assertEqual(part["lcov"], LCOV_OF_A)
+        self.assertEqual(part["policy"], "run")
+        self.assertIs(part["marker"], True)
+        self.assertIn("ok: 2 changed lines", message)
+
+    def test_the_tool_gets_the_filtered_report_and_the_ci_diff(self):
+        self.commit_cc()
+
+        self.cover()
+
+        # The awk of coverage.sh: third_party and the LF:0 record are gone.
+        self.assertIn("SF:tools/a.cc", self.bazel.lcov_seen)
+        self.assertNotIn("third_party", self.bazel.lcov_seen)
+        self.assertNotIn("script.sh", self.bazel.lcov_seen)
+
+    def test_the_check_is_the_ci_target_with_ci_inputs(self):
+        self.commit_cc()
+        self.cover()
+
+        check = self.bazel.calls[2][0]
+        self.assertEqual(check[0], "test")
+        self.assertEqual(check[1:4], need(premerge, "CHECK_ARGS")[:3])
+        ci = CI_YML.read_text(encoding="utf-8")
+        for arg in need(premerge, "CHECK_ARGS")[:3]:
+            self.assertIn(arg, ci)
+        self.assertIn(" ".join(need(premerge, "DIFF_COMMAND")[1:]), ci)
+
+    def test_the_inputs_of_the_check_are_removed_afterwards(self):
+        self.commit_cc()
+        self.cover()
+
+        self.assertEqual(
+            os.listdir(self.repo / "tools" / "diff_coverage" / "input"), [])
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_an_uncovered_changed_line_is_refused_with_the_tools_last_line(
+            self):
+        self.commit_cc()
+        self.bazel.report = UNCOVERED
+
+        part, message = self.cover()
+
+        self.assertEqual(part["verdict"], "uncovered")
+        self.assertEqual(part["tool_exit"], 1)
+        self.assertTrue(part["tool_last_line"].startswith(
+            "diff_coverage: FAIL: "), part["tool_last_line"])
+        self.assertEqual(part["no_record"], [])
+        self.assertIn("tools/a.cc:2: line has no hit", message)
+        self.assertIs(part["marker"], True)
+
+    def test_a_changed_cc_with_no_record_in_the_report_is_named(self):
+        self.commit_cc()
+        self.bazel.report = RAW_REPORT.replace("SF:tools/a.cc",
+                                               "SF:tools/other.cc") % {
+            "second": 1, "lh": 2, "brh": 2}
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "uncovered")
+        self.assertEqual(part["no_record"], ["tools/a.cc"])
+        self.assertEqual(part["lcov"], {})
+
+    def test_a_listed_missing_record_is_no_finding(self):
+        self.commit_cc()
+        self.bazel.report = None
+        write(self.repo / "docs" / "coverage.md",
+              COVERAGE_MD.read_text(encoding="utf-8").rstrip("\n").replace(
+                  "|---|---|---|\n", "|---|---|---|\n| tools/a.cc | "
+                  "(no coverage record) | a main no test runs |\n", 1)
+              + "\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.3: listed")
+
+        part, _ = self.cover()
+
+        self.assertEqual((part["verdict"], part["no_record"]), ("ok", []))
+
+    def test_no_test_reads_the_change_so_the_tool_runs_on_an_empty_report(
+            self):
+        self.commit_cc()
+        self.affected = lambda changed: []
+
+        part, _ = self.cover()
+
+        self.assertEqual(self.bazel.verbs(), ["info", "test"])
+        self.assertEqual(part["tests"], [])
+        self.assertEqual(part["verdict"], "uncovered")
+        self.assertEqual(part["no_record"], ["tools/a.cc"])
+
+    def test_a_stale_report_of_an_earlier_run_is_never_read(self):
+        # bazel coverage that found no test leaves the report of the run
+        # before it. That would be an answer for another tree.
+        self.commit_cc()
+        write(self.bazel.output_path / "_coverage" / "_coverage_report.dat",
+              COVERED)
+        self.bazel.report = None
+        self.bazel.coverage_status = 4
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "uncovered")
+        self.assertEqual(part["no_record"], ["tools/a.cc"])
+
+    def test_a_failing_coverage_run_is_an_error_and_the_tool_is_not_run(self):
+        self.commit_cc()
+        self.bazel.coverage_status = 3
+
+        part, message = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertIn("exited with status 3", part["reason"])
+        self.assertNotIn("test", self.bazel.verbs()[2:])
+        self.assertIn("exited with status 3", message)
+        self.assertIs(part["marker"], True)
+
+    def test_a_tool_error_is_an_error_not_a_pass(self):
+        self.commit_cc()
+        (self.repo / "docs" / "coverage.md").unlink()
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.3: no table")
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertEqual(part["tool_exit"], 2)
+        self.assertIn("coverage.md", part["tool_last_line"])
+
+    def test_the_test_graph_failing_is_an_error(self):
+        self.commit_cc()
+
+        def broken(changed):
+            raise need(premerge, "CoverageError")("no test graph")
+
+        self.affected = broken
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertIn("no test graph", part["reason"])
+
+    def test_a_tree_the_run_changed_is_an_error(self):
+        self.commit_cc()
+        self.bazel.during_coverage = lambda: write(
+            self.repo / "made.txt", "x\n")
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertIn("not clean", part["reason"])
+
+    def test_no_main_to_diff_against_is_an_error(self):
+        self.commit_cc()
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertIn("origin/main", part["reason"])
+        self.assertEqual(self.bazel.calls, [])
+
+    def test_the_base_is_the_merge_base_and_can_be_named(self):
+        self.commit_cc()
+        base = git(self.repo, "rev-parse", "origin/main")
+        # main moves on in the lane's origin/main: the base is the fork.
+        git(self.repo, "branch", "other", "origin/main")
+        git(self.repo, "checkout", "-q", "other")
+        write(self.repo / "later.txt", "x\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: main moved")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "other")
+        git(self.repo, "checkout", "-q", "main")
+
+        part, _ = self.cover()
+        self.assertEqual(part["base"], base)
+
+        git(self.repo, "branch", "named", base)
+        self.environ[need(premerge, "BASE_ENV")] = "named"
+        part, _ = self.cover()
+        self.assertEqual(part["base"], base)
+
+    def test_a_run_killed_in_the_middle_leaves_a_part_without_its_marker(
+            self):
+        self.commit_cc()
+
+        def killed():
+            raise KeyboardInterrupt
+
+        self.bazel.during_coverage = killed
+        with self.assertRaises(KeyboardInterrupt):
+            self.cover()
+
+        part = self.part()
+        self.assertIs(part["marker"], False)
+        self.assertEqual(part["verdict"], "error")
+        self.assertIsNone(need(premerge, "coverage_problem")(
+            self.written(), self.tree(), [], lambda base: True))
+        problem = need(premerge, "coverage_problem")(
+            self.written(), self.tree(), ["tools/a.cc"], lambda base: True)
+        self.assertEqual(problem.reason, "coverage_missing")
+
+    def test_the_part_is_traced_at_each_write(self):
+        self.commit_cc()
+        trace = self.root / "evidence.jsonl"
+        self.environ[premerge.TRACE_ENV] = str(trace)
+
+        self.cover()
+
+        self.assertEqual(
+            [(e["ev"], e["marker"], e.get("coverage"),
+              e.get("coverage_marker")) for e in self.events_of(trace)],
+            [("record", False, None, None), ("record", True, None, None),
+             ("record", True, "error", False),
+             ("record", True, "ok", True)])
+
+
+class CoveragePolicyTest(CoverageCase):
+    """The policy switch: DCFS_COVERAGE_POLICY, `run` (the default) or
+    `defer`, for changed core dcfs/ files, whose tests take about 34 minutes
+    (the cost note). russ decides which is the policy."""
+
+    def test_run_is_the_default_and_runs_a_core_change(self):
+        self.commit_cc("dcfs/core.cc")
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["policy"], "run")
+        self.assertEqual(self.bazel.verbs(), ["info", "coverage", "test"])
+        self.assertEqual(need(premerge, "DEFAULT_POLICY"), "run")
+
+    def test_defer_records_deferred_for_a_core_change_and_runs_nothing(self):
+        self.commit_cc("dcfs/core.cc")
+        self.environ[need(premerge, "POLICY_ENV")] = "defer"
+
+        part, message = self.cover()
+
+        self.assertEqual(self.bazel.calls, [])
+        self.assertEqual(self.affected_calls, [])
+        self.assertEqual(part["verdict"], "deferred")
+        self.assertEqual(part["policy"], "defer")
+        self.assertIn("dcfs/core.cc", part["reason"])
+        self.assertIs(part["marker"], True)
+        self.assertEqual(part["changed_cc"], ["dcfs/core.cc"])
+        self.assertIn("deferred", message)
+
+    def test_defer_still_runs_a_change_that_is_not_core(self):
+        for name in ("tools/a.cc", "bench/a.cc", "dcfs/a_test.cc",
+                     "dcfs/testonly/a.cc"):
+            with self.subTest(name=name):
+                git(self.repo, "reset", "-q", "--hard", "origin/main")
+                self.commit_cc(name)
+                self.bazel = FakeBazel(self)
+                self.environ[need(premerge, "POLICY_ENV")] = "defer"
+                part, _ = self.cover()
+                self.assertEqual(part["verdict"], "ok")
+                self.assertIn("coverage", self.bazel.verbs())
+
+    def test_a_policy_that_is_neither_is_an_error_not_a_default(self):
+        self.commit_cc("dcfs/core.cc")
+        for value in ("skip", "", "RUN", "defer "):
+            with self.subTest(value=value):
+                self.environ[need(premerge, "POLICY_ENV")] = value
+                part, _ = self.cover()
+                self.assertEqual(part["verdict"], "error")
+                self.assertIn(need(premerge, "POLICY_ENV"), part["reason"])
+                self.assertEqual(self.bazel.calls, [])
+
+
+class CoverageProblemTest(unittest.TestCase):
+    """premerge.coverage_problem: what merge_lane asks of the part, for a
+    merge that changes C++ (docs/rules/process/fail-no-answer.md)."""
+
+    def part(self, **changes):
+        return dict({
+            "version": need(premerge, "COVERAGE_VERSION"), "marker": True,
+            "tree": "T", "tip": "C", "base": "B", "changed_cc": ["a.cc"],
+            "changed_lines": 3, "verdict": "ok", "tool_exit": 0,
+            "tool_last_line": "diff_coverage: ok: 3 changed lines checked, "
+            "none uncovered", "no_record": [], "tests": ["//x:t"],
+            "lcov": {}, "policy": "run", "reason": None}, **changes)
+
+    def record(self, **changes):
+        return {"tree": "T", "coverage": self.part(**changes)}
+
+    def reason(self, record, changed=("tools/a.cc",), base_ok=True):
+        record = dict(record)
+        if "coverage" in record and isinstance(record["coverage"], dict) \
+                and record["coverage"].get("changed_cc") == ["a.cc"]:
+            record["coverage"]["changed_cc"] = ["tools/a.cc"]
+        why = need(premerge, "coverage_problem")(
+            record, "T", list(changed), lambda base: base_ok)
+        return getattr(why, "reason", None) if why else None
+
+    def test_a_good_part_has_no_problem(self):
+        self.assertIsNone(self.reason(self.record()))
+
+    def test_a_merge_without_cpp_needs_no_part(self):
+        self.assertIsNone(need(premerge, "coverage_problem")(
+            {"tree": "T"}, "T", [], lambda base: False))
+        self.assertIsNone(need(premerge, "coverage_problem")(
+            {"tree": "T", "coverage": "junk"}, "T", [], lambda base: False))
+
+    def test_the_new_shapes_are_shapes(self):
+        for shape in ("uncovered", "no_lcov_record", "coverage_stale",
+                      "coverage_missing", "coverage_deferred",
+                      "coverage_error"):
+            self.assertIn(shape, premerge.SHAPES)
+
+    def test_no_part_is_missing(self):
+        for record in ({"tree": "T"}, {"tree": "T", "coverage": None},
+                       {"tree": "T", "coverage": "ok"},
+                       {"tree": "T", "coverage": [1]}):
+            with self.subTest(record=record):
+                self.assertEqual(self.reason(record), "coverage_missing")
+
+    def test_a_part_without_its_marker_is_missing(self):
+        for marker in (False, None, "yes", 1):
+            with self.subTest(marker=marker):
+                self.assertEqual(
+                    self.reason(self.record(marker=marker)),
+                    "coverage_missing")
+
+    def test_a_part_of_another_version_or_unparseable_is_missing(self):
+        for changes in ({"version": 0}, {"version": None},
+                        {"verdict": "great"}, {"verdict": None},
+                        {"changed_cc": "a.cc"}, {"changed_cc": [1]},
+                        {"no_record": "a.cc"}, {"changed_lines": -1},
+                        {"changed_lines": True}, {"tool_exit": "0"},
+                        {"base": None}, {"tree": None},
+                        # a verdict its fields do not bear out
+                        {"verdict": "ok", "tool_exit": 1},
+                        {"verdict": "uncovered", "tool_exit": 0},
+                        {"verdict": "none"}):
+            with self.subTest(changes=changes):
+                self.assertEqual(
+                    self.reason(self.record(**changes)), "coverage_missing")
+
+    def test_each_shape_of_a_part_that_is_no_answer(self):
+        cases = [
+            (self.record(verdict="uncovered", tool_exit=1), "uncovered"),
+            (self.record(verdict="uncovered", tool_exit=1,
+                         no_record=["tools/a.cc"]), "no_lcov_record"),
+            (self.record(no_record=["tools/a.cc"]), "no_lcov_record"),
+            (self.record(verdict="error", tool_exit=2), "coverage_error"),
+            (self.record(verdict="error", tool_exit=None),
+             "coverage_error"),
+            (self.record(verdict="deferred", tool_exit=None,
+                         reason="defer"), "coverage_deferred"),
+        ]
+        for record, shape in cases:
+            with self.subTest(shape=shape, record=record):
+                self.assertEqual(self.reason(record), shape)
+
+    def test_a_part_of_another_tree_range_or_files_is_stale(self):
+        self.assertEqual(self.reason(self.record(tree="OTHER")),
+                         "coverage_stale")
+        self.assertEqual(self.reason(self.record(), base_ok=False),
+                         "coverage_stale")
+        # The merge changes a C++ file the part never saw.
+        self.assertEqual(
+            self.reason(self.record(),
+                        changed=("tools/a.cc", "tools/b.cc")),
+            "coverage_stale")
+
+    def test_the_part_is_stale_before_it_is_anything_else(self):
+        self.assertEqual(
+            self.reason(self.record(tree="OTHER", verdict="uncovered",
+                                    tool_exit=1)), "coverage_stale")
+
+    def test_the_message_names_the_rule_the_shape_and_the_part(self):
+        why = need(premerge, "coverage_problem")(
+            self.record(verdict="uncovered", tool_exit=1,
+                        tool_last_line="diff_coverage: FAIL: 3 uncovered"),
+            "T", ["a.cc"], lambda base: True)
+        self.assertIn(FAIL_NO_ANSWER, why)
+        self.assertIn("`uncovered`", why)
+        self.assertIn("diff_coverage: FAIL: 3 uncovered", why)
+
+    def test_the_deferred_message_says_it_is_not_available_yet(self):
+        why = need(premerge, "coverage_problem")(
+            self.record(verdict="deferred", tool_exit=None, reason="r"),
+            "T", ["a.cc"], lambda base: True)
+        self.assertIn("deferred coverage is not available yet", why)
+
+    def test_the_cpp_files_checked_are_the_checks(self):
+        # premerge.is_code is diff_coverage_check's `checked` over its
+        # default prefixes: one rule, not two.
+        names = ["dcfs/a.cc", "dcfs/a.h", "bench/a.cc", "tools/a.h",
+                 "tools/a.py", "docs/a.cc", "third_party/a.cc", "a.cc",
+                 "tools/a.cc.orig", "test/qemu/a.cc", "dcfs/a_test.cc"]
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(
+                    need(premerge, "is_code")(name),
+                    diff_coverage_check.checked(
+                        name, diff_coverage_check.DEFAULT_PREFIXES))
+
+
+GRAPH_XML = """<query version="2">
+ <rule class="cc_library" name="//tools:a_lib">
+  <rule-input name="//tools:a.cc"/></rule>
+ <rule class="cc_test" name="//tools:a_test">
+  <string name="size" value="small"/><rule-input name="//tools:a_lib"/></rule>
+ <rule class="cc_test" name="//tools:b_test">
+  <rule-input name="//tools:b.cc"/></rule>
+ <rule class="cc_test" name="//tools:big_test">
+  <string name="size" value="large"/><rule-input name="//tools:a_lib"/></rule>
+ <rule class="cc_test" name="//tools:manual_test">
+  <list name="tags"><string value="manual"/></list>
+  <rule-input name="//tools:a_lib"/></rule>
+</query>
+"""
+GRAPH_LIST = ("//tools:a_test //tools:b_test //tools:big_test "
+              "//tools:manual_test\n")
+
+
+class AffectedTest(RepoCase):
+    """The affected tests are merge_lane's own TestGraph.tests_reading over
+    the genquery outputs, so that the gate and the merge cannot disagree."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = self.root / "bin-dir"
+        write(self.bin / "tools" / "test_graph", GRAPH_XML)
+        write(self.bin / "tools" / "test_list", GRAPH_LIST)
+        write(self.repo / "tools" / "BUILD.bazel", BUILD_FILE)
+        write(self.repo / "tools" / "a.cc", "int a;\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: work")
+        self.calls = []
+        self.fail = None
+
+    def bazel(self, args, capture):
+        self.calls.append(list(args))
+        if self.fail == args[0]:
+            return 2, "boom\n"
+        if args[0] == "info":
+            return 0, "%s\n" % self.bin
+        return 0, ""
+
+    def test_the_tests_of_the_presubmit_tier_that_read_the_files(self):
+        got = need(bazel_gate, "affected_tests")(
+            self.bazel, str(self.repo), ["tools/a.cc"])
+
+        # big_test is large and manual_test is manual: presubmit runs neither.
+        self.assertEqual(got, [A_TEST])
+        self.assertEqual(self.calls, [
+            ["build", "//tools:test_graph", "//tools:test_list"],
+            ["info", "bazel-bin"]])
+
+    def test_it_is_merge_lanes_function_over_the_same_data(self):
+        graph = merge_lane.TestGraph.load(
+            str(self.bin / "tools" / "test_graph"),
+            str(self.bin / "tools" / "test_list"))
+        labels = [merge_lane.label_of(
+            str(self.repo), "tools/a.cc", "HEAD", {})]
+        expected = [t for t in graph.tests_reading(labels)
+                    if t in graph.presubmit_tests()]
+
+        self.assertEqual(need(bazel_gate, "affected_tests")(
+            self.bazel, str(self.repo), ["tools/a.cc"]), expected)
+        self.assertEqual(expected, [A_TEST])
+
+    def test_a_file_no_test_reads_has_no_tests(self):
+        write(self.repo / "tools" / "c.cc", "int c;\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.3: c")
+
+        self.assertEqual(need(bazel_gate, "affected_tests")(
+            self.bazel, str(self.repo), ["tools/c.cc"]), [])
+
+    def test_a_failing_build_or_info_is_an_error_not_no_tests(self):
+        for verb in ("build", "info"):
+            with self.subTest(verb=verb):
+                self.fail = verb
+                with self.assertRaises(need(premerge, "CoverageError")) as caught:
+                    need(bazel_gate, "affected_tests")(
+                        self.bazel, str(self.repo), ["tools/a.cc"])
+                self.assertIn("status 2", str(caught.exception))
+
+    def test_a_graph_that_cannot_be_read_is_an_error(self):
+        (self.bin / "tools" / "test_list").unlink()
+
+        with self.assertRaises(need(premerge, "CoverageError")):
+            need(bazel_gate, "affected_tests")(
+                self.bazel, str(self.repo), ["tools/a.cc"])
+
+
 FAKE_BAZEL = """#!/bin/sh
 printf '%s\\n' "$@" >| "$FAKE_ARGS"
 for a in "$@"; do
@@ -722,9 +1462,14 @@ class GateTest(RepoCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(premerge.TRACE_ENV, TRACE_ENV)
                 events = self.events(trace)
+                # The presubmit record in two writes, then the diff-coverage
+                # part of a change with no C++: one write, nothing ran.
                 self.assertEqual(
-                    [(e["ev"], e["marker"]) for e in events],
-                    [("record", False), ("record", True)])
+                    [(e["ev"], e["marker"], e.get("coverage"),
+                      e.get("coverage_marker")) for e in events],
+                    [("record", False, None, None),
+                     ("record", True, None, None),
+                     ("record", True, "none", True)])
                 for event in events:
                     self.assertEqual(
                         {k: event.get(k) for k in
@@ -753,6 +1498,197 @@ class GateTest(RepoCase):
                         [a for a in self.seen_args()
                          if a.startswith("--build_event")])
                     self.assertNotIn("premerge", done.stderr)
+
+
+FAKE_BAZEL_PY = """#!%(python)s
+import json, os, shutil, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps(args) + "\\n")
+i = 0
+while i < len(args) and args[i].startswith("--"):
+    i += 1
+verb, rest = args[i], args[i + 1:]
+if verb == "info":
+    print({"output_path": os.environ["FAKE_OUT"],
+           "bazel-bin": os.environ["FAKE_BIN"]}[rest[0]])
+    sys.exit(0)
+if verb == "build":
+    sys.exit(0)
+if verb == "coverage":
+    os.makedirs(os.environ["FAKE_OUT"] + "/_coverage", exist_ok=True)
+    shutil.copy(os.environ["FAKE_REPORT"],
+                os.environ["FAKE_OUT"] + "/_coverage/_coverage_report.dat")
+    sys.exit(0)
+if verb == "test" and "--config=presubmit" in rest:
+    for a in rest:
+        if a.startswith("--build_event_json_file="):
+            shutil.copy(os.environ["FAKE_BEP"], a.split("=", 1)[1])
+    sys.exit(int(os.environ.get("FAKE_STATUS", "0")))
+if verb == "test":
+    sys.path[:0] = json.loads(os.environ["FAKE_PATH"])
+    import diff_coverage_check
+    inputs = "tools/diff_coverage/input/"
+    status = diff_coverage_check.main(
+        ["--lcov", inputs + "coverage.lcov", "--diff", inputs + "changes.diff",
+         "--exemptions", "docs/coverage.md"])
+    sys.exit(0 if status == 0 else 3)
+sys.exit(9)
+"""
+
+
+class GateCoverageTest(RepoCase):
+    """bazel_gate.py as a process: after the pre-merge run passes it runs the
+    diff-coverage step and writes the part into the same record."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = self.root / "bin" / "bazel"
+        write(self.fake, FAKE_BAZEL_PY % {"python": sys.executable})
+        self.fake.chmod(self.fake.stat().st_mode | stat.S_IXUSR)
+        self.log = self.root / "log"
+        self.report = self.root / "report.dat"
+        write(self.report, COVERED)
+        self.bin = self.root / "bin-dir"
+        write(self.bin / "tools" / "test_graph", GRAPH_XML)
+        write(self.bin / "tools" / "test_list", GRAPH_LIST)
+
+    def commit(self, name):
+        write(self.repo / "docs" / "coverage.md",
+              COVERAGE_MD.read_text(encoding="utf-8"))
+        write(self.repo / ".github" / "ci" / "filter_lcov.sh",
+              FILTER_LCOV.read_text(encoding="utf-8"))
+        write(self.repo / "tools" / "BUILD.bazel", BUILD_FILE)
+        write(self.repo / name, "int a;\nint b;\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: work")
+
+    def run_gate(self, gated=False, status=0, environ=None):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("DCFS_")}
+        env.update(
+            DCFS_DASHBOARD_DIR=self.dashboard, FAKE_LOG=str(self.log),
+            FAKE_BEP=self.bep, FAKE_STATUS=str(status),
+            FAKE_OUT=str(self.root / "out"), FAKE_BIN=str(self.bin),
+            FAKE_REPORT=str(self.report),
+            FAKE_PATH=json.dumps([p for p in sys.path if p]))
+        env.update(environ or {})
+        if gated:
+            env["DCFS_BAZEL_GATE"] = "1"
+            script = textwrap.dedent("""
+                import sys
+                sys.path.insert(0, %r)
+                import pathlib, bazel_gate
+                sys.exit(bazel_gate.main(sys.argv[1:],
+                                         pathlib.Path(%r)))
+                """) % (str(GATE.parent), str(self.root / "slots"))
+            command = [sys.executable, "-I", "-c", script]
+        else:
+            command = [sys.executable, "-I", str(GATE)]
+        return subprocess.run(
+            command + [str(self.fake), "--output_base=" +
+                       str(self.root / "base")] + PREMERGE,
+            cwd=self.repo, check=False, capture_output=True, text=True,
+            env=env)
+
+    def part(self):
+        record = self.written()
+        self.assertIn("coverage", record)
+        return record["coverage"]
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        with open(self.log, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def verbs(self):
+        return [[a for a in call if not a.startswith("--output_base")][0]
+                for call in self.calls()]
+
+    def test_a_cpp_change_is_covered_and_recorded_with_the_gate_off_or_on(
+            self):
+        self.commit("tools/a.cc")
+        for gated in (False, True):
+            with self.subTest(gated=gated):
+                self.log.unlink(missing_ok=True)
+                done = self.run_gate(gated=gated)
+
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(
+                    self.verbs(),
+                    ["test", "build", "info", "info", "coverage", "test"])
+                for call in self.calls():
+                    # The startup option of the command reaches every call.
+                    self.assertEqual(
+                        call[0], "--output_base=" + str(self.root / "base"))
+                coverage = self.calls()[4]
+                self.assertIn(A_TEST, coverage)
+                self.assertEqual(
+                    "--local_test_jobs=2" in coverage, gated)
+                part = self.part()
+                self.assertEqual(
+                    (part["verdict"], part["marker"], part["tests"],
+                     part["lcov"]), ("ok", True, [A_TEST], LCOV_OF_A))
+                self.assertIsNone(
+                    need(premerge, "coverage_problem")(
+                        self.written(), self.tree(), ["tools/a.cc"],
+                        lambda base: True))
+                self.assertIn("diff coverage: ok", done.stderr)
+
+    def test_a_change_without_cpp_runs_nothing_for_coverage(self):
+        write(self.repo / "tools" / "x.py", "x = 1\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: python")
+
+        done = self.run_gate()
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.verbs(), ["test"])
+        self.assertEqual(self.part()["verdict"], "none")
+        self.assertIn("0 changed lines", done.stderr)
+
+    def test_uncovered_lines_fail_the_command_and_are_printed(self):
+        self.commit("tools/a.cc")
+        write(self.report, UNCOVERED)
+
+        done = self.run_gate()
+
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(self.part()["verdict"], "uncovered")
+        self.assertIn("tools/a.cc:2: line has no hit", done.stderr)
+        self.assertEqual(self.written()["marker"], True)
+
+    def test_a_failing_pre_merge_run_does_no_coverage(self):
+        self.commit("tools/a.cc")
+
+        done = self.run_gate(status=3)
+
+        self.assertEqual(done.returncode, 3)
+        self.assertEqual(self.verbs(), ["test"])
+        self.assertIsNone(self.record())
+
+    def test_a_deferred_core_change_fails_the_command_with_the_reason(self):
+        self.commit("dcfs/core.cc")
+
+        done = self.run_gate(environ={need(premerge, "POLICY_ENV"): "defer"})
+
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(self.verbs(), ["test"])
+        part = self.part()
+        self.assertEqual((part["verdict"], part["policy"]),
+                         ("deferred", "defer"))
+        self.assertIn("deferred", done.stderr)
+
+    def test_a_dirty_tree_writes_no_part_and_runs_no_coverage(self):
+        self.commit("tools/a.cc")
+        write(self.repo / "wip.txt", "x\n")
+
+        done = self.run_gate()
+
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(self.verbs(), ["test"])
+        self.assertIsNone(self.record())
 
 
 if __name__ == "__main__":
