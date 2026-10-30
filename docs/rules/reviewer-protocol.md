@@ -48,6 +48,10 @@ the guide. A rule a check enforces is in
 
 - [The protocol model](/docs/rules/design/design-protocol-model.md)
 
+## Designs start from intent (russ, 2026-10-29)
+
+- [Design from the intent](/docs/rules/process/design-from-intent.md)
+
 ## 1.6b No intentional crashes
 
 - [Poisoned state refuses at its

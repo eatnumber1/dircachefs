@@ -2,7 +2,7 @@
 id: rule-design-from-intent
 kind: local
 mechanized: none
-audience: [author, correctness, orchestrator]
+audience: [author, correctness, protocol, orchestrator]
 strength: rule
 section: design-from-intent
 order: 10
