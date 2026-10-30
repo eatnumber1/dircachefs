@@ -53,20 +53,21 @@ with open(os.environ["STUB_CALLS"], "a") as f:
 table = json.load(open(os.environ["STUB_TABLE"]))
 command = args[0]
 if command == "query":
-    if table.get("query_status"):
-        sys.stderr.write("ERROR: query failed (stand-in)\n")
-        sys.exit(table["query_status"])
     size = re.search(r"attr\(size, '\^(\w+)\$'", args[1]).group(1)
+    if table.get("query_status") or size in table.get("query_fails_for", ()):
+        sys.stderr.write("ERROR: query failed (stand-in)\n")
+        sys.exit(table.get("query_status") or 1)
     for label in table["sizes"][size]:
         print(label)
 elif command == "cquery":
-    if table.get("cquery_status"):
-        sys.stderr.write("ERROR: cquery failed (stand-in)\n")
-        sys.exit(table["cquery_status"])
     expression = " ".join(a for a in args[1:] if not a.startswith("--"))
     for arg in args[1:]:
         if arg.startswith("--query_file="):
             expression += open(arg.split("=", 1)[1]).read()
+    if table.get("cquery_status") or any(
+            label in expression for label in table.get("cquery_fails_on", ())):
+        sys.stderr.write("ERROR: cquery failed (stand-in)\n")
+        sys.exit(table.get("cquery_status") or 1)
     if "tests(//...)" in expression or %(fixture)r in expression:
         sys.stderr.write("ERROR: %(fixture)s: analysis failed "
                          "(stand-in: unknown resource class)\n")
@@ -192,6 +193,26 @@ class TestShListingTest(unittest.TestCase):
         self.table["cquery_status"] = 1
 
         listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
+
+        self.assertNotEqual(listing.status, 0, listing.out)
+        self.assertEqual(listing.labels, [])
+
+    def test_a_query_that_fails_for_one_size_fails_the_listing(self):
+        # The sizes are listed one after the other: the listing of the
+        # others must not look like the whole.
+        self.table["query_fails_for"] = ["large"]
+
+        listing = self.run_test_sh("--sizes=large,enormous", "--shard=0/1",
+                                   "--list")
+
+        self.assertNotEqual(listing.status, 0, listing.out)
+        self.assertEqual(listing.labels, [])
+
+    def test_a_cquery_that_fails_for_one_size_fails_the_listing(self):
+        self.table["cquery_fails_on"] = ["//e:enormous_a"]
+
+        listing = self.run_test_sh("--sizes=large,enormous", "--shard=0/1",
+                                   "--list")
 
         self.assertNotEqual(listing.status, 0, listing.out)
         self.assertEqual(listing.labels, [])
