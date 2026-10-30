@@ -2476,6 +2476,16 @@ tla_trace_log_test(
     log = "trace_tests/testdata/lane_kill_unsignalled.log",
 )
 
+# The kill's target dies and no line reports it.
+tla_trace_log_test(
+    name = "trace_lane_kill_report_missing_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"exit\",\"p\":\"I\",\"why\":\"trigger\"\\}",
+    log = "trace_tests/testdata/lane_kill_report_missing.log",
+)
+
 # An event the spec does not know.
 tla_trace_log_test(
     name = "trace_lane_unknown_event_test",

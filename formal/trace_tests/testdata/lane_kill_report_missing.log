@@ -1,0 +1,12 @@
+# SYNTHETIC: hand-written, not recorded from code. The kill signals the
+# launcher, and the launcher's death is never reported: the next line is the
+# init's exit. An emitter writes one `exit ... kill` line for every process in
+# the kill's targets, so this is rejected at the line that should have been the
+# launcher's report.
+DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"stop_requested"}
+DCFS-LANE t {"ev":"kill_begin"}
+DCFS-LANE t {"ev":"kill","targets":["L"]}
+DCFS-LANE t {"ev":"exit","p":"I","why":"trigger"}
+DCFS-LANE t {"ev":"exit","p":"I","why":"reaped"}
+DCFS-LANE t {"ev":"done"}
