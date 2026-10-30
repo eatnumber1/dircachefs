@@ -29,4 +29,10 @@ RBugCase == [b \in RBugs |-> IF b = "b1" THEN "t1a" ELSE "t1b"]
 REvid == [m \in RMerges |-> IF m = "fix" THEN {"t1"} ELSE {}]
 RAfter == [m \in RMerges |-> IF m = "fix" THEN {"c"} ELSE {}]
 RGood == {"fix", "rec"}
+RTouch == [m \in RMerges |->
+    CASE m = "w" -> {"t1b"}
+      [] m = "rec" -> {}
+      [] OTHER -> {"t1a"}]
+RRevertOf == [m \in RMerges |-> "none"]
+RFwd == {}
 =============================================================================

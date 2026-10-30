@@ -27,4 +27,9 @@ KBugCase == [b \in KBugs |-> IF b = "b1" THEN "t1a" ELSE "t1b"]
 KEvid == [m \in KMerges |-> IF m = "c" THEN {} ELSE {"t1"}]
 KAfter == [m \in KMerges |-> IF m = "fx" THEN {"c"} ELSE {}]
 KGood == {"fx"}
+KTouch == [m \in KMerges |->
+    CASE m = "w" -> {"t1b"}
+      [] OTHER -> {"t1a"}]
+KRevertOf == [m \in KMerges |-> "none"]
+KFwd == {}
 =============================================================================

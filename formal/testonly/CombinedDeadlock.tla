@@ -27,4 +27,7 @@ DBugTest == [b \in DBugs |-> "t1"]
 DEvid == [m \in DMerges |-> IF m = "fix" THEN {"t1"} ELSE {}]
 DAfter == [m \in DMerges |-> IF m = "fix" THEN {"c"} ELSE {}]
 DGood == {"fix", "rec"}
+DTouch == [m \in DMerges |-> IF m = "rec" THEN {} ELSE {"t1a"}]
+DRevertOf == [m \in DMerges |-> "none"]
+DFwd == {}
 =============================================================================

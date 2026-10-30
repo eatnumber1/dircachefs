@@ -24,4 +24,7 @@ LBugCase == [b \in LBugs |-> "t1a"]
 LEvid == [m \in LMerges |-> IF m = "c" THEN {} ELSE {"t1"}]
 LAfter == [m \in LMerges |-> IF m = "fix" THEN {"c"} ELSE {}]
 LGood == {"x1", "x2", "fix"}
+LTouch == [m \in LMerges |-> {"t1a"}]
+LRevertOf == [m \in LMerges |-> "none"]
+LFwd == {}
 =============================================================================

@@ -41,4 +41,10 @@ PAfter == [m \in PMerges |->
       [] m = "fixB" -> {"c2"}
       [] OTHER -> {}]
 PGood == {"fixA", "fixB"}
+PTouch == [m \in PMerges |->
+    CASE m = "c1" -> {"t1a"}
+      [] m = "c2" -> {"t2a"}
+      [] OTHER -> {"t1a", "t2a"}]
+PRevertOf == [m \in PMerges |-> "none"]
+PFwd == {}
 =============================================================================

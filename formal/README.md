@@ -3580,100 +3580,191 @@ graph: `affects` is what the tool computed.
 
 `mergegate_combined.tla` puts every merge gate, the results ledger, the
 verifier, CI and the culprit pipeline in one model, so that TLC shows which
-gate rule to choose (F305, slice 1 of
+gate rule to choose (F305 and F306, slices 1 and 2 of
 `docs/plan/notes/test-regime-2026-10-29.md`; russ, 2026-10-30: "for stateful
 or concurrent mechanisms the model is the first draft of the design, and the
 prose note explains it afterwards"). It was built from that note,
 `mergegate.tla`, `mergegate_owned.tla`, `mergebound.tla`, `merge_lane.py`, the
 rules `broken-main-blocks-merges` and `bound-unverified-merges`, and the
-followups F167, F186, F246/F247 and F299. No code is traced against it yet;
-the trace spec is the next slice.
+followups F167, F186, F299 and F298. No code is traced against it yet; the
+trace spec is a later slice.
 
 **The world.** A large test has fingerprint *versions* 0, 1, 2, ...; only a
-code merge that lists the test in `FP` makes one. A result (unknown, pass or
-red) attaches to a (test, version). A bug belongs to one test, and a test is
-red at a version iff one of its bugs is live. A merge is code or a record
-(no fingerprint, always lands) and brings `Evid[m]`, the true outcome at its
-own tree of the tests it changes.
+code merge that lists the test in `FP` makes one. A test is a set of *cases*;
+a bug breaks one case, and a case is red while one of its bugs is live. A
+result (unknown, pass or red) attaches to a (test, version). A merge is code
+or a record (no fingerprint, always lands) and brings `Evid[m]`: the lane's
+run of the tests it changes, on a tree (`ev[m]`: the merges it had, and its
+shape). `Touch[m]` is the cases whose inputs it changes.
 
-**The gate rule is the parameter `Gate`.**
+**The gate rule is the parameter `Gate`** (a bound rule and a red rule):
 
 | `Gate` | Bound | Red rule |
 |---|---|---|
 | (a) `count` | refuse a code merge once N landed since a pass at a commit on main (only a full CI or manual run credits one) | strict |
 | (b) `pertest` | refuse a merge that gives a test more than N changes since its last pass, whatever evidence it brings | strict |
-| (c) `proposed` | refuse only if some test's *unknown* changes (since its last pass or red; the merge's own evidence resets the count) would exceed N | no new reds (F167); the record of reds is not consulted |
+| (c) `proposed` | refuse only if some test's *unknown* changes (since its last pass or red; the merge's own evidence resets the count) would exceed N | no new red test |
+| `freeze` | as (c) | F167 as written: no new red test, and a merge onto a test the ledger knows red must turn a red test green (the control) |
+| (d) `guarded` | as (c) | no new failing *case*; a merge onto a known-red test must turn one of its cases green, or is capped at `PileCap` such merges since the test went red (counted by event, no clock) |
+| (e) `percase` | as (c) | no new failing case; a merge that touches a case the ledger knows red must turn a failing case green by its own evidence; merges that touch no failing case are unaffected ((d) with its cap at zero, per case) |
 | `none` | no bound (a known bug) | strict |
 
 The strict red rule is today's: a code merge touching a test the escape record
 names red is refused unless it is the recorded fix, and so is one whose own
 evidence shows a test red after it. `ForceStrict` gives (c) that rule, as a
-control that separates the bound from the red rule.
+control. The gate knows a test is red when the ledger's last known row for it
+is a red (`KnownRed`), and a case red when its test is and the case fails
+(`KnownRedCase`: a run reports its cases). A red the ledger does not know
+freezes nothing.
 
 **The environment.** The verifier records the true result of a stale test
 (`VStart`, `VFinish`); `Preempt` drops its runs and loses no ledger row, and a
 flaky red is believed only after `Rerun`. A full CI run records every test at
-the commit it started at; an empty run tests nothing (F299) and, with the bug
-flag `CIEmptyCredit`, credits the tier. `VerifierCreditsTip` records a run at
-the tip's version instead of the one it tested.
+the commit it started at. `VerifierCreditsTip` records a run at the tip's
+version instead of the one it tested.
+
+*False evidence* (`BadShapes`, at most `BadBudget` of them; F299, F277 and
+the incident history):
+
+| shape | what happened | the part of `Check` that catches it |
+|---|---|---|
+| `flaky` | a run of a truly red fingerprint passes (lane evidence or a verifier run) | none: the run executed, on the right tree, and passed |
+| `stale` | the evidence is for another version of the test (the lane ran before a rebase) | `fp`: evidence is for the candidate's fingerprint |
+| `empty` | the listing is empty (F299: the shard listed 0 targets) and is read as a pass | `list`: the listing is not empty |
+| `cachedzero` | nothing executed, cached results read as a pass ("Executed 0 out of 19") | `exec`: executed == listed |
+| `nomarker` | the run was killed before its completion marker, partial results read as a pass | `marker`, and `exec` (a killed run prints no count) |
+
+`Check` is the gate's evidence check, a set of the four parts (`{}` is off,
+all four is on). Evidence the check refuses counts as none: the merge is
+judged as one that brought no run, and the lane re-runs honestly (`Redo`)
+when the gate has refused its evidence. The CI shapes are the last three; a
+credited one rewrites ledger rows (`ResultsKept` fails).
+
+*The candidate-tree race* (`MainMoves`): the lane's evidence is taken on
+`After[m]`, its base, and main moves before the fast-forward (other merges
+and ledger commits). A ledger commit changes no fingerprint, so evidence
+stays exact; a merge that changes the test makes it stale. Without the `fp`
+part the gate accepts it as taken on the base.
+
+*Revert against fix forward* (Main's proposal, russ 2026-10-30). When the
+pipeline names the culprit, `PrepareRevert` makes the revert (`RevertOf`) and
+tests it on its own tree, and `SubmitForwardFix` may happen in parallel;
+whichever has admissible evidence first lands, and the other is dropped (what
+it repairs is gone: `Wanted`). A revert is inadmissible if it makes a case
+worse (the culprit also fixed something) or does not apply cleanly (a later
+merge touched the same cases). If every remedy is inadmissible on an honest
+run, `Escalate` puts the test in `esc`, visibly. The culprit re-lands as a new
+merge with its own evidence.
 
 **The culprit pipeline** (F186). A confirmed red whose nearest known version
 below is a pass opens an episode; `BisectStep` halves the versions between
 them, running the test unless the ledger knows the midpoint; the merge that
-made the first red version is the culprit; `MarkRed` records it with the fix
-it names, and `ClearRed` drops the record once the test passes at the tip.
-The bisection is bounded by `CeilLog2(N)` runs (4 for N = 16, constant-checked).
-Under (c) a landing leaves `Ver - LastKnown` at most N, so the gap between the
-known pass and a red is at most N versions, and halving a gap of N takes
-`ceil(log2 N)` runs, not `ceil(log2 (N + 1))`. `combined_bisect_over_bound`
-(no gate, a gap of 3 with N = 2) shows the check bites.
+made the first red version is the culprit; `MarkRed` records it with a
+remedy it names, and `ClearRed` drops the record once the test passes at the
+tip. The bisection is bounded by `CeilLog2(N)` runs (4 for N = 16,
+constant-checked). Under (c) a landing leaves `Ver - LastKnown` at most N, so
+the gap between the known pass and a red is at most N versions.
 
 **Properties.**
 
 - S1 `PassBacked`: a ledger pass is backed by a run that passed at that very
-  (test, version). `RedIsReal`: a flaky red is never recorded.
-- S2 `UnknownBounded`: no test has more than N unknown changes; `none`
-  violates it.
+  (test, version). `PassIsTrue`: a ledger pass is a version that is green (a
+  flaky pass is backed and false). `RedIsReal`: a flaky red is never recorded.
+- S2 `ExposureBounded`: no test has more than N changes since its last
+  *sound* row (a false row does not count); `UnknownBounded` is the same on
+  the ledger alone, which a false row satisfies.
+- S3 `PileBounded`: at most `PileCap` non-fixing merges onto a test the ledger
+  knows red.
+- S4 `NoRegression`: no merge with accepted evidence broke a case that
+  passed on main.
+- S5 `NoNonFixingOnRed`: no non-fixing code merge landed on a case the ledger
+  knows red.
 - `BisectWithinBound`, `CulpritIsTransition`, `BisectsConfirmedReds`,
   `ResultsKept`.
-- L1: every merge in `Good` (no worse than main, evidence for what it
-  changes) eventually lands, `<>` under fair landing attempts: the finite
-  scope retries every merge for ever, so a merge that only a refusal keeps
-  out is a cycle TLC finds. It is checked under `FairSpec` and, for (c),
-  under `LandFairSpec` (the verifier may stall for good).
+- L1: every merge in `L1Set` eventually lands, `<>` under fair landing
+  attempts: the finite scope retries every merge for ever, so a merge that
+  only a refusal keeps out is a cycle TLC finds. `L1Set` is derived: merges
+  that introduce no bug and bring evidence for every test they change, minus
+  the reverts, the forward fixes and the merges that wait for a revert (the
+  scenario's own list, `Good`, must be inside it). It is checked under
+  `FairSpec` and, for (c), under `LandFairSpec` (the verifier may stall for
+  good). L1 is conditional on the gate's own freeze: a gate that holds
+  non-fixing merges off a red test fails L1 for them when nothing in scope
+  fixes it, by design.
 - L2: every test is eventually known at the tip, under a fair verifier.
-- C1: `C1Opens`, `C1Hands`, `C1FixLands` (the fix the record names lands).
+- C1: `C1Opens`, `C1Hands`, `C1FixLands` (the remedy the record names lands).
+- `RedsResolve`: a failing case the ledger knows red turns green unless its
+  test is escalated. `ConditionalLands`: after a revert the corrected culprit
+  lands. `RemedyIsNotRevert`, `RemedyIsNotForward`, `NoEscalationT1` are
+  reachability checks: their violation shows the revert wins, the forward fix
+  wins, a red is escalated.
 
-**Scenarios** (`testonly/Combined*.tla`): (a) and (b) fail L1 on each, (c)
-holds it.
+**Scenarios** (`testonly/Combined*.tla`):
 
 1. `CombinedDeadlock`, 2026-10-29: `c` breaks t1, `x` changes it again, `fix`
    repairs it with t1's result. The count is at the bound and a red main has
-   no pass to credit, so (a) refuses `fix` for ever, and (b) does too; (c)
-   lets the fix's evidence reset the count.
-2. `CombinedPair`, F246/F247: two reds, and each fix affects the other's test.
-   The followup rows do not say which check refuses each fix, so this is the
-   nearest sound reading, the strict red rule (N = 4 keeps the bound out).
-3. `CombinedTwoFixes`: two bugs in one test, fixed on separate branches; each
-   fix leaves the test red. (c) allows a fix that leaves a red test red.
+   no pass to credit, so (a) refuses `fix` for ever, and (b) does too.
+2. `CombinedF167Origin`: F167's origin ("Arose when 25.170 and 25.178 each
+   could affect the other's red tests"). The row says no more, so this is the
+   nearest sound reading: two reds, and each fix affects the other's test.
+   F246 and F247, which slice 1 cited, are two reds of main and do not say
+   which check refuses which fix.
+3. `CombinedTwoFixes`: two bugs in two cases of one test, fixed on separate
+   branches; each fix leaves the test red.
+4. `CombinedCases`: `w` breaks a second case of a test that is red already.
+5. `CombinedPile`: two non-fixing merges onto a red test.
+6. `CombinedRace`: the lane ran `fix` on `c` alone and `w` landed first.
+7. `CombinedFalseEvidence`: `b` breaks a test and its run is false.
+8. `CombinedRevertRace`, 9. `CombinedRevertWorse`, 10. `CombinedNoRemedy`:
+   the revert and the forward fix; the revert makes another test fail again;
+   neither is admissible.
+11. `CombinedCaseFreeze`: a merge that touches no failing case, with a red
+    case unfixed in the scope.
 
-The controls `combined_pair_strict` and `combined_twofixes_strict` give (c)'s
-bound the strict rule and fail too: the red rule, not the bound, deadlocks 2
-and 3. `CombinedMixed` (safety, L2 and the pipeline under each gate) and
-`CombinedBisect` (the bisection bound) have no L1 difference to show. The bug
-cfgs `combined_*.cfg` in `known_bugs/` hold the rest: `CIEmptyCredit` and
-`VerifierCreditsTip` violate `PassBacked`, `none` violates `UnknownBounded`,
-and an unfair verifier violates L2.
+**What the runs show** (every cell is a target, listed and run as in the
+command below):
+
+- (a) and (b) fail L1 and C1 on scenarios 1, 2 and 3. (c), (d) and (e) hold
+  all three; the freeze control holds 1 and 2 and fails 3 (L1 and C1: neither
+  partial fix turns a test green), so F167 as written would deadlock the
+  two-bugs case when the second bug landed before the first red was known.
+- Scenario 4: (c) and the freeze lose S4 (the test is red before and after);
+  (d) and (e) hold it. Scenario 5: (c) fails S3 and S5, (d) holds S3 and fails
+  S5 (its cap lets one in), (e), the freeze and (d) with cap 0 hold both.
+  Scenario 11: (e) and (c) land `z`; the freeze and (d) with cap 0 fail L1.
+- Scenarios 6 and 7: every gate without the `fp` part credits the stale
+  result (S1 fails; with it the stale evidence is none, and the fix lands
+  after a re-run). The shape by check table is `combined_matrix_*`. Only
+  `flaky` passes every part: S1 (`PassIsTrue`), S4, S2 (with N = 1) and the
+  culprit fail under every gate and every check, and no gate can tell.
+- (e) without the check can stall a fix: a stale or empty run that shows
+  nothing improved is not refused as evidence, and nothing makes the lane
+  re-run (`deadlock_ci_e` fails L1); with the check the re-run happens.
+- Scenarios 8, 9, 10: both remedies can win scenario 8 and the corrected
+  culprit lands after the revert; in 9 only the forward fix can; in 10
+  Escalate is reached under (d) and (e), while (c) lands a fix that makes
+  t1b fail (S4) and never escalates (`RedsResolve` fails).
 
 ```sh
-bazel test //formal:combined_deadlock_test      # (c) on scenario 1; likewise _pair, _twofixes
+bazel test //formal:combined_deadlock_test      # (c) on scenario 1
 bazel test //formal:known_bug_combined_deadlock_count_test
 bazel test $(bazel query 'filter("combined", kind(_tlc_test, //formal:all))')
 ```
 
-**Left out.** The test is the unit, not the cases within a suite; a
-fingerprint never comes back (no reverts); two bugs in one test cannot be told
-apart by its outcome, so the pipeline finds the merge where the test turned
-red, not the second bug's; a merge's candidate tree is main plus the merge;
-`MarkRed` needs a fix merge in scope; the hours a run takes are the steps
-between `VStart` and `VFinish`.
+The targets are "long"; liveness is checked once, at the end
+(`-lncheck final`), as TLC's command-line options say: "If `param` equals
+`final`, TLC does liveness checking only after it has computed the complete
+state graph" (Current Versions of the TLA+ Tools, Command-Line Options,
+https://github.com/tlaplus/tlaplus/blob/master/general/docs/current-tools.md).
+
+**Left out.** The gate learns a case's state from the test's last known row
+and the model's truth (a run reports its cases); a fingerprint never comes
+back (no reverts of a fingerprint: a revert is a merge with a new one); two
+bugs in one case cannot be told apart; a merge's candidate tree is main plus
+the merge, and evidence is a run on a tree in the shape list; evidence the
+check refuses counts as none (the merge may land as one without evidence);
+the baseline of a lane's run is main as the lane saw it, reported truthfully;
+a cached result read as a pass is rejected by `exec`, though a Bazel cache hit
+on the same action key is sound (the check is conservative); `MarkRed` needs a
+remedy in scope; the trace spec of `PrepareRevert`, `SubmitForwardFix` and
+`Escalate` is a later slice.

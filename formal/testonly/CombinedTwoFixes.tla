@@ -34,4 +34,9 @@ TAfter == [m \in TMerges |->
       [] m = "fix2" -> {"c2"}
       [] OTHER -> {}]
 TGood == {"fix1", "fix2"}
+TTouch == [m \in TMerges |->
+    CASE m \in {"c1", "fix1"} -> {"t1a"}
+      [] OTHER -> {"t1b"}]
+TRevertOf == [m \in TMerges |-> "none"]
+TFwd == {}
 =============================================================================

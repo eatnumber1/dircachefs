@@ -24,4 +24,7 @@ EBugCase == [b \in EBugs |-> "t1a"]
 EEvid == [m \in EMerges |-> {"t1"}]
 EAfter == [m \in EMerges |-> {}]
 EGood == {"g", "h"}
+ETouch == [m \in EMerges |-> {"t1a"}]
+ERevertOf == [m \in EMerges |-> "none"]
+EFwd == {}
 =============================================================================

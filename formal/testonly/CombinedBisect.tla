@@ -23,4 +23,7 @@ BBugTest == [b \in BBugs |-> "t1"]
 BEvid == [m \in BMerges |-> {}]
 BAfter == [m \in BMerges |-> {}]
 BGood == {}
+BTouch == [m \in BMerges |-> {c \in BCases : BCaseOf[c] \in BFP[m]}]
+BRevertOf == [m \in BMerges |-> "none"]
+BFwd == {}
 =============================================================================

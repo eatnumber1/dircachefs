@@ -32,4 +32,7 @@ XEvid == [m \in XMerges |->
       [] OTHER -> {}]
 XAfter == [m \in XMerges |-> IF m = "f" THEN {"c"} ELSE {}]
 XGood == {"y", "f"}
+XTouch == [m \in XMerges |-> {c \in XCases : XCaseOf[c] \in XFP[m]}]
+XRevertOf == [m \in XMerges |-> "none"]
+XFwd == {}
 =============================================================================
