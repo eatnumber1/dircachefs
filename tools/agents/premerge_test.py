@@ -11,6 +11,8 @@ import io
 import json
 import os
 import pathlib
+import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -1707,6 +1709,23 @@ i = 0
 while i < len(args) and args[i].startswith("--"):
     i += 1
 verb, rest = args[i], args[i + 1:]
+block = os.environ.get("FAKE_BLOCK")
+if block and (block == verb or (
+        block == "presubmit" and "--config=presubmit" in rest)):
+    # A client that says it is ready, then waits for a signal: the handlers
+    # are installed before the line, so a signal after it is always caught.
+    import signal
+    def got(signum, frame):
+        print("got %%d" %% signum, flush=True)
+        sys.exit(7)
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
+                   signal.SIGQUIT):
+        signal.signal(signum, got)
+    print("ready %%s" %% verb, flush=True)
+    # Bounds a client that is never signalled: SIGALRM kills it (status 142).
+    signal.alarm(10)
+    signal.pause()
+    sys.exit(8)
 if verb == "info":
     print({"output_path": os.environ["FAKE_OUT"],
            "bazel-bin": os.environ["FAKE_BIN"]}[rest[0]])
@@ -1735,6 +1754,51 @@ sys.exit(9)
 """
 
 
+# bazel_gate.main with one call of the pre-merge step wrapped to raise the
+# signal HOOK_SIGNAL in the gate's own process right before it runs, so that
+# the signal comes at a point that is certain to be where the test says,
+# whatever the machine's speed: HOOK_AT is `finish` (premerge.Run.finish, right
+# after the presubmit client exited), `graph` (merge_lane.TestGraph.load, after
+# the second and before the third client of the coverage step) or `popen`
+# (right after the Popen of the `bazel build` client returned, inside spawn).
+HOOKED_GATE = """
+import os, pathlib, signal, subprocess, sys
+sys.path.insert(0, %(lib)r)
+import bazel_gate, merge_lane, premerge
+signum, at = int(os.environ["HOOK_SIGNAL"]), os.environ["HOOK_AT"]
+
+def before(owner, name):
+    real = getattr(owner, name)
+    def hooked(*args, **kwargs):
+        signal.raise_signal(signum)
+        return real(*args, **kwargs)
+    setattr(owner, name, hooked)
+
+class SignalledPopen(subprocess.Popen):
+    def __init__(self, command, *args, **kwargs):
+        super().__init__(command, *args, **kwargs)
+        if "build" in command:
+            signal.raise_signal(signum)
+
+if at == "finish":
+    before(premerge.Run, "finish")
+elif at == "graph":
+    before(merge_lane.TestGraph, "load")
+else:
+    subprocess.Popen = SignalledPopen
+sys.exit(bazel_gate.main(sys.argv[1:], pathlib.Path(%(slots)r)))
+"""
+
+# A git that signals its parent, the gate, when the coverage step asks for the
+# merge base, and then is git.
+FAKE_GIT = """#!/bin/sh
+case " $* " in *" merge-base "*) kill -"$HOOK_SIGNAL" "$PPID";; esac
+exec %s "$@"
+"""
+
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+
+
 class GateCoverageTest(RepoCase):
     """bazel_gate.py as a process: after the pre-merge run passes it runs the
     diff-coverage step and writes the part into the same record."""
@@ -1761,7 +1825,10 @@ class GateCoverageTest(RepoCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.2: work")
 
-    def run_gate(self, gated=False, status=0, environ=None):
+    def invocation(self, gated=False, status=0, environ=None, hook=None):
+        """(argv, environment) of the gate over the fake Bazel; `hook` is
+        (HOOK_AT, signal number) for HOOKED_GATE, which then runs the gate
+        in place of bazel_gate.py's own main, with the gate on if `gated`."""
         env = {k: v for k, v in os.environ.items()
                if not k.startswith("DCFS_")}
         env.update(
@@ -1773,20 +1840,27 @@ class GateCoverageTest(RepoCase):
         env.update(environ or {})
         if gated:
             env["DCFS_BAZEL_GATE"] = "1"
-            script = textwrap.dedent("""
+        if hook:
+            env.update(HOOK_AT=hook[0], HOOK_SIGNAL=str(hook[1]))
+        if gated or hook:
+            script = (HOOKED_GATE if hook else textwrap.dedent("""
                 import sys
-                sys.path.insert(0, %r)
+                sys.path.insert(0, %(lib)r)
                 import pathlib, bazel_gate
                 sys.exit(bazel_gate.main(sys.argv[1:],
-                                         pathlib.Path(%r)))
-                """) % (str(GATE.parent), str(self.root / "slots"))
+                                         pathlib.Path(%(slots)r)))
+                """)) % {"lib": str(GATE.parent),
+                         "slots": str(self.root / "slots")}
             command = [sys.executable, "-I", "-c", script]
         else:
             command = [sys.executable, "-I", str(GATE)]
+        return command + [str(self.fake), "--output_base=" +
+                          str(self.root / "base")] + PREMERGE, env
+
+    def run_gate(self, gated=False, status=0, environ=None, hook=None):
+        argv, env = self.invocation(gated, status, environ, hook)
         return subprocess.run(
-            command + [str(self.fake), "--output_base=" +
-                       str(self.root / "base")] + PREMERGE,
-            cwd=self.repo, check=False, capture_output=True, text=True,
+            argv, cwd=self.repo, check=False, capture_output=True, text=True,
             env=env)
 
     def part(self):
@@ -1887,6 +1961,131 @@ class GateCoverageTest(RepoCase):
         self.assertEqual(done.returncode, 0)
         self.assertEqual(self.verbs(), ["test"])
         self.assertIsNone(self.record())
+
+
+    # The tests below are about the signals of a run with two or more Bazel
+    # clients under one claim (README, bazel_gate, "Signals"). The model is
+    # formal/gate.tla on branch step-F309-gate-model (F309), cell
+    # NoSignalDroppedBeforeNextClient: a signal that comes between two clients
+    # must not be dropped, the next client not starting as if it had not come.
+
+    def fake_git(self, signum):
+        """The environment of a gate whose `git merge-base` signals it."""
+        directory = self.root / "fake-git"
+        write(directory / "git", FAKE_GIT % shutil.which("git"))
+        (directory / "git").chmod(0o755)
+        return {"HOOK_SIGNAL": str(signum),
+                "PATH": str(directory) + os.pathsep + os.environ["PATH"]}
+
+    def assert_cancelled_before(self, done, signum, verbs):
+        """The gate ended as cancelled by `signum`, and the only clients that
+        ran are the `verbs`."""
+        self.assertEqual(done.returncode, 128 + signum, done.stderr)
+        self.assertEqual(self.verbs(), verbs)
+        self.assertNotIn("diff coverage", done.stderr)
+
+    def test_a_signal_while_the_record_is_written_cancels_the_next_client(
+            self):
+        # Right after the presubmit client exited (Run.finish).
+        self.commit("tools/a.cc")
+        for signum in SIGNALS:
+            for gated in (False, True):
+                with self.subTest(signum=signum, gated=gated):
+                    self.log.unlink(missing_ok=True)
+                    done = self.run_gate(gated, hook=("finish", signum))
+
+                    self.assert_cancelled_before(done, signum, ["test"])
+
+    def test_a_signal_in_the_coverage_steps_setup_cancels_the_next_client(
+            self):
+        # The step asks git for the merge base before it starts any client.
+        self.commit("tools/a.cc")
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                done = self.run_gate(environ=self.fake_git(signum))
+
+                self.assert_cancelled_before(done, signum, ["test"])
+
+    def test_a_signal_between_two_clients_of_the_coverage_step_cancels(self):
+        # After `bazel build` and `bazel info bazel-bin`, while the test graph
+        # is read: the third client does not start.
+        self.commit("tools/a.cc")
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                done = self.run_gate(True, hook=("graph", signum))
+
+                self.assert_cancelled_before(
+                    done, signum, ["test", "build", "info"])
+
+    def test_a_signal_while_a_later_client_starts_reaches_it(self):
+        # The handler runs inside the Popen of `bazel build`, the second
+        # client: `child` still names the first, which has exited.
+        self.commit("tools/a.cc")
+
+        done = self.run_gate(
+            True, environ={"FAKE_BLOCK": "build"},
+            hook=("popen", signal.SIGTERM))
+
+        self.assertEqual(self.verbs(), ["test", "build"])
+        # The client got the signal (its handler's status 7, or its default
+        # action's 128 + 15 if it came before the handler): it did not wait
+        # for the alarm that ends a client that is never signalled.
+        self.assertRegex(
+            done.stderr, r"build of the test graph exited with status "
+            r"(7|143)\b")
+
+    def signal_the_client(self, block, signum):
+        """Runs the gate to the client that waits at `block`, signals the
+        gate and returns (its status, its stdout)."""
+        argv, env = self.invocation(environ={"FAKE_BLOCK": block})
+        with subprocess.Popen(
+                argv, cwd=self.repo, env=env, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE) as gate:
+            self.assertEqual(
+                gate.stdout.readline().strip(),
+                "ready " + ("test" if block == "presubmit" else block))
+            gate.send_signal(signum)
+            out, _ = gate.communicate()
+        return gate.returncode, out
+
+    def test_a_signal_while_the_presubmit_client_runs_reaches_it(self):
+        self.commit("tools/a.cc")
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                status, out = self.signal_the_client("presubmit", signum)
+
+                self.assertEqual(out.strip(), "got %d" % signum)
+                self.assertEqual(status, 7)
+                self.assertEqual(self.verbs(), ["test"])
+
+    def test_a_signal_while_a_coverage_client_runs_reaches_it(self):
+        self.commit("tools/a.cc")
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                status, out = self.signal_the_client("build", signum)
+
+                self.assertEqual(out.strip(), "got %d" % signum)
+                # The step ends as an error: no verdict that clears a merge.
+                self.assertNotEqual(status, 0)
+                self.assertEqual(self.verbs(), ["test", "build"])
+
+    def test_a_signal_after_the_last_client_is_lost_as_documented(self):
+        # The presubmit client failed, so no other client follows: the signal
+        # finds it gone, which README, bazel_gate, documents (the model's
+        # NoSignalLostWhileClientRuns), and the gate returns its status.
+        self.commit("tools/a.cc")
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                done = self.run_gate(
+                    True, status=3, hook=("finish", signum))
+
+                self.assertEqual(done.returncode, 3, done.stderr)
+                self.assertEqual(self.verbs(), ["test"])
 
 
 if __name__ == "__main__":
