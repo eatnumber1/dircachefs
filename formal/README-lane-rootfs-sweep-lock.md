@@ -400,11 +400,12 @@ ENOENT.
 | `//third_party/debian:lane_rootfs_race_fault_no_key_lock_test` | the code without the key lock: rejected at a key `got` while an actor holds the key shared, or at a lane's `lock_sh` while a sweep's try got the key (both seen) |
 | `//third_party/debian:lane_rootfs_race_model_no_global_test` | the correct code's busy global try against `BugNoGlobal`: rejected there |
 
-In the run the step report cites: 3 of 3 rounds valid, 276 to 284 events
-each, four and a half to five minutes of TLC each; over them 15 winners,
-13 losers, 7 busy keys of another and 25 of the sweeper's own, 8 busy
-global tries, 11 crashes with 11 leftovers collected, 5 retire ENOENT, no
-ENOTEMPTY and no `T_EarlySH` step. Phase 3 of each round (a testonly pause
+In the run the step report cites: 3 of 3 rounds valid, 275 to 302 events
+each, three and a half to four and a half minutes of TLC each, no
+`T_EarlySH` step; over the guest test's own three rounds 15 winners, 13
+losers, 6 busy keys of another and 22 of the sweeper's own, 11 busy global
+tries, 10 crashes with 9 leftovers collected, 4 retire ENOENT and no
+ENOTEMPTY. Phase 3 of each round (a testonly pause
 point, `DCFS_LANE_ROOTFS_PAUSE_AT`) makes a busy key of another and a busy
 global certain; phase 1's free race adds its own. The model's retirement mutants
 (`known_bugs/LaneRootfsRetirementMutants.tla`) still have no trace spec.
