@@ -1722,7 +1722,11 @@ if block and (block == verb or (
                    signal.SIGQUIT):
         signal.signal(signum, got)
     print("ready %%s" %% verb, flush=True)
-    # Bounds a client that is never signalled: SIGALRM kills it (status 142).
+    # A timer, as docs/rules/style/no-timers.md allows where the thing waited
+    # for cannot signal: what this waits for is a signal that the gate under
+    # test may wrongly never send, and a signal that does not come cannot say
+    # so. 10 s only ends such a client (SIGALRM, status 142) so that the test
+    # fails instead of hanging until Bazel's timeout; it never makes one pass.
     signal.alarm(10)
     signal.pause()
     sys.exit(8)
@@ -2028,10 +2032,10 @@ class GateCoverageTest(RepoCase):
             True, environ={"FAKE_BLOCK": "build"},
             hook=("popen", signal.SIGTERM))
 
-        self.assertEqual(self.verbs(), ["test", "build"])
         # The client got the signal (its handler's status 7, or its default
         # action's 128 + 15 if it came before the handler): it did not wait
-        # for the alarm that ends a client that is never signalled.
+        # for the alarm that ends a client that is never signalled. (The log
+        # may lack the call of a client that died before it wrote it.)
         self.assertRegex(
             done.stderr, r"build of the test graph exited with status "
             r"(7|143)\b")

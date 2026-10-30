@@ -461,15 +461,26 @@ def main(argv, directory=LOCK_DIRECTORY):
         child = None
         launching = False
         pending = []
+        # Whether another client may start under this claim: a pre-merge run
+        # whose client has not failed runs the coverage step's, one after the
+        # other. A signal while none runs would be lost on the exited `child`
+        # (formal/gate.tla, NoSignalDroppedBeforeNextClient), so it cancels.
+        more = recorded
 
         def forward(signum, frame):
             if child is not None:
                 child.send_signal(signum)
-                # send_signal does nothing once the client has exited: a
-                # signal after child.wait() returned, until the handlers are
-                # restored, is lost (README).
-                trace(actor, "signal", where="forwarded"
-                      if child.returncode is None else "swallowed")
+                if child.returncode is None:
+                    trace(actor, "signal", where="forwarded")
+                    return
+                # send_signal does nothing once the client has exited: after
+                # the last client's child.wait() returned, until the handlers
+                # are restored, the signal is lost (README).
+                if not more:
+                    trace(actor, "signal", where="swallowed")
+                    return
+                trace(actor, "signal", where="cancel")
+                raise AdmissionCancelled(signum)
             elif launching:
                 pending.append(signum)
                 trace(actor, "signal", where="queued")
@@ -484,12 +495,18 @@ def main(argv, directory=LOCK_DIRECTORY):
             was, so that a signal reaches it; returns (status, output).
             `capture`: False, "stdout" (stderr passes through) or "all"."""
             nonlocal child
+            # As the first client: a signal while this one starts waits in
+            # `pending`, and `child` does not name the one that exited.
+            child = None
             process = subprocess.Popen(
                 command, close_fds=True,
                 stdout=subprocess.PIPE if capture else None,
                 stderr=subprocess.STDOUT if capture == "all" else None,
                 text=True)
             child = process
+            for signum in pending:
+                child.send_signal(signum)
+            pending.clear()
             output, _ = process.communicate()
             code = process.returncode
             return code if code >= 0 else 128 - code, output or ""
@@ -539,7 +556,9 @@ def main(argv, directory=LOCK_DIRECTORY):
                     trace(actor, "spawned")
                     for signum in pending:
                         child.send_signal(signum)
+                    pending.clear()
                     status = child.wait()
+                    more = more and status == 0
                     trace(actor, "reaped", status=status)
                 if run is not None:
                     # Popen returns -N for a client killed by signal N; as
@@ -548,10 +567,12 @@ def main(argv, directory=LOCK_DIRECTORY):
                     status = status if status >= 0 else 128 - status
                     print("bazel_gate: " + run.finish(status, bep_path),
                           file=sys.stderr)
-                    if status == 0 and run.recorded:
+                    more = more and run.recorded
+                    if more:
                         status = diff_coverage(
                             run, executable, bazel_args[:boundary], units,
                             spawn)
+                        more = False
     except AdmissionCancelled as error:
         # Bash Exit Status: a signal N maps to 128+N. No client ran, so there
         # is no Popen status to convert.

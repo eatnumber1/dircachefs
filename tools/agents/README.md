@@ -1123,8 +1123,9 @@ partial claim, as `flock(2)` releases a lock on the last close. Once
 spawning begins, signals are queued until spawn ends and then forwarded.
 Handlers are restored after execution; an unknown native handler (`None` in
 Python) restores to `SIG_DFL`, as Python cannot reinstall that unknown
-handler. A signal that arrives after `child.wait()` returns and before the
-handlers are restored is forwarded to a client that has already exited, and
+handler. A signal that arrives after the last client's `child.wait()`
+returns and before the handlers are restored is forwarded to a client that
+has already exited, and
 [`Popen.send_signal`](
 https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)
 does nothing for a process that has completed: the signal is swallowed, and
@@ -1133,6 +1134,22 @@ covers the release of the claim, which happens in the middle of it. The
 model checks that a signal is lost only then
 (`NoSignalLostWhileClientRuns`, `formal/README.md`, "The gate model"), and
 `test_signal_after_wait_returns_is_lost_and_status_is_the_clients` pins it.
+A run can have a client after the first: the pre-merge command runs the
+presubmit run, then the coverage step's `bazel build`, `info`, `coverage`
+and `test`, one after the other under the one claim. While the first has
+exited with status 0 and its record is written, the gate cannot know which
+client is the last, so from the exit of the first until the coverage step
+returns a signal that comes while no client runs cancels the gate as one
+before the first client does: it returns `128 + signal`, and no further
+client starts (F311; the gate model of F309,
+branch `step-F309-gate-model`, found the signal dropped there,
+`NoSignalDroppedBeforeNextClient`; `GateCoverageTest` in `premerge_test.py`
+pins it). A presubmit record already written stays, and a coverage part
+already begun has no marker, as for a killed run. A signal while one of
+those clients starts waits in `pending` and goes to it, as for the first.
+The paragraph above is the case of every other run: a run that is not
+pre-merge, one whose first client failed or wrote no record, and the signal
+after the coverage step returned.
 These guarantees start at admission, after any preliminary classification
 query.
 Forwarding is to the client, relying on Bazel to manage its own run children,
