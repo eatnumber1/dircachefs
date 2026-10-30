@@ -122,6 +122,7 @@ py_library(
         "openrouter_meter.py",
         "pick_cost.py",
         "pool_price.py",
+        "premerge.py",
         "quota_share.py",
         "review_findings.py",
         "wake_orchestrator.py",
@@ -540,6 +541,17 @@ py_library(
     srcs = ["bazel_gate.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":premerge_lib"],
+)
+
+# The pre-merge tier: the command bazel_gate.py recognises, the record it writes
+# and merge_lane reads. See README.md in this directory, "The pre-merge
+# record".
+py_library(
+    name = "premerge_lib",
+    srcs = ["premerge.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 py_test(
@@ -623,7 +635,10 @@ py_library(
     srcs = ["merge_lane.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":dashboard_lanes_lib"],
+    deps = [
+        ":dashboard_lanes_lib",
+        ":premerge_lib",
+    ],
 )
 
 # The test graph is data, not a `bazel query` of the tool: `bazel run` holds

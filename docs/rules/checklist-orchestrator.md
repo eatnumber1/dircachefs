@@ -57,17 +57,21 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [trailers](/docs/rules/process/coauthor-trailer.md)
 3. Are the affected tests clear of main's red tests?
    [broken main, F135](/docs/rules/process/broken-main-blocks-merges.md)
-4. Is the merge using the repository merge tool?
+4. Did the lane run the whole presubmit (`--config=presubmit //...`, no
+   hand-picked targets) on the tree to merge, so that it has a pre-merge
+   record?
+   [pre-merge tier, F277](/docs/rules/process/broken-main-blocks-merges.md)
+5. Is the merge using the repository merge tool?
    [merge_lane, F110/F139](/docs/rules/process/merge-through-merge-lane.md),
    [repository tools](/docs/rules/process/repository-tools.md),
    [gated files](/docs/rules/process/russ-gated-files.md)
-5. Are the branch and merge hashes retained?
+6. Are the branch and merge hashes retained?
    [merge records](/docs/rules/process/merge-procedure.md)
-6. Are the reviews and their findings complete?
+7. Are the reviews and their findings complete?
    [slices](/docs/rules/process/reviewed-slices.md),
    [continuity](/docs/rules/process/review-continuity.md),
    [findings](/docs/rules/process/track-review-findings.md)
-7. Is the report grounded in observations?
+8. Is the report grounded in observations?
    [observations](/docs/rules/process/report-only-observed.md),
    [design alternatives](/docs/rules/process/report-design-decisions.md)
 

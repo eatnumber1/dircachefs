@@ -561,8 +561,8 @@ the branch, a removed file as `main` has it):
 The step that is the target's fix is exempt from that target (the branch
 `step-F9` is step `F9`), and from that target only. A merge that changes only
 files under `docs/` always lands. Any other merge proceeds, provided the target
-has an owner and a step, which the record requires. That the merge's own
-affected tests pass stays with the orchestrator: `merge_lane` never runs tests.
+has an owner and a step, which the record requires. That the merge's tests pass
+is the pre-merge record's (next section); `merge_lane` never runs tests.
 
 With a target red and no test graph (the tool was not started by `bazel run`),
 the merge is refused, never guessed; with nothing red the graph is not read
@@ -584,6 +584,115 @@ validated against it (`formal/README.md`, "The merge gate model"); with
 `DCFS_MERGE_TRACE` set to a file the tool appends one JSON line per `mark`,
 `clear`, `land` and `refuse`. The tests of the record, the graph, the exemptions
 and the trace lines are in `merge_lane_test.py`.
+
+### The pre-merge record
+
+The lane's pre-merge tier is one command, with no hand-picked targets
+(`docs/plan/notes/test-regime-2026-10-29.md`, "The production path", step 1):
+
+```
+cd ~/Sources/dircachefs/lanes/lane-N
+python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit //... \
+    >| .review/presubmit.log 2>&1
+```
+
+It runs every small and medium test (`test:presubmit` in `.bazelrc`) that a
+wildcard pattern selects, cached. main then fast-forwards to the exact tree
+that was tested, so nothing runs again after the merge. A hand-picked set
+(`//tools/...`, `//third_party/debian/...`) once missed
+`//test/qemu:cov_objects_test`, which reads `//tools/agents:BUILD.bazel`
+(found at F207-w2); `premerge_set_test` keeps that case, over the real test
+graph.
+
+**What writes the record.** `bazel_gate.py` recognises exactly that command
+(`premerge.is_premerge_command`). It then supervises Bazel instead of
+`exec`ing it, with the gate on or off, and adds `--build_event_json_file`
+(a temporary file outside the checkout). When Bazel exits 0, the lane's git
+tree is clean at the start and at the end (`git status --porcelain` empty,
+untracked files included, ignored ones not; a git failure is a failure) and
+HEAD has not moved, it writes `premerge/<tree>.json` in the dashboard
+directory (`DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard`, where
+`merge_lane` keeps its records), keyed by `git rev-parse HEAD^{tree}`:
+
+```
+{"tree": "...", "commit": "...", "result": "pass",
+ "date": "2026-10-30T12:00:00Z", "command": "python3 -I tools/agents/...",
+ "tests": {"small": {"executed": 12, "cached": 301},
+           "medium": {"executed": 0, "cached": 40}}}
+```
+
+The write is atomic (a temporary file in the same directory, `fsync`,
+`rename`) and nothing is timed. A dirty tree, a moved HEAD or a failing Bazel
+writes nothing and the gate says why on stderr (`no premerge record: ...`).
+A run on a dirty tree still runs the tests, for development; only its record
+is withheld. Any git work tree with a `MODULE.bazel` at its
+root counts, the main checkout too: the record is for a tree, not for a lane.
+A record is never written for a failure, so an older pass of the same tree
+stands.
+
+**Why the build event file.** Bazel's own summary line ("Executed 3 out of 340
+tests: 340 tests pass.") has no sizes, and it is an INFO line that
+`--ui_event_filters=-info` (the `agent` config) drops. The build event
+protocol has each test's size (`TargetConfigured.test_size`) and its runs and
+cache hits (`TestSummary.total_run_count`, `total_num_cached`;
+`build_event_stream.proto`, https://bazel.build/remote/bep). A test whose runs
+were all cached counts as cached. If that file cannot be read or has no test,
+the record says `"tests": "unknown"` and `merge_lane` refuses it.
+
+**What `merge_lane` does.** A code merge is refused unless
+`premerge/<tree>.json` exists for the tree of the branch tip and is a pass
+(`result` is `pass`, the tree is the tree, and the counts are known and
+non-zero). A record for another tree, a failing or unknown one, or an
+unreadable file (not JSON, or a directory or permission denied) is refused,
+and the message names the command above with the
+lane's directory. The record belongs to the tree: a reworded or rebased commit
+with the same tree needs no new run. A merge whose every changed
+file is under `docs/` and is not a `BUILD`, `BUILD.bazel` or `.bzl` file
+(`is_docs`, as in the broken-main rule above; a `.md` outside `docs/` is code,
+the tests read it) needs none. `--check` reports a
+missing record as a reason and changes nothing.
+
+**What it does not change.** The broken-main rule's merge-time run of a step's
+directly affected tests, large ones too
+(`docs/rules/process/broken-main-blocks-merges.md`), still applies. The large
+and enormous tiers are not in this tier: the verifier and CI check them after
+the merge, as before (`docs/rules/process/bound-unverified-merges.md`).
+
+**Which command lines are the pre-merge run.** Flags are read in their
+`--name=value` spelling only (a value in a separate word is not guessed), and
+each flag has one spelling: a bare flag takes no `=value` (`--keep_going=yes`
+is refused) and a valued one needs it (a bare `--cache_test_results` is
+refused). Anything not in the table makes the run NOT a pre-merge run: it runs
+as it was asked and writes no record. `premerge_test` checks that the table
+names every allowed flag as `premerge.py` spells it.
+
+| Flag | Decision | Why |
+|---|---|---|
+| `test`, `--config=presubmit`, the pattern `//...` | required, once each | the tier and the whole set |
+| `--config=agent` | allowed | only quiets the output |
+| `--output_base=`, `--output_user_root=`, `--batch`, `--nobatch` (startup) | allowed | where Bazel's state is |
+| `--test_output=`, `--ui_event_filters=`, `--test_summary=`, `--curses=`, `--color=`, `--show_result=`, `--progress_report_interval=`, `--noshow_progress`, `--show_progress`, `--verbose_failures`, `--noverbose_failures` | allowed | what is printed |
+| `--local_test_jobs=`, `--jobs=`, `--local_resources=` | allowed | how many run at once |
+| `--keep_going`, `-k`, `--nokeep_going` | allowed | all tests still run; exit 0 still means all passed |
+| `--nocache_test_results`, `--cache_test_results=` | allowed | an uncached run runs more, never fewer |
+| `--test_tag_filters=`, `--test_size_filters=`, `--test_lang_filters=`, `--test_timeout_filters=`, `--test_filter=` | refused | narrow the set |
+| `--build_tests_only` | refused | the build no longer covers non-test targets |
+| a second pattern, a `-//pkg/...` pattern, `--`, `--target_pattern_file=`, no pattern | refused | not `//...` |
+| `--config=fast`, `--config=asan`, any other config | refused | another tier or another build |
+| `--test_arg=`, `--test_env=`, `--test_timeout=`, `--define=`, `--copt=`, `--platforms=`, `-c`, `--compilation_mode=`, `--action_env=` | refused | change the tests, the build or the verdict |
+| `--runs_per_test=`, `--flaky_test_attempts=` | refused | change what a pass means |
+| `--build_event_json_file=` | refused | the gate adds its own |
+| `--bazelrc=` and every other startup option | refused | can add any flag |
+| any flag not named here | refused | an unlisted flag may narrow the set |
+
+The command line is what is checked; a flag in an rc file (`user.bazelrc`) is
+not seen, but the counts in the record are: a record whose counts are far below
+`//tools:test_list`'s presubmit tests shows it.
+
+Tests: `premerge_test.py` (the classifier table, the build event counts, the
+record against real git repositories, `bazel_gate.py` as a process with a fake
+`bazel`, gate on and off), `merge_lane_test.py` (`PremergeTest`) and
+`premerge_set_test.py`.
 
 ## sweeps
 
@@ -728,7 +837,10 @@ python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
 ```
 
 The wrapper forwards startup options,
-program arguments after `run --`, exit status and signals.
+program arguments after `run --`, exit status and signals. It writes the
+pre-merge record when the command is `test --config=presubmit //...`, the one
+command it supervises with the gate off: see merge_lane, "The pre-merge
+record".
 `build`, `test`, `run` and `coverage` take units;
 `query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
 `help` and `license` are also unmetered. Any unrecognized or missing

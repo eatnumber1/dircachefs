@@ -25,8 +25,13 @@ shared on 2026-10-18.
   `bazel test //...` or a repo-wide clang-tidy or style-checks run. Once before
   reporting, it runs the tiers its brief names (usually `--config=fast` for
   the affected packages plus `//tools/...`, and `--config=presubmit` for the
-  affected targets); the full `//...` and the coverage run are CI's unless
-  the brief asks. The README test-tier rows describe the tiers, not this loop
+  affected targets); the coverage run is CI's unless the brief asks. That is
+  the loop and the report, not the pre-merge tier: before the merge, the lane
+  runs `bazel test --config=presubmit //...` whole, with no hand-picked
+  targets, through `tools/agents/bazel_gate.py`, and `merge_lane` refuses a
+  code merge without its record
+  ([broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
+  test-tier rows describe the tiers, not this loop
   ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).
 - The edit loop checks style with
   `bazel run //tools:style_check -- <changed files or targets>` (clang-tidy

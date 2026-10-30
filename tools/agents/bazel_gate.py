@@ -4,6 +4,9 @@
 
 Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.
 Heavy and unrecognized commands reserve units; known cheap commands do not.
+The pre-merge command (premerge.COMMAND) is also supervised, with the gate off
+or on, so that its result can be recorded (tools/agents/README.md, "The
+pre-merge record").
 """
 
 import argparse
@@ -13,9 +16,16 @@ import itertools
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+
+# python3 -I leaves the script's directory off sys.path:
+# https://docs.python.org/3/using/cmdline.html#cmdoption-I
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import premerge  # noqa: E402
 
 
 HEAVY = frozenset(("build", "test", "run", "coverage"))
@@ -326,12 +336,19 @@ def main(argv, directory=LOCK_DIRECTORY):
     class AdmissionCancelled(Exception):
         """Unwinds a blocking admission wait before any client exists."""
 
+    gated = gating_enabled(os.environ)
+    # A run to record cannot be exec'd: nothing would be left to write the
+    # record once Bazel has exited.
+    recorded = premerge.is_premerge_command(bazel_args)
+    bep_directory = tempfile.mkdtemp(prefix="dcfs-bep-") if recorded else None
     try:
-        if not gating_enabled(os.environ):
+        if not gated and not recorded:
             os.execvp(executable, [executable] + client_args(bazel_args, 0))
             return 0
         boundary = startup_end(bazel_args)
-        if boundary is None:
+        if not gated:
+            units = 0
+        elif boundary is None:
             units = FULL
         else:
             startup = bazel_args[:boundary]
@@ -380,10 +397,23 @@ def main(argv, directory=LOCK_DIRECTORY):
                 # https://docs.python.org/3/library/subprocess.html#subprocess.Popen
                 launching = True
                 trace(actor, "launching")
+                run = None
+                bep_path = None
+                if recorded:
+                    # The tree is read right before Bazel starts, after any
+                    # wait for admission.
+                    run = premerge.Run(os.getcwd(),
+                                       premerge.dashboard_dir(os.environ))
+                    bep_path = os.path.join(bep_directory, "bep.json")
                 try:
+                    client = list(client_args(bazel_args, units))
+                    if recorded:
+                        # The command has no `--`: a flag appended at the end
+                        # is a flag of Bazel's.
+                        client.append("%s=%s" % (premerge.BUILD_EVENT_FLAG,
+                                                 bep_path))
                     process = subprocess.Popen(
-                        [executable] + client_args(bazel_args, units),
-                        close_fds=True)
+                        [executable] + client, close_fds=True)
                 except (OSError, ValueError):
                     trace(actor, "launch_failed")
                     raise
@@ -393,6 +423,11 @@ def main(argv, directory=LOCK_DIRECTORY):
                         child.send_signal(signum)
                     status = child.wait()
                     trace(actor, "reaped", status=status)
+        if run is not None:
+            # Popen returns -N for a client killed by signal N; as below.
+            print("bazel_gate: " + run.finish(
+                status if status >= 0 else 128 - status, bep_path),
+                  file=sys.stderr)
     except AdmissionCancelled as error:
         # Bash Exit Status: a signal N maps to 128+N. No client ran, so there
         # is no Popen status to convert.
@@ -401,6 +436,9 @@ def main(argv, directory=LOCK_DIRECTORY):
     except (OSError, ValueError) as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
         return 1
+    finally:
+        if bep_directory is not None:
+            shutil.rmtree(bep_directory, ignore_errors=True)
     # Popen returns -N for a client killed by signal N; Bash maps it to 128+N
     # as above.
     status = status if status >= 0 else 128 - status

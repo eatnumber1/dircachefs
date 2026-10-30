@@ -70,7 +70,11 @@ process (its waves and file ownership table) is in `history.md`.
   single targets during development; `--config=asan` at the end of each
   phase.
 - From Phase 6: `--config=fast` while developing, `--config=presubmit`
-  before review, everything (CI) before a phase is marked done.
+  before review, everything (CI) before a phase is marked done. Before a
+  merge, `--config=presubmit //...` whole in the lane, through
+  `tools/agents/bazel_gate.py`: [broken
+  main](/docs/rules/process/broken-main-blocks-merges.md) has the pre-merge
+  record `merge_lane` requires.
 - From Phase 5, CI must be green on the merged commit (superseded for
   large-tier failures by
   [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,

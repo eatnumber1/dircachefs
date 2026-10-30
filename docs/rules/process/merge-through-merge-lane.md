@@ -17,7 +17,11 @@ The merge goes through `tools/agents/merge_lane.py`
 (`tools/agents/README.md`): it fast-forwards `main` to the lane's branch,
 runs the commit subject gate and `tools/repo_shape.py` over the new
 commits, and clears the lane's dashboard state. It never runs the tests --
-`test_first` stays with the orchestrator, in the lane. F139 in
+`test_first` stays with the orchestrator, in the lane -- but a code merge
+needs the pre-merge record of the tip's tree, the full presubmit
+(`bazel test --config=presubmit //...`) run in the lane through
+`tools/agents/bazel_gate.py`, no hand-picked targets (F277, [broken
+main](/docs/rules/process/broken-main-blocks-merges.md)). F139 in
 `docs/plan/followups.tsv` is the step that makes it the only way to merge
 and the single act that merges and tests: the affected targets, computed
 from the changed files, run on the lane tip. A conflict with `main` (a

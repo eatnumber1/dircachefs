@@ -1,7 +1,7 @@
 ---
 id: rule-broken-main-blocks-merges
 kind: local
-mechanized: [//tools/agents:merge_lane_test]
+mechanized: [//tools/agents:merge_lane_test, //tools/agents:premerge_test, //tools/agents:premerge_set_test]
 audience: [orchestrator]
 strength: rule
 section: broken-main-blocks-merges
@@ -44,3 +44,18 @@ hiding its cause; a merge provably outside the test's dependency
 closure can do neither, and the build graph decides "provably", not
 judgement. `merge_lane` enforces it (tools/agents/README.md, "The record
 of red targets"), modelled in formal/mergegate.tla.
+
+**The pre-merge tier** (F277; F297's exit plan, which russ approved on
+2026-10-29: "Ok. Let's enstate the plan. Go ahead") is the full presubmit,
+with no hand-picked targets: `bazel test --config=presubmit //...` in the lane
+through `tools/agents/bazel_gate.py`, on the exact tree that main
+fast-forwards to, so that nothing runs again after the merge. `bazel_gate.py`
+writes a record for the tree when Bazel exits 0 on a clean tree, and
+`merge_lane` refuses a code merge without a passing record for the tip's tree
+(a merge of docs only needs none). A hand-picked set once missed
+`//test/qemu:cov_objects_test`, which reads `//tools/agents:BUILD.bazel`
+(found at F207-w2); `premerge_set_test` keeps that case. The tier is small and
+medium tests only. It leaves the merge-time run of a step's directly affected
+tests, described above in the sentence that starts "At merge", unchanged:
+those still run at merge, large ones too. The large and enormous tiers are
+verified after the merge by the verifier and CI, as before.

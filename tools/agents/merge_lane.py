@@ -22,6 +22,12 @@ the step that fixes it:
     bazel run //tools/agents:merge_lane -- --clear-red //pkg:test
     bazel run //tools/agents:merge_lane -- --list-red
 
+A code merge is refused unless the tree of the branch's tip has a passing
+pre-merge record (`bazel test --config=presubmit //...` run in the lane
+through tools/agents/bazel_gate.py, which writes it; tools/agents/premerge.py,
+tools/agents/README.md, "The pre-merge record"). A merge of docs only needs
+none. merge_lane never runs the tests.
+
 A code merge is also refused once MAX_UNVERIFIED code merges have landed since
 main's last full large-tier pass (docs/rules/process/bound-unverified-merges.md;
 the message says how the foreman unblocks it); a merge of docs only is never
@@ -64,6 +70,7 @@ import xml.etree.ElementTree as ElementTree
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
+import premerge  # noqa: E402
 
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
 REPO_SHAPE = os.path.join("tools", "repo_shape.py")
@@ -87,6 +94,11 @@ CI_WORKFLOW = "CI"
 # Where the trace TLC checks against formal/MergeBoundTrace.tla is written
 # (DCFS_MERGE_TRACE is formal/MergeTrace.tla's).
 BOUND_TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
+
+# The sizes `bazel test --config=presubmit` selects. This mirrors the
+# `test:presubmit --test_size_filters=...` line of .bazelrc, which is where
+# Bazel reads it; premerge_set_test fails when the two differ.
+PRESUBMIT_SIZES = ("small", "medium")
 
 RED_RECORD = "red_main.json"
 ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
@@ -315,6 +327,39 @@ def refusal_text(env, count, last):
             env.path(MANUAL_PASSES), env.path("ci.json")))
 
 
+def check_premerge(env, main, lane_dir, branch, old, tip):
+    """Refuses a code merge whose tip's tree has no passing pre-merge record
+    (premerge.py). A merge of docs only, which the broken-main rule also
+    leaves alone (is_docs), needs none. Nothing is run here: the record is
+    what bazel_gate.py wrote when the lane's run passed.
+    """
+    if all(is_docs(path) for path, _ in changed_files(main, old, tip)):
+        return
+    tree = git(main, "rev-parse", tip + "^{tree}")
+    try:
+        why = premerge.problem(premerge.read_record(env.dashboard_dir, tree),
+                               tree)
+    except FileNotFoundError:
+        why = "there is none"
+    except ValueError:
+        why = "its file is not JSON"
+    except OSError as error:
+        # A directory, permission denied: the file is there and unusable.
+        why = "its file cannot be read (%s)" % error.strerror
+    if why is None:
+        return
+    raise Refusal(
+        "%s has no passing pre-merge record for its tree %s (%s): %s.\n"
+        "Commit the work, so that the tree is clean, and run in the lane:\n"
+        "  cd %s && %s >| .review/presubmit.log 2>&1\n"
+        "bazel_gate.py writes the record when Bazel exits 0 on that tree, "
+        "HEAD unmoved. Any other target pattern or test filter is not the "
+        "pre-merge run and writes none. Docs-only merges need none "
+        "(tools/agents/README.md, \"The pre-merge record\")." % (
+            branch, tree[:12], premerge.record_path(env.dashboard_dir, tree),
+            why, lane_dir, premerge.COMMAND))
+
+
 def check_unverified(env, main, old, tip, keep):
     """Refuses a code merge at the bound; returns (kind, count), the merge's
     kind and the code merges unverified before it. `keep`: a merge, which
@@ -348,10 +393,12 @@ class TestGraph:
     (tools/test_graph.h is the C++ reader of the same two files).
     """
 
-    def __init__(self, readers, tests, rules=()):
+    def __init__(self, readers, tests, rules=(), attributes=None):
         self.readers = readers  # label -> the rules that list it as an input
         self.tests = tests
         self.rules = frozenset(rules)
+        # rule -> (its `size` or None, its `tags`), as the XML gives them
+        self.attributes = attributes or {}
 
     @classmethod
     def parse(cls, xml_text, test_list):
@@ -361,9 +408,15 @@ class TestGraph:
             raise Refusal("the test graph is not Bazel's XML: %s" % error)
         readers = {}
         names = set()
+        attributes = {}
         for rule in root.iter("rule"):
             name = rule.get("name")
             names.add(name)
+            size = rule.find("string[@name='size']")
+            attributes[name] = (
+                size.get("value") if size is not None else None,
+                [tag.get("value")
+                 for tag in rule.findall("list[@name='tags']/string")])
             for rule_input in rule.findall("rule-input"):
                 readers.setdefault(rule_input.get("name"), set()).add(name)
             # A test lists the files a rule generates, not the rule. The XML
@@ -377,7 +430,7 @@ class TestGraph:
         if missing:
             raise Refusal("the test graph lacks the listed test %s" %
                           missing[0])
-        return cls(readers, tests, names)
+        return cls(readers, tests, names, attributes)
 
     @classmethod
     def load(cls, graph_path, list_path):
@@ -408,6 +461,24 @@ class TestGraph:
                     seen.add(reader)
                     pending.append(reader)
         return sorted(seen & self.tests)
+
+    def size_of(self, test):
+        """The test's size; a test with no `size` is medium (Bazel's
+        default: https://bazel.build/reference/be/common-definitions#test.size).
+        """
+        return self.attributes.get(test, (None, []))[0] or "medium"
+
+    def tags_of(self, test):
+        return self.attributes.get(test, (None, []))[1]
+
+    def presubmit_tests(self):
+        """The tests `bazel test --config=presubmit //...` runs: the sizes of
+        PRESUBMIT_SIZES (.bazelrc, `test:presubmit`), and no test tagged
+        `manual`, which a wildcard pattern leaves out
+        (https://bazel.build/run/build#specifying-build-targets)."""
+        return sorted(t for t in self.tests
+                      if self.size_of(t) in PRESUBMIT_SIZES
+                      and "manual" not in self.tags_of(t))
 
 
 def record_path(env):
@@ -732,6 +803,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     gate.run(untracked_in_the_way, main, old, tip)
     landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
                        graph_files, trace)
+    gate.run(check_premerge, env, main, lane_dir, branch, old, tip)
     bound = gate.run(check_unverified, env, main, old, tip, fetch)
     gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
              "%s..%s" % (old, tip))

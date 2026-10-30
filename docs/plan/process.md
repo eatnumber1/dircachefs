@@ -364,7 +364,11 @@ The merge goes through `tools/agents/merge_lane.py`
 (`tools/agents/README.md`): it fast-forwards `main` to the lane's branch,
 runs the commit subject gate and `tools/repo_shape.py` over the new
 commits, and clears the lane's dashboard state. It never runs the tests --
-`test_first` stays with the orchestrator, in the lane. F139 in
+`test_first` stays with the orchestrator, in the lane -- but a code merge
+needs the pre-merge record of the tip's tree, the full presubmit
+(`bazel test --config=presubmit //...`) run in the lane through
+`tools/agents/bazel_gate.py`, no hand-picked targets (F277, [broken
+main](/docs/rules/process/broken-main-blocks-merges.md)). F139 in
 `docs/plan/followups.tsv` is the step that makes it the only way to merge
 and the single act that merges and tests: the affected targets, computed
 from the changed files, run on the lane tip. A conflict with `main` (a
@@ -409,6 +413,21 @@ hiding its cause; a merge provably outside the test's dependency
 closure can do neither, and the build graph decides "provably", not
 judgement. `merge_lane` enforces it (tools/agents/README.md, "The record
 of red targets"), modelled in formal/mergegate.tla.
+
+**The pre-merge tier** (F277; F297's exit plan, which russ approved on
+2026-10-29: "Ok. Let's enstate the plan. Go ahead") is the full presubmit,
+with no hand-picked targets: `bazel test --config=presubmit //...` in the lane
+through `tools/agents/bazel_gate.py`, on the exact tree that main
+fast-forwards to, so that nothing runs again after the merge. `bazel_gate.py`
+writes a record for the tree when Bazel exits 0 on a clean tree, and
+`merge_lane` refuses a code merge without a passing record for the tip's tree
+(a merge of docs only needs none). A hand-picked set once missed
+`//test/qemu:cov_objects_test`, which reads `//tools/agents:BUILD.bazel`
+(found at F207-w2); `premerge_set_test` keeps that case. The tier is small and
+medium tests only. It leaves the merge-time run of a step's directly affected
+tests, described above in the sentence that starts "At merge", unchanged:
+those still run at merge, large ones too. The large and enormous tiers are
+verified after the merge by the verifier and CI, as before.
 
 Code merges land faster than the large tier verifies them, and a red
 large-tier result that arrives after many merges is expensive to bisect
@@ -480,7 +499,11 @@ local run keeps merges moving when nobody is there to push.
   single targets during development; `--config=asan` at the end of each
   phase.
 - From Phase 6: `--config=fast` while developing, `--config=presubmit`
-  before review, everything (CI) before a phase is marked done.
+  before review, everything (CI) before a phase is marked done. Before a
+  merge, `--config=presubmit //...` whole in the lane, through
+  `tools/agents/bazel_gate.py`: [broken
+  main](/docs/rules/process/broken-main-blocks-merges.md) has the pre-merge
+  record `merge_lane` requires.
 - From Phase 5, CI must be green on the merged commit (superseded for
   large-tier failures by
   [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,
@@ -748,8 +771,13 @@ the hook refuses the command before it runs, with the fix in the message.
     `bazel test //...` or a repo-wide clang-tidy or style-checks run. Once before
     reporting, it runs the tiers its brief names (usually `--config=fast` for
     the affected packages plus `//tools/...`, and `--config=presubmit` for the
-    affected targets); the full `//...` and the coverage run are CI's unless
-    the brief asks. The README test-tier rows describe the tiers, not this loop
+    affected targets); the coverage run is CI's unless the brief asks. That is
+    the loop and the report, not the pre-merge tier: before the merge, the lane
+    runs `bazel test --config=presubmit //...` whole, with no hand-picked
+    targets, through `tools/agents/bazel_gate.py`, and `merge_lane` refuses a
+    code merge without its record
+    ([broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
+    test-tier rows describe the tiers, not this loop
     ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).
   - The edit loop checks style with
     `bazel run //tools:style_check -- <changed files or targets>` (clang-tidy
