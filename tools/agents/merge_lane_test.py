@@ -1281,6 +1281,15 @@ class LargeTierRecordTest(BoundFixture):
         self.assertEqual((status, out), (1, ""))
         self.assertIn("no.log", err)
 
+    def test_a_record_without_a_worktree_is_a_usage_error(self):
+        log = os.path.join(self.home, "large-tier.log")
+        write(log, fixture_log("large_tier_cached_shard.log"))
+
+        status, out, err = self.run_main("--record-large-tier", log)
+
+        self.assertEqual((status, out), (2, ""))
+        self.assertEqual(self.recorded(), [])
+
     def test_a_record_that_is_no_answer_is_not_accepted_at_the_gate(self):
         # The file can be edited by hand: the gate checks what it reads.
         small = {"small": {"executed": 2, "cached": 1}}

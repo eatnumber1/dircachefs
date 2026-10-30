@@ -159,6 +159,8 @@ suite_tests() {
 		labels=$(bazel query "$(query "$size")" --output=label) || return 1
 		[ -n "$labels" ] || continue
 		# One label per line: query takes any white space between them.
+		# --query_file: `bazel help cquery --long` says "query will read the
+		# query from the file named here"; a command line holds fewer labels.
 		printf 'set(%s)\n' "$labels" >|"$query_file"
 		bazel cquery "${config_args[@]}" --query_file="$query_file" \
 			--output=starlark \
