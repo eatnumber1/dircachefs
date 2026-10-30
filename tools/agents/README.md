@@ -2760,7 +2760,8 @@ What it does:
    rules the other calls make is unknown, so if a BUILD file has any of them
    at the parent or at the commit, and the commit changes a line of code
    outside its named rules (a new or removed comprehension, an entry of the
-   dict it iterates, a line of its call, an assignment, a load), the tool
+   dict it iterates, a line of its call, an assignment, a load) or on a line
+   a named rule shares with such a call, the tool
    gives no verdict (exit 2), with a message that names
    `docs/rules/process/fail-no-answer.md`, the calls and the lines. A pass
    would judge the slice without those rules: they might be tests that never

@@ -520,11 +520,12 @@ struct Hunk {
 absl::StatusOr<std::vector<Hunk>> ParseHunks(std::string_view diff);
 
 // The code lines of `hunks` that lie in no rule of their own side, a removed
-// one in `before` and an added one in `after`: `path:LINE`, and `path:LINE at
+// one in `before` and an added one in `after`, or in an unnamed call of it (a
+// comprehension may share a line with a rule): `path:LINE`, and `path:LINE at
 // the parent` for a removed one. Defined with the rule logic below.
 std::vector<std::string> CodeOutsideRules(const std::vector<Hunk> &hunks,
-                                          std::span<const BuildRule> before,
-                                          std::span<const BuildRule> after,
+                                          const PackageFile &before,
+                                          const PackageFile &after,
                                           std::string_view path);
 
 // Why the first commit's change to the BUILD file at `path` has no verdict: it
@@ -690,8 +691,7 @@ absl::Status ReadBuildDiff(CommandRunner &runner, const std::string &first,
                        "--no-renames", "--root", first, "--", path}));
   ASSIGN_OR_RETURN(std::vector<Hunk> hunks, ParseHunks(diff));
   if (unnamed) {
-    std::vector<std::string> sites =
-        CodeOutsideRules(hunks, was.rules, is.rules, path);
+    std::vector<std::string> sites = CodeOutsideRules(hunks, was, is, path);
     if (!sites.empty()) {
       changes.unknown.push_back(
           UnknownRules(path, was.unnamed, is.unnamed, sites));
@@ -1537,16 +1537,18 @@ absl::StatusOr<std::vector<Hunk>> ParseHunks(std::string_view diff) {
   return hunks;
 }
 
-// Whether `line` lies in the lines of one of `rules`.
-bool InARule(std::span<const BuildRule> rules, int line) {
-  return absl::c_any_of(rules, [&](const BuildRule &rule) {
-    return line >= rule.startline && line <= rule.endline;
-  });
+// Whether `line` lies in the lines of one of the rules of `file` and of none
+// of its unnamed calls.
+bool InARule(const PackageFile &file, int line) {
+  auto in = [&](const auto &call) {
+    return line >= call.startline && line <= call.endline;
+  };
+  return absl::c_any_of(file.rules, in) && absl::c_none_of(file.unnamed, in);
 }
 
 std::vector<std::string> CodeOutsideRules(const std::vector<Hunk> &hunks,
-                                          std::span<const BuildRule> before,
-                                          std::span<const BuildRule> after,
+                                          const PackageFile &before,
+                                          const PackageFile &after,
                                           std::string_view path) {
   std::vector<std::string> sites;
   for (const Hunk &hunk : hunks) {

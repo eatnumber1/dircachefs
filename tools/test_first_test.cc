@@ -2107,17 +2107,17 @@ TEST(CheckErrorsTest,
 // change the comprehension's rules.
 TEST(CheckErrorsTest, ACodeLineOfAnUnnamedCallOnTheLineOfARuleIsNoVerdict) {
   ScriptedRunner runner = ComprehensionRunner();
-  const FileRule bar = {
+  FileRule bar = {
       .kind = "bar_test", .name = "b", .line = kSliceLine, .lines = 1};
-  const FileCall foo = {.kind = "foo_test", .line = kSliceLine, .lines = 1};
+  FileCall foo = {.kind = "foo_test", .line = kSliceLine, .lines = 1};
   ScriptBuildFile(runner, kParentSha, "dcfs", {OldTest(), bar}, {foo});
   ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), bar}, {foo});
-  ScriptDcfsHunks(
-      runner, {ReplacedHunk(kSliceLine,
-                            {R"([foo_test(name = n) for n in ["a"]]; )"
-                             R"(bar_test(name = "b"))"},
-                            {R"([foo_test(name = n) for n in ["a", "c"]]; )"
-                             R"(bar_test(name = "b"))"})});
+  ScriptDcfsHunks(runner,
+                  {ReplacedHunk(kSliceLine,
+                                {R"([foo_test(name = n) for n in ["a"]]; )"
+                                 R"(bar_test(name = "b"))"},
+                                {R"([foo_test(name = n) for n in ["a", "c"]]; )"
+                                 R"(bar_test(name = "b"))"})});
   ExpectNoVerdictAt(runner,
                     "dcfs/BUILD.bazel:20 at the parent, dcfs/BUILD.bazel:20",
                     "foo_test at lines 20 to 20");
