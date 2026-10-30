@@ -3194,9 +3194,23 @@ again; that nested gate (`Parents`) starts only in its parent's program phase,
 so it never waits for a unit its parent holds. The model takes a gate with
 nested gates for a run and the others for builds.
 
+The gate is there for the host's load: on 2026-10-30 the load average reached
+41 on 8 cores and `//formal:trace_merge_test` timed out at 300 s (F309). The
+model therefore has the work the clients do (`Load`, in units: the sum of
+`Costs` of the clients running) beside the claims (`Weights`), and a running
+client may time out while `Load` exceeds `NumUnits` (`TimedOut`, which
+downstream reads as a red: a timeout from load, not a failure of the test).
+With every invocation metered and the host's slots seen by all, the claims
+cover the work and no timeout can occur; each way past a claim (an unmetered
+command that is heavy, a client that never reached the gate, a sandbox that
+does not see the slots, `DCFS_BAZEL_GATE` unset, a killed gate) is a known bug
+or a limit below, with the counterexample.
+
 ```sh
 bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_test \
-           //formal:gate_nested_test
+           //formal:gate_nested_test //formal:gate_sequential_test \
+           //formal:gate_wrapper_test //formal:gate_nested_gated_test \
+           //formal:gate_sandbox_bound_test
 ```
 
 ### What is in it
@@ -3205,13 +3219,23 @@ bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_tes
 |---|---|---|
 | `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"oldwait"` (the gate before its supervisor only), `"waiting"`, `"woken"`, `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"program"` (a run's build has ended, its units are let go, and its program runs), `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
 | `refs[s][u]` | the processes (`"sup"`, `"cli"`, `"srv"`) of gate `s` that hold the open file description of its `unit-u` file that has the flock on it | the flock on `locks[u]`; closing, `Popen`'s `close_fds` |
-| `adm` | the gate holding `admission` | `admission`'s flock |
+| `adm[d]` | the gate holding `admission` of slots directory `d` (`Domains`: 1 is the host's) | `admission`'s flock |
 | `sc[s]` | the scan: `idx` (the next unit), `got` (units locked), `occ` (units found locked by another), `tgt` (the unit it waits on) | `claim`'s `held`, `occupied` |
-| `cl[s]` | the client (`"none"`, `"running"`, `"exited"`) and the server it started (`"none"`, `"up"`, `"gone"`) | `child`, a Bazel server |
+| `cl[s]` | the client (`"none"`, `"running"`, `"exited"`) and the server it started (`"none"`, `"up"`, `"gone"`); `more` (clients started after the first, under the same claim), `skip` (a signal was lost when the latest of them started), `timedOut` (the client ran while `Load` exceeded the units) | `child`, a Bazel server |
 | `sg[s]` | `inst` (handlers installed), `pend` (a signal queued for the client), `lost` (a signal was not acted on), `n` (signals so far) | `forward`, `pending` |
 
 A gate's weight is `Weights[s]`: 0 for an unmetered command (a query), 1 for
 a light build, 2 for a full invocation (`FULL`). `NumUnits` is `UNITS`.
+A configuration overrides the other four knobs (`Costs <- C22`) or leaves the
+default of the gate as designed:
+
+| Knob | Default | Means | Where the code's value comes from |
+|---|---|---|---|
+| `Costs[s]` | `Weights` | the units of work gate `s`'s client does on the host | `weight` prices a command from its argv: a full invocation is four CPUs (`jobs=4`, `cpu=4` of `user.bazelrc`), two units of two CPUs (`CPUS_PER_UNIT`); a gate priced below its work has `Costs > Weights` |
+| `Steps[s]` | 1 | Bazel clients the supervisor of `s` runs one after another under its claim | `main` runs one client; step-F277's `diff_coverage` runs the coverage step's clients in the same `with reserve(...)` |
+| `Afters[s]` | 0 | a gate that must have ended before `s` starts (a wrapper that runs Bazel through the gate in turn), no claim held between | a script's successive `bazel` calls |
+| `Domains[s]` | 1 | the slots directory `s` sees: the host's, or another's (a sandbox with a `/tmp` of its own) | `LOCK_DIRECTORY` is a path: a mount namespace with another `/tmp` is another directory |
+| `Timeouts` | TRUE | whether the model keeps the timeouts (off where the configuration checks neither load property: SIGKILL's overload is a limit of its own, and the flag would double the states) | |
 
 | Action | What it does | In the gate |
 |---|---|---|
@@ -3227,6 +3251,7 @@ a light build, 2 for a full invocation (`FULL`). `NumUnits` is `UNITS`.
 | `LaunchFails(s)` | `Popen` or `client_args` raises | `main`'s `except (OSError, ValueError)` |
 | `ReturnClaim(s)` | the body of `reserve` ends with no client (a library use, the tests'; `main` never does) | `reserve`'s caller |
 | `Reaped(s)` | `child.wait()` returns | `main` |
+| `NextClient(s)` | the supervisor starts its next client under the same claim (`Steps`); `child` named the exited one until now, so a signal in between was lost, and `skip` says the next client started anyway | step-F277's `diff_coverage`, `spawn` |
 | `Released(s)` | the body of `reserve` ends, normally or by an exception: the file objects close, the claim goes (a run whose build failed runs no program) | `reserve`'s `finally`, `ExitStack` |
 | `ReleaseForProgram(s)` | a run whose build succeeded lets go of its units and runs its program, which holds none; its nested gates may start | `main`, the claim's end before the program |
 | `ProgramExits(s)` | the program exits, its nested gates having ended | `main`, the program's `wait` |
@@ -3239,10 +3264,11 @@ a light build, 2 for a full invocation (`FULL`). `NumUnits` is `UNITS`.
 | `SigChild(s)` | `child` is bound: `send_signal`. `Popen.send_signal` does nothing once the client has exited ([`subprocess`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)): after `child.wait()` returned, until the handlers are restored, the signal is lost; in a run's program phase `child` is the program, which is alive, and the signal reaches it | `forward`, the `if` |
 | `Kill(s)` | SIGKILL: the kernel closes the gate's descriptors; a client keeps running | `kill -9` |
 | `FlockFail(s)` | a `flock` raises `OSError` | `flock(2)` errors |
+| `Timeout(s)` | a running client times out while `Load` exceeds the units (`timedOut`): the environment's step, never the gate's | the host's load |
 
 | Property | Kind | Says |
 |---|---|---|
-| `UnitsExclusive` | invariant | no unit is held by two claimants |
+| `UnitsExclusive` | invariant | no unit of a slots directory is held by two claimants (a sandbox's files are not the host's: its gates are another directory's claimants) |
 | `NoLeakedUnit` | invariant | a unit is locked only by a gate that is running and holds its own descriptor of it: a gate that returned or was cancelled leaves none, so no unit is kept by a client or a server it started |
 | `ClaimReleasedOnDeath` | invariant | a gate that was killed holds nothing |
 | `WaiterReleasesAdmission` | invariant | no gate blocks on a unit while it holds admission |
@@ -3252,8 +3278,12 @@ a light build, 2 for a full invocation (`FULL`). `NumUnits` is `UNITS`.
 | `NoSignalLostWhileClientRuns` | invariant | a signal is lost (not forwarded) only once there is no client to forward it to: the window after `child.wait()` returned |
 | `QueuedSignalsSent` | invariant | a signal that waited for the client is sent once `child` is bound |
 | `ProgramHoldsNothing` | invariant | a run's program runs under no claim: the run let go of its units first |
-| `EveryGateEnds` | temporal (`FairSpec`) | every gate ends, so no unit is kept for ever and no gate waits for ever |
-| no deadlock | TLC's check | the state of a finished run repeats (`Terminating`); any other state without a step is a deadlock |
+| `AdmittedWithinCapacity` | invariant, P1 | the units held, by the gates of every slots directory, never exceed `NumUnits` |
+| `LoadWithinCapacity` | invariant, P1 | the work of the clients running (`Load`) never exceeds `NumUnits`: what the claims are meant to cover |
+| `NoOverloadTimeout` | invariant, P1 | no client times out from load, so no red is a timeout |
+| `NoSignalDroppedBeforeNextClient` | invariant | a signal that reached a supervisor between two of its clients is not dropped: the next client does not start as if it had not come |
+| `EveryGateEnds` | temporal (`FairSpec`), P2 | every gate ends, so no unit is kept for ever and no gate waits for ever: a waiting invocation is admitted |
+| no deadlock | TLC's check, P3 | the state of a finished run repeats (`Terminating`); any other state without a step is a deadlock, nested gates included |
 
 `FairSpec` makes each gate's own steps and a client's exit weakly fair; a
 signal, a kill, a failed flock and a server's start or exit may never come,
@@ -3264,22 +3294,107 @@ can starve behind a stream of smaller ones that never ends (README,
 `tools/agents`, "bazel_gate"); a model with a fixed set of gates cannot say
 that.
 
+The fairness P2 (`EveryGateEnds`: a waiting invocation is eventually admitted)
+assumes is real. A holder's client finishes, or is killed, and the kernel then
+releases the flocks of a process that dies (`flock(2)`), so no claim is held
+for ever: `WF` of each gate's own steps and of each client's exit. A gate that
+waits is woken when the unit it waits on is unlocked, and takes it again
+under admission. What the model cannot say: that a stream of new small gates
+never starves a full-budget one (no FIFO among `flock` waiters).
+
 | Configuration | Test (tier) | Bounds | States | Time |
 |---|---|---|---|---|
 | `MC_gate.cfg` | `gate_test` (large) | 4 units, gates of weight 2, 2 and 1; no signal, kill, server or failed flock; every property | 320,080 | 2 min (2026-10-26) |
-| `MC_gate_env.cfg` | `gate_env_test` (small) | 3 units, two gates of weight 2; up to 2 signals each, SIGKILL, a server, a failed flock; every property | 84,292 | 36 s |
-| `MC_gate_unmetered.cfg` | `gate_unmetered_test` (small) | 3 units, gates of weight 2 and 0; the same environment, 1 signal | 18,688 | 12 s |
-| `MC_gate_nested.cfg` | `gate_nested_test` (large) | 4 units, two runs of weight 2, a nested gate of weight 1 under each (`N2211`); no signal, kill, server or failed flock; every property | 168,236 | 1 min (2026-10-28) |
+| `MC_gate_env.cfg` | `gate_env_test` (small) | 3 units, two gates of weight 2; up to 2 signals each, SIGKILL, a server, a failed flock; every property but the load ones (`Timeouts <- Never`: SIGKILL breaks them, `limitation_gate_sigkill_overload_test`) | 84,292 | 29 s (2026-10-30) |
+| `MC_gate_unmetered.cfg` | `gate_unmetered_test` (small) | 3 units, gates of weight 2 and 0; the same environment, 1 signal | 18,688 | 10 s |
+| `MC_gate_nested.cfg` | `gate_nested_test` (large) | 4 units, two runs of weight 2, a nested gate of weight 1 under each (`N2211`); no signal, kill, server or failed flock; every property, P1 included | 168,236 | 2 min (2026-10-30) |
+| `MC_gate_sequential.cfg` | `gate_sequential_test` (small) | shape 1a: 3 units, two gates of weight 2, each running two clients under its claim (`Steps`) | 3,372 | 12 s |
+| `MC_gate_wrapper.cfg` | `gate_wrapper_test` (small) | shape 1d: 4 units, a query (weight 0) and then a `bazel test` (weight 2) in turn (`Afters`), beside a gate of weight 2 | 20,256 | 31 s |
+| `MC_gate_nested_gated.cfg` | `gate_nested_gated_test` (small) | shape 1c: 4 units, a run of weight 1 whose program starts a gate of weight 2, beside a gate of weight 2 | 21,800 | 33 s |
+| `MC_gate_sandbox_bound.cfg` | `gate_sandbox_bound_test` (small) | shape 1e with the fix: 3 units, two gates of weight 2 that see the same slots | 2,076 | 10 s |
 
 Three gates with the environment were too many for one run (weights 2, 1
 and 1, 3 units, one signal each: 2,100,274 distinct states found and 538,639
 on the queue after 9 min 40 s, 2026-10-26, when the run was stopped); two
 cover every action, and the two runs without the environment (the nested
-one too) cover three.
+one too) cover three. The state counts of `gate_test`, `gate_nested_test`,
+`gate_env_test` and `gate_unmetered_test` did not change with the load
+variables (320,080, 168,236, 84,292 and 18,688 before and after): the new
+variables add no behaviour to the code's shapes. Two gates with two clients
+each (shape 1a) on the code's four units and a third gate was 425,344 states
+(3 min 55 s); three units show the same step in 12 s.
 
-Coverage (`-coverage 1`): every action fires in the four configurations
+Coverage (`-coverage 1`): every action fires in the configurations
 together except `GoOldWait` and `OldAcquire`, which belong to the gate before
-its supervisor (`BugHoldAcrossWait`).
+its supervisor (`BugHoldAcrossWait`). `NextClient` and `Timeout` (F309) are
+taken by the cells that show them: `gate_sequential_test` and the limit of
+the signal between two clients, and the overload bugs below.
+
+### Today's invocations (F309)
+
+What nests or repeats in the code as it is on 2026-10-30, each as the shape
+the model takes. The weights are what `bazel_gate.weight` gives
+(`UNMETERED`: `query`, `cquery`, `aquery`, `info`, `shutdown`, `version`,
+`help`, `license` are 0; `build` is 1; `test`, `run` and `coverage` are 1 for
+`//tools/agents` targets and for a tools selection with no guest test, else
+`FULL` = 2; anything else, `canonicalize-flags` for one, is 2). A cost is the
+work: four CPUs of `user.bazelrc` (`jobs=4`, `cpu=4`) are two units.
+
+| Shape | In the code | In the model | Cell |
+|---|---|---|---|
+| 1a F277's pre-merge recording | step-F277, not main: ONE gate invocation, `bazel test --config=presubmit //...` (`FULL`: 2), then in the same `with reserve(...)` the coverage step's clients (`bazel build //tools:test_graph`, `bazel info bazel-bin`, `bazel coverage`) through `diff_coverage` and `spawn`, capped by the same units: sequential, the same supervisor, ONE claim held across all of them (a comment says so: "the coverage step runs Bazel as heavily as the run did"). Main has no second client | one gate of weight 2 with `Steps` 2 (the third and later are the same step) | `gate_sequential_test`; the signal between clients: `limitation_gate_sequential_signal_test` |
+| 1b `merge_lane --check`, `bazel run //tools/agents:merge_lane` | a `run` of weight 1 (`//tools/agents`) whose program calls no Bazel: the test graph is built by Bazel before the tool starts (`merge_lane.py`, `TestGraph`) | a gate of weight 1 with no nested gate: a build | `gate_test` (weights 2, 2, 1) |
+| 1c `test_first_tool`'s `bazel test` inside `bazel run` | a `run` of weight 1 (`//tools`, no guest test: `tools_have_guests` false) whose program runs `bazel test` as `bazel` from the PATH (`test_first.cc`, `Test`), which is bazelisk, not the gate: an ungated client of cost 2. With the gate in front of it, a nested gate of weight 2 | main: a gate of weight 0 and cost 2 under a run of weight 1 (`Parents`), the claim of the run let go before its program (F237d); with the gate: a nested gate of weight 2 | ungated: `limitation_gate_test_first_nested_ungated_test`; gated: `gate_nested_gated_test`, and `gate_nested_test` for two runs with a nested gate each |
+| 1d the large tier, `.github/ci/test.sh` | several plain `bazel` clients one after another (`cquery` per size, then `bazel test`), none through the gate: nothing in the script or the PATH sends them there, and `bash_guard` sees the script's command line, not what it runs | ungated: weight 0 and cost 2 (`known_bugs/gate_unmetered_heavy.cfg`); gated, as one wrapper's invocations in turn with no claim held between (`Afters`): a query (0), then a test (2) | `known_bug_gate_unmetered_heavy_test`; `gate_wrapper_test` |
+| 1e nested Bazel in a lane (F207, to come) | a client in the lane's sandbox (bwrap, `/tmp` a tmpfs): `LOCK_DIRECTORY` is a path, so the sandbox's `/tmp/opencode/dcfs-bazel-slots` is not the host's, and the gate there is a gate over files of its own | `Domains`: the sandbox's gate is in another directory, with a budget of its own; the fix is to bind the host's directory read-write into the lane (one directory) | `known_bug_gate_sandbox_bypass_test`; `gate_sandbox_bound_test` |
+| the parent that holds its units (main's `bazel run`) | main holds the units of a run through its program, so a program that runs Bazel through the gate again claims while its parent holds: F200, F237 | `BugHoldThroughProgram`; with Bazel's output-base lock too (`BugRunHoldsOutputBase`: the nested client of the same workspace cannot finish while the run's client holds it, which F237's check found Bazel 9.2.0 does not do after the build) | `known_bug_gate_hold_through_program_test`, `known_bug_gate_run_holds_output_base_test` |
+
+The verdicts (all with the code's units unless a cell says otherwise; P1:
+`AdmittedWithinCapacity`, `LoadWithinCapacity` and `NoOverloadTimeout`; P2:
+`EveryGateEnds` under `FairSpec`; P3: TLC's deadlock check; distinct states
+from TLC, 2026-10-30):
+
+| Shape | P1 | P2 | P3 |
+|---|---|---|---|
+| flat: gates of weight 2, 2, 1 (1b) | holds (320,080) | holds | no deadlock |
+| 1a one claim across two clients, two gates, 3 units | holds (3,372) | holds | no deadlock |
+| 1a, a signal between two clients | holds for the claims; `NoSignalDroppedBeforeNextClient` is violated (59) | n/a: the search stops at the violation | n/a |
+| 1c with the gate in front, a run of weight 1 and its nested gate of weight 2 beside a gate of weight 2 | holds (21,800) | holds | no deadlock |
+| 1c, two runs of weight 2 with a nested gate of weight 1 each (F237d: the run lets go of its units) | holds (168,236) | holds | no deadlock |
+| 1c, main: the run keeps its units through its program | holds | violated: the nested gates wait for ever (`BugHoldThroughProgram`) | **deadlock** (`known_bug_gate_hold_through_program_test`, 4 units, two runs of weight 2 and a nested gate of weight 1 each) |
+| 1c as it is: the nested `bazel test` is no gate (weight 0, cost 2) beside a gate of weight 2 on 3 units | **violated**: `NoOverloadTimeout` (4,373): work 4 on 3 units | not checked | not checked |
+| 1d with the gate: a query, then a test in turn, beside a gate of weight 2 | holds (20,256) | holds | no deadlock |
+| 1d as it is, the unmetered heavy client | **violated**: `NoOverloadTimeout` (502): a gate of weight 0 and cost 2 beside a gate of weight 2 on 3 units; `LoadWithinCapacity` alone is violated too (394) | not checked | not checked |
+| 1e, the sandbox sees the slots (bound), 3 units | holds (2,076) | holds | no deadlock |
+| 1e, the sandbox sees slots of its own | **violated**: `NoOverloadTimeout` (785): each gate of weight 2 claims two units of its own budget of 3, so 4 units of work on 3 | not checked | not checked |
+| `DCFS_BAZEL_GATE` unset | **violated**: `NoOverloadTimeout` (286): every client runs with no claim, two of weight 2 on 3 units | not checked | not checked |
+| a killed gate (SIGKILL), 3 units | **violated**: `NoOverloadTimeout` (2,575): the client of the dead gate runs on while the next gate is admitted | not checked | not checked |
+| output-base lock held by a run's client, weights 1 and 1 on 4 units | holds | violated | **deadlock** (131 states) |
+
+The number in brackets is TLC's distinct states: the total for a cell that
+holds, the states found when it stopped for a violation. The cells for P2 and
+P3 of a violated P1 are not run: the search stops at the first violation.
+
+The counterexamples in words. **1c, main**: two runs of weight 2 take the four
+units and start their programs; each program runs a gate of weight 1, which
+scans, finds every unit occupied, lets go of admission and blocks on `unit-0`;
+each run's client waits for its program, which waits for the nested gate,
+which waits for a unit only the other run's end would free. It was recorded
+for real (`gate_recorded_real_deadlock_main.jsonl`, below): nothing moved for
+34 s, until a `timeout` ended the first run. F237d's gate lets go of the units
+between the build and the program, so the nested gates claim at once
+(`gate_recorded_real_overlap_f237d.jsonl`). **1c as it is**: the run of
+weight 1 builds, lets go (F237d), its program starts `bazel test` with no claim,
+a gate of weight 2 claims two units and starts: work 4 on 3 units, a client
+times out (a false red). With the nested call through the gate, the nested
+gate would wait for a unit. **1e**: the host's gate admits one gate of weight
+2; the lane's gate, in a `/tmp` of its own, finds all of its own units free and
+admits another: two budgets, and the work exceeds the host's. **Disabled**: the
+switch off, `os.execvp` starts each client with no claim and no cap, so any
+number run together: this is the model's case for deleting
+`DCFS_BAZEL_GATE` (F214, "no escape hatch"). **SIGKILL**: the gate dies, the
+kernel lets go of its claim, the client runs on, the next gate is admitted
+(the `bazel_gate` README's SIGKILL tradeoff; it shows as load).
 
 ### Known bugs and limits
 
@@ -3299,6 +3414,10 @@ violation (small tier, seconds each).
 | `gate_accept_short_claim` | not the code: a scan that did not reach the weight starts the client | `ClaimIsWhole` | a gate of weight 2 runs its client with one unit |
 | `gate_pending_not_sent` | not the code: the queued signals are never sent | `QueuedSignalsSent` | the signal is queued and never reaches the client |
 | `gate_hold_through_program` | the gate before F237d: a run kept its units while its program ran (`BugHoldThroughProgram`) | deadlock | on four units two runs of weight 2 hold two each, and the nested gate of each (weight 1) waits for a unit that only the other run's end would free, which waits for the nested gate (`MCgate`'s `N2211`) |
+| `gate_unmetered_heavy` | not the code: a heavy invocation the gate does not price (weight 0, cost 2: a nested `bazel test`, `test.sh`'s) | `NoOverloadTimeout` | with a gate of weight 2 on 3 units the host runs 4 units of work and the client times out |
+| `gate_sandbox_bypass` | not the code: a gate in a sandbox with a `/tmp` of its own (`Domains`) | `NoOverloadTimeout` | two budgets: both gates of weight 2 are admitted on 3 units; the fix, the host's directory bound into the lane, is `gate_sandbox_bound_test` |
+| `gate_disabled` | the code's switch (`DCFS_BAZEL_GATE` unset, `BugDisabled`): the client starts with no claim | `NoOverloadTimeout` | two invocations of weight 2 run together on 3 units; the model's case for deleting the switch (F214) |
+| `gate_run_holds_output_base` | F200's lock (`BugRunHoldsOutputBase` with `BugHoldThroughProgram`): the run's client, which is its program, holds Bazel's output-base lock | deadlock | weights 1 and 1 on four units: the nested client never finishes and its parent waits for it, with units to spare |
 
 The premises, each a property alone on a bug that breaks it (small tests):
 
@@ -3307,6 +3426,8 @@ The premises, each a property alone on a bug that breaks it (small tests):
 | `premise_gate_waiter_holds_no_units_test` | `known_bugs/premise_gate_waiter_holds_no_units.cfg` | `WaiterHoldsNoUnits` | on `gate_hold_across_wait` the waiting gate holds the units it took |
 | `premise_gate_claim_released_on_death_test` | `known_bugs/premise_gate_claim_released_on_death.cfg` | `ClaimReleasedOnDeath` | on `gate_inherit_fds` with SIGKILL the client keeps the dead gate's units |
 | `premise_gate_every_gate_ends_test` | `known_bugs/premise_gate_every_gate_ends.cfg` | `EveryGateEnds` (under `FairSpec`) | on `gate_inherit_fds` a server that never exits keeps a unit, and a gate waits for it for ever |
+| `premise_gate_load_within_capacity_test` | `known_bugs/premise_gate_load_within_capacity.cfg` | `LoadWithinCapacity` | on `gate_unmetered_heavy` the work is 4 units on 3, before any timeout |
+| `premise_gate_admitted_within_capacity_test` | `known_bugs/premise_gate_admitted_within_capacity.cfg` | `AdmittedWithinCapacity` | on `gate_shared_lock` two gates hold the same units, so the units held exceed the budget |
 
 The deadlock is the one the model is checked for: `known_bug_gate_partial_across_wait_test`
 sets `expect_deadlock`: TLC's "Deadlock reached" with exit status 11, which
@@ -3320,6 +3441,21 @@ What the model shows is a limit, kept as a test that expects the violation
   `ClientRunsUnderClaim` weakens for a killed gate). This is the SIGKILL
   tradeoff of the `bazel_gate` README: `PR_SET_PDEATHSIG` cannot cover the
   client's descendants.
+- `limitation_gate_sigkill_overload_test`: the same as load: the client of a
+  killed gate runs on, the next gate is admitted, and `NoOverloadTimeout` is
+  violated (4 units of work on 3).
+- `limitation_gate_test_first_nested_ungated_test`: `test_first_tool`'s
+  `bazel test` is run as `bazel`, not through the gate; since F237d lets go of
+  the run's units before its program, nothing at all covers its four CPUs.
+  Fix: a gate in front of it (an executable named `bazel` the gate's wrapper
+  puts first on the PATH of the program, or `test_first.cc` running the
+  gate), which is a decision for the plan, not the model.
+- `limitation_gate_sequential_signal_test`: on the step-F277 branch the
+  supervisor starts the coverage clients under the claim after the first has
+  exited, and `child` still names the exited first client, so a signal that
+  reaches the gate between two clients (while `run.finish` and the test graph
+  run) is `swallowed` and the next client starts as if it had not come.
+  `NoSignalDroppedBeforeNextClient` is violated. Not in main.
 
 What is left out:
 
@@ -3333,7 +3469,24 @@ What is left out:
 - Fairness among waiters (above).
 - A run without nested gates: it is a build here, since its program holds
   no unit and starts no gate, so the two phases change nothing for the others.
-- `os.execvp` when the gate is switched off: no claim.
+- `os.execvp` when the gate is switched off: no claim (`BugDisabled`, a
+  model of the switch, not of the code's other paths).
+- Output-base lock waits, except `BugRunHoldsOutputBase`: Bazel's lock is per
+  output base, held by every running command of a workspace (a second command
+  of the same lane waits for the first, outside the gate), which the model
+  does not have; the gate's claims of two lanes do not wait on each other's
+  locks.
+- Memory and the servers: a Bazel server stays up after its client, with its
+  heap; the load is units of CPU work, not RAM, disk or the number of
+  servers.
+- The real load is cores, not weights: `Costs` are the weights the gate
+  would give a command right (two CPUs a unit), not a measurement; a
+  `cquery` of `//...` is weight 0 and not free.
+- The weights of a nested invocation inside a script the gate does not see
+  (it prices an argv, not what a program runs).
+- The third and later clients of a supervisor (`Steps` 2 stands for them).
+- The `bazel_gate` supervisor of F277's run when the gate is off (`recorded`
+  and `units == 0`): no claim, a client with no cap (`BugDisabled`).
 
 ### Trace validation of the gate
 
@@ -3409,9 +3562,13 @@ their own:
 - `GoOldWait` and `OldAcquire`: the gate before the supervisor
   (`BugHoldAcrossWait`); the code has no such step.
 
-What stays model-only: the `Bug*` variants, and what a server does with
+What stays model-only: the `Bug*` variants, what a server does with
 descriptors (the client has none, so the lines `server_started` and
-`server_exited` only show that the units are free while the server runs).
+`server_exited` only show that the units are free while the server runs), and
+F309's `NextClient` (no line: step-F277's coverage clients write none, and
+main's gate runs one client), `Timeout` (the host's load, which no gate sees),
+`Costs`, `Steps`, `Afters` and `Domains` (the trace's gates all see one
+directory; their cost is their weight).
 
 The known-bug traces. The same recorded traces checked against a model with
 a bug must be rejected, at the line or invariant named (`--cfg`,
@@ -3437,6 +3594,53 @@ between a step and its line (a few instructions) writes its line first; the
 trace spec accepts that only where the model has the state (`T_SigForwarded`
 before `spawned`, `T_SigSwallowed` before `reaped`). The classification query
 and an invalid weight are not traced (see the model's "left out").
+
+### Real traces of the gate
+
+The unit tests drive the gate with fake Bazel clients. F309 recorded runs of
+the real `bazel_gate.py` with the real Bazel (9.2.0, the lane's server) in
+the lane and checked them against the model: `trace_gate_test` copies the
+`testdata/gate_recorded_real_*.jsonl` files into the directory of the unit
+tests' traces (`testdata/gate_run_with_recorded_traces.py`, the test it runs
+instead of `//tools/agents:bazel_gate_test`, which it then runs), so that the
+check of the model's actions stays whole. Each gate's process id was replaced
+by a name (`g1.1`, ...), in the order the gates first appear; nothing else was
+changed. To record one:
+
+```sh
+DCFS_BAZEL_GATE=1 DCFS_BAZEL_GATE_TRACE=/tmp/x.jsonl \
+    python3 -I tools/agents/bazel_gate.py bazel info workspace
+```
+
+The runs are light (`info`, `canonicalize-flags`, a build of one
+`py_library`, and a `sh_binary` in a scratch package at the workspace root,
+removed afterwards, that sleeps and runs a gate: `bazel run //scratch:n`, with
+`DCFS_BAZEL_GATE_TRACE` and `NESTED_GATE` in the environment), never more than
+four at once.
+
+| Trace | The run | Gate | Shows |
+|---|---|---|---|
+| `real_info` | `bazel info workspace` | main | one unmetered gate (weight 0), no claim |
+| `real_concurrent` | four at once: three `bazel canonicalize-flags` (unknown command, so weight 2) and a `bazel info` | main | two admitted, the third finds every unit occupied, lets go of admission and blocks on `unit-0` until a holder ends, then claims (the waiter's flock, the wake) |
+| `real_nested_main` | `bazel run //scratch:n`, whose program runs a nested gate for a build | main | the run (weight 2) holds its units through the program (its `reaped` line is after the nested gate's `exit`), the nested build claims one more; main writes no `parent`, so the model sees two gates |
+| `real_nested_f237d` | the same | step-F237d | the run's `released` line comes before the nested gate's `begin` (with `parent`), and `program_exited` after the nested `exit` |
+| `real_nested_failed` | the same, the program starting the nested gate in the runfiles directory | step-F237d | the nested `bazel build` fails in 0 s with status 2 ("bazel should not be called from a bazel output directory": a program that calls Bazel must `cd` to `BUILD_WORKSPACE_DIRECTORY`, as `test_first_tool`'s `--workspace` does) |
+| `real_deadlock_main` | two overlapping `bazel run //scratch:n` (weight 2 each), each program waiting 6 s before its nested gate; `timeout 40` | main | the deadlock of the table above for real: both nested gates blocked on `unit-0` for 34 s, until the `timeout`'s SIGTERM reached the first run (`signal` `forwarded`, `cancel`, status 143) |
+| `real_overlap_f237d` | the same | step-F237d | no wait: both runs let go of their units after the build, both nested gates scan with a free unit |
+
+All seven are valid (`trace_gate_test`: 29 valid, 0 invalid, 0 TLC errors,
+with the unit tests' 22). Two tests show they bite
+(`trace_gate_real_hold_across_wait_test`: the waiter of `real_concurrent` is
+rejected by the gate that waits holding admission, at the unlock of
+admission; `trace_gate_real_hold_through_program_test`: `real_nested_f237d` is
+rejected by the gate that keeps its units through the program, at the
+parent's `reaped` line).
+
+What the real traces do not cover. Shape 1a (step-F277's second client): its
+run is `bazel test --config=presubmit //...`, not a light run, and the
+coverage clients write no trace line. A real kill, a real server and a real
+signal beyond the `timeout`'s. The sandbox of shape 1e: there is no
+sandboxed Bazel yet (F207).
 
 ## The merge gate model
 
