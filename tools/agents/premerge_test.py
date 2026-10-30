@@ -87,7 +87,7 @@ GOOD_BEP = bep_text(
 GOOD_TESTS = {"small": {"executed": 1, "cached": 1},
               "medium": {"executed": 0, "cached": 1}}
 # The counts of the record, which the model's Check reads
-# (formal/mergegate_combined.tla on step-F306-model2): the listing, the results
+# (formal/mergegate_combined.tla of commit 3308282b): the listing, the results
 # with a cached one counted, the tests Bazel skipped, and the marker.
 GOOD_COUNTS = {"listed": 3, "executed": 3, "skipped": 0, "marker": True}
 
@@ -221,7 +221,8 @@ class CountTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "bep.json")
             write(path, text)
-            return premerge.count_tests(path)
+            evidence = premerge.count_evidence(path)
+            return None if evidence is None else evidence["tests"]
 
     def test_executed_and_cached_tests_are_counted_per_size(self):
         self.assertEqual(self.count(GOOD_BEP), GOOD_TESTS)
@@ -235,11 +236,14 @@ class CountTest(unittest.TestCase):
         got = self.count(bep_text(summary("//a:x_test")))
         self.assertEqual(got, {"unknown": {"executed": 1, "cached": 0}})
 
-    def test_no_file_no_json_or_no_test_is_unknown(self):
-        self.assertIsNone(premerge.count_tests("/nonexistent/bep.json"))
+    def test_no_file_no_json_or_no_event_is_unknown(self):
+        self.assertIsNone(premerge.count_evidence("/nonexistent/bep.json"))
         self.assertIsNone(self.count("not json\n"))
         self.assertIsNone(self.count(""))
-        self.assertIsNone(self.count(bep_text(configured("//a:t", "SMALL"))))
+
+    def test_a_configured_test_with_no_result_counts_no_result(self):
+        self.assertEqual(
+            self.count(bep_text(configured("//a:t", "SMALL"))), {})
 
     def test_a_line_that_is_json_but_no_event_is_unknown(self):
         self.assertIsNone(self.count("[1]\n"))
@@ -433,7 +437,7 @@ class RunTest(RepoCase):
 
     def test_a_fully_cached_run_is_all_results_not_zero(self):
         # Bazel prints "Executed 0 out of 19 tests: 19 tests pass." for it,
-        # and a reader of that line took it for zero tests (F299).
+        # and a reader of that line took it for zero tests.
         labels = ["//a:t%d_test" % k for k in range(19)]
         write(self.bep, bep_text(
             *[configured(label, "SMALL") for label in labels],
@@ -542,7 +546,6 @@ class ProblemTest(unittest.TestCase):
         for record, why in cases:
             with self.subTest(record=record):
                 self.assertIn(why, premerge.problem(record, "T"))
-
 
     def test_the_message_of_a_shape_names_the_rule_and_the_shape(self):
         cases = [
@@ -717,7 +720,7 @@ class GateTest(RepoCase):
                 done = self.run_gate(PREMERGE, gated=gated, trace=trace)
 
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(getattr(premerge, "TRACE_ENV", None), TRACE_ENV)
+                self.assertEqual(premerge.TRACE_ENV, TRACE_ENV)
                 events = self.events(trace)
                 self.assertEqual(
                     [(e["ev"], e["marker"]) for e in events],

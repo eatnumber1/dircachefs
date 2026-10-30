@@ -95,9 +95,9 @@ CI_WORKFLOW = "CI"
 # (DCFS_MERGE_TRACE is formal/MergeTrace.tla's).
 BOUND_TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
 
-# The sizes `bazel test --config=presubmit` selects. This mirrors the
-# `test:presubmit --test_size_filters=...` line of .bazelrc, which is where
-# Bazel reads it; premerge_set_test fails when the two differ.
+# The sizes `bazel test --config=presubmit` selects: premerge.PRESUBMIT_SIZES,
+# which premerge_set_test checks against the `test:presubmit
+# --test_size_filters=...` line of .bazelrc, where Bazel reads it.
 PRESUBMIT_SIZES = premerge.PRESUBMIT_SIZES
 
 RED_RECORD = "red_main.json"
@@ -339,7 +339,7 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
     the merge lands, check_refuse (with the shape as its reason) for
     EvValid(m) failing, after which the lane runs again (Redo(m)), in the
     combined merge-gate model (formal/mergegate_combined.tla on
-    step-F306-model2).
+    commit 3308282b).
     """
     if all(is_docs(path) for path, _ in changed_files(main, old, tip)):
         return
@@ -682,11 +682,11 @@ class Gates:
     def __init__(self, reasons=None):
         self.reasons = reasons
 
-    def run(self, gate, *args):
+    def run(self, gate, *args, **kwargs):
         """The gate's value; None when it refused and the refusal was
         collected."""
         try:
-            return gate(*args)
+            return gate(*args, **kwargs)
         except Refusal as refusal:
             if self.reasons is None:
                 raise
@@ -821,7 +821,8 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     gate.run(untracked_in_the_way, main, old, tip)
     landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
                        graph_files, trace)
-    gate.run(check_premerge, env, main, lane_dir, branch, old, tip, fetch)
+    gate.run(check_premerge, env, main, lane_dir, branch, old, tip,
+             traced=fetch)
     bound = gate.run(check_unverified, env, main, old, tip, fetch)
     gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
              "%s..%s" % (old, tip))

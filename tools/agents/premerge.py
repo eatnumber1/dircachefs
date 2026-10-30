@@ -163,24 +163,25 @@ def write_record(directory, record):
     return path
 
 
-class Problem(str):
-    """Why a record is no answer: the text, and in `reason` the shape, one of
-    SHAPES. Each stands for a part of the Check of the combined merge-gate
-    model (formal/mergegate_combined.tla, on step-F306-model2: PassesList,
-    PassesExec, PassesMarker, PassesFP)."""
-
-    def __new__(cls, reason, why):
-        problem = str.__new__(
-            cls, "%s (shape `%s`: no answer, %s)" % (why, reason, NO_ANSWER))
-        problem.reason = reason
-        return problem
-
-
 # empty: the listing is empty (PassesList). count_mismatch: the results are not
 # the listing (PassesExec). no_marker: the run did not finish (PassesMarker).
 # stale_tree: the evidence is for another tree (PassesFP). unparseable: the
 # file is not a record this reads.
 SHAPES = ("empty", "count_mismatch", "no_marker", "stale_tree", "unparseable")
+
+
+class Problem(str):
+    """Why a record is no answer: the text, and in `reason` the shape, one of
+    SHAPES. Each stands for a part of the Check of the combined merge-gate
+    model (formal/mergegate_combined.tla of commit 3308282b: PassesList,
+    PassesExec, PassesMarker, PassesFP)."""
+
+    def __new__(cls, reason, why):
+        assert reason in SHAPES, reason
+        problem = str.__new__(
+            cls, "%s (shape `%s`: no answer, %s)" % (why, reason, NO_ANSWER))
+        problem.reason = reason
+        return problem
 
 
 def is_count(value):
@@ -296,13 +297,6 @@ def count_evidence(path):
             "skipped": len(tier & skips), "tests": counts}
 
 
-def count_tests(path):
-    """{size: {"executed": n, "cached": m}} of the tests in the build event
-    file `path`, or None when it cannot be read or holds no test."""
-    evidence = count_evidence(path)
-    return (evidence["tests"] or None) if evidence is not None else None
-
-
 class GitFailure(Exception):
     """A git command failed, so the state of the tree is not known."""
 
@@ -396,7 +390,7 @@ class Run:
         # its summary: a run killed between the two leaves a record without
         # it, which problem() refuses. `record` stands for the lane's run in
         # the combined merge-gate model (formal/mergegate_combined.tla on
-        # step-F306-model2): Fresh when the marker is set and the listing is
+        # commit 3308282b): Fresh when the marker is set and the listing is
         # the results, RunBad(m, "empty") for an empty listing and
         # RunBad(m, "nomarker") for the event with marker false. A count that
         # left out cached results would be RunBad(m, "cachedzero"); this one

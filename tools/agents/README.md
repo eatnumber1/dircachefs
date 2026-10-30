@@ -660,7 +660,7 @@ file cannot be read or has no event, the record says `"tests": "unknown"` and
 that ran on nothing, or did not finish, is no answer, not a pass. The record
 is the lane's evidence and `premerge.problem` is the check; it reads the
 parts of the combined merge-gate model's `Check` (`list`, `exec`, `marker`,
-`fp`; `formal/mergegate_combined.tla` on `step-F306-model2`, `EvValid`):
+`fp`; `formal/mergegate_combined.tla` of commit `3308282b`, `EvValid`):
 
 | Shape (`reason`) | Part | The record | Why it is no answer |
 |---|---|---|---|
@@ -693,7 +693,7 @@ tools append one JSON line per event (one `O_APPEND` write each; `s` is the
 step, the branch less `step-`). It is a file of its own, not
 `DCFS_MERGE_TRACE`, because `formal/MergeTrace.tla` rejects an event it does
 not know. The events stand for the actions of
-`formal/mergegate_combined.tla` (on `step-F306-model2`):
+`formal/mergegate_combined.tla` (of commit `3308282b`):
 
 | Event | Written by | Fields | Model action |
 |---|---|---|---|
