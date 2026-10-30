@@ -43,6 +43,26 @@ def checklist(items=8, link=CHECKLIST_RULE):
 # What an agent brief says so that checklist_briefs passes.
 CODER_CHECKLIST = "Run `docs/rules/checklist-coder.md` before you report.\n"
 
+MODELS_LIST = "tools/repo_shape_models.txt"
+MODELS_RULE = "docs/rules/process/formal-model-everything.md"
+GOOD_MODEL_ROW = ("widget | widget/main | formal/widget.tla | "
+                  "formal/WidgetTrace.tla\n")
+
+
+def tla(module, extends=None, body=""):
+    return ("\\* SPDX-License-Identifier: MIT\n---- MODULE %s ----\n%s%s"
+            "====\n" % (module, "EXTENDS %s\n" % extends if extends else "",
+                        body))
+
+
+def add_model_registry(root, rows=GOOD_MODEL_ROW):
+    """The component `widget` with its model and a trace spec that EXTENDS
+    it, and the registry that lists it (plus `rows`)."""
+    write(root, "widget/main")
+    write(root, "formal/widget.tla", tla("widget", "Naturals"))
+    write(root, "formal/WidgetTrace.tla", tla("WidgetTrace", "widget, Json"))
+    write(root, MODELS_LIST, "# known\n" + rows)
+
 
 def good_tree(root):
     write(root, "third_party/pin/README.md")
@@ -114,6 +134,7 @@ def good_tree(root):
     write(root, "AGENTS.md",
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n")
+    add_model_registry(root)
 
 
 def rule_file(name, mechanized="none", audience="[author, style-review]",
@@ -2049,6 +2070,209 @@ class FollowupsShapeTest(unittest.TestCase):
         self.assertIn("header", problems[0])
 
 
+def row(name, sources, model, trace):
+    return " | ".join((name, sources, model, trace))
+
+
+class FormalModelRegistryTest(unittest.TestCase):
+    """formal_model_registry: every stateful or concurrent
+    component lists the model and the trace spec that cover it, or a gap with
+    its reason (docs/rules/process/formal-model-everything.md)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+        add_model_registry(self.root)
+
+    def registry(self, *lines):
+        write(self.root, MODELS_LIST,
+              "# known\n" + "".join(line + "\n" for line in lines))
+
+    def one_problem(self, *fields):
+        problems = repo_shape.formal_model_registry(self.root)
+        self.assertEqual(1, len(problems), problems)
+        for field in (MODELS_RULE, "; fix: ") + fields:
+            self.assertIn(field, problems[0])
+        return problems[0]
+
+    def test_a_listed_component_with_model_and_trace_is_clean(self):
+        self.assertEqual([], repo_shape.formal_model_registry(self.root))
+
+    def test_a_component_with_no_model_and_no_gap_is_reported(self):
+        self.registry(row("gadget", "widget/main", "-", "-"))
+        self.one_problem("gadget", "no model")
+
+    def test_a_component_with_no_trace_spec_and_no_gap_is_reported(self):
+        self.registry(row("gadget", "widget/main", "formal/widget.tla", "-"))
+        self.one_problem("gadget", "no trace spec")
+
+    def test_a_trace_spec_with_no_model_is_reported(self):
+        self.registry(row("gadget", "widget/main", "-",
+                          "formal/WidgetTrace.tla"))
+        self.one_problem("gadget", "no model")
+
+    def test_a_gap_with_a_reason_excuses_a_missing_model(self):
+        self.registry(row("gadget", "widget/main", "-", "-"),
+                      "gap: gadget | model in progress on another branch")
+        self.assertEqual([], repo_shape.formal_model_registry(self.root))
+
+    def test_a_gap_with_a_reason_excuses_a_missing_trace_spec(self):
+        self.registry(row("gadget", "widget/main", "formal/widget.tla", "-"),
+                      "gap: gadget | no recorder emits its events")
+        self.assertEqual([], repo_shape.formal_model_registry(self.root))
+
+    def test_a_gap_with_no_reason_is_reported(self):
+        for gap in ("gap: gadget", "gap: gadget |", "gap: gadget |   "):
+            with self.subTest(gap=gap):
+                self.registry(row("gadget", "widget/main", "-", "-"), gap)
+                problems = repo_shape.formal_model_registry(self.root)
+                self.assertTrue(problems)
+                for problem in problems:
+                    self.assertIn(MODELS_RULE, problem)
+                    self.assertIn("gadget", problem)
+                self.assertTrue(any("reason" in p for p in problems),
+                                problems)
+
+    def test_a_gap_for_a_component_with_model_and_trace_is_stale(self):
+        self.registry(GOOD_MODEL_ROW.strip(),
+                      "gap: widget | model not written yet")
+        self.one_problem("widget", "shrinks")
+
+    def test_a_gap_for_an_unlisted_component_is_reported(self):
+        self.registry(GOOD_MODEL_ROW.strip(), "gap: ghost | no such thing")
+        self.one_problem("ghost")
+
+    def test_a_missing_model_file_is_reported_even_with_a_gap(self):
+        self.registry(row("gadget", "widget/main", "formal/gone.tla", "-"),
+                      "gap: gadget | in progress")
+        self.one_problem("gadget", "formal/gone.tla")
+
+    def test_a_missing_trace_file_is_reported_even_with_a_gap(self):
+        self.registry(row("gadget", "widget/main", "formal/widget.tla",
+                          "formal/GoneTrace.tla"),
+                      "gap: gadget | in progress")
+        self.one_problem("gadget", "formal/GoneTrace.tla")
+
+    def test_a_model_outside_formal_is_reported(self):
+        write(self.root, "tools/widget.tla", tla("widget"))
+        self.registry(row("gadget", "widget/main", "tools/widget.tla",
+                          "formal/WidgetTrace.tla"))
+        self.one_problem("gadget", "tools/widget.tla")
+
+    def test_a_trace_spec_that_does_not_extend_the_model_is_reported(self):
+        write(self.root, "formal/WidgetTrace.tla",
+              tla("WidgetTrace", "other, Json"))
+        self.one_problem("widget", "formal/WidgetTrace.tla", "EXTENDS")
+
+    def test_a_comment_naming_the_model_is_not_an_extends(self):
+        write(self.root, "formal/WidgetTrace.tla",
+              tla("WidgetTrace", "other",
+                  "(* EXTENDS widget *)\n\\* EXTENDS widget\n"))
+        self.one_problem("widget", "EXTENDS")
+
+    def test_a_trace_spec_that_extends_a_longer_name_is_reported(self):
+        write(self.root, "formal/WidgetTrace.tla",
+              tla("WidgetTrace", "widget_more, Json"))
+        self.one_problem("widget", "EXTENDS")
+
+    def test_a_missing_source_path_is_reported(self):
+        self.registry(row("widget", "widget/main, widget/gone",
+                          "formal/widget.tla", "formal/WidgetTrace.tla"))
+        self.one_problem("widget", "widget/gone")
+
+    def test_a_source_glob_that_matches_nothing_is_reported(self):
+        self.registry(row("widget", "widget/none_*", "formal/widget.tla",
+                          "formal/WidgetTrace.tla"))
+        self.one_problem("widget", "widget/none_*")
+
+    def test_a_source_glob_or_directory_that_matches_is_clean(self):
+        write(self.root, "widget/more.cc")
+        self.registry(row("widget", "widget/m*.cc, widget",
+                          "formal/widget.tla", "formal/WidgetTrace.tla"))
+        self.assertEqual([], repo_shape.formal_model_registry(self.root))
+
+    def test_a_source_path_of_a_gap_is_checked_too(self):
+        self.registry(row("gadget", "widget/gone", "-", "-"),
+                      "gap: gadget | in progress")
+        self.one_problem("gadget", "widget/gone")
+
+    def test_a_registry_that_lists_no_component_is_no_answer(self):
+        for lines in ((), ("# only a comment",), ("",)):
+            with self.subTest(lines=lines):
+                self.registry(*lines)
+                self.one_problem("no component")
+
+    def test_a_missing_registry_is_no_answer(self):
+        os.remove(os.path.join(self.root, MODELS_LIST))
+        self.one_problem(repo_shape.MODELS_LIST_PATH, "no answer")
+
+    def test_a_component_listed_twice_is_reported(self):
+        self.registry(GOOD_MODEL_ROW.strip(), GOOD_MODEL_ROW.strip())
+        self.one_problem("widget", "twice")
+
+    def test_a_malformed_row_is_reported_not_raised(self):
+        self.registry(GOOD_MODEL_ROW.strip(), "gadget | widget/main",
+                      "gadget | | | ")
+        problems = repo_shape.formal_model_registry(self.root)
+        self.assertEqual(2, len(problems), problems)
+        for problem in problems:
+            self.assertIn(MODELS_RULE, problem)
+            self.assertIn("gadget", problem)
+
+    def test_every_problem_names_the_rule_and_the_component(self):
+        self.registry(
+            row("gadget", "widget/main", "-", "-"),
+            row("gizmo", "widget/gone", "formal/gone.tla", "-"),
+            row("sprocket", "widget/main", "formal/widget.tla",
+                "formal/GoneTrace.tla"),
+            "gap: ghost | no such thing", "gap: gizmo")
+        problems = repo_shape.formal_model_registry(self.root)
+        self.assertGreaterEqual(len(problems), 5)
+        for problem in problems:
+            self.assertIn(MODELS_RULE, problem)
+            self.assertTrue(any(name in problem for name in
+                                ("gadget", "gizmo", "sprocket", "ghost")),
+                            problem)
+
+    def test_tla_extends_reads_only_code(self):
+        self.assertEqual(
+            "gate, Json", repo_shape.tla_extends(
+                "(* EXTENDS no *)\n\\* EXTENDS no\nEXTENDS gate, Json\n"))
+        self.assertEqual("", repo_shape.tla_extends("(* EXTENDS gate *)\n"))
+
+
+class RealModelRegistryTest(unittest.TestCase):
+    """The real registry lists the components the intent names."""
+
+    REQUIRED = ("lane_sandbox", "lane_rootfs_extract", "merge_gate",
+                "foreman", "foreman_session", "bazel_gate", "dcfs_protocol",
+                "test_first")
+
+    def test_the_required_components_are_listed(self):
+        text = repo_shape.read(REAL["root"], MODELS_LIST)
+        for name in self.REQUIRED:
+            with self.subTest(component=name):
+                self.assertRegex(text, r"(?m)^%s \|" % name)
+
+    def test_the_gaps_have_reasons_and_name_their_evidence(self):
+        text = repo_shape.read(REAL["root"], MODELS_LIST)
+        gaps = re.findall(r"(?m)^gap: (\S+) \| (.+)$", text)
+        self.assertTrue(gaps)
+        for name, reason in gaps:
+            with self.subTest(gap=name):
+                self.assertGreaterEqual(len(reason.split()), 4, reason)
+
+    def test_the_foreman_session_message_path_is_a_gap(self):
+        text = repo_shape.read(REAL["root"], MODELS_LIST)
+        self.assertRegex(text, r"(?m)^gap: foreman_session \|")
+
+    def test_the_synthetic_only_rootfs_trace_is_a_gap(self):
+        text = repo_shape.read(REAL["root"], MODELS_LIST)
+        self.assertRegex(text, r"(?m)^gap: lane_rootfs_extract \|")
+        self.assertRegex(text, r"(?m)^lane_rootfs_extract \|.*\| -$")
+
+
 # The shrink-only lists of the comment rules.
 NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_first_person.txt")
@@ -2569,6 +2793,8 @@ EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
+    "formal_model_registry": lambda root: write(
+        root, MODELS_LIST, "# known\ngadget | widget/main | - | -\n"),
     "xfstests_slow_shards": lambda root: write(
         root, "test/qemu/guest/xfstests.xfs.slow",
         "generic/344 light\ngeneric/761 heavier\n"),
