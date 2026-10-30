@@ -126,9 +126,9 @@ class Recorder final : public Events {
 
  private:
   // Waits on the FIFO's events, outside the trace mutex: open(2) of a FIFO
-  // for reading blocks until a writer opens it (fifo(7)), which tells the
-  // test this process is here; read(2) returns 0 once that writer closed it,
-  // which lets the process go on.
+  // for reading blocks "until the other end is opened also" (fifo(7)), which
+  // tells the test this process is here; read(2) returns 0, end of file,
+  // once every writer closed it (pipe(7)), which lets the process go on.
   void Pause() {
     absl::StatusOr<FileDescriptor> fifo =
         syscalls::open(pause_fifo_, O_RDONLY | O_CLOEXEC);
