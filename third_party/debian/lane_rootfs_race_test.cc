@@ -47,17 +47,12 @@ using ::absl_testing::IsOk;
 using ::dcfs::tar_tree::TarBuilder;
 
 constexpr char kMain[] = "/test/data/lane_rootfs_extract_static";
-// The size of the experiment: rounds run, all of them. Each round of the
-// first passing run showed every feature (four of four, on one vCPU; the
-// step report has the counts); TLC takes about two minutes a round's trace,
-// so three keep //third_party/debian:lane_rootfs_race_test near ten.
+// The size of the experiment: rounds run, all of them. Phases 2 and 3 make
+// the crashes, the busy key of another and the busy global certain in every
+// round; more rounds race phase 1 more often. TLC takes about three minutes
+// a round's trace, so three keep //third_party/debian:lane_rootfs_race_test
+// near ten.
 constexpr int kRounds = 3;
-// The tests that copy one round to the console (BusyGlobal and the faults)
-// run more: a round costs about a second and a half of the guest, and TLC
-// checks only the one copied. Two sweeps overlapped in no round of three in
-// the first fault run (two vCPUs); in the next two (one vCPU) the first
-// overlap came in the second round and in the first.
-constexpr int kSearchRounds = 8;
 // The tars' size, a choice: enough members that an extraction or a removal
 // spans several scheduler ticks of the guest, so that the processes of
 // phase 1 interleave.
@@ -205,6 +200,7 @@ struct Actor {
   std::string tar;  // "a" or "b"
   bool sweep = false;
   std::string crash;  // DCFS_LANE_ROOTFS_CRASH_AT, or ""
+  std::string pause;  // the point of DCFS_LANE_ROOTFS_PAUSE_AT, or ""
 };
 
 class Race {
@@ -278,6 +274,13 @@ class Race {
          }) {
       RETURN_IF_ERROR(RunAll({actor}, false));
     }
+    // Phase 3: a lane of a held after its use while a sweeper of b runs
+    // (a's key busy for another), then a sweeper of a held with the sweep
+    // lock while a sweeper of b tries it (busy global).
+    RETURN_IF_ERROR(
+        RunHeld({.tar = "a", .pause = "use"}, {.tar = "b", .sweep = true}));
+    RETURN_IF_ERROR(RunHeld({.tar = "a", .sweep = true, .pause = "global"},
+                            {.tar = "b", .sweep = true}));
     ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(trace_));
     const std::string prefix = absl::StrCat(kPrefix, name_, " ");
     for (std::string_view line :
@@ -298,6 +301,33 @@ class Race {
  private:
   std::string Path(std::string_view name) const {
     return absl::StrCat(dir_, "/", name);
+  }
+
+  // Runs `held` until its pause point, then `other` to its end, then lets
+  // `held` go on and waits for it.
+  absl::Status RunHeld(const Actor &held, const Actor &other) {
+    const std::string fifo = Path("pause");
+    testonly::RemoveAll(fifo);
+    RETURN_IF_ERROR(syscalls::mknodat(DirFd::Cwd(), fifo, S_IFIFO | 0600, 0));
+    ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+    if (pid == 0) Exec(held, "", false);
+    // open(2) for writing returns once `held` opened the FIFO at its pause
+    // point (fifo(7)). If it never gets there, this waits until the test's
+    // timeout, which fails the test.
+    absl::StatusOr<FileDescriptor> gate =
+        syscalls::open(fifo, O_WRONLY | O_CLOEXEC);
+    absl::Status result = gate.status();
+    if (gate.ok()) result = RunAll({other}, false);
+    // The close is the end of file `held` waits for.
+    if (gate.ok()) RETURN_IF_ERROR(gate->Close());
+    int status = 0;
+    RETURN_IF_ERROR(syscalls::waitpid(pid, &status, 0).status());
+    if (result.ok() && fault_.empty() &&
+        !(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+      result = absl::InternalError(
+          absl::StrCat("held actor ", pid, " ended with status ", status));
+    }
+    return result;
   }
 
   // Starts every actor, all held at a lock barrier until all are forked (when
@@ -351,6 +381,8 @@ class Race {
         {"DCFS_ROOTFS_TRACE", trace_},
         {"DCFS_ROOTFS_TRACE_NAME", name_},
         {"DCFS_LANE_ROOTFS_CRASH_AT", actor.crash},
+        {"DCFS_LANE_ROOTFS_PAUSE_AT",
+         actor.pause.empty() ? "" : actor.pause + ":" + Path("pause")},
         {"DCFS_LANE_ROOTFS_FAULT", fault_},
     };
     for (const auto &[var, value] : env) {
@@ -439,7 +471,7 @@ TEST(LaneRootfsRace, BusyGlobal) {
   Race race("");
   ASSERT_THAT(race.SetUp(), IsOk());
   bool shown = false;
-  for (int round = 0; round < kSearchRounds; ++round) {
+  for (int round = 0; round < kRounds; ++round) {
     std::vector<std::string> raw;
     std::vector<Line> lines;
     ASSERT_THAT(race.Round(round, raw, lines), IsOk()) << "round " << round;
@@ -457,7 +489,7 @@ void RunFault(const std::string &fault) {
   Race race(fault);
   ASSERT_THAT(race.SetUp(), IsOk());
   bool shown = false;
-  for (int round = 0; round < kSearchRounds; ++round) {
+  for (int round = 0; round < kRounds; ++round) {
     std::vector<std::string> raw;
     std::vector<Line> lines;
     ASSERT_THAT(race.Round(round, raw, lines), IsOk()) << "round " << round;

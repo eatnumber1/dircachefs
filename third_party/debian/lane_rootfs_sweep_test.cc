@@ -40,6 +40,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::dcfs::tar_tree::TarBuilder;
 using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
@@ -138,30 +139,38 @@ class SweepTest : public ::testing::Test {
     std::string output;
   };
 
-  // Runs the program on tar `name` (with --sweep if `sweep`) in an
-  // environment that has `env` added, as `uid` if it is not root's.
+  // Starts the program on tar `name` (with --sweep if `sweep`) in an
+  // environment that has `env` added, as `uid` if it is not root's, its
+  // standard output into the file `out`.
+  absl::StatusOr<pid_t> Start(
+      const std::string &name, bool sweep,
+      const std::vector<std::pair<std::string, std::string>> &env,
+      uid_t uid, const std::string &out) {
+    ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+    if (pid != 0) return pid;
+    absl::StatusOr<FileDescriptor> fd = syscalls::open(
+        out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    if (!fd.ok() || !syscalls::dup2(*fd, STDOUT_FILENO).ok()) {
+      syscalls::_exit(125);
+    }
+    for (const auto &[var, value] : env) {
+      if (::setenv(var.c_str(), value.c_str(), 1) != 0) syscalls::_exit(125);
+    }
+    if (uid != 0 && (!syscalls::setresgid(uid, uid, uid).ok() ||
+                     !syscalls::setresuid(uid, uid, uid).ok())) {
+      syscalls::_exit(125);
+    }
+    (void)syscalls::execv(kMain, Argv(name, sweep));
+    syscalls::_exit(127);
+  }
+
+  // Runs it to its end.
   absl::StatusOr<Ran> Run(
       const std::string &name, bool sweep,
       const std::vector<std::pair<std::string, std::string>> &env = {},
       uid_t uid = 0) {
     const std::string out = Path("stdout");
-    ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
-    if (pid == 0) {
-      absl::StatusOr<FileDescriptor> fd =
-          syscalls::open(out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-      if (!fd.ok() || !syscalls::dup2(*fd, STDOUT_FILENO).ok()) {
-        syscalls::_exit(125);
-      }
-      for (const auto &[var, value] : env) {
-        if (::setenv(var.c_str(), value.c_str(), 1) != 0) syscalls::_exit(125);
-      }
-      if (uid != 0 && (!syscalls::setresgid(uid, uid, uid).ok() ||
-                       !syscalls::setresuid(uid, uid, uid).ok())) {
-        syscalls::_exit(125);
-      }
-      (void)syscalls::execv(kMain, Argv(name, sweep));
-      syscalls::_exit(127);
-    }
+    ASSIGN_OR_RETURN(pid_t pid, Start(name, sweep, env, uid, out));
     Ran ran;
     RETURN_IF_ERROR(syscalls::waitpid(pid, &ran.wait_status, 0).status());
     ASSIGN_OR_RETURN(ran.output, testonly::ReadFileToString(out));
@@ -418,6 +427,39 @@ TEST_F(SweepTest, ACrashPointEndsTheRunAndFreesItsLock) {
   for (const std::string &name : CacheNames()) {
     EXPECT_FALSE(name.starts_with("trash.")) << name;
   }
+}
+
+// A pause point (the race test's phase 3) holds the run there, its locks
+// held, until the test has opened the FIFO for writing and closed it.
+TEST_F(SweepTest, APausePointHoldsTheRunUntilItsFifoIsClosed) {
+  const std::string fifo = Path("pause");
+  ASSERT_THAT(syscalls::mknodat(DirFd::Cwd(), fifo, S_IFIFO | 0600, 0),
+              IsOk());
+  const std::string trace = Path("trace");
+  absl::StatusOr<pid_t> pid =
+      Start("a", false,
+            {{"DCFS_ROOTFS_TRACE", trace},
+             {"DCFS_ROOTFS_TRACE_NAME", "pause"},
+             {"DCFS_LANE_ROOTFS_PAUSE_AT", "use:" + fifo}},
+            0, Path("stdout"));
+  ASSERT_THAT(pid, IsOk());
+  // Returns once the program opened the FIFO at its pause point.
+  absl::StatusOr<FileDescriptor> gate = syscalls::open(fifo, O_WRONLY);
+  ASSERT_THAT(gate, IsOk());
+  EXPECT_THAT(Events(TraceLines(trace, "pause")),
+              ElementsAre("lock_sh_attempt", "lock_sh", "ensure_probe",
+                          "extract_mkdir", "extract", "extract", "extract",
+                          "rename_publish", "use"));
+  absl::StatusOr<FileDescriptor> lock =
+      syscalls::open(Key(hash_a_) + ".lock", O_RDONLY);
+  ASSERT_THAT(lock, IsOk());
+  EXPECT_THAT(syscalls::flock(*lock, LOCK_EX | LOCK_NB),
+              StatusIs(absl::StatusCode::kUnavailable));
+  ASSERT_THAT(gate->Close(), IsOk());
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(*pid, &status, 0), IsOkAndHolds(*pid));
+  EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << status;
+  EXPECT_EQ(Events(TraceLines(trace, "pause")).back(), "release_sh");
 }
 
 TEST_F(SweepTest, WithoutATraceACrashPointIsNotTaken) {
