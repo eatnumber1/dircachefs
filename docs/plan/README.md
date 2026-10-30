@@ -112,6 +112,9 @@ are closed: 25.33b including waitexit (`486772f`, `88b30933`), 25.51
 (`58886186`). 25.39b supplies the Bazel mutation target; 25.107 supplies
 pre-merge survivor disposition and evidence, sharing that one gate.
 
+The open rows grouped under problems, with their intent and their rows, are in
+[problems.md](problems.md), approved by russ on 2026-10-30.
+
 This supersedes the 2026-10-11 queue (russ: "I agree with you. Change the
 schedule."; its trial, budget, slowness and atomicity items are done or moved
 below). New phases stay frozen. russ added: foreman single mode and delegating

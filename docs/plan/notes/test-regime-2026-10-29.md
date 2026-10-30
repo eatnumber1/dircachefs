@@ -81,23 +81,21 @@ Each slice below names the step it builds.
    its own tree carries those passes with it, and the 2026-10-29 deadlock
    can't recur.
 8. **Bisect.** A large test turns red. The ledger holds its last passing
-   fingerprint and the merges that changed it, at most K of them, so bisection
-   needs at most log2(K) runs of that one test, not the tier.
+   fingerprint and the merges that changed it, at most maximum unverified
+   changes of them, so bisection needs at most log2(maximum unverified changes)
+   runs of that one test, not the tier.
 
 ## The bound (requirement 6)
 
 Exposure is per large test, at main's tip:
 
-- **Age:** the time since the test went stale.
 - **Changes:** the number of merges that changed its fingerprint since it
   went stale. Unrelated merges don't count.
 
-Bound: no test stays stale longer than **D**, or across more than **K**
-fingerprint-changing merges. Starting values:
+Bound: no test stays stale across more than **maximum unverified changes**
+fingerprint-changing merges. Starting value:
 
-- **K = 16,** the current bisection bound.
-- **D:** longer than one measured parallel sweep of the large tier.
-  Placeholder 24 h, set from measurement, not chosen.
+- **Maximum unverified changes = 16,** the current bisection bound.
 
 ## Smaller units: fewer slow tests
 
@@ -162,10 +160,22 @@ combine.
 ## Open questions
 
 - What N does the machine sustain? Measure on the first sweep.
-- D, from that sweep's time.
 - Does any test fail only under parallel load? Per the load-agnostic rule,
   that's a test bug to fix, not a reason to serialize.
 - Medium tests in the pre-merge tier: is presubmit (small and medium) fast
   enough per merge, given the cache? Measure.
 - Are CI's per-target results enough, or should CI also record the
   fingerprints it saw? It does, through the execution log.
+
+## Revision 1 (2026-10-30)
+
+- The gate rule is being designed as the combined merge-gate model first.
+  Its environment comes from incident history, with three gate variants, the
+  intent's liveness properties, the known-bug scenarios, and the culprit
+  pipeline included. The rest of the earlier revision is superseded until the
+  model reports.
+- The maximum stale age is removed (russ, 2026-10-30: "I agree with removing
+  the stale age entirely"). The stale set comes from Bazel's
+  `--check_tests_up_to_date`.
+- The bound's K is renamed "maximum unverified changes" throughout, and D is
+  removed wherever it appeared (russ, 2026-10-30: "Use descriptive names").
