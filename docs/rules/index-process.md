@@ -231,6 +231,14 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   or withdrawing a step, search for the evidence against it; no plan change on
   an unchecked claim (russ, 2026-10-23).
   [orchestrator](/docs/rules/orchestrator/check-before-claiming.md)
+- A design, or a change to a rule or gate, states its intent and the costs russ
+  named, lists its requirements, models the property before the mechanism, and
+  is checked against the intent; a second occurrence of a problem class is a
+  design trigger, not a patch (russ, 2026-10-29: "it's making design like
+  code"). [process](/docs/rules/process/design-from-intent.md)
+- A check that fails gives no answer, and a check that did not run, or ran on
+  nothing, gives no answer either (russ, 2026-10-24: "I agree. Do it."; russ,
+  2026-10-30: "OK"). [process](/docs/rules/process/fail-no-answer.md)
 - Run your role's end-of-work checklist before you report, before you give a
   verdict, and before you dispatch, merge or end a turn (russ, 2026-10-23, "I
   like the idea of checklists that are done at the end of work").

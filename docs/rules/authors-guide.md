@@ -479,6 +479,14 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Model everything stateful or
   concurrent](/docs/rules/process/formal-model-everything.md)
 
+## Designs start from intent (russ, 2026-10-29)
+
+- [Design from the intent](/docs/rules/process/design-from-intent.md)
+
+## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
+
+- [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
+
 ## How the orchestrator works with russ
 
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)

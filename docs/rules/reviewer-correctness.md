@@ -225,6 +225,14 @@ the guide. A rule a check enforces is in
 - [Host acceptance checks for properties only the maintainer's host
   has](/docs/rules/process/host-acceptance-check.md)
 
+## Designs start from intent (russ, 2026-10-29)
+
+- [Design from the intent](/docs/rules/process/design-from-intent.md)
+
+## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
+
+- [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

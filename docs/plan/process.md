@@ -910,6 +910,76 @@ property. If a guest or a host-static test can show it, use that instead.
   constants over a traced base with no new or changed actions; a model that
   adds or changes actions gets its own `*Trace.tla`.
 
+## Designs start from intent (russ, 2026-10-29)
+
+**A design, or a change to a rule or a gate, starts from its intent.** Before
+the mechanism, write four things, each in a sentence or a short list:
+
+1. The intent: the goal it serves, and the costs russ named for it.
+2. The requirements: what any solution must meet. They come from the intent,
+   not from the first mechanism that comes to mind.
+3. The property: the intended property, modelled before the code that enforces
+   it, in `formal/`, under
+   [formal model everything](/docs/rules/process/formal-model-everything.md).
+4. The check: the proposal is checked against the intent, not against the
+   number it moves. A patch that makes a count or a metric pass without meeting
+   the intent is a proxy, and it is rejected.
+
+A second occurrence of a problem class is a design trigger. The second patch to
+the same class is not written; the class gets a design from its intent first.
+
+Why: on 2026-10-29 the merge-count deadlock of `merge_lane` got proxy patches:
+folding ledger commits into the count, a warning at 12, a push schedule, and a
+large-tier run per merge. Each one optimized the count, not its intent, which
+was that a bounded number of code merges land on main without a verified
+large-tier pass
+([bound unverified merges](/docs/rules/process/bound-unverified-merges.md)).
+russ then had to state the requirements himself. Asked for the better first
+answer, russ wrote: "What can we change to make it so that you would have
+suggested a better solution the first time?" On documents as code: "documents
+are code, and in this case, it's making design like code". And: "The more we
+can lean into that, the better our designs will be. But I still need from you
+sufficient abstraction for you to not lose sight of what we're trying to
+achieve."
+
+How to apply: a design, or a rule or gate change, carries its four items in its
+design note ([design note path](/docs/rules/process/design-note-path.md)) before
+it is dispatched. The orchestrator checks the recurrence question before a
+dispatch and the intent question before a design reaches russ
+([orchestrator checklist](/docs/rules/checklist-orchestrator.md)). A review by a
+different model family checks the simplest form and whether the proposal is a
+proxy for the goal.
+
+For a stateful or concurrent mechanism, the model is the first draft of the
+design. A design is not ready for russ to ratify until its model checks its
+intent properties.
+
+Every model's properties include the intent's liveness, under an environment
+built from incident history (russ, 2026-10-30: "OK").
+
+## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
+
+**A check that fails gives no answer, and neither does a check that did not run
+or ran on nothing.** A check's verdict is a pass only when the check ran over
+its input and decided. A failure to run, a failure to decide, an empty input (an
+empty listing, zero targets) gives no answer, and a pass cannot be read from it.
+
+Why: russ, 2026-10-24, on a check that could not tell whether a path exists:
+"A failure to check whether a path exists does not mean that the path does not
+exist ... I agree. Do it." russ, 2026-10-30: "OK", to extending the rule to a
+check that did not run or ran on nothing. CI's full job passed with zero test
+targets on every run since 2026-10-23 (F299), which is that case.
+
+Scope: verdicts, meaning what a check reports. No check of today is mechanized
+under this rule: `mechanized: none` until one exists. The planned checks are
+F299 (test.sh fails on an empty or failed listing), F230, and the completion
+marker (a read-only foreman run that ends without its completion marker gives no
+verdict). Each such check's failure message names this file.
+
+How to apply: a check reports pass only when it ran over its input and decided.
+An empty input is a failure, not a pass. A failure message names this file, so
+that the reader knows the check gave no answer.
+
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the

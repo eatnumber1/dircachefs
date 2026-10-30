@@ -165,6 +165,14 @@ What every agent that works a step does, wherever its brief is silent:
 
 <!-- rules: formal-model-everything -->
 
+## Designs start from intent (russ, 2026-10-29)
+
+<!-- rules: design-from-intent -->
+
+## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
+
+<!-- rules: fail-no-answer -->
+
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the
