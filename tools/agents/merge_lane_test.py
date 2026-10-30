@@ -4,6 +4,8 @@
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -843,6 +845,24 @@ class BoundTest(MergeFixture):
                      "nothing", "--mark-red TARGET --owner OWNER --step STEP",
                      "at most 4 large runs"):
             self.assertIn(text, message)
+
+    def test_the_printed_large_tier_command_selects_large_tests(self):
+        # .github/ci/test.sh applies --sizes only on the --shard path
+        # (its "Sharding" header), and --config=fast adds
+        # --test_size_filters=small (.bazelrc, `test:fast`): the first
+        # command the refusal printed ran 578 small tests and no large one
+        # (docs/plan/notes/test-regime-2026-10-29.md, "Why").
+        self.land("a")
+        self.land("b")
+
+        message = self.refused("c")
+
+        printed = re.findall(r"`(\.github/ci/test\.sh [^`]*)`", message)
+        self.assertEqual(len(printed), 1, message)
+        self.assertEqual(
+            shlex.split(printed[0]),
+            [".github/ci/test.sh", "--sizes=large,enormous", "--shard=0/1",
+             "--local_test_jobs=1", "--cache_test_results=no"])
 
     def test_the_manual_record_of_a_worktrees_commit_clears_the_count(self):
         self.land("a")
