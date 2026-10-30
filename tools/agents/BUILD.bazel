@@ -620,7 +620,7 @@ py_test(
     ],
 )
 
-# The listing of .github/ci/test.sh (F299, F298): run against a stand-in
+# The listing of .github/ci/test.sh: run against a stand-in
 # `bazel`, and with the large-tier command merge_lane's refusal prints.
 py_test(
     name = "test_sh_listing_test",
@@ -687,7 +687,7 @@ py_library(
     ],
 )
 
-# The large-tier pass record merge_lane writes and reads (F295). See
+# The large-tier pass record merge_lane writes and reads. See
 # README.md in this directory, "The large-tier pass".
 py_library(
     name = "large_tier_lib",

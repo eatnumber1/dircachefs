@@ -97,7 +97,7 @@ MAX_UNVERIFIED = 16
 # line of MANUAL_PASSES, which `--record-large-tier` writes from the log of a
 # manual run: a JSON line with the evidence (large_tier.py), checked again when
 # it is read. The older file of the same name, large_tier_manual.txt, a commit
-# per line with no counts, is not read: none of its passes was valid (F295).
+# per line with no counts, is not read: none of its passes was valid.
 # All are in the dashboard directory.
 MERGES = "large_tier_merges.jsonl"
 MANUAL_PASSES = "large_tier_manual.jsonl"

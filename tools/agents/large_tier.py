@@ -6,7 +6,7 @@ A pass of the large tier clears the count of unverified code merges
 (merge_lane.py, docs/rules/process/bound-unverified-merges.md). It is evidence,
 and a check of evidence that ran on nothing is no answer
 (docs/rules/process/fail-no-answer.md): three passes were recorded on
-2026-10-29 for a run that executed 578 small tests and no large one (F295).
+2026-10-29 for a run that executed 578 small tests and no large one.
 So the pass is not a commit that the foreman appends to a file but the reading
 of the log of the run (read_log), and problem() refuses each shape of no answer
 by name, like premerge.problem for the pre-merge record. This module is stdlib
@@ -47,8 +47,8 @@ UNLISTED = "unknown"
 # formal/mergegate_combined.tla on commit 3308282b). count_mismatch: the
 # results are not the listing (PassesExec). no_marker: the run did not finish
 # with every test passing (PassesMarker). no_large_result: the pass has no
-# result of a large or enormous test, which is what a large-tier pass is for
-# (F295). partial: the run is not of the whole large tier, but of a shard of
+# result of a large or enormous test, which is what a large-tier pass is for.
+# partial: the run is not of the whole large tier, but of a shard of
 # it or of other sizes (the header of test.sh); its results are the listing of
 # that part and clear the count of merges the rest of the tier never ran for.
 # unparseable: the line is not a record this reads.

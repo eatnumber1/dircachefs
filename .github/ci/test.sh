@@ -20,7 +20,7 @@
 #                    passed to `bazel test` as explicit targets (so the result
 #                    cache applies per shard). A listing that fails, or is
 #                    empty, fails the script: a shard that tested nothing
-#                    must not look like one that passed (F299: from 2026-10-23
+#                    must not look like one that passed (from 2026-10-23
 #                    CI's `full` job listed 0 targets per shard and passed);
 #   --list           print the targets this invocation would test, one per
 #                    line, and exit (no `bazel test`). On standard error the
@@ -152,7 +152,7 @@ fi
 # `bazel query` lists the set without analysing it, so the `manual` fixture
 # //third_party/tlaplus:tlc_classes_test_unknown_fixture, which fails analysis
 # by design, is only named and dropped by `except`; cquery of the expression
-# would analyse `tests(//...)` and fail (F299). `bazel cquery` of exactly those
+# would analyse `tests(//...)` and fail. `bazel cquery` of exactly those
 # labels drops the ones incompatible with the configuration. Either failing
 # fails the listing (no --keep_going: a test whose analysis breaks must not
 # drop out). Call this as `x=$(suite_tests)`: a pipeline loses its status.

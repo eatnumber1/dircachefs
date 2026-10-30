@@ -3,7 +3,7 @@
 
 A listing that is empty because something failed, or because it ran on nothing,
 is no answer (docs/rules/process/fail-no-answer.md): from 2026-10-23 CI's `full`
-job listed 0 targets on every shard and passed (F299, `bazel cquery` of
+job listed 0 targets on every shard and passed (`bazel cquery` of
 `tests(//...)` analyses a target that fails analysis by design, and test.sh
 did not look at its status). test.sh runs here against a stand-in `bazel`
 that answers `query` and `cquery` from a table, the way Bazel does:
@@ -117,7 +117,7 @@ class TestShListingTest(unittest.TestCase):
             f.write(STUB % {"python": sys.executable, "fixture": FIXTURE})
         os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
         # The fixture is a `manual` test of the size large: `bazel query` has
-        # it, test.sh must drop it before it analyses anything (F299).
+        # it, test.sh must drop it before it analyses anything.
         self.table = {"sizes": dict(SIZES), "incompatible": [],
                       "manual": {"large": [FIXTURE]}}
         self.calls = os.path.join(root, "calls")
@@ -150,7 +150,7 @@ class TestShListingTest(unittest.TestCase):
         self.assertNotIn(FIXTURE, listing.out + listing.err)
 
     def test_the_fixture_is_in_the_query_of_the_stand_in_unless_dropped(self):
-        # The stand-in is faithful to the case F299 is about: the set the
+        # The stand-in is faithful to the case this is about: the set the
         # query lists has the fixture when the expression does not drop it.
         stub = os.path.join(self.bin, "bazel")
         table = os.path.join(self.directory.name, "table.json")
@@ -279,9 +279,9 @@ class TestShListingTest(unittest.TestCase):
             listing.err)
 
     def test_weekly_whose_tests_are_not_in_the_listing_fails(self):
-        # Before F299 this printed "nothing to test" and exited 0: the weekly
-        # run that tested none of the weekly tests looked like a pass. It is a
-        # run that tests nothing, and no answer.
+        # This used to print "nothing to test" and exit 0: the weekly run
+        # that tested none of the weekly tests looked like a pass. It is a run
+        # that tests nothing, and no answer.
         for args in (["--weekly"], ["--weekly", "--list"]):
             listing = self.run_test_sh("--config=asan", *args)
 
