@@ -1482,7 +1482,7 @@ Load-agnostic to zero covers that guard; the cause is not yet diagnosed.
 
 ## 26.44 A TCG boot test: one guest under `DCFS_FORCE_TCG=1` (clerk batch 27, 2026-10-18; merged 2026-10-18)
 
-Status (2026-10-19): merged as 79358b7c (a test boots a guest under forced
+Status (2026-10-19): merged as 78627a6f (a test boots a guest under forced
 TCG), cf6a28ff (the TCG test reads the accelerator from CPUID, with the
 `kvm_boot_test` companion) and b79135fd (TCG smoke variants of a unit test and
 an end-to-end test: `//dcfs:syscalls_tcg_test` and
