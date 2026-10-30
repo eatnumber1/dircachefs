@@ -3763,6 +3763,16 @@ https://github.com/tlaplus/tlaplus/blob/master/general/docs/current-tools.md).
 shows the effect; two only repeat it), and the flaky-red and pre-emption
 budgets are 1 or 0 as in slice 1: the liveness graph grows with each.
 
+**What runs by default.** 26 of the 222 cells run by default (the
+wildcard `bazel test //...`, presubmit, CI): `HEADLINE` in
+`formal/combined.bzl` lists them, one headline per claim (each gate rule
+holding or failing on the three scenarios, each known bug, the evidence check
+holding). The other cells are the per-property and per-check matrix behind
+those claims and carry the tag `manual`. Run them when the model changes, by
+name (a name on the command line runs a manual target), with
+`bazel test $(bazel query 'filter("combined", kind(test, //formal:*))')`;
+the whole set took about an hour on the machine of the F306 run.
+
 **Left out.** The gate learns a case's state from the test's last known row
 and the model's truth (a run reports its cases); a fingerprint never comes
 back (no reverts of a fingerprint: a revert is a merge with a new one); two

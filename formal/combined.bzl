@@ -18,6 +18,42 @@ def _violation(outcome):
         return "Action property %s is violated" % name
     fail("unknown outcome %r" % outcome)
 
+# The cells that run by default (presubmit, CI): one headline per claim of the
+# model (formal/README.md "The combined merge-gate model"): each gate rule
+# holding or failing on the three scenarios, each known bug, and the evidence
+# check holding. The other cells are the per-property and per-check matrix
+# behind those claims; they carry the tag `manual`, so a wildcard such as
+# //... leaves them out, and they run by name (README says how) when the model
+# changes.
+HEADLINE = [
+    "MC_combined_deadlock_c",
+    "MC_combined_deadlock_e",
+    "MC_combined_origin_c",
+    "MC_combined_origin_e",
+    "MC_combined_mixed_proposed",
+    "MC_combined_race_ec",
+    "MC_combined_cases_e",
+    "MC_combined_pile_e",
+    "MC_combined_no_remedy_e",
+    "MC_combined_matrix_false_evidence_stale_fp",
+    "MC_combined_matrix_false_evidence_empty_list",
+    "MC_combined_matrix_false_evidence_cachedzero_exec",
+    "MC_combined_matrix_false_evidence_nomarker_marker",
+    "known_bugs/combined_deadlock_count",
+    "known_bugs/combined_deadlock_pertest",
+    "known_bugs/combined_empty_ci",
+    "known_bugs/combined_verifier_credits_tip",
+    "known_bugs/combined_no_gate",
+    "known_bugs/combined_bisect_over_bound",
+    "known_bugs/combined_starved_verifier",
+    "known_bugs/combined_twofixes_count",
+    "known_bugs/combined_f167_origin_strict",
+    "known_bugs/combined_cases_c_s4",
+    "known_bugs/combined_pile_c_s3",
+    "known_bugs/combined_race_c_s1a",
+    "known_bugs/combined_falseev_c_s1",
+]
+
 def combined_tests(module, cells):
     """Declares the TLC targets of one scenario.
 
@@ -33,7 +69,8 @@ def combined_tests(module, cells):
         tlc_test(
             name = name + "_test",
             size = "medium",
-            # The mixed scenario's safety run is the longest (about 7 minutes).
+            # The longest cell is a mixed scenario's liveness run (about 12
+            # minutes at the load of the F306 run).
             timeout = "long",
             resources = "default",
             config = stem + ".cfg",
@@ -41,4 +78,5 @@ def combined_tests(module, cells):
             spec = "testonly/%s.tla" % module,
             srcs = ["mergegate_combined.tla"],
             tlc_args = ["-lncheck", "final"],
+            tags = [] if stem in HEADLINE else ["manual"],
         )
