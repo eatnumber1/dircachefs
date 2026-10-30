@@ -1686,12 +1686,22 @@ class PremergeTest(lane_fixture.LaneFixture):
 
     def test_refuses_a_record_that_does_not_parse(self):
         commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
-        for text in ("{not json", "[1]", "null", "",
-                     json.dumps({"tree": self.tree(), "listed": "9"})):
+        for text in ("{not json", "[1]", "null", ""):
             with self.subTest(text=text):
                 write(premerge.record_path(self.env.dashboard_dir,
                                            self.tree()), text)
                 self.assert_no_answer("unparseable")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_refuses_a_count_that_is_no_count(self):
+        # A record valid in all else (a pass, this tree, the marker), so that
+        # the count is the only defect and the check that names it runs.
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        for listed in ("9", -1, True, None, 9.0):
+            with self.subTest(listed=listed):
+                self.record(listed=listed)
+                message = self.assert_no_answer("unparseable")
+                self.assertIn("test counts are unknown", message)
                 os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
 
     def test_refuses_a_record_that_cannot_be_read_as_unparseable(self):
