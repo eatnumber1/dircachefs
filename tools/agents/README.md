@@ -1845,7 +1845,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   and run `bash` and has `external_directory` denied
   except for the approved read-only trees in `opencode_config`, pinned equal
   to `.opencode/opencode.jsonc` and `.claude/settings.json` by `foreman_test`
-  (the edit denies of those trees are the `/**` deny now);
+  (the edit denies of those trees are the `/**` deny now, and `foreman_test`
+  checks each project edit deny is denied by it);
   a read-only run reads anywhere, as the
   go-feeder's `ro-review` agent does, and has `edit` and `bash` denied.
   `webfetch`, `websearch`, `task`, `execute` (a JavaScript runtime that

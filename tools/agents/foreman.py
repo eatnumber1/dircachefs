@@ -770,7 +770,7 @@ def opencode_config(read_only, model):
         permission.update(
             external_directory={"*": "deny",
                                 **{tree: "allow" for tree in trees}},
-            # F293: opencode 2.1.2 matches an edit pattern on the path
+            # opencode 2.1.2 matches an edit pattern on the path
             # relative to the lane for a file inside it and on the absolute
             # path for one outside (probe of 2026-10-29, README "OpenCode
             # backend"), so an absolute "<lane>/**" allow refuses the lane
@@ -3812,7 +3812,7 @@ def run_foreman(
     with open(prompt_file, "r", encoding="utf-8") as f:
         worker_prompt = f.read()
 
-    # F293: the main checkout is the orchestrator's. Both refusals come
+    # The main checkout is the orchestrator's. Both refusals come
     # before anything else is touched.
     main = main_checkout_of(lane)
     target = None if read_only else brief_main_target(worker_prompt, lane)
@@ -4448,11 +4448,11 @@ def run_foreman(
             raise
         if error is None and exit_code != 0:
             error = f"claude exited with code {exit_code}"
-        # F293: the second line behind the edit permissions, for every
+        # The second line behind the edit permissions, for every
         # backend; a failure of the run already is kept, with this after it.
         dirt = main_checkout_dirt(main, git_bin) if main else None
         if dirt:
-            dirt += " after the run: the worker wrote outside its lane"
+            dirt += " (checked after the run)"
             error = f"{error}; {dirt}" if error else dirt
         # A failed run has no event, not even a release: the model has no
         # failed end, and its Release needs a final status.

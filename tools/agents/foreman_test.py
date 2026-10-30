@@ -272,7 +272,7 @@ if "--input-format" in args and "stream-json" in args:
         subprocess.run(["git", "commit", "-qm", "worker"], check=True)
     dirty_file = os.environ.get("FAKE_AGY_DIRTY_FILE")
     if dirty_file:
-        # A worker that writes outside its lane (F293).
+        # A worker that writes outside its lane.
         with open(dirty_file, "w", encoding="utf-8") as f:
             f.write("stray\\n")
 
@@ -3737,7 +3737,7 @@ sys.stdout.write("fake %s: accepted\\n" % name)
 
 
 class MainCheckoutContainmentTest(unittest.TestCase):
-    """F293: a run leaves the main checkout alone, on every backend.
+    """A run leaves the main checkout alone, on every backend.
 
     The layout is the repository's: the lane is <main>/lanes/lane-N, and
     <main> gitignores lanes/. The fake agy stands for every backend, since
@@ -7122,16 +7122,17 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(action("edit", "inside-the-lane/file"), "allow")
         expected = {tree + "/**": "allow" for tree in trees}
         self.assertEqual(perm["external_directory"], {"*": "deny", **expected})
-        # F293: every absolute path is denied, which the trees are among.
+        # Every absolute path is denied, which the trees are among.
         self.assertEqual(perm["edit"], {
             "*": "allow", "/**": "deny", "../**": "deny"})
 
     def test_write_runs_cannot_edit_outside_the_lane(self):
-        # F293. opencode matches an edit pattern against the path relative
+        # opencode matches an edit pattern against the path relative
         # to the directory it runs in when the file is inside it, and
         # against the absolute path otherwise (live probe of opencode 2.1.2,
-        # 2026-10-29, .review/probe/two.jsonl: with {"*": "allow", "/**":
-        # "deny", "../**": "deny"} ok.txt, sub/ok2.txt and the absolute path
+        # 2026-10-29, testdata/opencode_edit_probe_relative_form.jsonl and
+        # ..._absolute_form.jsonl: with {"*": "allow", "/**": "deny",
+        # "../**": "deny"} ok.txt, sub/ok2.txt and the absolute path
         # of a file in the lane were written, ../sib/x, the absolute path of
         # a sibling and sub/../../sib/x were refused; an absolute
         # "<lane>/**" allow refused the in-lane write). Last match wins
@@ -7164,11 +7165,19 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(
             {k: v for k, v in perm["external_directory"].items() if k != "*"},
             project["external_directory"])
-        # F293: the run's edit rules deny all absolute paths, so the trees
-        # need no line of their own; the project config keeps its denies,
-        # which every other session of the repository still uses.
-        trees = [k for k in project["edit"] if project["edit"][k] == "deny"]
-        self.assertEqual(sorted(trees), sorted(project["external_directory"]))
+        # The run's edit rules deny every absolute path, so each path the
+        # project config denies for editing is denied in the run's too.
+        rules = perm["edit"]
+        self.assertEqual(
+            rules, {"*": "allow", "/**": "deny", "../**": "deny"})
+        for pattern, value in project["edit"].items():
+            self.assertEqual(value, "deny")
+            path = os.path.expanduser(pattern).replace("**", "x")
+            result = None
+            for rule, action in rules.items():
+                if fnmatch.fnmatchcase(path, rule):
+                    result = action
+            self.assertEqual(result, "deny", pattern)
 
     def test_external_tree_permissions_match_claude_config(self):
         path = os.path.join(os.path.dirname(__file__), "..", "..",
