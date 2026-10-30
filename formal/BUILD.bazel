@@ -3688,10 +3688,12 @@ py_test(
     data = [
         "//tools/agents:bazel_gate_test",
         "testdata/gate_recorded_real_concurrent.jsonl",
+        "testdata/gate_recorded_real_deadlock_main.jsonl",
         "testdata/gate_recorded_real_info.jsonl",
         "testdata/gate_recorded_real_nested_f237d.jsonl",
         "testdata/gate_recorded_real_nested_failed.jsonl",
         "testdata/gate_recorded_real_nested_main.jsonl",
+        "testdata/gate_recorded_real_overlap_f237d.jsonl",
     ],
     main = "testdata/gate_run_with_recorded_traces.py",
     tags = ["manual"],
