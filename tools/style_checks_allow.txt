@@ -654,7 +654,6 @@ tools/process_runner_test.cc|TEST|const_local_value|4
 tools/test_first.cc|AddChange|const_local_value|1
 tools/test_first.cc|AddedByTheSlice|const_local_value|3
 tools/test_first.cc|BazelName|const_local_value|2
-tools/test_first.cc|BuildFileViolations|const_local_value|1
 tools/test_first.cc|BuildRuleViolations|const_local_value|6
 tools/test_first.cc|Capture|const_local_value|1
 tools/test_first.cc|ChangedFiles|const_local_value|1
@@ -682,7 +681,6 @@ tools/test_first_cli.cc|RunTool|const_local_value|1
 tools/test_first_cli_test.cc|TEST|const_local_value|6
 tools/test_first_main.cc|main|const_local_value|2
 tools/test_first_test.cc|LastCheckout|const_local_value|1
-tools/test_first_test.cc|ListingEntry|const_local_value|1
 tools/test_first_test.cc|Run|const_local_value|1
 tools/test_first_test.cc|ScriptBuildFile|const_local_value|2
 tools/test_first_test.cc|TEST|const_local_value|5

@@ -63,6 +63,17 @@ constexpr std::string_view kBuildFile = "BUILD.bazel";
 constexpr std::string_view kLoadCall = "load(";
 // The one kind of rule whose srcs may change alone, by test files.
 constexpr std::string_view kFilegroup = "filegroup";
+// The calls of a BUILD file that make no rule, so an unnamed one hides none:
+// Bazel's functions for BUILD files `package`, `exports_files`, `glob` and
+// `select` (https://bazel.build/reference/be/functions).
+constexpr std::array<std::string_view, 4> kRulelessCalls = {
+    "package", "exports_files", "glob", "select"};
+// The words of a line of `buildozer print kind startline endline`.
+constexpr size_t kCallFields = 3;
+// The rule that says a check which cannot tell gives no answer: the message of
+// a slice with no verdict names it.
+constexpr std::string_view kFailNoAnswer =
+    "docs/rules/process/fail-no-answer.md";
 
 bool IsBuildFile(std::string_view path) {
   return path.substr(path.rfind('/') + 1) == kBuildFile;
@@ -446,13 +457,29 @@ absl::StatusOr<bool> HasBuildFile(CommandRunner &runner,
   return found.exit_code == 0;
 }
 
-// The rules of the packages that had a build file at the parent, read there.
+// The statements of a BUILD file buildozer lists: its rules, and the calls
+// that are none of them.
+struct PackageFile {
+  std::vector<BuildRule> rules;
+  std::vector<UnnamedCall> unnamed;
+};
+
+absl::StatusOr<PackageFile> ReadPackageFile(CommandRunner &runner,
+                                            const std::string &buildozer,
+                                            std::string_view package) {
+  PackageFile file;
+  ASSIGN_OR_RETURN(file.rules, ReadBuildFile(runner, buildozer, package));
+  ASSIGN_OR_RETURN(file.unnamed,
+                   ReadUnnamedCalls(runner, buildozer, package, file.rules));
+  return file;
+}
+
+// The BUILD files of the packages that had one at the parent, read there.
 // The commit checked out is `first` again on return.
-absl::StatusOr<absl::flat_hash_map<std::string, std::vector<BuildRule>>>
-RulesAtParent(CommandRunner &runner, const Options &options,
-              const std::string &first,
-              const std::vector<std::string> &packages) {
-  absl::flat_hash_map<std::string, std::vector<BuildRule>> before;
+absl::StatusOr<absl::flat_hash_map<std::string, PackageFile>> RulesAtParent(
+    CommandRunner &runner, const Options &options, const std::string &first,
+    const std::vector<std::string> &packages) {
+  absl::flat_hash_map<std::string, PackageFile> before;
   ASSIGN_OR_RETURN(std::string parent, ParentOf(runner, first));
   if (parent.empty()) return before;
   std::vector<std::string> existing;
@@ -464,7 +491,7 @@ RulesAtParent(CommandRunner &runner, const Options &options,
   RETURN_IF_ERROR(Detach(runner, parent));
   for (const std::string &package : existing) {
     ASSIGN_OR_RETURN(before[package],
-                     ReadBuildFile(runner, options.buildozer, package));
+                     ReadPackageFile(runner, options.buildozer, package));
   }
   RETURN_IF_ERROR(Detach(runner, first));
   return before;
@@ -479,10 +506,34 @@ struct Hunk {
   // added one, and `first` for each removed one. Removed lines have no line of
   // their own; those of a replacement stand where its added lines do.
   std::vector<int> code;
+  // The first line it removes in the old file; for an addition alone, the
+  // line after which it adds.
+  int old_first = 0;
+  // The same code lines, each in its own file: an added one in the new file,
+  // a removed one in the old.
+  std::vector<int> added_code;
+  std::vector<int> removed_code;
 };
 
-// The hunks of `git diff -U0`.
-std::vector<Hunk> ParseHunks(std::string_view diff);
+// The hunks of `git diff -U0`. An error Status is a hunk header that cannot be
+// read: the lines of that hunk are unknown.
+absl::StatusOr<std::vector<Hunk>> ParseHunks(std::string_view diff);
+
+// The code lines of `hunks` that lie in no rule of their own side, a removed
+// one in `before` and an added one in `after`: `path:LINE`, and `path:LINE at
+// the parent` for a removed one. Defined with the rule logic below.
+std::vector<std::string> CodeOutsideRules(const std::vector<Hunk> &hunks,
+                                          std::span<const BuildRule> before,
+                                          std::span<const BuildRule> after,
+                                          std::string_view path);
+
+// Why the first commit's change to the BUILD file at `path` has no verdict: it
+// has the calls `unnamed` (at the parent and at the commit), whose rules are
+// unknown, and the commit changes code outside its rules, at `sites`.
+std::string UnknownRules(std::string_view path,
+                         std::span<const UnnamedCall> before,
+                         std::span<const UnnamedCall> after,
+                         const std::vector<std::string> &sites);
 
 // The targets of a package that the first commit adds or changes, by name: the
 // statements (rules and macro calls) that a hunk of the BUILD file touches and
@@ -522,6 +573,9 @@ struct BuildChanges {
   std::string toplevel;
   // The names of the targets each package's BUILD file adds or changes.
   absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> touched;
+  // For each BUILD file whose change may add, change or remove rules that
+  // buildozer cannot name, why there is no verdict (UnknownRules).
+  std::vector<std::string> unknown;
 };
 
 // The label that `entry`, a value of an attribute of a rule in `package`,
@@ -551,11 +605,12 @@ std::vector<std::string> PrintedValues(std::string_view value) {
 // The attributes of a test that name files: only these credit a target with a
 // changed file. An attribute such as `args` or `tags` may mention one without
 // reading it. It is a list because a macro names its files by its own
-// attributes: `tlc_test` reads its model by `config` and `spec`. A new macro
+// attributes: `tlc_test` reads its model by `config` and `spec`, and
+// `tla_trace_log_test` its trace by `log` (formal/trace.bzl). A new macro
 // attribute is added here by a reviewed change; until then a slice that names
 // its file only there is rejected, which is the safe side.
-constexpr std::array<std::string_view, 4> kFileAttributes = {"srcs", "data",
-                                                             "config", "spec"};
+constexpr std::array<std::string_view, 5> kFileAttributes = {
+    "srcs", "data", "config", "spec", "log"};
 
 // Reads a new test of `package`: its tags and the labels its file attributes
 // name, from the syntax buildozer prints. Sets `manual` for a test tagged
@@ -616,44 +671,69 @@ absl::Status AddedTests(CommandRunner &runner, const std::string &buildozer,
   return absl::OkStatus();
 }
 
+// What the first commit's diff of the BUILD file of `package` says: the
+// targets it adds or changes when `want_touched`, and, when the file has calls
+// buildozer cannot name at either commit, why a change to its code outside the
+// rules has no verdict. `was` and `is` are the file before and after.
+absl::Status ReadBuildDiff(CommandRunner &runner, const std::string &first,
+                           const std::string &package, const PackageFile &was,
+                           const PackageFile &is, bool want_touched,
+                           BuildChanges &changes) {
+  bool unnamed = !was.unnamed.empty() || !is.unnamed.empty();
+  if (!want_touched && !unnamed) return absl::OkStatus();
+  std::string path = package.empty() ? std::string(kBuildFile)
+                                     : absl::StrCat(package, "/", kBuildFile);
+  // The diff of the first commit is against its parent.
+  ASSIGN_OR_RETURN(
+      std::string diff,
+      Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
+                       "--no-renames", "--root", first, "--", path}));
+  ASSIGN_OR_RETURN(std::vector<Hunk> hunks, ParseHunks(diff));
+  if (unnamed) {
+    std::vector<std::string> sites =
+        CodeOutsideRules(hunks, was.rules, is.rules, path);
+    if (!sites.empty()) {
+      changes.unknown.push_back(
+          UnknownRules(path, was.unnamed, is.unnamed, sites));
+    }
+  }
+  if (!want_touched) return absl::OkStatus();
+  for (std::string &name : TouchedTargets(was.rules, is.rules, hunks)) {
+    changes.touched[package].insert(std::move(name));
+  }
+  return absl::OkStatus();
+}
+
 // What the build files of `packages` say in the first commit against its
 // parent: a reason for each rule that may not change in a tests-only commit,
 // and the targets they add or change. The files are read as syntax, so a
 // package that does not load at the first commit is reviewed like any other;
-// one that does not parse is an error (no verdict).
+// one that does not parse is an error (no verdict). A file with calls
+// buildozer cannot name, at either commit, whose code the commit changes
+// outside its rules, may make rules no reason judges: it is `unknown`.
 // The commit checked out is the first commit, and is again on return.
 absl::StatusOr<BuildChanges> BuildFileViolations(
     CommandRunner &runner, const TestGraph &graph, const Options &options,
     const std::string &first, const std::vector<std::string> &packages,
     const std::vector<std::string> &source_labels, bool want_touched) {
   BuildChanges changes;
-  absl::flat_hash_map<std::string, std::vector<BuildRule>> after;
+  absl::flat_hash_map<std::string, PackageFile> after;
   for (const std::string &package : packages) {
     ASSIGN_OR_RETURN(after[package],
-                     ReadBuildFile(runner, options.buildozer, package));
+                     ReadPackageFile(runner, options.buildozer, package));
   }
   ASSIGN_OR_RETURN(auto before,
                    RulesAtParent(runner, options, first, packages));
   for (const std::string &package : packages) {
-    ReadFilegroupUsers(graph, package, before[package], after[package]);
-    absl::c_move(BuildRuleViolations(before[package], after[package], package),
+    const PackageFile &was = before[package];
+    PackageFile &is = after[package];
+    ReadFilegroupUsers(graph, package, was.rules, is.rules);
+    absl::c_move(BuildRuleViolations(was.rules, is.rules, package),
                  std::back_inserter(changes.reasons));
-    RETURN_IF_ERROR(AddedTests(runner, options.buildozer, before[package],
-                               after[package], package, source_labels,
-                               changes));
-    if (!want_touched) continue;
-    const std::string path = package.empty()
-                                 ? std::string(kBuildFile)
-                                 : absl::StrCat(package, "/", kBuildFile);
-    // The diff of the first commit is against its parent.
-    ASSIGN_OR_RETURN(
-        std::string diff,
-        Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
-                         "--no-renames", "--root", first, "--", path}));
-    for (std::string &name :
-         TouchedTargets(before[package], after[package], ParseHunks(diff))) {
-      changes.touched[package].insert(std::move(name));
-    }
+    RETURN_IF_ERROR(AddedTests(runner, options.buildozer, was.rules, is.rules,
+                               package, source_labels, changes));
+    RETURN_IF_ERROR(
+        ReadBuildDiff(runner, first, package, was, is, want_touched, changes));
   }
   return changes;
 }
@@ -1112,6 +1192,12 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
                           !changes.starlark_files.empty()));
   report.reasons = std::move(build.reasons);
   if (!report.reasons.empty()) return absl::OkStatus();
+  // Rules the tests cannot be found for, or that may be production rules: a
+  // pass would judge the slice without them.
+  if (!build.unknown.empty()) {
+    return FailedPreconditionErrorBuilder()
+           << absl::StrJoin(build.unknown, "; ");
+  }
   ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, graph, changes, build));
   report.targets = owners.all;
   if (report.targets.empty()) {
@@ -1392,16 +1478,21 @@ bool IsCodeLine(std::string_view text) {
 // Git has no structured form of a diff: `git diff -U0` prints the hunks in
 // its documented unified format (git-diff(1), "Generating patch text with
 // -p"), `@@ -12,3 +14,5 @@` then the `-` and `+` lines, which is read here.
-// The new file's side is a first line and a count (one when omitted).
+// Each side is a first line and a count (one when omitted): the old file's
+// after `-`, the new file's after ` +`.
 std::optional<Hunk> ParseHunkHeader(std::string_view line) {
   const size_t plus = line.find(" +");
   if (plus == std::string_view::npos) return std::nullopt;
+  std::string_view old_side = line.substr(0, plus);
   line.remove_prefix(plus + 2);
   line = line.substr(0, line.find(' '));
   const std::vector<std::string_view> numbers = absl::StrSplit(line, ',');
   Hunk hunk;
   int count = 1;
-  if (!absl::SimpleAtoi(numbers[0], &hunk.first) ||
+  if (!absl::ConsumePrefix(&old_side, "-") ||
+      !absl::SimpleAtoi(old_side.substr(0, old_side.find(',')),
+                        &hunk.old_first) ||
+      !absl::SimpleAtoi(numbers[0], &hunk.first) ||
       (numbers.size() > 1 && !absl::SimpleAtoi(numbers[1], &count))) {
     return std::nullopt;
   }
@@ -1409,28 +1500,99 @@ std::optional<Hunk> ParseHunkHeader(std::string_view line) {
   return hunk;
 }
 
-// Records a `+` or `-` line of a hunk; `added` counts the `+` lines before it.
-void ReadHunkLine(std::string_view line, Hunk &hunk, int &added) {
+// Records a `+` or `-` line of a hunk; `added` and `removed` count the `+` and
+// `-` lines before it.
+void ReadHunkLine(std::string_view line, Hunk &hunk, int &added, int &removed) {
   const bool plus = line.starts_with("+");
   if (!plus && !line.starts_with("-")) return;
-  if (IsCodeLine(line.substr(1))) hunk.code.push_back(hunk.first + added);
-  if (plus) ++added;
+  if (IsCodeLine(line.substr(1))) {
+    hunk.code.push_back(hunk.first + added);
+    if (plus) {
+      hunk.added_code.push_back(hunk.first + added);
+    } else {
+      hunk.removed_code.push_back(hunk.old_first + removed);
+    }
+  }
+  ++(plus ? added : removed);
 }
 
-std::vector<Hunk> ParseHunks(std::string_view diff) {
+absl::StatusOr<std::vector<Hunk>> ParseHunks(std::string_view diff) {
   std::vector<Hunk> hunks;
-  int added = 0;  // the lines the hunk being read has added so far
+  int added = 0;    // the lines the hunk being read has added so far
+  int removed = 0;  // and removed
   for (std::string_view line : absl::StrSplit(diff, '\n')) {
     if (absl::ConsumePrefix(&line, "@@ ")) {
-      if (std::optional<Hunk> hunk = ParseHunkHeader(line)) {
-        hunks.push_back(*hunk);
-        added = 0;
+      std::optional<Hunk> hunk = ParseHunkHeader(line);
+      if (!hunk.has_value()) {
+        return InternalErrorBuilder()
+               << "unreadable hunk header of git diff: @@ " << line;
       }
+      hunks.push_back(*std::move(hunk));
+      added = 0;
+      removed = 0;
     } else if (!hunks.empty()) {
-      ReadHunkLine(line, hunks.back(), added);
+      ReadHunkLine(line, hunks.back(), added, removed);
     }
   }
   return hunks;
+}
+
+// Whether `line` lies in the lines of one of `rules`.
+bool InARule(std::span<const BuildRule> rules, int line) {
+  return absl::c_any_of(rules, [&](const BuildRule &rule) {
+    return line >= rule.startline && line <= rule.endline;
+  });
+}
+
+std::vector<std::string> CodeOutsideRules(const std::vector<Hunk> &hunks,
+                                          std::span<const BuildRule> before,
+                                          std::span<const BuildRule> after,
+                                          std::string_view path) {
+  std::vector<std::string> sites;
+  for (const Hunk &hunk : hunks) {
+    for (int line : hunk.removed_code) {
+      if (!InARule(before, line)) {
+        sites.push_back(absl::StrCat(path, ":", line, " at the parent"));
+      }
+    }
+    for (int line : hunk.added_code) {
+      if (!InARule(after, line)) sites.push_back(absl::StrCat(path, ":", line));
+    }
+  }
+  return sites;
+}
+
+// The first kErrorsQuoted of `items`, and how many more there are.
+std::string Quoted(const std::vector<std::string> &items) {
+  if (items.size() <= kErrorsQuoted) return absl::StrJoin(items, ", ");
+  return absl::StrCat(
+      absl::StrJoin(items.begin(), items.begin() + kErrorsQuoted, ", "),
+      " and ", items.size() - kErrorsQuoted, " more");
+}
+
+std::string UnknownRules(std::string_view path,
+                         std::span<const UnnamedCall> before,
+                         std::span<const UnnamedCall> after,
+                         const std::vector<std::string> &sites) {
+  absl::btree_set<std::pair<int, std::string>> calls;
+  for (std::span<const UnnamedCall> side : {before, after}) {
+    for (const UnnamedCall &call : side) {
+      calls.emplace(call.startline,
+                    absl::StrCat(call.kind, " at lines ", call.startline,
+                                 " to ", call.endline));
+    }
+  }
+  std::vector<std::string> named;
+  named.reserve(calls.size());
+  for (const auto &[line, text] : calls) named.push_back(text);
+  return absl::StrCat(
+      "no verdict (", kFailNoAnswer, "): ", path,
+      " has calls buildozer cannot name (", Quoted(named),
+      "), so the rules they make are unknown, and the first commit changes "
+      "code outside its named rules (",
+      Quoted(sites),
+      "); add each new test as a call at the top level with a literal name, "
+      "and change nothing else of the file in that commit");
 }
 
 // Whether a line of code of a hunk lies in the lines `first` to `last`: a hunk
@@ -1535,6 +1697,44 @@ absl::StatusOr<std::vector<BuildRule>> ReadBuildFile(
     }
   }
   return rules;
+}
+
+absl::StatusOr<std::vector<UnnamedCall>> ReadUnnamedCalls(
+    CommandRunner &runner, const std::string &buildozer,
+    std::string_view package, std::span<const BuildRule> rules) {
+  ASSIGN_OR_RETURN(std::string listing,
+                   Capture(runner, {buildozer, "print kind startline endline",
+                                    absl::StrCat("//", package, ":*")}));
+  // A call is a rule if one of `rules` has its kind and its lines; two calls
+  // on one line are told apart by their kinds, and one rule is one call.
+  absl::flat_hash_map<std::string, int> named;
+  auto key = [](std::string_view kind, int start, int end) {
+    return absl::StrCat(kind, " ", start, " ", end);
+  };
+  for (const BuildRule &rule : rules) {
+    ++named[key(rule.kind, rule.startline, rule.endline)];
+  }
+  std::vector<UnnamedCall> unnamed;
+  for (std::string_view line :
+       absl::StrSplit(listing, '\n', absl::SkipEmpty())) {
+    // `kind startline endline`. The kind has no space; it is empty for a
+    // callee that is no name (`f()()`; build/rule.go's `Kind`).
+    std::vector<std::string_view> words = absl::StrSplit(line, ' ');
+    UnnamedCall call;
+    if (words.size() != kCallFields ||
+        !absl::SimpleAtoi(words[1], &call.startline) ||
+        !absl::SimpleAtoi(words[2], &call.endline)) {
+      return InternalErrorBuilder() << "unreadable line of buildozer: " << line;
+    }
+    call.kind = std::string(words[0]);
+    auto rule = named.find(key(call.kind, call.startline, call.endline));
+    if (rule != named.end() && rule->second > 0) {
+      --rule->second;
+    } else if (!absl::c_linear_search(kRulelessCalls, call.kind)) {
+      unnamed.push_back(std::move(call));
+    }
+  }
+  return unnamed;
 }
 
 std::vector<std::string> BuildRuleViolations(std::span<const BuildRule> before,

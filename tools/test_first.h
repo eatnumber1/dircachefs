@@ -54,7 +54,8 @@ std::vector<std::string> ParsePassed(std::string_view output);
 // A statement of a BUILD file that calls a rule or a macro, as buildozer's
 // print commands give it. buildozer reads the file as syntax, not as Bazel
 // loads it: a macro call is one rule of the macro's kind, with no generated
-// rules, and the package need not load.
+// rules, and the package need not load. A call whose name is no string literal
+// is none (UnnamedCall).
 struct BuildRule {
   std::string kind;  // the function called
   std::string name;
@@ -80,6 +81,26 @@ struct BuildRule {
 absl::StatusOr<std::vector<BuildRule>> ReadBuildFile(
     CommandRunner &runner, const std::string &buildozer,
     std::string_view package);
+
+// A call of a BUILD file that buildozer lists among its calls (`print kind
+// startline endline`) but that is no BuildRule: its name is no string literal,
+// as in a list comprehension (`name = "t_%s" % case`) or a `for` block, so
+// `print label` prints nothing for it; or buildozer labels it by its package
+// alone (`//p` for a rule named after package p, or the implicit name it gives
+// the one unnamed call of a file). Which rules it makes is unknown.
+struct UnnamedCall {
+  std::string kind;
+  int startline = 0;
+  int endline = 0;
+};
+
+// The calls of the BUILD file of `package` that are none of `rules` (the
+// file's, as ReadBuildFile reads them) and may make rules: `package`,
+// `exports_files`, `glob` and `select` make none. An error Status is a file
+// buildozer cannot read, or a line of its listing that cannot be read.
+absl::StatusOr<std::vector<UnnamedCall>> ReadUnnamedCalls(
+    CommandRunner &runner, const std::string &buildozer,
+    std::string_view package, std::span<const BuildRule> rules);
 
 // Why the build file's rules before and after a commit may not change in a
 // tests-only commit: a rule that is new, changed or removed and is neither a

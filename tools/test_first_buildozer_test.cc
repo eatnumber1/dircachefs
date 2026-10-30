@@ -326,6 +326,7 @@ std::vector<std::string> UnnamedOf(std::string_view package,
 
 std::vector<std::string> NamesOf(const std::vector<BuildRule> &rules) {
   std::vector<std::string> names;
+  names.reserve(rules.size());
   for (const BuildRule &rule : rules) names.push_back(rule.name);
   return names;
 }

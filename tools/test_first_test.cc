@@ -347,10 +347,10 @@ std::vector<std::pair<std::string, std::string>> PrintsOf(
 
 // The last line of the rule's statement.
 int EndLine(const FileRule &rule) {
-  const int lines =
-      rule.lines > 0 ? rule.lines
-                     : static_cast<int>(absl::c_count(TextOf(rule), '\n')) -
-                           static_cast<int>(absl::c_count(rule.comment, '\n'));
+  int lines = rule.lines > 0
+                  ? rule.lines
+                  : static_cast<int>(absl::c_count(TextOf(rule), '\n')) -
+                        static_cast<int>(absl::c_count(rule.comment, '\n'));
   return rule.line + lines - 1;
 }
 
@@ -2062,13 +2062,16 @@ TEST(CheckErrorsTest, ANewComprehensionOfTestsIsNoVerdict) {
 }
 
 // The shape that has a verdict: each new test a call at the top level with a
-// literal name, and the comprehension left as it is.
+// literal name, and the comprehension left as it is. A line replaced inside
+// old_test (lines 10 to 12 at both commits) is inside a rule too.
 TEST(CheckTest, ANewTestBesideAnUnchangedComprehensionIsJudged) {
   ScriptedRunner runner = ComprehensionRunner();
   runner.graph = {TestRule("//dcfs:old_test")};
   ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), TraceTest()},
                   {TraceCall()});
-  ScriptDcfsHunks(runner, {TraceTestHunk()});
+  ScriptDcfsHunks(runner, {ReplacedHunk(kInsideLine, {"    size = \"small\","},
+                                        {"    size = \"medium\","}),
+                           TraceTestHunk()});
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed, "//dcfs:new_test                FAILED in 1s\n");
   runner.test_results[kLastSha] =
@@ -2084,12 +2087,12 @@ TEST(CheckErrorsTest,
      ACodeLineOutsideTheNamedStatementsOfSuchAFileIsNoVerdict) {
   for (const auto &[hunk, site] : std::vector<std::pair<std::string, int>>{
            {ReplacedHunk(kDictLine, {"CASES = {\"a\": None}"},
-                         {"CASES = {\"a\": None, \"b\": None}"}),
+                         {R"(CASES = {"a": None, "b": None})"}),
             kDictLine},
            {ReplacedHunk(kSliceLine + 1, {"        name = \"t_%s\" % case,"},
                          {"        name = \"u_%s\" % case,"}),
             kSliceLine + 1},
-           {Hunk(1, {"load(\"//formal:trace.bzl\", \"tla_trace_log_test\")"}),
+           {Hunk(1, {R"(load("//formal:trace.bzl", "tla_trace_log_test"))"}),
             1}}) {
     ScriptedRunner runner = ComprehensionRunner();
     ScriptDcfsHunks(runner, {hunk});
@@ -2109,14 +2112,14 @@ TEST(CheckErrorsTest, AComprehensionTheFirstCommitRemovesIsNoVerdict) {
 }
 
 // package, exports_files, glob and select make no rules, so beside them a code
-// line outside the named statements changes none.
+// line outside the named statements changes none. Where they are does not
+// matter: all are on line 1 here.
 TEST(CheckTest, CallsThatMakeNoRulesHideNone) {
   ScriptedRunner runner = NewTargetRunner();
-  const std::vector<FileCall> calls = {
-      {.kind = "package", .line = 1, .lines = 1},
-      {.kind = "exports_files", .line = 3, .lines = 1},
-      {.kind = "glob", .line = 5, .lines = 1},
-      {.kind = "select", .line = 6, .lines = 3}};
+  std::vector<FileCall> calls;
+  for (std::string_view kind : {"package", "exports_files", "glob", "select"}) {
+    calls.push_back({.kind = std::string(kind), .line = 1, .lines = 1});
+  }
   ScriptBuildFile(runner, kParentSha, "dcfs", {OldTest()}, calls);
   ScriptBuildFile(runner, kFirstSha, "dcfs",
                   {OldTest(), NewTest("new_test", kLaterSliceLine)}, calls);
@@ -2128,16 +2131,29 @@ TEST(CheckTest, CallsThatMakeNoRulesHideNone) {
 }
 
 TEST(CheckErrorsTest, AListingOfCallsThatCannotBeReadIsNoVerdict) {
-  for (const char *listing :
+  for (std::string_view listing :
        {"tla_trace_log_test 20\n", "tla_trace_log_test twenty 24\n",
-        "tla_trace_log_test 20 y\n"}) {
+        "tla_trace_log_test 20 y\n", " 20\n"}) {
     ScriptedRunner runner = HappyRunner();
     runner.query_at_head[absl::StrCat(kFirstSha, "|", CallsLine("dcfs"))] =
-        Exit(0, listing);
+        Exit(0, std::string(listing));
     EXPECT_THAT(
         Check(runner, OptionsOf(runner)),
         StatusIs(absl::StatusCode::kInternal, HasSubstr("unreadable line")))
         << listing;
+  }
+}
+
+// A hunk whose lines are not known could hold a code line outside the rules.
+TEST(CheckErrorsTest, AHunkHeaderThatCannotBeReadIsNoVerdict) {
+  for (std::string_view header : {"@@ -x +17,1 @@\n", "@@ 16,0 +17,1 @@\n",
+                                  "@@ -16,0 @@\n", "@@ -16,0 +y,1 @@\n"}) {
+    ScriptedRunner runner = ComprehensionRunner();
+    ScriptDcfsHunks(runner, {absl::StrCat(header, "+EXTRA = 1\n")});
+    EXPECT_THAT(
+        Check(runner, OptionsOf(runner)),
+        StatusIs(absl::StatusCode::kInternal, HasSubstr("unreadable hunk")))
+        << header;
   }
 }
 
