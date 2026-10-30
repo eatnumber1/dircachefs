@@ -70,6 +70,7 @@ Contents:
 21. [The foreman model](#the-foreman-model)
 22. [The gate model](#the-gate-model)
 23. [The merge gate model](#the-merge-gate-model)
+    ([the combined merge gate model](#the-combined-merge-gate-model))
 24. [The allocator model](README-allocator.md)
 25. [Lane-rootfs: initial red checkpoint](README-lane-rootfs.md)
 
@@ -3574,3 +3575,105 @@ refusal against the model with a bug (`trace_tests/merge_<bug>.cfg`) and must
 reject it at the `refuse` line: the model that ignores the record has no
 refusal to explain. The trace tests exercise the tool's decision, not the
 graph: `affects` is what the tool computed.
+
+## The combined merge gate model
+
+`mergegate_combined.tla` puts every merge gate, the results ledger, the
+verifier, CI and the culprit pipeline in one model, so that TLC shows which
+gate rule to choose (F305, slice 1 of
+`docs/plan/notes/test-regime-2026-10-29.md`; russ, 2026-10-30: "for stateful
+or concurrent mechanisms the model is the first draft of the design, and the
+prose note explains it afterwards"). It was built from that note,
+`mergegate.tla`, `mergegate_owned.tla`, `mergebound.tla`, `merge_lane.py`, the
+rules `broken-main-blocks-merges` and `bound-unverified-merges`, and the
+followups F167, F186, F246/F247 and F299. No code is traced against it yet;
+the trace spec is the next slice.
+
+**The world.** A large test has fingerprint *versions* 0, 1, 2, ...; only a
+code merge that lists the test in `FP` makes one. A result (unknown, pass or
+red) attaches to a (test, version). A bug belongs to one test, and a test is
+red at a version iff one of its bugs is live. A merge is code or a record
+(no fingerprint, always lands) and brings `Evid[m]`, the true outcome at its
+own tree of the tests it changes.
+
+**The gate rule is the parameter `Gate`.**
+
+| `Gate` | Bound | Red rule |
+|---|---|---|
+| (a) `count` | refuse a code merge once N landed since a pass at a commit on main (only a full CI or manual run credits one) | strict |
+| (b) `pertest` | refuse a merge that gives a test more than N changes since its last pass, whatever evidence it brings | strict |
+| (c) `proposed` | refuse only if some test's *unknown* changes (since its last pass or red; the merge's own evidence resets the count) would exceed N | no new reds (F167); the record of reds is not consulted |
+| `none` | no bound (a known bug) | strict |
+
+The strict red rule is today's: a code merge touching a test the escape record
+names red is refused unless it is the recorded fix, and so is one whose own
+evidence shows a test red after it. `ForceStrict` gives (c) that rule, as a
+control that separates the bound from the red rule.
+
+**The environment.** The verifier records the true result of a stale test
+(`VStart`, `VFinish`); `Preempt` drops its runs and loses no ledger row, and a
+flaky red is believed only after `Rerun`. A full CI run records every test at
+the commit it started at; an empty run tests nothing (F299) and, with the bug
+flag `CIEmptyCredit`, credits the tier. `VerifierCreditsTip` records a run at
+the tip's version instead of the one it tested.
+
+**The culprit pipeline** (F186). A confirmed red whose nearest known version
+below is a pass opens an episode; `BisectStep` halves the versions between
+them, running the test unless the ledger knows the midpoint; the merge that
+made the first red version is the culprit; `MarkRed` records it with the fix
+it names, and `ClearRed` drops the record once the test passes at the tip.
+The bisection is bounded by `CeilLog2(N)` runs (4 for N = 16, constant-checked).
+Under (c) a landing leaves `Ver - LastKnown` at most N, so the gap between the
+known pass and a red is at most N versions, and halving a gap of N takes
+`ceil(log2 N)` runs, not `ceil(log2 (N + 1))`. `combined_bisect_over_bound`
+(no gate, a gap of 3 with N = 2) shows the check bites.
+
+**Properties.**
+
+- S1 `PassBacked`: a ledger pass is backed by a run that passed at that very
+  (test, version). `RedIsReal`: a flaky red is never recorded.
+- S2 `UnknownBounded`: no test has more than N unknown changes; `none`
+  violates it.
+- `BisectWithinBound`, `CulpritIsTransition`, `BisectsConfirmedReds`,
+  `ResultsKept`.
+- L1: every merge in `Good` (no worse than main, evidence for what it
+  changes) eventually lands, `<>` under fair landing attempts: the finite
+  scope retries every merge for ever, so a merge that only a refusal keeps
+  out is a cycle TLC finds. It is checked under `FairSpec` and, for (c),
+  under `LandFairSpec` (the verifier may stall for good).
+- L2: every test is eventually known at the tip, under a fair verifier.
+- C1: `C1Opens`, `C1Hands`, `C1FixLands` (the fix the record names lands).
+
+**Scenarios** (`testonly/Combined*.tla`): (a) and (b) fail L1 on each, (c)
+holds it.
+
+1. `CombinedDeadlock`, 2026-10-29: `c` breaks t1, `x` changes it again, `fix`
+   repairs it with t1's result. The count is at the bound and a red main has
+   no pass to credit, so (a) refuses `fix` for ever, and (b) does too; (c)
+   lets the fix's evidence reset the count.
+2. `CombinedPair`, F246/F247: two reds, and each fix affects the other's test.
+   The followup rows do not say which check refuses each fix, so this is the
+   nearest sound reading, the strict red rule (N = 4 keeps the bound out).
+3. `CombinedTwoFixes`: two bugs in one test, fixed on separate branches; each
+   fix leaves the test red. (c) allows a fix that leaves a red test red.
+
+The controls `combined_pair_strict` and `combined_twofixes_strict` give (c)'s
+bound the strict rule and fail too: the red rule, not the bound, deadlocks 2
+and 3. `CombinedMixed` (safety, L2 and the pipeline under each gate) and
+`CombinedBisect` (the bisection bound) have no L1 difference to show. The bug
+cfgs `combined_*.cfg` in `known_bugs/` hold the rest: `CIEmptyCredit` and
+`VerifierCreditsTip` violate `PassBacked`, `none` violates `UnknownBounded`,
+and an unfair verifier violates L2.
+
+```sh
+bazel test //formal:combined_deadlock_test      # (c) on scenario 1; likewise _pair, _twofixes
+bazel test //formal:known_bug_combined_deadlock_count_test
+bazel test $(bazel query 'filter("combined", kind(_tlc_test, //formal:all))')
+```
+
+**Left out.** The test is the unit, not the cases within a suite; a
+fingerprint never comes back (no reverts); two bugs in one test cannot be told
+apart by its outcome, so the pipeline finds the merge where the test turned
+red, not the second bug's; a merge's candidate tree is main plus the merge;
+`MarkRed` needs a fix merge in scope; the hours a run takes are the steps
+between `VStart` and `VFinish`.
