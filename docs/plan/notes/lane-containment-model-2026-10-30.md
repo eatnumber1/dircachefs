@@ -261,7 +261,7 @@ action and the fields:
 | `read` | `Access` (`Read`) | `p`, `res` |
 | `write` | `Write` | `by`, `p`, `res` (`ok`, `EROFS`, `ENOENT`) |
 | `spawn` | `Spawn` | `par`, `c`, `sess` (`lane`, `own`) |
-| `exit` | `WorkerExits`, `NsZap`, `InitExits`, `InitReaped`, `MonitorExits` | `p`, `why` (`self`, `zap`, `trigger`, `reaped`, `monitor`) |
+| `exit` | `WorkerExits`, `NsZap`, `InitExits`, `InitReaped`, `MonitorExits`; with `why = kill`, no action | `p`, `why` (`self`, `zap`, `trigger`, `reaped`, `monitor`, `kill`) |
 | `crash` | `Crash` | `p` |
 | `stop_requested` | `FmAsk` | none |
 | `kill_begin` | `FmKillBegin` | none |
@@ -277,7 +277,13 @@ image path; `host-hidden`: `exec` of a host path with `res` `ENOENT`;
 `etc`: `read` of the host's file `ok`; `cgroup`: `write` `EROFS`; `identity`
 and `writes`: `write` `ok` in the lane, and one `write` per host change the
 `writes` listing finds; `exit`, `status`: `exit` with `why = self`; `kill`:
-`spawn` (own session), `kill`, the `exit` events by pidfd, `done`.
+`spawn` (own session), `kill`, the `exit` events by pidfd, `done`. The model
+ends the processes a `kill` signals in that one step (`FmKillSend`), and a pidfd
+reports each death after it; that report, `exit` with `why = kill`, is the one
+line that is no model action. The trace spec takes it for a process of the last
+`kill`'s `targets` not yet reported and leaves the model's state as it is
+(`T_KillReport`); an `exit` with `why = kill` for another process, or a second
+for the same, is rejected (`lane_kill_unsignalled.log`).
 
 ## 12. Order of work and slices
 

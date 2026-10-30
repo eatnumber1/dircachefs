@@ -1,6 +1,6 @@
 # The lane-containment model
 
-Step P2-L. The model is `lane_containment.tla`; the design, the intent with
+The model is `lane_containment.tla`; the design, the intent with
 russ's words and costs, the requirements and the production path are in
 [`docs/plan/notes/lane-containment-model-2026-10-30.md`](../docs/plan/notes/lane-containment-model-2026-10-30.md).
 Problem P2: a worker can change only its own lane, and the lane's image and
@@ -149,7 +149,12 @@ bazel test $(bazel query 'filter("^//formal:trace_lane_", //formal:all)')
 
 Every step of the model is a line, the kernel's teardown included: an `exit`
 line is `WorkerExits`, `InitExits`, `NsZap`, `InitReaped` or `MonitorExits`,
-by its process and reason.
+by its process and reason. The one exception is a pidfd's report of a death the
+`kill` caused: the model ends the signalled processes in `FmKillSend`, so the
+report is no model step. `T_KillReport` takes an `exit` line with `why` `kill`
+for a process the last `kill` signalled and not yet reported, and leaves the
+model's state as it is. An emitter writes one such line for every process in
+`targets`; one for another process, or a second for the same, is rejected.
 
 | `ev` | Action | Fields |
 |---|---|---|
@@ -157,7 +162,7 @@ by its process and reason.
 | `exec`, `read` | `Access` | `p`, `res` (`ok`, `ENOENT`) |
 | `write` | `Write` | `by` (`worker`, `bazel`, `check`), `p`, `res` (`ok`, `EROFS`, `ENOENT`) |
 | `spawn` | `Spawn` | `par`, `c`, `sess` (`lane`, `own`) |
-| `exit` | `WorkerExits`, `InitExits`, `NsZap`, `InitReaped`, `MonitorExits` | `p`, `why` (`self`, `trigger`, `zap`, `reaped`, `monitor`) |
+| `exit` | `WorkerExits`, `InitExits`, `NsZap`, `InitReaped`, `MonitorExits`; with `why` `kill`, no action (`T_KillReport`) | `p`, `why` (`self`, `trigger`, `zap`, `reaped`, `monitor`, `kill`) |
 | `crash` | `Crash` | `p` (`L`, `W`) |
 | `stop_requested`, `kill_begin`, `done` | `FmAsk`, `FmKillBegin`, `FmDone` | none |
 | `kill` | `FmKillSend` | `targets`: the processes signalled |
@@ -176,13 +181,14 @@ test files.
 |---|---|
 | `trace_lane_clean_test` | valid: the image's bash, a host `/etc` read, a lane write, an `EROFS` cgroup write, a host-only program not visible, the exit |
 | `trace_lane_nested_bazel_test` | valid: a nested Bazel with the disk cache bound; a check with its scratch in `/tmp` |
-| `trace_lane_kill_daemon_test` | valid: a kill that ends a daemon in a session of its own |
+| `trace_lane_kill_daemon_test` | valid: a kill that ends a daemon in a session of its own, with the launcher's death reported after the `kill` line |
 | `trace_lane_fm_crash_test` | valid: the foreman crashes after the kill's record, restarts and kills |
 | `trace_lane_host_binary_test` | rejected at the `launch` that mounts a host cache directory no declaration names |
 | `trace_lane_host_binary_exec_test` | rejected at an `exec` of the host's bazelisk download reported `ok` |
 | `trace_lane_scratch_in_source_test` | rejected at the `check_begin` with its scratch in the evidence |
 | `trace_lane_no_disk_cache_bind_test` | rejected at the `launch` whose declaration lacks the disk cache |
 | `trace_lane_daemon_survives_test` | rejected at a `kill` that signals the lane's process group (`L`, `W`), not the monitor alone |
+| `trace_lane_kill_unsignalled_test` | rejected at the `exit` with `why` `kill` of a process the `kill` did not signal (the launcher's own report before it is accepted) |
 | `trace_lane_write_main_checkout_test` | rejected at the `launch` whose lane bind is a parent directory |
 | `trace_lane_undeclared_rw_bind_test` | rejected at the `launch` with a read-write bind that no declaration names |
 | `trace_lane_watch_launcher_only_test` | rejected at the `done` recorded while init is alive |

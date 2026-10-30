@@ -87,14 +87,28 @@ T_CheckResult ==
     /\ CheckEnd(E.res) /\ Advance
 
 (***************************************************************************)
-(* Ends, and the kernel's teardown: an `exit` line is the model action whose *)
-(* observation is its process and reason.                                   *)
+(* Ends, and the kernel's teardown: an `exit` line is the model action     *)
+(* whose observation is its process and reason.                            *)
 (***************************************************************************)
 T_Exit ==
     /\ Ev("exit")
-    /\ (WorkerExits \/ InitExits \/ (\E q \in NsOthers : NsZap(q))
+    /\ (WorkerExits \/ InitExits \/ (\E q \in NsOthers : q = E.p /\ NsZap(q))
         \/ InitReaped \/ MonitorExits)
     /\ last' = <<"exit", E.p, E.why>>
+    /\ Advance
+
+(***************************************************************************)
+(* A pidfd's report of a death the `kill` already caused: FmKillSend       *)
+(* ends its targets at once, so the report is no model step. It names      *)
+(* a process the last `kill` signalled and not yet reported (the rest      *)
+(* of `last`'s targets) and leaves the model's state as it is; any         *)
+(* other `why = kill` is rejected.                                         *)
+(***************************************************************************)
+T_KillReport ==
+    /\ Ev("exit") /\ E.why = "kill"
+    /\ last[1] = "kill" /\ E.p \in last[2]
+    /\ last' = <<"kill", last[2] \ {E.p}>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
     /\ Advance
 
 T_Crash ==
@@ -116,6 +130,6 @@ T_FmRestart == Ev("fm_restart") /\ FmRestart /\ Advance
 TraceNext ==
     \/ T_Launch \/ T_Access("exec") \/ T_Access("read") \/ T_Write
     \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
-    \/ T_Exit \/ T_Crash
+    \/ T_Exit \/ T_KillReport \/ T_Crash
     \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash \/ T_FmRestart
 =============================================================================

@@ -1,4 +1,4 @@
-# TLC's coverage of MC_lane_containment_all_ops.cfg (step P2-L): each action of
+# TLC's coverage of MC_lane_containment_all_ops.cfg: each action of
 # lane_containment.tla's Next and the states it generated (the second number
 # of TLC's `distinct:generated`), from //formal:lane_containment_all_ops_test's
 # run (2026-10-30: 1,004,582 states generated, 203,361 distinct). That test

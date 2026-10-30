@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: MIT
 --------------------------- MODULE lane_containment ---------------------------
 (***************************************************************************)
-(* The lane-containment model (step P2-L; the design is                    *)
+(* The lane-containment model (the design is                               *)
 (* docs/plan/notes/lane-containment-model-2026-10-30.md, the guide         *)
 (* formal/README-lane-containment.md). Problem P2: a worker can change     *)
 (* only its own lane, and the lane's image and code are held to dcfs's bar. *)
