@@ -1978,7 +1978,8 @@ TEST(CheckTest, ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath) {
 }
 
 // A new tla_trace_log_test at `line`, which reads dcfs/testdata/new_case.cfg as
-// its trace by `log` (formal/trace.bzl), as the F289-T slice's tests do.
+// its trace by `log` (formal/trace.bzl), as formal/BUILD.bazel's trace tests
+// do.
 FileRule TraceTest(int line = kLaterSliceLine) {
   return {
       .kind = "tla_trace_log_test",
@@ -2049,9 +2050,9 @@ void ExpectNoVerdictAt(ScriptedRunner &runner, std::string_view site) {
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
 }
 
-// The first commit of F289-T: a comprehension of new tests and an explicit
-// one. The explicit test fails first and passes last, but nothing shows that
-// the comprehension's do: no verdict, where a pass would credit them.
+// A first commit that adds a comprehension of new tests and an explicit one.
+// The explicit test fails first and passes last, but nothing shows that the
+// comprehension's do: no verdict, where a pass would credit them.
 TEST(CheckErrorsTest, ANewComprehensionOfTestsIsNoVerdict) {
   ScriptedRunner runner = NewTargetRunner();
   ScriptBuildFile(runner, kFirstSha, "dcfs",
