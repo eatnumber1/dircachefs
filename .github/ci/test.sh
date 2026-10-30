@@ -14,11 +14,14 @@
 #
 # Sharding (step 7.4b), for the suites too long for one runner:
 #   --shard=I/N      test shard I of N (0 <= I < N) of the suite instead of
-#                    all of it: the test targets of `bazel cquery` (so the
-#                    ones incompatible with the configuration are not
-#                    counted), dealt out by .github/ci/shard.sh, and passed
-#                    to `bazel test` as explicit targets (so the result
-#                    cache applies per shard);
+#                    all of it: the test targets of `bazel query` that
+#                    `bazel cquery` does not find incompatible with the
+#                    configuration, dealt out by .github/ci/shard.sh, and
+#                    passed to `bazel test` as explicit targets (so the result
+#                    cache applies per shard). A listing that fails, or is
+#                    empty, fails the script: a shard that tested nothing
+#                    must not look like one that passed (F299: from 2026-10-23
+#                    CI's `full` job listed 0 targets per shard and passed);
 #   --list           print the targets this invocation would test, one per
 #                    line, and exit (no `bazel test`);
 #   --sizes=a,b      only tests of these sizes (default: all); the `full`
@@ -139,20 +142,34 @@ if [ "$print_queries" = 1 ]; then
 	exit 0
 fi
 
-# The `SIZE LABEL` lines of the tests this shard may run, before sharding.
+# The `SIZE LABEL` lines of the tests this shard may run, before sharding. The
+# set is `bazel query`'s, a loading-phase query that analyses nothing: a target
+# that fails analysis by design, such as the `manual` fixture
+# //third_party/tlaplus:tlc_classes_test_unknown_fixture, is only named, and
+# `except attr(tags, 'manual', ...)` drops it. `bazel cquery` of exactly those
+# labels then drops the ones incompatible with the configuration. cquery of the
+# expression itself would analyse `tests(//...)`, fixture included, and fail
+# (F299). A failure of either is a failure of the listing, never --keep_going:
+# a real test whose analysis breaks must not drop out of the listing. The
+# status is returned, so call this as `x=$(suite_tests)`, not in a pipeline or
+# a process substitution, which lose it.
 suite_tests() {
-	local size
+	local size labels
 	for size in ${sizes//,/ }; do
-		bazel cquery "${config_args[@]}" "$(query "$size")" \
+		labels=$(bazel query "$(query "$size")" --output=label) || return 1
+		[ -n "$labels" ] || continue
+		# One label per line: query takes any white space between them.
+		printf 'set(%s)\n' "$labels" >|"$query_file"
+		bazel cquery "${config_args[@]}" --query_file="$query_file" \
 			--output=starlark \
 			--starlark:expr="'' if 'IncompatiblePlatformProvider' in str(providers(target)) else str(target.label)" |
-			awk -v size="$size" 'NF { sub(/^@@/, "", $1); print size, $1 }'
+			awk -v size="$size" 'NF { sub(/^@@/, "", $1); print size, $1 }' || return 1
 	done
 }
 
 # Drops the lines whose label is one of the arguments.
 without() {
-	awk -v list="$*" 'BEGIN { n = split(list, a, " "); for (i = 1; i <= n; i++) drop[a[i]] = 1 } !($2 in drop)'
+	awk -v list="$*" 'BEGIN { n = split(list, a, " "); for (i = 1; i <= n; i++) drop[a[i]] = 1 } NF && !($2 in drop)'
 }
 
 # Keeps only the lines whose label is one of the arguments.
@@ -168,13 +185,29 @@ if [ "$weekly" = 1 ] && [ -z "$shard" ]; then
 	shard=0/1 # weekly selects deferred targets, which only the shard path lists
 fi
 if [ -n "$shard" ]; then
-	if [ "$weekly" = 1 ]; then
-		mapfile -t targets < <(suite_tests | only "${sanitizer_weekly_tests[@]}" | without "${excluded[@]}" | ./.github/ci/shard.sh "${shard%/*}" "${shard#*/}")
-	else
-		mapfile -t targets < <(suite_tests | without "${excluded[@]}" | ./.github/ci/shard.sh "${shard%/*}" "${shard#*/}")
+	query_file=$(mktemp)
+	trap 'rm -f "$query_file"' EXIT
+	if ! listing=$(suite_tests); then
+		echo "test.sh: the listing of the tests failed (sizes $sizes): a failed" \
+			"listing is no answer, not an empty one" >&2
+		exit 1
 	fi
+	if [ "$weekly" = 1 ]; then
+		listing=$(printf '%s\n' "$listing" | only "${sanitizer_weekly_tests[@]}")
+	fi
+	listing=$(printf '%s\n' "$listing" | without "${excluded[@]}")
+	if [ -z "$listing" ]; then
+		echo "test.sh: the listing is empty (sizes $sizes${tag:+, tag $tag}): a run that" \
+			"tests nothing is no answer" >&2
+		exit 1
+	fi
+	dealt=$(printf '%s\n' "$listing" | ./.github/ci/shard.sh "${shard%/*}" "${shard#*/}")
+	targets=()
+	[ -z "$dealt" ] || mapfile -t targets <<<"$dealt"
 	echo "test.sh: shard $shard of sizes $sizes: ${#targets[@]} test targets" >&2
 	if [ "${#targets[@]}" = 0 ]; then
+		# Only a shard of N dealt out of fewer than N targets: the listing is not
+		# empty (above).
 		echo "test.sh: nothing to test in this shard" >&2
 		exit 0
 	fi
