@@ -1712,17 +1712,27 @@ verb, rest = args[i], args[i + 1:]
 block = os.environ.get("FAKE_BLOCK")
 if block and (block == verb or (
         block == "presubmit" and "--config=presubmit" in rest)):
-    # A client that says it is ready, then waits for a signal: the handlers
-    # are installed before the line, so a signal after it is always caught.
+    # A client that says it is ready, then waits for a signal. The signals
+    # are blocked from before the line, and taken by sigwait, so that one sent
+    # at once is neither lost between a check for signals and a blocking call
+    # (as signal.pause would lose it) nor kills the client. (The hooked gate
+    # starts a client with the signal blocked already: a mask survives exec.)
     import signal
-    def got(signum, frame):
-        print("got %%d" %% signum, flush=True)
+    mask = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT]
+    signal.pthread_sigmask(signal.SIG_BLOCK, mask)
+    os.write(1, ("ready %%s\\n" %% verb).encode())
+    if os.environ.get("FAKE_WAIT_STDIN"):
+        # Waits for the gate to close its stdin, which it does after it sent
+        # what it had queued for this client, so that a signal that was not
+        # delivered fails the test (status 8) instead of hanging it.
+        os.read(0, 1)
+        got = signal.sigtimedwait(mask, 0)
+        got = got.si_signo if got else None
+    else:
+        got = signal.sigwait(mask)
+    if got:
+        os.write(1, ("got %%d\\n" %% got).encode())
         sys.exit(7)
-    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP,
-                   signal.SIGQUIT):
-        signal.signal(signum, got)
-    print("ready %%s" %% verb, flush=True)
-    signal.pause()
     sys.exit(8)
 if verb == "info":
     print({"output_path": os.environ["FAKE_OUT"],
@@ -1774,8 +1784,15 @@ def before(owner, name):
 
 class SignalledPopen(subprocess.Popen):
     def __init__(self, command, *args, **kwargs):
+        later = "build" in command
+        if later:
+            # The client has the signal blocked until its handlers are in
+            # (a mask survives exec), and its stdin is a pipe that the gate's
+            # communicate() closes after it sent what was queued.
+            kwargs.update(stdin=subprocess.PIPE, preexec_fn=lambda:
+                          signal.pthread_sigmask(signal.SIG_BLOCK, [signum]))
         super().__init__(command, *args, **kwargs)
-        if "build" in command:
+        if later:
             signal.raise_signal(signum)
 
 if at == "finish":
@@ -1960,7 +1977,6 @@ class GateCoverageTest(RepoCase):
         self.assertEqual(self.verbs(), ["test"])
         self.assertIsNone(self.record())
 
-
     # The tests below are about the signals of a run with two or more Bazel
     # clients under one claim (README, bazel_gate, "Signals"). The model is
     # formal/gate.tla of the gate model, cell
@@ -2023,39 +2039,42 @@ class GateCoverageTest(RepoCase):
         self.commit("tools/a.cc")
 
         done = self.run_gate(
-            True, environ={"FAKE_BLOCK": "build"},
+            True, environ={"FAKE_BLOCK": "build", "FAKE_WAIT_STDIN": "1"},
             hook=("popen", signal.SIGTERM))
 
-        # The client got the signal (its handler's status 7, or its default
-        # action's 128 + 15 if it came before the handler), so it did not wait
-        # for a signal that never came. (The log may lack the call of a
-        # client that died before it wrote it.)
-        self.assertRegex(
-            done.stderr, r"build of the test graph exited with status "
-            r"(7|143)\b")
+        # The client took the signal (status 7, its line); one the signal did
+        # not reach prints only `ready build` and ends with status 8.
+        self.assertEqual(done.stdout.splitlines(),
+                         ["ready build", "got %d" % signal.SIGTERM])
+        self.assertIn("build of the test graph exited with status 7",
+                      done.stderr)
 
     def signal_the_client(self, block, signum):
         """Runs the gate to the client that waits at `block`, signals the
-        gate and returns (its status, its stdout)."""
+        gate and returns (its status, its stdout, its stderr)."""
         argv, env = self.invocation(environ={"FAKE_BLOCK": block})
         with subprocess.Popen(
                 argv, cwd=self.repo, env=env, text=True,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE) as gate:
+            ready = gate.stdout.readline().strip()
+            if not ready:
+                # The gate ended before its client was ready.
+                self.fail("no client ready: status %s, stderr %s" % (
+                    gate.wait(), gate.stderr.read()))
             self.assertEqual(
-                gate.stdout.readline().strip(),
-                "ready " + ("test" if block == "presubmit" else block))
+                ready, "ready " + ("test" if block == "presubmit" else block))
             gate.send_signal(signum)
-            out, _ = gate.communicate()
-        return gate.returncode, out
+            out, err = gate.communicate()
+        return gate.returncode, out, err
 
     def test_a_signal_while_the_presubmit_client_runs_reaches_it(self):
         self.commit("tools/a.cc")
         for signum in SIGNALS:
             with self.subTest(signum=signum):
                 self.log.unlink(missing_ok=True)
-                status, out = self.signal_the_client("presubmit", signum)
+                status, out, err = self.signal_the_client("presubmit", signum)
 
-                self.assertEqual(out.strip(), "got %d" % signum)
+                self.assertEqual(out.strip(), "got %d" % signum, err)
                 self.assertEqual(status, 7)
                 self.assertEqual(self.verbs(), ["test"])
 
@@ -2064,9 +2083,9 @@ class GateCoverageTest(RepoCase):
         for signum in SIGNALS:
             with self.subTest(signum=signum):
                 self.log.unlink(missing_ok=True)
-                status, out = self.signal_the_client("build", signum)
+                status, out, err = self.signal_the_client("build", signum)
 
-                self.assertEqual(out.strip(), "got %d" % signum)
+                self.assertEqual(out.strip(), "got %d" % signum, err)
                 # The step ends as an error: no verdict that clears a merge.
                 self.assertNotEqual(status, 0)
                 self.assertEqual(self.verbs(), ["test", "build"])

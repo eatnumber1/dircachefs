@@ -1144,9 +1144,16 @@ before the first client does: it returns `128 + signal`, and no further
 client starts (F311; the gate model of F309,
 branch `step-F309-gate-model`, found the signal dropped there,
 `NoSignalDroppedBeforeNextClient`; `GateCoverageTest` in `premerge_test.py`
-pins it). A presubmit record already written stays, and a coverage part
-already begun has no marker, as for a killed run. A signal while one of
+pins it). Each write of the record is whole or not at all
+(`premerge.write_record`); a cancel between the two writes of the presubmit
+record, or after a coverage part was begun, leaves one without its marker,
+which `merge_lane` refuses, as for a killed run. A signal while one of
 those clients starts waits in `pending` and goes to it, as for the first.
+The trace spec of the committed model (`GateTrace.tla`) does not explain a
+signal in this part of a run (`cancel`, `queued` or `forwarded` after the
+presubmit client's `reaped` line, whose coverage clients write no lines of
+their own): `//formal:trace_gate_test` does not run the path, and the model
+of F309 has to take it.
 The paragraph above is the case of every other run: a run that is not
 pre-merge, one whose first client failed or wrote no record, and the signal
 after the coverage step returned.
