@@ -1015,11 +1015,18 @@ How to apply: a verdict function's tests enumerate its degenerate inputs (empty,
 zero, missing, an error, all filtered, didn't run), and each of them yields "no
 answer", never a pass.
 
-`mechanized: none`: only checks that exist today are listed, and none does yet.
-The planned checks are F299 (executed == listed; test.sh fails on an empty
-listing), F230 (test_first: zero selected targets is no answer), and the
-missing-completion-marker case (evidence under P3). Each check's failure message
-names this file.
+`mechanized: none`: the rule's scope is every verdict, and a check covers one
+verdict each; only checks that exist today are listed under it. One exists: the
+evidence check of the pre-merge record (`tools/agents/premerge.py`, `problem`,
+used by `merge_lane`; `tools/agents/README.md`, "The pre-merge record"). It
+refuses an empty listing, results that are not the listing (a cached result
+counts as a result: "Executed 0 out of 19 tests: 19 tests pass" is 19), a
+record without its completion marker, a record of another tree and a record it
+cannot read, each with its own test in `premerge_test` and `merge_lane_test`.
+Its refusal message names this file and the shape. The planned checks are F299
+(executed == listed; test.sh fails on an empty listing) and F230 (test_first:
+zero selected targets is no answer). Each check's failure message names this
+file.
 
 ## How the orchestrator works with russ
 

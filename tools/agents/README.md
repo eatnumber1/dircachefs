@@ -617,40 +617,91 @@ directory (`DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard`, where
 ```
 {"tree": "...", "commit": "...", "result": "pass",
  "date": "2026-10-30T12:00:00Z", "command": "python3 -I tools/agents/...",
+ "listed": 353, "executed": 353, "skipped": 3, "marker": true,
  "tests": {"small": {"executed": 12, "cached": 301},
            "medium": {"executed": 0, "cached": 40}}}
 ```
 
-The write is atomic (a temporary file in the same directory, `fsync`,
-`rename`) and nothing is timed. A dirty tree, a moved HEAD or a failing Bazel
-writes nothing and the gate says why on stderr (`no premerge record: ...`).
-A run on a dirty tree still runs the tests, for development; only its record
-is withheld. Any git work tree with a `MODULE.bazel` at its
-root counts, the main checkout too: the record is for a tree, not for a lane.
+`listed` is the tests of the tier that Bazel configured and did not skip,
+`executed` the tests with a result, **a cached result counted as one**, and
+`marker` is the completion marker. `tests` is the same results by size, with
+the ones that ran apart from the cached ones. See "The record is evidence"
+below for what the three mean to `merge_lane`.
+
+Each write is atomic (a temporary file in the same directory, `fsync`,
+`rename`) and nothing is timed. There are two writes: the record with
+`"marker": false`, and then, after Bazel's exit and the parse of its summary,
+the same record with `"marker": true`. A dirty tree, a moved HEAD or a
+failing Bazel writes nothing and the gate says why on stderr
+(`no premerge record: ...`). A run on a dirty tree still runs the tests, for
+development; only its record is withheld. Any git work tree with a
+`MODULE.bazel` at its root counts, the main checkout too: the record is for a
+tree, not for a lane.
 A record is never written for a failure, so an older pass of the same tree
 stands.
 
 **Why the build event file.** Bazel's own summary line ("Executed 3 out of 340
 tests: 340 tests pass.") has no sizes, and it is an INFO line that
-`--ui_event_filters=-info` (the `agent` config) drops. The build event
-protocol has each test's size (`TargetConfigured.test_size`) and its runs and
-cache hits (`TestSummary.total_run_count`, `total_num_cached`;
-`build_event_stream.proto`, https://bazel.build/remote/bep). A test whose runs
-were all cached counts as cached. If that file cannot be read or has no test,
-the record says `"tests": "unknown"` and `merge_lane` refuses it.
+`--ui_event_filters=-info` (the `agent` config) drops. It is also the line that
+reads as zero for a run taken whole from the cache ("Executed 0 out of 19
+tests: 19 tests pass."). The build event protocol has each test's size
+(`TargetConfigured.test_size`), its runs and cache hits
+(`TestSummary.total_run_count`, `total_num_cached`;
+`build_event_stream.proto`, https://bazel.build/remote/bep) and the targets
+Bazel skipped (`TargetComplete` aborted with reason `SKIPPED`: an incompatible
+target, which gets no result). A test whose runs were all cached counts as
+cached, and a cached test is a result. The listing is the configured tests of
+the tier's sizes (`PRESUBMIT_SIZES`, `.bazelrc` `test:presubmit`) less the
+skipped ones: a test of another size is configured too and not run. If the
+file cannot be read or has no event, the record says `"tests": "unknown"` and
+`merge_lane` refuses it as `unparseable`.
+
+**The record is evidence** (`docs/rules/process/fail-no-answer.md`). A check
+that ran on nothing, or did not finish, is no answer, not a pass. The record
+is the lane's evidence and `premerge.problem` is the check; it reads the
+parts of the combined merge-gate model's `Check` (`list`, `exec`, `marker`,
+`fp`; `formal/mergegate_combined.tla` on `step-F306-model2`, `EvValid`):
+
+| Shape (`reason`) | Part | The record | Why it is no answer |
+|---|---|---|---|
+| `empty` | `list` | `listed` is 0 | nothing was listed, so nothing failed |
+| `count_mismatch` | `exec` | `executed` is not `listed` (fewer or more) | a test with no result, or a result with no test |
+| `no_marker` | `marker` | `marker` is not `true` | the run was killed after the first write, or an old format |
+| `stale_tree` | `fp` | `tree` is not the tree of the tip, or there is no record for the tip's tree | main moved since the run |
+| `unparseable` | | not JSON, not an object, a count that is no count, a result that is not `pass`, a file that cannot be read, sizes that do not add up to `executed` | a record that cannot be read is not read as a pass |
+
+The tests of the sizes must add up to `executed` too (else `unparseable`). A
+fully cached run with 19 listed and 19 cached results is an answer; a
+parser that took "Executed 0" for the count of results would see 0 of 19, and
+`premerge_test` has the case.
 
 **What `merge_lane` does.** A code merge is refused unless
-`premerge/<tree>.json` exists for the tree of the branch tip and is a pass
-(`result` is `pass`, the tree is the tree, and the counts are known and
-non-zero). A record for another tree, a failing or unknown one, or an
-unreadable file (not JSON, or a directory or permission denied) is refused,
-and the message names the command above with the
-lane's directory. The record belongs to the tree: a reworded or rebased commit
-with the same tree needs no new run. A merge whose every changed
-file is under `docs/` and is not a `BUILD`, `BUILD.bazel` or `.bzl` file
-(`is_docs`, as in the broken-main rule above; a `.md` outside `docs/` is code,
-the tests read it) needs none. `--check` reports a
-missing record as a reason and changes nothing.
+`premerge/<tree>.json` exists for the tree of the branch tip and
+`premerge.problem` has nothing against it (the table above). The tree of the
+tip is the tree main fast-forwards to, so a record of an earlier tree is
+refused as `stale_tree`. The message names
+`docs/rules/process/fail-no-answer.md`, the shape in backticks, the command
+above and the lane's directory. The record belongs to the tree: a reworded or
+rebased commit with the same tree needs no new run. A merge whose every
+changed file is under `docs/` and is not a `BUILD`, `BUILD.bazel` or `.bzl`
+file (`is_docs`, as in the broken-main rule above; a `.md` outside `docs/` is
+code, the tests read it) needs none. `--check` reports a missing record as a
+reason and changes nothing.
+
+**The trace of the evidence.** With `DCFS_EVIDENCE_TRACE` set to a file, both
+tools append one JSON line per event (one `O_APPEND` write each; `s` is the
+step, the branch less `step-`). It is a file of its own, not
+`DCFS_MERGE_TRACE`, because `formal/MergeTrace.tla` rejects an event it does
+not know. The events stand for the actions of
+`formal/mergegate_combined.tla` (on `step-F306-model2`):
+
+| Event | Written by | Fields | Model action |
+|---|---|---|---|
+| `record` | `bazel_gate.py`, once per write of the record | `tree`, `listed`, `executed` (null when the summary was unreadable), `marker` | the lane's run: `Fresh`, or `RunBad(m, "empty")` and `RunBad(m, "nomarker")` |
+| `check_accept` | `merge_lane` (a merge, not `--check`) | `tree` | `EvValid(m)` where `Land(m)` follows |
+| `check_refuse` | `merge_lane` (a merge) | `tree`, `reason`: `empty`, `count_mismatch`, `no_marker`, `stale_tree` or `unparseable` | `~EvValid(m)`, then the lane's `Redo(m)` |
+
+A merge of docs only checks nothing and traces nothing.
 
 **What it does not change.** The broken-main rule's merge-time run of a step's
 directly affected tests, large ones too
@@ -690,9 +741,10 @@ not seen, but the counts in the record are: a record whose counts are far below
 `//tools:test_list`'s presubmit tests shows it.
 
 Tests: `premerge_test.py` (the classifier table, the build event counts, the
-record against real git repositories, `bazel_gate.py` as a process with a fake
-`bazel`, gate on and off), `merge_lane_test.py` (`PremergeTest`) and
-`premerge_set_test.py`.
+record against real git repositories, `problem` shape by shape, `bazel_gate.py`
+as a process with a fake `bazel`, gate on and off, and its trace),
+`merge_lane_test.py` (`PremergeTest`: one refusal per shape, with its message
+and its trace event) and `premerge_set_test.py`.
 
 ## sweeps
 

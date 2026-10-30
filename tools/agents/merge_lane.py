@@ -98,7 +98,7 @@ BOUND_TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
 # The sizes `bazel test --config=presubmit` selects. This mirrors the
 # `test:presubmit --test_size_filters=...` line of .bazelrc, which is where
 # Bazel reads it; premerge_set_test fails when the two differ.
-PRESUBMIT_SIZES = ("small", "medium")
+PRESUBMIT_SIZES = premerge.PRESUBMIT_SIZES
 
 RED_RECORD = "red_main.json"
 ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
@@ -327,11 +327,19 @@ def refusal_text(env, count, last):
             env.path(MANUAL_PASSES), env.path("ci.json")))
 
 
-def check_premerge(env, main, lane_dir, branch, old, tip):
-    """Refuses a code merge whose tip's tree has no passing pre-merge record
-    (premerge.py). A merge of docs only, which the broken-main rule also
-    leaves alone (is_docs), needs none. Nothing is run here: the record is
-    what bazel_gate.py wrote when the lane's run passed.
+def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
+    """Refuses a code merge whose tip's tree has no usable pre-merge record
+    (premerge.problem names the shapes of no answer). A merge of docs only,
+    which the broken-main rule also leaves alone (is_docs), needs none.
+    Nothing is run here: the record is what bazel_gate.py wrote when the
+    lane's run passed.
+
+    `traced`: a merge, not a check, so the decision is a trace event
+    (premerge.TRACE_ENV): check_accept stands for EvValid(m) holding where
+    the merge lands, check_refuse (with the shape as its reason) for
+    EvValid(m) failing, after which the lane runs again (Redo(m)), in the
+    combined merge-gate model (formal/mergegate_combined.tla on
+    step-F306-model2).
     """
     if all(is_docs(path) for path, _ in changed_files(main, old, tip)):
         return
@@ -340,14 +348,24 @@ def check_premerge(env, main, lane_dir, branch, old, tip):
         why = premerge.problem(premerge.read_record(env.dashboard_dir, tree),
                                tree)
     except FileNotFoundError:
-        why = "there is none"
+        # The tree to fast-forward to has no run: a run on an earlier tree
+        # (main has moved since) is evidence for another tree.
+        why = premerge.Problem("stale_tree", "there is no record of this "
+                               "tree; one of an earlier tree is stale")
     except ValueError:
-        why = "its file is not JSON"
+        why = premerge.Problem("unparseable", "its file is not JSON")
     except OSError as error:
         # A directory, permission denied: the file is there and unusable.
-        why = "its file cannot be read (%s)" % error.strerror
+        why = premerge.Problem("unparseable", "its file cannot be read (%s)"
+                               % error.strerror)
+    event = {"s": step_of(branch), "tree": tree}
     if why is None:
+        if traced:
+            premerge.trace(env.environ, dict(event, ev="check_accept"))
         return
+    if traced:
+        premerge.trace(env.environ,
+                       dict(event, ev="check_refuse", reason=why.reason))
     raise Refusal(
         "%s has no passing pre-merge record for its tree %s (%s): %s.\n"
         "Commit the work, so that the tree is clean, and run in the lane:\n"
@@ -555,7 +573,7 @@ def file_tracer(path):
 
 
 def step_of(branch):
-    return branch[len("step-"):] if branch.startswith("step-") else branch
+    return premerge.step_of(branch)
 
 
 def changed_files(main, old, tip):
@@ -803,7 +821,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     gate.run(untracked_in_the_way, main, old, tip)
     landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
                        graph_files, trace)
-    gate.run(check_premerge, env, main, lane_dir, branch, old, tip)
+    gate.run(check_premerge, env, main, lane_dir, branch, old, tip, fetch)
     bound = gate.run(check_unverified, env, main, old, tip, fetch)
     gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
              "%s..%s" % (old, tip))

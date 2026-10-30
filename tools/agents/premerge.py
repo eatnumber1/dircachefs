@@ -7,7 +7,11 @@ hand-picked targets, run on the exact tree that main fast-forwards to.
 bazel_gate.py recognises that command (is_premerge_command), and when it exits
 0 on a clean tree it writes a record keyed by the git tree (Run); merge_lane.py
 refuses a code merge without a passing record for the tree it lands (problem).
-This module is stdlib only: bazel_gate.py runs on every heavy Bazel command.
+The record is evidence, and a check of evidence that ran on nothing is no
+answer (docs/rules/process/fail-no-answer.md): it holds the listing, the
+results and a completion marker, and problem() refuses each shape of no answer
+by name. This module is stdlib only: bazel_gate.py runs on every heavy Bazel
+command.
 """
 
 import datetime
@@ -19,6 +23,16 @@ import tempfile
 # Where the records are: a directory of the dashboard directory, one file per
 # tree. merge_lane keeps its own records there (tools/agents/merge_lane.py).
 RECORD_DIR = "premerge"
+# The tests the presubmit tier runs: `test:presubmit --test_size_filters=` in
+# .bazelrc, which premerge_set_test checks against merge_lane.PRESUBMIT_SIZES
+# (the same tuple). A configured test of another size is not in the listing.
+PRESUBMIT_SIZES = ("small", "medium")
+NO_ANSWER = "docs/rules/process/fail-no-answer.md"
+# The file the events of the evidence check are appended to, one JSON line
+# each: the lane's `record` (bazel_gate.py) and the gate's `check_accept` and
+# `check_refuse` (merge_lane.py). Not DCFS_MERGE_TRACE: formal/MergeTrace.tla
+# accepts only the events of formal/mergegate.tla and rejects any other.
+TRACE_ENV = "DCFS_EVIDENCE_TRACE"
 COMMAND = ("python3 -I tools/agents/bazel_gate.py bazel test "
            "--config=presubmit //...")
 
@@ -85,6 +99,30 @@ def is_premerge_command(args):
     return tier == 1 and patterns == [PATTERN]
 
 
+def step_of(branch):
+    """The step a branch `step-NAME` is for (the "s" of a trace line)."""
+    return branch[len("step-"):] if branch.startswith("step-") else branch
+
+
+def trace(environ, event):
+    """Appends `event` as one JSON line to $DCFS_EVIDENCE_TRACE, if it is set.
+
+    One O_APPEND write per line, so that bazel_gate.py in several lanes and
+    merge_lane.py do not mix their lines (open(2): with O_APPEND the offset
+    is set to the end of the file before each write).
+    """
+    path = environ.get(TRACE_ENV)
+    if not path:
+        return
+    line = json.dumps(event, separators=(",", ":")) + "\n"
+    descriptor = os.open(
+        path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o644)
+    try:
+        os.write(descriptor, line.encode("utf-8"))
+    finally:
+        os.close(descriptor)
+
+
 def dashboard_dir(environ):
     """The dashboard directory of dashboard_lanes.Env.from_environ."""
     return environ.get("DCFS_DASHBOARD_DIR", os.path.join(
@@ -125,38 +163,97 @@ def write_record(directory, record):
     return path
 
 
+class Problem(str):
+    """Why a record is no answer: the text, and in `reason` the shape, one of
+    SHAPES. Each stands for a part of the Check of the combined merge-gate
+    model (formal/mergegate_combined.tla, on step-F306-model2: PassesList,
+    PassesExec, PassesMarker, PassesFP)."""
+
+    def __new__(cls, reason, why):
+        problem = str.__new__(
+            cls, "%s (shape `%s`: no answer, %s)" % (why, reason, NO_ANSWER))
+        problem.reason = reason
+        return problem
+
+
+# empty: the listing is empty (PassesList). count_mismatch: the results are not
+# the listing (PassesExec). no_marker: the run did not finish (PassesMarker).
+# stale_tree: the evidence is for another tree (PassesFP). unparseable: the
+# file is not a record this reads.
+SHAPES = ("empty", "count_mismatch", "no_marker", "stale_tree", "unparseable")
+
+
+def is_count(value):
+    # bool is an int in Python and True is not a count.
+    return isinstance(value, int) and not isinstance(value, bool) \
+        and value >= 0
+
+
 def problem(record, tree):
-    """Why `record` does not clear the merge of `tree`, or None when it does:
-    a record of a pass, for this tree, that counts at least one test."""
+    """Why `record` does not clear the merge of `tree`, as a Problem, or None
+    when it does: a record of a pass, for this tree, with its completion
+    marker, whose listing is not empty and whose results (a cached result is
+    a result) are the listing. Every other record is no answer, never a pass
+    (docs/rules/process/fail-no-answer.md).
+    """
     if not isinstance(record, dict):
-        return "the file is not a record (a JSON object)"
+        return Problem("unparseable", "the file is not a record (a JSON "
+                       "object)")
     if record.get("result") != "pass":
-        return "its result is %r, not pass" % (record.get("result"),)
+        return Problem("unparseable", "its result is %r, not pass" % (
+            record.get("result"),))
     if record.get("tree") != tree:
-        return "it is the record of another tree (%s)" % (record.get("tree"),)
+        return Problem("stale_tree", "it is the record of another tree "
+                       "(%s)" % (record.get("tree"),))
+    if record.get("marker") is not True:
+        return Problem("no_marker", "it has no completion marker: the run "
+                       "that wrote it did not finish")
     tests = record.get("tests")
+    listed = record.get("listed")
+    executed = record.get("executed")
     if not isinstance(tests, dict) or not all(
-            isinstance(c, dict) and isinstance(c.get("executed"), int)
-            and isinstance(c.get("cached"), int) for c in tests.values()):
-        return "its test counts are unknown"
-    if sum(c["executed"] + c["cached"] for c in tests.values()) <= 0:
-        return "it counts no test"
+            isinstance(c, dict) and is_count(c.get("executed"))
+            and is_count(c.get("cached")) for c in tests.values()) \
+            or not is_count(listed) or not is_count(executed):
+        return Problem("unparseable", "its test counts are unknown")
+    if listed == 0:
+        return Problem("empty", "the listing is empty: it counts no test")
+    if executed != listed:
+        return Problem("count_mismatch", "it has %d results for %d listed "
+                       "tests" % (executed, listed))
+    if sum(c["executed"] + c["cached"] for c in tests.values()) != executed:
+        return Problem("unparseable", "its counts of the sizes are not its "
+                       "count of results")
     return None
 
 
-def count_tests(path):
-    """{size: {"executed": n, "cached": m}} of the tests in the build event
-    file `path` (`--build_event_json_file`), or None when it cannot be read
-    or holds no test.
+def count_evidence(path):
+    """What the build event file `path` (`--build_event_json_file`) shows of
+    the run, or None when it cannot be read, is no JSON or holds no event:
 
-    A TargetConfigured event has the test's size (testSize) and a TestSummary
-    its total_run_count and total_num_cached, which are 0 and so left out of
-    the JSON. A test whose runs were all taken from the cache is cached. Both
-    are in the build event protocol (build_event_stream.proto, messages
-    TargetConfigured and TestSummary).
+      listed    the tests of the presubmit tier (PRESUBMIT_SIZES) that Bazel
+                configured and did not skip, counted by label;
+      executed  the tests with a result, counted by label. A cached result is
+                a result: Bazel prints "Executed 0 out of 19 tests: 19 tests
+                pass." for a run that took all 19 from the cache, and that
+                is 19 results, not none;
+      skipped   the listed-size tests Bazel skipped as incompatible with the
+                platform (a TargetCompleted that is aborted with reason
+                SKIPPED; they get no result);
+      tests     {size: {"executed": n, "cached": m}} of the results.
+
+    A TargetConfigured event has the test's size (testSize), a TestSummary its
+    total_run_count and total_num_cached, which are 0 and so left out of the
+    JSON. A test whose runs were all taken from the cache is cached. All are
+    in the build event protocol (build_event_stream.proto, messages
+    TargetConfigured, TargetComplete and TestSummary). A test of another
+    size is configured too and not run (--test_size_filters), so the listing
+    is by size and not by every configured test.
     """
     sizes = {}
-    counts = {}
+    skips = set()
+    results = {}
+    events = 0
     try:
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -165,6 +262,7 @@ def count_tests(path):
                 event = json.loads(line)
                 if not isinstance(event, dict):
                     return None
+                events += 1
                 ident = event.get("id")
                 if not isinstance(ident, dict):
                     continue
@@ -173,19 +271,36 @@ def count_tests(path):
                     if size:
                         sizes[ident["targetConfigured"]["label"]] = (
                             size.lower())
+                elif "targetCompleted" in ident:
+                    if event.get("aborted", {}).get("reason") == "SKIPPED":
+                        skips.add(ident["targetCompleted"]["label"])
                 elif "testSummary" in ident:
                     body = event["testSummary"]
                     runs = int(body.get("totalRunCount", 0))
                     cached = int(body.get("totalNumCached", 0))
-                    size = sizes.get(ident["testSummary"]["label"], "unknown")
-                    kind = "cached" if runs > 0 and cached >= runs else (
-                        "executed")
-                    entry = counts.setdefault(
-                        size, {"executed": 0, "cached": 0})
-                    entry[kind] += 1
+                    results[ident["testSummary"]["label"]] = (
+                        "cached" if runs > 0 and cached >= runs
+                        else "executed")
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    return counts or None
+    if not events:
+        return None
+    tier = {label for label, size in sizes.items()
+            if size in PRESUBMIT_SIZES}
+    counts = {}
+    for label, kind in results.items():
+        entry = counts.setdefault(
+            sizes.get(label, "unknown"), {"executed": 0, "cached": 0})
+        entry[kind] += 1
+    return {"listed": len(tier - skips), "executed": len(results),
+            "skipped": len(tier & skips), "tests": counts}
+
+
+def count_tests(path):
+    """{size: {"executed": n, "cached": m}} of the tests in the build event
+    file `path`, or None when it cannot be read or holds no test."""
+    evidence = count_evidence(path)
+    return (evidence["tests"] or None) if evidence is not None else None
 
 
 class GitFailure(Exception):
@@ -228,10 +343,11 @@ class Run:
     it has ended.
     """
 
-    def __init__(self, cwd, dashboard, now=None):
+    def __init__(self, cwd, dashboard, now=None, environ=None):
         self.cwd = cwd
         self.dashboard = dashboard
         self.now = now or utc_now
+        self.environ = os.environ if environ is None else environ
         self.before = None
         self.why_not = None
         try:
@@ -267,13 +383,44 @@ class Run:
         if why_not is not None:
             return "no premerge record: %s" % why_not
         _, head, tree, _ = self.before
-        tests = count_tests(bep_path)
-        path = write_record(self.dashboard, {
-            "tree": tree, "commit": head, "result": "pass",
-            "date": self.now(), "command": COMMAND,
-            "tests": tests if tests is not None else "unknown"})
+        evidence = count_evidence(bep_path)
+        body = {"tree": tree, "commit": head, "result": "pass",
+                "date": self.now(), "command": COMMAND, "marker": False,
+                "tests": evidence["tests"] if evidence is not None
+                else "unknown"}
+        if evidence is not None:
+            body.update(listed=evidence["listed"],
+                        executed=evidence["executed"],
+                        skipped=evidence["skipped"])
+        # The marker is the second write, after Bazel's exit and the parse of
+        # its summary: a run killed between the two leaves a record without
+        # it, which problem() refuses. `record` stands for the lane's run in
+        # the combined merge-gate model (formal/mergegate_combined.tla on
+        # step-F306-model2): Fresh when the marker is set and the listing is
+        # the results, RunBad(m, "empty") for an empty listing and
+        # RunBad(m, "nomarker") for the event with marker false. A count that
+        # left out cached results would be RunBad(m, "cachedzero"); this one
+        # counts them. One event per write, so a trace shows the kill.
+        write_record(self.dashboard, body)
+        self.trace_record(body)
+        path = write_record(self.dashboard, dict(body, marker=True))
+        self.trace_record(dict(body, marker=True))
         return "premerge record written: %s (tree %s, %s)" % (
             path, tree[:12], "test counts unknown, merge_lane will refuse it"
-            if tests is None else ", ".join(
-                "%s %d executed %d cached" % (size, c["executed"], c["cached"])
-                for size, c in sorted(tests.items())))
+            if evidence is None else "%d listed, %d results (%s)" % (
+                evidence["listed"], evidence["executed"], ", ".join(
+                    "%s %d executed %d cached" % (
+                        size, c["executed"], c["cached"])
+                    for size, c in sorted(evidence["tests"].items()))))
+
+    def trace_record(self, body):
+        if not self.environ.get(TRACE_ENV):
+            return
+        try:
+            branch = git(self.cwd, "symbolic-ref", "--short", "-q", "HEAD")
+        except GitFailure:
+            branch = ""
+        trace(self.environ, {
+            "s": step_of(branch), "ev": "record", "tree": body["tree"],
+            "listed": body.get("listed"), "executed": body.get("executed"),
+            "marker": body["marker"]})
