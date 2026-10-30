@@ -105,6 +105,47 @@ def traced_flock(flock, actor, names):
     return wrapper
 
 
+# How much of a candidate's start is read to see whether it is a script: a
+# wrapper is a few lines, and a real bazel (bazelisk is an executable of
+# several MB) is not read to its end. 64 KiB is far over any shim.
+SHIM_BYTES = 65536
+
+
+def looping_wrapper(path):
+    """Why the file `path` is a wrapper of this gate (the exec would start
+    the gate again), or None.
+
+    A wrapper is this file itself (by realpath or inode, so a link counts) or
+    a script whose text names bazel_gate: the shape a PATH shim has when it
+    exists to send `bazel` through the gate. F277c: such a shim named `bazel`
+    made `os.execvp("bazel")` find it again, and two processes exec'd each
+    other with no Bazel started.
+    """
+    own = os.path.realpath(__file__)
+    try:
+        if os.path.realpath(path) == own or os.path.samefile(path, own):
+            return "it is the gate itself (%s)" % own
+        with open(path, "rb") as f:
+            head = f.read(SHIM_BYTES)
+    except OSError:
+        return None
+    if head.startswith(b"#!") and b"bazel_gate" in head:
+        return "it is a script that runs bazel_gate"
+    return None
+
+
+def exec_loop(executable, environ):
+    """A refusal text when exec of `executable` (found by PATH as exec finds
+    it, shutil.which) would run a wrapper of this gate, else None."""
+    found = shutil.which(executable, path=environ.get("PATH"))
+    why = looping_wrapper(found) if found else None
+    if why is None:
+        return None
+    return ("refusing to run %s: %s, so the gate would run itself without "
+            "ever starting Bazel. Put the real bazel first on PATH, or name "
+            "it by path (for example /usr/bin/bazel)." % (found, why))
+
+
 def gating_enabled(environ):
     """Off by default until the inherited-lock deadlock is fixed.
 
@@ -331,6 +372,10 @@ def main(argv, directory=LOCK_DIRECTORY):
     if not args:
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
+    loop = exec_loop(executable, os.environ)
+    if loop is not None:
+        print("bazel_gate: " + loop, file=sys.stderr)
+        return 1
     actor = new_actor()
 
     class AdmissionCancelled(Exception):
