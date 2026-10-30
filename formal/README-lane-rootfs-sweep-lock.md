@@ -117,8 +117,9 @@ SH/EX exclusion, one actual global holder and retirement collisions. A
 first SH on an absent key is not yet an observation. Finite bounds are not
 a parametric theorem or universal cleanup guarantee.
 
-The remaining mutations and full-consumption trace adapter are pending.
-The conditional suffix collection check is described below; it does not
+The full-consumption trace spec exists and is tested on SYNTHETIC traces
+only ("Trace validation" below); no code emits its events yet. The
+conditional suffix collection check is described below; it does not
 establish unconditional collection during arbitrary churn or crashes.
 
 The four-actor run passed with 27,041,709 generated / 5,164,351 distinct
@@ -215,7 +216,7 @@ unlink-lock, inherited-OFD refinement and trace work remain pending.
 
 The historical five witnesses now expect their exact semantic violations,
 after the fixed four-actor result, retaining the original first-red logs
-and history. Synthetic fixtures, when implemented, are NOT real
+and history. The synthetic fixtures ("Trace validation") are NOT real
 trace evidence. F289 remains open until future foreman5 code emits and
 checks real racing extractor/lane/sweeper traces and lands that test with
 the code. No self-review or acceptance is implied by this document.
@@ -275,14 +276,90 @@ exclude output-only `last`: observation-only steps cannot count as progress.
 Future code/emission must establish these environment/lifetime contracts;
 this bounded conditional check is not evidence that it already does.
 
-## Future real-trace emit contract (adapter still pending)
+## Trace validation (synthetic traces only)
 
-Before foreman5 writes runtime code, use `GateTrace.tla`/`MergeTrace.tla`,
-their configs, `formal/trace.bzl` and `tools/gate_trace_validate*` as prior
-art. The current runner verifies full depth, not merely a TLC-valid prefix.
-Its action-map parser is gate-shaped; rootfs must not claim mapping coverage
-from that parser without adapting and testing it. This checkpoint adds no
-`LaneRootfsTrace.tla`, trace config, adapter or synthetic fixture.
+`LaneRootfsTrace.tla` and `LaneRootfsTrace.cfg` check a trace against
+`lane_rootfs_sweep_lock.tla` (F289-T; the design and the event table are
+in `docs/plan/notes/lane-rootfs-trace-2026-10-30.md`). Each line selects
+one action of `SweepLockStep`, by its `ev` and the `last'` observation the
+model writes for it; the spec adds no action. The constants come from the
+trace: actors, keys, paths, trees, containers and lock files, with
+unbounded Ensure and sweep budgets. There is no `VIEW`; every invariant of
+the four-actor configuration is checked in every state.
+`formal/trace_validate.sh` reads `DCFS-ROOTFS <trace> <json>` lines, one
+trace per `<trace>` with no begin line, and accepts a trace only if TLC's
+depth is its number of lines plus one: every record consumed.
+
+```sh
+bazel test $(bazel query 'filter("^//formal:trace_rootfs_", //formal:all)')
+```
+
+The one relaxation of the line order: a blocking `flock(SH)` cannot run
+inside the trace mutex, so its effect lies anywhere between the actor's
+`lock_sh_attempt` line and its `lock_sh` line. A key try that reports busy
+where the model's key is free may take a pending actor's `lock_sh` first
+(`T_EarlySH`), if that line is the actor's next one. Then the depth of a
+rejected trace counts that early line, so the first line the validator
+names may be one later than the real first unexplained line when an early
+`lock_sh` lies beyond it.
+
+`formal/trace_tests/testdata/rootfs_*.log` are SYNTHETIC, hand-written
+traces:
+
+| Test | Shows |
+|---|---|
+| `trace_rootfs_cold_test` | valid: one lane, cold cache |
+| `trace_rootfs_race_test` | valid: winner and EEXIST loser, the loser's cleanup |
+| `trace_rootfs_sweep_test` | valid: a sweep, a key busy for a lane, its own busy, one retired, own trash removed |
+| `trace_rootfs_busy_global_test` | valid: a second sweeper's global try is busy |
+| `trace_rootfs_crash_trash_test` | valid: crashed sweep's trash and crashed extraction's tmp, collected later |
+| `trace_rootfs_attempt_busy_test` | valid: a busy key try between an attempt and its `lock_sh` (`T_EarlySH`) |
+| `trace_rootfs_mkdtemp_fail_test` | valid: a failed mkdtemp ends the sweep |
+| `trace_rootfs_use_partial_test` | rejected at a `use` of a partial tree |
+| `trace_rootfs_retire_held_test` | rejected at a `retire` after a busy try (a lane holds the key) |
+| `trace_rootfs_two_sweeps_test` | rejected at a second global `got` |
+| `trace_rootfs_collision_test` | rejected at a `retire` with `ENOTEMPTY` into an empty trash |
+| `trace_rootfs_busy_unheld_test` | rejected at a busy key try, no holder, no pending attempt |
+| `trace_rootfs_sh_under_ex_test` | rejected at a `lock_sh` while a sweeper holds the key's EX |
+| `trace_rootfs_unknown_event_test` | rejected at an unknown event |
+| `trace_rootfs_leftover_test` | rejected at a record of a crashed actor |
+| `trace_rootfs_malformed_test` | rejected at a record without its actor |
+| `trace_rootfs_unparsable_test` | a line that is not JSON fails the validator (TLC error) |
+| `trace_rootfs_busy_global_no_global_test` | the busy-global trace against `BugNoGlobal` (`trace_tests/rootfs_no_global.cfg`): rejected at the busy try |
+
+What the model asks of the emitter, beyond the design note's table (the
+note lists them under "Order of events"):
+
+- A release (`release_sh`, `release_ex`) is logged and its `LOCK_UN` made
+  inside the trace mutex, and a crash is logged and its lock descriptors
+  closed inside it before `_exit`. Logged before an unlock made outside the
+  mutex, a key try in between sees the lock still held while the model's is
+  free; the trace is then rejected though the code is right.
+- A trace's keys are the model's `Keys`, all present from the start
+  (`SweepLockInit`). A sweep tries every key of the trace, so every key's
+  lock file exists before the first sweep.
+- Under a key's EX the sweep renames the key itself even when absent
+  (`ENOENT`), and each tmp of that key present.
+- The EX try of a sweeper's own key uses another open of the lock file, so
+  its own SH makes it busy (flock(2), DESCRIPTION: separate opens "are
+  treated independently").
+- No crash point lies between `flock(SH)`'s return and the `lock_sh` line.
+
+What is not checked: no code emits these events (F289-C); a synthetic
+trace is not evidence about the code.
+`known_bugs/LaneRootfsRetirementMutants.tla` (in-place removal, live-tmp
+retirement) has no trace-spec variant: it replaces the model's retirement
+actions, and a variant would need its own trace spec over them. Only
+`BugNoGlobal` is a constant of the model.
+`RmdirTrash`'s `ENOENT` and `ENOTEMPTY` results, which correct locking does
+not reach, are in the spec but in no valid trace.
+
+## Future real-trace emit contract (spec done, emitter pending)
+
+The trace spec above follows `GateTrace.tla`/`MergeTrace.tla`; its runner
+is `formal/trace_validate.sh`, not `tools/gate_trace_validate*`, whose
+action-map parser is gate-shaped. It verifies full depth, not merely a
+TLC-valid prefix.
 
 Every versioned event needs non-reused actor/incarnation and operation IDs,
 key, tree generation, permanent lock inode, actual OFD/reference ownership,

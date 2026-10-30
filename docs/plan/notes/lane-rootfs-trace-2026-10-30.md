@@ -34,31 +34,39 @@ launcher bind and `foreman launch` stay with foreman-5.
 
 One line per event on the guest's console (single `write`, under 500 bytes),
 `DCFS-ROOTFS <trace> <json>`; `<trace>` names the test. A line carries `ev`,
-`a` (the actor: `p<pid>`; a pid is not reused inside a test), and the fields
-below. Identities are the file's own: `tree`/`c` is `<st_ino>.<btime_ns>` of
-the directory (btime so a reused inode number is a new identity), `lock` the
-`st_ino` of the lock file (never unlinked, so stable), `p` the trash path
-relative to the cache root, `k` the key (`<sha256>-v<N>`, shortened to its
-first 8 hex digits plus the version in the trace by the emitter), `e` a
-basename (`k` or `k.tmp.<pid>`).
+`a` (the actor: its pid as a decimal string, so that the model's
+`Tmp(a, k)`, `k \o ".tmp." \o a`, is the real basename; a pid is not reused
+inside a test), and the fields below; every value is a JSON string but `got`
+(a boolean). Identities are the file's own: `tree`/`c` is
+`<st_ino>.<btime_ns>` of the directory (btime so a reused inode number is a
+new identity; `"0"`: none), `lock` the `st_ino` of the lock file (never
+unlinked, so stable), `p` the trash path relative to the cache root, `k` the
+key (`<sha256>-v<N>`, shortened to its first 8 hex digits plus the version in
+the trace by the emitter), `e` a basename (`k` or `k.tmp.<pid>`, with `k`
+shortened likewise). The spec numbers trees, containers and lock files by the
+first line that names them (the model's identities are integers, with `None`
+0), so they need not fit TLC's integers.
 
 | `ev` | Emitted | Fields | Model action |
 |---|---|---|---|
 | `lock_sh_attempt` | before the blocking `flock(SH)` | `k` | none (the spec records that `a` may hold `k`'s lock from here) |
-| `lock_sh` | after it returned | `k`, `lock` | `LockSH` |
+| `lock_sh` | after it returned | `k`, `lock` | `LockSH` (`AcquireSH`) |
 | `ensure_probe` | after the `stat` of the key, inside the trace mutex | `k`, `tree` (`0`: absent) | `Probe` |
 | `extract_mkdir` | after `mkdir` of the tmp | `tree` | `TmpMkdir` |
 | `extract` | after the first member (`partial`), the last (`whole`), the freeze (`frozen`) | `value`, `tree` | `Build` |
 | `rename_publish` | after `renameat2`, inside the trace mutex | `res` (`success`, `EEXIST`), `tree` (success: the tree; EEXIST: the winner's) | `Publish` |
-| `loser_extract`, `loser_remove_final` | the loser's `RemoveTree` of its tmp: contents partly removed, all removed, tmp unlinked | `value` (`partial`, `empty`), `tree` | `Build`, `LoserFinal` |
+| `loser_extract`, `loser_remove_final` | the loser's `RemoveTree` of its tmp: contents partly removed, all removed, tmp unlinked | `loser_extract`: `value` (`partial`, `empty`), `tree`; `loser_remove_final`: `tree` (the tmp's) | `Build`, `LoserFinal` |
 | `use` | the tree path is returned to the caller | `tree` | `Use` |
-| `lock_ex_try` | after `flock(EX|NB)`, inside the trace mutex | `scope` (`sweep`, `key`), `k`, `lock`, `got` | `TryGlobal`, `TryKey` |
-| `old_trash_done`, `mkdtemp`, `pass_done`, `own_trash_done` | as named | `p`, `c`, `res` | as named |
-| `retire`, `retire_done` | after each `renameat2` of an entry into the trash, inside the trace mutex; after the last | `e`, `c`, `tree`, `res` (`success`, `ENOENT`, `ENOTEMPTY`) | `Retire`, `RetireDone` |
-| `remove_trash_open`, `remove_trash_child`, `remove_trash_rmdir` | as `RemoveContents`/`RemoveTree` open the trash, take a child through its phases, and `rmdir` it | `p`, `c`, `e`, `tree`, `value`, `res` | `OpenTrash`, `RemovePart`, `RmdirTrash` |
-| `release_ex` | BEFORE the unlock | `scope`, `k` | `UnlockKey`, `UnlockGlobal` |
-| `release_sh` | BEFORE the unlock | | `Release` |
-| `crash` | by the dying process itself, at a test-selected point, then `_exit` | | `CrashOwner` |
+| `lock_ex_try` | after `flock(EX|NB)`, inside the trace mutex | `scope` (`sweep`, `key`), `k` (`key` only), `lock`, `got` | `TryGlobal`, `TryKey` |
+| `old_trash_done`, `pass_done`, `own_trash_done` | as named | none | `OldDone`, `PassDone`, `OwnDone` |
+| `mkdtemp` | after `mkdtemp` | `res` (`success` with `p`, `c`; `error_return`) | `CreateTrash`, `CreateTrashFail` |
+| `retire`, `retire_done` | after each `renameat2` of an entry into the trash, inside the trace mutex; after the last | `e`, `res`; `c` unless `ENOENT`; `tree` if `success` | `Retire`, `RetireDone` |
+| `remove_trash_open` | as `RemoveContents`/`RemoveTree` open the trash | `p`, `c` | `OpenTrash` (`OpenOld`, `OpenOwn`) |
+| `remove_trash_child` | after each phase of a child: frozen to `partial`, to `empty`, to `gone` (a partial tmp starts at `empty`) | `c`, `e`, `tree`, `value` | `RemovePart` |
+| `remove_trash_rmdir` | after the `rmdir` of the trash | `p`, `res`; `c` unless `ENOENT` | `RmdirTrash` |
+| `release_ex` | inside the trace mutex, then the unlock | `scope`; `k` for `key` | `UnlockKey`, `UnlockGlobal` |
+| `release_sh` | inside the trace mutex, then the unlock | | `Release` |
+| `crash` | by the dying process itself, at a test-selected point, inside the trace mutex; it closes its lock descriptors there, then `_exit` | | `CrashOwner` |
 
 The names are the model's `last` tuples (`formal/lane_rootfs_mkdtemp.tla`,
 `lane_rootfs_sweep_lock.tla`); a mismatch between this table and the model is
@@ -70,22 +78,38 @@ The log order must be a linearization of the real effects, with no mutex taken
 after the syscalls (formal/README-lane-rootfs-sweep-lock.md, "Future real-trace
 emit contract"). Therefore:
 
-- A release is logged BEFORE the unlock, so whoever the unlock admits logs
-  after it.
 - A syscall whose result depends on other actors (`ensure_probe`,
   `rename_publish`, `retire`, and the non-blocking `flock`) runs and logs
   inside one short exclusive `flock` of `<cache_root>/.trace.lock` (taken
   only when tracing, blocking, never held across another blocking call).
+- A release is logged and its `LOCK_UN` made inside that mutex (`LOCK_UN`
+  does not wait). Logged before an unlock made outside it, a key try between
+  the line and the unlock is busy while the model's lock is free, and a
+  correct run is rejected; inside it, whoever the unlock admits logs after it.
 - The blocking `flock(SH)` cannot be inside that mutex (a sweeper holding the
   key's EX would need it to log). `lock_sh_attempt` is logged before it and
-  `lock_sh` after. In the spec a `lock_ex_try` that reports busy is valid if
-  the lock is held in the model or some actor has an attempt pending for it;
-  a `lock_sh` is valid only if no model actor holds that key's EX. No loop,
-  no retry, no sleep.
+  `lock_sh` after. In the spec a `lock_ex_try` that reports busy where the
+  model's key is free takes the `lock_sh` line of an actor whose attempt on
+  that key is pending before the try, if that line is the actor's next
+  (`T_EarlySH`): the effect of `flock(SH)` lies anywhere between the two
+  lines. A `lock_sh` is valid only if no model actor holds that key's EX. No
+  loop, no retry, no sleep.
 - Crash is injected, not observed: the process logs `crash` at an
   environment-selected point (`DCFS_LANE_ROOTFS_CRASH_AT=<point>[:<n>]`,
-  tracing builds only) and calls `_exit`. The OFDs close at that exit, after
-  the line. A rename's crash point is before or after the syscall, never in it.
+  tracing builds only), inside the trace mutex, closes its lock descriptors
+  there (each the last reference, so its lock goes, flock(2)), and calls
+  `_exit`. Left to `_exit`, the locks would go after the line, in an order
+  the kernel does not document, and a try in between would be busy where the
+  model says free. A rename's crash point is before or after the syscall,
+  never in it; no crash point lies between `flock(SH)`'s return and the
+  `lock_sh` line.
+- The model's keys are all there from the start (`SweepLockInit`), and a
+  sweep tries every one, so every key of a trace has its lock file before
+  the first sweep (a test's first lane of each key starts before any
+  sweeper). Under a key's EX the sweep renames the key itself even when
+  absent (`ENOENT`), and each tmp of that key present. A sweeper's EX try of
+  its own key uses another open of the lock file, which its own SH makes
+  busy (flock(2): separate opens "are treated independently").
 
 ## Checker and tests
 
@@ -98,7 +122,10 @@ emit contract"). Therefore:
   hand-written traces (labelled SYNTHETIC in their comments) test the spec
   itself: valid ones and one rejected per property (a lane that sees a
   partial tree, a sweep that retires a held key, two overlapping sweeps, a
-  retire into an occupied destination, a busy try while no lock is held).
+  retire into an occupied destination, a busy try while no lock is held, a
+  `lock_sh` under EX, an unknown event, a record after the actor's crash, a
+  malformed record); README-lane-rootfs-sweep-lock.md, "Trace validation",
+  lists them.
 - F289-C's guest test `//third_party/debian:lane_rootfs_race_test` is a
   `tla_trace_test` over a `qemu_cc_test`'s unit guest: several extractors and
   lanes of one key race (winner, loser, EEXIST), sweepers race for the global
@@ -108,8 +135,22 @@ emit contract"). Therefore:
   event, so a run that raced nothing is no answer
   ([fail-no-answer](/docs/rules/process/fail-no-answer.md)). The mutants of
   `LaneRootfsTrace` (the model with a bug as in `known_bugs/`) must reject the
-  traces of the matching code fault.
+  traces of the matching code fault. Only `BugNoGlobal` is a constant of the
+  model (`trace_tests/rootfs_no_global.cfg`); the retirement mutants of
+  `known_bugs/LaneRootfsRetirementMutants.tla` replace actions, so each would
+  need a trace spec of its own.
 - `third_party/debian/lane_rootfs_extract.cc` gains the lock file, the lease,
   the sweep and the events; the CLI keeps printing the directory. Holding the
   lease across the lane's lifetime (exec of the lane command with the lock fd
   inherited) is the launcher wrap, foreman-5's step.
+
+## Corrections by F289-T (2026-10-30)
+
+Where the model or the order of events disagreed with the note as
+dispatched, the text above was corrected: `a` is the bare pid (the model's
+`Tmp`); every identity is a string the spec numbers; the field sets follow
+the model's `last` tuples (`mkdtemp` `error_return`, `retire` and `rmdir`
+fields by result, `release_ex` `k` only for a key); releases and the
+crash's lock closes are made inside the trace mutex rather than logged
+before an unlock outside it; the busy-try relaxation is `T_EarlySH`; the
+trace's keys must all have lock files before the first sweep.

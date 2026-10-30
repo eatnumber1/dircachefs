@@ -1695,6 +1695,8 @@ exports_files(
     [
         "IdentTrace.cfg",
         "IdentTrace.tla",
+        "LaneRootfsTrace.cfg",
+        "LaneRootfsTrace.tla",
         "LifetimeTrace.cfg",
         "LifetimeTrace.tla",
         "RevalTrace.cfg",
@@ -1706,6 +1708,8 @@ exports_files(
         "dcfs.tla",
         "gate.tla",
         "ident.tla",
+        "lane_rootfs_mkdtemp.tla",
+        "lane_rootfs_sweep_lock.tla",
         "lifetime.tla",
         "reval.tla",
         "trace_validate.sh",
@@ -2182,6 +2186,22 @@ tla_trace_log_test(
     expect_reject = "rootfs/t",
     expect_reject_event = "^\\{\"ev\":\"use\",\"tree\"",
     log = "trace_tests/testdata/rootfs_malformed.log",
+)
+
+# The busy-global trace against the model without the global lock
+# (BugNoGlobal, trace_tests/rootfs_no_global.cfg): rejected at the busy try,
+# where that model's sweep always gets.
+tla_trace_log_test(
+    name = "trace_rootfs_busy_global_no_global_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = (
+        "^\\{\"ev\":\"lock_ex_try\",\"a\":\"202\"," +
+        "\"scope\":\"sweep\",.*\"got\":false"
+    ),
+    log = "trace_tests/testdata/rootfs_busy_global.log",
+    rootfs_cfg = "trace_tests/rootfs_no_global.cfg",
 )
 
 # A line that is not JSON: TLC cannot read the trace, which is no answer.
