@@ -12,7 +12,10 @@
 EXTENDS mergegate_combined
 
 XTests == {"t1", "t2"}
+XCases == {"t1a", "t1b", "t2a", "t2b"}
+XCaseOf == [c \in XCases |-> IF c \in {"t1a", "t1b"} THEN "t1" ELSE "t2"]
 XBugs == {"b1"}
+XBugCase == [b \in XBugs |-> "t1a"]
 XMerges == {"c", "x", "y", "f"}
 XKind == [m \in XMerges |-> "code"]
 XFP == [m \in XMerges |->

@@ -2841,354 +2841,92 @@ tlc_test(
 ]
 
 # The combined merge-gate model (mergegate_combined.tla; README.md, "The
-# combined merge gate model"). A rule with expect_violation is a gate
-# failing a scenario, or a bug flag failing its property, with TLC's exact
-# message. All are "long" (the mixed scenario's (c) safety run is the
-# largest), and liveness is checked once at the end (-lncheck final).
-tlc_test(
-    name = "combined_deadlock_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_deadlock.cfg",
-    spec = "testonly/CombinedDeadlock.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_deadlock_stalled_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_deadlock_stalled.cfg",
-    spec = "testonly/CombinedDeadlock.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_pair_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_pair.cfg",
-    spec = "testonly/CombinedPair.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_pair_stalled_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_pair_stalled.cfg",
-    spec = "testonly/CombinedPair.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_twofixes_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_twofixes.cfg",
-    spec = "testonly/CombinedTwoFixes.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_twofixes_stalled_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_twofixes_stalled.cfg",
-    spec = "testonly/CombinedTwoFixes.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_count_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_count.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_pertest_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_pertest.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_proposed_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_proposed.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_count_live_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_count_live.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_pertest_live_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_pertest_live.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_proposed_live_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_proposed_live.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_proposed_l1_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_proposed_l1.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_mixed_stalled_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_mixed_stalled.cfg",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "combined_bisect_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "MC_combined_bisect.cfg",
-    spec = "testonly/CombinedBisect.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_deadlock_count_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_deadlock_count.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedDeadlock.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_deadlock_pertest_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_deadlock_pertest.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedDeadlock.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_deadlock_count_c1_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_deadlock_count_c1.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedDeadlock.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_deadlock_pertest_c1_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_deadlock_pertest_c1.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedDeadlock.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_pair_count_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_pair_count.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedPair.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_pair_pertest_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_pair_pertest.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedPair.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_pair_strict_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_pair_strict.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedPair.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_twofixes_count_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_twofixes_count.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedTwoFixes.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_twofixes_pertest_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_twofixes_pertest.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedTwoFixes.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_twofixes_strict_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_twofixes_strict.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedTwoFixes.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_empty_ci_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_empty_ci.cfg",
-    expect_violation = "Invariant PassBacked is violated",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_verifier_credits_tip_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_verifier_credits_tip.cfg",
-    expect_violation = "Invariant PassBacked is violated",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_no_gate_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_no_gate.cfg",
-    expect_violation = "Invariant UnknownBounded is violated",
-    spec = "testonly/CombinedBisect.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_starved_verifier_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_starved_verifier.cfg",
-    expect_violation = "Temporal properties were violated",
-    spec = "testonly/CombinedMixed.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
-
-tlc_test(
-    name = "known_bug_combined_bisect_over_bound_test",
-    size = "medium",
-    timeout = "long",
-    resources = "default",
-    config = "known_bugs/combined_bisect_over_bound.cfg",
-    expect_violation = "Invariant BisectWithinBound is violated",
-    spec = "testonly/CombinedBisect.tla",
-    srcs = ["mergegate_combined.tla"],
-    tlc_args = ["-lncheck", "final"],
-)
+# combined merge gate model"). A target with a violation names the TLC
+# message it must end in: a gate failing a scenario, or a bug or a false
+# result failing its property. All are "long". Liveness is checked once, at
+# the end (-lncheck final): "-lncheck param: If this is omitted or param
+# equals default, TLC performs liveness checking periodically, roughly
+# whenever the number of distinct states it finds increases by 10%. If param
+# equals final, TLC does liveness checking only after it has computed the
+# complete state graph." (Current Versions of the TLA+ Tools, Command-Line
+# Options: https://github.com/tlaplus/tlaplus/blob/master/general/docs/
+# current-tools.md).
+[
+    tlc_test(
+        name = name,
+        size = "medium",
+        timeout = "long",
+        resources = "default",
+        config = config,
+        expect_violation = violation,
+        spec = "testonly/%s.tla" % module,
+        srcs = ["mergegate_combined.tla"],
+        tlc_args = ["-lncheck", "final"],
+    )
+    for name, module, config, violation in [
+        ("combined_deadlock_test", "CombinedDeadlock", "MC_combined_deadlock.cfg", ""),
+        ("combined_deadlock_stalled_test", "CombinedDeadlock", "MC_combined_deadlock_stalled.cfg", ""),
+        ("combined_f167_origin_test", "CombinedF167Origin", "MC_combined_f167_origin.cfg", ""),
+        ("combined_f167_origin_stalled_test", "CombinedF167Origin", "MC_combined_f167_origin_stalled.cfg", ""),
+        ("combined_twofixes_test", "CombinedTwoFixes", "MC_combined_twofixes.cfg", ""),
+        ("combined_twofixes_stalled_test", "CombinedTwoFixes", "MC_combined_twofixes_stalled.cfg", ""),
+        ("combined_mixed_count_test", "CombinedMixed", "MC_combined_mixed_count.cfg", ""),
+        ("combined_mixed_count_live_test", "CombinedMixed", "MC_combined_mixed_count_live.cfg", ""),
+        ("combined_mixed_pertest_test", "CombinedMixed", "MC_combined_mixed_pertest.cfg", ""),
+        ("combined_mixed_pertest_live_test", "CombinedMixed", "MC_combined_mixed_pertest_live.cfg", ""),
+        ("combined_mixed_proposed_test", "CombinedMixed", "MC_combined_mixed_proposed.cfg", ""),
+        ("combined_mixed_proposed_live_test", "CombinedMixed", "MC_combined_mixed_proposed_live.cfg", ""),
+        ("combined_mixed_proposed_l1_test", "CombinedMixed", "MC_combined_mixed_proposed_l1.cfg", ""),
+        ("combined_mixed_stalled_test", "CombinedMixed", "MC_combined_mixed_stalled.cfg", ""),
+        ("combined_bisect_test", "CombinedBisect", "MC_combined_bisect.cfg", ""),
+        ("known_bug_combined_deadlock_count_test", "CombinedDeadlock", "known_bugs/combined_deadlock_count.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_deadlock_pertest_test", "CombinedDeadlock", "known_bugs/combined_deadlock_pertest.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_deadlock_count_c1_test", "CombinedDeadlock", "known_bugs/combined_deadlock_count_c1.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_deadlock_pertest_c1_test", "CombinedDeadlock", "known_bugs/combined_deadlock_pertest_c1.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_f167_origin_count_test", "CombinedF167Origin", "known_bugs/combined_f167_origin_count.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_f167_origin_pertest_test", "CombinedF167Origin", "known_bugs/combined_f167_origin_pertest.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_f167_origin_strict_test", "CombinedF167Origin", "known_bugs/combined_f167_origin_strict.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_twofixes_count_test", "CombinedTwoFixes", "known_bugs/combined_twofixes_count.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_twofixes_pertest_test", "CombinedTwoFixes", "known_bugs/combined_twofixes_pertest.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_twofixes_strict_test", "CombinedTwoFixes", "known_bugs/combined_twofixes_strict.cfg", "Temporal properties were violated"),
+        ("known_bug_combined_empty_ci_test", "CombinedMixed", "known_bugs/combined_empty_ci.cfg", "Invariant PassBacked is violated"),
+        ("known_bug_combined_verifier_credits_tip_test", "CombinedMixed", "known_bugs/combined_verifier_credits_tip.cfg", "Invariant PassBacked is violated"),
+        ("known_bug_combined_no_gate_test", "CombinedBisect", "known_bugs/combined_no_gate.cfg", "Invariant UnknownBounded is violated"),
+        ("known_bug_combined_bisect_over_bound_test", "CombinedBisect", "known_bugs/combined_bisect_over_bound.cfg", "Invariant BisectWithinBound is violated"),
+        ("known_bug_combined_starved_verifier_test", "CombinedMixed", "known_bugs/combined_starved_verifier.cfg", "Temporal properties were violated"),
+        ("combined_deadlock_f_test", "CombinedDeadlock", "MC_combined_deadlock_f.cfg", ""),
+        ("combined_f167_origin_f_test", "CombinedF167Origin", "MC_combined_f167_origin_f.cfg", ""),
+        ("known_bug_combined_twofixes_freeze_test", "CombinedTwoFixes", "known_bugs/combined_twofixes_freeze.cfg", "Temporal properties were violated"),
+        ("combined_deadlock_d_live_test", "CombinedDeadlock", "MC_combined_deadlock_d_live.cfg", ""),
+        ("combined_f167_origin_d_live_test", "CombinedF167Origin", "MC_combined_f167_origin_d_live.cfg", ""),
+        ("combined_twofixes_d_live_test", "CombinedTwoFixes", "MC_combined_twofixes_d_live.cfg", ""),
+        ("combined_cases_d_test", "CombinedCases", "MC_combined_cases_d.cfg", ""),
+        ("combined_cases_d_live_test", "CombinedCases", "MC_combined_cases_d_live.cfg", ""),
+        ("known_bug_combined_cases_c_test", "CombinedCases", "known_bugs/combined_cases_c.cfg", "Invariant NoRegression is violated"),
+        ("combined_pile_d_test", "CombinedPile", "MC_combined_pile_d.cfg", ""),
+        ("combined_pile_d_live_test", "CombinedPile", "MC_combined_pile_d_live.cfg", ""),
+        ("known_bug_combined_pile_c_test", "CombinedPile", "known_bugs/combined_pile_c.cfg", "Invariant PileBounded is violated"),
+        ("combined_pile_f_test", "CombinedPile", "MC_combined_pile_f.cfg", ""),
+        ("combined_pile_f_live_test", "CombinedPile", "MC_combined_pile_f_live.cfg", ""),
+        ("combined_race_cc_test", "CombinedRace", "MC_combined_race_cc.cfg", ""),
+        ("combined_race_cc_live_test", "CombinedRace", "MC_combined_race_cc_live.cfg", ""),
+        ("known_bug_combined_race_c_test", "CombinedRace", "known_bugs/combined_race_c.cfg", "Invariant PassBacked is violated"),
+        ("combined_stale_cc_live_test", "CombinedDeadlock", "MC_combined_stale_cc_live.cfg", ""),
+        ("combined_false_evidence_cc_test", "CombinedFalseEvidence", "MC_combined_false_evidence_cc.cfg", ""),
+        ("combined_false_evidence_cc_live_test", "CombinedFalseEvidence", "MC_combined_false_evidence_cc_live.cfg", ""),
+        ("combined_deadlock_cc_ci_test", "CombinedDeadlock", "MC_combined_deadlock_cc_ci.cfg", ""),
+        ("known_bug_combined_false_evidence_c_flaky_test", "CombinedFalseEvidence", "known_bugs/combined_false_evidence_c_flaky.cfg", "Invariant NoRegression is violated"),
+        ("known_bug_combined_false_evidence_c_stale_test", "CombinedFalseEvidence", "known_bugs/combined_false_evidence_c_stale.cfg", "Invariant NoRegression is violated"),
+        ("known_bug_combined_false_evidence_c_empty_test", "CombinedFalseEvidence", "known_bugs/combined_false_evidence_c_empty.cfg", "Invariant NoRegression is violated"),
+        ("known_bug_combined_false_evidence_c_cachedzero_test", "CombinedFalseEvidence", "known_bugs/combined_false_evidence_c_cachedzero.cfg", "Invariant NoRegression is violated"),
+        ("known_bug_combined_false_evidence_c_nomarker_test", "CombinedFalseEvidence", "known_bugs/combined_false_evidence_c_nomarker.cfg", "Invariant NoRegression is violated"),
+        ("known_bug_combined_false_evidence_cc_flaky_test", "CombinedFalseEvidence", "known_bugs/combined_false_evidence_cc_flaky.cfg", "Invariant NoRegression is violated"),
+        ("known_bug_combined_deadlock_c_ci_empty_test", "CombinedDeadlock", "known_bugs/combined_deadlock_c_ci_empty.cfg", "Invariant PassBacked is violated"),
+        ("known_bug_combined_deadlock_c_ci_cachedzero_test", "CombinedDeadlock", "known_bugs/combined_deadlock_c_ci_cachedzero.cfg", "Invariant PassBacked is violated"),
+        ("known_bug_combined_deadlock_c_ci_nomarker_test", "CombinedDeadlock", "known_bugs/combined_deadlock_c_ci_nomarker.cfg", "Invariant PassBacked is violated"),
+        ("known_bug_combined_deadlock_cc_flaky_test", "CombinedDeadlock", "known_bugs/combined_deadlock_cc_flaky.cfg", "Invariant PassIsTrue is violated"),
+    ]
+]
 
 # Trace validation of tools/agents/merge_lane.py against the bound
 # (MergeBoundTrace.tla; README-mergebound.md, "Trace validation"): a scenario

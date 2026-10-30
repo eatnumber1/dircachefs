@@ -8,12 +8,16 @@
 (* evidence (its lane ran no large test); `x` is a second change of t1;    *)
 (* `fix` repairs the bug and brings t1's result at its own candidate tree; *)
 (* `rec` is a ledger commit. With N = 2, c and x leave the count at the    *)
-(* bound. Good: the fix and the record.                                    *)
+(* bound. Good: the fix and the record. With MainMoves the fix's evidence *)
+(* is taken on `c` alone; `x`, landing first, makes it stale.              *)
 (***************************************************************************)
 EXTENDS mergegate_combined
 
 DTests == {"t1"}
+DCases == {"t1a", "t1b"}
+DCaseOf == [c \in DCases |-> "t1"]
 DBugs == {"b1"}
+DBugCase == [b \in DBugs |-> "t1a"]
 DMerges == {"c", "x", "fix", "rec"}
 DKind == [m \in DMerges |-> IF m = "rec" THEN "record" ELSE "code"]
 DFP == [m \in DMerges |-> IF m = "rec" THEN {} ELSE {"t1"}]

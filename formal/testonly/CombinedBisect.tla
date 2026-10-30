@@ -10,7 +10,10 @@
 EXTENDS mergegate_combined
 
 BTests == {"t1"}
+BCases == {"t1a", "t1b"}
+BCaseOf == [c \in BCases |-> "t1"]
 BBugs == {"b1"}
+BBugCase == [b \in BBugs |-> "t1a"]
 BMerges == {"p", "q", "s"}
 BKind == [m \in BMerges |-> "code"]
 BFP == [m \in BMerges |-> {"t1"}]
