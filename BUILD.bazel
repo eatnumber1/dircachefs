@@ -9,7 +9,7 @@ exports_files([
     ".claude/settings.json",  # //tools/agents:foreman_test
     ".github/ci/collect-logs.sh",  # //tools:collect_logs_test (26.22)
     ".github/ci/commit_subjects.sh",  # //tools:commit_subjects_test (26.13)
-    ".github/ci/filter_lcov.sh",  # //tools/agents:premerge_test (F277c)
+    ".github/ci/filter_lcov.sh",  # //tools/agents:premerge_test
     ".github/ci/pmu.sh",  # //tools:pmu_report_test (26.36)
     ".github/ci/prepare.sh",
     ".github/ci/shard.sh",  # //tools:shard_test (7.4b)

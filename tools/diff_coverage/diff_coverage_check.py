@@ -14,9 +14,9 @@ taken, unless docs/coverage.md lists it with a reason.
 
 A line with no DA record is not executable (a comment, a declaration) and is
 not checked. Only .cc and .h files under a --prefix (default dcfs/, bench/
-and tools/) are checked. A dcfs/ .cc that is not a test and has no record in
-the report at all (no instrumented binary links it, so none of its lines ran)
-is named as a whole.
+and tools/) are checked. A changed non-test .cc (under dcfs/, bench/ or
+tools/) that has no record in the report at all (no instrumented binary
+links it, so none of its lines ran) is named as a whole.
 
 The listing is the table under the heading `## Exempt changed lines` of the
 exemptions file: one row per exemption, `| File | Text of the line | Reason
