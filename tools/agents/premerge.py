@@ -863,7 +863,7 @@ class Run:
                     "tools/ changed since %s, so nothing was run" %
                     (part["base"] or "")[:12])
         if verdict == "ok":
-            return "ok: %s (%d tests run)" % (
+            return "ok: %s (%d tests named)" % (
                 part["tool_last_line"].split("diff_coverage: ok: ", 1)[1],
                 len(part["tests"]))
         if verdict == "uncovered":
