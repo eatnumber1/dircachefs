@@ -1,0 +1,40 @@
+# SYNTHETIC: hand-written, not recorded from code. A busy key try between a
+# lane's attempt and its lock_sh line: 101 built key A and released it; 102's
+# blocking flock(SH) on A has returned but 102 has not yet written lock_sh
+# when sweeper 201 tries A, so the try is busy. The spec takes 102's lock_sh
+# before the try (its attempt was pending), then the rest in order.
+DCFS-ROOTFS t {"ev":"lock_sh_attempt","a":"101","k":"1a2b3c4d-v1"}
+DCFS-ROOTFS t {"ev":"lock_sh","a":"101","k":"1a2b3c4d-v1","lock":"4101"}
+DCFS-ROOTFS t {"ev":"ensure_probe","a":"101","k":"1a2b3c4d-v1","tree":"0"}
+DCFS-ROOTFS t {"ev":"extract_mkdir","a":"101","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"extract","a":"101","value":"partial","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"extract","a":"101","value":"whole","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"extract","a":"101","value":"frozen","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"rename_publish","a":"101","res":"success","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"use","a":"101","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"release_sh","a":"101"}
+DCFS-ROOTFS t {"ev":"lock_sh_attempt","a":"201","k":"5e6f7a8b-v1"}
+DCFS-ROOTFS t {"ev":"lock_sh","a":"201","k":"5e6f7a8b-v1","lock":"4102"}
+DCFS-ROOTFS t {"ev":"ensure_probe","a":"201","k":"5e6f7a8b-v1","tree":"0"}
+DCFS-ROOTFS t {"ev":"extract_mkdir","a":"201","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"extract","a":"201","value":"partial","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"extract","a":"201","value":"whole","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"extract","a":"201","value":"frozen","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"rename_publish","a":"201","res":"success","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"use","a":"201","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"lock_ex_try","a":"201","scope":"sweep","lock":"4100","got":true}
+DCFS-ROOTFS t {"ev":"old_trash_done","a":"201"}
+DCFS-ROOTFS t {"ev":"mkdtemp","a":"201","p":".trash.Ab12Cd","c":"6001.17000101","res":"success"}
+DCFS-ROOTFS t {"ev":"lock_sh_attempt","a":"102","k":"1a2b3c4d-v1"}
+DCFS-ROOTFS t {"ev":"lock_ex_try","a":"201","scope":"key","k":"1a2b3c4d-v1","lock":"4101","got":false}
+DCFS-ROOTFS t {"ev":"lock_ex_try","a":"201","scope":"key","k":"5e6f7a8b-v1","lock":"4102","got":false}
+DCFS-ROOTFS t {"ev":"lock_sh","a":"102","k":"1a2b3c4d-v1","lock":"4101"}
+DCFS-ROOTFS t {"ev":"ensure_probe","a":"102","k":"1a2b3c4d-v1","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"use","a":"102","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"pass_done","a":"201"}
+DCFS-ROOTFS t {"ev":"remove_trash_open","a":"201","p":".trash.Ab12Cd","c":"6001.17000101"}
+DCFS-ROOTFS t {"ev":"remove_trash_rmdir","a":"201","p":".trash.Ab12Cd","c":"6001.17000101","res":"success"}
+DCFS-ROOTFS t {"ev":"own_trash_done","a":"201"}
+DCFS-ROOTFS t {"ev":"release_ex","a":"201","scope":"sweep"}
+DCFS-ROOTFS t {"ev":"release_sh","a":"201"}
+DCFS-ROOTFS t {"ev":"release_sh","a":"102"}

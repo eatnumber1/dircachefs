@@ -1,0 +1,17 @@
+# SYNTHETIC: hand-written, not recorded from code. A sweep whose mkdtemp
+# fails: sweeper 201 takes the global lock, finds no old trash, cannot make
+# its trash directory, and gives up the sweep (no key is tried).
+DCFS-ROOTFS t {"ev":"lock_sh_attempt","a":"201","k":"5e6f7a8b-v1"}
+DCFS-ROOTFS t {"ev":"lock_sh","a":"201","k":"5e6f7a8b-v1","lock":"4102"}
+DCFS-ROOTFS t {"ev":"ensure_probe","a":"201","k":"5e6f7a8b-v1","tree":"0"}
+DCFS-ROOTFS t {"ev":"extract_mkdir","a":"201","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"extract","a":"201","value":"partial","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"extract","a":"201","value":"whole","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"extract","a":"201","value":"frozen","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"rename_publish","a":"201","res":"success","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"use","a":"201","tree":"5003.17000003"}
+DCFS-ROOTFS t {"ev":"lock_ex_try","a":"201","scope":"sweep","lock":"4100","got":true}
+DCFS-ROOTFS t {"ev":"old_trash_done","a":"201"}
+DCFS-ROOTFS t {"ev":"mkdtemp","a":"201","res":"error_return"}
+DCFS-ROOTFS t {"ev":"release_ex","a":"201","scope":"sweep"}
+DCFS-ROOTFS t {"ev":"release_sh","a":"201"}

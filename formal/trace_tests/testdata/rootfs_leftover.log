@@ -1,0 +1,14 @@
+# SYNTHETIC: hand-written, not recorded from code. A record left over after
+# the model stopped: lane 101 crashed, and a release of its lock follows:
+# rejected at that release.
+DCFS-ROOTFS t {"ev":"lock_sh_attempt","a":"101","k":"1a2b3c4d-v1"}
+DCFS-ROOTFS t {"ev":"lock_sh","a":"101","k":"1a2b3c4d-v1","lock":"4101"}
+DCFS-ROOTFS t {"ev":"ensure_probe","a":"101","k":"1a2b3c4d-v1","tree":"0"}
+DCFS-ROOTFS t {"ev":"extract_mkdir","a":"101","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"extract","a":"101","value":"partial","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"extract","a":"101","value":"whole","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"extract","a":"101","value":"frozen","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"rename_publish","a":"101","res":"success","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"use","a":"101","tree":"5001.17000001"}
+DCFS-ROOTFS t {"ev":"crash","a":"101"}
+DCFS-ROOTFS t {"ev":"release_sh","a":"101"}

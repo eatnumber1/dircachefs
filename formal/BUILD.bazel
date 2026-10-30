@@ -2021,6 +2021,178 @@ IDENT_TRACE_TESTS = {
     for test, (log, cfg, event) in IDENT_TRACE_TESTS.items()
 ]
 
+# LaneRootfsTrace.tla's own tests: hand-written SYNTHETIC lane-rootfs traces
+# (trace_tests/testdata/rootfs_*.log, README-lane-rootfs-sweep-lock.md, "Trace
+# validation"), checked against lane_rootfs_sweep_lock.tla. Each test says the
+# event the first rejection must be at, or is valid.
+
+# One lane, cold cache: lock, probe, extract, publish, use, release.
+tla_trace_log_test(
+    name = "trace_rootfs_cold_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_cold.log",
+)
+
+# Two lanes extract one key: the winner publishes, the loser gets EEXIST
+# and removes its tmp.
+tla_trace_log_test(
+    name = "trace_rootfs_race_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_race.log",
+)
+
+# A sweep: a key busy (a lane holds it), its own busy, one got, retired,
+# its trash removed.
+tla_trace_log_test(
+    name = "trace_rootfs_sweep_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_sweep.log",
+)
+
+# A second sweeper's try of the global lock is busy.
+tla_trace_log_test(
+    name = "trace_rootfs_busy_global_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_busy_global.log",
+)
+
+# A crashed sweep's trash and a crashed extraction's tmp, collected by a
+# later sweep.
+tla_trace_log_test(
+    name = "trace_rootfs_crash_trash_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_crash_trash.log",
+)
+
+# A busy key try between a lane's lock_sh_attempt and its lock_sh.
+tla_trace_log_test(
+    name = "trace_rootfs_attempt_busy_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_attempt_busy.log",
+)
+
+# A sweep whose mkdtemp fails gives up after the global lock.
+tla_trace_log_test(
+    name = "trace_rootfs_mkdtemp_fail_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_mkdtemp_fail.log",
+)
+
+# A lane uses a tree the model says is partial.
+tla_trace_log_test(
+    name = "trace_rootfs_use_partial_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = "^\\{\"ev\":\"use\",\"a\":\"101\"",
+    log = "trace_tests/testdata/rootfs_use_partial.log",
+)
+
+# A sweep retires a key whose try was busy (a lane holds it).
+tla_trace_log_test(
+    name = "trace_rootfs_retire_held_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = (
+        "^\\{\"ev\":\"retire\",\"a\":\"201\"," +
+        "\"e\":\"1a2b3c4d-v1\""
+    ),
+    log = "trace_tests/testdata/rootfs_retire_held.log",
+)
+
+# A second sweep gets the global lock while the first holds it.
+tla_trace_log_test(
+    name = "trace_rootfs_two_sweeps_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = (
+        "^\\{\"ev\":\"lock_ex_try\",\"a\":\"202\"," +
+        "\"scope\":\"sweep\""
+    ),
+    log = "trace_tests/testdata/rootfs_two_sweeps.log",
+)
+
+# A retire into an occupied destination, where the model's is empty.
+tla_trace_log_test(
+    name = "trace_rootfs_collision_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = "^\\{\"ev\":\"retire\",.*\"res\":\"ENOTEMPTY\"",
+    log = "trace_tests/testdata/rootfs_collision.log",
+)
+
+# A busy key try with no holder and no pending attempt.
+tla_trace_log_test(
+    name = "trace_rootfs_busy_unheld_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = (
+        "^\\{\"ev\":\"lock_ex_try\",.*\"k\":\"9c0d1e2f-v1\"," +
+        ".*\"got\":false"
+    ),
+    log = "trace_tests/testdata/rootfs_busy_unheld.log",
+)
+
+# A lock_sh while another actor holds the key's EX.
+tla_trace_log_test(
+    name = "trace_rootfs_sh_under_ex_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = "^\\{\"ev\":\"lock_sh\",\"a\":\"103\"",
+    log = "trace_tests/testdata/rootfs_sh_under_ex.log",
+)
+
+# An event the spec does not know.
+tla_trace_log_test(
+    name = "trace_rootfs_unknown_event_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = "^\\{\"ev\":\"lock_upgrade\"",
+    log = "trace_tests/testdata/rootfs_unknown_event.log",
+)
+
+# A record of an actor after its crash.
+tla_trace_log_test(
+    name = "trace_rootfs_leftover_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = "^\\{\"ev\":\"release_sh\",\"a\":\"101\"\\}",
+    log = "trace_tests/testdata/rootfs_leftover.log",
+)
+
+# A record without its actor.
+tla_trace_log_test(
+    name = "trace_rootfs_malformed_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "rootfs/t",
+    expect_reject_event = "^\\{\"ev\":\"use\",\"tree\"",
+    log = "trace_tests/testdata/rootfs_malformed.log",
+)
+
+# A line that is not JSON: TLC cannot read the trace, which is no answer.
+tla_trace_log_test(
+    name = "trace_rootfs_unparsable_test",
+    size = "small",
+    timeout = "short",
+    expect_validator_failure = "ERROR: TLC failed on rootfs/t ",
+    log = "trace_tests/testdata/rootfs_unparsable.log",
+)
+
 # Trace.tla against a known-bug variant of dcfs.tla (step 12.6): the root's
 # trace of CrashDuringRecoveryRecoversAgain as recorded by
 # //dcfs:dir_cache_fs_crash_during_recovery_test (a crash in RecoverDirty,
