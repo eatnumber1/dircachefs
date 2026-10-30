@@ -5,6 +5,7 @@
 #include "third_party/debian/lane_rootfs_extract.h"
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 
@@ -22,6 +23,7 @@
 #include "absl/synchronization/notification.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_flock.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -103,9 +105,14 @@ class ExtractTest : public ::testing::Test {
 
   std::string Key() const { return absl::StrCat(cache_, "/", hash_, "-v1"); }
 
-  // What is in the cache root: the key and any temporary directory.
+  // What is in the cache root but the key's lock file, which Ensure makes
+  // before it looks for the tree and never removes: the key and any
+  // temporary directory.
   std::vector<std::string> CacheNames() const {
-    return testonly::ListDirectory(cache_).value_or(std::vector<std::string>());
+    std::vector<std::string> names =
+        testonly::ListDirectory(cache_).value_or(std::vector<std::string>());
+    std::erase(names, absl::StrCat(hash_, "-v1.lock"));
+    return names;
   }
 
   static absl::StatusOr<struct stat> Lstat(const std::string &path) {
@@ -376,6 +383,75 @@ TEST_F(ExtractTest, ALostRaceIsSuccessAndLeavesNoTemporaryDirectory) {
   EXPECT_THAT(testonly::ReadFileToString(Key() + "/theirs"),
               IsOkAndHolds("theirs"));
   EXPECT_THAT(Lstat(Key() + "/f"), Not(IsOk()));
+}
+
+// The lock file of a key (README-lane-rootfs-sweep-lock.md, "Protocol and
+// action map": persistent, O_CREAT, never unlinked) is there after Ensure,
+// also when the tar is refused, and free again once Ensure has returned.
+TEST_F(ExtractTest, EnsureLeavesTheKeysLockFileUnlocked) {
+  const Options good = Make(TarBuilder().File("f", "x").Finish());
+  ASSERT_THAT(Ensure(good), IsOk());
+  const std::string lock = Key() + ".lock";
+  absl::StatusOr<struct stat> st = Lstat(lock);
+  ASSERT_THAT(st, IsOk());
+  EXPECT_TRUE(S_ISREG(st->st_mode));
+  absl::StatusOr<FileDescriptor> fd = syscalls::open(lock, O_RDONLY);
+  ASSERT_THAT(fd, IsOk());
+  EXPECT_THAT(syscalls::flock(*fd, LOCK_EX | LOCK_NB), IsOk());
+
+  const Options refused = Make(TarBuilder().File("g", "y").Finish(),
+                               sha256::Hex("some other tar"));
+  EXPECT_THAT(Ensure(refused), Not(IsOk()));
+  EXPECT_THAT(Lstat(absl::StrCat(cache_, "/", sha256::Hex("some other tar"),
+                                 "-v1.lock")),
+              IsOk());
+}
+
+// Ensure holds the key's lock shared from before it looks for the tree until
+// it returns (the model's AcquireSH before Probe, lane_rootfs_sweep_lock.tla):
+// while it waits for its tar, which is a FIFO here, an exclusive try of
+// another open of the lock file is busy.
+TEST_F(ExtractTest, EnsureHoldsTheKeySharedWhileItWorks) {
+  const std::string tar = TarBuilder().File("f", "x").Finish();
+  const Options options = Make(tar);
+  ASSERT_THAT(syscalls::unlinkat(DirFd::Cwd(), options.tar_path, 0), IsOk());
+  ASSERT_THAT(
+      syscalls::mknodat(DirFd::Cwd(), options.tar_path, S_IFIFO | 0644, 0),
+      IsOk());
+  absl::StatusOr<std::string> result = absl::InternalError("not run");
+  std::thread thread([&] {
+    result = Ensure(options);
+    // As in ALostRaceIsSuccessAndLeavesNoTemporaryDirectory: an extractor
+    // that failed before it opened the FIFO would leave the open below
+    // blocked; this reader lets it return.
+    const absl::StatusOr<FileDescriptor> reader =
+        syscalls::open(options.tar_path, O_RDONLY | O_NONBLOCK);
+  });
+  // open(2) for writing returns when the extractor has opened the FIFO: it
+  // has taken the lock and found no tree.
+  absl::StatusOr<FileDescriptor> writer =
+      syscalls::open(options.tar_path, O_WRONLY);
+  absl::StatusOr<FileDescriptor> lock =
+      syscalls::open(Key() + ".lock", O_RDONLY);
+  const absl::Status busy = lock.ok()
+                                ? syscalls::flock(*lock, LOCK_EX | LOCK_NB)
+                                : lock.status();
+  if (writer.ok()) {
+    std::string_view rest = tar;
+    while (!rest.empty()) {
+      absl::StatusOr<size_t> n =
+          syscalls::write(*writer, rest.data(), rest.size());
+      if (!n.ok() || *n == 0) break;  // the assertion on `result` reports it
+      rest.remove_prefix(*n);
+    }
+    EXPECT_THAT(writer->Close(), IsOk());
+  }
+  thread.join();
+  ASSERT_THAT(writer, IsOk());
+  ASSERT_THAT(lock, IsOk());
+  EXPECT_THAT(busy, StatusIs(absl::StatusCode::kUnavailable));
+  EXPECT_THAT(result, IsOkAndHolds(Key()));
+  EXPECT_THAT(syscalls::flock(*lock, LOCK_EX | LOCK_NB), IsOk());
 }
 
 TEST_F(ExtractTest, AHalfExtractedTreeDoesNotAppearUnderTheKey) {
