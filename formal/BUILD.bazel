@@ -2205,11 +2205,11 @@ tla_trace_log_test(
 )
 
 # The two-sweeps trace against the model without the global lock
-# (BugNoGlobal, trace_tests/rootfs_no_global.cfg): valid, because that model's
-# sweep always gets the lock and never sets `global`, so GlobalSweepExclusive
-# holds in every state. It shows that the invariant is vacuous there and that
-# the rejection of this trace in trace_rootfs_two_sweeps_test comes from the
-# global lock, not from the invariant.
+# (BugNoGlobal, trace_tests/rootfs_no_global.cfg): valid. Under BugNoGlobal,
+# TryGlobal never sets `global` (lane_rootfs_sweep_lock.tla:72-74), so
+# GlobalSweepExclusive (:246-247) holds in every state; this test shows only
+# that the trace is accepted there, whereas trace_rootfs_two_sweeps_test
+# rejects it through the global lock.
 tla_trace_log_test(
     name = "trace_rootfs_two_sweeps_no_global_test",
     size = "small",
