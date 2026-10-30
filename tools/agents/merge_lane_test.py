@@ -65,7 +65,8 @@ def pass_line(commit, **changes):
     (large_tier.problem). `changes` replace fields."""
     record = {
         "commit": commit, "date": "2026-10-30T12:00:00Z", "marker": True,
-        "listed": 3, "executed": 3, "unmatched": 0,
+        "listed": 3, "executed": 3, "unmatched": 0, "shard": "0/1",
+        "sizes": ["large", "enormous"],
         "tests": {"large": {"executed": 1, "cached": 1},
                   "enormous": {"executed": 1, "cached": 0}}}
     record.update(changes)
@@ -847,7 +848,6 @@ class BoundFixture(MergeFixture):
         return str(caught.exception)
 
 
-
 class BoundTest(BoundFixture):
     """The bound on unverified code merges (formal/README-mergebound.md)."""
 
@@ -1113,6 +1113,16 @@ def fixture_log(name):
         return f.read()
 
 
+def whole_run_log():
+    """The cached-shard fixture as the log of the run of the whole large tier:
+    the fixture is shard 1/3 of CI's `full` job, and its header is the only
+    line that says so. A record is of the whole tier, `--shard=0/1`
+    (large_tier.problem, `partial`)."""
+    text = fixture_log("large_tier_cached_shard.log")
+    assert text.startswith("test.sh: shard 1/3 of sizes large,enormous: 19 ")
+    return text.replace("shard 1/3", "shard 0/1", 1)
+
+
 class LargeTierRecordTest(BoundFixture):
     """The record of a large-tier pass is evidence, and a check of evidence
     that ran on nothing is no answer (docs/rules/process/fail-no-answer.md).
@@ -1186,20 +1196,20 @@ class LargeTierRecordTest(BoundFixture):
         self.refused_record(fixture_log("large_tier_small_only.log"), "empty")
 
     def test_a_listing_of_small_tests_only_has_no_large_result(self):
-        text = fixture_log("large_tier_cached_shard.log").replace(
+        text = whole_run_log().replace(
             "listed enormous", "listed medium").replace(
             "listed large", "listed small")
 
         self.refused_record(text, "no_large_result")
 
     def test_a_log_without_the_summary_has_no_completion_marker(self):
-        text = fixture_log("large_tier_cached_shard.log")
+        text = whole_run_log()
         killed = text[:text.index("\nExecuted ")]
 
         self.refused_record(killed, "no_marker")
 
     def test_a_failed_test_is_no_pass(self):
-        text = fixture_log("large_tier_cached_shard.log")
+        text = whole_run_log()
         failed = re.sub(r"(?m)^(//test/qemu:nfs_test +)\(cached\) PASSED",
                         r"\1FAILED", text).replace(
             "Executed 0 out of 19 tests: 19 tests pass.",
@@ -1209,23 +1219,66 @@ class LargeTierRecordTest(BoundFixture):
         self.refused_record(failed, "no_marker")
 
     def test_a_listed_target_without_a_result_is_a_count_mismatch(self):
-        lines = fixture_log("large_tier_cached_shard.log").splitlines(True)
+        lines = whole_run_log().splitlines(True)
         text = "".join(line for line in lines
                        if not line.startswith("//test/qemu:nfs_test "))
 
         self.refused_record(text, "count_mismatch")
 
     def test_a_result_that_was_not_listed_is_a_count_mismatch(self):
-        text = fixture_log("large_tier_cached_shard.log").replace(
+        text = whole_run_log().replace(
             "test.sh: listed large //test/qemu:nfs_test\n", "")
 
         self.refused_record(text, "count_mismatch")
+
+    def test_a_shard_of_the_tier_is_refused_though_it_has_large_results(self):
+        # CI's shard 1/3 as it is (header line 1): 19 results, every one a
+        # large or enormous test, and two thirds of the tier not run. It must
+        # not clear the count of the merges up to main's tip.
+        self.refused_record(fixture_log("large_tier_cached_shard.log"),
+                            "partial")
+
+    def test_a_run_of_shard_0_of_3_is_refused(self):
+        text = whole_run_log().replace("shard 0/1", "shard 0/3", 1)
+
+        self.refused_record(text, "partial")
+
+    def test_a_run_of_the_small_sizes_only_is_refused(self):
+        text = whole_run_log().replace("of sizes large,enormous",
+                                       "of sizes small,medium", 1)
+
+        self.refused_record(text, "partial")
+
+    def test_a_log_without_the_header_is_refused(self):
+        text = whole_run_log().split("\n", 1)[1]
+
+        self.refused_record(text, "partial")
+
+    def test_a_worktree_at_a_commit_main_does_not_have_is_refused(self):
+        # The gate would ignore the pass and keep refusing, with no word why.
+        commit(self.tree, "1.2: not on main", name="elsewhere")
+
+        status, out, err = self.record(whole_run_log())
+
+        self.assertEqual((status, out), (1, ""), err)
+        self.assertIn("not a commit of main", err)
+        self.assertEqual(self.recorded(), [])
+
+    def test_a_worktree_at_an_earlier_commit_of_main_is_recorded(self):
+        # resolve_pass takes any commit at or before main's tip; main moves
+        # on after the foreman's worktree was made.
+        self.land("docs/x.md")
+
+        status, _, err = self.record(whole_run_log())
+
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual([r["commit"] for r in self.recorded()], [self.tip])
 
     def test_a_fully_cached_run_is_nineteen_results_and_a_pass(self):
         # CI run 39533899060, shard 1: "Executed 0 out of 19 tests: 19 tests
         # pass." is 19 results, not none.
         status, out, err = self.record(
-            fixture_log("large_tier_cached_shard.log"))
+            whole_run_log())
 
         self.assertEqual((status, err), (0, ""))
         self.assertIn("19 listed, 19 results", out)
@@ -1233,13 +1286,14 @@ class LargeTierRecordTest(BoundFixture):
         self.assertRegex(record.pop("date"), r"^\d{4}-\d\d-\d\dT[\d:]+Z$")
         self.assertEqual(record, {
             "commit": self.tip, "marker": True, "listed": 19,
-            "executed": 19, "unmatched": 0,
+            "executed": 19, "unmatched": 0, "shard": "0/1",
+            "sizes": ["large", "enormous"],
             "tests": {"large": {"executed": 0, "cached": 15},
                       "enormous": {"executed": 0, "cached": 4}}})
         self.land("c")
 
     def test_executed_and_cached_results_are_counted_per_size(self):
-        text = fixture_log("large_tier_cached_shard.log")
+        text = whole_run_log()
         for label in ("//formal:large_test", "//test/qemu:nfs_test",
                       "//test/qemu:pjdfstest_rest_test_xfs"):
             text = re.sub(r"(?m)^(%s +)\(cached\) " % re.escape(label),
@@ -1258,7 +1312,7 @@ class LargeTierRecordTest(BoundFixture):
     def test_a_dirty_worktree_is_refused(self):
         write(os.path.join(self.tree, "untracked"), "x\n")
 
-        status, _, err = self.record(fixture_log("large_tier_cached_shard.log"))
+        status, _, err = self.record(whole_run_log())
 
         self.assertEqual(status, 1)
         self.assertIn("not clean", err)
@@ -1266,7 +1320,7 @@ class LargeTierRecordTest(BoundFixture):
 
     def test_a_worktree_that_is_no_checkout_is_refused(self):
         status, _, err = self.record(
-            fixture_log("large_tier_cached_shard.log"),
+            whole_run_log(),
             worktree=os.path.join(self.home, "nowhere"))
 
         self.assertEqual(status, 1)
@@ -1283,7 +1337,7 @@ class LargeTierRecordTest(BoundFixture):
 
     def test_a_record_without_a_worktree_is_a_usage_error(self):
         log = os.path.join(self.home, "large-tier.log")
-        write(log, fixture_log("large_tier_cached_shard.log"))
+        write(log, whole_run_log())
 
         status, out, err = self.run_main("--record-large-tier", log)
 
@@ -1333,7 +1387,7 @@ class LargeTierRecordTest(BoundFixture):
 
     def test_the_record_command_is_the_foremans_unblock_and_it_clears(self):
         status, _, err = self.record(
-            fixture_log("large_tier_cached_shard.log"))
+            whole_run_log())
 
         self.assertEqual((status, err), (0, ""))
         self.land("c")

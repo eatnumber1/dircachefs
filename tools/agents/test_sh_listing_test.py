@@ -41,6 +41,9 @@ SIZES = {
     "large": ["//t:large_a", "//t:large_b", "//t:large_c"],
     "enormous": ["//e:enormous_a"],
 }
+# Two of the weekly deferred tests of test.sh (`sanitizer_weekly_tests`).
+WEEKLY = ["//test/qemu:idle_long_test",
+          "//test/qemu:pjdfstest_chown_test_ext4"]
 
 # The stand-in. Its table is the JSON in $STUB_TABLE; it appends every call
 # to $STUB_CALLS, one JSON array per line.
@@ -57,7 +60,12 @@ if command == "query":
     if table.get("query_status") or size in table.get("query_fails_for", ()):
         sys.stderr.write("ERROR: query failed (stand-in)\n")
         sys.exit(table.get("query_status") or 1)
-    for label in table["sizes"][size]:
+    labels = list(table["sizes"][size])
+    # A `manual` test is in the loading-phase set of the size unless the
+    # expression drops it with `except attr(tags, 'manual...`, like test.sh's.
+    if "except attr(tags, 'manual" not in args[1]:
+        labels += table.get("manual", {}).get(size, [])
+    for label in labels:
         print(label)
 elif command == "cquery":
     expression = " ".join(a for a in args[1:] if not a.startswith("--"))
@@ -108,7 +116,10 @@ class TestShListingTest(unittest.TestCase):
         with open(stub, "w", encoding="utf-8") as f:
             f.write(STUB % {"python": sys.executable, "fixture": FIXTURE})
         os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
-        self.table = {"sizes": dict(SIZES), "incompatible": []}
+        # The fixture is a `manual` test of the size large: `bazel query` has
+        # it, test.sh must drop it before it analyses anything (F299).
+        self.table = {"sizes": dict(SIZES), "incompatible": [],
+                      "manual": {"large": [FIXTURE]}}
         self.calls = os.path.join(root, "calls")
 
     def run_test_sh(self, *args):
@@ -136,6 +147,26 @@ class TestShListingTest(unittest.TestCase):
         self.assertEqual(
             (listing.status, sorted(listing.labels)),
             (0, sorted(SIZES["large"] + SIZES["enormous"])), listing.err)
+        self.assertNotIn(FIXTURE, listing.out + listing.err)
+
+    def test_the_fixture_is_in_the_query_of_the_stand_in_unless_dropped(self):
+        # The stand-in is faithful to the case F299 is about: the set the
+        # query lists has the fixture when the expression does not drop it.
+        stub = os.path.join(self.bin, "bazel")
+        table = os.path.join(self.directory.name, "table.json")
+        with open(table, "w", encoding="utf-8") as f:
+            json.dump(self.table, f)
+        environ = dict(os.environ, STUB_TABLE=table, STUB_CALLS=self.calls)
+        kept = subprocess.run(
+            [stub, "query", "attr(size, '^large$', tests(//...))"],
+            env=environ, capture_output=True, text=True, check=True)
+        dropped = subprocess.run(
+            [stub, "query", "attr(size, '^large$', tests(//...)) except "
+             "attr(tags, 'manual|xfstests', tests(//...))"],
+            env=environ, capture_output=True, text=True, check=True)
+
+        self.assertIn(FIXTURE, kept.stdout.split())
+        self.assertNotIn(FIXTURE, dropped.stdout.split())
 
     def test_the_printed_large_tier_command_lists_a_large_test(self):
         # The command merge_lane's refusal prints, with --list added: it
@@ -237,6 +268,28 @@ class TestShListingTest(unittest.TestCase):
             self.assertIn("empty", listing.err, args)
             self.assertEqual(
                 [c for c in listing.calls if c[0] == "test"], [], args)
+
+    def test_weekly_lists_only_the_weekly_tests(self):
+        self.table["sizes"]["large"] = SIZES["large"] + WEEKLY
+
+        listing = self.run_test_sh("--config=asan", "--weekly", "--list")
+
+        self.assertEqual(
+            (listing.status, sorted(listing.labels)), (0, sorted(WEEKLY)),
+            listing.err)
+
+    def test_weekly_whose_tests_are_not_in_the_listing_fails(self):
+        # Before F299 this printed "nothing to test" and exited 0: the weekly
+        # run that tested none of the weekly tests looked like a pass. It is a
+        # run that tests nothing, and no answer.
+        for args in (["--weekly"], ["--weekly", "--list"]):
+            listing = self.run_test_sh("--config=asan", *args)
+
+            self.assertNotEqual(listing.status, 0, args)
+            self.assertIn("empty", listing.err, args)
+            self.assertEqual(
+                [c for c in listing.calls if c[0] == "test"], [], args)
+            self.assertNotIn("nothing to test", listing.err, args)
 
     def test_a_listing_whose_every_target_is_incompatible_is_empty(self):
         self.table["incompatible"] = SIZES["large"]

@@ -20,7 +20,8 @@ SUMMARY = "\nExecuted 2 out of 3 tests: 3 tests pass.\n"
 
 def record(**changes):
     body = {"commit": COMMIT, "date": "2026-10-30T00:00:00Z", "marker": True,
-            "listed": 3, "executed": 3, "unmatched": 0,
+            "listed": 3, "executed": 3, "unmatched": 0, "shard": "0/1",
+            "sizes": ["large", "enormous"],
             "tests": {"large": {"executed": 1, "cached": 1},
                       "enormous": {"executed": 1, "cached": 0}}}
     body.update(changes)
@@ -32,8 +33,30 @@ class ReadLogTest(unittest.TestCase):
     def test_a_log_is_read_into_the_counts_per_size(self):
         self.assertEqual(large_tier.read_log(LISTING + RESULTS + SUMMARY), {
             "listed": 3, "executed": 3, "unmatched": 0, "marker": True,
+            "shard": "0/1", "sizes": ["large", "enormous"],
             "tests": {"large": {"executed": 1, "cached": 1},
                       "enormous": {"executed": 1, "cached": 0}}})
+
+    def test_the_header_gives_the_shard_and_the_sizes(self):
+        evidence = large_tier.read_log(LISTING.replace(
+            "shard 0/1 of sizes large,enormous",
+            "shard 1/3 of sizes small,large") + RESULTS + SUMMARY)
+
+        self.assertEqual((evidence["shard"], evidence["sizes"]),
+                         ("1/3", ["small", "large"]))
+
+    def test_a_log_without_the_header_has_no_shard(self):
+        evidence = large_tier.read_log(
+            LISTING.split("\n", 1)[1] + RESULTS + SUMMARY)
+
+        self.assertEqual((evidence["shard"], evidence["sizes"]), (None, []))
+
+    def test_two_different_headers_are_no_shard(self):
+        evidence = large_tier.read_log(
+            LISTING.replace("shard 0/1", "shard 1/3") + LISTING + RESULTS
+            + SUMMARY)
+
+        self.assertEqual((evidence["shard"], evidence["sizes"]), (None, []))
 
     def test_a_cached_summary_is_every_listed_test(self):
         text = LISTING + RESULTS.replace("PASSED in 1.0s", "(cached) PASSED") \
@@ -114,7 +137,7 @@ class ReadLogTest(unittest.TestCase):
     def test_an_empty_log_shows_nothing(self):
         self.assertEqual(large_tier.read_log(""), {
             "listed": 0, "executed": 0, "unmatched": 0, "marker": False,
-            "tests": {}})
+            "shard": None, "sizes": [], "tests": {}})
 
 
 class ProblemTest(unittest.TestCase):
@@ -131,6 +154,17 @@ class ProblemTest(unittest.TestCase):
                 (record(executed=2), "count_mismatch"),
                 (record(unmatched=1), "count_mismatch"),
                 (record(tests=small), "no_large_result"),
+                (record(shard="1/3"), "partial"),
+                (record(shard="0/3"), "partial"),
+                (record(shard=None), "partial"),
+                (record(sizes=["large"]), "partial"),
+                (record(sizes=["enormous", "small"]), "partial"),
+                (record(sizes=[]), "partial"),
+                (record(shard=1), "unparseable"),
+                (record(sizes="large,enormous"), "unparseable"),
+                (record(sizes=["large", 3]), "unparseable"),
+                ({k: v for k, v in record().items() if k != "shard"},
+                 "unparseable"),
                 (record(tests={"large": {"executed": 3, "cached": 3}}),
                  "unparseable"),
                 (record(tests="unknown"), "unparseable"),
@@ -156,6 +190,17 @@ class ProblemTest(unittest.TestCase):
             record(listed=0, executed=0, tests={}, marker=False))
 
         self.assertEqual(why.reason, "empty")
+
+    def test_the_order_is_empty_before_partial(self):
+        # A log of an older command, with no listing and no header.
+        why = large_tier.problem(record(
+            listed=0, executed=0, tests={}, shard=None, sizes=[]))
+
+        self.assertEqual(why.reason, "empty")
+
+    def test_the_sizes_may_be_in_any_order_and_have_more(self):
+        self.assertIsNone(large_tier.problem(record(
+            sizes=["small", "enormous", "medium", "large"])))
 
     def test_one_large_result_is_enough_and_cached_counts(self):
         self.assertIsNone(large_tier.problem(record(
