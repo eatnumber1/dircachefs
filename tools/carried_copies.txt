@@ -46,5 +46,7 @@ third_party/debian/tar_tree.cc | ours | - | - | -
 third_party/debian/tar_tree.h | ours | - | - | -
 third_party/debian/tar_tree_test.cc | ours | - | - | -
 third_party/debian/testonly/lane_rootfs_recorder.cc | ours | - | - | -
+third_party/debian/testonly/pause_gate.cc | ours | - | - | -
+third_party/debian/testonly/pause_gate.h | ours | - | - | -
 third_party/debian/testonly/tar_builder.cc | ours | - | - | -
 third_party/debian/testonly/tar_builder.h | ours | - | - | -

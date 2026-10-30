@@ -38,6 +38,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "third_party/debian/sha256.h"
+#include "third_party/debian/testonly/pause_gate.h"
 #include "third_party/debian/testonly/tar_builder.h"
 
 namespace dcfs::lane_rootfs {
@@ -309,18 +310,14 @@ class Race {
   absl::Status RunHeld(const Actor &held, const Actor &other) {
     const std::string fifo = Path("pause");
     testonly::RemoveAll(fifo);
-    RETURN_IF_ERROR(syscalls::mknodat(DirFd::Cwd(), fifo, S_IFIFO | 0600, 0));
+    ASSIGN_OR_RETURN(PauseGate gate, PauseGate::Make(fifo));
     ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
     if (pid == 0) Exec(held, "", false);
-    // open(2) for writing returns once `held` opened the FIFO at its pause
-    // point (fifo(7)). If it never gets there, this waits until the test's
-    // timeout, which fails the test.
-    absl::StatusOr<FileDescriptor> gate =
-        syscalls::open(fifo, O_WRONLY | O_CLOEXEC);
-    absl::Status result = gate.status();
-    if (gate.ok()) result = RunAll({other}, false);
-    // The close is the end of file `held` waits for.
-    if (gate.ok()) RETURN_IF_ERROR(gate->Close());
+    // Returns once `held` is at its pause point, or fails at once if it
+    // ended first.
+    absl::Status result = gate.Wait(pid);
+    if (result.ok()) result = RunAll({other}, false);
+    RETURN_IF_ERROR(gate.Release());
     int status = 0;
     RETURN_IF_ERROR(syscalls::waitpid(pid, &status, 0).status());
     if (result.ok() && fault_.empty() &&

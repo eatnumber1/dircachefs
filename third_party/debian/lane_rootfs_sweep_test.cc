@@ -7,6 +7,7 @@
 // root; one test runs the program as another user.
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -33,6 +34,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "third_party/debian/sha256.h"
+#include "third_party/debian/testonly/pause_gate.h"
 #include "third_party/debian/testonly/tar_builder.h"
 
 namespace dcfs::lane_rootfs {
@@ -160,6 +162,15 @@ class SweepTest : public ::testing::Test {
                      !syscalls::setresuid(uid, uid, uid).ok())) {
       syscalls::_exit(125);
     }
+    if (leftover_tmp_) {
+      // The tmp name the program will use: its key's, with this pid.
+      const std::string tmp = absl::StrCat(
+          Key(name == "a" ? hash_a_ : hash_b_), ".tmp.", syscalls::getpid());
+      if (!syscalls::mkdir(tmp, 0700).ok() ||
+          !WriteFile(tmp + "/left", "x").ok()) {
+        syscalls::_exit(125);
+      }
+    }
     (void)syscalls::execv(kMain, Argv(name, sweep));
     syscalls::_exit(127);
   }
@@ -229,6 +240,9 @@ class SweepTest : public ::testing::Test {
   std::string cache_;
   std::string hash_a_;
   std::string hash_b_;
+  // Whether Start leaves a tmp of the run's own pid, as a crashed run with
+  // that pid would.
+  bool leftover_tmp_ = false;
 };
 
 TEST_F(SweepTest, AnUnheldKeyIsRetiredAndTheCurrentOneKept) {
@@ -348,8 +362,10 @@ TEST_F(SweepTest, ATracedSweepWritesItsEvents) {
   Extract("a", true,
           {{"DCFS_ROOTFS_TRACE", trace}, {"DCFS_ROOTFS_TRACE_NAME", "sweep"}});
   const auto lines = TraceLines(trace, "sweep");
-  // The keys are tried in the order of their names: a's own try is busy, b's
-  // gets, and b is retired (its tree, frozen, removed in three phases).
+  // The keys are tried in the order of their names (ListDirectory sorts
+  // them, and a key's lock file is its name and a suffix): a's own try is
+  // busy, b's gets, and b is retired (its tree, frozen, removed in three
+  // phases).
   std::vector<std::string> want = {
       "lock_sh_attempt", "lock_sh",        "ensure_probe", "use",
       "lock_ex_try",     "old_trash_done", "mkdtemp"};
@@ -429,22 +445,77 @@ TEST_F(SweepTest, ACrashPointEndsTheRunAndFreesItsLock) {
   }
 }
 
+// A tmp left with the run's own pid, as a crashed run with that pid leaves
+// it: the run removes it before its mkdir. The model has no step for that
+// (lane_rootfs_sweep_lock.tla, Crash: "Restart/own-PID stale-tmp cleanup is
+// not modeled"), so the trace says it with an event of its own, which the
+// checker cannot take: such a trace is rejected rather than passed.
+TEST_F(SweepTest, ALeftoverTmpOfTheRunsOwnPidIsTraced) {
+  ASSERT_THAT(syscalls::mkdir(cache_, 0755), IsOk());
+  leftover_tmp_ = true;
+  const std::string trace = Path("trace");
+  Extract("a", false,
+          {{"DCFS_ROOTFS_TRACE", trace}, {"DCFS_ROOTFS_TRACE_NAME", "left"}});
+  const auto lines = TraceLines(trace, "left");
+  ASSERT_THAT(Events(lines),
+              ElementsAre("lock_sh_attempt", "lock_sh", "ensure_probe",
+                          "stale_tmp", "extract_mkdir", "extract", "extract",
+                          "extract", "rename_publish", "use", "release_sh"));
+  EXPECT_EQ(lines[3].at("e"), Short(hash_a_) + ".tmp." + lines[0].at("a"));
+  EXPECT_NE(lines[3].at("tree"), "0");
+  EXPECT_FALSE(Exists(Key(hash_a_) + "/left"));
+  EXPECT_THAT(testonly::ReadFileToString(Key(hash_a_) + "/g"),
+              IsOkAndHolds("a"));
+}
+
+// A partial tree keeps its mark until every entry of it is gone, so a removal
+// cut short (here by a mount point, whose rmdir(2) is EBUSY) leaves it
+// partial, as the model's tree still is, and not whole.
+TEST_F(SweepTest, ARemovalCutShortLeavesAPartialTreeMarkedPartial) {
+  const std::string trace = Path("trace");
+  absl::StatusOr<Ran> run =
+      Run("a", false,
+          {{"DCFS_ROOTFS_TRACE", trace},
+           {"DCFS_ROOTFS_TRACE_NAME", "crash"},
+           {"DCFS_LANE_ROOTFS_CRASH_AT", "extract_partial"}});
+  ASSERT_THAT(run, IsOk());
+  const auto lines = TraceLines(trace, "crash");
+  ASSERT_FALSE(lines.empty());
+  const std::string tmp_name =
+      absl::StrCat(hash_a_, "-v1.tmp.", lines[0].at("a"));
+  const std::string tmp = cache_ + "/" + tmp_name;
+  ASSERT_THAT(syscalls::mkdir(tmp + "/m", 0700), IsOk());
+  ASSERT_THAT(syscalls::mount("none", tmp + "/m", "tmpfs", 0, nullptr),
+              IsOk());
+  // A sweep of b's lane retires the tmp into its trash and stops there.
+  run = Run("b", true);
+  ASSERT_THAT(run, IsOk());
+  EXPECT_NE(WEXITSTATUS(run->wait_status), 0);
+  std::string left;
+  for (const std::string &name : CacheNames()) {
+    if (name.starts_with("trash.")) left = cache_ + "/" + name + "/" + tmp_name;
+  }
+  ASSERT_FALSE(left.empty());
+  absl::StatusOr<struct stat> st = syscalls::stat(left);
+  EXPECT_THAT(syscalls::umount2(left + "/m", 0), IsOk());
+  ASSERT_THAT(st, IsOk());
+  EXPECT_EQ(st->st_mode & 07777, S_ISVTX | 0710);
+}
+
 // A pause point (the race test's phase 3) holds the run there, its locks
-// held, until the test has opened the FIFO for writing and closed it.
-TEST_F(SweepTest, APausePointHoldsTheRunUntilItsFifoIsClosed) {
-  const std::string fifo = Path("pause");
-  ASSERT_THAT(syscalls::mknodat(DirFd::Cwd(), fifo, S_IFIFO | 0600, 0), IsOk());
+// held, until the test lets it go (testonly/pause_gate.h).
+TEST_F(SweepTest, APausePointHoldsTheRunUntilItsGateIsReleased) {
+  absl::StatusOr<PauseGate> gate = PauseGate::Make(Path("pause"));
+  ASSERT_THAT(gate, IsOk());
   const std::string trace = Path("trace");
   absl::StatusOr<pid_t> pid =
       Start("a", false,
             {{"DCFS_ROOTFS_TRACE", trace},
              {"DCFS_ROOTFS_TRACE_NAME", "pause"},
-             {"DCFS_LANE_ROOTFS_PAUSE_AT", "use:" + fifo}},
+             {"DCFS_LANE_ROOTFS_PAUSE_AT", "use:" + gate->path()}},
             0, Path("stdout"));
   ASSERT_THAT(pid, IsOk());
-  // Returns once the program opened the FIFO at its pause point.
-  absl::StatusOr<FileDescriptor> gate = syscalls::open(fifo, O_WRONLY);
-  ASSERT_THAT(gate, IsOk());
+  ASSERT_THAT(gate->Wait(*pid), IsOk());
   EXPECT_THAT(
       Events(TraceLines(trace, "pause")),
       ElementsAre("lock_sh_attempt", "lock_sh", "ensure_probe", "extract_mkdir",
@@ -454,11 +525,29 @@ TEST_F(SweepTest, APausePointHoldsTheRunUntilItsFifoIsClosed) {
   ASSERT_THAT(lock, IsOk());
   EXPECT_THAT(syscalls::flock(*lock, LOCK_EX | LOCK_NB),
               StatusIs(absl::StatusCode::kUnavailable));
-  ASSERT_THAT(gate->Close(), IsOk());
+  ASSERT_THAT(gate->Release(), IsOk());
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(*pid, &status, 0), IsOkAndHolds(*pid));
   EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << status;
   EXPECT_EQ(Events(TraceLines(trace, "pause")).back(), "release_sh");
+}
+
+// A run that ends before its pause point (one at `global`, which a run
+// without --sweep never reaches) ends the test's wait at once.
+TEST_F(SweepTest, ARunThatEndsBeforeItsPausePointEndsTheWait) {
+  absl::StatusOr<PauseGate> gate = PauseGate::Make(Path("pause"));
+  ASSERT_THAT(gate, IsOk());
+  absl::StatusOr<pid_t> pid =
+      Start("a", false,
+            {{"DCFS_ROOTFS_TRACE", Path("trace")},
+             {"DCFS_LANE_ROOTFS_PAUSE_AT", "global:" + gate->path()}},
+            0, Path("stdout"));
+  ASSERT_THAT(pid, IsOk());
+  EXPECT_THAT(gate->Wait(*pid),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(*pid, &status, 0), IsOkAndHolds(*pid));
+  EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << status;
 }
 
 TEST_F(SweepTest, WithoutATraceACrashPointIsNotTaken) {
