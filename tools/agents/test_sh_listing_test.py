@@ -122,13 +122,14 @@ class TestShListingTest(unittest.TestCase):
                       "manual": {"large": [FIXTURE]}}
         self.calls = os.path.join(root, "calls")
 
-    def run_test_sh(self, *args):
+    def run_test_sh(self, *args, environment=None):
         table = os.path.join(self.directory.name, "table.json")
         with open(table, "w", encoding="utf-8") as f:
             json.dump(self.table, f)
         environ = dict(os.environ, STUB_TABLE=table, STUB_CALLS=self.calls,
                        PATH=self.bin + os.pathsep + os.environ["PATH"])
         environ.pop("DCFS_CI_KVM", None)
+        environ.update(environment or {})
         done = subprocess.run(
             ["bash", os.path.abspath(TEST_SH), *args], cwd=self.work,
             env=environ, capture_output=True, text=True, check=False)
@@ -174,10 +175,16 @@ class TestShListingTest(unittest.TestCase):
         env = types.SimpleNamespace(path=lambda name: name)
         text = merge_lane.refusal_text(env, 16, "")
         printed = [part for part in text.split("`")
-                   if part.startswith(".github/ci/test.sh ")]
+                   if part.startswith("DCFS_CI_KVM=1 .github/ci/test.sh ")]
         self.assertEqual(len(printed), 1, text)
+        # VAR=VALUE words, then the script, then its arguments.
+        words = shlex.split(printed[0])
+        script = next(i for i, word in enumerate(words)
+                      if word.endswith("test.sh"))
+        environment = dict(word.split("=", 1) for word in words[:script])
 
-        listing = self.run_test_sh(*shlex.split(printed[0])[1:], "--list")
+        listing = self.run_test_sh(*words[script + 1:], "--list",
+                                   environment=environment)
 
         self.assertEqual(listing.status, 0, listing.err)
         self.assertIn("//t:large_a", listing.labels)

@@ -458,10 +458,16 @@ To unblock, the merging foreman runs the large tier locally at main's tip:
 in a worktree of main (a lane checked out at `main`, not the main checkout,
 whose Bazel server is russ's), one guest at a time and uncached, with access
 to `/dev/kvm`, with its output, stdout and stderr, in a file:
-`.github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no`
-(the sizes of CI's `full` job; not `--config=fast`, which keeps only small
-tests, and with `--shard`, without which test.sh ignores `--sizes`). Only if it
-passes, the foreman records the run with merge_lane,
+
+```
+DCFS_CI_KVM=1 .github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no
+```
+
+(`DCFS_CI_KVM=1`, without which test.sh leaves out six pjdfstest xfs and
+btrfs tests and a pass is of 52 of the 58 targets; the sizes of CI's `full`
+job; not `--config=fast`, which keeps only small tests, and with `--shard`,
+without which test.sh ignores `--sizes`). Only if it passes, the foreman
+records the run with merge_lane,
 `python3 -I tools/agents/merge_lane.py --record-large-tier LOG --worktree WORKTREE`,
 which clears the count of every merge up to the commit of the worktree. The
 record is evidence, not a commit: merge_lane reads the log, and refuses one

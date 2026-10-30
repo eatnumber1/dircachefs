@@ -53,7 +53,8 @@ rule 7 of `docs/plan/process.md`), one guest at a time and uncached; the
 command is in the rule, `--sizes` being the `full` job's.
 
 Only if the run passes, the foreman records the commit it was at, with
-`git -C WORKTREE rev-parse HEAD >> "$DCFS_DASHBOARD_DIR/large_tier_manual.txt"`.
+`python3 -I tools/agents/merge_lane.py --record-large-tier LOG --worktree WORKTREE`
+(it writes `large_tier_manual.jsonl`, after checking the run's log).
 That is `ManualPass`; it clears the count. If it is red, nothing is recorded:
 each red target is marked with an owner and a step
 (`merge_lane --mark-red TARGET --owner OWNER --step STEP`) and the bisection

@@ -485,7 +485,7 @@ The large tier is the tests of size large and enormous, CI's `full` job. The
 refusal of the bound prints the command that runs it locally:
 
 ```
-.github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no
+DCFS_CI_KVM=1 .github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no
 ```
 
 (`merge_lane.LARGE_TIER_COMMAND`), in a worktree of main, with its output,

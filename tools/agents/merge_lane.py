@@ -108,9 +108,12 @@ CI_WORKFLOW = "CI"
 # --test_size_filters=small (`test:fast` in .bazelrc), so neither --config=fast
 # nor a missing --shard may be in it: with them it ran 578 small tests and no
 # large one (docs/plan/notes/test-regime-2026-10-29.md, "Why"). One guest at a
-# time and uncached, so that the pass is a run and not a cache hit.
-LARGE_TIER_COMMAND = (".github/ci/test.sh --sizes=large,enormous --shard=0/1 "
-                      "--local_test_jobs=1 --cache_test_results=no")
+# time and uncached, so that the pass is a run and not a cache hit. With
+# DCFS_CI_KVM=1: without it test.sh leaves out six pjdfstest xfs and btrfs
+# tests (a local pass of 52 of the 58 targets).
+LARGE_TIER_COMMAND = ("DCFS_CI_KVM=1 .github/ci/test.sh --sizes=large,enormous "
+                      "--shard=0/1 --local_test_jobs=1 "
+                      "--cache_test_results=no")
 # What records the run (record_large_tier), from the checkout of the repository
 # the foreman is in: no Bazel, and no test graph, which it does not read.
 LARGE_TIER_RECORD = ("python3 -I tools/agents/merge_lane.py "
