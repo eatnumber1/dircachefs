@@ -28,12 +28,10 @@ lane_sandbox | tools/agents/lane_sandbox* | - | -
 gap: lane_sandbox | model in progress on an unmerged lane branch (formal/lane_containment.tla, LaneContainmentTrace.tla there), not on main yet; on main formal/README-lane-rootfs.md (lines 80, 88) and formal/known_bugs/lane_rootfs_naive.tla:56 only mention lane_sandbox, and none models it
 
 # The rootfs cache's extraction, sweep and lock protocol. formal/
-# LaneRootfsTrace.tla checks SYNTHETIC hand-written traces only (formal/README-
-# lane-rootfs-sweep-lock.md:306): on main nothing in third_party/debian/
-# lane_rootfs_extract* emits the events (README-lane-rootfs-sweep-lock.md:365),
-# so no trace of the real code is checked and the trace field is `-`.
-lane_rootfs_extract | third_party/debian/lane_rootfs_extract* | formal/lane_rootfs_sweep_lock.tla | -
-gap: lane_rootfs_extract | formal/LaneRootfsTrace.tla EXTENDS the model but validates only SYNTHETIC hand-written traces (formal/README-lane-rootfs-sweep-lock.md:306, 365), and lane_rootfs_extract on main emits no events to replay; name the trace spec in this row and take this line off when it lands
+# LaneRootfsTrace.tla validates traces that lane_rootfs_extract itself emits
+# (third_party/debian/lane_rootfs_race_test forks racing processes and checks
+# their DCFS-ROOTFS lines with TLC; formal/README-lane-rootfs-sweep-lock.md).
+lane_rootfs_extract | third_party/debian/lane_rootfs_extract* | formal/lane_rootfs_sweep_lock.tla | formal/LaneRootfsTrace.tla
 
 # merge_lane's gate: the merge decision, the red-main rule, the pass records.
 # MergeTrace validates recorded runs of merge_lane.py (formal/README.md, "Trace

@@ -2267,10 +2267,14 @@ class RealModelRegistryTest(unittest.TestCase):
         text = repo_shape.read(REAL["root"], MODELS_LIST)
         self.assertRegex(text, r"(?m)^gap: foreman_session \|")
 
-    def test_the_synthetic_only_rootfs_trace_is_a_gap(self):
+    def test_the_rootfs_extractor_has_a_trace_spec_and_no_gap(self):
+        # lane_rootfs_race_test checks traces the extractor itself emits
+        # against LaneRootfsTrace.tla, so the row names it and has no gap.
         text = repo_shape.read(REAL["root"], MODELS_LIST)
-        self.assertRegex(text, r"(?m)^gap: lane_rootfs_extract \|")
-        self.assertRegex(text, r"(?m)^lane_rootfs_extract \|.*\| -$")
+        self.assertNotRegex(text, r"(?m)^gap: lane_rootfs_extract \|")
+        self.assertRegex(
+            text,
+            r"(?m)^lane_rootfs_extract \|.*\| formal/LaneRootfsTrace\.tla$")
 
 
 # The shrink-only lists of the comment rules.
