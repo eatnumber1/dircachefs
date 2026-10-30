@@ -4,8 +4,11 @@
 // written with one write(2) (docs/plan/notes/lane-rootfs-trace-2026-10-30.md,
 // "Events"). <trace> is DCFS_ROOTFS_TRACE_NAME ("t" without it). Then, and
 // only then, DCFS_LANE_ROOTFS_CRASH_AT=<point>[:<n>] ends the process at the
-// n-th time (1 without it) it reaches crash point <point>, and
-// DCFS_LANE_ROOTFS_FAULT (no_global, no_key_lock) builds in a code fault.
+// n-th time (1 without it) it reaches crash point <point>,
+// DCFS_LANE_ROOTFS_PAUSE_AT=<point>:<fifo> holds it at the first time it
+// reaches <point> until a test has opened the FIFO <fifo> for writing and
+// closed it again, and DCFS_LANE_ROOTFS_FAULT (no_global, no_key_lock) builds
+// in a code fault.
 #include <fcntl.h>
 #include <sys/file.h>
 
@@ -50,12 +53,15 @@ std::string Env(const char *name) {
 class Recorder final : public Events {
  public:
   Recorder(FileDescriptor out, std::string trace, std::string cache_root,
-           std::string crash_point, int crash_at, std::optional<Fault> fault)
+           std::string crash_point, int crash_at, std::string pause_point,
+           std::string pause_fifo, std::optional<Fault> fault)
       : out_(std::move(out)),
         trace_(std::move(trace)),
         mutex_path_(absl::StrCat(cache_root, "/.trace.lock")),
         crash_point_(std::move(crash_point)),
         crash_at_(crash_at),
+        pause_point_(std::move(pause_point)),
+        pause_fifo_(std::move(pause_fifo)),
         fault_(fault),
         actor_(absl::StrCat(syscalls::getpid())) {}
 
@@ -99,6 +105,10 @@ class Recorder final : public Events {
 
   void CrashPoint(std::string_view point,
                   absl::FunctionRef<void()> close_locks) override {
+    if (point == pause_point_ && !paused_) {
+      paused_ = true;
+      Pause();
+    }
     if (point != crash_point_ || ++reached_ != crash_at_) return;
     // The lock descriptors are closed inside the mutex, each the last
     // reference to its open file description, so its lock goes there
@@ -115,6 +125,20 @@ class Recorder final : public Events {
   bool Has(Fault fault) const override { return fault_ == fault; }
 
  private:
+  // Waits on the FIFO's events, outside the trace mutex: open(2) of a FIFO
+  // for reading blocks until a writer opens it (fifo(7)), which tells the
+  // test this process is here; read(2) returns 0 once that writer closed it,
+  // which lets the process go on.
+  void Pause() {
+    absl::StatusOr<FileDescriptor> fifo =
+        syscalls::open(pause_fifo_, O_RDONLY | O_CLOEXEC);
+    if (!fifo.ok()) Die("open of the pause FIFO", fifo.status());
+    char byte = 0;
+    absl::StatusOr<size_t> n = syscalls::read(*fifo, &byte, 1);
+    while (n.ok() && *n != 0) n = syscalls::read(*fifo, &byte, 1);
+    if (!n.ok()) Die("read of the pause FIFO", n.status());
+  }
+
   [[noreturn]] static void Die(std::string_view what,
                                const absl::Status &status) {
     absl::FPrintF(stderr, "lane_rootfs_extract: trace: %s: %s\n", what,
@@ -130,6 +154,9 @@ class Recorder final : public Events {
   std::string crash_point_;
   int crash_at_;
   int reached_ = 0;
+  std::string pause_point_;
+  std::string pause_fifo_;
+  bool paused_ = false;
   std::optional<Fault> fault_;
   std::string actor_;
 };
@@ -153,6 +180,17 @@ absl::StatusOr<std::unique_ptr<Events>> MainEvents(
     }
     point.resize(colon);
   }
+  std::string pause = Env("DCFS_LANE_ROOTFS_PAUSE_AT");
+  std::string fifo;
+  if (!pause.empty()) {
+    const size_t colon = pause.find(':');
+    if (colon == pause.npos || colon + 1 == pause.size()) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "DCFS_LANE_ROOTFS_PAUSE_AT=", pause, ": want <point>:<fifo>"));
+    }
+    fifo = pause.substr(colon + 1);
+    pause.resize(colon);
+  }
   std::optional<Fault> fault;
   const std::string named = Env("DCFS_LANE_ROOTFS_FAULT");
   if (named == "no_global") {
@@ -168,7 +206,8 @@ absl::StatusOr<std::unique_ptr<Events>> MainEvents(
       syscalls::open(
           output, O_WRONLY | O_APPEND | O_CREAT | O_NOCTTY | O_CLOEXEC, 0644));
   return std::make_unique<Recorder>(std::move(out), std::move(trace),
-                                    cache_root, std::move(point), at, fault);
+                                    cache_root, std::move(point), at,
+                                    std::move(pause), std::move(fifo), fault);
 }
 
 }  // namespace dcfs::lane_rootfs

@@ -144,12 +144,12 @@ class SweepTest : public ::testing::Test {
   // standard output into the file `out`.
   absl::StatusOr<pid_t> Start(
       const std::string &name, bool sweep,
-      const std::vector<std::pair<std::string, std::string>> &env,
-      uid_t uid, const std::string &out) {
+      const std::vector<std::pair<std::string, std::string>> &env, uid_t uid,
+      const std::string &out) {
     ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
     if (pid != 0) return pid;
-    absl::StatusOr<FileDescriptor> fd = syscalls::open(
-        out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    absl::StatusOr<FileDescriptor> fd =
+        syscalls::open(out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
     if (!fd.ok() || !syscalls::dup2(*fd, STDOUT_FILENO).ok()) {
       syscalls::_exit(125);
     }
@@ -433,8 +433,7 @@ TEST_F(SweepTest, ACrashPointEndsTheRunAndFreesItsLock) {
 // held, until the test has opened the FIFO for writing and closed it.
 TEST_F(SweepTest, APausePointHoldsTheRunUntilItsFifoIsClosed) {
   const std::string fifo = Path("pause");
-  ASSERT_THAT(syscalls::mknodat(DirFd::Cwd(), fifo, S_IFIFO | 0600, 0),
-              IsOk());
+  ASSERT_THAT(syscalls::mknodat(DirFd::Cwd(), fifo, S_IFIFO | 0600, 0), IsOk());
   const std::string trace = Path("trace");
   absl::StatusOr<pid_t> pid =
       Start("a", false,
@@ -446,10 +445,10 @@ TEST_F(SweepTest, APausePointHoldsTheRunUntilItsFifoIsClosed) {
   // Returns once the program opened the FIFO at its pause point.
   absl::StatusOr<FileDescriptor> gate = syscalls::open(fifo, O_WRONLY);
   ASSERT_THAT(gate, IsOk());
-  EXPECT_THAT(Events(TraceLines(trace, "pause")),
-              ElementsAre("lock_sh_attempt", "lock_sh", "ensure_probe",
-                          "extract_mkdir", "extract", "extract", "extract",
-                          "rename_publish", "use"));
+  EXPECT_THAT(
+      Events(TraceLines(trace, "pause")),
+      ElementsAre("lock_sh_attempt", "lock_sh", "ensure_probe", "extract_mkdir",
+                  "extract", "extract", "extract", "rename_publish", "use"));
   absl::StatusOr<FileDescriptor> lock =
       syscalls::open(Key(hash_a_) + ".lock", O_RDONLY);
   ASSERT_THAT(lock, IsOk());

@@ -49,9 +49,10 @@ using ::dcfs::tar_tree::TarBuilder;
 constexpr char kMain[] = "/test/data/lane_rootfs_extract_static";
 // The size of the experiment: rounds run, all of them. Phases 2 and 3 make
 // the crashes, the busy key of another and the busy global certain in every
-// round; more rounds race phase 1 more often. TLC takes about three minutes
-// a round's trace, so three keep //third_party/debian:lane_rootfs_race_test
-// near ten.
+// round; more rounds race phase 1 more often. TLC took four to six minutes a
+// round's trace (275 to 306 lines) in the first run with phase 3, so three
+// rounds are a quarter of an hour of
+// //third_party/debian:lane_rootfs_race_test.
 constexpr int kRounds = 3;
 // The tars' size, a choice: enough members that an extraction or a removal
 // spans several scheduler ticks of the guest, so that the processes of

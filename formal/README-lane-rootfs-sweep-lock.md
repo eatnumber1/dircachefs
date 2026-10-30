@@ -382,7 +382,8 @@ not reach, are in the spec but in no valid trace.
 `lane_rootfs_events.h` (a no-op in production; the testonly program's
 recorder, `testonly/lane_rootfs_recorder.cc`, writes them when
 `DCFS_ROOTFS_TRACE` names an output, and only it has the crash points,
-`DCFS_LANE_ROOTFS_CRASH_AT`, and the code faults, `DCFS_LANE_ROOTFS_FAULT`).
+`DCFS_LANE_ROOTFS_CRASH_AT`, the pause points, `DCFS_LANE_ROOTFS_PAUSE_AT`,
+and the code faults, `DCFS_LANE_ROOTFS_FAULT`).
 `third_party/debian/lane_rootfs_race_test.cc` runs, in a unit guest, rounds
 of extractors, lanes and sweepers of two keys as separate processes on one
 cache root (the design note, "The race test"), and fails unless the
@@ -397,11 +398,13 @@ ENOENT.
 | `//third_party/debian:lane_rootfs_race_fault_no_key_lock_test` | the code without the key lock: rejected at a key `got` while an actor holds the key shared, or at a lane's `lock_sh` while a sweep's try got the key (both seen) |
 | `//third_party/debian:lane_rootfs_race_model_no_global_test` | the correct code's busy global try against `BugNoGlobal`: rejected there |
 
-In the run the step report cites: 3 of 3 rounds valid, 219 to 228 events
-each, about two and a half minutes of TLC each; over them 12 winners, 13
-losers, 2 busy keys of another and 17 of the sweeper's own, 7 busy global
-tries, 11 crashes with 10 leftovers collected, 5 retire ENOENT, no
-ENOTEMPTY and no `T_EarlySH` step. The model's retirement mutants
+In the run the step report cites: 3 of 3 rounds valid, 276 to 284 events
+each, four and a half to five minutes of TLC each; over them 15 winners,
+13 losers, 7 busy keys of another and 25 of the sweeper's own, 8 busy
+global tries, 11 crashes with 11 leftovers collected, 5 retire ENOENT, no
+ENOTEMPTY and no `T_EarlySH` step. Phase 3 of each round (a testonly pause point,
+`DCFS_LANE_ROOTFS_PAUSE_AT`) makes a busy key of another and a busy global
+certain; phase 1's free race adds its own. The model's retirement mutants
 (`known_bugs/LaneRootfsRetirementMutants.tla`) still have no trace spec.
 
 ## Real-trace emit contract

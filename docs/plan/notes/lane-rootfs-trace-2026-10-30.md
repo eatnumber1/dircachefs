@@ -172,13 +172,18 @@ so that an extraction or a removal spans several scheduler ticks):
 2. one at a time: a sweeper of b collects what phase 1 left; a lane of a
    crashes after its first member; a sweeper of b collects that tmp and
    retires the absent a (ENOENT); a sweeper of a crashes after its mkdtemp;
-   a sweeper of b collects that trash as old trash.
+   a sweeper of b collects that trash as old trash;
+3. a lane of a is held at its pause point `use` while a sweeper of b runs
+   (a's key busy for another), then a sweeper of a is held at `global`
+   while a sweeper of b tries the sweep lock (busy global).
 
-Phase 2 makes the crash features certain; the winner and loser, the busy
-key and the busy global come from phase 1's race. Every round runs (a fixed
-experiment, not a retry): three for the checked test, eight for the tests
-that copy one round to the console (the faults and the busy global against
-`BugNoGlobal`).
+Phases 2 and 3 make the crashes, the busy key of another and the busy global
+certain in every round; phase 1's race adds its own and is where the
+winner and the losers come from. Before phase 3, in 17 checked rounds, the
+busy key of another and the busy global were each absent in about three,
+two of them in a row once. Every round runs (a fixed experiment, not a
+retry): three, for the checked test and for those that copy one round to
+the console (the faults and the busy global against `BugNoGlobal`).
 
 ## Corrections by F289-C (2026-10-30)
 
@@ -217,6 +222,12 @@ Where the code needed what the text above did not say:
   `global`, `old_trash_done`, `mkdtemp`, `key_try`, `retire`,
   `retire_done`, `release_key`, `pass_done`, `trash_open`, `trash_child`,
   `trash_rmdir`, `own_trash_done`, each after the line of its step.
+- **Pause points.** `DCFS_LANE_ROOTFS_PAUSE_AT=<point>:<fifo>` (testonly,
+  tracing only) holds the process at the first time it reaches crash point
+  `<point>`, outside the trace mutex: it opens the FIFO for reading, which
+  waits for the test's open for writing (fifo(7)), and reads to the end of
+  file, which the test's close gives. No timer; a process that never
+  reaches its point leaves the test waiting until its timeout.
 - **A failed mkdtemp** ends the sweep (`CreateTrashFail`, then the global
   release) and is returned: the program exits 1.
 - **Faults.** `DCFS_LANE_ROOTFS_FAULT` (`no_global`, `no_key_lock`), read
