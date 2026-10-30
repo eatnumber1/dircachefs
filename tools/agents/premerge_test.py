@@ -672,11 +672,14 @@ class FakeBazel:
         self.during_coverage = None
         self.lcov_seen = None
         self.check_output = None
+        self.info_status = 0
 
     def __call__(self, args, capture):
         self.calls.append((list(args), capture))
         verb = args[0]
         if verb == "info":
+            if self.info_status:
+                return self.info_status, ""
             return 0, "%s\n" % self.output_path
         if verb == "coverage":
             if self.during_coverage:
@@ -997,6 +1000,74 @@ class CoverageRunTest(CoverageCase):
         self.assertEqual(part["verdict"], "error")
         self.assertEqual(part["tool_exit"], 2)
         self.assertIn("coverage.md", part["tool_last_line"])
+
+    def test_a_bazel_that_cannot_say_where_its_output_is_an_error(self):
+        self.commit_cc()
+        self.bazel.info_status = 1
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertIn("bazel info output_path exited with status 1",
+                      part["reason"])
+        self.assertNotIn("coverage", self.bazel.verbs())
+
+    def test_a_filter_that_fails_or_is_not_in_the_tree_is_an_error(self):
+        self.commit_cc()
+        for script in ("exit 3\n", None):
+            with self.subTest(script=script):
+                path = self.repo / ".github" / "ci" / "filter_lcov.sh"
+                if script is None:
+                    git(self.repo, "rm", "-q", "-f", str(path))
+                else:
+                    write(path, script)
+                    git(self.repo, "add", "-A")
+                git(self.repo, "commit", "-q", "-m", "1.3: filter")
+                self.bazel = FakeBazel(self)
+
+                part, _ = self.cover()
+
+                self.assertEqual(part["verdict"], "error")
+                self.assertIn(premerge.FILTER_SCRIPT, part["reason"])
+                self.assertNotIn("test", self.bazel.verbs())
+
+    def test_a_diff_that_cannot_be_made_is_an_error(self):
+        self.commit_cc()
+        for command in (("git", "diff", "--no-such-flag"),
+                        ("/nonexistent/git",)):
+            with self.subTest(command=command):
+                with mock.patch.object(premerge, "DIFF_COMMAND", command):
+                    part, _ = self.cover()
+                self.assertEqual(part["verdict"], "error")
+                self.assertIn("git diff", part["reason"])
+
+    def test_a_head_that_moved_during_the_run_is_an_error(self):
+        self.commit_cc()
+        self.bazel.during_coverage = lambda: git(
+            self.repo, "commit", "-q", "--allow-empty", "-m", "1.3: moved")
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertIn("HEAD moved", part["reason"])
+
+    def test_a_git_that_fails_at_the_end_of_the_run_is_an_error(self):
+        self.commit_cc()
+
+        def breaks():
+            patch = mock.patch.object(
+                premerge, "tree_state",
+                side_effect=premerge.GitFailure("git went away"))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        self.bazel.during_coverage = breaks
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "error")
+        self.assertIn("at the end of the coverage run", part["reason"])
+        self.assertIn("git went away", part["reason"])
 
     def test_a_verdict_line_with_no_count_of_lines_is_not_read_as_ok(self):
         self.commit_cc()
