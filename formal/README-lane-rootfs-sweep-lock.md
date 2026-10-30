@@ -330,8 +330,10 @@ code.
 | `trace_rootfs_malformed_test` | rejected at a record without its actor |
 | `trace_rootfs_unparsable_test` | a line that is not JSON fails the validator (TLC error) |
 | `trace_rootfs_busy_global_no_global_test` | the busy-global trace against `BugNoGlobal` (`trace_tests/rootfs_no_global.cfg`): rejected at the busy try |
+| `trace_rootfs_two_sweeps_no_global_test` | the two-sweeps trace against `BugNoGlobal`: valid, since that model's sweep always gets and the invariant is vacuous |
 
-No trace test shows `GlobalSweepExclusive` rejecting a trace: no
+No trace test shows `GlobalSweepExclusive` rejecting a trace (the
+no-global two-sweeps test is valid): no
 configuration of the model lets it fail. In the real model `TryGlobal`
 sets a sweeper's `global` only when no other sweeper holds it, so the
 two-sweeps trace is rejected at the second try (`trace_rootfs_two_sweeps_test`),

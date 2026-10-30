@@ -2204,6 +2204,20 @@ tla_trace_log_test(
     rootfs_cfg = "trace_tests/rootfs_no_global.cfg",
 )
 
+# The two-sweeps trace against the model without the global lock
+# (BugNoGlobal, trace_tests/rootfs_no_global.cfg): valid, because that model's
+# sweep always gets the lock and never sets `global`, so GlobalSweepExclusive
+# holds in every state. It shows that the invariant is vacuous there and that
+# the rejection of this trace in trace_rootfs_two_sweeps_test comes from the
+# global lock, not from the invariant.
+tla_trace_log_test(
+    name = "trace_rootfs_two_sweeps_no_global_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/rootfs_two_sweeps.log",
+    rootfs_cfg = "trace_tests/rootfs_no_global.cfg",
+)
+
 # A line that is not JSON: TLC cannot read the trace, which is no answer.
 tla_trace_log_test(
     name = "trace_rootfs_unparsable_test",
