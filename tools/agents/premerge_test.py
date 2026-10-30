@@ -1722,12 +1722,6 @@ if block and (block == verb or (
                    signal.SIGQUIT):
         signal.signal(signum, got)
     print("ready %%s" %% verb, flush=True)
-    # A timer, as docs/rules/style/no-timers.md allows where the thing waited
-    # for cannot signal: what this waits for is a signal that the gate under
-    # test may wrongly never send, and a signal that does not come cannot say
-    # so. 10 s only ends such a client (SIGALRM, status 142) so that the test
-    # fails instead of hanging until Bazel's timeout; it never makes one pass.
-    signal.alarm(10)
     signal.pause()
     sys.exit(8)
 if verb == "info":
@@ -1969,7 +1963,7 @@ class GateCoverageTest(RepoCase):
 
     # The tests below are about the signals of a run with two or more Bazel
     # clients under one claim (README, bazel_gate, "Signals"). The model is
-    # formal/gate.tla on branch step-F309-gate-model (F309), cell
+    # formal/gate.tla of the gate model, cell
     # NoSignalDroppedBeforeNextClient: a signal that comes between two clients
     # must not be dropped, the next client not starting as if it had not come.
 
@@ -2033,9 +2027,9 @@ class GateCoverageTest(RepoCase):
             hook=("popen", signal.SIGTERM))
 
         # The client got the signal (its handler's status 7, or its default
-        # action's 128 + 15 if it came before the handler): it did not wait
-        # for the alarm that ends a client that is never signalled. (The log
-        # may lack the call of a client that died before it wrote it.)
+        # action's 128 + 15 if it came before the handler), so it did not wait
+        # for a signal that never came. (The log may lack the call of a
+        # client that died before it wrote it.)
         self.assertRegex(
             done.stderr, r"build of the test graph exited with status "
             r"(7|143)\b")

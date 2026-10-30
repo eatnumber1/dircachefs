@@ -495,8 +495,10 @@ def main(argv, directory=LOCK_DIRECTORY):
             was, so that a signal reaches it; returns (status, output).
             `capture`: False, "stdout" (stderr passes through) or "all"."""
             nonlocal child
-            # As the first client: a signal while this one starts waits in
-            # `pending`, and `child` does not name the one that exited.
+            # This runs each client of the coverage step. A signal while one
+            # starts waits in `pending`, as for the presubmit client, and
+            # `child` is reset so that it never names the client that has
+            # already exited.
             child = None
             process = subprocess.Popen(
                 command, close_fds=True,
