@@ -224,6 +224,28 @@ class TestShListingTest(unittest.TestCase):
 
         self.assertNotEqual(listing.status, 0)
 
+    def test_the_log_names_each_listed_target_with_its_size(self):
+        # The large-tier pass is read from this log (large_tier.py): which
+        # targets the run was to test, and of which size.
+        listing = self.run_test_sh("--sizes=large,enormous", "--shard=0/1",
+                                   "--list")
+
+        lines = [line for line in listing.err.splitlines()
+                 if line.startswith("test.sh: listed ")]
+        self.assertEqual(
+            sorted(lines),
+            sorted(["test.sh: listed large " + t for t in SIZES["large"]]
+                   + ["test.sh: listed enormous //e:enormous_a"]))
+
+    def test_the_log_names_only_the_targets_of_the_shard(self):
+        listing = self.run_test_sh("--sizes=large,enormous", "--shard=1/2",
+                                   "--list")
+
+        listed = [line.split()[-1] for line in listing.err.splitlines()
+                  if line.startswith("test.sh: listed ")]
+        self.assertTrue(listed)
+        self.assertEqual(sorted(listed), sorted(listing.labels))
+
     def test_a_shard_that_is_dealt_no_target_of_a_listed_suite_is_fine(self):
         # 4 targets, 8 shards: shard 7 gets none, and that is not an empty
         # listing.
