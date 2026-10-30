@@ -78,7 +78,7 @@ CODE_PREFIXES = ("dcfs/", "bench/", "tools/")
 CODE_SUFFIXES = (".cc", ".h")
 # The policy switch. The core of dcfs/ (every non-test C++ file under it) has
 # so many tests that the coverage step took 34 minutes for one changed
-# function (the F277c cost note, "A-incr core"); everything else is cheap
+# function (the cost note, "A-incr core"); everything else is cheap
 # (13 to 42 s). `run` is the default: the step runs, however long. `defer`
 # records `deferred` and merge_lane refuses it until the verifier that would
 # own deferred coverage exists. russ decides the policy, so it is one switch.
@@ -318,9 +318,10 @@ def is_core(path):
 
 def part_defect(part):
     """Why the diff-coverage part `part` (a dict) cannot be read, or None."""
-    if part.get("version") != COVERAGE_VERSION:
+    version = part.get("version")
+    if type(version) is not int or version != COVERAGE_VERSION:
         return "it is of version %r and this reads %d" % (
-            part.get("version"), COVERAGE_VERSION)
+            version, COVERAGE_VERSION)
     verdict = part.get("verdict")
     if verdict not in VERDICTS:
         return "its verdict is %r" % (verdict,)
@@ -329,8 +330,11 @@ def part_defect(part):
         if not isinstance(value, list) or not all(
                 isinstance(f, str) for f in value):
             return "its %s is not a list of files" % key
+    # A part that failed before it had a merge base (merge_base()) has none.
     for key in ("tree", "base"):
-        if not isinstance(part.get(key), str):
+        if not isinstance(part.get(key), str) and not (
+                key == "base" and part.get(key) is None
+                and verdict == "error"):
             return "its %s is not a commit or tree" % key
     lines = part.get("changed_lines")
     if lines is not None and not is_count(lines):
@@ -387,6 +391,11 @@ def coverage_problem(record, tree, changed, base_holds):
     if part["tree"] != tree:
         return Problem("coverage_stale", "its diff-coverage part is of "
                        "another tree (%s)" % part["tree"])
+    verdict = part["verdict"]
+    if verdict == "error" and part["base"] is None:
+        # No range was measured: there is nothing to hold or to have seen.
+        return Problem("coverage_error", "the diff-coverage step failed "
+                       "(%s)" % part.get("reason"))
     if not base_holds(part["base"]):
         return Problem(
             "coverage_stale", "its diff-coverage part is of the range from "
@@ -404,7 +413,6 @@ def coverage_problem(record, tree, changed, base_holds):
             "so none of their lines ran (list one in docs/coverage.md under "
             "`(no coverage record)` if it is a main that no test runs)" %
             ", ".join(part["no_record"]))
-    verdict = part["verdict"]
     last = part.get("tool_last_line")
     if verdict == "uncovered":
         return Problem("uncovered", "changed lines or branches have no hit: "

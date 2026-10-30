@@ -118,8 +118,10 @@ def looping_wrapper(path):
     That is the shape a PATH shim has when it exists to send `bazel` through
     the gate, and the gate's own file has it too, so a link or a copy of the
     gate is one (no inode comparison: nothing could tell it from this).
-    F277c: such a shim named `bazel` made `os.execvp("bazel")` find it again,
-    and two processes exec'd each other with no Bazel started.
+    Such a shim named `bazel` made `os.execvp("bazel")` find it again, and
+    two processes exec'd each other with no Bazel started
+    (docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md, "Mistake of
+    mine").
     """
     try:
         with open(path, "rb") as f:

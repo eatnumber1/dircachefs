@@ -157,8 +157,10 @@ def checked(name, prefixes):
 def record_required(name):
     """Whether a changed file that the report has no record of is a finding:
     a non-test .cc, wherever it is checked. A report with no record of it
-    means no instrumented binary links it, so none of its lines ran; skipped
-    for tools/ and bench/, that let a change through with no test (F277c).
+    means no instrumented binary links it, so none of its lines ran. That
+    holds under tools/ and bench/ too: a change there with no test used to
+    pass (docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md, "The
+    fail-open case").
     A header has its lines in the records of the objects that include it."""
     if name.endswith("_test.cc") or "/testonly/" in name:
         return False
