@@ -309,5 +309,128 @@ TEST_F(BuildozerTest, AVisibilityChangedOnATestIsRefused) {
               ElementsAre(HasSubstr("//dcfs:foo_test changes visibility")));
 }
 
+// The calls the rules leave out, as `kind startline endline`.
+std::vector<std::string> UnnamedOf(std::string_view package,
+                                   const std::vector<BuildRule> &rules) {
+  ProcessRunner runner("/bin");
+  absl::StatusOr<std::vector<UnnamedCall>> calls =
+      ReadUnnamedCalls(runner, kBuildozer, package, rules);
+  EXPECT_THAT(calls, IsOk());
+  std::vector<std::string> out;
+  for (const UnnamedCall &call : calls.value_or(std::vector<UnnamedCall>{})) {
+    out.push_back(
+        absl::StrCat(call.kind, " ", call.startline, " ", call.endline));
+  }
+  return out;
+}
+
+std::vector<std::string> NamesOf(const std::vector<BuildRule> &rules) {
+  std::vector<std::string> names;
+  for (const BuildRule &rule : rules) names.push_back(rule.name);
+  return names;
+}
+
+// formal/BUILD.bazel's shape: a list comprehension of tests whose name is an
+// expression. `print label` prints nothing for its call, so it is no rule; the
+// listing of calls has it, and the call in its `for` clause.
+TEST_F(BuildozerTest, AComprehensionsCallIsNoRuleButAnUnnamedCall) {
+  Write("dcfs",
+        "package(default_visibility = [\"//visibility:public\"])\n"
+        "\n"
+        "exports_files([\"a.txt\"])\n"
+        "\n"
+        "CASES = {\"a\": None, \"b\": \"x\"}\n"
+        "\n"
+        "[\n"
+        "    foo_test(\n"
+        "        name = \"t_%s\" % case,\n"
+        "        log = \"testdata/%s.log\" % case,\n"
+        "    )\n"
+        "    for case, event in CASES.items()\n"
+        "]\n"
+        "\n"
+        "foo_test(\n"
+        "    name = \"named_test\",\n"
+        "    log = \"testdata/n.log\",\n"
+        ")\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
+  EXPECT_THAT(NamesOf(rules), ElementsAre("named_test"));
+  EXPECT_THAT(UnnamedOf("dcfs", rules),
+              ElementsAre("foo_test 8 11", "CASES.items 12 12"));
+}
+
+// With one other statement that has no name, buildozer gives the
+// comprehension's call that statement's implicit name, the package's
+// (`//dcfs`, no rule either): it is still an unnamed call.
+TEST_F(BuildozerTest, AComprehensionsCallWithAnImplicitNameIsAnUnnamedCall) {
+  Write("dcfs",
+        "exports_files([\"a.txt\"])\n"
+        "\n"
+        "[\n"
+        "    foo_test(\n"
+        "        name = \"t_%s\" % case,\n"
+        "    )\n"
+        "    for case in [\"a\"]\n"
+        "]\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
+  EXPECT_THAT(rules, IsEmpty());
+  EXPECT_THAT(UnnamedOf("dcfs", rules), ElementsAre("foo_test 4 6"));
+}
+
+TEST_F(BuildozerTest, AForBlocksCallIsAnUnnamedCall) {
+  Write("dcfs",
+        "for name in [\"x\"]:\n"
+        "    foo_test(\n"
+        "        name = name,\n"
+        "    )\n"
+        "bar_test(name = \"bar\")\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
+  EXPECT_THAT(NamesOf(rules), ElementsAre("bar"));
+  EXPECT_THAT(UnnamedOf("dcfs", rules), ElementsAre("foo_test 2 4"));
+}
+
+// Two calls on one line are told apart by their kinds.
+TEST_F(BuildozerTest, AnUnnamedCallOnTheLineOfARuleIsAnUnnamedCall) {
+  Write("dcfs",
+        "[foo_test(name = n) for n in [\"a\"]]; bar_test(name = \"b\")\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
+  EXPECT_THAT(NamesOf(rules), ElementsAre("b"));
+  EXPECT_THAT(UnnamedOf("dcfs", rules), ElementsAre("foo_test 1 1"));
+}
+
+// buildozer labels a rule named after its package by the package alone
+// (`//dcfs`), which the rules leave out: it is an unnamed call, so it is not
+// lost.
+TEST_F(BuildozerTest, ARuleNamedAfterItsPackageIsAnUnnamedCall) {
+  Write("dcfs",
+        "alias(\n"
+        "    name = \"dcfs\",\n"
+        "    actual = \"//x\",\n"
+        ")\n"
+        "cc_test(name = \"other\")\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
+  EXPECT_THAT(NamesOf(rules), ElementsAre("other"));
+  EXPECT_THAT(UnnamedOf("dcfs", rules), ElementsAre("alias 1 4"));
+}
+
+TEST_F(BuildozerTest, CallsThatMakeNoRulesAreNoUnnamedCalls) {
+  Write("dcfs",
+        "package(default_visibility = [\"//visibility:public\"])\n"
+        "\n"
+        "exports_files([\"a.txt\"])\n"
+        "\n"
+        "SRCS = glob([\"*.cc\"])\n"
+        "\n"
+        "COPTS = select({\"//conditions:default\": []})\n"
+        "\n"
+        "cc_test(\n"
+        "    name = \"t\",\n"
+        "    srcs = SRCS,\n"
+        ")\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<BuildRule> rules, Read("dcfs"));
+  EXPECT_THAT(NamesOf(rules), ElementsAre("t"));
+  EXPECT_THAT(UnnamedOf("dcfs", rules), IsEmpty());
+}
+
 }  // namespace
 }  // namespace dcfs::test_first

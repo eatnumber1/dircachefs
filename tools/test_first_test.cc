@@ -216,6 +216,12 @@ std::string ListingLine(std::string_view package) {
                       package, ":*");
 }
 
+// The listing of every call of the BUILD file of a package, named or not.
+std::string CallsLine(std::string_view package) {
+  return absl::StrCat("buildozer print kind startline endline //", package,
+                      ":*");
+}
+
 // The answers for a clean tree on branch step-x, a slice whose first commit
 // adds dcfs/foo_test.cc and dcfs/testdata/case.txt, and the test target
 // //dcfs:foo_test; the tests fail at the first commit and pass at the last.
@@ -243,6 +249,7 @@ ScriptedRunner HappyRunner() {
   r.answers[absl::StrCat("git cat-file -e ", kParentSha, ":dcfs/BUILD.bazel")] =
       Exit(0, "");
   r.answers[ListingLine("dcfs")] = Exit(0, "");
+  r.answers[CallsLine("dcfs")] = Exit(0, "");
   r.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"},
                       {"//dcfs:testdata/case.txt"})};
   r.test_results[kFirstSha] =
@@ -338,6 +345,15 @@ std::vector<std::pair<std::string, std::string>> PrintsOf(
   return prints;
 }
 
+// The last line of the rule's statement.
+int EndLine(const FileRule &rule) {
+  const int lines =
+      rule.lines > 0 ? rule.lines
+                     : static_cast<int>(absl::c_count(TextOf(rule), '\n')) -
+                           static_cast<int>(absl::c_count(rule.comment, '\n'));
+  return rule.line + lines - 1;
+}
+
 // The line of `print kind label startline endline attrs` for the rule.
 std::string ListingEntry(
     const FileRule &rule, std::string_view package,
@@ -346,21 +362,27 @@ std::string ListingEntry(
   for (const auto &[what, output] : prints) {
     if (what != "rule") attributes.push_back(what);
   }
-  const int lines =
-      rule.lines > 0 ? rule.lines
-                     : static_cast<int>(absl::c_count(TextOf(rule), '\n')) -
-                           static_cast<int>(absl::c_count(rule.comment, '\n'));
   return absl::StrCat(rule.kind, " //", package, ":", rule.name, " ", rule.line,
-                      " ", rule.line + lines - 1, " ", Printed(attributes),
-                      "\n");
+                      " ", EndLine(rule), " ", Printed(attributes), "\n");
 }
 
+// A call buildozer lists among the calls of a BUILD file but not among its
+// rules: its `name` is no string literal (a list comprehension's call, `name =
+// "t_%s" % case`), or it names none.
+struct FileCall {
+  std::string kind;
+  int line = kDefaultStartLine;  // where the call starts
+  int lines = kSliceLines;       // how many lines it fills
+};
+
 // Scripts what `buildozer print` says about the BUILD file of `package`: one
-// line per rule, then each rule's own prints. While `sha` is checked out; at
-// every commit when it is empty.
+// line per rule, then each rule's own prints, and the listing of its calls, the
+// rules' and `calls`. While `sha` is checked out; at every commit when it is
+// empty.
 void ScriptBuildFile(ScriptedRunner &runner, std::string_view sha,
                      std::string_view package,
-                     const std::vector<FileRule> &rules) {
+                     const std::vector<FileRule> &rules,
+                     const std::vector<FileCall> &calls = {}) {
   const auto script = [&](const std::string &command, std::string output) {
     if (sha.empty()) {
       runner.answers[command] = Exit(0, std::move(output));
@@ -370,6 +392,7 @@ void ScriptBuildFile(ScriptedRunner &runner, std::string_view sha,
     }
   };
   std::string listing;
+  std::string call_listing;
   for (const FileRule &rule : rules) {
     const auto prints = PrintsOf(rule);
     for (const auto &[what, output] : prints) {
@@ -378,8 +401,15 @@ void ScriptBuildFile(ScriptedRunner &runner, std::string_view sha,
              output);
     }
     absl::StrAppend(&listing, ListingEntry(rule, package, prints));
+    absl::StrAppend(&call_listing, rule.kind, " ", rule.line, " ",
+                    EndLine(rule), "\n");
+  }
+  for (const FileCall &call : calls) {
+    absl::StrAppend(&call_listing, call.kind, " ", call.line, " ",
+                    call.line + call.lines - 1, "\n");
   }
   script(ListingLine(package), listing);
+  script(CallsLine(package), call_listing);
 }
 
 // The rules of the BUILD file `rules` describe, as the check reads them.
@@ -1452,6 +1482,8 @@ TEST(CheckTest, TheCallersBuildozerIsTheOneRun) {
   runner.answers
       ["/pinned/buildozer print kind label startline endline attrs "
        "//dcfs:*"] = Exit(0, "");
+  runner.answers["/pinned/buildozer print kind startline endline //dcfs:*"] =
+      Exit(0, "");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, [&] {
                          Options options = OptionsOf(runner);
                          options.buildozer = "/pinned/buildozer";
@@ -1635,6 +1667,17 @@ std::string DeletedHunk(int after,
   std::string text =
       absl::StrCat("@@ -", after + 1, ",", gone.size(), " +", after, ",0 @@\n");
   for (std::string_view line : gone) absl::StrAppend(&text, "-", line, "\n");
+  return text;
+}
+
+// A hunk that removes and adds these lines, from line `first` of the new file.
+std::string ReplacedHunk(int first,
+                         std::initializer_list<std::string_view> gone,
+                         std::initializer_list<std::string_view> added) {
+  std::string text = absl::StrCat("@@ -", first, ",", gone.size(), " +", first,
+                                  ",", added.size(), " @@\n");
+  for (std::string_view line : gone) absl::StrAppend(&text, "-", line, "\n");
+  for (std::string_view line : added) absl::StrAppend(&text, "+", line, "\n");
   return text;
 }
 
@@ -1932,6 +1975,180 @@ TEST(CheckTest, ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath) {
     EXPECT_TRUE(report.Accepted()) << reads.text << FormatReport(report);
     EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
   }
+}
+
+// A new tla_trace_log_test at `line`, which reads dcfs/testdata/new_case.cfg as
+// its trace by `log` (formal/trace.bzl), as the F289-T slice's tests do.
+FileRule TraceTest(int line = kLaterSliceLine) {
+  return {
+      .kind = "tla_trace_log_test",
+      .name = "new_test",
+      .others = {{"log", "\"testdata/new_case.cfg\"", "testdata/new_case.cfg"}},
+      .line = line};
+}
+
+TEST(CheckTest, ANewTraceTestOwnsTheFileItsLogNames) {
+  ScriptedRunner runner = NewTargetRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), TraceTest()});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+// ---- Calls buildozer cannot name ----------------------------------------
+//
+// dcfs/BUILD.bazel holds old_test (lines 10 to 12) and a list comprehension
+// of tests, formal/BUILD.bazel's shape: its dict at kDictLine, its call from
+// kSliceLine to kSliceLine + kSliceLines - 1, then its `for` clause and `]`.
+// buildozer lists the call among the calls but not among the rules (its name
+// is `"t_%s" % case`), so the rules it makes are unknown to the check.
+constexpr int kDictLine = kSliceLine - 3;
+
+FileCall TraceCall() {
+  return {.kind = "tla_trace_log_test", .line = kSliceLine};
+}
+
+// The hunk that adds the dict and the comprehension, from kDictLine.
+std::string ComprehensionHunk() {
+  return Hunk(kDictLine,
+              {"CASES = {\"a\": None}", "", "[", "    tla_trace_log_test(",
+               "        name = \"t_%s\" % case,", "        size = \"small\",",
+               "        log = \"testdata/%s.log\" % case,", "    )",
+               "    for case in CASES", "]"});
+}
+
+// The hunk that adds TraceTest() with its comment, above it.
+std::string TraceTestHunk() {
+  return Hunk(
+      kLaterSliceLine - 1,
+      {"# A new trace test.", "tla_trace_log_test(", "    name = \"new_test\",",
+       "    log = \"testdata/new_case.cfg\",", ")"});
+}
+
+// A slice that adds dcfs/testdata/new_case.cfg, which main's old_test reads
+// (old_test fails at the first commit and passes at the last), in a package
+// whose BUILD file has the comprehension at both commits.
+ScriptedRunner ComprehensionRunner() {
+  ScriptedRunner r = NewTargetRunner();
+  r.graph = {TestRule("//dcfs:old_test", {}, {"//dcfs:testdata/new_case.cfg"})};
+  ScriptBuildFile(r, kParentSha, "dcfs", {OldTest()}, {TraceCall()});
+  ScriptBuildFile(r, kFirstSha, "dcfs", {OldTest()}, {TraceCall()});
+  r.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:old_test                FAILED in 1s\n");
+  r.test_results[kLastSha] =
+      Exit(0, "//dcfs:old_test                PASSED in 1s\n");
+  return r;
+}
+
+void ExpectNoVerdictAt(ScriptedRunner &runner, std::string_view site) {
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("docs/rules/process/fail-no-answer.md"),
+                             HasSubstr("tla_trace_log_test at lines 20 to 24"),
+                             HasSubstr(site))));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+// The first commit of F289-T: a comprehension of new tests and an explicit
+// one. The explicit test fails first and passes last, but nothing shows that
+// the comprehension's do: no verdict, where a pass would credit them.
+TEST(CheckErrorsTest, ANewComprehensionOfTestsIsNoVerdict) {
+  ScriptedRunner runner = NewTargetRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {OldTest(), NewTest("new_test", kLaterSliceLine)},
+                  {TraceCall()});
+  ScriptDcfsHunks(runner, {ComprehensionHunk(), TraceTestHunk()});
+  ExpectNoVerdictAt(runner, "dcfs/BUILD.bazel:17");
+}
+
+// The shape that has a verdict: each new test a call at the top level with a
+// literal name, and the comprehension left as it is.
+TEST(CheckTest, ANewTestBesideAnUnchangedComprehensionIsJudged) {
+  ScriptedRunner runner = ComprehensionRunner();
+  runner.graph = {TestRule("//dcfs:old_test")};
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), TraceTest()},
+                  {TraceCall()});
+  ScriptDcfsHunks(runner, {TraceTestHunk()});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:new_test                FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:new_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+// A code line outside the named statements may add, change or remove the
+// comprehension's rules: an entry of its dict, its call, or a load.
+TEST(CheckErrorsTest,
+     ACodeLineOutsideTheNamedStatementsOfSuchAFileIsNoVerdict) {
+  for (const auto &[hunk, site] : std::vector<std::pair<std::string, int>>{
+           {ReplacedHunk(kDictLine, {"CASES = {\"a\": None}"},
+                         {"CASES = {\"a\": None, \"b\": None}"}),
+            kDictLine},
+           {ReplacedHunk(kSliceLine + 1, {"        name = \"t_%s\" % case,"},
+                         {"        name = \"u_%s\" % case,"}),
+            kSliceLine + 1},
+           {Hunk(1, {"load(\"//formal:trace.bzl\", \"tla_trace_log_test\")"}),
+            1}}) {
+    ScriptedRunner runner = ComprehensionRunner();
+    ScriptDcfsHunks(runner, {hunk});
+    ExpectNoVerdictAt(runner, absl::StrCat("dcfs/BUILD.bazel:", site));
+  }
+}
+
+TEST(CheckErrorsTest, AComprehensionTheFirstCommitRemovesIsNoVerdict) {
+  ScriptedRunner runner = ComprehensionRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest()});
+  ScriptDcfsHunks(
+      runner, {DeletedHunk(kDictLine - 1, {"CASES = {\"a\": None}", "", "[",
+                                           "    tla_trace_log_test(",
+                                           "        name = \"t\" + c,", "    )",
+                                           "    for c in CASES", "]"})});
+  ExpectNoVerdictAt(runner, "dcfs/BUILD.bazel:17 at the parent");
+}
+
+// package, exports_files, glob and select make no rules, so beside them a code
+// line outside the named statements changes none.
+TEST(CheckTest, CallsThatMakeNoRulesHideNone) {
+  ScriptedRunner runner = NewTargetRunner();
+  const std::vector<FileCall> calls = {
+      {.kind = "package", .line = 1, .lines = 1},
+      {.kind = "exports_files", .line = 3, .lines = 1},
+      {.kind = "glob", .line = 5, .lines = 1},
+      {.kind = "select", .line = 6, .lines = 3}};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {OldTest()}, calls);
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {OldTest(), NewTest("new_test", kLaterSliceLine)}, calls);
+  ScriptDcfsHunks(runner,
+                  {Hunk(kDictLine, {"EXTRA = [\"a\"]"}), TraceTestHunk()});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
+}
+
+TEST(CheckErrorsTest, AListingOfCallsThatCannotBeReadIsNoVerdict) {
+  for (const char *listing :
+       {"tla_trace_log_test 20\n", "tla_trace_log_test twenty 24\n",
+        "tla_trace_log_test 20 y\n"}) {
+    ScriptedRunner runner = HappyRunner();
+    runner.query_at_head[absl::StrCat(kFirstSha, "|", CallsLine("dcfs"))] =
+        Exit(0, listing);
+    EXPECT_THAT(
+        Check(runner, OptionsOf(runner)),
+        StatusIs(absl::StatusCode::kInternal, HasSubstr("unreadable line")))
+        << listing;
+  }
+}
+
+TEST(CheckErrorsTest, AListingOfCallsThatFailsIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.query_at_head[absl::StrCat(kFirstSha, "|", CallsLine("dcfs"))] =
+      Exit(2, "buildozer broke\n");
+  EXPECT_THAT(
+      Check(runner, OptionsOf(runner)),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("buildozer broke")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
 }
 
 TEST(CheckTest, ImplicitTargetLabelsInNewTestsNameTheirPackagesBasename) {
@@ -2776,17 +2993,6 @@ TEST(CheckTest, AChangedLineInsideTheStatementCreditsIt) {
   ScriptDcfsHunks(runner, {Hunk(kSecondInsideLine, {"    arg3 = 2,"})});
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-}
-
-// A hunk that removes and adds these lines, from line `first` of the new file.
-std::string ReplacedHunk(int first,
-                         std::initializer_list<std::string_view> gone,
-                         std::initializer_list<std::string_view> added) {
-  std::string text = absl::StrCat("@@ -", first, ",", gone.size(), " +", first,
-                                  ",", added.size(), " @@\n");
-  for (std::string_view line : gone) absl::StrAppend(&text, "-", line, "\n");
-  for (std::string_view line : added) absl::StrAppend(&text, "+", line, "\n");
-  return text;
 }
 
 TEST(CheckTest, ALineAfterARulesCloseInsideABlockDoesNotCreditTheRule) {
