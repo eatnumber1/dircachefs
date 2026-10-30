@@ -887,6 +887,17 @@ class CoverageRunTest(CoverageCase):
             self.assertIn(arg, ci)
         self.assertIn(" ".join(premerge.DIFF_COMMAND[1:]), ci)
 
+    def test_the_check_prints_the_tools_output_whatever_an_rc_file_says(self):
+        # A user.bazelrc has `common --ui_event_filters=-info`, under which
+        # `--test_output=all` prints nothing, and the step found no verdict
+        # line (the first run of the step against a real Bazel, F277c).
+        self.commit_cc()
+        self.cover()
+
+        check = self.bazel.calls[2][0]
+        self.assertIn("--test_output=all", check)
+        self.assertIn("--ui_event_filters=+info,+stdout,+stderr,+fail", check)
+
     def test_the_inputs_of_the_check_are_removed_afterwards(self):
         self.commit_cc()
         self.cover()
