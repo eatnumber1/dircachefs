@@ -889,12 +889,15 @@ class BoundTest(BoundFixture):
 
         message = self.refused("c")
 
-        printed = re.findall(r"`(\.github/ci/test\.sh [^`]*)`", message)
+        printed = re.findall(r"`(DCFS_CI_KVM=1 \.github/ci/test\.sh [^`]*)`",
+                             message)
         self.assertEqual(len(printed), 1, message)
+        # DCFS_CI_KVM=1: without it test.sh leaves out six pjdfstest xfs and
+        # btrfs tests, and a local pass would be of 52 of the 58 targets.
         self.assertEqual(
             shlex.split(printed[0]),
-            [".github/ci/test.sh", "--sizes=large,enormous", "--shard=0/1",
-             "--local_test_jobs=1", "--cache_test_results=no"])
+            ["DCFS_CI_KVM=1", ".github/ci/test.sh", "--sizes=large,enormous",
+             "--shard=0/1", "--local_test_jobs=1", "--cache_test_results=no"])
 
     def test_the_manual_record_of_a_worktrees_commit_clears_the_count(self):
         self.land("a")
