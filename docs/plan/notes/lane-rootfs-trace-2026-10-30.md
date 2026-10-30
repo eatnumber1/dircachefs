@@ -52,6 +52,7 @@ first line that names them (the model's identities are integers, with `None`
 | `lock_sh_attempt` | before the blocking `flock(SH)` | `k` | none (the spec records that `a` may hold `k`'s lock from here) |
 | `lock_sh` | after it returned | `k`, `lock` | `LockSH` (`AcquireSH`) |
 | `ensure_probe` | after the `stat` of the key, inside the trace mutex | `k`, `tree` (`0`: absent) | `Probe` |
+| `stale_tmp` | before the tmp's removal and `mkdir`, when a tmp of the run's own pid is there (added by F289-C) | `e`, `tree` | none: the trace is rejected there |
 | `extract_mkdir` | after `mkdir` of the tmp | `tree` | `TmpMkdir` |
 | `extract` | after the first member (`partial`), the last (`whole`), the freeze (`frozen`) | `value`, `tree` | `Build` |
 | `rename_publish` | after `renameat2`, inside the trace mutex | `res` (`success`, `EEXIST`), `tree` (success: the tree; EEXIST: the winner's) | `Publish` |
@@ -201,8 +202,17 @@ Where the code needed what the text above did not say:
   (`empty`), `01710` after the first member (`partial`), `0700` after the
   last (`whole`), the tar's final mode (`frozen`, never sticky). The
   removal phases (`RemovePhase`) mark `01710` and remove one entry
-  (`partial`), remove the rest and mark `01700` (`empty`), then rmdir
-  (`gone`); the loser's own tmp takes the same three.
+  (`partial`), remove the rest under that mark and only then mark `01700`
+  (`empty`), then rmdir (`gone`); the loser's own tmp takes the same
+  three. A removal cut short (a real crash, an error) leaves the mark of
+  the model's state: the partial phase never makes the root `0700` first.
+- **A stale tmp of the run's own pid**, left by a crashed run that had the
+  pid, is removed before the mkdir, as before. The model has no step for
+  it (`lane_rootfs_sweep_lock.tla`, Crash: "Restart/own-PID stale-tmp
+  cleanup is not modeled"), so the extractor emits `stale_tmp` (`e`, its
+  short name; `tree`), an event the trace spec has no action for: a trace
+  that has it is rejected rather than passed. No test round recycles a
+  pid.
 - **Retire as a user.** rename(2) moves a directory to another parent only
   with write permission on it (EACCES, "needed to update the .. entry"),
   and a published tree has none. Inside the retire's trace-mutex section,
@@ -224,10 +234,12 @@ Where the code needed what the text above did not say:
   `trash_rmdir`, `own_trash_done`, each after the line of its step.
 - **Pause points.** `DCFS_LANE_ROOTFS_PAUSE_AT=<point>:<fifo>` (testonly,
   tracing only) holds the process at the first time it reaches crash point
-  `<point>`, outside the trace mutex: it opens the FIFO for reading, which
-  waits for the test's open for writing (fifo(7)), and reads to the end of
-  file, which the test's close gives. No timer; a process that never
-  reaches its point leaves the test waiting until its timeout.
+  `<point>`, outside the trace mutex. The test holds the FIFO's read end
+  (nonblocking, `testonly/pause_gate.h`) before it starts the process; at
+  the point the process opens the FIFO for writing, writes one byte and
+  polls for `POLLERR`, which the test's close of the read end gives. The
+  test polls the FIFO and the process's pidfd together, so a process
+  that ends before its point fails the test at once. No timer.
 - **A failed mkdtemp** ends the sweep (`CreateTrashFail`, then the global
   release) and is returned: the program exits 1.
 - **Faults.** `DCFS_LANE_ROOTFS_FAULT` (`no_global`, `no_key_lock`), read

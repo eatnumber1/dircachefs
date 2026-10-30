@@ -125,18 +125,25 @@ class Recorder final : public Events {
   bool Has(Fault fault) const override { return fault_ == fault; }
 
  private:
-  // Waits on the FIFO's events, outside the trace mutex: open(2) of a FIFO
-  // for reading blocks "until the other end is opened also" (fifo(7)), which
-  // tells the test this process is here; read(2) returns 0, end of file,
-  // once every writer closed it (pipe(7)), which lets the process go on.
+  // Waits on the FIFO's events, outside the trace mutex. The test holds its
+  // read end (testonly/pause_gate.h), so the open for writing returns at
+  // once (fifo(7): it blocks only "until the other end is opened also"),
+  // and the byte written tells the test this process is here. poll(2) with
+  // no events waits for POLLERR, which the write end of a pipe gets "when
+  // the read end has been closed" (a FIFO's too, on Linux: fs/pipe.c,
+  // pipe_poll): the test's close lets the process go on.
   void Pause() {
     absl::StatusOr<FileDescriptor> fifo =
-        syscalls::open(pause_fifo_, O_RDONLY | O_CLOEXEC);
+        syscalls::open(pause_fifo_, O_WRONLY | O_CLOEXEC);
     if (!fifo.ok()) Die("open of the pause FIFO", fifo.status());
-    char byte = 0;
-    absl::StatusOr<size_t> n = syscalls::read(*fifo, &byte, 1);
-    while (n.ok() && *n != 0) n = syscalls::read(*fifo, &byte, 1);
-    if (!n.ok()) Die("read of the pause FIFO", n.status());
+    const char byte = 0;
+    const absl::StatusOr<size_t> n = syscalls::write(*fifo, &byte, 1);
+    if (!n.ok()) Die("write of the pause FIFO", n.status());
+    // poll(2): "Specifying a negative value in timeout means an infinite
+    // timeout."
+    constexpr int kNoTimeout = -1;
+    const absl::StatusOr<short> woke = syscalls::poll(*fifo, 0, kNoTimeout);
+    if (!woke.ok()) Die("poll of the pause FIFO", woke.status());
   }
 
   [[noreturn]] static void Die(std::string_view what,

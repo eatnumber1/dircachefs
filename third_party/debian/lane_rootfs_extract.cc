@@ -238,7 +238,14 @@ absl::StatusOr<std::string_view> RemovePhase(DirFd parent,
       const FileDescriptor dir,
       syscalls::openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
   if ((st.st_mode & 07777) == kPartialMark) {
-    RETURN_IF_ERROR(RemoveContents(dir));
+    // Under the mark, which lets the owner write: a removal cut short (a
+    // crash, an error) leaves the tree partial, as the model's is, until
+    // the mark says empty. RemoveContents would make the root whole first.
+    ASSIGN_OR_RETURN(const std::vector<DirectoryEntry> entries,
+                     ListDirectory(dir));
+    for (const DirectoryEntry &entry : entries) {
+      RETURN_IF_ERROR(RemoveEntry(dir, entry));
+    }
     RETURN_IF_ERROR(syscalls::fchmod(dir, kEmptyMark));
     return "empty";
   }
@@ -655,6 +662,16 @@ absl::StatusOr<std::string> Lease::Ensure() {
   }
 
   const std::string tmp = absl::StrCat(key_, kTmpInfix, syscalls::getpid());
+  // A tmp of this pid is a crashed run's that had it: no live process has
+  // the pid, and no sweep retires it while this lease holds the key. The
+  // model has no step for its removal (lane_rootfs_sweep_lock.tla, Crash:
+  // "Restart/own-PID stale-tmp cleanup is not modeled"), so its event is
+  // one the checker cannot take, and a trace with it is rejected.
+  if (recording && syscalls::fstatat(DirFd::Cwd(), tmp, AT_SYMLINK_NOFOLLOW)
+                       .ok()) {
+    events.Emit("stale_tmp", {{"e", ShortName(BaseName(tmp))},
+                              {"tree", Identity(DirFd::Cwd(), tmp)}});
+  }
   RemoveTree(tmp);
   RETURN_IF_ERROR(syscalls::mkdir(tmp, kWorkDirMode));
 

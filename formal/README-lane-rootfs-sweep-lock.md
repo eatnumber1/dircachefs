@@ -210,7 +210,9 @@ stay whole AND frozen until atomic namespace retirement, even with no
 current readers. Only trash may be recursively changed afterwards. Current
 source is `third_party/debian/lane_rootfs_extract.cc`, which implements the
 sweep and locks (F289-C). The controls do not model restart's stale-own-tmp
-cleanup.
+cleanup; the extractor still removes a tmp of its own pid before its mkdir,
+and emits `stale_tmp` for it, an event the trace spec has no action for, so
+a trace with one is rejected.
 
 Unmasked test-time output for both exact invariant failures was retained
 before `expect_violation` registration; final tests still emit raw TLC
