@@ -7,6 +7,7 @@ against real git repositories in a temporary directory, with a fake `bazel`
 that writes the build event file Bazel would.
 """
 
+import hashlib
 import io
 import json
 import os
@@ -52,6 +53,30 @@ def git(repo, *args):
 def write(path, text):
     pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(path).write_text(text, encoding="utf-8")
+
+
+def tree_snapshot(top):
+    """{path below top: what it is} of everything in the worktree `top`
+    except the .git directory: a directory, a symlink and its target, or a
+    file and the hash of its content and its mode. Ignored files are in it:
+    a check that writes into the tree it produces evidence for changes it,
+    whether or not git would list the write (F313)."""
+    top = pathlib.Path(top)
+    snapshot = {}
+    for directory, names, files in os.walk(top):
+        names[:] = [n for n in names if n != ".git" or directory != str(top)]
+        for name in names + files:
+            path = pathlib.Path(directory) / name
+            key = str(path.relative_to(top))
+            if path.is_symlink():
+                snapshot[key] = ("link", os.readlink(path))
+            elif path.is_dir():
+                snapshot[key] = ("dir", stat.S_IMODE(path.lstat().st_mode))
+            else:
+                snapshot[key] = (
+                    "file", hashlib.sha256(path.read_bytes()).hexdigest(),
+                    stat.S_IMODE(path.lstat().st_mode))
+    return snapshot
 
 
 def configured(label, size):
@@ -929,6 +954,23 @@ class CoverageRunTest(CoverageCase):
         check = self.bazel.calls[2][0]
         self.assertIn("--test_output=all", check)
         self.assertIn("--ui_event_filters=+info,+stdout,+stderr,+fail", check)
+
+    def test_the_step_leaves_the_source_tree_byte_identical(self):
+        # The check's inputs used to go to the gitignored
+        # tools/diff_coverage/input/ of the tree they are evidence for; a
+        # session that may not write there could not run the step (F313).
+        self.commit_cc()
+        write(self.repo / ".gitignore",
+              "bazel-*\n/tools/diff_coverage/input/\n/scratch/\n")
+        write(self.repo / "scratch" / "ignored.txt", "kept\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: ignore")
+        before = tree_snapshot(self.repo)
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "ok")
+        self.assertEqual(tree_snapshot(self.repo), before)
 
     def test_the_inputs_of_the_check_are_removed_afterwards(self):
         self.commit_cc()
@@ -1922,6 +1964,16 @@ class GateCoverageTest(RepoCase):
                         self.written(), self.tree(), ["tools/a.cc"],
                         git(self.repo, "rev-parse", "origin/main")))
                 self.assertIn("diff coverage: ok", done.stderr)
+
+    def test_the_gate_leaves_the_source_tree_byte_identical(self):
+        self.commit("tools/a.cc")
+        before = tree_snapshot(self.repo)
+
+        done = self.run_gate()
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.part()["verdict"], "ok")
+        self.assertEqual(tree_snapshot(self.repo), before)
 
     def test_a_change_without_cpp_runs_nothing_for_coverage(self):
         write(self.repo / "tools" / "x.py", "x = 1\n")
