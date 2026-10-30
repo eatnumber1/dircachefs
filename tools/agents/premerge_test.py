@@ -29,6 +29,9 @@ GIT_IDENTITY = {
 }
 NOW = "2026-10-30T12:00:00Z"
 PREMERGE = ["test", "--config=presubmit", "//..."]
+FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
+# The file the evidence events are appended to (premerge.TRACE_ENV).
+TRACE_ENV = "DCFS_EVIDENCE_TRACE"
 
 
 def git(repo, *args):
@@ -60,6 +63,13 @@ def summary(label, status="PASSED", runs=1, cached=0):
             "testSummary": body}
 
 
+def skipped(label):
+    # An incompatible target: Bazel skips its build and gives it no summary.
+    return {"id": {"targetCompleted": {"label": label}},
+            "aborted": {"reason": "SKIPPED",
+                        "description": "Target %s build was skipped." % label}}
+
+
 def bep_text(*events):
     return "".join(json.dumps(event) + "\n" for event in events)
 
@@ -76,6 +86,10 @@ GOOD_BEP = bep_text(
     {"id": {"buildFinished": {}}})
 GOOD_TESTS = {"small": {"executed": 1, "cached": 1},
               "medium": {"executed": 0, "cached": 1}}
+# The counts of the record, which the model's Check reads
+# (formal/mergegate_combined.tla on step-F306-model2): the listing, the results
+# with a cached one counted, the tests Bazel skipped, and the marker.
+GOOD_COUNTS = {"listed": 3, "executed": 3, "skipped": 0, "marker": True}
 
 
 class ClassifierTest(unittest.TestCase):
@@ -264,6 +278,10 @@ class RepoCase(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
 
+    def reason_of(self, record):
+        """The shape premerge.problem gives the record of this tree."""
+        return getattr(premerge.problem(record, self.tree()), "reason", None)
+
     def written(self, tree=None):
         record = self.record(tree)
         self.assertIsNotNone(record, "no record was written")
@@ -279,7 +297,7 @@ class RunTest(RepoCase):
         self.assertEqual(self.record(), {
             "tree": self.tree(), "commit": git(self.repo, "rev-parse", "HEAD"),
             "result": "pass", "date": NOW, "command": premerge.COMMAND,
-            "tests": GOOD_TESTS})
+            "tests": GOOD_TESTS, **GOOD_COUNTS})
         self.assertIn(premerge.record_path(self.dashboard, self.tree()),
                       message)
         self.assertEqual(
@@ -393,6 +411,97 @@ class RunTest(RepoCase):
         self.assertEqual(self.written()["tests"],
                          {"small": {"executed": 1, "cached": 0}})
 
+    def test_the_record_holds_the_listing_and_the_results_of_the_run(self):
+        # Two tests ran, one came from the cache; a test of another size is
+        # not in the pre-merge tier, and an incompatible one is skipped.
+        write(self.bep, bep_text(
+            configured("//a:one_test", "SMALL"),
+            configured("//a:two_test", "MEDIUM"),
+            configured("//a:three_test", "SMALL"),
+            configured("//a:big_test", "LARGE"),
+            configured("//a:other_test", "SMALL"),
+            summary("//a:one_test"),
+            summary("//a:two_test"),
+            summary("//a:three_test", cached=1),
+            skipped("//a:other_test")))
+        self.start().finish(0, self.bep)
+
+        record = self.written()
+        self.assertEqual(
+            {k: record.get(k) for k in ("listed", "executed", "skipped")},
+            {"listed": 3, "executed": 3, "skipped": 1})
+
+    def test_a_fully_cached_run_is_all_results_not_zero(self):
+        # Bazel prints "Executed 0 out of 19 tests: 19 tests pass." for it,
+        # and a reader of that line took it for zero tests (F299).
+        labels = ["//a:t%d_test" % k for k in range(19)]
+        write(self.bep, bep_text(
+            *[configured(label, "SMALL") for label in labels],
+            *[summary(label, cached=1) for label in labels]))
+        self.start().finish(0, self.bep)
+
+        record = self.written()
+        self.assertEqual(
+            (record.get("listed"), record.get("executed")), (19, 19))
+        self.assertEqual(record["tests"],
+                         {"small": {"executed": 0, "cached": 19}})
+        self.assertIsNone(premerge.problem(record, self.tree()))
+
+    def test_a_run_that_lists_no_test_records_an_empty_listing(self):
+        write(self.bep, bep_text(
+            configured("//a:lib", ""), configured("//a:big_test", "LARGE"),
+            {"id": {"buildFinished": {}}}))
+        self.start().finish(0, self.bep)
+
+        record = self.written()
+        self.assertEqual(
+            (record.get("listed"), record.get("executed")), (0, 0))
+        self.assertEqual(self.reason_of(record), "empty")
+
+    def test_a_listed_test_with_no_result_shows_in_the_counts(self):
+        write(self.bep, bep_text(
+            configured("//a:one_test", "SMALL"),
+            configured("//a:two_test", "SMALL"),
+            configured("//a:three_test", "SMALL"),
+            summary("//a:one_test"), summary("//a:two_test")))
+        self.start().finish(0, self.bep)
+
+        record = self.written()
+        self.assertEqual(
+            (record.get("listed"), record.get("executed")), (3, 2))
+        self.assertEqual(self.reason_of(record), "count_mismatch")
+
+    def test_a_run_killed_before_the_marker_leaves_a_record_without_one(self):
+        # The marker is written after the record's body, in a second write; a
+        # kill between the two is a record that is no answer.
+        writes = []
+        real = premerge.write_record
+
+        def killed_at_the_second(directory, record):
+            writes.append(dict(record))
+            if len(writes) == 2:
+                raise KeyboardInterrupt
+            return real(directory, record)
+
+        with mock.patch.object(premerge, "write_record", killed_at_the_second):
+            with self.assertRaises(KeyboardInterrupt):
+                self.start().finish(0, self.bep)
+
+        self.assertEqual([w.get("marker") for w in writes], [False, True])
+        self.assertIs(self.written().get("marker"), False)
+        self.assertEqual(self.reason_of(self.written()), "no_marker")
+
+    def test_the_marker_is_written_after_the_summary_is_parsed(self):
+        # An unreadable summary is parsed after Bazel's exit too: the record
+        # then says so, with the marker, and merge_lane refuses its counts.
+        write(self.bep, "garbage\n")
+        self.start().finish(0, self.bep)
+
+        record = self.written()
+        self.assertEqual(record["tests"], "unknown")
+        self.assertIs(record.get("marker"), True)
+        self.assertEqual(self.reason_of(record), "unparseable")
+
     def test_the_dashboard_is_the_one_merge_lane_reads(self):
         for environ in ({"HOME": "/h"},
                         {"HOME": "/h", "DCFS_DASHBOARD_DIR": "/d"}):
@@ -407,7 +516,11 @@ class ProblemTest(unittest.TestCase):
     def record(self, **changes):
         return dict({"tree": "T", "commit": "C", "result": "pass",
                      "date": NOW, "command": premerge.COMMAND,
-                     "tests": GOOD_TESTS}, **changes)
+                     "tests": GOOD_TESTS, **GOOD_COUNTS}, **changes)
+
+    def reason(self, record, tree="T"):
+        """The shape premerge.problem gives a record (None: it has none)."""
+        return getattr(premerge.problem(record, tree), "reason", None)
 
     def test_a_passing_record_for_the_tree_has_no_problem(self):
         self.assertIsNone(premerge.problem(self.record(), "T"))
@@ -419,9 +532,9 @@ class ProblemTest(unittest.TestCase):
             (self.record(result=None), "not pass"),
             (self.record(tests="unknown"), "unknown"),
             (self.record(tests=None), "unknown"),
-            (self.record(tests={}), "no test"),
-            (self.record(tests={"small": {"executed": 0, "cached": 0}}),
-             "no test"),
+            (self.record(tests={}, listed=0, executed=0), "no test"),
+            (self.record(tests={"small": {"executed": 0, "cached": 0}},
+                         listed=0, executed=0), "no test"),
             (self.record(tests={"small": "many"}), "unknown"),
             ([1], "not a record"),
             (None, "not a record"),
@@ -429,6 +542,72 @@ class ProblemTest(unittest.TestCase):
         for record, why in cases:
             with self.subTest(record=record):
                 self.assertIn(why, premerge.problem(record, "T"))
+
+
+    def test_the_message_of_a_shape_names_the_rule_and_the_shape(self):
+        cases = [
+            (self.record(listed=0, executed=0, tests={}), "empty"),
+            (self.record(executed=2), "count_mismatch"),
+            (self.record(marker=False), "no_marker"),
+            (self.record(tree="OTHER"), "stale_tree"),
+            (self.record(listed="3"), "unparseable"),
+        ]
+        for record, reason in cases:
+            with self.subTest(reason=reason):
+                why = premerge.problem(record, "T")
+                self.assertIsNotNone(why)
+                self.assertIn(FAIL_NO_ANSWER, why)
+                self.assertIn("`%s`" % reason, why)
+
+    def test_an_empty_listing_is_no_answer(self):
+        # Nothing was listed, so nothing failed: not a pass.
+        for changes in ({"listed": 0, "executed": 0, "tests": {}},
+                        {"listed": 0, "executed": 0}):
+            with self.subTest(changes=changes):
+                self.assertEqual(
+                    self.reason(self.record(**changes)), "empty")
+
+    def test_fewer_or_more_results_than_listed_is_no_answer(self):
+        # "Executed 0 out of 19" read as the count of results is 0 of 19.
+        counts = {"small": {"executed": 0, "cached": 19}}
+        for listed, executed in ((19, 0), (19, 18), (3, 4)):
+            with self.subTest(listed=listed, executed=executed):
+                self.assertEqual(
+                    self.reason(self.record(listed=listed, executed=executed,
+                                            tests=counts)),
+                    "count_mismatch")
+
+    def test_cached_results_are_results(self):
+        counts = {"small": {"executed": 0, "cached": 19}}
+        self.assertIsNone(premerge.problem(
+            self.record(listed=19, executed=19, tests=counts), "T"))
+
+    def test_a_record_without_the_completion_marker_is_no_answer(self):
+        for marker in (False, None, "yes", 1):
+            with self.subTest(marker=marker):
+                self.assertEqual(
+                    self.reason(self.record(marker=marker)), "no_marker")
+        without = self.record()
+        del without["marker"]
+        self.assertEqual(self.reason(without), "no_marker")
+
+    def test_a_record_of_another_tree_is_no_answer(self):
+        self.assertEqual(
+            self.reason(self.record(tree="OTHER")), "stale_tree")
+
+    def test_a_record_that_cannot_be_read_is_no_answer(self):
+        cases = [
+            [1], None, "text", {}, self.record(listed="3"),
+            self.record(listed=-1), self.record(executed=None),
+            self.record(listed=True, executed=True),
+            self.record(tests="unknown"), self.record(result="fail"),
+            self.record(tests={"small": "many"}),
+            # the counts of the sizes are not the executed count
+            self.record(tests={"small": {"executed": 1, "cached": 0}}),
+        ]
+        for record in cases:
+            with self.subTest(record=record):
+                self.assertEqual(self.reason(record), "unparseable")
 
 
 FAKE_BAZEL = """#!/bin/sh
@@ -452,7 +631,7 @@ class GateTest(RepoCase):
         self.fake.chmod(self.fake.stat().st_mode | stat.S_IXUSR)
         self.args_file = self.root / "args"
 
-    def run_gate(self, args, gated=False, status=0, dirty=None):
+    def run_gate(self, args, gated=False, status=0, dirty=None, trace=None):
         environ = {k: v for k, v in os.environ.items()
                    if not k.startswith("DCFS_")}
         environ.update(
@@ -460,6 +639,8 @@ class GateTest(RepoCase):
             FAKE_BEP=self.bep, FAKE_STATUS=str(status))
         if dirty:
             environ["FAKE_DIRTY"] = str(dirty)
+        if trace:
+            environ[TRACE_ENV] = str(trace)
         if gated:
             environ["DCFS_BAZEL_GATE"] = "1"
             script = textwrap.dedent("""
@@ -520,6 +701,40 @@ class GateTest(RepoCase):
         self.assertEqual(done.returncode, 0)
         self.assertIsNone(self.record())
         self.assertEqual(self.seen_args()[:3], PREMERGE)
+
+    def events(self, trace):
+        if not os.path.exists(trace):
+            return []
+        with open(trace, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_the_run_traces_the_record_it_wrote_before_and_after_the_marker(
+            self):
+        trace = self.root / "evidence.jsonl"
+        for gated in (False, True):
+            with self.subTest(gated=gated):
+                trace.unlink(missing_ok=True)
+                done = self.run_gate(PREMERGE, gated=gated, trace=trace)
+
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(getattr(premerge, "TRACE_ENV", None), TRACE_ENV)
+                events = self.events(trace)
+                self.assertEqual(
+                    [(e["ev"], e["marker"]) for e in events],
+                    [("record", False), ("record", True)])
+                for event in events:
+                    self.assertEqual(
+                        {k: event.get(k) for k in
+                         ("tree", "listed", "executed")},
+                        {"tree": self.tree(), "listed": 3, "executed": 3})
+
+    def test_a_run_that_writes_no_record_traces_no_record(self):
+        trace = self.root / "evidence.jsonl"
+        self.run_gate(PREMERGE, status=3, trace=trace)
+        self.run_gate(PREMERGE, dirty=self.repo / "made.txt", trace=trace)
+        self.run_gate(["test", "//tools/..."], trace=trace)
+
+        self.assertEqual(self.events(trace), [])
 
     def test_other_commands_are_untouched_and_record_nothing(self):
         for args in (["test", "//tools/..."],

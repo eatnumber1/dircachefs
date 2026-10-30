@@ -19,6 +19,10 @@ import premerge
 # The file merge_lane appends the events of formal/MergeBoundTrace.tla to; not
 # DCFS_MERGE_TRACE, which is MergeTrace.tla's.
 TRACE_ENV = "DCFS_MERGEBOUND_TRACE"
+# The file the evidence check appends its events to, and the rule its refusals
+# name (premerge.TRACE_ENV; docs/rules/process/fail-no-answer.md).
+EVIDENCE_TRACE_ENV = "DCFS_EVIDENCE_TRACE"
+FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 
 
 def trace_for(test_id):
@@ -1515,13 +1519,18 @@ class PremergeTest(lane_fixture.LaneFixture):
     def tree(self):
         return git(self.lane, "rev-parse", "HEAD^{tree}")
 
-    def record(self, tree=None, **changes):
-        """Writes the record of `tree` (the lane's), changed by `changes`."""
+    def record(self, tree=None, drop=(), **changes):
+        """Writes the record of `tree` (the lane's), changed by `changes`,
+        without the keys of `drop`: the 9 tests of TESTS listed and run."""
         tree = tree or self.tree()
         record = dict({
             "tree": tree, "commit": git(self.lane, "rev-parse", "HEAD"),
             "result": "pass", "date": "2026-10-30T00:00:00Z",
-            "command": premerge.COMMAND, "tests": self.TESTS}, **changes)
+            "command": premerge.COMMAND, "tests": self.TESTS,
+            "listed": 9, "executed": 9, "skipped": 0, "marker": True},
+            **changes)
+        for key in drop:
+            del record[key]
         write(premerge.record_path(self.env.dashboard_dir, tree),
               json.dumps(record))
 
@@ -1579,6 +1588,161 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertIn("pre-merge", message)
         self.assertIn("cannot be read", message)
         self.assertIn(premerge.COMMAND, message)
+
+    def trace_events(self):
+        path = self.env.environ[EVIDENCE_TRACE_ENV]
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def refused_and_traced(self):
+        """The refusal's text and the events the check traced for it."""
+        self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
+            self.home, "evidence.jsonl")
+        message = self.refused()
+        return message, self.trace_events()
+
+    def assert_no_answer(self, shape):
+        """The merge is refused for `shape`: the message names the rule and
+        the shape, and the trace says check_refuse with that reason."""
+        message, events = self.refused_and_traced()
+        self.assertIn(FAIL_NO_ANSWER, message)
+        self.assertIn("`%s`" % shape, message)
+        self.assertEqual(
+            [(e["ev"], e.get("reason")) for e in events],
+            [("check_refuse", shape)])
+        self.assertEqual(events[0]["s"], "1")
+        self.assertEqual(events[0]["tree"], self.tree())
+        return message
+
+    def test_refuses_an_empty_listing(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record(listed=0, executed=0, tests={})
+
+        self.assert_no_answer("empty")
+
+    def test_refuses_an_empty_listing_whatever_the_counts_of_sizes_say(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record(listed=0, executed=0)
+
+        self.assert_no_answer("empty")
+
+    def test_refuses_fewer_results_than_listed(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        for listed, executed in ((19, 18), (19, 0), (9, 10)):
+            with self.subTest(listed=listed, executed=executed):
+                self.record(listed=listed, executed=executed)
+                self.assert_no_answer("count_mismatch")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_merges_a_fully_cached_run_whose_results_are_all_listed(self):
+        # "Executed 0 out of 19 tests: 19 tests pass" is 19 results.
+        tip = commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record(listed=19, executed=19,
+                    tests={"small": {"executed": 0, "cached": 19}})
+        self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
+            self.home, "evidence.jsonl")
+
+        self.merge()
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+        self.assertEqual(
+            [(e["ev"], e["tree"]) for e in self.trace_events()],
+            [("check_accept", git(self.main, "rev-parse", "HEAD^{tree}"))])
+
+    def test_refuses_a_record_without_the_completion_marker(self):
+        # A run killed before the gate wrote the marker.
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        for how in ({"drop": ("marker",)}, {"marker": False}):
+            with self.subTest(how=how):
+                self.record(**how)
+                self.assert_no_answer("no_marker")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_refuses_the_evidence_of_a_tree_main_has_moved_past(self):
+        # The lane passed on its tree; main then took another change, and the
+        # lane rebased: the tree to fast-forward to is not the tree that ran.
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record()
+        commit(self.main, "1.2: other work", name="dcfs/other.cc")
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "rebase", "-q", "FETCH_HEAD")
+
+        message = self.assert_no_answer("stale_tree")
+        self.assertIn(self.tree()[:12], message)
+
+    def test_refuses_a_file_that_holds_the_record_of_another_tree(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        # A file in the tree's place that is the record of another tree.
+        self.record(tree=self.tree())
+        path = premerge.record_path(self.env.dashboard_dir, self.tree())
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        record["tree"] = git(self.main, "rev-parse", "HEAD^{tree}")
+        write(path, json.dumps(record))
+
+        self.assert_no_answer("stale_tree")
+
+    def test_refuses_a_record_that_does_not_parse(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        for text in ("{not json", "[1]", "null", "",
+                     json.dumps({"tree": self.tree(), "listed": "9"})):
+            with self.subTest(text=text):
+                write(premerge.record_path(self.env.dashboard_dir,
+                                           self.tree()), text)
+                self.assert_no_answer("unparseable")
+                os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
+
+    def test_refuses_a_record_that_cannot_be_read_as_unparseable(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        os.makedirs(premerge.record_path(self.env.dashboard_dir, self.tree()))
+
+        self.assert_no_answer("unparseable")
+
+    def test_a_merge_that_is_accepted_traces_check_accept_once(self):
+        tip = commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.record()
+        self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
+            self.home, "evidence.jsonl")
+
+        self.merge()
+
+        self.assertEqual(
+            [{k: e.get(k) for k in ("s", "ev", "tree")}
+             for e in self.trace_events()],
+            [{"s": "1", "ev": "check_accept", "tree": self.tree()}])
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
+
+    def test_a_merge_of_docs_only_traces_no_check(self):
+        commit(self.lane, "1.2: plan", name="docs/plan/notes/x.md")
+        self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
+            self.home, "evidence.jsonl")
+
+        self.merge()
+
+        self.assertEqual(self.trace_events(), [])
+
+    def test_the_check_traces_nothing(self):
+        # --check decides nothing: no event for the model's merge.
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
+            self.home, "evidence.jsonl")
+
+        merge_lane.check_lane(self.env, "3", "step-1")
+        self.record()
+        merge_lane.check_lane(self.env, "3", "step-1")
+
+        self.assertEqual(self.trace_events(), [])
+
+    def test_without_the_switch_nothing_is_traced(self):
+        commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
+        self.refused()
+        self.record()
+        self.merge()
+
+        self.assertFalse(os.path.exists(
+            os.path.join(self.home, "evidence.jsonl")))
 
     def test_merges_a_code_change_whose_tree_has_a_passing_record(self):
         tip = commit(self.lane, "1.2: lane work", name="dcfs/a.cc")
