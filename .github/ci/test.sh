@@ -23,10 +23,11 @@
 #                    must not look like one that passed (F299: from 2026-10-23
 #                    CI's `full` job listed 0 targets per shard and passed);
 #   --list           print the targets this invocation would test, one per
-#                    line, and exit (no `bazel test`). On standard error each
-#                    target of the shard is logged as `test.sh: listed SIZE
-#                    LABEL` (also without --list), the evidence of a
-#                    large-tier pass (tools/agents/large_tier.py);
+#                    line, and exit (no `bazel test`). On standard error the
+#                    shard and sizes are logged (`test.sh: shard I/N of sizes
+#                    a,b: K test targets`), then each target of the shard as
+#                    `test.sh: listed SIZE LABEL` (also without --list): the
+#                    evidence of a large-tier pass (tools/agents/large_tier.py);
 #   --sizes=a,b      only tests of these sizes (default: all); the `full`
 #                    job's shards take large and enormous, small and medium
 #                    having run in `presubmit`.
@@ -37,6 +38,8 @@
 #                    --shard and --sizes;
 #   --weekly         test the weekly deferred tests (step 5.13: ASan and UBSan
 #                    variants of idle_long_test, pjdfstest and bench_full_test);
+#                    none of them in the listing fails the script, like any
+#                    empty listing (it used to say "nothing to test", exit 0);
 #   --print-queries  print the cquery expression of each size (no Bazel run),
 #                    for //tools:test_sh_test.
 # These are consumed here; every other argument goes to Bazel.

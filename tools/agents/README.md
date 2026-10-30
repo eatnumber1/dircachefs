@@ -505,14 +505,18 @@ python3 -I tools/agents/merge_lane.py --record-large-tier LOG --worktree WORKTRE
 ```
 
 reads that log and, only if it is the evidence of a pass, appends one JSON line
-to `large_tier_manual.jsonl` in the dashboard directory:
-`{"commit", "date", "marker", "listed", "executed", "unmatched", "tests"}`.
-`listed` is the number of `test.sh: listed` lines, `executed` the tests that
-passed (a cached result is a result: "Executed 0 out of 19 tests: 19 tests
-pass." is 19), `unmatched` the labels that are in only one of the two, `tests`
-the results per size, `{"large": {"executed": n, "cached": m}, ...}`, and
+to `large_tier_manual.jsonl` in the dashboard directory, with the fields
+`commit`, `date`, `marker`, `listed`, `executed`, `unmatched`, `shard`, `sizes`
+and `tests`. `shard` and `sizes` are the header of test.sh's log
+(`test.sh: shard I/N of sizes a,b: K test targets`): a pass is of the whole
+tier, `0/1` of at least `large` and `enormous`. `listed` is the number of
+`test.sh: listed` lines, `executed` the tests that passed (a cached result
+is a result: "Executed 0 out of 19 tests: 19 tests pass." is 19),
+`unmatched` the labels that are in only one of the two, `tests` the results per
+size, `{"large": {"executed": n, "cached": m}, ...}`, and
 `marker` that Bazel's summary says every test passed and no test line says
-otherwise. The commit is the worktree's `HEAD`, which must be clean. The
+otherwise. The commit is the worktree's `HEAD`, which must be clean and a
+commit of main at or before its tip (the gate counts a pass at no other). The
 gate reads each line again (`large_tier.problem`, the same check) and does not
 count one that is no answer, each with its shape and
 [`docs/rules/process/fail-no-answer.md`](../../docs/rules/process/fail-no-answer.md),
@@ -524,6 +528,7 @@ named in the refusal:
 | `count_mismatch` | has a result count that is not the listed count, or a target in only one of them |
 | `no_marker` | is of a run that did not end with every test passing |
 | `no_large_result` | has no result of a large or enormous test |
+| `partial` | is of a shard of the tier (not `0/1`), of sizes that lack `large` or `enormous`, or of a log with no header: its results are the listing of a part, and the rest never ran |
 | `unparseable` | is not JSON, has no commit or counts, or has counts that are not the results |
 
 The older record, a commit per line in `large_tier_manual.txt`, is not read:

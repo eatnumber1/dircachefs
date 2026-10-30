@@ -479,7 +479,8 @@ def record_large_tier(env, log, worktree, now=premerge.utc_now):
     the worktree it ran in; returns the line to print. A Refusal, with nothing
     recorded, when the log is no evidence of a pass (large_tier.problem) or
     the worktree is not a clean checkout (the run was of its commit, and not of
-    a commit and changes)."""
+    a commit and changes) or its commit is not one of main's (the gate would
+    ignore the pass and keep refusing, with no word why)."""
     try:
         with open(log, encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -493,6 +494,13 @@ def record_large_tier(env, log, worktree, now=premerge.utc_now):
         raise Refusal("the worktree %s is not clean (git status --porcelain): "
                       "the run was of its commit, and a pass is recorded "
                       "at a commit" % worktree)
+    main_tip = run(env.main_repo, "git", "rev-parse", "--verify", "--quiet",
+                   "main^{commit}").stdout.strip()
+    if not main_tip or not resolve_pass(env.main_repo, head, main_tip):
+        raise Refusal("the worktree %s is at %s, which is not a commit of main "
+                      "(at or before its tip): the gate counts a pass only at "
+                      "one. Check out main's: git worktree add --detach "
+                      "WORKTREE main" % (worktree, head[:12]))
     record = large_tier.make_record(large_tier.read_log(text), head, now())
     why = large_tier.problem(record)
     if why is not None:

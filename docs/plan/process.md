@@ -1052,7 +1052,8 @@ The evidence of a large-tier pass (`tools/agents/large_tier.py`, `problem`,
 used by `merge_lane`) refuses a log that lists no test (`empty`), results that
 are not the listing (`count_mismatch`, a cached result counting as one), no
 summary of a run in which every test passed (`no_marker`), no result of a large
-or enormous test (`no_large_result`) and a record it cannot read
+or enormous test (`no_large_result`), a run of a shard of the tier or of
+other sizes (`partial`) and a record it cannot read
 (`unparseable`), with a test of each in `merge_lane_test`. The planned check is
 F230 (test_first: zero selected targets is no answer). Each check's failure
 message names this file.
