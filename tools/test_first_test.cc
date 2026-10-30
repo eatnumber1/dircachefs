@@ -2041,12 +2041,13 @@ ScriptedRunner ComprehensionRunner() {
   return r;
 }
 
-void ExpectNoVerdictAt(ScriptedRunner &runner, std::string_view site) {
+void ExpectNoVerdictAt(
+    ScriptedRunner &runner, std::string_view site,
+    std::string_view calls = "tla_trace_log_test at lines 20 to 24") {
   EXPECT_THAT(Check(runner, OptionsOf(runner)),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        AllOf(HasSubstr("docs/rules/process/fail-no-answer.md"),
-                             HasSubstr("tla_trace_log_test at lines 20 to 24"),
-                             HasSubstr(site))));
+                             HasSubstr(calls), HasSubstr(site))));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
 }
 
@@ -2099,6 +2100,27 @@ TEST(CheckErrorsTest,
     ScriptDcfsHunks(runner, {hunk});
     ExpectNoVerdictAt(runner, absl::StrCat("dcfs/BUILD.bazel:", site));
   }
+}
+
+// A named rule and a comprehension on one line (kSliceLine), at both commits:
+// a change to the comprehension's list lies in the rule's lines too, but may
+// change the comprehension's rules.
+TEST(CheckErrorsTest, ACodeLineOfAnUnnamedCallOnTheLineOfARuleIsNoVerdict) {
+  ScriptedRunner runner = ComprehensionRunner();
+  const FileRule bar = {
+      .kind = "bar_test", .name = "b", .line = kSliceLine, .lines = 1};
+  const FileCall foo = {.kind = "foo_test", .line = kSliceLine, .lines = 1};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {OldTest(), bar}, {foo});
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), bar}, {foo});
+  ScriptDcfsHunks(
+      runner, {ReplacedHunk(kSliceLine,
+                            {R"([foo_test(name = n) for n in ["a"]]; )"
+                             R"(bar_test(name = "b"))"},
+                            {R"([foo_test(name = n) for n in ["a", "c"]]; )"
+                             R"(bar_test(name = "b"))"})});
+  ExpectNoVerdictAt(runner,
+                    "dcfs/BUILD.bazel:20 at the parent, dcfs/BUILD.bazel:20",
+                    "foo_test at lines 20 to 20");
 }
 
 TEST(CheckErrorsTest, AComprehensionTheFirstCommitRemovesIsNoVerdict) {
