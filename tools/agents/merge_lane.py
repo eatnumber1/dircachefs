@@ -26,7 +26,9 @@ A code merge is refused unless the tree of the branch's tip has a passing
 pre-merge record (`bazel test --config=presubmit //...` run in the lane
 through tools/agents/bazel_gate.py, which writes it; tools/agents/premerge.py,
 tools/agents/README.md, "The pre-merge record"). A merge of docs only needs
-none. merge_lane never runs the tests.
+none. A code merge that changes C++ also needs the diff-coverage part of that
+record, taken on this tree, which says the check found every changed line and
+branch covered. merge_lane never runs the tests.
 
 A code merge is also refused once MAX_UNVERIFIED code merges have landed since
 main's last full large-tier pass (docs/rules/process/bound-unverified-merges.md;
@@ -344,9 +346,10 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
     if all(is_docs(path) for path, _ in changed_files(main, old, tip)):
         return
     tree = git(main, "rev-parse", tip + "^{tree}")
+    record = None
     try:
-        why = premerge.problem(premerge.read_record(env.dashboard_dir, tree),
-                               tree)
+        record = premerge.read_record(env.dashboard_dir, tree)
+        why = premerge.problem(record, tree)
     except FileNotFoundError:
         # The tree to fast-forward to has no run: a run on an earlier tree
         # (main has moved since) is evidence for another tree.
@@ -358,6 +361,13 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
         # A directory, permission denied: the file is there and unusable.
         why = premerge.Problem("unparseable", "its file cannot be read (%s)"
                                % error.strerror)
+    if why is None:
+        # The merge's own changed C++, not the record's: a part taken on a
+        # larger range does not make a merge of Python need one.
+        changed = [path for path, rev in changed_files(main, old, tip)
+                   if rev == tip and premerge.is_code(path)]
+        why = premerge.coverage_problem(
+            record, tree, changed, lambda base: base_holds(main, base, old))
     event = {"s": step_of(branch), "tree": tree}
     if why is None:
         if traced:
@@ -376,6 +386,17 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
         "(tools/agents/README.md, \"The pre-merge record\")." % (
             branch, tree[:12], premerge.record_path(env.dashboard_dir, tree),
             why, lane_dir, premerge.COMMAND))
+
+
+def base_holds(main, base, old):
+    """Whether `base` is `old` or before it: the range from it to the tip
+    holds everything old..tip changes. A part's base that is no full commit
+    id, or no commit of main's, does not (a name would be read as an option or
+    a ref)."""
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        return False
+    return run(main, "git", "merge-base", "--is-ancestor", base,
+               old).returncode == 0
 
 
 def check_unverified(env, main, old, tip, keep):

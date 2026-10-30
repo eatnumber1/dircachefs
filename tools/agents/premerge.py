@@ -10,13 +10,16 @@ refuses a code merge without a passing record for the tree it lands (problem).
 The record is evidence, and a check of evidence that ran on nothing is no
 answer (docs/rules/process/fail-no-answer.md): it holds the listing, the
 results and a completion marker, and problem() refuses each shape of no answer
-by name. This module is stdlib only: bazel_gate.py runs on every heavy Bazel
-command.
+by name. For a change that has C++ it also holds the diff-coverage part
+(Run.cover, which bazel_gate.py runs after the presubmit run passes), and
+coverage_problem() refuses its shapes of no answer the same way. This module
+is stdlib only: bazel_gate.py runs on every heavy Bazel command.
 """
 
 import datetime
 import json
 import os
+import re
 import subprocess
 import tempfile
 
@@ -63,6 +66,63 @@ BARE_FLAGS = frozenset((
     "--nocache_test_results"))
 PATTERN = "//..."
 BUILD_EVENT_FLAG = "--build_event_json_file"
+
+# The diff-coverage part (Run.cover, README.md of tools/agents, "The
+# pre-merge record"). The version is the part's format: a part of another one
+# is not read (coverage_missing), so that a change of the format makes the
+# older records re-run instead of being guessed at.
+COVERAGE_VERSION = 1
+# The files the check reads: diff_coverage_check.DEFAULT_PREFIXES and
+# CODE_SUFFIXES (premerge_test compares them).
+CODE_PREFIXES = ("dcfs/", "bench/", "tools/")
+CODE_SUFFIXES = (".cc", ".h")
+# The policy switch. The core of dcfs/ (every non-test C++ file under it) has
+# so many tests that the coverage step took 34 minutes for one changed
+# function (the F277c cost note, "A-incr core"); everything else is cheap
+# (13 to 42 s). `run` is the default: the step runs, however long. `defer`
+# records `deferred` and merge_lane refuses it until the verifier that would
+# own deferred coverage exists. russ decides the policy, so it is one switch.
+CORE_PREFIX = "dcfs/"
+POLICY_ENV = "DCFS_COVERAGE_POLICY"
+POLICIES = ("run", "defer")
+DEFAULT_POLICY = "run"
+# The commit the lane's change is measured from: the merge base of HEAD and
+# this ref (the lane's clone of main), or of the ref in BASE_ENV.
+BASE_ENV = "DCFS_PREMERGE_BASE"
+BASE_REF = "origin/main"
+# The awk of .github/ci/coverage.sh, in a script of its own so that both apply
+# the same filter.
+FILTER_SCRIPT = ".github/ci/filter_lcov.sh"
+# CI's diff of the check (.github/workflows/ci.yml, "Diff coverage"); a test
+# compares the two.
+DIFF_COMMAND = ("git", "-c", "core.quotepath=off", "diff",
+                "--diff-algorithm=myers", "-U0", "--no-color", "--no-ext-diff")
+# `bazel coverage` on the affected tests: the tier (`test:presubmit`), the
+# CI's `--keep_going`, and --skip_incompatible_explicit_targets, which drops
+# the host-only tests that the coverage build makes incompatible: `bazel help
+# coverage --long` says of it "Skip incompatible targets that are explicitly
+# listed on the command line. By default, building such targets results in an
+# error", which the cost note's B1 run shows.
+# The test cache stays on: a rerun of an unchanged tree took 12 s.
+COVERAGE_ARGS = ["coverage", "--config=presubmit", "--keep_going",
+                 "--skip_incompatible_explicit_targets",
+                 "--test_output=errors"]
+# CI's check, its target and its two inputs (ci.yml), then what the step adds
+# to read the verdict: the tool's output, whole, and no cached result, whose
+# output Bazel would not print.
+CHECK_ARGS = ["//tools/diff_coverage:diff_coverage_check",
+              "--//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov",
+              "--//tools/diff_coverage:diff=//tools/diff_coverage:input_diff"]
+CHECK_FLAGS = ["--test_output=all", "--nocache_test_results"]
+CHECK_INPUT_DIR = os.path.join("tools", "diff_coverage", "input")
+# https://bazel.build/run/scripts ("What exit code will I get?", for build and
+# test): "3 - Build OK, but some tests failed or timed out." and "4 - Build
+# successful but no tests were found even though testing was requested." A
+# coverage run with every named test skipped as incompatible is the second: no
+# report, and the check decides on an empty one.
+NO_TESTS_STATUS = 4
+FAILED_TESTS_STATUS = 3
+VERDICTS = ("none", "ok", "uncovered", "error", "deferred")
 
 
 def is_premerge_command(args):
@@ -167,7 +227,14 @@ def write_record(directory, record):
 # the listing (PassesExec). no_marker: the run did not finish (PassesMarker).
 # stale_tree: the evidence is for another tree (PassesFP). unparseable: the
 # file is not a record this reads.
-SHAPES = ("empty", "count_mismatch", "no_marker", "stale_tree", "unparseable")
+# The shapes of the diff-coverage part (coverage_problem): coverage_missing
+# (no part, no marker or unreadable), coverage_stale (another tree, a base
+# that does not hold the merge, files it never saw), no_lcov_record (a changed
+# non-test .cc the report has no record of), uncovered (the tool exited 1),
+# coverage_error (it, or the run before it, failed) and coverage_deferred.
+SHAPES = ("empty", "count_mismatch", "no_marker", "stale_tree", "unparseable",
+          "coverage_missing", "coverage_stale", "no_lcov_record", "uncovered",
+          "coverage_error", "coverage_deferred")
 
 
 class Problem(str):
@@ -225,6 +292,128 @@ def problem(record, tree):
     if sum(c["executed"] + c["cached"] for c in tests.values()) != executed:
         return Problem("unparseable", "its counts of the sizes are not its "
                        "count of results")
+    return None
+
+
+class CoverageError(Exception):
+    """The diff-coverage step could not give an answer; the message is why."""
+
+
+def is_code(path):
+    """Whether diff_coverage_check reads the file `path`: C++ under dcfs/,
+    bench/ or tools/."""
+    return path.startswith(CODE_PREFIXES) and path.endswith(CODE_SUFFIXES)
+
+
+def is_core(path):
+    """Whether `path` is core code, for the policy switch: non-test C++ under
+    dcfs/ (a test source is `_test.cc` or under testonly/, as in
+    diff_coverage_check.record_required)."""
+    return (is_code(path) and path.startswith(CORE_PREFIX)
+            and not path.endswith("_test.cc") and "/testonly/" not in path)
+
+
+def part_defect(part):
+    """Why the diff-coverage part `part` (a dict) cannot be read, or None."""
+    if part.get("version") != COVERAGE_VERSION:
+        return "it is of version %r and this reads %d" % (
+            part.get("version"), COVERAGE_VERSION)
+    verdict = part.get("verdict")
+    if verdict not in VERDICTS:
+        return "its verdict is %r" % (verdict,)
+    for key in ("changed_cc", "no_record"):
+        value = part.get(key)
+        if not isinstance(value, list) or not all(
+                isinstance(f, str) for f in value):
+            return "its %s is not a list of files" % key
+    for key in ("tree", "base"):
+        if not isinstance(part.get(key), str):
+            return "its %s is not a commit or tree" % key
+    lines = part.get("changed_lines")
+    if lines is not None and not is_count(lines):
+        return "its count of changed lines is no count"
+    tool_exit = part.get("tool_exit")
+    if tool_exit is not None and (isinstance(tool_exit, bool)
+                                  or tool_exit not in (0, 1, 2)):
+        return "its exit status of the tool is %r" % (tool_exit,)
+    # A verdict its other fields do not bear out is not read as that verdict.
+    expected = {"ok": (0,), "uncovered": (1,), "error": (None, 2),
+                "deferred": (None,), "none": (None,)}[verdict]
+    if tool_exit not in expected:
+        return "its verdict %s does not go with exit status %r" % (
+            verdict, tool_exit)
+    if verdict in ("ok", "uncovered") and lines is None:
+        return "its verdict %s has no count of changed lines" % verdict
+    if verdict == "none" and (part["changed_cc"] or lines != 0):
+        return "its verdict none does not go with changed C++ or lines"
+    return None
+
+
+def coverage_problem(record, tree, changed, base_holds):
+    """Why the diff-coverage part of `record` does not clear a merge of `tree`
+    whose changed C++ is `changed` (the files of the merge that is_code), as a
+    Problem, or None when it does. A merge with no changed C++ needs no part:
+    a record of the F277/F277b code is enough for it.
+
+    `base_holds(base)`: whether the part's base commit is main's tip or before
+    it, so that the range base..tip holds everything the merge changes.
+
+    The parts of the answer, as problem() has them: the part is there and
+    finished (coverage_missing), it is for this tree, this range and these
+    files (coverage_stale), every changed non-test .cc has a record in the
+    report (no_lcov_record), and the tool said ok (uncovered, coverage_error,
+    coverage_deferred). All of it is no answer, never a pass
+    (docs/rules/process/fail-no-answer.md).
+    """
+    if not changed:
+        return None
+    part = record.get("coverage") if isinstance(record, dict) else None
+    if not isinstance(part, dict):
+        return Problem(
+            "coverage_missing", "the merge changes C++ (%s) and the record "
+            "has no diff-coverage part: it is of an older gate, or the run "
+            "ended before the part was written" % ", ".join(changed[:3]))
+    if part.get("marker") is not True:
+        return Problem(
+            "coverage_missing", "its diff-coverage part has no completion "
+            "marker: the run that wrote it did not finish")
+    defect = part_defect(part)
+    if defect is not None:
+        return Problem("coverage_missing",
+                       "its diff-coverage part cannot be read: %s" % defect)
+    if part["tree"] != tree:
+        return Problem("coverage_stale", "its diff-coverage part is of "
+                       "another tree (%s)" % part["tree"])
+    if not base_holds(part["base"]):
+        return Problem(
+            "coverage_stale", "its diff-coverage part is of the range from "
+            "%s, which is not main's tip or before it: it does not hold "
+            "what the merge changes" % part["base"][:12])
+    unseen = sorted(set(changed) - set(part["changed_cc"]))
+    if unseen:
+        return Problem(
+            "coverage_stale", "its diff-coverage part never saw %s, which "
+            "the merge changes" % ", ".join(unseen))
+    if part["no_record"]:
+        return Problem(
+            "no_lcov_record", "the coverage report has no record of the "
+            "changed non-test .cc file(s) %s: no test that ran links them, "
+            "so none of their lines ran (list one in docs/coverage.md under "
+            "`(no coverage record)` if it is a main that no test runs)" %
+            ", ".join(part["no_record"]))
+    verdict = part["verdict"]
+    last = part.get("tool_last_line")
+    if verdict == "uncovered":
+        return Problem("uncovered", "changed lines or branches have no hit: "
+                       "%s" % last)
+    if verdict == "error":
+        return Problem("coverage_error", "the diff-coverage step failed "
+                       "(%s)" % (part.get("reason") or last))
+    if verdict == "deferred":
+        return Problem(
+            "coverage_deferred", "its diff-coverage was deferred (%s), and "
+            "deferred coverage is not available yet: no verifier takes it "
+            "over" % part.get("reason"))
     return None
 
 
@@ -326,6 +515,67 @@ def tree_state(directory):
             git(directory, "status", "--porcelain") == "")
 
 
+# The tool's lines: one that names a file with no record, and every line it
+# names (diff_coverage_check.main prints `file:12: line has no hit: ...`).
+NO_RECORD_LINE = re.compile(
+    r"^(\S+): no coverage record: \(no coverage record\)$")
+FINDING_LINE = re.compile(
+    r"^\S+?(?::\d+)?: (?:line has no hit|branch \S+ was never taken|"
+    r"no coverage record)")
+
+
+def merge_base(cwd, ref):
+    """The merge base of HEAD and `ref`, the commit the lane's change starts
+    from."""
+    try:
+        return git(cwd, "merge-base", "HEAD", ref)
+    except GitFailure as error:
+        raise CoverageError("no merge base of HEAD and %s to measure the "
+                            "change from (%s); name another in %s" % (
+                                ref, error, BASE_ENV))
+
+
+def changed_code(cwd, base):
+    """The C++ files (is_code) that base..HEAD adds or changes, sorted; one
+    the range deletes has no lines to check."""
+    out = git(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=d",
+              "-z", base, "HEAD")
+    return sorted(f for f in out.split("\0") if f and is_code(f))
+
+
+def git_diff(cwd, base):
+    """The `git diff -U0` of base..HEAD as CI makes it, as bytes."""
+    try:
+        done = subprocess.run(
+            list(DIFF_COMMAND) + [base, "HEAD"], cwd=cwd,
+            capture_output=True, check=False)
+    except OSError as error:
+        raise CoverageError("git diff: %s" % error)
+    if done.returncode != 0:
+        raise CoverageError("git diff failed: %s" % done.stderr.decode(
+            "utf-8", "replace").strip())
+    return done.stdout
+
+
+def lcov_summary(lcov, files):
+    """{file: {"LF", "LH", "BRF", "BRH"}} for the `files` that have a record
+    in the lcov text (bytes): the lines and branches found and hit, as the
+    report counts them."""
+    summary = {}
+    for block in lcov.decode("utf-8", "replace").split("end_of_record"):
+        name = None
+        counts = dict.fromkeys(("LF", "LH", "BRF", "BRH"), 0)
+        for line in block.splitlines():
+            key, _, value = line.partition(":")
+            if key == "SF":
+                name = value
+            elif key in counts and value.isdigit():
+                counts[key] = int(value)
+        if name in files:
+            summary[name] = counts
+    return summary
+
+
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
@@ -344,6 +594,9 @@ class Run:
         self.environ = os.environ if environ is None else environ
         self.before = None
         self.why_not = None
+        # The record as written (marker set), None until finish() wrote it:
+        # the diff-coverage part is added to it (cover).
+        self.body = None
         try:
             self.before = tree_state(cwd)
         except GitFailure as error:
@@ -399,6 +652,7 @@ class Run:
         self.trace_record(body)
         path = write_record(self.dashboard, dict(body, marker=True))
         self.trace_record(dict(body, marker=True))
+        self.body = dict(body, marker=True)
         return "premerge record written: %s (tree %s, %s)" % (
             path, tree[:12], "test counts unknown, merge_lane will refuse it"
             if evidence is None else "%d listed, %d results (%s)" % (
@@ -407,7 +661,9 @@ class Run:
                         size, c["executed"], c["cached"])
                     for size, c in sorted(evidence["tests"].items()))))
 
-    def trace_record(self, body):
+    def trace_record(self, body, part=None):
+        """The `record` event of one write; `part` is the diff-coverage part
+        that write carried, whose verdict and marker the event adds."""
         if not self.environ.get(TRACE_ENV):
             return
         try:
@@ -417,4 +673,199 @@ class Run:
         trace(self.environ, {
             "s": step_of(branch), "ev": "record", "tree": body["tree"],
             "listed": body.get("listed"), "executed": body.get("executed"),
-            "marker": body["marker"]})
+            "marker": body["marker"],
+            "coverage": part["verdict"] if part else None,
+            "coverage_marker": part["marker"] if part else None})
+
+    @property
+    def recorded(self):
+        """Whether finish() wrote a record, which cover() adds to."""
+        return self.body is not None
+
+    @property
+    def root(self):
+        return self.before[0]
+
+    def write_part(self, part):
+        """One write of the record with the diff-coverage part `part`, and its
+        trace event. The write is whole or not at all, as the record is."""
+        part = dict(part)
+        write_record(self.dashboard, dict(self.body, coverage=part))
+        self.trace_record(self.body, part)
+
+    def cover(self, bazel, affected):
+        """The diff-coverage part of the record: CI's check on the lane's
+        change, run on the tests that read it. Returns (part, message), or
+        None when finish() wrote no record.
+
+        `bazel(args, capture)` runs Bazel with the startup options and the
+        resource caps of the pre-merge run and returns (exit status, text of
+        stdout, plus stderr for `test`); `affected(files)` returns the tests
+        that read the changed C++ files (bazel_gate.affected_tests).
+
+        One of five things, by `verdict`: `none` (no C++ changed since the
+        base: nothing is run, cost 0), `deferred` (the policy switch, for
+        core code), `ok`, `uncovered` or `error` (the tool's, or the run's
+        before it). Nothing is a pass but ok and none
+        (docs/rules/process/fail-no-answer.md). The part has its own
+        completion marker, set in the last write: a run killed in between
+        leaves one without it, which coverage_problem refuses.
+        """
+        if self.body is None:
+            return None
+        _, head, tree, _ = self.before
+        part = {
+            "version": COVERAGE_VERSION, "marker": False, "tree": tree,
+            "tip": head, "base": None, "changed_cc": [],
+            "changed_lines": None, "verdict": "error", "tool_exit": None,
+            "tool_last_line": None, "no_record": [], "tests": [], "lcov": {},
+            "policy": None, "reason": None}
+        findings = []
+        try:
+            self.cover_into(part, findings, bazel, affected)
+        except (CoverageError, GitFailure) as error:
+            part.update(verdict="error", reason=str(error))
+        part["marker"] = True
+        self.write_part(part)
+        return part, self.cover_message(part, findings)
+
+    def cover_into(self, part, findings, bazel, affected):
+        """Fills `part` (a CoverageError is why it cannot); `findings` gets
+        the lines of the tool that name a changed line."""
+        root, head = self.before[0], self.before[1]
+        environ = self.environ
+        base = merge_base(root, environ.get(BASE_ENV) or BASE_REF)
+        part["base"] = base
+        changed = changed_code(root, base)
+        part["changed_cc"] = changed
+        if not changed:
+            part.update(verdict="none", changed_lines=0)
+            return
+        policy = environ.get(POLICY_ENV, DEFAULT_POLICY)
+        part["policy"] = policy
+        if policy not in POLICIES:
+            raise CoverageError("%s is %r: it is %s" % (
+                POLICY_ENV, policy, " or ".join(POLICIES)))
+        core = [f for f in changed if is_core(f)]
+        if policy == "defer" and core:
+            part.update(verdict="deferred", reason=(
+                "%s=defer and the merge changes core code (%s)" % (
+                    POLICY_ENV, ", ".join(core[:3]))))
+            return
+        # Past here a run can be killed: the part is on disk with no marker.
+        self.write_part(part)
+        tests = affected(changed)
+        part["tests"] = tests
+        report = self.combined_report(bazel)
+        if tests:
+            status, _ = bazel(COVERAGE_ARGS + ["--"] + tests, False)
+            if status not in (0, NO_TESTS_STATUS):
+                raise CoverageError(
+                    "bazel coverage exited with status %d" % status)
+        lcov = self.filtered_report(report)
+        status, text = self.run_check(
+            bazel, lcov, git_diff(root, base))
+        lines = text.splitlines()
+        tool = [line for line in lines if line.startswith("diff_coverage:")]
+        last = tool[-1] if tool else None
+        part["tool_last_line"] = last
+        if status == 0 and last and last.startswith("diff_coverage: ok:"):
+            part["tool_exit"], part["verdict"] = 0, "ok"
+        elif status == FAILED_TESTS_STATUS and last and last.startswith(
+                "diff_coverage: FAIL:"):
+            part["tool_exit"], part["verdict"] = 1, "uncovered"
+        else:
+            part["tool_exit"], part["verdict"] = 2, "error"
+            part["reason"] = ("the check ended with Bazel status %d and no "
+                              "verdict line" % status if last is None else
+                              "the check failed: %s" % last)
+        counted = re.search(r"(\d+) changed lines", last or "")
+        part["changed_lines"] = int(counted.group(1)) if counted else None
+        part["no_record"] = [m.group(1) for m in (
+            NO_RECORD_LINE.match(line) for line in lines) if m]
+        part["lcov"] = lcov_summary(lcov, set(changed))
+        findings.extend(line for line in lines if FINDING_LINE.match(line))
+        if part["verdict"] != "error" and part["changed_lines"] is None:
+            part.update(verdict="error", tool_exit=2, reason=(
+                "the check's last line has no count of changed lines: %s" %
+                last))
+        try:
+            after = tree_state(root)
+        except GitFailure as error:
+            raise CoverageError("git failed at the end of the coverage "
+                                "run: %s" % error)
+        if after[1] != head:
+            raise CoverageError("HEAD moved during the coverage run")
+        if not after[3]:
+            raise CoverageError("the tree was not clean at the end of the "
+                                "coverage run: the run changed it")
+
+    def combined_report(self, bazel):
+        """The path of the combined report `bazel coverage` writes, with any
+        report of an earlier run removed: a run that found no test leaves the
+        old file, which is an answer for another tree."""
+        status, out = bazel(["info", "output_path"], True)
+        if status != 0 or not out.strip():
+            raise CoverageError(
+                "bazel info output_path exited with status %d" % status)
+        report = os.path.join(out.strip(), "_coverage",
+                              "_coverage_report.dat")
+        try:
+            os.unlink(report)
+        except FileNotFoundError:
+            pass
+        return report
+
+    def filtered_report(self, report):
+        """The report cut by the filter of coverage.sh, as bytes; empty when
+        no report was written (no test ran)."""
+        try:
+            if os.path.getsize(report) == 0:
+                return b""
+        except FileNotFoundError:
+            return b""
+        script = os.path.join(self.root, FILTER_SCRIPT)
+        done = subprocess.run(["bash", script, report], capture_output=True,
+                              check=False)
+        if done.returncode != 0:
+            raise CoverageError("%s failed: %s" % (
+                FILTER_SCRIPT, done.stderr.decode("utf-8", "replace")))
+        return done.stdout
+
+    def run_check(self, bazel, lcov, diff):
+        """Writes the two inputs of the check where CI does, runs it and
+        removes them: the directory is gitignored but the files are stale
+        the moment the run is over."""
+        directory = os.path.join(self.root, CHECK_INPUT_DIR)
+        names = {"coverage.lcov": lcov, "changes.diff": diff}
+        os.makedirs(directory, exist_ok=True)
+        try:
+            for name, content in names.items():
+                with open(os.path.join(directory, name), "wb") as f:
+                    f.write(content)
+            return bazel(["test"] + CHECK_ARGS + CHECK_FLAGS, True)
+        finally:
+            for name in names:
+                try:
+                    os.unlink(os.path.join(directory, name))
+                except FileNotFoundError:
+                    pass
+
+    @staticmethod
+    def cover_message(part, findings):
+        verdict = part["verdict"]
+        if verdict == "none":
+            return ("none: 0 changed lines: no C++ under dcfs/, bench/ or "
+                    "tools/ changed since %s, so nothing was run" %
+                    (part["base"] or "")[:12])
+        if verdict == "ok":
+            return "ok: %s (%d tests run)" % (
+                part["tool_last_line"].split("diff_coverage: ok: ", 1)[1],
+                len(part["tests"]))
+        if verdict == "uncovered":
+            return "FAIL: the tool found changed lines with no hit:\n%s\n%s" \
+                % ("\n".join(findings), part["tool_last_line"])
+        if verdict == "deferred":
+            return "deferred: %s; merge_lane refuses it until deferred " \
+                "coverage exists" % part["reason"]
+        return "error: %s" % (part["reason"] or part["tool_last_line"])

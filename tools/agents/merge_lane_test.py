@@ -2048,7 +2048,6 @@ class PremergeTest(lane_fixture.LaneFixture):
 
         run = premerge.Run(self.lane, self.env.dashboard_dir)
         run.finish(0, bep)
-        self.assertTrue(hasattr(run, "cover"), "Run has no cover yet")
         part, _ = run.cover(bazel, lambda changed: ["//dcfs:a_test"])
         self.assertEqual(part["verdict"], "ok", part)
         self.merge()

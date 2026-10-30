@@ -97,8 +97,6 @@ class AffectedTestsTest(unittest.TestCase):
             def bazel(args, capture):
                 return 0, bin_dir + "\n"
 
-            self.assertTrue(hasattr(bazel_gate, "affected_tests"),
-                            "bazel_gate has no affected_tests yet")
             got = bazel_gate.affected_tests(bazel, repo, self.FILES)
 
         labels = ["//tools/agents:" + os.path.basename(f) for f in self.FILES]

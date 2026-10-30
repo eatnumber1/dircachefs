@@ -146,6 +146,64 @@ def exec_loop(executable, environ):
             "it by path (for example /usr/bin/bazel)." % (found, why))
 
 
+def affected_tests(bazel, root, changed):
+    """The tests of the presubmit tier that read the changed files:
+    merge_lane's own TestGraph.tests_reading over the same two genquery outputs
+    (//tools:test_graph, //tools:test_list), so that this and the merge cannot
+    disagree about what a change reaches. Bazel builds them and says where:
+    `bazel info bazel-bin` is the directory that holds their output files
+    (https://bazel.build/docs/user-manual#bazel-info). A failure to know is a
+    premerge.CoverageError, never an empty set.
+
+    `bazel(args, capture)`: runs Bazel with the lane's startup options and
+    returns (exit status, stdout).
+    """
+    # merge_lane is imported here: only a change with C++ needs the graph.
+    import merge_lane
+    status, _ = bazel(["build", "//tools:test_graph", "//tools:test_list"],
+                      False)
+    if status != 0:
+        raise premerge.CoverageError(
+            "bazel build of the test graph exited with status %d" % status)
+    status, out = bazel(["info", "bazel-bin"], True)
+    if status != 0 or not out.strip():
+        raise premerge.CoverageError(
+            "bazel info bazel-bin exited with status %d" % status)
+    directory = os.path.join(out.strip(), "tools")
+    try:
+        graph = merge_lane.TestGraph.load(
+            os.path.join(directory, "test_graph"),
+            os.path.join(directory, "test_list"))
+        packages = {}
+        labels = [merge_lane.label_of(root, path, "HEAD", packages)
+                  for path in changed]
+    except merge_lane.Refusal as refusal:
+        raise premerge.CoverageError(str(refusal))
+    tier = set(graph.presubmit_tests())
+    return [t for t in graph.tests_reading(labels) if t in tier]
+
+
+def diff_coverage(run, executable, startup, units, spawn):
+    """Runs the diff-coverage step of `run` (premerge.Run.cover) with Bazel's
+    `startup` options and the caps of `units`, through `spawn(command,
+    capture)`, which returns (exit status, output). Prints what it found and
+    returns the status the command exits with: 0 for an answer that clears
+    the merge (the step has no C++ to check, or the tool said ok), else 1."""
+    def bazel(args, capture):
+        argv = startup + args
+        if units and args[0] in HEAVY:
+            argv = capped_args(argv, units)
+        # `test` prints its output on stderr; `info` is read from stdout, and
+        # a startup warning on stderr is not a part of the path.
+        return spawn([executable] + argv, capture and (
+            "all" if args[0] == "test" else "stdout"))
+
+    part, message = run.cover(
+        bazel, lambda changed: affected_tests(bazel, run.root, changed))
+    print("bazel_gate: diff coverage: " + message, file=sys.stderr)
+    return 0 if part["verdict"] in ("none", "ok") else 1
+
+
 def gating_enabled(environ):
     """Off by default until the inherited-lock deadlock is fixed.
 
@@ -421,6 +479,21 @@ def main(argv, directory=LOCK_DIRECTORY):
                 # reserve's context managers close any partial reservation.
                 raise AdmissionCancelled(signum)
 
+        def spawn(command, capture):
+            """Runs one Bazel command of the coverage step as the client
+            was, so that a signal reaches it; returns (status, output).
+            `capture`: False, "stdout" (stderr passes through) or "all"."""
+            nonlocal child
+            process = subprocess.Popen(
+                command, close_fds=True,
+                stdout=subprocess.PIPE if capture else None,
+                stderr=subprocess.STDOUT if capture == "all" else None,
+                text=True)
+            child = process
+            output, _ = process.communicate()
+            code = process.returncode
+            return code if code >= 0 else 128 - code, output or ""
+
         # Install before admission: cancellation must also interrupt flock.
         # Unknown native handlers are reported as None, not restorable values.
         # https://docs.python.org/3/library/signal.html#signal.signal
@@ -468,11 +541,17 @@ def main(argv, directory=LOCK_DIRECTORY):
                         child.send_signal(signum)
                     status = child.wait()
                     trace(actor, "reaped", status=status)
-        if run is not None:
-            # Popen returns -N for a client killed by signal N; as below.
-            print("bazel_gate: " + run.finish(
-                status if status >= 0 else 128 - status, bep_path),
-                  file=sys.stderr)
+                if run is not None:
+                    # Popen returns -N for a client killed by signal N; as
+                    # below. Inside the claim: the coverage step that follows
+                    # runs Bazel as heavily as the run did.
+                    status = status if status >= 0 else 128 - status
+                    print("bazel_gate: " + run.finish(status, bep_path),
+                          file=sys.stderr)
+                    if status == 0 and run.recorded:
+                        status = diff_coverage(
+                            run, executable, bazel_args[:boundary], units,
+                            spawn)
     except AdmissionCancelled as error:
         # Bash Exit Status: a signal N maps to 128+N. No client ran, so there
         # is no Popen status to convert.

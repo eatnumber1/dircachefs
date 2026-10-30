@@ -38,16 +38,6 @@ FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 TRACE_ENV = "DCFS_EVIDENCE_TRACE"
 
 
-def need(module, name):
-    """The attribute `name` of the code under test. Missing, it fails the
-    assertion that says so, in place of an AttributeError: the tests of a
-    step come before its code (docs/rules/style/test-first.md)."""
-    if not hasattr(module, name):
-        raise AssertionError("%s has no %s yet" % (
-            getattr(module, "__name__", type(module).__name__), name))
-    return getattr(module, name)
-
-
 def git(repo, *args):
     return subprocess.run(
         ["git", "-C", str(repo), *args], check=True, capture_output=True,
@@ -754,7 +744,7 @@ class CoverageCase(RepoCase):
     def cover(self):
         run = self.start()
         run.finish(0, self.bep)
-        return need(run, "cover")(self.bazel, self.affected)
+        return run.cover(self.bazel, self.affected)
 
     def part(self):
         record = self.written()
@@ -830,7 +820,7 @@ class CoverageNoCppTest(CoverageCase):
         run = self.start()
         run.finish(0, self.bep)
         with mock.patch.object(premerge, "write_record", spy):
-            need(run, "cover")(self.bazel, self.affected)
+            run.cover(self.bazel, self.affected)
 
         self.assertEqual([w["coverage"]["marker"] for w in writes], [True])
         self.assertEqual(
@@ -852,7 +842,7 @@ class CoverageRunTest(CoverageCase):
                          ["info", "coverage", "test"])
         coverage = self.bazel.calls[1][0]
         self.assertEqual(
-            coverage, need(premerge, "COVERAGE_ARGS") + ["--", A_TEST])
+            coverage, premerge.COVERAGE_ARGS + ["--", A_TEST])
         for flag in ("--config=presubmit", "--keep_going",
                      "--skip_incompatible_explicit_targets"):
             self.assertIn(flag, coverage)
@@ -888,11 +878,11 @@ class CoverageRunTest(CoverageCase):
 
         check = self.bazel.calls[2][0]
         self.assertEqual(check[0], "test")
-        self.assertEqual(check[1:4], need(premerge, "CHECK_ARGS")[:3])
+        self.assertEqual(check[1:4], premerge.CHECK_ARGS[:3])
         ci = CI_YML.read_text(encoding="utf-8")
-        for arg in need(premerge, "CHECK_ARGS")[:3]:
+        for arg in premerge.CHECK_ARGS[:3]:
             self.assertIn(arg, ci)
-        self.assertIn(" ".join(need(premerge, "DIFF_COMMAND")[1:]), ci)
+        self.assertIn(" ".join(premerge.DIFF_COMMAND[1:]), ci)
 
     def test_the_inputs_of_the_check_are_removed_afterwards(self):
         self.commit_cc()
@@ -998,7 +988,7 @@ class CoverageRunTest(CoverageCase):
         self.commit_cc()
 
         def broken(changed):
-            raise need(premerge, "CoverageError")("no test graph")
+            raise premerge.CoverageError("no test graph")
 
         self.affected = broken
         part, _ = self.cover()
@@ -1042,7 +1032,7 @@ class CoverageRunTest(CoverageCase):
         self.assertEqual(part["base"], base)
 
         git(self.repo, "branch", "named", base)
-        self.environ[need(premerge, "BASE_ENV")] = "named"
+        self.environ[premerge.BASE_ENV] = "named"
         part, _ = self.cover()
         self.assertEqual(part["base"], base)
 
@@ -1060,9 +1050,9 @@ class CoverageRunTest(CoverageCase):
         part = self.part()
         self.assertIs(part["marker"], False)
         self.assertEqual(part["verdict"], "error")
-        self.assertIsNone(need(premerge, "coverage_problem")(
+        self.assertIsNone(premerge.coverage_problem(
             self.written(), self.tree(), [], lambda base: True))
-        problem = need(premerge, "coverage_problem")(
+        problem = premerge.coverage_problem(
             self.written(), self.tree(), ["tools/a.cc"], lambda base: True)
         self.assertEqual(problem.reason, "coverage_missing")
 
@@ -1093,11 +1083,11 @@ class CoveragePolicyTest(CoverageCase):
 
         self.assertEqual(part["policy"], "run")
         self.assertEqual(self.bazel.verbs(), ["info", "coverage", "test"])
-        self.assertEqual(need(premerge, "DEFAULT_POLICY"), "run")
+        self.assertEqual(premerge.DEFAULT_POLICY, "run")
 
     def test_defer_records_deferred_for_a_core_change_and_runs_nothing(self):
         self.commit_cc("dcfs/core.cc")
-        self.environ[need(premerge, "POLICY_ENV")] = "defer"
+        self.environ[premerge.POLICY_ENV] = "defer"
 
         part, message = self.cover()
 
@@ -1117,7 +1107,8 @@ class CoveragePolicyTest(CoverageCase):
                 git(self.repo, "reset", "-q", "--hard", "origin/main")
                 self.commit_cc(name)
                 self.bazel = FakeBazel(self)
-                self.environ[need(premerge, "POLICY_ENV")] = "defer"
+                self.bazel.report = COVERED.replace("tools/a.cc", name)
+                self.environ[premerge.POLICY_ENV] = "defer"
                 part, _ = self.cover()
                 self.assertEqual(part["verdict"], "ok")
                 self.assertIn("coverage", self.bazel.verbs())
@@ -1126,10 +1117,10 @@ class CoveragePolicyTest(CoverageCase):
         self.commit_cc("dcfs/core.cc")
         for value in ("skip", "", "RUN", "defer "):
             with self.subTest(value=value):
-                self.environ[need(premerge, "POLICY_ENV")] = value
+                self.environ[premerge.POLICY_ENV] = value
                 part, _ = self.cover()
                 self.assertEqual(part["verdict"], "error")
-                self.assertIn(need(premerge, "POLICY_ENV"), part["reason"])
+                self.assertIn(premerge.POLICY_ENV, part["reason"])
                 self.assertEqual(self.bazel.calls, [])
 
 
@@ -1139,7 +1130,7 @@ class CoverageProblemTest(unittest.TestCase):
 
     def part(self, **changes):
         return dict({
-            "version": need(premerge, "COVERAGE_VERSION"), "marker": True,
+            "version": premerge.COVERAGE_VERSION, "marker": True,
             "tree": "T", "tip": "C", "base": "B", "changed_cc": ["a.cc"],
             "changed_lines": 3, "verdict": "ok", "tool_exit": 0,
             "tool_last_line": "diff_coverage: ok: 3 changed lines checked, "
@@ -1154,7 +1145,7 @@ class CoverageProblemTest(unittest.TestCase):
         if "coverage" in record and isinstance(record["coverage"], dict) \
                 and record["coverage"].get("changed_cc") == ["a.cc"]:
             record["coverage"]["changed_cc"] = ["tools/a.cc"]
-        why = need(premerge, "coverage_problem")(
+        why = premerge.coverage_problem(
             record, "T", list(changed), lambda base: base_ok)
         return getattr(why, "reason", None) if why else None
 
@@ -1162,9 +1153,9 @@ class CoverageProblemTest(unittest.TestCase):
         self.assertIsNone(self.reason(self.record()))
 
     def test_a_merge_without_cpp_needs_no_part(self):
-        self.assertIsNone(need(premerge, "coverage_problem")(
+        self.assertIsNone(premerge.coverage_problem(
             {"tree": "T"}, "T", [], lambda base: False))
-        self.assertIsNone(need(premerge, "coverage_problem")(
+        self.assertIsNone(premerge.coverage_problem(
             {"tree": "T", "coverage": "junk"}, "T", [], lambda base: False))
 
     def test_the_new_shapes_are_shapes(self):
@@ -1235,7 +1226,7 @@ class CoverageProblemTest(unittest.TestCase):
                                     tool_exit=1)), "coverage_stale")
 
     def test_the_message_names_the_rule_the_shape_and_the_part(self):
-        why = need(premerge, "coverage_problem")(
+        why = premerge.coverage_problem(
             self.record(verdict="uncovered", tool_exit=1,
                         tool_last_line="diff_coverage: FAIL: 3 uncovered"),
             "T", ["a.cc"], lambda base: True)
@@ -1244,7 +1235,7 @@ class CoverageProblemTest(unittest.TestCase):
         self.assertIn("diff_coverage: FAIL: 3 uncovered", why)
 
     def test_the_deferred_message_says_it_is_not_available_yet(self):
-        why = need(premerge, "coverage_problem")(
+        why = premerge.coverage_problem(
             self.record(verdict="deferred", tool_exit=None, reason="r"),
             "T", ["a.cc"], lambda base: True)
         self.assertIn("deferred coverage is not available yet", why)
@@ -1258,7 +1249,7 @@ class CoverageProblemTest(unittest.TestCase):
         for name in names:
             with self.subTest(name=name):
                 self.assertEqual(
-                    need(premerge, "is_code")(name),
+                    premerge.is_code(name),
                     diff_coverage_check.checked(
                         name, diff_coverage_check.DEFAULT_PREFIXES))
 
@@ -1306,7 +1297,7 @@ class AffectedTest(RepoCase):
         return 0, ""
 
     def test_the_tests_of_the_presubmit_tier_that_read_the_files(self):
-        got = need(bazel_gate, "affected_tests")(
+        got = bazel_gate.affected_tests(
             self.bazel, str(self.repo), ["tools/a.cc"])
 
         # big_test is large and manual_test is manual: presubmit runs neither.
@@ -1324,7 +1315,7 @@ class AffectedTest(RepoCase):
         expected = [t for t in graph.tests_reading(labels)
                     if t in graph.presubmit_tests()]
 
-        self.assertEqual(need(bazel_gate, "affected_tests")(
+        self.assertEqual(bazel_gate.affected_tests(
             self.bazel, str(self.repo), ["tools/a.cc"]), expected)
         self.assertEqual(expected, [A_TEST])
 
@@ -1333,23 +1324,23 @@ class AffectedTest(RepoCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.3: c")
 
-        self.assertEqual(need(bazel_gate, "affected_tests")(
+        self.assertEqual(bazel_gate.affected_tests(
             self.bazel, str(self.repo), ["tools/c.cc"]), [])
 
     def test_a_failing_build_or_info_is_an_error_not_no_tests(self):
         for verb in ("build", "info"):
             with self.subTest(verb=verb):
                 self.fail = verb
-                with self.assertRaises(need(premerge, "CoverageError")) as caught:
-                    need(bazel_gate, "affected_tests")(
+                with self.assertRaises(premerge.CoverageError) as caught:
+                    bazel_gate.affected_tests(
                         self.bazel, str(self.repo), ["tools/a.cc"])
                 self.assertIn("status 2", str(caught.exception))
 
     def test_a_graph_that_cannot_be_read_is_an_error(self):
         (self.bin / "tools" / "test_list").unlink()
 
-        with self.assertRaises(need(premerge, "CoverageError")):
-            need(bazel_gate, "affected_tests")(
+        with self.assertRaises(premerge.CoverageError):
+            bazel_gate.affected_tests(
                 self.bazel, str(self.repo), ["tools/a.cc"])
 
 
@@ -1631,7 +1622,7 @@ class GateCoverageTest(RepoCase):
                     (part["verdict"], part["marker"], part["tests"],
                      part["lcov"]), ("ok", True, [A_TEST], LCOV_OF_A))
                 self.assertIsNone(
-                    need(premerge, "coverage_problem")(
+                    premerge.coverage_problem(
                         self.written(), self.tree(), ["tools/a.cc"],
                         lambda base: True))
                 self.assertIn("diff coverage: ok", done.stderr)
@@ -1671,7 +1662,7 @@ class GateCoverageTest(RepoCase):
     def test_a_deferred_core_change_fails_the_command_with_the_reason(self):
         self.commit("dcfs/core.cc")
 
-        done = self.run_gate(environ={need(premerge, "POLICY_ENV"): "defer"})
+        done = self.run_gate(environ={premerge.POLICY_ENV: "defer"})
 
         self.assertEqual(done.returncode, 1)
         self.assertEqual(self.verbs(), ["test"])
