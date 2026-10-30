@@ -169,13 +169,10 @@ combine.
 
 ## Revision 1 (2026-10-30)
 
-- The gate rule is being designed as the combined merge-gate model first.
-  Its environment comes from incident history, with three gate variants, the
-  intent's liveness properties, the known-bug scenarios, and the culprit
-  pipeline included. The rest of the earlier revision is superseded until the
-  model reports.
-- The maximum stale age is removed (russ, 2026-10-30: "I agree with removing
-  the stale age entirely"). The stale set comes from Bazel's
-  `--check_tests_up_to_date`.
-- The bound's K is renamed "maximum unverified changes" throughout, and D is
-  removed wherever it appeared (russ, 2026-10-30: "Use descriptive names").
+The gate rule is being designed as the combined merge-gate model first (its
+environment, three gate variants, intent properties and known-bug scenarios).
+The maximum stale age is removed: it is wall-clock time, which doesn't measure
+risk and makes gate verdicts depend on machine load (russ, 2026-10-30: "I agree
+with removing the stale age entirely"). The stale set will come from Bazel's
+`--check_tests_up_to_date`. The rest of revision 1 is superseded until the model
+reports.

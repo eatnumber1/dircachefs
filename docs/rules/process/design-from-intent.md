@@ -52,8 +52,14 @@ different model family checks the simplest form and whether the proposal is a
 proxy for the goal.
 
 For a stateful or concurrent mechanism, the model is the first draft of the
-design. A design is not ready for russ to ratify until its model checks its
-intent properties.
+design, and a design is not ready for russ to ratify until its model checks
+its intent properties.
 
-Every model's properties include the intent's liveness, under an environment
-built from incident history (russ, 2026-10-30: "OK").
+Every model's properties include the intent's liveness, not only the
+mechanism's safety, and its environment includes every failure from incident
+history. The test regime was designed in prose first, and russ found two
+hazards in it (the time bound, and the deadlock under the maximum unverified
+changes) that a model with intent liveness and a realistic environment would
+have shown. The existing gate models are separate and mechanism-only, and
+mergebound.tla has no red-main state (russ, 2026-10-30: "OK", agreeing to
+Main's proposal).
