@@ -1449,6 +1449,76 @@ tlc_test(
     expect_violation = "Invariant CleanupNeverExecutes is violated",
 )
 
+# The lane-containment model (P2-L; docs/plan/notes/
+# lane-containment-model-2026-10-30.md, README-lane-containment.md): what a
+# lane can execute, write and leave running. The model, then one known bug per
+# incident or gap, each with a control of the same constants and Bug = "none".
+tlc_test(
+    name = "lane_containment_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment.cfg",
+    spec = "lane_containment.tla",
+)
+
+# The intent liveness: a launched worker runs to its end or is killed, and a
+# kill is not lost to a crash of the foreman. Also the control of
+# known_bug_lane_containment_kill_lost_on_crash_test (the same constants).
+tlc_test(
+    name = "lane_containment_liveness_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_liveness.cfg",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "known_bug_lane_containment_kill_lost_on_crash_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_kill_lost_on_crash.cfg",
+    expect_violation = "Temporal properties were violated.",
+    spec = "lane_containment.tla",
+)
+
+LANE_CONTAINMENT_KNOWN_BUGS = {
+    "host_binary": "Invariant Hermetic is violated",
+    "undeclared_rw_bind": "Invariant WritesOnlyDeclared is violated",
+    "write_main_checkout": "Invariant NoCrossWrite is violated",
+    "scratch_in_source": "Invariant ScratchOutsideEvidence is violated",
+    "no_disk_cache_bind": "Invariant CacheShared is violated",
+    "daemon_survives_kill": "Invariant KillEndsAll is violated",
+    "watch_launcher_only": "Invariant KillEndsAll is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_lane_containment_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/lane_containment_%s.cfg" % bug,
+        expect_violation = violation,
+        spec = "lane_containment.tla",
+    )
+    for bug, violation in LANE_CONTAINMENT_KNOWN_BUGS.items()
+]
+
+[
+    tlc_test(
+        name = "lane_containment_%s_control_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_lane_containment_%s_control.cfg" % bug,
+        spec = "lane_containment.tla",
+    )
+    for bug in LANE_CONTAINMENT_KNOWN_BUGS
+]
+
 # Allocation and drain are locked commands; delayed clerk commits need not
 # precede the next allocation (README-allocator.md). Same race bounds as red.
 tlc_test(
