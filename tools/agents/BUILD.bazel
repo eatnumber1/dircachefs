@@ -705,8 +705,13 @@ py_test(
     timeout = "moderate",
     srcs = ["merge_lane_test.py"],
     # The record the coverage step writes is read back by the merge: the test
-    # runs the step with the filter of coverage.sh.
-    data = ["//:.github/ci/filter_lcov.sh"],
+    # runs the step with the filter of coverage.sh. The large-tier record is
+    # made from the logs of two runs (LargeTierRecordTest).
+    data = [
+        "//:.github/ci/filter_lcov.sh",
+        "testdata/large_tier_cached_shard.log",
+        "testdata/large_tier_small_only.log",
+    ],
     # //formal:trace_merge_test runs this test with merge_lane's trace on.
     visibility = ["//formal:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

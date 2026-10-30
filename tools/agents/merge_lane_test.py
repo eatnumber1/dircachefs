@@ -29,6 +29,13 @@ FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 # (COVERAGE_VERSION), and the C++ it covers (premerge.is_code).
 COVERAGE_VERSION = 1
 CODE_PREFIXES = ("dcfs/", "bench/", "tools/")
+# The manual record of a large-tier pass: one JSON line per pass
+# (merge_lane.MANUAL_PASSES). The file of the older format, large_tier_manual.
+# txt (a commit per line, no counts), is not read.
+MANUAL = "large_tier_manual.jsonl"
+OLD_MANUAL = "large_tier_manual.txt"
+TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "testdata")
 
 
 def trace_for(test_id):
@@ -50,6 +57,27 @@ def fake_gh(jobs_by_run):
         return subprocess.CompletedProcess(
             cmd, 0, json.dumps({"jobs": jobs_by_run[cmd[3]]}), "")
     return runner
+
+
+def pass_line(commit, **changes):
+    """One line of the manual record: a pass of 2 large and 1 enormous test,
+    one of them from the cache, at `commit`, as the evidence check reads it
+    (large_tier.problem). `changes` replace fields."""
+    record = {
+        "commit": commit, "date": "2026-10-30T12:00:00Z", "marker": True,
+        "listed": 3, "executed": 3, "unmatched": 0,
+        "tests": {"large": {"executed": 1, "cached": 1},
+                  "enormous": {"executed": 1, "cached": 0}}}
+    record.update(changes)
+    return json.dumps(record, sort_keys=True) + "\n"
+
+
+def write_pass(dashboard, commit, **changes):
+    """Appends a valid pass at `commit` to the manual record."""
+    path = os.path.join(dashboard, MANUAL)
+    os.makedirs(dashboard, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(pass_line(commit, **changes))
 
 
 def full_jobs(conclusion):
@@ -777,8 +805,8 @@ class MergeTraceTest(MergeFixture):
                 [json.loads(line)["ev"] for line in f], ["mark", "clear"])
 
 
-class BoundTest(MergeFixture):
-    """The bound on unverified code merges (formal/README-mergebound.md)."""
+class BoundFixture(MergeFixture):
+    """Merges at a bound of 2 unverified code merges."""
 
     def setUp(self):
         super().setUp()
@@ -818,6 +846,11 @@ class BoundTest(MergeFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), before)
         return str(caught.exception)
 
+
+
+class BoundTest(BoundFixture):
+    """The bound on unverified code merges (formal/README-mergebound.md)."""
+
     def test_refuses_a_code_merge_at_the_bound_naming_what_clears_it(self):
         self.land("a")
         self.land("b")
@@ -827,7 +860,7 @@ class BoundTest(MergeFixture):
         self.assertIn("2 code merges", message)
         self.assertIn("limit 2", message)
         self.assertIn("large tier", message)
-        self.assertIn("large_tier_manual.txt", message)
+        self.assertIn(MANUAL, message)
 
     def test_the_refusal_gives_the_foremans_unblock_procedure(self):
         self.land("a")
@@ -835,12 +868,11 @@ class BoundTest(MergeFixture):
 
         message = self.refused("c")
 
-        manual = os.path.join(self.dashboard, "large_tier_manual.txt")
         for text in ("the merging foreman runs the large tier locally at "
                      "main's tip", "worktree of main", "one guest at a time",
                      "uncached", "--local_test_jobs=1",
                      "--cache_test_results=no", "Only if it passes, record",
-                     "git -C WORKTREE rev-parse HEAD >> " + manual,
+                     "--record-large-tier LOG --worktree WORKTREE",
                      "If it is red, record "
                      "nothing", "--mark-red TARGET --owner OWNER --step STEP",
                      "at most 4 large runs"):
@@ -872,9 +904,7 @@ class BoundTest(MergeFixture):
         # its commit appended to the manual record.
         tree = os.path.join(self.home, "large-tier")
         git(self.main, "worktree", "add", "-q", "--detach", tree, "main")
-        with open(os.path.join(self.dashboard, "large_tier_manual.txt"),
-                  "a", encoding="utf-8") as f:
-            f.write(git(tree, "rev-parse", "HEAD") + "\n")
+        write_pass(self.dashboard, git(tree, "rev-parse", "HEAD"))
 
         self.land("c")
         self.land("d")
@@ -984,8 +1014,8 @@ class BoundTest(MergeFixture):
         first = self.land("a")
         self.land("docs/n.md")
         second = self.land("b")
-        write(os.path.join(self.dashboard, "large_tier_manual.txt"),
-              "%s\n%s\n%s\n" % (second, first, second))
+        for commit_ in (second, first, second):
+            write_pass(self.dashboard, commit_)
 
         self.land("c")
         self.land("d")
@@ -994,8 +1024,8 @@ class BoundTest(MergeFixture):
     def test_a_malformed_or_unknown_manual_pass_is_ignored(self):
         self.land("a")
         self.land("b")
-        write(os.path.join(self.dashboard, "large_tier_manual.txt"),
-              "not-a-sha\n%s\n" % ("0123abcd" * 5))
+        write(os.path.join(self.dashboard, MANUAL), "not-a-sha\n")
+        write_pass(self.dashboard, "0123abcd" * 5)
 
         self.assertIn("2 code merges", self.refused("c"))
 
@@ -1009,8 +1039,7 @@ class BoundTest(MergeFixture):
     def test_a_manual_run_recorded_at_main_head_is_a_pass(self):
         self.land("a")
         head = self.land("b")
-        write(os.path.join(self.dashboard, "large_tier_manual.txt"),
-              "# by hand\n%s\n" % head)
+        write_pass(self.dashboard, head)
 
         self.land("c")
 
@@ -1079,6 +1108,230 @@ class BoundTest(MergeFixture):
         self.assertEqual({e["n"] for e in events}, {2})
 
 
+def fixture_log(name):
+    with open(os.path.join(TESTDATA, name), encoding="utf-8") as f:
+        return f.read()
+
+
+class LargeTierRecordTest(BoundFixture):
+    """The record of a large-tier pass is evidence, and a check of evidence
+    that ran on nothing is no answer (docs/rules/process/fail-no-answer.md).
+
+    `merge_lane --record-large-tier LOG --worktree WORKTREE` reads the log of
+    the run of test.sh --sizes=large,enormous --shard=0/1 (the lines `test.sh:
+    listed SIZE LABEL`, Bazel's lines `LABEL [(cached)] PASSED` and its
+    summary) and records the pass at the worktree's commit with the counts
+    per size, or refuses and records nothing.
+
+    The logs (testdata/):
+      large_tier_small_only.log   the run of 2026-10-28 that was recorded as
+                                  a pass: 578 small tests, no large one
+                                  (lane-14/.review/large-tier2/run.log with
+                                  the progress and compiler lines removed:
+                                  the first four lines, the INFO lines of
+                                  the analysis and the build, every result
+                                  line and the summary).
+      large_tier_cached_shard.log shard 1/3 of CI's `full` job at run
+                                  39533899060: 19 targets, every result from
+                                  the cache, "Executed 0 out of 19" (the
+                                  timestamps removed). It has the `test.sh:
+                                  listed` lines that test.sh writes now, with
+                                  the sizes `bazel query` gives the 19 labels
+                                  at this tree, 15 large and 4 enormous.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.land("a")
+        self.land("b")
+        self.tree = os.path.join(self.home, "large-tier")
+        git(self.main, "worktree", "add", "-q", "--detach", self.tree, "main")
+        self.tip = git(self.tree, "rev-parse", "HEAD")
+
+    def run_main(self, *argv):
+        """merge_lane.main over argv; returns (exit status, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            status = merge_lane.main(list(argv), env=self.env, stdout=out,
+                                     stderr=err)
+        except SystemExit as exit_:  # argparse: an option it does not know
+            status = exit_.code
+        return status, out.getvalue(), err.getvalue()
+
+    def record(self, text, worktree=None):
+        """Runs --record-large-tier over a log with `text`; returns (exit
+        status, stdout, stderr)."""
+        log = os.path.join(self.home, "large-tier.log")
+        write(log, text)
+        return self.run_main("--record-large-tier", log, "--worktree",
+                             worktree or self.tree)
+
+    def recorded(self):
+        path = os.path.join(self.dashboard, MANUAL)
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [json.loads(line) for line in f if line.strip()]
+
+    def refused_record(self, text, shape):
+        status, out, err = self.record(text)
+        self.assertEqual((status, out), (1, ""), err)
+        self.assertIn("shape `%s`" % shape, err)
+        self.assertIn(FAIL_NO_ANSWER, err)
+        self.assertEqual(self.recorded(), [])
+        self.assertIn("2 code merges", self.refused("c"))
+
+    def test_the_small_only_run_that_was_recorded_is_refused(self):
+        # 578 results, none of them a large test, and a listing of nothing.
+        self.refused_record(fixture_log("large_tier_small_only.log"), "empty")
+
+    def test_a_listing_of_small_tests_only_has_no_large_result(self):
+        text = fixture_log("large_tier_cached_shard.log").replace(
+            "listed enormous", "listed medium").replace(
+            "listed large", "listed small")
+
+        self.refused_record(text, "no_large_result")
+
+    def test_a_log_without_the_summary_has_no_completion_marker(self):
+        text = fixture_log("large_tier_cached_shard.log")
+        killed = text[:text.index("\nExecuted ")]
+
+        self.refused_record(killed, "no_marker")
+
+    def test_a_failed_test_is_no_pass(self):
+        text = fixture_log("large_tier_cached_shard.log")
+        failed = re.sub(r"(?m)^(//test/qemu:nfs_test +)\(cached\) PASSED",
+                        r"\1FAILED", text).replace(
+            "Executed 0 out of 19 tests: 19 tests pass.",
+            "Executed 1 out of 19 tests: 18 tests pass and 1 fails locally.")
+
+        self.assertNotEqual(failed, text)
+        self.refused_record(failed, "no_marker")
+
+    def test_a_listed_target_without_a_result_is_a_count_mismatch(self):
+        lines = fixture_log("large_tier_cached_shard.log").splitlines(True)
+        text = "".join(line for line in lines
+                       if not line.startswith("//test/qemu:nfs_test "))
+
+        self.refused_record(text, "count_mismatch")
+
+    def test_a_result_that_was_not_listed_is_a_count_mismatch(self):
+        text = fixture_log("large_tier_cached_shard.log").replace(
+            "test.sh: listed large //test/qemu:nfs_test\n", "")
+
+        self.refused_record(text, "count_mismatch")
+
+    def test_a_fully_cached_run_is_nineteen_results_and_a_pass(self):
+        # CI run 39533899060, shard 1: "Executed 0 out of 19 tests: 19 tests
+        # pass." is 19 results, not none.
+        status, out, err = self.record(
+            fixture_log("large_tier_cached_shard.log"))
+
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("19 listed, 19 results", out)
+        [record] = self.recorded()
+        self.assertRegex(record.pop("date"), r"^\d{4}-\d\d-\d\dT[\d:]+Z$")
+        self.assertEqual(record, {
+            "commit": self.tip, "marker": True, "listed": 19,
+            "executed": 19, "unmatched": 0,
+            "tests": {"large": {"executed": 0, "cached": 15},
+                      "enormous": {"executed": 0, "cached": 4}}})
+        self.land("c")
+
+    def test_executed_and_cached_results_are_counted_per_size(self):
+        text = fixture_log("large_tier_cached_shard.log")
+        for label in ("//formal:large_test", "//test/qemu:nfs_test",
+                      "//test/qemu:pjdfstest_rest_test_xfs"):
+            text = re.sub(r"(?m)^(%s +)\(cached\) " % re.escape(label),
+                          r"\1", text)
+        text = text.replace("Executed 0 out of 19", "Executed 3 out of 19")
+
+        status, _, err = self.record(text)
+
+        self.assertEqual((status, err), (0, ""))
+        [record] = self.recorded()
+        self.assertEqual(record["tests"], {
+            "large": {"executed": 2, "cached": 13},
+            "enormous": {"executed": 1, "cached": 3}})
+        self.assertEqual((record["listed"], record["executed"]), (19, 19))
+
+    def test_a_dirty_worktree_is_refused(self):
+        write(os.path.join(self.tree, "untracked"), "x\n")
+
+        status, _, err = self.record(fixture_log("large_tier_cached_shard.log"))
+
+        self.assertEqual(status, 1)
+        self.assertIn("not clean", err)
+        self.assertEqual(self.recorded(), [])
+
+    def test_a_worktree_that_is_no_checkout_is_refused(self):
+        status, _, err = self.record(
+            fixture_log("large_tier_cached_shard.log"),
+            worktree=os.path.join(self.home, "nowhere"))
+
+        self.assertEqual(status, 1)
+        self.assertIn("nowhere", err)
+        self.assertEqual(self.recorded(), [])
+
+    def test_a_log_that_is_not_there_is_refused(self):
+        status, out, err = self.run_main(
+            "--record-large-tier", os.path.join(self.home, "no.log"),
+            "--worktree", self.tree)
+
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("no.log", err)
+
+    def test_a_record_that_is_no_answer_is_not_accepted_at_the_gate(self):
+        # The file can be edited by hand: the gate checks what it reads.
+        small = {"small": {"executed": 2, "cached": 1}}
+        for changes, shape in (
+                ({"listed": 0, "executed": 0, "tests": {}}, "empty"),
+                ({"tests": small}, "no_large_result"),
+                ({"executed": 2}, "count_mismatch"),
+                ({"unmatched": 2}, "count_mismatch"),
+                ({"marker": False}, "no_marker"),
+                ({"marker": None}, "no_marker"),
+                ({"tests": "unknown"}, "unparseable"),
+                ({"listed": -1}, "unparseable"),
+                ({"executed": True, "listed": True}, "unparseable"),
+                ({"tests": {"large": {"executed": 5, "cached": 5}}},
+                 "unparseable")):
+            path = os.path.join(self.dashboard, MANUAL)
+            if os.path.exists(path):
+                os.unlink(path)
+            write_pass(self.dashboard, self.tip, **changes)
+
+            message = self.refused("c")
+
+            self.assertIn("2 code merges", message, changes)
+            self.assertIn("not accepted", message, changes)
+            self.assertIn(self.tip[:8], message, changes)
+            self.assertIn("shape `%s`" % shape, message, changes)
+            self.assertIn(FAIL_NO_ANSWER, message, changes)
+
+    def test_a_pass_without_counts_of_the_older_format_is_not_accepted(self):
+        # A commit per line in large_tier_manual.txt, and a JSON line with
+        # none of the counts: there are no valid ones of either kind.
+        write(os.path.join(self.dashboard, OLD_MANUAL), self.tip + "\n")
+        write(os.path.join(self.dashboard, MANUAL),
+              json.dumps({"commit": self.tip}) + "\n" + self.tip + "\n")
+
+        message = self.refused("c")
+
+        self.assertIn("2 code merges", message)
+        self.assertIn("shape `unparseable`", message)
+        self.assertNotIn(OLD_MANUAL, message)
+
+    def test_the_record_command_is_the_foremans_unblock_and_it_clears(self):
+        status, _, err = self.record(
+            fixture_log("large_tier_cached_shard.log"))
+
+        self.assertEqual((status, err), (0, ""))
+        self.land("c")
+        self.land("d")
+        self.assertIn("2 code merges", self.refused("e"))
+
+
 class BoundAtTheRealLimitTest(MergeFixture):
     """The limit as shipped (russ, 2026-10-27: 16): sixteen unverified code
     merges land and the seventeenth is refused."""
@@ -1145,8 +1398,7 @@ class TraceScenarioTest(MergeFixture):
                 "started": "2026-10-27T00:00:00Z"}]))
             self.assertIsNone(self.attempt("step-x"))
             self.assertIn("3 code merges", self.land("step-y", "codey"))
-            write(os.path.join(self.dashboard, "large_tier_manual.txt"),
-                  git(self.main, "rev-parse", "HEAD") + "\n")
+            write_pass(self.dashboard, git(self.main, "rev-parse", "HEAD"))
             self.assertIsNone(self.attempt("step-y"))
 
         with open(trace, encoding="utf-8") as f:
