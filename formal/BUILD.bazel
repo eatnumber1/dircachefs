@@ -1244,9 +1244,9 @@ tlc_test(
 
 tlc_test(
     name = "gate_nested_test",
-    resources = "default",
-    size = "large",
-    timeout = "long",
+    resources = "small",
+    size = "small",
+    timeout = "short",
     config = "MC_gate_nested.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],

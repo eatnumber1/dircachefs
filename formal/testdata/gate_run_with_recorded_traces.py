@@ -19,12 +19,12 @@ PREFIX = "gate_recorded_"
 UNIT_TEST = "tools/agents/bazel_gate_test"
 
 
-def main():
+def main(argv):
     directory = pathlib.Path(os.environ["DCFS_BAZEL_GATE_TRACE_DIR"])
     for path in sorted(pathlib.Path(__file__).parent.glob(PREFIX + "*.jsonl")):
         shutil.copyfile(path, directory / path.name.removeprefix(PREFIX))
-    return subprocess.run([UNIT_TEST] + sys.argv[1:], check=False).returncode
+    return subprocess.run([UNIT_TEST] + argv, check=False).returncode
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

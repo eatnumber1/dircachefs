@@ -16,7 +16,8 @@ import sys
 PREFIX = "gate_recorded_"
 
 
-def main():
+def main(argv):
+    del argv  # the tool's -k filters select nothing: the files are fixed
     directory = pathlib.Path(os.environ["DCFS_BAZEL_GATE_TRACE_DIR"])
     for path in sorted(pathlib.Path(__file__).parent.glob(PREFIX + "*.jsonl")):
         shutil.copyfile(path, directory / path.name.removeprefix(PREFIX))
@@ -24,4 +25,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

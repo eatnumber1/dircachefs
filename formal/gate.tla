@@ -79,7 +79,8 @@ CONSTANTS
     BugDisabled,
     \* Not the code: a run whose client is its program (BugHoldThroughProgram)
     \* holds Bazel's output-base lock while the program runs, so a nested
-    \* client of the same workspace cannot start (F200).
+    \* client of the same workspace cannot start (the `bazel query` of
+    \* test_first_tool).
     BugRunHoldsOutputBase
 
 ASSUME /\ NumUnits \in Nat \ {0}
@@ -102,7 +103,7 @@ Sups == 1..Len(Weights)
 \* What a configuration may override (`Costs <- C22`); the defaults are the
 \* gate as designed. Costs[s]: the units of work gate s's client does on the
 \* host (the weight when the gate prices it right). Steps[s]: how many Bazel
-\* clients s's supervisor runs one after another under its claim (F277's
+\* clients s's supervisor runs one after another under its claim (the
 \* pre-merge command runs the presubmit tier, then the coverage step).
 \* Afters[s]: a gate that must have ended before s starts (a wrapper that
 \* runs Bazel through the gate twice in turn), or 0. Domains[s]: the slots
@@ -395,7 +396,7 @@ Reaped(s) ==
     /\ pc' = [pc EXCEPT ![s] = "reaped"]
     /\ UNCHANGED <<refs, adm, sc, cl, sg>>
 
-\* A supervisor that runs more than one Bazel client under its claim (F277's
+\* A supervisor that runs more than one Bazel client under its claim (the
 \* pre-merge command: the presubmit tier, then the coverage step in the same
 \* `with reserve(...)`) starts the next after the previous exited. `child`
 \* still names the exited client until then, so a signal in between finds it
