@@ -304,7 +304,11 @@ names may be one later than the real first unexplained line when an early
 `lock_sh` lies beyond it.
 
 `formal/trace_tests/testdata/rootfs_*.log` are SYNTHETIC, hand-written
-traces:
+traces. They sit in a `testdata/` directory, unlike the older
+`trace_tests/*.log`, so that the commit that adds them holds only test
+files: the test-first check (`IsTestFile` in `tools/test_first.cc`) counts
+a file under `testdata/` as test data and one directly in `trace_tests/` as
+code.
 
 | Test | Shows |
 |---|---|
