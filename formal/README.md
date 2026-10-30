@@ -3515,7 +3515,7 @@ bazel test //formal:trace_gate_hold_across_wait_test \
            //formal:trace_gate_partial_across_wait_test \
            //formal:trace_gate_inherit_fds_test \
            //formal:trace_gate_drop_signal_while_launching_test \
-           //formal:trace_gate_hold_through_program_test
+           //formal:trace_gate_recorded_hold_through_program_test
 ```
 
 `trace_gate_test` runs `//tools/agents:bazel_gate_test` with
@@ -3586,7 +3586,7 @@ a bug must be rejected, at the line or invariant named (`--cfg`,
 | `trace_gate_hold_across_wait_test` | `test_third_full_invocation_waits_and_exit_releases`, `BugHoldAcrossWait` | the unlock of admission by the gate that cannot claim (the model's gate waits holding it) |
 | `trace_gate_partial_across_wait_test` | `test_sigkill_of_a_blocked_waiter_frees_its_claims`, `BugPartialAcrossWait` | the unlock of a unit the scan took (the model's gate keeps it) |
 | `trace_gate_inherit_fds_test` | `test_daemon_outliving_client_does_not_retain_units`, `BugInheritFds` | `NoLeakedUnit`, after the gate released: the server holds the unit |
-| `trace_gate_hold_through_program_test` | `test_run_program_starts_a_nested_gate`, `BugHoldThroughProgram` | the parent's `reaped` line: its client exits before the nested gate ended (the model's client is the program) |
+| `trace_gate_recorded_hold_through_program_test` | the recorded nested run (`gate_recorded_nested_run.jsonl`), `BugHoldThroughProgram` | the parent's `reaped` line: its client exits before the nested gate ended (the model's client is the program) |
 | `trace_gate_drop_signal_while_launching_test` | `test_signal_while_the_client_starts_is_queued_for_it`, `BugDropSignalWhileLaunching` | `NoSignalLostWhileClientRuns`, at the `spawned` line |
 
 The gaps. The tests drive the gate with fake Bazel clients, not Bazel, so a
