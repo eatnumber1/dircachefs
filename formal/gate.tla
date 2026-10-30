@@ -23,6 +23,13 @@
 (* gates is modelled as a run; the others are builds. BugHoldThroughProgram*)
 (* is the gate that kept the units while the program ran.                  *)
 (*                                                                         *)
+(* The host runs what the clients of all gates do, in units of work: the  *)
+(* Load. A claim is the gate's promise that the Load stays within the      *)
+(* units; a client that runs without one (an unmetered command that is     *)
+(* heavy, a sandbox that does not see the slots, the switch off) breaks    *)
+(* it, and a client that runs while the Load exceeds the units may time    *)
+(* out, which is read downstream as a red (TimedOut).                      *)
+(*                                                                         *)
 (* README.md, "The gate model", has the abstractions, the properties and   *)
 (* the configurations. GateTrace.tla validates recorded runs of the code.  *)
 (***************************************************************************)
@@ -66,7 +73,14 @@ CONSTANTS
     BugPendingNotSent,
     \* Not the code: a run keeps its units while its program runs, so a
     \* nested gate (Parents) starts while the client holds the claim.
-    BugHoldThroughProgram
+    BugHoldThroughProgram,
+    \* Not the code: DCFS_BAZEL_GATE is not set (gating_enabled), so the
+    \* client starts with no claim and no cap (`os.execvp`).
+    BugDisabled,
+    \* Not the code: a run whose client is its program (BugHoldThroughProgram)
+    \* holds Bazel's output-base lock while the program runs, so a nested
+    \* client of the same workspace cannot start (F200).
+    BugRunHoldsOutputBase
 
 ASSUME /\ NumUnits \in Nat \ {0}
        /\ Weights \in Seq(0..NumUnits)
@@ -80,9 +94,39 @@ ASSUME /\ NumUnits \in Nat \ {0}
                     BugSharedLock, BugCancelWhileLaunching,
                     BugDropSignalWhileLaunching, BugAcceptShortClaim,
                     BugPendingNotSent,
-                    BugHoldThroughProgram} : c \in BOOLEAN
+                    BugHoldThroughProgram, BugDisabled,
+                    BugRunHoldsOutputBase} : c \in BOOLEAN
 
 Sups == 1..Len(Weights)
+
+\* What a configuration may override (`Costs <- C22`); the defaults are the
+\* gate as designed. Costs[s]: the units of work gate s's client does on the
+\* host (the weight when the gate prices it right). Steps[s]: how many Bazel
+\* clients s's supervisor runs one after another under its claim (F277's
+\* pre-merge command runs the presubmit tier, then the coverage step).
+\* Afters[s]: a gate that must have ended before s starts (a wrapper that
+\* runs Bazel through the gate twice in turn), or 0. Domains[s]: the slots
+\* directory s sees (1: the host's; a sandbox with a /tmp of its own sees
+\* another, whose files are not the host's).
+Costs == Weights
+Steps == [s \in Sups |-> 1]
+Afters == [s \in Sups |-> 0]
+Domains == [s \in Sups |-> 1]
+\* Whether the model keeps the timeouts a Load above the units may cause. A
+\* configuration that checks neither LoadWithinCapacity nor NoOverloadTimeout
+\* (with SIGKILL, whose overload is a limit of its own) turns it off, so that
+\* its states are not doubled by a flag nobody reads.
+Timeouts == TRUE
+
+ASSUME /\ \A s \in Sups : /\ Costs[s] \in Nat
+                           /\ Steps[s] \in Nat \ {0}
+                           /\ Afters[s] \in 0..(s - 1)
+                           /\ Domains[s] \in Sups
+
+\* The slots directories the gates see.
+Dirs == {Domains[s] : s \in Sups}
+Dir(s) == Domains[s]
+
 Units == 0..(NumUnits - 1)
 None == 0   \* no gate (Sups start at 1)
 Roles == {"sup", "cli", "srv"}
@@ -111,11 +155,14 @@ VARIABLES
     refs,  \* refs[s][u]: the processes (Roles) of gate s that hold the open
            \* file description of s's unit-u file that has the flock on it;
            \* {} if s has no flock on u
-    adm,   \* the gate holding admission, or None
+    adm,   \* adm[d]: the gate holding admission of slots directory d, or None
     sc,    \* each gate's scan: idx (the next unit), got (units locked),
            \* occ (units found locked by another), tgt (the unit it waits on)
     cl,    \* each gate's client c ("none", "running", "exited") and server
-           \* sv ("none", "up", "gone")
+           \* sv ("none", "up", "gone"); more (clients after the first that
+           \* its supervisor started under the claim), skip (a signal was
+           \* lost when the latest of them started), timedOut (the client ran
+           \* while the Load exceeded the units, and read as a red)
     sg     \* each gate's signal state: inst (handlers installed), pend (a
            \* signal queued for the client), lost (a signal was not acted
            \* on), n (signals so far)
@@ -125,15 +172,19 @@ vars == <<pc, refs, adm, sc, cl, sg>>
 TypeOK ==
     /\ pc \in [Sups -> Pcs]
     /\ refs \in [Sups -> [Units -> SUBSET Roles]]
-    /\ adm \in Sups \cup {None}
+    /\ adm \in [Dirs -> Sups \cup {None}]
     /\ sc \in [Sups -> [idx : 0..NumUnits, got : SUBSET Units,
                         occ : SUBSET Units, tgt : Units]]
-    /\ cl \in [Sups -> [c : {"none", "running", "exited"},
-                        sv : {"none", "up", "gone"}]]
+    /\ \A s \in Sups : cl[s] \in [c : {"none", "running", "exited"},
+                                  sv : {"none", "up", "gone"},
+                                  more : 0..Steps[s], skip : BOOLEAN,
+                                  timedOut : BOOLEAN]
     /\ sg \in [Sups -> [inst : BOOLEAN, pend : BOOLEAN, lost : BOOLEAN,
                         n : 0..MaxSignals]]
 
-Weight(s) == Weights[s]
+\* The units gate s claims: none with the switch off (BugDisabled).
+Weight(s) == IF BugDisabled THEN 0 ELSE Weights[s]
+Cost(s) == Costs[s]
 \* The gates started by s's client, which it waits for.
 Kids(s) == {t \in Sups : Parents[t] = s}
 \* A gate with nested gates is a `bazel run`: its client builds, and its
@@ -145,10 +196,12 @@ IsRun(s) == Kids(s) # {}
 RunsProgram(s) == IsRun(s) /\ ~BugHoldThroughProgram
 \* A gate is started by its parent's program (or, under
 \* BugHoldThroughProgram, its parent's client), which runs then.
-ParentRuns(s) == IF Parents[s] = 0 THEN TRUE
-                 ELSE IF RunsProgram(Parents[s])
-                      THEN pc[Parents[s]] = "program"
-                      ELSE cl[Parents[s]].c = "running"
+ParentRuns(s) == /\ IF Afters[s] = 0 THEN TRUE
+                      ELSE pc[Afters[s]] \in Finals
+                 /\ IF Parents[s] = 0 THEN TRUE
+                    ELSE IF RunsProgram(Parents[s])
+                         THEN pc[Parents[s]] = "program"
+                         ELSE cl[Parents[s]].c = "running"
 \* The gates a gate started have ended, or it started none (a run's build
 \* starts none).
 KidsEnded(s) == RunsProgram(s) \/ \A t \in Kids(s) : pc[t] \in Finals
@@ -161,8 +214,9 @@ NeverStarts(s) ==
          /\ cl[Parents[s]].c # "running" /\ pc[Parents[s]] \in Finals
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 
-\* No gate's file description of unit u has the flock.
-Free(u) == \A t \in Sups : refs[t][u] = {}
+\* No gate that sees the slots directory gate s sees has a file description
+\* of unit u with the flock. A gate in another directory has its own files.
+Free(s, u) == \A t \in Sups : Dir(t) = Dir(s) => refs[t][u] = {}
 \* The units gate s has a flock on, and those its own process holds.
 Holds(s) == {u \in Units : refs[s][u] # {}}
 Mine(s) == {u \in Units : "sup" \in refs[s][u]}
@@ -178,7 +232,7 @@ Whole(s) == Cardinality(sc[s].got) = Weight(s) \/ BugAcceptShortClaim
 \* holds the same file description, and admission goes if it held it.
 ExitSup(s) ==
     /\ refs' = [refs EXCEPT ![s] = [u \in Units |-> @[u] \ {"sup"}]]
-    /\ adm' = IF adm = s THEN None ELSE adm
+    /\ adm' = [adm EXCEPT ![Dir(s)] = IF @ = s THEN None ELSE @]
 
 \* The client's descriptors close.
 RefsWithoutClient(s) ==
@@ -211,8 +265,8 @@ Begin(s) ==
 \* it.
 LockAdmission(s) ==
     /\ pc[s] = "admit"
-    /\ (adm = None \/ BugNoAdmission)
-    /\ adm' = IF BugNoAdmission THEN adm ELSE s
+    /\ (adm[Dir(s)] = None \/ BugNoAdmission)
+    /\ adm' = IF BugNoAdmission THEN adm ELSE [adm EXCEPT ![Dir(s)] = s]
     /\ pc' = [pc EXCEPT ![s] = "scan"]
     /\ sc' = [sc EXCEPT ![s] = [idx |-> 0, got |-> {}, occ |-> {}, tgt |-> 0]]
     /\ UNCHANGED <<refs, cl, sg>>
@@ -222,7 +276,7 @@ LockAdmission(s) ==
 TryUnit(s) ==
     /\ pc[s] = "scan" /\ ~Finished(s)
     /\ LET u == sc[s].idx IN
-         IF Free(u) \/ BugSharedLock
+         IF Free(s, u) \/ BugSharedLock
          THEN /\ refs' = [refs EXCEPT ![s][u] = {"sup"}]
               /\ sc' = [sc EXCEPT ![s].idx = @ + 1, ![s].got = @ \cup {u}]
          ELSE /\ sc' = [sc EXCEPT ![s].idx = @ + 1, ![s].occ = @ \cup {u}]
@@ -253,7 +307,7 @@ OldAcquire(s) ==
     /\ pc[s] = "oldwait"
     /\ Cardinality(sc[s].got) < Weight(s)
     /\ LET u == Min(sc[s].occ \ sc[s].got) IN
-         /\ Free(u)
+         /\ Free(s, u)
          /\ refs' = [refs EXCEPT ![s][u] = {"sup"}]
          /\ sc' = [sc EXCEPT ![s].got = @ \cup {u}]
     /\ UNCHANGED <<pc, adm, cl, sg>>
@@ -268,7 +322,7 @@ Unadmit(s) ==
     /\ \/ Whole(s)
        \/ pc[s] = "scan" /\ ~BugHoldAcrossWait
           /\ (sc[s].got = {} \/ BugPartialAcrossWait)
-    /\ adm' = IF adm = s THEN None ELSE adm
+    /\ adm' = [adm EXCEPT ![Dir(s)] = IF @ = s THEN None ELSE @]
     /\ IF Whole(s)
        THEN pc' = [pc EXCEPT ![s] = "claimed"] /\ UNCHANGED sc
        ELSE /\ pc' = [pc EXCEPT ![s] = "waiting"]
@@ -278,7 +332,7 @@ Unadmit(s) ==
 \* wait_for_unit: flock(unit, LOCK_EX) returns once no one has the unit.
 \* The gate holds it, for one step.
 WakeLock(s) ==
-    /\ pc[s] = "waiting" /\ Free(sc[s].tgt)
+    /\ pc[s] = "waiting" /\ Free(s, sc[s].tgt)
     /\ refs' = [refs EXCEPT ![s][sc[s].tgt] = {"sup"}]
     /\ pc' = [pc EXCEPT ![s] = "woken"]
     /\ UNCHANGED <<adm, sc, cl, sg>>
@@ -295,6 +349,14 @@ Launch(s) ==
     /\ pc[s] = "claimed"
     /\ pc' = [pc EXCEPT ![s] = "launching"]
     /\ UNCHANGED <<refs, adm, sc, cl, sg>>
+
+\* A nested client blocks in Bazel's startup, after it was started, until its
+\* parent's run lets go of Bazel's output-base lock (BugRunHoldsOutputBase:
+\* the parent's client, which is its program, holds it for as long as it
+\* runs): it never exits, and the program waits for it.
+OutputBaseHeld(s) ==
+    /\ BugRunHoldsOutputBase /\ Parents[s] # 0
+    /\ cl[Parents[s]].c = "running"
 
 \* subprocess.Popen returns (close_fds=True: the client has no lock
 \* descriptor; BugInheritFds: it has all the gate holds).
@@ -333,6 +395,22 @@ Reaped(s) ==
     /\ pc' = [pc EXCEPT ![s] = "reaped"]
     /\ UNCHANGED <<refs, adm, sc, cl, sg>>
 
+\* A supervisor that runs more than one Bazel client under its claim (F277's
+\* pre-merge command: the presubmit tier, then the coverage step in the same
+\* `with reserve(...)`) starts the next after the previous exited. `child`
+\* still names the exited client until then, so a signal in between finds it
+\* gone and is lost (`swallowed`): skip records that the next client started
+\* anyway. A client that failed ends the gate (Released instead).
+NextClient(s) ==
+    /\ pc[s] = "reaped" /\ ~RunsProgram(s)
+    /\ cl[s].more < Steps[s] - 1
+    /\ pc' = [pc EXCEPT ![s] = "running"]
+    /\ cl' = [cl EXCEPT ![s].c = "running", ![s].more = @ + 1,
+                        ![s].skip = @ \/ sg[s].lost]
+    /\ sg' = [sg EXCEPT ![s].lost = FALSE]
+    /\ refs' = RefsAfterSpawn(s)
+    /\ UNCHANGED <<adm, sc>>
+
 \* A run whose build succeeded lets go of its units and runs its program,
 \* which holds none. (A build that failed runs no program: Released.)
 ReleaseForProgram(s) ==
@@ -368,7 +446,7 @@ Exit(s) ==
 
 \* The client exits. Its descriptors close.
 ClientExit(s) ==
-    /\ cl[s].c = "running"
+    /\ cl[s].c = "running" /\ ~OutputBaseHeld(s)
     /\ KidsEnded(s)
     /\ cl' = [cl EXCEPT ![s].c = "exited"]
     /\ refs' = RefsWithoutClient(s)
@@ -452,6 +530,25 @@ Kill(s) ==
     /\ ExitSup(s)
     /\ UNCHANGED <<sc, cl, sg>>
 
+\* The units of work the clients running now do on the host: what the gate is
+\* there to keep within the units (a client does the work of Costs[s], which
+\* the claim of Weight(s) is meant to cover).
+RECURSIVE SumCosts(_)
+SumCosts(S) ==
+    IF S = {} THEN 0
+    ELSE LET x == CHOOSE x \in S : TRUE IN Cost(x) + SumCosts(S \ {x})
+Load == SumCosts({s \in Sups : cl[s].c = "running"})
+
+\* A running client may time out while the host does more than its units of
+\* work (a test timeout from load, not a failure of the test); the timeout is
+\* read downstream as a red. The environment's step, never one the gate
+\* takes: no fairness.
+Timeout(s) ==
+    /\ Timeouts /\ cl[s].c = "running" /\ ~cl[s].timedOut
+    /\ Load > NumUnits
+    /\ cl' = [cl EXCEPT ![s].timedOut = TRUE]
+    /\ UNCHANGED <<pc, refs, adm, sc, sg>>
+
 \* flock raises OSError in a blocking call or a scan.
 FlockFail(s) ==
     /\ FlockFails
@@ -465,9 +562,10 @@ FlockFail(s) ==
 Init ==
     /\ pc = [s \in Sups |-> "new"]
     /\ refs = [s \in Sups |-> [u \in Units |-> {}]]
-    /\ adm = None
+    /\ adm = [d \in Dirs |-> None]
     /\ sc = [s \in Sups |-> [idx |-> 0, got |-> {}, occ |-> {}, tgt |-> 0]]
-    /\ cl = [s \in Sups |-> [c |-> "none", sv |-> "none"]]
+    /\ cl = [s \in Sups |-> [c |-> "none", sv |-> "none", more |-> 0,
+                             skip |-> FALSE, timedOut |-> FALSE]]
     /\ sg = [s \in Sups |-> [inst |-> FALSE, pend |-> FALSE, lost |-> FALSE,
                              n |-> 0]]
 
@@ -476,12 +574,14 @@ Step(s) ==
     \/ Install(s) \/ Begin(s) \/ LockAdmission(s) \/ TryUnit(s)
     \/ ReleasePartial(s) \/ GoOldWait(s) \/ OldAcquire(s) \/ Unadmit(s)
     \/ WakeLock(s) \/ WakeUnlock(s) \/ Launch(s) \/ Spawn(s) \/ Bind(s)
-    \/ LaunchFails(s) \/ ReturnClaim(s) \/ Reaped(s) \/ ReleaseForProgram(s)
+    \/ LaunchFails(s) \/ ReturnClaim(s) \/ Reaped(s) \/ NextClient(s)
+    \/ ReleaseForProgram(s)
     \/ ProgramExits(s) \/ Released(s) \/ Exit(s)
 Outside(s) ==
     \/ ClientExit(s) \/ ServerStart(s) \/ ServerExit(s)
     \/ SigCancel(s) \/ SigCancelClaimed(s) \/ SigQueue(s)
     \/ SigUnwinding(s) \/ SigChild(s) \/ Kill(s) \/ FlockFail(s)
+    \/ Timeout(s)
 
 Next == \E s \in Sups : Step(s) \/ Outside(s)
 
@@ -504,9 +604,11 @@ FairSpec ==
 -----------------------------------------------------------------------------
 (* Properties (README.md, "The gate model"). *)
 
-\* No unit is held by two claimants.
+\* No unit of a slots directory is held by two claimants (the sandbox's files
+\* are not the host's: its gates are another directory's claimants).
 UnitsExclusive ==
-    \A u \in Units : Cardinality({s \in Sups : refs[s][u] # {}}) <= 1
+    \A d \in Dirs, u \in Units :
+        Cardinality({s \in Sups : Dir(s) = d /\ refs[s][u] # {}}) <= 1
 
 \* A unit is locked only by a gate that is running and holds its own
 \* descriptor of it; a gate that has returned (or was cancelled) leaves
@@ -524,7 +626,8 @@ ClaimReleasedOnDeath ==
 
 \* No gate blocks on a unit while it holds admission.
 WaiterReleasesAdmission ==
-    \A s \in Sups : pc[s] \in {"waiting", "woken", "oldwait"} => adm # s
+    \A s \in Sups :
+        pc[s] \in {"waiting", "woken", "oldwait"} => adm[Dir(s)] # s
 
 \* ... or while it holds units it took (the one it waits on, for a step,
 \* apart).
@@ -558,6 +661,28 @@ NoSignalLostWhileClientRuns ==
 QueuedSignalsSent ==
     \A s \in Sups : pc[s] \in {"running", "reaped", "program", "released"}
                     => ~sg[s].pend
+
+\* P1, the admitted work: the units held, by every gate of every slots
+\* directory, never exceed the units of the budget.
+RECURSIVE SumHeld(_)
+SumHeld(S) ==
+    IF S = {} THEN 0
+    ELSE LET x == CHOOSE x \in S : TRUE
+         IN Cardinality(Holds(x)) + SumHeld(S \ {x})
+AdmittedWithinCapacity == SumHeld(Sups) <= NumUnits
+
+\* P1, the work done: the clients running now do no more than the units of
+\* work. What the claims cover; a client with no claim (BugDisabled, a gate
+\* priced at 0 that is heavy, a gate in a sandbox that does not see the slots,
+\* a client of a killed gate) is not covered.
+LoadWithinCapacity == Load <= NumUnits
+
+\* No client times out from load, so no red is a timeout.
+NoOverloadTimeout == \A s \in Sups : ~cl[s].timedOut
+
+\* A signal that reached a supervisor between two of its clients is not
+\* dropped: the next client does not start as if it had not come.
+NoSignalDroppedBeforeNextClient == \A s \in Sups : ~cl[s].skip
 
 \* Every gate ends: no deadlock, no unit kept by a client for ever.
 EveryGateEnds == \A s \in Sups : <>(pc[s] \in Finals \/ NeverStarts(s))

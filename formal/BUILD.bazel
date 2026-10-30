@@ -1254,9 +1254,9 @@ tlc_test(
 
 tlc_test(
     name = "gate_sequential_test",
-    resources = "default",
-    size = "large",
-    timeout = "long",
+    resources = "small",
+    size = "small",
+    timeout = "short",
     config = "MC_gate_sequential.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
@@ -1264,9 +1264,9 @@ tlc_test(
 
 tlc_test(
     name = "gate_wrapper_test",
-    resources = "default",
-    size = "large",
-    timeout = "long",
+    resources = "small",
+    size = "small",
+    timeout = "short",
     config = "MC_gate_wrapper.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
@@ -1274,9 +1274,9 @@ tlc_test(
 
 tlc_test(
     name = "gate_nested_gated_test",
-    resources = "default",
-    size = "large",
-    timeout = "long",
+    resources = "small",
+    size = "small",
+    timeout = "short",
     config = "MC_gate_nested_gated.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
@@ -1284,9 +1284,9 @@ tlc_test(
 
 tlc_test(
     name = "gate_sandbox_bound_test",
-    resources = "default",
-    size = "large",
-    timeout = "long",
+    resources = "small",
+    size = "small",
+    timeout = "short",
     config = "MC_gate_sandbox_bound.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
