@@ -149,7 +149,8 @@ def affected_tests(bazel, root, changed):
     (//tools:test_graph, //tools:test_list), so that this and the merge cannot
     disagree about what a change reaches. Bazel builds them and says where:
     `bazel info bazel-bin` is the directory that holds their output files
-    (https://bazel.build/docs/user-manual#bazel-info). A failure to know is a
+    (`bazel help info`: "each should be one of the keys (e.g. "bazel-bin")",
+    and only its value is printed). A failure to know is a
     premerge.CoverageError, never an empty set.
 
     `bazel(args, capture)`: runs Bazel with the lane's startup options and

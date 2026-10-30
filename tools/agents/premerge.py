@@ -537,7 +537,8 @@ def merge_base(cwd, ref):
 
 def changed_code(cwd, base):
     """The C++ files (is_code) that base..HEAD adds or changes, sorted; one
-    the range deletes has no lines to check."""
+    the range deletes has no lines to check (`git diff --diff-filter=d`:
+    "these upper-case letters can be downcased to exclude")."""
     out = git(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=d",
               "-z", base, "HEAD")
     return sorted(f for f in out.split("\0") if f and is_code(f))
