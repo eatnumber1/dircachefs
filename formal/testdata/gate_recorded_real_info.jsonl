@@ -1,0 +1,7 @@
+{"s":"g1.1","ev":"install"}
+{"s":"g1.1","ev":"begin","w":0}
+{"s":"g1.1","ev":"launching"}
+{"s":"g1.1","ev":"spawned"}
+{"s":"g1.1","ev":"reaped","status":0}
+{"s":"g1.1","ev":"released"}
+{"s":"g1.1","ev":"exit","status":0}

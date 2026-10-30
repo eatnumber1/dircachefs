@@ -3678,12 +3678,33 @@ genquery(
 # with a known bug as the model: each must reject the test that shows it.
 load(":trace.bzl", "tla_gate_trace_test")
 
+# trace_gate_test: the unit tests' traces and the traces of real runs
+# (testdata/gate_recorded_real_*.jsonl) in one check, so that the model's
+# actions are all taken (README.md, "Real traces of the gate").
+py_test(
+    name = "gate_unit_and_real_traces",
+    size = "small",
+    srcs = ["testdata/gate_run_with_recorded_traces.py"],
+    data = [
+        "//tools/agents:bazel_gate_test",
+        "testdata/gate_recorded_real_concurrent.jsonl",
+        "testdata/gate_recorded_real_info.jsonl",
+        "testdata/gate_recorded_real_nested_f237d.jsonl",
+        "testdata/gate_recorded_real_nested_failed.jsonl",
+        "testdata/gate_recorded_real_nested_main.jsonl",
+    ],
+    main = "testdata/gate_run_with_recorded_traces.py",
+    tags = ["manual"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//visibility:private"],
+)
+
 tla_gate_trace_test(
     name = "trace_gate_test",
     size = "medium",
     timeout = "moderate",
     actions = "trace_tests/gate_actions.txt",
-    test = "//tools/agents:bazel_gate_test",
+    test = ":gate_unit_and_real_traces",
 )
 
 [
@@ -3780,6 +3801,46 @@ tla_gate_trace_test(
     expect_reject_event = "\"ev\":\"program_exited\"",
     test = ":gate_recorded_run_alone",
 )
+
+# Traces of real runs (README.md, "Real traces of the gate") must bite: checked
+# against the model with a known bug, each is rejected, at the line named. The
+# waiter of the concurrent run, which let go of admission with nothing to wait
+# under, is not the gate before its supervisor; the run whose program started
+# a gate after its units were let go is not the gate that kept them.
+[
+    py_test(
+        name = "gate_recorded_real_%s" % name,
+        size = "small",
+        srcs = ["testdata/gate_write_recorded_traces.py"],
+        data = ["testdata/gate_recorded_real_%s.jsonl" % name],
+        main = "testdata/gate_write_recorded_traces.py",
+        tags = ["manual"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        visibility = ["//visibility:private"],
+    )
+    for name in ["concurrent", "nested_f237d"]
+]
+
+[
+    tla_gate_trace_test(
+        name = "trace_gate_real_%s_test" % bug,
+        size = "small",
+        timeout = "short",
+        actions = "trace_tests/gate_actions.txt",
+        cfg = "trace_tests/gate_%s.cfg" % bug,
+        expect_reject = "real_" + trace,
+        expect_reject_event = event,
+        test = ":gate_recorded_real_%s" % trace,
+    )
+    for bug, trace, event in [
+        (
+            "hold_across_wait",
+            "concurrent",
+            "\"op\":\"un\",\"f\":\"admission\"",
+        ),
+        ("hold_through_program", "nested_f237d", "\"ev\":\"reaped\""),
+    ]
+]
 
 # Trace validation of merge_lane (README.md, "The merge gate model"): the
 # red-main tests of tools/agents/merge_lane_test.py run with the tool's trace
