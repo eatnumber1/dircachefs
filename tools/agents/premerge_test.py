@@ -671,6 +671,7 @@ class FakeBazel:
         self.coverage_status = 0
         self.during_coverage = None
         self.lcov_seen = None
+        self.check_output = None
 
     def __call__(self, args, capture):
         self.calls.append((list(args), capture))
@@ -689,6 +690,8 @@ class FakeBazel:
         raise AssertionError("unexpected bazel command: %r" % (args,))
 
     def check(self):
+        if self.check_output is not None:
+            return self.check_output
         inputs = self.case.repo / "tools" / "diff_coverage" / "input"
         self.lcov_seen = (inputs / "coverage.lcov").read_text(
             encoding="utf-8")
@@ -983,6 +986,25 @@ class CoverageRunTest(CoverageCase):
         self.assertEqual(part["verdict"], "error")
         self.assertEqual(part["tool_exit"], 2)
         self.assertIn("coverage.md", part["tool_last_line"])
+
+    def test_a_verdict_line_with_no_count_of_lines_is_not_read_as_ok(self):
+        self.commit_cc()
+        self.bazel.check_output = (0, "diff_coverage: ok: all good\n")
+
+        part, _ = self.cover()
+
+        self.assertEqual((part["verdict"], part["tool_exit"]), ("error", 2))
+        self.assertIn("no count of changed lines", part["reason"])
+
+    def test_a_check_with_no_tool_line_is_an_error_with_bazels_status(self):
+        self.commit_cc()
+        self.bazel.check_output = (1, "ERROR: build failed\n")
+
+        part, _ = self.cover()
+
+        self.assertEqual((part["verdict"], part["tool_exit"]), ("error", 2))
+        self.assertIn("Bazel status 1", part["reason"])
+        self.assertIsNone(part["tool_last_line"])
 
     def test_the_test_graph_failing_is_an_error(self):
         self.commit_cc()
