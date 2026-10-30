@@ -775,8 +775,11 @@ def opencode_config(read_only, model):
             # path for one outside (probe of 2026-10-29, README "OpenCode
             # backend"), so an absolute "<lane>/**" allow refuses the lane
             # too. Last match wins: catch-all first, then the denies of every
-            # absolute path (the approved trees too) and of ../. Only a
-            # first line: run_foreman checks the main checkout clean as well.
+            # absolute path (the approved trees too) and of ../. The rules
+            # name no lane: they rely on run_opencode starting opencode with
+            # cwd and PWD set to the lane (and the session directory is
+            # checked against it). Only a first line: run_foreman also checks
+            # the main checkout clean.
             edit={"*": "allow", "/**": "deny", "../**": "deny"},
             bash="allow")
     # A call opencode makes by itself, as titling a session, must not reach a
@@ -4445,6 +4448,12 @@ def run_foreman(
             # for it to finish.
             if claude_session:
                 claude_session.kill()
+            # An aborted run writes no summary, so the main checkout's state
+            # goes to stderr, where the abort is reported.
+            aborted_dirt = main_checkout_dirt(main, git_bin) if main else None
+            if aborted_dirt:
+                print(f"foreman: {aborted_dirt} (checked after the run was "
+                      "aborted)", file=sys.stderr)
             raise
         if error is None and exit_code != 0:
             error = f"claude exited with code {exit_code}"

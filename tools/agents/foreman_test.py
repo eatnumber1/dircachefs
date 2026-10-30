@@ -3759,9 +3759,11 @@ class MainCheckoutContainmentTest(unittest.TestCase):
             self._git(repo, ["init", "-b", "main"])
             self._git(repo, ["config", "user.email", "test@example.com"])
             self._git(repo, ["config", "user.name", "Test User"])
-        with open(os.path.join(self.main, ".gitignore"), "w") as f:
+        ignore = os.path.join(self.main, ".gitignore")
+        with open(ignore, "w", encoding="utf-8") as f:
             f.write("lanes/\n")
-        with open(os.path.join(self.main, "hello.txt"), "w") as f:
+        hello = os.path.join(self.main, "hello.txt")
+        with open(hello, "w", encoding="utf-8") as f:
             f.write("hello\n")
         self._git(self.main, ["add", ".gitignore", "hello.txt"])
         self._git(self.main, ["commit", "-m", "initial commit"])
@@ -3807,9 +3809,18 @@ class MainCheckoutContainmentTest(unittest.TestCase):
     def test_a_clean_main_passes_and_foremans_own_ledger_row_is_not_dirt(self):
         # The run's ledger row lands in <main>/docs/plan/dispatch-ledger.tsv
         # (record_ledger_row); the next run must not take it for a stray.
-        for _ in range(2):
+        ledger = os.path.join(self.main, "docs", "plan",
+                              "dispatch-ledger.tsv")
+        for run in range(2):
             code, stderr, _ = self._run()
             self.assertEqual(code, 0, stderr)
+            self.assertTrue(os.path.exists(ledger), run)
+        # The ledger is untracked to git (listed as its directory), so the
+        # exclusion is what let run 2 pass.
+        status = subprocess.run(
+            ["git", "-C", self.main, "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout
+        self.assertIn("docs/plan/", status)
 
     def test_a_worker_that_dirties_main_fails_the_run_naming_the_file(self):
         stray = os.path.join(self.main, "stray.txt")
@@ -7127,15 +7138,12 @@ class OpencodeBackendTest(unittest.TestCase):
             "*": "allow", "/**": "deny", "../**": "deny"})
 
     def test_write_runs_cannot_edit_outside_the_lane(self):
-        # opencode matches an edit pattern against the path relative
-        # to the directory it runs in when the file is inside it, and
-        # against the absolute path otherwise (live probe of opencode 2.1.2,
-        # 2026-10-29, testdata/opencode_edit_probe_relative_form.jsonl and
-        # ..._absolute_form.jsonl: with {"*": "allow", "/**": "deny",
-        # "../**": "deny"} ok.txt, sub/ok2.txt and the absolute path
-        # of a file in the lane were written, ../sib/x, the absolute path of
-        # a sibling and sub/../../sib/x were refused; an absolute
-        # "<lane>/**" allow refused the in-lane write). Last match wins
+        # opencode matches an in-directory file by its relative path and
+        # any other by its absolute path (probe of opencode 2.1.2,
+        # 2026-10-29): testdata/opencode_edit_probe_relative_form.jsonl ran
+        # under these rules (in-lane writes allowed, outside ones refused),
+        # ..._absolute_form.jsonl under deny-all plus an absolute
+        # "<lane>/**" allow (in-lane write refused). Last match wins
         # (https://opencode.ai/docs/permissions/).
         perm = json.loads(foreman.opencode_config(False, GO_HAIKU))[
             "permission"]

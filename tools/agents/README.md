@@ -1838,10 +1838,16 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   write run may `edit` inside its lane only (F293: `edit` is
   `{"*": "allow", "/**": "deny", "../**": "deny"}`; a live probe of
   opencode 2.1.2 on 2026-10-29,
-  `testdata/opencode_edit_probe_*.jsonl`, showed that a file
+  `testdata/opencode_edit_probe_*.jsonl` (`_relative_form` ran under the
+  rules above, `_absolute_form` under a deny-all
+  followed by an allow of the absolute `<lane>/**`, both with `bash`
+  denied and `external_directory` allowed),
+  showed that a file
   inside the run's directory is matched by its path relative to it and a
   file outside by its absolute path, so an absolute `<lane>/**` allow
-  refused the in-lane write; the docs say only that the last match wins)
+  refused the in-lane write; the docs say only that the last match wins;
+  the rules name no lane because `run_opencode` starts opencode with `cwd`
+  and `PWD` set to the lane and the session directory is checked)
   and run `bash` and has `external_directory` denied
   except for the approved read-only trees in `opencode_config`, pinned equal
   to `.opencode/opencode.jsonc` and `.claude/settings.json` by `foreman_test`
