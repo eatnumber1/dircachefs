@@ -1455,11 +1455,24 @@ tlc_test(
 # incident or gap, each with a control of the same constants and Bug = "none".
 tlc_test(
     name = "lane_containment_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
     config = "MC_lane_containment.cfg",
+    coverage = "coverage/MC_lane_containment.txt",
     spec = "lane_containment.tla",
+    tlc_args = ["-coverage", "1"],
+)
+
+tlc_test(
+    name = "lane_containment_all_ops_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_lane_containment_all_ops.cfg",
+    coverage = "coverage/MC_lane_containment_all_ops.txt",
+    spec = "lane_containment.tla",
+    tlc_args = ["-coverage", "1"],
 )
 
 # The intent liveness: a launched worker runs to its end or is killed, and a
@@ -1505,6 +1518,28 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
         spec = "lane_containment.tla",
     )
     for bug, violation in LANE_CONTAINMENT_KNOWN_BUGS.items()
+]
+
+# Witnesses that the good path is reachable with Bug = "none" (a control that
+# passes for want of a reachable good path is no answer): each invariant says
+# the thing never happens, and TLC finds that it does.
+[
+    tlc_test(
+        name = "lane_containment_reach_%s_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_lane_containment_reach_%s.cfg" % witness,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "lane_containment.tla",
+    )
+    for witness, invariant in [
+        ("image_exec", "ReachImageExec"),
+        ("lane_write", "ReachLaneWrite"),
+        ("shared_cache_write", "ReachSharedCacheWrite"),
+        ("check_scratch_write", "ReachCheckScratchWrite"),
+        ("daemon_killed", "ReachDaemonKilled"),
+    ]
 ]
 
 [

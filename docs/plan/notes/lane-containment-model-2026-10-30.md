@@ -7,8 +7,8 @@ design ([design from the intent](/docs/rules/process/design-from-intent.md),
 [model everything](/docs/rules/process/formal-model-everything.md)); this note
 states what it must show. Nothing here changes the launcher or the foreman.
 
-Sources read: `AGENTS.md`, `AGENTS.local.md`; the two rules above, `fail-no-
-answer.md` and `design-note-path.md`; `docs/plan/problems.md` (P2);
+Sources read: `AGENTS.md`, `AGENTS.local.md`; the two rules above,
+`fail-no-answer.md` and `design-note-path.md`; `docs/plan/problems.md` (P2);
 `lane-sandbox-2026-10-27.md`, `lane-rootfs-wiring-2026-10-28.md`,
 `lane-acceptance-2026-10-28.md`, `rootfs-design-2026-10-28.md`;
 `tools/agents/lane_sandbox.h` and `.cc` (the mounts, lines 346-417),
@@ -128,20 +128,29 @@ the worker made in its tmpfs is its own output, not an input.
 
 ## 5. How it is checked
 
-TLC, on the host (`tlc_test`), no VIEW but `View`, which drops the
-output-only `last`. Bounds are small: one lane, three to five processes, two
-file operations (`MaxOps`), one foreman crash. The paths are atoms (§7).
+TLC, on the host (`tlc_test`), with the `View` that drops the output-only
+`last`. Bounds are small: one lane, three to five processes, one foreman crash,
+and two file operations (`MaxOps`) or, with spawn, one. The paths are atoms
+(§7).
 
-- `lane_containment_test`: the model, `Bug = "none"`, every operation, every
-  invariant. Its committed coverage report fails the test if an action goes
-  unreached ([fail-no-answer](/docs/rules/process/fail-no-answer.md): a check
-  that ran on nothing is no answer).
+- `lane_containment_test`: the model, `Bug = "none"`, the file operations, exit
+  and crash, every invariant. `lane_containment_all_ops_test`: the same with
+  spawn too and one file operation (the two together replace one run of
+  everything, which is too large). Each has a committed coverage report that
+  fails the test if an action goes unreached
+  ([fail-no-answer](/docs/rules/process/fail-no-answer.md): a check that ran
+  on nothing is no answer).
+- `lane_containment_reach_*_test`: witnesses that the good path happens (the
+  image's bash is executed, a lane file is written, a cache write reaches the
+  shared cache, a check writes its scratch, a stopped lane with a daemon is
+  recorded done); each expects TLC to violate an invariant that says it never
+  does.
 - `lane_containment_liveness_test`: the two temporal properties.
 - One known bug per incident or gap (§6), each with `expect_violation` naming
-  the exact TLC line, and a control with the same constants and `Bug =
-  "none"`, which passes. The bug and its control restrict `WorkerOps` to the
-  operations the bug needs, so that one invariant can fail and TLC's report is
-  the same every run.
+  the exact TLC line, and a control with the same constants and
+  `Bug = "none"`, which passes. The bug and its control restrict `WorkerOps` to
+  the operations the bug needs, so that one invariant can fail and TLC's report
+  is the same every run.
 
 ## 6. Incident history the model must replay
 

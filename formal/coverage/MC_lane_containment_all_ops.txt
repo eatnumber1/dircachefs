@@ -1,0 +1,29 @@
+# TLC's coverage of MC_lane_containment_all_ops.cfg (step P2-L): each action of
+# lane_containment.tla's Next and the states it generated (the second number
+# of TLC's `distinct:generated`), from //formal:lane_containment_all_ops_test's
+# run (2026-10-30: 1,004,582 states generated, 203,361 distinct). That test
+# fails if an action listed here above 0 is no longer taken.
+# Regenerate: copy the test log's "tlc_test: coverage" block here.
+#
+# Every action is taken. MonitorExits shows 0 distinct states in TLC's block
+# (every state it generated had been found by another action first); the
+# count here is the generated one.
+Init 1
+Launch 1
+Access 80752
+Write 46968
+Spawn 110208
+CheckBegin 18952
+CheckEnd 38728
+WorkerExits 67568
+Crash 135792
+InitExits 56088
+NsZap 132840
+InitReaped 26568
+MonitorExits 11808
+FmAsk 63468
+FmKillBegin 42312
+FmKillSend 42312
+FmDone 11808
+FmCrash 76096
+FmRestart 42312
