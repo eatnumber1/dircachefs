@@ -125,6 +125,7 @@ of Google's guides that a rule file links,
 
 | Your task | Read |
 |---|---|
+| Every task | [the project's philosophy](docs/philosophy.md) |
 | A change under `dcfs/`, `bench/` or `tools/` | [authors' guide](docs/rules/authors-guide.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
 | Writing, changing or running a test | [authors' guide](docs/rules/authors-guide.md), [tests](docs/rules/index-tests.md) |
 | The write-through protocol, identity, recovery, cancellation or `formal/` | [authors' guide](docs/rules/authors-guide.md), [protocol](docs/rules/index-protocol.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
