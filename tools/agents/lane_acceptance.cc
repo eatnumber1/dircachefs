@@ -388,15 +388,18 @@ CheckResult KillCheck(Runner &runner) {
                    report->unwatched, " could not be watched"));
 }
 
-// `bazel --version`, from the host's /usr/bin (bazelisk), in the lane, with the
-// workspace's version in USE_BAZEL_VERSION. The environment is cleared and the
-// throwaway lane has no version file, and bazelisk then runs the latest release
-// ("How does Bazelisk know which Bazel version to run?" in its README: the
-// variable first, then .bazeliskrc and .bazelversion, else the latest). On this
-// host a .bazelversion written in the lane's working directory was not read
-// (the first run: `bazel 9.3.1` for 9.2.0), so the variable it is. The version
-// is the one the host's bazelisk has already fetched into its cache, which the
-// lane has read-only. The output must be exactly `bazel VERSION`.
+// `bazel --version`, from the host's /usr/bin (bazelisk), in the lane, which
+// must run the version its own .bazelversion names: the check makes the lane a
+// workspace (an empty MODULE.bazel), writes the workspace's version into its
+// .bazelversion and names the version nowhere else (no USE_BAZEL_VERSION), so
+// that a lane which did not honor the file would print the latest release. The
+// bazelisk on the host, v1.25.0, reads .bazelversion only at a workspace root,
+// found by a MODULE.bazel or WORKSPACE file; the file alone gave `bazel 9.3.1`
+// for 9.2.0 (the first run; docs/plan/notes/lane-acceptance-2026-10-28.md,
+// section 6), while its README says the current directory or a parent counts
+// ("How does Bazelisk know which Bazel version to run?"). The version is the
+// one the host's bazelisk has already fetched into its cache, which the lane
+// has read-only. The output must be exactly `bazel VERSION`.
 CheckResult BazelCheck(Asker &asker, const Facts &facts) {
   if (!facts.host_has_bazel) {
     // Not a failure and not a verdict: no sandbox was asked, so nothing was
@@ -416,7 +419,9 @@ CheckResult BazelCheck(Asker &asker, const Facts &facts) {
                    "sandbox's bazel with");
   }
   Request request =
-      Bash("bazel", R"(USE_BAZEL_VERSION="$1" exec bazel --version)",
+      Bash("bazel",
+           R"(: > MODULE.bazel && printf '%s\n' "$1" > .bazelversion && )"
+           R"(exec bazel --version)",
            {*facts.bazel_version});
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
