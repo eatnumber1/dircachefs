@@ -35,7 +35,8 @@ F188 F191 F192 F217 F254 F304.
 Fired triggers (2026-10-30), candidates to activate: F214 F218 F224 F304
 
 **P2. Foremen don't step on each other.**
-Intent: a foreman writes its own checkout and no other; main and other lanes
+Intent: lanes are persistent, each with a warm Bazel cache; no per-step
+worktrees. A foreman writes its own checkout and no other; main and other lanes
 are read-only to it; it has a private /tmp and its own PID namespace; the gate
 slots are shared and metered. This is the second moratorium-exit condition
 (russ, 2026-10-30).
