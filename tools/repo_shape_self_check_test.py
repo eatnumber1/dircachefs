@@ -204,9 +204,9 @@ def add_stubs(root, stubs, sections=("Naming",)):
     write(root, "outbase/external/+http_archive+google_styleguide/"
           "cppguide.html",
           "".join('<h2 id="%s">%s</h2>' % (s, s) for s in sections))
-    # The bazel-* symlink of a checkout that has been built into this output
-    # base: what the walk (pinned_guides.find_pinned) finds the guides by when
-    # none are given (--pinned-guides).
+    # A decoy: the bazel-* symlink of a checkout that has been built into this
+    # output base. No check may find the guides through it (the main
+    # checkout has none); they are given (--pinned-guides).
     os.makedirs(os.path.join(root, "outbase/execroot/_main"), exist_ok=True)
     if not os.path.islink(os.path.join(root, "bazel-w")):
         os.symlink(os.path.join(root, "outbase/execroot/_main"),
@@ -3507,13 +3507,12 @@ class GoogleStubsTest(unittest.TestCase):
                                                 self.given_pinned()),
                   "source go#Naming is not a section of the pinned copy")
 
-    def test_an_unfetched_pinned_copy_is_reported_once(self):
+    def test_no_pinned_copy_given_is_reported_once(self):
         add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
                               "cpp-other": ("cpp#Other", "[author]")})
-        shutil.rmtree(os.path.join(self.root, "outbase/external"))
         self.only(repo_shape.stub_source_anchor(self.root),
-                  "the pinned Google guides are not fetched",
-                  "bazel build //third_party/google_styleguide:guides")
+                  "no pinned Google guides were given",
+                  "--pinned-guides=DIR")
 
     def test_a_pinned_path_that_is_no_directory_is_reported_once(self):
         add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
@@ -3543,7 +3542,6 @@ class GoogleStubsTest(unittest.TestCase):
         # 00:43:53, and the build completed at 00:56:45; the main checkout
         # has none either. The archive the caller has as data is handed in.
         os.remove(os.path.join(self.root, "bazel-w"))
-        self.assertIsNone(repo_shape.pinned_guides.find_pinned(self.root))
         self.assertEqual([], repo_shape.stub_source_anchor(
             self.root, self.given_pinned()))
 
@@ -3562,27 +3560,9 @@ class GoogleStubsTest(unittest.TestCase):
             self.assertEqual([], repo_shape.stub_source_anchor(root))
             self.assertEqual([], repo_shape.stub_audience(root))
 
-    def guides_with(self, *sections):
-        """A directory of pinned guides whose C++ guide has these h2 ids."""
-        directory = os.path.join(self.root, "given")
-        write(self.root, "given/cppguide.html", "".join(
-            '<h2 id="%s">%s</h2>' % (s, s) for s in sections))
-        return directory
-
-    def test_a_given_path_wins_over_a_wrong_guide_the_walk_finds(self):
-        # The bazel-w symlink leads to a guide that holds only Naming.
-        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
-                              "cpp-other": ("cpp#Other", "[author]")})
-        given = self.guides_with("Naming", "Other")
-        self.assertEqual([], repo_shape.stub_source_anchor(self.root, given))
-        self.assertNotEqual([], repo_shape.stub_source_anchor(self.root))
-
-    def test_a_given_path_wins_over_a_right_guide_the_walk_finds(self):
-        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]")})
-        self.assertEqual([], repo_shape.stub_source_anchor(self.root))
-        self.only(repo_shape.stub_source_anchor(
-            self.root, self.guides_with("Other")),
-            "source cpp#Naming is not a section of the pinned copy")
+    def test_repo_shape_does_not_look_through_the_bazel_symlinks(self):
+        with open(repo_shape.__file__, encoding="utf-8") as f:
+            self.assertNotIn('"bazel-*"', f.read())
 
     def run_main(self, *args):
         """(status, output) of the command line over the stub check alone."""
@@ -3612,17 +3592,13 @@ class GoogleStubsTest(unittest.TestCase):
         self.assertIn("/no/such/guides", out)
         self.assertIn("; fix: ", out)
 
-    def test_the_command_line_option_wins_over_the_walk(self):
-        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
-                              "cpp-other": ("cpp#Other", "[author]")})
-        self.assertEqual((0, ""), self.run_main(
-            "--pinned-guides=" + self.guides_with("Naming", "Other")))
-        self.assertEqual(1, self.run_main()[0])
-
-    def test_the_command_line_without_the_option_still_walks(self):
-        # Transitional: the walk stays for the one merge that lands the
-        # option, which the merge_lane of main (it passes none) makes.
-        self.assertEqual((0, ""), self.run_main())
+    def test_the_command_line_without_the_option_is_no_answer(self):
+        # add_stubs leaves a bazel-* symlink into an output base that holds
+        # the guides; no walk may find them (the main checkout has none).
+        status, out = self.run_main()
+        self.assertEqual(1, status)
+        self.assertIn("--pinned-guides", out)
+        self.assertNotIn("not a section", out)
 
     def test_a_given_directory_without_the_guide_is_no_answer_for_it(self):
         os.remove(os.path.join(self.given_pinned(), "cppguide.html"))

@@ -111,31 +111,19 @@ class SectionTextTest(PinnedTest):
             self.text("cpp", "No_Such_Section")
 
 
-class FindPinnedTest(unittest.TestCase):
+class NoSymlinkWalkTest(unittest.TestCase):
+    """The guides come to a tool by one explicit path (Bazel data); nothing
+    looks for them through the bazel-* symlinks of a checkout, which the main
+    checkout does not have."""
 
-    def test_the_fetched_archive_is_found_through_the_bazel_symlink(self):
-        with tempfile.TemporaryDirectory() as root:
-            out = os.path.join(root, "output_base")
-            archive = os.path.join(
-                out, "external", "+http_archive+google_styleguide")
-            os.makedirs(archive)
-            os.makedirs(os.path.join(out, "execroot", "_main", "external"))
-            os.symlink(os.path.join(out, "execroot", "_main"),
-                       os.path.join(root, "bazel-w"))
-            self.assertEqual(archive, pinned_guides.find_pinned(root))
+    def test_there_is_no_search_for_the_archive(self):
+        self.assertFalse(hasattr(pinned_guides, "find_pinned"))
 
-    def test_a_symlink_that_is_not_an_execroot_is_ignored(self):
-        with tempfile.TemporaryDirectory() as root:
-            os.makedirs(os.path.join(root, "out", "bin"))
-            os.makedirs(os.path.join(
-                root, "external", "+http_archive+google_styleguide"))
-            os.symlink(os.path.join(root, "out", "bin"),
-                       os.path.join(root, "bazel-bin"))
-            self.assertIsNone(pinned_guides.find_pinned(root))
-
-    def test_no_archive_is_none(self):
-        with tempfile.TemporaryDirectory() as root:
-            self.assertIsNone(pinned_guides.find_pinned(root))
+    def test_the_reader_globs_nothing(self):
+        with open(pinned_guides.__file__, encoding="utf-8") as f:
+            source = f.read()
+        self.assertNotIn("import glob", source)
+        self.assertNotIn('"bazel-*"', source)
 
 
 class ExtractorTest(PinnedTest):
