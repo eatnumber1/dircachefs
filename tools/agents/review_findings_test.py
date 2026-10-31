@@ -3,8 +3,10 @@
 
 import io
 import os
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import review_findings
 
@@ -262,6 +264,90 @@ class ReviewFindingsTest(unittest.TestCase):
     )
     self.assertNotEqual(exit_code, 0)
     self.assertIn("fields", stderr.getvalue().lower())
+
+  def _checkouts(self):
+    """Makes <tmp>/main and <tmp>/lane as git checkouts; returns both."""
+    main = os.path.join(self.repo_dir, "main")
+    lane = os.path.join(self.repo_dir, "lane")
+    for path in (main, lane):
+      os.makedirs(path)
+      subprocess.run(["git", "init", "-q", path], check=True)
+    return main, lane
+
+  def _add(self, *extra):
+    stderr = io.StringIO()
+    exit_code = review_findings.main(
+        ["add", "--step", "D2", "--round", "1", "--reviewer", "rev",
+         "--date", "2026-10-30", *extra],
+        stdin=io.StringIO("none | | | | clean review | no | open\n"),
+        stdout=io.StringIO(),
+        stderr=stderr,
+    )
+    return exit_code, stderr.getvalue()
+
+  def _in(self, main, cwd):
+    """Runs the next calls with main as the main checkout, from cwd."""
+    environ = mock.patch.dict(os.environ, {"DCFS_MAIN_REPO": main})
+    environ.start()
+    self.addCleanup(environ.stop)
+    before = os.getcwd()
+    os.chdir(cwd)
+    self.addCleanup(os.chdir, before)
+
+  def test_add_without_repo_records_in_the_checkout_it_runs_in(self):
+    main, lane = self._checkouts()
+    self._in(main, lane)
+    exit_code, stderr = self._add()
+    self.assertEqual((exit_code, stderr), (0, ""))
+    lane_tsv = os.path.join(lane, "docs", "plan", "review-findings.tsv")
+    self.assertTrue(os.path.exists(lane_tsv))
+    with open(lane_tsv, encoding="utf-8") as f:
+      self.assertEqual(len(f.read().splitlines()), 2)
+    self.assertFalse(os.path.exists(os.path.join(
+        main, "docs", "plan", "review-findings.tsv")))
+
+  def test_add_refuses_to_write_in_the_main_checkout(self):
+    main, lane = self._checkouts()
+    self._in(main, main)
+    exit_code, stderr = self._add()
+    self.assertEqual(exit_code, 1)
+    self.assertIn("main checkout", stderr)
+    self.assertFalse(os.path.exists(os.path.join(
+        main, "docs", "plan", "review-findings.tsv")))
+
+  def test_add_refuses_the_main_checkout_named_by_repo(self):
+    main, lane = self._checkouts()
+    self._in(main, lane)
+    exit_code, stderr = self._add("--repo", main)
+    self.assertEqual(exit_code, 1)
+    self.assertIn("main checkout", stderr)
+    self.assertFalse(os.path.exists(os.path.join(
+        main, "docs", "plan", "review-findings.tsv")))
+
+  def test_add_outside_a_checkout_asks_for_repo(self):
+    main, lane = self._checkouts()
+    elsewhere = os.path.join(self.repo_dir, "elsewhere")
+    os.makedirs(elsewhere)
+    self._in(main, elsewhere)
+    with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES":
+                                      self.repo_dir}):
+      exit_code, stderr = self._add()
+    self.assertEqual(exit_code, 1)
+    self.assertIn("--repo", stderr)
+
+  def test_add_without_git_asks_for_repo(self):
+    main, lane = self._checkouts()
+    elsewhere = os.path.join(self.repo_dir, "elsewhere")
+    nobin = os.path.join(self.repo_dir, "nobin")
+    os.makedirs(elsewhere)
+    os.makedirs(nobin)
+    self._in(main, elsewhere)
+    with mock.patch.dict(os.environ, {"PATH": nobin}):
+      exit_code, stderr = self._add()
+    self.assertEqual(exit_code, 1)
+    self.assertIn("--repo", stderr)
+    self.assertFalse(os.path.exists(os.path.join(
+        main, "docs", "plan", "review-findings.tsv")))
 
   def test_summary(self):
     content = (
