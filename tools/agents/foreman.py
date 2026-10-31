@@ -3531,6 +3531,15 @@ def release_gate_checkout(lane, gate, bazel_bin, git_bin="git",
         return f"gate checkout not released: {e}"
 
 
+def gate_failed(returncode, output):
+    """Whether the gate failed to run Bazel: it prints a line that starts
+    `bazel_gate: ` before any output of Bazel and exits 1, which is also the
+    code of a failed check (tools/agents/bazel_gate.py, main; the same test
+    as GateFailed in tools/test_first.cc). A failed check is a finding for
+    the worker; a gate that could not run is not."""
+    return returncode == 1 and output.lstrip().startswith("bazel_gate: ")
+
+
 def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
                        environ=os.environ, on_gate=None):
     """Runs the history checks on the commits above base, in the lane.
@@ -3546,7 +3555,8 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     check did not run); a check that exits nonzero is a finding, not an
     error, and one that did not run is ok with its reason in output. skipped
     says why nothing ran (no commit above base). error says a command could
-    not be started or git failed, which the worker cannot fix. The first
+    not be started, the gate could not run Bazel (gate_failed) or git
+    failed, which the worker cannot fix. The first
     commit above base is the one test_first_tool expects to hold only tests;
     a slice whose commits touch only docs/plan/ (a plan revision) has no
     test to run first, so its check is skipped (plan_only_slice).
@@ -3591,6 +3601,10 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
         except (subprocess.SubprocessError, OSError) as e:
             return results, None, (
                 f"history check could not run {shlex.join(cmd)}: {e}")
+        if name == "test first" and gate_failed(res.returncode, res.stdout):
+            return results, None, (
+                "history check: the gate could not run test first: "
+                f"{res.stdout.strip()}")
         results.append({
             "name": name,
             "command": shlex.join(cmd),

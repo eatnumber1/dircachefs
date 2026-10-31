@@ -70,9 +70,8 @@ class HistoryTest : public ::testing::Test {
     ASSERT_THAT(syscalls::mkdir(main_ + "/tools", 0755), IsOk());
     ASSERT_THAT(syscalls::mkdir(main_ + "/tools/agents", 0755), IsOk());
     Write(main_, "tools/agents/bazel_gate.py",
-          absl::StrCat(
-              "import os\nimport sys\n\nroot = \"", root_,
-              R"py("
+          absl::StrCat("import os\nimport sys\n\nroot = \"", root_,
+                       R"py("
 with open(root + "/gate.log", "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\n")
 if os.path.exists(root + "/gate_refuses"):
@@ -442,22 +441,20 @@ TEST_F(HistoryTest, ABazelThatCannotBeStartedIsAnErrorNotAFinding) {
   HistoryOptions options = Options();
   options.bazel = root_ + "/bin/missing";
 
-  EXPECT_THAT(
-      RunHistoryChecks(runner_, options),
-      StatusIs(absl::StatusCode::kInternal,
-               AllOf(HasSubstr("the gate could not run test first"),
-                     HasSubstr("bazel_gate: " + options.bazel))));
+  EXPECT_THAT(RunHistoryChecks(runner_, options),
+              StatusIs(absl::StatusCode::kInternal,
+                       AllOf(HasSubstr("the gate could not run test first"),
+                             HasSubstr("bazel_gate: " + options.bazel))));
 }
 
 TEST_F(HistoryTest, AGateThatRefusesIsAnErrorNotAFinding) {
   Commit("1.1: code", "a.cc");
   Write(root_, "gate_refuses", "");
 
-  EXPECT_THAT(
-      Run(),
-      StatusIs(absl::StatusCode::kInternal,
-               AllOf(HasSubstr("the gate could not run test first"),
-                     HasSubstr("bazel_gate: refusing to run"))));
+  EXPECT_THAT(Run(),
+              StatusIs(absl::StatusCode::kInternal,
+                       AllOf(HasSubstr("the gate could not run test first"),
+                             HasSubstr("bazel_gate: refusing to run"))));
   EXPECT_EQ(BazelLog(), "no log");
 }
 

@@ -190,6 +190,17 @@ absl::StatusOr<std::string> PrepareGate(CommandRunner &runner,
   return gate;
 }
 
+// Whether the gate failed to run Bazel: it prints a line that starts
+// `bazel_gate: ` before any output of Bazel and exits 1, which is also the code
+// of a failed check (tools/agents/bazel_gate.py, main; the same test as
+// GateFailed in tools/test_first.cc). A failed check is a finding for the
+// worker; a gate that could not run is not.
+bool GateFailed(const HistoryCheck &check) {
+  constexpr std::string_view kGatePrefix = "bazel_gate: ";
+  return check.exit_code == 1 && absl::StripLeadingAsciiWhitespace(check.output)
+                                     .starts_with(kGatePrefix);
+}
+
 absl::StatusOr<HistoryCheck> RunCheck(CommandRunner &runner,
                                       std::string_view name,
                                       std::string_view dir,
@@ -344,6 +355,11 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
        absl::StrCat("--first=", outcome.commits.front()), "--last=HEAD"});
   ASSIGN_OR_RETURN(HistoryCheck test_first,
                    RunCheck(runner, "test first", gate, test_first_argv));
+  if (GateFailed(test_first)) {
+    return InternalErrorBuilder()
+           << "history check: the gate could not run test first: "
+           << absl::StripAsciiWhitespace(test_first.output);
+  }
   outcome.checks.push_back(std::move(test_first));
   return outcome;
 }
