@@ -11,10 +11,13 @@ Arguments: allowlist=PATH tidy_config=PATH, then the output files of
 //tools/style_matchers:matcher_findings and :tidy_findings and the fixtures.
 """
 
+import json
 import os
+import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import style_check
 import style_checks
@@ -299,6 +302,66 @@ class PlanTest(unittest.TestCase):
              "/b/_style/root/root.cc.tidy.txt",
              "/b/_style/root/root.cc.query.txt"],
             style_check.output_paths("/b", units))
+
+
+class GateTest(unittest.TestCase):
+    """Every Bazel command of the check runs through the gate of the
+    workspace (tools/agents/bazel_gate.py), never as plain `bazel`."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = self.directory.name
+        self.workspace = os.path.join(root, "workspace")
+        os.makedirs(os.path.join(self.workspace, "tools", "agents"))
+        self.calls = os.path.join(root, "calls")
+        self.bin = os.path.join(root, "bin")
+        os.makedirs(self.bin)
+        # Both stand-ins log their name and arguments and print one line.
+        self.stand_in(os.path.join(self.workspace, "tools", "agents",
+                                   "bazel_gate.py"), "gate", status=0)
+        self.stand_in(os.path.join(self.bin, "bazel"), "plain", status=0)
+        patch = mock.patch.dict(os.environ, {
+            "PATH": self.bin + os.pathsep + os.environ["PATH"],
+            "STAND_IN_CALLS": self.calls})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def stand_in(self, path, name, status):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("#!%s\nimport json, os, sys\n"
+                    "with open(os.environ['STAND_IN_CALLS'], 'a') as f:\n"
+                    "    f.write(json.dumps([%r] + sys.argv[1:]) + '\\n')\n"
+                    "print('out of %s')\nsys.exit(%d)\n" %
+                    (sys.executable, name, name, status))
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+
+    def logged(self):
+        with open(self.calls, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_a_command_is_run_by_the_gate_not_as_plain_bazel(self):
+        out = style_check.bazel(
+            self.workspace, ["bazel", "info", "bazel-bin"], True)
+
+        self.assertEqual(self.logged(), [["gate", "bazel", "info",
+                                          "bazel-bin"]])
+        self.assertEqual(out, "out of gate\n")
+
+    def test_the_build_command_runs_through_the_gate_too(self):
+        style_check.bazel(self.workspace, ["bazel", "build", "//dcfs:a"],
+                          False)
+
+        self.assertEqual(self.logged(), [["gate", "bazel", "build",
+                                          "//dcfs:a"]])
+
+    def test_a_gate_that_fails_is_an_error_not_an_answer(self):
+        self.stand_in(os.path.join(self.workspace, "tools", "agents",
+                                   "bazel_gate.py"), "gate", status=1)
+
+        with self.assertRaisesRegex(ValueError, "exited 1"):
+            style_check.bazel(self.workspace, ["bazel", "info", "bazel-bin"],
+                              True)
 
 
 class FixtureTest(unittest.TestCase):
