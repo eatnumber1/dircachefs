@@ -1601,13 +1601,20 @@ tlc_test(
 
 # The lane-containment model (docs/plan/notes/
 # lane-containment-model-2026-10-30.md, README-lane-containment.md): what a
-# lane can execute, write and leave running. The model, then one known bug per
-# incident or gap, each with a control of the same constants and Bug = "none".
+# lane can write, share and leave running, on the host's read-only root. The
+# model, then one known bug per incident or gap, each with a control of the
+# same constants and Bug = "none". TLC's "Finished in", measured alone
+# (2026-10-31, 8 cores, --jobs=1, the small class's one worker):
+# lane_containment_test 15 s, 30,713 distinct states;
+# lane_containment_all_ops_test 25 s, 90,521. The others, from the test logs
+# of one parallel run of all 45 lane targets: the liveness test 3 s,
+# kill_lost_on_crash 4 s, every other known bug, control and witness 1 to 2 s.
+# All are in the small band (under 60 s).
 tlc_test(
     name = "lane_containment_test",
-    resources = "default",
-    size = "medium",
-    timeout = "moderate",
+    resources = "small",
+    size = "small",
+    timeout = "short",
     config = "MC_lane_containment.cfg",
     coverage = "coverage/MC_lane_containment.txt",
     spec = "lane_containment.tla",
@@ -1616,9 +1623,9 @@ tlc_test(
 
 tlc_test(
     name = "lane_containment_all_ops_test",
-    resources = "default",
-    size = "medium",
-    timeout = "moderate",
+    resources = "small",
+    size = "small",
+    timeout = "short",
     config = "MC_lane_containment_all_ops.cfg",
     coverage = "coverage/MC_lane_containment_all_ops.txt",
     spec = "lane_containment.tla",
@@ -1648,55 +1655,13 @@ tlc_test(
 )
 
 LANE_CONTAINMENT_KNOWN_BUGS = {
-    "host_binary": "Invariant Hermetic is violated",
     "undeclared_rw_bind": "Invariant WritesOnlyDeclared is violated",
     "write_main_checkout": "Invariant NoCrossWrite is violated",
     "scratch_in_source": "Invariant ScratchOutsideEvidence is violated",
-    "no_disk_cache_bind": "Invariant CacheShared is violated",
     "daemon_survives_kill": "Invariant KillEndsAll is violated",
     "watch_launcher_only": "Invariant KillEndsAll is violated",
+    "private_gate_slots": "Invariant GateCapacityShared is violated",
 }
-
-# The known bug of the gate slots (F309) and its control, as calls of their own.
-tlc_test(
-    name = "known_bug_lane_containment_private_gate_slots_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "known_bugs/lane_containment_private_gate_slots.cfg",
-    expect_violation = "Invariant GateCapacityShared is violated",
-    spec = "lane_containment.tla",
-)
-
-tlc_test(
-    name = "lane_containment_private_gate_slots_control_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_lane_containment_private_gate_slots_control.cfg",
-    spec = "lane_containment.tla",
-)
-
-# The two new witnesses, as calls of their own.
-tlc_test(
-    name = "lane_containment_reach_gate_at_capacity_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_lane_containment_reach_gate_at_capacity.cfg",
-    expect_violation = "Invariant ReachGateAtCapacity is violated",
-    spec = "lane_containment.tla",
-)
-
-tlc_test(
-    name = "lane_containment_reach_main_write_refused_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_lane_containment_reach_main_write_refused.cfg",
-    expect_violation = "Invariant ReachMainWriteRefused is violated",
-    spec = "lane_containment.tla",
-)
 
 [
     tlc_test(
@@ -1725,11 +1690,12 @@ tlc_test(
         spec = "lane_containment.tla",
     )
     for witness, invariant in [
-        ("image_exec", "ReachImageExec"),
         ("lane_write", "ReachLaneWrite"),
         ("shared_cache_write", "ReachSharedCacheWrite"),
         ("check_scratch_write", "ReachCheckScratchWrite"),
         ("daemon_killed", "ReachDaemonKilled"),
+        ("gate_at_capacity", "ReachGateAtCapacity"),
+        ("main_write_refused", "ReachMainWriteRefused"),
     ]
 ]
 
@@ -2572,27 +2538,6 @@ tla_trace_log_test(
     log = "trace_tests/testdata/lane_fm_crash.log",
 )
 
-# F289-N run 3: the mounts made are not the declared ones (a host cache
-# directory, read-only), and the worker executes the host's bazelisk download.
-tla_trace_log_test(
-    name = "trace_lane_host_binary_test",
-    size = "small",
-    timeout = "short",
-    expect_reject = "lane/t",
-    expect_reject_event = "^\\{\"ev\":\"launch\".*\"d_cachehome\"",
-    log = "trace_tests/testdata/lane_host_binary.log",
-)
-
-# The same, seen from the worker: an exec of a host file reported ok.
-tla_trace_log_test(
-    name = "trace_lane_host_binary_exec_test",
-    size = "small",
-    timeout = "short",
-    expect_reject = "lane/t",
-    expect_reject_event = "^\\{\"ev\":\"exec\",\"p\":\"h_bazelisk\",\"res\":\"ok\"",
-    log = "trace_tests/testdata/lane_host_binary_exec.log",
-)
-
 # F207: a check's scratch directory is in the evidence tree.
 tla_trace_log_test(
     name = "trace_lane_scratch_in_source_test",
@@ -2601,19 +2546,6 @@ tla_trace_log_test(
     expect_reject = "lane/t",
     expect_reject_event = "^\\{\"ev\":\"check_begin\",\"scratch\":\"sd_cov\"",
     log = "trace_tests/testdata/lane_scratch_in_source.log",
-)
-
-# The configuration binds no disk cache.
-tla_trace_log_test(
-    name = "trace_lane_no_disk_cache_bind_test",
-    size = "small",
-    timeout = "short",
-    expect_reject = "lane/t",
-    expect_reject_event = (
-        "^\\{\"ev\":\"launch\",\"declared\":\\[\\[\"d_etc\",\"ro\"\\]," +
-        "\\[\"d_cgroup\",\"ro\"\\],\\[\"d_bazel\",\"rw\"\\]"
-    ),
-    log = "trace_tests/testdata/lane_no_disk_cache_bind.log",
 )
 
 # No PID namespace: the kill reaches the lane's process group, not a daemon in
@@ -2745,24 +2677,14 @@ tla_trace_log_test(
         log = "trace_tests/testdata/lane_%s.log" % log,
     )
     for bug, log, invariant in [
-        ("host_binary", "host_binary", "Hermetic"),
         ("scratch_in_source", "scratch_in_source", "ScratchOutsideEvidence"),
-        ("no_disk_cache_bind", "no_disk_cache_bind", "CacheShared"),
         ("daemon_survives_kill", "daemon_survives", "KillEndsAll"),
         ("write_main_checkout", "write_main_checkout", "NoCrossWrite"),
         ("undeclared_rw_bind", "undeclared_rw_bind", "WritesOnlyDeclared"),
         ("watch_launcher_only", "watch_launcher_only", "KillEndsAll"),
+        ("private_gate_slots", "private_gate_slots", "GateCapacityShared"),
     ]
 ]
-
-tla_trace_log_test(
-    name = "trace_lane_private_gate_slots_flagged_test",
-    size = "small",
-    timeout = "short",
-    expect_validator_failure = "Invariant GateCapacityShared is violated",
-    lane_cfg = "trace_tests/testdata/lane_private_gate_slots.cfg",
-    log = "trace_tests/testdata/lane_private_gate_slots.log",
-)
 
 # Trace.tla against a known-bug variant of dcfs.tla (step 12.6): the root's
 # trace of CrashDuringRecoveryRecoversAgain as recorded by

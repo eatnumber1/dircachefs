@@ -3,24 +3,37 @@
 (***************************************************************************)
 (* The lane-containment model (the design is                               *)
 (* docs/plan/notes/lane-containment-model-2026-10-30.md, the guide         *)
-(* formal/README-lane-containment.md). Problem P2: a worker can change     *)
-(* only its own lane, and the lane's image and code are held to dcfs's bar. *)
+(* formal/README-lane-containment.md). Problem P2 is only that foremen do   *)
+(* not step on each other (russ/Main, 2026-10-31): a lane can write only    *)
+(* its own checkout, so the main checkout and the other lanes are not       *)
+(* writable; it has a private /tmp and its own PID namespace; and it shares *)
+(* the host's Bazel-gate slots. Not network containment, not a pinned       *)
+(* image: the lane runs on the host's root filesystem, read-only.           *)
 (*                                                                         *)
 (* A launcher builds a mount list from its configuration (`Declared`) and   *)
 (* starts bubblewrap (lane_sandbox.cc BuildBwrapArgv and Exec): a monitor   *)
 (* (the launcher's PID), an init (PID 1 of a new PID namespace) and the     *)
 (* payload, the worker. The worker executes and reads files, writes files,  *)
-(* starts child processes and daemons, runs a nested Bazel and a check. The *)
-(* foreman launches, asks for a stop, signals the launcher and records the  *)
-(* lane done (foreman_owner.cc StopAll). The launcher, the worker and the   *)
-(* foreman can die at any step.                                            *)
+(* starts child processes and daemons, runs a nested Bazel and its gate and *)
+(* a check. The foreman launches, asks for a stop, signals the launcher and *)
+(* records the lane done (foreman_owner.cc StopAll). The launcher, the      *)
+(* worker and the foreman can die at any step.                              *)
 (*                                                                         *)
 (* Paths are atoms. A bind is (source root, mode); a root has the files     *)
 (* under it. A path's backing is the LAST bind that covers it, else the     *)
-(* image, else the tmpfs areas (HOME and /tmp), else nothing. The kernel's  *)
+(* private /tmp (a tmpfs), else the host's root, read-only. The kernel's    *)
 (* PID-namespace teardown is not atomic: the monitor's death signals init,  *)
 (* init's exit signals every task, and init is not finished until none is   *)
 (* left (kernel/pid_namespace.c zap_pid_ns_processes).                      *)
+(*                                                                         *)
+(* The declared binds are the lane (rw), the Bazel output base (rw), the    *)
+(* Bazel disk cache (rw), the host's gate slots directory (rw;              *)
+(* bazel_gate.py's LOCK_DIRECTORY, under /tmp, so declared after the        *)
+(* private /tmp, which would hide it otherwise: the model's tmpfs is the    *)
+(* backing under every bind), the bazelisk download (ro) and the            *)
+(* credential files (ro). The launcher refuses to start a lane when the     *)
+(* slots directory is missing, so a lane without that bind (the bug         *)
+(* private_gate_slots) is a launch that would not happen; see Launch.       *)
 (*                                                                         *)
 (* `Bug` selects a known bug (formal/known_bugs/lane_containment_*.cfg); the *)
 (* controls run the same constants with Bug = "none". `last` is an output-  *)
@@ -34,26 +47,30 @@ CONSTANTS
     MaxOps,        \* bound on the worker's file operations
     MaxFmCrashes   \* bound on the foreman's crashes
 
-BugNames == {"none", "host_binary", "scratch_in_source",
-             "no_disk_cache_bind", "daemon_survives_kill",
+BugNames == {"none", "scratch_in_source", "daemon_survives_kill",
              "write_main_checkout", "undeclared_rw_bind",
-             "watch_launcher_only", "kill_lost_on_crash"}
+             "watch_launcher_only", "kill_lost_on_crash",
+             "private_gate_slots"}
 AllOps == {"exec", "read", "write", "bazel", "spawn", "check", "exit",
-           "crash"}
+           "crash", "gate_slot"}
 ASSUME /\ Bug \in BugNames
        /\ WorkerOps \subseteq AllOps
        /\ MaxOps \in Nat /\ MaxFmCrashes \in Nat
 
 (***************************************************************************)
-(* The world. Every name is a path in the sandbox's namespace. A name under *)
-(* HOME that no bind covers is in the HOME tmpfs: it is the same string as  *)
-(* the host's file and a different file.                                    *)
+(* The world. Every name is a path in the sandbox's namespace. A name in    *)
+(* /tmp that no bind covers is in the private tmpfs: the same string as a   *)
+(* host file, if there is one, and a different file. Every other name is on *)
+(* the host's root, which the lane sees read-only; whether the launcher    *)
+(* shows the host's HOME read-only or hides it under a tmpfs is not        *)
+(* modelled: either way the host's file is not changed.                    *)
 (***************************************************************************)
-ImageFiles == {"i_bash", "i_bazel"}         \* the pinned image, read-only
-HostFiles == {"h_bazelisk",                 \* ~/.cache/bazelisk download
-              "h_cfg",                      \* ~/.config
-              "h_etc",                      \* /etc/resolv.conf and kin
-              "h_cgroup"}                   \* /sys/fs/cgroup
+HostRootFiles == {"h_usr",                  \* /usr: any host executable
+                  "h_cgroup"}               \* /sys/fs/cgroup
+HostFiles == HostRootFiles \cup
+             {"h_bazelisk",                 \* ~/.cache/bazelisk, ro bind
+              "h_cred",                     \* the credential files, ro bind
+              "h_cfg"}                      \* ~/.config: no bind names it
 LaneTree == {"l_src", "l_cov", "l_scr"}     \* the lane's checkout
 OtherLaneTree == {"o_src"}                  \* another lane's checkout
 MainCheckout == {"m_src"}
@@ -61,26 +78,27 @@ DiskCache == {"c_disk"}                     \* .bazelrc:35
 OutputBase == {"c_ob"}                      \* ~/.cache/bazel
 SharedCaches == DiskCache \cup OutputBase
 TmpNames == {"t_scr"}                       \* a name in /tmp, no host file
-Paths == ImageFiles \cup HostFiles \cup LaneTree \cup OtherLaneTree
-         \cup MainCheckout \cup SharedCaches \cup TmpNames
-\* Names under HOME or /tmp: not the image, not /etc, not /sys.
-TmpAreaNames == Paths \ (ImageFiles \cup {"h_etc", "h_cgroup"})
+GateSlots == {"g_slots"}                    \* /tmp/opencode/dcfs-bazel-slots
+Paths == HostFiles \cup LaneTree \cup OtherLaneTree \cup MainCheckout
+         \cup SharedCaches \cup TmpNames \cup GateSlots
+\* Names under /tmp: the private tmpfs where no bind covers them.
+TmpAreaNames == TmpNames \cup GateSlots
 \* tools/diff_coverage/input: what a recorded coverage check's result is
 \* about (F207).
 EvidenceTree == {"l_cov"}
 BazelPaths == {"c_disk", "c_ob"}
 
-Roots == {"d_lane", "d_repo", "d_cachehome", "d_bazel", "d_disk", "d_cfg",
-          "d_etc", "d_cgroup"}
+Roots == {"d_lane", "d_repo", "d_bazel", "d_disk", "d_cfg", "d_bazelisk",
+          "d_cred", "d_slots"}
 Under == [r \in Roots |->
     CASE r = "d_lane" -> LaneTree
       [] r = "d_repo" -> LaneTree \cup OtherLaneTree \cup MainCheckout
-      [] r = "d_cachehome" -> SharedCaches \cup {"h_bazelisk"}
       [] r = "d_bazel" -> OutputBase
       [] r = "d_disk" -> DiskCache
       [] r = "d_cfg" -> {"h_cfg"}
-      [] r = "d_etc" -> {"h_etc"}
-      [] r = "d_cgroup" -> {"h_cgroup"}]
+      [] r = "d_bazelisk" -> {"h_bazelisk"}
+      [] r = "d_cred" -> {"h_cred"}
+      [] r = "d_slots" -> GateSlots]
 
 \* A check's scratch directory is chosen from these (MakeScratch's parent).
 ScratchDirs == {"sd_tmp", "sd_lane", "sd_cov"}
@@ -96,34 +114,32 @@ Isolated == Bug # "daemon_survives_kill"   \* the lane has a PID namespace
 
 (***************************************************************************)
 (* The launch configuration and the mounts. The configuration is what the   *)
-(* foreman gives the launcher (lane_sandbox.h Config): etc and cgroup       *)
-(* read-only, the caches and the lane read-write. `Made` is what the argv   *)
-(* mounts; the bugs that change the mounts put theirs FIRST so that the     *)
-(* declared binds still win where they overlap. The HOME tmpfs is not a     *)
-(* mount of the sequence: it is the default backing.                        *)
+(* foreman gives the launcher (lane_sandbox.h Config). `Made` is what the   *)
+(* argv mounts; the bug that changes the mounts puts its own FIRST so that  *)
+(* the declared binds still win where they overlap. The private /tmp is not *)
+(* a mount of the sequence: it is the backing under all of them.            *)
 (***************************************************************************)
-GoodDeclared == <<<<"d_etc", "ro">>, <<"d_cgroup", "ro">>,
-                  <<"d_disk", "rw">>, <<"d_bazel", "rw">>,
-                  <<"d_lane", "rw">>>>
+BBazelisk == <<"d_bazelisk", "ro">>
+BDisk == <<"d_disk", "rw">>
+BBazel == <<"d_bazel", "rw">>
+BSlots == <<"d_slots", "rw">>   \* a gate takes a slot by locking a file in it
+BLane == <<"d_lane", "rw">>
+BCred == <<"d_cred", "ro">>
+GoodDeclared == <<BBazelisk, BDisk, BBazel, BSlots, BLane, BCred>>
 Declared ==
-    CASE Bug = "no_disk_cache_bind" ->    \* today: one cache field
-            <<<<"d_etc", "ro">>, <<"d_cgroup", "ro">>,
-              <<"d_bazel", "rw">>, <<"d_lane", "rw">>>>
-      [] Bug = "write_main_checkout" ->   \* the lane is a parent directory
-            <<<<"d_etc", "ro">>, <<"d_cgroup", "ro">>,
-              <<"d_disk", "rw">>, <<"d_bazel", "rw">>,
-              <<"d_repo", "rw">>>>
+    CASE Bug = "write_main_checkout" ->   \* the lane is a parent directory
+            <<BBazelisk, BDisk, BBazel, BSlots, <<"d_repo", "rw">>, BCred>>
+      [] Bug = "private_gate_slots" ->    \* /tmp is the lane's tmpfs
+            <<BBazelisk, BDisk, BBazel, BLane, BCred>>
       [] OTHER -> GoodDeclared
 ExtraMade ==
-    CASE Bug = "host_binary" -> <<<<"d_cachehome", "ro">>>>
-      [] Bug = "undeclared_rw_bind" -> <<<<"d_cfg", "rw">>>>
-      [] OTHER -> <<>>
+    IF Bug = "undeclared_rw_bind" THEN <<<<"d_cfg", "rw">>>> ELSE <<>>
 
 VARIABLES
     mnt,    \* [decl, made]: the configuration and the mounts, in order
     pst,    \* process -> none | alive | exiting | dead
     sess,   \* process -> lane | own (the session it is in)
-    io,     \* [used, written, tmpc, cacheW, checkW]: what the lane did
+    io,     \* [written, tmpc, checkW, slots]: what the lane did
     chk,    \* [phase, scratch, evidence, res]: the recorded check
     fm,     \* [st, sent, stop, asked, crashes]: the foreman
     ops,    \* the worker's file operations so far
@@ -137,8 +153,7 @@ Init ==
     /\ mnt = [decl |-> <<>>, made |-> <<>>]
     /\ pst = [p \in Procs |-> "none"]
     /\ sess = [p \in Procs |-> "lane"]
-    /\ io = [used |-> {}, written |-> {}, tmpc |-> {}, cacheW |-> {},
-             checkW |-> {}]
+    /\ io = [written |-> {}, tmpc |-> {}, checkW |-> {}, slots |-> 0]
     /\ chk = [phase |-> "idle", scratch |-> "none", evidence |-> {},
               res |-> "none"]
     /\ fm = [st |-> "idle", sent |-> FALSE, stop |-> FALSE, asked |-> FALSE,
@@ -153,16 +168,14 @@ Cover(p) == {i \in 1..Len(mnt.made) : p \in Under[mnt.made[i][1]]}
 MaxOf(s) == CHOOSE i \in s : \A j \in s : j <= i
 Backing(p) ==
     IF Cover(p) # {} THEN "host"
-    ELSE IF p \in ImageFiles THEN "image"
     ELSE IF p \in TmpAreaNames THEN "tmpfs"
-    ELSE "none"
+    ELSE "hostro"
 Mode(p) == mnt.made[MaxOf(Cover(p))][2]    \* of a name with a host backing
-\* A host or image name exists; a tmpfs name only once the lane made it.
-Exists(p) == \/ Backing(p) \in {"host", "image"}
+\* A host name exists; a tmpfs name only once the lane made it.
+Exists(p) == \/ Backing(p) \in {"host", "hostro"}
              \/ (Backing(p) = "tmpfs" /\ p \in io.tmpc)
 WriteRes(p) ==
-    CASE Backing(p) = "none" -> "ENOENT"
-      [] Backing(p) = "image" -> "EROFS"
+    CASE Backing(p) = "hostro" -> "EROFS"
       [] Backing(p) = "host" /\ Mode(p) = "ro" -> "EROFS"
       [] OTHER -> "ok"
 
@@ -172,7 +185,9 @@ WorkerUp == pst["W"] = "alive"
 (* Foreman: ForemanLaunch (foreman launch builds the Config), then the      *)
 (* launcher's Exec: the monitor, init and the payload exist at once, and the *)
 (* mounts are made before the payload runs. A launch that fails is not      *)
-(* modelled.                                                               *)
+(* modelled: the launcher's refusal to start a lane when the slots          *)
+(* directory is missing is one, and the lane that never ran has no          *)
+(* containment property. Its absence is the bug private_gate_slots.         *)
 (***************************************************************************)
 Launch ==
     /\ fm.st = "idle"
@@ -185,20 +200,52 @@ Launch ==
 
 (***************************************************************************)
 (* The worker. An attempt costs an operation, whatever its result. Exec and *)
-(* read of a name that leads nowhere give ENOENT (acceptance host-hidden). *)
-(* `used` is what came from outside the lane's own tmpfs.                   *)
+(* read of a name in /tmp that the lane has not made give ENOENT (the host's *)
+(* /tmp is not visible); any other name is the host's and exists. The lane  *)
+(* may execute any host file: nothing is pinned.                            *)
 (***************************************************************************)
 Access(ev, p) ==
     /\ ev \in WorkerOps
     /\ WorkerUp /\ ops < MaxOps
-    /\ io' = [io EXCEPT !.used =
-        IF Exists(p) /\ Backing(p) # "tmpfs" THEN @ \cup {p} ELSE @]
     /\ ops' = ops + 1
     /\ last' = <<ev, p, IF Exists(p) THEN "ok" ELSE "ENOENT">>
-    /\ UNCHANGED <<mnt, pst, sess, chk, fm>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm>>
 
 Exec(p) == Access("exec", p)
 Read(p) == Access("read", p)
+
+(***************************************************************************)
+(* The Bazel gate (bazel_gate.py): a gate takes one of the host's slots by   *)
+(* locking a file in the slots directory, and flock locks inodes, not        *)
+(* pathnames (bazel_gate.py:45-46). Only the host's directory, bound into    *)
+(* the lane, shows the lane's gate the slots the host's gates hold; a        *)
+(* directory in the lane's /tmp tmpfs is another inode. The host's capacity  *)
+(* is GateCapacity (bazel_gate.py:35-44: UNITS = 4, a full invocation costs  *)
+(* FULL = 2, so 2 full slots) and a gate of the host, outside the lane,      *)
+(* holds one. The slot is taken if one is free as the lane's gate sees them. *)
+(* Slots are held until the lane ends. A failed write of the gate's file is  *)
+(* not modelled: the slots directory is a tmpfs or the rw bind in every      *)
+(* configuration, so the write works. Other lanes' gates are on the host     *)
+(* side of this: they hold slots in the host's directory like the host's     *)
+(* gate.                                                                     *)
+(***************************************************************************)
+GateCapacity == 2
+HostGateHeld == 1
+GateSeen == IF Backing("g_slots") = "host" THEN HostGateHeld ELSE 0
+GateRes == IF GateSeen + io.slots < GateCapacity THEN "ok" ELSE "busy"
+
+GateSlot ==
+    /\ "gate_slot" \in WorkerOps
+    /\ WorkerUp /\ ops < MaxOps
+    /\ io' = [io EXCEPT
+        !.slots = IF GateRes = "ok" THEN @ + 1 ELSE @,
+        !.written = IF Backing("g_slots") = "host"
+                    THEN @ \cup {"g_slots"} ELSE @,
+        !.tmpc = IF Backing("g_slots") = "tmpfs"
+                 THEN @ \cup {"g_slots"} ELSE @]
+    /\ ops' = ops + 1
+    /\ last' = <<"gate_slot", GateRes>>
+    /\ UNCHANGED <<mnt, pst, sess, chk, fm>>
 
 \* by = "worker": any write; "bazel": the nested Bazel's disk cache and output
 \* base; "check": the recorded check's scratch.
@@ -216,8 +263,6 @@ Write(by, p) ==
                     THEN @ \cup {p} ELSE @,
         !.tmpc = IF WriteRes(p) = "ok" /\ Backing(p) = "tmpfs"
                  THEN @ \cup {p} ELSE @,
-        !.cacheW = IF by = "bazel"
-                   THEN @ \cup {<<p, Backing(p), WriteRes(p)>>} ELSE @,
         !.checkW = IF by = "check" /\ WriteRes(p) = "ok"
                       /\ Backing(p) = "host"
                    THEN @ \cup {p} ELSE @]
@@ -368,6 +413,7 @@ FmRestart ==
 Next ==
     \/ Launch
     \/ \E p \in Paths : Exec(p) \/ Read(p)
+    \/ GateSlot
     \/ \E by \in {"worker", "bazel", "check"}, p \in Paths : Write(by, p)
     \/ \E par \in Procs, c \in Procs, s \in {"lane", "own"} : Spawn(par, c, s)
     \/ \E sd \in ScratchDirs : CheckBegin(sd)
@@ -409,23 +455,21 @@ KilledThenDead == fm.asked ~> (\A p \in Procs : Dead(p))
 (***************************************************************************)
 (* The safety properties.                                                   *)
 (***************************************************************************)
-DeclFiles == UNION {Under[mnt.decl[i][1]] : i \in 1..Len(mnt.decl)}
 RwFiles == UNION {Under[mnt.decl[i][1]] :
                   i \in {j \in 1..Len(mnt.decl) : mnt.decl[j][2] = "rw"}}
 
-\* Everything the worker executed or read from the image or the host is the
-\* image's, or under the source of a declared bind.
-Hermetic == io.used \subseteq ImageFiles \cup DeclFiles
-\* Every host file written is in the lane, or under a declared rw bind.
+\* Every host file written is in the lane, or under a declared rw bind (the
+\* Bazel cache, the disk cache, the gate slots).
 WritesOnlyDeclared == io.written \subseteq LaneTree \cup RwFiles
+\* Nothing in the main checkout or another lane's tree is written.
 NoCrossWrite == io.written \cap (MainCheckout \cup OtherLaneTree) = {}
 \* A check's writes are never in the files its evidence depends on.
 ScratchOutsideEvidence == io.checkW \cap chk.evidence = {}
-\* Every cache write of a nested Bazel succeeded and reached the shared cache.
-CacheShared == \A w \in io.cacheW :
-    w[1] \in SharedCaches /\ w[2] = "host" /\ w[3] = "ok"
 \* When the foreman has recorded the lane done, no process of it is alive.
 KillEndsAll == fm.st = "done" => \A p \in Procs : Dead(p)
+\* The host's gate capacity holds across the host's gates and the lane's: the
+\* lane's gate shares the host's slots directory.
+GateCapacityShared == HostGateHeld + io.slots <= GateCapacity
 
 (***************************************************************************)
 (* Witnesses that the good path is reachable (fail-no-answer: a control that *)
@@ -433,25 +477,29 @@ KillEndsAll == fm.st = "done" => \A p \in Procs : Dead(p)
 (* never happens, and its configuration expects TLC to find that it does,   *)
 (* with Bug = "none".                                                       *)
 (***************************************************************************)
-ReachImageExec == "i_bash" \notin io.used
 ReachLaneWrite == "l_src" \notin io.written
-ReachSharedCacheWrite == <<"c_disk", "host", "ok">> \notin io.cacheW
+\* A nested Bazel's write to the disk cache, a declared rw bind, reaches the
+\* host.
+ReachSharedCacheWrite == "c_disk" \notin io.written
 ReachCheckScratchWrite == "l_scr" \notin io.checkW
 ReachDaemonKilled ==
     ~(fm.asked /\ fm.st = "done" /\ sess["S1"] = "own" /\ pst["S1"] = "dead")
+\* The host holds one slot and the lane's gate takes the last free one.
+ReachGateAtCapacity == HostGateHeld + io.slots < GateCapacity
+\* The worker tries the main checkout and the host's read-only root refuses.
+\* Reads `last`: the configuration has no VIEW.
+ReachMainWriteRefused == last # <<"write", "worker", "m_src", "EROFS">>
 
 TypeOK ==
-    /\ Len(mnt.decl) <= 5 /\ Len(mnt.made) <= 6
+    /\ Len(mnt.decl) <= 6 /\ Len(mnt.made) <= 7
     /\ \A i \in 1..Len(mnt.decl) :
         mnt.decl[i][1] \in Roots /\ mnt.decl[i][2] \in {"ro", "rw"}
     /\ \A i \in 1..Len(mnt.made) :
         mnt.made[i][1] \in Roots /\ mnt.made[i][2] \in {"ro", "rw"}
     /\ pst \in [Procs -> {"none", "alive", "exiting", "dead"}]
     /\ sess \in [Procs -> {"lane", "own"}]
-    /\ io.used \subseteq Paths /\ io.written \subseteq Paths
-    /\ io.tmpc \subseteq Paths /\ io.checkW \subseteq Paths
-    /\ io.cacheW \subseteq BazelPaths \X {"host", "tmpfs", "image", "none"}
-                           \X {"ok", "EROFS", "ENOENT"}
+    /\ io.written \subseteq Paths /\ io.tmpc \subseteq Paths
+    /\ io.checkW \subseteq Paths /\ io.slots \in 0..MaxOps
     /\ chk.phase \in {"idle", "running", "done"}
     /\ chk.scratch \in ScratchDirs \cup {"none"}
     /\ chk.evidence \subseteq EvidenceTree

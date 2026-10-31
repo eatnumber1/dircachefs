@@ -32,7 +32,8 @@ Schema == [
     spawn |-> {"par", "c", "sess"}, exit |-> {"p", "why"},
     crash |-> {"p"}, stop_requested |-> {}, kill_begin |-> {},
     kill |-> {"targets"}, done |-> {}, fm_crash |-> {}, fm_restart |-> {},
-    check_begin |-> {"scratch"}, check_result |-> {"res"}]
+    check_begin |-> {"scratch"}, check_result |-> {"res"},
+    gate_slot |-> {"res"}]
 
 \* The bound of the model's counters is the trace's own length.
 TraceMax == NumEvents
@@ -65,6 +66,11 @@ T_Launch ==
 T_Access(ev) ==
     /\ Ev(ev) /\ E.p \in Paths
     /\ Access(ev, E.p) /\ last' = <<ev, E.p, E.res>>
+    /\ Advance
+
+T_GateSlot ==
+    /\ Ev("gate_slot")
+    /\ GateSlot /\ last' = <<"gate_slot", E.res>>
     /\ Advance
 
 T_Write ==
@@ -135,7 +141,7 @@ TraceNext ==
     \/ T_KillReport
     \/ /\ NoKillReportPending
        /\ \/ T_Launch \/ T_Access("exec") \/ T_Access("read") \/ T_Write
-          \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
+          \/ T_GateSlot \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
           \/ T_Exit \/ T_Crash
           \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash
           \/ T_FmRestart

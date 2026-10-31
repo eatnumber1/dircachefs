@@ -1,8 +1,0 @@
-# SYNTHETIC: hand-written, not recorded from code. The F289-N run 3 shape: the
-# launcher mounted the host's ~/.cache (d_cachehome) read-only, wholesale, a
-# bind that no declaration names, and the worker executed the bazelisk download
-# in it. Rejected at the launch: the mounts made are not the declared ones.
-# Against the host_binary model (trace_tests/testdata/lane_host_binary.cfg)
-# the launch is explained and the exec breaks Hermetic.
-DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_cachehome","ro"],["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
-DCFS-LANE t {"ev":"exec","p":"h_bazelisk","res":"ok"}

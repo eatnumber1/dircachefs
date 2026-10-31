@@ -1,7 +1,0 @@
-# SYNTHETIC: hand-written, not recorded from code. The launcher's Config today:
-# the Bazel cache (~/.cache/bazel) is bound and the disk cache of .bazelrc:35
-# is not, so the disk cache write lands in the HOME tmpfs. Rejected at the
-# launch: the declared mounts lack d_disk. Against the no_disk_cache_bind model
-# the write breaks CacheShared.
-DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_bazel","rw"],["d_lane","rw"]]}
-DCFS-LANE t {"ev":"write","by":"bazel","p":"c_disk","res":"ok"}
