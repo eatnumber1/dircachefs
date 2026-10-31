@@ -1,7 +1,7 @@
-# P6-1: design of dcfs's own rename tests (draft)
+# P6-1: design of dcfs's own rename tests
 
-Step P6-1d, 2026-10-31. Status: DRAFT, for russ's review before any code
-(the brief's change 4). The first slice of the P6 trial
+Step P6-1d, 2026-10-31. Status: for russ's review before any code (the
+brief's change 4); open questions in section 6. The first slice of the P6 trial
 (`docs/plan/followups.tsv` F297). Written under
 [design from the intent](/docs/rules/process/design-from-intent.md) and
 [formal model everything](/docs/rules/process/formal-model-everything.md):
@@ -546,7 +546,55 @@ test of this design or the reason it needs none.
 
 ## 6. Slices, order and open questions
 
-(to fill)
+Each slice is one merge, reviewed alone; nothing merges red. Runtimes are
+estimates until the slice measures them (F304).
+
+| Slice | Content | Shows red by | Added test time (estimate) |
+|---|---|---|---|
+| S1 model M1 | 3.2-3.3: flags, refusal, retry, the five properties, three configs, the known-bug cells, `formal/README.md` rows, a TLA mutation run | `RenameNeverRefused` on today's `R1`; each cell's string | 3 medium TLC targets (about 5-15 min of CPU together) and 7 known-bug targets (each stops at its violation) |
+| S2 trace | 3.4: `trace_recorder.cc`, `Trace.tla`, the two cuts dropped, the rename `--wrap` fault | the fault target fails as expected; a trace with a flag now replays past it | `trace_rename_test` grows by the traces' new length (measured); one small target |
+| S3 T4 and T1 errnos | `dir_cache_fs_test.cc` cases; `rename_diff.sh` with the errno cases | the killed mutations of Appendix B | unit cases under a second; 3 matrix targets, about 30-60 s each |
+| S4 T1 shapes | flags, hard links, names, attributes in `rename_diff.sh` | WHITEOUT (if Q2 says bug); killed mutations | about 20-40 s per filesystem |
+| S5 T2 observer | `rename_observer.sh` | killed mutation (`:1468`) | 3 matrix targets, sized from a measured run |
+| S6 T3 crash | EXCHANGE and cross-directory cases in `fault_ace.sh`, `fault_power.sh` | `RenameCrashAtomic`'s mutation (durability) | medium, about the cost of one existing fault case each |
+| S7 model M2 | 3.5 | its own cells | large tier (if Q1 says now) |
+
+Order: S1, then S2 (it follows S1's actions); S3-S6 after S1, since each
+test names S1's cells; S7 last, or later.
+
+What the trial shows russ, per slice: the red-first output or the killed
+mutation's failing output, quoted; the mutation survivors with an
+explanation each; the coverage of the rename lines before and after; the
+measured runtimes and the size each target got; and every bug found, as a
+`docs/plan/followups.tsv` row, unfixed until he rules. At the end:
+Appendix A with every row covered or explained, no test weakened, nothing
+regressed.
+
+Open questions for russ:
+
+- **Q1** Is M2 (two directories: cross-directory renames in the model)
+  part of this trial, or a later slice?
+- **Q2** `RENAME_WHITEOUT`: dcfs replies EINVAL (`dir_cache_fs.cc:1354`)
+  where FUSE passes it (`fs/fuse/dir.c:1319-1329`) and the backing
+  supports it; `generic/078` is notrun because of it. Intended divergence
+  (then design.md says so and T1 lists it as expected) or a bug (then T1's
+  case is red until a fix slice)?
+- **Q3** The model's unlink has the same EAGAIN without the lock (`U1`).
+  Fix it in S1 with the same retry, or leave it to its own slice?
+- **Q4** Model phase 3's failed commit for rename (`Phase3CanFail`) in S1,
+  or not?
+- **Q5** T2's moved-directory case has no rename-path mutation that kills
+  it today (3.1, Appendix B). Keep it as the guard for multi-threaded
+  dcfs, or drop it under "a test no mutation makes fail is not added"?
+- **Q6** The no-lock retry has no code (dcfs relies on the kernel's lock).
+  Is a follow-up row "multi-threaded dcfs must implement M1's retry" the
+  right home, or should the code get it now (a product change, outside
+  this trial)?
+- **Q7** ENOSPC, EDQUOT, and the cache database full during phase 1 (what
+  dcfs replies is **unverified**): in T1, with a small backing disk and
+  quotas, or a later slice?
+- **Q8** The matrix's cost: T1 and T2 on all three filesystems in the
+  gated tiers, or ext4 gated and xfs and btrfs one tier up?
 
 ## Appendix A. Requirements table
 
