@@ -79,6 +79,10 @@ constexpr std::string_view kExitCodeKey = "\"exit-code\"";
 // gid, the owner of the file touched in the lane, the owner of bash.
 constexpr size_t kOwnedLine = 3;
 constexpr size_t kBashLine = 4;
+// What `stat -c %u:%g` shows for a file of the host that is root's, which the
+// sandbox's user namespace does not map: the overflow ids, 65534
+// (user_namespaces(7), "Unmapped user and group IDs"; the first host run).
+constexpr std::string_view kUnmappedOwner = "65534:65534";
 constexpr size_t kUidMapLine = 5;
 // /proc/PID/uid_map: ID-inside, ID-outside, length.
 constexpr size_t kUidMapFields = 3;
@@ -299,7 +303,7 @@ CheckResult IdentityCheck(Asker &asker, const Facts &facts) {
             LineWith(response.output, 1) == absl::StrCat(facts.uid) &&
             LineWith(response.output, 2) == absl::StrCat(facts.gid) &&
             LineWith(response.output, kOwnedLine) == ids &&
-            LineWith(response.output, kBashLine) == ids;
+            LineWith(response.output, kBashLine) == kUnmappedOwner;
   // The file the sandbox made is the user's on the host too.
   absl::StatusOr<struct stat> st = syscalls::stat(owned);
   bool host_owner =
@@ -384,13 +388,15 @@ CheckResult KillCheck(Runner &runner) {
                    report->unwatched, " could not be watched"));
 }
 
-// `bazel --version`, from the host's /usr/bin (bazelisk), in the lane. The
-// throwaway lane has no version file of its own, and bazelisk without one asks
-// for the latest release, which is a download the read-only bazelisk cache
-// cannot take: the script writes the workspace's version into the lane first
-// (the lane is the one writable place and the working directory), so bazelisk
-// runs the release the host has already fetched. The output must be exactly
-// `bazel VERSION`.
+// `bazel --version`, from the host's /usr/bin (bazelisk), in the lane, with the
+// workspace's version in USE_BAZEL_VERSION. The environment is cleared and the
+// throwaway lane has no version file, and bazelisk then runs the latest release
+// ("How does Bazelisk know which Bazel version to run?" in its README: the
+// variable first, then .bazeliskrc and .bazelversion, else the latest). On this
+// host a .bazelversion written in the lane's working directory was not read
+// (the first run: `bazel 9.3.1` for 9.2.0), so the variable it is. The version
+// is the one the host's bazelisk has already fetched into its cache, which the
+// lane has read-only. The output must be exactly `bazel VERSION`.
 CheckResult BazelCheck(Asker &asker, const Facts &facts) {
   if (!facts.host_has_bazel) {
     // Not a failure and not a verdict: no sandbox was asked, so nothing was
@@ -409,9 +415,9 @@ CheckResult BazelCheck(Asker &asker, const Facts &facts) {
                    "the workspace has no Bazel version file to compare the "
                    "sandbox's bazel with");
   }
-  Request request = Bash(
-      "bazel", R"(printf '%s\n' "$1" > .bazelversion && exec bazel --version)",
-      {*facts.bazel_version});
+  Request request =
+      Bash("bazel", R"(USE_BAZEL_VERSION="$1" exec bazel --version)",
+           {*facts.bazel_version});
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
   return Verdict(
