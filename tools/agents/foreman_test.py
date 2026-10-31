@@ -6063,29 +6063,42 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
 
     def _hold_gate(self, argv0=None):
-        """A process with its cwd in the gate, blocked reading a pipe."""
+        """Starts a process, not a child of this one, with its cwd in the
+        gate, blocked opening a fifo for reading; returns (gate, pid)."""
         gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
         self.assertIsNone(err)
-        code = "import sys; sys.stdin.read()"
-        proc = subprocess.Popen(
-            [argv0 or sys.executable, "-c", code], executable=sys.executable,
-            cwd=gate, stdin=subprocess.PIPE)
-        self.addCleanup(proc.wait)
-        self.addCleanup(proc.stdin.close)
-        return gate, proc
+        fifo = os.path.join(self.root, "hold.fifo")
+        os.mkfifo(fifo)
+        # The launcher exits at once, so the holder is not its child. cat
+        # blocks opening a fifo for reading until a writer opens it, and
+        # takes any argv[0] (python looks its installation up by it).
+        launcher = (
+            "import subprocess, sys\n"
+            "p = subprocess.Popen([sys.argv[1], sys.argv[3]], "
+            "executable='/bin/cat', cwd=sys.argv[2], "
+            "start_new_session=True, stdin=subprocess.DEVNULL, "
+            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "print(p.pid)\n")
+        out = subprocess.run(
+            [sys.executable, "-c", launcher, argv0 or "cat", gate, fifo],
+            check=True, capture_output=True, text=True).stdout
+        # Opening the fifo for writing waits for the holder's open for
+        # reading, then closing it ends the holder's read.
+        self.addCleanup(lambda: open(fifo, "w").close())
+        return gate, int(out)
 
     def test_a_gate_another_process_works_in_is_left_alone(self):
-        gate, proc = self._hold_gate()
+        gate, pid = self._hold_gate()
         self.assertEqual(self._orchestrate(), 0)
         self.assertEqual(self._release_calls(), [])
         self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
         self.assertIn(".gate", self._worktrees())
         self.assertIn(
-            f"- gate checkout not released: pid {proc.pid} works in it\n",
+            f"- gate checkout not released: pid {pid} works in it\n",
             self._out("summary.md"))
 
     def test_a_bazel_server_of_the_gate_does_not_hold_it(self):
-        _, proc = self._hold_gate(argv0="bazel(lane.gate)")
+        self._hold_gate(argv0="bazel(lane.gate)")
         self.assertEqual(self._orchestrate(), 0)
         self._assert_gate_released()
 
@@ -6109,6 +6122,53 @@ class ClaudeBackendTest(unittest.TestCase):
 
     def test_a_failed_expunge_is_a_note_and_changes_no_verdict(self):
         self._assert_release_failure_is_a_note("clean")
+
+    def test_a_gate_path_that_is_not_the_lanes_is_refused(self):
+        other = os.path.join(self.root, "other.gate")
+        os.makedirs(other)
+        note = foreman.release_gate_checkout(
+            self.lane, other, self.fake_history, environ={
+                "FAKE_HISTORY_LOG": self.history_log})
+        self.assertIn("gate checkout not released: ", note)
+        self.assertIn("is not", note)
+        self.assertTrue(os.path.isdir(other))
+        self.assertEqual(self._release_calls(), [])
+
+    def test_a_bazel_that_cannot_start_is_a_note(self):
+        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
+        self.assertIsNone(err)
+        note = foreman.release_gate_checkout(
+            self.lane, gate, os.path.join(self.root, "no-such-bazel"))
+        self.assertIn("gate checkout not released: ", note)
+        self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
+
+    def test_a_gate_that_is_gone_only_has_its_registration_pruned(self):
+        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
+        self.assertIsNone(err)
+        shutil.rmtree(gate)
+        self.assertIsNone(foreman.release_gate_checkout(
+            self.lane, gate, self.fake_history))
+        self.assertNotIn(".gate", self._worktrees())
+        self.assertEqual(self._release_calls(), [])
+
+    def test_a_child_of_this_process_does_not_hold_the_gate(self):
+        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
+        self.assertIsNone(err)
+        below = os.path.join(gate, "below")
+        os.makedirs(below)
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],
+            cwd=below, stdin=subprocess.PIPE)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.stdin.close)
+        self.assertEqual(foreman.gate_users(gate), [])
+
+    def test_a_process_below_the_gate_holds_it_and_one_beside_it_does_not(
+            self):
+        gate, pid = self._hold_gate()
+        self.assertEqual(foreman.gate_users(gate), [pid])
+        self.assertEqual(foreman.gate_users(self.lane), [],
+                         "the lane is not the gate")
 
     def test_a_gate_git_cannot_remove_is_a_note_and_changes_no_verdict(self):
         failing_git = self._script(

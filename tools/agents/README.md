@@ -2472,6 +2472,21 @@ history still failing after the last fix round fails the run (exit 1, with
 failing) fails the run at once, since no fix round could help. A branch with
 no commit above `BASE` has nothing to check and is recorded as not run.
 
+The checkout is released at the end of the run, whatever the outcome (it
+has a Bazel output base of its own, hundreds of thousands of inodes, which
+three runs' worth of checkouts once used up 74% of the disk's inodes): from
+`LANE.gate`, `bazel shutdown`, then `bazel clean --expunge`, then
+`git -C LANE worktree remove --force LANE.gate` and `git worktree prune`. A
+checkout that a process outside the run works in (its `/proc/PID/cwd` is the
+gate or below it; the checkout's own `bazel(<name>)` server and foreman's
+children do not count) is left alone, which is how two runs on one lane can
+share it. A step that fails stops the release and is a line
+`gate checkout not released: ...` in the `## history check` section of
+`summary.md` and on stderr; it never changes the run's exit code. What the
+release does not cover: a run killed with SIGKILL, a process of another user
+(its `/proc` entry is unreadable), and a second run between two of its
+checks, when nothing of it is in the gate yet.
+
 - `summary.md` has a `## history check` section with one line per check
   point (`after worker`, `after fix1`, ...) giving each check's verdict, `ok`
   or `FAILED (exit N)`, and each check's output is in `history<N>.out` beside

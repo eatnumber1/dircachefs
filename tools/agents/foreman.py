@@ -3352,6 +3352,11 @@ def skipped_check(name, why):
             "output": why}
 
 
+def gate_path(lane):
+    """The gate checkout of a lane (prepare_gate_checkout)."""
+    return os.path.abspath(lane) + ".gate"
+
+
 def prepare_gate_checkout(lane, main_repo, git_bin="git",
                           environ=os.environ):
     """Checks out main's tip beside the lane; returns (path, error).
@@ -3365,8 +3370,8 @@ def prepare_gate_checkout(lane, main_repo, git_bin="git",
     (build --disk_cache in .bazelrc) is shared by every checkout, so the
     gate's builds are mostly cache hits.
     """
+    gate = gate_path(lane)
     lane = os.path.abspath(lane)
-    gate = lane + ".gate"
 
     def git(*args, cwd=lane):
         return subprocess.run(
@@ -3403,6 +3408,92 @@ def prepare_gate_checkout(lane, main_repo, git_bin="git",
     except (subprocess.SubprocessError, OSError) as e:
         return None, f"history check could not run git: {e}"
     return gate, None
+
+
+def gate_users(gate, proc_root="/proc"):
+    """Returns the pids of the processes working in the gate.
+
+    A process works in the gate when its cwd is the gate or below it
+    (proc(5): /proc/PID/cwd is a symbolic link to the current working
+    directory). This foreman's own children do not count (the run is
+    ending, so they are done), nor does the checkout's Bazel server, whose
+    command line starts `bazel(<gate name>)`: release_gate_checkout shuts it
+    down itself. A process whose /proc entry this user cannot read (another
+    user's: proc(5) allows the cwd link to the owner and root) is not
+    counted: it is not one of the agent's own.
+    """
+    real = os.path.realpath(gate)
+    server = f"bazel({os.path.basename(gate)})"
+    users = []
+    for entry in os.listdir(proc_root):
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        proc = os.path.join(proc_root, entry)
+        try:
+            cwd = os.readlink(os.path.join(proc, "cwd"))
+            with open(os.path.join(proc, "stat"), "rb") as f:
+                # proc(5): "pid (comm) state ppid ...", and comm may hold
+                # a ")" or a space, so the fields count from the last ")".
+                ppid = int(f.read().rpartition(b")")[2].split()[1])
+            with open(os.path.join(proc, "cmdline"), "rb") as f:
+                argv0 = f.read().split(b"\0")[0].decode(errors="replace")
+        except OSError:
+            continue  # it exited between the listing and the read, or is
+            # not ours to read
+        if cwd != real and not cwd.startswith(real + os.sep):
+            continue
+        if ppid != os.getpid() and not argv0.startswith(server):
+            users.append(int(entry))
+    return users
+
+
+def release_gate_checkout(lane, gate, bazel_bin, git_bin="git",
+                          environ=os.environ, proc_root="/proc"):
+    """Releases the gate checkout a run made; returns a note or None.
+
+    Each checkout has a Bazel output base of its own, and with it hundreds
+    of thousands of inodes (three inode emergencies on 2026-10-31), so a run
+    that ran the history checks (prepare_gate_checkout) gives it back at its
+    end, with whatever result: `bazel shutdown`, so the server holds no
+    base, then `bazel clean --expunge`, both from the gate, then
+    `git worktree remove --force` and `git worktree prune` (git-worktree).
+    A step that fails stops the release and its output is the note, so that
+    the checkout is left whole for the next run to use. A checkout another
+    process works in (gate_users: two runs on one lane share it) is left as
+    it is. Only `<lane>.gate` is ever touched.
+    """
+    lane = os.path.abspath(lane)
+    if gate != gate_path(lane):
+        return f"gate checkout not released: {gate} is not {gate_path(lane)}"
+
+    def run(cmd, cwd):
+        res = subprocess.run(
+            cmd, cwd=cwd, env=environ, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, errors="replace")
+        if res.returncode == 0:
+            return None
+        last = (res.stdout.strip().splitlines() or [""])[-1]
+        return (f"gate checkout not released: {shlex.join(cmd)} failed "
+                f"(exit {res.returncode}): {last}")
+
+    try:
+        if os.path.exists(gate):
+            users = gate_users(gate, proc_root)
+            if users:
+                return ("gate checkout not released: pid "
+                        f"{users[0]} works in it")
+            for cmd in ([bazel_bin, "shutdown"],
+                        [bazel_bin, "clean", "--expunge"]):
+                note = run(cmd, gate)
+                if note:
+                    return note
+            note = run([git_bin, "-C", lane, "worktree", "remove", "--force",
+                        gate], lane)
+            if note:
+                return note
+        return run([git_bin, "-C", lane, "worktree", "prune"], lane)
+    except (subprocess.SubprocessError, OSError) as e:
+        return f"gate checkout not released: {e}"
 
 
 def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
@@ -3752,7 +3843,10 @@ def run_foreman(
     in `<lane>.gate` (prepare_gate_checkout) on the branch's history in the
     lane. A failure goes into the next fix round with the review's
     findings, and a history still failing after the last fix round fails
-    the run. Single and read-only runs never check.
+    the run. Single and read-only runs never check. However the run ends,
+    it gives the gate checkout back (release_gate_checkout); a release that
+    fails is a note in the history check of summary.md and on stderr, and
+    changes nothing else.
     """
     backend = choose_backend(backend, model)
     claude = backend == "claude"
@@ -4361,12 +4455,31 @@ def run_foreman(
         )
         return None
 
+    # Whether this run may have made the gate checkout: set before the checks
+    # run, since a stop in the middle of one leaves it behind.
+    gate_made = False
+
+    def release_gate():
+        """Gives the gate checkout back, once; returns the note or None."""
+        nonlocal gate_made
+        if not gate_made:
+            return None
+        gate_made = False
+        return release_gate_checkout(
+            lane, gate_path(lane), bazel_bin, git_bin, environ, proc_root)
+
     def check_history(at):
         """Runs the history checks; returns (failed checks, error)."""
+        nonlocal gate_made
         if not history_check:
             return [], None
+        made_before = gate_made
+        gate_made = True
         results, skipped, err = run_history_checks(
             lane, base, bash_bin, bazel_bin, git_bin=git_bin, environ=environ)
+        if skipped:
+            # Nothing was above the base: no checkout was made.
+            gate_made = made_before
         if err:
             return [], err
         if skipped:
@@ -4458,6 +4571,10 @@ def run_foreman(
         if dirt:
             dirt += " (checked after the run)"
             error = f"{error}; {dirt}" if error else dirt
+        gate_note = release_gate()
+        if gate_note:
+            print(f"foreman: {gate_note}", file=sys.stderr)
+            history.append(gate_note)
         # A failed run has no event, not even a release: the model has no
         # failed end, and its Release needs a final status.
         if error is None:
@@ -4469,6 +4586,11 @@ def run_foreman(
             journal.record("release")
         return code
     finally:
+        # The paths that left run_rounds by an exception (a stop, a bug):
+        # the normal path released the gate before the summary.
+        gate_note = release_gate()
+        if gate_note:
+            print(f"foreman: {gate_note}", file=sys.stderr)
         _journal = None
         journal.close()
 
