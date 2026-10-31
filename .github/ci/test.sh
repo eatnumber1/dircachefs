@@ -44,12 +44,22 @@
 #                    for //tools:test_sh_test.
 # These are consumed here; every other argument goes to Bazel.
 #
+# Every Bazel client goes through the gate, tools/agents/bazel_gate.py
+# (tools/agents/README.md, "bazel_gate"): the listing's `bazel query` and
+# `bazel cquery` and the `bazel test`, one after the other, with no claim held
+# between them. The gate is off unless DCFS_BAZEL_GATE=1 (a runner that does not
+# set it execs Bazel as before; its lock directory is made on demand, and it
+# needs no KVM), so CI runs the same commands. The path is relative to the
+# repository root, where this script runs (./.github/ci/shard.sh below too).
+#
 # Profile (step 26.16): with DCFS_CI_PROFILE set (the workflow does, one file
 # per job and shard), `bazel test` writes its JSON trace profile there
 # (gzipped by its .gz suffix) and the compact execution log beside it;
 # tools/ci_profile.py sums the profile into the job summary and the workflow
 # uploads both.
 set -euo pipefail
+
+BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 
 shard=""
 tag=""
@@ -159,13 +169,13 @@ fi
 suite_tests() {
 	local size labels
 	for size in ${sizes//,/ }; do
-		labels=$(bazel query "$(query "$size")" --output=label) || return 1
+		labels=$("${BAZEL[@]}" query "$(query "$size")" --output=label) || return 1
 		[ -n "$labels" ] || continue
 		# One label per line: query takes any white space between them.
 		# --query_file: `bazel help cquery --long` says "query will read the
 		# query from the file named here"; a command line holds fewer labels.
 		printf 'set(%s)\n' "$labels" >|"$query_file"
-		bazel cquery "${config_args[@]}" --query_file="$query_file" \
+		"${BAZEL[@]}" cquery "${config_args[@]}" --query_file="$query_file" \
 			--output=starlark \
 			--starlark:expr="'' if 'IncompatiblePlatformProvider' in str(providers(target)) else str(target.label)" |
 			awk -v size="$size" 'NF { sub(/^@@/, "", $1); print size, $1 }' || return 1
@@ -239,7 +249,7 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 		"--execution_log_compact_file=${DCFS_CI_PROFILE%.json.gz}.execlog.zst")
 fi
 status=0
-bazel test --keep_going "${profile_args[@]}" "${bazel_args[@]}" -- "${targets[@]}" || status=$?
+"${BAZEL[@]}" test --keep_going "${profile_args[@]}" "${bazel_args[@]}" -- "${targets[@]}" || status=$?
 if [ "$status" != 0 ]; then
 	# Keep the logs of this invocation (the next one may use another
 	# configuration, and bazel-testlogs only follows the latest).
