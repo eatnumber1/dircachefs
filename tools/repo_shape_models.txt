@@ -59,7 +59,11 @@ foreman | tools/agents/foreman.py, tools/agents/foreman_*.cc, tools/agents/forem
 foreman_session | tools/agents/foreman_session.py, tools/agents/wake_orchestrator.py | - | -
 gap: foreman_session | no model: formal/README-foreman.md ("unacked", "quota") finds that it clears the pending file after a CLI success, not after an acknowledgment, and returns after a failure with no resume; deadlocks and out-of-order delivery were reported by the maintainer's brief and are unverified here (no record in the repository)
 
-# The Bazel gate (weighted admission of Bazel clients).
+# The Bazel gate (weighted admission of Bazel clients). Known trace gap (the
+# F309 gate-model follow-up): the coverage client of a pre-merge run (spawn()
+# in bazel_gate.py) emits no trace events, so a signal at pc "reaped"
+# (where=cancel, forwarded, queued) is outside GateTrace.tla. It is a note and
+# not a gap line, because a row with a model and a trace spec may not have one.
 bazel_gate | tools/agents/bazel_gate.py | formal/gate.tla | formal/GateTrace.tla
 
 # premerge.py: the pre-merge record of a lane's passing run, consulted by the
