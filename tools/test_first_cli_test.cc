@@ -101,9 +101,10 @@ class SliceRunner : public CommandRunner {
 
   // `python3 -I GATE bazel test ...`: the tool never runs `bazel` itself.
   std::optional<CommandResult> Bazel(std::span<const std::string> argv) const {
+    constexpr size_t kBazelArg = 3;
     constexpr size_t kCommandArg = 4;
     if (argv.size() <= kCommandArg || argv[0] != "python3" || argv[1] != "-I" ||
-        argv[3] != "bazel" || argv[kCommandArg] != "test") {
+        argv[kBazelArg] != "bazel" || argv[kCommandArg] != "test") {
       return std::nullopt;
     }
     if (head != "aaaa") return CommandResult{};
