@@ -1,15 +1,28 @@
 # SPDX-License-Identifier: MIT
 """Tests for followups.py: which follow-ups have fired, and the one wake."""
 
+import ctypes
 import datetime
+import errno
 import io
 import json
 import os
+import select
 import subprocess
 import tempfile
 import unittest
 
 import followups
+
+# pidfd_open(2) is the same number on every architecture (since Linux 5.3), and
+# os.pidfd_open is missing from Bazel's Python (as foreman_test.py notes).
+SYS_PIDFD_OPEN = 434
+
+
+def pidfd_open(pid):
+    libc = ctypes.CDLL(None, use_errno=True)
+    return libc.syscall(SYS_PIDFD_OPEN, pid, 0)
+
 
 HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
 TODAY = datetime.date(2026, 10, 24)
@@ -526,10 +539,23 @@ class RunInOwnGroupTest(unittest.TestCase):
                 followups.run_in_own_group([script, pidfile], timeout=2)
             with open(pidfile, encoding="utf-8") as f:
                 pid = int(f.read())
+        # The call returns when the pipe closes, which the dying child does
+        # before it is a zombie: its state then is R (or its /proc entry
+        # vanishes under the read). Wait for the death itself: a pidfd is
+        # readable once the process has exited (pidfd_open(2)).
+        fd = pidfd_open(pid)
+        if fd == -1:
+            self.assertEqual(ctypes.get_errno(), errno.ESRCH)
+            return  # dead and reaped already
+        try:
+            readable, _, _ = select.select([fd], [], [], 60)
+        finally:
+            os.close(fd)
+        self.assertEqual([fd], readable, "the child outlived the timeout")
         try:
             with open("/proc/%d/stat" % pid, encoding="utf-8") as f:
                 state = f.read().rsplit(")", 1)[1].split()[0]
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             state = "gone"
         self.assertIn(state, ("gone", "Z"))
 
