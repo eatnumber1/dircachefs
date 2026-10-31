@@ -2899,7 +2899,8 @@ int main(int argc, char *argv[]) {
   if (argc >= 4 && strcmp(argv[1], "progress") == 0) {
     int rc = 0;
     for (int i = 3; i < argc; ++i)
-      rc |= TestutilProgress(argv[2], strlen(argv[2]), argv[i], strlen(argv[i]));
+      rc |=
+          TestutilProgress(argv[2], strlen(argv[2]), argv[i], strlen(argv[i]));
     return rc;
   }
   if ((argc == 4 || argc == 5) && strcmp(argv[1], "waitline") == 0)
