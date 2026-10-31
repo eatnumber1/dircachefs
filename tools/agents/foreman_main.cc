@@ -73,6 +73,10 @@ ABSL_FLAG(std::string, dashboard_cmd, "",
 ABSL_FLAG(std::string, main_repo, "",
           "launch: the main repository, whose main the history checks run "
           "from (default: $DCFS_MAIN_REPO, else ~/Sources/dircachefs).");
+ABSL_FLAG(std::string, bash_binary, "bash",
+          "launch: the bash that runs commit_subjects.sh.");
+ABSL_FLAG(std::string, bazel_binary, "bazel",
+          "launch: the bazel that runs test_first_tool.");
 ABSL_FLAG(bool, no_history_check, false,
           "launch: do not check the branch's history after the worker.");
 // NOLINTEND(misc-use-internal-linkage)
@@ -223,6 +227,8 @@ int main(int argc, char **argv, char **envp) {
                                     options.main_repo, "dashboard.py");
   }
   options.no_history_check = absl::GetFlag(FLAGS_no_history_check);
+  options.bash_binary = absl::GetFlag(FLAGS_bash_binary);
+  options.bazel_binary = absl::GetFlag(FLAGS_bazel_binary);
   options.existing = existing == "refuse" ? dcfs::foreman::Existing::kRefuse
                                           : dcfs::foreman::Existing::kContinue;
   dcfs::test_first::ProcessRunner git(Env(envp, "PATH"));

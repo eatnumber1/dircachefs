@@ -45,6 +45,10 @@ message LaunchSpec {
   string main_repo = 19;
   // Do not run the history checks of an orchestrated or single run.
   bool no_history_check = 20;
+  // The programs of the history checks, paths or names: the shell finds a
+  // name in the owner's PATH (foreman.py bash_bin and bazel_bin).
+  string bash_binary = 21;
+  string bazel_binary = 22;
 }
 
 // What a run does (foreman.py's modes). Everything but TURNS also writes the

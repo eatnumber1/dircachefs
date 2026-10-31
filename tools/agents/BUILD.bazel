@@ -1341,11 +1341,14 @@ cc_library(
         ":foreman_claim",
         ":foreman_io",
         ":foreman_journal",
+        ":foreman_prompt",
+        ":foreman_wrapup",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
+        "//tools:process_runner",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1353,6 +1356,27 @@ cc_library(
         "@absl//absl/time",
         "@protobuf//:json",
         "@protobuf//:protobuf",
+    ],
+)
+
+# The owner's wrap-up of a run that has a mode.
+cc_library(
+    name = "foreman_wrapup",
+    srcs = ["foreman_wrapup.cc"],
+    hdrs = ["foreman_wrapup.h"],
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_finish",
+        ":foreman_history",
+        ":foreman_io",
+        ":foreman_journal",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//tools:test_first",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -1364,6 +1388,7 @@ cc_library(
         ":foreman_cc_proto",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 

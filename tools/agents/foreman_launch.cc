@@ -216,6 +216,8 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &runner,
                                        options.dashboard_cmd.end());
   spec.set_main_repo(options.main_repo);
   spec.set_no_history_check(options.no_history_check);
+  spec.set_bash_binary(options.bash_binary);
+  spec.set_bazel_binary(options.bazel_binary);
   std::string json;
   RETURN_IF_ERROR(google::protobuf::json::MessageToJsonString(spec, &json));
   RETURN_IF_ERROR(

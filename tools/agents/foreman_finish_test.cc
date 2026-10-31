@@ -94,7 +94,8 @@ TEST(TokensJsonTest, ASessionRecordsItsFiguresAsForemanPyWroteThem) {
 TEST(TokensJsonTest, TheTotalsAddTheSessions) {
   ASSERT_OK_AND_ASSIGN(std::string json,
                        TokensJson({Worker("worker"), Worker("review")}));
-  const auto &total = Object(Parse(json).fields().at("total"));
+  google::protobuf::Struct tokens = Parse(json);
+  const auto &total = Object(tokens.fields().at("total"));
   EXPECT_EQ(total.fields().at("input_tokens").number_value(), 12);
   EXPECT_EQ(total.fields().at("cache_creation_tokens").number_value(), 432);
 }
@@ -121,8 +122,9 @@ TEST(TokensJsonTest, TheCallsTheCliRefusedAreListed) {
   Session session = Worker();
   session.denials = {"bash {\"command\": \"cat x\"}"};
   ASSERT_OK_AND_ASSIGN(std::string json, TokensJson({session}));
-  const auto &recorded = Object(
-      Parse(json).fields().at("sessions").list_value().values(0));
+  google::protobuf::Struct tokens = Parse(json);
+  const auto &recorded =
+      Object(tokens.fields().at("sessions").list_value().values(0));
   EXPECT_EQ(recorded.fields()
                 .at("permission_denials")
                 .list_value()
@@ -237,18 +239,17 @@ LedgerInput Ledger() {
 }
 
 TEST(LedgerTest, OneRowIsTheCommandForemanPyRan) {
-  EXPECT_THAT(
-      LedgerCommands(Ledger()),
-      ElementsAre(ElementsAre(
-          "python3", "-I", "/m/dashboard_lanes.py", "ledger", "add", "step=F1",
-          "agent=opencode", absl::StrCat("model=", kModel),
-          // total tokens, cache reads and cache creation
-          "tokens=15098", "duration_s=2", "input_tokens=6",
-          "output_tokens=141", "cache_read_tokens=14735", "rounds=0",
-          absl::StrCat("notes=foreman mode=single; worker=147; "
-                       "cost_usd=0.0002; requested=",
-                       kModel),
-          "cache_creation_tokens=216")));
+  EXPECT_THAT(LedgerCommands(Ledger()),
+              ElementsAre(ElementsAre(
+                  "python3", "-I", "/m/dashboard_lanes.py", "ledger", "add",
+                  "step=F1", "agent=opencode", absl::StrCat("model=", kModel),
+                  // total tokens, cache reads and cache creation
+                  "tokens=15098", "duration_s=2", "input_tokens=6",
+                  "output_tokens=141", "cache_read_tokens=14735", "rounds=0",
+                  absl::StrCat("notes=foreman mode=single; worker=147; "
+                               "cost_usd=0.0002; requested=",
+                               kModel),
+                  "cache_creation_tokens=216")));
 }
 
 TEST(LedgerTest, AnUnknownCountIsLeftEmptyNeverWrittenAsZero) {

@@ -45,12 +45,15 @@
 #include "tools/agents/foreman_claim.h"
 #include "tools/agents/foreman_io.h"
 #include "tools/agents/foreman_journal.h"
+#include "tools/agents/foreman_prompt.h"
+#include "tools/agents/foreman_wrapup.h"
+#include "tools/process_runner.h"
 
 namespace dcfs::foreman {
 namespace {
 
-// The roles of formal/foreman.tla (Roles).
-constexpr std::string_view kWorker = "worker";
+// The reviewer is the one role the owner names (the model's `reviewer`); the
+// wrap-up (foreman_wrapup.h) knows which roles a mode runs.
 constexpr std::string_view kReviewer = "reviewer";
 
 // The mode of the logs: rw-r--r--, as the other files of a run.
@@ -130,6 +133,16 @@ void Absorb(absl::Status &first, absl::Status next) {
   if (first.ok()) first = std::move(next);
 }
 
+// The directories the programs of the wrap-up are found in: the PATH of the
+// owner's environment, else the usual two.
+std::string PathOf(const std::vector<std::string> &environment) {
+  constexpr std::string_view kPrefix = "PATH=";
+  for (const std::string &entry : environment) {
+    if (entry.starts_with(kPrefix)) return entry.substr(kPrefix.size());
+  }
+  return "/usr/bin:/bin";
+}
+
 struct LiveChild {
   std::string role;
   pid_t pid;
@@ -149,14 +162,17 @@ class Owner {
         run_dir_(std::move(run_dir)),
         journal_(std::move(journal)),
         wait_(wait),
-        environment_(std::move(environment)) {}
+        environment_(std::move(environment)),
+        runner_(PathOf(environment_)),
+        wrapup_(launch_, run_dir_, journal_, runner_) {}
 
   // Runs the run to its end. When a step fails it stops what it started
   // before it returns the error: the owner never ends with a recorded child
   // alive (NoOrphans).
   absl::Status Run() {
     absl::Status status = Lifecycle();
-    if (!status.ok()) Absorb(status, StopAll());
+    if (!status.ok() && !ended_) Absorb(status, StopAll());
+    if (ended_ && wrapup_.Active()) wrapup_.RefreshDashboard();
     return status;
   }
 
@@ -170,16 +186,29 @@ class Owner {
                                                 IN_CREATE | IN_MOVED_TO)
                         .status());
     ASSIGN_OR_RETURN(backend_, MakeBackend(launch_));
-    for (std::string_view role : {kWorker, kReviewer}) {
+    for (std::string_view role : wrapup_.Roles()) {
       ASSIGN_OR_RETURN(bool stop, StopRequested());
       if (stop) return StopAll();
       RETURN_IF_ERROR(Start(role, RequestFor(role)));
       RETURN_IF_ERROR(Wait());
       // Wait returns with a child alive only for a stop request.
       if (!live_.empty()) return StopAll();
-      RETURN_IF_ERROR(FinishTurn(role));
+      ASSIGN_OR_RETURN(TurnResult result, FinishTurn(role));
+      ASSIGN_OR_RETURN(bool goes_on, wrapup_.TurnEnded(role, result));
+      if (!goes_on) break;
     }
-    RETURN_IF_ERROR(journal_.Record({.action = "complete"}));
+    return End();
+  }
+
+  // The run is over and every child reaped. A run that failed records no
+  // complete and no release, as foreman.py's: the model has no failed end
+  // (formal/README-foreman.md). A run without a mode writes nothing more.
+  absl::Status End() {
+    std::string error = wrapup_.error();
+    if (error.empty()) RETURN_IF_ERROR(journal_.Record({.action = "complete"}));
+    if (wrapup_.Active()) RETURN_IF_ERROR(wrapup_.Finish());
+    ended_ = true;
+    if (!error.empty()) return absl::FailedPreconditionError(error);
     return journal_.Record({.action = "release"});
   }
 
@@ -208,15 +237,18 @@ class Owner {
     if (launch_.backend().empty()) {
       request.prompt =
           reviewer ? launch_.reviewer_command() : launch_.worker_command();
+    } else if (reviewer) {
+      request.prompt = launch_.reviewer_prompt();
+    } else if (wrapup_.Active()) {
+      request.prompt = WorkerPrompt(launch_.worker_prompt(), launch_.mode());
     } else {
-      request.prompt =
-          reviewer ? launch_.reviewer_prompt() : launch_.worker_prompt();
+      request.prompt = launch_.worker_prompt();
     }
     request.model = launch_.model();
     if (reviewer && !launch_.reviewer_model().empty()) {
       request.model = launch_.reviewer_model();
     }
-    request.read_only = reviewer;
+    request.read_only = reviewer || launch_.mode() == RUN_MODE_READ_ONLY;
     request.directory = launch_.lane();
     request.environment = environment_;
     return request;
@@ -337,7 +369,7 @@ class Owner {
   // ended without JOB-COMPLETE, is a journal event: the run goes on to its
   // next role (design note section 3: a turn ending is a journal event,
   // never an exit).
-  absl::Status FinishTurn(std::string_view role) {
+  absl::StatusOr<TurnResult> FinishTurn(std::string_view role) {
     ASSIGN_OR_RETURN(FileDescriptor out,
                      syscalls::open(RolePath(role, "out"), O_RDONLY));
     ASSIGN_OR_RETURN(std::string events, ReadAll(out));
@@ -352,9 +384,11 @@ class Owner {
     RETURN_IF_ERROR(WriteAll(file, json));
     RETURN_IF_ERROR(backing::Fsync(file));
     std::string_view event = TurnEvent(result);
-    if (event.empty()) return absl::OkStatus();
-    return journal_.Record(
-        {.action = std::string(event), .role = std::string(role)});
+    if (!event.empty()) {
+      RETURN_IF_ERROR(journal_.Record(
+          {.action = std::string(event), .role = std::string(role)}));
+    }
+    return result;
   }
 
   // ChildExit: the child has exited (its pidfd said so); reaping it records
@@ -457,6 +491,11 @@ class Owner {
   std::unique_ptr<Backend> backend_;
   // How each role's child ended, by role.
   std::map<std::string, int> exit_codes_;
+  // Runs the commands around the turns (git, the history checks, the ledger).
+  test_first::ProcessRunner runner_;
+  Wrapup wrapup_;
+  // The run has recorded its end, so a failure after it is not a stop.
+  bool ended_ = false;
 };
 
 }  // namespace

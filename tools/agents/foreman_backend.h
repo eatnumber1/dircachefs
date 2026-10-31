@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "tools/agents/foreman.pb.h"
 
 namespace dcfs::foreman {
@@ -41,6 +42,12 @@ struct TurnCommand {
   // Standard input of the turn; it is closed after this text.
   std::string stdin_text;
 };
+
+// Whether `line` is JOB-COMPLETE, padding apart: the line a role ends with
+// (TurnResult.job_complete, and the line report.md leaves out).
+inline bool IsJobCompleteLine(std::string_view line) {
+  return absl::StripAsciiWhitespace(line) == "JOB-COMPLETE";
+}
 
 class Backend {
  public:

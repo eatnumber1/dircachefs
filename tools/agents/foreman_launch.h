@@ -51,6 +51,9 @@ struct LaunchOptions {
   std::vector<std::string> dashboard_cmd;
   std::string main_repo;
   bool no_history_check = false;
+  // The programs of the history checks.
+  std::string bash_binary = "bash";
+  std::string bazel_binary = "bazel";
   Existing existing = Existing::kContinue;
   // How the owner's start time is read for owner.pid: a test makes it fail,
   // which no owner can be made to cause from outside (/proc/PID/stat of a

@@ -319,9 +319,7 @@ std::string DescribeDenial(const OpencodePart &part) {
 
 // A text line that is exactly JOB-COMPLETE, padding apart.
 bool HasJobCompleteLine(std::string_view text) {
-  return absl::c_any_of(absl::StrSplit(text, '\n'), [](std::string_view line) {
-    return absl::StripAsciiWhitespace(line) == "JOB-COMPLETE";
-  });
+  return absl::c_any_of(absl::StrSplit(text, '\n'), IsJobCompleteLine);
 }
 
 }  // namespace

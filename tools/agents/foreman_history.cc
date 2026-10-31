@@ -191,7 +191,7 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
   }
   outcome.commits =
       absl::StrSplit(listed.output, absl::ByAnyChar(" \n"), absl::SkipEmpty());
-  if (outcome.commits.empty()) return outcome;
+  if (outcome.commits.empty() || options.list_only) return outcome;
 
   ASSIGN_OR_RETURN(bool plan_only,
                    PlanOnly(runner, options.lane, outcome.commits));

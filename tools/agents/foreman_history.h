@@ -45,6 +45,9 @@ struct HistoryOptions {
   // in PATH unless they have a '/'.
   std::string bash = "bash";
   std::string bazel = "bazel";
+  // Only list the commits above the base (--no_history_check: a job that is
+  // not a plan step still has to have made a commit).
+  bool list_only = false;
 };
 
 // Runs the checks. A check that exits non-zero is a finding in the outcome;

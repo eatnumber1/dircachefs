@@ -198,6 +198,21 @@ TEST_F(HistoryTest, ABranchWithNoCommitRunsNoCheck) {
   EXPECT_EQ(BazelLog(), "no log");
 }
 
+TEST_F(HistoryTest, AListOnlyRunNamesTheCommitsAndRunsNoCheck) {
+  Commit("oops", "a.cc");
+  HistoryOptions options = Options();
+  options.list_only = true;
+
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome,
+                       RunHistoryChecks(runner_, options));
+
+  EXPECT_EQ(outcome.commits.size(), 1);
+  EXPECT_THAT(outcome.checks, IsEmpty());
+  EXPECT_EQ(BazelLog(), "no log");
+  // Nothing was fetched or checked out beside the lane.
+  EXPECT_THAT(syscalls::stat(gate_), StatusIs(absl::StatusCode::kNotFound));
+}
+
 // A plan revision changes no code, so it has no test to run first
 // (foreman.py plan_only_slice).
 TEST_F(HistoryTest, ASliceOfDocsPlanFilesAloneSkipsTestFirst) {

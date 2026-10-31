@@ -112,12 +112,14 @@ class OwnerRunTest : public ::testing::Test {
     ASSERT_THAT(syscalls::mkdir(root_ + "/bin", 0755), IsOk());
     MakeRepository(lane_);
     Git(lane_, {"switch", "-q", "-c", "topic"});
-    WriteExecutable(root_ + "/opencode", Replace(kFakeOpencode, "@ROOT@", root_));
+    WriteExecutable(root_ + "/opencode",
+                    Replace(kFakeOpencode, "@ROOT@", root_));
     WriteExecutable(root_ + "/dl", Dashboard("dl"));
     WriteExecutable(root_ + "/dash", Dashboard("dash"));
     // The history checks' bazel.
-    WriteExecutable(root_ + "/bin/bazel",
-                    absl::StrCat("#!/bin/sh\n[ ! -e ", root_, "/bazel_fail ]\n"));
+    WriteExecutable(
+        root_ + "/bin/bazel",
+        absl::StrCat("#!/bin/sh\n[ ! -e ", root_, "/bazel_fail ]\n"));
     Write(root_ + "/events", Recorded("opencode_run_ok.jsonl"));
     environment_ = {absl::StrCat("PATH=", root_, "/bin:/usr/bin:/bin")};
     launch_.set_run_id("r1");
@@ -136,6 +138,9 @@ class OwnerRunTest : public ::testing::Test {
     launch_.add_dashboard_lanes_cmd(root_ + "/dl");
     launch_.add_dashboard_cmd(root_ + "/dash");
     launch_.set_main_repo(main_);
+    // By path: the test's PATH may have a real bash and bazel.
+    launch_.set_bash_binary("bash");
+    launch_.set_bazel_binary(root_ + "/bin/bazel");
   }
 
   void TearDown() override {
@@ -162,7 +167,8 @@ class OwnerRunTest : public ::testing::Test {
     Git(dir, {"commit", "-q", "-m", "1.0: base"});
   }
 
-  std::string Git(const std::string &dir, const std::vector<std::string> &args) {
+  std::string Git(const std::string &dir,
+                  const std::vector<std::string> &args) {
     std::vector<std::string> argv = {"git", "-C", dir};
     argv.insert(argv.end(), args.begin(), args.end());
     absl::StatusOr<test_first::CommandResult> result = runner_.Run(argv);
@@ -181,7 +187,8 @@ class OwnerRunTest : public ::testing::Test {
     ASSERT_THAT(backing::Write(*fd, text.data(), text.size()).status(), IsOk());
   }
 
-  static void WriteExecutable(const std::string &path, const std::string &text) {
+  static void WriteExecutable(const std::string &path,
+                              const std::string &text) {
     Write(path, text, 0755);
   }
 
@@ -299,20 +306,21 @@ TEST_F(OwnerRunTest, AWorkerTurnThatFailedFailsTheRunWithItsError) {
   EXPECT_THAT(JournalActions(),
               ElementsAre("admit", "reserve", "spawn", "exit", "turn_failed",
                           "tokens_written", "summary_written", "ledger_added"));
-  EXPECT_THAT(Read(run_dir_ + "/summary.md"), HasSubstr("\n## error\nopencode"));
+  EXPECT_THAT(Read(run_dir_ + "/summary.md"),
+              HasSubstr("\n## error\nopencode"));
 }
 
 TEST_F(OwnerRunTest, AWorkerThatEndsWithoutJobCompleteFailsTheRun) {
-  Write(root_ + "/events",
-        R"({"type":"text","sessionID":"ses_1","part":)"
-        R"({"type":"text","text":"I am done"}})"
-        "\n");
+  Write(root_ + "/events", R"({"type":"text","sessionID":"ses_1","part":)"
+                           R"({"type":"text","text":"I am done"}})"
+                           "\n");
 
   EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
                               HasSubstr("ended without JOB-COMPLETE")));
 }
 
-TEST_F(OwnerRunTest, AReadOnlyRunSavesTheWorkersTextAsTheReportAndNeedsNoCommit) {
+TEST_F(OwnerRunTest,
+       AReadOnlyRunSavesTheWorkersTextAsTheReportAndNeedsNoCommit) {
   launch_.set_mode(RUN_MODE_READ_ONLY);
 
   ASSERT_THAT(Run(), IsOk());
@@ -322,8 +330,9 @@ TEST_F(OwnerRunTest, AReadOnlyRunSavesTheWorkersTextAsTheReportAndNeedsNoCommit)
                           "complete", "tokens_written", "summary_written",
                           "ledger_added", "release"));
   EXPECT_EQ(Read(run_dir_ + "/report.md"), "The file contains: alpha\n\n");
-  EXPECT_THAT(Read(run_dir_ + "/summary.md"),
-              StartsWith(absl::StrCat("# F1\n\nread-only run in ", lane_, "\n")));
+  EXPECT_THAT(
+      Read(run_dir_ + "/summary.md"),
+      StartsWith(absl::StrCat("# F1\n\nread-only run in ", lane_, "\n")));
   std::string invocations = Read(root_ + "/invocations");
   EXPECT_THAT(invocations, HasSubstr("\"bash\":\"deny\""));
   EXPECT_THAT(invocations, HasSubstr("nobody will answer questions"));
@@ -338,11 +347,11 @@ TEST_F(OwnerRunTest, AnOrchestratedRunChecksItsHistoryBeforeTheReviewer) {
 
   ASSERT_THAT(Run(), IsOk());
 
-  EXPECT_THAT(JournalActions(),
-              ElementsAre("admit", "reserve", "spawn", "exit", "history_checked",
-                          "reserve", "spawn", "exit", "complete",
-                          "tokens_written", "summary_written", "ledger_added",
-                          "release"));
+  EXPECT_THAT(
+      JournalActions(),
+      ElementsAre("admit", "reserve", "spawn", "exit", "history_checked",
+                  "reserve", "spawn", "exit", "complete", "tokens_written",
+                  "summary_written", "ledger_added", "release"));
   std::string summary = Read(run_dir_ + "/summary.md");
   EXPECT_THAT(summary, HasSubstr("\n## history check\n- after worker: commit "
                                  "subjects ok; test first ok\n"));
@@ -367,9 +376,9 @@ TEST_F(OwnerRunTest, AFailedHistoryCheckFailsTheRunAfterTheReview) {
                                         "(exit 1)")));
 
   EXPECT_THAT(JournalActions(),
-              ElementsAre("admit", "reserve", "spawn", "exit", "history_checked",
-                          "reserve", "spawn", "exit", "tokens_written",
-                          "summary_written", "ledger_added"));
+              ElementsAre("admit", "reserve", "spawn", "exit",
+                          "history_checked", "reserve", "spawn", "exit",
+                          "tokens_written", "summary_written", "ledger_added"));
   EXPECT_THAT(Read(run_dir_ + "/summary.md"),
               HasSubstr("test first FAILED (exit 1)"));
 }
