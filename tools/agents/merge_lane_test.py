@@ -1698,5 +1698,134 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
 
+# The rule a refusal of the gate-source check names (F218).
+MERGE_RULE = "docs/rules/process/merge-through-merge-lane.md"
+
+
+class GateSourceTest(lane_fixture.LaneFixture):
+    """F218: `--check` and a merge run main's merge_lane.py and premerge.py,
+    never a branch's, so a branch cannot delete or loosen its own gate. The
+    running files are the ones the modules were loaded from (`__file__`); main
+    has them in tools/agents/ at refs/heads/main."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(merge_lane, "check_premerge")
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.makedirs(os.path.join(self.main, "tools/agents"))
+        for module in (merge_lane, premerge):
+            shutil.copyfile(module.__file__, os.path.join(
+                self.main, "tools/agents", os.path.basename(module.__file__)))
+        git(self.main, "add", "tools")
+        git(self.main, "commit", "-q", "-m", "1.1: the gate's sources")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "checkout", "-q", "-b", "step-F2", "origin/main")
+        self.tip = commit(self.lane, "1.2: lane work")
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        status = merge_lane.main(argv, env=self.env, stdout=out, stderr=err)
+        return status, out.getvalue(), err.getvalue()
+
+    def merge(self):
+        return self.run_main(["--lane", "3", "--branch", "step-F2"])
+
+    def check(self):
+        return self.run_main(
+            ["--check", "--lane", "3", "--branch", "step-F2"])
+
+    def head(self):
+        return git(self.main, "rev-parse", "HEAD")
+
+    def edited(self, module):
+        """Runs `module` from a copy that differs from main's, as a branch that
+        changed it has."""
+        path = os.path.join(self.home, "branch",
+                            os.path.basename(module.__file__))
+        with open(module.__file__, encoding="utf-8") as f:
+            write(path, f.read() + "# the branch's edit\n")
+        patch = mock.patch.object(module, "__file__", path)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def assertRefusedNamingTheRule(self, status, out, err, *parts):
+        self.assertEqual((status, out), (1, ""))
+        for part in ("F218", MERGE_RULE,
+                     "bazel run //tools/agents:merge_lane", *parts):
+            self.assertIn(part, err)
+
+    def test_a_merge_with_a_merge_lane_that_is_not_mains_is_refused(self):
+        before = self.head()
+        self.edited(merge_lane)
+
+        status, out, err = self.merge()
+
+        self.assertRefusedNamingTheRule(status, out, err, "merge_lane.py")
+        self.assertEqual(self.head(), before)
+
+    def test_a_check_with_a_merge_lane_that_is_not_mains_is_refused(self):
+        self.edited(merge_lane)
+
+        status, out, err = self.check()
+
+        self.assertRefusedNamingTheRule(status, out, err, "merge_lane.py")
+
+    def test_a_premerge_that_is_not_mains_is_refused(self):
+        before = self.head()
+        self.edited(premerge)
+
+        status, out, err = self.merge()
+
+        self.assertRefusedNamingTheRule(status, out, err, "premerge.py")
+        self.assertEqual(self.head(), before)
+
+    def test_sources_that_are_mains_merge_as_before(self):
+        status, out, err = self.merge()
+
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(self.head(), self.tip)
+
+    def test_sources_that_are_mains_check_as_before(self):
+        status, out, err = self.check()
+
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("ok:", out)
+
+    def test_the_red_record_commands_run_from_any_source(self):
+        """A guard: they read and write the record only, no gate."""
+        self.edited(merge_lane)
+
+        self.assertEqual(self.run_main(
+            ["--mark-red", "//tools:a_test", "--owner", "russ",
+             "--step", "F9"])[0], 0)
+        status, out, err = self.run_main(["--list-red"])
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("//tools:a_test", out)
+        self.assertEqual(self.run_main(
+            ["--clear-red", "//tools:a_test"])[0], 0)
+
+    def test_a_main_without_the_source_is_no_answer(self):
+        git(self.main, "rm", "-q", "tools/agents/premerge.py")
+        git(self.main, "commit", "-q", "-m", "1.1: drop premerge")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "rebase", "-q", "origin/main")
+        before = self.head()
+
+        status, out, err = self.merge()
+
+        self.assertRefusedNamingTheRule(status, out, err, "premerge.py")
+        self.assertIn("cannot tell", err)
+        self.assertEqual(self.head(), before)
+
+    def test_a_missing_main_ref_is_no_answer(self):
+        git(self.main, "branch", "-m", "trunk")
+
+        status, out, err = self.check()
+
+        self.assertRefusedNamingTheRule(status, out, err)
+        self.assertIn("cannot tell", err)
+
+
 if __name__ == "__main__":
     unittest.main()
