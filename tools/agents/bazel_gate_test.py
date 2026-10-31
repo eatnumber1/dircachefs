@@ -686,11 +686,11 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
         executable.chmod(0o755)
         return str(executable)
 
-    def run_main(self, executable):
+    def run_main(self, executable, *command):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            status = self.gate.main([executable, "test", "//..."],
-                                    directory=self.directory)
+            status = self.gate.main([executable] + list(
+                command or ("test", "//...")), directory=self.directory)
         self.assertEqual(err.getvalue(), "")
         return status
 
@@ -816,6 +816,108 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
         self.assertEqual(child.stdout.readline().strip(), "nested")
         self.assertEqual(child.wait(), 0)
         self.finish(holder)
+
+    # F311's rule (a signal between two clients is not dropped) with a `run`
+    # as the first client, whose program follows its build as the next
+    # client: a signal that comes once `child` names no client reaches the
+    # program, and one that comes after a wait returned is lost
+    # (README, bazel_gate).
+    PROGRAM_WAITS_FOR_SIGTERM = (
+        "import os, signal, sys\n"
+        "os.read(0, 1)\n"
+        "got = signal.sigtimedwait([signal.SIGTERM], 0)\n"
+        "sys.exit(5 if got else 8)\n")
+
+    def script_popen(self, signalled=False):
+        """subprocess.Popen, but the run's script starts with SIGTERM
+        blocked (a mask survives exec) and a stdin that the gate's `wait`
+        closes, which it does after it sent what it had queued for the
+        program. The program reads the signal with sigtimedwait when its stdin
+        ends, so that a signal that did not reach it fails the test (status
+        8) instead of hanging it, and no timer decides. With `signalled`, the
+        handler runs inside the Popen of the script."""
+
+        class ScriptPopen(subprocess.Popen):
+
+            def __init__(self, command, *args, **kwargs):
+                self.sent = None
+                if command[0].endswith("run.sh"):
+                    kwargs["preexec_fn"] = lambda: signal.pthread_sigmask(
+                        signal.SIG_BLOCK, [signal.SIGTERM])
+                    read, self.sent = os.pipe()
+                    kwargs["stdin"] = read
+                super().__init__(command, *args, **kwargs)
+                if self.sent is not None:
+                    os.close(read)
+                    if signalled:
+                        os.kill(os.getpid(), signal.SIGTERM)
+
+            def wait(self, *args, **kwargs):
+                if self.sent is not None:
+                    os.close(self.sent)
+                    self.sent = None
+                return super().wait(*args, **kwargs)
+
+        return ScriptPopen
+
+    def test_signal_while_the_program_starts_is_queued_for_it(self):
+        # The handler runs inside the Popen of the script, after the claim
+        # was let go: `child` is reset and `launching` is set, so the signal
+        # waits in `pending`, as for the first client.
+        client = self.fake_run(self.PROGRAM_WAITS_FOR_SIGTERM)
+
+        with mock.patch.object(subprocess, "Popen", self.script_popen(True)):
+            self.assertEqual(self.run_main(client, "run", "//x", "--"), 5)
+        with self.gate.reserve(self.directory, self.gate.UNITS):
+            pass
+
+    def test_signal_before_the_claim_of_a_run_is_let_go_is_queued_for_it(
+            self):
+        # The handler runs right before the `released` line, once the build
+        # was reaped: the same.
+        client = self.fake_run(self.PROGRAM_WAITS_FOR_SIGTERM)
+        trace = self.gate.trace
+        signalled = []
+
+        def signalling_trace(actor, event, **fields):
+            if event == "released" and not signalled:
+                signalled.append(True)
+                signal.raise_signal(signal.SIGTERM)
+            trace(actor, event, **fields)
+
+        with mock.patch.object(subprocess, "Popen", self.script_popen()):
+            with mock.patch.object(self.gate, "trace", signalling_trace):
+                self.assertEqual(self.run_main(client, "run", "//x", "--"), 5)
+        self.assertEqual(signalled, [True])
+
+    def test_signal_after_a_wait_of_a_run_is_lost_and_status_is_the_programs(
+            self):
+        # After the build's child.wait() returned, and after the program's:
+        # no other client follows the program, and the build's is gone, so
+        # forward does nothing and the status is the program's. (`more`,
+        # which makes the gate cancel instead, is only for the pre-merge
+        # run's clients.)
+        client = self.fake_run("import sys\nsys.exit(4)\n")
+        real = subprocess.Popen
+        signalled = []
+
+        for name, script in (("the build's", False), ("the program's", True)):
+            class AfterWait(real):
+
+                def wait(self, *args, **kwargs):
+                    status = super().wait(*args, **kwargs)
+                    if (self.args[0].endswith("run.sh") == script and
+                            not signalled):
+                        signalled.append(True)
+                        os.kill(os.getpid(), signal.SIGTERM)
+                    return status
+
+            with self.subTest(name):
+                del signalled[:]
+                with mock.patch.object(subprocess, "Popen", AfterWait):
+                    self.assertEqual(
+                        self.run_main(client, "run", "//x", "--"), 4)
+                self.assertEqual(signalled, [True])
 
     def test_signal_while_the_client_starts_is_queued_for_it(self):
         # The handler runs inside Popen's constructor: `launching` is set

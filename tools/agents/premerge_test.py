@@ -1758,7 +1758,10 @@ if block and (block == verb or (
     import signal
     mask = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT]
     signal.pthread_sigmask(signal.SIG_BLOCK, mask)
-    os.write(1, ("ready %%s\\n" %% verb).encode())
+    # The gate reads the stdout of a `run` (the check's output), so that
+    # client says what it does on stderr.
+    fd = 2 if verb == "run" else 1
+    os.write(fd, ("ready %%s\\n" %% verb).encode())
     if os.environ.get("FAKE_WAIT_STDIN"):
         # Waits for the gate to close its stdin, which it does after it sent
         # what it had queued for this client, so that a signal that was not
@@ -1769,7 +1772,7 @@ if block and (block == verb or (
     else:
         got = signal.sigwait(mask)
     if got:
-        os.write(1, ("got %%d\\n" %% got).encode())
+        os.write(fd, ("got %%d\\n" %% got).encode())
         sys.exit(7)
     sys.exit(8)
 if verb == "info":
@@ -2135,6 +2138,52 @@ class GateCoverageTest(RepoCase):
                 # The step ends as an error: no verdict that clears a merge.
                 self.assertNotEqual(status, 0)
                 self.assertEqual(self.verbs(), ["test", "build"])
+
+    def test_the_checks_run_is_a_client_of_the_claim_not_a_script(self):
+        # The step reads the check's output, so its `bazel run` is a client
+        # that runs the program under the pre-merge claim; bazel_gate's
+        # --script_path (a run's program let go of the claim) is for the
+        # `bazel run` the gate is given. The check starts no Bazel.
+        self.commit("tools/a.cc")
+
+        done = self.run_gate(True)
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        calls = self.calls()
+        self.assertEqual(self.verbs()[-1], "run")
+        for call in calls:
+            self.assertFalse(
+                [a for a in call if a.startswith("--script_path")], call)
+        self.assertIn("--local_test_jobs=2", calls[-1])
+        self.assertIn("diff coverage: ok", done.stderr)
+
+    def test_a_signal_while_the_checks_run_client_runs_reaches_it(self):
+        # The check's `bazel run` is a client like the others (it says what it
+        # does on stderr: signal_the_client reads the stdout).
+        self.commit("tools/a.cc")
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                argv, env = self.invocation(environ={"FAKE_BLOCK": "run"})
+                with subprocess.Popen(
+                        argv, cwd=self.repo, env=env, text=True,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE) as gate:
+                    lines = []
+                    for line in iter(gate.stderr.readline, ""):
+                        lines.append(line.strip())
+                        if lines[-1] == "ready run":
+                            break
+                    else:
+                        self.fail("no run client ready: %s" % lines)
+                    gate.send_signal(signum)
+                    err = gate.stderr.read()
+                    gate.wait()
+
+                self.assertIn("got %d" % signum, err)
+                self.assertNotEqual(gate.returncode, 0)
+                self.assertEqual(
+                    self.verbs(),
+                    ["test", "build", "info", "info", "coverage", "run"])
 
     def test_a_signal_after_the_last_client_is_lost_as_documented(self):
         # The presubmit client failed, so no other client follows: the signal
