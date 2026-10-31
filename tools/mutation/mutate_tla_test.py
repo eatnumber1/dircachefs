@@ -33,6 +33,17 @@ def read_json(path):
     return json.loads(read_text(path))
 
 
+# A stand-in for the gate (tools/agents/bazel_gate.py): it logs the Bazel
+# arguments it was given and execs the Bazel it names, as the gate does with
+# the gate off. The real gate is tested in tools/agents.
+STANDIN_GATE = """import os
+import sys
+with open(%r, "a") as log:
+    log.write(" ".join(sys.argv[2:]) + "\\n")
+os.execvp(sys.argv[1], sys.argv[1:])
+"""
+
+
 def git(repo, *cmd):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
                     *cmd], cwd=repo, check=True, capture_output=True)
@@ -288,6 +299,10 @@ class RunEndToEndTest(Repo):
             f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (
                 sys.executable, script))
         os.chmod(self.bazel, os.stat(self.bazel).st_mode | stat.S_IXUSR)
+        self.gate = os.path.join(self.dir, "gate.py")
+        self.gate_log = os.path.join(self.dir, "gate.log")
+        with open(self.gate, "w") as f:
+            f.write(STANDIN_GATE % self.gate_log)
 
     def pick(self, ms, function, op, before=None):
         found = [m for m in ms if m["function"] == function
@@ -306,8 +321,8 @@ class RunEndToEndTest(Repo):
             only="", shard="", timeout=300, killers="//formal:tiny_test",
             fail_on_survivor=False, show_output=False,
             survivors_out=os.path.join(self.dir, "survivors.txt"),
-            bazel=self.bazel, equivalent=self.equivalent, baseline=True,
-            baseline_timeout=300,
+            bazel=self.bazel, gate=self.gate, equivalent=self.equivalent,
+            baseline=True, baseline_timeout=300,
             summary_out=os.path.join(self.dir, "summary.md"))
         for k, v in kw.items():
             setattr(args, k, v)
@@ -337,6 +352,18 @@ class RunEndToEndTest(Repo):
         self.assertIn("INVALID formal/tiny.tla", out)
         self.assertEqual(mutate.summarize(results)["total"],
                          {"killed": 1, "survived": 2, "invalid": 1})
+
+    def test_the_bazel_runs_of_a_mutant_go_through_the_gate(self):
+        ms = self.generate(all=True)
+        guard = self.pick(ms, "Inc", "drop-guard", "x < 3")
+        guard["id"] = 1
+        rc, _, _, err = self.run_tool([guard])
+        self.assertEqual(rc, 0, err)
+        # The baseline, the mutant and the expunge: each through the gate.
+        calls = (read_text(self.gate_log).splitlines()
+                 if os.path.exists(self.gate_log) else [])
+        self.assertTrue(any(" test " in " %s " % c for c in calls), calls)
+        self.assertTrue(any("clean" in c for c in calls), calls)
 
     def test_the_module_is_restored_and_the_baseline_runs_unmutated(self):
         ms = self.generate(all=True)

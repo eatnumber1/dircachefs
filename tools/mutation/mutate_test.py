@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -29,6 +30,30 @@ def read_text(path):
 
 def read_json(path):
     return json.loads(read_text(path))
+
+
+# A stand-in for the gate (tools/agents/bazel_gate.py): it writes the Bazel
+# arguments it was given to a log and execs the Bazel it names, as the gate
+# does with the gate off. The real gate is tested in tools/agents.
+STANDIN_GATE = """import os
+import sys
+with open(%r, "a") as log:
+    log.write(" ".join(sys.argv[2:]) + "\\n")
+os.execvp(sys.argv[1], sys.argv[1:])
+"""
+
+
+def write_standin_gate(directory):
+    """(path of the stand-in gate, path of the log of the calls it admitted)."""
+    gate = os.path.join(directory, "gate.py")
+    log = os.path.join(directory, "gate.log")
+    with open(gate, "w") as f:
+        f.write(STANDIN_GATE % log)
+    return gate, log
+
+
+def read_lines(path):
+    return read_text(path).splitlines() if os.path.exists(path) else []
 
 
 def mutant(function="f", line=1, operator="relational", before="<",
@@ -411,21 +436,42 @@ class PrerequisitesTest(unittest.TestCase):
                           "--output_groups=compilation_prerequisites_INTERNAL_",
                           "//dcfs:dcfs_lib"])
 
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.gate, self.gate_log = write_standin_gate(self.dir)
+        self.fake = os.path.join(self.dir, "bazel")
+        with open(self.fake, "w") as f:
+            f.write("#!/bin/sh\necho boom >&2\nexit 1\n")
+        os.chmod(self.fake, 0o755)
+        self.args = mutate.argparse.Namespace(bazel=self.fake, gate=self.gate)
+
     def test_a_failed_prerequisite_build_is_a_tooling_error(self):
-        with tempfile.TemporaryDirectory() as d:
-            fake = os.path.join(d, "bazel")
-            with open(fake, "w") as f:
-                f.write("#!/bin/sh\necho boom >&2\nexit 1\n")
-            os.chmod(fake, 0o755)
-            old = os.environ["PATH"]
-            os.environ["PATH"] = d + os.pathsep + old
-            try:
-                with redirect_stderr(io.StringIO()):
-                    with self.assertRaises(SystemExit) as raised:
-                        mutate.build_prerequisites(d, "//x:y")
-                self.assertEqual(raised.exception.code, 2)
-            finally:
-                os.environ["PATH"] = old
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as raised:
+                mutate.build_prerequisites(self.args, self.dir, "//x:y")
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_the_bazel_runs_of_the_generator_go_through_the_gate(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                mutate.build_prerequisites(self.args, self.dir, "//x:y")
+        mutate.bazel(self.args, self.dir, "info", "execution_root",
+                     check=False)
+        self.assertEqual(
+            read_lines(self.gate_log),
+            [" ".join(mutate.prerequisites_args("//x:y")),
+             "info execution_root"])
+
+    def test_the_gate_is_the_real_workspaces_by_default(self):
+        with tempfile.TemporaryDirectory() as workspace, \
+                mock.patch.dict(os.environ,
+                                {"BUILD_WORKSPACE_DIRECTORY": workspace}), \
+                mock.patch.object(mutate, "run", return_value=0) as run:
+            mutate.main(["run", "--mutants", "m.json", "--result", "r.json"])
+        self.assertEqual(
+            run.call_args.args[0].gate,
+            os.path.join(workspace, "tools/agents/bazel_gate.py"))
 
 
 class ShardAndExitTest(unittest.TestCase):
@@ -470,6 +516,7 @@ class RunEndToEndTest(unittest.TestCase):
                      "-qm", "x"]):
             subprocess.run(["git", *cmd], cwd=self.repo, check=True)
         self.bazel = os.path.join(self.dir, "fakebazel")
+        self.gate, self.gate_log = write_standin_gate(self.dir)
         self.log = os.path.join(self.dir, "bazel.log")
         with open(self.bazel, "w") as f:
             f.write(
@@ -517,7 +564,7 @@ class RunEndToEndTest(unittest.TestCase):
             killers="//dcfs:x_test",
             fail_on_survivor="--fail-on-survivor" in extra, show_output=False,
             survivors_out=os.path.join(self.dir, "survivors.txt"),
-            bazel=self.bazel, equivalent=self.equivalent,
+            bazel=self.bazel, gate=self.gate, equivalent=self.equivalent,
             baseline=True, baseline_timeout=60,
             summary_out=os.path.join(self.dir, "summary.md"))
 
@@ -531,6 +578,15 @@ class RunEndToEndTest(unittest.TestCase):
         self.assertEqual([r["status"] for r in results],
                          ["killed", "survived", "killed"])
         self.assertEqual(self.run_tool("--fail-on-survivor"), 1)
+
+    def test_every_bazel_run_goes_through_the_gate(self):
+        self.write_mutants(["KILL", "ok"])
+        self.assertEqual(self.run_tool(), 0)
+        ran = read_lines(self.log)
+        self.assertTrue(ran)
+        # What the gate admitted is what Bazel ran, command for command: the
+        # baseline, the mutants and the expunge of the scratch tree.
+        self.assertEqual(read_lines(self.gate_log), ran)
 
     def test_no_survivor_passes_per_push(self):
         self.write_mutants(["KILL", "KILL"])

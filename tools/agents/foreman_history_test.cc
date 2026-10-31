@@ -60,6 +60,16 @@ class HistoryTest : public ::testing::Test {
     ASSERT_THAT(syscalls::mkdir(main_ + "/.github", 0755), IsOk());
     ASSERT_THAT(syscalls::mkdir(main_ + "/.github/ci", 0755), IsOk());
     Write(main_, ".github/ci/commit_subjects.sh", kSubjectsScript, 0755);
+    // Main's gate, which the checks and the release run Bazel through: it
+    // logs its arguments and execs the Bazel it names, as the gate does with
+    // the gate off (this one is not the real gate, tools/agents/bazel_gate.py).
+    ASSERT_THAT(syscalls::mkdir(main_ + "/tools", 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(main_ + "/tools/agents", 0755), IsOk());
+    Write(main_, "tools/agents/bazel_gate.py",
+          absl::StrCat("import os\nimport sys\n\nwith open(\"", root_,
+                       "/gate.log\", \"a\") as log:\n    log.write(\" \".join("
+                       "sys.argv[1:]) + \"\\n\")\nos.execvp(sys.argv[1], "
+                       "sys.argv[1:])\n"));
     Write(main_, "a.txt", "a\n");
     Git(main_, {"add", "."});
     Git(main_, {"commit", "-q", "-m", "1.0: base"});
@@ -126,6 +136,14 @@ class HistoryTest : public ::testing::Test {
     return RunHistoryChecks(runner_, Options());
   }
 
+  // The Bazel arguments the gate was given, one call per line, each starting
+  // with the Bazel program it was told to run.
+  std::string GateLog() {
+    absl::StatusOr<std::string> log =
+        testonly::ReadFileToString(root_ + "/gate.log");
+    return log.ok() ? *log : "no log";
+  }
+
   std::string BazelLog() {
     absl::StatusOr<std::string> log =
         testonly::ReadFileToString(root_ + "/bazel.log");
@@ -181,6 +199,13 @@ TEST_F(HistoryTest, ACleanBranchPassesBothChecksFromTheGateCheckout) {
                          "--workspace=",
                          lane_, " --first=", first, " --last=HEAD\n"));
   EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  // The Bazel of the check went through main's gate, from the gate checkout.
+  EXPECT_THAT(GateLog(),
+              HasSubstr(absl::StrCat(
+                  root_, "/bin/bazel run //tools:test_first_tool ")));
+  EXPECT_THAT(HistoryReport(outcome),
+              HasSubstr(absl::StrCat("$ python3 -I tools/agents/bazel_gate.py ",
+                                     root_, "/bin/bazel run ")));
 }
 
 TEST_F(HistoryTest, ABadSubjectFailsTheSubjectsCheckAndTestFirstStillRuns) {
@@ -205,11 +230,12 @@ TEST_F(HistoryTest, AFailingTestFirstCheckIsAFindingWithItsOutput) {
 
   EXPECT_EQ(DescribeHistory(outcome),
             "commit subjects ok; test first FAILED (exit 1)");
-  EXPECT_THAT(HistoryReport(outcome),
-              HasSubstr(absl::StrCat("$ ", root_,
-                                     "/bin/bazel run //tools:test_first_tool "
-                                     "-- --workspace=",
-                                     lane_)));
+  EXPECT_THAT(
+      HistoryReport(outcome),
+      HasSubstr(absl::StrCat("$ python3 -I tools/agents/bazel_gate.py ", root_,
+                             "/bin/bazel run //tools:test_first_tool "
+                             "-- --workspace=",
+                             lane_)));
   EXPECT_THAT(HistoryReport(outcome), HasSubstr("(exit 1)\n"));
 }
 
@@ -386,11 +412,14 @@ TEST_F(HistoryTest, AMainRepositoryThatCannotBeReadIsAnErrorNotAFinding) {
 TEST_F(HistoryTest, ACheckThatCannotBeStartedIsAnErrorNotAFinding) {
   Commit("1.1: code", "a.cc");
   HistoryOptions options = Options();
-  options.bazel = root_ + "/bin/missing";
+  // Not the Bazel: it runs under the gate, which says what a Bazel it cannot
+  // exec does (a traceback and exit 1, a finding), and the shell never sees
+  // that program.
+  options.bash = root_ + "/bin/missing";
 
   EXPECT_THAT(RunHistoryChecks(runner_, options),
               StatusIs(absl::StatusCode::kInternal,
-                       HasSubstr("could not run " + options.bazel)));
+                       HasSubstr("could not run " + options.bash)));
 }
 
 class GateUsersTest : public HistoryTest {
@@ -469,11 +498,18 @@ class ReleaseGateTest : public HistoryTest {
     ASSERT_THAT(syscalls::stat(gate_), IsOk());
     // What the checks ran: the release adds to it.
     before_ = BazelLog();
+    gate_before_ = GateLog();
   }
 
   std::string Released() { return BazelLog().substr(before_.size()); }
 
+  // What the gate was given by the release alone.
+  std::string ReleasedThroughTheGate() {
+    return GateLog().substr(gate_before_.size());
+  }
+
   std::string before_;
+  std::string gate_before_;
 };
 
 TEST_F(ReleaseGateTest, ShutsBazelDownThenExpungesThenRemovesTheWorktree) {
@@ -483,6 +519,10 @@ TEST_F(ReleaseGateTest, ShutsBazelDownThenExpungesThenRemovesTheWorktree) {
   EXPECT_THAT(Git(lane_, {"worktree", "list"}), Not(HasSubstr(".gate")));
   EXPECT_EQ(Released(), absl::StrCat("cwd=", gate_, " args=shutdown\ncwd=",
                                      gate_, " args=clean --expunge\n"));
+  // Both through main's gate, which the checkout holds.
+  EXPECT_EQ(ReleasedThroughTheGate(),
+            absl::StrCat(root_, "/bin/bazel shutdown\n", root_,
+                         "/bin/bazel clean --expunge\n"));
 }
 
 TEST_F(ReleaseGateTest, ADirectoryThatIsGoneLeavesARegistrationToPrune) {

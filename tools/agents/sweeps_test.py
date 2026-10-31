@@ -14,6 +14,12 @@ import dashboard_lanes
 import lane_fixture
 import sweeps
 
+# Every Bazel the sweeps run goes through this checkout's gate
+# (docs/rules/process/parallelism-and-budget.md).
+GATED_BAZEL = ["python3", "-I",
+               os.path.join(os.path.dirname(os.path.abspath(sweeps.__file__)),
+                            "bazel_gate.py"), "bazel"]
+
 SEEDED = {
     "doc-drift": "FINDING: docs/design.md:12: names tools/gone.py, "
                  "which is gone",
@@ -52,10 +58,10 @@ class FakeHost:
                                        **lane_fixture.GIT_IDENTITY})
             return done.returncode, done.stdout, done.stderr
         self.calls.append((list(argv), cwd))
-        if argv[:2] == ["bazel", "shutdown"]:
+        if argv == GATED_BAZEL + ["shutdown"]:
             self.dirs_at_shutdown.append(os.path.isdir(cwd))
             return self.shutdown_rc, "", ""
-        if argv[:3] == ["bazel", "info", "output_base"]:
+        if argv == GATED_BAZEL + ["info", "output_base"]:
             return 0, self.output_base + "\n", ""
         if any(a.endswith("model_chain.py") for a in argv):
             return self.pick_result
@@ -624,7 +630,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertEqual(self.host.commands("shutdown"),
-                         [(["bazel", "shutdown"], clone)])
+                         [(GATED_BAZEL + ["shutdown"], clone)])
         self.assertEqual(self.host.dirs_at_shutdown, [True])
         self.assertFalse(os.path.exists(clone))
         text = self.summary("daily")
@@ -702,7 +708,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertEqual(self.host.commands("shutdown"),
-                         [(["bazel", "shutdown"], self.lane)])
+                         [(GATED_BAZEL + ["shutdown"], self.lane)])
 
     def test_keeps_a_bazel_server_that_has_a_client(self):
         self.host.processes_ = [
@@ -721,7 +727,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertEqual(self.host.commands("shutdown"),
-                         [(["bazel", "shutdown"], self.lane)])
+                         [(GATED_BAZEL + ["shutdown"], self.lane)])
 
     def test_a_process_that_is_no_client_keeps_its_workspaces_server(self):
         self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"]),
@@ -753,7 +759,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertEqual(self.host.commands("shutdown"),
-                         [(["bazel", "shutdown"], self.main)])
+                         [(GATED_BAZEL + ["shutdown"], self.main)])
 
     def test_an_agent_recorded_on_a_lane_keeps_that_lanes_server(self):
         self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"])]
@@ -771,7 +777,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertEqual(self.host.commands("shutdown"),
-                         [(["bazel", "shutdown"], self.main)])
+                         [(GATED_BAZEL + ["shutdown"], self.main)])
 
     def test_a_client_that_started_after_the_plan_keeps_the_server(self):
         self.host.processes_ = [proc(20, "java", self.lane, ["bazel(lane-3)"])]
@@ -792,7 +798,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertEqual(self.host.commands("shutdown"),
-                         [(["bazel", "shutdown"], self.main)])
+                         [(GATED_BAZEL + ["shutdown"], self.main)])
 
     def test_an_idle_bazel_server_does_not_make_its_lane_in_use(self):
         lane_fixture.git(self.lane, "fetch", "-q", "origin", "main")

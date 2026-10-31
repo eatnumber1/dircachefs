@@ -2563,6 +2563,11 @@ class BazelThroughTheGateTest(CliFixture, unittest.TestCase):
                 ("if bazel test //x; then :; fi", "test"),
                 ("exec bazel shutdown", "shutdown"),
                 ("bazel --output_base=/o build //x", "build"),
+                # The value of a startup option is the next word, not the
+                # command (`bazel help startup_options`).
+                ("bazel --output_base /o build //x", "build"),
+                ("bazel --bazelrc /rc --max_idle_secs 5 test //x", "test"),
+                ("bazel --batch --output_user_root /u shutdown", "shutdown"),
                 ("bazelisk run //x", "run"),
                 ("bazel test //x # and then", "test"),
                 ('echo "$(bazel info)"', "info")):
@@ -2688,6 +2693,14 @@ class RealBazelClientsTest(unittest.TestCase):
     def test_the_gate_itself_is_listed(self):
         self.assertIn("tools/agents/bazel_gate.py",
                       [path for path, _ in self.rows()])
+
+    def test_the_list_names_nothing_but_the_gate_and_the_hook(self):
+        # The clients that were on it are routed (the list only shrinks): a
+        # file that runs Bazel plain again is reported by the check, not
+        # added here.
+        self.assertEqual(
+            {"tools/agents/bazel_gate.py", "tools/agents/bash_guard.py"},
+            {path for path, _ in self.rows()})
 
     def test_every_row_has_a_reason_of_several_words(self):
         rows = self.rows()

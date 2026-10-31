@@ -696,6 +696,16 @@ TEST(CheckTest, RefusesADirtyTreeBeforeTouchingGit) {
   EXPECT_THAT(runner.Checkouts(), IsEmpty());
 }
 
+TEST(CheckTest, NoCommandToRunBazelIsNoVerdictAndRunsNothing) {
+  ScriptedRunner runner = HappyRunner();
+  Options options = OptionsOf(runner);
+  options.bazel = {};
+  EXPECT_THAT(Check(runner, options),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("no command to run Bazel")));
+  EXPECT_THAT(runner.calls, IsEmpty());
+}
+
 TEST(CheckTest, RefusesAFirstCommitThatIsNotAnAncestorOfTheLast) {
   ScriptedRunner runner = HappyRunner();
   runner.answers[std::string("git merge-base --is-ancestor ") + kFirstSha +

@@ -166,6 +166,32 @@ def commit_checklists(git, repo, reviewer=REVIEWER_CHECKLIST):
     git(repo, ["commit", "-qm", "checklists"])
 
 
+# Stands in for tools/agents/bazel_gate.py in the gate checkout (main's copy,
+# which the history checks and the release of the checkout run Bazel through):
+# it logs the arguments it was given to FAKE_HISTORY_LOG.gate and execs the
+# Bazel it names, as the gate does with the gate off.
+FAKE_GATE_SCRIPT = """import json
+import os
+import sys
+
+with open(os.environ["FAKE_HISTORY_LOG"] + ".gate", "a",
+          encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+os.execvp(sys.argv[1], sys.argv[1:])
+"""
+
+
+def commit_gate(git, repo):
+    """Commits the stand-in gate to repo (a main repository): the gate
+    checkout is a worktree of it."""
+    path = os.path.join(repo, "tools/agents/bazel_gate.py")
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(FAKE_GATE_SCRIPT)
+    git(repo, ["add", "tools"])
+    git(repo, ["commit", "-qm", "gate"])
+
+
 FAKE_AGY_SCRIPT = """#!/usr/bin/env python3
 import json
 import os
@@ -3956,6 +3982,7 @@ class ClaudeBackendTest(unittest.TestCase):
         cls._git(main_repo, ["add", "hello.txt"])
         cls._git(main_repo, ["commit", "-m", "initial commit"])
         commit_checklists(cls._git, main_repo)
+        commit_gate(cls._git, main_repo)
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -5770,6 +5797,21 @@ class ClaudeBackendTest(unittest.TestCase):
             "- after worker: commit subjects ok; test first ok\n",
             self._out("summary.md"))
 
+    def test_the_bazel_of_the_checks_and_of_the_release_goes_through_the_gate(
+            self):
+        self.assertEqual(self._orchestrate(), 0)
+        gated = []
+        if os.path.exists(self.history_log + ".gate"):
+            with open(self.history_log + ".gate", encoding="utf-8") as f:
+                gated = [json.loads(line) for line in f]
+        # Each call names the Bazel it was asked to run: the test-first tool,
+        # then the release of the checkout.
+        self.assertEqual(
+            [call[:2] for call in gated],
+            [[self.fake_history, "run"], [self.fake_history, "shutdown"],
+             [self.fake_history, "clean"]])
+        self.assertEqual(gated[2][1:], ["clean", "--expunge"])
+
     def test_a_branch_that_changes_the_checker_is_judged_by_main(self):
         env = {"FAKE_CLAUDE_COMMIT_FILES":
                ".github/ci/commit_subjects.sh,tools/test_first.cc"}
@@ -7228,6 +7270,7 @@ class OpencodeBackendTest(unittest.TestCase):
         cls._git(main_repo, ["add", "hello.txt"])
         cls._git(main_repo, ["commit", "-m", "initial commit"])
         commit_checklists(cls._git, main_repo)
+        commit_gate(cls._git, main_repo)
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
