@@ -437,7 +437,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## Parallelism and budget
 
-- [Parallelism and budget](/docs/rules/process/parallelism-and-budget.md)
 - [Agent runs style checks](/docs/rules/process/agent-runs-style-checks.md)
 - [Zsh noclobber](/docs/rules/process/zsh-noclobber.md)
 

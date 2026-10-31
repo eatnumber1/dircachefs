@@ -579,11 +579,12 @@ to enable it (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
   new agents. Shut down agents, background loops and Bazel servers that
   are no longer needed.
 
-  **Every Bazel client goes through the gate** (the orchestrator's ruling,
-  2026-10-31, in russ's process, on the findings of the gate model,
-  `formal/README.md`, "The gate model"; no words of russ's are on record for
-  it): a script
-  or tool that runs Bazel runs it as
+  **Proposed, for russ to decide (not yet a rule): every Bazel client goes
+  through the gate** (the orchestrator's proposal, 2026-10-31, on the findings
+  of the gate model, `formal/README.md`, "The gate model"; no words of
+  russ's are on record for it, so it is out of the process index until he
+  rules; the check `repo_shape:bazel_through_the_gate` runs meanwhile): a
+  script or tool that runs Bazel runs it as
   `python3 -I tools/agents/bazel_gate.py bazel ...`, so that its CPUs are
   admitted like any other client's. A `bazel run` lets go of its units before
   its program does (F237d), so a program that runs Bazel plain is a client
