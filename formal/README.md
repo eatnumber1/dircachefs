@@ -3341,9 +3341,10 @@ the signal between two clients, and the overload bugs below.
 What nests or repeats in the code as it is on 2026-10-30, each as the shape
 the model takes. The weights are what `bazel_gate.weight` gives
 (`UNMETERED`: `query`, `cquery`, `aquery`, `info`, `shutdown`, `version`,
-`help`, `license` are 0; `build` is 1; `test`, `run` and `coverage` are 1 for
+`help`, `license`, `clean`, `dump`, `canonicalize-flags`, `mod`, `fetch` and
+`vendor` are 0; `build` is 1; `test`, `run` and `coverage` are 1 for
 `//tools/agents` targets and for a tools selection with no guest test, else
-`FULL` = 2; anything else, `canonicalize-flags` for one, is 2). A cost is the
+`FULL` = 2; anything else, `mobile-install` for one, is 2). A cost is the
 work: four CPUs of `user.bazelrc` (`jobs=4`, `cpu=4`) are two units.
 
 | Shape | In the code | In the model | Cell |

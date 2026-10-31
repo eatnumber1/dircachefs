@@ -1145,7 +1145,14 @@ for hours with no Bazel started (F277c). Name the real Bazel by path
 on `PATH`.
 `build`, `test`, `run` and `coverage` take units;
 `query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
-`help` and `license` are also unmetered. Any unrecognized or missing
+`help` and `license` are also unmetered, and so are the commands that run
+no action and start no compile or test worker (read from `bazel help` and
+`bazel help COMMAND` of Bazel 9.2.0): `clean` (with or without `--expunge`;
+a `clean --expunge` once waited 39 minutes for two units, 2026-10-31),
+`dump`, `canonicalize-flags`, `mod`, and `fetch` and `vendor`, which
+download repositories as a query's loading does. `mobile-install` and
+`print_action` build as `build` does and cost full weight like any
+command not named here. Any unrecognized or missing
 subcommand conservatively costs full weight and requires the wrapper in
 bash_guard. Both use the same conservative command parser, not a copy of
 Bazel's startup-option table. Use self-contained `--name=value` startup

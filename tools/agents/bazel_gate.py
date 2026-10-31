@@ -31,9 +31,22 @@ import premerge  # noqa: E402
 
 
 HEAVY = frozenset(("build", "test", "run", "coverage"))
+# The commands that run no action and so start no compile or test worker.
+# `bazel help` of 9.2.0 lists 20 commands. Four were free before: the queries
+# (query, cquery, aquery, info) and the informational ones (shutdown, version,
+# help, license). `bazel help COMMAND` says what the rest do: clean "Removes
+# bazel-created output ... and bazel metadata" (--expunge also stops the
+# server), dump "Dumps the internal state of the bazel server process",
+# canonicalize-flags "canonicalizes a list of bazel options", mod prints the
+# Bzlmod dependency graph (and `mod tidy` formats MODULE.bazel), fetch and
+# vendor download external repositories without building the targets. Their
+# loading is what query does, which is free. The others stay full: build,
+# test, run and coverage are priced below, mobile-install and print_action
+# build as build does, and a command Bazel adds later is unknown.
 UNMETERED = frozenset((
     "query", "cquery", "aquery", "info", "shutdown", "version",
-    "help", "license"))
+    "help", "license", "clean", "dump", "canonicalize-flags", "mod", "fetch",
+    "vendor"))
 # user.bazelrc: jobs=4, local_test_jobs=2, cpu=4;
 # host=8 cores. A full invocation reserves 4 CPUs: 8/4 = 2 full slots.
 # One unit is 2 CPUs (the host-test concurrency cap), so the budget is
