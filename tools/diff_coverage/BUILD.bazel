@@ -106,6 +106,20 @@ py_test(
     deps = [":diff_coverage_lib"],
 )
 
+# Nothing names the in-tree inputs of the old two-input check (F313). The
+# tree is found through MODULE.bazel's real path (as tools/repo_shape_test),
+# so the target is `external`: never served from the test cache.
+py_test(
+    name = "no_input_dir_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["no_input_dir_test.py"],
+    args = ["anchor=$(location //:MODULE.bazel)"],
+    data = ["//:MODULE.bazel"],
+    tags = ["external"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",
