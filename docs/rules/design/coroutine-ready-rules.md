@@ -13,11 +13,11 @@ index_order: 70
 index_text: Rules that hold now so that coroutines need no redesign.
 ---
 
-The planned architecture (not built) runs requests as C++ coroutines over
-io_uring, with several requests in flight on one thread and possibly
-several threads. Every backing syscall becomes a suspension point, and so
-might every SQLite call if SQLite's I/O moves onto the ring through a
-custom VFS. The code already follows the rules that make that safe:
+The planned architecture (not built) runs requests as C++ coroutines
+over io_uring, with several requests in flight on one thread and several
+threads. Every backing syscall becomes a suspension point, and so might
+every SQLite call if SQLite's I/O moves onto the ring through a custom
+VFS. The code already follows the rules that make that safe:
 
 - **One SQLite connection per thread (per ring), shared by its
   coroutines.** Transactions never span a suspension point: backing I/O

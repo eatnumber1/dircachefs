@@ -15,25 +15,26 @@ and `dcfs/remount.{h,cc}`.
 Contents:
 
 1. [Goals and non-goals](#goals-and-non-goals)
-2. [Assumptions](#assumptions)
-3. [Architecture and layering](#architecture-and-layering)
-4. [Identity model](#identity-model)
-5. [File descriptors and handles, never paths](#file-descriptors-and-handles-never-paths)
-6. [Filesystem identity and why submounts are refused](#filesystem-identity-and-why-submounts-are-refused)
-7. [The schema](#the-schema)
-8. [Population policy](#population-policy)
-9. [The write-through protocol](#the-write-through-protocol)
-10. [Crashes, power loss and recovery](#crashes-power-loss-and-recovery)
-11. [Concurrency, today and with coroutines](#concurrency-today-and-with-coroutines)
-12. [Writable opens and file contents](#writable-opens-and-file-contents)
-13. [Out-of-band change detection](#out-of-band-change-detection)
-14. [Caller credentials](#caller-credentials)
-15. [Extended attributes](#extended-attributes)
-16. [Startup and shutdown](#startup-and-shutdown)
-17. [Test strategy](#test-strategy)
-18. [Known gaps](#known-gaps)
-19. [Future work](#future-work)
-20. [The protocol model](#the-protocol-model)
+1. [Assumptions](#assumptions)
+1. [Where dcfs is going](#where-dcfs-is-going)
+1. [Architecture and layering](#architecture-and-layering)
+1. [Identity model](#identity-model)
+1. [File descriptors and handles, never paths](#file-descriptors-and-handles-never-paths)
+1. [Filesystem identity and why submounts are refused](#filesystem-identity-and-why-submounts-are-refused)
+1. [The schema](#the-schema)
+1. [Population policy](#population-policy)
+1. [The write-through protocol](#the-write-through-protocol)
+1. [Crashes, power loss and recovery](#crashes-power-loss-and-recovery)
+1. [Concurrency, today and with coroutines](#concurrency-today-and-with-coroutines)
+1. [Writable opens and file contents](#writable-opens-and-file-contents)
+1. [Out-of-band change detection](#out-of-band-change-detection)
+1. [Caller credentials](#caller-credentials)
+1. [Extended attributes](#extended-attributes)
+1. [Startup and shutdown](#startup-and-shutdown)
+1. [Test strategy](#test-strategy)
+1. [Known gaps](#known-gaps)
+1. [Future work](#future-work)
+1. [The protocol model](#the-protocol-model)
 
 ## Goals and non-goals
 
@@ -143,13 +144,14 @@ model that relies on it lists it as temporary
   (russ, 2026-10-31: "Dcfs will request parallel directory operations when
   it's multi-threaded."). Today it does not request it, so the kernel
   serializes lookups and readdirs per directory
-  ([Today](#concurrency-today-and-with-coroutines)). Plan step: none numbered yet.
+  ([Today](#today)). Plan step: none numbered yet.
 - **Requests run as C++ coroutines over io_uring**, with FUSE over io_uring
   for requests and io_uring for backing I/O. io_uring is required, with no
   fallback (russ, 2026-10-17, `docs/plan/README.md`, "Coroutines over
   io_uring"). Plan step: none numbered yet; see [Future work](#future-work).
 - **Cancellation is a per-request token, checked at every await, and in-flight
-  backing I/O is cancelled with `IORING_OP_ASYNC_CANCEL`.** Source:
+  backing I/O on the ring is cancelled with `IORING_OP_ASYNC_CANCEL`;
+  the synchronous calls of the next-to-last fact stay uninterruptible.** Source:
   `docs/plan/phases/22-cancellation.md`, "Coroutines + io_uring". Plan step:
   phase 22 wrote the plan; no numbered implementation step yet.
 - **The readdir attribute argument is checked again under coroutines.** The
@@ -164,15 +166,21 @@ model that relies on it lists it as temporary
   step: none numbered yet.
 - **dcfs builds without kernel io_uring support for `getdents64`,
   `open_by_handle_at`, `name_to_handle_at` and the `FS_IOC_GETVERSION`
-  `ioctl`, a constraint.** These four have no io_uring operation. dcfs keeps
-  them as synchronous calls on worker threads, even after everything else
+  `ioctl`, a constraint.** These four have no io_uring operation. dcfs
+  hands each of them to a worker thread and awaits the result (a
+  suspension point like the ring operations), even after everything else
   moves to io_uring. No design may assume that the kernel adds io_uring
-  operations for them (russ, 2026-10-31: "the io_uring operations being added
-  to the kernel is aspirational and we need to build without them for now, even
-  after we add io_uring support for everything else."); if the kernel ever
-  adds them, using them is a later change ([Future work](#future-work); entry
-  12 of the kernel patches list, `docs/plan/notes/kernel-patches.md`). Plan
-  step: none numbered yet.
+  operations for them (russ, 2026-10-31: "the io_uring operations being
+  added to the kernel is aspirational and we need to build without them for
+  now, even after we add io_uring support for everything else."); if the
+  kernel ever adds them, using them is a later change ([Future
+  work](#future-work); entry 12 of the kernel patches list,
+  `docs/plan/notes/kernel-patches.md`). The same holds for any other
+  backing call without an io_uring operation: a design uses a ring
+  operation only where one exists in the pinned kernel's
+  `include/uapi/linux/io_uring.h`, and otherwise makes the call as a
+  synchronous call on a worker thread. A request inside such a call is not
+  cancellable until it returns. Plan step: none numbered yet.
 
 ## Architecture and layering
 
@@ -2491,8 +2499,8 @@ None of this is built.
 - **C++ coroutines over io_uring.** FUSE-over-io_uring for requests
   (libfuse's `fuse_uring.c` is already compiled in through the BCR module,
   and the test kernel has `CONFIG_FUSE_IO_URING`), io_uring for backing
-  I/O (`statx`, `openat2`, `read`/`write`, `fsync`, `fallocate`, xattrs,
-  `linkat`, `unlinkat`, `renameat`, `mkdirat`, `symlinkat`), possibly an
+  I/O (`statx`, `openat2`, `read`/`write`, `fsync`, `fallocate`, get and set
+  xattrs, `linkat`, `unlinkat`, `renameat`, `mkdirat`, `symlinkat`), possibly an
   io_uring `sqlite3_vfs` for SQLite's own I/O, and one ring plus one SQLite
   connection per worker thread. Needs a coroutine task type, `co_return`
   status macros, and waiting on in-flight mutations where today's code

@@ -5684,3 +5684,12 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   every qemu test. The mark was cleared with `merge_lane --clear-red` before
   the merge, in this order: F317, F313 (5f3f1584, with F311's signal fix), the
   F237 stack (b1afd93a).
+
+- 2026-10-31, russ on the target architecture (docs/design.md, "Where dcfs is
+  going"): "Dcfs will request parallel directory operations when it's
+  multi-threaded." (fact 2) and "the io_uring operations being added to the
+  kernel is aspirational and we need to build without them for now, even after
+  we add io_uring support for everything else." (fact 7, a constraint; entry
+  12 of docs/plan/notes/kernel-patches.md). russ approved the list ("I approve
+  the list"); the Opus review of the section (foreman-7) corrected four
+  wordings and F326 records the formal README gap.

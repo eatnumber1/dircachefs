@@ -149,5 +149,7 @@ and start-up recovery (no caller). The request answers at its next
 interruption point after the syscall returns. The coroutine and io_uring
 rewrite lifts this: each request carries a cancellation token checked at
 every await (the same interruption points), and `IORING_OP_ASYNC_CANCEL`
-cancels in-flight backing I/O that io_uring can cancel; the rules above
+cancels in-flight backing I/O that io_uring can cancel; a call with no
+io_uring operation (the four of [Where dcfs is going](#where-dcfs-is-going),
+`syncfs` and the like) stays uninterruptible until it returns; the rules above
 carry over unchanged.
