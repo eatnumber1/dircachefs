@@ -162,6 +162,20 @@ journals (`README-foreman.md:41-46`, `:249-272`). To change:
   with redelivery, `Interrupt`.
 - Properties: `EnqueueNeverBlocks` (safety); `EveryMessageAcknowledged` for an
   idle receiver; under "a turn ends or is interrupted", an ack within one turn.
+- **Attended mode** (russ, 2026-10-31, asked whether messages to a foreman
+  are blocked while he is attached: no). When russ is attached to a foreman's
+  session interactively (`claude --resume`), no background turn runs on it
+  (one driver at a time), but messages are not blocked: they land in the inbox
+  and are delivered into the attended session at its turn boundaries (a hook
+  that adds the new inbox messages as context at each prompt or tool call),
+  with read as the acknowledgement. The model gets a driver
+  `{background, attended, none}`; `EnqueueNeverBlocks` holds in every mode;
+  `EveryMessageAcknowledged` holds under the attended driver too; and no two
+  drivers at once, with a known-bug cell for a background turn started during
+  attended mode (the attach must take the turn lock, or the background turn
+  must refuse while it is held). Slice 3 builds it with the rest of the
+  delivery. Whether a `--resume` hook can add inbox context is a probe against
+  the live CLI: unverified until then.
 - Stale anyway: one `Reserve` per role, no failed `Final`, `turn_failed`,
   `no_job_complete` (`README-foreman.md:232-236`, `:295-305`), F181, F203.
 
