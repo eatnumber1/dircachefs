@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 # Print, one line per fetched .deb (transitive packages included), the file
 # name and sha256 that MODULE.bazel.lock records for rules_distroless's apt
-# extension: `<file name> <sha256>`, sorted. third_party/debian/debs.lock and
-# debs-lane.lock are this script's output, checked in so a pin change shows
-# up as a reviewable diff; version_check.sh compares them.
+# extension: `<file name> <sha256>`, sorted. third_party/debian/debs.lock is
+# this script's output, checked in so a pin change shows up as a reviewable
+# diff; version_check.sh compares it.
 #
 # Usage: lock_debs.sh <MODULE.bazel.lock> [<dependency set>]
 #
