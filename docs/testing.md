@@ -166,8 +166,9 @@ everything not tagged `manual`.
 The counts above are an older snapshot: after F304-6
 (`docs/plan/notes/f304-sizing-2026-10-31.md`) the query finds 1,242 test
 targets, 645 small, 449 medium, 26 large and 122 enormous. F304-6 set each
-size from the measured time: pjdfstest, `nfs_test`, `cancel_test`, the four guest trace
-tests and most of the fault and stress guests moved down to small and medium.
+size from the measured time: pjdfstest, `nfs_test`, `cancel_test`, the four
+guest trace tests and most of the fault and stress guests moved down to small
+and medium.
 
 By kind: 345 `sh_test` (the QEMU macros expand to these), 219 TLC runs (213
 under `//formal`), 77 trace-validation tests (61 log tests over 50 hand-written

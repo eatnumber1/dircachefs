@@ -241,9 +241,9 @@ window", rule-quiet-output).
 each QEMU test declares its real needs with tags: `cpu:<vCPUs>` (`-smp`: 1,
 or 2 for the tests that keep two, "A quiet kernel") and `resources:memory:<guest allowance + 100>`
 (see "Guest memory"). Bazel then schedules only as many guests as fit in the
-machine. Timeouts are explicit (`short` unit, `moderate` most e2e, `long` where the
-guest's budgets or a sanitizer run need more, `eternal` xfstests, `stress_long`
-and `idle_long`).
+machine. Timeouts are explicit (`short` unit, `moderate` most e2e, `long` where
+the guest's budgets or a sanitizer run need more, `eternal` xfstests,
+`stress_long` and `idle_long`).
 
 New tests: pick the tier from the measured duration (read it from
 `bazel-testlogs/**/test.xml`).
@@ -1201,17 +1201,16 @@ latency-noisy run shows in.
 
 ### The cache database's durability (step 12.14)
 
-`sqlite_durability_test` (`_ext4` medium, `_xfs` small, `_btrfs` medium; the matrix is
-over the cache filesystem, the backing one is ext4;
+`sqlite_durability_test` (`_ext4` medium, `_xfs` small, `_btrfs` medium; the
+matrix is over the cache filesystem, the backing one is ext4;
 `guest/sqlite_durability.sh`) checks the model's abstraction of the cache
-database (`formal/README.md`, "Abstractions": a normal commit may be lost,
-an acknowledged synced one may not, the surviving commits are a prefix)
-against what SQLite leaves on a disk that reorders writes, which
-`drop-writes` and a killed QEMU cannot show (neither loses a write the disk
-completed). `sqlite_durability_short_test` (medium) is the same on ext4
-with an eight-operation script and a budget of 500 states. All boot the
-checking build: its cost counter (`$DCFS_COUNTERS_FILE`) is the record of
-dcfs's intent.
+database (`formal/README.md`, "Abstractions": a normal commit may be lost, an
+acknowledged synced one may not, the surviving commits are a prefix) against
+what SQLite leaves on a disk that reorders writes, which `drop-writes` and a
+killed QEMU cannot show (neither loses a write the disk completed).
+`sqlite_durability_short_test` (medium) is the same on ext4 with an
+eight-operation script and a budget of 500 states. All boot the checking build:
+its cost counter (`$DCFS_COUNTERS_FILE`) is the record of dcfs's intent.
 
 - **The disks.** The cache filesystem sits on dm-log-writes
   (`dm_log_writes`). The log, the replay disk and the copy-on-write store of
@@ -2772,12 +2771,12 @@ is installed in the e2e initramfs as `/bin/dcfs_bench` and run by
 - `Memory`: dcfs's RSS after `find`, after `drop_caches=2`, and bytes per
   object.
 
-`bench_readdir_test` (small tier, the build that ships) runs only the three `Readdir` cases on a
-`READDIR_ENTRIES`-entry directory (default 10000), for the readdir
-performance work. The default build is fastbuild (unoptimized); to measure
-an optimized dcfs, SQLite, Abseil, libfuse and benchmark library without
-rebuilding the kernel and QEMU (`-c opt` does, and the QEMU build then
-needs network access), optimize just those sources:
+`bench_readdir_test` (small tier, the build that ships) runs only the three
+`Readdir` cases on a `READDIR_ENTRIES`-entry directory (default 10000), for the
+readdir performance work. The default build is fastbuild (unoptimized); to
+measure an optimized dcfs, SQLite, Abseil, libfuse and benchmark library without
+rebuilding the kernel and QEMU (`-c opt` does, and the QEMU build then needs
+network access), optimize just those sources:
 
     bazel test //test/qemu:bench_readdir_test --test_output=all \
       '--per_file_copt=^(dcfs|bench)/.*,external/(abseil-cpp|sqlite3|libfuse|google_benchmark)\+/.*@-O2,-DNDEBUG'
