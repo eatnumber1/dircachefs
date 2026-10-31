@@ -217,5 +217,6 @@ worker turn to the ledger row. Where it is not the Python:
 - **The gate checkout is released when the run ends** (`foreman.py`): the
   hook is `Wrapup::ReleaseGate`, from `Owner::End` and `Owner::Run`.
 - **The opencode `bash` permission map (F274) is unverified** against a live
-  binary: the docs were unreachable in the only probe.
+  binary: the docs were unreachable in the only probe, so the test checks
+  the generated string only.
 
