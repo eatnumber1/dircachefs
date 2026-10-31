@@ -110,8 +110,9 @@ def plan(args, workspace, query):
 
 
 def build_command(plan_):
-    """The `bazel build` that runs the aspect's two tools on the units."""
-    return (["bazel", "build", "--aspects=" + ASPECT,
+    """The arguments of the `bazel build` that runs the aspect's two tools on
+    the units."""
+    return (["build", "--aspects=" + ASPECT,
              "--aspects_parameters=tidy=yes",
              "--output_groups=" + ",".join(plan_.groups)] + plan_.targets)
 
@@ -126,12 +127,19 @@ def output_paths(bin_dir, units):
     return paths
 
 
-def bazel(workspace, argv, check):
-    result = subprocess.run(argv, cwd=workspace, check=False,
+def bazel(workspace, args, check):
+    """Runs the Bazel command `args` in the workspace through its gate,
+    tools/agents/bazel_gate.py, so that it is admitted like any other client
+    (tools/agents/README.md, "bazel_gate"): the run of this tool holds no
+    units while its program works. Returns its standard output, if `check`
+    captures it; a nonzero status, the gate's own included, is a ValueError."""
+    gate = os.path.join(workspace, "tools", "agents", "bazel_gate.py")
+    result = subprocess.run(["python3", "-I", gate, "bazel"] + args,
+                            cwd=workspace, check=False,
                             capture_output=check, text=True)
     if result.returncode != 0:
-        raise ValueError("%s exited %d: %s" % (
-            " ".join(argv[:2]), result.returncode, result.stderr or ""))
+        raise ValueError("bazel %s exited %d: %s" % (
+            args[0], result.returncode, result.stderr or ""))
     return result.stdout
 
 
@@ -149,14 +157,13 @@ def main(argv):
             os.path.relpath(os.path.join(cwd, a), workspace) for a in argv]
 
     def query(expression):
-        return bazel(workspace, ["bazel", "query", "--output=label",
-                                 expression], True).split()
+        return bazel(workspace, ["query", "--output=label", expression],
+                     True).split()
 
     try:
         plan_ = plan(args, workspace, query)
         bazel(workspace, build_command(plan_), False)
-        bin_dir = bazel(workspace, ["bazel", "info", "bazel-bin"],
-                        True).strip()
+        bin_dir = bazel(workspace, ["info", "bazel-bin"], True).strip()
     except ValueError as e:
         sys.exit("style_check: %s" % e)
     sources = {path: read(os.path.join(workspace, path))

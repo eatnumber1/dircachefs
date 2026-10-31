@@ -286,7 +286,7 @@ class PlanTest(unittest.TestCase):
 
     def test_the_build_command_applies_the_aspect_to_the_targets(self):
         self.assertEqual(
-            ["bazel", "build",
+            ["build",
              "--aspects=//tools:style_checks.bzl%style_aspect",
              "--aspects_parameters=tidy=yes",
              "--output_groups=style_tu@dcfs/a.cc,style_tu@dcfs/b.cc",
@@ -342,15 +342,14 @@ class GateTest(unittest.TestCase):
 
     def test_a_command_is_run_by_the_gate_not_as_plain_bazel(self):
         out = style_check.bazel(
-            self.workspace, ["bazel", "info", "bazel-bin"], True)
+            self.workspace, ["info", "bazel-bin"], True)
 
         self.assertEqual(self.logged(), [["gate", "bazel", "info",
                                           "bazel-bin"]])
         self.assertEqual(out, "out of gate\n")
 
     def test_the_build_command_runs_through_the_gate_too(self):
-        style_check.bazel(self.workspace, ["bazel", "build", "//dcfs:a"],
-                          False)
+        style_check.bazel(self.workspace, ["build", "//dcfs:a"], False)
 
         self.assertEqual(self.logged(), [["gate", "bazel", "build",
                                           "//dcfs:a"]])
@@ -360,8 +359,7 @@ class GateTest(unittest.TestCase):
                                    "bazel_gate.py"), "gate", status=1)
 
         with self.assertRaisesRegex(ValueError, "exited 1"):
-            style_check.bazel(self.workspace, ["bazel", "info", "bazel-bin"],
-                              True)
+            style_check.bazel(self.workspace, ["info", "bazel-bin"], True)
 
 
 class FixtureTest(unittest.TestCase):
