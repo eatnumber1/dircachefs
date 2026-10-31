@@ -167,6 +167,30 @@ TEST_F(AcceptanceTest, ScratchRefusesWhereTheParentLeadsIntoAForbiddenRoot) {
   EXPECT_THAT(MakeScratch(sibling, 0, forbidden), IsOk());
 }
 
+TEST_F(AcceptanceTest, TheLayoutIsThreeNewDirectoriesBelowTheScratch) {
+  ASSERT_OK_AND_ASSIGN(Layout layout, MakeLayout(dir_));
+  EXPECT_EQ(layout.lane, dir_ + "/lane");
+  EXPECT_EQ(layout.bazel_cache, dir_ + "/bazel-cache");
+  // The launcher's default is the host gates' own slots, which the check must
+  // not touch (docs/plan/notes/lane-acceptance-2026-10-28.md).
+  EXPECT_EQ(layout.gate_slots, dir_ + "/gate-slots");
+  for (const std::string &path :
+       {layout.lane, layout.bazel_cache, layout.gate_slots}) {
+    ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(path));
+    EXPECT_TRUE(S_ISDIR(st.st_mode)) << path;
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory(dir_));
+  EXPECT_THAT(names, ElementsAre("bazel-cache", "gate-slots", "lane"));
+}
+
+TEST_F(AcceptanceTest, TheLayoutRefusesAScratchThatIsMissingOrAlreadyUsed) {
+  EXPECT_THAT(MakeLayout(dir_ + "/missing"),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(MakeLayout(dir_), IsOk());
+  // A second layout in the same scratch would share the first one's state.
+  EXPECT_THAT(MakeLayout(dir_), StatusIs(absl::StatusCode::kAlreadyExists));
+}
+
 TEST_F(AcceptanceTest, SnapshotsSeeWhatChangedInADirectory) {
   std::string watched = Make("watched");
   ASSERT_THAT(WriteFile(watched + "/keep", "1"), IsOk());

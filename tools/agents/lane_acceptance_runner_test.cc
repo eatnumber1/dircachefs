@@ -10,6 +10,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -27,12 +28,15 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
 using ::testing::Ge;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Not;
 
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDirectoryMode = 0755;
+constexpr mode_t kDataMode = 0644;
 // What git exits with after a fatal error: die() in git's usage.c exits 128
 // (git's own source, not read in this checkout).
 constexpr int kGitFatal = 128;
@@ -174,6 +178,126 @@ TEST_F(RunnerTest, APayloadThatDoesNotStartIsAnErrorNotAPass) {
 TEST_F(RunnerTest, ALauncherThatEndsBeforeSayingReadyIsAnError) {
   LauncherRunner runner = RunnerFor(Script("silent", "#!/bin/sh\nexit 0\n"));
   EXPECT_THAT(runner.KillPath(), StatusIs(absl::StatusCode::kUnavailable));
+}
+
+// RunInSandbox over a fake launcher that prints its arguments: every check
+// then fails on its own wrong answer, which is what these tests read.
+class SandboxRunTest : public RunnerTest {
+ protected:
+  void SetUp() override {
+    RunnerTest::SetUp();
+    scratch_ = dir_ + "/scratch";
+    ASSERT_THAT(syscalls::mkdir(scratch_, kDirectoryMode), IsOk());
+    workspace_ = dir_ + "/workspace";
+    ASSERT_THAT(syscalls::mkdir(workspace_, kDirectoryMode), IsOk());
+    // A host that has bazel but not a cgroup or /dev/kvm; the default paths
+    // are the real host's, which the test must not depend on.
+    ASSERT_THAT(testonly::WriteFile(dir_ + "/bazel", "", kExecutableMode),
+                IsOk());
+    run_ = {.launcher = Script("launcher", kPrintsItsArguments),
+            .bwrap = "/pinned/bwrap",
+            .home = "/home/u",
+            .scratch = scratch_,
+            .workspace = workspace_,
+            .host = {.cgroup = dir_ + "/no-cgroup",
+                     .kvm = dir_ + "/no-kvm",
+                     .bazel = dir_ + "/bazel"}};
+  }
+
+  static const CheckResult *Find(const std::vector<CheckResult> &results,
+                                 std::string_view name) {
+    for (const CheckResult &result : results) {
+      if (result.name == name) return &result;
+    }
+    return nullptr;
+  }
+
+  std::string scratch_, workspace_;
+  SandboxRun run_;
+};
+
+TEST_F(SandboxRunTest, RunsEveryCheckThroughTheLauncherWithTheScratchsPaths) {
+  run_.keep_scratch = true;
+  std::vector<CheckResult> results;
+  ASSERT_THAT(RunInSandbox(run_, results), IsOk());
+  std::vector<std::string> names;
+  for (const CheckResult &result : results) names.push_back(result.name);
+  // The opt-in kvm check is not among them.
+  EXPECT_THAT(names, ElementsAre("shell", "git", "python", "tar", "identity",
+                                 "cgroup", "exit", "status", "kill", "bazel"));
+  const CheckResult *shell = Find(results, "shell");
+  ASSERT_NE(shell, nullptr);
+  EXPECT_THAT(shell->detail, HasSubstr("--bwrap=/pinned/bwrap"));
+  EXPECT_THAT(shell->detail, HasSubstr("--home=/home/u"));
+  EXPECT_THAT(shell->detail,
+              HasSubstr(absl::StrCat("--lane=", scratch_, "/lane")));
+  EXPECT_THAT(shell->detail, HasSubstr(absl::StrCat("--bazel_cache=", scratch_,
+                                                    "/bazel-cache")));
+  // The launcher's own default would be the host gates' slots.
+  EXPECT_THAT(shell->detail, HasSubstr(absl::StrCat("--gate_slots=", scratch_,
+                                                    "/gate-slots")));
+  EXPECT_THAT(shell->detail, Not(HasSubstr("--devices")));
+}
+
+TEST_F(SandboxRunTest, TheKvmFlagAddsTheKvmCheck) {
+  ASSERT_THAT(testonly::WriteFile(dir_ + "/no-kvm", "", kExecutableMode),
+              IsOk());
+  run_.kvm = true;
+  std::vector<CheckResult> results;
+  ASSERT_THAT(RunInSandbox(run_, results), IsOk());
+  const CheckResult *kvm = Find(results, "kvm");
+  ASSERT_NE(kvm, nullptr);
+  EXPECT_THAT(kvm->detail, HasSubstr("--devices=/dev/kvm"));
+}
+
+TEST_F(SandboxRunTest, TheWorkspacesBazelVersionIsWhatTheBazelCheckExpects) {
+  ASSERT_THAT(
+      testonly::WriteFile(workspace_ + "/.bazelversion", "9.2.0\n", kDataMode),
+      IsOk());
+  std::vector<CheckResult> results;
+  ASSERT_THAT(RunInSandbox(run_, results), IsOk());
+  const CheckResult *bazel = Find(results, "bazel");
+  ASSERT_NE(bazel, nullptr);
+  EXPECT_THAT(bazel->detail, HasSubstr("expected bazel 9.2.0"));
+}
+
+TEST_F(SandboxRunTest, NoVersionFileOrNoWorkspaceLeavesTheBazelCheckNoAnswer) {
+  std::vector<CheckResult> results;
+  ASSERT_THAT(RunInSandbox(run_, results), IsOk());
+  const CheckResult *no_file = Find(results, "bazel");
+  ASSERT_NE(no_file, nullptr);
+  EXPECT_EQ(no_file->outcome, Outcome::kFail);
+  EXPECT_THAT(no_file->detail, HasSubstr("no Bazel version file"));
+
+  // The scratch of the first run is gone; make it again for the second.
+  ASSERT_THAT(syscalls::mkdir(scratch_, kDirectoryMode), IsOk());
+  run_.workspace = "";
+  results.clear();
+  ASSERT_THAT(RunInSandbox(run_, results), IsOk());
+  const CheckResult *no_workspace = Find(results, "bazel");
+  ASSERT_NE(no_workspace, nullptr);
+  EXPECT_THAT(no_workspace->detail, HasSubstr("no Bazel version file"));
+}
+
+TEST_F(SandboxRunTest, TheScratchIsRemovedAfterTheRunUnlessKept) {
+  std::vector<CheckResult> results;
+  ASSERT_THAT(RunInSandbox(run_, results), IsOk());
+  EXPECT_THAT(syscalls::stat(scratch_), StatusIs(absl::StatusCode::kNotFound));
+
+  ASSERT_THAT(syscalls::mkdir(scratch_, kDirectoryMode), IsOk());
+  run_.keep_scratch = true;
+  ASSERT_THAT(RunInSandbox(run_, results), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> kept, ListDirectory(scratch_));
+  EXPECT_THAT(kept, ElementsAre("bazel-cache", "gate-slots", "lane"));
+}
+
+TEST_F(SandboxRunTest, AFailedLayoutIsAnErrorAndTheScratchIsStillRemoved) {
+  ASSERT_THAT(syscalls::mkdir(scratch_ + "/lane", kDirectoryMode), IsOk());
+  std::vector<CheckResult> results;
+  EXPECT_THAT(RunInSandbox(run_, results),
+              StatusIs(absl::StatusCode::kAlreadyExists));
+  EXPECT_THAT(results, IsEmpty());
+  EXPECT_THAT(syscalls::stat(scratch_), StatusIs(absl::StatusCode::kNotFound));
 }
 
 class GitWorkspaceTest : public RunnerTest {
