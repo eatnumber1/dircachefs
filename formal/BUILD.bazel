@@ -79,6 +79,40 @@ tlc_test(
     srcs = ["dcfs.tla"],
 )
 
+# P6 S1: rename's atomicity (docs/plan/notes/
+# p6-rename-tests-design-2026-10-31.md, section 3.3). rename_nolock_test is
+# the main configuration (no kernel lock), rename_test today's locking with
+# a crash, rename_liveness_test RenameReplies.
+tlc_test(
+    name = "rename_nolock_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_rename_nolock.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
+tlc_test(
+    name = "rename_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_rename.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
+tlc_test(
+    name = "rename_liveness_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_rename_liveness.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
 tlc_test(
     name = "recovery_test",
     resources = "small",
@@ -471,6 +505,20 @@ KNOWN_BUGS = {
     # The phase-1 verification of every guard event of D that an unlink and
     # a rename had: it refuses under the kernel's lock.
     "phase1_reads_every_guard_event": "Action property NotRefusedUnderTheLock is violated",
+    # P6 S1 (not historical but for the last two): what makes a rename
+    # atomic (docs/plan/notes/p6-rename-tests-design-2026-10-31.md, section
+    # 3.3). Phase 1 marks the destination absent, or leaves the source
+    # known; phase 3's writes at phase 1; the model's EAGAIN before S1, for
+    # a rename and an unlink; a retry that keeps its stale snapshot; crash
+    # F1 and sync_during_mutation for a rename.
+    "rename_drops_dst_early": "Action property RenameObservedAtomic is violated",
+    "rename_keeps_src_known": "Action property RenameObservedAtomic is violated",
+    "rename_phase3_before_syscall": "Action property RenameErrorAtomic is violated",
+    "rename_reply_eagain": "Action property RenameNeverRefused is violated",
+    "unlink_reply_eagain": "Action property UnlinkNeverRefused is violated",
+    "rename_no_retry_progress": "Temporal properties were violated",
+    "rename_phase1_not_durable": "Invariant RenameCrashAtomic is violated",
+    "rename_sync_clears_dirty": "Invariant RenameCrashAtomic is violated",
 }
 
 # Step 12.12a: R4's finding in MC_nolock_small's bounds (medium).

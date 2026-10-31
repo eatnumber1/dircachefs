@@ -31,6 +31,15 @@ NolockGuardRequests == {"lookup", "readdir", "create", "unlink", "rename"}
 \* of F, F's setattr). MC_small has those that hold it.
 Phase1Requests == {"unlink", "rename", "fopen", "frelease", "fset"}
                       \cup UnlockedDKinds
+\* The rename configurations (P6 S1): renames, and the lookups and listings
+\* that observe them; MC_rename (with the kernel's lock and a crash) adds
+\* the sync points that clear the dirty mark a crash recovers from.
+RenameNolockRequests == {"lookup", "readdir", "rename"}
+RenameRequests == RenameNolockRequests \cup {"sync"}
+RenameLivenessRequests == {"lookup", "rename"}
+\* Every flag of a rename within D the model has (RenameFlags); not
+\* RENAME_WHITEOUT, which dcfs refuses with EINVAL (an open question).
+AllRenameFlags == {"none", "noreplace", "exchange"}
 
 (***************************************************************************)
 (* View: what TLC uses to tell states apart (the VIEW in a .cfg). Two      *)
@@ -93,7 +102,9 @@ IdleView(r) == IF r.pc = "idle" THEN IdleProc ELSE r
 (* the candidate rules for a fill that inserts F's row (the audit's G5).   *)
 (***************************************************************************)
 NotYet == FALSE
-\* A create's phase 3 may fail after its syscall (Phase3CanFail).
+\* A create's or a rename's phase 3 may fail after its syscall
+\* (Phase3CanFail); a rename's syscall may fail with an error the model
+\* does not tell apart (RenameCanRefuse).
 CanFail == TRUE
 \* Rule A: a child's attributes recorded only if its parent's fill is
 \* allowed too.

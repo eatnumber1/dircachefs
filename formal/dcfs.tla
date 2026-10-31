@@ -248,8 +248,9 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* `esnap` a fill's FillSnapshot and D's epoch at that time (`snap`: also a
 \* sync point's BeginSync snapshot); `rd*` what a
 \* syscall read; `mseq` the seq of the mutation's phase 1 (Mutation::Owns);
-\* `src` a rename's resolved source, `rsnap` D's entries clock when a
-\* rename or unlink arrived (ResolveSnapshot); `attempts` whether a readdir
+\* `src` and `dst` a rename's resolved source and destination, `fl` its
+\* flags (RenameFlags), `rsnap` D's entries clock when a rename or unlink
+\* arrived (ResolveSnapshot); `attempts` whether a readdir
 \* populated (1); `was` the pre-phase-1
 \* completeness (BugRestoreComplete only). Fields are reset once used, so
 \* that slots doing the same thing are the same state.
@@ -270,7 +271,8 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
              snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
              rdList |-> [x \in Names |-> NoObj], rdVer |-> 0,
-             mseq |-> 0, src |-> NoObj, rsnap |-> 0, attempts |-> 0,
+             mseq |-> 0, src |-> NoObj, dst |-> NoObj, fl |-> "none",
+             rsnap |-> 0, attempts |-> 0,
              was |-> FALSE, eff |-> None, win |-> {}, rep |-> NoRep,
              rb |-> FALSE, fsnap |-> 0, fheld |-> FALSE, frel |-> 0,
              fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
@@ -884,15 +886,18 @@ MarkAbsentEarly(d, names, attrs) ==
 \* commits at normal durability). Then the mutation is in flight on D
 \* (RegisterMutation). The caller records mseq = seq + 1. A mutation that
 \* names names of D changes D's entries (`eseq`); one that names none (an
-\* attribute change, a rename of D itself) does not.
-BeginMutation(names, attrs) ==
+\* attribute change, a rename of D itself) does not. BeginWith takes phase
+\* 1's writes as given: `new` is the cache after them.
+BeginWith(new, names) ==
     LET sync == ~durableD /\ ~BugPhase1NotDurable
-    IN /\ Commit(MarkUnknown(dbCur, names, attrs), sync)
+    IN /\ Commit(new, sync)
        /\ durableD' = (durableD \/ sync)
        /\ seq' = seq + 1
        /\ inflight' = inflight + 1
        /\ eseq' = IF names # {} THEN eseq + 1 ELSE eseq
        /\ UNCHANGED fm
+BeginMutation(names, attrs) ==
+    BeginWith(MarkUnknown(dbCur, names, attrs), names)
 
 \* Mutation::End: no longer in flight. `entries`: the mutation changes D's
 \* entries.
@@ -1033,8 +1038,15 @@ A3(p) ==
 \* name and D's attributes unknown, D dirty), then the unlinkat syscall.
 \* The code's phase 1 cannot refuse: with the kernel's lock no change of
 \* D's entries overlaps the resolve (Phase1Verifies, NotRefusedUnderTheLock).
-\* Without the lock the model replies EAGAIN where Phase1Verifies fails,
-\* writing nothing.
+\* Without the lock, where Phase1Verifies fails, Phase1Refusal: the model
+\* replies EAGAIN, writing nothing (`wait` is unused).
+ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
+Phase1Refusal(p, r, wait) == ReplyEagain(p, r, wait)
+\* The snapshot of D's entries a request takes when it resolves again.
+\* known_bugs/rename_no_retry_progress overrides it with
+\* StaleRetrySnapshot, which keeps the one it took at its arrival.
+RetrySnapshot(r) == ResolveSnapshot
+StaleRetrySnapshot(r) == r.rsnap
 U1(p) ==
     /\ At(p, "U1")
     /\ LET r == ps[p] IN
@@ -1045,7 +1057,7 @@ U1(p) ==
        THEN /\ BeginMutation({r.n}, TRUE)
             /\ Syscall(p, [InFlight(r, "U_sys") EXCEPT !.rsnap = 0])
        ELSE /\ UnchangedDB /\ UnchangedGuards
-            /\ Reply(p, r, Rep("EAGAIN", {}))
+            /\ Phase1Refusal(p, r, "U_wait")
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 2: unlinkat(D, name): ENOENT if the name is gone.
@@ -1089,21 +1101,27 @@ R0(p) ==
     /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 1 (cache::BeginRename): both names and D's attributes unknown, D
-\* dirty, then renameat2. As in U1, the code's cannot refuse; without the
-\* lock the model replies EAGAIN where Phase1Verifies fails.
+\* dirty (RenameMarks: what phase 1 writes of cache d), then renameat2. As
+\* in U1, the code's cannot refuse; without the lock, Phase1Refusal where
+\* Phase1Verifies fails.
 \* BugRenameStaleSource: no test, even without the lock (finding
 \* rename_stale_source: phase 3 links the source it resolved under the new
 \* name, which another rename moved meanwhile).
+RenameMarks(r, d) == MarkUnknown(d, {r.n, r.m}, TRUE)
 R1(p) ==
     /\ At(p, "R1")
     /\ LET r == ps[p] IN
        IF BugRenameStaleSource \/ Phase1Verifies(r)
-       THEN /\ BeginMutation({r.n, r.m}, TRUE)
+       THEN /\ BeginWith(RenameMarks(r, dbCur), {r.n, r.m})
             /\ Syscall(p, [InFlight(r, "R_sys") EXCEPT !.rsnap = 0])
        ELSE /\ UnchangedDB /\ UnchangedGuards
-            /\ Reply(p, r, Rep("EAGAIN", {}))
+            /\ Phase1Refusal(p, r, "R_wait")
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
+\* Whether renameat2 may fail with an error the model does not tell apart
+\* ("EREFUSED"): off (the rename configurations: RenameCanRefuse <-
+\* CanFail).
+RenameCanRefuse == FALSE
 \* Phase 2: renameat2(D, n, D, m): moves whatever n names now over m;
 \* ENOENT if n is gone.
 RSys(p) ==
@@ -1750,6 +1768,9 @@ LockFree(locked) == locked => \A q \in Procs : ~ps[q].locked
 \* (the litmus configurations put in a fixed program instead, step 12.8:
 \* ArriveAllowed <- ScriptAllows in MClitmus.tla).
 ArriveAllowed(kind, n, m) == TRUE
+\* The flags a rename arrives with: none (the rename configurations add
+\* RENAME_NOREPLACE and RENAME_EXCHANGE: RenameFlags <- AllRenameFlags).
+RenameFlags == {"none"}
 \* The sets of names D may start with (Init): any (a litmus configuration
 \* fixes them: InitPresent <- ...).
 InitPresent == SUBSET Names
@@ -2616,6 +2637,77 @@ RefusedOnlyForAnOverlap ==
 \* guard event of D that the code had, violates it.
 NotRefusedUnderTheLock ==
     [][KernelDirLock => \A p \in Procs : ~Refused(p)]_vars
+
+\* No request of kind k replies EAGAIN, with the kernel's lock or without
+\* it (docs/design.md, "waiting or ... retrying without bound"). On the
+\* reply step: the VIEW forgets an idle slot's reply (IdleView), so an
+\* invariant over it could miss one. (TLC finds the action of a property
+\* only through definitions with no parameters: hence two properties.)
+NotRefusedStep(k) ==
+    \A p \in Procs :
+      (Serving /\ ps[p].pc # "idle" /\ ps[p].kind = k /\ ps'[p].pc = "idle")
+        => ps'[p].rep.e # "EAGAIN"
+RenameNeverRefused == [][NotRefusedStep("rename")]_vars
+UnlinkNeverRefused == [][NotRefusedStep("unlink")]_vars
+
+-----------------------------------------------------------------------------
+(* A rename is atomic (docs/plan/notes/p6-rename-tests-design-2026-10-31.md, *)
+(* section 3.2). Each property is stated for rename by name, though a      *)
+(* general one (EffectAtSyscall, ReplyObservable, CrashSafe) implies part  *)
+(* of it, as CrashRefines is.                                              *)
+
+\* What renameat2(D, n, D, m) with flags fl makes of D's names o, when it
+\* succeeds: a swap for RENAME_EXCHANGE, else m names what n named and n
+\* nothing.
+RenamedNames(o, n, m, fl) ==
+    IF fl = "exchange" THEN [o EXCEPT ![m] = o[n], ![n] = o[m]]
+    ELSE [o EXCEPT ![m] = o[n], ![n] = NoObj]
+
+\* What other requests see of D's names changes at a rename's syscall
+\* exactly as the backing's renameat2 changes them (taken as one atomic
+\* step, as given), and nothing on its failure; at any other step of an
+\* in-flight rename, its two names change only at another request's
+\* syscall. No partial rename is ever visible on top of the backing's:
+\* dcfs's phase 1 marks and phase 3 writes expose none.
+RenameObservedAtomic ==
+    [][Serving =>
+         LET o == Observed(dbCur, bCur).names
+             o2 == Observed(dbCur', bCur').names
+         IN \A p \in Procs :
+              LET r == ps[p] IN
+              /\ RenameSyscall(p) =>
+                   o2 = IF ps'[p].eff = "ok"
+                        THEN RenamedNames(o, r.n, r.m, r.fl) ELSE o
+              /\ (r.kind = "rename" /\ r.pc # "idle" /\ ~SyscallStep)
+                   => o2[r.n] = o[r.n] /\ o2[r.m] = o[r.m]]_vars
+
+\* From a rename's failed syscall to its reply, what other requests see of
+\* its two names is the backing's (which the failure left as they were),
+\* and the reply is the syscall's error (EINTR if the re-resolve after it
+\* is interrupted).
+RenameErrorAtomic ==
+    [][Serving =>
+         \A p \in Procs :
+           /\ (ps'[p].kind = "rename" /\ ps'[p].eff \notin {None, "ok"})
+                => \A x \in {ps'[p].n, ps'[p].m} :
+                     Observed(dbCur', bCur').names[x] = bCur'.names[x]
+           /\ (ps[p].kind = "rename" /\ ps[p].eff \notin {None, "ok"}
+               /\ ps'[p].pc = "idle")
+                => ps'[p].rep.e \in {ps[p].eff, "EINTR"}]_vars
+
+\* Whatever a power loss leaves of the two disks, what dcfs serves of D's
+\* names once recovery has run is exactly what the backing was left with:
+\* CrashRefines with equality on the names, not membership in the
+\* regime's states (membership would accept the old pair served after
+\* the backing kept the rename).
+RenameCrashAtomic ==
+    \A s \in dbOpts, t \in MetaCrash :
+        Observed(RecoverDirty(s), t).names = t.names
+
+\* Every rename that arrives replies (under FairSpec; MaxMutations bounds
+\* the renames that can make its phase 1 wait).
+RenameReplies ==
+    \A p \in Procs : ps[p].kind = "rename" ~> ps[p].pc = "idle"
 
 \* Recovery always terminates: the daemon always gets back to serving.
 RecoveryTerminates == (mode # "up") ~> (mode = "up")
