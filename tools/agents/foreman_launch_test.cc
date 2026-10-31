@@ -46,9 +46,12 @@ namespace dcfs::foreman {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Not;
 
 constexpr char kPath[] = "/usr/bin:/bin";
@@ -337,6 +340,101 @@ TEST_F(LaunchTest, ForemanWaitOnACorruptOwnerPidExitsWithTheErrorCode) {
 
 absl::StatusOr<std::string> UnreadableStartTime(pid_t) {
   return absl::InternalError("no /proc/PID/stat");
+}
+
+// F243: a lane argument that was not a directory crashed a launch twice on
+// 2026-10-27. It is refused first, with a message, before the claim writes a
+// lock file anywhere.
+TEST_F(LaunchTest, ALaneThatIsNotADirectoryIsRefusedFirstWithAMessage) {
+  const std::string missing = root_ + "/missing";
+  const std::string file = lane_ + "/a.txt";
+  for (const std::string &lane : {missing, file}) {
+    LaunchOptions options = {.lane = lane,
+                             .branch = "topic",
+                             .step = "F1",
+                             .runs_dir = runs_,
+                             .worker_command = "true",
+                             .reviewer_command = "true"};
+    EXPECT_THAT(
+        Launch(git_, options),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 AllOf(HasSubstr(lane), HasSubstr("is not a directory"))))
+        << lane;
+  }
+  EXPECT_THAT(syscalls::stat(missing + "/" + std::string(kLockFileName)),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(testonly::ListDirectory(runs_), IsOkAndHolds(IsEmpty()));
+}
+
+TEST_F(LaunchTest, TheBinaryRefusesALaneThatIsNotADirectoryWithExitThree) {
+  ASSERT_OK_AND_ASSIGN(
+      test_first::CommandResult run,
+      Foreman({"launch", "--lane=" + root_ + "/missing", "--branch=topic",
+               "--step=F1", "--runs=" + runs_}));
+  EXPECT_EQ(run.exit_code, kRefused) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("is not a directory"));
+}
+
+// F260: a step label whose F number nobody issued is refused (foreman.py
+// f_number_problem). The answer is dashboard_lanes.py's: `f-number check F187`
+// prints `issued` or `unissued`.
+class FNumberTest : public LaunchTest {
+ protected:
+  // A dashboard_lanes.py that records its arguments and prints `answer`.
+  std::vector<std::string> FakeDashboardLanes(const std::string &answer,
+                                              int exit_code = 0) {
+    Write(root_ + "/dashboard_lanes",
+          absl::StrCat("#!/bin/sh\necho \"$@\" >> ", root_, "/dl.args\necho ",
+                       answer, "\nexit ", exit_code, "\n"));
+    Sh("chmod +x " + root_ + "/dashboard_lanes");
+    return {root_ + "/dashboard_lanes"};
+  }
+
+  LaunchOptions Options(const std::vector<std::string> &dashboard_lanes) {
+    return {.lane = lane_,
+            .branch = "topic",
+            .step = "F187s1",
+            .runs_dir = runs_,
+            .worker_command = "true",
+            .reviewer_command = "true",
+            .mode = RUN_MODE_SINGLE,
+            .dashboard_lanes_cmd = dashboard_lanes,
+            .dashboard_cmd = {"true"},
+            .main_repo = root_ + "/main"};
+  }
+};
+
+TEST_F(FNumberTest, AnF187NobodyIssuedIsRefusedBeforeTheClaim) {
+  std::vector<std::string> cmd = FakeDashboardLanes("unissued");
+  EXPECT_THAT(Launch(git_, Options(cmd)),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("F187"), HasSubstr("was not issued"))));
+  ASSERT_OK_AND_ASSIGN(std::string args,
+                       testonly::ReadFileToString(root_ + "/dl.args"));
+  EXPECT_EQ(args, "f-number check F187\n");
+  // Nothing was written: no lock file, no run directory.
+  EXPECT_THAT(syscalls::stat(lane_ + "/" + std::string(kLockFileName)),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(testonly::ListDirectory(runs_), IsOkAndHolds(IsEmpty()));
+}
+
+TEST_F(FNumberTest, ACheckThatCannotBeReadRefusesAndSaysSo) {
+  std::vector<std::string> cmd = FakeDashboardLanes("boom", 1);
+  EXPECT_THAT(
+      Launch(git_, Options(cmd)),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr("could not check F187"), HasSubstr("boom"))));
+}
+
+// The number is the digits right after the first F of the label (foreman.py
+// f_number_problem); FIX-F5 has none, so it is not checked.
+TEST(FNumberOfTest, IsTheDigitsRightAfterTheFirstF) {
+  EXPECT_EQ(FNumberOf("F187s3"), "F187");
+  EXPECT_EQ(FNumberOf("F257-decide2"), "F257");
+  EXPECT_EQ(FNumberOf("25.33-F12"), "F12");
+  EXPECT_EQ(FNumberOf("FIX-F5"), "");
+  EXPECT_EQ(FNumberOf("25.33"), "");
+  EXPECT_EQ(FNumberOf(""), "");
 }
 
 // A launch that fails once the owner is forked has told its caller there is no

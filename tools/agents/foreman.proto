@@ -32,6 +32,34 @@ message LaunchSpec {
   string reviewer_model = 12;
   string worker_prompt = 13;
   string reviewer_prompt = 14;
+  // What the run does besides its turns (RunMode).
+  RunMode mode = 15;
+  // The step whose subagent delegated this run, for the ledger row.
+  string parent = 16;
+  // The program and leading arguments of `dashboard_lanes.py` and of
+  // `dashboard.py` (`<cmd> ledger add ...`, `<cmd> refresh`), for a run that
+  // writes a ledger row.
+  repeated string dashboard_lanes_cmd = 17;
+  repeated string dashboard_cmd = 18;
+  // The repository whose `main` the history checks run from (`<lane>.gate`).
+  string main_repo = 19;
+  // Do not run the history checks of an orchestrated or single run.
+  bool no_history_check = 20;
+}
+
+// What a run does (foreman.py's modes). Everything but TURNS also writes the
+// run's tokens.json and summary.md, adds its ledger row and refreshes the
+// dashboard when the run ends.
+enum RunMode {
+  // The two roles and their journal, nothing else: the lifecycle tests and
+  // the formal journals.
+  RUN_MODE_TURNS = 0;
+  // The worker, the history check of its commits, then the reviewer.
+  RUN_MODE_ORCHESTRATOR = 1;
+  // The worker and the history check.
+  RUN_MODE_SINGLE = 2;
+  // The worker with nothing to write; its text is report.md. No branch.
+  RUN_MODE_READ_ONLY = 3;
 }
 
 // One recorded child of a run. Recorded before the fork (state "reserved") so
@@ -88,6 +116,22 @@ message TurnResult {
   optional Error error = 4;
   // Some text line of the turn is exactly JOB-COMPLETE.
   bool job_complete = 5;
+  // The turn's text, one line per text part (report.md is this less the
+  // JOB-COMPLETE line).
+  string text = 6;
+  // What the turn spent. A figure that is not set is unknown, never 0: the
+  // stream lacked it (a step that started and never finished).
+  message Usage {
+    optional int64 input_tokens = 1;
+    // Includes thinking_tokens, as foreman.py counts them.
+    optional int64 output_tokens = 2;
+    optional int64 thinking_tokens = 3;
+    optional int64 cache_read_tokens = 4;
+    optional int64 cache_creation_tokens = 5;
+    optional double cost_usd = 6;
+    double duration_s = 7;
+  }
+  Usage usage = 7;
 }
 
 // The parts of opencode's `--format json` events (testdata/opencode_run_*.jsonl)
@@ -101,10 +145,25 @@ message OpencodeToolState {
   string error = 3;
 }
 
+message OpencodeCache {
+  optional int64 read = 1;
+  optional int64 write = 2;
+}
+
+message OpencodeTokens {
+  optional int64 input = 1;
+  optional int64 output = 2;
+  optional int64 reasoning = 3;
+  OpencodeCache cache = 4;
+}
+
 message OpencodePart {
   string text = 1;
   string tool = 2;
   OpencodeToolState state = 3;
+  // A step_finish part: what the step cost and used.
+  optional double cost = 4;
+  OpencodeTokens tokens = 5;
 }
 
 message OpencodeEventError {
@@ -118,4 +177,6 @@ message OpencodeEvent {
   string session_id = 2 [json_name = "sessionID"];
   OpencodePart part = 3;
   OpencodeEventError error = 4;
+  // Milliseconds since the epoch.
+  optional int64 timestamp = 5;
 }

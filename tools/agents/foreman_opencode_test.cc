@@ -313,6 +313,48 @@ TEST(OpencodeReadTest, ATurnWhoseLastStepFinishIsMissingIsStillRead) {
   EXPECT_TRUE(result.job_complete());
 }
 
+// foreman.py's usage_from_opencode sums the steps; output includes the
+// reasoning; the count is unknown, not partial, when a step never finished
+// (testdata/opencode_run_no_step_finish.jsonl).
+TEST(OpencodeReadTest, TheUsageIsTheSumOfTheStepsFinished) {
+  TurnResult::Usage usage = Read(Recorded("opencode_run_ok.jsonl")).usage();
+  EXPECT_EQ(usage.input_tokens(), 4 + 2);
+  EXPECT_EQ(usage.output_tokens(), 61 + 0 + 21 + 59);
+  EXPECT_EQ(usage.thinking_tokens(), 59);
+  EXPECT_EQ(usage.cache_read_tokens(), 7310 + 7425);
+  EXPECT_EQ(usage.cache_creation_tokens(), 115 + 101);
+  EXPECT_NEAR(usage.cost_usd(), 0.000118375 + 0.000127075, 1e-12);
+  EXPECT_NEAR(usage.duration_s(), (1792838304709 - 1792838302385) / 1000.0,
+              1e-9);
+}
+
+TEST(OpencodeReadTest, AStepThatNeverFinishedLeavesTheFiguresUnknown) {
+  TurnResult::Usage usage =
+      Read(Recorded("opencode_run_no_step_finish.jsonl")).usage();
+  EXPECT_FALSE(usage.has_input_tokens());
+  EXPECT_FALSE(usage.has_output_tokens());
+  EXPECT_FALSE(usage.has_thinking_tokens());
+  EXPECT_FALSE(usage.has_cache_read_tokens());
+  EXPECT_FALSE(usage.has_cache_creation_tokens());
+  EXPECT_FALSE(usage.has_cost_usd());
+}
+
+TEST(OpencodeReadTest, ACostMissingFromAStepLeavesOnlyTheCostUnknown) {
+  std::string stream = absl::StrCat(
+      R"({"type":"step_start","sessionID":"ses_1","timestamp":1000})", "\n",
+      R"({"type":"step_finish","sessionID":"ses_1","timestamp":2000,)",
+      R"("part":{"tokens":{"input":3,"output":4,"reasoning":0,)",
+      R"("cache":{"read":5,"write":6}}}})", "\n");
+  TurnResult::Usage usage = Read(stream).usage();
+  EXPECT_EQ(usage.input_tokens(), 3);
+  EXPECT_FALSE(usage.has_cost_usd());
+}
+
+TEST(OpencodeReadTest, TheTextOfTheTurnIsKeptForTheReport) {
+  EXPECT_EQ(Read(Recorded("opencode_run_ok.jsonl")).text(),
+            "The file contains: alpha\n\nJOB-COMPLETE\n");
+}
+
 TEST(OpencodeReadTest, ARefusedToolCallIsADenialButNotAnError) {
   TurnResult result = Read(Recorded("opencode_run_refused.jsonl"));
   EXPECT_THAT(result.denials(),

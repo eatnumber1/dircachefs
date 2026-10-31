@@ -11,9 +11,11 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_children.h"
 #include "tools/agents/foreman_preflight.h"
 #include "tools/test_first.h"
@@ -39,6 +41,16 @@ struct LaunchOptions {
   std::string reviewer_model;
   std::string worker_prompt;
   std::string reviewer_prompt;
+  // What the run does besides its turns (LaunchSpec.mode). Every mode but
+  // RUN_MODE_TURNS needs the two dashboard commands, and a write mode the
+  // main repository the history checks run from.
+  RunMode mode = RUN_MODE_TURNS;
+  std::string parent;
+  // The program and leading arguments of dashboard_lanes.py and dashboard.py.
+  std::vector<std::string> dashboard_lanes_cmd;
+  std::vector<std::string> dashboard_cmd;
+  std::string main_repo;
+  bool no_history_check = false;
   Existing existing = Existing::kContinue;
   // How the owner's start time is read for owner.pid: a test makes it fail,
   // which no owner can be made to cause from outside (/proc/PID/stat of a
@@ -50,6 +62,10 @@ struct LaunchResult {
   std::string run_id;
   std::string run_dir;
 };
+
+// The F number a step label names: "F187" for "F187s3", "" for a label with
+// none (foreman.py f_number_problem).
+std::string FNumberOf(std::string_view step);
 
 // kUnavailable when another run holds the lane (the refusal is recorded in
 // the holder's journal as run 2), kFailedPrecondition or kInvalidArgument

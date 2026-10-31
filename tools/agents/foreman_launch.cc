@@ -90,6 +90,11 @@ absl::Status PublishOwnerPid(const LaunchOptions &options,
 
 }  // namespace
 
+std::string FNumberOf(std::string_view step) {
+  (void)step;
+  return "";
+}
+
 absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
                                     const LaunchOptions &options) {
   // Admit: the claim first, because everything after it reads or writes the
