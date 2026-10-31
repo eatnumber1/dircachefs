@@ -2573,6 +2573,20 @@ class LedgerTest(Fixture):
                         state["errors"])
         self.assertIn("ledger", state["stale"])
 
+    def test_a_missing_ledger_says_no_ledger_and_where(self):
+        state = dashboard.refresh(self.env)
+        self.assertIn("ledger: no ledger at %s" % self.env.ledger_path(),
+                      state["errors"])
+
+    def test_an_unreadable_ledger_is_an_error_not_a_crash(self):
+        # A directory where the file belongs: open() fails with an OSError,
+        # as a permission error would.
+        os.makedirs(self.env.ledger_path())
+        state = dashboard.refresh(self.env)
+        self.assertTrue(any(e.startswith("ledger:") for e in state["errors"]),
+                        state["errors"])
+        self.assertIn("ledger", state["stale"])
+
     def test_a_header_that_changed_is_refused(self):
         self.ledger_file("id\tstep\n1\t2\n")
         state = dashboard.refresh(self.env)
