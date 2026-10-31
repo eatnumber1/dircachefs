@@ -152,8 +152,8 @@ class LaunchTest : public ::testing::Test {
   absl::StatusOr<test_first::CommandResult> RunLaunch(
       const std::string &branch, const std::string &worker,
       const std::string &reviewer = "true") {
-    return Foreman({"launch", "--lane=" + lane_, "--branch=" + branch,
-                    "--step=F1", "--runs=" + runs_,
+    return Foreman({"launch", "--mode=turns", "--lane=" + lane_,
+                    "--branch=" + branch, "--step=F1", "--runs=" + runs_,
                     "--worker_command=" + worker,
                     "--reviewer_command=" + reviewer});
   }
@@ -498,8 +498,8 @@ TEST_F(LaunchTest, ARunNamesItsBackendAndRunsItsRolesThroughIt) {
   Sh("chmod +x " + root_ + "/opencode");
   ASSERT_OK_AND_ASSIGN(
       test_first::CommandResult run,
-      Foreman({"launch", "--lane=" + lane_, "--branch=topic", "--step=F1",
-               "--runs=" + runs_, "--backend=opencode",
+      Foreman({"launch", "--mode=turns", "--lane=" + lane_, "--branch=topic",
+               "--step=F1", "--runs=" + runs_, "--backend=opencode",
                "--backend_binary=" + root_ + "/opencode",
                "--model=opencode-go/claude-haiku-5-5",
                "--worker_prompt=do the step", "--reviewer_prompt=review it"}));

@@ -2,15 +2,19 @@
 #include "tools/agents/foreman_launch.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
@@ -65,6 +69,63 @@ absl::Status Refused(std::string_view lane) {
                                    recorded.ToString())));
 }
 
+// F243: a lane that is not a directory crashed a launch twice on 2026-10-27.
+absl::Status CheckLane(std::string_view lane) {
+  absl::StatusOr<struct stat> found = syscalls::stat(lane);
+  if (found.ok() && S_ISDIR(found->st_mode)) return absl::OkStatus();
+  if (found.ok() || absl::IsNotFound(found.status())) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the lane ", lane, " is not a directory"));
+  }
+  return found.status();
+}
+
+// What a mode needs of the options: the dashboard commands for the ledger
+// row, the main repository for the history checks of a write run.
+absl::Status CheckMode(const LaunchOptions &options) {
+  if (options.mode == RUN_MODE_TURNS) return absl::OkStatus();
+  if (options.dashboard_lanes_cmd.empty() || options.dashboard_cmd.empty()) {
+    return absl::InvalidArgumentError(
+        "a run that writes a summary needs --dashboard_lanes_cmd and "
+        "--dashboard_cmd");
+  }
+  if (options.mode != RUN_MODE_READ_ONLY && !options.no_history_check &&
+      options.main_repo.empty()) {
+    return absl::InvalidArgumentError(
+        "a run that checks its history needs --main_repo");
+  }
+  return absl::OkStatus();
+}
+
+// F260 (foreman.py f_number_problem): the F number of the step label must be
+// one that `dashboard_lanes.py f-number allocate` issued, or that main has a
+// followups row or merged work for. The answer is `issued` or `unissued`.
+absl::Status CheckFNumber(test_first::CommandRunner &runner,
+                          const LaunchOptions &options) {
+  std::string number = FNumberOf(options.step);
+  if (number.empty() || options.dashboard_lanes_cmd.empty()) {
+    return absl::OkStatus();
+  }
+  std::vector<std::string> argv = options.dashboard_lanes_cmd;
+  argv.insert(argv.end(), {"f-number", "check", number});
+  ASSIGN_OR_RETURN(test_first::CommandResult checked, runner.Run(argv));
+  std::string_view answer = absl::StripAsciiWhitespace(checked.output);
+  if (answer == "issued") return absl::OkStatus();
+  constexpr std::string_view kHow =
+      "`dashboard_lanes.py f-number allocate` gives a number; take one and "
+      "dispatch again";
+  if (answer == "unissued") {
+    return absl::InvalidArgumentError(absl::StrCat(
+        number,
+        " was not issued by `dashboard_lanes.py f-number allocate` and has no "
+        "followups row or merged work on main; ",
+        kHow));
+  }
+  return absl::InvalidArgumentError(absl::StrCat(
+      "could not check ", number, " (`dashboard_lanes.py f-number check` exit ",
+      checked.exit_code, ", answer '", answer, "'); refusing; ", kHow));
+}
+
 absl::Status WriteNewFile(std::string_view path, std::string_view text) {
   // O_EXCL: a run directory's file is written once.
   ASSIGN_OR_RETURN(
@@ -91,22 +152,37 @@ absl::Status PublishOwnerPid(const LaunchOptions &options,
 }  // namespace
 
 std::string FNumberOf(std::string_view step) {
-  (void)step;
-  return "";
+  size_t first = step.find('F');
+  if (first == std::string_view::npos) return "";
+  std::string_view after = step.substr(first + 1);
+  size_t digits = 0;
+  while (digits < after.size() && absl::ascii_isdigit(after[digits])) ++digits;
+  if (digits == 0) return "";
+  return absl::StrCat("F", after.substr(0, digits));
 }
 
-absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
+absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &runner,
                                     const LaunchOptions &options) {
+  // The refusals that read nothing but the arguments come before the claim,
+  // which creates a file in the lane.
+  RETURN_IF_ERROR(CheckLane(options.lane));
+  RETURN_IF_ERROR(CheckMode(options));
+  RETURN_IF_ERROR(CheckFNumber(runner, options));
+
   // Admit: the claim first, because everything after it reads or writes the
   // lane. A holder is the refusal.
   absl::StatusOr<Claim> claim = Claim::Acquire(options.lane);
   if (absl::IsUnavailable(claim.status())) return Refused(options.lane);
   RETURN_IF_ERROR(claim.status());
 
-  ASSIGN_OR_RETURN(PreflightPlan plan, Decide(git, options.lane, options.branch,
-                                              options.base, options.existing));
-  // Everything below writes.
-  RETURN_IF_ERROR(Apply(git, options.lane, plan));
+  // A read-only run has no branch and writes nothing in the lane.
+  if (options.mode != RUN_MODE_READ_ONLY) {
+    ASSIGN_OR_RETURN(PreflightPlan plan,
+                     Decide(runner, options.lane, options.branch, options.base,
+                            options.existing));
+    // Everything below writes.
+    RETURN_IF_ERROR(Apply(runner, options.lane, plan));
+  }
 
   LaunchResult result;
   result.run_id =
@@ -132,6 +208,14 @@ absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
   spec.set_reviewer_model(options.reviewer_model);
   spec.set_worker_prompt(options.worker_prompt);
   spec.set_reviewer_prompt(options.reviewer_prompt);
+  spec.set_mode(options.mode);
+  spec.set_parent(options.parent);
+  spec.mutable_dashboard_lanes_cmd()->Assign(
+      options.dashboard_lanes_cmd.begin(), options.dashboard_lanes_cmd.end());
+  spec.mutable_dashboard_cmd()->Assign(options.dashboard_cmd.begin(),
+                                       options.dashboard_cmd.end());
+  spec.set_main_repo(options.main_repo);
+  spec.set_no_history_check(options.no_history_check);
   std::string json;
   RETURN_IF_ERROR(google::protobuf::json::MessageToJsonString(spec, &json));
   RETURN_IF_ERROR(

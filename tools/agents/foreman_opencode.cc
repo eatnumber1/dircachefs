@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_opencode.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -48,15 +51,28 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 4>
 // Tools the run may not use, from live probes of opencode 2.1.2 on
 // 2026-10-24 (tools/agents/README.md, "OpenCode backend"). `execute` (a
 // JavaScript runtime that fetched a web page in a probe) and `task` are
-// denied with the web tools, as the claude backend did not allow them.
-// `skill` and `todowrite` are denied too: left at `ask`, SkillTool wraps the
-// rejection as `Unable to load skill ID`, and neither is a tool a foreman job
-// needs.
-constexpr std::array<std::string_view, 7> kDeniedTools = {
-    "webfetch", "websearch", "task",     "execute",
-    "question", "skill",     "todowrite"};
+// denied. `skill` and `todowrite` are denied too: left at `ask`, SkillTool
+// wraps the rejection as `Unable to load skill ID`, and neither is a tool a
+// foreman job needs.
+constexpr std::array<std::string_view, 5> kDeniedTools = {
+    "task", "execute", "question", "skill", "todowrite"};
 constexpr std::array<std::string_view, 4> kReadTools = {"read", "grep", "glob",
                                                         "list"};
+// The web tools are allowed to every run (F142: research could not fetch a
+// source; the claude backend allows WebFetch and WebSearch, russ 2026-10-24,
+// tools/agents/README.md). Text fetched from the web is untrusted data.
+constexpr std::array<std::string_view, 2> kWebTools = {"webfetch", "websearch"};
+
+// Shell commands that name the Bazel cache are denied to a write run (F274;
+// docs/rules/process/no-bash-bazel-cache.md): the patterns are bash_guard's
+// two subjects, `~/.cache/bazel` and a `bazel-testlogs` component, as the
+// substring of a command (opencode's `*` matches any characters,
+// https://opencode.ai/docs/permissions/, so `~/.cache/bazel`, `$HOME/...` and
+// an absolute path all match). They are the mechanical half of the rule; a
+// command that reaches the cache without naming it (`cd ~/.cache && cat
+// bazel/x`) is bash_guard's to refuse on the claude backend.
+constexpr std::array<std::string_view, 2> kBashCachePatterns = {
+    "*.cache/bazel*", "*bazel-testlogs*"};
 
 // Read-only trees a write run may read: Bazel's cache and these source
 // trees, including QEMU (russ approved them on 2026-10-25).
@@ -165,6 +181,15 @@ std::string TreeRules(std::string_view catch_all, std::string_view action) {
   return absl::StrCat("{", absl::StrJoin(rules, ","), "}");
 }
 
+// Shell commands are allowed except those that name the Bazel cache.
+std::string BashRules() {
+  std::vector<std::string> rules = {Rule("*", "allow")};
+  for (std::string_view pattern : kBashCachePatterns) {
+    rules.push_back(Rule(pattern, "deny"));
+  }
+  return absl::StrCat("{", absl::StrJoin(rules, ","), "}");
+}
+
 // OPENCODE_CONFIG_CONTENT: the fixed permissions of a run. A write run may
 // edit and run shell commands, and read inside its directory and the approved
 // external trees; a read-only run may read anywhere and edit and run nothing.
@@ -180,6 +205,9 @@ std::string Config(std::string_view model, bool read_only) {
   for (std::string_view tool : kReadTools) {
     permission.push_back(Rule(tool, "allow"));
   }
+  for (std::string_view tool : kWebTools) {
+    permission.push_back(Rule(tool, "allow"));
+  }
   for (std::string_view tool : kDeniedTools) {
     permission.push_back(Rule(tool, "deny"));
   }
@@ -192,7 +220,7 @@ std::string Config(std::string_view model, bool read_only) {
                                       TreeRules("deny", "allow")));
     permission.push_back(
         absl::StrCat(Quote("edit"), ":", TreeRules("allow", "deny")));
-    permission.push_back(Rule("bash", "allow"));
+    permission.push_back(absl::StrCat(Quote("bash"), ":", BashRules()));
   }
   std::vector<std::string> disabled;
   disabled.reserve(kForbiddenProviders.size());
@@ -345,6 +373,80 @@ void SetError(const OpencodeEventError &error, TurnResult &result) {
   }
 }
 
+// The steps of a turn, summed for its usage. foreman.py reads the counts from
+// `opencode session export`, which would be a second child of the role
+// (design note, section 8); the stream's step_finish events carry the same
+// figures (testdata/opencode_run_ok.jsonl). The recorded streams sometimes end
+// without the last step_finish (testdata/opencode_run_no_step_finish.jsonl), so
+// the counts are known only when every step that started finished.
+struct Steps {
+  int started = 0;
+  int finished = 0;
+  // Every finished step named all of its token counts, and its cost.
+  bool counted = true;
+  bool priced = true;
+  int64_t input = 0;
+  int64_t output = 0;
+  int64_t thinking = 0;
+  int64_t cache_read = 0;
+  int64_t cache_creation = 0;
+  double cost = 0;
+  std::optional<int64_t> first_ms;
+  std::optional<int64_t> last_ms;
+};
+
+void FoldStep(const OpencodeEvent &event, Steps &steps) {
+  if (event.has_timestamp()) {
+    steps.first_ms =
+        std::min(steps.first_ms.value_or(event.timestamp()), event.timestamp());
+    steps.last_ms =
+        std::max(steps.last_ms.value_or(event.timestamp()), event.timestamp());
+  }
+  if (event.type() == "step_start") {
+    ++steps.started;
+    return;
+  }
+  if (event.type() != "step_finish") return;
+  ++steps.finished;
+  const OpencodePart &part = event.part();
+  const OpencodeTokens &tokens = part.tokens();
+  if (tokens.has_input() && tokens.has_output() && tokens.has_reasoning() &&
+      tokens.cache().has_read() && tokens.cache().has_write()) {
+    steps.input += tokens.input();
+    // Reasoning is output: it is part of output_tokens everywhere else.
+    steps.output += tokens.output() + tokens.reasoning();
+    steps.thinking += tokens.reasoning();
+    steps.cache_read += tokens.cache().read();
+    steps.cache_creation += tokens.cache().write();
+  } else {
+    steps.counted = false;
+  }
+  if (part.has_cost()) {
+    steps.cost += part.cost();
+  } else {
+    steps.priced = false;
+  }
+}
+
+void SetUsage(const Steps &steps, TurnResult &result) {
+  TurnResult::Usage *usage = result.mutable_usage();
+  if (steps.first_ms.has_value()) {
+    // Milliseconds, as foreman.py divides them.
+    usage->set_duration_s(
+        static_cast<double>(*steps.last_ms - *steps.first_ms) / 1000.0);
+  }
+  if (steps.finished == 0 || steps.finished != steps.started ||
+      !steps.counted) {
+    return;
+  }
+  usage->set_input_tokens(steps.input);
+  usage->set_output_tokens(steps.output);
+  usage->set_thinking_tokens(steps.thinking);
+  usage->set_cache_read_tokens(steps.cache_read);
+  usage->set_cache_creation_tokens(steps.cache_creation);
+  if (steps.priced) usage->set_cost_usd(steps.cost);
+}
+
 // Takes one event into the result and the text so far.
 void Fold(const OpencodeEvent &event, TurnResult &result, std::string &text) {
   if (event.type() == "text" && !event.part().text().empty()) {
@@ -362,13 +464,15 @@ void Fold(const OpencodeEvent &event, TurnResult &result, std::string &text) {
 // same, and is not to be taken for a clean turn.
 void FoldUntyped(
     const google::protobuf::Map<std::string, google::protobuf::Value> &fields,
-    TurnResult &result) {
+    TurnResult &result, Steps &steps) {
   auto type = fields.find("type");
   if (type == fields.end() ||
-      type->second.kind_case() != google::protobuf::Value::kStringValue ||
-      type->second.string_value() != "error" || result.has_error()) {
+      type->second.kind_case() != google::protobuf::Value::kStringValue) {
     return;
   }
+  // A step_finish that does not fit the message has figures nobody read.
+  if (type->second.string_value() == "step_finish") steps.counted = false;
+  if (type->second.string_value() != "error" || result.has_error()) return;
   std::string message = "no message";
   auto error = fields.find("error");
   if (error != fields.end() &&
@@ -391,6 +495,7 @@ absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view events,
                                                  int exit_code) const {
   TurnResult result;
   std::string text;
+  Steps steps;
   for (std::string_view line : absl::StrSplit(events, '\n')) {
     line = absl::StripAsciiWhitespace(line);
     google::protobuf::Struct object;
@@ -409,8 +514,9 @@ absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view events,
                                                     kIgnoreUnknown)
             .ok()) {
       Fold(event, result, text);
+      FoldStep(event, steps);
     } else {
-      FoldUntyped(fields, result);
+      FoldUntyped(fields, result, steps);
     }
   }
   if (!result.has_error() && exit_code != 0) {
@@ -419,6 +525,8 @@ absl::StatusOr<TurnResult> OpencodeBackend::Read(std::string_view events,
   }
   result.set_ended_cleanly(!result.has_error());
   result.set_job_complete(HasJobCompleteLine(text));
+  SetUsage(steps, result);
+  result.set_text(std::move(text));
   return result;
 }
 

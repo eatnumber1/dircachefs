@@ -16,7 +16,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_launch.h"
 #include "tools/agents/foreman_preflight.h"
 #include "tools/agents/foreman_wait.h"
@@ -56,6 +58,23 @@ ABSL_FLAG(std::string, reviewer_model, "",
 ABSL_FLAG(std::string, worker_prompt, "", "launch: what the worker is told.");
 ABSL_FLAG(std::string, reviewer_prompt, "",
           "launch: what the reviewer is told.");
+ABSL_FLAG(std::string, mode, "orchestrator",
+          "launch: `orchestrator` (worker, history check, reviewer), "
+          "`single` (worker, history check), `read-only` (worker; its text is "
+          "report.md; no branch) or `turns` (the two roles only).");
+ABSL_FLAG(std::string, parent, "",
+          "launch: the step whose subagent delegated this run (ledger row).");
+ABSL_FLAG(std::string, dashboard_lanes_cmd, "",
+          "launch: the command of dashboard_lanes.py, split at spaces "
+          "(default: python3 -I MAIN_REPO/tools/agents/dashboard_lanes.py).");
+ABSL_FLAG(std::string, dashboard_cmd, "",
+          "launch: the command of dashboard.py, split at spaces (default: "
+          "python3 -I MAIN_REPO/tools/agents/dashboard.py).");
+ABSL_FLAG(std::string, main_repo, "",
+          "launch: the main repository, whose main the history checks run "
+          "from (default: $DCFS_MAIN_REPO, else ~/Sources/dircachefs).");
+ABSL_FLAG(bool, no_history_check, false,
+          "launch: do not check the branch's history after the worker.");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -78,6 +97,40 @@ std::string Env(char **envp, std::string_view name) {
     }
   }
   return "";
+}
+
+// The mode named on the command line, or kInvalidArgument.
+absl::StatusOr<dcfs::foreman::RunMode> ParseMode(std::string_view name) {
+  if (name == "orchestrator") return dcfs::foreman::RUN_MODE_ORCHESTRATOR;
+  if (name == "single") return dcfs::foreman::RUN_MODE_SINGLE;
+  if (name == "read-only") return dcfs::foreman::RUN_MODE_READ_ONLY;
+  if (name == "turns") return dcfs::foreman::RUN_MODE_TURNS;
+  return absl::InvalidArgumentError(absl::StrCat(
+      "--mode ", name, " is not orchestrator, single, read-only or turns"));
+}
+
+// The main repository: the flag, else $DCFS_MAIN_REPO, else
+// ~/Sources/dircachefs (foreman.py default_main_repo, the convention of
+// dashboard_lanes.py too).
+std::string MainRepo(char **envp) {
+  if (!absl::GetFlag(FLAGS_main_repo).empty()) {
+    return absl::GetFlag(FLAGS_main_repo);
+  }
+  std::string from_env = Env(envp, "DCFS_MAIN_REPO");
+  if (!from_env.empty()) return from_env;
+  return absl::StrCat(Env(envp, "HOME"), "/Sources/dircachefs");
+}
+
+// A command given as one flag: split at spaces, or `python3 -I` on the script
+// of the main repository when the flag is empty (foreman.py runs the sibling
+// script with sys.executable -I).
+std::vector<std::string> Command(const std::string &flag,
+                                 std::string_view main_repo,
+                                 std::string_view script) {
+  if (flag.empty()) {
+    return {"python3", "-I", absl::StrCat(main_repo, "/tools/agents/", script)};
+  }
+  return absl::StrSplit(flag, ' ', absl::SkipEmpty());
 }
 
 int Report(const absl::Status &status) {
@@ -155,6 +208,21 @@ int main(int argc, char **argv, char **envp) {
     absl::FPrintF(stderr, "%s", kUsage);
     return kUsageExit;
   }
+  absl::StatusOr<dcfs::foreman::RunMode> mode =
+      ParseMode(absl::GetFlag(FLAGS_mode));
+  if (!mode.ok()) return Report(mode.status());
+  options.mode = *mode;
+  options.parent = absl::GetFlag(FLAGS_parent);
+  options.main_repo = MainRepo(envp);
+  // A turns-only run writes no ledger row: it runs no dashboard command.
+  if (options.mode != dcfs::foreman::RUN_MODE_TURNS) {
+    options.dashboard_lanes_cmd =
+        Command(absl::GetFlag(FLAGS_dashboard_lanes_cmd), options.main_repo,
+                "dashboard_lanes.py");
+    options.dashboard_cmd = Command(absl::GetFlag(FLAGS_dashboard_cmd),
+                                    options.main_repo, "dashboard.py");
+  }
+  options.no_history_check = absl::GetFlag(FLAGS_no_history_check);
   options.existing = existing == "refuse" ? dcfs::foreman::Existing::kRefuse
                                           : dcfs::foreman::Existing::kContinue;
   dcfs::test_first::ProcessRunner git(Env(envp, "PATH"));

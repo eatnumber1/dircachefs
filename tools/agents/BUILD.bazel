@@ -1537,6 +1537,7 @@ cc_binary(
     srcs = ["foreman_main.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":foreman_cc_proto",
         ":foreman_launch",
         ":foreman_preflight",
         ":foreman_wait",

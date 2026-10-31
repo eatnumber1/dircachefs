@@ -339,6 +339,31 @@ TEST(OpencodeReadTest, AStepThatNeverFinishedLeavesTheFiguresUnknown) {
   EXPECT_FALSE(usage.has_cost_usd());
 }
 
+// Two steps started, one finished: the sum would be partial, so it is unknown.
+TEST(OpencodeReadTest,
+     AStepUnfinishedAmongFinishedOnesLeavesTheFiguresUnknown) {
+  std::string stream = absl::StrCat(
+      R"({"type":"step_start","sessionID":"ses_1","timestamp":1000})", "\n",
+      R"({"type":"step_finish","sessionID":"ses_1","timestamp":2000,)",
+      R"("part":{"cost":0.5,"tokens":{"input":3,"output":4,"reasoning":0,)",
+      R"("cache":{"read":5,"write":6}}}})", "\n",
+      R"({"type":"step_start","sessionID":"ses_1","timestamp":3000})", "\n");
+  TurnResult::Usage usage = Read(stream).usage();
+  EXPECT_FALSE(usage.has_input_tokens());
+  EXPECT_FALSE(usage.has_cost_usd());
+  EXPECT_NEAR(usage.duration_s(), 2.0, 1e-9);
+}
+
+// A step_finish that does not fit the message (a count that is a string) has
+// figures nobody read.
+TEST(OpencodeReadTest, AStepFinishOfAnotherShapeLeavesTheFiguresUnknown) {
+  std::string stream = absl::StrCat(
+      R"({"type":"step_start","sessionID":"ses_1"})", "\n",
+      R"({"type":"step_finish","sessionID":"ses_1","part":{"tokens":"many"}})",
+      "\n");
+  EXPECT_FALSE(Read(stream).usage().has_input_tokens());
+}
+
 TEST(OpencodeReadTest, ACostMissingFromAStepLeavesOnlyTheCostUnknown) {
   std::string stream = absl::StrCat(
       R"({"type":"step_start","sessionID":"ses_1","timestamp":1000})", "\n",

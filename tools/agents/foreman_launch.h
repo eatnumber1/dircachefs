@@ -67,10 +67,13 @@ struct LaunchResult {
 // none (foreman.py f_number_problem).
 std::string FNumberOf(std::string_view step);
 
-// kUnavailable when another run holds the lane (the refusal is recorded in
-// the holder's journal as run 2), kFailedPrecondition or kInvalidArgument
-// when preflight refuses; nothing is written in either case but that record.
-absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &git,
+// kInvalidArgument when the lane is not a directory (F243), the F number of
+// the step was not issued (F260) or the options lack what the mode needs; all
+// three come before the claim. kUnavailable when another run holds the lane
+// (the refusal is recorded in the holder's journal as run 2),
+// kFailedPrecondition or kInvalidArgument when preflight refuses; nothing is
+// written in any refusal but that record.
+absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &runner,
                                     const LaunchOptions &options);
 
 // Asks the run's owner to stop: it signals its recorded live children, waits
