@@ -1033,8 +1033,8 @@ is performance only and the second is read, not written. A directory named by
 caller asked for it.
 
 There is no lane image: the pinned lane rootfs, its extractor and the `--rootfs`
-flag were removed in step S3 (they stay in history and in the `keep-*` refs). The
-tests are `//tools/agents:lane_sandbox_argv_test` (the argv and its order),
+flag were removed in step S3 (they stay in history and in the `keep-*` refs).
+The tests are `//tools/agents:lane_sandbox_argv_test` (the argv and its order),
 `lane_sandbox_launcher_test` (the program, over a fake bubblewrap) and
 `lane_sandbox_guest_test` (the real bubblewrap in a QEMU guest). The design is
 `docs/plan/notes/lane-sandbox-2026-10-27.md`.

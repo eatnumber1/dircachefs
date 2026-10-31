@@ -181,13 +181,14 @@ What this check does not show, stated plainly (the rule it follows is
 `docs/rules/process/host-acceptance-check.md`; each is a later slice or a
 known gap, none is claimed as checked):
 
-- Nested Bazel in the lane: the `bazel` check runs `bazel --version` only, from
-  the host's bazelisk; no build or test runs inside the sandbox, and so the gate,
-  the disk cache and the slots are not exercised by the check (a registry or an
-  offline seeding is not built: the earlier idea of it is dropped).
+- Nested Bazel in the lane: the `bazel` check runs `bazel --version` only,
+  from the host's bazelisk; no build or test runs inside the sandbox, so the
+  gate, the disk cache and the slots are not exercised by the check (a
+  registry or an offline seeding is not built: the earlier idea of it is
+  dropped).
 - The agent CLIs (`claude`, `opencode`, `agy`): none is started inside it.
-- A deeper writes walk: `writes` lists only the workspace's top level, so a write
-  below the top level that changes no top-level mtime is not seen.
+- A deeper writes walk: `writes` lists only the workspace's top level, so a
+  write below the top level that changes no top-level mtime is not seen.
 - The `LauncherRunner` tests (`lane_acceptance_runner_test`) were written with
   the code and have no red: none was seen failing first (a mutated signal
   decode makes one fail). The `GitWorkspace` tests there did have a red, a
@@ -202,8 +203,8 @@ known gap, none is claimed as checked):
 
 ## 6. The first runs of the host-root check (2026-10-31, step S3)
 
-As `russ`, `bazel run //tools/agents:lane_acceptance -- --record=... --scratch=/tmp
---kvm --allow_dirty` (the tree had uncommitted work, hence `--allow_dirty`),
+As `russ`, with `--record=...`, `--scratch=/tmp`, `--kvm` and `--allow_dirty`
+(the tree had uncommitted work), by `bazel run //tools/agents:lane_acceptance`,
 on the host (Linux 6.8, `/usr/bin/bazel` bazelisk with 9.2.0 in its cache;
 logs in `.review/`):
 

@@ -18,10 +18,10 @@ and what the model declares (the Bazel caches and the host's gate slots), so
 the main checkout and the other lanes are not writable, it has a private `/tmp`
 and its own PID namespace, and its Bazel gate shares the host's slots. The
 shared Bazel cache is writable by every lane on purpose (the maintainer's
-ruling for the first slice). Section 10 is the host-root mode, the only one: the
-`--rootfs` mode, the lane image's extractor and its tests were removed in step S3
-(2026-10-31). Sections 2 to 9 were written for the earlier modes and say so where
-they differ; what they say of `--rootfs` is history.
+ruling for the first slice). Section 10 is the host-root mode, the only one:
+the `--rootfs` mode, the lane image's extractor and its tests were removed in
+step S3 (2026-10-31). Sections 2 to 9 were written for the earlier modes and
+say so where they differ; what they say of `--rootfs` is history.
 
 ## 2. What the command sees
 
@@ -145,12 +145,12 @@ Step S3 removed `--rootfs`, `Config::rootfs`, the extractor and
 `lane_sandbox_rootfs_guest_test`; what follows of `--rootfs` is history, kept
 for what it observed. `--json_status_fd` stays, and its three guest tests (the
 exit code follows `child-pid`, a setup that fails has no `exit-code`, a refused
-lane writes nothing) moved to `lane_sandbox_guest_test` over the host root: the
-failing setup there is a lane at `/proc/PID` of a process of the guest, which the
-host root shows and the new procfs of the PID namespace does not. The tests that
-ran the launcher as an ordinary user in a guest were dropped with the file (the
-guest test is root); `lane_acceptance`'s `identity` check covers an ordinary
-user on the host.
+lane writes nothing) moved to `lane_sandbox_guest_test` over the host root:
+the failing setup there is a lane at `/proc/PID` of a process of the guest,
+which the host root shows and the new procfs of the PID namespace does not.
+The tests that ran the launcher as an ordinary user in a guest were dropped
+with the file (the guest test is root); `lane_acceptance`'s `identity` check
+covers an ordinary user on the host.
 
 Design (history): `lane-rootfs-wiring-2026-10-28.md`, sections 1 to 3 and 6.
 Tests (history): `lane_sandbox_argv_test` (every mount and its order) and
