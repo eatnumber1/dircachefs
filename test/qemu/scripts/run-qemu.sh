@@ -345,7 +345,11 @@ if [ -n "$CUT_SCENARIOS" ]; then
 				cut_rc=1
 			fi
 		else
-			echo "run-qemu.sh: power cut '$cut_s': FAIL (boot 1 never reached the cut)"
+			if [ -f "$cut_dir/watchdog" ]; then
+				echo "run-qemu.sh: power cut '$cut_s': FAIL ($(cat "$cut_dir/watchdog"))"
+			else
+				echo "run-qemu.sh: power cut '$cut_s': FAIL (boot 1 never reached the cut)"
+			fi
 			cut_rc=1
 		fi
 	done
@@ -1125,6 +1129,17 @@ if [ -n "$KILL_ON" ]; then
 		echo "run-qemu.sh: QEMU killed at '$KILL_ON'"
 		result "PASS (killed at the cut)"
 		exit 0
+	fi
+	if [ -e "$WORKDIR/timed-out" ]; then
+		# F317: the watchdog killed the boot before the marker; the verdict
+		# says so, with the boot (of the power cut's two) it was.
+		cut_boot=${EXTRA_APPEND##*dcfs_boot=}
+		cut_boot=${cut_boot%% *}
+		WATCHDOG_NOTE="timed out after $TIMEOUT_SECS s (watchdog), boot ${cut_boot:-1} of 2"
+		echo "run-qemu.sh: the guest was killed by the time limit before printing '$KILL_ON'" >&2
+		[ -z "$KEEP_DISKS" ] || echo "$WATCHDOG_NOTE" >"$KEEP_DISKS/watchdog"
+		result "FAIL ($WATCHDOG_NOTE; see $LOG)"
+		exit 1
 	fi
 	echo "run-qemu.sh: the guest ended without printing '$KILL_ON'" >&2
 	result "FAIL (see $LOG)"

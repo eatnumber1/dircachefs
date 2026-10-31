@@ -418,6 +418,13 @@ echo "PASS: --kill-on: a boot 1 that lost 40% of its wall time to the host says 
 kill_run "TEST scenario PASS" none go
 [ "$RC" -ne 0 ] || fail "a boot 1 with no marker passed"
 echo "PASS: --kill-on: no marker fails"
+# F317: a boot 1 that never printed the marker because the watchdog killed it
+# says so in its verdict: the time limit and the boot, not only "no marker".
+TIMEOUT=2 kill_run "TEST scenario PASS" none stay
+[ "$RC" -ne 0 ] || fail "a boot 1 killed by the watchdog passed"
+grep -q "^== RESULT: FAIL (timed out after 2 s (watchdog), boot 1 of 2; see " "$WORK/stdout" ||
+	fail "the verdict of a timed-out boot 1 does not name the watchdog: $(tail -3 "$WORK/stdout")"
+echo "PASS: --kill-on: the verdict of a boot 1 that timed out names the watchdog and the boot"
 kill_run "TEST scenario PASS" words go
 rc_words=$RC
 rm -f "$WORK/stay"
