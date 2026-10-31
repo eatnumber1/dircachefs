@@ -5,6 +5,7 @@ import contextlib
 import fcntl
 import importlib
 import io
+import json
 import os
 import pathlib
 import shutil
@@ -1099,6 +1100,112 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
         self.assertTrue((self.directory / "unit-1").exists())
         with self.gate.reserve(self.directory, 4):
             pass
+
+
+class NoSwitchTest(unittest.TestCase):
+    """No environment variable turns the gate off (russ, F214, "no escape
+    hatch"): a heavy command takes its units whatever the environment says.
+    The gate has no switch to set; the model's cell known_bugs/gate_disabled
+    (formal/README.md) is the record of what the old one did."""
+
+    # DCFS_BAZEL_GATE as the old switch read it, and names a switch might
+    # plausibly have. None of them may change what the gate does.
+    SWITCHES = (
+        {},
+        {"DCFS_BAZEL_GATE": "1"},
+        {"DCFS_BAZEL_GATE": "0"},
+        {"DCFS_BAZEL_GATE": ""},
+        {"DCFS_BAZEL_GATE": "off"},
+        {"DCFS_BAZEL_GATE": "false"},
+        {"DCFS_BAZEL_GATE_DISABLED": "1"},
+        {"DCFS_BAZEL_GATE_OFF": "1"},
+        {"DCFS_BAZEL_GATE_DISABLE": "1"},
+        {"DCFS_NO_BAZEL_GATE": "1"},
+        {"DCFS_NO_GATE": "1"},
+        {"DCFS_GATE": "0"},
+        {"BAZEL_GATE": "0"},
+        {"BAZEL_GATE_DISABLED": "1"},
+        {"BAZEL_NO_GATE": "1"},
+        {"NO_BAZEL_GATE": "1"},
+        {"SKIP_BAZEL_GATE": "1"},
+        {"CI": "1", "DCFS_CI": "1"},
+    )
+
+    # The client reports how many of the gate's units it finds held, from a
+    # lock it tries and lets go of (a held unit refuses LOCK_NB).
+    CLIENT = '''#!/usr/bin/python3
+import fcntl, os, sys
+held = 0
+for index in range(4):
+    try:
+        lock = open(os.path.join(os.environ["SLOTS"], "unit-%d" % index), "a")
+    except OSError:
+        continue
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            held += 1
+with open(os.environ["REPORT"], "w") as report:
+    report.write("%d\\n" % held)
+'''
+
+    GATE_MAIN = '''
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+sys.exit(bazel_gate.main(sys.argv[3:], pathlib.Path(sys.argv[2])))
+'''
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.slots = self.root / "slots"
+        self.client = self.root / "bazel"
+        self.client.write_text(self.CLIENT, encoding="utf-8")
+        self.client.chmod(0o755)
+        self.gate = importlib.import_module("bazel_gate")
+
+    def run_gate(self, switch):
+        report = self.root / "report"
+        trace = self.root / "trace"
+        for path in (report, trace):
+            path.unlink(missing_ok=True)
+        environ = {"PATH": os.environ["PATH"], "HOME": str(self.root),
+                   "SLOTS": str(self.slots), "REPORT": str(report),
+                   self.gate.TRACE_ENV: str(trace), **switch}
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", self.GATE_MAIN,
+             str(pathlib.Path(self.gate.__file__).parent), str(self.slots),
+             str(self.client), "test", "//dcfs:all"],
+            env=environ, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        events = []
+        if trace.exists():
+            events = [json.loads(line)
+                      for line in trace.read_text(encoding="utf-8").split("\n")
+                      if line]
+        return int(report.read_text(encoding="utf-8")), events
+
+    def test_a_heavy_command_takes_its_units_whatever_the_environment_says(
+            self):
+        for switch in self.SWITCHES:
+            with self.subTest(switch=switch):
+                held, events = self.run_gate(switch)
+                self.assertEqual(held, self.gate.FULL)
+                self.assertEqual(
+                    [e["w"] for e in events if e["ev"] == "begin"],
+                    [self.gate.FULL])
+
+    def test_every_switch_at_once_does_not_turn_the_gate_off(self):
+        everything = {}
+        for switch in self.SWITCHES:
+            everything.update(switch)
+        for value in ("0", "", "1"):
+            with self.subTest(value=value):
+                held, _ = self.run_gate({name: value for name in everything})
+                self.assertEqual(held, self.gate.FULL)
 
 
 class ExecLoopTest(unittest.TestCase):
