@@ -272,6 +272,10 @@ TEST(ReportTest, IsTheWorkersTextLessItsJobCompleteLine) {
   // A last line with no newline is kept, or dropped, as the others are.
   EXPECT_EQ(ReportMarkdown("a\nb"), "a\nb");
   EXPECT_EQ(ReportMarkdown("a\nJOB-COMPLETE"), "a\n");
+  // Matched emphasis around the marker is still the marker.
+  EXPECT_EQ(ReportMarkdown("a\n**JOB-COMPLETE**\n"), "a\n");
+  EXPECT_EQ(ReportMarkdown("a\n`JOB-COMPLETE`\n"), "a\n");
+  EXPECT_EQ(ReportMarkdown("a\n**JOB-COMPLETE*\n"), "a\n**JOB-COMPLETE*\n");
 }
 
 LedgerInput Ledger() {
@@ -295,6 +299,24 @@ TEST(LedgerTest, OneRowIsTheCommandForemanPyRan) {
                                "cost_usd=0.0002; requested=",
                                kModel),
                   "cache_creation_tokens=216")));
+}
+
+// Python's round(cost, 4) rounds a tie to the even digit; 0.03125 and 0.15625
+// are exact in binary, so each is a tie in the scaled cost as well.
+TEST(LedgerTest, ACostThatIsATieAtTheFourthPlaceRoundsToTheEvenDigit) {
+  LedgerInput input = Ledger();
+  input.sessions[0].usage.set_cost_usd(0.03125);
+  EXPECT_THAT(LedgerCommands(input).at(0),
+              testing::Contains(absl::StrCat(
+                  "notes=foreman mode=single; worker=147; "
+                  "cost_usd=0.0312; requested=",
+                  kModel)));
+  input.sessions[0].usage.set_cost_usd(0.15625);
+  EXPECT_THAT(LedgerCommands(input).at(0),
+              testing::Contains(absl::StrCat(
+                  "notes=foreman mode=single; worker=147; "
+                  "cost_usd=0.1562; requested=",
+                  kModel)));
 }
 
 TEST(LedgerTest, AnUnknownCountIsLeftEmptyNeverWrittenAsZero) {

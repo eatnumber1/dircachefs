@@ -499,6 +499,25 @@ TEST(OpencodeReadTest, JobCompleteIsALineOfItsOwnPossiblyPaddedAcrossEvents) {
   EXPECT_FALSE(Read(TextEvent("JOB-") + TextEvent("COMPLETE")).job_complete());
 }
 
+// foreman.py is_job_complete_line: the marker may have the same markdown
+// emphasis on both sides (gpt-oss-120b-medium ended a review with
+// "**JOB-COMPLETE**").
+TEST(OpencodeReadTest, JobCompleteMayHaveMatchedEmphasisAroundIt) {
+  EXPECT_TRUE(Read(TextEvent("**JOB-COMPLETE**")).job_complete());
+  EXPECT_TRUE(Read(TextEvent("*JOB-COMPLETE*")).job_complete());
+  EXPECT_TRUE(Read(TextEvent("_JOB-COMPLETE_")).job_complete());
+  EXPECT_TRUE(Read(TextEvent("`JOB-COMPLETE`")).job_complete());
+  EXPECT_TRUE(Read(TextEvent("done\\n  **JOB-COMPLETE**  ")).job_complete());
+  // The two sides are the same characters in the same order.
+  EXPECT_TRUE(Read(TextEvent("*_JOB-COMPLETE*_")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("*_JOB-COMPLETE_*")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("**JOB-COMPLETE*")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("**JOB-COMPLETE")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("JOB-COMPLETE`")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("*JOB-COMPLETE_")).job_complete());
+  EXPECT_FALSE(Read(TextEvent("**JOB COMPLETE**")).job_complete());
+}
+
 TEST(OpencodeReadTest, ALineThatIsNotAnObjectOrNotJsonIsSkipped) {
   TurnResult result = Read("not json\n\n[1,2]\n" + TextEvent("JOB-COMPLETE"));
   EXPECT_TRUE(result.ended_cleanly());
