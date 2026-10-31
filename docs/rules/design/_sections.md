@@ -170,7 +170,8 @@ model that relies on it lists it as temporary
   operations for them (russ, 2026-10-31: "the io_uring operations being added
   to the kernel is aspirational and we need to build without them for now, even
   after we add io_uring support for everything else."); if the kernel ever
-  adds them, using them is a later change ([Future work](#future-work)). Plan
+  adds them, using them is a later change ([Future work](#future-work); entry
+  12 of the kernel patches list, `docs/plan/notes/kernel-patches.md`). Plan
   step: none numbered yet.
 
 ## Architecture and layering
