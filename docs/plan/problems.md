@@ -26,22 +26,21 @@ lands. The regime note (docs/plan/notes/test-regime-2026-10-29.md) is
 superseded where it gates merges; its content fingerprints remain a possible
 speed-up for the idle-time large tier. This is the first moratorium-exit
 condition (russ, 2026-10-30).
-Rows: F101 F114 F133 F139 F141 F144 F163 F167 F181 F186 F214 F218 F219 F220
-F221 F223 F225 F229 F230 F231 F233 F234 F237 F238 F241 F246 F247 F250 F253
-F264 F270 F271 F273 F275 F277 F281 F282 F283 F291 F298 F299 F303 F224 F251.
+Rows: F101 F114 F133 F139 F141 F163 F167 F186 F214 F218 F219 F220 F221 F223
+F225 F229 F230 F231 F233 F234 F237 F238 F241 F246 F247 F250 F253 F264 F270
+F271 F273 F275 F291 F298 F299 F224 F251.
 Test speed and sizing (the regime's slice 6): F88 F173 F174 F175 F179 F180
 F188 F191 F192 F217 F254 F304.
 
-Fired triggers (2026-10-30), candidates to activate: F144 F181 F214 F218 F224
-F303 F304
+Fired triggers (2026-10-30), candidates to activate: F214 F218 F224 F304
 
 **P2. Foremen don't step on each other.**
 Intent: a foreman writes its own checkout and no other; main and other lanes
 are read-only to it; it has a private /tmp and its own PID namespace; the gate
 slots are shared and metered. This is the second moratorium-exit condition
 (russ, 2026-10-30).
-Rows: F207 F289 F68 F87 F111 F118 F142 F190 F202 F222 F232 F269 F272 F274
-F276 F278 F288 F290 (and F293, allocated but not yet in the file).
+Rows: F87 F111 F118 F190 F202 F232 F269 F276 (and F293, allocated but not yet
+in the file).
 
 Fired triggers (2026-10-30), candidates to activate: F87
 
@@ -51,16 +50,14 @@ Intent: a foreman merges its branches with merge_lane, and no other session
 relays the merge. Main does not adjudicate refusals: a refusal belongs to the
 branch's owner, and only rule changes come to russ. This is the third
 moratorium-exit condition (russ, 2026-10-30).
-Rows: F108 F187 F206 F302 F2 F3 F27 F28 F32 F33 F37 F38 F45 F55 F56 F66 F86
-F102 F105 F130 F143 F153 F159 F162 F164 F165 F166 F200 F203 F205 F209 F210
-F227 F235 F239 F240 F243 F244 F245 F248 F260 F261 F262 F268 F120 F121.
+Rows: F206 F105 F153 F159 F164 F165 F200 F210 F244 F248 F260 F261 F262 F268.
 
-Fired triggers (2026-10-30), candidates to activate: F56 F130 F205 F302
+Fired triggers (2026-10-30), candidates to activate: none
 
 **P4. We know which models write and which reviews let defects through.**
 Intent: every post-merge defect is logged with its author run and the reviews
 that passed it.
-Rows: F5 F6 F24 F42 F107 F157 F158 F211 F215 F216.
+Rows: F107 F215.
 
 Fired triggers (2026-10-30), candidates to activate: F107
 
@@ -68,17 +65,16 @@ Fired triggers (2026-10-30), candidates to activate: F107
 failure cites its rule.**
 Intent: an agent needs only short direction plus links, every mechanized
 rule's check names its rule file, and the rule count stays within a budget.
-Rows: F300 F301 F71 F79 F80 F82 F109 F112 F146 F155 F156 F161 F193 F199 F212
-F213 F228.
+Rows: F80 F193 F212 F213.
 
-Fired triggers (2026-10-30), candidates to activate: F300 F301
+Fired triggers (2026-10-30), candidates to activate: none
 
 **P6. dcfs behaves exactly like its backing, through errors, crashes and full
 disks.**
 The product. It starts when P1, P2 and P3 hold (the moratorium exit, russ,
 2026-10-30). Its first step is dcfs's own rename tests, then F226.
-Rows: F226 F39 F9 F70 F134 F137 F147 F148 F149 F150 F151 F152 F160 F169 F176
-F189 F196 F279; F297 closes when the three conditions above hold.
+Rows: F226 F39 F70 F134 F147 F148 F150 F151 F152 F160 F169 F176 F189 F279;
+F297 closes when the three conditions above hold.
 
 Fired triggers (2026-10-30), candidates to activate: F148 F160 F226 F297
 
@@ -88,28 +84,28 @@ Fired triggers (2026-10-30), candidates to activate: F148 F160 F226 F297
 Intent: models of dcfs, and of the process mechanisms we keep that are
 concurrent (bazel_gate, merge_lane's core, the lane launcher), checked against
 traces (russ, 10-29).
-Rows: F170 F177 F182 F183 F184 F185 F265 F292.
+Rows: F137 F149 F196 F289 F177 F182 F183 F184 F185 F265 F292.
 
 Fired triggers (2026-10-30), candidates to activate: none
 
 **P8. dcfs's code has no duplication, no dead code and no untested branch,
 enforced by tools.**
-Rows: F7 F15 F16 F23 F30 F57 F83 F84 F85 F100 F117 F132 F171 F172 F280 F284
-F285 F286 F287 F168.
+Rows: F2 F61 F71 F79 F82 F112 F143 F146 F155 F187 F199 F228 F7 F15 F16 F23 F30
+F57 F83 F84 F85 F100 F117 F132 F171 F172 F280 F287 F168.
 
-Fired triggers (2026-10-30), candidates to activate: F7 F117 F168
+Fired triggers (2026-10-30), candidates to activate: F7
 
 **P9. Every pool's capacity is used for the work it fits, at a known cost,
 without Main hand-balancing.**
-Rows: F12 F48 F51 F73 F75 F76 F90 F103 F116 F119 F131 F145 F154 F201 F252.
+Rows: F201.
 
-Fired triggers (2026-10-30), candidates to activate: F73 F75 F103
+Fired triggers (2026-10-30), candidates to activate: none
 
 **P10. The plan and its queue say truthfully what's being done and why.**
 Intent: a cap on active problems, rows attached to problems, and open versus
 closed visible. This is today's row growth. Small, and partly delivered by
 this grouping. Could fold into P3, since F244 generates queues from rows.
-Rows: F106 F26, plus this grouping's own upkeep.
+Rows: plus this grouping's own upkeep.
 
 Fired triggers (2026-10-30), candidates to activate: none
 
