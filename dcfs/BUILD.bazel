@@ -395,6 +395,7 @@ cc_library(
     srcs = ["subprocess.cc"],
     hdrs = ["subprocess.h"],
     visibility = [
+      "//test/qemu:__pkg__",
       "//third_party/debian:__pkg__",
       "//tools:__pkg__",
       "//tools/agents:__pkg__",

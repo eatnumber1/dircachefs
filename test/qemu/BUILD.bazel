@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
@@ -2738,5 +2738,27 @@ test_suite(
     visibility = [
         "//dcfs:__pkg__",
         "//tools:__pkg__",
+    ],
+)
+
+# F317: the verdict of a power cut's first boot names the watchdog that killed
+# it and carries the host's CPU and IO pressure (fake qemu printing a canned
+# serial log; no guest). The rest of run-qemu.sh's verdicts are in
+# run_qemu_verdict_test.
+cc_test(
+    name = "run_qemu_verdict_cc_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_verdict_cc_test.cc"],
+    data = ["scripts/run-qemu.sh"],
+    env = {"RUN_QEMU": "$(rootpath scripts/run-qemu.sh)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
