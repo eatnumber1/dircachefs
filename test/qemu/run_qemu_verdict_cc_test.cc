@@ -132,27 +132,26 @@ class RunQemuVerdictTest : public testing::Test {
       Write("stay", "", false);
     }
     fs::remove(work_ / "out" / "serial.log");
-    const std::vector<std::string> argv = {"sh",
-                                           run_qemu_,
-                                           power_cut ? "--power-cut"
-                                                     : "--kill-on",
-                                           power_cut ? "crash"
-                                                     : std::string(kMarker),
-                                           "--qemu",
-                                           work_ / "bin/qemu",
-                                           "--qboot",
-                                           work_ / "qboot.rom",
-                                           "--mke2fs",
-                                           work_ / "bin/mke2fs",
-                                           "--mke2fs-conf",
-                                           work_ / "mke2fs.conf",
-                                           "--mkfs-xfs",
-                                           work_ / "bin/mkfs-xfs",
-                                           "--mkfs-btrfs",
-                                           work_ / "bin/mkfs-btrfs",
-                                           work_ / "kernel",
-                                           work_ / "initrd",
-                                           "casefold_tune_oops.sh"};
+    const std::vector<std::string> argv = {
+        "sh",
+        run_qemu_,
+        power_cut ? "--power-cut" : "--kill-on",
+        power_cut ? "crash" : std::string(kMarker),
+        "--qemu",
+        work_ / "bin/qemu",
+        "--qboot",
+        work_ / "qboot.rom",
+        "--mke2fs",
+        work_ / "bin/mke2fs",
+        "--mke2fs-conf",
+        work_ / "mke2fs.conf",
+        "--mkfs-xfs",
+        work_ / "bin/mkfs-xfs",
+        "--mkfs-btrfs",
+        work_ / "bin/mkfs-btrfs",
+        work_ / "kernel",
+        work_ / "initrd",
+        "casefold_tune_oops.sh"};
     absl::StatusOr<ProgramRun> run =
         RunProgram("/bin/sh", argv, Capture::kOutput);
     EXPECT_THAT(run, absl_testing::IsOk());

@@ -1753,11 +1753,11 @@ The timings that other scripts print (`cancel_inventory.sh`, `destroy.sh`,
 
 ### Load starvation
 
-`run-qemu.sh` asks `$DCFS_PRESSURE_PROBE` (`test/qemu/pressure_probe.cc`) for the
-host's pressure before QEMU starts and after it ends: the CPU pressure (`some`
-in `/proc/pressure/cpu`, the microseconds in which at least one task of the host
-was runnable and had no CPU; a container's cgroup has a `cpu.pressure` of its
-own, named by `$DCFS_PRESSURE_FILE`) and the IO pressure (`some` in
+`run-qemu.sh` asks `$DCFS_PRESSURE_PROBE` (`test/qemu/pressure_probe.cc`) for
+the host's pressure before QEMU starts and after it ends: the CPU pressure
+(`some` in `/proc/pressure/cpu`, the microseconds in which at least one task of
+the host was runnable and had no CPU; a container's cgroup has a `cpu.pressure`
+of its own, named by `$DCFS_PRESSURE_FILE`) and the IO pressure (`some` in
 `/proc/pressure/io`, or the file `$DCFS_IO_PRESSURE_FILE` names). It prints the
 CPU pressure beside the wall time:
 
@@ -1771,12 +1771,13 @@ timeout that has the flag was the host's and one that has not was probably a
 hang. It is there for a guest that was killed by the time limit, which prints
 nothing about itself: a host without pressure information (a kernel without
 `CONFIG_PSI`) has no flag, and the time line says so. A `FAIL` verdict carries
-both pressures in its parentheses, e.g. `FAIL (timeout; see /log; host CPU
-pressure 4.0 s (40% of the wall), IO pressure 2.0 s (20% of the wall))`.
+both pressures in its parentheses, after the reason:
+"host CPU pressure 4.0 s (40% of the wall), IO pressure 2.0 s (20% of the
+wall)".
 
 A boot 1 of `--power-cut` that the time limit (the watchdog) killed before it
-printed its marker says so: `FAIL (timed out after 120 s (watchdog), boot 1 of
-2; see ...)`, and the driver's line for the scenario gives that as the reason
+printed its marker says so in its verdict, "timed out after 120 s (watchdog),
+boot 1 of 2", and the driver's line for the scenario gives that as the reason
 instead of "boot 1 never reached the cut".
 
 **This is not the comparison the plan names** (wall time against CPU plus I/O

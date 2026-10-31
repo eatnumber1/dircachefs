@@ -122,13 +122,14 @@ TEST_F(PressureRunTest, AFileWithNoUsableTotalIsNotAvailable) {
         "some avg10=0.00 avg60=0.00 avg300=0.00\n",
         "some avg10=0.00 avg60=0.00 avg300=0.00 total=12x\n",
         "some avg10=0.00 avg60=0.00 avg300=0.00 total=\n",
-        "some avg10=0.00 avg60=0.00 avg300=0.00 total=99999999999999999999\n"}) {
+        "some avg10=0.00 avg60=0.00 avg300=0.00 "
+        "total=99999999999999999999\n"}) {
     Write(bad, "cpu");
     EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
     const Outcome outcome = End("1000100", "2000050");
     EXPECT_THAT(outcome.out,
-                testing::HasSubstr(
-                    absl::StrCat("host CPU pressure not available (", cpu, ")")))
+                testing::HasSubstr(absl::StrCat(
+                    "host CPU pressure not available (", cpu, ")")))
         << bad;
   }
 }

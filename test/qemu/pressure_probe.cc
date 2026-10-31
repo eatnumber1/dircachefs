@@ -130,12 +130,10 @@ int End(const std::string &state, double start, double end,
   const double wall = end - start;
   double cpu_share = 0;
   double io_share = 0;
-  const std::string cpu = Note(
-      "host CPU pressure", CpuFile(),
-      before[0], wall, &cpu_share);
+  const std::string cpu =
+      Note("host CPU pressure", CpuFile(), before[0], wall, &cpu_share);
   const std::string io =
-      Note("IO pressure", IoFile(),
-           before[1], wall, &io_share);
+      Note("IO pressure", IoFile(), before[1], wall, &io_share);
   const bool starved = cpu_share >= kStarvedPercent;
   const std::string tag = starved ? " [load-starved]" : "";
   std::ofstream(state + ".notes") << cpu << "\n" << io << "\n" << tag << "\n";
@@ -187,6 +185,7 @@ int main(int argc, char **argv) {
     return Verdict(argv[2], argv[3]);
   }
   return NoAnswer(
-      mode, "usage: --begin STATE | --end STATE START END LOG | --verdict "
-            "STATE TEXT");
+      mode,
+      "usage: --begin STATE | --end STATE START END LOG | --verdict "
+      "STATE TEXT");
 }
