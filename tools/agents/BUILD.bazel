@@ -697,6 +697,11 @@ py_binary(
 py_test(
     name = "merge_lane_test",
     size = "small",
+    # Every test makes a main checkout and a lane with git, so the file takes
+    # tens of seconds and a loaded machine passes 60 s. Bazel's test
+    # encyclopedia (https://bazel.build/reference/test-encyclopedia, "Test
+    # timeout") defines "short" as 60 s and "moderate" as 300 s.
+    timeout = "moderate",
     srcs = ["merge_lane_test.py"],
     # The record the coverage step writes is read back by the merge: the test
     # runs the step with the filter of coverage.sh.
