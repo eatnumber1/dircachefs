@@ -665,15 +665,20 @@ if [ "$CUT_MODE" = kill ]; then
 	FD_LONG_COMMIT=1
 	case "$BOOT" in
 	1)
+		echo "PROGRESS boot1 begin $(date +%s.%N)"
 		fd_setup || {
 			fail setup "wrapping or mounting the disks failed"
 			exit "$FAILED"
 		}
+		echo "PROGRESS boot1 fd_setup done $(date +%s.%N)"
 		make_tree
+		echo "PROGRESS boot1 make_tree done $(date +%s.%N)"
+		echo "PROGRESS boot1 start begin $(date +%s.%N)"
 		if start $(flags_for "$SCENARIO"); then pass mount; else
 			fail mount "daemon did not mount within 10s"
 			exit "$FAILED"
 		fi
+		echo "PROGRESS boot1 start done $(date +%s.%N)"
 		warm
 		"setup_$SCENARIO"
 		"cut_$SCENARIO"
