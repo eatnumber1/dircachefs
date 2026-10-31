@@ -41,6 +41,10 @@ struct HistoryOptions {
   std::string base;
   // The repository whose `main` the checks run from.
   std::string main_repo;
+  // The programs the checks run (foreman.py bash_bin, bazel_bin): looked up
+  // in PATH unless they have a '/'.
+  std::string bash = "bash";
+  std::string bazel = "bazel";
 };
 
 // Runs the checks. A check that exits non-zero is a finding in the outcome;

@@ -108,9 +108,16 @@ class HistoryTest : public ::testing::Test {
     Git(lane_, {"commit", "-q", "-m", subject});
   }
 
+  // The fake bazel is named by its path: the test's PATH may have a real one.
+  HistoryOptions Options() {
+    return {.lane = lane_,
+            .base = "main",
+            .main_repo = main_,
+            .bazel = root_ + "/bin/bazel"};
+  }
+
   absl::StatusOr<HistoryOutcome> Run() {
-    return RunHistoryChecks(
-        runner_, {.lane = lane_, .base = "main", .main_repo = main_});
+    return RunHistoryChecks(runner_, Options());
   }
 
   std::string BazelLog() {
@@ -140,7 +147,7 @@ TEST_F(HistoryTest, ACleanBranchPassesBothChecksFromTheGateCheckout) {
   // Main's copy of the script, run on the lane's range.
   EXPECT_THAT(outcome.checks[0].output, HasSubstr("from " + gate_));
   EXPECT_EQ(outcome.checks[1].name, "test first");
-  EXPECT_TRUE(outcome.checks[1].ok);
+  EXPECT_TRUE(outcome.checks[1].ok) << outcome.checks[1].output;
   // test_first_tool is run from the gate with --workspace naming the lane and
   // --first the first commit above the base.
   EXPECT_EQ(BazelLog(),
@@ -174,8 +181,9 @@ TEST_F(HistoryTest, AFailingTestFirstCheckIsAFindingWithItsOutput) {
   EXPECT_EQ(DescribeHistory(outcome),
             "commit subjects ok; test first FAILED (exit 1)");
   EXPECT_THAT(HistoryReport(outcome),
-              HasSubstr(absl::StrCat("$ bazel run //tools:test_first_tool -- "
-                                     "--workspace=",
+              HasSubstr(absl::StrCat("$ ", root_,
+                                     "/bin/bazel run //tools:test_first_tool "
+                                     "-- --workspace=",
                                      lane_)));
   EXPECT_THAT(HistoryReport(outcome), HasSubstr("(exit 1)\n"));
 }
@@ -222,13 +230,16 @@ TEST_F(HistoryTest, ASliceHoldingAMergeIsNotPlanOnly) {
   ASSERT_THAT(syscalls::mkdir(lane_ + "/docs/plan", 0755), IsOk());
   Commit("1.1: plan", "docs/plan/note.md");
   Git(lane_, {"switch", "-q", "-c", "side", "main"});
-  Commit("1.1: side", "side.cc");
+  ASSERT_THAT(syscalls::mkdir(lane_ + "/docs", 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(lane_ + "/docs/plan", 0755), IsOk());
+  Commit("1.1: side", "docs/plan/side.md");
   Git(lane_, {"switch", "-q", "topic"});
   Git(lane_, {"merge", "-q", "--no-ff", "-m", "1.1: merge", "side"});
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_THAT(DescribeHistory(outcome), HasSubstr("test first ok"));
+  // Every commit that lists files is under docs/plan/, yet test first ran.
+  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
 }
 
 // F218: a branch that loosened the checker was judged by the loosened checker.
@@ -288,12 +299,12 @@ TEST_F(HistoryTest, AMainRepositoryThatCannotBeReadIsAnErrorNotAFinding) {
 // worker cannot fix that, so it is an error and not a finding.
 TEST_F(HistoryTest, ACheckThatCannotBeStartedIsAnErrorNotAFinding) {
   Commit("1.1: code", "a.cc");
-  test_first::ProcessRunner without_bazel("/usr/bin:/bin");
+  HistoryOptions options = Options();
+  options.bazel = root_ + "/bin/missing";
 
-  EXPECT_THAT(
-      RunHistoryChecks(without_bazel,
-                       {.lane = lane_, .base = "main", .main_repo = main_}),
-      StatusIs(absl::StatusCode::kInternal, HasSubstr("could not run bazel")));
+  EXPECT_THAT(RunHistoryChecks(runner_, options),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("could not run " + options.bazel)));
 }
 
 }  // namespace
