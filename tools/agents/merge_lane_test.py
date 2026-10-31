@@ -1585,24 +1585,56 @@ class PremergeTest(lane_fixture.LaneFixture):
 
         self.assert_no_answer("coverage_stale")
 
-    def test_refuses_a_part_whose_base_is_not_main_or_before_it(self):
+    def test_refuses_a_part_whose_base_is_not_the_merge_base_of_main(self):
         self.cpp_commit()
+        main = git(self.main, "rev-parse", "HEAD")
         tip = git(self.lane, "rev-parse", "HEAD")
-        for base in (tip, "0" * 40, "not a commit"):
+        for base in (tip, "0" * 40, "not a commit", main[:12]):
             with self.subTest(base=base):
                 self.record(part={"base": base})
-                self.assert_no_answer("coverage_stale")
+                message = self.assert_no_answer("coverage_stale_base")
+                # It names the base it has and the base it should have.
+                self.assertIn(base[:12], message)
+                self.assertIn(main[:12], message)
                 os.unlink(self.env.environ[EVIDENCE_TRACE_ENV])
 
-    def test_accepts_a_part_whose_base_is_before_main(self):
-        # The lane's origin/main was older than main: a larger range, still
-        # one that holds everything the merge changes.
+    def test_refuses_a_part_whose_base_is_before_main(self):
+        # The lane's origin/main was older than main: the range is larger
+        # than merge-base(main, tip)..tip, so it is not the change that
+        # lands (premerge.cover_into fetches main before it measures).
         base = git(self.main, "rev-parse", "HEAD")
+        main = commit(self.main, "1.2: main moves", name="docs/x.md")
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "rebase", "-q", "FETCH_HEAD")
+        commit(self.lane, "1.3: lane work", name="dcfs/a.cc")
+        self.record(part={"base": base})
+
+        message = self.assert_no_answer("coverage_stale_base")
+
+        self.assertIn(base[:12], message)
+        self.assertIn(main[:12], message)
+
+    def test_refuses_a_stale_base_even_when_the_tree_is_the_same(self):
+        # The tree key cannot tell: main took a commit that changes no file,
+        # and the lane's rebase on it keeps the tree the part is of. The part
+        # was taken from the commit before it.
+        self.cpp_commit()
+        tree = self.tree()
+        base = git(self.main, "rev-parse", "HEAD")
+        git(self.main, "commit", "-q", "--allow-empty", "-m", "1.2: empty")
+        git(self.lane, "fetch", "-q", self.main, "main")
+        git(self.lane, "rebase", "-q", "FETCH_HEAD")
+        self.assertEqual(self.tree(), tree)
+        self.record(part={"base": base})
+
+        self.assert_no_answer("coverage_stale_base")
+
+    def test_accepts_a_part_whose_base_is_main_after_main_moved(self):
         commit(self.main, "1.2: main moves", name="docs/x.md")
         git(self.lane, "fetch", "-q", self.main, "main")
         git(self.lane, "rebase", "-q", "FETCH_HEAD")
         tip = commit(self.lane, "1.3: lane work", name="dcfs/a.cc")
-        self.record(part={"base": base})
+        self.record(part={"base": git(self.main, "rev-parse", "HEAD")})
 
         self.merge()
 

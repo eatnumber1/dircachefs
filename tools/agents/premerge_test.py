@@ -270,10 +270,34 @@ class RepoCase(unittest.TestCase):
         write(self.repo / ".gitignore", "bazel-*\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.1: ignore")
-        # What a lane clone has: main as it was when the lane was set up.
-        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        # What a lane clone has: `origin`, the repository it was cloned from
+        # (the main checkout), and main as it was when the lane was set up.
+        self.origin = self.root / "main.git"
+        git(self.root, "clone", "-q", "--bare", str(self.repo),
+            str(self.origin))
+        git(self.repo, "remote", "add", "origin", str(self.origin))
+        git(self.repo, "fetch", "-q", "origin")
         self.bep = str(self.root / "bep.json")
         write(self.bep, GOOD_BEP)
+
+    def main_moves(self, name="tools/later.cc"):
+        """Main (`origin`'s main) takes a commit that the lane has not
+        fetched: its origin/main stays as it was. Returns the new tip."""
+        other = self.root / "other-clone"
+        git(self.root, "clone", "-q", str(self.origin), str(other))
+        write(other / name, "int later;\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-q", "-m", "1.9: main moves")
+        git(other, "push", "-q", "origin", "HEAD:main")
+        return git(other, "rev-parse", "HEAD")
+
+    def rebase_on_main_without_fetching_the_ref(self, tip):
+        """What a lane does when it takes main by its path
+        (`git fetch <path> main`): the commits come, origin/main does not
+        move."""
+        git(self.repo, "fetch", "-q", str(self.origin), "main")
+        self.assertEqual(git(self.repo, "rev-parse", "FETCH_HEAD"), tip)
+        git(self.repo, "rebase", "-q", "FETCH_HEAD")
 
     def tree(self):
         return git(self.repo, "rev-parse", "HEAD^{tree}")
@@ -806,7 +830,7 @@ class CoverageNoCppTest(CoverageCase):
 
     def test_a_deleted_cc_file_is_not_changed_cpp(self):
         self.commit_cc()
-        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "push", "-q", "origin", "HEAD:main")
         git(self.repo, "rm", "-q", "tools/a.cc")
         git(self.repo, "commit", "-q", "-m", "1.3: remove")
 
@@ -1111,39 +1135,86 @@ class CoverageRunTest(CoverageCase):
         self.assertIn("not clean", part["reason"])
 
     def test_no_main_to_diff_against_is_an_error(self):
+        # `origin` has no main: nothing says what main's tip is, and the
+        # lane's own origin/main is not an answer in its place.
         self.commit_cc()
-        git(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
+        git(self.origin, "update-ref", "-d", "refs/heads/main")
 
         part, _ = self.cover()
 
         self.assertEqual(part["verdict"], "error")
-        self.assertIn("origin/main", part["reason"])
+        self.assertIsNone(part["base"])
+        self.assertIn("origin", part["reason"])
+        self.assertIn("main", part["reason"])
         self.assertEqual(self.bazel.calls, [])
         # merge_lane names the reason, not an unreadable part.
         problem = premerge.coverage_problem(
             self.written(), self.tree(), ["tools/a.cc"], lambda base: True)
         self.assertEqual(problem.reason, "coverage_error")
-        self.assertIn("origin/main", str(problem))
+        self.assertIn("origin", str(problem))
+
+    def test_an_origin_that_cannot_be_reached_is_an_error(self):
+        self.commit_cc()
+        # The lane's origin/main stays, as in a clone whose origin is gone.
+        for setup in (("remote", "set-url", "origin",
+                       str(self.root / "gone.git")),
+                      ("config", "--remove-section", "remote.origin")):
+            with self.subTest(setup=setup):
+                git(self.repo, *setup)
+
+                part, _ = self.cover()
+
+                self.assertEqual((part["verdict"], part["base"]),
+                                 ("error", None))
+                self.assertIn("origin", part["reason"])
+                self.assertEqual(self.bazel.calls, [])
 
     def test_the_base_is_the_merge_base_and_can_be_named(self):
         self.commit_cc()
         base = git(self.repo, "rev-parse", "origin/main")
-        # main moves on in the lane's origin/main: the base is the fork.
-        git(self.repo, "branch", "other", "origin/main")
-        git(self.repo, "checkout", "-q", "other")
-        write(self.repo / "later.txt", "x\n")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "1.2: main moved")
-        git(self.repo, "update-ref", "refs/remotes/origin/main", "other")
-        git(self.repo, "checkout", "-q", "main")
+        # main moves on: the base is the fork.
+        self.main_moves()
 
         part, _ = self.cover()
         self.assertEqual(part["base"], base)
 
+        # A name is a test's override: it is read as it is, and `origin` is
+        # not asked.
         git(self.repo, "branch", "named", base)
         self.environ[premerge.BASE_ENV] = "named"
+        git(self.origin, "update-ref", "-d", "refs/heads/main")
         part, _ = self.cover()
         self.assertEqual(part["base"], base)
+
+    def test_a_lane_whose_origin_main_is_stale_measures_from_main_now(self):
+        # The lane took main's new commit by path and rebased on it; its
+        # origin/main is still the old one. The change that will land is
+        # merge-base(main, tip)..tip, main being main's tip now.
+        self.commit_cc()
+        old = git(self.repo, "rev-parse", "origin/main")
+        new = self.main_moves("tools/later.cc")
+        self.rebase_on_main_without_fetching_the_ref(new)
+        self.assertEqual(git(self.repo, "rev-parse", "origin/main"), old)
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["base"], new)
+        self.assertEqual(part["changed_cc"], ["tools/a.cc"])
+        self.assertEqual(part["verdict"], "ok")
+        # Asking made the lane's origin/main current.
+        self.assertEqual(git(self.repo, "rev-parse", "origin/main"), new)
+
+    def test_the_base_is_main_now_whatever_the_stale_ref_says(self):
+        # A stale origin/main that is not an ancestor of main's tip: the
+        # ref is taken from `origin` even if that is no fast-forward of it.
+        self.commit_cc()
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        new = self.main_moves()
+        self.rebase_on_main_without_fetching_the_ref(new)
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["base"], new)
 
     def test_a_run_killed_in_the_middle_leaves_a_part_without_its_marker(
             self):
