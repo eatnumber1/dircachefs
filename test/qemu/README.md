@@ -241,8 +241,9 @@ window", rule-quiet-output).
 each QEMU test declares its real needs with tags: `cpu:<vCPUs>` (`-smp`: 1,
 or 2 for the tests that keep two, "A quiet kernel") and `resources:memory:<guest allowance + 100>`
 (see "Guest memory"). Bazel then schedules only as many guests as fit in the
-machine. Timeouts are explicit (`short` unit, `moderate` e2e, `long` nfs,
-`eternal` pjdfstest).
+machine. Timeouts are explicit (`short` unit, `moderate` most e2e, `long` where the
+guest's budgets or a sanitizer run need more, `eternal` xfstests, `stress_long`
+and `idle_long`).
 
 New tests: pick the tier from the measured duration (read it from
 `bazel-testlogs/**/test.xml`).
@@ -911,8 +912,8 @@ syscall on a descriptor under the path given, three looks in a row: a
 | `fault_recover_test` | each failure mode (backing reads, writes, both, no device, a flakey window) over every operation class (11.3) | the error goes back, the database never says the operation succeeded, after the recovery the same operations work and the served tree is the backing filesystem's |
 | `fault_power_test`, `fault_power_kill_test` | a power cut (drop-writes, or a real kill of QEMU) before a create, between phases 1 and 2, between 2 and 3 (backing durable), after the cache has what the backing filesystem lost ("cache ahead"), and inside a sync point | after a restart every entry served matches the backing filesystem (type, size, mode, listings), and the recovery names the dirty rows that survived; a comparison that never differs would pass everything, so the last check adds a name behind dcfs's back and requires the comparison to fail |
 
-Step 11.6 (`fault_freeze_test`, `guest/fault_freeze.sh`, ext4 small, xfs and
-btrfs medium; `testutil fsfreeze` and, new, `testutil sql` for a read-only
+Step 11.6 (`fault_freeze_test`, `guest/fault_freeze.sh`, medium on every
+filesystem; `testutil fsfreeze` and, new, `testutil sql` for a read-only
 query of the cache database while the daemon is held) measured a frozen
 backing filesystem. The `freeze-table:` lines of its log are:
 
@@ -928,8 +929,8 @@ Each blocked check is "still running when the thaw happens, then completes".
 The cut while a rename or an unlink is held is `fault_power_kill_test`'s
 `frozen_rename` and `frozen_unlink` (and `fault_power_test`'s).
 
-Step 11.3 (`fault_recover_test`, `guest/fault_recover.sh`; ext4 medium, xfs and
-btrfs large, about 60 to 100 s each) closes the gap table below. Per failure
+Step 11.3 (`fault_recover_test`, `guest/fault_recover.sh`; medium on every
+filesystem, about 45 s each) closes the gap table below. Per failure
 mode it makes a tree of its own on the backing filesystem, primes dcfs's cache,
 drops the kernel's caches, injects the failure, runs every operation through
 dcfs, reads the cache database with `testutil sql` while the daemon is idle,
@@ -1091,9 +1092,9 @@ Step 11.2 added three things:
   no `syncfs` since step 25.28b, is no persistence point either. No sequence cuts inside a
   mutation (`fault_power_test` does). `dcfs_ace_kinds=` and `dcfs_ace_ops=` on
   the kernel command line pick the kinds (`one pair persist split direct dsplit
-  fixtures`) and the operations: target a runs 182 sequences (about 10
-  minutes, `eternal`), b 90, and the xfs and btrfs variants 62 over four
-  operations; all boot the checking build although they are large, since
+  fixtures`) and the operations: target a runs 182 sequences (about 67 s,
+  medium, `long`), b 90, and the xfs and btrfs variants 62 over four
+  operations; all boot the checking build whatever their tier, since
   recovery is what they exercise. The `fixtures` kind is the checker's negative
   fixture: a persistence point that was not made, and a name added behind
   dcfs's back, must each be reported.
@@ -1200,7 +1201,7 @@ latency-noisy run shows in.
 
 ### The cache database's durability (step 12.14)
 
-`sqlite_durability_test` (`_ext4`, `_xfs`, small, `_btrfs`, medium; the matrix is
+`sqlite_durability_test` (`_ext4` medium, `_xfs` small, `_btrfs` medium; the matrix is
 over the cache filesystem, the backing one is ext4;
 `guest/sqlite_durability.sh`) checks the model's abstraction of the cache
 database (`formal/README.md`, "Abstractions": a normal commit may be lost,
@@ -1733,14 +1734,13 @@ the measured tests, against the guest's allowance with their current timeouts:
 | `//test/qemu:fault_backing_test_ext4` | 53 s | moderate (240 s) |
 | `//test/qemu:fault_cache_test_ext4` | 14 s | moderate (240 s) |
 | `//test/qemu:readdir_boundary_test` | 84 s | moderate (240 s) |
-| `//test/qemu:fault_ace_mixed_test_ext4` | 172 s | long (840 s) |
+| `//test/qemu:fault_ace_mixed_test_ext4` | 172 s | moderate (240 s) |
 | `//test/qemu:fault_ace_b_test` | 388 s | long (840 s) |
-| `//test/qemu:fault_ace_a_test` | 760 s | eternal (3540 s) |
+| `//test/qemu:fault_ace_a_test` | 768 s | long (840 s) |
 | `//test/qemu:xfstests_1_test_ext4` | 138 s | eternal (3540 s) |
 
-None is refused; none was changed. `fault_ace_a_test` takes 35 s and waits an
-hour to call a hang, which `long` (840 s) would still cover with 150 s to spare;
-that is a separate decision.
+None is refused. `fault_ace_a_test` takes about 67 s and its budgets need a
+wall allowance of 768 s, so it is `long` (840 s), not `moderate`.
 
 No correctness check of a test compares wall time, with these exceptions, each
 of which is the subject of its test or cannot fail from load: `cancel.sh`

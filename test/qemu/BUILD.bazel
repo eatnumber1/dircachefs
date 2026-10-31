@@ -1420,7 +1420,7 @@ qemu_test(
 # presubmit. That cost is taken (russ, 2026-10-30/31: "moving the ~50 short
 # guest tests into presubmit"): measured 2026-10-31, four tests at a time, the
 # shards take 122 to 213 s each (docs/plan/notes/f304-sizing-2026-10-31.md),
-# so they are medium, nine of them about 25 minutes of test time.
+# so they are medium, nine of them about 23 minutes of test time.
 # `pjdfstest_test_<fstype>` and `pjdfstest_test` are test_suites over the
 # shards, so the old names still run everything.
 PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
@@ -1706,8 +1706,9 @@ qemu_test(
     guest_script = "guest/destroy.sh",
     size = "medium",
     # Writing 20000 files through dcfs took 328-345 s of a 356-363 s run on a
-    # busy machine (about 17 ms per create, plain and ASan), 100 s on the
-    # CI runner's 5 ms; headroom for a sanitizer build and a loaded host.
+    # busy machine in 2026-10 (about 17 ms per create, plain and ASan); on
+    # 2026-10-31 it took 80 to 113 s four tests at a time. `long` stays as
+    # headroom for a sanitizer build and a loaded host.
     timeout = "long",
 )
 
@@ -1964,7 +1965,7 @@ qemu_test(
 )
 
 # Phase 6.2: just the Readdir benchmark (guest/bench_readdir.sh), for the
-# readdir performance work; compare fastbuild with `-c opt`. It takes 32 s four
+# readdir performance work; compare fastbuild with `-c opt`. It takes 32 to 35 s four
 # tests at a time (2026-10-31, docs/plan/notes/f304-sizing-2026-10-31.md), so
 # it is small, and it still boots the build that ships: moving it down from
 # large would otherwise give it the checking build, and its numbers are

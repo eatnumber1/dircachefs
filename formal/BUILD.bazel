@@ -2576,7 +2576,7 @@ ORACLE_PREMISES = {
 # MC_nolock_small, against the committed reports in coverage/: an action a
 # report shows taken must stay taken (a zero is dead code or a gap; the
 # reports list the zeros with the reason). Coverage slows TLC: MC_small alone is
-# 12 min at load 13 (845 s in the survey the note below names), so large;
+# 12 min at load 13 (845 s in the F304 survey, lane-14/.review/survey-sizing/report.md), so large;
 # MC_nolock_small took 139 to 168 s four tests at a time on 2026-10-31, so
 # medium (docs/plan/notes/f304-sizing-2026-10-31.md).
 COVERAGE_TIERS = {

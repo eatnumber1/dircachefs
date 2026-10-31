@@ -239,7 +239,7 @@ supported 6.9) would need; it does not exist yet.
 **Filesystems under test.** Disks are made by Alpine's `mke2fs`, `mkfs.xfs` and
 `mkfs.btrfs`, so every e2e test of the matrix macros runs on ext4, xfs and btrfs
 (for 21 of the matrices the ext4 variant is `small` and the others `medium`; the
-rest, among them pjdfstest and xfstests, are larger throughout). RAM disks (step
+rest, among them xfstests, are larger throughout; pjdfstest is `medium` on all three since F304). RAM disks (step
 26.17) let the budgeted tests avoid the host's disk. Tests that act on the disk
 below the filesystem use device-mapper targets in the guest (dm-flakey,
 dm-error, dm-delay, dm-log-writes).
