@@ -444,33 +444,7 @@ refuses, naming why on stderr and exiting 1, when:
 
 - a red target on `main` is one the merge can change (the broken-main rule,
   [`docs/rules/process/broken-main-blocks-merges.md`](../../docs/rules/process/broken-main-blocks-merges.md);
-  below);
-- it is a code merge and 16 code merges (`MAX_UNVERIFIED`, the one place the
-  limit is set) have landed since main's last full large-tier pass (the bound
-  on unverified merges,
-  [`docs/rules/process/bound-unverified-merges.md`](../../docs/rules/process/bound-unverified-merges.md);
-  `formal/README-mergebound.md`). The message names the count, the limit and
-  the foreman's procedure to unblock. A doc merge (every changed file under
-  `docs/` or a `.md` file) is never counted or refused; `--check` reports the
-  bound like any gate and records nothing.
-
-The count reads records in the dashboard directory (`DCFS_DASHBOARD_DIR`):
-`large_tier_merges.jsonl`, which merge_lane appends one line to per landed
-merge (`{"tip", "kind"}`; absent, the count is zero), and the passes: a run of
-workflow `CI` with result `success` and trigger `push` in `ci.json` (the
-dashboard `ci` dataset, the last 12 runs) whose `full` jobs all succeeded,
-which merge_lane asks `gh run view RUN --json jobs` (a skipped, failed or
-unfinished run, or a run with a skipped `full` job, is no pass), or a line of
-`large_tier_manual.jsonl` that is the evidence of a pass (below; a line whose
-commit is no commit of main is ignored).
-merge_lane appends each CI pass it sees to `large_tier_passes.txt`, so that a
-pass stays when `ci.json`'s window moves on. A pass at a main commit clears the
-merges whose tips it contains. The manual record is the foreman's way to
-unblock; see "The large-tier pass" below.
-With `DCFS_MERGEBOUND_TRACE` set it appends one
-JSON line per merge, refusal and pass seen to that file: the trace
-`formal/MergeBoundTrace.tla` checks (`//formal:trace_mergebound_real_test`,
-which runs `TraceScenarioTest` of `merge_lane_test`).
+  below).
 
 On success it prints the old and new tip and the commit count, and clears the
 lane's state in the dashboard (`lane-state lane-N clear`, under the dashboard
@@ -478,64 +452,6 @@ lock). It never pushes, never squashes and never runs `test_first_tool`: those
 stay with the orchestrator, in the lane. The tests are
 `//tools/agents:merge_lane_test`, over fake repositories
 (`testonly/lane_fixture.py`) with stand-ins for the two checks.
-
-### The large-tier pass
-
-The large tier is the tests of size large and enormous, CI's `full` job. The
-refusal of the bound prints the command that runs it locally:
-
-```
-DCFS_CI_KVM=1 .github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no
-```
-
-(`merge_lane.LARGE_TIER_COMMAND`), in a worktree of main, with its output,
-stdout and stderr, in a file. It has no `--config=fast`, whose `test:fast`
-adds `--test_size_filters=small` (`.bazelrc`), and it has `--shard`, because
-test.sh applies `--sizes` only on the shard path: with `--config=fast` and no
-`--shard` it ran 578 small tests and none of the 58 large or enormous ones, and
-three passes were recorded on that evidence (F295, F298).
-test.sh lists the tests with `bazel query` and asks `bazel cquery` of exactly
-those labels which of them the configuration can run, fails when either fails
-or the listing is empty, and logs `test.sh: listed SIZE LABEL` for each target
-of the shard (F299: from 2026-10-23 CI's `full` job listed 0 targets on every
-shard and passed).
-
-```
-python3 -I tools/agents/merge_lane.py --record-large-tier LOG --worktree WORKTREE
-```
-
-reads that log and, only if it is the evidence of a pass, appends one JSON line
-to `large_tier_manual.jsonl` in the dashboard directory, with the fields
-`commit`, `date`, `marker`, `listed`, `executed`, `unmatched`, `shard`, `sizes`
-and `tests`. `shard` and `sizes` are the header of test.sh's log
-(`test.sh: shard I/N of sizes a,b: K test targets`): a pass is of the whole
-tier, `0/1` of at least `large` and `enormous`. `listed` is the number of
-`test.sh: listed` lines, `executed` the tests that passed (a cached result
-is a result: "Executed 0 out of 19 tests: 19 tests pass." is 19),
-`unmatched` the labels that are in only one of the two, `tests` the results per
-size, `{"large": {"executed": n, "cached": m}, ...}`, and
-`marker` that Bazel's summary says every test passed and no test line says
-otherwise. The commit is the worktree's `HEAD`, which must be clean and a
-commit of main at or before its tip (the gate counts a pass at no other). The
-gate reads each line again (`large_tier.problem`, the same check) and does not
-count one that is no answer, each with its shape and
-[`docs/rules/process/fail-no-answer.md`](../../docs/rules/process/fail-no-answer.md),
-named in the refusal:
-
-| shape | the line |
-|---|---|
-| `empty` | lists no test (a log without `test.sh: listed` lines is the one of an older test.sh, or of a command without `--shard`) |
-| `count_mismatch` | has a result count that is not the listed count, or a target in only one of them |
-| `no_marker` | is of a run that did not end with every test passing |
-| `no_large_result` | has no result of a large or enormous test |
-| `partial` | is of a shard of the tier (not `0/1`), of sizes that lack `large` or `enormous`, or of a log with no header: its results are the listing of a part, and the rest never ran |
-| `unparseable` | is not JSON, has no commit or counts, or has counts that are not the results |
-
-The older record, a commit per line in `large_tier_manual.txt`, is not read:
-none of its passes had a log that showed a large test (F295), and there is no
-other way to tell. Trust model and limits: the log is the foreman's own; the
-check refuses a record that shows no large test, not one a person forged, and
-the tree is checked clean at the recording, not at the run.
 
 ### Asking before merging: `--check`
 
@@ -897,7 +813,7 @@ backstop. `docs/coverage.md` exemptions apply as in CI.
 directly affected tests, large ones too
 (`docs/rules/process/broken-main-blocks-merges.md`), still applies. The large
 and enormous tiers are not in this tier: the verifier and CI check them after
-the merge, as before (`docs/rules/process/bound-unverified-merges.md`).
+the merge, as before.
 
 **Which command lines are the pre-merge run.** Flags are read in their
 `--name=value` spelling only (a value in a separate word is not guessed), and

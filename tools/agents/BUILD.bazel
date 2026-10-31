@@ -560,15 +560,6 @@ py_library(
 )
 
 py_test(
-    name = "large_tier_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["large_tier_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":large_tier_lib"],
-)
-
-py_test(
     name = "premerge_test",
     size = "small",
     # The coverage tests make many repositories: 60 s ("short") is too close.
@@ -620,8 +611,7 @@ py_test(
     ],
 )
 
-# The listing of .github/ci/test.sh: run against a stand-in
-# `bazel`, and with the large-tier command merge_lane's refusal prints.
+# The listing of .github/ci/test.sh: run against a stand-in `bazel`.
 py_test(
     name = "test_sh_listing_test",
     size = "small",
@@ -636,7 +626,6 @@ py_test(
         "//:.github/ci/test.sh",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":merge_lane_lib"],
 )
 
 # PreToolUse hook on Bash that refuses the commands our process rules forbid.
@@ -682,19 +671,8 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":dashboard_lanes_lib",
-        ":large_tier_lib",
         ":premerge_lib",
     ],
-)
-
-# The large-tier pass record merge_lane writes and reads. See
-# README.md in this directory, "The large-tier pass".
-py_library(
-    name = "large_tier_lib",
-    srcs = ["large_tier.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":premerge_lib"],
 )
 
 # The test graph is data, not a `bazel query` of the tool: `bazel run` holds
@@ -719,19 +697,10 @@ py_binary(
 py_test(
     name = "merge_lane_test",
     size = "small",
-    # BoundAtTheRealLimitTest makes 16 real merges and one refusal; with it
-    # the test ran 20.6 to 49.3 s here (2026-10-27, 110 tests), close to the
-    # 60 s of "short".
-    timeout = "moderate",
     srcs = ["merge_lane_test.py"],
     # The record the coverage step writes is read back by the merge: the test
-    # runs the step with the filter of coverage.sh. The large-tier record is
-    # made from the logs of two runs (LargeTierRecordTest).
-    data = [
-        "//:.github/ci/filter_lcov.sh",
-        "testdata/large_tier_cached_shard.log",
-        "testdata/large_tier_small_only.log",
-    ],
+    # runs the step with the filter of coverage.sh.
+    data = ["//:.github/ci/filter_lcov.sh"],
     # //formal:trace_merge_test runs this test with merge_lane's trace on.
     visibility = ["//formal:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

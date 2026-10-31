@@ -33,9 +33,8 @@ Why: on 2026-10-29 the merge-count deadlock of `merge_lane` got proxy patches:
 folding ledger commits into the count, a warning at 12, a push schedule, and a
 large-tier run per merge. Each one optimized the count, not its intent, which
 was that a bounded number of code merges land on main without a verified
-large-tier pass
-([bound unverified merges](/docs/rules/process/bound-unverified-merges.md)).
-russ then had to state the requirements himself. Asked for the better first
+large-tier pass (the bound was deleted on 2026-10-30, russ's ruling). russ
+then had to state the requirements himself. Asked for the better first
 answer, russ wrote: "What can we change to make it so that you would have
 suggested a better solution the first time?" On documents as code: "documents
 are code, and in this case, it's making design like code". And: "The more we
@@ -60,6 +59,6 @@ mechanism's safety, and its environment includes every failure from incident
 history. The test regime was designed in prose first, and russ found two
 hazards in it (the time bound, and the deadlock under the maximum unverified
 changes) that a model with intent liveness and a realistic environment would
-have shown. The existing gate models are separate and mechanism-only, and
-mergebound.tla has no red-main state (russ, 2026-10-30: "OK", agreeing to
-Main's proposal).
+have shown. The existing gate models are separate and mechanism-only, and the
+model of the since-deleted bound on unverified merges had no red-main state
+(russ, 2026-10-30: "OK", agreeing to Main's proposal).

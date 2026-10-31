@@ -244,8 +244,7 @@ class Problem(str):
     """Why a record is no answer: the text, and in `reason` the shape, one of
     SHAPES. Each stands for a part of the Check of the combined merge-gate
     model (formal/mergegate_combined.tla of commit 3308282b: PassesList,
-    PassesExec, PassesMarker, PassesFP). large_tier.Problem has the shapes of
-    the large-tier pass (`shapes`)."""
+    PassesExec, PassesMarker, PassesFP)."""
 
     shapes = SHAPES
 

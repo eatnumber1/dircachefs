@@ -21,15 +21,11 @@ The path of test.sh and of shard.sh come as test=<path> shard=<path>.
 
 import json
 import os
-import shlex
 import stat
 import subprocess
 import sys
 import tempfile
-import types
 import unittest
-
-import merge_lane
 
 TEST_SH = ""  # set from the command line: test=<//:.github/ci/test.sh>
 SHARD_SH = ""  # set from the command line: shard=<//:.github/ci/shard.sh>
@@ -169,30 +165,6 @@ class TestShListingTest(unittest.TestCase):
         self.assertIn(FIXTURE, kept.stdout.split())
         self.assertNotIn(FIXTURE, dropped.stdout.split())
 
-    def test_the_printed_large_tier_command_lists_a_large_test(self):
-        # The command merge_lane's refusal prints, with --list added: it
-        # must list the large tests, and only those sizes.
-        env = types.SimpleNamespace(path=lambda name: name)
-        text = merge_lane.refusal_text(env, 16, "")
-        printed = [part for part in text.split("`")
-                   if part.startswith("DCFS_CI_KVM=1 .github/ci/test.sh ")]
-        self.assertEqual(len(printed), 1, text)
-        # VAR=VALUE words, then the script, then its arguments.
-        words = shlex.split(printed[0])
-        script = next(i for i, word in enumerate(words)
-                      if word.endswith("test.sh"))
-        environment = dict(word.split("=", 1) for word in words[:script])
-
-        listing = self.run_test_sh(*words[script + 1:], "--list",
-                                   environment=environment)
-
-        self.assertEqual(listing.status, 0, listing.err)
-        self.assertIn("//t:large_a", listing.labels)
-        self.assertIn("//e:enormous_a", listing.labels)
-        self.assertEqual(
-            [label for label in listing.labels if "small" in label
-             or "medium" in label], [])
-
     def test_an_incompatible_target_is_not_in_the_listing(self):
         self.table["incompatible"] = ["//t:large_b"]
 
@@ -306,8 +278,7 @@ class TestShListingTest(unittest.TestCase):
         self.assertNotEqual(listing.status, 0)
 
     def test_the_log_names_each_listed_target_with_its_size(self):
-        # The large-tier pass is read from this log (large_tier.py): which
-        # targets the run was to test, and of which size.
+        # The log says which targets the run was to test, and of which size.
         listing = self.run_test_sh("--sizes=large,enormous", "--shard=0/1",
                                    "--list")
 

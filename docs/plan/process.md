@@ -436,61 +436,6 @@ step's directly affected tests, described above in the sentence that starts
 "At merge", unchanged: those still run at merge, large ones too. The large and
 enormous tiers are verified after the merge by the verifier and CI, as before.
 
-Code merges land faster than the large tier verifies them, and a red
-large-tier result that arrives after many merges is expensive to bisect
-(F221). `tools/agents/merge_lane.py` therefore counts the code merges since
-main's last full large-tier pass and refuses the next code merge once the count
-has reached `MAX_UNVERIFIED` (16, one place: the constant in `merge_lane.py`).
-A large-tier pass at a main commit verifies every merge up to and including it.
-A merge whose files are all under `docs/` or Markdown is a doc merge: never
-counted, never refused. A pass is a successful push run of workflow CI in the
-dashboard's `ci.json` whose `full` jobs succeeded (a skipped job is no pass),
-or a manual run recorded in `large_tier_manual.jsonl` there, as
-evidence (below). The refusal exits 1
-like the others and names the count, the limit and the procedure below.
-
-russ, 2026-10-27: "Adopt it with a modification. I won't always be around to
-push, so if we hit the block, run the large tests locally to unblock. Also set
-the cap to 16 instead of 8 (so bisection requires 4 steps instead of 3, but it
-blocks less often)."
-
-To unblock, the merging foreman runs the large tier locally at main's tip:
-in a worktree of main (a lane checked out at `main`, not the main checkout,
-whose Bazel server is russ's), one guest at a time and uncached, with access
-to `/dev/kvm`, with its output, stdout and stderr, in a file:
-
-```
-DCFS_CI_KVM=1 .github/ci/test.sh --sizes=large,enormous --shard=0/1 --local_test_jobs=1 --cache_test_results=no
-```
-
-(`DCFS_CI_KVM=1`, without which test.sh leaves out six pjdfstest xfs and
-btrfs tests and a pass is of 52 of the 58 targets; the sizes of CI's `full`
-job; not `--config=fast`, which keeps only small tests, and with `--shard`,
-without which test.sh ignores `--sizes`). Only if it passes, the foreman
-records the run with merge_lane,
-`python3 -I tools/agents/merge_lane.py --record-large-tier LOG --worktree WORKTREE`,
-which clears the count of every merge up to the commit of the worktree. The
-record is evidence, not a commit: merge_lane reads the log, and refuses one
-that lists no test, has no result for a listed test (a cached result is a
-result), has no result of a large or enormous test or has not the summary of a
-run that passed, and the merge gate checks each line again
-([`rule-fail-no-answer`](/docs/rules/process/fail-no-answer.md); three passes
-were recorded on 2026-10-29 for a run of 578 small tests and no large one). If
-it is red, the foreman records nothing: each red target is marked with an owner
-and a step
-(`merge_lane --mark-red TARGET --owner OWNER --step STEP`,
-[`rule-broken-main-blocks-merges`](/docs/rules/process/broken-main-blocks-merges.md)),
-and the bisection over the unverified merges is at most 4 large runs
-(`ceil(log2 16)`, the first red not counted). The count starts from zero when
-this lands: merge_lane records the merges it makes, and none is recorded yet.
-
-The model is `formal/mergebound.tla` (`formal/README-mergebound.md`: the value
-of N, the known bugs); `merge_lane` is trace-validated against it
-(`//formal:trace_mergebound_real_test`).
-Why: it bounds how many merges a red result can be blamed on, so that
-bisecting costs at most four large runs, without a per-merge large run; the
-local run keeps merges moving when nobody is there to push.
-
 7. **Sync-point suites** run in a lane checked out at `main` (already
    built), not in `~/Sources/dircachefs`, whose Bazel server is russ's.
 
@@ -996,9 +941,8 @@ Why: on 2026-10-29 the merge-count deadlock of `merge_lane` got proxy patches:
 folding ledger commits into the count, a warning at 12, a push schedule, and a
 large-tier run per merge. Each one optimized the count, not its intent, which
 was that a bounded number of code merges land on main without a verified
-large-tier pass
-([bound unverified merges](/docs/rules/process/bound-unverified-merges.md)).
-russ then had to state the requirements himself. Asked for the better first
+large-tier pass (the bound was deleted on 2026-10-30, russ's ruling). russ
+then had to state the requirements himself. Asked for the better first
 answer, russ wrote: "What can we change to make it so that you would have
 suggested a better solution the first time?" On documents as code: "documents
 are code, and in this case, it's making design like code". And: "The more we
@@ -1023,9 +967,9 @@ mechanism's safety, and its environment includes every failure from incident
 history. The test regime was designed in prose first, and russ found two
 hazards in it (the time bound, and the deadlock under the maximum unverified
 changes) that a model with intent liveness and a realistic environment would
-have shown. The existing gate models are separate and mechanism-only, and
-mergebound.tla has no red-main state (russ, 2026-10-30: "OK", agreeing to
-Main's proposal).
+have shown. The existing gate models are separate and mechanism-only, and the
+model of the since-deleted bound on unverified merges had no red-main state
+(russ, 2026-10-30: "OK", agreeing to Main's proposal).
 
 ## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
 
@@ -1065,18 +1009,11 @@ record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
 changed non-test `.cc` that the report has no record of (`no_lcov_record`),
 uncovered changed lines (`uncovered`), a tool or run error (`coverage_error`)
 and deferred coverage, which has no verifier yet (`coverage_deferred`). Its
-refusal message names this file and the shape. Two more exist. test.sh
+refusal message names this file and the shape. One more exists. test.sh
 (`.github/ci/test.sh`) exits 1 when the listing of a shard fails or is empty,
-and never runs `bazel test` on it (`tools/agents/test_sh_listing_test.py`).
-The evidence of a large-tier pass (`tools/agents/large_tier.py`, `problem`,
-used by `merge_lane`) refuses a log that lists no test (`empty`), results that
-are not the listing (`count_mismatch`, a cached result counting as one), no
-summary of a run in which every test passed (`no_marker`), no result of a large
-or enormous test (`no_large_result`), a run of a shard of the tier or of
-other sizes (`partial`) and a record it cannot read
-(`unparseable`), with a test of each in `merge_lane_test`. The planned check is
-F230 (test_first: zero selected targets is no answer). Each check's failure
-message names this file.
+and never runs `bazel test` on it (`tools/agents/test_sh_listing_test.py`). The
+planned check is F230 (test_first: zero selected targets is no answer). Each
+check's failure message names this file.
 
 ## How the orchestrator works with russ
 
