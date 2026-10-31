@@ -642,6 +642,22 @@ TEST_F(OwnerRunTest, AShutdownThatFailsIsANoteAndStopsTheRelease) {
   EXPECT_THAT(summary, Not(HasSubstr("## error")));
 }
 
+// A check that could not run leaves no verdict to show, yet the checkout was
+// made, and the note of a release that failed is the one place that says so.
+TEST_F(OwnerRunTest, AReleaseNoteIsInTheSummaryOfARunWhoseCheckCouldNotRun) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  launch_.set_bash_binary(root_ + "/bin/no-such-bash");
+  Write(root_ + "/fail_shutdown", "");
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("could not run")));
+
+  EXPECT_THAT(Read(run_dir_ + "/summary.md"),
+              HasSubstr("\n## history check\n- gate checkout not released: "));
+}
+
 TEST_F(OwnerRunTest, AnExpungeThatFailsIsANoteAndLeavesTheCheckoutWhole) {
   MakeMainRepository();
   launch_.set_mode(RUN_MODE_ORCHESTRATOR);
