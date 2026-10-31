@@ -139,7 +139,13 @@ Each function takes the root of a source tree and returns a list of problems
   source paths that exist; a component without a model or a trace spec needs
   a `gap:` line with its reason, and a `gap:` line for a component that now
   has both is reported (the list only shrinks); a registry of no component is
-  no answer (docs/rules/process/formal-model-everything.md).
+  no answer (docs/rules/process/formal-model-everything.md);
+- bazel_through_the_gate: a script or tool of tools/, .github/, test/ or
+  bench/ (not a test file) that runs `bazel` or `bazelisk` otherwise than
+  through tools/agents/bazel_gate.py is reported with its file and line,
+  unless tools/repo_shape_bazel_clients.txt lists the file with a reason; a
+  row for a file that runs no Bazel outside the gate is reported (the list
+  only shrinks; docs/rules/process/parallelism-and-budget.md).
 
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check
 in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
@@ -3050,6 +3056,236 @@ def formal_model_registry(root):
     return problems
 
 
+BAZEL_CLIENTS_LIST = ("tools", "repo_shape_bazel_clients.txt")
+BAZEL_CLIENTS_LIST_PATH = "/".join(BAZEL_CLIENTS_LIST)
+BAZEL_GATE_RULE = "docs/rules/process/parallelism-and-budget.md"
+BAZEL_CLIENT_DIRECTORIES = ("tools/", ".github/", "test/", "bench/")
+SHELL_SUFFIXES = (".sh", ".bash", ".yml", ".yaml")
+BAZEL_PROGRAMS = ("bazel", "bazelisk")
+# The commands of `bazel help` (https://bazel.build/reference/command-line-
+# reference#commands): the word after the program that makes a line a call.
+BAZEL_COMMANDS = frozenset((
+    "analyze-profile", "aquery", "build", "canonicalize-flags", "clean",
+    "config", "coverage", "cquery", "dump", "fetch", "help", "info",
+    "license", "mobile-install", "mod", "print_action", "query", "run",
+    "shutdown", "sync", "test", "vendor", "version"))
+# Words that come before the program of a command and are not another one.
+SHELL_PREFIX_WORDS = frozenset((
+    "if", "then", "do", "else", "elif", "while", "until", "!", "{", "exec",
+    "time", "sudo", "command", "env", "nohup", "-", "run:"))
+ENV_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
+# A list that begins with the program, as a string: `["bazel", "build",
+# ...]`, `["bazel", *args]` or `["bazel"] + rest`; or begins with a name that
+# holds it and a command: `[bazel_bin, "run", ...]`. Not a call's arguments
+# (`add("bazelisk", ...)`), a tuple of names or a set.
+PYTHON_LITERAL_ARGV_RE = re.compile(
+    r"""\[\s*["']bazel(?:isk)?["']\s*(?:,|\]\s*\+)"""
+    r"""(?:\s*["'](?P<command>[\w-]+)["'])?""")
+PYTHON_NAMED_ARGV_RE = re.compile(
+    r"""\[\s*[\w.]*bazel\w*\s*,\s*["'](?P<command>[\w-]+)["']""")
+CXX_LITERAL_ARGV_RE = re.compile(
+    r"""\{\s*"bazel(?:isk)?"\s*,(?:\s*"(?P<command>[\w-]+)")?""")
+CXX_NAMED_ARGV_RE = re.compile(
+    r"""\{\s*[\w.]*bazel\w*\s*,\s*"(?P<command>[\w-]+)\"""")
+BAZEL_UNKNOWN_COMMAND = "..."
+
+
+def shell_commands(line):
+    """The simple commands of one line of shell or of a workflow, each as its
+    words, cut at `;`, `&`, `|`, `(`, `)`, `$(` and a backtick (a command
+    substitution starts a command also inside double quotes, and its end
+    returns to them); a comment is left off. Quoting is read, not
+    interpreted: a word keeps its quotes."""
+    commands, command, word = [], [], []
+    quote = None
+    # The closer of each open command substitution, and the quote to return to.
+    nested = []
+    i = 0
+
+    def end_word():
+        if word:
+            command.append("".join(word))
+            word.clear()
+
+    def end_command():
+        end_word()
+        if command:
+            commands.append(command[:])
+            command.clear()
+
+    while i < len(line):
+        c = line[i]
+        closer = nested[-1][0] if nested else None
+        if quote == "'":
+            word.append(c)
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            word.append(line[i:i + 2])
+            i += 1
+        elif line.startswith("$(", i) or (c == "`" and closer != "`"):
+            end_command()
+            nested.append(("`" if c == "`" else ")", quote))
+            quote = None
+            i += 0 if c == "`" else 1
+        elif quote is None and c == closer:
+            end_command()
+            quote = nested.pop()[1]
+        elif quote == '"':
+            word.append(c)
+            quote = None if c == '"' else quote
+        elif c in "'\"":
+            word.append(c)
+            quote = c
+        elif c == "#" and not word:
+            break
+        elif c in ";&|()":
+            end_command()
+        elif c.isspace():
+            end_word()
+        else:
+            word.append(c)
+        i += 1
+    end_command()
+    return commands
+
+
+def shell_bazel_command(words):
+    """The Bazel command that the simple command `words` runs (the first
+    word after the program that is not a startup option), or None."""
+    start = 0
+    while start < len(words) and (words[start] in SHELL_PREFIX_WORDS or
+                                  ENV_ASSIGNMENT_RE.match(words[start])):
+        start += 1
+    if start >= len(words) or words[start] not in BAZEL_PROGRAMS:
+        return None
+    for word in words[start + 1:]:
+        if not word.startswith("-"):
+            return word if word in BAZEL_COMMANDS else None
+    return None
+
+
+def argv_command(match):
+    """The command a Python or C++ argv match names, else "..." (`*args`,
+    or a list that goes on with a variable)."""
+    command = match.groupdict().get("command")
+    return command if command in BAZEL_COMMANDS else BAZEL_UNKNOWN_COMMAND
+
+
+def line_bazel_commands(path, line):
+    """The Bazel commands that one line of the file `path` runs."""
+    stripped = line.strip()
+    if path.endswith(SHELL_SUFFIXES):
+        found = [shell_bazel_command(words) for words in shell_commands(line)]
+        return [command for command in found if command]
+    if path.endswith(".py") and not stripped.startswith("#"):
+        patterns = (PYTHON_LITERAL_ARGV_RE, PYTHON_NAMED_ARGV_RE)
+    elif path.endswith((".cc", ".h")) and not stripped.startswith(
+            ("//", "*", "/*")):
+        patterns = (CXX_LITERAL_ARGV_RE, CXX_NAMED_ARGV_RE)
+    else:
+        return []
+    return [argv_command(match) for pattern in patterns
+            for match in pattern.finditer(line)]
+
+
+def bazel_calls(path, text):
+    """[(line number, command)] of the lines of a script or tool that run
+    Bazel: at the command position of a shell or workflow line, or as the
+    first element of a Python or C++ argv. Text in prose or in a comment is
+    not a call."""
+    return [(number, command)
+            for number, line in enumerate(text.splitlines(), 1)
+            for command in line_bazel_commands(path, line)]
+
+
+def bazel_client_files(tracked):
+    """The files the check reads: scripts and tools under tools/, .github/,
+    test/ and bench/. A test's `bazel` is a stand-in or text under test."""
+    return [path for path in sorted(tracked)
+            if path.startswith(BAZEL_CLIENT_DIRECTORIES) and
+            path.endswith(SHELL_SUFFIXES + (".py", ".cc", ".h")) and
+            not re.search(r"_test\.[a-z]+$", path)]
+
+
+def bazel_clients_problem(what, fix):
+    return problem(BAZEL_CLIENTS_LIST_PATH, what, fix, BAZEL_GATE_RULE)
+
+
+def bazel_clients_list(root):
+    """({path: reason}, problems) of tools/repo_shape_bazel_clients.txt: the
+    rows `path | reason`. A row with no reason is a problem and excuses
+    nothing."""
+    listed, problems = {}, []
+    if not os.path.isfile(os.path.join(root, *BAZEL_CLIENTS_LIST)):
+        return listed, [bazel_clients_problem(
+            "is missing, so no file is known to run Bazel outside the gate "
+            "(no answer)",
+            "write it: one `path | reason` row per file that runs Bazel "
+            "and is not run through the gate")]
+    for number, line in enumerate(
+            read(root, *BAZEL_CLIENTS_LIST).splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        path, _, reason = (part.strip() for part in line.partition("|"))
+        if path in listed:
+            problems.append(bazel_clients_problem(
+                "lists %s twice (line %d)" % (path, number),
+                "keep one row per file"))
+        elif not reason:
+            problems.append(bazel_clients_problem(
+                "has a row for %s with no reason (line %d)" %
+                (path, number),
+                "write `%s | <why it runs Bazel outside the gate>`" % path))
+        else:
+            listed[path] = reason
+    return listed, problems
+
+
+def bazel_through_the_gate(root, tracked=None):
+    """Every Bazel client goes through the gate, tools/agents/bazel_gate.py
+    (docs/rules/process/parallelism-and-budget.md). A script or tool of
+    tools/, .github/, test/ or bench/ that runs `bazel` or `bazelisk`
+    otherwise than as `python3 -I tools/agents/bazel_gate.py bazel ...` (the
+    gate runs it, so a name that holds the gate is no call) is reported with
+    its file and line, unless tools/repo_shape_bazel_clients.txt lists the
+    file with a reason; a row for a file that runs no Bazel outside the gate
+    is stale (the list only shrinks). The scan reads the program as a literal
+    or as a name with `bazel` in it, at the command position of a line: not
+    a program held in another variable, and not a test file."""
+    tracked = set(tracked_files(root, tracked))
+    listed, problems = bazel_clients_list(root)
+    if not os.path.isfile(os.path.join(root, *BAZEL_CLIENTS_LIST)):
+        return problems
+    calls = {}
+    for path in bazel_client_files(tracked):
+        found = bazel_calls(path, read(root, path))
+        if found:
+            calls[path] = found
+    for path, found in calls.items():
+        if path in listed:
+            continue
+        for number, command in found:
+            problems.append(problem(
+                "%s:%d" % (path, number),
+                "runs `bazel %s` outside the gate" % command,
+                "put `python3 -I tools/agents/bazel_gate.py` in front of "
+                "it, or list the file in %s with the reason it needs none" %
+                BAZEL_CLIENTS_LIST_PATH,
+                BAZEL_GATE_RULE))
+    for path in listed:
+        if path not in tracked:
+            problems.append(bazel_clients_problem(
+                "lists %s, which does not exist" % path,
+                "take the row off"))
+        elif path not in calls:
+            problems.append(bazel_clients_problem(
+                "lists %s, which runs no bazel outside the gate (the list "
+                "only shrinks)" % path,
+                "take the row for %s off" % path))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -3067,7 +3303,7 @@ CHECKS = (
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
-    formal_model_registry)
+    formal_model_registry, bazel_through_the_gate)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

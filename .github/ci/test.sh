@@ -169,7 +169,8 @@ fi
 suite_tests() {
 	local size labels
 	for size in ${sizes//,/ }; do
-		labels=$("${BAZEL[@]}" query "$(query "$size")" --output=label) || return 1
+		labels=$("${BAZEL[@]}" query "$(query "$size")" \
+			--output=label) || return 1
 		[ -n "$labels" ] || continue
 		# One label per line: query takes any white space between them.
 		# --query_file: `bazel help cquery --long` says "query will read the
@@ -249,7 +250,8 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 		"--execution_log_compact_file=${DCFS_CI_PROFILE%.json.gz}.execlog.zst")
 fi
 status=0
-"${BAZEL[@]}" test --keep_going "${profile_args[@]}" "${bazel_args[@]}" -- "${targets[@]}" || status=$?
+"${BAZEL[@]}" test --keep_going "${profile_args[@]}" "${bazel_args[@]}" \
+	-- "${targets[@]}" || status=$?
 if [ "$status" != 0 ]; then
 	# Keep the logs of this invocation (the next one may use another
 	# configuration, and bazel-testlogs only follows the latest).

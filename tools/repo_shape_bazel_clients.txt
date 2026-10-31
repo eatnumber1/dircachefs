@@ -1,0 +1,36 @@
+# The scripts and tools that run Bazel otherwise than through the gate,
+# tools/agents/bazel_gate.py (docs/rules/process/parallelism-and-budget.md:
+# every Bazel client goes through the gate). tools/repo_shape.py,
+# bazel_through_the_gate.
+#
+# FORMAT, one row per file:
+#   path | reason
+# path: a file of tools/, .github/, test/ or bench/ that the check reads (not
+# a *_test file: its `bazel` is a stand-in or text under test). reason: one
+# line, why it runs Bazel outside the gate.
+#
+# The list only shrinks: a row for a file that runs no Bazel outside the gate
+# is reported, and a row with no reason excuses nothing. A file goes off the
+# list when it runs Bazel through the gate.
+#
+# What the scan does not see: a program held in a variable that has no
+# `bazel` in its name, a command built from a string, and a call in a file
+# type it does not read. The gate admits only what it is asked to.
+
+# The gate and the code that names Bazel without running it.
+tools/agents/bazel_gate.py | the gate itself: it execs the Bazel it admits (its argv starts with `bazel` after admission)
+tools/agents/bash_guard.py | rewrites a parsed command line to classify it for the Bash hook; it runs nothing
+
+# Run outside the gate, each until it is routed.
+tools/agents/sweeps.py | `bazel info output_base` and `bazel shutdown` run in the directory of another workspace's idle server, which may have no gate of this checkout; both are unmetered (bazel_gate.UNMETERED)
+tools/agents/foreman.py | frozen (docs/rules/process/foreman-py-freeze.md); runs `bazel run //tools:test_first_tool`, `shutdown` and `clean --expunge` in the gate checkout as plain bazel, not yet routed
+tools/agents/foreman_history.cc | the C++ foreman's history check runs `bazel run //tools:test_first_tool`, `shutdown` and `clean --expunge` in the gate checkout as plain bazel, not yet routed
+tools/mutation/mutate.py | its `bazel` helper runs builds and tests of a mutated copy as plain bazel, not yet routed
+tools/style_check.py | `bazel build`, `query` and `info` under `bazel run //tools:style_check` as plain bazel, not yet routed
+tools/reproducible_build.sh | two builds in two output bases under `bazel run`, as plain bazel, not yet routed
+.github/ci/coverage.sh | `bazel coverage` and `bazel info` of the CI coverage job as plain bazel, not yet routed
+.github/ci/noisy.sh | `bazel test` of the CI noisy job as plain bazel, not yet routed
+.github/ci/osv.sh | `bazel info`, `fetch` and `cquery` of the CI SBOM job as plain bazel, not yet routed
+.github/ci/profile.sh | `bazel run //tools:ci_profile` of the CI profile summary as plain bazel, not yet routed
+.github/workflows/ci.yml | steps that run `bazel build`, `run`, `shutdown` and `test` directly as plain bazel, not yet routed
+.github/workflows/mutation.yml | the step that runs `bazel run //tools/badges:badge_json` as plain bazel, not yet routed

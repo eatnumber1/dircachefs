@@ -124,7 +124,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - The order of work is README.md's Queue section (russ, 2026-10-11).
   [process](/docs/rules/process/order-of-work.md)
 - Parallelism and budget: at most two building agents plus two non-building
-  ones; pause if a step needs more than about three runs; push points.
+  ones; every Bazel client goes through tools/agents/bazel_gate.py; pause if a
+  step needs more than about three runs; push points.
   [process](/docs/rules/process/parallelism-and-budget.md),
   [process](/docs/rules/process/resource-ready-work.md),
   [process](/docs/rules/process/pause-after-three-runs.md),
