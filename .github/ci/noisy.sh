@@ -18,6 +18,9 @@
 # a bad command line, an interrupted run) is the job's own and is returned.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+# Every Bazel client goes through the gate (tools/agents/README.md,
+# "bazel_gate"); off unless DCFS_BAZEL_GATE=1, it execs Bazel (test.sh).
+BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 
 name=$1
 shift
@@ -49,7 +52,8 @@ if [ -n "$targets" ]; then
 		profile_args=("--profile=$DCFS_CI_PROFILE")
 	fi
 	# shellcheck disable=SC2086 # the labels are words
-	bazel test --keep_going "${profile_args[@]}" "${common[@]}" "${args[@]}" -- ${targets//,/ } || status=$?
+	"${BAZEL[@]}" test --keep_going "${profile_args[@]}" "${common[@]}" \
+		"${args[@]}" -- ${targets//,/ } || status=$?
 else
 	./.github/ci/test.sh "${common[@]}" "${args[@]}" || status=$?
 fi

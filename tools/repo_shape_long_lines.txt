@@ -92,7 +92,6 @@ formal/trace_validate.sh 14
 .github/ci/accelerator.sh 2
 .github/ci/collect-logs.sh 1
 .github/ci/coverage.sh 1
-.github/ci/noisy.sh 1
 .github/ci/profile.sh 1
 .github/ci/shard.sh 3
 .github/ci/test.sh 8

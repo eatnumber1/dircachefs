@@ -15,12 +15,15 @@
 # fetches those repositories and reads their resolved.json.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# Every Bazel client goes through the gate (tools/agents/README.md,
+# "bazel_gate"); off unless DCFS_BAZEL_GATE=1, it execs Bazel (test.sh).
+BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 python3 tools/sbom/sbom.py check-ignores --config osv-scanner.toml
 python3 tools/sbom/sbom.py verify-commits
 rm -rf osv
 mkdir -p osv
 alpine=()
-output_base=$(bazel info output_base)
+output_base=$("${BAZEL[@]}" info output_base)
 # One fetch of every Alpine repository (step 26.16: a profile of it when
 # DCFS_CI_PROFILE is set, as in test.sh; the job summary shows the table).
 fetch=()
@@ -30,11 +33,11 @@ if [[ -n ${DCFS_CI_PROFILE:-} ]]; then
     --experimental_profile_include_target_label)
 fi
 repos=$(python3 tools/sbom/sbom.py alpine-repos)
-bazel fetch "${fetch[@]}" $(printf -- '--repo=@%s ' $repos)
+"${BAZEL[@]}" fetch "${fetch[@]}" $(printf -- '--repo=@%s ' $repos)
 for repo in $repos; do
   # cquery prints the file's path relative to the output base, whatever the
   # repository's canonical name is.
-  file=$(bazel cquery --output=files "@${repo}//:resolved.json" 2>/dev/null)
+  file=$("${BAZEL[@]}" cquery --output=files "@${repo}//:resolved.json" 2>/dev/null)
   alpine+=(--alpine "${repo}=${output_base}/${file}")
 done
 python3 tools/sbom/sbom.py generate --out-dir osv "${alpine[@]}"

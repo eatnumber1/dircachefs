@@ -8,6 +8,9 @@
 # (step 8.1, tools/coverage_gate.sh): dcfs/*.cc lines and branches must match
 # dcfs/coverage_baseline.txt (not below it, and not 0.1 or more above it).
 set -euo pipefail
+# Every Bazel client goes through the gate (tools/agents/README.md,
+# "bazel_gate"); off unless DCFS_BAZEL_GATE=1, it execs Bazel (test.sh).
+BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 targets=(//...)
 if [ "${DCFS_CI_KVM:-0}" != 1 ]; then
 	targets+=(-//test/qemu:pjdfstest_test_xfs -//test/qemu:pjdfstest_test_btrfs)
@@ -25,8 +28,9 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 		"--execution_log_compact_file=${DCFS_CI_PROFILE%.json.gz}.execlog.zst")
 fi
 status=0
-bazel coverage --keep_going "${profile_args[@]}" "$@" -- "${targets[@]}" || status=$?
-report="$(bazel info output_path)/_coverage/_coverage_report.dat"
+"${BAZEL[@]}" coverage --keep_going "${profile_args[@]}" "$@" \
+	-- "${targets[@]}" || status=$?
+report="$("${BAZEL[@]}" info output_path)/_coverage/_coverage_report.dat"
 mkdir -p ci-coverage
 if [ -s "$report" ]; then
 	# Our code only (dcfs/, bench/, tools/), and nothing that measured no

@@ -28,9 +28,5 @@ tools/agents/foreman_history.cc | the C++ foreman's history check runs `bazel ru
 tools/mutation/mutate.py | its `bazel` helper runs builds and tests of a mutated copy as plain bazel, not yet routed
 tools/style_check.py | `bazel build`, `query` and `info` under `bazel run //tools:style_check` as plain bazel, not yet routed
 tools/reproducible_build.sh | two builds in two output bases under `bazel run`, as plain bazel, not yet routed
-.github/ci/coverage.sh | `bazel coverage` and `bazel info` of the CI coverage job as plain bazel, not yet routed
-.github/ci/noisy.sh | `bazel test` of the CI noisy job as plain bazel, not yet routed
-.github/ci/osv.sh | `bazel info`, `fetch` and `cquery` of the CI SBOM job as plain bazel, not yet routed
-.github/ci/profile.sh | `bazel run //tools:ci_profile` of the CI profile summary as plain bazel, not yet routed
 .github/workflows/ci.yml | steps that run `bazel build`, `run`, `shutdown` and `test` directly as plain bazel, not yet routed
 .github/workflows/mutation.yml | the step that runs `bazel run //tools/badges:badge_json` as plain bazel, not yet routed
