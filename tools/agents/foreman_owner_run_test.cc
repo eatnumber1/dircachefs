@@ -6,6 +6,8 @@
 // write run, commits to the lane; the lane and the main repository are real git
 // repositories, the dashboard commands record their arguments.
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/types.h>
 
 #include <string>
 #include <utility>
@@ -14,6 +16,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -75,6 +79,31 @@ echo --- >> @ROOT@/@NAME@.args
 [ ! -e @ROOT@/@NAME@_fail ]
 )sh";
 
+// The history checks' bazel. `shutdown` and `clean --expunge` (the release of
+// the gate checkout) are logged with the directory they ran in, and fail when
+// $ROOT/fail_shutdown or $ROOT/fail_clean exists. Any other call is the
+// test-first check: it asks for a stop when $ROOT/stop_after_check exists, and
+// fails when $ROOT/bazel_fail does.
+constexpr char kFakeBazel[] = R"sh(#!/bin/sh
+ROOT=@ROOT@
+case "$1" in
+  shutdown|clean)
+    echo "$* cwd=$(pwd -P)" >> "$ROOT/release.log"
+    if [ -e "$ROOT/fail_$1" ]; then echo "fake $1 failed" >&2; exit 4; fi
+    exit 0;;
+esac
+[ ! -e "$ROOT/stop_after_check" ] || : > "$ROOT/run/control/stop"
+[ ! -e "$ROOT/bazel_fail" ]
+)sh";
+
+// A git that cannot remove a worktree and is git for anything else.
+constexpr char kGitThatCannotRemove[] = R"sh(#!/bin/sh
+case "$*" in
+  *"worktree remove"*) echo "fake git: cannot remove" >&2; exit 1;;
+esac
+exec /usr/bin/git "$@"
+)sh";
+
 constexpr char kSubjectsScript[] = R"sh(#!/bin/bash
 bad=$(git log --format=%s "$1" | grep -v -E '^[0-9]+\.[0-9]+: ' || true)
 if [ -n "$bad" ]; then echo "bad subject: $bad"; exit 1; fi
@@ -117,9 +146,7 @@ class OwnerRunTest : public ::testing::Test {
     WriteExecutable(root_ + "/dl", Dashboard("dl"));
     WriteExecutable(root_ + "/dash", Dashboard("dash"));
     // The history checks' bazel.
-    WriteExecutable(
-        root_ + "/bin/bazel",
-        absl::StrCat("#!/bin/sh\n[ ! -e ", root_, "/bazel_fail ]\n"));
+    WriteExecutable(root_ + "/bin/bazel", Replace(kFakeBazel, "@ROOT@", root_));
     Write(root_ + "/events", Recorded("opencode_run_ok.jsonl"));
     environment_ = {absl::StrCat("PATH=", root_, "/bin:/usr/bin:/bin")};
     launch_.set_run_id("r1");
@@ -144,6 +171,9 @@ class OwnerRunTest : public ::testing::Test {
   }
 
   void TearDown() override {
+    // Ends the holder of a gate, if a test started one: its fifo reads end.
+    holder_release_ = FileDescriptor();
+    if (holder_pid_ > 0) syscalls::kill(holder_pid_, SIGKILL).IgnoreError();
     testonly::RemoveAll(root_);
     testonly::RemoveAll(lane_ + ".gate");
   }
@@ -237,6 +267,69 @@ class OwnerRunTest : public ::testing::Test {
     return input == fields.end() ? -1 : input->second.number_value();
   }
 
+  std::string Gate() const { return lane_ + ".gate"; }
+
+  // A gate checkout made before the run, as another run's would be.
+  void MakeGate() {
+    Git(lane_, {"worktree", "add", "-q", "--detach", Gate(), "main"});
+  }
+
+  bool GateExists() { return syscalls::stat(Gate() + "/.git").ok(); }
+
+  std::string Worktrees() {
+    return Git(lane_, {"worktree", "list", "--porcelain"});
+  }
+
+  // What the release of the gate ran: bazel's `shutdown` and `clean --expunge`
+  // and the directories they ran in; "" when it ran nothing.
+  std::string ReleaseCalls() {
+    absl::StatusOr<std::string> log =
+        testonly::ReadFileToString(root_ + "/release.log");
+    return log.ok() ? *log : "";
+  }
+
+  // The gate checkout is gone as a directory and as a worktree of the lane,
+  // after a shutdown and then an expunge of bazel, both run in the gate.
+  void ExpectGateReleased() {
+    EXPECT_FALSE(GateExists());
+    EXPECT_THAT(syscalls::stat(Gate()), StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_THAT(Worktrees(), Not(HasSubstr(".gate")));
+    EXPECT_EQ(ReleaseCalls(),
+              absl::StrCat("shutdown cwd=", Gate(),
+                           "\nclean --expunge cwd=", Gate(), "\n"));
+    EXPECT_THAT(Read(run_dir_ + "/summary.md"),
+                Not(HasSubstr("gate checkout not released")));
+  }
+
+  // A process that is not a child of this one, with `dir` as its directory and
+  // `name` as argv[0]: cat, blocked reading a fifo that the test holds open.
+  // Returns once cat has opened the fifo, so it has exec'ed and has its name.
+  pid_t StartHolder(const std::string &dir, const std::string &name) {
+    std::string fifo = root_ + "/hold.fifo";
+    absl::StatusOr<test_first::CommandResult> made =
+        runner_.Run(std::vector<std::string>{"mkfifo", fifo});
+    EXPECT_THAT(made, IsOk());
+    // The shell prints the pid of the background bash, which becomes cat, and
+    // ends: cat is left to init.
+    absl::StatusOr<test_first::CommandResult> started =
+        runner_.Run(std::vector<std::string>{"sh", "-c",
+                                             R"sh(cd "$1" || exit 1
+bash -c 'exec -a "$0" cat "$1"' "$2" "$3" >/dev/null 2>&1 </dev/null &
+echo $!)sh",
+                                             "sh", dir, name, fifo});
+    if (!started.ok() ||
+        !absl::SimpleAtoi(absl::StripAsciiWhitespace(started->output),
+                          &holder_pid_)) {
+      ADD_FAILURE() << "no holder: " << started.status();
+      return 0;
+    }
+    // Opening a fifo for writing waits for a reader.
+    absl::StatusOr<FileDescriptor> release = syscalls::open(fifo, O_WRONLY);
+    EXPECT_THAT(release, IsOk());
+    if (release.ok()) holder_release_ = *std::move(release);
+    return holder_pid_;
+  }
+
   test_first::ProcessRunner runner_;
   std::string root_;
   std::string run_dir_;
@@ -244,6 +337,8 @@ class OwnerRunTest : public ::testing::Test {
   std::string main_;
   LaunchSpec launch_;
   std::vector<std::string> environment_;
+  pid_t holder_pid_ = 0;
+  FileDescriptor holder_release_;
 };
 
 TEST_F(OwnerRunTest, ASingleRunWritesItsTokensSummaryAndLedgerRowThenReleases) {
@@ -408,6 +503,177 @@ TEST_F(OwnerRunTest, ALedgerRowThatCannotBeAddedDoesNotFailTheRun) {
   EXPECT_THAT(JournalActions(),
               ElementsAre("admit", "reserve", "spawn", "exit", "complete",
                           "tokens_written", "summary_written", "release"));
+}
+
+// A run that checked the history gives the checkout back, whatever its end.
+// Each checkout has a Bazel output base of its own and with it hundreds of
+// thousands of inodes (three inode emergencies on 2026-10-31).
+TEST_F(OwnerRunTest, AnOrchestratedRunReleasesItsGateCheckoutAtTheEnd) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+
+  ASSERT_THAT(Run(), IsOk());
+
+  ExpectGateReleased();
+}
+
+TEST_F(OwnerRunTest, ARunWhoseHistoryCheckFailedReleasesItsGateCheckout) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  Write(root_ + "/bazel_fail", "");
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("history check failed")));
+
+  ExpectGateReleased();
+}
+
+TEST_F(OwnerRunTest, ARunWhoseCheckCouldNotRunReleasesItsGateCheckout) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  launch_.set_bash_binary(root_ + "/bin/no-such-bash");
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("could not run")));
+
+  ExpectGateReleased();
+}
+
+TEST_F(OwnerRunTest, AStoppedRunReleasesItsGateCheckout) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  // The test-first check asks for a stop, which the owner finds before it
+  // starts the reviewer.
+  Write(root_ + "/stop_after_check", "");
+
+  ASSERT_THAT(Run(), IsOk());
+
+  EXPECT_THAT(JournalActions(),
+              ElementsAre("admit", "reserve", "spawn", "exit",
+                          "history_checked", "stop", "stopped", "release"));
+  ExpectGateReleased();
+}
+
+// A gate that this run did not make is not the run's to release: the run
+// stopped before it checked anything.
+TEST_F(OwnerRunTest, ARunThatCheckedNothingLeavesAnotherRunsGateAlone) {
+  MakeMainRepository();
+  MakeGate();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  Write(root_ + "/no_commit", "");
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("made no commit")));
+
+  EXPECT_TRUE(GateExists());
+  EXPECT_THAT(Worktrees(), HasSubstr(".gate"));
+  EXPECT_EQ(ReleaseCalls(), "");
+}
+
+TEST_F(OwnerRunTest, ARunWithoutAHistoryCheckLeavesAnotherRunsGateAlone) {
+  MakeMainRepository();
+  MakeGate();
+  launch_.set_mode(RUN_MODE_SINGLE);
+  launch_.set_no_history_check(true);
+
+  ASSERT_THAT(Run(), IsOk());
+
+  EXPECT_TRUE(GateExists());
+  EXPECT_THAT(Worktrees(), HasSubstr(".gate"));
+  EXPECT_EQ(ReleaseCalls(), "");
+}
+
+// Two runs on one lane share the checkout: the one that ends first does not
+// pull it from under the other.
+TEST_F(OwnerRunTest, AGateAnotherProcessWorksInIsLeftAlone) {
+  MakeMainRepository();
+  MakeGate();
+  pid_t holder = StartHolder(Gate(), "cat");
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+
+  ASSERT_THAT(Run(), IsOk());
+
+  EXPECT_TRUE(GateExists());
+  EXPECT_THAT(Worktrees(), HasSubstr(".gate"));
+  EXPECT_EQ(ReleaseCalls(), "");
+  EXPECT_THAT(Read(run_dir_ + "/summary.md"),
+              HasSubstr(absl::StrCat("\n- gate checkout not released: pid ",
+                                     holder, " works in it\n")));
+}
+
+// The Bazel server of the checkout is released with it: the release shuts it
+// down itself.
+TEST_F(OwnerRunTest, TheBazelServerOfTheGateDoesNotHoldIt) {
+  MakeMainRepository();
+  MakeGate();
+  StartHolder(Gate(), "bazel(lane.gate)");
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+
+  ASSERT_THAT(Run(), IsOk());
+
+  ExpectGateReleased();
+}
+
+// A step that fails is a note and nothing else: the verdict is the run's.
+TEST_F(OwnerRunTest, AShutdownThatFailsIsANoteAndStopsTheRelease) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  Write(root_ + "/fail_shutdown", "");
+
+  ASSERT_THAT(Run(), IsOk());
+
+  // No expunge of an output base that a server may still hold.
+  EXPECT_EQ(ReleaseCalls(), absl::StrCat("shutdown cwd=", Gate(), "\n"));
+  EXPECT_TRUE(GateExists());
+  std::string summary = Read(run_dir_ + "/summary.md");
+  EXPECT_THAT(summary, HasSubstr("\n- gate checkout not released: "));
+  EXPECT_THAT(summary, HasSubstr("shutdown failed (exit 4): fake shutdown "
+                                 "failed\n"));
+  EXPECT_THAT(summary, HasSubstr("- after worker: commit subjects ok; test "
+                                 "first ok\n"));
+  EXPECT_THAT(summary, Not(HasSubstr("## error")));
+}
+
+TEST_F(OwnerRunTest, AnExpungeThatFailsIsANoteAndLeavesTheCheckoutWhole) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  Write(root_ + "/fail_clean", "");
+
+  ASSERT_THAT(Run(), IsOk());
+
+  EXPECT_EQ(ReleaseCalls(),
+            absl::StrCat("shutdown cwd=", Gate(),
+                         "\nclean --expunge cwd=", Gate(), "\n"));
+  EXPECT_TRUE(GateExists());
+  EXPECT_THAT(Worktrees(), HasSubstr(".gate"));
+  std::string summary = Read(run_dir_ + "/summary.md");
+  EXPECT_THAT(summary, HasSubstr("\n- gate checkout not released: "));
+  EXPECT_THAT(summary, HasSubstr("fake clean failed\n"));
+  EXPECT_THAT(summary, Not(HasSubstr("## error")));
+}
+
+TEST_F(OwnerRunTest, AWorktreeGitCannotRemoveIsANoteAndChangesNoVerdict) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  WriteExecutable(root_ + "/bin/git", kGitThatCannotRemove);
+
+  ASSERT_THAT(Run(), IsOk());
+
+  std::string summary = Read(run_dir_ + "/summary.md");
+  EXPECT_THAT(summary, HasSubstr("\n- gate checkout not released: "));
+  EXPECT_THAT(summary, HasSubstr("fake git: cannot remove\n"));
+  EXPECT_THAT(summary, Not(HasSubstr("## error")));
+  EXPECT_TRUE(GateExists());
 }
 
 }  // namespace
