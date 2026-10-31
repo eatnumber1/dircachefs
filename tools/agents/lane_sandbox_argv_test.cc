@@ -149,9 +149,8 @@ TEST(BuildBwrapArgvTest, LaneAndSharedCacheAreBoundWritableAtTheirOwnPaths) {
 // lane-containment model, docs/plan/notes/lane-containment-model-2026-10-30.md
 // sections 3 and 13, S2-l ---
 
-// One `--ro-bind / /` shows the host's /usr, /bin, /lib, /etc and the rest,
-// with its submounts (bwrap.xml of bubblewrap 0.12.0 on --bind: a bind mount
-// is recursive); the launcher no longer binds a directory or a link of it.
+// One `--ro-bind / /` shows the host's /usr, /bin, /lib, /etc and the rest;
+// the launcher no longer binds a directory or a link of it.
 TEST(BuildBwrapArgvTest, TheHostRootIsBoundReadOnlyAndNothingOfItBoundApart) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   std::vector<std::string> options = Options(fixture);
@@ -200,7 +199,8 @@ TEST(BuildBwrapArgvTest, TheMountsAreRootProcDevTmpHomeThenTheBindsInHome) {
     if (options[i] == "--ro-bind" || options[i] == "--bind" ||
         options[i] == "--ro-bind-try" || options[i] == "--tmpfs" ||
         options[i] == "--proc" || options[i] == "--dev") {
-      EXPECT_GE(static_cast<int>(i), root) << options[i] << " " << options[i + 1];
+      EXPECT_GE(static_cast<int>(i), root)
+          << options[i] << " " << options[i + 1];
     }
   }
 }
@@ -355,8 +355,8 @@ TEST(BuildBwrapArgvTest, WithARootfsTheHostsSoftwareFilesOfEtcAreNotBound) {
   }
 }
 
-// The rootfs mode stays as it was until the extractor goes (S3): the host's root
-// is not bound under an image.
+// The rootfs mode stays as it was until the extractor goes (S3): the host's
+// root is not bound under an image.
 TEST(BuildBwrapArgvTest, WithARootfsTheHostRootIsNotBound) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   ASSERT_OK_AND_ASSIGN(fixture.config.rootfs, MakeRootfs(fixture));

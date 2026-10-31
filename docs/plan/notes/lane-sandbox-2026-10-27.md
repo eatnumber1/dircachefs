@@ -10,28 +10,36 @@ why it is built so, and what it does not do.
 `lane_sandbox_launcher --lane=DIR -- COMMAND...` runs COMMAND with what one
 agent lane needs, by the bubblewrap that `third_party/alpine` pins and
 `bwrap_test` verifies (Alpine's bubblewrap-static 0.12.0), found in the
-launcher's runfiles. It is not a security sandbox and it is not a rootfs. It
-keeps one lane's tree from seeing the main checkout and the other lanes'
-trees, and an agent's mistakes from reaching them. The shared Bazel cache is
-writable by every lane on purpose (the maintainer's ruling for this slice).
+launcher's runfiles. It is not a security sandbox and it is not a rootfs. Since
+2026-10-31 (S2-l; russ/Main) its purpose is only that foremen do not step on
+each other (problem P2, trimmed by step S2-m;
+`lane-containment-model-2026-10-30.md`): the lane writes only its own checkout
+and what the model declares (the Bazel caches and the host's gate slots), so
+the main checkout and the other lanes are not writable, it has a private `/tmp`
+and its own PID namespace, and its Bazel gate shares the host's slots. The
+shared Bazel cache is writable by every lane on purpose (the maintainer's
+ruling for the first slice). Section 10 is the host-root mode; sections 2 to 9
+were written for the earlier modes and say so where they differ.
 
 ## 2. What the command sees
 
+Without `--rootfs` (the mode of S2-l; the rows of the first version that
+differed are in section 10):
+
 | Path | What |
 |---|---|
-| `/usr` | the host's, read-only; `/bin`, `/sbin`, `/lib`, `/lib64` link into it, or, where the host's own is a directory (the lane rootfs is not usr-merged), are bound read-only; with `--rootfs`, the rootfs's (section 8) |
+| `/` | the host's root filesystem, read-only (`--ro-bind / /`): `/usr`, `/bin`, `/etc` and the rest are the host's own, so a write there is `EROFS` |
 | `/sys/fs/cgroup` | the host's cgroup v2 files, read-only, when the host has them |
-| `/etc/...` | the few files of `kEtcFiles`, read-only, when the host has them |
-| `/proc`, `/dev`, `/tmp` | a new procfs, a minimal devtmpfs, an empty tmpfs |
+| `/proc`, `/dev`, `/tmp` | a new procfs of the lane's PID namespace, a minimal devtmpfs, an empty tmpfs |
 | the devices of `--devices` | the host's character device nodes the caller listed, below `/dev` (`--dev-bind`; a missing one is refused); none by default |
-| `HOME` | an empty tmpfs holding only the cache, the lane (if below HOME) and the credential files the caller listed |
-| the lane | read-write, at its own path; its parents are empty directories |
-| environment | cleared; HOME, PATH, bubblewrap's PWD and the names listed |
+| `HOME` | an empty tmpfs (the main checkout, the other lanes and the user's files below HOME are not there, `ENOENT`), holding only what is bound into it: the Bazel cache and disk cache (read-write), the bazelisk download (read-only), the lane (if below HOME) and the credential files the caller listed |
+| the gate slots | the host's directory, read-write, at its own path, bound after the `/tmp` tmpfs |
+| the lane | read-write, at its own path; its parents are empty directories if below HOME |
+| environment | cleared; HOME, PATH (`/usr/bin:/bin`), bubblewrap's PWD and the names listed |
 | network | the host's (no network namespace) |
 
-`/usr` stands in for a rootfs of our own, which this slice does not
-implement. A lane or cache that is HOME or above it is refused, since
-binding it would show HOME.
+A lane, cache or other bound directory that is HOME or above it is refused,
+since binding it would show HOME.
 
 ## 3. Paths: where they lead, not how they are spelled
 
@@ -156,9 +164,11 @@ Design: `lane-rootfs-wiring-2026-10-28.md`, sections 1 to 3 and 6. Tests:
 - All of it comes before `--tmpfs HOME`, because the extractor's directory is
   below HOME. `PATH` stays `/usr/bin:/bin`. A `DIR` that is HOME or above it,
   that is not a directory, or that has no `usr` is refused like the lane.
-- Without `--rootfs` a root-level directory the host really has (`/bin` in a
-  host that is not usr-merged) is bound instead of linked into `/usr`; both
-  modes bind `/sys/fs/cgroup` read-only when the host has it.
+- Without `--rootfs` the host's whole root is bound read-only (section 10);
+  both modes bind `/sys/fs/cgroup` read-only when the host has it. The
+  per-directory binds of the first version (`/usr`, the `/bin` links, the
+  host's `/etc` software files) are gone with the host-root mode; the rootfs
+  mode is removed in step S3 with the extractor.
 
 `--json_status_fd=N` (3 or more, an inherited descriptor) is passed as
 `--json-status-fd N`; the launcher still `execv`s and never reads it. Observed
@@ -178,6 +188,82 @@ was changed for it.
 
 ## 9. Later slices (a suggestion; nothing here implements them)
 
-1. The rootfs of section 8 for real lanes (the foreman wiring).
+1. The rootfs of section 8 for real lanes (the foreman wiring): dropped by
+   S2-m/S2-l; the rootfs mode is removed in step S3.
 2. Per-lane output bases, if the shared cache's contention shows.
 3. A foreman backend that starts its agent through the launcher.
+4. A nested Bazel acceptance check (a lane runs `bazel test` through the gate,
+   the disk cache and the slots): not part of S2-l.
+
+## 10. The host-root mode (step S2-l, 2026-10-31)
+
+Design: `lane-containment-model-2026-10-30.md` (sections 3, 9 and 13) and
+`formal/lane_containment.tla`; the model's declared binds are `BBazelisk`,
+`BDisk`, `BBazel`, `BSlots`, `BLane` and `BCred`, and the launcher makes exactly
+these. Tests: `lane_sandbox_argv_test` (order), `lane_sandbox_launcher_test`
+(defaults and the refusal), `lane_sandbox_guest_test` (a real lane).
+
+The argv of a lane without `--rootfs`, in order:
+
+1. `--unshare-user --unshare-pid --die-with-parent --new-session --clearenv`,
+   the environment (`HOME`, `PATH=/usr/bin:/bin`, the names of `--pass_env`);
+2. `--ro-bind / /`: the host's root, read-only. The first mount, so that
+   nothing after it is hidden by it;
+3. `--proc /proc --dev /dev --tmpfs /tmp`, then each listed device
+   (`--dev-bind`) and `--ro-bind-try /sys/fs/cgroup /sys/fs/cgroup`;
+4. `--tmpfs HOME`, then the binds into it: the Bazel cache and the disk cache
+   (`--bind`), the bazelisk download (`--ro-bind`), the lane (`--bind`), the
+   credential files (`--ro-bind`);
+5. the gate slots (`--bind`), last, after the `/tmp` tmpfs (and the HOME one,
+   for a directory below HOME) that would hide it;
+6. `--chdir LANE -- COMMAND...`.
+
+`Config::disk_cache`, `bazelisk_cache` and `gate_slots` are bound when named,
+and a named one that is missing or is not a directory is refused like the lane
+(`ResolveBoundDirectory`: not HOME or above, a link followed). They apply to the
+rootfs mode too. `Config`'s defaults are empty; the program
+(`lane_sandbox_main.cc`) fills them in:
+
+| Flag | Default | When it is not there |
+|---|---|---|
+| `--gate_slots` | `/tmp/opencode/dcfs-bazel-slots` (`kHostGateSlots`, `tools/agents/bazel_gate.py:47`, `LOCK_DIRECTORY`) | **refused**, exit 125, command not run |
+| `--disk_cache` | `HOME/.cache/bazel-disk-cache` (`.bazelrc:35`) | the default is not bound, no refusal; a named one is refused |
+| `--bazelisk_cache` | `HOME/.cache/bazelisk` | the default is not bound, no refusal; a named one is refused |
+
+**The refusal (Main's ruling).** A lane that silently has a private view of a
+shared thing is the hazard: without the host's slots directory the lane's
+`/tmp` is a tmpfs of its own, so its Bazel gate counts slots apart from the
+host's and grants two when the host holds one of two (F309; the model's
+`private_gate_slots` and `GateCapacityShared`). The launcher therefore starts no
+lane without it, and the message names the flag, the directory and
+`docs/rules/process/fail-no-answer.md`
+(a check that did not run gives no answer). `flock` locks inodes, not
+pathnames (`bazel_gate.py:45-46`), so a directory of the same name in the lane's
+own `/tmp` would be another lock. There is no `--gate_slots=none`: the word is a
+path, and not a directory. The refusal comes after the usage check (a missing
+`--lane` is still exit 2) and before the bubblewrap is looked for. It is the
+program's, not the library's: `BuildBwrapArgv` binds what it is given and
+`Config{}` names none, which the unit tests rely on. An earlier version of the
+refusal is in the unmerged step N-c (`lane_sandbox_main.cc`, which also
+refused a missing disk cache; the idea is reused, the cache flags are not).
+
+**The disk cache is not refused.** It is performance only, and a lane without
+it is slower, not wrong: the bind exists to share it, not to make Bazel's
+answers right, so the model treats it as a declared read-write bind and no more
+(note section 13, `CacheShared` removed). The launcher binds it when it
+exists.
+
+**The bazelisk download** is read-only and optional: "if it does not exist it
+is simply not bound; it is not an interference hazard". A lane that finds no
+download fetches its own into the HOME tmpfs.
+
+Limits, as in section 7: nothing here is a security boundary. The lane shares
+the host's network (no `--unshare-net`; P2 is not network containment) and may
+run any host executable. `PATH` is as before, `/usr/bin:/bin`, so a tool
+that the host keeps in `/usr/local/bin` or below HOME is not found by name;
+that is the next step's to widen if it is needed. The pinned bubblewrap's own
+documentation (`bwrap.xml`) was not readable from the trees this step could
+read; what it relies on of `--ro-bind / /` (a recursive bind of the root;
+`--proc` and `--dev` mounted over its submounts; `--tmpfs` over a mount point
+that is in it) is shown by `lane_sandbox_guest_test`, which runs the real
+bubblewrap, rather than quoted.

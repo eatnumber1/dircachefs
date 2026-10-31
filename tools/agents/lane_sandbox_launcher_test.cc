@@ -479,7 +479,8 @@ TEST(LaneSandboxLauncherTest, WithoutTheFlagTheRunfilesHoldTheBubblewrap) {
   EXPECT_THAT(found.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
 }
 
-// --- The gate slots directory: the launcher starts no lane without it ---------
+// --- The gate slots directory: the launcher starts no lane without it
+// ---------
 //
 // A lane started without the host's slots has a /tmp of its own, so its Bazel
 // gate counts slots apart from the host's and nothing says so (F309, the
@@ -597,7 +598,8 @@ TEST(LaneSandboxLauncherTest, TheGateSlotsFlagBeatsTheDefault) {
 // hazard, so a lane without either starts: they are bound when they exist
 // (docs/plan/notes/lane-sandbox-2026-10-27.md, section 10).
 
-TEST(LaneSandboxLauncherTest, TheCachesOfHomeAreBoundByDefaultOnlyWhenTheyExist) {
+TEST(LaneSandboxLauncherTest,
+     TheCachesOfHomeAreBoundByDefaultOnlyWhenTheyExist) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
   std::string disk = absl::StrCat(world.home, "/.cache/bazel-disk-cache");
   std::string bazelisk = absl::StrCat(world.home, "/.cache/bazelisk");

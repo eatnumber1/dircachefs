@@ -990,6 +990,56 @@ runs (`FileNotFoundError`, `ProcessLookupError`): neither is one of ours. Any
 other error is not skipped and fails the tool. The tests are
 `//tools/agents:setup_lane_test`.
 
+## lane_sandbox_launcher
+
+Runs a command as one lane of the foremen, on the host's root filesystem,
+read-only:
+
+```
+bazel run //tools/agents:lane_sandbox_launcher -- --lane=DIR [flags] -- COMMAND...
+```
+
+Problem P2 is only that foremen do not step on each other (russ/Main,
+2026-10-31; `docs/plan/notes/lane-containment-model-2026-10-30.md`, whose
+`formal/lane_containment.tla` has the declared binds). So a lane sees the host's
+root (`--ro-bind / /`: `/usr`, `/bin`, `/etc`, the main checkout when it is
+outside HOME) read-only, and writes only:
+
+| Path | Mode | Flag, default |
+|---|---|---|
+| the lane's checkout | read-write | `--lane` (required) |
+| the Bazel cache | read-write | `--bazel_cache`, `HOME/.cache/bazel` |
+| the Bazel disk cache | read-write | `--disk_cache`, `HOME/.cache/bazel-disk-cache`, bound only if it exists |
+| the bazelisk download | read-only | `--bazelisk_cache`, `HOME/.cache/bazelisk`, bound only if it exists |
+| the gate slots | read-write | `--gate_slots`, `/tmp/opencode/dcfs-bazel-slots` (`bazel_gate.py:47`) |
+| the credential files | read-only | `--credential_files`, none |
+
+`/tmp` is a tmpfs of the lane's own, so the gate slots directory is bound after
+it; HOME is a tmpfs too (the main checkout, the other lanes and the user's files
+below HOME are not there), with the binds above made into it. `/proc` is the
+lane's own PID namespace and `/dev` a minimal one (`--devices` lists more). The
+network is the host's: P2 is not network containment. `PATH` is
+`/usr/bin:/bin`.
+
+**The launcher refuses to start a lane when the gate slots directory (the flag's
+value, or the default) is not there**, exit 125 and the command not run. A lane
+without it has a private `/tmp`, so its Bazel gate counts slots apart from the
+host's and grants more than the host can run (F309); the launcher gives no
+answer rather than a wrong one
+([fail-no-answer](/docs/rules/process/fail-no-answer.md)). There is no
+`--gate_slots=none`. A missing disk cache or download is no refusal: the first
+is performance only and the second is read, not written. A directory named by
+`--disk_cache` or `--bazelisk_cache` that is not there is refused, though: the
+caller asked for it.
+
+`--rootfs` (a lane image from `third_party/debian`) still works and is removed
+in step S3 with the extractor; the new flags apply to it too. The tests are
+`//tools/agents:lane_sandbox_argv_test` (the argv and its order),
+`lane_sandbox_launcher_test` (the program, over a fake bubblewrap),
+`lane_sandbox_guest_test` and `lane_sandbox_rootfs_guest_test` (the real
+bubblewrap in QEMU guests). The design is
+`docs/plan/notes/lane-sandbox-2026-10-27.md`.
+
 ## quota_reading
 
 One reading of the usage meters, printed together:

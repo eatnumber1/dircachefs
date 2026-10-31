@@ -283,6 +283,7 @@ struct Layout {
   std::string cache;        // the lane rootfs is extracted into it
   std::string lane;         // the throwaway lane
   std::string bazel_cache;  // the launcher's default is the user's own
+  std::string gate_slots;   // the launcher's default is the host gates' own
   std::string sha_file;     // the tar's hash, for the extractor
 };
 
@@ -291,9 +292,10 @@ absl::StatusOr<Layout> MakeLayout(const std::string &scratch,
   Layout layout{.cache = absl::StrCat(scratch, "/cache"),
                 .lane = absl::StrCat(scratch, "/lane"),
                 .bazel_cache = absl::StrCat(scratch, "/bazel-cache"),
+                .gate_slots = absl::StrCat(scratch, "/gate-slots"),
                 .sha_file = absl::StrCat(scratch, "/lane_rootfs.tar.sha256")};
   for (const std::string &dir :
-       {layout.cache, layout.lane, layout.bazel_cache}) {
+       {layout.cache, layout.lane, layout.bazel_cache, layout.gate_slots}) {
     RETURN_IF_ERROR(dcfs::syscalls::mkdir(dir, kDirectoryMode));
   }
   ASSIGN_OR_RETURN(
@@ -330,7 +332,8 @@ absl::Status ExtractAndCheck(const Run &run,
        .home = run.home,
        .lane = layout.lane,
        .rootfs = rootfs,
-       .bazel_cache = layout.bazel_cache});
+       .bazel_cache = layout.bazel_cache,
+       .gate_slots = layout.gate_slots});
   results =
       dcfs::lane_acceptance::RunChecks(runner, facts, absl::GetFlag(FLAGS_kvm));
   return absl::OkStatus();

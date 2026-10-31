@@ -185,6 +185,10 @@ struct LauncherSpec {
   std::string lane;
   std::string rootfs;
   std::string bazel_cache;
+  // A directory of the scratch: the launcher refuses a lane without a gate
+  // slots directory, and its default is the host's own, which the check does
+  // not touch.
+  std::string gate_slots;
 };
 std::vector<std::string> LauncherArgv(const LauncherSpec &spec,
                                       const Request &request);

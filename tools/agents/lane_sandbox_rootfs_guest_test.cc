@@ -189,8 +189,8 @@ class LaneSandboxRootfsGuestTest : public ::testing::Test {
     }
     for (std::string_view dir : std::initializer_list<std::string_view>{
              "/usr", "/etc", "/etc/ssl", "/proc", "/dev", "/tmp", "/cov",
-             "/opt/lane", kCache, kRootfsCache, kLane, kLaneBelowImage,
-             kCgroup, kSlots}) {
+             "/opt/lane", kCache, kRootfsCache, kLane, kLaneBelowImage, kCgroup,
+             kSlots}) {
       RETURN_IF_ERROR(MakeDirectories(Outside(dir)));
     }
     // The ordinary user's: the lanes, to write to, and the directories the
@@ -434,12 +434,11 @@ TEST_F(LaneSandboxRootfsGuestTest, ProcAndTheCgroupFilesAreVisibleReadOnly) {
               ElementsAre(absl::StrCat("write ", kReadOnlyFilesystem)));
 }
 
-// The slots apply to this mode too: /tmp is the lane's own, and the host's slots
-// directory is bound into it after.
+// The slots apply to this mode too: /tmp is the lane's own, and the host's
+// slots directory is bound into it after.
 TEST_F(LaneSandboxRootfsGuestTest, TheGateSlotsAreTheHostsAndTmpIsNot) {
-  ASSERT_OK_AND_ASSIGN(
-      std::vector<std::string> slots,
-      Probe({"read", absl::StrCat(kSlots, "/from_host")}));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> slots,
+                       Probe({"read", absl::StrCat(kSlots, "/from_host")}));
   EXPECT_THAT(slots, ElementsAre("slot"));
   ASSERT_OK_AND_ASSIGN(
       std::vector<std::string> exists,

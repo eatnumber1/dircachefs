@@ -756,6 +756,7 @@ std::vector<std::string> LauncherArgv(const LauncherSpec &spec,
       absl::StrCat("--home=", spec.home),
       // The launcher's default is the user's own ~/.cache/bazel, read-write.
       absl::StrCat("--bazel_cache=", spec.bazel_cache),
+      absl::StrCat("--gate_slots=", spec.gate_slots),
   };
   if (request.kvm) argv.emplace_back("--devices=/dev/kvm");
   if (request.status_stream) {

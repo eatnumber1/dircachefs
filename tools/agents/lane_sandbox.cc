@@ -30,28 +30,9 @@
 namespace dcfs::lane_sandbox {
 namespace {
 
-// The rest of the host's /etc the sandbox shows without a rootfs: the loader's
-// cache, the alternatives and the certificates TLS clients trust, which are
-// software, and with a rootfs the image's own.
-constexpr std::string_view kEtcSoftwareFiles[] = {
-    "/etc/ld.so.cache",
-    "/etc/alternatives",
-    "/etc/ssl",
-    "/etc/ca-certificates",
-};
-
-// What `PATH` is inside: the host's /usr, through the links below.
+// What `PATH` is inside: the host's /usr/bin and /bin, which the bind of the
+// host's root shows (on a merged-/usr host /bin is a link into /usr).
 constexpr std::string_view kPath = "/usr/bin:/bin";
-
-// The root-level links of a merged-/usr host, to /usr. A host whose own
-// directory is there instead (the lane rootfs, which is not merged: bash is
-// /bin/bash) has that directory bound.
-constexpr std::pair<std::string_view, std::string_view> kUsrLinks[] = {
-    {"usr/bin", "/bin"},
-    {"usr/sbin", "/sbin"},
-    {"usr/lib", "/lib"},
-    {"usr/lib64", "/lib64"},
-};
 
 // Where the host's cgroup v2 hierarchy is mounted.
 constexpr std::string_view kCgroupFiles = "/sys/fs/cgroup";
@@ -187,18 +168,6 @@ bool IsHostDirectory(std::string_view path) {
   return st.ok() && S_ISDIR(st->st_mode);
 }
 
-// The root-level /bin, /sbin, /lib and /lib64: links into /usr, or, where the
-// host has a directory of its own, that directory bound.
-void AppendRootLinks(std::vector<std::string> &argv) {
-  for (const auto &[target, link] : kUsrLinks) {
-    if (IsHostDirectory(link)) {
-      Append(argv, {"--ro-bind", link, link});
-    } else {
-      Append(argv, {"--symlink", target, link});
-    }
-  }
-}
-
 // The names in the directory `path`, sorted.
 absl::StatusOr<std::vector<std::string>> ListNames(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
@@ -329,19 +298,33 @@ absl::Status AppendEnvironment(std::vector<std::string> &argv,
   return absl::OkStatus();
 }
 
-// The host's /usr and the root-level and /etc files of it the sandbox shows.
+// The host's root filesystem, read-only: /usr, /bin, /etc and the rest are the
+// host's own. Everything the lane may write is bound over it afterwards, and
+// /tmp and HOME are hidden by a tmpfs mounted over them.
 void AppendHostRoot(std::vector<std::string> &argv) {
-  Append(argv, {"--ro-bind", "/usr", "/usr"});
-  AppendRootLinks(argv);
-  for (std::string_view file : kEtcHostFiles) {
-    Append(argv, {"--ro-bind-try", file, file});
-  }
-  for (std::string_view file : kEtcSoftwareFiles) {
-    Append(argv, {"--ro-bind-try", file, file});
-  }
+  Append(argv, {"--ro-bind", "/", "/"});
+}
+
+// A directory that is bound at its own path when named: the one `path` leads
+// to, or "" when `path` is empty. `what` names it in a refusal.
+absl::StatusOr<std::string> ResolveOptionalBoundDirectory(
+    std::string_view what, std::string_view path, std::string_view home) {
+  if (path.empty()) return std::string();
+  return ResolveBoundDirectory(what, path, home);
+}
+
+// `flag` binds `source` (resolved) at `dest` (as given), if there is one.
+void AppendOptionalBind(std::vector<std::string> &argv, std::string_view flag,
+                        const std::string &source, const std::string &dest) {
+  if (!source.empty()) Append(argv, {flag, source, dest});
 }
 
 }  // namespace
+
+std::string DirectoryIfPresent(std::string_view path) {
+  return ResolveDirectory("default", path).ok() ? std::string(path)
+                                                : std::string();
+}
 
 absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     const Config &config, std::span<const std::string> command) {
@@ -354,6 +337,15 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   ASSIGN_OR_RETURN(
       std::string cache,
       ResolveBoundDirectory("bazel_cache", config.bazel_cache, home));
+  ASSIGN_OR_RETURN(
+      std::string disk_cache,
+      ResolveOptionalBoundDirectory("disk_cache", config.disk_cache, home));
+  ASSIGN_OR_RETURN(std::string bazelisk_cache,
+                   ResolveOptionalBoundDirectory("bazelisk_cache",
+                                                 config.bazelisk_cache, home));
+  ASSIGN_OR_RETURN(
+      std::string gate_slots,
+      ResolveOptionalBoundDirectory("gate_slots", config.gate_slots, home));
   std::vector<std::string> credentials;
   for (const std::string &file : config.credential_files) {
     ASSIGN_OR_RETURN(std::string resolved, ResolveCredentialFile(file, home));
@@ -374,10 +366,13 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   RETURN_IF_ERROR(ValidateJsonStatusFd(config));
 
   std::vector<std::string> argv = {"bwrap"};
-  // One user, one PID and one mount namespace; no network namespace. The user
-  // namespace is the strict option: `--unshare-user-try` would carry on
-  // without one the kernel refused. --new-session is bubblewrap(1)'s answer to
-  // TIOCSTI injection into the caller's terminal.
+  // One user, one PID and one mount namespace; no network namespace, so the
+  // lane shares the host's network: P2 is not network containment, and a
+  // namespace for the network is made by an option (`--unshare-net`,
+  // `--unshare-all`) that nothing here passes. The user namespace is the
+  // strict option: `--unshare-user-try` would carry on without one the kernel
+  // refused. --new-session is bubblewrap(1)'s answer to TIOCSTI injection into
+  // the caller's terminal.
   Append(argv, {"--unshare-user", "--unshare-pid", "--die-with-parent",
                 "--new-session", "--clearenv"});
   if (config.json_status_fd.has_value()) {
@@ -390,9 +385,9 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   } else {
     RETURN_IF_ERROR(AppendRootfs(argv, rootfs));
   }
-  // The host's cgroup v2 files, read-only (a lane's tools read their own
-  // cgroup's limits and controllers); `-try`: a host without them has none.
-  Append(argv, {"--ro-bind-try", kCgroupFiles, kCgroupFiles});
+  // A new procfs of the PID namespace, a minimal /dev, and a /tmp of the
+  // lane's own: an empty tmpfs, so nothing of the host's /tmp is seen and
+  // nothing the lane makes there is the host's.
   Append(argv, {"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"});
   // The strict `--dev-bind`: a listed device is one the caller asked for, so
   // its being missing is refused above rather than skipped (bwrap.xml of
@@ -400,17 +395,27 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   for (size_t i = 0; i < devices.size(); ++i) {
     Append(argv, {"--dev-bind", devices[i], config.devices[i]});
   }
+  // The host's cgroup v2 files, read-only (a lane's tools read their own
+  // cgroup's limits and controllers); `-try`: a host without them has none.
+  Append(argv, {"--ro-bind-try", kCgroupFiles, kCgroupFiles});
 
-  // HOME is an empty tmpfs that what follows is bound into; bubblewrap makes
+  // HOME is an empty tmpfs that what follows is bound into; it hides the main
+  // checkout, the other lanes and the user's files below HOME. bubblewrap makes
   // the missing parent directories of a destination (bwrap.xml of bubblewrap
   // 0.12.0: "Any missing parent directories that are required to create a
   // specified destination are automatically created as needed").
   Append(argv, {"--tmpfs", config.home});
   Append(argv, {"--bind", cache, config.bazel_cache});
+  AppendOptionalBind(argv, "--bind", disk_cache, config.disk_cache);
+  AppendOptionalBind(argv, "--ro-bind", bazelisk_cache, config.bazelisk_cache);
   Append(argv, {"--bind", lane, config.lane});
   for (size_t i = 0; i < credentials.size(); ++i) {
     Append(argv, {"--ro-bind", credentials[i], config.credential_files[i]});
   }
+  // The host's gate slots, after the tmpfs of /tmp that would hide them (and
+  // of HOME, for a directory below it): a lane whose slots are hidden counts
+  // its Bazel gate's slots apart from the host's (F309).
+  AppendOptionalBind(argv, "--bind", gate_slots, config.gate_slots);
   Append(argv, {"--chdir", config.lane, "--"});
   argv.insert(argv.end(), command.begin(), command.end());
   return argv;

@@ -28,11 +28,28 @@ ABSL_FLAG(std::string, lane, "", "the lane's checkout, read-write inside.");
 ABSL_FLAG(std::string, rootfs, "",
           "the lane root filesystem, an extracted directory (see "
           "lane_rootfs_extract): its /usr, root-level directories and /etc "
-          "are shown instead of the host's; default: the host's /usr.");
+          "are shown instead of the host's; default: the host's root "
+          "filesystem, read-only.");
 ABSL_FLAG(std::string, home, "", "the home directory to hide; default: $HOME.");
 ABSL_FLAG(std::string, bazel_cache, "",
           "the shared Bazel cache, read-write inside; default: "
           "HOME/.cache/bazel.");
+ABSL_FLAG(std::string, disk_cache, "",
+          "Bazel's disk cache (.bazelrc:35), read-write inside at its own "
+          "path; default: HOME/.cache/bazel-disk-cache, bound only if it "
+          "exists (it is performance only). A directory named here that is "
+          "not there is refused.");
+ABSL_FLAG(std::string, bazelisk_cache, "",
+          "the bazelisk download, READ-ONLY inside at its own path; default: "
+          "HOME/.cache/bazelisk, bound only if it exists. A directory named "
+          "here that is not there is refused.");
+ABSL_FLAG(std::string, gate_slots, "",
+          "the host's Bazel-gate slots directory (tools/agents/"
+          "bazel_gate.py), read-write inside at its own path, so a gate in "
+          "the lane counts slots with the host's; default: the gate's own "
+          "directory (kHostGateSlots, lane_sandbox.h). The launcher refuses "
+          "to start a lane when it is not there; there is no way to turn "
+          "that off.");
 ABSL_FLAG(std::vector<std::string>, credential_files, {},
           "comma-separated files below HOME bound read-only inside; none by "
           "default.");
@@ -57,6 +74,26 @@ constexpr std::string_view kUsage =
     "COMMAND in the sandbox of one lane.";
 constexpr int kUsageExit = 2;
 constexpr int kRefusedExit = 125;
+
+// Whether the gate slots directory is there; if it is not, says so on stderr.
+// A lane started without it has a /tmp of its own, so its Bazel gate counts
+// slots apart from the host's and grants more than the host can run, and
+// nothing says so (F309, the model's private_gate_slots). A check that did not
+// run gives no answer (docs/rules/process/fail-no-answer.md), so the launcher
+// gives none: it starts no lane, and has no flag that says otherwise.
+bool HasGateSlots(const dcfs::lane_sandbox::Config &config) {
+  if (!dcfs::lane_sandbox::DirectoryIfPresent(config.gate_slots).empty()) {
+    return true;
+  }
+  absl::FPrintF(stderr,
+                "lane_sandbox_launcher: refused: --gate_slots '%s' is not a "
+                "directory that exists at a clean absolute path, and without "
+                "it the lane's Bazel gate would count slots apart from the "
+                "host's (F309); make it or name another with --gate_slots "
+                "(docs/rules/process/fail-no-answer.md)\n",
+                config.gate_slots);
+  return false;
+}
 
 }  // namespace
 
@@ -89,6 +126,24 @@ int main(int argc, char **argv, char **envp) {
   if (config.bazel_cache.empty()) {
     config.bazel_cache = absl::StrCat(config.home, "/.cache/bazel");
   }
+  // The disk cache and the download are bound when they are there and not
+  // otherwise (neither is an interference hazard: a lane without the cache is
+  // slower, and the download is only read); one a flag names is bound or
+  // refused. The gate slots have a default that is always checked, below.
+  config.disk_cache = absl::GetFlag(FLAGS_disk_cache);
+  if (config.disk_cache.empty()) {
+    config.disk_cache = dcfs::lane_sandbox::DirectoryIfPresent(
+        absl::StrCat(config.home, "/.cache/bazel-disk-cache"));
+  }
+  config.bazelisk_cache = absl::GetFlag(FLAGS_bazelisk_cache);
+  if (config.bazelisk_cache.empty()) {
+    config.bazelisk_cache = dcfs::lane_sandbox::DirectoryIfPresent(
+        absl::StrCat(config.home, "/.cache/bazelisk"));
+  }
+  config.gate_slots = absl::GetFlag(FLAGS_gate_slots);
+  if (config.gate_slots.empty()) {
+    config.gate_slots = std::string(dcfs::lane_sandbox::kHostGateSlots);
+  }
   config.bwrap = absl::GetFlag(FLAGS_bwrap);
   if (config.bwrap.empty()) {
     config.bwrap = dcfs::lane_sandbox::PinnedBwrap(argv[0]);
@@ -101,6 +156,8 @@ int main(int argc, char **argv, char **envp) {
     absl::FPrintF(stderr, "%s\n", kUsage);
     return kUsageExit;
   }
+  // After the usage check, so that a missing flag is still a usage error.
+  if (!HasGateSlots(config)) return kRefusedExit;
   std::vector<std::string> command(rest.begin() + 1, rest.end());
   // Returns only on failure: the command has not run, and is not run any
   // other way.
