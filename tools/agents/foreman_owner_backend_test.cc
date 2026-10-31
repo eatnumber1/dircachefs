@@ -153,7 +153,7 @@ TEST_F(OwnerBackendTest, EachRoleRunsAsATurnOfTheBackendInTheLane) {
   EXPECT_THAT(invocations, HasSubstr(absl::StrCat("PWD: ", lane_, "\n")));
   // The worker may edit and run commands; the reviewer may not. Neither
   // loads the config the environment names.
-  EXPECT_THAT(invocations, HasSubstr("\"bash\":\"allow\""));
+  EXPECT_THAT(invocations, HasSubstr("\"bash\":{\"*\":\"allow\""));
   EXPECT_THAT(invocations, HasSubstr("\"bash\":\"deny\""));
   EXPECT_THAT(invocations, HasSubstr("STRAY: unset\n"));
   EXPECT_FALSE(absl::StrContains(invocations, "STRAY: /elsewhere"));

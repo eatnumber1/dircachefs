@@ -109,9 +109,8 @@ TEST(OpencodeCommandTest, AWriteRunMayEditAndRunShellCommandsInItsLane) {
   google::protobuf::Struct config = Config(command);
   EXPECT_EQ(Permission(config, "*"), "ask");
   EXPECT_EQ(Permission(config, "read"), "allow");
-  EXPECT_EQ(Permission(config, "bash"), "allow");
-  for (const char *tool : {"webfetch", "websearch", "task", "execute",
-                           "question", "skill", "todowrite"}) {
+  for (const char *tool :
+       {"task", "execute", "question", "skill", "todowrite"}) {
     EXPECT_EQ(Permission(config, tool), "deny") << tool;
   }
   const auto &edit = config.fields()
@@ -143,6 +142,49 @@ TEST(OpencodeCommandTest, AReadOnlyRunEditsAndRunsNothing) {
   EXPECT_EQ(Permission(config, "edit"), "deny");
   EXPECT_EQ(Permission(config, "bash"), "deny");
   EXPECT_EQ(Permission(config, "external_directory"), "allow");
+}
+
+// F142: a research job could not fetch a source. The web tools are allowed in
+// both modes (tools/agents/README.md, "OpenCode backend"; the claude backend
+// allows WebFetch and WebSearch, russ 2026-10-24).
+TEST(OpencodeCommandTest, TheWebToolsAreAllowedToWriteAndReadOnlyRuns) {
+  OpencodeBackend backend("/opt/bin/opencode");
+  for (bool read_only : {false, true}) {
+    TurnRequest request = Request();
+    request.read_only = read_only;
+    ASSERT_OK_AND_ASSIGN(TurnCommand command, backend.Command(request));
+    google::protobuf::Struct config = Config(command);
+    EXPECT_EQ(Permission(config, "webfetch"), "allow") << read_only;
+    EXPECT_EQ(Permission(config, "websearch"), "allow") << read_only;
+  }
+}
+
+// F274: a prompt line did not stop four workers from copying a log out of
+// bazel-testlogs. The patterns match the command text; opencode takes the
+// last matching rule (https://opencode.ai/docs/permissions/), so the
+// catch-all comes first.
+TEST(OpencodeCommandTest, ABashCommandNamingTheBazelCacheIsDenied) {
+  OpencodeBackend backend("/opt/bin/opencode");
+  ASSERT_OK_AND_ASSIGN(TurnCommand command, backend.Command(Request()));
+  google::protobuf::Struct config = Config(command);
+  const auto &bash = config.fields()
+                         .at("permission")
+                         .struct_value()
+                         .fields()
+                         .at("bash")
+                         .struct_value()
+                         .fields();
+  auto rule = [&bash](const std::string &pattern) {
+    auto found = bash.find(pattern);
+    return found == bash.end() ? std::string("none")
+                               : found->second.string_value();
+  };
+  EXPECT_EQ(rule("*"), "allow");
+  EXPECT_EQ(rule("*.cache/bazel*"), "deny");
+  EXPECT_EQ(rule("*bazel-testlogs*"), "deny");
+  std::string raw = Env(command.environment, "OPENCODE_CONFIG_CONTENT");
+  EXPECT_LT(raw.find("\"*\":\"allow\",\"*.cache/bazel*\""),
+            raw.find("\"*bazel-testlogs*\""));
 }
 
 TEST(OpencodeCommandTest, ASmallModelCallCannotReachAnotherProvider) {
