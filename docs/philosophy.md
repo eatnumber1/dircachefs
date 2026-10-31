@@ -1,4 +1,4 @@
-# How we build dcfs
+# How dcfs is built
 
 This page says what the project is trying to do and the stance every decision
 is judged by. The rules (`docs/rules/`) are instances of it; when a rule is
