@@ -5,6 +5,7 @@
 #include "tools/agents/foreman_history.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <string>
@@ -361,6 +362,64 @@ TEST_F(HistoryTest, AGateDirectoryDeletedByHandIsMadeAgain) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome second, Run());
 
   EXPECT_EQ(DescribeHistory(second), "commit subjects ok; test first ok");
+}
+
+// A failed `worktree add` can leave the directory with no checkout in it; no
+// Bazel ran there, so the next run replaces it.
+TEST_F(HistoryTest, AGateDirectoryWithNoCheckoutInItIsReplaced) {
+  Commit("1.1: code", "a.cc");
+  ASSERT_THAT(syscalls::mkdir(gate_, 0755), IsOk());
+  Write(gate_, "partial", "");
+
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
+
+  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_FALSE(syscalls::stat(gate_ + "/partial").ok());
+  EXPECT_THAT(Git(lane_, {"worktree", "list", "--porcelain"}),
+              HasSubstr(gate_));
+}
+
+// What a failed `worktree add` leaves can be a link too; the link is removed,
+// not what it names (here nothing: the link dangles).
+TEST_F(HistoryTest, ADanglingLinkAtTheGatePathIsReplaced) {
+  Commit("1.1: code", "a.cc");
+  ASSERT_THAT(syscalls::symlink(root_ + "/nothing", gate_), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
+
+  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  ASSERT_OK_AND_ASSIGN(struct stat made, backing::Fstatat(DirFd::Cwd(), gate_,
+                                                          AT_SYMLINK_NOFOLLOW));
+  EXPECT_TRUE(S_ISDIR(made.st_mode));
+  EXPECT_FALSE(syscalls::stat(root_ + "/nothing").ok());
+}
+
+TEST_F(HistoryTest, AFileAtTheGatePathIsReplaced) {
+  Commit("1.1: code", "a.cc");
+  Write(root_, "lane.gate", "");
+
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
+
+  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_TRUE(syscalls::stat(gate_ + "/.git").ok());
+}
+
+// The directory is emptied, but a directory that may not be changed keeps the
+// name, and the checkout cannot be made over it. A process with the right to
+// change any directory (root) is not stopped by the mode.
+TEST_F(HistoryTest, APartialGateThatCannotBeRemovedIsAnError) {
+  if (syscalls::geteuid() == 0) GTEST_SKIP() << "root ignores directory modes";
+  Commit("1.1: code", "a.cc");
+  ASSERT_THAT(syscalls::mkdir(gate_, 0755), IsOk());
+  Write(gate_, "partial", "");
+  ASSERT_THAT(syscalls::chmod(root_, 0555), IsOk());
+
+  absl::StatusOr<HistoryOutcome> outcome = Run();
+  ASSERT_THAT(syscalls::chmod(root_, 0755), IsOk());
+
+  EXPECT_THAT(outcome,
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("could not remove the partial gate")));
 }
 
 TEST_F(HistoryTest, AMainRepositoryThatCannotBeReadIsAnErrorNotAFinding) {

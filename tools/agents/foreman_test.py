@@ -6396,6 +6396,54 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertFalse(
             [c for c in self._git_calls() if c[2:4] == ["worktree", "remove"]])
 
+    def test_a_failed_worktree_add_leaves_a_directory_the_next_run_replaces(
+            self):
+        # git can fail after it made the directory; no Bazel ran in it, so
+        # the next run deletes it and makes the checkout.
+        add_fails = self._script(
+            "add_fails_git.py",
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "if sys.argv[3:5] == ['worktree', 'add']:\n"
+            "    os.makedirs(sys.argv[-2])\n"
+            "    open(os.path.join(sys.argv[-2], 'partial'), 'w').close()\n"
+            "    sys.stderr.write('fake git: cannot add\\n')\n"
+            "    sys.exit(1)\n"
+            "os.execvp('git', ['git'] + sys.argv[1:])\n")
+        self.assertEqual(self._orchestrate(git_bin=add_fails), 1)
+        self.assertIn("could not check out main", self._out("summary.md"))
+        gate = self.lane + ".gate"
+        self.assertTrue(os.path.exists(os.path.join(gate, "partial")))
+
+        # The first run's worker left a commit on the branch.
+        self.assertEqual(
+            self._orchestrate(git_bin=self._recording_git(),
+                              continue_branch=True), 0)
+
+        self._assert_gate_kept()
+        self.assertFalse(os.path.exists(os.path.join(gate, "partial")))
+
+    def test_a_dangling_link_at_the_gate_path_is_replaced(self):
+        # `worktree add` refuses a path that exists; the link is removed, not
+        # what it names.
+        gate = self.lane + ".gate"
+        os.symlink(os.path.join(self.root, "nothing"), gate)
+
+        self.assertEqual(self._orchestrate(git_bin=self._recording_git()), 0)
+
+        self._assert_gate_kept()
+        self.assertFalse(os.path.islink(gate))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "nothing")))
+
+    def test_a_file_at_the_gate_path_is_replaced(self):
+        gate = self.lane + ".gate"
+        with open(gate, "w", encoding="utf-8"):
+            pass
+
+        self.assertEqual(self._orchestrate(git_bin=self._recording_git()), 0)
+
+        self._assert_gate_kept()
+
     def _server_calls(self):
         path = self.history_log + ".server"
         if not os.path.exists(path):
