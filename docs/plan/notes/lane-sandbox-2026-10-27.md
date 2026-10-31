@@ -274,6 +274,14 @@ v0.12.0 tag (the same `--ro-bind` sentence; it says nothing of submounts), and
 recursively, otherwise this would let us access files that are otherwise
 covered on the host", with `MS_REC` and a read-only remount of each submount.
 So `--ro-bind / /` takes the host's other filesystems along, read-only. That
-`--proc`, `--dev` and `--tmpfs` can be mounted over its submounts and mount
-points is not stated there; `lane_sandbox_guest_test` shows it with the real
-bubblewrap.
+reading is pinned by `AWritableSubmountOfTheHostRootIsReadOnly`
+(`lane_sandbox_guest_test`): the fixture mounts a writable tmpfs at the host
+root's `/var` (as `/var` or `/run` is on a real host), with a file in it, and
+the lane reads that file and gets `EROFS` writing at `/var/made_inside` and
+`/var/lib/made_inside`. There was no fixture before, so the test could not
+fail earlier; it was written to pin behavior that already held. Its first run
+failed only on a wrong expectation of mine about a newline in the read; both
+`EROFS` assertions passed. So a writable submount of the host's root is not a
+containment hole. That `--proc`, `--dev` and `--tmpfs` can be mounted over its
+submounts and mount points is not stated there; `lane_sandbox_guest_test` shows
+it with the real bubblewrap.

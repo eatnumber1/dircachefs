@@ -15,8 +15,8 @@ network containment, not a pinned image: the lane runs on the host's root
 filesystem, read-only, with the lane checkout, `~/.cache/bazel`, the disk cache
 `~/.cache/bazel-disk-cache` and the gate slots directory
 (`/tmp/opencode/dcfs-bazel-slots`) read-write, `~/.cache/bazelisk` and the
-credential files read-only. The launcher (S2-l, after this step) refuses to
-start a lane when the slots directory is missing. The sections below say what
+credential files read-only. The launcher (S2-l) refuses to start a lane when
+the slots directory is missing. The sections below say what
 remains; what the trim removed is marked "(removed by S2-m)" or listed in
 section 13, and the history keeps the first version.
 
@@ -103,9 +103,9 @@ Any solution meets, whatever its mechanism:
    lane runs on the host's root.
 2. Configure: the foreman builds the launcher's `Config` (`lane_sandbox.h`):
    lane, Bazel cache, disk cache, gate slots directory, bazelisk, credentials,
-   devices. Model: `Declared`, a sequence of (source, mode). (S2-l adds the
-   disk cache, the slots directory and the bazelisk to `Config` and the refusal
-   when the slots directory is missing; `Config` today has one cache field.)
+   devices. Model: `Declared`, a sequence of (source, mode). (S2-l landed
+   the disk cache, the slots directory and the bazelisk in `Config`, and the
+   refusal when the slots directory is missing.)
 3. Launch: `BuildBwrapArgv` (`lane_sandbox.cc:346-417`) turns the `Config` into
    mounts: the host root read-only, a `--tmpfs` `/tmp`, then the binds in order
    (the slots directory after the `/tmp` tmpfs, or it is hidden). `Exec`
@@ -203,8 +203,8 @@ the refusal as a separate bug with the existing `private_gate_slots`, and does
 not try.
 
 Removed by S2-m: `host_binary` (F289-N run 3, `Hermetic`) and
-`no_disk_cache_bind` (`CacheShared`; the launcher's `Config` today has one cache
-field, `lane_sandbox.h:43`).
+`no_disk_cache_bind` (`CacheShared`; S2-l gave the launcher's `Config` the disk
+cache field, so the launcher binds it).
 
 ## 7. What the model abstracts
 
@@ -269,14 +269,16 @@ field, `lane_sandbox.h:43`).
 These are claims of the model against the code as read, not yet tests of the
 code:
 
-1. `Config` has one cache field, and `BuildBwrapArgv` binds only that
-   (`lane_sandbox.cc:409`). The disk cache of `.bazelrc:35`
-   (`~/.cache/bazel-disk-cache`) is not bound, so a nested Bazel's disk cache
-   writes land in the HOME tmpfs and are lost; and the gate slots directory
-   (`/tmp/opencode/dcfs-bazel-slots`) is not bound either, so the lane's `/tmp`
-   tmpfs hides it (F309, `private_gate_slots`). The first is now a performance
+1. Found when the model was written, fixed by S2-l: `Config` had one cache
+   field, and `BuildBwrapArgv` bound only that. The disk cache of `.bazelrc:35`
+   (`~/.cache/bazel-disk-cache`) was not bound, so a nested Bazel's disk cache
+   writes landed in the HOME tmpfs and were lost; and the gate slots directory
+   (`/tmp/opencode/dcfs-bazel-slots`) was not bound either, so the lane's `/tmp`
+   tmpfs hid it (F309, `private_gate_slots`). The first was a performance
    matter (S2-m removed `no_disk_cache_bind`); the second is
-   `GateCapacityShared`, and S2-l adds both binds. The wiring note (§5) says
+   `GateCapacityShared`. S2-l landed both binds (and the bazelisk bind), and the
+   launcher refuses to start a lane when the slots directory is missing. The
+   wiring note (§5) says
    "the shared Bazel disk cache is bound read-write ... (`--bazel_cache`)":
    that names the wrong directory.
 2. `StopAll` waits on the launcher's pidfd only. After a SIGKILL or a crash of
@@ -359,11 +361,11 @@ for the same, is rejected (`lane_kill_unsignalled.log`).
    controls pass. Done: `formal/README-lane-containment.md` has the results.
 3. The trace spec, `trace_validate.sh` kind `DCFS-LANE`, SYNTHETIC traces.
    Done; no code emits the events, so the model has no real trace.
-4. Later, the code (not this step): a second cache field in `Config` and its
-   bind, the gate slots bind and the refusal when the directory is missing
-   (finding 1, S2-l), the foreman watching init (finding 2), and the emission
-   of the trace events by `lane_acceptance` (F289-N / I3). Until the emission
-   lands, this model is not covered by real traces.
+4. The code. Landed in S2-l: the disk cache, bazelisk and gate slots fields in
+   `Config` with their binds, and the refusal when the slots directory is
+   missing (finding 1). Later: the foreman watching init (finding 2), and the
+   emission of the trace events by `lane_acceptance` (F289-N / I3). Until the
+   emission lands, this model is not covered by real traces.
 
 ## 13. The trim of step S2-m (2026-10-31)
 
