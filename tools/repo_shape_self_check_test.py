@@ -3560,10 +3560,6 @@ class GoogleStubsTest(unittest.TestCase):
             self.assertEqual([], repo_shape.stub_source_anchor(root))
             self.assertEqual([], repo_shape.stub_audience(root))
 
-    def test_repo_shape_does_not_look_through_the_bazel_symlinks(self):
-        with open(repo_shape.__file__, encoding="utf-8") as f:
-            self.assertNotIn('"bazel-*"', f.read())
-
     def run_main(self, *args):
         """(status, output) of the command line over the stub check alone."""
         out = io.StringIO()

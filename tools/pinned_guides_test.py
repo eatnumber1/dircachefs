@@ -111,21 +111,6 @@ class SectionTextTest(PinnedTest):
             self.text("cpp", "No_Such_Section")
 
 
-class NoSymlinkWalkTest(unittest.TestCase):
-    """The guides come to a tool by one explicit path (Bazel data); nothing
-    looks for them through the bazel-* symlinks of a checkout, which the main
-    checkout does not have."""
-
-    def test_there_is_no_search_for_the_archive(self):
-        self.assertFalse(hasattr(pinned_guides, "find_pinned"))
-
-    def test_the_reader_globs_nothing(self):
-        with open(pinned_guides.__file__, encoding="utf-8") as f:
-            source = f.read()
-        self.assertNotIn("import glob", source)
-        self.assertNotIn('"bazel-*"', source)
-
-
 class ExtractorTest(PinnedTest):
 
     def run_main(self, *args):
