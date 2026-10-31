@@ -28,6 +28,7 @@ fi
 echo "$*" >>"$(dirname "$0")/../qemu-calls"
 # Step 26.17: a run on a loaded host (the pressure counter moves while it runs).
 [ -f "$(dirname "$0")/../psi.after" ] && cp "$(dirname "$0")/../psi.after" "$(dirname "$0")/../psi"
+[ -f "$(dirname "$0")/../psi-io.after" ] && cp "$(dirname "$0")/../psi-io.after" "$(dirname "$0")/../psi-io"
 cat "$(dirname "$0")/../canned"
 # A guest that goes on running after its last line, as one waiting for the
 # host to cut its power does (the kill-mode cases below).
@@ -415,6 +416,20 @@ rm -f "$WORK/psi.after"
 [ "$RC" -eq 0 ] || fail "a starved boot 1, killed at the marker, failed: $(cat "$WORK/stdout")"
 grep -q "^== RESULT: PASS (killed at the cut) \[load-starved\] ==" "$WORK/stdout" || fail "the verdict of boot 1 does not say load-starved: $(cat "$WORK/stdout")"
 echo "PASS: --kill-on: a boot 1 that lost 40% of its wall time to the host says so"
+# F317: a failed boot says the host's IO pressure beside its CPU pressure (a
+# 10 s run by the fake date: 4 s of CPU pressure, 2 s of IO pressure).
+printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=100\n' >"$WORK/psi"
+printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=4000100\n' >"$WORK/psi.after"
+printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=50\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=9\n' >"$WORK/psi-io"
+printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=2000050\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=9\n' >"$WORK/psi-io.after"
+rm -f "$WORK/clock/n"
+DCFS_PRESSURE_FILE="$WORK/psi" DCFS_IO_PRESSURE_FILE="$WORK/psi-io" PATH="$WORK/clock:$PATH" \
+	kill_run "TEST held FAIL (the daemon never blocked)" marker stay
+rm -f "$WORK/psi.after" "$WORK/psi-io.after"
+[ "$RC" -ne 0 ] || fail "a failed boot 1 passed"
+grep -q "^== RESULT: FAIL (.*CPU pressure 4.0 s (40% of the wall), IO pressure 2.0 s (20% of the wall).*) \[load-starved\] ==" "$WORK/stdout" ||
+	fail "the verdict of a failed boot 1 lacks the CPU and IO pressure: $(tail -3 "$WORK/stdout")"
+echo "PASS: --kill-on: the verdict of a failed boot 1 has the CPU and IO pressure"
 kill_run "TEST scenario PASS" none go
 [ "$RC" -ne 0 ] || fail "a boot 1 with no marker passed"
 echo "PASS: --kill-on: no marker fails"

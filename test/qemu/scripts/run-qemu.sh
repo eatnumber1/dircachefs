@@ -959,11 +959,22 @@ OOM_RE='^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable'
 LOAD_STARVED_PCT=20
 PRESSURE_FILE=${DCFS_PRESSURE_FILE:-/proc/pressure/cpu}
 pressure_us() {
-	awk '$1 == "some" { sub("total=", "", $5); print $5 }' "$PRESSURE_FILE" 2>/dev/null || true
+	awk '$1 == "some" { sub("total=", "", $5); print $5 }' "${1:-$PRESSURE_FILE}" 2>/dev/null || true
 }
+# F317: the host's IO pressure the same way, beside the CPU's in the verdict of
+# a failed or timed-out boot: a slow disk starves a guest that has the CPU.
+IO_PRESSURE_FILE=${DCFS_IO_PRESSURE_FILE:-/proc/pressure/io}
 # load_report: sets LOAD_NOTE (for the time line) and LOAD_TAG (for the verdict).
 load_report() {
 	LOAD_TAG=""
+	io_after=$(pressure_us "$IO_PRESSURE_FILE")
+	if [ -z "$IO_BEFORE" ] || [ -z "$io_after" ]; then
+		IO_NOTE="IO pressure not available ($IO_PRESSURE_FILE)"
+	else
+		IO_NOTE=$(awk -v b="$IO_BEFORE" -v a="$io_after" -v s="$start" -v e="$end" 'BEGIN {
+			p = (a - b) / 1e6
+			printf "IO pressure %.1f s (%.0f%% of the wall)", p, 100 * p / (e - s) }')
+	fi
 	lr_after=$(pressure_us)
 	if [ -z "$PRESSURE_BEFORE" ] || [ -z "$lr_after" ]; then
 		LOAD_NOTE="host CPU pressure not available ($PRESSURE_FILE)"
@@ -980,11 +991,21 @@ load_report() {
 }
 # result TEXT: the verdict line, with the flag.
 result() {
+	case "$1" in
+	FAIL*)
+		if [ -n "$LOAD_NOTE" ]; then
+			echo "== RESULT: ${1%)}; $LOAD_NOTE, $IO_NOTE)$LOAD_TAG =="
+			return 0
+		fi
+		;;
+	esac
 	echo "== RESULT: $1$LOAD_TAG =="
 }
+IO_NOTE=""
 LOAD_NOTE=""
 LOAD_TAG=""
 PRESSURE_BEFORE=$(pressure_us)
+IO_BEFORE=$(pressure_us "$IO_PRESSURE_FILE")
 # Step 26.17: pin QEMU to non-SMT cores (one logical CPU per physical core from
 # /sys/devices/system/cpu/cpu*/topology/thread_siblings_list, e.g. 0,2,4,6) to
 # eliminate SMT sibling contention / noise. Off by default; a person sets
