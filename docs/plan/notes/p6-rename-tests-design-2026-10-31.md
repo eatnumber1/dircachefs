@@ -245,7 +245,170 @@ status of each, and one row per errno):
 
 ## 3. Properties and the model
 
-(to fill)
+### 3.1 What dcfs relies on today, and what the model must establish
+
+dcfs is single-threaded and does not ask for `FUSE_CAP_PARALLEL_DIROPS`
+(`docs/design.md:1837-1846`); it has no mutex and no per-directory lock
+(no `absl::Mutex` or `std::mutex` in `dcfs/`). Its concurrency mechanisms
+are the protocol's own: `BeginMutation` registers the names in flight
+(`dcfs/metadata_cache.cc:1329-1354`; for rename `BeginRename`, `:1377-1391`:
+both names unknown, the four attributes unknown, a durable dirty row);
+`Mutation::Owns` lets phase 3 write only what no other mutation touched;
+the fill guards (`CanFill`, `BeginFill`, `FillSnapshot`, `:1198-1222`)
+refuse a fill whose snapshot a mutation overlapped. Rename's phase 1 does
+not verify its resolution: since 24.11 (`90811fa1`) it relies on the
+kernel's `lock_rename` (`dir_cache_fs.cc:1369-1377`), and the invariant
+checker aborts if the entries changed between the resolve and phase 1
+(`no-phase-1-refusal`, `dir_cache_fs_test.cc:6122-6210`).
+
+What the kernel serializes, even with `PARALLEL_DIROPS`: a slow lookup
+takes the directory's `i_rwsem` shared (`fs/namei.c:1935`), and rename
+holds it exclusive, so a lookup or readdir of D waits for a rename in D;
+`PARALLEL_DIROPS` only drops FUSE's own per-directory mutex around lookup
+and readdir (`fs/fuse/inode.c:588-592`, `dir.c:632`, `readdir.c:399`).
+What it does not serialize: a rename of D itself within its parent (the
+model's `drename`, `formal/dcfs.tla:85-93`), lookups inside a directory a
+rename moves (its `..` changes under no lock of its own), the fill
+guards' prune, and whatever a multi-threaded dcfs does on its own threads.
+russ's change 2 rules out leaning on the first part either: the model
+must show the protocol correct with `KernelDirLock = FALSE`, where any
+lookup, readdir and rename of D interleaves with every step of another.
+The serialized configuration stays, as the check of today's code.
+
+Today's model under `KernelDirLock = FALSE` replies `EAGAIN` when phase 1
+finds its resolution stale (`R1`, `dcfs.tla:1097-1104`), which
+`ReplyObservable` admits for a request without effect (`:2551-2569`) and
+`docs/design.md:194-196` forbids. russ's ruling on retries is already
+recorded: "unbounded optimistic retries with a model liveness property"
+(`docs/plan/log.md:2637-2646`). The model slice does that.
+
+### 3.2 Model slice M1 (within D)
+
+Changes to `formal/dcfs.tla`, all inside rename's actions (no new
+variable; two slot fields, one errno):
+
+- **Flags.** A slot field `fl \in {"none", "noreplace", "exchange"}`,
+  chosen at `Arrive` (`:1798`). `R0` keeps the destination it resolves in a
+  new field `dst`. `EXCHANGE` with `dst = NoObj` replies ENOENT before
+  phase 1 (`dir_cache_fs.cc:1403`). `RSys`: `noreplace` over a present
+  `m` fails EEXIST with no change; `exchange` swaps
+  `names[n]` and `names[m]`; `none` as today. `R3` for `exchange` writes
+  `dent[n] = r.dst`, `dent[m] = r.src`. WHITEOUT stays out until russ
+  rules on the divergence (open question Q2).
+- **An abstract refusal.** `RSys` may also fail with a new errno
+  `"EREFUSED"` and change nothing: it stands for every backing errno the
+  model does not distinguish (EACCES, EPERM, ENOTEMPTY, ENOSPC, EDQUOT,
+  EXDEV, EROFS, ...). Errnos (`:195`) gains it; the failure path
+  (`Fail`, `RFail2`) is today's.
+- **Retry, not EAGAIN.** `R1` without `Phase1Verifies` goes back to the
+  resolve (`pc = "LK"`, `cont = "R0"`) instead of replying. The code has
+  no such path (it relies on the lock), so this is the protocol a
+  multi-threaded dcfs must implement; trace validation cannot check it
+  (3.4).
+- **Phase 3 failure** (optional, Q4): `R3` may fail its commit, gated by
+  the existing `Phase3CanFail` (`formal/README.md:316-323`), so
+  `rename.sh`'s `phase3-failure-still-succeeds` (`:529`) becomes a model
+  case: the reply stays 0 and the names stay unknown.
+
+New properties, each stated for rename by name even where a general one
+implies it (as `CrashRefines` is stated though `CrashSafe` implies it,
+`dcfs.tla:2443-2456`):
+
+- **`RenameObservedAtomic`** (action property): at a rename's own syscall
+  step, `Observed`'s names (`:2434`) change exactly as the backing's
+  `renameat2` changes them: `[o EXCEPT ![m] = o[n], ![n] = NoObj]`, the
+  swap for `exchange`, nothing on failure, and no other name; at any other
+  step of an in-flight rename, `Observed(·).names[n]` and `[m]` change only
+  at another request's syscall. The second half is `EffectAtSyscall`
+  (`:2497`) restricted; the first is new: no partial rename is ever
+  visible, and `m` is never missing where it existed.
+- **`RenameErrorAtomic`** (action property): from a rename's failed
+  syscall to its reply, `Observed` agrees with the backing on `n` and `m`
+  (which the failed syscall left as they were), and the reply is the
+  syscall's errno.
+- **`RenameCrashAtomic`** (invariant): for every database state a power
+  loss may leave (`s \in dbOpts`) and every backing state (`t \in
+  MetaCrash`), `Observed(RecoverDirty(s), t)` agrees with `t` on `n` and
+  `m` of every rename in flight or replied since the last durable point.
+  `MetaCrash` is the backing regime's own old-or-new; dcfs adds no mix.
+- **`RenameNeverRefused`** (invariant): no rename's reply is EAGAIN.
+- **`RenameReplies`** (liveness): every rename that arrives replies,
+  under weak fairness of the request steps and the `MaxMutations` bound
+  (the conflicting renames are finite, so a retry eventually verifies).
+
+### 3.3 Configurations, size and known-bug cells
+
+| Config | KernelDirLock | Requests | Crashes | Checks | States, time (estimate) |
+|---|---|---|---|---|---|
+| `MC_rename_nolock.cfg` (main) | FALSE | lookup, readdir, rename (all flags) | 0 | the five above, `CacheNeverWrong`, `ReplyObservable`, `EffectAtSyscall` | 0.3-1.5 M; 2-7 min; medium, timeout long |
+| `MC_rename.cfg` (today's code) | TRUE | lookup, readdir, rename, sync | 1 | the four safety ones, `CrashSafe`, `NotRefusedUnderTheLock` | 0.2-1 M; 1-5 min; medium |
+| `MC_rename_liveness.cfg` | FALSE | lookup, rename | 0 | `RenameReplies` (no VIEW) | 50-250 k; under 2 min |
+
+The estimates scale from `nolock_small_test` (212,726 states, 58 s at load
+7-14; 350,330 while phase 1 retried: `formal/BUILD.bazel:54-58`) and
+`MC_liveness` (244,552, 122 s, `:28-30`), times three for the flags and
+less for leaving out create and unlink. They are **(unverified)**: the
+slice measures them and sizes the targets from the measurement (F304). If
+the main configuration passes 10 min, `Procs` drops to 2 renames and 1
+observer; it never drops an interleaving the properties need.
+
+Known-bug cells (`formal/known_bugs/`, registered in `KNOWN_BUGS`,
+`formal/BUILD.bazel:401-474`; each cfg lists only the property it
+expects to break, so TLC stops there):
+
+| Cell | The deliberate break | Config | Expected string |
+|---|---|---|---|
+| `rename_drops_dst_early` | phase 1 marks `m` Absent, not unknown | rename_nolock | `Action property RenameObservedAtomic is violated` |
+| `rename_keeps_src_known` | phase 1 leaves `n`'s entry known | rename_nolock | `Action property RenameObservedAtomic is violated` |
+| `rename_phase3_before_syscall` | phase 3's writes at phase 1, never undone | rename_nolock | `Action property RenameErrorAtomic is violated` |
+| `rename_reply_eagain` | today's `R1` (EAGAIN) | rename_nolock | `Invariant RenameNeverRefused is violated` |
+| `rename_no_retry_progress` | the retry re-resolves with the stale snapshot | rename_liveness | `Temporal properties were violated` |
+| `rename_phase1_not_durable` | `BugPhase1NotDurable` (`dcfs.tla:889`) | rename | `Invariant RenameCrashAtomic is violated` |
+| `rename_sync_clears_dirty` | `BugSyncIgnoresMutations` (`:1187`) | rename | `Invariant RenameCrashAtomic is violated` |
+| `rename_stale_source` (exists) | `BugRenameStaleSource` | rename_nolock too | `Invariant CacheNeverWrong is violated` (unchanged) |
+
+Each new property also gets a TLA mutation run (`tools/mutation`, TLA
+mode: `drop-guard`, `drop-step`, `swap-step` over the rename actions):
+every survivor is a property hole or an equivalent mutant, explained in
+the slice's report.
+
+### 3.4 Trace validation against the code
+
+`dcfs/testonly/trace_recorder.cc:189-200` cuts a rename with flags or onto
+itself (`rename-flags`) and across directories; `:509`, `:705` cut a failed
+syscall (`failed`). M1 changes:
+
+- `trace_recorder.cc` maps `RENAME_NOREPLACE` and `RENAME_EXCHANGE` to the
+  model's `fl` (the request event already carries `flags`,
+  `dcfs/protocol_events.h:241`) and keeps the cut for WHITEOUT and for
+  `n = m`.
+- `Trace.tla`'s `T_RenameSyscall` (`formal/Trace.tla:471-544`) accepts the
+  three outcomes and maps any errno but ENOENT and EEXIST to `"EREFUSED"`;
+  `T_RenamePhase3` takes the exchange's writes. No new protocol event: the
+  syscall's errno is in `MutationSyscall` (`protocol_events.h:570`) and the
+  destination in `NameResolved` (`:591`) **(unverified that both carry
+  what the projection needs; the slice confirms or adds the field)**.
+- `//test/qemu:trace_rename_test` drops `rename-flags` and `failed` from
+  its cuts (`test/qemu/BUILD.bazel:1879`) once the traces pass;
+  `cross-directory-rename`, `link`, `dir-itself` and `boundary` stay until
+  M2.
+- A code-side fault for rename, like unlink's `phase3_before_syscall`
+  (`dcfs/testonly/BUILD.bazel:342-361`): a `--wrap` that runs rename's
+  phase 3 before its syscall, which `dir_cache_fs_trace_test` must reject.
+  It shows the trace check can see the break the model cell describes.
+
+The retry has no code to trace: the registry comment of
+`MC_rename_nolock.cfg` says so, and that it is a requirement on the
+multi-threaded code (F-row to file with the slice).
+
+### 3.5 Model slice M2 (two directories), later
+
+A second directory E, `drename` generalized to a rename between D and E,
+and the cross-directory cases of R1, R6 (exchange across directories),
+R10 (`..`), R12 and R15. It multiplies the state space by the second
+directory's names; a first estimate is the large tier. It is listed so the
+cut `cross-directory-rename` has a plan; whether it is in this trial is
+Q1.
 
 ## 4. Test design: the tests that fail first
 
