@@ -2480,9 +2480,12 @@ three runs' worth of checkouts once used up 74% of the disk's inodes): from
 checkout that a process outside the run works in (its `/proc/PID/cwd` is the
 gate or below it; the checkout's own `bazel(<name>)` server and foreman's
 children do not count) is left alone, which is how two runs on one lane can
-share it. A step that fails stops the release and is a line
-`gate checkout not released: ...` in the `## history check` section of
-`summary.md` and on stderr; it never changes the run's exit code. What the
+share it. A run whose checkout could not be prepared (git failed) releases
+nothing. A step that fails stops the release and is a line
+`gate checkout not released: ...` on stderr, and in the `## history check`
+section of `summary.md` when the release happens on the normal path (a run
+ended by a stop or a bug has written no summary); it never changes the run's
+exit code. What the
 release does not cover: a run killed with SIGKILL, a process of another user
 (its `/proc` entry is unreadable), and a second run between two of its
 checks, when nothing of it is in the gate yet.

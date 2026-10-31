@@ -6173,6 +6173,31 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(foreman.gate_users(self.lane), [],
                          "the lane is not the gate")
 
+    def test_a_run_whose_gate_could_not_be_prepared_leaves_one_alone(self):
+        # The checkout of another run: this run's prepare failed, so it has
+        # nothing to release.
+        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
+        self.assertIsNone(err)
+        fetch_fails = self._script(
+            "fetch_fails_git.py",
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "if '--no-write-fetch-head' in sys.argv:\n"
+            "    sys.stderr.write('fake git: cannot fetch\\n')\n"
+            "    sys.exit(1)\n"
+            "os.execvp('git', ['git'] + sys.argv[1:])\n")
+        self.assertEqual(self._orchestrate(git_bin=fetch_fails), 1)
+        self.assertIn("could not read main", self._out("summary.md"))
+        self.assertEqual(self._release_calls(), [])
+        self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
+        self.assertIn(".gate", self._worktrees())
+
+    def test_a_run_whose_check_cannot_start_releases_its_gate(self):
+        ret = self._orchestrate(
+            bash_bin=os.path.join(self.root, "no-such-bash"))
+        self.assertEqual(ret, 1)
+        self._assert_gate_released()
+
     def test_a_gate_git_cannot_remove_is_a_note_and_changes_no_verdict(self):
         failing_git = self._script(
             "remove_fails_git.py",

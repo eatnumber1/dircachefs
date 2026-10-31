@@ -3497,7 +3497,7 @@ def release_gate_checkout(lane, gate, bazel_bin, git_bin="git",
 
 
 def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
-                       environ=os.environ):
+                       environ=os.environ, on_gate=None):
     """Runs the history checks on the commits above base, in the lane.
 
     The checkers are main's, not the branch's (prepare_gate_checkout): the
@@ -3515,6 +3515,9 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     commit above base is the one test_first_tool expects to hold only tests;
     a slice whose commits touch only docs/plan/ (a plan revision) has no
     test to run first, so its check is skipped (plan_only_slice).
+    on_gate, when given, is called with the gate path once
+    prepare_gate_checkout has succeeded, so that the caller knows whether
+    the run has a checkout to release.
     """
     try:
         res = subprocess.run(
@@ -3537,6 +3540,8 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
                                       git_bin, environ)
     if err:
         return [], None, err
+    if on_gate:
+        on_gate(gate)
     checks = [
         ("commit subjects", lane,
          [bash_bin, os.path.join(gate, SUBJECTS_SCRIPT), f"{base}..HEAD"]),
@@ -4455,9 +4460,16 @@ def run_foreman(
         )
         return None
 
-    # Whether this run may have made the gate checkout: set before the checks
-    # run, since a stop in the middle of one leaves it behind.
+    # Whether this run has the gate checkout: set once prepare_gate_checkout
+    # has succeeded (run_history_checks's on_gate), before the checks run,
+    # since a stop in the middle of one leaves it behind. A run that could
+    # not prepare it, or never got that far, leaves `<lane>.gate` to whoever
+    # holds it.
     gate_made = False
+
+    def have_gate(gate):
+        nonlocal gate_made
+        gate_made = True
 
     def release_gate():
         """Gives the gate checkout back, once; returns the note or None."""
@@ -4470,16 +4482,11 @@ def run_foreman(
 
     def check_history(at):
         """Runs the history checks; returns (failed checks, error)."""
-        nonlocal gate_made
         if not history_check:
             return [], None
-        made_before = gate_made
-        gate_made = True
         results, skipped, err = run_history_checks(
-            lane, base, bash_bin, bazel_bin, git_bin=git_bin, environ=environ)
-        if skipped:
-            # Nothing was above the base: no checkout was made.
-            gate_made = made_before
+            lane, base, bash_bin, bazel_bin, git_bin=git_bin, environ=environ,
+            on_gate=have_gate)
         if err:
             return [], err
         if skipped:
