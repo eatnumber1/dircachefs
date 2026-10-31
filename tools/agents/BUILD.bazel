@@ -741,6 +741,17 @@ py_test(
     ],
 )
 
+py_test(
+    name = "merge_lane_unbounded_test",
+    size = "small",
+    srcs = ["merge_lane_unbounded_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":lane_fixture",
+        ":merge_lane_lib",
+    ],
+)
+
 # Sets up a lane for an agent: main fetched, the step branch checked out.
 # See README.md in this directory.
 py_library(
