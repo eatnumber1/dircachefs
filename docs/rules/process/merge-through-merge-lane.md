@@ -36,7 +36,11 @@ main): `merge_lane --check` and a merge refuse unless `merge_lane.py` and
 ([fail-no-answer](/docs/rules/process/fail-no-answer.md)); run it with
 `bazel run //tools/agents:merge_lane` from a lane checked out at main's tip,
 since the first `--check` of a step that deleted a bound ran the branch's own
-gate and did not show the bound. The check covers those two files only
+gate and did not show the bound. The check covers those two files only: it
+does not cover `dashboard_lanes.py`, `commit_subjects.sh` (read from main's
+tree, which is main's before the merge) or `repo_shape.py` (the branch's
+tree in a check, main's after the fast-forward in a merge), and it is in
+`main()`, so a caller that imports `merge_lane()` or `check_lane()` skips it
 (`tools/agents/README.md`, "merge_lane"). The `union.py` conflict helper is
 retired from the orchestrator's practice (russ, 2026-10-24: "Those tests
 should be getting run before the merge, and if there's merge conflicts it

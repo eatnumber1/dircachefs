@@ -102,11 +102,12 @@ GLOBAL_DIRS = (".github/", "third_party/llvm/", "toolchains/")
 DOCS_DIR = "docs/"
 
 
-# The gate that passes a branch is main's code, never the branch's own: a
-# branch could otherwise delete or loosen the check it must pass
-# (docs/rules/process/merge-through-merge-lane.md). The directory of main's
-# tree that has the gate's sources.
+# The directory of main's tree that has the gate's sources: the gate that
+# passes a branch is main's code, never the branch's own, which could
+# otherwise delete or loosen the check it must pass (MERGE_RULE).
 GATE_SOURCE_DIR = "tools/agents"
+
+# The rules a refusal of check_gate_source names.
 MERGE_RULE = "docs/rules/process/merge-through-merge-lane.md"
 FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 

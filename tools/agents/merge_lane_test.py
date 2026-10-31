@@ -1700,11 +1700,6 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
 
-# The rule a refusal of the gate-source check names, with the followup that
-# the refusal also quotes.
-MERGE_RULE = "docs/rules/process/merge-through-merge-lane.md"
-
-
 class GateSourceTest(lane_fixture.LaneFixture):
     """`--check` and a merge run main's merge_lane.py and premerge.py,
     never a branch's, so a branch cannot delete or loosen its own gate. The
@@ -1754,7 +1749,7 @@ class GateSourceTest(lane_fixture.LaneFixture):
 
     def assertRefusedNamingTheRule(self, status, out, err, *parts):
         self.assertEqual((status, out), (1, ""))
-        for part in ("F218", MERGE_RULE,
+        for part in ("F218", merge_lane.MERGE_RULE,
                      "bazel run //tools/agents:merge_lane", *parts):
             self.assertIn(part, err)
 
