@@ -1803,6 +1803,13 @@ std::vector<std::string> ParsePassed(std::string_view output) {
 }
 
 absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
+  // Nothing to default to: the plain `bazel` that an empty command would mean
+  // is the ungated client (docs/rules/process/parallelism-and-budget.md), and
+  // an empty argv would run `test` itself as the program.
+  if (options.bazel.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "no command to run Bazel (Options::bazel is empty)";
+  }
   ASSIGN_OR_RETURN(std::string dirty,
                    Capture(runner, {"git", "status", "--porcelain"}));
   if (!dirty.empty()) {

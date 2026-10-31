@@ -119,7 +119,8 @@ struct Options {
   // The command that runs Bazel: the program and the arguments before `test`.
   // The tool's is the gate (`python3 -I bazel_gate.py bazel`), so that the
   // host-wide admission covers its `bazel test` (tools/agents/README.md,
-  // "bazel_gate"). Not empty.
+  // "bazel_gate"). No default, as plain `bazel` would be the ungated client;
+  // `Check` refuses an empty one (no verdict).
   std::vector<std::string> bazel;
   // The buildozer program (a name searched on PATH, or a path) that reads the
   // BUILD files of the packages the first commit changes.
