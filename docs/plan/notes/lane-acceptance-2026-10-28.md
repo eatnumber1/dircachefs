@@ -9,40 +9,51 @@ the host is checked on the host: unprivileged, writing only its own scratch,
 opt-in, triggered by its inputs changing, recording commit and result. This
 note says how the check keeps each part of it.
 
-Sources read: `AGENTS.md` and the indexes it names for `tools/` work;
-`lane-sandbox-2026-10-27.md` (sections 2, 4, 5, 7 and 8);
-`lane-rootfs-wiring-2026-10-28.md` of branch `step-F207-wire` (sections 1, 5, 6
-and 7); `rootfs-design-2026-10-28.md`; the sources `lane_sandbox.h`,
+Since 2026-10-31 (step S3; russ/Main) there is no lane image: the lane runs on
+the host's read-only root (`lane-sandbox-2026-10-27.md`, section 10). Sections 1
+to 3 and 5 describe the check as it is now. Section 4 is the record of the
+first runs of the check as it was, with the image (the lane tar, the
+extraction and the checks `loader`, `usr`, `host-hidden` and `etc`, which are
+gone), kept as history; section 6 is the first run of the present check.
+
+Sources read (of the version of 2026-10-28): `AGENTS.md` and the indexes it
+names for `tools/` work; `lane-sandbox-2026-10-27.md` (sections 2, 4, 5, 7 and
+8); `lane-rootfs-wiring-2026-10-28.md` of branch `step-F207-wire` (sections 1,
+5, 6 and 7); `rootfs-design-2026-10-28.md`; the sources `lane_sandbox.h`,
 `lane_sandbox.cc`, `lane_sandbox_main.cc`, `lane_sandbox_rootfs_guest_test.cc`,
 `testonly/lane_sandbox_guest.h` and `.cc` (all in `tools/agents`),
 `lane_rootfs_extract.h` and `.cc` and `BUILD.bazel` (in `third_party/debian`).
+For S3: bazelisk's README ("How does Bazelisk know which Bazel version to
+run?").
 
 ## 1. What it is
 
 `bazel run //tools/agents:lane_acceptance -- --record=PATH`, with `--kvm`,
 `--keep`, `--scratch=DIR`, `--commit=HEX` and `--allow_dirty` as options, as
-the ordinary user, with the real inputs: the lane tar
-(`@debian_lane//:flat`), the launcher, the pinned bubblewrap. It extracts
-the tar through `lane_rootfs::Ensure` into a cache inside its scratch, runs
-`lane_sandbox_launcher --rootfs` on a throwaway lane in the scratch, and
-appends one line to `PATH`. The tar's sha256 is computed from the tar: the
-Bazel rule that writes `lane_rootfs.tar.sha256` (wiring note, section 1) does
-not exist yet.
+the ordinary user, with the real inputs: the launcher and the pinned
+bubblewrap. It runs `lane_sandbox_launcher` on a throwaway lane in its scratch,
+on the host's root, and appends one line to `PATH`.
 
 | Check | What it asks of the sandbox |
 |---|---|
-| `shell` `git` `python` `tar` | `bash -c 'echo ok'`, `git --version`, `python3 -c 'print(1)'`, `tar --version` |
-| `loader` | the shell's `/proc/$$/exe` and the loader in its maps have the device and inode of the files in the extracted image (so not the host's) |
-| `usr` | `ls -A /usr` is the image's `usr` |
-| `host-hidden` | the first `/usr/bin` name the host has and the image lacks is not visible; skipped where there is none. (A marker file in a fake host `/usr` was dropped: the launcher never maps such a path, so it could not fail) |
-| `identity` | `id`, `id -u`, `id -g` are the user's; a file `touch`ed in the lane and the image's bash are owned `uid:gid` inside, and the file is the user's on the host; the `uid_map` is in the output |
-| `etc` | every `etc/` name of the image that the host does not supply exists in `/etc`; `/etc/resolv.conf` is the host's |
+| `shell` `git` `python` `tar` | `bash -c 'echo ok'`, `git --version`, `python3 -c 'print(1)'`, `tar --version`: the host's, run from its `/usr` |
+| `identity` | `id`, `id -u`, `id -g` are the user's; a file `touch`ed in the lane is owned `uid:gid` inside, and is the user's on the host; the host's bash is root's, which the namespace does not map, so its owner reads as the overflow ids `65534:65534` (user_namespaces(7)); the `uid_map` has one id, the user's, length 1 |
 | `cgroup` | writing in `/sys/fs/cgroup` fails with "Read-only file system" (skipped where the host has no cgroup v2 files) |
 | `exit` | exit 7 gives 7, SIGKILL of the payload gives 137 |
 | `status` | the `--json_status_fd` stream has `child-pid` before `exit-code` 0 |
 | `kill` | SIGKILL of the launcher, a daemon in a session of its own below it: every process below the launcher is dead (pidfds); fails when a live descendant could not be given a pidfd |
+| `bazel` | `USE_BAZEL_VERSION=VERSION bazel --version`, from the host's `/usr/bin/bazel` (bazelisk; `~/.cache/bazelisk` is bound read-only), must print exactly `bazel VERSION`, VERSION being the workspace's `.bazelversion` read on the host. A host with no `/usr/bin/bazel` records `not_present` and starts no sandbox; a host with bazel but no readable version fails (the check cannot say what to expect). It needs no download when the host has fetched that version, which it has for its own workspace |
 | `kvm` (`--kvm`) | `exec 3<>/dev/kvm` inside; the answer is `opened`, `EACCES` or `ENOENT`, as the sandbox gave it, recorded, never asserted. A host with no `/dev/kvm` records `not_present` and starts no sandbox |
-| `writes` | the top level of the workspace and `~/.cache/dcfs/lane-rootfs` are listed before and after and are the same |
+| `writes` | the top level of the workspace is listed before and after and is the same |
+
+Why `USE_BAZEL_VERSION` and not a `.bazelversion` written in the lane: the
+launcher clears the environment and the throwaway lane has no version file, and
+bazelisk then runs the latest release (its README: the variable, then
+`.bazeliskrc` and `.bazelversion` in the current directory or a parent, else the
+latest). The first host run wrote the version into the lane's `.bazelversion`
+and got `bazel 9.3.1` for 9.2.0 (log `.review/S3-acc-run1.log`), so the check
+sets the variable, which the README puts first. That the host's bazelisk ignored
+the file in the working directory is observed, not explained.
 
 Not in this check: see "Not covered yet" (section 5). Its output says so.
 
@@ -51,10 +62,10 @@ Not in this check: see "Not covered yet" (section 5). Its output says so.
 | Part of the rule | How |
 |---|---|
 | Unprivileged | refuses to run when the effective or the real uid is 0 (`CheckInvokingUser`); the sandbox is made as that user |
-| Its own scratch only | `MakeScratch`: `mkdtemp(3)` mode 0700 in `--scratch`, else `$TMPDIR`, else `/tmp`; the parent is absolute, a directory, owned by the user and not writable by others, or sticky and world-writable (`/tmp`); refused when `realpath` leads into the workspace, `~/.cache/dcfs` or `~/.cache/bazel`. The launcher is given `--lane`, `--rootfs` and `--bazel_cache` inside the scratch (the default `--bazel_cache` is the user's own, read-write) and the real `HOME`, which it hides. Removed at the end unless `--keep` |
-| Never writes elsewhere | the argv test (`LauncherFlags`) pins what is named writable; the `writes` check lists the workspace's top level and the shared rootfs cache before and after. Not a deep walk of the workspace: `.git` and the `bazel-*` trees would make it costly, and a write below the top level that changes no top-level mtime is not seen. The record file is the one write the caller names |
+| Its own scratch only | `MakeScratch`: `mkdtemp(3)` mode 0700 in `--scratch`, else `$TMPDIR`, else `/tmp`; the parent is absolute, a directory, owned by the user and not writable by others, or sticky and world-writable (`/tmp`); refused when `realpath` leads into the workspace, `~/.cache/dcfs` or `~/.cache/bazel`. The launcher is given `--lane`, `--bazel_cache` and `--gate_slots` inside the scratch (the default `--bazel_cache` is the user's own, read-write) and the real `HOME`, which it hides. Removed at the end unless `--keep` (`RemoveTree`, which makes each directory writable first and follows no link) |
+| Never writes elsewhere | the argv test (`LauncherFlags`) pins what is named writable; the `writes` check lists the workspace's top level before and after. Not a deep walk of the workspace: `.git` and the `bazel-*` trees would make it costly, and a write below the top level that changes no top-level mtime is not seen. The record file is the one write the caller names |
 | Opt-in | a `manual`-tagged `cc_binary`, not a test: it is not built by `//...` and not run by CI. It does nothing unless `bazel run` |
-| Triggered by its inputs | the digest is the sha256 of the lane tar's sha256, the launcher, the pinned bubblewrap and the check's own binary, each named and length-prefixed. `--stale --record=PATH` exits 0 when the last parseable line's digest differs (or there is none), 1 when it is current, 2 on an error |
+| Triggered by its inputs | the digest is the sha256 of the launcher, the pinned bubblewrap and the check's own binary, each named and length-prefixed (the lane tar was one input before S3, so the first digest after it differs from every earlier one). `--stale --record=PATH` exits 0 when the last parseable line's digest differs (or there is none), 1 when it is current, 2 on an error |
 | Recording | `--record` is required. The line: `lane_acceptance/2 commit=C tree=clean\|dirty [allow_dirty=1] digest=D date=T result=PASS\|FAIL\|FAIL-DIRTY checks=name:value,...`. The commit is `--commit` or `git rev-parse HEAD`, and the tree is `git status --porcelain` (empty is clean), both of `BUILD_WORKSPACE_DIRECTORY`, through one interface (`Workspace`; the production `GitWorkspace`). A kept value is the outcome (`pass`, `fail`, `skipped`) or, for `kvm`, the answer. Exit 0 only if every check that gives a verdict passed and the tree rule below holds |
 | A record names what ran | The dirty-tree rule, below |
 
@@ -99,11 +110,13 @@ the checks, so a change made during the run is not seen.
 is the same interface the production `LauncherRunner` implements: the refusal as
 root, the scratch rules, the digest and the staleness decision, the record line
 parsed back, the aggregation (a failing check or a runner error fails the
-result; a recorded answer or a skipped check does not decide), the argv.
+result; a recorded answer or a skipped check does not decide), the argv, the
+facts read from the host's files, `ListDirectory` and `RemoveTree`.
 `lane_acceptance_runner_test` runs `LauncherRunner` over fake launchers (shell
 scripts) in a guest, kill path included, and `GitWorkspace` over a fake `git`
-(clean, dirty, the failures). The real launcher with the real tar
-is only on the host, by hand.
+(clean, dirty, the failures). The real launcher on the host's root is only on
+the host, by hand: the first run of the S3 version found two things the fake
+runner had agreed with (section 6).
 
 ## 4. The first run on this machine (2026-10-29 UTC)
 
@@ -168,20 +181,49 @@ What this check does not show, stated plainly (the rule it follows is
 `docs/rules/process/host-acceptance-check.md`; each is a later slice or a
 known gap, none is claimed as checked):
 
-- Nested Bazel in the lane: no check runs Bazel inside the sandbox.
+- Nested Bazel in the lane: the `bazel` check runs `bazel --version` only, from
+  the host's bazelisk; no build or test runs inside the sandbox, and so the gate,
+  the disk cache and the slots are not exercised by the check (a registry or an
+  offline seeding is not built: the earlier idea of it is dropped).
 - The agent CLIs (`claude`, `opencode`, `agy`): none is started inside it.
-- A deeper writes walk: `writes` lists only the workspace's top level and
-  `~/.cache/dcfs/lane-rootfs`, so a write below the top level that changes no
-  top-level mtime is not seen.
-- The Bazel rule that writes `lane_rootfs.tar.sha256` does not exist yet; the
-  check hashes the tar itself, so that rule is not exercised.
+- A deeper writes walk: `writes` lists only the workspace's top level, so a write
+  below the top level that changes no top-level mtime is not seen.
 - The `LauncherRunner` tests (`lane_acceptance_runner_test`) were written with
   the code and have no red: none was seen failing first (a mutated signal
   decode makes one fail). The `GitWorkspace` tests there did have a red, a
   build failure at the commit that added them.
 - `main()` (`lane_acceptance_main.cc`: flag handling, the layout, the exit
-  codes, the report) has no test; only the host runs of section 4 exercise it.
+  codes, the report) has no test; only the host runs of sections 4 and 6
+  exercise it.
 - The check is not run as root by a test: the refusal as root is tested on
   `CheckInvokingUser`, not through the binary.
 - The kill path waits on a pidfd with no timer: a process that never dies hangs
   the check rather than failing it.
+
+## 6. The first runs of the host-root check (2026-10-31, step S3)
+
+As `russ`, `bazel run //tools/agents:lane_acceptance -- --record=... --scratch=/tmp
+--kvm --allow_dirty` (the tree had uncommitted work, hence `--allow_dirty`),
+on the host (Linux 6.8, `/usr/bin/bazel` bazelisk with 9.2.0 in its cache;
+logs in `.review/`):
+
+1. `S3-acc-run1.log`, on the first version of the S3 check (commit 26c1fef8):
+   two checks failed that the fake-runner tests had passed.
+   - `identity`: the owner of the host's bash, `65534:65534`, not the user's
+     `1000:1000`: it is root's, and the user namespace does not map root. The
+     check now expects the overflow ids for it.
+   - `bazel`: `expected bazel 9.2.0; ... output: bazel 9.3.1`. The first
+     version wrote `.bazelversion` in the lane. A direct run inside the
+     launcher showed that `bazel --version` printed 9.3.1 with that file in the
+     working directory and 9.2.0 with `USE_BAZEL_VERSION=9.2.0`; why bazelisk
+     ignored the file is not known (its README says the current directory
+     counts). The check sets the variable.
+   The other checks passed: `shell`, `git` (2.43.0), `python`, `tar` (1.35),
+   `cgroup`, `exit`, `status`, `kill` (3 processes watched, none alive after),
+   `kvm` `opened`, `writes`.
+2. `S3-acc-run2.log`, after the two fixes: every check passed, `bazel` printed
+   `bazel 9.2.0`, `kvm` recorded `opened`:
+
+```
+lane_acceptance/2 commit=2aaebe00cda82fe2c5cfde7bc4e173ec0472ceeb tree=dirty allow_dirty=1 digest=30a7024e2c5aed7503cecdc3dbb3ef492eaa5f0773f208fa07f2c29c914297ff date=2026-10-31T08:20:31Z result=PASS checks=shell:pass,git:pass,python:pass,tar:pass,identity:pass,cgroup:pass,exit:pass,status:pass,kill:pass,bazel:pass,kvm:opened,writes:pass
+```

@@ -833,7 +833,7 @@ without core code is unaffected by `defer`.
 
 **Limits.** Outside the diff-coverage part, and covered only by the presubmit
 test run and by CI's full coverage: C++ under `third_party/` (for example
-`third_party/debian`'s `tar_tree` and `lane_rootfs_extract`, which the
+`third_party/debian`'s `sha256`, which the
 `.bazelrc:143` filter does not instrument, F276), and changes to `.bzl`,
 `BUILD`, `BUILD.bazel` and `MODULE.bazel` files (not C++, though they can change
 what is instrumented or which tests run). A step that changes only these
@@ -1032,13 +1032,35 @@ is performance only and the second is read, not written. A directory named by
 `--disk_cache` or `--bazelisk_cache` that is not there is refused, though: the
 caller asked for it.
 
-`--rootfs` (a lane image from `third_party/debian`) still works and is removed
-in step S3 with the extractor; the new flags apply to it too. The tests are
-`//tools/agents:lane_sandbox_argv_test` (the argv and its order),
-`lane_sandbox_launcher_test` (the program, over a fake bubblewrap),
-`lane_sandbox_guest_test` and `lane_sandbox_rootfs_guest_test` (the real
-bubblewrap in QEMU guests). The design is
+There is no lane image: the pinned lane rootfs, its extractor and the `--rootfs`
+flag were removed in step S3 (they stay in history and in the `keep-*` refs). The
+tests are `//tools/agents:lane_sandbox_argv_test` (the argv and its order),
+`lane_sandbox_launcher_test` (the program, over a fake bubblewrap) and
+`lane_sandbox_guest_test` (the real bubblewrap in a QEMU guest). The design is
 `docs/plan/notes/lane-sandbox-2026-10-27.md`.
+
+## lane_acceptance
+
+The host-only acceptance check of the launcher, by hand, as the ordinary user
+(`docs/plan/notes/lane-acceptance-2026-10-28.md`):
+
+```
+bazel run //tools/agents:lane_acceptance -- --record=PATH [--kvm] [--allow_dirty]
+```
+
+It runs the real launcher on the host's root and asks it, in a throwaway lane in
+a scratch directory: `shell`, `git`, `python` and `tar` (run from the host's
+`/usr`), `identity` (the user's ids, one id in the map, a file made in the lane
+the user's, the host's root-owned bash shown as the overflow ids), `cgroup`
+(read-only), `exit`, `status` (bubblewrap's stream), `kill` (SIGKILL of the
+launcher ends every process below it), `bazel` (`bazel --version` from the
+host's `/usr/bin`, which is bazelisk, with `USE_BAZEL_VERSION` set, must print
+the version of the workspace's `.bazelversion`; `not_present` when the host has
+no bazel), `writes` (the
+workspace's top level is unchanged) and, with `--kvm`, what opening `/dev/kvm`
+gave. One line is appended to PATH with the commit, the digest of the inputs
+(launcher, bubblewrap, this binary) and the result; `--stale` says whether the
+digest changed. It is not a test and not in CI.
 
 ## quota_reading
 

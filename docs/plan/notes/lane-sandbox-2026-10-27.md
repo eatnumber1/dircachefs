@@ -18,12 +18,14 @@ and what the model declares (the Bazel caches and the host's gate slots), so
 the main checkout and the other lanes are not writable, it has a private `/tmp`
 and its own PID namespace, and its Bazel gate shares the host's slots. The
 shared Bazel cache is writable by every lane on purpose (the maintainer's
-ruling for the first slice). Section 10 is the host-root mode; sections 2 to 9
-were written for the earlier modes and say so where they differ.
+ruling for the first slice). Section 10 is the host-root mode, the only one: the
+`--rootfs` mode, the lane image's extractor and its tests were removed in step S3
+(2026-10-31). Sections 2 to 9 were written for the earlier modes and say so where
+they differ; what they say of `--rootfs` is history.
 
 ## 2. What the command sees
 
-Without `--rootfs` (the mode of S2-l; the rows of the first version that
+The mode of S2-l, the only one since S3 (the rows of the first version that
 differed are in section 10):
 
 | Path | What |
@@ -137,10 +139,21 @@ valid name (environ(7): entries are `NAME=VALUE`).
   set is the external repositories of the dependency graph of `//dcfs:main`
   and `//dcfs:main_static`; the Alpine repositories are test-only pins).
 
-## 8. `--rootfs` and `--json_status_fd`
+## 8. `--rootfs` (removed in S3) and `--json_status_fd`
 
-Design: `lane-rootfs-wiring-2026-10-28.md`, sections 1 to 3 and 6. Tests:
-`lane_sandbox_argv_test` (every mount and its order) and
+Step S3 removed `--rootfs`, `Config::rootfs`, the extractor and
+`lane_sandbox_rootfs_guest_test`; what follows of `--rootfs` is history, kept
+for what it observed. `--json_status_fd` stays, and its three guest tests (the
+exit code follows `child-pid`, a setup that fails has no `exit-code`, a refused
+lane writes nothing) moved to `lane_sandbox_guest_test` over the host root: the
+failing setup there is a lane at `/proc/PID` of a process of the guest, which the
+host root shows and the new procfs of the PID namespace does not. The tests that
+ran the launcher as an ordinary user in a guest were dropped with the file (the
+guest test is root); `lane_acceptance`'s `identity` check covers an ordinary
+user on the host.
+
+Design (history): `lane-rootfs-wiring-2026-10-28.md`, sections 1 to 3 and 6.
+Tests (history): `lane_sandbox_argv_test` (every mount and its order) and
 `lane_sandbox_rootfs_guest_test` (bubblewrap, as an ordinary user, in a guest).
 
 `--rootfs=DIR` (`Config::rootfs`), a directory the extractor made
@@ -165,10 +178,10 @@ Design: `lane-rootfs-wiring-2026-10-28.md`, sections 1 to 3 and 6. Tests:
   below HOME. `PATH` stays `/usr/bin:/bin`. A `DIR` that is HOME or above it,
   that is not a directory, or that has no `usr` is refused like the lane.
 - Without `--rootfs` the host's whole root is bound read-only (section 10);
-  both modes bind `/sys/fs/cgroup` read-only when the host has it. The
+  both modes bound `/sys/fs/cgroup` read-only when the host has it. The
   per-directory binds of the first version (`/usr`, the `/bin` links, the
-  host's `/etc` software files) are gone with the host-root mode; the rootfs
-  mode is removed in step S3 with the extractor.
+  host's `/etc` software files) went with the host-root mode; the rootfs
+  mode was removed in step S3 with the extractor.
 
 `--json_status_fd=N` (3 or more, an inherited descriptor) is passed as
 `--json-status-fd N`; the launcher still `execv`s and never reads it. Observed
@@ -189,7 +202,7 @@ was changed for it.
 ## 9. Later slices (a suggestion; nothing here implements them)
 
 1. The rootfs of section 8 for real lanes (the foreman wiring): dropped by
-   S2-m/S2-l; the rootfs mode is removed in step S3.
+   S2-m/S2-l; the rootfs mode was removed in step S3.
 2. Per-lane output bases, if the shared cache's contention shows.
 3. A foreman backend that starts its agent through the launcher.
 4. A nested Bazel acceptance check (a lane runs `bazel test` through the gate,
@@ -206,7 +219,7 @@ declare: `/proc`, `/dev` and `/tmp`, the `--devices` list and the read-only
 Tests: `lane_sandbox_argv_test` (order), `lane_sandbox_launcher_test`
 (defaults and the refusal), `lane_sandbox_guest_test` (a real lane).
 
-The argv of a lane without `--rootfs`, in order:
+The argv of a lane, in order:
 
 1. `--unshare-user --unshare-pid --die-with-parent --new-session --clearenv`,
    the environment (`HOME`, `PATH=/usr/bin:/bin`, the names of `--pass_env`);
@@ -223,9 +236,8 @@ The argv of a lane without `--rootfs`, in order:
 
 `Config::disk_cache`, `bazelisk_cache` and `gate_slots` are bound when named,
 and a named one that is missing or is not a directory is refused like the lane
-(`ResolveBoundDirectory`: not HOME or above, a link followed). They apply to the
-rootfs mode too. `Config`'s defaults are empty; the program
-(`lane_sandbox_main.cc`) fills them in:
+(`ResolveBoundDirectory`: not HOME or above, a link followed). `Config`'s
+defaults are empty; the program (`lane_sandbox_main.cc`) fills them in:
 
 | Flag | Default | When it is not there |
 |---|---|---|
