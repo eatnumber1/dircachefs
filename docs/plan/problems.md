@@ -3,6 +3,9 @@
 Status: Approved by russ 2026-10-30: active P1 (with P4's escape
 recording carried inside it), P2, P3; next when capacity frees: P5,
 P7; the rest waiting.
+2026-10-30: russ approved deleting process (docs/philosophy.md, "Verify the
+product, keep the process small"); P1-P3 restated as the moratorium-exit
+conditions; P6 starts when they hold.
 
 
 Main, 2026-10-30. All 211 open rows of docs/plan/followups.tsv at e8aa60e6
@@ -19,8 +22,10 @@ every push in CI and locally when idle; a failure gets an owner on the red
 list and is fixed first.**
 Intent: a merge is checked against the tree it lands on, and main's full tier
 runs continuously. The large tier stops gating merges once foreman-5's D1
-lands. Design: docs/plan/notes/test-regime-2026-10-29.md, with revision 1
-pending. This is the first moratorium-exit condition (russ, 2026-10-30).
+lands. The regime note (docs/plan/notes/test-regime-2026-10-29.md) is
+superseded where it gates merges; its content fingerprints remain a possible
+speed-up for the idle-time large tier. This is the first moratorium-exit
+condition (russ, 2026-10-30).
 Rows: F101 F114 F133 F139 F141 F144 F163 F167 F181 F186 F214 F218 F219 F220
 F221 F223 F225 F229 F230 F231 F233 F234 F237 F238 F241 F246 F247 F250 F253
 F264 F270 F271 F273 F275 F277 F281 F282 F283 F291 F298 F299 F303 F224 F251.
@@ -53,9 +58,8 @@ F227 F235 F239 F240 F243 F244 F245 F248 F260 F261 F262 F268 F120 F121.
 Fired triggers (2026-10-30), candidates to activate: F56 F130 F205 F302
 
 **P4. We know which models write and which reviews let defects through.**
-Intent: every post-merge defect traces to its author run and the reviews
-that passed it, and roles are earned on that record (russ's goal, 10-24: "find
-a way I can trust the code an AI generates").
+Intent: every post-merge defect is logged with its author run and the reviews
+that passed it.
 Rows: F5 F6 F24 F42 F107 F157 F158 F211 F215 F216.
 
 Fired triggers (2026-10-30), candidates to activate: F107
@@ -74,16 +78,16 @@ disks.**
 The product. It starts when P1, P2 and P3 hold (the moratorium exit, russ,
 2026-10-30). Its first step is dcfs's own rename tests, then F226.
 Rows: F226 F39 F9 F70 F134 F137 F147 F148 F149 F150 F151 F152 F160 F169 F176
-F189 F196 F279; the moratorium row F297 is closed by the three conditions above.
+F189 F196 F279; F297 closes when the three conditions above hold.
 
 Fired triggers (2026-10-30), candidates to activate: F148 F160 F226 F297
 
 ## Waiting (owned, visible, not started)
 
 **P7. The models are the spec, checked against the real code.**
-Intent: each model's actions are covered by traces from the code it models
-(russ, 10-29). This could be active, since it underpins P1 and P3. Proposed
-waiting only because those two carry their own models.
+Intent: models of dcfs, and of the process mechanisms we keep that are
+concurrent (bazel_gate, merge_lane's core, the lane launcher), checked against
+traces (russ, 10-29).
 Rows: F170 F177 F182 F183 F184 F185 F265 F292.
 
 Fired triggers (2026-10-30), candidates to activate: none
