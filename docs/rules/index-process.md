@@ -129,6 +129,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/resource-ready-work.md),
   [process](/docs/rules/process/pause-after-three-runs.md),
   [process](/docs/rules/process/push-points.md)
+- Every Bazel invocation in the repository's tools, CI and tests goes through
+  the Bazel gate, so the machine-wide limit on concurrent Bazel runs holds
+  (russ, 2026-10-31: "Ok to your rule", relayed by Main).
+  [process](/docs/rules/process/every-bazel-client-through-the-gate.md)
 - Keep a list of failures and open questions for russ, and keep going with what
   does not need him. [process](/docs/rules/process/needs-russ-list.md),
   [process](/docs/rules/process/keep-going-when-away.md)
