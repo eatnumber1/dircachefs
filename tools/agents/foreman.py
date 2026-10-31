@@ -75,6 +75,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -3358,7 +3359,7 @@ def gate_path(lane):
 
 
 def prepare_gate_checkout(lane, main_repo, git_bin="git",
-                          environ=os.environ):
+                          environ=os.environ, on_gate=None):
     """Checks out main's tip beside the lane; returns (path, error).
 
     The gating checks run from here, never from the branch (F218): F187m's
@@ -3369,6 +3370,12 @@ def prepare_gate_checkout(lane, main_repo, git_bin="git",
     to main's current tip on every call; Bazel's disk cache
     (build --disk_cache in .bazelrc) is shared by every checkout, so the
     gate's builds are mostly cache hits.
+
+    on_gate, when given, is called with the path when this call has made the
+    gate or taken over a working one: before `worktree add`, which may leave
+    a partial directory when it fails, and after a successful checkout in an
+    existing gate. It is not called when git cannot read main, nor when the
+    checkout of an existing gate fails (another run's, left as it is).
     """
     gate = gate_path(lane)
     lane = os.path.abspath(lane)
@@ -3400,7 +3407,11 @@ def prepare_gate_checkout(lane, main_repo, git_bin="git",
         git("worktree", "prune")
         if os.path.exists(os.path.join(gate, ".git")):
             res = git("checkout", "-q", "--force", "--detach", tip, cwd=gate)
+            if res.returncode == 0 and on_gate:
+                on_gate(gate)
         else:
+            if on_gate:
+                on_gate(gate)
             res = git("worktree", "add", "-q", "--detach", gate, tip)
         if res.returncode != 0:
             return None, ("history check could not check out main at "
@@ -3420,7 +3431,9 @@ def gate_users(gate, proc_root="/proc"):
     command line starts `bazel(<gate name>)`: release_gate_checkout shuts it
     down itself. A process whose /proc entry this user cannot read (another
     user's: proc(5) allows the cwd link to the owner and root) is not
-    counted: it is not one of the agent's own.
+    counted: it is not one of the agent's own. Raises ValueError for a
+    process in the gate whose stat cannot be parsed: it cannot be told from
+    a user of the checkout.
     """
     real = os.path.realpath(gate)
     server = f"bazel({os.path.basename(gate)})"
@@ -3431,17 +3444,21 @@ def gate_users(gate, proc_root="/proc"):
         proc = os.path.join(proc_root, entry)
         try:
             cwd = os.readlink(os.path.join(proc, "cwd"))
+            if cwd != real and not cwd.startswith(real + os.sep):
+                continue
             with open(os.path.join(proc, "stat"), "rb") as f:
-                # proc(5): "pid (comm) state ppid ...", and comm may hold
-                # a ")" or a space, so the fields count from the last ")".
-                ppid = int(f.read().rpartition(b")")[2].split()[1])
+                stat_line = f.read()
             with open(os.path.join(proc, "cmdline"), "rb") as f:
                 argv0 = f.read().split(b"\0")[0].decode(errors="replace")
         except OSError:
             continue  # it exited between the listing and the read, or is
             # not ours to read
-        if cwd != real and not cwd.startswith(real + os.sep):
-            continue
+        try:
+            # proc(5): "pid (comm) state ppid ...", and comm may hold a ")"
+            # or a space, so the fields count from the last ")".
+            ppid = int(stat_line.rpartition(b")")[2].split()[1])
+        except (ValueError, IndexError):
+            raise ValueError(f"cannot parse {proc}/stat") from None
         if ppid != os.getpid() and not argv0.startswith(server):
             users.append(int(entry))
     return users
@@ -3460,7 +3477,9 @@ def release_gate_checkout(lane, gate, bazel_bin, git_bin="git",
     A step that fails stops the release and its output is the note, so that
     the checkout is left whole for the next run to use. A checkout another
     process works in (gate_users: two runs on one lane share it) is left as
-    it is. Only `<lane>.gate` is ever touched.
+    it is, with a note, as is one gate_users cannot decide. A gate with no
+    `.git` is what a failed `worktree add` leaves: no Bazel ran in it, so it
+    is deleted. Only `<lane>.gate` is ever touched.
     """
     lane = os.path.abspath(lane)
     if gate != gate_path(lane):
@@ -3482,17 +3501,20 @@ def release_gate_checkout(lane, gate, bazel_bin, git_bin="git",
             if users:
                 return ("gate checkout not released: pid "
                         f"{users[0]} works in it")
-            for cmd in ([bazel_bin, "shutdown"],
-                        [bazel_bin, "clean", "--expunge"]):
-                note = run(cmd, gate)
+            if os.path.exists(os.path.join(gate, ".git")):
+                for cmd in ([bazel_bin, "shutdown"],
+                            [bazel_bin, "clean", "--expunge"]):
+                    note = run(cmd, gate)
+                    if note:
+                        return note
+                note = run([git_bin, "-C", lane, "worktree", "remove",
+                            "--force", gate], lane)
                 if note:
                     return note
-            note = run([git_bin, "-C", lane, "worktree", "remove", "--force",
-                        gate], lane)
-            if note:
-                return note
+            else:
+                shutil.rmtree(gate)
         return run([git_bin, "-C", lane, "worktree", "prune"], lane)
-    except (subprocess.SubprocessError, OSError) as e:
+    except (subprocess.SubprocessError, OSError, ValueError) as e:
         return f"gate checkout not released: {e}"
 
 
@@ -3515,9 +3537,8 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     commit above base is the one test_first_tool expects to hold only tests;
     a slice whose commits touch only docs/plan/ (a plan revision) has no
     test to run first, so its check is skipped (plan_only_slice).
-    on_gate, when given, is called with the gate path once
-    prepare_gate_checkout has succeeded, so that the caller knows whether
-    the run has a checkout to release.
+    on_gate, when given, goes to prepare_gate_checkout, so that the caller
+    knows whether the run has a checkout to release.
     """
     try:
         res = subprocess.run(
@@ -3537,11 +3558,9 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     # subjects still judges its commits.
     plan_only = plan_only_slice(git_bin, lane, commits, environ)
     gate, err = prepare_gate_checkout(lane, default_main_repo(environ),
-                                      git_bin, environ)
+                                      git_bin, environ, on_gate)
     if err:
         return [], None, err
-    if on_gate:
-        on_gate(gate)
     checks = [
         ("commit subjects", lane,
          [bash_bin, os.path.join(gate, SUBJECTS_SCRIPT), f"{base}..HEAD"]),
@@ -4460,11 +4479,11 @@ def run_foreman(
         )
         return None
 
-    # Whether this run has the gate checkout: set once prepare_gate_checkout
-    # has succeeded (run_history_checks's on_gate), before the checks run,
-    # since a stop in the middle of one leaves it behind. A run that could
-    # not prepare it, or never got that far, leaves `<lane>.gate` to whoever
-    # holds it.
+    # Whether this run has the gate checkout: set by prepare_gate_checkout
+    # (run_history_checks's on_gate) before it adds the worktree, since a
+    # failed add or a stop in the middle of one leaves a directory behind. A
+    # run that could not read main, or could not move another run's checkout,
+    # leaves `<lane>.gate` to whoever holds it.
     gate_made = False
 
     def have_gate(gate):

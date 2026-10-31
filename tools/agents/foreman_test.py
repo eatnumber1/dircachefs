@@ -6198,6 +6198,55 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(ret, 1)
         self._assert_gate_released()
 
+    def test_a_failed_worktree_add_leaves_no_gate_directory(self):
+        # git can fail after it made the directory; the run made it, so the
+        # run deletes it.
+        add_fails = self._script(
+            "add_fails_git.py",
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "if sys.argv[3:5] == ['worktree', 'add']:\n"
+            "    os.makedirs(sys.argv[-2])\n"
+            "    open(os.path.join(sys.argv[-2], 'partial'), 'w').close()\n"
+            "    sys.stderr.write('fake git: cannot add\\n')\n"
+            "    sys.exit(1)\n"
+            "os.execvp('git', ['git'] + sys.argv[1:])\n")
+        self.assertEqual(self._orchestrate(git_bin=add_fails), 1)
+        self.assertIn("could not check out main", self._out("summary.md"))
+        self.assertFalse(os.path.lexists(self.lane + ".gate"))
+        self.assertNotIn(".gate", self._worktrees())
+        self.assertEqual(self._release_calls(), [],
+                         "no Bazel ran in a directory with no checkout")
+
+    def _fake_proc(self, stat_line):
+        """A /proc with a process in the gate, whose stat is stat_line, and
+        one elsewhere whose stat is malformed too. Only readlink reads the
+        cwd link, so its target need not exist."""
+        proc_root = os.path.join(self.root, "proc")
+        gate = os.path.realpath(self.lane) + ".gate"
+        for pid, cwd, stat_text in (("4242", gate, stat_line),
+                                    ("4243", "/", "garbage")):
+            os.makedirs(os.path.join(proc_root, pid))
+            os.symlink(cwd, os.path.join(proc_root, pid, "cwd"))
+            for name, text in (("stat", stat_text), ("cmdline", "x\0")):
+                with open(os.path.join(proc_root, pid, name), "w") as f:
+                    f.write(text)
+        return proc_root
+
+    def test_a_process_in_the_gate_with_a_malformed_stat_is_a_note(self):
+        proc_root = self._fake_proc("not a stat line")
+        self.assertEqual(
+            self._orchestrate(proc_root=proc_root), 0,
+            "a release that cannot decide does not fail the run")
+        summary = self._out("summary.md")
+        self.assertIn("- gate checkout not released: cannot parse ", summary)
+        self.assertIn("proc/4242/stat", summary)
+        self.assertNotIn("4243", summary,
+                         "a process outside the gate is not parsed")
+        self.assertEqual(self._release_calls(), [])
+        self.assertTrue(os.path.exists(os.path.join(
+            self.lane + ".gate", ".git")))
+
     def test_a_gate_git_cannot_remove_is_a_note_and_changes_no_verdict(self):
         failing_git = self._script(
             "remove_fails_git.py",
