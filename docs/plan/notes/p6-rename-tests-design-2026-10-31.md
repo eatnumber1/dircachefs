@@ -1,7 +1,8 @@
 # P6-1: design of dcfs's own rename tests
 
-Step P6-1d, 2026-10-31. Status: for russ's review before any code (the
-brief's change 4); open questions in section 6. The first slice of the P6 trial
+Step P6-1d, 2026-10-31. Status: reviewed (DeepSeek's findings folded in)
+and ruled (Main's rulings on Q1-Q8, 2026-10-31, in section 6); S1 builds
+on it. Q2 stays open for russ. The first slice of the P6 trial
 (`docs/plan/followups.tsv` F297). Written under
 [design from the intent](/docs/rules/process/design-from-intent.md) and
 [formal model everything](/docs/rules/process/formal-model-everything.md):
@@ -235,9 +236,9 @@ status of each, and one row per errno):
   and the cache then holds the backing's state.
 - **R2** two names of one file (hard links): success and no change
   (man page, POSIX "perform no other action").
-- **R3** observer atomicity, as above, with concurrent lookups, readdirs
-  and opens of both names (the brief's change 2: not relying on the
-  kernel's `lock_rename`).
+- **R3** observer atomicity, as above, with concurrent lookups and
+  readdirs of both names (and opens, in T2; the model has no file opens)
+  (the brief's change 2: not relying on the kernel's `lock_rename`).
 - **R4** error atomicity, as above, for every errno of R5.
 - **R5** errno exactness: dcfs replies the errno the backing gives for the
   same call on the same tree, in every case of Appendix A.
@@ -297,11 +298,20 @@ lookup, readdir and rename of D interleaves with every step of another.
 The serialized configuration stays, as the check of today's code.
 
 Today's model under `KernelDirLock = FALSE` replies `EAGAIN` when phase 1
-finds its resolution stale (`R1`, `dcfs.tla:1097-1104`), which
-`ReplyObservable` admits for a request without effect (`:2551-2569`) and
-`docs/design.md:194-196` forbids. russ's ruling on retries is already
-recorded: "unbounded optimistic retries with a model liveness property"
-(`docs/plan/log.md:2637-2646`). The model slice does that.
+finds its resolution stale (`R1`, `dcfs.tla:1097-1105`; unlink's `U1`,
+`:1038-1049`, the same), which `ReplyObservable` admits for a request
+without effect (`:2551-2569`) and `docs/design.md:194-196` forbids. russ's
+ruling on retries is already recorded: "unbounded optimistic retries with
+a model liveness property" (`docs/plan/log.md:2637-2646`). The model slice
+does that.
+
+`docs/design.md:194-196` names two mechanisms, "waiting or ... retrying
+without bound". The model abstracts the mechanism: its retry is "go back
+and resolve again until phase 1 verifies", and a mutex or a wait that
+blocks the conflicting request until the resolution can no longer go
+stale is an acceptable implementation of the same loop. Which one is
+decided in the multi-threaded code (Main's ruling Q6; follow-up row (i),
+Appendix C), not here; either must satisfy the same properties.
 
 ### 3.2 Model slice M1 (within D)
 
@@ -314,22 +324,33 @@ variable; two slot fields, one errno):
   phase 1 (`dir_cache_fs.cc:1403`). `RSys`: `noreplace` over a present
   `m` fails EEXIST with no change; `exchange` swaps
   `names[n]` and `names[m]`; `none` as today. `R3` for `exchange` writes
-  `dent[n] = r.dst`, `dent[m] = r.src`. WHITEOUT stays out until russ
-  rules on the divergence (open question Q2).
+  `dent[n] = r.dst`, `dent[m] = r.src`. WHITEOUT stays out of the model:
+  dcfs's EINVAL for it is an open divergence, russ's question (Q2), neither
+  fixed nor blessed here.
 - **An abstract refusal.** `RSys` may also fail with a new errno
   `"EREFUSED"` and change nothing: it stands for every backing errno the
   model does not distinguish (EACCES, EPERM, ENOTEMPTY, ENOSPC, EDQUOT,
   EXDEV, EROFS, ...). Errnos (`:195`) gains it; the failure path
   (`Fail`, `RFail2`) is today's.
 - **Retry, not EAGAIN.** `R1` without `Phase1Verifies` goes back to the
-  resolve (`pc = "LK"`, `cont = "R0"`) instead of replying. The code has
-  no such path (it relies on the lock), so this is the protocol a
-  multi-threaded dcfs must implement; trace validation cannot check it
-  (3.4).
-- **Phase 3 failure** (optional, Q4): `R3` may fail its commit, gated by
-  the existing `Phase3CanFail` (`formal/README.md:316-323`), so
-  `rename.sh`'s `phase3-failure-still-succeeds` (`:529`) becomes a model
-  case: the reply stays 0 and the names stay unknown.
+  resolve (`pc = "LK"`, `cont = "R0"`) instead of replying, and so does
+  unlink's `U1` (`:1038-1049`), which has the same EAGAIN (Q3). The
+  request first waits (a new pc, `R_wait` and `U_wait`, whose step is
+  enabled once no change of D's entries is in flight), then resolves
+  again with a fresh snapshot. A bare loop would keep the daemon's one
+  thread (`running`, `dcfs.tla:556-571`) and starve the mutation it waits
+  for, and weak fairness could not force that mutation on (it is not
+  continuously enabled), so the wait is what makes `RenameReplies` hold.
+  The code has no such path (it relies on the lock), so this is the
+  protocol a multi-threaded dcfs must implement, by a retry or a wait
+  (3.1); trace validation cannot check it (3.4). `Refused` (`:2598`)
+  becomes "phase 1 does not verify" (the step to the wait, or to EAGAIN),
+  so that `RefusedOnlyForAnOverlap` and `NotRefusedUnderTheLock` keep
+  their meaning.
+- **Phase 3 failure** (Q4): `R3` may fail its commit, gated by the
+  existing `Phase3CanFail` (`formal/README.md:316-323`), so `rename.sh`'s
+  `phase3-failure-still-succeeds` (`:529`) becomes a model case: the reply
+  stays 0 and the names stay unknown.
 
 New properties, each stated for rename by name even where a general one
 implies it (as `CrashRefines` is stated though `CrashSafe` implies it,
@@ -342,17 +363,27 @@ implies it (as `CrashRefines` is stated though `CrashSafe` implies it,
   step of an in-flight rename, `Observed(·).names[n]` and `[m]` change only
   at another request's syscall. The second half is `EffectAtSyscall`
   (`:2497`) restricted; the first is new: no partial rename is ever
-  visible, and `m` is never missing where it existed.
+  visible, and `m` is never missing where it existed. The model takes the
+  backing's `renameat2` as one atomic step, as given; what the property
+  checks is that dcfs's own bookkeeping (phase 1's unknown marks, phase
+  3's writes) never exposes a partial state on top of it.
 - **`RenameErrorAtomic`** (action property): from a rename's failed
   syscall to its reply, `Observed` agrees with the backing on `n` and `m`
   (which the failed syscall left as they were), and the reply is the
   syscall's errno.
-- **`RenameCrashAtomic`** (invariant): for every database state a power
-  loss may leave (`s \in dbOpts`) and every backing state
-  (`t \in MetaCrash`), `Observed(RecoverDirty(s), t)` agrees with `t` on `n` and
-  `m` of every rename in flight or replied since the last durable point.
-  `MetaCrash` is the backing regime's own old-or-new; dcfs adds no mix.
-- **`RenameNeverRefused`** (invariant): no rename's reply is EAGAIN.
+- **`RenameCrashAtomic`** (invariant): stated as `CrashRefines` is
+  (`:2456-2459`), restricted to the names rename changes: for every
+  database state a power loss may leave (`s \in dbOpts`) and every backing
+  state (`t \in MetaCrash`), `Observed(RecoverDirty(s), t).names =
+  t.names`. `MetaCrash` is the backing regime's own old-or-new; dcfs
+  serves exactly what the backing was left with, never a mix. (Equality,
+  not membership in `MetaCrash`'s names: membership would accept the old
+  pair served after the backing kept the rename.)
+- **`RenameNeverRefused`** (action property): no rename's reply is
+  EAGAIN; its unlink twin `UnlinkNeverRefused` (Q3). Checked on the reply
+  step, not as an invariant over the reply ghost: the VIEW merges idle
+  slots that differ only in their reply (`formal/MC.tla:82-89`), so an
+  invariant on an idle slot's `rep` could miss the violation.
 - **`RenameReplies`** (liveness): every rename that arrives replies,
   under weak fairness of the request steps and the `MaxMutations` bound
   (the conflicting renames are finite, so a retry eventually verifies).
@@ -361,9 +392,9 @@ implies it (as `CrashRefines` is stated though `CrashSafe` implies it,
 
 | Config | KernelDirLock | Requests | Crashes | Checks | States, time (estimate) |
 |---|---|---|---|---|---|
-| `MC_rename_nolock.cfg` (main) | FALSE | lookup, readdir, rename (all flags) | 0 | the five above, `CacheNeverWrong`, `ReplyObservable`, `EffectAtSyscall` | 0.3-1.5 M; 2-7 min; medium, timeout long |
+| `MC_rename_nolock.cfg` (main) | FALSE | lookup, readdir, rename (all flags) | 0 | the four safety properties above, `CacheNeverWrong`, `ReplyObservable`, `EffectAtSyscall` | 0.3-1.5 M; 2-7 min; medium, timeout long |
 | `MC_rename.cfg` (today's code) | TRUE | lookup, readdir, rename, sync | 1 | the four safety ones, `CrashSafe`, `NotRefusedUnderTheLock` | 0.2-1 M; 1-5 min; medium |
-| `MC_rename_liveness.cfg` | FALSE | lookup, rename | 0 | `RenameReplies` (no VIEW) | 50-250 k; under 2 min |
+| `MC_rename_liveness.cfg` | FALSE | lookup, rename | 0 | `RenameReplies`, only here (a temporal property: no VIEW) | 50-250 k; under 2 min |
 
 The estimates scale from `nolock_small_test` (212,726 states, 58 s at load
 7-14; 350,330 while phase 1 retried: `formal/BUILD.bazel:54-58`) and
@@ -382,11 +413,12 @@ expects to break, so TLC stops there):
 | `rename_drops_dst_early` | phase 1 marks `m` Absent, not unknown | rename_nolock | `Action property RenameObservedAtomic is violated` |
 | `rename_keeps_src_known` | phase 1 leaves `n`'s entry known | rename_nolock | `Action property RenameObservedAtomic is violated` |
 | `rename_phase3_before_syscall` | phase 3's writes at phase 1, never undone | rename_nolock | `Action property RenameErrorAtomic is violated` |
-| `rename_reply_eagain` | today's `R1` (EAGAIN) | rename_nolock | `Invariant RenameNeverRefused is violated` |
+| `rename_reply_eagain` | today's `R1` (EAGAIN) | rename_nolock | `Action property RenameNeverRefused is violated` |
 | `rename_no_retry_progress` | the retry re-resolves with the stale snapshot | rename_liveness | `Temporal properties were violated` |
 | `rename_phase1_not_durable` | `BugPhase1NotDurable` (`dcfs.tla:889`) | rename | `Invariant RenameCrashAtomic is violated` |
 | `rename_sync_clears_dirty` | `BugSyncIgnoresMutations` (`:1187`) | rename | `Invariant RenameCrashAtomic is violated` |
 | `rename_stale_source` (exists) | `BugRenameStaleSource` | rename_nolock too | `Invariant CacheNeverWrong is violated` (unchanged) |
+| `unlink_reply_eagain` | today's `U1` (EAGAIN, Q3) | nolock_small | `Action property UnlinkNeverRefused is violated` |
 
 Each new property also gets a TLA mutation run (`tools/mutation`, TLA
 mode: `drop-guard`, `drop-step`, `swap-step` over the rename actions):
@@ -418,27 +450,30 @@ syscall (`failed`). M1 changes:
   phase 3 before its syscall, which `dir_cache_fs_trace_test` must reject.
   It shows the trace check can see the break the model cell describes.
 
-The retry has no code to trace: the registry comment of
-`MC_rename_nolock.cfg` says so, and that it is a requirement on the
-multi-threaded code (F-row to file with the slice).
+The retry has no code to trace: the registry comment of the
+`dcfs_protocol` row (`tools/repo_shape_models.txt:79-81`) and the
+comment of `MC_rename_nolock.cfg` say so, and that it is a requirement
+on the multi-threaded code (follow-up row (i), Appendix C).
 
-### 3.5 Model slice M2 (two directories), later
+### 3.5 Model slice M2 (two directories), the trial's last slice
 
 A second directory E, `drename` generalized to a rename between D and E,
 and the cross-directory cases of R1, R6 (exchange across directories),
 R10 (`..`), R12 and R15. It multiplies the state space by the second
-directory's names; a first estimate is the large tier. It is listed so the
-cut `cross-directory-rename` has a plan; whether it is in this trial is
-Q1.
+directory's names; a first estimate is the large tier. It is in this
+trial, as its last slice, S7 (Main's ruling Q1), so the cut
+`cross-directory-rename` has a plan.
 
 ## 4. Test design: the tests that fail first
 
 Every test names the model cell or property it checks in the code
 (Appendix B). The tests that fail on today's code are few, and named:
 the model's `RenameNeverRefused` under `KernelDirLock = FALSE` (today's
-`R1` replies EAGAIN), and in the differential test the WHITEOUT case
-(dcfs EINVAL, the backing success) unless russ rules the divergence
-intended (Q2). Every other test passes today if dcfs is right, so its red
+`R1` replies EAGAIN; `UnlinkNeverRefused` likewise for `U1`). The
+differential test's WHITEOUT case (dcfs EINVAL, the backing success) is
+an open divergence, russ's question (Q2): T1 lists it as such, neither
+expected nor red, until he rules. Every other test passes today if dcfs
+is right, so its red
 is shown the other way: the test fails against a one-line mutation of
 dcfs (the `tools/mutation` form,
 `SURVIVOR dcfs/<file>:<line> in <fn>: <op>: <diff>`, run on the test's
@@ -487,13 +522,17 @@ mutation):
   lookups reach dcfs. The writer and observers run the same counts on the
   native twin first; the pass condition is zero ENOENT and zero foreign
   inode for `b` through dcfs, and the native run's zero too (else the
-  fixture is wrong and the test fails as broken). A second phase moves a
-  directory X between D and E while the observers look up names inside X:
-  the case the kernel does not serialize today (3.1). Counts, not time,
-  so the test is load-agnostic; size small to medium, measured. Model
-  cell: `RenameObservedAtomic`; it is the code-side check the model's
-  no-lock configuration cannot have until dcfs is multi-threaded, and it
-  becomes that test's regression guard then.
+  fixture is wrong and the test fails as broken). Counts, not time, so
+  the test is load-agnostic; size small to medium, measured. Model cell:
+  `RenameObservedAtomic`; it is the code-side check the model's no-lock
+  configuration cannot have until dcfs is multi-threaded, and it becomes
+  that test's regression guard then. S5 quotes the killed mutation's
+  failing output as the observer's own (an ENOENT or a foreign inode
+  seen by an observer), not the writer's. The moved-directory phase (a
+  directory X moved between D and E while observers look up names inside
+  X, the case the kernel does not serialize today, 3.1) is not added: no
+  rename-path mutation kills it today (Main's ruling Q5); follow-up row
+  (i) adds it when threads land and a mutation can kill it.
 - **T3 crash cases** in `guest/fault_ace.sh` and `guest/fault_power.sh`:
   EXCHANGE (file with file, file with directory) and the cross-directory
   rename of a directory with children, each with a power cut at the held
@@ -538,9 +577,9 @@ test of this design or the reason it needs none.
 | `rename_test_xfs` flake (`log.md:240-255`, `ded46420`) | xfs's deferred inode inactivation read sectors during `check_cold` | T1 reuses `check_cold` and its inodegc quiesce, not a copy |
 | Traced rename flake (`log.md:458-463`) | `rename.sh`'s zero-read windows were fragile under tracing load | T1 and T2 use counts and quiesced checks, never a time window; T2 is not traced |
 | Trace cuts (`log.md:496`, `formal/README.md:1331-1335`) | the rename traces end at the first flag, failure, link or cross-directory rename | M1 removes `rename-flags` and `failed`; M2 is for the rest |
-| audit-races F7 (`dir_cache_fs.cc:1451-1452`) | a failed phase 3 must still reply 0 | `rename.sh:529` keeps it; M1's optional `Phase3CanFail` makes it a model case (Q4) |
+| audit-races F7 (`dir_cache_fs.cc:1451-1452`) | a failed phase 3 must still reply 0 | `rename.sh:529` keeps it; M1's `Phase3CanFail` for rename makes it a model case (Q4) |
 | A row gone mid-Rename logged ERROR (`log.md:1880`) | `LogPhase3Failure`'s NotFound exclusion | T2 fails on any ERROR line in dcfs's log (the concurrent case is where it would recur) |
-| `generic/078` notrun (`xfstests.*.notrun:53`) | xfstests reads dcfs's WHITEOUT EINVAL as a kernel without renameat2 | T1's WHITEOUT case; Q2 |
+| `generic/078` notrun (`xfstests.*.notrun:53`) | xfstests reads dcfs's WHITEOUT EINVAL as a kernel without renameat2 | T1 lists the WHITEOUT divergence, open; Q2 is russ's (follow-up row (ii)) |
 | Per-rename fsync and invalidation cost (`log.md:1535`, `:3116-3117`; `xfstests.slow:42`) | rename is slow (`generic/736` 38x native) | performance, not this trial; T2's counts are sized from a measured run so its size band holds |
 | pjdfstest sharding (`log.md:505-506`) | the `rename/` shard alone is 90-150 s | unchanged; T1 repeats some of its errno cases on purpose, against the backing instead of fixed values, at a cost of seconds |
 
@@ -551,16 +590,23 @@ estimates until the slice measures them (F304).
 
 | Slice | Content | Shows red by | Added test time (estimate) |
 |---|---|---|---|
-| S1 model M1 | 3.2-3.3: flags, refusal, retry, the five properties, three configs, the known-bug cells, `formal/README.md` rows, a TLA mutation run | `RenameNeverRefused` on today's `R1`; each cell's string | 3 medium TLC targets (about 5-15 min of CPU together) and 7 known-bug targets (each stops at its violation) |
+| S1 model M1 | 3.2-3.3: flags, refusal, retry (rename's and unlink's), rename's `Phase3CanFail`, the five properties and `UnlinkNeverRefused`, three configs, the known-bug cells, `formal/README.md` rows, the `dcfs_protocol` row of `tools/repo_shape_models.txt` checked (its comment says the retry has no code to trace), a TLA mutation run | `RenameNeverRefused` on today's `R1`, `UnlinkNeverRefused` on today's `U1`; each cell's string | 3 medium TLC targets (about 5-15 min of CPU together) and 8 known-bug targets (each stops at its violation) |
 | S2 trace | 3.4: `trace_recorder.cc`, `Trace.tla`, the two cuts dropped, the rename `--wrap` fault | the fault target fails as expected; a trace with a flag now replays past it | `trace_rename_test` grows by the traces' new length (measured); one small target |
 | S3 T4 and T1 errnos | `dir_cache_fs_test.cc` cases; `rename_diff.sh` with the errno cases | the killed mutations of Appendix B | unit cases under a second; 3 matrix targets, about 30-60 s each |
 | S4 T1 shapes | flags, hard links, names, attributes in `rename_diff.sh` | WHITEOUT (if Q2 says bug); killed mutations | about 20-40 s per filesystem |
 | S5 T2 observer | `rename_observer.sh` | killed mutation (`:1468`) | 3 matrix targets, sized from a measured run |
 | S6 T3 crash | EXCHANGE and cross-directory cases in `fault_ace.sh`, `fault_power.sh` | `RenameCrashAtomic`'s mutation (durability) | medium, about the cost of one existing fault case each |
-| S7 model M2 | 3.5 | its own cells | large tier (if Q1 says now) |
+| S6b full disks | ENOSPC and EDQUOT from the backing (a small backing disk, quotas) and the cache database full during phase 1, in T1's form (Q7) | the killed mutations of its cases; what dcfs replies for a full database is measured first | sized from a measured run |
+| S7 model M2 | 3.5 | its own cells | large tier |
 
 Order: S1, then S2 (it follows S1's actions); S3-S6 after S1, since each
-test names S1's cells; S7 last, or later.
+test names S1's cells; S6b after S6; S7 last, in this trial (Q1).
+
+Tiers (Q8): every target is measured alone on each of ext4, xfs and
+btrfs and put in the band its slowest run fits with a 1.5x guard
+(F304): small under 60 s, medium under 300 s, large under 900 s,
+enormous under 3600 s. A filesystem is not moved a tier up for being
+slow; its target gets the tier its measured time needs.
 
 What the trial shows russ, per slice: the red-first output or the killed
 mutation's failing output, quoted; the mutation survivors with an
@@ -570,31 +616,40 @@ measured runtimes and the size each target got; and every bug found, as a
 Appendix A with every row covered or explained, no test weakened, nothing
 regressed.
 
-Open questions for russ:
+The questions, with Main's rulings (2026-10-31); Q2 stays russ's:
 
 - **Q1** Is M2 (two directories: cross-directory renames in the model)
-  part of this trial, or a later slice?
+  part of this trial, or a later slice? *Ruled: in the trial, the last
+  slice, S7.*
 - **Q2** `RENAME_WHITEOUT`: dcfs replies EINVAL (`dir_cache_fs.cc:1354`)
   where FUSE passes it (`fs/fuse/dir.c:1319-1329`) and the backing
   supports it; `generic/078` is notrun because of it. Intended divergence
   (then design.md says so and T1 lists it as expected) or a bug (then T1's
-  case is red until a fix slice)?
+  case is red until a fix slice)? *Open, russ's: the note and T1 list it
+  as an open divergence; nothing is fixed or blessed (follow-up row (ii),
+  Appendix C).*
 - **Q3** The model's unlink has the same EAGAIN without the lock (`U1`).
   Fix it in S1 with the same retry, or leave it to its own slice?
+  *Ruled: in S1, the same retry.*
 - **Q4** Model phase 3's failed commit for rename (`Phase3CanFail`) in S1,
-  or not?
+  or not? *Ruled: in S1.*
 - **Q5** T2's moved-directory case has no rename-path mutation that kills
   it today (3.1, Appendix B). Keep it as the guard for multi-threaded
   dcfs, or drop it under "a test no mutation makes fail is not added"?
+  *Ruled: not added; recorded in follow-up row (i).*
 - **Q6** The no-lock retry has no code (dcfs relies on the kernel's lock).
   Is a follow-up row "multi-threaded dcfs must implement M1's retry" the
   right home, or should the code get it now (a product change, outside
-  this trial)?
+  this trial)? *Ruled: a product change, not in the trial; follow-up row
+  (i). A wait (a mutex) is an acceptable implementation of the same loop
+  (3.1).*
 - **Q7** ENOSPC, EDQUOT, and the cache database full during phase 1 (what
   dcfs replies is **unverified**): in T1, with a small backing disk and
-  quotas, or a later slice?
+  quotas, or a later slice? *Ruled: a slice after S6, S6b.*
 - **Q8** The matrix's cost: T1 and T2 on all three filesystems in the
-  gated tiers, or ext4 gated and xfs and btrfs one tier up?
+  gated tiers, or ext4 gated and xfs and btrfs one tier up? *Ruled: each
+  target tiered by its measured runtime on all three filesystems, in
+  F304's bands with a 1.5x guard (above).*
 
 ## Appendix A. Requirements table
 
@@ -611,7 +666,7 @@ Status: **covered** (a test asserts it against an oracle), **partial**
 | R5 | man ERRORS; POSIX ERRORS | rows below | partial |
 | R6 | man RENAME_* | NOREPLACE and EXCHANGE passed through; WHITEOUT EINVAL (`:1354`) | partial: NOREPLACE covered, EXCHANGE files only (`rename.sh:382`), WHITEOUT divergent |
 | R7 | design.md:183-196; CrashSafe | durable dirty row in phase 1, recovery re-stats | partial: `fault_power.sh:271-337` (phase 2), `fault_ace.sh:139-142`; no cut between syscall and phase 3 for EXCHANGE or across dirs |
-| R8 | design.md:194-196; log.md:2637-2646 | no retry: 24.11 (`90811fa1`) removed it, phase 1 cannot refuse under the lock; the checker aborts if it would (`dir_cache_fs_test.cc:6122-6210`) | uncovered without the lock; the model replies EAGAIN there (`dcfs.tla:1097-1100`) |
+| R8 | design.md:194-196; log.md:2637-2646 | no retry: 24.11 (`90811fa1`) removed it, phase 1 cannot refuse under the lock; the checker aborts if it would (`dir_cache_fs_test.cc:6122-6210`) | uncovered without the lock; the model replies EAGAIN there (`dcfs.tla:1103-1104`) |
 | R9 | man (silent); POSIX (silent); Linux keeps the open file | `HoldForRemoval`, `:1432` | partial: unit only, `dir_cache_fs_test.cc:1925-1949`, `:5634` |
 | R10 | man "directory ... children" (implied) | only the directory's dentry moves; its subtree hangs off its unchanged id (`:1454-1456`) | covered: `rename.sh:400` |
 | R11 | POSIX "file named by new" unlinked | replaced row kept while linked | partial: no case with `nlink > 1` on the replaced file **(unverified)** |
@@ -630,7 +685,9 @@ Errnos (R5). "VFS" means `fs/namei.c` answers from dcfs's served state;
 | EBUSY | `.`/`..` final, mountpoint | VFS `:6310`, `:6204` | none needed | partial: pjd; mountpoint uncovered |
 | EDQUOT | quota on backing | backing | passthrough | uncovered |
 | EEXIST | NOREPLACE; non-empty dir (some fs) | VFS `:4132`; backing | passthrough | covered (`rename.sh:368`) |
-| EINVAL | ancestor; bad flags; WHITEOUT | VFS `:4119`, `:6288`; dcfs `:1354` | WHITEOUT refused | partial; WHITEOUT divergent |
+| EFAULT | a path outside the caller's address space | kernel, copying the path in, before FUSE | none: dcfs never sees the call | partial: pjd; nothing of dcfs's to test |
+| EINVAL | ancestor; bad flags; WHITEOUT | VFS `:4119`, `:6288`; dcfs `:1354` | WHITEOUT refused | partial; WHITEOUT an open divergence (Q2) |
+| EIO | backing I/O error | backing | passthrough; POSIX's one case where `new` may be affected ("any reason other than [EIO]"), and dcfs's failure-path re-resolve (`:1446-1447`) reads back whatever the backing left | uncovered; impractical without a faulting device; explain, no test |
 | EISDIR | file over directory | VFS `:3742`, backing | served types | partial: pjd |
 | ELOOP | path resolution | VFS | served symlinks | partial: pjd |
 | EMLINK | parent at the link limit | backing only | passthrough | uncovered; impractical (ext4 `dir_nlink`); explain, no test |
@@ -661,10 +718,34 @@ today's (`dcfs/dir_cache_fs.cc` unless named) and the slice re-reads them.
 | T1 hard links | R2, R11 | — (M1 has none; Q1) | backing twin | as above | `negate` of `same_inode` at `:1407` |
 | T1 names | R14, R16 | — | backing twin | as above | `constant` in the name-length check (`docs/design.md:150-166`) **(unverified line)** |
 | T1 attributes | R15 | `CacheNeverWrong` (D's attributes) | backing twin, order relations | as above | `delete-statement` of the `RefreshAfterRename` call (`:1478-1479`) |
-| T2 same dir | R3, R8 | `RenameObservedAtomic` | zero ENOENT, no foreign inode; native twin zero | small-medium, measured | `negate` at `:1468` (`exchange \|\| same_inode`: the old name linked to the replaced object) |
-| T2 moved dir | R3, R10 | `RenameObservedAtomic` | lookups inside X never fail | as above | none found yet: a moved directory's subtree hangs off its unchanged id (`:1454-1456`), so phase 3 has no subtree write to break; kept only if the slice finds a killing mutation (Q5) |
+| T2 same dir | R3, R8 | `RenameObservedAtomic` | zero ENOENT, no foreign inode; native twin zero | small-medium, measured | `negate` at `:1468` (`exchange \|\| same_inode`: the old name linked to the replaced object); S5 quotes the failing output as the observer's |
+| T2 moved dir | R3, R10 | `RenameObservedAtomic` | lookups inside X never fail | — | not added (Q5): no mutation kills it today, a moved directory's subtree hanging off its unchanged id (`:1454-1456`); follow-up row (i) |
 | T3 exchange crash | R7, R12 | `RenameCrashAtomic` | served = backing after recovery | medium | `enum-swap` of `BeginRename`'s durability (`metadata_cache.cc:1377-1391`, kSync to the async kind) |
 | T3 cross-dir crash | R7, R10 | `RenameCrashAtomic` (M2 for the model) | as above | medium | as above |
 | T4 dcfs's errnos | R4, R5 | `RenameErrorAtomic` | cache = backing; zero reads | small | `enum-swap` at `:1383` (kNegative / kFound) |
 | T5 model | R3, R4, R7, R8 | all of 3.2 | TLC | medium, long | the known-bug cells of 3.3; TLA mutation run |
 | T6 trace | R1, R4, R6 | trace refinement | `Trace.tla` | as today | the `--wrap` rename fault (3.4) |
+
+## Appendix C. Follow-up rows, for the clerk
+
+The texts of the two rows this note asks for, for the clerk to file in
+`docs/plan/followups.tsv` (this slice does not edit it).
+
+- **(i)**, under the plan step that makes dcfs multi-threaded (the phase
+  files number none yet; the nearest mention is Phase 11's "serving
+  threads or coroutines", `docs/plan/phases/11-crash-stress-failure-testing.md:145-148`):
+  "Multi-threaded dcfs must implement M1's retry (and U1's): an unlink's
+  or rename's phase 1 that finds its resolution stale waits or retries,
+  without bound, never replies EAGAIN (`formal/dcfs.tla` `R_wait`,
+  `U_wait`; `RenameNeverRefused`, `UnlinkNeverRefused`, `RenameReplies`;
+  `docs/design.md:194-196`); a mutex is an acceptable implementation of
+  the same loop. Also add the moved-directory observer test (a directory
+  moved between two parents while observers look up names inside it,
+  `docs/plan/notes/p6-rename-tests-design-2026-10-31.md` T2) when threads
+  land and a mutation of the rename path can kill it."
+- **(ii)**, for russ's table: "`RENAME_WHITEOUT`: dcfs replies EINVAL
+  (`dcfs/dir_cache_fs.cc:1354`) where FUSE passes the flag through
+  (`fs/fuse/dir.c:1319-1329`) and ext4, XFS and btrfs support it with
+  CAP_MKNOD; xfstests `generic/078` is notrun because of it. Intended
+  divergence (`docs/design.md` says so, T1 expects it) or a bug (a fix
+  slice)? Open; the P6 rename note and T1 list it as an open divergence."
