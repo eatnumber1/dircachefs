@@ -959,7 +959,8 @@ OOM_RE='^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable'
 LOAD_STARVED_PCT=20
 PRESSURE_FILE=${DCFS_PRESSURE_FILE:-/proc/pressure/cpu}
 pressure_us() {
-	awk '$1 == "some" { sub("total=", "", $5); print $5 }' "${1:-$PRESSURE_FILE}" 2>/dev/null || true
+	awk '$1 == "some" { sub("total=", "", $5); print $5 }' \
+		"${1:-$PRESSURE_FILE}" 2>/dev/null || true
 }
 # F317: the host's IO pressure the same way, beside the CPU's in the verdict of
 # a failed or timed-out boot: a slow disk starves a guest that has the CPU.
@@ -1157,7 +1158,8 @@ if [ -n "$KILL_ON" ]; then
 		cut_boot=${EXTRA_APPEND##*dcfs_boot=}
 		cut_boot=${cut_boot%% *}
 		WATCHDOG_NOTE="timed out after $TIMEOUT_SECS s (watchdog), boot ${cut_boot:-1} of 2"
-		echo "run-qemu.sh: the guest was killed by the time limit before printing '$KILL_ON'" >&2
+		echo "run-qemu.sh: the guest was killed by the time limit" \
+			"before printing '$KILL_ON'" >&2
 		[ -z "$KEEP_DISKS" ] || echo "$WATCHDOG_NOTE" >"$KEEP_DISKS/watchdog"
 		result "FAIL ($WATCHDOG_NOTE; see $LOG)"
 		exit 1
