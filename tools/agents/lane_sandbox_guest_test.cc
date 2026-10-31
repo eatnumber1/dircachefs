@@ -114,6 +114,26 @@ constexpr std::string_view kCredentialText = "the-secret-token-contents";
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDataMode = 0644;
 constexpr mode_t kPrivateMode = 0600;
+// The descriptor number the status stream is given as: 3 or more
+// (lane_sandbox.h, Config::json_status_fd).
+constexpr int kStatusFd = 9;
+
+// The number after `"exit-code":` in bubblewrap's status stream.
+std::optional<int> ExitCodeIn(std::string_view status) {
+  size_t key = status.find("\"exit-code\"");
+  if (key == std::string_view::npos) return std::nullopt;
+  std::string_view rest =
+      status.substr(key + std::string_view("\"exit-code\"").size());
+  size_t colon = rest.find(':');
+  if (colon == std::string_view::npos) return std::nullopt;
+  rest.remove_prefix(colon + 1);
+  rest = absl::StripLeadingAsciiWhitespace(rest);
+  size_t digits = 0;
+  while (digits < rest.size() && absl::ascii_isdigit(rest[digits])) ++digits;
+  int code = 0;
+  if (!absl::SimpleAtoi(rest.substr(0, digits), &code)) return std::nullopt;
+  return code;
+}
 
 class LaneSandboxGuestTest : public ::testing::Test {
  protected:
@@ -190,9 +210,15 @@ class LaneSandboxGuestTest : public ::testing::Test {
     return argv;
   }
 
+  // `status`: the launcher is given the descriptor of bubblewrap's status
+  // stream (`--json_status_fd`), which the outcome then holds.
   absl::StatusOr<Outcome> Run(const std::vector<std::string> &command,
-                              const std::vector<std::string> &extra = {}) {
-    ASSIGN_OR_RETURN(Started started, Start(host_, Argv(command, extra)));
+                              const std::vector<std::string> &extra = {},
+                              bool status = false) {
+    StartOptions options;
+    if (status) options.status_fd = kStatusFd;
+    ASSIGN_OR_RETURN(Started started,
+                     Start(host_, Argv(command, extra), options));
     return Finish(std::move(started));
   }
 
@@ -567,6 +593,63 @@ TEST_F(LaneSandboxGuestTest, TheExitStatusIsTheCommands) {
   EXPECT_EQ(ok.exit_status, 0) << ok.output;
   ASSERT_OK_AND_ASSIGN(Outcome failed, Run({"/usr/bin/false"}));
   EXPECT_EQ(failed.exit_status, 1) << failed.output;
+}
+
+// --- The status stream (bwrap.xml of bubblewrap 0.12.0, --json-status-fd) ---
+
+TEST_F(LaneSandboxGuestTest, ThePayloadsExitCodeFollowsItsChildPid) {
+  for (int code : {0, 1}) {
+    SCOPED_TRACE(code);
+    ASSERT_OK_AND_ASSIGN(
+        Outcome outcome,
+        Run({code == 0 ? "/usr/bin/true" : "/usr/bin/false"},
+            {absl::StrCat("--json_status_fd=", kStatusFd)}, /*status=*/true));
+    EXPECT_EQ(outcome.exit_status, code) << outcome.output;
+    size_t child = outcome.status.find("\"child-pid\"");
+    size_t exit = outcome.status.find("\"exit-code\"");
+    ASSERT_NE(child, std::string::npos) << outcome.status;
+    ASSERT_NE(exit, std::string::npos) << outcome.status;
+    EXPECT_LT(child, exit);
+    EXPECT_EQ(ExitCodeIn(outcome.status), code) << outcome.status;
+  }
+}
+
+// A bubblewrap that fails to set up exits 1 as a payload's 1 does. Observed
+// with the pinned 0.12.0: the stream of a mount that cannot be made already
+// holds the `child-pid` object (bubblewrap writes it when it has forked the
+// process that does the mounts, before the mounts), and never an `exit-code`
+// object, which is the payload's own. So "the payload ran and exited with N"
+// is an `exit-code` object, and its absence at the end of the stream is a
+// bubblewrap that failed at setup or was killed.
+TEST_F(LaneSandboxGuestTest, ASetupBubblewrapCannotDoHasNoExitCode) {
+  // The directory of a process of the guest: it exists in the host root's
+  // /proc, so the launcher accepts it as the lane, but the sandbox's new
+  // procfs shows only the processes of its own PID namespace, and bubblewrap
+  // cannot make the lane's mount point in it.
+  std::string lane = absl::StrCat("/proc/", syscalls::getpid());
+  ASSERT_OK_AND_ASSIGN(Outcome outcome,
+                       Run({"/usr/bin/true"},
+                           {absl::StrCat("--lane=", lane),
+                            absl::StrCat("--json_status_fd=", kStatusFd)},
+                           /*status=*/true));
+  EXPECT_EQ(outcome.exit_status, 1) << outcome.output;
+  EXPECT_THAT(outcome.output, HasSubstr("bwrap:"));
+  EXPECT_THAT(outcome.status, HasSubstr("\"child-pid\"")) << outcome.status;
+  EXPECT_THAT(outcome.status, Not(HasSubstr("exit-code"))) << outcome.status;
+  EXPECT_EQ(ExitCodeIn(outcome.status), std::nullopt);
+}
+
+// The launcher refuses a lane that does not exist before bubblewrap starts:
+// 125, and nothing is written to the stream.
+TEST_F(LaneSandboxGuestTest, ALaneThatDoesNotExistIsRefusedWithNoStatus) {
+  ASSERT_OK_AND_ASSIGN(Outcome outcome,
+                       Run({"/usr/bin/true"},
+                           {"--lane=/main/lanes/missing",
+                            absl::StrCat("--json_status_fd=", kStatusFd)},
+                           /*status=*/true));
+  EXPECT_EQ(outcome.exit_status, 125) << outcome.output;
+  EXPECT_THAT(outcome.output, HasSubstr("does not exist"));
+  EXPECT_EQ(outcome.status, "");
 }
 
 // --- No host-execution fallback -------------------------------------------

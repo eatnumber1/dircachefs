@@ -13,10 +13,6 @@
 //   readlink PATH    the target of the symbolic link PATH
 //   owner PATH       `UID GID` of the file PATH (stat(2), so a link's target)
 //   env              the environment, `NAME=VALUE` lines
-//   runas UID GID PROGRAM [ARG...]
-//                    drops to the ids, with no supplementary group, and
-//                    executes PROGRAM (argv[0] its own path): how the guest
-//                    test runs the launcher as an ordinary user
 //   daemon           `ready app=PID daemon=PID` (pids as this process sees
 //                    them) once a daemonized grandchild is running; then waits
 //                    for a signal
@@ -29,7 +25,6 @@
 #include <sys/sysmacros.h>
 
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -38,7 +33,6 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
@@ -124,26 +118,6 @@ absl::Status Owner(std::string_view path) {
   return absl::OkStatus();
 }
 
-// The ids of the arguments, then the program. Group first, with the
-// supplementary groups: after the user id is dropped the process may no longer
-// change them (setresuid(2), setgroups(2): CAP_SETGID).
-// UID, GID and the program, at least.
-constexpr size_t kRunAsMinimumArguments = 3;
-
-absl::Status RunAs(const std::vector<std::string_view> &args) {
-  uint32_t uid = 0;
-  uint32_t gid = 0;
-  if (args.size() < kRunAsMinimumArguments ||
-      !absl::SimpleAtoi(args[0], &uid) || !absl::SimpleAtoi(args[1], &gid)) {
-    return absl::InvalidArgumentError("usage: runas UID GID PROGRAM [ARG...]");
-  }
-  RETURN_IF_ERROR(syscalls::setgroups({}));
-  RETURN_IF_ERROR(syscalls::setresgid(gid, gid, gid));
-  RETURN_IF_ERROR(syscalls::setresuid(uid, uid, uid));
-  std::vector<std::string> argv(args.begin() + 2, args.end());
-  return syscalls::execv(argv[0], argv);
-}
-
 // /proc/self/environ holds the NAME=VALUE entries, each ended by a NUL
 // (proc_pid_environ(5)).
 absl::Status Env() {
@@ -193,9 +167,6 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
   std::vector<std::string_view> rest(args.begin() + 1, args.end());
   if (command == "exists") {
     return Exists(rest);
-  }
-  if (command == "runas") {
-    return RunAs(rest);
   }
   if (command == "env") {
     return Env();

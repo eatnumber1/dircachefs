@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/lane_sandbox.h"
 
-#include <fcntl.h>
 #include <sys/stat.h>
 
 #include <cstddef>
@@ -12,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
@@ -20,12 +18,9 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
-#include "third_party/debian/lane_rootfs_extract.h"
 
 namespace dcfs::lane_sandbox {
 namespace {
@@ -36,15 +31,6 @@ constexpr std::string_view kPath = "/usr/bin:/bin";
 
 // Where the host's cgroup v2 hierarchy is mounted.
 constexpr std::string_view kCgroupFiles = "/sys/fs/cgroup";
-
-// The root-level names of a rootfs that are not bound from it: the launcher
-// mounts onto /proc, /dev, /tmp, the HOME tmpfs (/home is where HOME usually
-// is), the cgroup files (/sys) and /run's users, and a destination the image
-// lacks cannot be made under a read-only bind; /etc is a tmpfs of its own
-// (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md, section 3).
-constexpr std::string_view kLauncherOwnedNames[] = {
-    "proc", "sys", "dev", "tmp", "home", "run", "etc",
-};
 
 // The first descriptor number an inherited one can have: 0, 1 and 2 are the
 // command's own standard input, output and error (stdin(3)).
@@ -161,111 +147,6 @@ void Append(std::vector<std::string> &argv,
   for (std::string_view word : words) argv.emplace_back(word);
 }
 
-// Whether `path` is a directory itself, not a link to one.
-bool IsHostDirectory(std::string_view path) {
-  absl::StatusOr<struct stat> st =
-      backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
-  return st.ok() && S_ISDIR(st->st_mode);
-}
-
-// The names in the directory `path`, sorted.
-absl::StatusOr<std::vector<std::string>> ListNames(std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor dir,
-                   syscalls::open(path, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(std::vector<lane_rootfs::DirectoryEntry> entries,
-                   lane_rootfs::ListDirectory(dir));
-  std::vector<std::string> names;
-  names.reserve(entries.size());
-  for (lane_rootfs::DirectoryEntry &entry : entries) {
-    names.push_back(std::move(entry.name));
-  }
-  return names;
-}
-
-// What the rootfs entry at `source` becomes at `dest`: a directory is bound
-// read-only, a link recreated with its target as the image has it, and a
-// regular file bound too if `files`. Anything else (a root-level file, a
-// socket) is not shown.
-absl::Status AppendRootfsEntry(std::vector<std::string> &argv,
-                               const std::string &source,
-                               const std::string &dest, bool files) {
-  ASSIGN_OR_RETURN(struct stat st,
-                   backing::Fstatat(DirFd::Cwd(), source, AT_SYMLINK_NOFOLLOW));
-  if (S_ISDIR(st.st_mode) || (files && S_ISREG(st.st_mode))) {
-    Append(argv, {"--ro-bind", source, dest});
-  } else if (S_ISLNK(st.st_mode)) {
-    // The lstat above found a link, in a tree nothing writes while the
-    // launcher runs (the extractor renames a finished tree into place), so
-    // readlink(2) has no failure a test can reach (its ERRORS): EACCES,
-    // ELOOP, ENAMETOOLONG and ENOTDIR for the path prefix lstat just walked;
-    // EFAULT and EINVAL for a zero-size buffer are ours; EIO and ENOMEM are
-    // not caused by a test. What is left needs the entry changed between the
-    // two calls: ENOENT if it vanishes, EINVAL if it is replaced by a file
-    // that is no link, ENOTDIR if a prefix component becomes a non-directory.
-    // That race has no test; the error is returned, not ignored.
-    ASSIGN_OR_RETURN(std::string target, syscalls::readlink(source));
-    Append(argv, {"--symlink", target, dest});
-  }
-  return absl::OkStatus();
-}
-
-bool IsHostEtcFile(std::string_view path) {
-  return absl::c_linear_search(kEtcHostFiles, path);
-}
-
-// The mounts of /usr, the root-level directories and /etc for a rootfs
-// (resolved), as docs/plan/notes/lane-rootfs-wiring-2026-10-28.md section 3
-// has them. /etc is a tmpfs before anything is bound into it, or the binds
-// would be hidden, and so that a file the image lacks can be added: a bind
-// onto a read-only /etc could not make its mount point.
-absl::Status AppendRootfs(std::vector<std::string> &argv,
-                          const std::string &rootfs) {
-  ASSIGN_OR_RETURN(
-      std::string usr,
-      ResolveDirectory("rootfs usr", absl::StrCat(rootfs, "/usr")));
-  // The rootfs is the only source of /usr: a link out of it would show a host
-  // directory there (`rootfs` is resolved already; IsOrContains compares
-  // whole path components).
-  if (!IsOrContains(rootfs, usr)) {
-    return InvalidArgumentErrorBuilder()
-           << "rootfs usr '" << rootfs << "/usr' leads to '" << usr
-           << "', outside the rootfs";
-  }
-  Append(argv, {"--ro-bind", usr, "/usr"});
-  ASSIGN_OR_RETURN(std::vector<std::string> names, ListNames(rootfs));
-  for (const std::string &name : names) {
-    if (name == "usr" || absl::c_linear_search(kLauncherOwnedNames, name)) {
-      continue;
-    }
-    RETURN_IF_ERROR(AppendRootfsEntry(argv, absl::StrCat(rootfs, "/", name),
-                                      absl::StrCat("/", name), false));
-  }
-  Append(argv, {"--tmpfs", "/etc"});
-  std::string etc = absl::StrCat(rootfs, "/etc");
-  if (IsHostDirectory(etc)) {
-    ASSIGN_OR_RETURN(std::vector<std::string> entries, ListNames(etc));
-    for (const std::string &name : entries) {
-      std::string dest = absl::StrCat("/etc/", name);
-      // The host's file is bound over the image's regular file; over the link
-      // bubblewrap would make there it cannot be. So for a name the host
-      // supplies the host's file wins and the image's link is not made: the
-      // image's own target (its /etc/localtime, say) is never shown, and where
-      // the host lacks the file, --ro-bind-try binds nothing and the name is
-      // absent from /etc although the image has a link for it
-      // (docs/plan/notes/lane-sandbox-2026-10-27.md, section 8).
-      absl::StatusOr<struct stat> st = backing::Fstatat(
-          DirFd::Cwd(), absl::StrCat(etc, "/", name), AT_SYMLINK_NOFOLLOW);
-      if (IsHostEtcFile(dest) && st.ok() && S_ISLNK(st->st_mode)) continue;
-      RETURN_IF_ERROR(
-          AppendRootfsEntry(argv, absl::StrCat(etc, "/", name), dest, true));
-    }
-  }
-  for (std::string_view file : kEtcHostFiles) {
-    Append(argv, {"--ro-bind-try", file, file});
-  }
-  return absl::OkStatus();
-}
-
 absl::Status ValidateJsonStatusFd(const Config &config) {
   if (config.json_status_fd.has_value() &&
       *config.json_status_fd < kFirstInheritedFd) {
@@ -363,11 +244,6 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     devices.push_back(std::move(resolved));
   }
 
-  std::string rootfs;
-  if (!config.rootfs.empty()) {
-    ASSIGN_OR_RETURN(rootfs,
-                     ResolveBoundDirectory("rootfs", config.rootfs, home));
-  }
   RETURN_IF_ERROR(ValidateJsonStatusFd(config));
 
   std::vector<std::string> argv = {"bwrap"};
@@ -385,11 +261,7 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   }
   RETURN_IF_ERROR(AppendEnvironment(argv, config));
 
-  if (rootfs.empty()) {
-    AppendHostRoot(argv);
-  } else {
-    RETURN_IF_ERROR(AppendRootfs(argv, rootfs));
-  }
+  AppendHostRoot(argv);
   // A new procfs of the PID namespace, a minimal /dev, and a /tmp of the
   // lane's own: an empty tmpfs, so nothing of the host's /tmp is seen and
   // nothing the lane makes there is the host's.

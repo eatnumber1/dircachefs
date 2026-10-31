@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // What the tests that run lane_sandbox_launcher in a QEMU guest share: a
 // host root made of a directory, entered like switch_root does, the launcher
-// run in it (as root, or as an ordinary user) with its output and its
-// bubblewrap status stream read back, and the check that killing the launcher
-// ends every process inside.
+// run in it (as root) with its output and its bubblewrap status stream read
+// back, and the check that killing the launcher ends every process inside.
 //
 // The guest's / is the initramfs, which bubblewrap cannot pivot_root away
 // from (pivot_root(2): EINVAL when the old root is the rootfs), so each run
@@ -51,21 +50,8 @@ using Setup = absl::AnyInvocable<absl::Status() const>;
 // launcher's.
 absl::Status EnterHostRoot(const std::string &host, const Setup &setup = {});
 
-// An ordinary user to run the launcher as. Root enters the host root (that
-// needs the mount namespace and chroot), then `program` of the host root,
-// run as `program runas UID GID COMMAND...` (lane_sandbox_probe's `runas`),
-// drops to the ids and executes the launcher. bubblewrap then needs the user
-// namespace an ordinary user may make.
-struct RunAs {
-  uid_t uid;
-  gid_t gid;
-  // The path, in the host root, of the program that drops privileges.
-  std::string program;
-};
-
 struct StartOptions {
   Setup setup;
-  std::optional<RunAs> run_as;
   // The descriptor number the launcher inherits as the write end of a pipe
   // whose read end is `Started::status`.
   std::optional<int> status_fd;

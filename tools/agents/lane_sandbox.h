@@ -24,17 +24,6 @@
 
 namespace dcfs::lane_sandbox {
 
-// The files of /etc that name the host's network and users, not software: name
-// resolution, user names and the time zone. Only a lane rootfs needs them
-// bound, over its own /etc (docs/plan/notes/lane-rootfs-wiring-2026-10-28.md,
-// section 6, item 1): the host's root, bound whole, has them. `--ro-bind-try`
-// skips a missing one (bwrap.xml of bubblewrap 0.12.0: "Equal to --ro-bind but
-// ignores non-existent SRC").
-inline constexpr std::string_view kEtcHostFiles[] = {
-    "/etc/resolv.conf", "/etc/hosts",  "/etc/nsswitch.conf",
-    "/etc/localtime",   "/etc/passwd", "/etc/group",
-};
-
 struct Config {
   // bubblewrap's program (execv does not search PATH). Only `Exec` reads it:
   // `BuildBwrapArgv` builds the argv alone, its element 0 the literal "bwrap".
@@ -69,21 +58,13 @@ struct Config {
   // unless the caller lists some: no device is named by this library, so a
   // KVM guest's /dev/kvm is listed like any other.
   std::vector<std::string> devices;
-  // The lane root filesystem, an extracted directory (third_party/debian:
-  // lane_rootfs_extract; docs/plan/notes/lane-rootfs-wiring-2026-10-28.md,
-  // sections 3 and 6): its /usr, its other root-level directories and its
-  // /etc are what the sandbox shows, and the host's root is not. Empty: the
-  // host's root filesystem, read-only. A directory that is HOME or above it is
-  // refused like the lane and the cache. Removed with the extractor
-  // (docs/plan/notes/lane-sandbox-2026-10-27.md, section 9).
-  std::string rootfs;
   // An inherited descriptor (3 or more) that bubblewrap writes its JSON status
   // to (`--json-status-fd`, bwrap.xml of bubblewrap 0.12.0): a `child-pid`
   // object once it has forked the process that sets the sandbox up, and an
   // `exit-code` object when the command exits. A stream with no `exit-code`
   // is a bubblewrap that failed at setup (a `child-pid` may precede it) or was
-  // killed (lane_sandbox_rootfs_guest_test). The launcher keeps `execv`, so
-  // it cannot read the stream itself.
+  // killed (docs/plan/notes/lane-sandbox-2026-10-27.md, section 8). The
+  // launcher keeps `execv`, so it cannot read the stream itself.
   std::optional<int> json_status_fd;
   // The names, of `host_environment`, the command is given besides HOME and
   // PATH. The values are NOT SECRET: each is an element of bubblewrap's argv,

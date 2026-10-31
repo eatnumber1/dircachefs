@@ -25,11 +25,6 @@ ABSL_FLAG(std::string, bwrap, "",
           "bubblewrap's program; default: the pinned Alpine bubblewrap-static "
           "of this launcher's runfiles.");
 ABSL_FLAG(std::string, lane, "", "the lane's checkout, read-write inside.");
-ABSL_FLAG(std::string, rootfs, "",
-          "the lane root filesystem, an extracted directory (see "
-          "lane_rootfs_extract): its /usr, root-level directories and /etc "
-          "are shown instead of the host's; default: the host's root "
-          "filesystem, read-only.");
 ABSL_FLAG(std::string, home, "", "the home directory to hide; default: $HOME.");
 ABSL_FLAG(std::string, bazel_cache, "",
           "the shared Bazel cache, read-write inside; default: "
@@ -115,7 +110,6 @@ int main(int argc, char **argv, char **envp) {
                                     text.substr(equals + 1));
   }
   config.lane = absl::GetFlag(FLAGS_lane);
-  config.rootfs = absl::GetFlag(FLAGS_rootfs);
   config.json_status_fd = absl::GetFlag(FLAGS_json_status_fd);
   config.home = absl::GetFlag(FLAGS_home);
   if (config.home.empty()) {
