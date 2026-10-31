@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* Trace validation for the lane-containment model                         *)
 (* (lane_containment.tla): is a recorded run of a lane, its launcher and    *)
-(* its foreman a behavior of the model? The method is LaneRootfsTrace's     *)
+(* its foreman a behavior of the model? The method is Trace.tla's           *)
 (* (formal/README.md, "Trace validation"): each line selects one action of  *)
 (* the model's Next, constrained by the observation `last'` the model       *)
 (* writes for it; no action is new or changed. The trace is valid iff some  *)

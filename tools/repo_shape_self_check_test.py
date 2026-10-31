@@ -2245,9 +2245,8 @@ class FormalModelRegistryTest(unittest.TestCase):
 class RealModelRegistryTest(unittest.TestCase):
     """The real registry lists the components the intent names."""
 
-    REQUIRED = ("lane_sandbox", "lane_rootfs_extract", "merge_gate",
-                "foreman", "foreman_session", "bazel_gate", "dcfs_protocol",
-                "test_first")
+    REQUIRED = ("lane_sandbox", "merge_gate", "foreman", "foreman_session",
+                "bazel_gate", "dcfs_protocol", "test_first")
 
     def test_the_required_components_are_listed(self):
         text = repo_shape.read(REAL["root"], MODELS_LIST)
@@ -2267,14 +2266,11 @@ class RealModelRegistryTest(unittest.TestCase):
         text = repo_shape.read(REAL["root"], MODELS_LIST)
         self.assertRegex(text, r"(?m)^gap: foreman_session \|")
 
-    def test_the_rootfs_extractor_has_a_trace_spec_and_no_gap(self):
-        # lane_rootfs_race_test checks traces the extractor itself emits
-        # against LaneRootfsTrace.tla, so the row names it and has no gap.
+    def test_the_rootfs_extractor_is_not_a_component(self):
+        # The lane image and its extractor are gone: the lane runs on the
+        # host's root (S3), so no row or gap names them.
         text = repo_shape.read(REAL["root"], MODELS_LIST)
-        self.assertNotRegex(text, r"(?m)^gap: lane_rootfs_extract \|")
-        self.assertRegex(
-            text,
-            r"(?m)^lane_rootfs_extract \|.*\| formal/LaneRootfsTrace\.tla$")
+        self.assertNotIn("lane_rootfs", text)
 
 
 # The shrink-only lists of the comment rules.

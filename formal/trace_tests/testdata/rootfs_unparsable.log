@@ -1,5 +1,0 @@
-# SYNTHETIC: hand-written, not recorded from code. A line that is not JSON
-# (cut short): TLC cannot read the trace, so the validator fails.
-DCFS-ROOTFS t {"ev":"lock_sh_attempt","a":"101","k":"1a2b3c4d-v1"}
-DCFS-ROOTFS t {"ev":"lock_sh","a":"101","k":"1a2b3c4d-v1","lock":"4101"}
-DCFS-ROOTFS t {"ev":"ensure_probe","a":"101","k":"1a2b3c4d-v1","tr
