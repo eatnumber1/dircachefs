@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_history.h"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 
 #include <string>
@@ -16,8 +17,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "third_party/debian/lane_rootfs_extract.h"
 #include "tools/test_first.h"
 
 namespace dcfs::foreman {
@@ -111,6 +115,49 @@ absl::StatusOr<bool> PlanOnly(CommandRunner &runner, std::string_view lane,
   return any;
 }
 
+// Whether `gate` is a checkout: a directory (or a link to one) with a `.git` in
+// it (foreman.py prepare_gate_checkout, os.path.exists of `.git`). Nothing, a
+// file, or a link to nowhere is not one, and neither is an error.
+absl::StatusOr<bool> HasCheckout(const std::string &gate) {
+  absl::StatusOr<struct stat> top = syscalls::stat(gate);
+  if (absl::IsNotFound(top.status())) return false;
+  RETURN_IF_ERROR(top.status());
+  if (!S_ISDIR(top->st_mode)) return false;
+  absl::StatusOr<struct stat> git = syscalls::stat(gate + "/.git");
+  if (absl::IsNotFound(git.status())) return false;
+  RETURN_IF_ERROR(git.status());
+  return true;
+}
+
+// The entry at `path` itself, a symbolic link not followed (lstat(2)); NotFound
+// if there is none.
+absl::StatusOr<struct stat> StatEntry(const std::string &path) {
+  return backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+}
+
+// Removes what a failed `worktree add` left at `gate`, if anything: a directory
+// with no checkout in it, or a file or link (foreman.py prepare_gate_checkout
+// removes the same three). No Bazel ran there, so it is not the persistent
+// checkout, and `worktree add` refuses a path that exists. A link is removed,
+// not what it names.
+absl::Status RemovePartialGate(const std::string &gate) {
+  absl::StatusOr<struct stat> left = StatEntry(gate);
+  if (absl::IsNotFound(left.status())) return absl::OkStatus();
+  RETURN_IF_ERROR(left.status());
+  if (S_ISDIR(left->st_mode)) {
+    // Best effort and silent (lane_rootfs::RemoveTree), so the entry is looked
+    // for again below.
+    lane_rootfs::RemoveTree(gate);
+  } else {
+    RETURN_IF_ERROR(syscalls::unlink(gate));
+  }
+  absl::StatusOr<struct stat> after = StatEntry(gate);
+  if (absl::IsNotFound(after.status())) return absl::OkStatus();
+  RETURN_IF_ERROR(after.status());
+  return InternalErrorBuilder()
+         << "history check could not remove the partial gate " << gate;
+}
+
 // Checks out main's tip beside the lane and returns its path (foreman.py
 // prepare_gate_checkout). The checkout is a detached worktree of the lane's
 // own repository (https://git-scm.com/docs/git-worktree) at `<lane>.gate`,
@@ -141,12 +188,10 @@ absl::StatusOr<std::string> PrepareGate(CommandRunner &runner,
   // A gate directory deleted by hand leaves a registration that makes
   // `worktree add` refuse the path (git-worktree, "prune").
   RETURN_IF_ERROR(Git(runner, options.lane, {"worktree", "prune"}).status());
-  absl::StatusOr<struct stat> present = syscalls::stat(gate + "/.git");
-  if (!present.ok() && !absl::IsNotFound(present.status())) {
-    return present.status();
-  }
+  ASSIGN_OR_RETURN(bool present, HasCheckout(gate));
+  if (!present) RETURN_IF_ERROR(RemovePartialGate(gate));
   CommandResult placed;
-  if (present.ok()) {
+  if (present) {
     ASSIGN_OR_RETURN(
         placed, Git(runner, gate,
                     {"checkout", "-q", "--force", "--detach", tip_commit}));

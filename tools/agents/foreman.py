@@ -76,6 +76,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -3492,6 +3493,15 @@ def prepare_gate_checkout(lane, main_repo, git_bin="git",
         if os.path.exists(os.path.join(gate, ".git")):
             res = git("checkout", "-q", "--force", "--detach", tip, cwd=gate)
         else:
+            # A failed `worktree add` can leave the directory with no
+            # checkout in it; no Bazel ran there, so it is not the
+            # persistent checkout, and `worktree add` refuses a directory
+            # that is not empty.
+            if os.path.lexists(gate):
+                if os.path.isdir(gate) and not os.path.islink(gate):
+                    shutil.rmtree(gate)
+                else:
+                    os.unlink(gate)
             res = git("worktree", "add", "-q", "--detach", gate, tip)
         if res.returncode != 0:
             return None, ("history check could not check out main at "

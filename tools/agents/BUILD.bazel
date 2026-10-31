@@ -1804,8 +1804,10 @@ cc_library(
     srcs = ["foreman_history.cc"],
     hdrs = ["foreman_history.h"],
     deps = [
+        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "//third_party/debian:lane_rootfs_extract",
         "//tools:test_first",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
