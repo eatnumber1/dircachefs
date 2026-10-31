@@ -316,11 +316,13 @@ its files and records an event after each, none of them a model action
 `report_written` (a read-only run's `report.md`), and after `complete`
 `tokens_written`, `summary_written` and `ledger_added` (the row added through
 `dashboard_lanes.py ledger add`; a row or a dashboard refresh that fails is
-reported and records nothing). A run that fails (the worker's turn failed or
-said no JOB-COMPLETE, a write run whose worker made no commit above the base
-(F203), a history check that failed) records no `complete` and no `release`,
-as `foreman.py` does: the model has no failed end. `RunOwner` returns the
-reason, and `summary.md` has it under `## error`.
+reported and records nothing). `gate_not_released` (with `gate_release.out`,
+the reason) is recorded, once, when the gate checkout of the history checks
+was not given back when the run ended, whatever its outcome. A run that fails
+(the worker's turn failed or said no JOB-COMPLETE, a write run whose worker
+made no commit above the base (F203), a history check that failed) records no
+`complete` and no `release`, as `foreman.py` does: the model has no failed end.
+`RunOwner` returns the reason, and `summary.md` has it under `## error`.
 
 Still not recorded: `limit`, `reset`, `resume`, the other messages (`report`,
 `merge`, `clerk`), and a second

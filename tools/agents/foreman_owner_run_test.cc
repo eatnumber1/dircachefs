@@ -6,7 +6,6 @@
 // write run, commits to the lane; the lane and the main repository are real git
 // repositories, the dashboard commands record their arguments.
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/types.h>
 
 #include <string>
@@ -172,9 +171,10 @@ class OwnerRunTest : public ::testing::Test {
   }
 
   void TearDown() override {
-    // Ends the holder of a gate, if a test started one: its fifo reads end.
+    // Ends the holder of a gate, if a test started one: the end of its fifo
+    // is cat's end of file. Nothing is killed by a stored pid, which a process
+    // that has ended and been reaped may have left to another.
     holder_release_ = FileDescriptor();
-    if (holder_pid_ > 0) syscalls::kill(holder_pid_, SIGKILL).IgnoreError();
     testonly::RemoveAll(root_);
     testonly::RemoveAll(lane_ + ".gate");
   }
@@ -673,10 +673,10 @@ TEST_F(OwnerRunTest, AReleaseThatFailsOnAStoppedRunIsRecordedWithoutASummary) {
 
   ASSERT_THAT(Run(), IsOk());
 
-  EXPECT_THAT(JournalActions(),
-              ElementsAre("admit", "reserve", "spawn", "exit",
-                          "history_checked", "stop", "stopped", "release",
-                          "gate_not_released"));
+  EXPECT_THAT(
+      JournalActions(),
+      ElementsAre("admit", "reserve", "spawn", "exit", "history_checked",
+                  "stop", "stopped", "release", "gate_not_released"));
   EXPECT_THAT(Read(run_dir_ + "/gate_release.out"),
               AllOf(StartsWith("gate checkout not released: "),
                     HasSubstr("fake shutdown failed")));

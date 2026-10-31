@@ -148,8 +148,6 @@ absl::StatusOr<std::string> PrepareGate(CommandRunner &runner,
   }
   std::string tip_commit(absl::StripAsciiWhitespace(tip.output));
   std::string gate = GatePath(options.lane);
-  // Git has read main: from here on the checkout is this run's to place.
-  gate_placed = true;
   // A gate directory deleted by hand leaves a registration that makes
   // `worktree add` refuse the path (git-worktree, "prune").
   RETURN_IF_ERROR(Git(runner, options.lane, {"worktree", "prune"}).status());
@@ -158,6 +156,9 @@ absl::StatusOr<std::string> PrepareGate(CommandRunner &runner,
   if (!present.ok() && !absl::IsNotFound(present.status())) {
     return present.status();
   }
+  // Past the prune and the stat, the checkout is created or moved next: from
+  // here it is this run's, whatever the result.
+  gate_placed = true;
   CommandResult placed;
   if (present.ok()) {
     ASSIGN_OR_RETURN(
@@ -204,7 +205,7 @@ absl::StatusOr<std::vector<std::string>> ProcessIds(
   std::array<uint64_t, kDirentBytes / sizeof(uint64_t)> buf{};
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n,
-                     backing::Getdents64(dir, buf.data(), buf.size()));
+                     backing::Getdents64(dir, buf.data(), sizeof(buf)));
     if (n == 0) break;
     for (ssize_t pos = 0; pos < n;) {
       const auto *entry = reinterpret_cast<const syscalls::linux_dirent64 *>(

@@ -59,9 +59,11 @@ class Wrapup {
   // Gives back the gate checkout the history checks made (ReleaseGate), once:
   // later calls do nothing, and so does a call when no check made one. A
   // release that fails is a line of the history check in summary.md, so it
-  // comes before Finish, and a warning in the owner's log; it never changes
-  // the run's verdict.
-  void ReleaseGate();
+  // comes before Finish, a warning in the owner's log, the event
+  // `gate_not_released` in the journal and the file gate_release.out of the run
+  // directory (a run that stops has no summary); it never changes the run's
+  // verdict. An error status is for a journal or a file that cannot be written.
+  absl::Status ReleaseGate();
 
   // `dashboard.py refresh`; a failure is only reported.
   void RefreshDashboard();

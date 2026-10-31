@@ -364,9 +364,9 @@ TEST_F(HistoryTest, AFailureBeforeTheCheckoutIsMovedLeavesTheGateNotPlaced) {
   NoPruneRunner failing(runner_);
   bool placed = true;
 
-  EXPECT_THAT(RunHistoryChecks(failing, Options(), &placed),
-              StatusIs(absl::StatusCode::kInternal,
-                       HasSubstr("cannot start git")));
+  EXPECT_THAT(
+      RunHistoryChecks(failing, Options(), &placed),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("cannot start git")));
 
   EXPECT_FALSE(placed);
 }

@@ -14,7 +14,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -221,21 +220,22 @@ std::string Column(std::optional<int64_t> count) {
   return count.has_value() ? absl::StrCat(*count) : "";
 }
 
-// foreman.py rounds the cost to four places for the notes (round(cost, 4)).
-// Python rounds the exact binary value of the double, a tie going to the even
-// digit; the scaled product cost * 10^4 is itself rounded to a double, so
-// rounding it (std::round, or nearbyint(3)) can land on a tie that the cost
-// is not on (0.00035 is below 3.5e-4 and rounds down in Python, but 0.00035 *
-// 10^4 is exactly 3.5). printf's %.4f converts the exact value to decimal and
-// rounds it in the current mode, to nearest even by default (absl::StrFormat
-// follows printf(3) here, as the ties tests check; fenv(3)); the digits are
-// read back as the double nearest to them, which is what round returns.
+// foreman.py prints round(cost, 4). Python rounds the exact binary value, a tie
+// going to the even digit; rounding the product cost * 10^4 (std::round,
+// nearbyint(3)) can land on a tie that the cost is not on: 0.00035 is below
+// 3.5e-4, but 0.00035 * 10^4 is exactly 3.5. %.4f converts the exact value and
+// rounds it in the current mode, to nearest even (absl::StrFormat follows
+// printf(3), as the ties tests check). Python prints the shortest digits that
+// read back as that double, and a decimal of at most 15 significant digits
+// reads back as itself (DBL_DIG, float.h): below 10^11 those are the digits of
+// %.4f less trailing zeros, but one digit after the point. absl::StrCat(double)
+// prints six significant digits (str_cat.h).
 std::string RoundedCost(std::optional<double> cost) {
   if (!cost.has_value()) return "unknown";
-  std::string fixed = absl::StrFormat("%.4f", *cost);
-  double rounded = 0;
-  // The digits parse back; should they not, they are the answer as they are.
-  return absl::SimpleAtod(fixed, &rounded) ? absl::StrCat(rounded) : fixed;
+  std::string text = absl::StrFormat("%.4f", *cost);
+  size_t last = text.find_last_not_of('0');
+  text.resize(last + (text[last] == '.' ? 2 : 1));
+  return text;
 }
 
 std::vector<std::string> LedgerRow(const LedgerInput &input,

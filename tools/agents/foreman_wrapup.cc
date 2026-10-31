@@ -141,14 +141,18 @@ HistoryOptions Wrapup::HistoryOptionsOfRun() const {
           .list_only = launch_.no_history_check()};
 }
 
-void Wrapup::ReleaseGate() {
-  if (!gate_made_) return;
+absl::Status Wrapup::ReleaseGate() {
+  if (!gate_made_) return absl::OkStatus();
   gate_made_ = false;
   std::string why = foreman::ReleaseGate(runner_, HistoryOptionsOfRun());
-  if (why.empty()) return;
+  if (why.empty()) return absl::OkStatus();
   std::string note = absl::StrCat("gate checkout not released: ", why);
   LOG(WARNING) << "foreman: " << note;
-  history_.push_back(std::move(note));
+  history_.push_back(note);
+  // A run that stopped or failed has no summary.md to carry the note: the
+  // journal says that it happened and a file of the run says why.
+  RETURN_IF_ERROR(WriteRunFile("gate_release.out", absl::StrCat(note, "\n")));
+  return journal_.Record({.action = "gate_not_released"});
 }
 
 absl::Status Wrapup::WriteRunFile(std::string_view name,

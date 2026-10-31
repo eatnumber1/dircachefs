@@ -60,9 +60,10 @@ struct HistoryOptions {
 // the error is for a command that could not be run, or git failing to read
 // main or to check it out at `<lane>.gate` (the worker cannot fix those).
 // `*gate_placed`, when given, says whether the run got as far as placing the
-// gate checkout (it read main, and went on to create or move `<lane>.gate`),
-// whatever the result: the checkout is the caller's to release only then, and
-// a run that failed before that has touched none that another run made.
+// gate checkout (it read main, pruned stale registrations, and went on to
+// create or move `<lane>.gate`), whatever the result: the checkout is the
+// caller's to release only then, and a run that failed before that has touched
+// none that another run made.
 absl::StatusOr<HistoryOutcome> RunHistoryChecks(
     test_first::CommandRunner &runner, const HistoryOptions &options,
     bool *absl_nullable gate_placed = nullptr);

@@ -175,7 +175,7 @@ class Owner {
     // The paths that never reached End (a stop, a step that failed) give the
     // gate checkout back here, once every child is gone; End's call already
     // did on the others.
-    wrapup_.ReleaseGate();
+    Absorb(status, wrapup_.ReleaseGate());
     if (ended_ && wrapup_.Active()) wrapup_.RefreshDashboard();
     return status;
   }
@@ -211,7 +211,7 @@ class Owner {
   // outcome (success, a failed check, a worker that failed).
   absl::Status End() {
     // Before the summary, which names a release that failed.
-    wrapup_.ReleaseGate();
+    RETURN_IF_ERROR(wrapup_.ReleaseGate());
     std::string error = wrapup_.error();
     if (error.empty()) RETURN_IF_ERROR(journal_.Record({.action = "complete"}));
     if (wrapup_.Active()) RETURN_IF_ERROR(wrapup_.Finish());
