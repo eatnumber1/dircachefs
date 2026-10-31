@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/lane_sandbox.h"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 
 #include <cstddef>

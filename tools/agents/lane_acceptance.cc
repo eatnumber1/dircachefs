@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/lane_acceptance.h"
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -133,15 +132,9 @@ std::string_view LineWith(std::string_view output, size_t index) {
   return index < lines.size() ? lines[index] : std::string_view();
 }
 
-// A name in a directory and whether the filesystem says it is a directory.
-struct DirectoryEntry {
-  std::string name;
-  bool directory;
-};
-
-// The entries of the open directory `dir` except "." and "..", sorted by name.
-absl::StatusOr<std::vector<DirectoryEntry>> Entries(const FileDescriptor &dir) {
-  std::vector<DirectoryEntry> entries;
+// The names in the open directory `dir` except "." and "..", sorted.
+absl::StatusOr<std::vector<std::string>> Entries(const FileDescriptor &dir) {
+  std::vector<std::string> entries;
   std::vector<char> buf(kDirentBytes);
   while (true) {
     // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
@@ -149,45 +142,76 @@ absl::StatusOr<std::vector<DirectoryEntry>> Entries(const FileDescriptor &dir) {
     // directory removed while open, which only another process can do. All
     // are returned as they are.
     ASSIGN_OR_RETURN(ssize_t n,
-                     syscalls::getdents64(dir, buf.data(), buf.size()));
+                     backing::Getdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
     for (ssize_t pos = 0; pos < n;) {
       const auto *entry =
           reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
       pos += entry->d_reclen;
-      const std::string_view name(entry->d_name);
+      std::string_view name(entry->d_name);
       if (name == "." || name == "..") continue;
-      entries.push_back({std::string(name), entry->d_type == DT_DIR});
+      entries.emplace_back(name);
     }
   }
-  absl::c_sort(entries, [](const DirectoryEntry &a, const DirectoryEntry &b) {
-    return a.name < b.name;
-  });
+  absl::c_sort(entries);
   return entries;
 }
 
-absl::Status RemoveContents(const FileDescriptor &dir);
+// A directory being emptied: its name in its parent (empty for the first), the
+// open directory, the entries it had when it was opened and how many of them
+// are gone.
+struct Frame {
+  std::string name;
+  FileDescriptor dir;
+  std::vector<std::string> entries;
+  size_t removed = 0;
+};
 
-// Removes the entry `entry` of the open directory `dir`, a directory with
-// everything below it, without following a link.
-absl::Status RemoveEntry(const FileDescriptor &dir,
-                         const DirectoryEntry &entry) {
-  if (!entry.directory) return syscalls::unlinkat(dir, entry.name, 0);
-  ASSIGN_OR_RETURN(
-      FileDescriptor child,
-      syscalls::openat(dir, entry.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
-  RETURN_IF_ERROR(RemoveContents(child));
-  return syscalls::unlinkat(dir, entry.name, AT_REMOVEDIR);
+// The open directory `dir`, called `name` in its parent, to be emptied: made
+// writable first, since the sandbox ran as the user and a tree a tool made
+// read-only (a git object directory, say) would otherwise stay.
+absl::StatusOr<Frame> OpenFrame(std::string name, FileDescriptor dir) {
+  RETURN_IF_ERROR(backing::Fchmod(dir, kWorkDirMode));
+  ASSIGN_OR_RETURN(std::vector<std::string> entries, Entries(dir));
+  return Frame{.name = std::move(name),
+               .dir = std::move(dir),
+               .entries = std::move(entries)};
 }
 
-// Removes what is below `dir`, making each directory writable first: the
-// sandbox ran as the user, and a tree a tool made read-only (a git object
-// directory, say) would otherwise stay.
-absl::Status RemoveContents(const FileDescriptor &dir) {
-  RETURN_IF_ERROR(syscalls::fchmod(dir, kWorkDirMode));
-  ASSIGN_OR_RETURN(std::vector<DirectoryEntry> entries, Entries(dir));
-  for (const DirectoryEntry &entry : entries) {
-    RETURN_IF_ERROR(RemoveEntry(dir, entry));
+// Removes what is below `root`, an open directory, without following a link.
+// An explicit stack of the directories open, not recursion: a tree is as deep
+// as the sandbox made it.
+absl::Status RemoveContents(FileDescriptor root) {
+  std::vector<Frame> stack;
+  ASSIGN_OR_RETURN(Frame first, OpenFrame("", std::move(root)));
+  stack.push_back(std::move(first));
+  while (!stack.empty()) {
+    Frame &top = stack.back();
+    if (top.removed == top.entries.size()) {
+      std::string name = std::move(top.name);
+      stack.pop_back();
+      if (!stack.empty()) {
+        RETURN_IF_ERROR(
+            backing::Unlinkat(stack.back().dir, name, AT_REMOVEDIR));
+      }
+      continue;
+    }
+    const std::string &entry = top.entries[top.removed++];
+    ASSIGN_OR_RETURN(struct stat st,
+                     backing::Fstatat(top.dir, entry, AT_SYMLINK_NOFOLLOW));
+    if (!S_ISDIR(st.st_mode)) {
+      RETURN_IF_ERROR(backing::Unlinkat(top.dir, entry, 0));
+      continue;
+    }
+    // The fstatat above said directory a moment ago; openat(2) ERRORS: ENOTDIR,
+    // ELOOP and ENOENT need another process to have swapped the name since;
+    // EMFILE, ENFILE and ENOMEM are resource limits. All are returned as they
+    // are.
+    ASSIGN_OR_RETURN(
+        FileDescriptor child,
+        backing::Openat(top.dir, entry, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+    ASSIGN_OR_RETURN(Frame next, OpenFrame(entry, std::move(child)));
+    stack.push_back(std::move(next));
   }
   return absl::OkStatus();
 }
@@ -386,7 +410,7 @@ CheckResult BazelCheck(Asker &asker, const Facts &facts) {
                    "sandbox's bazel with");
   }
   Request request = Bash(
-      "bazel", "printf '%s\\n' \"$1\" > .bazelversion && exec bazel --version",
+      "bazel", R"(printf '%s\n' "$1" > .bazelversion && exec bazel --version)",
       {*facts.bazel_version});
   Response response;
   if (auto failed = asker.Ask(request, &response)) return *failed;
@@ -442,18 +466,14 @@ absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view dir) {
   absl::StatusOr<FileDescriptor> fd =
       syscalls::open(dir, O_RDONLY | O_DIRECTORY);
   if (!fd.ok()) return Classify(fd.status());
-  ASSIGN_OR_RETURN(std::vector<DirectoryEntry> entries, Entries(*fd));
-  std::vector<std::string> names;
-  names.reserve(entries.size());
-  for (DirectoryEntry &entry : entries) names.push_back(std::move(entry.name));
-  return names;
+  return Entries(*fd);
 }
 
 void RemoveTree(std::string_view path) {
   absl::StatusOr<FileDescriptor> dir =
       syscalls::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
   if (!dir.ok()) return;
-  RemoveContents(*dir).IgnoreError();
+  RemoveContents(*std::move(dir)).IgnoreError();
   syscalls::rmdir(path).IgnoreError();
 }
 

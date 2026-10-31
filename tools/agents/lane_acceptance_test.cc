@@ -54,9 +54,10 @@ constexpr mode_t kDataMode = 0644;
 constexpr mode_t kStickyWorldWritable = 01777;
 constexpr mode_t kWorldWritable = 0777;
 constexpr mode_t kReadOnlyDirectory = 0555;
-// More names than the 32 KiB buffer of one getdents64 call holds (a dirent
-// with a short name is 24 to 32 bytes).
-constexpr int kManyNames = 2000;
+// More names than the 32 KiB buffer of one getdents64 call holds: a dirent for
+// a name of 6 to 9 characters is 32 bytes (linux_dirent64, getdents(2): 19
+// bytes of header, the name and its NUL, rounded up to 8), so 1024 fill it.
+constexpr int kManyNames = 1100;
 constexpr size_t kHexDigits = 64;  // a sha256
 // What the exit check's payloads give: exit 7, SIGKILL (128 + 9), and an exit
 // status that is neither.
