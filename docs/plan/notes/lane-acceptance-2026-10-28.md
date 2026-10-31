@@ -263,8 +263,8 @@ lane_acceptance/2 commit=c8f351e736dda15bddc42f76675f4dae3b8c6342 tree=clean dig
    failed on the script that had the variable.
 
    Run on the fixed commit 2662693d (tree clean, no `--kvm`, `--scratch=/tmp`;
-   log `S3f-real.log`): `bazel  PASS  expected bazel 9.2.0; exit 0, output:
-   bazel 9.2.0`, every other check passed too:
+   log `S3f-real.log`): `bazel` passed with the output `bazel 9.2.0`, and every
+   other check passed too:
 
 ```
 lane_acceptance/2 commit=2662693d96ce163abb7a6334b777d0156dd009e5 tree=clean digest=e3764aa77a4ee3f6c62ebe14b028ecacdcf54d498a181e4b9949c28baaea0fd4 date=2026-10-31T09:08:17Z result=PASS checks=shell:pass,git:pass,python:pass,tar:pass,identity:pass,cgroup:pass,exit:pass,status:pass,kill:pass,bazel:pass,writes:pass

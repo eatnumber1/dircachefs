@@ -388,18 +388,14 @@ CheckResult KillCheck(Runner &runner) {
                    report->unwatched, " could not be watched"));
 }
 
-// `bazel --version`, from the host's /usr/bin (bazelisk), in the lane, which
-// must run the version its own .bazelversion names: the check makes the lane a
-// workspace (an empty MODULE.bazel), writes the workspace's version into its
-// .bazelversion and names the version nowhere else (no USE_BAZEL_VERSION), so
-// that a lane which did not honor the file would print the latest release. The
-// bazelisk on the host, v1.25.0, reads .bazelversion only at a workspace root,
-// found by a MODULE.bazel or WORKSPACE file; the file alone gave `bazel 9.3.1`
-// for 9.2.0 (the first run; docs/plan/notes/lane-acceptance-2026-10-28.md,
-// section 6), while its README says the current directory or a parent counts
-// ("How does Bazelisk know which Bazel version to run?"). The version is the
-// one the host's bazelisk has already fetched into its cache, which the lane
-// has read-only. The output must be exactly `bazel VERSION`.
+// `bazel --version`, from the host's /usr/bin (bazelisk), in a lane made a
+// workspace (an empty MODULE.bazel) with the workspace's version in its
+// .bazelversion and no USE_BAZEL_VERSION: a lane that did not honor the file
+// would print the latest release. The host's bazelisk, v1.25.0, reads the file
+// only at a workspace root (MODULE.bazel or WORKSPACE): alone it printed 9.3.1
+// for 9.2.0 (docs/plan/notes/lane-acceptance-2026-10-28.md, section 6). The
+// version is one the host has fetched into its cache, which the lane has
+// read-only. The output must be exactly `bazel VERSION`.
 CheckResult BazelCheck(Asker &asker, const Facts &facts) {
   if (!facts.host_has_bazel) {
     // Not a failure and not a verdict: no sandbox was asked, so nothing was
