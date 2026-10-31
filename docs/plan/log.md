@@ -5649,3 +5649,19 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   Checklists: orchestrator before-dispatch 10, reviewer 13, and the reviewer's
   two guidance lines under the list. Written by foreman-6 rather than Yubaba,
   because the batch was small and needed the rule text verbatim.
+- 2026-10-30, D1 (foreman-5): the large-tier merge bound is deleted (russ,
+  2026-10-30), merged as 748efc5d (red test a25855f8, model deletion 136e38fb,
+  bound deletion 748efc5d on bdc2b4b3). One-time bypass of the large-tier
+  bound, approved by russ 2026-10-30: main's `merge_lane --check` (built by
+  `bazel run //tools/agents:merge_lane` in a worktree at main, not the branch's
+  own code) showed exactly one refusal for the tip, "44 code merges since
+  main's last full large-tier pass (limit 16, MAX_UNVERIFIED in
+  tools/agents/merge_lane.py); last pass: none", and the tip was fast-forwarded
+  into the main checkout by hand (`git merge --ff-only 748efc5d`). The
+  pre-merge record was for tree 9ef022d69e9a (855 listed, 855 results). Defect
+  found on the way: a first `--check` run from the branch's worktree ran the
+  BRANCH's merge_lane.py, whose bound was already deleted, so it did not show
+  the bound; a branch can delete its own gate (F218; one check follows D2). The
+  test.sh comment fix was split out of D1 (branch step-D1b-test-sh-comments)
+  because a change to .github/ci/test.sh is a global build input and tied D1 to
+  the red target //test/qemu:fault_power_kill_test_xfs.
