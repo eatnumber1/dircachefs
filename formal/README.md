@@ -3548,9 +3548,9 @@ does that.
 | `program_exited` (`status`) | `main`, after the program's `wait` | `T_ProgramExits` |
 | `exit` (`status`) | `main`, on its return | `T_Exit` |
 | `signal` `where`:`cancel` | `forward`, before it raises | `T_SigCancel` (`SigCancel`, `SigCancelClaimed` or `SigUnwinding`, by where the gate is) |
-| `signal` `where`:`queued` | `forward`, `launching` set, no `child` | `T_SigQueue` |
+| `signal` `where`:`queued` | `forward`, `launching` set, no `child` | `T_SigQueue` (`SigQueue`; for a run whose build succeeded, at `reaped` and `program`, where the model has no binding of the program: only counted) |
 | `signal` `where`:`forwarded` | `forward`, after `send_signal`, the client not yet exited | `T_SigForwarded` (`SigChild`; at `launching`, with `child` bound before the `spawned` line came, `Spawn`, `Bind` and `SigChild` in one step; the client may have exited without `wait` returning) |
-| `signal` `where`:`swallowed` | the same, `child.returncode` set | `T_SigSwallowed` (`SigChild` at `reaped` or `released`; at `running` the client's exit is the hidden step) |
+| `signal` `where`:`swallowed` | the same, `child.returncode` set | `T_SigSwallowed` (`SigChild` at `reaped` or `released`; at `running` the client's exit is the hidden step; at `program` the program's exit is: the signal is lost) |
 | `killed` | the test, before `kill()` | `T_Kill` |
 | `server_started`, `server_exited` | the fake client and the server it forks, in `test_daemon_outliving_client_does_not_retain_units` | `T_ServerStart`, `T_ServerExit` |
 
@@ -3591,10 +3591,12 @@ a bug must be rejected, at the line or invariant named (`--cfg`,
 
 The gaps. The tests drive the gate with fake Bazel clients, not Bazel, so a
 real server's descriptors are the `server_started` lines' and not a real
-`ExecuteDaemon`'s. A signal between the end of a run's build and its program's
-start is queued (`pending`, a `queued` line at the model's `reaped`): no test
-sends one, and `T_SigQueue` takes a `queued` line only where the model has the
-client starting. A program that fails to start writes no `program_exited` line.
+`ExecuteDaemon`'s. A signal from the end of a run's build to the binding of
+its program is queued (`pending`, a `queued` line at `reaped` or `program`),
+except in the few instructions after `child.wait()` returned, where it is
+`swallowed` as after any client; `T_SigQueue` only counts it, because the
+model has no step for the program's binding. A program that fails to start
+writes no `program_exited` line.
 `BugCancelWhileLaunching` is not rejected by a trace: its window (between
 `Popen`'s return and the binding of `child`) has no line. A signal that lands
 between a step and its line (a few instructions) writes its line first; the

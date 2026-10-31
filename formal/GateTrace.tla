@@ -146,8 +146,19 @@ T_SigCancel ==
     /\ Ev("signal") /\ E.where = "cancel"
     /\ (SigCancel(S) \/ SigCancelClaimed(S) \/ SigUnwinding(S))
     /\ Next1
+\* A run whose build succeeded has no client to forward to: `child` is reset
+\* and `launching` set before the claim is let go (pc `reaped`) and until the
+\* program is bound (pc `program`, where the model has the program alive from
+\* ReleaseForProgram), so the signal waits in `pending`. The model has no step
+\* for the binding, so the signal is only counted.
 T_SigQueue ==
-    Ev("signal") /\ E.where = "queued" /\ SigQueue(S) /\ Next1
+    /\ Ev("signal") /\ E.where = "queued"
+    /\ \/ SigQueue(S)
+       \/ /\ pc[S] \in {"reaped", "program"}
+          /\ (pc[S] = "program" \/ RunsProgram(S))
+          /\ CanSignal(S) /\ Count(S)
+          /\ UNCHANGED <<pc, refs, adm, sc, cl>>
+    /\ Next1
 \* forward sent the signal to the client. The signal may find `child` bound
 \* before T_Spawn's line came: no line says the client exists (the model's
 \* Spawn) and `child` is bound (Bind), so from "launching" this is Spawn, Bind
@@ -166,9 +177,14 @@ T_SigForwarded ==
     /\ Next1
 \* forward found the client gone (Popen.send_signal does nothing then): in
 \* the window after child.wait() returned, or just before T_Reaped's line.
+\* The same for a run's program, before T_ProgramExits's line: the model has
+\* it alive until then, and the signal is lost.
 T_SigSwallowed ==
     /\ Ev("signal") /\ E.where = "swallowed"
     /\ \/ pc[S] \in {"reaped", "released"} /\ SigChild(S)
+       \/ /\ pc[S] = "program" /\ CanSignal(S)
+          /\ sg' = [sg EXCEPT ![S].n = @ + 1, ![S].lost = TRUE]
+          /\ UNCHANGED <<pc, refs, adm, sc, cl>>
        \/ /\ pc[S] = "running" /\ CanSignal(S)
           /\ KidsEnded(S)
           /\ cl' = [cl EXCEPT ![S].c = "exited"]
