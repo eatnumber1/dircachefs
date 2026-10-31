@@ -1423,13 +1423,12 @@ cc_library(
     ],
 )
 
-cc_test(
+qemu_cc_test(
     name = "foreman_opencode_test",
     size = "small",
     timeout = "short",
     srcs = ["foreman_opencode_test.cc"],
     data = glob(["testdata/opencode_*"]),
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_backend",
         ":foreman_cc_proto",
@@ -1500,12 +1499,11 @@ cc_library(
     ],
 )
 
-cc_test(
+qemu_cc_test(
     name = "foreman_finish_test",
     size = "small",
     timeout = "short",
     srcs = ["foreman_finish_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_cc_proto",
         ":foreman_finish",
@@ -1529,12 +1527,11 @@ cc_library(
     ],
 )
 
-cc_test(
+qemu_cc_test(
     name = "foreman_prompt_test",
     size = "small",
     timeout = "short",
     srcs = ["foreman_prompt_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_cc_proto",
         ":foreman_prompt",

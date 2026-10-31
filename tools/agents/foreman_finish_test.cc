@@ -3,11 +3,12 @@
 // shapes foreman.py wrote.
 #include "tools/agents/foreman_finish.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "google/protobuf/json/json.h"
@@ -26,19 +27,27 @@ using ::testing::StartsWith;
 
 constexpr char kModel[] = "opencode-go/claude-haiku-5-5";
 
-// The usage of testdata/opencode_run_ok.jsonl.
+// The sums of testdata/opencode_run_ok.jsonl.
+constexpr int64_t kInput = 6;
+constexpr int64_t kOutput = 141;
+constexpr int64_t kThinking = 59;
+constexpr int64_t kCacheRead = 14735;
+constexpr int64_t kCacheCreation = 216;
+constexpr double kCost = 0.00024545;
+constexpr double kDuration = 2.324;
+
 Session Worker(const std::string &role = "single") {
   Session session;
   session.role = role;
   session.name = "worker";
   session.model = kModel;
-  session.usage.set_input_tokens(6);
-  session.usage.set_output_tokens(141);
-  session.usage.set_thinking_tokens(59);
-  session.usage.set_cache_read_tokens(14735);
-  session.usage.set_cache_creation_tokens(216);
-  session.usage.set_cost_usd(0.00024545);
-  session.usage.set_duration_s(2.324);
+  session.usage.set_input_tokens(kInput);
+  session.usage.set_output_tokens(kOutput);
+  session.usage.set_thinking_tokens(kThinking);
+  session.usage.set_cache_read_tokens(kCacheRead);
+  session.usage.set_cache_creation_tokens(kCacheCreation);
+  session.usage.set_cost_usd(kCost);
+  session.usage.set_duration_s(kDuration);
   return session;
 }
 
@@ -120,7 +129,7 @@ TEST(TokensJsonTest, AFigureUnknownInOneSessionIsNullInTheTotal) {
 
 TEST(TokensJsonTest, TheCallsTheCliRefusedAreListed) {
   Session session = Worker();
-  session.denials = {"bash {\"command\": \"cat x\"}"};
+  session.denials = {R"(bash {"command": "cat x"})"};
   ASSERT_OK_AND_ASSIGN(std::string json, TokensJson({session}));
   google::protobuf::Struct tokens = Parse(json);
   const auto &recorded =
@@ -216,7 +225,7 @@ TEST(SummaryTest, AReadOnlyRunNamesItsDirectoryAndShowsNoCommits) {
 
 TEST(SummaryTest, TheCallsTheCliRefusedAreListed) {
   SummaryInput input = Single();
-  input.sessions[0].denials = {"bash {\"command\": \"cat x\"}"};
+  input.sessions[0].denials = {R"(bash {"command": "cat x"})"};
   EXPECT_THAT(SummaryMarkdown(input),
               HasSubstr("\n## permission denials (calls the CLI refused)\n"
                         "- bash {\"command\": \"cat x\"}\n"));

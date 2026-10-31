@@ -24,15 +24,15 @@ namespace dcfs::foreman {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 constexpr char kModel[] = "opencode-go/claude-haiku-5-5";
 constexpr char kLane[] = "/lanes/lane-9";
+// The exit status of the CLI in the test of a failed one.
+constexpr int kExitCode = 3;
 
 TurnRequest Request() {
   return {.model = kModel,
@@ -109,8 +109,8 @@ TEST(OpencodeCommandTest, AWriteRunMayEditAndRunShellCommandsInItsLane) {
   google::protobuf::Struct config = Config(command);
   EXPECT_EQ(Permission(config, "*"), "ask");
   EXPECT_EQ(Permission(config, "read"), "allow");
-  for (const char *tool :
-       {"task", "execute", "question", "skill", "todowrite"}) {
+  for (const std::string &tool : std::vector<std::string>{
+           "task", "execute", "question", "skill", "todowrite"}) {
     EXPECT_EQ(Permission(config, tool), "deny") << tool;
   }
   const auto &edit = config.fields()
@@ -220,32 +220,32 @@ TEST(OpencodeCommandTest, ASurroundingSpaceIsNotPartOfTheModel) {
   EXPECT_THAT(command.argv, testing::Contains("opencode-go/x"));
 }
 
-class RefusedModelTest : public testing::TestWithParam<const char *> {};
-
-TEST_P(RefusedModelTest, IsRefusedAndNothingIsStarted) {
+// Each name is refused, and nothing is started. A loop and not a
+// parametrized test: the guest's style checks do not accept TEST_P.
+void ExpectRefused(const std::vector<std::string> &models) {
   OpencodeBackend backend("/opt/bin/opencode");
-  TurnRequest request = Request();
-  request.model = GetParam();
-  EXPECT_THAT(backend.Command(request),
-              StatusIs(absl::StatusCode::kInvalidArgument));
+  for (const std::string &model : models) {
+    TurnRequest request = Request();
+    request.model = model;
+    EXPECT_THAT(backend.Command(request),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << model;
+  }
 }
 
-INSTANTIATE_TEST_SUITE_P(NotProviderSlashModel, RefusedModelTest,
-                         testing::Values("", "claude-haiku-5-5", "opencode-go/",
-                                         "/claude", "opencode-go/a b",
-                                         "opencode-go/a\tb", "opencode-go/x#",
-                                         "opencode-go/x#a b",
-                                         "opencode-go/x#a#b", "open code/x",
-                                         "opencode-go/caf\xc3\xa9",
-                                         "opencode-go/a\x01"
-                                         "b",
-                                         "opencode-go/a\x7f"));
+TEST(OpencodeCommandTest, ANameThatIsNotProviderSlashModelIsRefused) {
+  ExpectRefused({"", "claude-haiku-5-5", "opencode-go/", "/claude",
+                 "opencode-go/a b", "opencode-go/a\tb", "opencode-go/x#",
+                 "opencode-go/x#a b", "opencode-go/x#a#b", "open code/x",
+                 "opencode-go/caf\xc3\xa9", "opencode-go/a\001b",
+                 "opencode-go/a\x7f"});
+}
 
-INSTANTIATE_TEST_SUITE_P(
-    ForbiddenProvider, RefusedModelTest,
-    testing::Values("anthropic/claude-opus-5-5", "google/gemini-3",
-                    "cloudflare-ai-gateway/x", "cloudflare-workers-ai/x",
-                    "Anthropic/claude", "GOOGLE/gemini", "  google/gemini  "));
+TEST(OpencodeCommandTest, AForbiddenProviderIsRefused) {
+  ExpectRefused({"anthropic/claude-opus-5-5", "google/gemini-3",
+                 "cloudflare-ai-gateway/x", "cloudflare-workers-ai/x",
+                 "Anthropic/claude", "GOOGLE/gemini", "  google/gemini  "});
+}
 
 TEST(OpencodeCommandTest, TheRefusalNamesTheProviderAndWhy) {
   OpencodeBackend backend("/opt/bin/opencode");
@@ -266,7 +266,9 @@ TEST(OpencodeCommandTest, ARelativeDirectoryIsRefused) {
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("absolute")));
 }
 
-constexpr char kTestdata[] = "tools/agents/testdata/";
+// The recordings are installed under /test/data in the guest
+// (qemu_cc_test: relative paths preserved).
+constexpr char kTestdata[] = "/test/data/testdata/";
 
 std::string Recorded(const std::string &name) {
   absl::StatusOr<std::string> text =
@@ -436,10 +438,11 @@ TEST(OpencodeReadTest, AnErrorEventOfAnotherShapeStillEndsTheTurn) {
 }
 
 TEST(OpencodeReadTest, ANonzeroExitWithoutAnErrorEventIsAnError) {
-  TurnResult result = Read(TextEvent("hello"), 3);
+  TurnResult result = Read(TextEvent("hello"), kExitCode);
   EXPECT_FALSE(result.ended_cleanly());
   ASSERT_TRUE(result.has_error());
-  EXPECT_EQ(result.error().description(), "opencode exited with code 3");
+  EXPECT_EQ(result.error().description(),
+            absl::StrCat("opencode exited with code ", kExitCode));
 }
 
 TEST(OpencodeReadTest, ATurnWithoutJobCompleteEndsCleanlyAndSaysSo) {

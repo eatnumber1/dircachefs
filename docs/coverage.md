@@ -72,6 +72,11 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `tools/agents/foreman_history.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_history_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
+| `tools/agents/foreman_launch.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_launch_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
+| `tools/agents/foreman_main.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_launch_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
+| `tools/agents/foreman_owner.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_owner_run_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
+| `tools/agents/foreman_wrapup.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_owner_run_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
 
 ## Known coverage artifacts
 
