@@ -289,18 +289,27 @@ on the detail:
   resolve and phase 1, so the code verifies nothing there
   (`NotRefusedUnderTheLock`); the model keeps the test (`Phase1Verifies`,
   of D's entries clock `eseq`) for the configurations without the lock,
-  where it replies `EAGAIN`. The code has no refusal to make: the test
-  harness's invariant checker (`no-phase-1-refusal`, in every test of
-  `dir_cache_fs_test`) fails a test in which D's entries changed between
-  an unlink's or a rename's start and its phase 1, or were changing then.
+  where the request waits until no change of D's entries is in flight
+  and resolves again, without bound (`U_wait`, `R_wait`: `UnlinkWait`,
+  `RenameWait`; P6-S1). It never replies `EAGAIN` (`UnlinkNeverRefused`,
+  `RenameNeverRefused`; `docs/design.md`, "waiting or ... retrying without
+  bound"), and a rename always replies (`RenameReplies`). The code has no
+  such path: that wait and retry is a requirement on a multi-threaded
+  dcfs, which trace validation cannot check. The code has no refusal to
+  make: the test harness's invariant checker (`no-phase-1-refusal`, in
+  every test of `dir_cache_fs_test`) fails a test in which D's entries
+  changed between an unlink's or a rename's start and its phase 1, or were
+  changing then.
 - Not modelled: xattr values (an xattr change of D is an attribute change:
   it changes D's ctime), files' attributes (a file's attribute change, a
   write, fallocate or copy_file_range, is no request of D's; see
   [the attribute change](#the-end-of-an-attribute-change)), hard links, links
   across directories, out-of-band changes and `ReconcileAttrs`,
   `InvalidateInode` after `ESTALE`, refused boundaries, `ParentOf` of a
-  non-root directory, `RENAME_EXCHANGE`/`RENAME_NOREPLACE`, and the
-  periodic sync's timing (any request may be a sync point at any time, and
+  non-root directory, `RENAME_WHITEOUT` (dcfs refuses it with `EINVAL`, an
+  open question; `RENAME_NOREPLACE` and `RENAME_EXCHANGE` are modelled
+  since P6-S1, in the rename configurations), and the periodic sync's
+  timing (any request may be a sync point at any time, and
   `CacheDurable` may run between any two requests' steps; the durability
   model has the clock).
 - A handle that fails to open while its object exists is not modelled:
@@ -321,11 +330,12 @@ on the detail:
   ends such a trace ("failed"). F's create does (step 23.11:
   `FileCreatePhase3Failed`, gated by `Phase3CanFail`, which the born-dirty
   configurations turn on: path B of [Born-dirty
-  create](#born-dirty-create-step-2311)). D's own create still has no
-  failed-phase-3 step, which is benign: that state is the one a daemon
-  crash between the syscall and phase 3 leaves, less recovery, and the
-  born-dirty configurations, the only ones with `Phase3CanFail`, send no
-  requests to D.
+  create](#born-dirty-create-step-2311)). So does a rename (P6-S1:
+  `RenamePhase3Failed`, the same gate, on in the rename configurations):
+  its names stay unknown and it replies 0 (audit-races F7). D's own create
+  and unlink still have no failed-phase-3 step, which is benign: that
+  state is the one a daemon crash between the syscall and phase 3 leaves,
+  less recovery, and the born-dirty configurations send no requests to D.
 - A `syncfs` that succeeds without making anything durable is outside the
   model, whose sync makes the backing filesystem's current state the only one
   a crash may leave. A filesystem that went read-only by itself after an error
@@ -386,14 +396,16 @@ prints. A request's first step runs inside `Arrive`.
 | `AttrChangeSyscall` | Phase 2: the syscall changes D's attributes (never fails in the model) | Phase 2 | `backing::SetAttr`, `SetXattr`, `RemoveXattr`, `IoctlFd` |
 | `AttrChangePhase3` | `Mutation::End` (`AttrChangeEnd`; no record of its own), then the refresh's fill snapshot | Phase 3 (refreshes only) | `Mutation::End` |
 | `AttrChangeStat`, `AttrChangeFill` | The refresh of D's attributes as a fill, then the reply | Phase 3 | `backing::RefreshAttrs`, `RefreshAttrsFromFd` |
-| `UnlinkPhase1` | After resolving the name: `ENOENT`, or phase 1 (name and D's attributes unknown, D dirty). Without the kernel's lock only, `EAGAIN` instead if a change of D's entries began or ended since the request arrived (`rsnap`, of `eseq`) or is in flight (`Phase1Verifies`); the code has no such branch | Phase 1 | `DirCacheFS::RemoveChild`, `cache::BeginRemove` |
+| `UnlinkPhase1` | After resolving the name: `ENOENT`, or phase 1 (name and D's attributes unknown, D dirty). Without the kernel's lock only, if a change of D's entries began or ended since the request arrived (`rsnap`, of `eseq`) or is in flight (`Phase1Verifies` fails), it writes nothing and waits (`U_wait`); the code has no such branch | Phase 1 | `DirCacheFS::RemoveChild`, `cache::BeginRemove` |
+| `UnlinkWait`, `RenameWait` | Once no change of D's entries is in flight, resolve the (first) name again with a fresh snapshot, and go on to phase 1 again: the retry without bound a multi-threaded dcfs needs (P6-S1) | Concurrency ("waiting or ... retrying without bound") | none: the code relies on the kernel's lock |
 | `UnlinkSyscall` | unlinkat; `ENOENT` if gone | Phase 2 | `backing::UnlinkAt` |
 | `UnlinkPhase3` | Name absent if `Owns(D)`; `End` | Phase 3 | `cache::SetNegative`, `Mutation::Owns` |
 | `UnlinkStat`, `UnlinkFill`, `UnlinkFailed` | As for create | | `backing::RefreshAttrs`, `ReresolveAfterFailure` |
-| `RenameResolveDst` | After resolving the source: `ENOENT`, or resolve the destination | | `DirCacheFS::Rename` |
-| `RenamePhase1` | Both names and D's attributes unknown, D dirty. Without the kernel's lock only, `EAGAIN` instead where `Phase1Verifies` fails, as in `UnlinkPhase1` (`BugRenameStaleSource`: never) | Phase 1 | `cache::BeginRename`, `DirCacheFS::Rename` |
-| `RenameSyscall` | renameat2: moves whatever the source name holds now | Phase 2 | `backing::RenameAt` |
-| `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent; `End` | Phase 3 | `Rename`'s phase-3 transaction |
+| `RenameResolveDst` | After resolving the source: `ENOENT`, or resolve the destination. A rename arrives with flags `fl` (`RenameFlags`: `"none"`, or in the rename configurations also `"noreplace"` and `"exchange"`) | | `DirCacheFS::Rename` |
+| `RenamePhase1` | A `RENAME_EXCHANGE` whose destination resolved absent replies `ENOENT`. Else both names and D's attributes unknown, D dirty (`RenameMarks`); an exchange keeps the destination (`dst`). Without the kernel's lock only, where `Phase1Verifies` fails, it waits (`R_wait`), as in `UnlinkPhase1` (`BugRenameStaleSource`: never) | Phase 1 | `cache::BeginRename`, `DirCacheFS::Rename` |
+| `RenameSyscall` | renameat2 on what the names hold now (`RenamedNames`): `ENOENT` if the source is gone, or the destination for an exchange; `EEXIST` if the destination exists for `RENAME_NOREPLACE`; with `RenameCanRefuse`, `"EREFUSED"` (every other error, changing nothing) | Phase 2 | `backing::RenameAt` |
+| `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent (an exchange: the resolved destination); `End` | Phase 3 | `Rename`'s phase-3 transaction |
+| `RenamePhase3Failed` | With `Phase3CanFail`: phase 3's transaction fails; nothing is recorded, `End`, the refresh, and the reply is 0 | Phase 3 | `LogPhase3Failure` in `DirCacheFS::Rename` |
 | `RenameStat`, `RenameFill`, `RenameFailed`, `RenameFailed2` | As for create (a failure re-resolves both names) | | `RefreshAfterRename`, `ReresolveAfterFailure` |
 | (sync, first step) | The periodic sync point: snapshot of the fill guards' clock, then syncfs: every backing write so far is durable (`SyncBarrier`) | Sync points | `backing::SyncBacking`, `cache::BeginSync` |
 | `SyncClearDirty` | Clear D's dirty row (normal durability) unless a mutation of D began or ended since the snapshot or is in flight; forget `dirty.durable` | Sync points | `cache::ClearDirty` |
@@ -426,6 +438,12 @@ prints. A request's first step runs inside `Arrive`.
 | `BackingAtSyscall` | action property | While serving, the backing filesystem changes only at a mutation's syscall (a crash may undo unsynced changes: no request's effect). It holds by construction (only the syscall actions write `bCur`); it is the statement the other two rest on |
 | `CacheLearnsAtCommit` | action property | The cache learns (a name it did not know, D's attributes) only at a commit of what a request read: a resolve's, a population's, an attribute fill's, a mutation's phase 3 (the actions), or, in trace validation, the fills the code makes outside a request slot (`OutOfSlotFill`, `Trace.cfg`: `GetattrWhole`). With `EffectAtSyscall`, a fill's effect is on the cache only and changes nothing anyone sees |
 | `ReplyObservable` | action property (step 12.7b) | SibylFS's observation: every reply is one the backing filesystem gave. A mutation that reached its syscall replies that syscall's result (success, `EEXIST`, `ENOENT`); an answer (a lookup's entry or negative entry, a listing, D's attributes, an unlink's or rename's `ENOENT` from its resolve) is what the backing filesystem answered at some instant between the request's call and its reply; `EAGAIN` and `EINTR` come only from a request that had no effect. See [Replies](#replies-what-replyobservable-quantifies-over) for the exact quantifier and the errno classes |
+| `RefusedOnlyForAnOverlap`, `NotRefusedUnderTheLock` | action properties | An unlink's or rename's phase 1 does not verify (`Refused`: it waits to resolve again, or replies `EAGAIN` in the known bugs) only where a change of D's entries overlapped its resolve; with the kernel's lock, never |
+| `UnlinkNeverRefused`, `RenameNeverRefused` | action properties (P6-S1) | No unlink, no rename replies `EAGAIN`, with the kernel's lock or without it (`docs/design.md`, "waiting or ... retrying without bound"). On the reply step: the VIEW forgets an idle slot's reply |
+| `RenameObservedAtomic` | action property (P6-S1) | At a rename's syscall, what other requests see of D's names (`Observed`) changes exactly as the backing's renameat2 changes them (`RenamedNames`: the swap for an exchange; nothing on failure); at any other step of an in-flight rename, its two names change only at another request's syscall. No partial rename is ever visible |
+| `RenameErrorAtomic` | action property (P6-S1) | From a rename's failed syscall to its reply, what other requests see of its two names is the backing's, and the reply is the syscall's error (`EINTR` if its re-resolve is interrupted) |
+| `RenameCrashAtomic` | invariant (P6-S1) | `CrashRefines` with equality on the names: whatever a power loss leaves, what dcfs serves of D's names after recovery is exactly what the backing was left with |
+| `RenameReplies` | temporal (P6-S1; `MC_rename_liveness.cfg`) | `\A p \in Procs : ps[p].kind = "rename" ~> ps[p].pc = "idle"`: every rename replies, under `RequestFairness` (`MaxMutations` bounds the renames that can make it wait) |
 | `RecoveryTerminates` | temporal | `(mode # "up") ~> (mode = "up")`: after any crash or shutdown, the daemon gets back to serving (recovery always terminates) |
 | `InterruptBound` | invariant (over the ghost `nsys`, step 22.5) | After its interrupt arrives, a request takes at most `Run(kind)` more backing syscalls before it replies (2 for a create, 1 for another mutation past its syscall, a release and a readdirplus, 0 for the rest): `\A p \in Procs : ps[p].nsys <= Run(ps[p].kind)`. See [Timely interrupts](#timely-interrupts-step-225) |
 | `InterruptPrompt` | invariant (step 22.5, round 3) | `\A p \in Procs : ps[p].intr /\ ps[p].pc \in InterruptPcs => ps[p].nsys = 0`: a request at an interruption point with its interrupt arrived has taken no backing syscall since |
@@ -447,18 +465,22 @@ action property cannot see).
 
 The errno classes are the errnos the model's requests reply: `ok` (a
 negative entry is a successful reply, as `ReplyNegativeEntry` makes it),
-`ENOENT`, `EEXIST`, `EAGAIN` and `EINTR`. Every other errno (`ENOTEMPTY`,
-`EACCES`, `EIO`, ...) is one the model never replies: the model's syscalls
-fail only with create's `EEXIST` and unlink's and rename's `ENOENT`, and a
-trace whose request fails otherwise is cut there (`failed`, below). Adding
-`ENOTEMPTY` would need children of children.
+`ENOENT`, `EEXIST`, `EAGAIN`, `EINTR` and `EREFUSED`. `EREFUSED` (P6-S1)
+is every other error of a rename's syscall (`ENOTEMPTY`, `EACCES`,
+`EXDEV`, ...), which changes nothing and which the model does not tell
+apart (`RenameCanRefuse`). Every other errno (`ENOTEMPTY`, `EACCES`,
+`EIO`, ...) of another request is one the model never replies: the
+model's other syscalls fail only with create's `EEXIST`, unlink's
+`ENOENT` and a rename's `ENOENT` or `EEXIST` (`RENAME_NOREPLACE`), and a
+trace whose request fails otherwise is cut there (`failed`, below).
+Adding `ENOTEMPTY` would need children of children.
 
 The instants of a request are the backing states from its call to its
 reply: the one at its call and each one a syscall made since (the backing
 filesystem changes at nothing else: `BackingAtSyscall`). Rather than keep
 those states, each request keeps only the answers its own queries had at
 them (`BAns`: a lookup's name, an unlink's or a rename's source name until
-its phase 1, D's attributes for a getattr, the listing for a readdir, both
+its phase 1, and a `RENAME_EXCHANGE`'s destination too, D's attributes for a getattr, the listing for a readdir, both
 for a readdirplus): when a syscall changes D, every other request in
 flight adds to `win` the answers it had before and no longer has
 (`Remember`), so `Window(r) = r.win ∪ BAns(r, bCur)` is every answer the
@@ -534,8 +556,9 @@ readdirplus that replied only D's attributes is rejected. In words:
   is checked as strictly as a readdir's.
 - **`EAGAIN` and `EINTR`** report that nothing happened: they are allowed
   only from a request that had no effect point, that is no syscall that
-  succeeded (a mutation interrupted before its syscall; an unlink, rename
-  or readdir that gave up; a failed mutation interrupted in its re-resolve,
+  succeeded (a mutation interrupted before its syscall; a readdir that
+  gave up, and no unlink or rename since P6-S1, whose phase 1 waits
+  instead; a failed mutation interrupted in its re-resolve,
   which replies `EINTR` rather than its syscall's error:
   `ReresolveAfterFailure`, and the model's `Interrupt` at the re-resolve's
   `RN_probe` or `PD_read`). An interrupt after a syscall that succeeded
@@ -796,7 +819,10 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_liveness.cfg` | `liveness_test` (medium) | as small with 1 slot, no VIEW; plus `RecoveryTerminates`. It checks the invariants, the three effect-point properties and `RecoveryTerminates` (TLC reads both of its `PROPERTIES` sections), but not `ReplyObservable`: the reply ghost is off (`RecordReply <- ForgetReply`), since without a VIEW the idle slot's last reply tripled the states (338,790) | 244,552 | ~2 min |
 | `MC_large.cfg` | `large_test` (large) | 3 mutations, 2 crashes; `ReplyObservable` | 10,239,570 | ~20 min unloaded (CI 634 s on 2026-10-08 before step 12.6b's daemon crash; 27 min alone at load 11 without `ReplyObservable`, 64 min with it at load 9-12, 2026-10-08) |
 | `MC_nolock.cfg` | `nolock_test` (large) | as small without the kernel lock; the three effect-point properties (since step 12.12a) and `ReplyObservable` (lookups and listings overlap mutations here) | 5,135,486 (8,224,822 while phase 1 retried) | 24 min at load 20-40 (2026-10-25); ~6 min unloaded (CI 506 s before step 12.6b's daemon crash, for 6.37M states; 19 min alone at load 11, 2026-10-08) |
-| `MC_nolock_small.cfg` | `nolock_small_test` (medium) | step 12.12a (the audit's G4): as nolock with no crash and only `NolockGuardRequests` (lookups, listings, creates, unlinks, renames), so that `Mutation::Owns`, the phase-1 test and the fill guards meeting a mutation bite before the large tier (`known_bug_rename_stale_source_nolock_small_test` finds R4 in these bounds); all invariants, the four action properties and `RefusedOnlyForAnOverlap` | 212,726 (350,330 while phase 1 retried; 343,294 on the earlier base) | 58 s at load 7-14 (2026-10-25; 51 s at load 19, 2026-10-18); with every kind but readdirplus 1,990,812 (6 min), with sync points added 1,185,567 (both while phase 1 retried) |
+| `MC_nolock_small.cfg` | `nolock_small_test` (medium) | step 12.12a (the audit's G4): as nolock with no crash and only `NolockGuardRequests` (lookups, listings, creates, unlinks, renames), so that `Mutation::Owns`, the phase-1 test and the fill guards meeting a mutation bite before the large tier (`known_bug_rename_stale_source_nolock_small_test` finds R4 in these bounds); all invariants, the four action properties, `RefusedOnlyForAnOverlap` and `UnlinkNeverRefused` (P6-S1: an unlink or rename whose phase 1 does not verify waits, `U_wait`, `R_wait`) | 223,970 (212,726 when phase 1 replied `EAGAIN`; 350,330 while phase 1 retried; 343,294 on the earlier base) | 79 s (2026-10-31; 58 s at load 7-14, 2026-10-25; 51 s at load 19, 2026-10-18); with every kind but readdirplus 1,990,812 (6 min), with sync points added 1,185,567 (both while phase 1 retried) |
+| `MC_rename_nolock.cfg` | `rename_nolock_test` (medium) | P6-S1, the main rename configuration: 2 names, 2 slots, 2 mutations, no crash, no kernel lock; renames with every flag, lookups and listings (`RenameNolockRequests`); a rename's phase 1 may not verify and wait (`R_wait`), its syscall may fail (`EREFUSED` included) and its phase 3 may fail; `RenameCrashAtomic`, `RenameObservedAtomic`, `RenameErrorAtomic`, `RenameNeverRefused`, `RefusedOnlyForAnOverlap`, the effect-point properties and `ReplyObservable` | 347,583 (3 slots passed 3.9 million, its queue growing, at the 900 s timeout) | 88 s alone (2026-10-31) |
+| `MC_rename.cfg` | `rename_test` (medium) | P6-S1: the bounds of `MC_rename_nolock.cfg` with the kernel lock, sync points and 1 crash (`RenameRequests`); `CacheNeverWrong`, `CrashSafe`, `RenameCrashAtomic`, `RenameObservedAtomic`, `RenameErrorAtomic`, `RenameNeverRefused` and `NotRefusedUnderTheLock` | 208,736 | 44 s alone (2026-10-31) |
+| `MC_rename_liveness.cfg` | `rename_liveness_test` (small) | P6-S1: `FairSpec`, no VIEW; 2 names, 2 slots, 2 mutations, no crash, no kernel lock, renames without flags and lookups (`RenameLivenessRequests`), a syscall and phase 3 that do not fail, no periodic durable point (`CacheDurable <- NoCacheDurable`); `RenameReplies` | 15,556 (1,113,149 in 12 min with every flag, both failures and the durable point) | 15 s alone (2026-10-31) |
 | `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 757,278 (547,645 before step 25.28b; 280,869 before step 22.5; 1,134,929 with arrival anywhere and round 1's interruption points) | ~2 min at load 2, 3.4 min at load 60 (2026-10-18) |
 | `MC_long_names.cfg` | `long_names_test` (medium) | as small with `LongNames = {"b"}`, 1 mutation | 535,805 (429,426 on the earlier base) | 1.8 min at load 19 (2026-10-18) |
 | `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 1,755,235 (892,708; 3,908,815 with arrival anywhere) | 18.9 min at load 65 (2026-10-18) |
@@ -819,7 +845,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 `coverage` attribute). The reports list the actions taken by no step and
 why: F's actions, interrupts and crashes where the configuration has
 none, and `RenameFailed`, `RenameFailed2` and `UnlinkFailed`, dead in
-every configuration.
+every configuration (the first two but the rename ones, P6-S1).
 
 `Interrupts` (Phase 22) is off in the first five: with it, `MC_small.cfg`
 grows to 2,154,085 states (6 min), so the interrupts have configurations
@@ -882,7 +908,15 @@ FALSE in the real configurations.
 | `interruption_point_removed_unlink` | not historical (step 22.5): the interruption point before an unlink's syscall deleted (`InterruptPcs <- InterruptPcsWithoutUnlink`); unseen while the bound was 2 for every kind | `InterruptBound` | an unlink resolves its name, phase 1; its interrupt arrives; it takes its syscall and the refresh of D's attributes: 2, an unlink's `Run` being 1 |
 | `interrupt_ignored` | not historical (step 22.5): interruption points that never see the interrupt (`Sees <- SeesNothing`): Phase 22's model, whose `Interrupt` was a step that may happen; no `VIEW` | `InterruptActedOn` (temporal) | a lookup lists D; its interrupt arrives before the listing's commit (`PD_commit`, an interruption point); it commits and replies its answer, never `EINTR` |
 | `interrupt_not_replied` | not historical (step 22.5): an interruption point that stops the request, which never replies (`InterruptReplies <- InterruptNeverReplies`; the kernel waits for a reply even for a SIGKILLed caller); deadlock checking off (`CHECK_DEADLOCK FALSE`): every request can end up stuck, getattrs included since 22.5 made their refreshes interruption points; no `VIEW` | `InterruptedReplies` (temporal) | a create's phase 1; its interrupt arrives; at its interruption point it has no step left, while getattrs go on in the other slot |
-| `phase1_reads_every_guard_event` | The phase-1 verification an unlink and a rename had (every guard event of D since the resolve, none in flight; `ResolveSnapshot <- GuardSnapshot`, `Phase1Verifies <- Phase1VerifiesGuards`); with the kernel lock | `NotRefusedUnderTheLock` | an unlink of `a` resolves it; a rename of D within its parent begins (no lock of D); the unlink's phase 1 replies `EAGAIN` though `a` holds what it resolved |
+| `phase1_reads_every_guard_event` | The phase-1 verification an unlink and a rename had (every guard event of D since the resolve, none in flight; `ResolveSnapshot <- GuardSnapshot`, `Phase1Verifies <- Phase1VerifiesGuards`); with the kernel lock | `NotRefusedUnderTheLock` | an unlink of `a` resolves it; a rename of D within its parent begins (no lock of D); the unlink's phase 1 does not verify and waits to resolve again (`U_wait`) though `a` holds what it resolved |
+| `rename_drops_dst_early` | not historical (P6-S1): a rename's phase 1 records the destination absent instead of unknown (`RenameMarks <- DropDstEarly`); without the kernel lock | `RenameObservedAtomic` | a rename of `a` over an existing `b`: its phase 1 makes `b` missing in a step that is no syscall, while the backing filesystem has `b` until the renameat2 |
+| `rename_keeps_src_known` | not historical (P6-S1): a rename's phase 1 marks only the destination unknown (`RenameMarks <- KeepSrcKnown`); without the kernel lock | `RenameObservedAtomic` | a rename of `a` to `b`: at its renameat2 the backing filesystem moves `a`, but the cache still answers `a` with the object it resolved, so `a` is seen in both places |
+| `rename_phase3_before_syscall` | not historical (P6-S1): phase 3's outcome written at phase 1, never undone when the renameat2 fails (`RenameMarks <- Phase3AtPhase1`); without the kernel lock | `RenameErrorAtomic` | a rename with `RENAME_NOREPLACE` over an existing name (or one that fails with `EREFUSED`): phase 1 writes the renamed names, the renameat2 fails, the backing filesystem keeps both names and the cache serves the rename that did not happen |
+| `rename_reply_eagain` | the model before P6-S1: a rename whose phase 1 does not verify replies `EAGAIN` (`Phase1Refusal <- ReplyEagain`); without the kernel lock | `RenameNeverRefused` | two renames of `a` and `b` overlap; the second one's phase 1 does not verify and replies `EAGAIN` |
+| `unlink_reply_eagain` | the model before P6-S1, for an unlink (Main's ruling Q3; `Phase1Refusal <- ReplyEagain`), in `MC_nolock_small.cfg`'s bounds | `UnlinkNeverRefused` | a create or another unlink changes D's entries while an unlink resolves its name; the unlink's phase 1 replies `EAGAIN` |
+| `rename_no_retry_progress` | not historical (P6-S1): a rename that waits resolves again but keeps the snapshot it took at its arrival (`RetrySnapshot <- StaleRetrySnapshot`), in `MC_rename_liveness.cfg`'s bounds | `RenameReplies` (temporal) | two renames overlap; the one whose phase 1 did not verify resolves again forever, its stale snapshot never verifying |
+| `rename_phase1_not_durable` | crash F1 for a rename (`BugPhase1NotDurable`), in `MC_rename.cfg`'s bounds | `RenameCrashAtomic` | a rename's phase 1 commits at normal durability; after its renameat2 a power loss keeps the backing's new names and loses the marks, and recovery serves the old names |
+| `rename_sync_clears_dirty` | `sync_during_mutation` for a rename (`BugSyncIgnoresMutations`), in `MC_rename.cfg`'s bounds | `RenameCrashAtomic` | a sync point clears D's dirty mark while a rename of D is in flight before its renameat2; the renameat2 changes the backing filesystem under a clean cache, and after a power loss recovery serves the old names |
 | `attr_change_end_skipped` | 8.2's mutation survivors (step 12.11): a deleted `Mutation::End` after an attribute change (`AttrChangeEnd <- AttrChangeEndSkipped`) | `GuardsBalanced` | an attribute change of D: phase 1, its syscall; its end leaves `FillGuards::inflight` raised with no request in flight (its refresh, and every later fill of D, is then refused) |
 | `borndirty_*` | step 23.11 | `CrashSafe` | see [Born-dirty create](#born-dirty-create-step-2311) |
 | `sync_by_file_fsync` | not historical (step 12.8): a sync point after FSYNC (`FsyncSyncPoint <- Yes`; since step 25.28b an FSYNC runs no `syncfs`) whose only barrier is the file's fsync (`SyncBarrier <- FsyncOnly`), under the `"ext4"` regime (`MClitmus.tla`'s implied-directory-fsync program) | `CrashSafe` | create f: phase 1, its syscall, phase 3 (f recorded present); write f; FSYNC of f: its fsync makes f's data durable, not its entry in D (Ferrite's Definition 7), and `ClearDirty` takes D out of the dirty set: a power loss may now lose the create while the database says f is present and recovery has nothing to forget. Under `"seq"` the same configuration finds nothing |
@@ -1475,7 +1509,8 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 Never taken: **`UnlinkFailed`, `RenameFailed`, `RenameFailed2`**. They need
 the name to vanish between the resolve and the syscall, which nothing in
 the model can do (see [Changing the model](#changing-the-model): they
-report 0 in every configuration too), and in the code only an out-of-band
+report 0 in every configuration too but the rename ones, P6-S1, whose
+syscall can fail otherwise), and in the code only an out-of-band
 change can, which the model does not have either. The code's failure path
 for other errors (`ENOTEMPTY`, `EACCES`, ...) ends the trace with a cut
 instead (a finding below).
@@ -2160,8 +2195,11 @@ model in the same change (AGENTS.md). In practice:
   state it could reach. 12.13's mutation sweep says whether the
   invariants about such a row bite.
 - Keep every action reachable: run TLC with `-coverage 1` and check that
-  no action reports 0, except these, which report 0 in every
-  configuration: `RenameFailed`, `RenameFailed2` and `UnlinkFailed`.
+  no action reports 0, except `UnlinkFailed`, which reports 0 in every
+  configuration, and `RenameFailed` and `RenameFailed2`, which report 0
+  in every configuration but the rename ones (P6-S1: there a rename's
+  syscall fails with `EEXIST` for `RENAME_NOREPLACE`, with `ENOENT` for
+  an exchange whose destination is gone, or with `EREFUSED`).
   `small_coverage_test` and `nolock_small_coverage_test` check it for
   their configurations against `coverage/`; a new action shows up in
   their log, and goes into the report when it is regenerated.
@@ -2171,8 +2209,8 @@ model in the same change (AGENTS.md). In practice:
   to begin while another mutation of D is in flight or has run since the
   resolve, and the model has no out-of-band changes. They stay because the
   code's failure paths do (an out-of-band change can still make the
-  syscall fail). `MC_nolock.cfg` reaches both branches of a failed
-  phase-1 verification (the retry and the `EAGAIN`).
+  syscall fail). `MC_nolock.cfg` reaches a failed phase-1 verification
+  and its wait (`UnlinkWait`, `RenameWait`: the request resolves again).
 
 ## The revalidation model
 

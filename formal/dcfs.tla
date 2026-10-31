@@ -189,10 +189,12 @@ NoRes == [k |-> "none", name |-> None, o |-> NoObj, s |-> {}, v |-> 0]
 (* or an error carries none), and the kind of the request that replied     *)
 (* (`k`, set by Reply). The classes are the errnos the model's             *)
 (* requests reply: "ok" (a negative entry is a successful reply),          *)
-(* "ENOENT", "EEXIST", "EAGAIN" and "EINTR". Every other errno             *)
-(* (ENOTEMPTY, EACCES, EIO, ...) is one the model never replies; a trace   *)
-(* with one is cut there (README, "Trace validation").                     *)
-Errnos == {"ok", "ENOENT", "EEXIST", "EAGAIN", "EINTR"}
+(* "ENOENT", "EEXIST", "EAGAIN", "EINTR" and "EREFUSED", a rename's        *)
+(* syscall's every other error (RenameCanRefuse: ENOTEMPTY, EACCES, EXDEV, *)
+(* ...), which the model does not tell apart. Every other errno of every   *)
+(* other request is one the model never replies; a trace with one is cut   *)
+(* there (README, "Trace validation").                                     *)
+Errnos == {"ok", "ENOENT", "EEXIST", "EAGAIN", "EINTR", "EREFUSED"}
 Rep(e, a) == [e |-> e, a |-> a, k |-> None]
 NoRep == Rep(None, {})
 
@@ -331,13 +333,16 @@ BListing(b) == {x \in Names : b.names[x] # NoObj}
 \* The answers backing state b gives to the queries a request (slot state
 \* r) can still reply an answer to: a lookup's name; an unlink's or a
 \* rename's (source) name until its phase 1 or syscall (its reply is then
-\* the syscall's, or EAGAIN/EINTR); D's attributes for a getattr; the
-\* listing for a readdir; both for a readdirplus. None for a create or a
-\* sync, which reply no answer.
+\* the syscall's, or EINTR), and a RENAME_EXCHANGE's destination too (its
+\* ENOENT if that is missing); D's attributes for a getattr; the listing
+\* for a readdir; both for a readdirplus. None for a create or a sync,
+\* which reply no answer.
 BAns(r, b) ==
     CASE r.kind = "lookup" -> {FoundOrNeg(r.n, b.names[r.n])}
       [] r.kind \in {"unlink", "rename"} /\ r.mseq = 0 /\ r.eff = None ->
            {FoundOrNeg(r.n, b.names[r.n])}
+             \cup (IF r.fl = "exchange" THEN {FoundOrNeg(r.m, b.names[r.m])}
+                   ELSE {})
       [] r.kind = "getattr" -> {AttrRes(b.ver)}
       [] r.kind = "readdir" -> {ListRes(BListing(b))}
       [] r.kind = "readdirplus" -> {ListRes(BListing(b)), AttrRes(b.ver)}
@@ -1038,15 +1043,37 @@ A3(p) ==
 \* name and D's attributes unknown, D dirty), then the unlinkat syscall.
 \* The code's phase 1 cannot refuse: with the kernel's lock no change of
 \* D's entries overlaps the resolve (Phase1Verifies, NotRefusedUnderTheLock).
-\* Without the lock, where Phase1Verifies fails, Phase1Refusal: the model
-\* replies EAGAIN, writing nothing (`wait` is unused).
+\* Without the lock, where Phase1Verifies fails, Phase1Refusal: the request
+\* writes nothing, waits at `wait` (U_wait, R_wait) until no change of D's
+\* entries is in flight, and resolves again (Retry), without bound
+\* (docs/design.md, "waiting or ... retrying without bound"). The code has
+\* no such path, relying on the lock: it is what a multi-threaded dcfs must
+\* implement, by a retry or a wait that blocks the overlapping change. The
+\* wait gives up the daemon's one thread (`running`), else the change it
+\* waits for could never end. known_bugs/rename_reply_eagain and
+\* unlink_reply_eagain override it with ReplyEagain, the model before
+\* P6-S1: EAGAIN, which docs/design.md forbids.
+WaitToRetry(p, r, wait) ==
+    /\ ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = wait]]
+    /\ running' = None
+Phase1Refusal(p, r, wait) == WaitToRetry(p, r, wait)
 ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
-Phase1Refusal(p, r, wait) == ReplyEagain(p, r, wait)
 \* The snapshot of D's entries a request takes when it resolves again.
 \* known_bugs/rename_no_retry_progress overrides it with
 \* StaleRetrySnapshot, which keeps the one it took at its arrival.
 RetrySnapshot(r) == ResolveSnapshot
 StaleRetrySnapshot(r) == r.rsnap
+\* The wait's end: once no change of D's entries is in flight, resolve the
+\* first name again (continuing at `cont`), with a fresh snapshot. The
+\* request keeps its `win`: its answers are still the backing's since its
+\* call.
+Retry(p, label, cont) ==
+    /\ At(p, label) /\ ~EntriesInFlight
+    /\ Then(p, [ps[p] EXCEPT !.pc = "LK", !.lk = ps[p].n, !.cont = cont,
+                             !.res = NoRes, !.src = NoObj, !.dst = NoObj,
+                             !.rsnap = RetrySnapshot(ps[p])])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
 U1(p) ==
     /\ At(p, "U1")
     /\ LET r == ps[p] IN
@@ -1087,7 +1114,11 @@ U3(p) ==
                                !.was = FALSE])
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
-(* Rename within D (DirCacheFS::Rename, flags 0). *)
+(* Rename within D (DirCacheFS::Rename): flags 0, RENAME_NOREPLACE or     *)
+(* RENAME_EXCHANGE (`fl`: "none", "noreplace", "exchange"; RenameFlags).  *)
+(* RENAME_WHITEOUT, which dcfs refuses with EINVAL, is not modelled: an    *)
+(* open question (docs/plan/notes/p6-rename-tests-design-2026-10-31.md,    *)
+(* Q2).                                                                    *)
 
 \* After resolving the source: ENOENT, or resolve the destination.
 R0(p) ==
@@ -1100,10 +1131,12 @@ R0(p) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* Phase 1 (cache::BeginRename): both names and D's attributes unknown, D
-\* dirty (RenameMarks: what phase 1 writes of cache d), then renameat2. As
-\* in U1, the code's cannot refuse; without the lock, Phase1Refusal where
-\* Phase1Verifies fails.
+\* After resolving the destination: a RENAME_EXCHANGE with none replies
+\* ENOENT. Else phase 1 (cache::BeginRename): both names and D's
+\* attributes unknown, D dirty (RenameMarks: what phase 1 writes of cache
+\* d), then renameat2; an exchange keeps the destination it resolved
+\* (`dst`). As in U1, the code's cannot refuse; without the lock,
+\* Phase1Refusal where Phase1Verifies fails.
 \* BugRenameStaleSource: no test, even without the lock (finding
 \* rename_stale_source: phase 3 links the source it resolved under the new
 \* name, which another rename moved meanwhile).
@@ -1111,54 +1144,90 @@ RenameMarks(r, d) == MarkUnknown(d, {r.n, r.m}, TRUE)
 R1(p) ==
     /\ At(p, "R1")
     /\ LET r == ps[p] IN
-       IF BugRenameStaleSource \/ Phase1Verifies(r)
+       IF r.fl = "exchange" /\ r.res.k = "neg"
+       THEN /\ Reply(p, r, Rep("ENOENT", {r.res}))
+            /\ UnchangedDB /\ UnchangedGuards
+       ELSE IF BugRenameStaleSource \/ Phase1Verifies(r)
        THEN /\ BeginWith(RenameMarks(r, dbCur), {r.n, r.m})
-            /\ Syscall(p, [InFlight(r, "R_sys") EXCEPT !.rsnap = 0])
+            /\ Syscall(p, [InFlight(r, "R_sys") EXCEPT
+                             !.rsnap = 0,
+                             !.dst = IF r.fl = "exchange" THEN r.res.o
+                                     ELSE NoObj])
        ELSE /\ UnchangedDB /\ UnchangedGuards
             /\ Phase1Refusal(p, r, "R_wait")
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Whether renameat2 may fail with an error the model does not tell apart
-\* ("EREFUSED"): off (the rename configurations: RenameCanRefuse <-
-\* CanFail).
+\* ("EREFUSED": ENOTEMPTY, EACCES, EXDEV, ENOSPC, ...), changing nothing:
+\* off (the rename configurations: RenameCanRefuse <- CanFail).
 RenameCanRefuse == FALSE
-\* Phase 2: renameat2(D, n, D, m): moves whatever n names now over m;
-\* ENOENT if n is gone.
+\* What renameat2(D, n, D, m) with flags fl makes of D's names o, when it
+\* succeeds: a swap for RENAME_EXCHANGE, else m names what n named and n
+\* nothing (RSys; RenameObservedAtomic).
+RenamedNames(o, n, m, fl) ==
+    IF fl = "exchange" THEN [o EXCEPT ![m] = o[n], ![n] = o[m]]
+    ELSE [o EXCEPT ![m] = o[n], ![n] = NoObj]
+\* Phase 2: renameat2(D, n, D, m, fl) on what the names hold now: ENOENT if
+\* n is gone, or if m is for a RENAME_EXCHANGE; EEXIST if m exists for a
+\* RENAME_NOREPLACE; else n's object moves over m (RenamedNames: the two
+\* swap for an exchange).
 RSys(p) ==
     /\ At(p, "R_sys")
-    /\ LET n == ps[p].n
-           m == ps[p].m
-       IN IF bCur.names[n] # NoObj
-          THEN /\ stamp' = stamp + 1
-               /\ MutSyscall(p, [ps[p] EXCEPT !.pc = "R3", !.eff = "ok"],
-                     [bCur EXCEPT !.names = [@ EXCEPT ![m] = bCur.names[n],
-                                                     ![n] = NoObj],
-                                 !.ver = stamp])
-          ELSE /\ UNCHANGED <<bCur, bSeq, stamp>>
-               /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "R_fail",
-                                                !.eff = "ENOENT"])
+    /\ LET r == ps[p]
+           fails == IF bCur.names[r.n] = NoObj THEN "ENOENT"
+                    ELSE IF r.fl = "exchange" /\ bCur.names[r.m] = NoObj
+                    THEN "ENOENT"
+                    ELSE IF r.fl = "noreplace" /\ bCur.names[r.m] # NoObj
+                    THEN "EEXIST"
+                    ELSE None
+           Failed(e) ==
+               /\ UNCHANGED <<bCur, bSeq, stamp>>
+               /\ AfterSyscall(p, [r EXCEPT !.pc = "R_fail", !.eff = e])
+       IN \/ /\ fails = None
+             /\ stamp' = stamp + 1
+             /\ MutSyscall(p, [r EXCEPT !.pc = "R3", !.eff = "ok"],
+                   [bCur EXCEPT !.names = RenamedNames(@, r.n, r.m, r.fl),
+                               !.ver = stamp])
+          \/ fails # None /\ Failed(fails)
+          \/ RenameCanRefuse /\ Failed("EREFUSED")
     /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
 
 \* Phase 3, one transaction if Owns(D): m -> the source (resolved before
-\* phase 1, and verified by it), n absent. End; RefreshAfterRename's
-\* RefreshAttrs(D) as a fill.
+\* phase 1, and verified by it), n absent, or for an exchange n -> the
+\* destination. End; RefreshAfterRename's RefreshAttrs(D) as a fill.
 R3(p) ==
     /\ At(p, "R3")
     /\ LET r == ps[p] IN
        /\ Commit(Restore(r, IF Owns(r)
                             THEN [dbCur EXCEPT !.dent[r.m] = r.src,
-                                               !.dent[r.n] = Absent]
+                                               !.dent[r.n] =
+                                                 IF r.fl = "exchange"
+                                                 THEN r.dst ELSE Absent]
                             ELSE dbCur), FALSE)
        /\ EndMutation(TRUE)
        /\ Syscall(p, [r EXCEPT !.pc = "R_stat", !.snap = seq + 1, !.mseq = 0,
-                               !.src = NoObj, !.was = FALSE])
+                               !.src = NoObj, !.dst = NoObj, !.was = FALSE])
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
+
+\* Phase 3's transaction fails after the rename's syscall (a full cache
+\* disk; audit-races F7, rename.sh's phase3-failure-still-succeeds):
+\* nothing is committed, the names stay unknown, Mutation::End, and the
+\* refresh and the reply (0) as after R3. Phase3CanFail enables it, and a
+\* create's (FCRecFailed): off but in the configurations of step 23.11 and
+\* the rename configurations.
+Phase3CanFail == FALSE
+R3Failed(p) ==
+    /\ Phase3CanFail /\ At(p, "R3")
+    /\ EndMutation(TRUE)
+    /\ Syscall(p, [ps[p] EXCEPT !.pc = "R_stat", !.snap = seq + 1, !.mseq = 0,
+                                !.src = NoObj, !.dst = NoObj, !.was = FALSE])
+    /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
 
 \* After a failed rename re-resolved n: re-resolve m too.
 RFail2(p) ==
     /\ At(p, "R_fail2")
     /\ Then(p, [ps[p] EXCEPT !.pc = "LK", !.lk = ps[p].m, !.cont = "Reply",
-                             !.res = NoRes, !.src = NoObj])
+                             !.res = NoRes, !.src = NoObj, !.dst = NoObj])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -1325,8 +1394,8 @@ CanArrive(p) == CanArriveAnywhere(p)
 \* interruption point: no step from them reads `intr`.
 QuietPcs ==
     {"LK", "RN_commit", "RD", "RDP_fill", "GA_fill", "C_rec", "C_fill",
-     "C_fail", "U1", "U3", "U_fill", "U_fail", "R0", "R1", "R3", "R_fill",
-     "R_fail", "R_fail2", "A3", "A_fill", "S2", "W_reply", "FR_fill",
+     "C_fail", "U1", "U3", "U_fill", "U_fail", "U_wait", "R0", "R1", "R3",
+     "R_fill", "R_fail", "R_fail2", "R_wait", "A3", "A_fill", "S2", "W_reply", "FR_fill",
      "FG_fill", "FG_rfill", "FS_end", "FS_fill", "FC_rec", "FC_mark",
      "FC_fail", "FL_commit", "Y_reply"}
 ASSUME QuietPcs \cap InterruptPcs = {}
@@ -1694,8 +1763,7 @@ FCMark(p) ==
 \* (CreatedButNotCompleted, step 11.4: true at the reply, and the kernel
 \* then drops its negative dentry, so the next lookup asks dcfs). F's name
 \* stays unknown and D dirty, as after a daemon crash at that point.
-\* Phase3CanFail enables it (the configurations of step 23.11).
-Phase3CanFail == FALSE
+\* Phase3CanFail (R3Failed's) enables it.
 FCRecFailed(p) ==
     /\ Phase3CanFail /\ At(p, "FC_rec")
     /\ EndMutation(TRUE)
@@ -1818,11 +1886,11 @@ Arrive(p) ==
                                 EXCEPT !.rsnap = ResolveSnapshot])
        \/ /\ "rename" \in Requests /\ LockFree(KernelDirLock)
           /\ muts < MaxMutations /\ muts' = muts + 1
-          /\ \E n, m \in Names :
+          /\ \E n, m \in Names, fl \in RenameFlags :
                /\ n # m /\ ArriveAllowed("rename", n, m)
                /\ LKFrom(p, [NewReq("rename", n, m, "LK", n, "R0",
                                     KernelDirLock)
-                                EXCEPT !.rsnap = ResolveSnapshot])
+                                EXCEPT !.rsnap = ResolveSnapshot, !.fl = fl])
        \/ /\ "attrchange" \in Requests /\ LockFree(KernelDirLock)
           /\ muts < MaxMutations /\ muts' = muts + 1
           /\ ArriveAllowed("attrchange", None, None)
@@ -1929,6 +1997,9 @@ RenameStat(p)      == Stat(p, "R_stat", "R_fill") /\ F
 RenameFill(p)      == FillAttrsAndReply(p, "R_fill") /\ F
 RenameFailed(p)    == Fail(p, "R_fail", ps[p].n, "R_fail2") /\ F
 RenameFailed2(p)   == RFail2(p) /\ F
+RenamePhase3Failed(p) == R3Failed(p) /\ F
+RenameWait(p)      == Retry(p, "R_wait", "R0") /\ F
+UnlinkWait(p)      == Retry(p, "U_wait", "U1") /\ F
 AttrChangeSyscall(p) == ASys(p) /\ F
 AttrChangePhase3(p) == A3(p) /\ F
 AttrChangeStat(p)  == Stat(p, "A_stat", "A_fill") /\ F
@@ -2212,7 +2283,8 @@ RequestStep(p) ==
     \/ UnlinkStat(p) \/ UnlinkFill(p) \/ UnlinkFailed(p)
     \/ RenameResolveDst(p) \/ RenamePhase1(p) \/ RenameSyscall(p)
     \/ RenamePhase3(p) \/ RenameStat(p) \/ RenameFill(p)
-    \/ RenameFailed(p) \/ RenameFailed2(p)
+    \/ RenameFailed(p) \/ RenameFailed2(p) \/ RenamePhase3Failed(p)
+    \/ RenameWait(p) \/ UnlinkWait(p)
     \/ AttrChangeSyscall(p) \/ AttrChangePhase3(p)
     \/ AttrChangeStat(p) \/ AttrChangeFill(p)
     \/ SyncClearDirty(p)
@@ -2615,10 +2687,12 @@ FsyncedCacheDurable ==
          (Serving /\ ps[p].pc = "Y_reply" /\ ps'[p].pc = "idle")
            => dbOpts' = {dbCur'}]_vars
 
-\* An unlink's or rename's phase 1 replies EAGAIN, writing nothing.
+\* An unlink's or rename's phase 1 does not verify: it writes nothing and
+\* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain).
 Refused(p) ==
-    /\ Serving /\ ps[p].pc \in {"U1", "R1"} /\ ps'[p].pc = "idle"
-    /\ ps'[p].rep.e = "EAGAIN"
+    /\ Serving /\ ps[p].pc \in {"U1", "R1"}
+    /\ \/ ps'[p].pc \in {"U_wait", "R_wait"}
+       \/ ps'[p].pc = "idle" /\ ps'[p].rep.e = "EAGAIN"
 
 \* Without the kernel's lock, only where a change of D's entries began or
 \* ended since the request arrived, or is in flight: never for a guard
@@ -2655,13 +2729,6 @@ UnlinkNeverRefused == [][NotRefusedStep("unlink")]_vars
 (* section 3.2). Each property is stated for rename by name, though a      *)
 (* general one (EffectAtSyscall, ReplyObservable, CrashSafe) implies part  *)
 (* of it, as CrashRefines is.                                              *)
-
-\* What renameat2(D, n, D, m) with flags fl makes of D's names o, when it
-\* succeeds: a swap for RENAME_EXCHANGE, else m names what n named and n
-\* nothing.
-RenamedNames(o, n, m, fl) ==
-    IF fl = "exchange" THEN [o EXCEPT ![m] = o[n], ![n] = o[m]]
-    ELSE [o EXCEPT ![m] = o[n], ![n] = NoObj]
 
 \* What other requests see of D's names changes at a rename's syscall
 \* exactly as the backing's renameat2 changes them (taken as one atomic

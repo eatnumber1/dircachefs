@@ -80,7 +80,12 @@ dashboard_lanes_allocator | tools/agents/dashboard_lanes.py | formal/allocator.t
 gap: dashboard_lanes_allocator | formal/allocator.tla has no *Trace.tla: a Python tool that emits no protocol trace to replay, so TLC checks its properties against the seed rows
 
 # The dcfs daemon (dcfs/): the write-through protocol, then what the other
-# models of formal/ cover of the same directory.
+# models of formal/ cover of the same directory. dcfs.tla's wait and retry of
+# an unlink or rename whose phase 1 does not verify (U_wait, R_wait; P6-S1)
+# has no code to trace: under the kernel's lock of the parent directory the
+# code's phase 1 always verifies (dcfs/dir_cache_fs.cc, "Phase 1 refuses
+# nothing"). The retry is a requirement on a multi-threaded dcfs that does
+# not rely on that lock, not a description of today's code.
 dcfs_protocol | dcfs | formal/dcfs.tla | formal/Trace.tla
 dcfs_revalidation | dcfs | formal/reval.tla | formal/RevalTrace.tla
 dcfs_lifetime | dcfs | formal/lifetime.tla | formal/LifetimeTrace.tla

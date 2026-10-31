@@ -15,8 +15,8 @@ EXTENDS MC
 \* to what it overrides.)
 QuietPcsWithCreateStat ==
     {"LK", "RN_commit", "RD", "RDP_fill", "GA_fill", "C_rec", "C_fill",
-     "C_fail", "U1", "U3", "U_fill", "U_fail", "R0", "R1", "R3", "R_fill",
-     "R_fail", "R_fail2", "A3", "A_fill", "S2", "W_reply", "FR_fill",
+     "C_fail", "U1", "U3", "U_fill", "U_fail", "U_wait", "R0", "R1", "R3",
+     "R_fill", "R_fail", "R_fail2", "R_wait", "A3", "A_fill", "S2", "W_reply", "FR_fill",
      "FG_fill", "FG_rfill", "FS_end", "FS_fill", "FC_rec", "FC_mark",
      "FC_fail", "FL_commit", "C_stat"}
 =============================================================================
