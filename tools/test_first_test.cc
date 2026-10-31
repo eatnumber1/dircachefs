@@ -1190,6 +1190,28 @@ TEST(CheckErrorsTest, RestoringFailsAfterBazelBroke) {
                              HasSubstr("restoring step-x failed"))));
 }
 
+// The gate (tools/agents/bazel_gate.py) prints `bazel_gate: ...` and exits 1
+// when it cannot run Bazel, which is also the code of a failed Bazel build.
+constexpr char kGateRefusal[] =
+    "bazel_gate: refusing to run /w/bin/bazel: it is a script that runs "
+    "bazel_gate\n";
+
+TEST(CheckErrorsTest, AGateThatRefusesAtTheFirstCommitIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kFirstSha] = Exit(1, kGateRefusal);
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("bazel_gate: refusing to run")));
+}
+
+TEST(CheckErrorsTest, AGateThatRefusesAtTheLastCommitIsNoVerdict) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kLastSha] = Exit(1, kGateRefusal);
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("bazel_gate: refusing to run")));
+}
+
 TEST(BuildRuleViolationsTest, NewTestsAndTheirTestonlyPartsAreAllowed) {
   EXPECT_THAT(
       Violations(
