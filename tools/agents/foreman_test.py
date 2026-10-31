@@ -6062,11 +6062,14 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(self._release_calls(), [])
         self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
 
-    def _hold_gate(self, argv0=None):
+    def _hold_gate(self, argv0=None, below=None):
         """Starts a process, not a child of this one, with its cwd in the
-        gate, blocked opening a fifo for reading; returns (gate, pid)."""
+        gate (or in its subdirectory `below`), blocked opening a fifo for
+        reading; returns (gate, pid)."""
         gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
         self.assertIsNone(err)
+        cwd = os.path.join(gate, below) if below else gate
+        os.makedirs(cwd, exist_ok=True)
         fifo = os.path.join(self.root, "hold.fifo")
         os.mkfifo(fifo)
         # The launcher exits at once, so the holder is not its child. cat
@@ -6080,7 +6083,7 @@ class ClaudeBackendTest(unittest.TestCase):
             "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
             "print(p.pid)\n")
         out = subprocess.run(
-            [sys.executable, "-c", launcher, argv0 or "cat", gate, fifo],
+            [sys.executable, "-c", launcher, argv0 or "cat", cwd, fifo],
             check=True, capture_output=True, text=True).stdout
         # Opening the fifo for writing waits for the holder's open for
         # reading, then closing it ends the holder's read.
@@ -6134,7 +6137,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(other))
         self.assertEqual(self._release_calls(), [])
 
-    def test_a_bazel_that_cannot_start_is_a_note(self):
+    def test_a_bazel_that_cannot_start_makes_the_release_a_note(self):
         gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
         self.assertIsNone(err)
         note = foreman.release_gate_checkout(
@@ -6165,7 +6168,7 @@ class ClaudeBackendTest(unittest.TestCase):
 
     def test_a_process_below_the_gate_holds_it_and_one_beside_it_does_not(
             self):
-        gate, pid = self._hold_gate()
+        gate, pid = self._hold_gate(below="below")
         self.assertEqual(foreman.gate_users(gate), [pid])
         self.assertEqual(foreman.gate_users(self.lane), [],
                          "the lane is not the gate")
