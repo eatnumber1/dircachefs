@@ -347,6 +347,28 @@ TEST(LedgerTest, ACostNotOnATieRoundsByItsExactValueAsPythonDoes) {
                                      kModel)));
 }
 
+// Python prints the rounded cost with the digits that tell it apart, however
+// many (123.4567, not the six significant digits of 123.457), and a whole
+// number with ".0".
+constexpr double kBigCost = 123.45671;
+constexpr double kWholeCost = 2;
+
+TEST(LedgerTest, ACostIsPrintedWithAllItsDigitsAsPythonDoes) {
+  LedgerInput input = Ledger();
+  input.sessions[0].usage.set_cost_usd(kBigCost);
+  EXPECT_THAT(
+      LedgerCommands(input).at(0),
+      testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
+                                     "cost_usd=123.4567; requested=",
+                                     kModel)));
+  input.sessions[0].usage.set_cost_usd(kWholeCost);
+  EXPECT_THAT(
+      LedgerCommands(input).at(0),
+      testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
+                                     "cost_usd=2.0; requested=",
+                                     kModel)));
+}
+
 TEST(LedgerTest, AnUnknownCountIsLeftEmptyNeverWrittenAsZero) {
   LedgerInput input = Ledger();
   input.sessions = {Unknown(kModel)};

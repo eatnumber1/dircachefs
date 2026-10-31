@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <sys/types.h>
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -322,6 +323,52 @@ TEST_F(HistoryTest, AGateDirectoryDeletedByHandIsMadeAgain) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome second, Run());
 
   EXPECT_EQ(DescribeHistory(second), "commit subjects ok; test first ok");
+}
+
+// A runner for which `git worktree prune` cannot be started and that runs
+// anything else as `inner` does.
+class NoPruneRunner : public test_first::CommandRunner {
+ public:
+  explicit NoPruneRunner(test_first::CommandRunner &inner) : inner_(inner) {}
+
+  absl::StatusOr<test_first::CommandResult> Run(
+      std::span<const std::string> argv) override {
+    for (const std::string &word : argv) {
+      if (word == "prune") return absl::InternalError("cannot start git");
+    }
+    return inner_.Run(argv);
+  }
+
+ private:
+  test_first::CommandRunner &inner_;
+};
+
+// The caller releases the checkout only if the run placed one: it says so.
+TEST_F(HistoryTest, ARunSaysWhetherItGotAsFarAsPlacingTheGate) {
+  bool placed = true;
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome none,
+                       RunHistoryChecks(runner_, Options(), &placed));
+  EXPECT_FALSE(placed);
+
+  Commit("1.1: code", "a.cc");
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome made,
+                       RunHistoryChecks(runner_, Options(), &placed));
+  EXPECT_TRUE(placed);
+}
+
+// The prune comes before the checkout is created or moved: a run that fails
+// there has touched no checkout, though one that another run made is there.
+TEST_F(HistoryTest, AFailureBeforeTheCheckoutIsMovedLeavesTheGateNotPlaced) {
+  Commit("1.1: code", "a.cc");
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome other, Run());
+  NoPruneRunner failing(runner_);
+  bool placed = true;
+
+  EXPECT_THAT(RunHistoryChecks(failing, Options(), &placed),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("cannot start git")));
+
+  EXPECT_FALSE(placed);
 }
 
 TEST_F(HistoryTest, AMainRepositoryThatCannotBeReadIsAnErrorNotAFinding) {

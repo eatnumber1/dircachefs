@@ -44,6 +44,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -655,9 +656,31 @@ TEST_F(OwnerRunTest, AShutdownThatFailsIsANoteAndStopsTheRelease) {
   EXPECT_THAT(summary, HasSubstr("\n- gate checkout not released: "));
   EXPECT_THAT(summary, HasSubstr("shutdown failed (exit 4): fake shutdown "
                                  "failed\n"));
+  EXPECT_THAT(JournalActions(), Contains("gate_not_released"));
   EXPECT_THAT(summary, HasSubstr("- after worker: commit subjects ok; test "
                                  "first ok\n"));
   EXPECT_THAT(summary, Not(HasSubstr("## error")));
+}
+
+// The stop never reaches the summary, so the note of a release that failed has
+// the journal and a file of the run directory.
+TEST_F(OwnerRunTest, AReleaseThatFailsOnAStoppedRunIsRecordedWithoutASummary) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  Write(root_ + "/stop_after_check", "");
+  Write(root_ + "/fail_shutdown", "");
+
+  ASSERT_THAT(Run(), IsOk());
+
+  EXPECT_THAT(JournalActions(),
+              ElementsAre("admit", "reserve", "spawn", "exit",
+                          "history_checked", "stop", "stopped", "release",
+                          "gate_not_released"));
+  EXPECT_THAT(Read(run_dir_ + "/gate_release.out"),
+              AllOf(StartsWith("gate checkout not released: "),
+                    HasSubstr("fake shutdown failed")));
+  EXPECT_TRUE(GateExists());
 }
 
 // A check that could not run leaves no verdict to show, yet the checkout was
