@@ -574,8 +574,9 @@ Bazel admission is always on: the gate has no switch (F214; see
     pace.
   - **The per-lane `user.bazelrc` caps**: `--jobs=4`,
     `--local_test_jobs=2`, 20 GB of build memory and
-    `--local_resources=cpu=4` for the build. They limit the width of one command, which
-    the gate does not (time analysis 2026-10-18,
+    `--local_resources=cpu=4` for the build. They limit the width of one
+    command (a capped lane cannot start more than one 4-worker TLC beside
+    a guest), which the gate does not (time analysis 2026-10-18,
     `docs/plan/notes/time-analysis-2026-10-18.md` section 7: a lane
     without the cap ran uncapped and agents spent 40% of their active
     hours in Bazel on an oversubscribed host).
