@@ -151,17 +151,15 @@ state unknown; re-run --check`, after checking main (`git status`,
 `rev-parse refs/heads/main`) and recording it in the answer, then goes on.
 It never guesses that a merge happened or did not (R9).
 
-### 5.4 What the runner executes
+### 5.4 What the runner executes (decided, Main 2026-10-31)
 
-Main's own `merge_lane` (`check_gate_source` demands the gate source equal
-`refs/heads/main:tools/agents/`, and the merge goes from a checkout at main's
-tip). Options: (1) `python3 -I tools/agents/merge_lane.py` from the main
-checkout with `DCFS_MAIN_REPO` set (works if `merge_lane` runs without Bazel's
-runfiles for the graph, which `runfiles_dir` suggests it does not; check in
-code step); (2) `bazel run //tools/agents:merge_lane` from a lane the runner owns
-at main's tip: needs a fourth checkout or one of the three warm ones. Open
-question for Main (section 9). The design does not depend on the choice: the
-runner's executable is a parameter, and the model only says it is main's.
+The runner owns ONE persistent checkout at main's tip (a lane, kept at main's
+tip before each request) and runs main's own `merge_lane` from it with
+`bazel run //tools/agents:merge_lane` through the gate (`merge_lane` is a Bazel
+binary: F218's gate-source self-check, the pinned guides as data). No Python is
+run in the main checkout, where Bazel is not allowed. This replaces each
+foreman's own main-tip merge checkout (foreman-5's `lane-9.l15` and the like),
+a net saving.
 
 ### 5.5 Keeping the runner alive
 
@@ -247,6 +245,9 @@ miss R3.
 1. The model and trace spec of section 6, with known bugs and reach witnesses
    (step 4-5 of the path: the spool and the runner). Run first, per
    `design-from-intent.md`.
+2a. `dashboard.py` stops fetching into main: red test (the collector leaves
+   main's refs and `FETCH_HEAD` unchanged), then the change (path inventory
+   row, section 9).
 2. Red tests, then the launcher's `--ro_dirs` and `--rw_dirs` (path step 3):
    `EROFS` on a write to main and on `git fetch` into main's repo, in a guest.
 3. The spool and the runner (path steps 4-5): submit, validate, take, answer,
@@ -256,7 +257,7 @@ miss R3.
 4. Wrap `start_child` and `foreman_session.send` (path steps 1-2), the
    `DCFS_IN_LANE_SANDBOX` rule, the per-backend dirs below; `foreman_test` red
    first: every `start_child` caller's argv starts with the launcher.
-5. `merge_lane` and keep-ref clients for the foreman (a tiny `spool_request.py`,
+5. `merge_lane` and keep-ref clients for the foreman (a small C++ `spool_request`,
    path step 4), and the doc and rule text.
 6. Real traces from the runner, and the registry row
    (`tools/repo_shape_models.txt`).
@@ -279,10 +280,10 @@ lists the same set (a writer missing here fails inside the sandbox, loudly).
 |---|---|---|
 | `merge_lane.py` (`lane_tip` fetch, `fast_forward`, `dashboard_lanes` state) | main's objects, `refs/heads/main`, the working tree | the runner (`merge`); `--check` also, since it reads the lane's objects through main (`objects_of`) and writes nothing, but runs in the runner for one code path |
 | foreman's keep-ref fetch (`git -C main fetch lane B:keep-N`) | refs in main's `.git` | the runner (`keep_ref`) |
-| `dashboard.py:1180` fetch of each lane's HEAD into `LANE_REF_PREFIX+lane` in the main repo | refs in main's `.git` | stays on the host: the dashboard is not run by a sandboxed agent; if one runs it inside, it fails EROFS and says so. Open question 5 |
+| `dashboard.py:1180` fetch of each lane's HEAD into `LANE_REF_PREFIX+lane` in the main repo | refs in main's `.git` | deleted (slice 2a): the dashboard reads each lane's HEAD from the lane's own repo |
 | `setup_lane.py` (`fetch main` into the lane) | the lane only; reads main | unchanged (main ro) |
 | `review_findings.py`, `followups.py` | `docs/plan/*.tsv` in the checkout it finds (`git rev-parse --show-toplevel` of its cwd: the lane) | unchanged; the lane's copy merges through `merge_lane` |
-| the orchestrator and the clerk (Main, not sandboxed) | main's working tree and commits | out of scope; the model has no actor for them, F293 still alarms on stray dirt they do not make |
+| the orchestrator (Main) | none: it makes no commits to main | out of scope and silent (Main, 2026-10-31); the model has no actor for it |
 | `foreman.py` ledger row, lane state | the dashboard directory, outside main | unchanged; the directory is a declared rw bind |
 | a worker or foreman's stray command (foreman-8, 2026-10-31; the fakeroot tree, 2026-10-05; a Bazel from main, 2026-10-06) | main's tree | prevented: `EROFS` |
 
@@ -308,18 +309,18 @@ default flips in its own commit.
 
 ## 11. Questions
 
-For Main: (1) foreman-7's draft: where is it? (2) The runner's `merge_lane`
-checkout (section 5.4): may it use the main checkout directly with `python3 -I`,
-or must it own a lane at main's tip? (3) Runner in Python (like `merge_lane`
-today) or C++ (P3's port)? I propose Python first, since `merge_lane` is Python
-and a C++ port of the pair is one step later; the spool format is the contract.
-(4) Is the orchestrator itself (Main's commits in main) to be sandboxed? The
-note assumes no.
-
-(5) The dashboard's host-side fetch of lane HEADs into main refs
-(`dashboard.py:1180`) is a writer of main's `.git`: it stays outside every
-sandbox and is not the runner. Is that accepted, or must it go through the runner
-(`lane_head` request) so that the runner is literally the only writer?
+Decided (Main, 2026-10-31): (1) the runner owns one checkout at main's tip and
+runs `bazel run //tools/agents:merge_lane` from it (section 5.4). (2) The
+runner and the spool client are C++ (russ, 2026-10-30: "I want to move away from
+Python still so whatever is left of our process will apply to that code too"),
+to dcfs's bar; the spool format is the contract. (3) Main (the orchestrator, in
+russ's session) is out of scope and makes no commits to main: every merge goes
+through a foreman and, after this, the runner. (4) `dashboard.py:1180`'s fetch
+of lane HEADs into main's refs is deleted, not allowed as a second writer: the
+dashboard reads each lane's HEAD from the lane's own repo (`git -C LANE
+rev-parse HEAD`, and the count with `git -C LANE rev-list --count main..HEAD`
+against the lane's own `main`), red test first, in slice 2a below. Nothing but
+the runner writes the main repo.
 
 For foreman-5: the C++ foreman launches with the same wrap in its launching slice:
 the argv contract is `lane_sandbox_launcher --lane=L [--ro_dirs=..]
