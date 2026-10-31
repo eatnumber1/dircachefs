@@ -533,6 +533,18 @@ tlc_test(
     srcs = MODEL,
 )
 
+# P6-S1: and in MC_rename_nolock's bounds: 99,496 distinct states before
+# the counterexample, 16 s alone (2026-10-31).
+tlc_test(
+    name = "known_bug_rename_stale_source_rename_nolock_test",
+    resources = "small",
+    size = "small",
+    config = "known_bugs/rename_stale_source_rename_nolock.cfg",
+    expect_violation = "Invariant CacheNeverWrong is violated",
+    spec = "known_bugs/rename_stale_source.tla",
+    srcs = MODEL,
+)
+
 # rename_stale_source explores 993,559 distinct states before its
 # counterexample (about 80 s on the runner at 80 us per state, 5.5 min at
 # load 13): "long"; the others take seconds.
