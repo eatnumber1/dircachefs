@@ -2521,7 +2521,7 @@ tool calls so a session that used subagents is visible. If a subagent ever
 shows as events with another `conversation_id`, attribute it then.
 
 The ledger row (`dashboard_lanes.py ledger add`, run by foreman against
-`$DCFS_MAIN_REPO`) has `agent=agy`, the worker model, `tokens` the
+`$DCFS_DASHBOARD_DIR`) has `agent=agy`, the worker model, `tokens` the
 `total_tokens + cache_read_tokens` sum (as the Claude rows count their
 tokens), `duration_s` the summed session durations, the `input_tokens`,
 `output_tokens` and `cache_read_tokens` sums, `rounds` the review rounds run,
