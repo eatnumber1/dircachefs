@@ -1393,6 +1393,43 @@ cc_test(
     ],
 )
 
+# The history checks of a step branch, run from main's tip in `<lane>.gate`.
+cc_library(
+    name = "foreman_history",
+    srcs = ["foreman_history.cc"],
+    hdrs = ["foreman_history.h"],
+    deps = [
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//tools:test_first",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "foreman_history_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_history_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_history",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//tools:process_runner",
+        "//tools:test_first",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a run adds to the brief before the worker reads it.
 cc_library(
     name = "foreman_prompt",
