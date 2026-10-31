@@ -1703,7 +1703,14 @@ REQUESTED = re.compile(r"(?:^|[;\s])requested=([^;\s]+)")
 
 
 def read_ledger(env):
-    return base.parse_ledger(lanes.read_text(env.ledger_path()))
+    path = env.ledger_path()
+    try:
+        text = lanes.read_text(path)
+    except FileNotFoundError:
+        # The ledger is local state: a fresh machine has none until the first
+        # dispatch, so say where it should be.
+        raise FileNotFoundError("no ledger at %s" % path) from None
+    return base.parse_ledger(text)
 
 
 def collect_ledger(env, state):
