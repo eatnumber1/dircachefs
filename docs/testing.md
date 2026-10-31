@@ -164,8 +164,8 @@ everything not tagged `manual`.
 | enormous | 96 | xfstests shards (see below) |
 
 The counts above are an older snapshot: after F304-6
-(`docs/plan/notes/f304-sizing-2026-10-31.md`) the query finds 1,242 test targets,
-645 small, 449 medium, 26 large and 122 enormous. F304-6 set each size from
+(`docs/plan/notes/f304-sizing-2026-10-31.md`) the query finds 1,242 test
+targets, 645 small, 449 medium, 26 large and 122 enormous. F304-6 set each size from
 the measured time: pjdfstest, `nfs_test`, `cancel_test`, the four guest trace
 tests and most of the fault and stress guests moved down to small and medium.
 
@@ -239,7 +239,8 @@ supported 6.9) would need; it does not exist yet.
 **Filesystems under test.** Disks are made by Alpine's `mke2fs`, `mkfs.xfs` and
 `mkfs.btrfs`, so every e2e test of the matrix macros runs on ext4, xfs and btrfs
 (for 21 of the matrices the ext4 variant is `small` and the others `medium`; the
-rest, among them xfstests, are larger throughout; pjdfstest is `medium` on all three since F304). RAM disks (step
+rest, among them xfstests, are larger throughout; pjdfstest is `medium` on
+all three since F304). RAM disks (step
 26.17) let the budgeted tests avoid the host's disk. Tests that act on the disk
 below the filesystem use device-mapper targets in the guest (dm-flakey,
 dm-error, dm-delay, dm-log-writes).
