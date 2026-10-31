@@ -42,9 +42,9 @@ plan.json, plan.head, plan.uploaded.sha256, clerk_queue.md,
 clerk_brief.last.md, clerk_queue.dispatched, mechanize.nudged,
 f_numbers.issued (one F<n> per line, every number f-number allocate handed
 out; a number stays taken for good, across drains and clerk runs),
-orchestrator_sessions.json, and an optional config.json with "model" and
-"effort" for the orchestrator row. Dispatch ledger is kept in
-docs/plan/dispatch-ledger.tsv under the main repository checkout.
+orchestrator_sessions.json, dispatch_ledger.tsv (the dispatch ledger: local
+state, never a file of the main checkout, so no tool dirties it) and an
+optional config.json with "model" and "effort" for the orchestrator row.
 """
 
 import collections
@@ -184,8 +184,7 @@ class Env:
         return os.path.join(self.dashboard_dir, name)
 
     def ledger_path(self):
-        return os.path.join(self.main_repo, "docs", "plan",
-                            "dispatch-ledger.tsv")
+        return self.path("dispatch_ledger.tsv")
 
     def current_time(self):
         if self.now is not None:

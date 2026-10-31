@@ -77,9 +77,9 @@ when none is configured"). Two things can change that:
 The variant takes the place of Claude Code's effort (`#low` to `#max`; the
 variants differ per model, see `/models`). Record the full
 `provider/model#variant` of each dispatch in the ledger's `model` column,
-so `docs/plan/dispatch-ledger.tsv` keeps evidence of what each model is
-good at. Prices change; read the provider's own price list rather than a
-copy here.
+so the dispatch ledger (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`) keeps
+evidence of what each model is good at. Prices change; read the provider's
+own price list rather than a copy here.
 
 #### Which tier for which role
 

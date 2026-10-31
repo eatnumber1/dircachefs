@@ -3,13 +3,16 @@
 
 Maintains docs/plan/review-findings.tsv and provides summary statistics
 on code review findings across review sessions and models, and lists the
-findings that could become mechanical checks.
+findings that could become mechanical checks. `add` writes in the checkout it
+runs in (a lane, committed on the step's branch) and refuses the main
+checkout, which no tool writes into; the reading commands default to main.
 """
 
 import argparse
 import collections
 import os
 import re
+import subprocess
 import sys
 
 ALLOWED_SEVERITIES = {"blocker", "should", "nit", "none"}
@@ -49,6 +52,19 @@ def find_main_repo(environ=None):
           os.path.join(home, "Sources", "dircachefs"),
       ),
   )
+
+
+def find_checkout(cwd=None):
+  """Returns the root of the git checkout containing cwd, else None."""
+  try:
+    res = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], cwd=cwd,
+        capture_output=True, text=True, check=False)
+  except OSError:
+    return None
+  if res.returncode != 0 or not res.stdout.strip():
+    return None
+  return res.stdout.strip()
 
 
 def get_tsv_path(repo_dir):
@@ -151,7 +167,20 @@ def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
     stderr.write("Warning: no findings provided in block\n")
     return 0
 
-  repo = args.repo or find_main_repo()
+  repo = args.repo or find_checkout()
+  if not repo:
+    stderr.write(
+        "Error: not in a git checkout; run in the step's lane or pass"
+        " --repo\n"
+    )
+    return 1
+  main_repo = find_main_repo()
+  if os.path.realpath(repo) == os.path.realpath(main_repo):
+    stderr.write(
+        f"Error: {repo} is the main checkout; record the findings in the"
+        f" checkout of the step's branch (its lane) and commit them there\n"
+    )
+    return 1
   tsv_path = get_tsv_path(repo)
   ensure_tsv_file(tsv_path)
 
@@ -298,7 +327,10 @@ def main(
       "--date", required=True, help="Review date (YYYY-MM-DD)"
   )
   parser_add.add_argument(
-      "--repo", default=None, help="Main repo path override"
+      "--repo",
+      default=None,
+      help="Checkout to write in (default: the one containing the current"
+      " directory; never the main checkout)",
   )
 
   # Subcommand: summary

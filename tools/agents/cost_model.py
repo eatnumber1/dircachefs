@@ -51,7 +51,10 @@ def merged_steps(root, ledger):
 
 
 def read_plan(root, name, parse, notes):
-    path = os.path.join(root, "docs", "plan", name)
+    return read_tsv(os.path.join(root, "docs", "plan", name), parse, notes)
+
+
+def read_tsv(path, parse, notes):
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
 
@@ -114,8 +117,8 @@ def read_inputs(env, root, findings=True):
     only fill the reviewers' outcomes, so a plan does not need their file.
     """
     notes = []
-    ledger = read_plan(root, "dispatch-ledger.tsv",
-                       base.parse_ledger, notes)
+    # The ledger is local state in the dashboard directory, not a plan file.
+    ledger = read_tsv(env.ledger_path(), base.parse_ledger, notes)
     found = read_plan(root, "review-findings.tsv",
                       base.parse_findings, notes) if findings else []
     runs = cost_data.load_runs(env.foreman_runs, notes)

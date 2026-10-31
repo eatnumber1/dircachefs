@@ -1164,9 +1164,10 @@ class DispatchLedgerTest(Fixture):
         self.assertEqual(rows[0]["duration_s"], "4.2")
 
     def test_failure_to_write_ledger_never_fails_hook(self):
-        bad_repo = os.path.join(self.proc, "not_a_dir")
-        self.write(bad_repo, "file")
-        self.env.main_repo = bad_repo
+        not_a_dir = os.path.join(self.proc, "not_a_dir")
+        self.write(not_a_dir, "file")
+        self.env.ledger_path = lambda: os.path.join(
+            not_a_dir, "dispatch_ledger.tsv")
         out, err = self.launch(agent_id="a1")
         self.assertIn("hookSpecificOutput", out)
         self.assertLessEqual(len(err.splitlines()), 1)

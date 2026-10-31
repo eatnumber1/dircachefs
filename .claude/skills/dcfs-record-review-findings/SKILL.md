@@ -11,7 +11,10 @@ description: >-
 
 Why and when: [`rule-track-review-findings`](/docs/rules/process/track-review-findings.md).
 Tool and field lists: the `review_findings` section of
-`tools/agents/README.md`. The ledger is `docs/plan/review-findings.tsv`.
+`tools/agents/README.md`. The ledger is `docs/plan/review-findings.tsv`,
+recorded in the checkout of the step's branch (its lane) and committed on
+that branch; never in the main checkout, which no tool writes into (a dirty
+main makes `merge_lane` refuse).
 
 1. **Take the block.** Copy the review's findings block verbatim, one
    finding per line, seven fields, each pipe set off by spaces:
@@ -26,18 +29,21 @@ Tool and field lists: the `review_findings` section of
    effort (`dcfs-style-reviewer/claude-sonnet-5-5/high`), `--date` the day
    the review reported. A fix re-review is the next round of the same
    reviewer.
-3. **Add it** from the main checkout, which holds the ledger:
+3. **Add it** from the lane of the step's branch, then commit the ledger on
+   that branch:
    ```bash
-   cd ~/Sources/dircachefs
+   cd ~/Sources/dircachefs/lanes/lane-N
    python3 -I tools/agents/review_findings.py add \
        --step S --round R --reviewer X --date D < block
+   git add docs/plan/review-findings.tsv
    ```
-   The tool refuses a bad severity, category or mechanizable value and a
-   tab in a line, and writes nothing then; fix the line and run it again.
-   Record the outcome `open` unless the review already settled it.
-4. **At merge**, edit each of the step's `open` rows in the ledger to
-   `fixed <commit>`, `declined` or `question`. Commit the ledger with the
-   [merge record](/docs/rules/process/merge-procedure.md).
+   The tool writes in the checkout it runs in and refuses the main checkout.
+   It refuses a bad severity, category or mechanizable value and a tab in a
+   line, and writes nothing then; fix the line and run it again. Record the
+   outcome `open` unless the review already settled it.
+4. **At merge**, edit each of the step's `open` rows in the ledger, on the
+   step's branch, to `fixed <commit>`, `declined` or `question`. Commit the
+   ledger with the [merge record](/docs/rules/process/merge-procedure.md).
 5. `review_findings.py summary` prints the counts by category, rule,
    severity and mechanizable; the patterns decide which rules to check
    mechanically.

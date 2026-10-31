@@ -38,11 +38,12 @@ index_text: Delegate menial chunks to Gemini through foreman, by the `dcfs-forem
    says so in its report. The reviewers (`dcfs-reviewer`,
    `dcfs-style-reviewer`) delegate only read-only surveys
    (`--single --read-only`). A foreman run writes only its --out directory
-   and one dispatch-ledger row in the main checkout; that row is
-   tool-written bookkeeping like the dispatch hook's, not an edit by the
-   agent, so it is allowed for reviewers and under rule-stay-in-lane. The
-   delegating agent reads the pool first, reviews the result before using
-   it, and records a ledger row naming its parent step. The step report of an
+   and the dispatch ledger in the dashboard directory
+   (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`), never a file of the main
+   checkout (russ, 2026-10-30: every foreman merges its own work with
+   `merge_lane`, which needs a clean main checkout). The delegating agent
+   reads the pool first, reviews the result before using it, and records a
+   ledger row naming its parent step. The step report of an
    implementer, mechanical, investigator or protocol agent carries a
    `Delegated:` line (`none` if nothing was); a reviewer adds one only if it
    delegated. The delegating agent passes `--parent` its own step and a

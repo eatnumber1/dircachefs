@@ -144,8 +144,8 @@ delegate and say so in your report.
    (per-session token counts; for claude also cache creation, the model that
    answered, and the CLI's cost estimate; a count the CLI never reported is
    `null`, not 0), `usage.before` and `usage.after`. Foreman adds the run's
-   dispatch-ledger row itself. Verify its claims before you use them: grep
-   or read what it cites.
+   dispatch-ledger row itself, in the dashboard directory. Verify its claims
+   before you use them: grep or read what it cites.
 6. **Check the lane** with `git status`: a non-JSON `AGY_ERROR` or 429
    makes foreman hang and can leave the lane mid-rebase (README, known
    issue); abort any rebase.

@@ -262,7 +262,7 @@ DEEPSEEK_PEAK_HOURS = (1, 2, 3, 6, 7, 8, 9)
 DEEPSEEK_WEEKDAYS = 5
 
 # Upper bounds for one job, in tokens: the largest figures among the ledger's
-# deepseek-v4-pro rows (docs/plan/dispatch-ledger.tsv, 2026-10-26). Nothing is
+# deepseek-v4-pro rows (the dispatch ledger, 2026-10-26). Nothing is
 # estimated from them; they are the most any such job has used. A read-only
 # job (review, fact check): input from 11f50b67, output and cache reads from
 # dbc68e24. The one orchestrated worker job on the model is c8105bef.

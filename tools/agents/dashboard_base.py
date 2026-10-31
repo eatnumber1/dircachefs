@@ -46,7 +46,8 @@ WEEK_SOURCE = "~/.cache/dcfs-dashboard/budget.json"
 POOLS_HISTORY_SOURCE = "~/.cache/dcfs-dashboard/pools_history.json"
 QUOTA_SOURCE = "~/.cache/dcfs-dashboard/quota.json"
 USAGE_SOURCE = "~/.cache/dcfs/foreman-runs/*/usage.{before,after}"
-SHARE_SOURCES = ["docs/plan/dispatch-ledger.tsv", WEEK_SOURCE,
+LEDGER_SOURCE = "~/.cache/dcfs-dashboard/dispatch_ledger.tsv"
+SHARE_SOURCES = [LEDGER_SOURCE, WEEK_SOURCE,
                  POOLS_HISTORY_SOURCE, USAGE_SOURCE, QUOTA_SOURCE]
 
 

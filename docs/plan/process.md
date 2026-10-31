@@ -1059,10 +1059,13 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
   can look for trends." and "Remember to track reviewer findings so we can look
   for patterns."). (Orchestrator's reading of the mechanism:) when any review
   reports (Claude reviewer, style reviewer, Gemini, Argon, a foreman Flash
-  review), queue a clerk item to append its findings with
+  review), record its findings with
   `tools/agents/review_findings.py add --step S --round R --reviewer X --date D`
-  to `docs/plan/review-findings.tsv` (a review with no findings gets a `none`
-  row); at merge, fill each finding's outcome (fixed with a commit, declined, or
+  in `docs/plan/review-findings.tsv` on the step's own branch, run from its
+  lane (the tool refuses the main checkout, which no tool writes into; russ,
+  2026-10-30: every foreman merges its own work with `merge_lane`, which needs a
+  clean main checkout); a review with no findings gets a `none` row. At merge,
+  fill each finding's outcome on that branch (fixed with a commit, declined, or
   question). `review_findings.py summary` reports patterns, which drive which
   style rules to mechanize (25.39).
 
@@ -1386,11 +1389,12 @@ reading. Not for writing code, nor for subtle protocol judgement.
    says so in its report. The reviewers (`dcfs-reviewer`,
    `dcfs-style-reviewer`) delegate only read-only surveys
    (`--single --read-only`). A foreman run writes only its --out directory
-   and one dispatch-ledger row in the main checkout; that row is
-   tool-written bookkeeping like the dispatch hook's, not an edit by the
-   agent, so it is allowed for reviewers and under rule-stay-in-lane. The
-   delegating agent reads the pool first, reviews the result before using
-   it, and records a ledger row naming its parent step. The step report of an
+   and the dispatch ledger in the dashboard directory
+   (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`), never a file of the main
+   checkout (russ, 2026-10-30: every foreman merges its own work with
+   `merge_lane`, which needs a clean main checkout). The delegating agent
+   reads the pool first, reviews the result before using it, and records a
+   ledger row naming its parent step. The step report of an
    implementer, mechanical, investigator or protocol agent carries a
    `Delegated:` line (`none` if nothing was); a reviewer adds one only if it
    delegated. The delegating agent passes `--parent` its own step and a

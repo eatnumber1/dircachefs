@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Generated harness measurements report.
 
-Generates a Markdown report from docs/plan/dispatch-ledger.tsv and
-docs/plan/review-findings.tsv:
+Generates a Markdown report from dispatch_ledger.tsv (in $DCFS_DASHBOARD_DIR)
+and docs/plan/review-findings.tsv:
 1. First-review acceptance rate and rounds per step, by agent type, by model,
    by brief shape, and by slice size.
 2. Findings by category over time (per ISO week) and share with
@@ -195,9 +195,9 @@ def quota_lines(repo_root, ledger_rows, landed, environ, stderr):
 
 def generate_report(repo_root, stderr=sys.stderr, environ=None):
     """Generates the Markdown report text and returns (report_text, quality)."""
-    ledger_path = os.path.join(
-        repo_root, "docs", "plan", "dispatch-ledger.tsv"
-    )
+    ledger_path = dashboard.Env.from_environ(
+        os.environ if environ is None else environ
+    ).ledger_path()
     findings_path = os.path.join(
         repo_root, "docs", "plan", "review-findings.tsv"
     )

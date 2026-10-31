@@ -1703,7 +1703,7 @@ REQUESTED = re.compile(r"(?:^|[;\s])requested=([^;\s]+)")
 
 
 def read_ledger(env):
-    return base.parse_ledger(read_plan_file(env, "dispatch-ledger.tsv"))
+    return base.parse_ledger(lanes.read_text(env.ledger_path()))
 
 
 def collect_ledger(env, state):
@@ -1760,7 +1760,7 @@ def collect_chains(env, state):
 
 
 NO_WEEK = {"per_step": None, "steps": 0, "windows": []}
-COST_SOURCES = ["docs/plan/dispatch-ledger.tsv",
+COST_SOURCES = [base.LEDGER_SOURCE,
                 "~/.cache/dcfs/foreman-runs/*/tokens.json", base.WEEK_SOURCE]
 
 
@@ -3347,7 +3347,7 @@ def h_ledger(state):
     if rows:
         body += h_table(["id", "step", "kind", ""], rows)
     return h_panel("Ledger anomalies", state, "ledger", body,
-                   ["docs/plan/dispatch-ledger.tsv"])
+                   [base.LEDGER_SOURCE])
 
 
 def h_chains(state):

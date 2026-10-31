@@ -1247,10 +1247,6 @@ def default_main_repo(environ):
     )
 
 
-# The one file of the main checkout that foreman itself writes: the run's
-# ledger row (record_ledger_row), which lands after the run and, from a run
-# that ends while another is going, inside that other run. It is not a stray.
-MAIN_LEDGER = "docs/plan/dispatch-ledger.tsv"
 # A path token of a brief: absolute or ~/, not the tail of a longer word or
 # relative path.
 BRIEF_PATH = re.compile(r"(?<![\w.~/-])(~?/[^\s'\"`<>()\[\]{}|;,]*)")
@@ -1301,14 +1297,13 @@ def main_checkout_dirt(main, git_bin):
     """Returns why the main checkout is not known clean, else None.
 
     `git status --porcelain` lists modified, staged and untracked files
-    (git-status(1)); the ledger row foreman writes is left out
-    (MAIN_LEDGER). A git that cannot run, or fails, says nothing about the
-    checkout, so it is a problem, never "clean".
+    (git-status(1)); foreman writes nothing there (its ledger row goes to
+    the dashboard directory). A git that cannot run, or fails, says nothing
+    about the checkout, so it is a problem, never "clean".
     """
     try:
         res = subprocess.run(
-            [git_bin, "-C", main, "status", "--porcelain", "--", ".",
-             f":(exclude){MAIN_LEDGER}"],
+            [git_bin, "-C", main, "status", "--porcelain"],
             capture_output=True, text=True, check=False)
     except OSError as e:
         return f"cannot tell whether the main checkout {main} is clean: {e}"

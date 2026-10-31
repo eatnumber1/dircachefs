@@ -298,10 +298,11 @@ of the main checkout (`$DCFS_MAIN_REPO` or `~/Sources/dircachefs`), outputting
   ordered by size descending, followed by four `all` summary rows for the
   areas.
 
-The dispatch ledger (`docs/plan/dispatch-ledger.tsv` in the main checkout)
-records every agent job so its model and effort can later be judged
-empirically against its outcome, deciding which effort and model suits each
-task class. It is tab-separated with the header:
+The dispatch ledger (`dispatch_ledger.tsv` in the dashboard directory,
+`~/.cache/dcfs-dashboard/` by default; local state, never a file of the main
+checkout, so no tool dirties it) records every agent job so its model and
+effort can later be judged empirically against its outcome, deciding which
+effort and model suits each task class. It is tab-separated with the header:
 
 ```text
 id	dispatched	step	task_class	agent	model	effort	tokens	duration_s	rounds	blockers	shoulds	nits	escapes	verdict	notes	input_tokens	output_tokens	cache_read_tokens	cache_creation_tokens
@@ -1378,7 +1379,7 @@ model is fit for what, cost per merged step.
 - **Findings** counts the open rows of `docs/plan/review-findings.tsv`: an
   empty outcome, or one that begins with the word `open`; by severity, and by
   step and severity. Rows with severity `none` are clean reviews.
-- **Ledger anomalies** are rows of `docs/plan/dispatch-ledger.tsv` whose
+- **Ledger anomalies** are rows of the dispatch ledger whose
   `requested=` in the notes does not match the model that ran (foreman
   records both: `haiku` asked, `claude-sonnet-5-5` ran), and `running` rows
   dispatched more than a day ago.
@@ -1506,8 +1507,7 @@ The README's shape makes some of it approximate, and the panels say so.
 The tests are `//tools/agents:dashboard_test`, over fixtures with an injected
 clock, command runner and fake `/proc` (the page is compared with
 `testdata/dashboard_golden.html`), and `//tools/agents:dashboard_docs_test`,
-which parses the real README, `questions.tsv`, `review-findings.tsv` and
-`dispatch-ledger.tsv`.
+which parses the real README, `questions.tsv` and `review-findings.tsv`.
 
 ## foreman
 
@@ -2290,12 +2290,11 @@ elsewhere has none, and none of the three checks below runs for it.
   `git -C <main> status --porcelain` must list nothing before the run, or
   the run is refused (exit 2, with the listing), and nothing after it, or
   the run fails with the files named in `summary.md` and the ledger row. A
-  git that cannot run, or fails, is a failure, never "clean". One file is
-  left out, the dispatch ledger `docs/plan/dispatch-ledger.tsv`, because
-  foreman itself appends the row when a run ends. Consequences: a run is
-  refused while the orchestrator has uncommitted work in the main checkout,
-  and a run fails if the orchestrator changes the main checkout while it
-  goes.
+  git that cannot run, or fails, is a failure, never "clean". No file is
+  left out: foreman appends its ledger row to the dashboard directory, not
+  to the main checkout. Consequences: a run is refused while the
+  orchestrator has uncommitted work in the main checkout, and a run fails if
+  the orchestrator changes the main checkout while it goes.
 
 ### Compaction
 
@@ -2540,8 +2539,12 @@ The tests are `//tools/agents:foreman_test`.
 
 ## review_findings
 
-Maintains the review findings ledger (`docs/plan/review-findings.tsv`) in the
-main repository checkout and provides summary counts across review sessions.
+Maintains the review findings ledger (`docs/plan/review-findings.tsv`) and
+provides summary counts across review sessions. `add` writes in the checkout
+it runs in (the step's lane; commit the ledger on the step's branch) and
+refuses the main checkout, so no tool dirties it (`merge_lane` needs a clean
+main); `summary` and `checks-owed` read the main checkout's ledger unless
+`--repo` says otherwise.
 
 Usage:
 
@@ -2591,7 +2594,8 @@ The tests are `//tools/agents:review_findings_test`.
 ## harness_report
 
 Generates a Markdown report of harness measurements from
-`docs/plan/review-findings.tsv` and `docs/plan/dispatch-ledger.tsv`:
+`docs/plan/review-findings.tsv` and the dispatch ledger in the dashboard
+directory:
 - First-review acceptance rate and review rounds per step (by agent type,
   by model, by brief shape and by slice size).
 - Findings by category over time (per ISO week) and the share of findings
