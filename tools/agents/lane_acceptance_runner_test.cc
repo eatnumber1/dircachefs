@@ -88,7 +88,8 @@ class RunnerTest : public ::testing::Test {
                            .home = "/home/u",
                            .lane = "/scratch/lane",
                            .rootfs = "/scratch/cache/key",
-                           .bazel_cache = "/scratch/bazel-cache"});
+                           .bazel_cache = "/scratch/bazel-cache",
+                           .gate_slots = "/scratch/gate-slots"});
   }
 
   std::string dir_;
@@ -141,6 +142,8 @@ TEST_F(RunnerTest, TheLauncherGetsTheFlagsOfLauncherArgv) {
   EXPECT_THAT(response.output, HasSubstr("arg=--bwrap=/pinned/bwrap\n"));
   EXPECT_THAT(response.output, HasSubstr("arg=--lane=/scratch/lane\n"));
   EXPECT_THAT(response.output, HasSubstr("arg=--rootfs=/scratch/cache/key\n"));
+  EXPECT_THAT(response.output,
+              HasSubstr("arg=--gate_slots=/scratch/gate-slots\n"));
   EXPECT_THAT(response.output, HasSubstr("arg=--devices=/dev/kvm\n"));
   EXPECT_THAT(response.output, HasSubstr("arg=--\narg=git\narg=--version\n"));
 }

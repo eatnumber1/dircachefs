@@ -89,6 +89,9 @@ constexpr std::string_view kLauncher = "/opt/lane/lane_sandbox_launcher";
 constexpr std::string_view kDropper = "/opt/lane/probe";
 constexpr std::string_view kHome = "/home";
 constexpr std::string_view kCache = "/home/.cache/bazel";
+// The host's gate slots, which the launcher refuses to start a lane without
+// (the image mode too): below the host's /tmp, which the lane has private.
+constexpr std::string_view kSlots = "/tmp/slots";
 // The directory the extractor's trees are in is below HOME, as
 // ~/.cache/dcfs/lane-rootfs is.
 constexpr std::string_view kRootfsCache = "/home/.cache/dcfs/lane-rootfs";
@@ -187,7 +190,7 @@ class LaneSandboxRootfsGuestTest : public ::testing::Test {
     for (std::string_view dir : std::initializer_list<std::string_view>{
              "/usr", "/etc", "/etc/ssl", "/proc", "/dev", "/tmp", "/cov",
              "/opt/lane", kCache, kRootfsCache, kLane, kLaneBelowImage,
-             kCgroup}) {
+             kCgroup, kSlots}) {
       RETURN_IF_ERROR(MakeDirectories(Outside(dir)));
     }
     // The ordinary user's: the lanes, to write to, and the directories the
@@ -221,6 +224,10 @@ class LaneSandboxRootfsGuestTest : public ::testing::Test {
     }
     // A file the user namespace does not map the owner of (root's).
     RETURN_IF_ERROR(WriteFile(Outside(kRootOwned), "root", kDataMode));
+    // The host's gate slot, and a file of the host's own /tmp.
+    RETURN_IF_ERROR(WriteFile(Outside(absl::StrCat(kSlots, "/from_host")),
+                              "slot", kDataMode));
+    RETURN_IF_ERROR(WriteFile(Outside("/tmp/host_only"), "host", kDataMode));
 
     // The rootfs, unpacked as the ordinary user by the production code.
     ASSIGN_OR_RETURN(std::string busybox,
@@ -273,7 +280,8 @@ class LaneSandboxRootfsGuestTest : public ::testing::Test {
                                      absl::StrCat("--rootfs=", rootfs_),
                                      absl::StrCat("--lane=", kLane),
                                      absl::StrCat("--home=", kHome),
-                                     absl::StrCat("--bazel_cache=", kCache)};
+                                     absl::StrCat("--bazel_cache=", kCache),
+                                     absl::StrCat("--gate_slots=", kSlots)};
     argv.insert(argv.end(), extra.begin(), extra.end());
     argv.emplace_back("--");
     argv.insert(argv.end(), command.begin(), command.end());
@@ -424,6 +432,20 @@ TEST_F(LaneSandboxRootfsGuestTest, ProcAndTheCgroupFilesAreVisibleReadOnly) {
                        Probe({"write", absl::StrCat(kCgroup, "/made_inside")}));
   EXPECT_THAT(written,
               ElementsAre(absl::StrCat("write ", kReadOnlyFilesystem)));
+}
+
+// The slots apply to this mode too: /tmp is the lane's own, and the host's slots
+// directory is bound into it after.
+TEST_F(LaneSandboxRootfsGuestTest, TheGateSlotsAreTheHostsAndTmpIsNot) {
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> slots,
+      Probe({"read", absl::StrCat(kSlots, "/from_host")}));
+  EXPECT_THAT(slots, ElementsAre("slot"));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> exists,
+      Probe({"exists", "/tmp/host_only", absl::StrCat(kSlots, "/from_host")}));
+  EXPECT_THAT(exists, ElementsAre("/tmp/host_only no",
+                                  absl::StrCat(kSlots, "/from_host yes")));
 }
 
 TEST_F(LaneSandboxRootfsGuestTest,

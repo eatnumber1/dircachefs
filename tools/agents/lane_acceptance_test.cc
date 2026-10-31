@@ -523,7 +523,8 @@ TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
                        .home = "/home/u",
                        .lane = "/tmp/s/lane",
                        .rootfs = "/tmp/s/cache/key",
-                       .bazel_cache = "/tmp/s/bazel-cache"};
+                       .bazel_cache = "/tmp/s/bazel-cache",
+                       .gate_slots = "/tmp/s/gate-slots"};
   std::vector<std::string> argv =
       LauncherArgv(spec, {.name = "x", .command = {"bash", "-c", "echo ok"}});
   ASSERT_FALSE(argv.empty());
@@ -533,6 +534,10 @@ TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
   EXPECT_THAT(argv, Contains("--rootfs=/tmp/s/cache/key"));
   EXPECT_THAT(argv, Contains("--bazel_cache=/tmp/s/bazel-cache"));
   EXPECT_THAT(argv, Contains("--home=/home/u"));
+  // The launcher refuses a lane without a gate slots directory, and its
+  // default is the host's own (the user's gates): the check names a scratch
+  // one, as it does the bazel cache.
+  EXPECT_THAT(argv, Contains("--gate_slots=/tmp/s/gate-slots"));
   // The default bazel cache is the user's own: never left to the default, and
   // nothing else writable is named.
   for (const std::string &arg : argv) {
@@ -553,7 +558,8 @@ TEST(LauncherFlags, KvmAndTheStatusStreamAreAskedFor) {
                        .home = "h",
                        .lane = "/s/lane",
                        .rootfs = "/s/r",
-                       .bazel_cache = "/s/c"};
+                       .bazel_cache = "/s/c",
+                       .gate_slots = "/s/g"};
   std::vector<std::string> argv = LauncherArgv(
       spec,
       {.name = "x", .command = {"true"}, .kvm = true, .status_stream = true});

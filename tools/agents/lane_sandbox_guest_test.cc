@@ -2,15 +2,20 @@
 // lane_sandbox_launcher end to end with the pinned bubblewrap, in a QEMU
 // guest where the test is root: what the command sees, what it does not, and
 // that killing the launcher ends everything inside, a daemonized process too.
+// Problem P2 as it is now (docs/plan/notes/lane-containment-model-2026-10-30.md,
+// section 13): the lane runs on the host's root filesystem, read-only, and
+// writes only its own checkout, the Bazel caches and the host's gate slots; it
+// has a private /tmp and its own PID namespace.
 //
 // The guest's / is the initramfs, which bubblewrap cannot pivot_root away
 // from (pivot_root(2): EINVAL when the old root is the rootfs), so each run
 // starts like switch_root: a new mount namespace, the host directory of the
 // test moved onto /, and busybox's chroot into it (EnterHostRoot). That
-// directory holds /usr (busybox, the launcher, bubblewrap, the probe), which
-// the sandbox binds, and the fixtures (HOME, the lane, "the main checkout"
-// and "another lane"). The guest has no /dev/kvm, and no test here uses nested
-// KVM: the devices the launcher binds are the ones it is told to
+// directory is the host root the sandbox binds read-only: /usr (busybox, the
+// launcher, bubblewrap, the probe), /etc, and the fixtures (HOME, the lane,
+// "the main checkout" and "another lane", the last two outside HOME, so the
+// lane sees them read-only). The guest has no /dev/kvm, and no test here uses
+// nested KVM: the devices the launcher binds are the ones it is told to
 // (`--devices`), and the test makes its own character device node in the
 // guest's /dev to see that the list, and only the list, decides.
 
@@ -34,11 +39,13 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -91,6 +98,12 @@ constexpr std::string_view kLauncher = "/usr/bin/lane_sandbox_launcher";
 constexpr std::string_view kProbe = "/usr/bin/probe";
 constexpr std::string_view kHome = "/home";
 constexpr std::string_view kCache = "/home/.cache/bazel";
+constexpr std::string_view kDiskCache = "/home/.cache/bazel-disk-cache";
+constexpr std::string_view kBazelisk = "/home/.cache/bazelisk";
+// The gate's directory is below /tmp; the tests name another one, so that the
+// default (the gate's own, tools/agents/bazel_gate.py:47) is a test of its own.
+constexpr std::string_view kSlots = "/tmp/slots";
+constexpr std::string_view kDefaultSlots = "/tmp/opencode/dcfs-bazel-slots";
 constexpr std::string_view kMain = "/main";
 constexpr std::string_view kLane = "/main/lanes/lane-1";
 constexpr std::string_view kOtherLane = "/main/lanes/lane-2";
@@ -108,8 +121,8 @@ class LaneSandboxGuestTest : public ::testing::Test {
     ASSERT_EQ(unsetenv("RUNFILES_DIR"), 0);
     ASSERT_EQ(unsetenv("RUNFILES_MANIFEST_FILE"), 0);
     for (std::string_view dir : std::initializer_list<std::string_view>{
-             "/usr/bin", "/proc", "/dev", "/tmp", "/cov", kCache, "/home/.ssh",
-             kLane, kOtherLane}) {
+             "/usr/bin", "/etc", "/proc", "/dev", "/tmp", "/cov", kCache,
+             kDiskCache, kBazelisk, kSlots, "/home/.ssh", kLane, kOtherLane}) {
       ASSERT_THAT(MakeDirectories(Outside(dir)), IsOk());
     }
     ASSERT_THAT(CopyExecutable(kGuestBusybox, Outside("/usr/bin/busybox")),
@@ -135,6 +148,19 @@ class LaneSandboxGuestTest : public ::testing::Test {
         IsOk());
     ASSERT_THAT(WriteFile(Outside(credential_), kCredentialText, kPrivateMode),
                 IsOk());
+    ASSERT_THAT(WriteFile(Outside("/etc/host_conf"), "etc", kDataMode), IsOk());
+    ASSERT_THAT(
+        WriteFile(Outside(absl::StrCat(kDiskCache, "/from_host")), "disk",
+                  kDataMode),
+        IsOk());
+    ASSERT_THAT(
+        WriteFile(Outside(absl::StrCat(kBazelisk, "/from_host")), "download",
+                  kDataMode),
+        IsOk());
+    ASSERT_THAT(
+        WriteFile(Outside(absl::StrCat(kSlots, "/from_host")), "slot", kDataMode),
+        IsOk());
+    ASSERT_THAT(WriteFile(Outside("/tmp/host_only"), "host", kDataMode), IsOk());
   }
 
   // The guest's /tmp is a tmpfs that goes with the guest; a run that cannot
@@ -154,7 +180,8 @@ class LaneSandboxGuestTest : public ::testing::Test {
     std::vector<std::string> argv = {
         std::string(kLauncher), absl::StrCat("--bwrap=", kBwrap),
         absl::StrCat("--lane=", kLane), absl::StrCat("--home=", kHome),
-        absl::StrCat("--bazel_cache=", kCache)};
+        absl::StrCat("--bazel_cache=", kCache),
+        absl::StrCat("--gate_slots=", kSlots)};
     argv.insert(argv.end(), extra.begin(), extra.end());
     argv.emplace_back("--");
     argv.insert(argv.end(), command.begin(), command.end());
@@ -188,37 +215,59 @@ class LaneSandboxGuestTest : public ::testing::Test {
 
 // --- What the sandbox shows -----------------------------------------------
 
-TEST_F(LaneSandboxGuestTest, TheMainCheckoutAndAnotherLaneAreInvisible) {
+// The host's root is read-only: the main checkout and another lane are
+// visible, not writable (EROFS), and so are /usr and /etc. The lane is the one
+// checkout that is writable.
+TEST_F(LaneSandboxGuestTest, TheMainCheckoutAndAnotherLaneAreNotWritable) {
   ASSERT_OK_AND_ASSIGN(
       std::vector<std::string> lines,
-      Probe({"exists", absl::StrCat(kMain, "/AGENTS.md"),
-             std::string(kOtherLane), absl::StrCat(kOtherLane, "/AGENTS.md"),
-             std::string(kLane), absl::StrCat(kHome, "/.ssh/id_ed25519"),
-             std::string(kHome), "/tmp"}));
-  EXPECT_THAT(lines, ElementsAre(absl::StrCat(kMain, "/AGENTS.md no"),
-                                 absl::StrCat(kOtherLane, " no"),
-                                 absl::StrCat(kOtherLane, "/AGENTS.md no"),
-                                 absl::StrCat(kLane, " yes"),
-                                 absl::StrCat(kHome, "/.ssh/id_ed25519 no"),
-                                 absl::StrCat(kHome, " yes"), "/tmp yes"));
+      Probe({"read", absl::StrCat(kMain, "/AGENTS.md")}));
+  EXPECT_THAT(lines, ElementsAre("main"));
+  for (std::string_view path :
+       {"/main/made_inside", "/main/lanes/lane-2/made_inside",
+        "/main/lanes/made_inside", "/usr/made_inside", "/etc/made_inside",
+        "/made_inside"}) {
+    SCOPED_TRACE(path);
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> written,
+                         Probe({"write", std::string(path)}));
+    EXPECT_THAT(written, ElementsAre(absl::StrCat("write ", EROFS)));
+    EXPECT_THAT(syscalls::stat(Outside(path)), Not(IsOk()));
+  }
+  // The files that were there are the host's own, unchanged.
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> other,
+                       Probe({"read", absl::StrCat(kOtherLane, "/AGENTS.md")}));
+  EXPECT_THAT(other, ElementsAre("other"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> etc,
+                       Probe({"read", "/etc/host_conf"}));
+  EXPECT_THAT(etc, ElementsAre("etc"));
 }
 
-TEST_F(LaneSandboxGuestTest, OnlyTheLaneIsListedBelowTheMainCheckout) {
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> lanes,
-                       Probe({"list", absl::StrCat(kMain, "/lanes")}));
-  EXPECT_THAT(lanes, ElementsAre("lane-1"));
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> main_entries,
-                       Probe({"list", std::string(kMain)}));
-  EXPECT_THAT(main_entries, ElementsAre("lanes"));
+// Below HOME the host's files are not read-only but absent: HOME is an empty
+// tmpfs (the main checkout of a real host is ~/Sources/dircachefs).
+TEST_F(LaneSandboxGuestTest, WhatIsBelowHomeIsHiddenNotJustReadOnly) {
+  ASSERT_THAT(MakeDirectories(Outside("/home/checkout")), IsOk());
+  ASSERT_THAT(WriteFile(Outside("/home/checkout/AGENTS.md"), "main", kDataMode),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> lines,
+      Probe({"exists", "/home/checkout/AGENTS.md", "/home/.ssh/id_ed25519",
+             std::string(kHome), std::string(kLane)}));
+  EXPECT_THAT(lines, ElementsAre("/home/checkout/AGENTS.md no",
+                                 "/home/.ssh/id_ed25519 no", "/home yes",
+                                 absl::StrCat(kLane, " yes")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> written,
+                       Probe({"write", "/home/checkout/made_inside"}));
+  EXPECT_THAT(written, ElementsAre(absl::StrCat("write ", ENOENT)));
 }
 
-TEST_F(LaneSandboxGuestTest, HomeShowsTheSharedCacheAndNothingElse) {
+TEST_F(LaneSandboxGuestTest, HomeShowsTheCachesAndNothingElse) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> home,
                        Probe({"list", std::string(kHome)}));
   EXPECT_THAT(home, ElementsAre(".cache"));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> cache,
                        Probe({"list", absl::StrCat(kHome, "/.cache")}));
-  EXPECT_THAT(cache, ElementsAre("bazel"));
+  EXPECT_THAT(cache, UnorderedElementsAre("bazel", "bazel-disk-cache",
+                                          "bazelisk"));
 }
 
 TEST_F(LaneSandboxGuestTest, TheLaneIsWritableAndSeenFromOutside) {
@@ -240,10 +289,132 @@ TEST_F(LaneSandboxGuestTest, TheSharedCacheIsTheHostsOwnNotACopy) {
               IsOk());
 }
 
+// The disk cache (.bazelrc:35) is written by a nested Bazel and shared; the
+// bazelisk download is read, never written.
+TEST_F(LaneSandboxGuestTest, TheDiskCacheIsWritableAndBazeliskIsReadOnly) {
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> disk,
+                       Probe({"read", absl::StrCat(kDiskCache, "/from_host")}));
+  EXPECT_THAT(disk, ElementsAre("disk"));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> made,
+      Probe({"write", absl::StrCat(kDiskCache, "/made_inside")}));
+  EXPECT_THAT(made, ElementsAre("write ok"));
+  EXPECT_THAT(syscalls::stat(Outside(absl::StrCat(kDiskCache, "/made_inside"))),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> download,
+      Probe({"read", absl::StrCat(kBazelisk, "/from_host")}));
+  EXPECT_THAT(download, ElementsAre("download"));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> refused,
+      Probe({"write", absl::StrCat(kBazelisk, "/made_inside")}));
+  EXPECT_THAT(refused, ElementsAre(absl::StrCat("write ", EROFS)));
+  EXPECT_THAT(syscalls::stat(Outside(absl::StrCat(kBazelisk, "/made_inside"))),
+              Not(IsOk()));
+}
+
+// Neither is required: a host without them starts a lane, and the lane has
+// neither (the disk cache is performance only; the launcher binds what exists).
+TEST_F(LaneSandboxGuestTest, ALaneStartsWithoutADiskCacheOrABazeliskDownload) {
+  testonly::RemoveAll(Outside(kDiskCache));
+  testonly::RemoveAll(Outside(kBazelisk));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> cache,
+                       Probe({"list", absl::StrCat(kHome, "/.cache")}));
+  EXPECT_THAT(cache, ElementsAre("bazel"));
+}
+
 TEST_F(LaneSandboxGuestTest, UsrIsReadOnly) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> lines,
                        Probe({"write", "/usr/made_inside"}));
   EXPECT_THAT(lines, ElementsAre(absl::StrCat("write ", EROFS)));
+}
+
+// The lane runs the host's tools: PATH is the host's /usr/bin and /bin, shown
+// by the root bind.
+TEST_F(LaneSandboxGuestTest, ThePathFindsTheHostsTools) {
+  ASSERT_OK_AND_ASSIGN(Outcome outcome, Run({"true"}));
+  EXPECT_EQ(outcome.exit_status, 0) << outcome.output;
+  ASSERT_OK_AND_ASSIGN(Outcome failed, Run({"false"}));
+  EXPECT_EQ(failed.exit_status, 1) << failed.output;
+}
+
+// --- /tmp, the PID namespace, the gate slots ------------------------------
+
+// A file made in the lane's /tmp is not the host's, and the host's /tmp is not
+// the lane's.
+TEST_F(LaneSandboxGuestTest, TmpIsPrivate) {
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       Probe({"exists", "/tmp/host_only"}));
+  EXPECT_THAT(before, ElementsAre("/tmp/host_only no"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> made,
+                       Probe({"write", "/tmp/made_inside"}));
+  EXPECT_THAT(made, ElementsAre("write ok"));
+  EXPECT_THAT(syscalls::stat(Outside("/tmp/made_inside")), Not(IsOk()));
+  EXPECT_THAT(syscalls::stat(Outside("/tmp/host_only")), IsOk());
+}
+
+// The lane's /proc lists the processes of its own PID namespace: bubblewrap's
+// init (1) and the command (2) (docs/plan/notes/lane-sandbox-2026-10-27.md,
+// section 4), and none of the guest's.
+TEST_F(LaneSandboxGuestTest, ThePidNamespaceShowsOnlyTheLanesOwnProcesses) {
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> proc,
+                       Probe({"list", "/proc"}));
+  std::vector<std::string> pids;
+  for (const std::string &name : proc) {
+    if (absl::c_all_of(name, absl::ascii_isdigit)) pids.push_back(name);
+  }
+  EXPECT_THAT(pids, UnorderedElementsAre("1", "2"));
+  // The test's own process is in the guest's namespace, not in the lane's.
+  std::string test_proc = absl::StrCat("/proc/", syscalls::getpid());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> own,
+                       Probe({"exists", test_proc}));
+  EXPECT_THAT(own, ElementsAre(absl::StrCat(test_proc, " no")));
+}
+
+// The slots directory is the host's own, shared in both directions: the gate in
+// the lane sees the slots the host's gates hold, and the host's see the lane's.
+// It is below /tmp, which is private, and is bound after it.
+TEST_F(LaneSandboxGuestTest, TheGateSlotsAreTheHostsOwnInBothDirections) {
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> seen,
+                       Probe({"read", absl::StrCat(kSlots, "/from_host")}));
+  EXPECT_THAT(seen, ElementsAre("slot"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> made,
+                       Probe({"write", absl::StrCat(kSlots, "/made_inside")}));
+  EXPECT_THAT(made, ElementsAre("write ok"));
+  EXPECT_THAT(syscalls::stat(Outside(absl::StrCat(kSlots, "/made_inside"))),
+              IsOk());
+}
+
+// Without --gate_slots the gate's own directory is the one: the launcher needs
+// it to exist.
+TEST_F(LaneSandboxGuestTest, TheDefaultGateSlotsDirectoryIsTheGatesOwn) {
+  ASSERT_THAT(MakeDirectories(Outside(kDefaultSlots)), IsOk());
+  ASSERT_THAT(WriteFile(Outside(absl::StrCat(kDefaultSlots, "/held")), "pid",
+                        kDataMode),
+              IsOk());
+  std::vector<std::string> argv =
+      Argv({std::string(kProbe), "read", absl::StrCat(kDefaultSlots, "/held")});
+  std::erase(argv, absl::StrCat("--gate_slots=", kSlots));
+  ASSERT_OK_AND_ASSIGN(Started started, Start(host_, argv));
+  ASSERT_OK_AND_ASSIGN(Outcome outcome, Finish(std::move(started)));
+  EXPECT_EQ(outcome.exit_status, 0) << outcome.output;
+  EXPECT_EQ(outcome.output, "pid");
+}
+
+// A lane is not started without the host's slots: its /tmp would be its own and
+// its gate would count slots apart from the host's (F309).
+TEST_F(LaneSandboxGuestTest, ALaneWithoutTheGateSlotsDirectoryIsNotStarted) {
+  std::vector<std::string> argv =
+      Argv({"/usr/bin/touch", "/ran_on_the_host"},
+           {absl::StrCat("--gate_slots=", "/tmp/no_such_slots")});
+  ASSERT_OK_AND_ASSIGN(Started started, Start(host_, argv));
+  ASSERT_OK_AND_ASSIGN(Outcome outcome, Finish(std::move(started)));
+  EXPECT_EQ(outcome.exit_status, 125) << outcome.output;
+  EXPECT_THAT(outcome.output, HasSubstr("--gate_slots"));
+  EXPECT_THAT(outcome.output, HasSubstr("/tmp/no_such_slots"));
+  EXPECT_THAT(outcome.output,
+              HasSubstr("docs/rules/process/fail-no-answer.md"));
+  EXPECT_THAT(syscalls::stat(Outside("/ran_on_the_host")), Not(IsOk()));
 }
 
 // --- Credentials ----------------------------------------------------------

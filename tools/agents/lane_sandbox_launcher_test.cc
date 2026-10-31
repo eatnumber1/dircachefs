@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -69,15 +70,21 @@ constexpr mode_t kDirectoryMode = 0755;
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDataMode = 0644;
 
-// The tree of one test: HOME with the shared cache in it, one lane, and the
+// The tree of one test: HOME with the shared cache in it, one lane, the gate
+// slots directory (which the launcher refuses to start a lane without) and the
 // fake bubblewrap.
-//   root/home/.cache/bazel   root/lanes/lane-1   root/bwrap
+//   root/home/.cache/bazel   root/lanes/lane-1   root/slots   root/bwrap
 struct World {
   std::string root;
   std::string home;
   std::string lane;
+  std::string slots;
   std::string bwrap;
 };
+
+// The gate's own directory (tools/agents/bazel_gate.py:47, LOCK_DIRECTORY), the
+// launcher's default of --gate_slots.
+constexpr char kDefaultSlots[] = "/tmp/opencode/dcfs-bazel-slots";
 
 absl::Status WriteFile(std::string_view path, std::string_view text,
                        mode_t mode) {
@@ -104,9 +111,11 @@ absl::StatusOr<World> MakeWorld() {
   World world{.root = root};
   world.home = absl::StrCat(root, "/home");
   world.lane = absl::StrCat(root, "/lanes/lane-1");
+  world.slots = absl::StrCat(root, "/slots");
   world.bwrap = absl::StrCat(root, "/bwrap");
   RETURN_IF_ERROR(MakeDirectories(absl::StrCat(world.home, "/.cache/bazel")));
   RETURN_IF_ERROR(MakeDirectories(world.lane));
+  RETURN_IF_ERROR(MakeDirectories(world.slots));
   RETURN_IF_ERROR(WriteFile(world.bwrap, kFakeBwrap, kExecutableMode));
   return world;
 }
@@ -181,10 +190,12 @@ absl::StatusOr<Launched> Launch(const std::vector<std::string> &environment,
   return LaunchWithProfile(profile, environment, flags, command);
 }
 
-// The flags every test passes: the lane and the fake bubblewrap.
+// The flags every test passes: the lane, the fake bubblewrap and a gate slots
+// directory that exists (the guest has no /tmp/opencode/dcfs-bazel-slots).
 std::vector<std::string> BaseFlags(const World &world) {
   return {absl::StrCat("--lane=", world.lane),
-          absl::StrCat("--bwrap=", world.bwrap)};
+          absl::StrCat("--bwrap=", world.bwrap),
+          absl::StrCat("--gate_slots=", world.slots)};
 }
 
 std::vector<std::string> Command() { return {"/usr/bin/env", "true"}; }
@@ -203,6 +214,7 @@ Config ConfigOf(const World &world) {
   config.home = world.home;
   config.lane = world.lane;
   config.bazel_cache = absl::StrCat(world.home, "/.cache/bazel");
+  config.gate_slots = world.slots;
   return config;
 }
 
@@ -347,9 +359,8 @@ TEST(LaneSandboxLauncherTest, CredentialFilesAndPassedNamesAreForwarded) {
 
 TEST(LaneSandboxLauncherTest, ARefusalRunsNothingAndExits125) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
-  std::vector<std::string> flags = {
-      absl::StrCat("--lane=", world.root, "/lanes/missing"),
-      absl::StrCat("--bwrap=", world.bwrap)};
+  std::vector<std::string> flags = BaseFlags(world);
+  flags[0] = absl::StrCat("--lane=", world.root, "/lanes/missing");
   ASSERT_OK_AND_ASSIGN(
       Launched launched,
       Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
@@ -410,7 +421,8 @@ TEST(LaneSandboxLauncherTest, ABubblewrapThatIsNotAnExecutableFileIsRefused) {
     ASSERT_OK_AND_ASSIGN(
         Launched launched,
         Launch({absl::StrCat("HOME=", world.home)},
-               {absl::StrCat("--lane=", world.lane), "--bwrap=" + bwrap},
+               {absl::StrCat("--lane=", world.lane), "--bwrap=" + bwrap,
+                absl::StrCat("--gate_slots=", world.slots)},
                Command()));
     EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(125))
         << launched.run.output;
@@ -445,7 +457,8 @@ TEST(LaneSandboxLauncherTest, TheDevicesFlagListsTheDevicesToBind) {
 
 TEST(LaneSandboxLauncherTest, WithoutTheFlagTheRunfilesHoldTheBubblewrap) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
-  std::vector<std::string> flags = {absl::StrCat("--lane=", world.lane)};
+  std::vector<std::string> flags = {absl::StrCat("--lane=", world.lane),
+                                    absl::StrCat("--gate_slots=", world.slots)};
   // No runfiles at all, as in a guest: nothing to run.
   ASSERT_OK_AND_ASSIGN(
       Launched none,
@@ -464,6 +477,182 @@ TEST(LaneSandboxLauncherTest, WithoutTheFlagTheRunfilesHoldTheBubblewrap) {
                               flags, Command()));
   EXPECT_TRUE(Ran(found)) << found.run.output;
   EXPECT_THAT(found.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
+}
+
+// --- The gate slots directory: the launcher starts no lane without it ---------
+//
+// A lane started without the host's slots has a /tmp of its own, so its Bazel
+// gate counts slots apart from the host's and nothing says so (F309, the
+// model's private_gate_slots). A check that did not run gives no answer
+// (docs/rules/process/fail-no-answer.md), so the launcher gives none: it
+// refuses, and there is no flag that turns the refusal off.
+
+// The refusal: exit 125, the command not run, and a message that names the
+// flag, the directory and the rule.
+void ExpectSlotsRefused(const Launched &launched, std::string_view directory) {
+  EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(125))
+      << launched.run.output;
+  EXPECT_THAT(launched.run.output, HasSubstr("refused"));
+  EXPECT_THAT(launched.run.output, HasSubstr("--gate_slots"));
+  EXPECT_THAT(launched.run.output, HasSubstr(directory));
+  EXPECT_THAT(launched.run.output,
+              HasSubstr("docs/rules/process/fail-no-answer.md"));
+  EXPECT_THAT(launched.parent, IsEmpty());
+}
+
+TEST(LaneSandboxLauncherTest, AMissingDefaultGateSlotsDirectoryIsRefused) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  // A guest has none: if this fails the guest changed, not the launcher.
+  ASSERT_FALSE(syscalls::stat(kDefaultSlots).ok());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.pop_back();
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  ExpectSlotsRefused(launched, kDefaultSlots);
+}
+
+TEST(LaneSandboxLauncherTest, AMissingExplicitGateSlotsDirectoryIsRefused) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string missing = absl::StrCat(world.root, "/no-slots");
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.back() = absl::StrCat("--gate_slots=", missing);
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  ExpectSlotsRefused(launched, missing);
+}
+
+// No "none": the word is a path like any other, and not a directory.
+TEST(LaneSandboxLauncherTest, ThereIsNoWayToTurnTheGateSlotsRefusalOff) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string file = absl::StrCat(world.root, "/a-file");
+  ASSERT_THAT(WriteFile(file, "", kDataMode), IsOk());
+  for (const std::string &value : {std::string("none"), std::string("off"),
+                                   std::string("/dev/null"), file}) {
+    SCOPED_TRACE(value);
+    std::vector<std::string> flags = BaseFlags(world);
+    flags.back() = absl::StrCat("--gate_slots=", value);
+    ASSERT_OK_AND_ASSIGN(
+        Launched launched,
+        Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+    ExpectSlotsRefused(launched, value);
+  }
+}
+
+// After the usage check, so that a missing flag is still a usage error.
+TEST(LaneSandboxLauncherTest, AMissingLaneIsStillAUsageErrorNotARefusal) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)},
+             {absl::StrCat("--bwrap=", world.bwrap),
+              absl::StrCat("--gate_slots=", world.root, "/no-slots")},
+             Command()));
+  EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(2))
+      << launched.run.output;
+}
+
+TEST(LaneSandboxLauncherTest, TheDefaultGateSlotsDirectoryIsBoundWhenItExists) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_THAT(MakeDirectories(kDefaultSlots), IsOk());
+  absl::Cleanup remove = [] {
+    (void)syscalls::rmdir(kDefaultSlots);
+    (void)syscalls::rmdir("/tmp/opencode");
+  };
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.pop_back();
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  ASSERT_TRUE(Ran(launched)) << launched.run.output;
+  Config config = ConfigOf(world);
+  config.gate_slots = kDefaultSlots;
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(config)));
+  // The independent check: bound read-write at its own path.
+  EXPECT_THAT(launched.args, Contains("--bind"));
+  bool bound = false;
+  for (size_t i = 0; i + 2 < launched.args.size(); ++i) {
+    bound = bound || (launched.args[i] == "--bind" &&
+                      launched.args[i + 1] == kDefaultSlots &&
+                      launched.args[i + 2] == kDefaultSlots);
+  }
+  EXPECT_TRUE(bound) << launched.run.output;
+}
+
+TEST(LaneSandboxLauncherTest, TheGateSlotsFlagBeatsTheDefault) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, BaseFlags(world), Command()));
+  ASSERT_TRUE(Ran(launched)) << launched.run.output;
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
+  EXPECT_THAT(launched.args, Contains(world.slots));
+  EXPECT_THAT(launched.args, Not(Contains(kDefaultSlots)));
+}
+
+// --- The disk cache and the bazelisk download: bound if they are there ------
+//
+// The disk cache is performance only and the download is no interference
+// hazard, so a lane without either starts: they are bound when they exist
+// (docs/plan/notes/lane-sandbox-2026-10-27.md, section 10).
+
+TEST(LaneSandboxLauncherTest, TheCachesOfHomeAreBoundByDefaultOnlyWhenTheyExist) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string disk = absl::StrCat(world.home, "/.cache/bazel-disk-cache");
+  std::string bazelisk = absl::StrCat(world.home, "/.cache/bazelisk");
+  std::vector<std::string> environment = {absl::StrCat("HOME=", world.home)};
+  ASSERT_OK_AND_ASSIGN(Launched without,
+                       Launch(environment, BaseFlags(world), Command()));
+  ASSERT_TRUE(Ran(without)) << without.run.output;
+  EXPECT_THAT(without.args, ElementsAreArray(ExpectedArgs(ConfigOf(world))));
+  EXPECT_THAT(without.args, Not(Contains(disk)));
+  EXPECT_THAT(without.args, Not(Contains(bazelisk)));
+
+  ASSERT_THAT(MakeDirectories(disk), IsOk());
+  ASSERT_THAT(MakeDirectories(bazelisk), IsOk());
+  ASSERT_OK_AND_ASSIGN(Launched with,
+                       Launch(environment, BaseFlags(world), Command()));
+  ASSERT_TRUE(Ran(with)) << with.run.output;
+  Config config = ConfigOf(world);
+  config.disk_cache = disk;
+  config.bazelisk_cache = bazelisk;
+  EXPECT_THAT(with.args, ElementsAreArray(ExpectedArgs(config)));
+  EXPECT_THAT(with.args, Contains(disk));
+  EXPECT_THAT(with.args, Contains(bazelisk));
+}
+
+TEST(LaneSandboxLauncherTest, TheCacheFlagsBeatTheDefaultsAndAreNotOptional) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string disk = absl::StrCat(world.root, "/other-disk");
+  std::string bazelisk = absl::StrCat(world.root, "/other-bazelisk");
+  ASSERT_THAT(MakeDirectories(disk), IsOk());
+  ASSERT_THAT(MakeDirectories(bazelisk), IsOk());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.push_back(absl::StrCat("--disk_cache=", disk));
+  flags.push_back(absl::StrCat("--bazelisk_cache=", bazelisk));
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  ASSERT_TRUE(Ran(launched)) << launched.run.output;
+  Config config = ConfigOf(world);
+  config.disk_cache = disk;
+  config.bazelisk_cache = bazelisk;
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(config)));
+  // A directory the caller names and that is not there is the caller's error,
+  // not a quiet skip (only the default is optional).
+  for (std::string_view flag : {"--disk_cache=", "--bazelisk_cache="}) {
+    SCOPED_TRACE(flag);
+    std::vector<std::string> bad = BaseFlags(world);
+    bad.push_back(absl::StrCat(flag, world.root, "/missing"));
+    ASSERT_OK_AND_ASSIGN(
+        Launched refused,
+        Launch({absl::StrCat("HOME=", world.home)}, bad, Command()));
+    EXPECT_THAT(ExitCode(refused.run.wait_status), Optional(125))
+        << refused.run.output;
+    EXPECT_THAT(refused.run.output, HasSubstr("does not exist"));
+    EXPECT_THAT(refused.parent, IsEmpty());
+  }
 }
 
 // An envp entry without an '=' is not a variable: execve(2) puts no such rule
