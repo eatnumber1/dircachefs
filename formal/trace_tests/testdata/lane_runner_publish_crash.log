@@ -1,0 +1,14 @@
+# SYNTHETIC: hand-written, not recorded from code. The runner crashes between
+# publishing the checked commits into main (objects only) and the fast-forward.
+# Its restart sees main's objects without the ref, completes the fast-forward
+# and answers granted.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"submit","kind":"merge"}
+DCFS-LANE t {"ev":"runner_take","valid":true}
+DCFS-LANE t {"ev":"runner_check","res":"pass"}
+DCFS-LANE t {"ev":"runner_fetch"}
+DCFS-LANE t {"ev":"runner_gate","res":"pass"}
+DCFS-LANE t {"ev":"runner_publish"}
+DCFS-LANE t {"ev":"runner_crash"}
+DCFS-LANE t {"ev":"runner_restart"}
+DCFS-LANE t {"ev":"runner_answer","v":"granted"}

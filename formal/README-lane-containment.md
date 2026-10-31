@@ -156,19 +156,25 @@ sections 5 and 6): the sandbox has the main checkout, its `.git` and the other
 lanes read-only (`d_main`, bound before the lane's rw bind), and reaches main
 only through a spool: it writes a request into `incoming/` (`d_in`, rw) and
 reads the answer from `answers/` (`d_ans`, ro). One host-side runner takes the
-request, validates it, runs main's `merge_lane --check` and then the merge
-(which fetches the branch into main, runs its gates again and fast-forwards),
-or the keep-ref fetch, and writes the answer; it can crash once, and on
-restart it answers every request it had taken from main's own state. The model
-has one request (`rv`: `st`, `kind`, `valid`, `chk`, `v`, `ans`, `wrote`,
-`fetched`, `gate`, `rn`, `mainBy`) and the actions `Submit`, `RunnerTake`,
-`RunnerRefuse`, `RunnerCheck`, `RunnerFetch`, `RunnerGate`, `RunnerMerge`,
-`RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash` and `RunnerRestart`.
-`RefusedRequestLeavesMainUnchanged` is about main's refs and working tree
-(`wrote`); the fetch's objects and `FETCH_HEAD` are written only by the runner
-(`mainBy`) and a merge refused after the fetch is a state the model reaches
-(`ReachRefusedAfterFetch`). The orchestrator makes no commits to main and has
-no actor. `submit` is enabled only when `WorkerOps` has `"submit"`, so the
+request, validates it, runs main's `merge_lane --check`, fetches the branch
+into the runner's own checkout and runs the gates again there, and only then
+writes main, once (the checked commits fetched into main, then the
+fast-forward), or the keep-ref fetch; it writes the answer; it can crash once,
+and on restart it answers every request it had taken from main's own state (it
+completes a fast-forward whose objects are already in main). The model has one
+request (`rv`: `st`, `kind`, `valid`, `chk`, `v`, `ans`, `wrote`, `fetched`,
+`gate`, `rn`, `mainBy`) and the actions `Submit`, `RunnerTake`,
+`RunnerRefuse`, `RunnerCheck`, `RunnerFetch`, `RunnerGate`, `RunnerPublish`,
+`RunnerMerge`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash` and
+`RunnerRestart`. `RefusedRequestLeavesMainUnchanged` is strict: a refused
+request leaves the main repository byte for byte as it was (`wrote`, `objw`:
+no object, no `FETCH_HEAD`, no ref, no working-tree file), and a merge refused
+after its fetch into the runner's checkout is a state the model reaches
+(`ReachRefusedAfterFetch`). `merge_lane` as it is today fetches into main
+before its gates, which is the known bug `fetch_into_main_first`; the design
+runs it with `DCFS_MAIN_REPO` at the runner's checkout and adds a publish step
+(the note's section 5.4). The orchestrator makes no commits to main and has no
+actor. `submit` is enabled only when `WorkerOps` has `"submit"`, so the
 configurations above do not change.
 
 Invariants: `MainWrittenOnlyByRunner`, `MergeOnlyAfterCheck`,
@@ -183,18 +189,19 @@ invariant) and `lane_containment_runner_liveness_test`.
 | `refused_request_writes_main` | `RefusedRequestLeavesMainUnchanged` | submit; the runner fetches before it validates; refuses |
 | `restart_refuses_merged` | `RefusedRequestLeavesMainUnchanged` | merge lands; the runner crashes; the restart answers refused without looking at main |
 | `answers_writable` | `AnswersWrittenOnlyByRunner` | launch with `answers/` rw; the worker writes a verdict |
+| `fetch_into_main_first` | `RefusedRequestLeavesMainUnchanged` | merge_lane as it is: the branch is fetched into main, then a gate refuses |
 | `restart_forgets_taken` | `EveryRequestAnswered` (temporal) | take; crash; restart drops the request |
 
 Witnesses (`Bug = "none"`): `ReachMergeGranted`, `ReachRefusedUnchanged`,
 `ReachAnsweredAfterCrash`, `ReachGrantedAfterRestart`, `ReachKeepRefGranted`,
-`ReachRefusedAfterFetch`, `ReachMainGitWriteRefused` and
-`ReachAnswersWriteRefused`. The trace events `submit`, `runner_take`
-(`valid`), `runner_refuse`, `runner_check` (`res`), `runner_fetch`,
-`runner_gate` (`res`), `runner_merge`, `runner_keep_ref`, `runner_answer`
-(`v`), `runner_crash` and `runner_restart` are replayed by
-`trace_lane_runner_*_test`; they are SYNTHETIC until the runner emits them.
-The `launch` event's `declared` and `made` now include `d_main` (ro) before
-the lane and `d_in` (rw), `d_ans` (ro) after it.
+`ReachRefusedAfterFetch`, `ReachRestartCompletedMerge`,
+`ReachMainGitWriteRefused` and `ReachAnswersWriteRefused`. The trace events
+`submit`, `runner_take` (`valid`), `runner_refuse`, `runner_check` (`res`),
+`runner_fetch`, `runner_gate` (`res`), `runner_publish`, `runner_merge`,
+`runner_keep_ref`, `runner_answer` (`v`), `runner_crash` and `runner_restart`
+are replayed by `trace_lane_runner_*_test`; they are SYNTHETIC until the
+runner emits them. The `launch` event's `declared` and `made` now include
+`d_main` (ro) before the lane and `d_in` (rw), `d_ans` (ro) after it.
 
 `watch_launcher_only` is a claim about the code as read, not a test of it: the
 note's section 9.

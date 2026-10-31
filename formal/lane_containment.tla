@@ -58,6 +58,7 @@ BugNames == {"none", "scratch_in_source", "daemon_survives_kill",
              "private_gate_slots", "main_rw_in_sandbox",
              "merge_without_check", "refused_request_writes_main",
              "restart_forgets_taken", "restart_refuses_merged",
+             "fetch_into_main_first",
              "answers_writable"}
 AllOps == {"exec", "read", "write", "bazel", "spawn", "check", "exit",
            "crash", "gate_slot", "submit"}
@@ -190,7 +191,7 @@ Init ==
     /\ rv = [st |-> "none", kind |-> "none", valid |-> FALSE, chk |-> "none",
              v |-> "none", ans |-> "none", wrote |-> FALSE, rn |-> "up",
              nc |-> 0, mainBy |-> {}, fetched |-> FALSE,
-             gate |-> "none"]
+             gate |-> "none", objw |-> FALSE, recov |-> FALSE]
     /\ last = <<"init">>
 
 (***************************************************************************)
@@ -511,22 +512,27 @@ RunnerCheck(r) ==
     /\ last' = <<"runner_check", r>>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
-\* merge_lane's `git fetch` of the lane's branch into main (lane_tip,
-\* merge_lane.py:541-544) comes BEFORE its gates: it adds objects and
-\* FETCH_HEAD to main's .git. Only a runner writes there (mainBy), and the
-\* property RefusedRequestLeavesMainUnchanged is about main's refs and working
-\* tree (rv.wrote): the fetched objects are unreachable until a ref names
-\* them, and `git gc` takes them. A refusal after the fetch is in the model
-\* (RunnerGate fails).
+\* The runner owns a checkout at main's tip (design note, 5.4). It runs main's
+\* merge_lane there, with DCFS_MAIN_REPO naming it: the lane's branch is
+\* fetched into IT (RunnerFetch) and every gate runs against it (RunnerGate,
+\* the same code as --check, on the tree the merge lands on; main may have
+\* moved since the check). Nothing is written in the main repository until the
+\* request has passed everything. Then main is written ONCE, in two steps that
+\* a crash can fall between: RunnerPublish (the checked commits are fetched
+\* into main, objects only) and RunnerMerge (the fast-forward of its ref and
+\* tree). The bug fetch_into_main_first is merge_lane as it is today: it
+\* fetches the branch into main BEFORE its gates.
 RunnerFetch ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "merge"
     /\ rv.chk = "pass" /\ ~rv.fetched
-    /\ rv' = [rv EXCEPT !.fetched = TRUE, !.mainBy = @ \cup {"runner"}]
+    /\ rv' = [rv EXCEPT
+        !.fetched = TRUE,
+        !.objw = (Bug = "fetch_into_main_first"),
+        !.mainBy = IF Bug = "fetch_into_main_first"
+                   THEN @ \cup {"runner"} ELSE @]
     /\ last' = <<"runner_fetch">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
-\* The gates the merge runs after the fetch (the same code as --check, on the
-\* tree it lands on): main may have moved since the check.
 RunnerGate(r) ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.fetched /\ rv.gate = "none"
     /\ rv' = [rv EXCEPT !.gate = r,
@@ -535,22 +541,33 @@ RunnerGate(r) ==
     /\ last' = <<"runner_gate", r>>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
-\* The fast-forward of main: one atomic step (a ref update), recorded in
+\* May the runner write main for this merge? The bug merge_without_check
+\* skips the check and the gates.
+Publishable ==
+    \/ (rv.chk = "pass" /\ rv.gate = "pass")
+    \/ (Bug = "merge_without_check" /\ rv.chk = "none")
+
+RunnerPublish ==
+    /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "merge"
+    /\ Publishable /\ ~rv.objw
+    /\ rv' = [rv EXCEPT !.objw = TRUE, !.mainBy = @ \cup {"runner"}]
+    /\ last' = <<"runner_publish">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+\* The fast-forward of main's ref and tree: one atomic step recorded in
 \* rv.wrote; the answer is a later step (RunnerAnswer), so a crash between
-\* the two is in the model. The bug merge_without_check skips the check.
+\* the two, or between RunnerPublish and this, is in the model.
 RunnerMerge ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "merge"
-    /\ \/ (rv.chk = "pass" /\ rv.gate = "pass")
-       \/ (Bug = "merge_without_check" /\ rv.chk = "none")
-    /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE,
-                        !.mainBy = @ \cup {"runner"}]
+    /\ Publishable /\ rv.objw
+    /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE]
     /\ last' = <<"runner_merge">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
 RunnerKeepRef ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "keep_ref"
     /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE,
-                        !.mainBy = @ \cup {"runner"}]
+                        !.objw = TRUE, !.mainBy = @ \cup {"runner"}]
     /\ last' = <<"runner_keep_ref">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
@@ -584,10 +601,15 @@ RunnerCrash ==
     /\ last' = <<"runner_crash">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
-\* A restart answers every request it had taken from main's own state: if it
-\* wrote main the request is granted, else it is refused (re-submit). The bug
-\* restart_forgets_taken drops the request; restart_refuses_merged refuses
-\* a request whose merge had landed.
+\* A restart answers every request it had taken from main's own state. If the
+\* merge's objects are in main but its fast-forward is not (a crash between
+\* RunnerPublish and RunnerMerge), it completes the fast-forward, which is
+\* retryable because the gates passed, and grants; if main is untouched it
+\* refuses (re-submit). A decided verdict is kept. The bug restart_forgets_taken
+\* drops the request; restart_refuses_merged refuses a request whose merge had
+\* been published.
+Completes == rv.objw /\ ~rv.wrote /\ rv.kind = "merge"
+             /\ Bug # "restart_refuses_merged"
 RunnerRestart ==
     /\ rv.rn = "down"
     /\ rv' = [rv EXCEPT
@@ -595,9 +617,14 @@ RunnerRestart ==
         !.st = IF rv.st \notin {"taken", "worked"} THEN rv.st
                ELSE IF Bug = "restart_forgets_taken" THEN "lost"
                ELSE "worked",
+        !.wrote = rv.wrote \/ (rv.st \in {"taken", "worked"} /\ Completes),
+        !.recov = rv.recov \/ (rv.st \in {"taken", "worked"} /\ Completes),
         !.v = IF rv.st \notin {"taken", "worked"} THEN rv.v
-              ELSE IF rv.wrote /\ Bug # "restart_refuses_merged"
-                   THEN "granted" ELSE "refused"]
+              ELSE IF Bug = "restart_refuses_merged"
+                      /\ (rv.wrote \/ rv.objw) THEN "refused"
+              ELSE IF rv.wrote \/ Completes THEN "granted"
+              ELSE IF rv.v # "none" THEN rv.v
+              ELSE "refused"]
     /\ last' = <<"runner_restart">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
@@ -605,7 +632,7 @@ RunnerWork ==
     \/ \E v \in BOOLEAN : RunnerTake(v)
     \/ RunnerRefuse \/ (\E r \in {"pass", "fail"} : RunnerCheck(r))
     \/ RunnerFetch \/ (\E r \in {"pass", "fail"} : RunnerGate(r))
-    \/ RunnerMerge \/ RunnerKeepRef \/ RunnerAnswer
+    \/ RunnerPublish \/ RunnerMerge \/ RunnerKeepRef \/ RunnerAnswer
 
 Next ==
     \/ Launch
@@ -677,10 +704,12 @@ GateCapacityShared == HostGateHeld + io.slots <= GateCapacity
 MainWrittenOnlyByRunner == rv.mainBy \subseteq {"runner"}
 \* The runner writes main for a merge request only after main's --check passed.
 MergeOnlyAfterCheck ==
-    (rv.wrote /\ rv.kind = "merge") => (rv.chk = "pass" /\ rv.gate = "pass")
-\* A request the runner refused left main's refs and working tree as they were
-\* (objects and FETCH_HEAD a fetch added are not main's state: RunnerFetch).
-RefusedRequestLeavesMainUnchanged == (rv.v = "refused") => ~rv.wrote
+    ((rv.wrote \/ rv.objw) /\ rv.kind = "merge")
+        => (rv.chk = "pass" /\ rv.gate = "pass")
+\* A request the runner refused left the main repository byte for byte as it
+\* was: no object, no FETCH_HEAD, no ref, no working-tree file.
+RefusedRequestLeavesMainUnchanged ==
+    (rv.v = "refused") => (~rv.wrote /\ ~rv.objw)
 \* The sandbox did not write answers/: an answer is the runner's.
 AnswersWrittenOnlyByRunner == io.written \cap SpoolAns = {}
 
@@ -714,9 +743,14 @@ ReachAnsweredAfterCrash == ~(rv.st = "answered" /\ rv.nc = 1)
 \* A request answered granted after a crash: the restart found main written.
 ReachGrantedAfterRestart == ~(rv.st = "answered" /\ rv.nc = 1
                               /\ rv.wrote /\ rv.ans = "granted")
-\* A merge refused after its fetch: main's objects were written, its refs not.
+\* A merge refused after its fetch into the runner's checkout: main is
+\* untouched.
 ReachRefusedAfterFetch == ~(rv.st = "answered" /\ rv.ans = "refused"
-                            /\ rv.fetched /\ ~rv.wrote)
+                            /\ rv.fetched /\ ~rv.wrote /\ ~rv.objw)
+\* A crash between RunnerPublish and RunnerMerge: the restart completes the
+\* fast-forward and the request is granted.
+ReachRestartCompletedMerge == ~(rv.st = "answered" /\ rv.ans = "granted"
+                                /\ rv.recov)
 \* The sandbox tries answers/ and the read-only bind refuses (EROFS).
 ReachAnswersWriteRefused == last # <<"write", "worker", "a_ans", "EROFS">>
 ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
@@ -745,6 +779,7 @@ TypeOK ==
     /\ rv.chk \in {"none", "pass", "fail"}
     /\ rv.v \in RqVerdicts /\ rv.ans \in RqVerdicts
     /\ rv.wrote \in BOOLEAN /\ rv.rn \in {"up", "down"}
+    /\ rv.objw \in BOOLEAN /\ rv.recov \in BOOLEAN
     /\ rv.fetched \in BOOLEAN /\ rv.gate \in {"none", "pass", "fail"}
     /\ rv.nc \in 0..RunnerCrashMax
     /\ rv.mainBy \subseteq {"runner", "sandbox"}

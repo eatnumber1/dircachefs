@@ -1,8 +1,8 @@
-# SYNTHETIC: hand-written, not recorded from code. The runner merges a request
-# whose main --check never ran. Rejected at the merge by the design's model;
+# SYNTHETIC: hand-written, not recorded from code. The runner writes main for a request
+# whose main --check never ran. Rejected at the publish by the design's model;
 # against the model of the known bug merge_without_check it is a behavior and
 # breaks MergeOnlyAfterCheck.
 DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"submit","kind":"merge"}
 DCFS-LANE t {"ev":"runner_take","valid":true}
-DCFS-LANE t {"ev":"runner_merge"}
+DCFS-LANE t {"ev":"runner_publish"}

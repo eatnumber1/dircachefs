@@ -1,7 +1,7 @@
 # SYNTHETIC: hand-written, not recorded from code. A merge whose --check
-# passed, but main moved: merge_lane fetches the branch into main (objects and
-# FETCH_HEAD only), its gates fail on the tree it would land on, and the request
-# is refused with main's refs and working tree as they were.
+# passed, but main moved: the runner fetches the branch into ITS checkout, the
+# gates fail there on the tree the merge would land on, and the request is
+# refused with the main repository byte for byte as it was.
 DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"submit","kind":"merge"}
 DCFS-LANE t {"ev":"runner_take","valid":true}

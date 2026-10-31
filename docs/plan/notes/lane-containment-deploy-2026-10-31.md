@@ -33,11 +33,10 @@ R4. Exactly one actor writes main, outside every sandbox, and it does only
 requests of a closed set, each validated, each answered.
 R5. A request is answered whether it is granted or refused, even when the
 requester died, the runner crashed and restarted, or the request is malformed.
-R6. A refused request leaves main's refs and working tree as they were.
-`merge_lane` fetches the branch into main before its gates (objects and
-FETCH_HEAD, `merge_lane.py:541-544`): only the runner writes them, they are
-unreachable until a ref names them, and the model keeps the fetch as a step of
-its own (`RunnerFetch`), so a merge refused after it is a state it reaches.
+R6. A refused request leaves the main repository byte for byte as it was:
+no object, no FETCH_HEAD, no ref, no working-tree file. `merge_lane` today
+fetches the branch into main before its gates (`merge_lane.py:541-544`), so it
+cannot be run against main itself (section 5.4).
 R7. What the agent CLIs need stays writable: their config and session dirs, the
 run's `--out` dir, the dashboard directory (ledger and lane state, outside
 main), `~/.cache/dcfs`.
@@ -159,13 +158,27 @@ It never guesses that a merge happened or did not (R9).
 
 ### 5.4 What the runner executes (decided, Main 2026-10-31)
 
-The runner owns ONE persistent checkout at main's tip (a lane, kept at main's
-tip before each request) and runs main's own `merge_lane` from it with
+The runner owns ONE persistent checkout at main's tip, reset to it at the start
+of every request, and runs main's own `merge_lane` from it with
 `bazel run //tools/agents:merge_lane` through the gate (`merge_lane` is a Bazel
 binary: F218's gate-source self-check, the pinned guides as data). No Python is
 run in the main checkout, where Bazel is not allowed. This replaces each
 foreman's own main-tip merge checkout (foreman-5's `lane-9.l15` and the like),
 a net saving.
+
+The checks and the merge run against the runner's checkout, not against the
+main repository: `DCFS_MAIN_REPO` names the runner's checkout, so `--check`
+and the merge's fetch, gates and fast-forward all happen there and write
+nothing in main. Only when the merge there has succeeded, a new step of
+`merge_lane` (slice 3: `--publish`, tested first) writes the main repository
+once: it checks read-only that the main checkout is clean and that no
+untracked file of main is in the way, fetches the new commits from the
+runner's checkout into main, and fast-forwards main's branch and tree. A
+refused request therefore leaves main byte for byte as it was. A crash between
+the fetch and the fast-forward leaves objects in main with no ref moved; the
+restart completes the fast-forward (the gates passed), the model's
+`ReachRestartCompletedMerge`. `merge_lane`'s dashboard state is the dashboard
+directory, outside main.
 
 ### 5.5 Keeping the runner alive
 
@@ -202,6 +215,13 @@ model, so claims on the code with red tests in slice 3: a restart looks at
 `answers/ID.json` before acting on a `work/` entry (a crash during cleanup of an
 answered request), and the runner's checkout is reset to main's tip at the
 start of every request (a crash while updating it).
+
+Strict R6 (Main, 2026-10-31): the runner does the fetch and every gate in its
+own checkout and writes the main repository once. The model has `RunnerFetch`
+and `RunnerGate` (in the runner's checkout, no write to main), `RunnerPublish`
+(the checked commits fetched into main) and `RunnerMerge` (the fast-forward);
+a crash between the last two is completed by the restart. `merge_lane` as it
+is today is the known bug `fetch_into_main_first`.
 
 Environment from incident history: the worker writing main (the 2026-10-05
 fakeroot tree, F293's incidents); the requester dying between submit and read;

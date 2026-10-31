@@ -36,7 +36,8 @@ Schema == [
     gate_slot |-> {"res"},
     submit |-> {"kind"}, runner_take |-> {"valid"}, runner_refuse |-> {},
     runner_check |-> {"res"}, runner_fetch |-> {},
-    runner_gate |-> {"res"}, runner_merge |-> {}, runner_keep_ref |-> {},
+    runner_gate |-> {"res"}, runner_publish |-> {},
+    runner_merge |-> {}, runner_keep_ref |-> {},
     runner_answer |-> {"v"}, runner_crash |-> {}, runner_restart |-> {}]
 
 \* The bound of the model's counters is the trace's own length.
@@ -153,6 +154,7 @@ T_RunnerFetch == Ev("runner_fetch") /\ RunnerFetch /\ Advance
 T_RunnerGate ==
     /\ Ev("runner_gate") /\ E.res \in {"pass", "fail"}
     /\ RunnerGate(E.res) /\ Advance
+T_RunnerPublish == Ev("runner_publish") /\ RunnerPublish /\ Advance
 T_RunnerMerge == Ev("runner_merge") /\ RunnerMerge /\ Advance
 T_RunnerKeepRef == Ev("runner_keep_ref") /\ RunnerKeepRef /\ Advance
 T_RunnerAnswer ==
@@ -174,6 +176,6 @@ TraceNext ==
           \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash
           \/ T_FmRestart
           \/ T_Submit \/ T_RunnerTake \/ T_RunnerRefuse \/ T_RunnerCheck
-          \/ T_RunnerFetch \/ T_RunnerGate \/ T_RunnerMerge \/ T_RunnerKeepRef \/ T_RunnerAnswer
+          \/ T_RunnerFetch \/ T_RunnerGate \/ T_RunnerPublish \/ T_RunnerMerge \/ T_RunnerKeepRef \/ T_RunnerAnswer
           \/ T_RunnerCrash \/ T_RunnerRestart
 =============================================================================

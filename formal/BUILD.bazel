@@ -1483,6 +1483,7 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
     "refused_request_writes_main": "Invariant RefusedRequestLeavesMainUnchanged is violated",
     "restart_refuses_merged": "Invariant RefusedRequestLeavesMainUnchanged is violated",
     "answers_writable": "Invariant AnswersWrittenOnlyByRunner is violated",
+    "fetch_into_main_first": "Invariant RefusedRequestLeavesMainUnchanged is violated",
 }
 
 [
@@ -1524,6 +1525,7 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
         ("answered_after_crash", "ReachAnsweredAfterCrash"),
         ("keep_ref_granted", "ReachKeepRefGranted"),
         ("refused_after_fetch", "ReachRefusedAfterFetch"),
+        ("restart_completed_merge", "ReachRestartCompletedMerge"),
         ("answers_write_refused", "ReachAnswersWriteRefused"),
         ("granted_after_restart", "ReachGrantedAfterRestart"),
     ]
@@ -2293,7 +2295,7 @@ tla_trace_log_test(
         timeout = "short",
         log = "trace_tests/testdata/lane_runner_%s.log" % name,
     )
-    for name in ["merge", "refused", "crash", "gate_refused"]
+    for name in ["merge", "refused", "crash", "gate_refused", "publish_crash"]
 ]
 
 tla_trace_log_test(
@@ -2301,7 +2303,7 @@ tla_trace_log_test(
     size = "small",
     timeout = "short",
     expect_reject = "lane/t",
-    expect_reject_event = "^\\{\"ev\":\"runner_merge\"\\}",
+    expect_reject_event = "^\\{\"ev\":\"runner_publish\"\\}",
     log = "trace_tests/testdata/lane_runner_merge_unchecked.log",
 )
 
@@ -2327,6 +2329,7 @@ tla_trace_log_test(
         ("watch_launcher_only", "watch_launcher_only", "KillEndsAll"),
         ("private_gate_slots", "private_gate_slots", "GateCapacityShared"),
         ("merge_without_check", "runner_merge_unchecked", "MergeOnlyAfterCheck"),
+        ("fetch_into_main_first", "runner_gate_refused", "RefusedRequestLeavesMainUnchanged"),
     ]
 ]
 
