@@ -954,8 +954,7 @@ class CoverageRunTest(CoverageCase):
         check = self.bazel.calls[2][0]
         self.assertEqual(check[:3], premerge.CHECK_ARGS)
         ci = CI_YML.read_text(encoding="utf-8")
-        for arg in premerge.CHECK_ARGS:
-            self.assertIn(arg, ci)
+        self.assertIn("bazel " + " ".join(premerge.CHECK_ARGS), ci)
         self.assertIn("--base=", ci)
         self.assertIn("--lcov=", ci)
 

@@ -22,6 +22,7 @@ import diff_coverage_check
 import diff_coverage_run
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+TESTDATA = pathlib.Path(__file__).resolve().parent / "testdata"
 FILTER_LCOV = ROOT / ".github" / "ci" / "filter_lcov.sh"
 # The flags of CI's diff (the entry point's DIFF_COMMAND is the source).
 OLD_DIFF = ("git", "-c", "core.quotepath=off", "diff",
@@ -269,6 +270,114 @@ class UsageTest(RangeCase):
         self.assertIn("0 changed lines checked", out)
 
 
+def numbered(edit):
+    """The 30 lines of dcfs/widget.cc that testdata/coverage.lcov describes,
+    as a list, with `edit` applied to it."""
+    lines = ["  stmt %d;" % n for n in range(1, 31)]
+    edit(lines)
+    return "".join(line + "\n" for line in lines)
+
+
+def at(number, text):
+    def edit(lines):
+        lines[number - 1] = text
+    return edit
+
+
+def edit_covered(lines):
+    lines[9] = "  int x = 2;"
+    lines[13:13] = ["  // a comment line has no hit and no branch",
+                    "  if (x > 1) {", "  }"]
+
+
+def edit_branch(lines):
+    lines[11:11] = ["  if (flag) {"]
+
+
+class TestdataTest(RangeCase):
+    """The ranges that make the diffs of testdata/ (the committed
+    self-check of the check) over the report of testdata/, through both
+    entry points."""
+
+    # (diff, the edit that makes the base, the edit that makes the head, exit
+    # status of the two-input check)
+    CASES = (
+        ("uncovered_line.diff", at(11, "  return 0;"), at(11, "  return 1;"),
+         1),
+        ("covered.diff", at(10, "  int x = 1;"), edit_covered, 0),
+        ("uncovered_branch.diff", lambda lines: None, edit_branch, 1),
+    )
+
+    def test_the_verdict_on_the_testdata_ranges_is_the_two_input_checks(self):
+        script = self.repo / ".github" / "ci" / "filter_lcov.sh"
+        script.parent.mkdir(parents=True)
+        shutil.copy(FILTER_LCOV, script)
+        for name, before, after, expected in self.CASES:
+            with self.subTest(diff=name):
+                self.write("dcfs/widget.cc", numbered(before))
+                self.commit("widget " + name)
+                base = self.git("rev-parse", "HEAD").strip()
+                self.write("dcfs/widget.cc", numbered(after))
+                self.commit("change " + name)
+                diff = (TESTDATA / name).read_text(encoding="utf-8")
+                made = self.git(
+                    "diff", "-U0", "--diff-algorithm=myers", base, "HEAD")
+                # The range makes the committed diff, line for line.
+                self.assertEqual(
+                    diff_coverage_check.changed_lines(made),
+                    diff_coverage_check.changed_lines(diff))
+
+                out = io.StringIO()
+                old = (diff_coverage_check.main(
+                    ["--lcov", str(TESTDATA / "coverage.lcov"),
+                     "--diff", str(TESTDATA / name),
+                     "--exemptions", str(TESTDATA / "noexemptions.md")],
+                    out), out.getvalue())
+                self.assertEqual(old[0], expected, old[1])
+                new = self.tool(["--base", base, "--lcov",
+                                 str(TESTDATA / "coverage.lcov"),
+                                 "--exemptions",
+                                 str(TESTDATA / "noexemptions.md")])
+
+                self.assertEqual(new, old)
+
+    def test_a_report_that_is_already_cut_is_unchanged_by_the_cut(self):
+        script = str(FILTER_LCOV)
+        for raw in (str(TESTDATA / "coverage.lcov"), self.report(COVERED),
+                    self.report(UNCOVERED)):
+            with self.subTest(report=raw):
+                once = subprocess.run(
+                    ["bash", script, raw], check=True, capture_output=True,
+                    text=True).stdout
+                (self.root / "once.lcov").write_text(once, encoding="utf-8")
+                twice = subprocess.run(
+                    ["bash", script, str(self.root / "once.lcov")],
+                    check=True, capture_output=True, text=True).stdout
+
+                self.assertEqual(twice, once)
+                self.assertNotEqual(once, "")
+
+    def test_the_published_report_gives_the_verdict_of_the_two_input_check(
+            self):
+        # CI hands the tool ci-coverage/coverage.lcov, which coverage.sh cut
+        # already; the two-input check used to read that file as it was.
+        self.change(["tools/a.cc"], NO_EXEMPTIONS)
+        for text in (COVERED, UNCOVERED):
+            with self.subTest(report=text == COVERED):
+                raw = self.report(text)
+                published = self.root / "published.lcov"
+                published.write_text(subprocess.run(
+                    ["bash", str(FILTER_LCOV), raw], check=True,
+                    capture_output=True, text=True).stdout, encoding="utf-8")
+                old = self.two_inputs(str(published))
+
+                new = self.tool(["--base", self.base, "--lcov",
+                                 str(published)])
+
+                self.assertEqual(new, old)
+                self.assertEqual(new[0], 0 if text == COVERED else 1)
+
+
 class ReportTest(RangeCase):
 
     def test_a_relative_lcov_is_relative_to_where_bazel_run_was_run(self):
@@ -350,10 +459,17 @@ class SourceTreeTest(RangeCase):
 
         self.addCleanup(restore)
         # The premise: a write into the checkout is refused. Root writes
-        # through a missing permission bit (chmod(2)), so as root this
-        # fails here instead of passing without proving anything.
-        with self.assertRaises(PermissionError):
+        # through a missing permission bit (capabilities(7), CAP_DAC_OVERRIDE),
+        # and then the test would prove nothing: it says so and is skipped;
+        # the byte-identical test above holds for root too.
+        try:
             (self.repo / "probe").write_text("x", encoding="utf-8")
+        except PermissionError:
+            pass
+        else:
+            (self.repo / "probe").unlink()
+            self.skipTest("the checkout cannot be made read-only for uid %d"
+                          % os.geteuid())
 
         status, out = self.tool(["--base", self.base, "--lcov", path])
 
