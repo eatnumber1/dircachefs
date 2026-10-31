@@ -78,12 +78,29 @@ class RealFindingsAndLedgerTest(unittest.TestCase):
         for row in rows:
             self.assertTrue(dashboard.reviewer_model(row["reviewer"]))
 
-    def test_the_ledger_parses_with_the_columns_the_collectors_read(self):
-        rows = base.parse_ledger(read_plan_file("dispatch-ledger.tsv"))
-        self.assertGreater(len(rows), 100)
+    def test_the_ledger_fixture_parses_with_the_columns_the_collectors_read(
+            self):
+        # The ledger is local state in the dashboard directory, not in the
+        # tree; the fixture is a copy of two real rows.
+        path = os.path.join(REAL["root"], "tools", "agents", "testdata",
+                            "dispatch_ledger_excerpt.tsv")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(text.split("\n", 1)[0] + "\n",
+                         dashboard_lanes.LEDGER_HEADER)
+        rows = base.parse_ledger(text)
+        self.assertEqual([r["id"] for r in rows], ["4ca65706", "824bc413"])
+        self.assertEqual(rows[0]["step"], "26.46-style")
+        self.assertEqual(rows[0]["model"], "claude-sonnet-5-5")
+        self.assertEqual(rows[1]["tokens"], "2299021")
         for column in ("id", "dispatched", "step", "agent", "model", "rounds",
                        "verdict", "notes", "tokens"):
             self.assertIn(column, rows[0])
+
+    def test_the_ledger_is_not_a_file_of_the_tree(self):
+        path = os.path.join(REAL["root"], "docs", "plan",
+                            "dispatch-ledger.tsv")
+        self.assertFalse(os.path.exists(path), path)
 
 
 class RealChoreMechanismsTest(unittest.TestCase):

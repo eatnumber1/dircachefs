@@ -66,7 +66,8 @@ class HarnessReportTest(unittest.TestCase):
         )
         shutil.copy(
             os.path.join(fixtures_dir, "dispatch-ledger.tsv"),
-            os.path.join(plan_dir, "dispatch-ledger.tsv"),
+            os.path.join(self.environ["DCFS_DASHBOARD_DIR"],
+                         "dispatch_ledger.tsv"),
         )
         shutil.copy(
             os.path.join(fixtures_dir, "review-findings.tsv"),
@@ -363,8 +364,7 @@ class QuotaShareReportTest(unittest.TestCase):
                    "2026-10-21T12:00:00+00:00")
 
     def ledger(self):
-        self.write(os.path.join(self.root, "docs", "plan",
-                                "dispatch-ledger.tsv"), ledger_text(
+        self.write(os.path.join(self.dash, "dispatch_ledger.tsv"), ledger_text(
             dict(id="a", step="25.1", dispatched="2026-10-18", tokens=600000,
                  verdict="merged", **SONNET),
             dict(id="b", step="25.2", dispatched="2026-10-18", tokens=300000,
@@ -445,8 +445,7 @@ class QuotaShareReportTest(unittest.TestCase):
         self.assertIn("no reading", section)
 
     def test_a_small_percent_keeps_its_digits(self):
-        self.write(os.path.join(self.root, "docs", "plan",
-                                "dispatch-ledger.tsv"), ledger_text(
+        self.write(os.path.join(self.dash, "dispatch_ledger.tsv"), ledger_text(
             dict(id="a", step="25.1", dispatched="2026-10-18", tokens=1000000,
                  verdict="merged", **SONNET),
             dict(id="z", step="25.9", dispatched="2026-10-18",
@@ -460,8 +459,7 @@ class QuotaShareReportTest(unittest.TestCase):
 
     def test_a_step_that_landed_on_main_counts_though_its_row_does_not_say(
             self):
-        self.write(os.path.join(self.root, "docs", "plan",
-                                "dispatch-ledger.tsv"), ledger_text(
+        self.write(os.path.join(self.dash, "dispatch_ledger.tsv"), ledger_text(
             dict(id="a", step="25.1", dispatched="2026-10-18", tokens=600000,
                  verdict="in review", **SONNET),
             dict(id="b", step="25.2", dispatched="2026-10-18", tokens=300000,

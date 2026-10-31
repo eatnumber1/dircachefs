@@ -300,6 +300,10 @@ class Fixture(unittest.TestCase):
         return self.write(
             os.path.join(self.main_repo, "docs", "plan", name), text)
 
+    def ledger_file(self, text):
+        """Writes the dispatch ledger, kept in the dashboard directory."""
+        return self.write(os.path.join(self.dash, "dispatch_ledger.tsv"), text)
+
     def opencode_sessions(self, *sessions):
         self.runner.on(("opencode", "api", "get", "/api/session"),
                        json.dumps({"data": list(sessions)}))
@@ -323,7 +327,7 @@ class OpenrouterDashboardTest(Fixture):
         self.assertIn('40', dashboard.openrouter_line(state))
 
     def test_no_reading_and_no_mix_are_explicit(self):
-        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        self.ledger_file(ledger_text())
         section = dashboard.collect_openrouter(self.env, {'errors': []})
         self.assertIn('no reading', dashboard.openrouter_line(
             {'openrouter': section}))
@@ -334,7 +338,7 @@ class OpenrouterDashboardTest(Fixture):
         self.assertIsNone(section['jobs_left'])
 
     def test_normal_refresh_uses_latest_foreman_provider_snapshot(self):
-        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        self.ledger_file(ledger_text())
         self.write(os.path.join(self.runs, 'job', 'openrouter.json'),
             json.dumps(dict(balance=90, usage_daily=2,
                             balance_source='account credits', read_at=NOW_ISO)))
@@ -343,7 +347,7 @@ class OpenrouterDashboardTest(Fixture):
         self.assertEqual(section['read_at'], NOW_ISO)
 
     def test_failed_live_read_does_not_show_old_balance(self):
-        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        self.ledger_file(ledger_text())
         self.write(self.env.path('state.json'), json.dumps({'openrouter': {
             'balance': 100, 'read_at': NOW_ISO}}))
         def broken():
@@ -355,7 +359,7 @@ class OpenrouterDashboardTest(Fixture):
         self.assertIn('HTTP 403', state['errors'][0])
 
     def test_balance_less_snapshot_preserves_last_good_reading(self):
-        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        self.ledger_file(ledger_text())
         status = dict(balance=90, usage_daily=2,
                       balance_source='account credits', read_at=iso(HOUR))
         self.write(os.path.join(self.runs, 'good', 'openrouter.json'),
@@ -372,7 +376,7 @@ class OpenrouterDashboardTest(Fixture):
         self.assertEqual(section['read_at'], iso(HOUR))
 
     def test_unexpected_reader_error_never_echoes_secret(self):
-        self.write(self.env.plan_path('dispatch-ledger.tsv'), ledger_text())
+        self.ledger_file(ledger_text())
         def broken():
             raise ValueError('SECRET')
         state = {'errors': []}
@@ -2516,7 +2520,7 @@ esac
 class LedgerTest(Fixture):
 
     def ledger(self, *rows):
-        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        self.ledger_file(ledger_text(*rows))
         return dashboard.refresh(self.env)["ledger"]
 
     def kinds(self, ledger):
@@ -2570,14 +2574,14 @@ class LedgerTest(Fixture):
         self.assertIn("ledger", state["stale"])
 
     def test_a_header_that_changed_is_refused(self):
-        self.plan_file("dispatch-ledger.tsv", "id\tstep\n1\t2\n")
+        self.ledger_file("id\tstep\n1\t2\n")
         state = dashboard.refresh(self.env)
         self.assertIn("ledger", state["stale"])
 
     def test_the_recorded_ledger_rows_of_the_haiku_incident(self):
         # Rows 4ca65706 and 824bc413 of 2026-10-23, as foreman wrote them.
         text = read_fixture("dispatch_ledger_excerpt.tsv")
-        self.plan_file("dispatch-ledger.tsv", text)
+        self.ledger_file(text)
         ledger = dashboard.refresh(self.env)["ledger"]
         self.assertEqual(sorted(a["id"] for a in ledger["anomalies"]
                                 if a["kind"] == "model"),
@@ -2784,7 +2788,7 @@ class CostTest(Fixture):
                                       for s in sessions)}}))
 
     def cost(self, *rows):
-        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        self.ledger_file(ledger_text(*rows))
         return dashboard.refresh(self.env)["cost"]
 
     def groups(self, cost):
@@ -2915,7 +2919,9 @@ class CostTest(Fixture):
 
     def test_the_sources_are_named(self):
         cost = self.cost()
-        self.assertIn("docs/plan/dispatch-ledger.tsv", cost["sources"])
+        self.assertIn(
+            "~/.cache/dcfs-dashboard/dispatch_ledger.tsv",
+            cost["sources"])
         self.assertTrue(any("foreman-runs" in s for s in cost["sources"]))
 
 
@@ -2942,7 +2948,7 @@ class WeekSpendTest(Fixture):
             for when, pct in readings]))
 
     def cost(self, *rows):
-        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        self.ledger_file(ledger_text(*rows))
         return dashboard.refresh(self.env)["cost"]
 
     def steps(self, cost):
@@ -3140,7 +3146,7 @@ class ShareTest(Fixture):
              "used_pct": 8, "resets": "2026-10-26T00:00:00Z"}]))
 
     def share(self, *rows):
-        self.plan_file("dispatch-ledger.tsv", ledger_text(*rows))
+        self.ledger_file(ledger_text(*rows))
         return dashboard.refresh(self.env)["share"]
 
     def cells(self, share):
@@ -3195,7 +3201,7 @@ class ShareTest(Fixture):
         self.assertEqual(pools["Gemini 4 Argon week"], [])
 
     def test_the_claude_figures_are_the_cost_panels(self):
-        self.plan_file("dispatch-ledger.tsv", ledger_text(*self.rows()))
+        self.ledger_file(ledger_text(*self.rows()))
         state = dashboard.refresh(self.env)
         cost = {st["step"]: st["week_pct"] for st in state["cost"]["steps"]}
         cells = self.cells(state["share"])
@@ -3210,7 +3216,9 @@ class ShareTest(Fixture):
 
     def test_the_sources_and_the_unmeasurable_are_named(self):
         share = self.share(*self.rows())
-        self.assertIn("docs/plan/dispatch-ledger.tsv", share["sources"])
+        self.assertIn(
+            "~/.cache/dcfs-dashboard/dispatch_ledger.tsv",
+            share["sources"])
         self.assertIn("~/.cache/dcfs-dashboard/pools_history.json",
                       share["sources"])
         self.assertTrue(any("OpenCode Go" in n and "cost" in n
@@ -3320,7 +3328,7 @@ class PlanCollectTest(Fixture):
                   encoding="utf-8") as f:
             self.plan_file("README.md", f.read())
         self.write(self.chains_path, self.CHAINS)
-        self.plan_file("dispatch-ledger.tsv", ledger_text(
+        self.ledger_file(ledger_text(
             dict(id="a", step="25.1", dispatched="2026-10-21", tokens=1000000,
                  verdict="merged", **self.CLAUDE),
             dict(id="b", step="25.2", dispatched="2026-10-21", tokens=1000000,
@@ -3376,7 +3384,7 @@ class PlanCollectTest(Fixture):
                         dispatched="2026-10-21", tokens=500000,
                         task_class="review", agent="dcfs-reviewer",
                         model="claude-sonnet-5-5") for n in range(3, 6)]
-        self.plan_file("dispatch-ledger.tsv", ledger_text(
+        self.ledger_file(ledger_text(
             dict(id="a", step="25.1", dispatched="2026-10-21",
                  tokens=1000000, verdict="merged", **self.CLAUDE),
             dict(id="b", step="25.2", dispatched="2026-10-21",
@@ -3397,7 +3405,7 @@ class PlanCollectTest(Fixture):
         self.assertIsNone(self.claude(self.plan())["spend_forecast"])
 
     def test_the_free_pools_are_counted_from_the_ledger(self):
-        self.plan_file("dispatch-ledger.tsv", ledger_text(
+        self.ledger_file(ledger_text(
             dict(id="n", step="25.9", dispatched="2026-10-27T11:15:00Z",
                  tokens=500, agent="opencode",
                  model="nvidia/z-ai/glm-5.3-flash")))
@@ -3442,7 +3450,9 @@ class PlanCollectTest(Fixture):
 
     def test_the_sources_and_the_chain_order_caveat_are_named(self):
         plan = self.plan()
-        self.assertIn("docs/plan/dispatch-ledger.tsv", plan["sources"])
+        self.assertIn(
+            "~/.cache/dcfs-dashboard/dispatch_ledger.tsv",
+            plan["sources"])
         self.assertIn("docs/plan/README.md", plan["sources"])
         self.assertTrue(any("chain order" in n and "expected cost" in n
                             for n in plan["notes"]), plan["notes"])
@@ -3464,7 +3474,7 @@ class PlanCollectTest(Fixture):
 
     def test_steps_that_landed_in_the_week_count_as_merged(self):
         # A ledger that lags the commits on main still has its steps counted.
-        self.plan_file("dispatch-ledger.tsv", ledger_text(
+        self.ledger_file(ledger_text(
             dict(id="a", step="25.1", dispatched="2026-10-21",
                  tokens=1000000, verdict="in review", **self.CLAUDE),
             dict(id="b", step="25.2", dispatched="2026-10-21",
@@ -3560,7 +3570,8 @@ def sample_plan():
     """
     return {
         "now": NOW_ISO,
-        "sources": ["docs/plan/dispatch-ledger.tsv", "docs/plan/README.md",
+        "sources": ["~/.cache/dcfs-dashboard/dispatch_ledger.tsv",
+                    "docs/plan/README.md",
                     "~/.cache/dcfs-dashboard/budget.json"],
         "forecast": {"queue_steps": 3, "merge_rate": 0.6},
         "free_pools": [busy_pool("nvidia", h5=3, h6=1, h23=2),
@@ -3806,7 +3817,7 @@ def sample_state():
                  "draft": True, "header": ["model", "all"],
                  "rows": [["haiku-5.5", "36/5/2"]]}]},
         "cost": {
-            "sources": ["docs/plan/dispatch-ledger.tsv",
+            "sources": ["~/.cache/dcfs-dashboard/dispatch_ledger.tsv",
                         "~/.cache/dcfs/foreman-runs/*/tokens.json"],
             "steps": [{"step": "25.93", "rounds": 2, "cost_usd": 3.0,
                        "week_pct": 4.5, "week_unconverted": 0,
@@ -3827,7 +3838,7 @@ def sample_state():
                         "cost_usd": None, "cost_per_step": None,
                         "rounds_per_step": 1.0, "tokens": 1000}]},
         "share": {
-            "sources": ["docs/plan/dispatch-ledger.tsv",
+            "sources": ["~/.cache/dcfs-dashboard/dispatch_ledger.tsv",
                         "~/.cache/dcfs-dashboard/budget.json"],
             "pools": [
                 {"pool": "Claude week", "weeks": [
@@ -4364,7 +4375,7 @@ class RenderTest(unittest.TestCase):
     def test_the_cost_panel_names_its_sources(self):
         text = self.text()
         self.assertIn("Cost per merged step", text)
-        self.assertIn("docs/plan/dispatch-ledger.tsv", text)
+        self.assertIn("~/.cache/dcfs-dashboard/dispatch_ledger.tsv", text)
         self.assertRegex(text, r"25\.93 foreman: kill sessions\s+2 rounds\s+"
                          r"\$3\.00")
         self.assertRegex(text, r"12\.25 write-through soak\s+1 round\s+"
@@ -4743,7 +4754,7 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertIn("docs/plan/notes/model-trial-2026-10-21/t1-scores.md",
                       page)
         self.assertIn("~/.cache/dcfs-trial/dec-scores-draft.md", page)
-        self.assertIn("docs/plan/dispatch-ledger.tsv", page)
+        self.assertIn("~/.cache/dcfs-dashboard/dispatch_ledger.tsv", page)
         self.assertIn("~/.cache/dcfs/foreman-runs/*/tokens.json", page)
 
     def test_the_cost_panel_shows_the_week_share_and_its_readings(self):
@@ -5082,7 +5093,7 @@ class MainTest(Fixture):
 
     def test_the_script_run_directly_collects_the_plan(self):
         # Run as the script, the plan section must still be collected.
-        self.plan_file("dispatch-ledger.tsv", ledger_text())
+        self.ledger_file(ledger_text())
         self.plan_file("README.md", "# Plan\n\n## Queue\n\n"
                        "0. 25.1 a step. Queued.\n")
         environ = {

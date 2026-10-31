@@ -429,8 +429,8 @@ class ReserveCommandTest(unittest.TestCase):
         self.root = os.path.join(tmp.name, "repo")
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
-        for name in ("dispatch-ledger.tsv", "review-findings.tsv"):
-            shutil.copy(os.path.join(TESTDATA, "cost_model", name), plan)
+        shutil.copy(os.path.join(TESTDATA, "cost_model",
+                                 "review-findings.tsv"), plan)
         shutil.copy(os.path.join(TESTDATA, "pool_price", "README.md"), plan)
         shutil.copytree(os.path.join(TESTDATA, "cost_model", "runs"),
                         os.path.join(self.home, ".cache", "dcfs",
@@ -439,6 +439,9 @@ class ReserveCommandTest(unittest.TestCase):
         os.makedirs(self.dash)
         for name in ("budget.json", "pools_history.json"):
             shutil.copy(os.path.join(TESTDATA, "cost_model", name), self.dash)
+        shutil.copy(os.path.join(TESTDATA, "cost_model",
+                                 "dispatch-ledger.tsv"),
+                    os.path.join(self.dash, "dispatch_ledger.tsv"))
         shutil.copy(os.path.join(TESTDATA, "pool_price", "state.json"),
                     self.dash)
         self.environ = {"HOME": self.home, "DCFS_DASHBOARD_DIR": self.dash}

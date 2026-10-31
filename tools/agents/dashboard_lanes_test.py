@@ -621,6 +621,16 @@ class EnvFromEnvironTest(unittest.TestCase):
         env = dashboard_lanes.Env.from_environ({"DCFS_MAIN_REPO": "/repo"})
         self.assertEqual(env.main_repo, "/repo")
 
+    def test_the_ledger_is_in_the_dashboard_dir_not_the_repo(self):
+        env = dashboard_lanes.Env.from_environ(
+            {"DCFS_DASHBOARD_DIR": "/x", "DCFS_MAIN_REPO": "/repo"})
+        self.assertEqual(env.ledger_path(), "/x/dispatch_ledger.tsv")
+
+    def test_the_default_ledger_is_beside_the_other_telemetry(self):
+        env = dashboard_lanes.Env.from_environ({"HOME": "/h"})
+        self.assertEqual(env.ledger_path(),
+                         "/h/.cache/dcfs-dashboard/dispatch_ledger.tsv")
+
 
 class CountingRulesTest(unittest.TestCase):
 
@@ -889,8 +899,7 @@ class DispatchLedgerTest(Fixture):
                    "effort: medium\n---\nbody\n")
 
     def ledger_rows(self):
-        path = os.path.join(self.main_repo, "docs", "plan",
-                            "dispatch-ledger.tsv")
+        path = os.path.join(self.dash, "dispatch_ledger.tsv")
         if not os.path.exists(path):
             return []
         with open(path, encoding="utf-8") as f:

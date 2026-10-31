@@ -430,14 +430,15 @@ class CommandTest(unittest.TestCase):
         self.root = os.path.join(tmp.name, "repo")
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
-        for name in ("dispatch-ledger.tsv", "review-findings.tsv"):
-            shutil.copy(os.path.join(TESTDATA, name), plan)
+        shutil.copy(os.path.join(TESTDATA, "review-findings.tsv"), plan)
         shutil.copytree(os.path.join(TESTDATA, "runs"), os.path.join(
             self.home, ".cache", "dcfs", "foreman-runs"))
         self.dash = os.path.join(self.home, "dash")
         os.makedirs(self.dash)
         for name in ("budget.json", "pools_history.json"):
             shutil.copy(os.path.join(TESTDATA, name), self.dash)
+        shutil.copy(os.path.join(TESTDATA, "dispatch-ledger.tsv"),
+                    os.path.join(self.dash, "dispatch_ledger.tsv"))
         self.environ = {"HOME": self.home, "DCFS_DASHBOARD_DIR": self.dash}
 
     def run_main(self, *argv):
@@ -469,11 +470,10 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(out, "")
 
     def test_a_ledger_that_cannot_be_read_is_said(self):
-        os.remove(os.path.join(self.root, "docs", "plan",
-                               "dispatch-ledger.tsv"))
+        os.remove(os.path.join(self.dash, "dispatch_ledger.tsv"))
         code, out, err = self.run_main()
         self.assertEqual(code, 2)
-        self.assertIn("dispatch-ledger.tsv", err)
+        self.assertIn("dispatch_ledger.tsv", err)
 
     def test_an_unreadable_run_is_a_note_not_a_missing_figure(self):
         path = os.path.join(self.home, ".cache", "dcfs", "foreman-runs",
@@ -493,7 +493,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
 
     def test_malformed_ledger_lines_are_skipped_and_said(self):
-        path = os.path.join(self.root, "docs", "plan", "dispatch-ledger.tsv")
+        path = os.path.join(self.dash, "dispatch_ledger.tsv")
         with open(path, "a", encoding="utf-8") as f:
             f.write("only\ttwo fields\n")
         code, out, _ = self.run_main("--json")
@@ -1551,8 +1551,7 @@ class PlanCommandTest(unittest.TestCase):
         self.root = os.path.join(tmp.name, "repo")
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
-        for name in ("dispatch-ledger.tsv", "review-findings.tsv"):
-            shutil.copy(os.path.join(TESTDATA, name), plan)
+        shutil.copy(os.path.join(TESTDATA, "review-findings.tsv"), plan)
         shutil.copy(os.path.join(PLAN_DATA, "README.md"), plan)
         shutil.copytree(os.path.join(TESTDATA, "runs"), os.path.join(
             self.home, ".cache", "dcfs", "foreman-runs"))
@@ -1560,6 +1559,8 @@ class PlanCommandTest(unittest.TestCase):
         os.makedirs(self.dash)
         for name in ("budget.json", "pools_history.json"):
             shutil.copy(os.path.join(TESTDATA, name), self.dash)
+        shutil.copy(os.path.join(TESTDATA, "dispatch-ledger.tsv"),
+                    os.path.join(self.dash, "dispatch_ledger.tsv"))
         shutil.copy(os.path.join(PLAN_DATA, "state.json"), self.dash)
         self.chains = os.path.join(self.home, "model_chains.toml")
         with open(self.chains, "w", encoding="utf-8") as f:

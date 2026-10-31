@@ -272,8 +272,7 @@ class CommandTest(unittest.TestCase):
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
         data = os.path.join(TESTDATA, "cost_model")
-        for name in ("dispatch-ledger.tsv", "review-findings.tsv"):
-            shutil.copy(os.path.join(data, name), plan)
+        shutil.copy(os.path.join(data, "review-findings.tsv"), plan)
         shutil.copy(os.path.join(TESTDATA, "pool_price", "README.md"), plan)
         shutil.copytree(os.path.join(data, "runs"), os.path.join(
             self.home, ".cache", "dcfs", "foreman-runs"))
@@ -281,6 +280,8 @@ class CommandTest(unittest.TestCase):
         os.makedirs(self.dash)
         for name in ("budget.json", "pools_history.json"):
             shutil.copy(os.path.join(data, name), self.dash)
+        shutil.copy(os.path.join(data, "dispatch-ledger.tsv"),
+                    os.path.join(self.dash, "dispatch_ledger.tsv"))
         shutil.copy(os.path.join(TESTDATA, "pool_price", "state.json"),
                     self.dash)
         self.environ = {"HOME": self.home, "DCFS_DASHBOARD_DIR": self.dash}
@@ -339,7 +340,7 @@ class CommandTest(unittest.TestCase):
     def test_a_step_whose_jobs_predate_the_window_is_not_a_recent_merge(self):
         # The ledger records dispatch times, not merge times: a merged step
         # whose jobs were all dispatched before the window is not counted.
-        path = os.path.join(self.root, "docs", "plan", "dispatch-ledger.tsv")
+        path = os.path.join(self.dash, "dispatch_ledger.tsv")
         with open(path, encoding="utf-8") as f:
             header = f.readline().rstrip("\n").split("\t")
         row = dict.fromkeys(header, "")

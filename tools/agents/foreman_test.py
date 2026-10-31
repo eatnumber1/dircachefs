@@ -2070,8 +2070,7 @@ else:
             return json.load(f)
 
     def _ledger_rows(self):
-        path = os.path.join(self.main_repo, "docs", "plan",
-                            "dispatch-ledger.tsv")
+        path = os.path.join(self.dashboard, "dispatch_ledger.tsv")
         with open(path, "r", encoding="utf-8") as f:
             lines = f.read().splitlines()
         header = lines[0].split("\t")
@@ -2167,6 +2166,21 @@ else:
         self.assertEqual(
             row["notes"], "foreman mode=orchestrator; worker=2200; review1=1100"
         )
+
+    def test_the_row_goes_to_the_dashboard_and_the_repo_ledger_is_untouched(
+            self):
+        # D2: the ledger is local state in the dashboard directory; a file
+        # at the old place in the main checkout is neither created nor
+        # appended to.
+        old = os.path.join(self.main_repo, "docs", "plan",
+                           "dispatch-ledger.tsv")
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        with open(old, "w", encoding="utf-8") as f:
+            f.write("id\tstep\n")
+        self.assertEqual(self._run(step="25.98"), 0)
+        with open(old, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "id\tstep\n")
+        self.assertEqual([r["step"] for r in self._ledger_rows()], ["25.98"])
 
     def test_ledger_row_written_when_run_fails(self):
         self.assertEqual(self._run(env={"FAKE_AGY_STREAM_MODE": "exit_early"}),
@@ -2305,8 +2319,7 @@ else:
             os.path.exists(os.path.join(self.out_dir, "tokens.json")))
         self.assertFalse(
             os.path.exists(
-                os.path.join(self.main_repo, "docs", "plan",
-                             "dispatch-ledger.tsv")))
+                os.path.join(self.dashboard, "dispatch_ledger.tsv")))
         self.assertFalse(os.path.exists(os.path.join(self.lane, "hello.txt")))
 
     def test_weekly_pool_at_the_threshold_runs(self):
@@ -3806,21 +3819,22 @@ class MainCheckoutContainmentTest(unittest.TestCase):
         with open(self.agy_log, encoding="utf-8") as f:
             return any("stream-json" in line for line in f)
 
-    def test_a_clean_main_passes_and_foremans_own_ledger_row_is_not_dirt(self):
-        # The run's ledger row lands in <main>/docs/plan/dispatch-ledger.tsv
-        # (record_ledger_row); the next run must not take it for a stray.
-        ledger = os.path.join(self.main, "docs", "plan",
-                              "dispatch-ledger.tsv")
+    def test_a_clean_main_stays_clean_and_the_ledger_row_is_in_the_dashboard(
+            self):
+        # The run's ledger row lands in the dashboard directory, not in
+        # <main>/docs/plan: a run leaves main's `git status` empty, so
+        # merge_lane never refuses a dirty main because of foreman's row.
+        ledger = os.path.join(self.root, "dash", "dispatch_ledger.tsv")
         for run in range(2):
             code, stderr, _ = self._run()
             self.assertEqual(code, 0, stderr)
             self.assertTrue(os.path.exists(ledger), run)
-        # The ledger is untracked to git (listed as its directory), so the
-        # exclusion is what let run 2 pass.
-        status = subprocess.run(
-            ["git", "-C", self.main, "status", "--porcelain"],
-            capture_output=True, text=True, check=True).stdout
-        self.assertIn("docs/plan/", status)
+            status = subprocess.run(
+                ["git", "-C", self.main, "status", "--porcelain"],
+                capture_output=True, text=True, check=True).stdout
+            self.assertEqual(status, "", run)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.main, "docs", "plan", "dispatch-ledger.tsv")))
 
     def test_a_worker_that_dirties_main_fails_the_run_naming_the_file(self):
         stray = os.path.join(self.main, "stray.txt")
@@ -4006,8 +4020,7 @@ class ClaudeBackendTest(unittest.TestCase):
             return json.load(f)
 
     def _ledger_rows(self):
-        path = os.path.join(self.main_repo, "docs", "plan",
-                            "dispatch-ledger.tsv")
+        path = os.path.join(self.dashboard, "dispatch_ledger.tsv")
         with open(path, "r", encoding="utf-8") as f:
             lines = f.read().splitlines()
         header = lines[0].split("\t")
@@ -4290,8 +4303,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.lane, "hello.txt")))
         self.assertFalse(
             os.path.exists(
-                os.path.join(self.main_repo, "docs", "plan",
-                             "dispatch-ledger.tsv")))
+                os.path.join(self.dashboard, "dispatch_ledger.tsv")))
 
     def test_quota_at_the_threshold_runs(self):
         self.assertEqual(
@@ -6934,6 +6946,7 @@ class OpencodeBackendTest(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.root = self.temp_dir.name
         self.main_repo = os.path.join(self.root, "main_repo")
+        self.dashboard = os.path.join(self.root, "dashboard")
         self.lane = os.path.join(self.root, "lane")
         for name in ("main_repo", "lane"):
             shutil.copytree(os.path.join(self.repos_dir.name, name),
@@ -6977,7 +6990,7 @@ class OpencodeBackendTest(unittest.TestCase):
     def _run(self, env=None, stderr=None, **kwargs):
         environ = {
             "DCFS_MAIN_REPO": self.main_repo,
-            "DCFS_DASHBOARD_DIR": os.path.join(self.root, "dashboard"),
+            "DCFS_DASHBOARD_DIR": self.dashboard,
             "FAKE_OPENCODE_LOG": self.log_file,
             "FAKE_OPENCODE_STATE": os.path.join(self.root, "opencode.state"),
             "FAKE_CHAIN_LOG": self.chain_log,
@@ -7044,8 +7057,7 @@ class OpencodeBackendTest(unittest.TestCase):
             return f.read()
 
     def _ledger_rows(self):
-        path = os.path.join(self.main_repo, "docs", "plan",
-                            "dispatch-ledger.tsv")
+        path = os.path.join(self.dashboard, "dispatch_ledger.tsv")
         with open(path, "r", encoding="utf-8") as f:
             lines = f.read().splitlines()
         header = lines[0].split("\t")
