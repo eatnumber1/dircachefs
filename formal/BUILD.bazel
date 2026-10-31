@@ -1396,7 +1396,8 @@ tlc_test(
 # TLC's "Finished in" alone (2026-10-31, after the runner was added): all_ops
 # 31 s (99,201 distinct states); the model has 37,137 distinct states and the
 # runner configuration 7,137; the others are 1 to 5 s. All are small (under
-# 60 s); all_ops is the closest to the limit, so its timeout is watched.
+# 60 s) except all_ops, which is medium: alone it takes 31 s, and in a parallel
+# run it passed the 60 s of the short timeout.
 tlc_test(
     name = "lane_containment_test",
     resources = "small",
@@ -1411,8 +1412,8 @@ tlc_test(
 tlc_test(
     name = "lane_containment_all_ops_test",
     resources = "small",
-    size = "small",
-    timeout = "short",
+    size = "medium",
+    timeout = "moderate",
     config = "MC_lane_containment_all_ops.cfg",
     coverage = "coverage/MC_lane_containment_all_ops.txt",
     spec = "lane_containment.tla",
