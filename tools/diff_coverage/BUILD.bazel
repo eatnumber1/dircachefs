@@ -93,6 +93,19 @@ py_test(
     deps = [":diff_coverage_lib"],
 )
 
+# The one entry point, over repositories made in a temporary directory: the
+# same verdict as the two-input check on the same range, and no write into
+# the tree it checks (F313).
+py_test(
+    name = "diff_coverage_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["diff_coverage_run_test.py"],
+    data = ["//:.github/ci/filter_lcov.sh"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":diff_coverage_lib"],
+)
+
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",
