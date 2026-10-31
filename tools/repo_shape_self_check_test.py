@@ -2282,15 +2282,16 @@ NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_first_person.txt")
 
 
-class RepoShapeCliTest(unittest.TestCase):
-    """`python3 -I tools/repo_shape.py` runs every check the test does,
-    including the ones that read git's tracked files (step 25.51)."""
+class CliFixture:
+    """A tree every check passes, and `python3 -I tools/repo_shape.py` run
+    over it (step 25.51): the setUp of the tests of the command line."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.root = self.dir.name
         good_tree(self.root)
         add_checklists(self.root)
+        write(self.root, "tools/repo_shape_bazel_clients.txt", "# none\n")
         write(self.root, "tools/repo_shape_long_lines.txt", "# known\n")
         write(self.root, "tools/repo_shape_split_spans.txt", "# known\n")
         for name in NEW_LISTS:
@@ -2327,6 +2328,11 @@ class RepoShapeCliTest(unittest.TestCase):
     def run_cli(self):
         self.init_git()
         return self.run_shape()
+
+
+class RepoShapeCliTest(CliFixture, unittest.TestCase):
+    """`python3 -I tools/repo_shape.py` runs every check the test does,
+    including the ones that read git's tracked files (step 25.51)."""
 
     def test_a_good_tree_exits_zero(self):
         code, out = self.run_cli()
@@ -2489,6 +2495,206 @@ class RepoShapeCliTest(unittest.TestCase):
 GROUP = ('filegroup(name = "all_cxx_sources", srcs = glob(%s))\n')
 TOOLS_BUILD = ('py_test(\n    name = "approved_macros_test",\n    data = [\n'
                '%s    ],\n)\n')
+
+
+GATE_RULE = "docs/rules/process/parallelism-and-budget.md"
+CLIENTS_LIST = "tools/repo_shape_bazel_clients.txt"
+GATED = "python3 -I tools/agents/bazel_gate.py bazel"
+
+
+def with_header(path, text):
+    """`text` with the SPDX line a file of this type needs (after a shebang)."""
+    comment = "//" if path.endswith((".cc", ".h")) else "#"
+    lines = text.splitlines(keepends=True)
+    at = 1 if lines and lines[0].startswith("#!") else 0
+    return "".join(lines[:at] + [comment + " SPDX-License-Identifier: MIT\n"] +
+                   lines[at:])
+
+
+class BazelThroughTheGateTest(CliFixture, unittest.TestCase):
+    """bazel_through_the_gate: a script or tool of tools/, .github/, test/ or
+    bench/ that runs `bazel` otherwise than through
+    tools/agents/bazel_gate.py is refused, with its file and line, unless
+    tools/repo_shape_bazel_clients.txt lists the file with a reason
+    (docs/rules/process/parallelism-and-budget.md)."""
+
+    def put(self, path, text):
+        write(self.root, path, with_header(path, text))
+
+    def refused(self, path, text, command, needle):
+        """Writes `text` as `path` and expects the one problem, about the
+        first line that holds `needle`, a call of `bazel COMMAND`."""
+        self.put(path, text)
+        number = 1 + next(
+            i for i, line in enumerate(
+                repo_shape.read(self.root, path).splitlines())
+            if needle in line)
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertEqual(1, len(out.splitlines()), out)
+        self.assertTrue(
+            out.startswith("%s:%d: runs `bazel %s` outside the gate" %
+                           (path, number, command)), out)
+        for field in (GATE_RULE, "; fix: ", "python3 -I tools/agents/bazel_gate.py"):
+            self.assertIn(field, out)
+
+    def clean(self, path, text):
+        self.put(path, text)
+        self.assertEqual((0, ""), self.run_cli())
+
+    def test_a_plain_bazel_test_in_a_script_is_refused_with_its_line(self):
+        self.refused("tools/x.sh", "#!/bin/bash\nset -e\nbazel test //x:y\n",
+                     "test", "bazel test")
+
+    def test_a_call_through_the_gate_is_clean(self):
+        self.clean("tools/x.sh", "#!/bin/bash\n%s test //x:y_test\n" % GATED)
+
+    def test_a_call_through_a_variable_that_holds_the_gate_is_clean(self):
+        self.clean("tools/x.sh",
+                   '#!/bin/bash\nBAZEL=(%s)\n"${BAZEL[@]}" query //x\n' %
+                   GATED)
+
+    def test_every_command_position_of_a_shell_line_is_seen(self):
+        for line, command in (
+                ("labels=$(bazel query //x)", "query"),
+                ("cd d && bazel build //x", "build"),
+                ("make || bazel info output_base", "info"),
+                ("x | bazel run //x", "run"),
+                ("if bazel test //x; then :; fi", "test"),
+                ("exec bazel shutdown", "shutdown"),
+                ("bazel --output_base=/o build //x", "build"),
+                ("bazelisk run //x", "run"),
+                ("bazel test //x # and then", "test"),
+                ('echo "$(bazel info)"', "info")):
+            with self.subTest(line=line):
+                self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+                             command, "bazel")
+                os.remove(os.path.join(self.root, "tools/x.sh"))
+
+    def test_prose_about_bazel_is_not_a_call(self):
+        self.clean(
+            "tools/x.sh",
+            "#!/bin/bash\n# bazel test //x is what CI runs\n"
+            'echo "run bazel test //x"\n'
+            "echo 'bazel build //x failed'\n"
+            "command -v bazel\nbazel_args=(a)\nBAZEL_TEST=1\n")
+
+    def test_a_workflow_step_that_runs_bazel_is_refused(self):
+        self.refused(".github/workflows/x.yml",
+                     "jobs:\n  a:\n    steps:\n      - run: bazel run //x\n",
+                     "run", "bazel")
+
+    def test_a_line_of_a_workflow_script_block_that_runs_bazel_is_refused(self):
+        self.refused(".github/workflows/x.yml",
+                     "jobs:\n  a:\n    steps:\n      - run: |\n"
+                     "          ls\n          bazel shutdown\n",
+                     "shutdown", "bazel")
+
+    def test_a_workflow_step_through_the_gate_is_clean(self):
+        self.clean(".github/workflows/x.yml",
+                   "jobs:\n  a:\n    steps:\n      - run: %s run //x\n" %
+                   GATED)
+
+    def test_a_python_argv_that_starts_with_bazel_is_refused(self):
+        for text, command in (
+                ('subprocess.run(["bazel", "build", "//x"])\n', "build"),
+                ('subprocess.run(["bazel", *args])\n', "..."),
+                ("run(['bazelisk', 'test'])\n", "test"),
+                ('run(["bazel"] + rest)\n', "..."),
+                ('run([bazel_bin, "shutdown"])\n', "shutdown")):
+            with self.subTest(text=text):
+                self.refused("tools/x.py", "import subprocess\n" + text,
+                             command, "run(")
+                os.remove(os.path.join(self.root, "tools/x.py"))
+
+    def test_a_python_argv_through_the_gate_is_clean(self):
+        self.clean("tools/x.py",
+                   'import sys\nGATE = ["python3", "-I", "g.py", "bazel"]\n'
+                   'run(GATE + ["build", "//x"])\n'
+                   'run([sys.executable, "-I", "g.py", "bazel", "test"])\n'
+                   '# subprocess.run(["bazel", "build"])\n')
+
+    def test_a_cxx_argv_that_starts_with_bazel_is_refused(self):
+        self.refused("tools/x.cc", 'auto argv = {"bazel", "test", "//x"};\n',
+                     "test", "argv")
+
+    def test_a_test_file_is_not_scanned(self):
+        self.clean("tools/x_test.py",
+                   '# a stand-in for bazel\nrun(["bazel", "test"])\n')
+
+    def test_other_directories_are_not_scanned(self):
+        self.clean("docs/x.sh", "#!/bin/bash\nbazel test //x\n")
+
+    def test_a_listed_file_with_a_reason_is_clean(self):
+        write(self.root, CLIENTS_LIST,
+              "# known\ntools/x.sh | stops the idle servers of other "
+              "workspaces\n")
+        self.clean("tools/x.sh", "#!/bin/bash\nbazel shutdown\n")
+
+    def test_a_listed_file_that_runs_no_bazel_is_stale(self):
+        write(self.root, CLIENTS_LIST,
+              "# known\ntools/x.sh | stops the idle servers\n")
+        self.put("tools/x.sh", "#!/bin/bash\n%s info\n" % GATED)
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertEqual(1, len(out.splitlines()), out)
+        self.assertTrue(out.startswith(CLIENTS_LIST + ": "), out)
+        for field in ("tools/x.sh", "the list only shrinks", GATE_RULE):
+            self.assertIn(field, out)
+
+    def test_a_listed_file_with_no_reason_is_refused(self):
+        write(self.root, CLIENTS_LIST, "# known\ntools/x.sh |\n")
+        self.put("tools/x.sh", "#!/bin/bash\nbazel shutdown\n")
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertIn("tools/x.sh with no reason", out)
+        self.assertIn(GATE_RULE, out)
+
+    def test_a_file_listed_twice_is_refused(self):
+        write(self.root, CLIENTS_LIST,
+              "# known\ntools/x.sh | one reason here\n"
+              "tools/x.sh | another reason here\n")
+        self.put("tools/x.sh", "#!/bin/bash\nbazel shutdown\n")
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertIn("tools/x.sh twice", out)
+
+    def test_a_listed_file_that_does_not_exist_is_refused(self):
+        write(self.root, CLIENTS_LIST,
+              "# known\ntools/gone.sh | it was deleted long ago\n")
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertIn("tools/gone.sh, which does not exist", out)
+
+    def test_a_missing_list_is_no_answer(self):
+        os.remove(os.path.join(self.root, CLIENTS_LIST))
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertIn(CLIENTS_LIST + ": is missing", out)
+        self.assertIn("no answer", out)
+
+
+class RealBazelClientsTest(unittest.TestCase):
+    """The real list names the gate and gives every file a reason."""
+
+    def rows(self):
+        path = os.path.join(REAL["root"], CLIENTS_LIST)
+        self.assertTrue(os.path.isfile(path), CLIENTS_LIST)
+        text = repo_shape.read(REAL["root"], CLIENTS_LIST)
+        return [tuple(part.strip() for part in line.split("|", 1))
+                for line in text.splitlines()
+                if line.strip() and not line.startswith("#")]
+
+    def test_the_gate_itself_is_listed(self):
+        self.assertIn("tools/agents/bazel_gate.py",
+                      [path for path, _ in self.rows()])
+
+    def test_every_row_has_a_reason_of_several_words(self):
+        rows = self.rows()
+        self.assertTrue(rows)
+        for path, reason in rows:
+            with self.subTest(path=path):
+                self.assertGreaterEqual(len(reason.split()), 4, reason)
 
 
 class ScanSourcesTest(unittest.TestCase):
@@ -2792,11 +2998,14 @@ class RuleFilesTest(unittest.TestCase):
 TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
                      "carried_copies", "step_numbers_in_comments",
                      "long_comment_blocks", "first_person_in_docs",
-                     "rule_anchor_links", "waiting_loops"})
+                     "rule_anchor_links", "waiting_loops",
+                     "bazel_through_the_gate"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
+    "bazel_through_the_gate": lambda root: write(
+        root, "tools/x.sh", "#!/bin/bash\nbazel test //x\n"),
     "formal_model_registry": lambda root: write(
         root, MODELS_LIST, "# known\ngadget | widget/main | - | -\n"),
     "xfstests_slow_shards": lambda root: write(
@@ -3171,6 +3380,7 @@ class ErrorMessageTest(unittest.TestCase):
                     write(root, "tools/" + list_name, "# known\n")
                 write(root, "tools/approved_binaries.txt", "# known\n")
                 write(root, "tools/carried_copies.txt", "# known\n")
+                write(root, CLIENTS_LIST, "# known\n")
                 MUTATIONS[name](root)
                 if name in TRACKED:
                     problems = check(root, tracked=sorted(files(root)))
