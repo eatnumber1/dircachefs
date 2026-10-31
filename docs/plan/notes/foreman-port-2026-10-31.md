@@ -59,6 +59,7 @@ Other behavior the process depends on, also kept (`foreman.py`):
 | Branch never reset over commits; main checkout read-only; brief naming main refused | `:1358-1396`, `:1272-1317`, `:3813-3825` | first is ported |
 | Review chain, fix prompt, history verdicts, plan-only skip; meters and refusals | `:3019-3346`, `:3523-3551`, `:1445-1678`, `:3926-4029` | decision 2 |
 | Ledger row, dashboard refresh, end-of-run notice | `:1153-1225`, `:1693-1759`, `:4488-4497` | section 2 |
+| Run containment (F293, `a3271027`): every run on every backend needs the main checkout clean before (else refused, with the listing) and after (else it fails, naming the files; a git that fails is never clean); a write run's opencode edit rules are `{"*": "allow", "/**": "deny", "../**": "deny"}` (the live probe of opencode 2.1.2 matched an in-lane file by its relative path); a write run whose brief names an absolute path strictly inside the main checkout, outside `<main>/lanes/` and the approved trees, is refused (exit 2) before anything starts | `foreman.py` (F293 commit) | owned by the launching slice, with foreman-7's `lane_sandbox` wrap (workers and sessions run inside the sandbox, main and the main repo's `.git` read-only, merges and keep-ref fetches through one host-side runner) |
 
 ## 2. What is dead
 
