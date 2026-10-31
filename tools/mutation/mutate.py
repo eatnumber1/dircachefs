@@ -518,8 +518,18 @@ def function_lines(fn, source):
 
 # ---- generate -------------------------------------------------------------
 
-def bazel(workspace, *args, check=True):
-    return subprocess.run(["bazel", *args], cwd=workspace,
+def bazel_command(args):
+    """The program that runs Bazel: the gate in front of `--bazel`
+    (docs/rules/process/parallelism-and-budget.md: every Bazel client goes
+    through it), so that these runs are admitted like any other client's.
+    It is the real workspace's gate, `--gate`, not the scratch copy's, which
+    a mutant may change. The gate execs a program named `bazel` or
+    `bazelisk` (tools/agents/bazel_gate.py, main)."""
+    return ["python3", "-I", args.gate, args.bazel]
+
+
+def bazel(args, workspace, *command, check=True):
+    return subprocess.run(bazel_command(args) + list(command), cwd=workspace,
                           capture_output=True, check=check)
 
 
@@ -531,16 +541,16 @@ def prerequisites_args(target):
             target]
 
 
-def build_prerequisites(workspace, target):
+def build_prerequisites(args, workspace, target):
     """Build the target's generated headers; a failure is a tooling error."""
-    p = bazel(workspace, *prerequisites_args(target), check=False)
+    p = bazel(args, workspace, *prerequisites_args(target), check=False)
     if p.returncode != 0:
         sys.stderr.write(p.stderr.decode(errors="replace")[-2000:])
         fail("bazel could not build the compile prerequisites of %s" % target)
 
 
-def compile_command(workspace, target, source):
-    aq = bazel(workspace, "aquery", "--output=jsonproto",
+def compile_command(args, workspace, target, source):
+    aq = bazel(args, workspace, "aquery", "--output=jsonproto",
                "mnemonic(CppCompile, %s)" % target).stdout
     for a in json.loads(aq)["actions"]:
         args = a["arguments"]
@@ -624,7 +634,7 @@ def candidates(args):
     if getattr(args, "lang", "cpp") == "tla":
         return tla_candidates(args)
     workspace = os.path.abspath(args.workspace)
-    execroot = bazel(workspace, "info",
+    execroot = bazel(args, workspace, "info",
                      "execution_root").stdout.decode().strip()
     arid = arid_lib.Arid.load(args.arid) if args.arid else None
     mutants = []
@@ -632,10 +642,11 @@ def candidates(args):
         source_path = os.path.join(workspace, entry["file"])
         # Offsets are bytes.
         source = open(source_path, "rb").read().decode("latin-1")
-        base = compile_command(workspace, entry["target"], entry["file"])
+        base = compile_command(args, workspace, entry["target"],
+                               entry["file"])
         # The sources and generated headers must be in the execroot before
         # clang runs (a cold checkout has none of them).
-        build_prerequisites(workspace, entry["target"])
+        build_prerequisites(args, workspace, entry["target"])
         t = time.time()
         p = subprocess.run(ast_dump_command(base, entry["file"]),
                            cwd=execroot, capture_output=True)
@@ -841,7 +852,8 @@ def cleanup(args, src, startup, scratch):
     """Expunge the scratch tree's Bazel output base and remove the tree."""
     if os.path.isdir(src):
         try:
-            subprocess.run([args.bazel] + startup + ["clean", "--expunge"],
+            subprocess.run(bazel_command(args) + startup +
+                           ["clean", "--expunge"],
                            cwd=src, capture_output=True)
         except OSError as e:  # no bazel to run: still remove the tree
             print("clean --expunge failed: %s" % e, file=sys.stderr)
@@ -855,7 +867,7 @@ def run_phases(args, src, phases, timeout, startup=()):
     for killers in phases:
         try:
             p = subprocess.run(
-                [args.bazel] + list(startup) + [
+                bazel_command(args) + list(startup) + [
                     "test", "--notest_keep_going", "--test_output=errors",
                     "--jobs=2", "--local_test_jobs=2"] + killers,
                 cwd=src, capture_output=True, timeout=timeout)
@@ -873,7 +885,7 @@ def confirm_kill(args, src, startup, target, timeout):
     test that failed once and passes now is flaky, not a kill."""
     try:
         p = subprocess.run(
-            [args.bazel] + list(startup) + [
+            bazel_command(args) + list(startup) + [
                 "test", "--nocache_test_results", "--test_output=errors",
                 "--jobs=2", "--local_test_jobs=2", target],
             cwd=src, capture_output=True, timeout=timeout)
@@ -1118,6 +1130,8 @@ def main(argv=None):
     scope = os.path.join(here, "scope.txt")
     arid = os.path.join(here, "arid.txt")
     equivalent = os.path.join(here, "equivalent.txt")
+    gate = os.path.abspath(
+        os.path.join(workspace, "tools/agents/bazel_gate.py"))
     tla_scope = os.path.join(here, "tla_scope.txt")
     tla_arid = os.path.join(here, "tla_arid.txt")
     tla_sets = os.path.join(here, "tla_sets.txt")
@@ -1134,6 +1148,13 @@ def main(argv=None):
         p.add_argument("--sets", default=tla_sets,
                        help="with --lang tla: the sets of constants that "
                        "stand for each other")
+
+    def add_bazel(p):
+        p.add_argument("--bazel", default="bazel",
+                       help="the Bazel program the gate runs (a file named "
+                       "bazel or bazelisk)")
+        p.add_argument("--gate", default=gate,
+                       help="the Bazel gate every Bazel run goes through")
 
     def add_tier(p):
         p.add_argument("--tier", choices=("small", "medium"),
@@ -1158,6 +1179,7 @@ def main(argv=None):
                    help="every candidate, unsampled (to look at them)")
     g.add_argument("--changed", default="", metavar="RANGE",
                    help="only functions whose lines this git range touches")
+    add_bazel(g)
     r = sub.add_parser("run")
     r.add_argument("--workspace", default=workspace)
     r.add_argument("--mutants", required=True)
@@ -1172,7 +1194,7 @@ def main(argv=None):
     r.add_argument("--fail-on-survivor", action="store_true")
     r.add_argument("--survivors-out", default="")
     r.add_argument("--summary-out", default="")
-    r.add_argument("--bazel", default="bazel")
+    add_bazel(r)
     r.add_argument("--timeout", type=int, default=1800)
     r.add_argument("--baseline-timeout", type=int, default=7200,
                    help="the unmutated run that warms the caches first")
@@ -1207,7 +1229,7 @@ def main(argv=None):
     c.add_argument("--timeout", type=int, default=1800)
     c.add_argument("--baseline-timeout", type=int, default=7200)
     c.add_argument("--no-baseline", dest="baseline", action="store_false")
-    c.add_argument("--bazel", default="bazel")
+    add_bazel(c)
     c.add_argument("--killers", default=killers)
     p = sub.add_parser("report", help="merge result files")
     p.add_argument("results", nargs="+")

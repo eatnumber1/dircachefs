@@ -103,6 +103,14 @@ bazel run //tools/mutation:mutate -- run --mutants /tmp/mutants.json \
 bazel run //tools/mutation:mutate -- report /tmp/result.json
 ```
 
+Every Bazel the tool runs (the `info`, `aquery` and `build` of `generate`, and
+the tests and the `clean --expunge` of `run`) goes through the Bazel gate,
+`python3 -I GATE bazel ...`
+(`docs/rules/process/parallelism-and-budget.md`). `GATE` is `--gate`: the real
+workspace's `tools/agents/bazel_gate.py` unless told otherwise, never the
+scratch copy's, which a mutant may change. `--bazel` is the program the gate
+runs and must be named `bazel` or `bazelisk`.
+
 `generate` takes about two minutes (three AST dumps of 150, 60 and 110 MB).
 `run` copies the tree (`git ls-files`, plus `user.bazelrc`) to a scratch
 directory with its own Bazel output base inside it (`--output_base`); the
