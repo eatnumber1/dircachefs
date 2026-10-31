@@ -531,6 +531,53 @@ TEST_F(LaunchTest, ARunNamesItsBackendAndRunsItsRolesThroughIt) {
   EXPECT_TRUE(result.job_complete());
 }
 
+// The production path of a run: the binary checks the F number, the owner runs
+// the worker (a fake opencode that commits to the lane), and the run ends with
+// its summary, tokens and ledger row.
+TEST_F(LaunchTest, ASingleRunThroughTheBinaryLeavesItsSummaryAndLedgerRow) {
+  Write(root_ + "/opencode",
+        "#!/bin/sh\ncat >/dev/null\n"
+        "echo work >> work.txt\ngit add work.txt\n"
+        "git commit -q -m '1.1: work'\n"
+        "echo '{\"type\":\"text\",\"sessionID\":\"ses_L\",\"part\":"
+        "{\"type\":\"text\",\"text\":\"JOB-COMPLETE\"}}'\n");
+  Write(root_ + "/dl",
+        absl::StrCat("#!/bin/sh\n[ \"$1\" = f-number ] && { echo issued; exit "
+                     "0; }\nprintf '%s\\n' \"$@\" >> ",
+                     root_, "/dl.args\n"));
+  Write(root_ + "/dash",
+        absl::StrCat("#!/bin/sh\necho \"$@\" >> ", root_, "/dash.args\n"));
+  Sh(absl::StrCat("chmod +x ", root_, "/opencode ", root_, "/dl ", root_,
+                  "/dash"));
+  ASSERT_OK_AND_ASSIGN(
+      test_first::CommandResult run,
+      Foreman({"launch", "--mode=single", "--no_history_check",
+               "--lane=" + lane_, "--branch=topic", "--step=F1",
+               "--runs=" + runs_, "--backend=opencode",
+               "--backend_binary=" + root_ + "/opencode",
+               "--model=opencode-go/claude-haiku-5-5",
+               "--worker_prompt=do the step",
+               "--dashboard_lanes_cmd=" + root_ + "/dl",
+               "--dashboard_cmd=" + root_ + "/dash"}));
+  ASSERT_EQ(run.exit_code, 0) << run.output;
+  run_id_ = std::string(absl::StripAsciiWhitespace(run.output));
+  ASSERT_NO_FATAL_FAILURE(WaitForTheRunToEnd());
+
+  EXPECT_THAT(
+      Shape(ReadJournal()),
+      ElementsAre("admit:1:", "reserve:1:worker", "spawn:1:worker",
+                  "exit:1:worker", "complete:1:", "tokens_written:1:",
+                  "summary_written:1:", "ledger_added:1:", "release:1:"));
+  ASSERT_OK_AND_ASSIGN(std::string summary,
+                       testonly::ReadFileToString(RunDir() + "/summary.md"));
+  EXPECT_THAT(summary, HasSubstr("1.1: work"));
+  ASSERT_OK_AND_ASSIGN(std::string ledger,
+                       testonly::ReadFileToString(root_ + "/dl.args"));
+  EXPECT_THAT(ledger, HasSubstr("ledger\nadd\nstep=F1\nagent=opencode\n"));
+  EXPECT_THAT(testonly::ReadFileToString(root_ + "/dash.args"),
+              IsOkAndHolds("refresh\n"));
+}
+
 TEST_F(LaunchTest, ASecondLaunchOfAHeldLaneIsRefusedAndNothingChanges) {
   ASSERT_NO_FATAL_FAILURE(LaunchOk("topic", BlockingWorker(false)));
   ASSERT_NO_FATAL_FAILURE(AwaitTheWorker());

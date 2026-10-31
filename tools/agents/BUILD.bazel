@@ -1208,6 +1208,34 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "foreman_owner_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_owner_run_test.cc"],
+    data = glob(["testdata/opencode_*"]),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_journal",
+        ":foreman_owner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//tools:process_runner",
+        "//tools:test_first",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
 # Preflight of a lane: reads before it writes.
 cc_library(
     name = "foreman_preflight",
@@ -1427,6 +1455,41 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+# What a run leaves when it ends: tokens.json, summary.md, report.md, the
+# ledger row.
+cc_library(
+    name = "foreman_finish",
+    srcs = ["foreman_finish.cc"],
+    hdrs = ["foreman_finish.h"],
+    deps = [
+        ":foreman_backend",
+        ":foreman_cc_proto",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "foreman_finish_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["foreman_finish_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_cc_proto",
+        ":foreman_finish",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
     ],
 )
 
