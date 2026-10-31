@@ -344,10 +344,16 @@ model that relies on it lists it as temporary
   ("the io_uring phase keeps that possible with a deterministic test
   executor"), and `docs/plan/README.md`, "Coroutines over io_uring". Plan
   step: none numbered yet.
-- **Kernel io_uring operations are planned for what io_uring lacks today**:
-  `getdents64`, `open_by_handle_at`, `name_to_handle_at`, and `ioctl` (for
-  `FS_IOC_GETVERSION`) ([Future work](#future-work)). Plan step: none
-  numbered yet.
+- **dcfs builds without kernel io_uring support for `getdents64`,
+  `open_by_handle_at`, `name_to_handle_at` and the `FS_IOC_GETVERSION`
+  `ioctl`, a constraint.** These four have no io_uring operation. dcfs keeps
+  them as synchronous calls on worker threads, even after everything else
+  moves to io_uring. No design may assume that the kernel adds io_uring
+  operations for them (russ, 2026-10-31: "the io_uring operations being added
+  to the kernel is aspirational and we need to build without them for now, even
+  after we add io_uring support for everything else."); if the kernel ever
+  adds them, using them is a later change ([Future work](#future-work)). Plan
+  step: none numbered yet.
 
 ## Architecture and layering
 
@@ -3761,9 +3767,12 @@ None of this is built.
   connection per worker thread. Needs a coroutine task type, `co_return`
   status macros, and waiting on in-flight mutations where today's code
   retries.
-- **Kernel io_uring operations** for what io_uring lacks today:
-  `getdents64`, `open_by_handle_at`, `name_to_handle_at`, and `ioctl`
-  (for `FS_IOC_GETVERSION`).
+- **Kernel io_uring operations** for what io_uring lacks today
+  (aspirational, not planned work: dcfs builds without them,
+  [Where dcfs is going](#where-dcfs-is-going)): `getdents64`,
+  `open_by_handle_at`, `name_to_handle_at`, and `ioctl` (for
+  `FS_IOC_GETVERSION`). Until they exist these stay synchronous calls on
+  worker threads.
 - **Kernel FUSE submounts for `/dev/fuse` servers**, an INIT-time opt-in
   to `FUSE_ATTR_SUBMOUNT`, so that filesystems mounted below the source can
   be cached with their own `st_dev` (see

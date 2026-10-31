@@ -25,10 +25,12 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    [no echo docstrings](/docs/rules/style/no-echo-docstrings.md),
    [no step
    numbers](/docs/rules/style/no-step-numbers-in-comments.md)
-6. Is the backing's behaviour known for each operation the diff touches, and
-   does each branch it adds have a named input that reaches it?
+6. Is the backing's behaviour known for each operation the diff touches, does
+   each branch it adds have a named input that reaches it, and does a design
+   or model rely on nothing the target architecture removes?
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
-   [reachable cause](/docs/rules/style/reachable-cause.md)
+   [reachable cause](/docs/rules/style/reachable-cause.md),
+   [design from the intent](/docs/rules/process/design-from-intent.md)
 7. Does one way to do each thing remain, and does every bound or limit cite
    its source?
    [one way](/docs/rules/style/one-way-to-do-each-thing.md),
@@ -58,10 +60,6 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 13. Does each test exercise a production path, in the cheapest environment that
     shows its property: host-static, a guest, or host acceptance?
     [cheapest environment](/docs/rules/process/cheapest-environment.md)
-14. Does this design or model rely on anything the target architecture
-    removes?
-    [where dcfs is going](/docs/design.md#where-dcfs-is-going),
-    [design from the intent](/docs/rules/process/design-from-intent.md)
 
 Guidance, not questions: before you rule a binary choice, check whether either
 option is needed for the property at all
