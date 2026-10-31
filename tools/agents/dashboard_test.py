@@ -54,6 +54,9 @@ def claude_panel(session, week, week_reset="Oct30,1am",
     )
 
 
+HEAD_OF_LANE = "a" * 40
+
+
 class Runner:
     """A fake command runner: the last rule whose words all occur wins."""
 
@@ -260,15 +263,17 @@ class Fixture(unittest.TestCase):
     def git_answers(self, lane, ahead="0", status="",
                     branch_subjects="25.94a: unmerged work\n",
                     main_subjects="25.93: older step\n"):
-        # A lane's HEAD is fetched into the main repository's private
-        # namespace, and the commits are counted there, and their subjects
-        # listed against main's.
-        ref = "refs/dashboard/lanes/" + os.path.basename(lane)
-        self.runner.on(("-C", self.main_repo, "fetch", lane), "")
+        # Main's git reads the lane's objects (an alternate object
+        # directory) to count the lane's commits and list their subjects
+        # against main's: nothing is fetched into, or written in, main.
+        head = HEAD_OF_LANE
+        self.runner.on(("-C", lane, "rev-parse", "HEAD"), head + "\n")
+        self.runner.on(("-C", lane, "rev-parse", "--absolute-git-dir"),
+                       os.path.join(lane, ".git") + "\n")
         self.runner.on(("-C", self.main_repo, "rev-list", "--count",
-                        "main.." + ref), ahead)
+                        "main.." + head), ahead)
         self.runner.on(("-C", self.main_repo, "log", "--format=%s",
-                        "main.." + ref), branch_subjects)
+                        "main.." + head), branch_subjects)
         self.runner.on(("-C", self.main_repo, "log", "--format=%s", "main"),
                        main_subjects)
         self.runner.on(("-C", lane, "status", "--porcelain"), status)
@@ -1184,6 +1189,30 @@ class CollectLanesTest(Fixture):
         self.assertEqual(rows["lane-4"]["state"], "idle")
         self.assertFalse(rows["lane-4"]["dirty"])
 
+    def test_the_main_repository_is_only_read(self):
+        # Nothing but the runner writes the main repository
+        # (docs/plan/notes/lane-containment-deploy-2026-10-31.md): the
+        # collector fetches nothing into it, and main's git reads the lane's
+        # objects through an alternate object directory.
+        _, _, lane3, _ = self.lane_setup()
+        self.git_answers(lane3, ahead="3\n")
+        dashboard.refresh(self.env)
+        main_calls = [c for c in self.runner.calls
+                      if c[:3] == ["git", "-C", self.main_repo]]
+        self.assertTrue(main_calls)
+        for call in main_calls:
+            self.assertNotIn("fetch", call)
+            self.assertFalse(any("refs/dashboard" in word for word in call),
+                             call)
+        counted = [i for i, c in enumerate(self.runner.calls)
+                   if c[:3] == ["git", "-C", self.main_repo]
+                   and "--count" in c and "main.." + HEAD_OF_LANE in c]
+        self.assertTrue(counted)
+        alternates = {
+            self.runner.kwargs[i]["env"]["GIT_ALTERNATE_OBJECT_DIRECTORIES"]
+            for i in counted}
+        self.assertIn(os.path.join(lane3, ".git", "objects"), alternates)
+
     def test_a_lane_lacking_mains_commit_still_counts_its_commits(self):
         _, _, lane3, _ = self.lane_setup()
         self.git_answers(lane3, ahead="2\n")
@@ -1254,17 +1283,9 @@ class CollectLanesTest(Fixture):
         self.assertEqual(row["state"], "unknown")
         self.assertIn("bad revision main", row["ahead_error"])
 
-    def test_counting_never_fetches_into_a_lane(self):
-        self.lane_setup()
-        dashboard.refresh(self.env)
-        fetches = [c for c in self.runner.calls if "fetch" in c]
-        self.assertTrue(fetches)
-        for call in fetches:
-            self.assertEqual(call[:3], ["git", "-C", self.main_repo])
-
     def test_a_count_that_fails_says_why(self):
         _, _, lane3, _ = self.lane_setup()
-        self.runner.on(("-C", self.main_repo, "fetch", lane3), "",
+        self.runner.on(("-C", lane3, "rev-parse", "HEAD"), "",
                        returncode=128, stderr="not a git repository")
         rows = {r["lane"]: r for r in dashboard.refresh(self.env)["lanes"]}
         self.assertIsNone(rows["lane-3"]["ahead"])

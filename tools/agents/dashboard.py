@@ -232,16 +232,20 @@ def mtime_of(path):
     return datetime.datetime.fromtimestamp(os.path.getmtime(path), UTC)
 
 
-def run(env, cmd, **kwargs):
+def run(env, cmd, environ=None, **kwargs):
     """The stdout of cmd; a failure becomes a CollectorError.
 
     cmd[0] is a tool's name, run from the path pools.toml gives it if any.
+    `environ`, if given, is the command's environment.
     """
     name = cmd[0]
     program = env.tools.get(name, name)
     runner = env.runner or subprocess.run
 
     def run_program(argv, **run_kwargs):
+        if environ is not None:
+            # Not `env=` in run's own kwargs: run_meter takes `env` itself.
+            run_kwargs["env"] = environ
         try:
             return runner(argv, **run_kwargs)
         except FileNotFoundError as e:
@@ -1160,28 +1164,32 @@ def lane_checkouts(roots):
     return sorted(found)
 
 
-# Where the dashboard keeps a copy of each lane's HEAD in the main
-# repository, so that nothing is fetched into a lane (agents use its
-# FETCH_HEAD).
-LANE_REF_PREFIX = "refs/dashboard/lanes/"
+def lane_commits(env, lane_path):
+    """(the lane's HEAD, the environment that lets main's git read its
+    objects), without writing anything in the main repository.
+
+    A lane is its own repository and lacks main's newest commit, so the
+    commits are counted in main, which reads the lane's objects through
+    GIT_ALTERNATE_OBJECT_DIRECTORIES (git(1)); merge_lane does the same for
+    its checks. Nothing but the runner writes the main repository
+    (docs/plan/notes/lane-containment-deploy-2026-10-31.md): a fetch into main
+    wrote refs there and fails on a read-only main.
+    """
+    head = git(env, lane_path, "rev-parse", "HEAD").strip()
+    gitdir = git(env, lane_path, "rev-parse", "--absolute-git-dir").strip()
+    objects = {"GIT_ALTERNATE_OBJECT_DIRECTORIES":
+               os.path.join(gitdir, "objects")}
+    return head, dict(os.environ, **objects)
 
 
 def count_ahead(env, lane, lane_path):
-    """(commits on the lane's HEAD not on main, None) or (None, reason).
-
-    A lane is its own repository and lacks main's newest commit until its
-    agent fetches it, so the lane's HEAD is fetched into the main
-    repository and counted there.
-    """
-    ref = LANE_REF_PREFIX + lane
+    """(commits on the lane's HEAD not on main, None) or (None, reason)."""
     try:
-        # --no-write-fetch-head: main's FETCH_HEAD is its agents' too
-        # (git-fetch(1)).
-        git(env, env.main_repo, "fetch", "--quiet", "--no-tags",
-            "--no-write-fetch-head", lane_path, "+HEAD:" + ref)
-        return int(git(env, env.main_repo, "rev-list", "--count",
-                       "main.." + ref)), None
-    except CollectorError as e:
+        head, reader = lane_commits(env, lane_path)
+        return int(run(env, ["git", "-C", env.main_repo, "rev-list",
+                             "--count", "main.." + head],
+                       environ=reader)), None
+    except (CollectorError, ValueError) as e:
         return None, str(e)
 
 
@@ -1196,7 +1204,7 @@ def step_prefix(subject):
     return prefix if colon and base.STEP_ID.fullmatch(prefix) else ""
 
 
-def squash_merged(env, lane):
+def squash_merged(env, lane_path):
     """Whether main carries the step of every commit the lane is ahead by.
 
     A false match hides new work on a step main already carries, so the
@@ -1204,8 +1212,10 @@ def squash_merged(env, lane):
     false matches to branches whose every commit names a step main has. See
     tools/agents/README.md, "dashboard", for the rest.
     """
-    branch = git(env, env.main_repo, "log", "--format=%s",
-                 "main.." + LANE_REF_PREFIX + lane).splitlines()
+    head, reader = lane_commits(env, lane_path)
+    branch = run(env, ["git", "-C", env.main_repo, "log", "--format=%s",
+                       "main.." + head],
+                 environ=reader).splitlines()
     on_main = {step_prefix(subject) for subject in
                git(env, env.main_repo, "log", "--format=%s",
                    "main").splitlines()}
@@ -1282,7 +1292,7 @@ def collect_lanes(env, state):
             row["state"] = "unknown"
         elif branch and branch != "main" and row["ahead"] > 0:
             try:
-                if not squash_merged(env, name):
+                if not squash_merged(env, path):
                     row["state"] = AWAITING_MERGE
             except CollectorError as e:
                 row["ahead_error"] = str(e)
