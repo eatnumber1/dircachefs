@@ -49,7 +49,8 @@ extern "C" int TestutilProgress() {
   for (size_t i = kFirstStepIndex; i < args.size(); ++i) {
     std::timespec now{};
     if (std::timespec_get(&now, TIME_UTC) != TIME_UTC) return 1;
-    std::cout << dcfs_tools::ProgressLine(args[kTagIndex], args[i], now) << '\n';
+    std::cout << dcfs_tools::ProgressLine(args[kTagIndex], args[i], now)
+              << '\n';
   }
   std::cout.flush();
   return std::cout.good() ? 0 : 1;

@@ -2,12 +2,12 @@
 // Unit test of testutil progress: the line the boot scripts print to mark a
 // step, in the format `date +%s.%N` gave the shell.
 
-#include <ctime>
+#include "tools/progress.h"
 
+#include <ctime>
 #include <string>
 
 #include "gtest/gtest.h"
-#include "tools/progress.h"
 
 namespace {
 
