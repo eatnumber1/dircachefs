@@ -49,12 +49,19 @@ cross-checked against the code it models by traces. A pure decision gets an
 exhaustive account of its degenerate inputs. Rules and docs are code for
 agents: precise, checked, and deleted when dead.
 
-## Mechanical over trust
+## Verify the product, keep the process small
 
-Prefer a check that makes a failure impossible, or loud, over a reviewer's
-attention or an agent's memory. Every incident leaves a mechanism behind: the
-failure enters a model's environment, and a rule gets a check whose failure
-message names it.
+Trust comes from verifying dcfs's code: tests, models checked against traces,
+coverage, mutation testing and review. Prefer a check that makes a defect
+impossible, or loud, over a reviewer's attention. Every defect that escapes
+becomes a test or a model case.
+
+The process that produces the code stays as small as it can be. "The foremen
+are themselves relatively smart and relatively trustworthy" (2026-10-30), so
+they use judgment where a mechanism would only stand in for it. When the
+process fails, the first question is what to delete. A merge gate checks only
+the change being merged, or a condition the merging foreman can always satisfy
+at once; anything else is a report, not a gate.
 
 ## The intent before the mechanism
 
