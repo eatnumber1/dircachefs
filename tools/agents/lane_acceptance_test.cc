@@ -64,6 +64,9 @@ constexpr size_t kHexDigits = 64;  // a sha256
 constexpr int kPayloadExit = 7;
 constexpr int kKilledStatus = 137;
 constexpr int kCommandNotFound = 127;
+// The owner of a file of the host that is root's, as the sandbox reads it
+// (the overflow ids, 65534: user_namespaces(7)).
+constexpr std::string_view kOverflowIds = "65534:65534\n";
 
 absl::Status WriteFile(const std::string &path, std::string_view contents) {
   return testonly::WriteFile(path, contents, kDataMode);
@@ -737,9 +740,12 @@ FakeRunner PassingRunner(const Facts &facts) {
   r["python"] = Ok("1\n");
   r["tar"] = Ok("tar (GNU tar) 1.34\n");
   std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
+  // bash is the host's, root's: the user namespace does not map root, so its
+  // owner reads as the overflow ids (user_namespaces(7), "Unmapped user and
+  // group IDs").
   r["identity"] = Ok(absl::StrCat(
       "uid=", facts.uid, "(u) gid=", facts.gid, "(g) groups=", facts.gid,
-      "(g)\n", facts.uid, "\n", facts.gid, "\n", ids, ids, "         ",
+      "(g)\n", facts.uid, "\n", facts.gid, "\n", ids, kOverflowIds, "         ",
       facts.uid, "         ", facts.uid, "          1\n"));
   r["cgroup"] =
       Ok("bash: /sys/fs/cgroup/dcfs_acc_probe: Read-only file system\nrc=1\n"
@@ -940,7 +946,7 @@ TEST_F(ChecksTest, IdentityNeedsTheUserIdInsideAndOneIdInTheMap) {
   Facts facts = Gather();
   std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
   std::string head = absl::StrCat("uid=", facts.uid, "(u)\n", facts.uid, "\n",
-                                  facts.gid, "\n", ids, ids);
+                                  facts.gid, "\n", ids, kOverflowIds);
   std::string other = absl::StrCat(facts.uid + 1);
   for (const std::string &map :
        {absl::StrCat(other, " 0 1\n"),      // another id inside
@@ -953,11 +959,19 @@ TEST_F(ChecksTest, IdentityNeedsTheUserIdInsideAndOneIdInTheMap) {
         << map;
   }
   // The real run's map: the outside id is 0 and is not asserted.
+  std::string map =
+      absl::StrCat("      ", facts.uid, "          0          1\n");
   FakeRunner runner = PassingRunner(facts);
-  runner.responses["identity"] =
-      Ok(absl::StrCat(head, "      ", facts.uid, "          0          1\n"));
+  runner.responses["identity"] = Ok(absl::StrCat(head, map));
   EXPECT_EQ(Find(RunChecks(runner, facts, false), "identity")->outcome,
             Outcome::kPass);
+  // bash is the host's and root's, which the namespace does not map: a bash
+  // that reads as the user's is not the host's root.
+  runner.responses["identity"] =
+      Ok(absl::StrCat("uid=", facts.uid, "(u)\n", facts.uid, "\n", facts.gid,
+                      "\n", ids, ids, map));
+  EXPECT_EQ(Find(RunChecks(runner, facts, false), "identity")->outcome,
+            Outcome::kFail);
 }
 
 TEST_F(ChecksTest, KvmOnAHostWithoutItIsNotPresentWithoutLaunching) {
@@ -1010,10 +1024,12 @@ TEST_F(ChecksTest, BazelRunsInTheLaneAndMustPrintTheWorkspacesVersion) {
       << Find(results, "bazel")->detail;
   ASSERT_NE(runner.Asked("bazel"), nullptr);
   const std::vector<std::string> &command = runner.Asked("bazel")->command;
-  // The throwaway lane has no version file of its own: the script writes the
-  // workspace's version into it, so bazelisk picks that one without a download
-  // of the latest release. The version is an argument, not part of the script.
-  EXPECT_THAT(absl::StrJoin(command, " "), HasSubstr("bazel --version"));
+  // The environment is cleared and the throwaway lane has no version file, so
+  // bazelisk would run the latest release (the first host run: 9.3.1 for a
+  // .bazelversion of 9.2.0 written in the lane): the script sets
+  // USE_BAZEL_VERSION. The version is an argument, not part of the script.
+  EXPECT_THAT(absl::StrJoin(command, " "),
+              HasSubstr("USE_BAZEL_VERSION=\"$1\" exec bazel --version"));
   EXPECT_EQ(command.back(), "9.2.0");
   EXPECT_FALSE(runner.Asked("bazel")->kvm);
 }
