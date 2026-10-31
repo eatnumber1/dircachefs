@@ -1056,6 +1056,207 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
             pass
 
 
+class CapsTest(unittest.TestCase):
+    """A cap only lowers: Bazel takes the last occurrence of a flag ("When
+    specified multiple times, the last instance wins", https://bazel.build/
+    docs/user-manual, "Commands and Options"), so a cap the gate appends must
+    not raise a value the caller set below it. Each test runs the gate with a
+    fake client and reads the flags the client received."""
+
+    FULL = ["test", "//..."]
+    LIGHT = ["test", "//tools/agents:bazel_gate_test"]
+    # What the gate gives a flag the caller did not set: the full cap is four
+    # jobs and four CPUs, the light one two of each, both two test jobs.
+    FULL_CAPS = {"jobs": "4", "cpu": "4", "test_jobs": "2"}
+    LIGHT_CAPS = {"jobs": "2", "cpu": "2", "test_jobs": "2"}
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.received = self.root / "received"
+        self.client = self.root / "bazel"
+        self.client.write_text(
+            "#!/usr/bin/python3\nimport json, sys\n"
+            "open(%r, 'w').write(json.dumps(sys.argv[1:]))\n"
+            % str(self.received), encoding="utf-8")
+        self.client.chmod(0o755)
+
+    def received_flags(self, command):
+        """The arguments the client was started with, for the gate run with
+        `command`."""
+        self.received.unlink(missing_ok=True)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            status = self.gate.main([str(self.client)] + command,
+                                    directory=self.root / "slots")
+        self.assertEqual((status, err.getvalue()), (0, ""))
+        return json.loads(self.received.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def effective(args):
+        """What Bazel makes of the capped flags in `args`: the value of the
+        last occurrence of each, in `--name=value` or `--name value` form
+        (`-j` for --jobs), before a `--`. Written apart from the gate."""
+        found = {}
+        end = args.index("--") if "--" in args else len(args)
+        i = 0
+        while i < end:
+            name, equals, value = args[i].partition("=")
+            if not equals and name in ("--jobs", "-j", "--local_test_jobs",
+                                       "--local_resources"):
+                i += 1
+                value = args[i]
+            if name in ("--jobs", "-j"):
+                found["jobs"] = value
+            elif name == "--local_test_jobs":
+                found["test_jobs"] = value
+            elif name == "--local_resources" and value.startswith("cpu="):
+                found["cpu"] = value[len("cpu="):]
+            i += 1
+        return found
+
+    def check(self, command, extra, expected, caps):
+        """The client's effective values are `caps` with `expected` changed."""
+        flags = self.received_flags(command[:1] + extra + command[1:])
+        self.assertEqual(self.effective(flags), {**caps, **expected},
+                         (extra, flags))
+
+    def test_a_flag_the_caller_did_not_set_gets_the_cap(self):
+        for command, caps in ((self.FULL, self.FULL_CAPS),
+                              (self.LIGHT, self.LIGHT_CAPS)):
+            with self.subTest(command=command):
+                self.check(command, [], {}, caps)
+
+    def test_a_lower_value_is_kept(self):
+        for extra, expected in (
+                (["--local_test_jobs=1"], {"test_jobs": "1"}),
+                (["--jobs=2"], {"jobs": "2"}),
+                (["--jobs=1"], {"jobs": "1"}),
+                (["--local_resources=cpu=2"], {"cpu": "2"}),
+                (["--local_resources=cpu=1.5"], {"cpu": "1.5"}),
+                (["--jobs=3", "--local_resources=cpu=3",
+                  "--local_test_jobs=1"],
+                 {"jobs": "3", "cpu": "3", "test_jobs": "1"})):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, expected, self.FULL_CAPS)
+
+    def test_a_lower_value_is_kept_under_the_light_cap(self):
+        for extra, expected in (
+                (["--jobs=1"], {"jobs": "1"}),
+                (["--local_resources=cpu=1"], {"cpu": "1"}),
+                (["--local_test_jobs=1"], {"test_jobs": "1"})):
+            with self.subTest(extra=extra):
+                self.check(self.LIGHT, extra, expected, self.LIGHT_CAPS)
+
+    def test_an_equal_or_higher_value_is_lowered_to_the_cap(self):
+        for extra in (["--jobs=4"], ["--jobs=99"], ["--jobs=5000"],
+                      ["--local_resources=cpu=4"],
+                      ["--local_resources=cpu=4.5"],
+                      ["--local_resources=cpu=64"],
+                      ["--local_test_jobs=2"], ["--local_test_jobs=8"]):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, {}, self.FULL_CAPS)
+        self.check(self.LIGHT, ["--jobs=3", "--local_resources=cpu=3"], {},
+                   self.LIGHT_CAPS)
+
+    def test_zero_is_not_a_lower_value(self):
+        # `--local_test_jobs=0` leaves the number of test jobs to the local
+        # resources (reference: "0 means local resources will limit the
+        # number of local test jobs"), so it is no cap on them.
+        for extra in (["--local_test_jobs=0"], ["--jobs=0"],
+                      ["--local_resources=cpu=0"]):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, {}, self.FULL_CAPS)
+
+    def test_an_expression_cannot_be_compared_so_the_cap_applies(self):
+        # Bazel accepts "auto", HOST_CPUS and HOST_RAM, optionally followed
+        # by [-|*]<float> (https://bazel.build/reference/command-line-
+        # reference, --jobs, --local_test_jobs, --local_resources). The
+        # gate cannot know what they come to, so the cap applies.
+        for extra in (["--jobs=auto"], ["--jobs=HOST_CPUS*0.5"],
+                      ["--jobs=HOST_CPUS-7"],
+                      ["--local_resources=cpu=HOST_CPUS"],
+                      ["--local_resources=cpu=HOST_CPUS*.25"],
+                      ["--local_resources=cpu=auto"],
+                      ["--local_test_jobs=HOST_CPUS*.1"],
+                      ["--local_test_jobs=auto"],
+                      ["--jobs=-1"], ["--jobs="], ["--jobs=1e0"],
+                      ["--jobs=١"]):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, {}, self.FULL_CAPS)
+
+    def test_the_last_of_a_repeated_flag_is_the_one_compared(self):
+        for extra, expected in (
+                (["--jobs=2", "--jobs=8"], {}),
+                (["--jobs=8", "--jobs=2"], {"jobs": "2"}),
+                (["--jobs=1", "--jobs=auto"], {}),
+                (["--jobs=auto", "--jobs=3"], {"jobs": "3"}),
+                (["--local_test_jobs=1", "--local_test_jobs=5"], {}),
+                (["--local_test_jobs=5", "--local_test_jobs=1"],
+                 {"test_jobs": "1"}),
+                (["--local_resources=cpu=2", "--local_resources=cpu=9"], {}),
+                (["--local_resources=cpu=9", "--local_resources=cpu=2"],
+                 {"cpu": "2"}),
+                (["--jobs=2", "-j", "8"], {}),
+                (["--jobs=8", "-j", "2"], {"jobs": "2"})):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, expected, self.FULL_CAPS)
+
+    def test_only_the_cpu_of_local_resources_is_compared(self):
+        for extra, expected in (
+                (["--local_resources=memory=1000"], {}),
+                (["--local_resources=memory=HOST_RAM*.5"], {}),
+                (["--local_resources=cpu=2",
+                  "--local_resources=memory=1000"], {"cpu": "2"}),
+                (["--local_resources=memory=1",
+                  "--local_resources=cpu=2"], {"cpu": "2"})):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, expected, self.FULL_CAPS)
+
+    def test_a_flag_and_its_value_as_two_arguments(self):
+        for extra, expected in (
+                (["--jobs", "2"], {"jobs": "2"}),
+                (["-j", "2"], {"jobs": "2"}),
+                (["--jobs", "9"], {}),
+                (["-j", "9"], {}),
+                (["--local_test_jobs", "1"], {"test_jobs": "1"}),
+                (["--local_test_jobs", "9"], {}),
+                (["--local_resources", "cpu=2"], {"cpu": "2"}),
+                (["--local_resources", "cpu=9"], {}),
+                (["--jobs", "auto"], {})):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, expected, self.FULL_CAPS)
+
+    def test_the_value_of_another_flag_is_not_a_flag(self):
+        # `--test_arg --jobs=1` hands --jobs=1 to the test, not to Bazel.
+        for extra in (["--test_arg", "--jobs=1"], ["--test_arg=--jobs=1"],
+                      ["--test_env", "--local_test_jobs=1"],
+                      ["--define", "--local_resources=cpu=1"]):
+            with self.subTest(extra=extra):
+                self.check(self.FULL, extra, {}, self.FULL_CAPS)
+
+    def test_startup_options_and_server_mode_are_left_alone(self):
+        flags = self.received_flags(
+            ["--nobatch", "--output_base=" + str(self.root / "base"),
+             "test", "--jobs=1", "//..."])
+        self.assertEqual(flags[:3], ["--nobatch", flags[1], "test"])
+        self.assertEqual(self.effective(flags), {
+            **self.FULL_CAPS, "jobs": "1"})
+
+    def test_arguments_after_the_program_boundary_are_not_flags(self):
+        args = ["run", "//tools:x", "--", "--jobs=1", "--local_test_jobs=1",
+                "--local_resources=cpu=1"]
+        capped = self.gate.capped_args(args, 2)
+        self.assertEqual(capped[capped.index("--"):], args[args.index("--"):])
+        self.assertEqual(self.effective(capped), self.FULL_CAPS)
+        # A flag before the boundary still counts, and `-- ` is not one.
+        capped = self.gate.capped_args(
+            ["run", "--jobs=1", "//tools:x", "--", "--jobs=9"], 2)
+        self.assertEqual(self.effective(capped)["jobs"], "1")
+
+
 class NoSwitchTest(unittest.TestCase):
     """No environment variable turns the gate off (russ, F214, "no escape
     hatch"): a heavy command takes its units whatever the environment says.
