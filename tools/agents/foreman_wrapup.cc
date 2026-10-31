@@ -9,11 +9,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -50,11 +50,10 @@ std::string FailedNames(const HistoryOutcome &outcome) {
 void Report(std::string_view what,
             const absl::StatusOr<test_first::CommandResult> &result) {
   if (!result.ok()) {
-    absl::FPrintF(stderr, "foreman: %s: %s\n", what,
-                  result.status().ToString());
+    LOG(WARNING) << "foreman: " << what << ": " << result.status();
   } else if (result->exit_code != 0) {
-    absl::FPrintF(stderr, "foreman: %s: exit %d: %s\n", what, result->exit_code,
-                  result->output);
+    LOG(WARNING) << "foreman: " << what << ": exit " << result->exit_code
+                 << ": " << result->output;
   }
 }
 

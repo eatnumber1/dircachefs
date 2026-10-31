@@ -18,6 +18,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/status.h"
 #include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_launch.h"
 #include "tools/agents/foreman_preflight.h"
@@ -109,8 +110,9 @@ absl::StatusOr<dcfs::foreman::RunMode> ParseMode(std::string_view name) {
   if (name == "single") return dcfs::foreman::RUN_MODE_SINGLE;
   if (name == "read-only") return dcfs::foreman::RUN_MODE_READ_ONLY;
   if (name == "turns") return dcfs::foreman::RUN_MODE_TURNS;
-  return absl::InvalidArgumentError(absl::StrCat(
-      "--mode ", name, " is not orchestrator, single, read-only or turns"));
+  return dcfs::InvalidArgumentErrorBuilder()
+         << "--mode " << name
+         << " is not orchestrator, single, read-only or turns";
 }
 
 // The main repository: the flag, else $DCFS_MAIN_REPO, else

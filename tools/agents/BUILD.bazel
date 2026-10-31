@@ -1373,10 +1373,10 @@ cc_library(
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//tools:test_first",
+        "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -1663,6 +1663,7 @@ cc_binary(
         ":foreman_launch",
         ":foreman_preflight",
         ":foreman_wait",
+        "//dcfs:status",
         "//tools:process_runner",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",

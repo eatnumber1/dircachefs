@@ -208,7 +208,7 @@ class Owner {
     if (error.empty()) RETURN_IF_ERROR(journal_.Record({.action = "complete"}));
     if (wrapup_.Active()) RETURN_IF_ERROR(wrapup_.Finish());
     ended_ = true;
-    if (!error.empty()) return absl::FailedPreconditionError(error);
+    if (!error.empty()) return FailedPreconditionErrorBuilder() << error;
     return journal_.Record({.action = "release"});
   }
 

@@ -20,6 +20,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "google/protobuf/json/json.h"
@@ -75,9 +76,10 @@ absl::Status CheckLane(std::string_view lane) {
   if (found.ok() && S_ISDIR(found->st_mode)) return absl::OkStatus();
   // A path that does not exist, a file, and one that cannot be looked up are
   // all a lane argument that is not a directory; the status says which.
-  return absl::InvalidArgumentError(absl::StrCat(
-      "the lane ", lane, " is not a directory",
-      found.ok() ? "" : absl::StrCat(" (", found.status().ToString(), ")")));
+  return InvalidArgumentErrorBuilder()
+         << "the lane " << lane << " is not a directory"
+         << (found.ok() ? ""
+                        : absl::StrCat(" (", found.status().ToString(), ")"));
 }
 
 // What a mode needs of the options: the dashboard commands for the ledger
@@ -85,14 +87,14 @@ absl::Status CheckLane(std::string_view lane) {
 absl::Status CheckMode(const LaunchOptions &options) {
   if (options.mode == RUN_MODE_TURNS) return absl::OkStatus();
   if (options.dashboard_lanes_cmd.empty() || options.dashboard_cmd.empty()) {
-    return absl::InvalidArgumentError(
-        "a run that writes a summary needs --dashboard_lanes_cmd and "
-        "--dashboard_cmd");
+    return InvalidArgumentErrorBuilder()
+           << "a run that writes a summary needs --dashboard_lanes_cmd and "
+              "--dashboard_cmd";
   }
   if (options.mode != RUN_MODE_READ_ONLY && !options.no_history_check &&
       options.main_repo.empty()) {
-    return absl::InvalidArgumentError(
-        "a run that checks its history needs --main_repo");
+    return InvalidArgumentErrorBuilder()
+           << "a run that checks its history needs --main_repo";
   }
   return absl::OkStatus();
 }
@@ -115,15 +117,16 @@ absl::Status CheckFNumber(test_first::CommandRunner &runner,
       "`dashboard_lanes.py f-number allocate` gives a number; take one and "
       "dispatch again";
   if (answer == "unissued") {
-    return absl::InvalidArgumentError(absl::StrCat(
-        number,
-        " was not issued by `dashboard_lanes.py f-number allocate` and has no "
-        "followups row or merged work on main; ",
-        kHow));
+    return InvalidArgumentErrorBuilder()
+           << number
+           << " was not issued by `dashboard_lanes.py f-number allocate` and "
+              "has no followups row or merged work on main; "
+           << kHow;
   }
-  return absl::InvalidArgumentError(absl::StrCat(
-      "could not check ", number, " (`dashboard_lanes.py f-number check` exit ",
-      checked.exit_code, ", answer '", answer, "'); refusing; ", kHow));
+  return InvalidArgumentErrorBuilder()
+         << "could not check " << number
+         << " (`dashboard_lanes.py f-number check` exit " << checked.exit_code
+         << ", answer '" << answer << "'); refusing; " << kHow;
 }
 
 absl::Status WriteNewFile(std::string_view path, std::string_view text) {
