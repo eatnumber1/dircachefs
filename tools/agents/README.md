@@ -1537,8 +1537,10 @@ model is fit for what, cost per merged step.
   main with no worker is `awaiting merge (orchestrator)`: its owner merges it,
   russ reviews nothing (2026-10-23), so it shows here and not under waiting
   on russ. A lane whose clone lacks main's latest commit is counted
-  anyway: its HEAD is fetched into `refs/dashboard/lanes/<lane>` of the main
-  repository. A lane whose step was squash-merged is not awaiting merge: the
+  anyway: main's git reads the lane's objects through
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, so nothing is fetched into or written in
+  the main repository (only the lane-containment runner writes it). A lane
+  whose step was squash-merged is not awaiting merge: the
   merge procedure (process 4a) lands each slice as one commit whose subject
   starts with the step, which is no ancestor of the branch, so a branch counts
   as merged when each of its commits has a step prefix (the subject up to its
@@ -1546,8 +1548,8 @@ model is fit for what, cost per merged step.
   name none) that a subject on `main` has too. The cost of a false match is
   a lane shown `idle` with new work on a step `main` already carries (a second
   slice, a branch reused for a follow-up that keeps the step); its `ahead`
-  count still shows the commits. Only when that fetch, the count or the subject
-  lists fail does the lane show `unknown` and `ahead ? (<reason>)`.
+  count still shows the commits. Only when the lane's HEAD, the count or the
+  subject lists fail does the lane show `unknown` and `ahead ? (<reason>)`.
   OpenCode
   sessions are listed, not counted as busy.
 - **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were

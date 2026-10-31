@@ -26,12 +26,17 @@
 (* init's exit signals every task, and init is not finished until none is   *)
 (* left (kernel/pid_namespace.c zap_pid_ns_processes).                      *)
 (*                                                                         *)
-(* The declared binds are the lane (rw), the Bazel output base (rw), the    *)
+(* The declared binds are the main checkout with its .git and the other     *)
+(* lanes (ro, made before the lane's rw bind), the lane (rw), the Bazel     *)
+(* output base (rw), the                                                    *)
 (* Bazel disk cache (rw), the host's gate slots directory (rw;              *)
 (* bazel_gate.py's LOCK_DIRECTORY, under /tmp, so declared after the        *)
 (* private /tmp, which would hide it otherwise: the model's tmpfs is the    *)
-(* backing under every bind), the bazelisk download (ro) and the            *)
-(* credential files (ro). The launcher refuses to start a lane when the     *)
+(* backing under every bind), the bazelisk download (ro), the spool's        *)
+(* incoming/ (rw) and answers/ (ro) and the credential files (ro). This is  *)
+(* the FOREMAN turn's profile; a worker's launch has the same binds without *)
+(* the two spool ones, which this model does not cover (a worker's launch   *)
+(* trace is rejected by the trace spec's T_Launch). The launcher refuses to start a lane when the     *)
 (* slots directory is missing, so a lane without that bind (the bug         *)
 (* private_gate_slots) is a launch that would not happen; see Launch.       *)
 (*                                                                         *)
@@ -184,7 +189,8 @@ Init ==
     /\ ops = 0
     /\ rv = [st |-> "none", kind |-> "none", valid |-> FALSE, chk |-> "none",
              v |-> "none", ans |-> "none", wrote |-> FALSE, rn |-> "up",
-             nc |-> 0, mainBy |-> {}]
+             nc |-> 0, mainBy |-> {}, fetched |-> FALSE,
+             gate |-> "none"]
     /\ last = <<"init">>
 
 (***************************************************************************)
@@ -505,12 +511,36 @@ RunnerCheck(r) ==
     /\ last' = <<"runner_check", r>>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
+\* merge_lane's `git fetch` of the lane's branch into main (lane_tip,
+\* merge_lane.py:541-544) comes BEFORE its gates: it adds objects and
+\* FETCH_HEAD to main's .git. Only a runner writes there (mainBy), and the
+\* property RefusedRequestLeavesMainUnchanged is about main's refs and working
+\* tree (rv.wrote): the fetched objects are unreachable until a ref names
+\* them, and `git gc` takes them. A refusal after the fetch is in the model
+\* (RunnerGate fails).
+RunnerFetch ==
+    /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "merge"
+    /\ rv.chk = "pass" /\ ~rv.fetched
+    /\ rv' = [rv EXCEPT !.fetched = TRUE, !.mainBy = @ \cup {"runner"}]
+    /\ last' = <<"runner_fetch">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+\* The gates the merge runs after the fetch (the same code as --check, on the
+\* tree it lands on): main may have moved since the check.
+RunnerGate(r) ==
+    /\ RunnerUp /\ rv.st = "taken" /\ rv.fetched /\ rv.gate = "none"
+    /\ rv' = [rv EXCEPT !.gate = r,
+                        !.st = IF r = "fail" THEN "worked" ELSE "taken",
+                        !.v = IF r = "fail" THEN "refused" ELSE "none"]
+    /\ last' = <<"runner_gate", r>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
 \* The fast-forward of main: one atomic step (a ref update), recorded in
 \* rv.wrote; the answer is a later step (RunnerAnswer), so a crash between
 \* the two is in the model. The bug merge_without_check skips the check.
 RunnerMerge ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "merge"
-    /\ \/ rv.chk = "pass"
+    /\ \/ (rv.chk = "pass" /\ rv.gate = "pass")
        \/ (Bug = "merge_without_check" /\ rv.chk = "none")
     /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE,
                         !.mainBy = @ \cup {"runner"}]
@@ -574,6 +604,7 @@ RunnerRestart ==
 RunnerWork ==
     \/ \E v \in BOOLEAN : RunnerTake(v)
     \/ RunnerRefuse \/ (\E r \in {"pass", "fail"} : RunnerCheck(r))
+    \/ RunnerFetch \/ (\E r \in {"pass", "fail"} : RunnerGate(r))
     \/ RunnerMerge \/ RunnerKeepRef \/ RunnerAnswer
 
 Next ==
@@ -645,8 +676,10 @@ GateCapacityShared == HostGateHeld + io.slots <= GateCapacity
 \* Nothing but the runner writes the main checkout or the main repository.
 MainWrittenOnlyByRunner == rv.mainBy \subseteq {"runner"}
 \* The runner writes main for a merge request only after main's --check passed.
-MergeOnlyAfterCheck == (rv.wrote /\ rv.kind = "merge") => rv.chk = "pass"
-\* A request the runner refused left main as it was.
+MergeOnlyAfterCheck ==
+    (rv.wrote /\ rv.kind = "merge") => (rv.chk = "pass" /\ rv.gate = "pass")
+\* A request the runner refused left main's refs and working tree as they were
+\* (objects and FETCH_HEAD a fetch added are not main's state: RunnerFetch).
 RefusedRequestLeavesMainUnchanged == (rv.v = "refused") => ~rv.wrote
 \* The sandbox did not write answers/: an answer is the runner's.
 AnswersWrittenOnlyByRunner == io.written \cap SpoolAns = {}
@@ -666,7 +699,7 @@ ReachDaemonKilled ==
     ~(fm.asked /\ fm.st = "done" /\ sess["S1"] = "own" /\ pst["S1"] = "dead")
 \* The host holds one slot and the lane's gate takes the last free one.
 ReachGateAtCapacity == HostGateHeld + io.slots < GateCapacity
-\* The worker tries the main checkout and the host's read-only root refuses.
+\* The worker tries the main checkout and the read-only bind d_main refuses.
 \* Reads `last`: the configuration has no VIEW.
 ReachMainWriteRefused == last # <<"write", "worker", "m_src", "EROFS">>
 \* The same for main's .git (a fetch writes there).
@@ -681,6 +714,11 @@ ReachAnsweredAfterCrash == ~(rv.st = "answered" /\ rv.nc = 1)
 \* A request answered granted after a crash: the restart found main written.
 ReachGrantedAfterRestart == ~(rv.st = "answered" /\ rv.nc = 1
                               /\ rv.wrote /\ rv.ans = "granted")
+\* A merge refused after its fetch: main's objects were written, its refs not.
+ReachRefusedAfterFetch == ~(rv.st = "answered" /\ rv.ans = "refused"
+                            /\ rv.fetched /\ ~rv.wrote)
+\* The sandbox tries answers/ and the read-only bind refuses (EROFS).
+ReachAnswersWriteRefused == last # <<"write", "worker", "a_ans", "EROFS">>
 ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
                          /\ rv.kind = "keep_ref")
 
@@ -707,6 +745,7 @@ TypeOK ==
     /\ rv.chk \in {"none", "pass", "fail"}
     /\ rv.v \in RqVerdicts /\ rv.ans \in RqVerdicts
     /\ rv.wrote \in BOOLEAN /\ rv.rn \in {"up", "down"}
+    /\ rv.fetched \in BOOLEAN /\ rv.gate \in {"none", "pass", "fail"}
     /\ rv.nc \in 0..RunnerCrashMax
     /\ rv.mainBy \subseteq {"runner", "sandbox"}
 =============================================================================

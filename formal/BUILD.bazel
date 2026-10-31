@@ -1523,6 +1523,8 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
         ("refused_unchanged", "ReachRefusedUnchanged"),
         ("answered_after_crash", "ReachAnsweredAfterCrash"),
         ("keep_ref_granted", "ReachKeepRefGranted"),
+        ("refused_after_fetch", "ReachRefusedAfterFetch"),
+        ("answers_write_refused", "ReachAnswersWriteRefused"),
         ("granted_after_restart", "ReachGrantedAfterRestart"),
     ]
 ]
@@ -2270,8 +2272,8 @@ tla_trace_log_test(
     log = "trace_tests/testdata/lane_gate_double_ok.log",
 )
 
-# The design's launch and a write to the main checkout reported ok: the host's
-# read-only root gives EROFS.
+# The design's launch and a write to the main checkout reported ok: the d_main
+# read-only bind gives EROFS.
 tla_trace_log_test(
     name = "trace_lane_main_write_ok_test",
     size = "small",
@@ -2291,7 +2293,7 @@ tla_trace_log_test(
         timeout = "short",
         log = "trace_tests/testdata/lane_runner_%s.log" % name,
     )
-    for name in ["merge", "refused", "crash"]
+    for name in ["merge", "refused", "crash", "gate_refused"]
 ]
 
 tla_trace_log_test(

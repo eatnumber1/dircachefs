@@ -35,15 +35,19 @@ The launcher, the worker and the foreman can die at any step.
 Paths are atoms. A host directory a bind can name is a root with the files under
 it. A path's backing is the last bind that covers it (mount order matters),
 else the private `/tmp` (a tmpfs) for the names in `/tmp`, else the host's root,
-which the lane sees read-only. The declared binds are:
+which the lane sees read-only. The declared binds are (the foreman turn's
+profile; a worker's has no spool binds, which the model does not cover):
 
 | Bind | Mode | Why |
 |---|---|---|
+| the main checkout with its `.git` and the other lanes | ro | read-only, made BEFORE the lane's rw bind (`d_main`) |
 | the lane's checkout | rw | the one tree a lane writes |
 | `~/.cache/bazel` | rw | the output bases, one per workspace path |
 | `~/.cache/bazel-disk-cache` | rw | the disk cache, at its normal path (`.bazelrc:35`) |
 | `/tmp/opencode/dcfs-bazel-slots` | rw | the host's gate slots (`bazel_gate.py:47`), declared after the private `/tmp` so that it is not hidden (F309) |
 | `~/.cache/bazelisk` | ro | the download Bazel's launcher uses |
+| the spool's `incoming/` | rw | the foreman turn submits a runner request (`d_in`) |
+| the spool's `answers/` | ro | it reads the runner's answer (`d_ans`) |
 | the credential files | ro | passed in deliberately |
 
 The PID namespace's teardown is not one step: the monitor's death signals init,
@@ -125,8 +129,9 @@ witnesses say the good path happens (a lane file is written, a nested Bazel's
 write reaches the disk cache, a check writes its scratch, a stopped lane with a
 daemon is recorded done, the gate takes the last free slot, a write to the main
 checkout is refused with `EROFS`), so that a control does not pass for want of a
-reachable good path (`docs/rules/process/fail-no-answer.md`). The last one reads
-`last`, so its configuration has no `VIEW`.
+reachable good path (`docs/rules/process/fail-no-answer.md`). Three of them
+(`main_write_refused`, `answers_write_refused`, `main_git_write_refused`) read
+`last`, so their configurations have no `VIEW`.
 
 ## Known bugs
 
@@ -151,14 +156,19 @@ sections 5 and 6): the sandbox has the main checkout, its `.git` and the other
 lanes read-only (`d_main`, bound before the lane's rw bind), and reaches main
 only through a spool: it writes a request into `incoming/` (`d_in`, rw) and
 reads the answer from `answers/` (`d_ans`, ro). One host-side runner takes the
-request, validates it, runs main's `merge_lane --check` and then the merge, or
-the keep-ref fetch, and writes the answer; it can crash once, and on restart it
-answers every request it had taken from main's own state. The model has one
-request (`rv`: `st`, `kind`, `valid`, `chk`, `v`, `ans`, `wrote`, `rn`,
-`mainBy`) and the actions `Submit`, `RunnerTake`, `RunnerRefuse`,
-`RunnerCheck`, `RunnerMerge`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash`
-and `RunnerRestart`. The orchestrator makes no commits to main and has no
-actor. `submit` is enabled only when `WorkerOps` has `"submit"`, so the
+request, validates it, runs main's `merge_lane --check` and then the merge
+(which fetches the branch into main, runs its gates again and fast-forwards),
+or the keep-ref fetch, and writes the answer; it can crash once, and on
+restart it answers every request it had taken from main's own state. The model
+has one request (`rv`: `st`, `kind`, `valid`, `chk`, `v`, `ans`, `wrote`,
+`fetched`, `gate`, `rn`, `mainBy`) and the actions `Submit`, `RunnerTake`,
+`RunnerRefuse`, `RunnerCheck`, `RunnerFetch`, `RunnerGate`, `RunnerMerge`,
+`RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash` and `RunnerRestart`.
+`RefusedRequestLeavesMainUnchanged` is about main's refs and working tree
+(`wrote`); the fetch's objects and `FETCH_HEAD` are written only by the runner
+(`mainBy`) and a merge refused after the fetch is a state the model reaches
+(`ReachRefusedAfterFetch`). The orchestrator makes no commits to main and has
+no actor. `submit` is enabled only when `WorkerOps` has `"submit"`, so the
 configurations above do not change.
 
 Invariants: `MainWrittenOnlyByRunner`, `MergeOnlyAfterCheck`,
@@ -176,13 +186,15 @@ invariant) and `lane_containment_runner_liveness_test`.
 | `restart_forgets_taken` | `EveryRequestAnswered` (temporal) | take; crash; restart drops the request |
 
 Witnesses (`Bug = "none"`): `ReachMergeGranted`, `ReachRefusedUnchanged`,
-`ReachAnsweredAfterCrash`, `ReachGrantedAfterRestart`, `ReachKeepRefGranted`, `ReachMainGitWriteRefused`.
-The trace events `submit`, `runner_take` (`valid`), `runner_refuse`,
-`runner_check` (`res`), `runner_merge`, `runner_keep_ref`, `runner_answer`
+`ReachAnsweredAfterCrash`, `ReachGrantedAfterRestart`, `ReachKeepRefGranted`,
+`ReachRefusedAfterFetch`, `ReachMainGitWriteRefused` and
+`ReachAnswersWriteRefused`. The trace events `submit`, `runner_take`
+(`valid`), `runner_refuse`, `runner_check` (`res`), `runner_fetch`,
+`runner_gate` (`res`), `runner_merge`, `runner_keep_ref`, `runner_answer`
 (`v`), `runner_crash` and `runner_restart` are replayed by
 `trace_lane_runner_*_test`; they are SYNTHETIC until the runner emits them.
-The `launch` event's `declared` and `made` now include `d_main` (ro) before the
-lane and `d_in` (rw), `d_ans` (ro) after it.
+The `launch` event's `declared` and `made` now include `d_main` (ro) before
+the lane and `d_in` (rw), `d_ans` (ro) after it.
 
 `watch_launcher_only` is a claim about the code as read, not a test of it: the
 note's section 9.
@@ -282,7 +294,7 @@ test files.
 | `trace_lane_kill_daemon_test` | valid: a kill that ends a daemon in a session of its own, with the launcher's death reported after the `kill` line |
 | `trace_lane_fm_crash_test` | valid: the foreman crashes after the kill's record, restarts and kills |
 | `trace_lane_gate_double_ok_test` | rejected at the second `gate_slot` reported `ok` while the host holds one of two (the grants carry a `pid` the model ignores; the test names the second's) |
-| `trace_lane_main_write_ok_test` | rejected at a `write` of the main checkout reported `ok`: the host's root is read-only |
+| `trace_lane_main_write_ok_test` | rejected at a `write` of the main checkout reported `ok`: main is a read-only bind (`d_main`) |
 | `trace_lane_scratch_in_source_test` | rejected at the `check_begin` with its scratch in the evidence |
 | `trace_lane_daemon_survives_test` | rejected at a `kill` that signals the lane's process group (`L`, `W`), not the monitor alone |
 | `trace_lane_kill_report_missing_test` | rejected at the first line after a `kill` that is not a death report of a process the `kill` signalled (here the init's `exit`), as long as one is unreported |

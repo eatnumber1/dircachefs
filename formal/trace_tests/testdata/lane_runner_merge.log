@@ -8,5 +8,7 @@ DCFS-LANE t {"ev":"write","by":"worker","p":"m_git","res":"EROFS"}
 DCFS-LANE t {"ev":"submit","kind":"merge"}
 DCFS-LANE t {"ev":"runner_take","valid":true}
 DCFS-LANE t {"ev":"runner_check","res":"pass"}
+DCFS-LANE t {"ev":"runner_fetch"}
+DCFS-LANE t {"ev":"runner_gate","res":"pass"}
 DCFS-LANE t {"ev":"runner_merge"}
 DCFS-LANE t {"ev":"runner_answer","v":"granted"}

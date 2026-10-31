@@ -1187,7 +1187,7 @@ def lane_commits(env, lane_path):
         ALTERNATES: objects if not saved else saved + os.pathsep + objects})
 
 
-def count_ahead(env, lane, lane_path):
+def count_ahead(env, lane_path):
     """(commits on the lane's HEAD not on main, None) or (None, reason)."""
     try:
         head, reader = lane_commits(env, lane_path)
@@ -1287,7 +1287,7 @@ def collect_lanes(env, state):
             continue
         row["branch"] = branch or ""
         row["step"] = lanes.step_of(branch) if branch else "detached"
-        row["ahead"], row["ahead_error"] = count_ahead(env, name, path)
+        row["ahead"], row["ahead_error"] = count_ahead(env, path)
         row["dirty"] = lane_dirty(env, path)
         row["workers"] = lane_workers(env, path, foremen, agy, sessions)
         busy = any(w["kind"] in ("foreman", "agy") for w in row["workers"])

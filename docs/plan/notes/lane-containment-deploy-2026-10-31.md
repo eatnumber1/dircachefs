@@ -1,7 +1,8 @@
 # Deploying lane containment (P2): the launcher, one writer of main
 
-Author: foreman-9, 2026-10-31. Status: DESIGN, no code yet. Order of work: this
-note to Main, then the model (section 6), then red tests, then code. It extends
+Author: foreman-9, 2026-10-31. Status: slices 1 (model) and 2a (dashboard)
+built; later slices not yet. Order of work: this note to Main, then the model
+(section 6), then red tests, then code. It extends
 [lane-containment-model-2026-10-30.md](lane-containment-model-2026-10-30.md),
 which designed the sandbox (the launcher, `lane_sandbox.cc`, exists and is
 tested); what is missing is that nothing runs inside it.
@@ -32,8 +33,11 @@ R4. Exactly one actor writes main, outside every sandbox, and it does only
 requests of a closed set, each validated, each answered.
 R5. A request is answered whether it is granted or refused, even when the
 requester died, the runner crashed and restarted, or the request is malformed.
-R6. A refused request changes nothing in main (no ref, no object-visible
-state, no FETCH_HEAD).
+R6. A refused request leaves main's refs and working tree as they were.
+`merge_lane` fetches the branch into main before its gates (objects and
+FETCH_HEAD, `merge_lane.py:541-544`): only the runner writes them, they are
+unreachable until a ref names them, and the model keeps the fetch as a step of
+its own (`RunnerFetch`), so a merge refused after it is a state it reaches.
 R7. What the agent CLIs need stays writable: their config and session dirs, the
 run's `--out` dir, the dashboard directory (ledger and lane state, outside
 main), `~/.cache/dcfs`.

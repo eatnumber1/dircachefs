@@ -1846,6 +1846,45 @@ class LandedTest(Fixture):
         self.assertEqual([g["step"] for g in landed["groups"]], ["25.90"])
 
 
+class RealGitLaneCountTest(Fixture):
+    """The count against real repositories: main is only read."""
+
+    def git(self, repo, *args):
+        env = {"PATH": os.environ["PATH"], "HOME": self.root,
+               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x",
+               "GIT_CONFIG_GLOBAL": "/dev/null",
+               "GIT_CONFIG_SYSTEM": "/dev/null"}
+        return subprocess.run(["git", "-C", repo, *args], check=True, env=env,
+                              capture_output=True, text=True).stdout
+
+    def main_state(self):
+        """Everything of the main repository a fetch would change."""
+        git_dir = os.path.join(self.main_repo, ".git")
+        return (self.git(self.main_repo, "for-each-ref"),
+                os.path.exists(os.path.join(git_dir, "FETCH_HEAD")),
+                self.git(self.main_repo, "count-objects", "-v"))
+
+    def test_a_lane_lacking_mains_newest_commit_is_counted_and_main_is_unchanged(
+            self):
+        self.git(self.main_repo, "init", "-q", "-b", "main")
+        self.git(self.main_repo, "commit", "-q", "--allow-empty", "-m", "a")
+        lane = os.path.join(self.root, "real-lane")
+        subprocess.run(["git", "clone", "-q", self.main_repo, lane],
+                       check=True, capture_output=True)
+        self.git(lane, "config", "user.name", "t")
+        self.git(lane, "config", "user.email", "t@x")
+        self.git(lane, "commit", "-q", "--allow-empty", "-m", "25.1: lane")
+        # main moves on: the lane lacks its newest commit.
+        self.git(self.main_repo, "commit", "-q", "--allow-empty", "-m", "b")
+        before = self.main_state()
+        e = self.env
+        e.runner = subprocess.run
+        self.assertEqual(dashboard.count_ahead(e, lane), (1, None))
+        self.assertEqual(dashboard.squash_merged(e, lane), False)
+        self.assertEqual(self.main_state(), before)
+
+
 class NextTest(Fixture):
 
     def test_next_lists_open_milestone_entries_and_queued_items(self):
