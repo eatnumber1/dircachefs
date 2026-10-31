@@ -214,6 +214,10 @@ struct Facts {
   std::optional<std::string> resolv;  // the host's /etc/resolv.conf
   bool host_has_cgroup = false;
   bool host_has_kvm = false;
+  bool host_has_bazel = false;
+  // The workspace's Bazel version, as its version file says it; empty when
+  // there is none to read.
+  std::optional<std::string> bazel_version;
 };
 
 // Where GatherFacts looks on the host; the defaults are the real host's.
@@ -222,6 +226,8 @@ struct HostPaths {
   std::string resolv = "/etc/resolv.conf";
   std::string cgroup = "/sys/fs/cgroup/cgroup.controllers";
   std::string kvm = "/dev/kvm";
+  std::string bazel = "/usr/bin/bazel";
+  std::string bazel_version_file;
 };
 absl::StatusOr<Facts> GatherFacts(std::string_view rootfs,
                                   std::string_view lane, uid_t uid, gid_t gid,
