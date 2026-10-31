@@ -768,8 +768,10 @@ qemu_test_matrix(
         "lag",
         "lagclean",
     ],
+    # 66 to 81 s on each filesystem, four tests at a time
+    # (docs/plan/notes/f304-sizing-2026-10-31.md).
     size = "medium",
-    other_size = "large",
+    other_size = "medium",
     timeout = "long",  # run-qemu.sh gives each of its 2n boots an equal share
 )
 
@@ -785,7 +787,10 @@ qemu_test_matrix(
 # synced transactions ($DCFS_COUNTERS_FILE) are the test's record of dcfs's
 # intent. Measured 2026-10-09 (host load 8-10): ext4 83 s, xfs 103 s, btrfs
 # 193 s (1486 states); peak guest memory used 106-127 MiB of 384, the log
-# and the replay disk in tmpfs growing with the script.
+# and the replay disk in tmpfs growing with the script. Measured 2026-10-31,
+# four tests at a time (docs/plan/notes/f304-sizing-2026-10-31.md), the largest
+# of two runs: ext4 62 s, xfs 49 s, btrfs 125 s, so xfs is small and the others
+# medium.
 [qemu_test(
     name = "sqlite_durability_test_" + fstype,
     checked_dcfs = True,
@@ -800,7 +805,7 @@ qemu_test_matrix(
         "dm_snapshot",
         "loop",
     ],
-    size = "large",
+    size = "small" if fstype == "xfs" else "medium",
     timeout = "long",
 ) for fstype in [
     "ext4",
@@ -839,8 +844,10 @@ qemu_test(
 # cut, and what an fsync through dcfs made durable is.
 # The persistence points through dcfs (a) and directly on the backing
 # filesystem (b), in two targets so that each fits its time limit. They boot
-# the checking build although they are large: recovery is what they exercise,
-# and an invariant broken on the way aborts the daemon.
+# the checking build whatever their tier: recovery is what they exercise, and an
+# invariant broken on the way aborts the daemon. With RAM disks they take 67 s
+# (a) and 38 s (b) four at a time, measured 2026-10-31
+# (docs/plan/notes/f304-sizing-2026-10-31.md).
 qemu_test(
     name = "fault_ace_a_test",
     cmdline = "dcfs_ace_kinds=one,pair,persist,split,fixtures",
@@ -854,8 +861,11 @@ qemu_test(
     mem = 384,  # RAM disks (step 26.17): peak 177 MiB
     modules = ["dm_flakey"],
     ram_disks = True,
-    size = "large",
-    timeout = "eternal",  # 182 sequences, 3-4 s each
+    size = "medium",
+    # 182 sequences. Not moderate: its budgets need a wall allowance of 768 s
+    # (guest/cpu_budgets.txt, io_budgets.txt; run-qemu.sh refuses less), and
+    # the guest gets the timeout less 60 s.
+    timeout = "long",
 )
 
 qemu_test(
@@ -871,13 +881,17 @@ qemu_test(
     mem = 384,  # RAM disks (step 26.17): peak 179 MiB
     modules = ["dm_flakey"],
     ram_disks = True,
-    size = "large",
-    timeout = "long",  # 90 sequences
+    size = "small",
+    # 90 sequences. Not moderate: its budgets need a wall allowance of 388 s
+    # (see fault_ace_a_test).
+    timeout = "long",
 )
 
 # The same, all kinds, on xfs and btrfs over four of the operations (62
-# sequences each). `long` fits the asan job too: fault_ace_fs_test_xfs took 227 s
-# under --config=asan (199-247 s plain; the time is VM boots and mounts).
+# sequences each). Before the RAM disks fault_ace_fs_test_xfs took 227 s under
+# --config=asan (199-247 s plain; the time was VM boots and mounts on the
+# host's disks); with them 17 to 21 s plain, four tests at a time, measured
+# 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
 qemu_test_matrix(
     name = "fault_ace_fs_test",
     checked_dcfs = True,
@@ -895,17 +909,18 @@ qemu_test_matrix(
     mem = 448,  # RAM disks (step 26.17): peak 194-246 MiB (xfs the most)
     modules = ["dm_flakey"],
     ram_disks = True,
-    size = "large",
-    other_size = "large",
-    timeout = "long",
+    size = "small",
+    other_size = "small",
+    timeout = "moderate",
 )
 
 # Step 26.14e: mixed-fault sequences (guest/fault_ace.sh, kind mixed): one
 # operation and three events drawn from {daemon crash, a kill held in phase 3,
 # power loss ahead, power loss behind, a failed phase 3, lookup, listing, sync,
 # handle taken, writes dropped from here on}, judged by the path oracle and the
-# identity oracle (fault_lib.sh). The large tier runs an explicit list of 22
-# sequences (the first two are 23.11's: a create whose phase 3 never completed,
+# identity oracle (fault_lib.sh). It runs an explicit list of 22 sequences, 44
+# to 48 s on each filesystem four tests at a time (measured 2026-10-31,
+# docs/plan/notes/f304-sizing-2026-10-31.md; the first two are 23.11's: a create whose phase 3 never completed,
 # a lookup that records its row, a power loss that loses the create while the
 # cache keeps the row), not a seeded draw: busybox awk's rand() is not stable
 # across pins, so a draw would change with the busybox pin. The list was drawn
@@ -927,9 +942,9 @@ qemu_test_matrix(
     mem = 448,  # RAM disks (step 26.17): peak 194-252 MiB (xfs the most)
     modules = ["dm_flakey"],
     ram_disks = True,
-    size = "large",
-    other_size = "large",
-    timeout = "long",
+    size = "small",  # 44 to 59 s in two runs, four tests at a time
+    other_size = "small",
+    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -966,7 +981,7 @@ qemu_test_matrix(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "medium",  # about 40 s: more than the fast tier should carry
-    other_size = "large",
+    other_size = "medium",  # 35 to 39 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
 )
 
@@ -986,7 +1001,7 @@ qemu_test_matrix(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "medium",
-    other_size = "large",
+    other_size = "medium",  # 42 to 46 s on each, so ext4 is not the odd one out
     timeout = "moderate",
 )
 
@@ -1008,7 +1023,7 @@ qemu_test(
     mem = 384,  # RAM disks (step 26.17): peak 225 MiB
     modules = ["dm_flakey"],
     ram_disks = True,
-    size = "large",
+    size = "small",  # 45 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
 )
 
@@ -1362,8 +1377,8 @@ qemu_test(
         "nfsv4",
     ],
     rootfs = "//third_party/debian:rootfs",
-    size = "large",
-    timeout = "long",
+    size = "small",  # 43 s four at a time (f304-sizing-2026-10-31.md)
+    timeout = "moderate",
 )
 
 # Step 14.10: what an NFS client mount offers as a dcfs backing (identity,
@@ -1382,7 +1397,7 @@ qemu_test(
         "nfsv4",
     ],
     rootfs = "//third_party/debian:rootfs",
-    size = "large",
+    size = "small",  # 39 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
 )
 
@@ -1401,8 +1416,12 @@ qemu_test(
 # host (ext4 989 s, btrfs 755 s, xfs 685 s, all three at once); the shards
 # take 3-4 minutes each (docs/plan/log.md, step 6.2). The tier stays
 # enormous: three shards per filesystem would add about ten minutes to
-# presubmit. `pjdfstest_test_<fstype>` and `pjdfstest_test` are test_suites
-# over the shards, so the old names still run everything.
+# presubmit. F304 (russ, 2026-10-30/31: "moving the ~50 short guest tests into
+# presubmit") took that cost: measured 2026-10-31, four tests at a time, the
+# shards take 122 to 213 s each (docs/plan/notes/f304-sizing-2026-10-31.md),
+# so they are medium, nine of them about 25 minutes of test time.
+# `pjdfstest_test_<fstype>` and `pjdfstest_test` are test_suites over the
+# shards, so the old names still run everything.
 PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
 
 [qemu_test_matrix(
@@ -1411,9 +1430,9 @@ PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/pjdfstest_%s.sh" % shard,
     asan_mem = ASAN_BIG_DCFS_MEM,
-    size = "enormous",
-    other_size = "enormous",
-    timeout = "eternal",
+    size = "medium",
+    other_size = "medium",
+    timeout = "long",
 ) for shard in PJDFSTEST_SHARDS]
 
 [test_suite(
@@ -1446,8 +1465,8 @@ qemu_test_matrix(
     mem = 320,
     asan_mem = 1152,
     size = "medium",
-    other_size = "large",
-    timeout = "long",
+    other_size = "medium",  # 13 to 22 s four at a time (f304-sizing-2026-10-31.md)
+    timeout = "moderate",
 )
 
 # A 1/40 sample of the generated scripts, every directory of the suite in it.
@@ -1458,8 +1477,8 @@ qemu_test(
     guest_script = "guest/sibylfs.sh",
     mem = 320,
     asan_mem = 1152,
-    size = "large",
-    timeout = "eternal",
+    size = "medium",  # 117 s four at a time (f304-sizing-2026-10-31.md)
+    timeout = "long",
 )
 
 # Every generated script, in 16 shards of about 1,300 scripts: manual (run by
@@ -1550,9 +1569,13 @@ qemu_test_matrix(
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/stress_long.sh",
     asan_mem = ASAN_STRESS_LONG_MEM,
-    size = "large",
-    other_size = "large",
-    timeout = "long",
+    # 112 to 278 s in two runs, four tests at a time
+    # (docs/plan/notes/f304-sizing-2026-10-31.md). The asan and ubsan jobs of CI
+    # run it too, at about three times the plain time: 3 x 278 s is within 8 %
+    # of `long`, so `eternal`.
+    size = "medium",
+    other_size = "medium",
+    timeout = "eternal",
 )
 
 [qemu_test(
@@ -1659,10 +1682,12 @@ qemu_test_matrix(
 
 # Step 23.7 (review M2): DESTROY's reconciliation of 20000 written files
 # (one statx through a held descriptor each) is bounded, and the shutdown
-# is recorded clean -- see guest/destroy.sh. Large tier: writing the files
-# through dcfs takes minutes (step 6.4b: 100000 files was 500 s on the CI
-# runner at about 5 ms per create, 20000 keeps every assertion: exact held
-# counts, zero reads after SIGTERM, the bounded shutdown, no reclaim).
+# is recorded clean -- see guest/destroy.sh. Writing the files through dcfs took
+# minutes on a busy machine (step 6.4b: 100000 files was 500 s on the CI runner
+# at about 5 ms per create, 20000 keeps every assertion: exact held counts,
+# zero reads after SIGTERM, the bounded shutdown, no reclaim); four tests at a
+# time on 2026-10-31 it took 80 s (docs/plan/notes/f304-sizing-2026-10-31.md),
+# so it is medium.
 qemu_test(
     name = "destroy_test",
     disks = [("vdb", "ext4", "2G")],
@@ -1678,7 +1703,7 @@ qemu_test(
     mem = 384,
     asan_mem = 1344,
     guest_script = "guest/destroy.sh",
-    size = "large",
+    size = "medium",
     # Writing 20000 files through dcfs took 328-345 s of a 356-363 s run on a
     # busy machine (about 17 ms per create, plain and ASan), 100 s on the
     # CI runner's 5 ms; headroom for a sanitizer build and a loaded host.
@@ -1711,7 +1736,7 @@ qemu_test_matrix(
     guest_script = "guest/idle_short.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
-    other_size = "large",
+    other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
 )
 
@@ -1721,7 +1746,10 @@ qemu_test(
     guest_script = "guest/idle_long.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "large",
-    timeout = "long",
+    # 642 s four at a time on 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md):
+    # large, whose `long` (900 s) is 1.4 times that and so under the 1.5 a guard
+    # holds; the next timeout is eternal.
+    timeout = "eternal",
 )
 
 qemu_test_matrix(
@@ -1742,8 +1770,8 @@ qemu_test_matrix(
     mem = 704,
     asan_mem = 832,
     size = "medium",
-    other_size = "large",
-    timeout = "long",
+    other_size = "medium",  # 39 to 47 s four at a time (f304-sizing-2026-10-31.md)
+    timeout = "moderate",
 )
 
 # Phase 10: the benchmarks (bench/dcfs_bench.cc, run by guest/bench.sh). The
@@ -1889,8 +1917,8 @@ qemu_test(
     modules = ["dm_delay"],
     mem = 384,  # at the default 256 the cold listing makes kswapd scan 18073 pages (peak_used 90 MiB); 0 at 384
     asan_mem = ASAN_CANCEL_MEM,
-    size = "large",
-    timeout = "long",
+    size = "small",  # 23 s four at a time (f304-sizing-2026-10-31.md)
+    timeout = "moderate",
 )
 
 # Step 22.1: the cancellation inventory's measurements: each request path
@@ -1906,8 +1934,8 @@ qemu_test(
     guest_script = "guest/cancel_inventory.sh",
     modules = ["dm_delay"],
     asan_mem = ASAN_CANCEL_MEM,
-    size = "enormous",
-    timeout = "eternal",
+    size = "small",  # 26 s four at a time (f304-sizing-2026-10-31.md)
+    timeout = "moderate",
 )
 
 qemu_test(
@@ -1928,13 +1956,16 @@ qemu_test(
     # rule: (2697 + 170) * 1.5, up to 64 MiB.
     asan_mem = 4352,
     modules = ["dm_delay"],
-    size = "enormous",
+    size = "large",  # 509 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "eternal",
 )
 
 # Phase 6.2: just the Readdir benchmark (guest/bench_readdir.sh), for the
-# readdir performance work; compare fastbuild with `-c opt`. Run it
-# by name (large tier: CI only).
+# readdir performance work; compare fastbuild with `-c opt`. It takes 32 s four
+# tests at a time (2026-10-31, docs/plan/notes/f304-sizing-2026-10-31.md), so
+# it is small, and it still boots the build that ships: moving it down from
+# large would otherwise give it the checking build, and its numbers are
+# the shipped binary's (as memory_test's).
 qemu_test(
     name = "bench_readdir_test",
     cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
@@ -1946,8 +1977,9 @@ qemu_test(
     mem = 320,  # peak 157 MiB
     asan_mem = 2304,  # 1509
     modules = ["dm_delay"],
-    size = "large",
-    timeout = "long",
+    plain_dcfs = True,
+    size = "small",
+    timeout = "moderate",
 )
 
 # Step 17.2c: just the Write and SetidWrite benchmarks, with the request log on
@@ -2002,34 +2034,46 @@ genrule(
 # not have; see dcfs/testonly/trace_recorder.h), and the root directory's
 # trace (e2e@1) must reach the run's final event or one of root_cuts: the
 # first step in that script's root the model cannot follow.
+#
+# The size and timeout of each are from the run of 2026-10-31, four tests at a
+# time (docs/plan/notes/f304-sizing-2026-10-31.md): crash 47 s, create 43 s,
+# power 88 s, rename 121 s.
 TRACED_GUEST_SCRIPTS = {
     "crash": dict(
         disks = ["vdb:ext4:320M"],
         cuts = ["cross-directory-rename", "link", "dir-itself", "failed"],
         root_cuts = ["cross-directory-rename"],
+        size = "small",
+        timeout = "moderate",
     ),
     "power": dict(
         disks = ["vdb:ext4:320M"],
         cuts = ["failed"],
         root_cuts = [],
+        size = "medium",
+        timeout = "long",
     ),
     "rename": dict(
         disks = ["vdb:ext4:320M", "vdc:ext4:64M"],
         cuts = ["cross-directory-rename", "rename-flags", "link", "dir-itself", "boundary", "failed"],
         root_cuts = ["link"],
+        size = "medium",
+        timeout = "long",
     ),
     "create": dict(
         disks = ["vdb:ext4:320M", "vdc:ext4:64M"],
         cuts = ["link", "out-of-band", "boundary", "dir-itself", "failed"],
         root_cuts = ["link"],
+        size = "small",
+        timeout = "moderate",
     ),
 }
 
 [
     tla_trace_test(
         name = "trace_%s_test" % script,
-        size = "large",
-        timeout = "long",
+        size = spec["size"],
+        timeout = spec["timeout"],
         allow_cuts = spec["cuts"],
         disks = spec["disks"],
         guest_script = "%s.sh" % script,

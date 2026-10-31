@@ -160,8 +160,14 @@ everything not tagged `manual`.
 |---|---:|---|
 | small | 403 | unit tests; ext4 variant of most e2e tests; 112 TLC runs, all of them self-checks (premises, known bugs, limitations, interruption-point reachability, litmus programs) and none of the main protocol configurations; all 61 hand-written trace-log tests (50 logs) |
 | medium | 166 | xfs and btrfs variants; the forged-request trace harness; 85 TLC configurations |
-| large | 63 | `nfs_test`, systemd guest, 22 TLC configurations, the four guest trace tests, `cancel_test` |
-| enormous | 96 | pjdfstest (3 filesystems, shards), xfstests shards (see below) |
+| large | 63 | systemd guest, TLC configurations of 5 to 15 minutes (`large_test`, `nolock_test`, `interrupt_*`), `idle_long_test`, `bench_full_test` |
+| enormous | 96 | xfstests shards (see below) |
+
+The counts above are an older snapshot: after F304-6
+(`docs/plan/notes/f304-sizing-2026-10-31.md`) the query finds 1,242 test targets,
+645 small, 449 medium, 26 large and 122 enormous. F304-6 set each size from
+the measured time: pjdfstest, `nfs_test`, `cancel_test`, the four guest trace
+tests and most of the fault and stress guests moved down to small and medium.
 
 By kind: 345 `sh_test` (the QEMU macros expand to these), 219 TLC runs (213
 under `//formal`), 77 trace-validation tests (61 log tests over 50 hand-written
@@ -661,9 +667,10 @@ since passing more than the backing is also a divergence. Results: the backing
 fails 28 checks on ext4, 30 on xfs and 32 on btrfs (pjdfstest TODOs for
 documented Linux behaviour); dcfs fails the same, with zero dcfs-specific
 failures; the expected-failure lists are empty
-(`test/qemu/guest/pjdfstest.<fs>.expected_failures`). Enormous tier, three
-guests per filesystem, in the `full` CI job; the xfs and btrfs runs are
-skipped in CI on runners without KVM.
+(`test/qemu/guest/pjdfstest.<fs>.expected_failures`). Medium tier since F304
+(122 to 176 s each, four tests at a time), three guests per filesystem, so
+in presubmit; the xfs and btrfs runs are skipped in CI on runners without
+KVM.
 
 **SibylFS** (step 12.18b, `docs/conformance.md`, "SibylFS, a second oracle").
 pjdfstest checks single calls; SibylFS, the 2015 executable POSIX specification,
@@ -743,7 +750,7 @@ must not have aborted.
 | `sqlite_durability_test` | The cache database on dm-log-writes: replays of every FLUSH prefix, write subsets that keep every FUA write, torn multi-block writes and forged WAL files; recovery must match the model's abstraction (a normal commit may be lost, a synced one may not, survivors are a prefix) on ext4, xfs and btrfs | 3 (+1 short) |
 | Fault sweep by call site (26.6) | `//dcfs:dir_cache_fs_fault_sites_test`: one short workload per operation type is run once recording the backing call sites it reaches, then again for each site with its first call failed (`EIO` always, and each errno the code branches on there), followed by the invariant checks, an unclean `Startup` and the checks again | 2 tests |
 | Crash during recovery | `dir_cache_fs_crash_during_recovery_test` plus its trace-validated variant | 2 |
-| Stress | `fsstress` and `fsx` from a pinned xfstests, tree digested right after, after `drop_caches`, after a restart, each compared with the backing; the checking daemon aborts on a broken invariant. `stress_short_test` (medium), `stress_long_test` (large, fixed seeds), `stress_random_test` (`manual`) | 3 + 3 + 3 |
+| Stress | `fsstress` and `fsx` from a pinned xfstests, tree digested right after, after `drop_caches`, after a restart, each compared with the backing; the checking daemon aborts on a broken invariant. `stress_short_test` (medium), `stress_long_test` (medium, fixed seeds), `stress_random_test` (`manual`) | 3 + 3 + 3 |
 | `fsck.dcfs` | Cache database checks, tested through the unit harness (with `--wrap` fakes of `fork`, `flock` and others) and the guests | `//dcfs:fsck_test` |
 
 Honest bounds. A guest's page cache survives anything short of a reboot, so
@@ -780,7 +787,7 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
   scenario is interrupted at every backing call, and the calls after the
   interrupt must stay within the request kind's run, mirroring the model's
   `InterruptBound`.
-- **Guest** (`cancel_test`, large, two vCPUs, on a dm-delay backing):
+- **Guest** (`cancel_test`, small, two vCPUs, on a dm-delay backing):
   an interrupted or killed `ls` of a cold 20,000-entry directory returns
   within 2 s of the signal, the daemon keeps serving, and the later full
   listing equals the backing's. Measured 0.8 s against 12.1 s with the

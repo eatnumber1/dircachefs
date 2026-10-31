@@ -225,8 +225,12 @@ and `qemu_cc_test` requires an explicit `size` and `timeout` (the macros
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
 | small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute |
-| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test | a few minutes |
-| large / enormous | `bazel test //...` (everything except `manual`; CI) | nfs_test (large), xfstests' generic tests on three filesystems (enormous: six shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)"), pjdfstest on three filesystems (enormous; about 10 minutes alone, about 18 when two run side by side) | about 36 minutes without xfstests; xfstests adds about 20 minutes per backing file system |
+| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (nine shards of 122 to 176 s), stress_long_test, destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 17 for the tests F304 moved here |
+| large / enormous | `bazel test //...` (everything except `manual`; CI) | idle_long_test and bench_full_test (large), xfstests' generic tests on three filesystems (enormous: six shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)") | the minutes of idle_long_test (642 s) and bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
+
+F304 (2026-10-31) set each test's size from its measured time, four tests at a
+time (`docs/plan/notes/f304-sizing-2026-10-31.md`): small under 60 s, medium
+under 300 s, large under 900 s.
 
 The rows above are the tiers, not an agent's inner loop: an edit-compile-debug
 loop runs only the changed targets, and the tiers once before reporting
@@ -407,7 +411,7 @@ hide the state a handle is there to find), at the end with contents. The
 `handle-save` and `handle-stat` subcommands of `testutil` are the primitives
 (23.11's names for its `born` scenario).
 
-`fault_ace_mixed_test` (large) runs the oracles' fixtures first
+`fault_ace_mixed_test` (small) runs the oracles' fixtures first
 (`mixedfixtures`: a sequence that passes untouched and is rejected when its
 handle record is tampered with, and a file removed behind the running daemon,
 the ghost, rejected by the backing handle) and then an explicit list of 22
@@ -1196,7 +1200,7 @@ latency-noisy run shows in.
 
 ### The cache database's durability (step 12.14)
 
-`sqlite_durability_test` (`_ext4`, `_xfs`, `_btrfs`, large; the matrix is
+`sqlite_durability_test` (`_ext4`, `_xfs`, small, `_btrfs`, medium; the matrix is
 over the cache filesystem, the backing one is ext4;
 `guest/sqlite_durability.sh`) checks the model's abstraction of the cache
 database (`formal/README.md`, "Abstractions": a normal commit may be lost,
@@ -2022,7 +2026,8 @@ the same daemon running (dcfs's own cache answers), and after a restart
 (recovery, then cold lookups). In the small and medium tiers the daemon is
 the checking build, which aborts on a broken invariant, so its survival is a
 check. `stress_short_test_<fstype>` is medium on all three;
-`stress_long_test_<fstype>` is large (about 280 s); `stress_random_test_<fstype>`
+`stress_long_test_<fstype>` is medium (112 to 135 s on 2026-10-31);
+`stress_random_test_<fstype>`
 is `manual` (name it on the command line; CI's sharded `test.sh` skips it
 too) and seeds both tools from the kernel's random pool and prints the seeds.
 To resize or replay it, give the target `cmdline = "stress_ops=N
@@ -2767,7 +2772,7 @@ is installed in the e2e initramfs as `/bin/dcfs_bench` and run by
 - `Memory`: dcfs's RSS after `find`, after `drop_caches=2`, and bytes per
   object.
 
-`bench_readdir_test` (large tier) runs only the three `Readdir` cases on a
+`bench_readdir_test` (small tier, the build that ships) runs only the three `Readdir` cases on a
 `READDIR_ENTRIES`-entry directory (default 10000), for the readdir
 performance work. The default build is fastbuild (unoptimized); to measure
 an optimized dcfs, SQLite, Abseil, libfuse and benchmark library without
@@ -2793,14 +2798,14 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 | Target | Tier | What |
 |---|---|---|
 | `bench_smoke_test` (matrix) | small (ext4), medium | every benchmark, one iteration, tiny trees |
-| `bench_full_test` | enormous | 100000-entry trees, real iteration counts; prints the numbers for `docs/plan/log.md` |
-| `bench_readdir_test` | large | only the three `Readdir` cases, on a `READDIR_ENTRIES`-entry directory; prints the numbers |
+| `bench_full_test` | large | 100000-entry trees, real iteration counts; prints the numbers for `docs/plan/log.md` |
+| `bench_readdir_test` | small | only the three `Readdir` cases, on a `READDIR_ENTRIES`-entry directory; prints the numbers |
 | `bench_write_test` | large, manual | only `Write` and `SetidWrite` with the request log on; prints request counts by operation, never fails on them (step 17.2c) |
-| `idle_short_test` (matrix) | medium (ext4), large | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
+| `idle_short_test` (matrix) | medium | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
 | `idle_long_test` | large | the same for 600 s |
-| `memory_test` (matrix) | medium (ext4), large | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory.sh` for why "RSS shrinks back" cannot be asserted |
-| `cancel_inventory_test` | enormous | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below |
-| `cancel_test` | large | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) ends within 2 s (8 s under TCG; measured 0.7-1.0 s under KVM, 0.8-1.2 s under TCG), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
+| `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory.sh` for why "RSS shrinks back" cannot be asserted |
+| `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below |
+| `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) ends within 2 s (8 s under TCG; measured 0.7-1.0 s under KVM, 0.8-1.2 s under TCG), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
 
 The cancellation inventory (`cancel_inventory_test`, 10 ms per backing I/O,
 fastbuild dcfs, a loaded host, 2026-10-07; each one request unless noted).
