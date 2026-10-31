@@ -20,6 +20,7 @@ COMMIT_SUBJECTS = """#!/bin/bash
 REPO_SHAPE = """import os, sys
 sys.exit(1 if os.path.exists("SHAPE_BROKEN") else 0)
 """
+GUIDE_FILES = ("cppguide.html", "pyguide.md", "shellguide.md")
 GIT_IDENTITY = {
     "GIT_AUTHOR_NAME": "t",
     "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -77,3 +78,9 @@ class LaneFixture(unittest.TestCase):
             "DCFS_DASHBOARD_DIR": self.dashboard,
             "DCFS_MAIN_REPO": self.main,
         })
+        # The directory of the pinned Google guides that `bazel run` gives
+        # merge_lane as data; repo_shape.py here is a stand-in that reads none.
+        self.pinned = os.path.join(self.home, "pinned_guides")
+        for name in GUIDE_FILES:
+            write(os.path.join(self.pinned, name), "\n")
+        self.env.pinned_guides = self.pinned

@@ -215,6 +215,96 @@ GENRULE_GRAPH = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 """
 
 
+class PinnedGuidesTest(MergeFixture):
+    """The pinned Google guides reach repo_shape.py by one explicit option,
+    `--pinned-guides=DIR`; main has no bazel-* symlink to find them by, and
+    a missing path is no answer, which refuses
+    (docs/rules/process/fail-no-answer.md)."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.lane, "checkout", "-q", "-b", "step-1")
+        self.argv = os.path.join(self.home, "repo_shape_argv")
+        script = os.path.join(self.home, "record_repo_shape.py")
+        write(script, "import sys\n"
+              "with open(%r, 'w') as f:\n"
+              "    f.write('\\n'.join(sys.argv[1:]))\n" % self.argv)
+        patch = mock.patch.object(merge_lane, "REPO_SHAPE", script)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def given(self):
+        with open(self.argv, encoding="utf-8") as f:
+            return f.read().split("\n")
+
+    def test_merge_lane_does_not_look_through_the_bazel_symlinks(self):
+        with open(merge_lane.__file__, encoding="utf-8") as f:
+            self.assertNotIn('"bazel-*"', f.read())
+
+    def test_a_merge_hands_repo_shape_the_guides_directory(self):
+        commit(self.lane, "1.2: lane work")
+
+        merge_lane.merge_lane(self.env, "3", "step-1")
+
+        self.assertIn("--pinned-guides=" + self.pinned, self.given())
+
+    def test_a_check_hands_repo_shape_the_guides_directory(self):
+        commit(self.lane, "1.2: lane work")
+
+        self.assertEqual([], merge_lane.check_lane(self.env, "3", "step-1"))
+
+        self.assertIn("--pinned-guides=" + self.pinned, self.given())
+
+    def test_a_missing_path_refuses_a_merge_and_names_it(self):
+        commit(self.lane, "1.2: lane work")
+        before = git(self.main, "rev-parse", "HEAD")
+        self.env.pinned_guides = os.path.join(self.home, "no_such_dir")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "no_such_dir"):
+            merge_lane.merge_lane(self.env, "3", "step-1")
+
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), before)
+
+    def test_a_missing_path_is_a_reason_of_a_check(self):
+        commit(self.lane, "1.2: lane work")
+        self.env.pinned_guides = os.path.join(self.home, "no_such_dir")
+
+        reasons = merge_lane.check_lane(self.env, "3", "step-1")
+
+        self.assertEqual(1, len(reasons), reasons)
+        self.assertIn("no_such_dir", reasons[0])
+        self.assertIn(FAIL_NO_ANSWER, reasons[0])
+
+    def test_a_directory_without_a_guide_refuses_and_names_the_guide(self):
+        commit(self.lane, "1.2: lane work")
+        os.remove(os.path.join(self.pinned, "pyguide.md"))
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "pyguide.md"):
+            merge_lane.merge_lane(self.env, "3", "step-1")
+
+    def test_no_path_given_refuses(self):
+        commit(self.lane, "1.2: lane work")
+        self.env.pinned_guides = ""
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "pinned"):
+            merge_lane.merge_lane(self.env, "3", "step-1")
+
+    def test_the_pinned_file_option_gives_the_directory_of_the_file(self):
+        commit(self.lane, "1.2: lane work")
+        self.env.pinned_guides = ""
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            status = merge_lane.main(
+                ["--check", "--lane", "3", "--branch", "step-1",
+                 "--pinned-file", os.path.join(self.pinned, "cppguide.html")],
+                env=self.env, stdout=out, stderr=err)
+        except SystemExit as exit:  # argparse's usage error
+            status = exit.code
+
+        self.assertEqual((0, ""), (status, err.getvalue()), out.getvalue())
+        self.assertIn("--pinned-guides=" + self.pinned, self.given())
+
+
 class TestGraphTest(unittest.TestCase):
 
     def graph(self):

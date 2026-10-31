@@ -9,7 +9,9 @@ that the anchors and fixes written in repo_shape.py itself are well formed.
 """
 
 import ast
+import contextlib
 import hashlib
+import io
 import os
 import re
 import shutil
@@ -17,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import repo_shape
 import rules_gen
@@ -201,6 +204,9 @@ def add_stubs(root, stubs, sections=("Naming",)):
     write(root, "outbase/external/+http_archive+google_styleguide/"
           "cppguide.html",
           "".join('<h2 id="%s">%s</h2>' % (s, s) for s in sections))
+    # The bazel-* symlink of a checkout that has been built into this output
+    # base: what the walk (pinned_guides.find_pinned) finds the guides by when
+    # none are given (--pinned-guides).
     os.makedirs(os.path.join(root, "outbase/execroot/_main"), exist_ok=True)
     if not os.path.islink(os.path.join(root, "bazel-w")):
         os.symlink(os.path.join(root, "outbase/execroot/_main"),
@@ -3470,10 +3476,11 @@ class GoogleStubsTest(unittest.TestCase):
                       repo_shape.rule_mechanized,
                       repo_shape.rule_in_no_index,
                       repo_shape.rule_indexes_stale,
-                      repo_shape.stub_audience,
-                      repo_shape.stub_source_anchor, repo_shape.rule_index):
+                      repo_shape.stub_audience, repo_shape.rule_index):
             with self.subTest(check=check.__name__):
                 self.assertEqual([], check(self.root))
+        self.assertEqual([], repo_shape.stub_source_anchor(
+            self.root, self.given_pinned()))
 
     def test_a_stub_needs_no_line_in_a_topic_index(self):
         index = repo_shape.read(self.root, "docs/rules/index-style.md")
@@ -3488,14 +3495,16 @@ class GoogleStubsTest(unittest.TestCase):
 
     def test_a_source_missing_from_the_pinned_copy_is_reported(self):
         add_stubs(self.root, {"cpp-gone": ("cpp#Gone", "[author]")})
-        self.only(repo_shape.stub_source_anchor(self.root),
+        self.only(repo_shape.stub_source_anchor(self.root,
+                                                self.given_pinned()),
                   "docs/rules/google/cpp-gone.md: source cpp#Gone is not a "
                   "section of the pinned copy",
                   "bazel run //tools:google_stubs -- --write")
 
     def test_a_source_in_a_guide_that_is_not_pinned_is_reported(self):
         add_stubs(self.root, {"cpp-naming": ("go#Naming", "[author]")})
-        self.only(repo_shape.stub_source_anchor(self.root),
+        self.only(repo_shape.stub_source_anchor(self.root,
+                                                self.given_pinned()),
                   "source go#Naming is not a section of the pinned copy")
 
     def test_an_unfetched_pinned_copy_is_reported_once(self):
@@ -3506,6 +3515,24 @@ class GoogleStubsTest(unittest.TestCase):
                   "the pinned Google guides are not fetched",
                   "bazel build //third_party/google_styleguide:guides")
 
+    def test_a_pinned_path_that_is_no_directory_is_reported_once(self):
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
+                              "cpp-other": ("cpp#Other", "[author]")})
+        shutil.rmtree(os.path.join(self.root, "outbase/external"))
+        self.only(repo_shape.stub_source_anchor(self.root,
+                                                self.given_pinned()),
+                  "the pinned Google guides path %s is not a directory" %
+                  self.given_pinned(), "--pinned-guides=DIR")
+
+    def test_an_unreadable_guide_is_reported_once_with_its_path(self):
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
+                              "cpp-other": ("cpp#Other", "[author]")})
+        os.remove(os.path.join(self.given_pinned(), "cppguide.html"))
+        self.only(repo_shape.stub_source_anchor(self.root,
+                                                self.given_pinned()),
+                  "the pinned guide %s cannot be read" % os.path.join(
+                      self.given_pinned(), "cppguide.html"))
+
     def given_pinned(self):
         return os.path.join(self.root,
                             "outbase/external/+http_archive+google_styleguide")
@@ -3513,8 +3540,8 @@ class GoogleStubsTest(unittest.TestCase):
     def test_a_given_pinned_copy_is_read_without_a_bazel_symlink(self):
         # CI run 40250280805 (job 121340451234) found no pinned guides
         # through the bazel-* symlinks: //tools:repo_shape_test failed at
-        # 00:43:53, and the build completed at 00:56:45. The archive the
-        # test declares as data is handed in instead.
+        # 00:43:53, and the build completed at 00:56:45; the main checkout
+        # has none either. The archive the caller has as data is handed in.
         os.remove(os.path.join(self.root, "bazel-w"))
         self.assertIsNone(repo_shape.pinned_guides.find_pinned(self.root))
         self.assertEqual([], repo_shape.stub_source_anchor(
@@ -3534,6 +3561,73 @@ class GoogleStubsTest(unittest.TestCase):
             add_rules(root)
             self.assertEqual([], repo_shape.stub_source_anchor(root))
             self.assertEqual([], repo_shape.stub_audience(root))
+
+    def guides_with(self, *sections):
+        """A directory of pinned guides whose C++ guide has these h2 ids."""
+        directory = os.path.join(self.root, "given")
+        write(self.root, "given/cppguide.html", "".join(
+            '<h2 id="%s">%s</h2>' % (s, s) for s in sections))
+        return directory
+
+    def test_a_given_path_wins_over_a_wrong_guide_the_walk_finds(self):
+        # The bazel-w symlink leads to a guide that holds only Naming.
+        add_stubs(self.root, {"cpp-other": ("cpp#Other", "[author]")})
+        given = self.guides_with("Other")
+        self.assertEqual([], repo_shape.stub_source_anchor(self.root, given))
+        self.assertNotEqual([], repo_shape.stub_source_anchor(self.root))
+
+    def test_a_given_path_wins_over_a_right_guide_the_walk_finds(self):
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]")})
+        self.assertEqual([], repo_shape.stub_source_anchor(self.root))
+        self.only(repo_shape.stub_source_anchor(
+            self.root, self.guides_with("Other")),
+            "source cpp#Naming is not a section of the pinned copy")
+
+    def run_main(self, *args):
+        """(status, output) of the command line over the stub check alone."""
+        out = io.StringIO()
+        with mock.patch.object(repo_shape, "CHECKS",
+                               (repo_shape.stub_source_anchor,)), \
+                contextlib.redirect_stdout(out):
+            status = repo_shape.main(["repo_shape.py", self.root, *args])
+        return status, out.getvalue()
+
+    def test_the_command_line_reads_the_given_pinned_guides(self):
+        os.remove(os.path.join(self.root, "bazel-w"))
+        self.assertEqual((0, ""), self.run_main(
+            "--pinned-guides=" + self.given_pinned()))
+
+    def test_the_command_line_refuses_a_bad_anchor_in_the_given_guides(self):
+        add_stubs(self.root, {"cpp-gone": ("cpp#Gone", "[author]")})
+        os.remove(os.path.join(self.root, "bazel-w"))
+        status, out = self.run_main("--pinned-guides=" + self.given_pinned())
+        self.assertEqual(1, status)
+        self.assertIn("source cpp#Gone is not a section of the pinned copy",
+                      out)
+
+    def test_the_command_line_refuses_a_missing_path_and_names_it(self):
+        status, out = self.run_main("--pinned-guides=/no/such/guides")
+        self.assertEqual(1, status)
+        self.assertIn("/no/such/guides", out)
+        self.assertIn("; fix: ", out)
+
+    def test_the_command_line_option_wins_over_the_walk(self):
+        add_stubs(self.root, {"cpp-other": ("cpp#Other", "[author]")})
+        self.assertEqual((0, ""), self.run_main(
+            "--pinned-guides=" + self.guides_with("Other")))
+        self.assertEqual(1, self.run_main()[0])
+
+    def test_the_command_line_without_the_option_still_walks(self):
+        # Transitional: the walk stays for the one merge that lands the
+        # option, which the merge_lane of main (it passes none) makes.
+        self.assertEqual((0, ""), self.run_main())
+
+    def test_a_given_directory_without_the_guide_is_no_answer_for_it(self):
+        os.remove(os.path.join(self.given_pinned(), "cppguide.html"))
+        status, out = self.run_main("--pinned-guides=" + self.given_pinned())
+        self.assertEqual(1, status)
+        self.assertIn(os.path.join(self.given_pinned(), "cppguide.html"), out)
+        self.assertNotIn("not a section", out)
 
 
 REAL = {}  # the workspace, from the anchor= argument (as repo_shape_test)
@@ -3595,7 +3689,11 @@ class ErrorMessageTest(unittest.TestCase):
                 write(root, "tools/carried_copies.txt", "# known\n")
                 write(root, CLIENTS_LIST, "# known\n")
                 MUTATIONS[name](root)
-                if name in TRACKED:
+                if name == "stub_source_anchor":
+                    problems = check(root, os.path.join(
+                        root, "outbase", "external",
+                        "+http_archive+google_styleguide"))
+                elif name in TRACKED:
                     problems = check(root, tracked=sorted(files(root)))
                 elif name in EOL_TRACKED:
                     problems = check(root, tracked=[
