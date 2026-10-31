@@ -47,7 +47,8 @@ std::string FailedNames(const HistoryOutcome &outcome) {
 }
 
 // Prints what went wrong with a command whose failure fails nothing.
-void Report(std::string_view what, const absl::StatusOr<test_first::CommandResult> &result) {
+void Report(std::string_view what,
+            const absl::StatusOr<test_first::CommandResult> &result) {
   if (!result.ok()) {
     absl::FPrintF(stderr, "foreman: %s: %s\n", what,
                   result.status().ToString());
@@ -110,7 +111,7 @@ absl::Status Wrapup::CheckHistory() {
   if (!outcome.ok()) {
     // Git or a check's program failed: the worker cannot fix it, and the run
     // says so.
-    error_ = std::string(outcome.status().message());
+    error_ = outcome.status().ToString();
     return absl::OkStatus();
   }
   // F203: 25.190 said done with nothing committed.
@@ -134,10 +135,9 @@ absl::Status Wrapup::CheckHistory() {
 absl::Status Wrapup::WriteRunFile(std::string_view name,
                                   std::string_view text) {
   // O_EXCL: a run's file is written once.
-  ASSIGN_OR_RETURN(
-      FileDescriptor file,
-      syscalls::open(absl::StrCat(run_dir_, "/", name),
-                     O_WRONLY | O_CREAT | O_EXCL, kFileMode));
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   syscalls::open(absl::StrCat(run_dir_, "/", name),
+                                  O_WRONLY | O_CREAT | O_EXCL, kFileMode));
   RETURN_IF_ERROR(WriteAll(file, text));
   RETURN_IF_ERROR(backing::Fsync(file));
   return FsyncDirectory(run_dir_);
@@ -159,7 +159,8 @@ std::vector<Session> Wrapup::Sessions() const {
     if (turn == turns_.end()) continue;
     Session session;
     if (role == kWorker) {
-      session.role = launch_.mode() == RUN_MODE_ORCHESTRATOR ? "worker" : "single";
+      session.role =
+          launch_.mode() == RUN_MODE_ORCHESTRATOR ? "worker" : "single";
       session.name = "worker";
       session.model = launch_.model();
     } else {
@@ -193,9 +194,9 @@ absl::Status Wrapup::Finish() {
                           .history = history_,
                           .sessions = sessions};
   if (launch_.mode() != RUN_MODE_READ_ONLY) {
-    ASSIGN_OR_RETURN(summary.commits,
-                     Git({"log", "--oneline",
-                          absl::StrCat(launch_.base(), "..HEAD")}));
+    ASSIGN_OR_RETURN(
+        summary.commits,
+        Git({"log", "--oneline", absl::StrCat(launch_.base(), "..HEAD")}));
     ASSIGN_OR_RETURN(summary.uncommitted, Git({"status", "--short"}));
   }
   auto review = turns_.find(std::string(kReviewer));

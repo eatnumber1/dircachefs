@@ -377,6 +377,8 @@ void SetError(const OpencodeEventError &error, TurnResult &result) {
 // figures (testdata/opencode_run_ok.jsonl). The recorded streams sometimes end
 // without the last step_finish (testdata/opencode_run_no_step_finish.jsonl), so
 // the counts are known only when every step that started finished.
+constexpr double kMillisecondsPerSecond = 1000;
+
 struct Steps {
   int started = 0;
   int finished = 0;
@@ -428,11 +430,11 @@ void FoldStep(const OpencodeEvent &event, Steps &steps) {
 
 void SetUsage(const Steps &steps, TurnResult &result) {
   TurnResult::Usage *usage = result.mutable_usage();
-  if (steps.first_ms.has_value()) {
-    // Milliseconds, as foreman.py divides them.
-    usage->set_duration_s(
-        static_cast<double>(*steps.last_ms - *steps.first_ms) / 1000.0);
-  }
+  // The timestamps are milliseconds, as foreman.py divides them; a stream with
+  // none has the 0 seconds a missing duration is.
+  usage->set_duration_s(static_cast<double>(steps.last_ms.value_or(0) -
+                                            steps.first_ms.value_or(0)) /
+                        kMillisecondsPerSecond);
   if (steps.finished == 0 || steps.finished != steps.started ||
       !steps.counted) {
     return;

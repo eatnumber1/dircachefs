@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_finish.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +13,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -91,6 +91,7 @@ std::optional<double> SumCost(const std::vector<const Session *> &sessions) {
 
 std::vector<const Session *> Pointers(const std::vector<Session> &sessions) {
   std::vector<const Session *> pointers;
+  pointers.reserve(sessions.size());
   for (const Session &session : sessions) pointers.push_back(&session);
   return pointers;
 }
@@ -212,10 +213,10 @@ std::string_view StripTrailingNewlines(std::string_view text) {
 std::string LastLines(std::string_view text) {
   std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
   if (!lines.empty() && lines.back().empty()) lines.pop_back();
-  size_t from =
-      lines.size() > kLastReviewLines ? lines.size() - kLastReviewLines : 0;
-  return std::string(StripTrailingNewlines(
-      absl::StrJoin(lines.begin() + from, lines.end(), "\n")));
+  size_t keep = std::min(lines.size(), kLastReviewLines);
+  auto first = lines.end() - static_cast<std::ptrdiff_t>(keep);
+  return std::string(
+      StripTrailingNewlines(absl::StrJoin(first, lines.end(), "\n")));
 }
 
 // The figure of a ledger column: empty when unknown, never 0.
@@ -223,10 +224,13 @@ std::string Column(std::optional<int64_t> count) {
   return count.has_value() ? absl::StrCat(*count) : "";
 }
 
-// foreman.py rounds the cost to four places for the notes.
+// foreman.py rounds the cost to four places for the notes
+// (round(cost, 4)): the cost times 10^4, rounded, over 10^4.
+constexpr double kCostScale = 10000;
+
 std::string RoundedCost(std::optional<double> cost) {
   if (!cost.has_value()) return "unknown";
-  return absl::StrCat(std::round(*cost * 1e4) / 1e4);
+  return absl::StrCat(std::round(*cost * kCostScale) / kCostScale);
 }
 
 std::vector<std::string> LedgerRow(const LedgerInput &input,
@@ -246,8 +250,9 @@ std::vector<std::string> LedgerRow(const LedgerInput &input,
         absl::StrCat(session->name, "=", Shown(Total(*session))));
   }
   std::string notes = absl::StrCat("foreman mode=", ModeName(input.mode), "; ");
-  if (!input.parent.empty())
+  if (!input.parent.empty()) {
     absl::StrAppend(&notes, "parent=", input.parent, "; ");
+  }
   absl::StrAppend(&notes, absl::StrJoin(breakdown, "; "),
                   "; cost_usd=", RoundedCost(SumCost(group)),
                   "; requested=", group.front()->model);
@@ -363,6 +368,7 @@ std::vector<std::vector<std::string>> LedgerCommands(const LedgerInput &input) {
     if (!placed) groups.push_back({&session});
   }
   std::vector<std::vector<std::string>> commands;
+  commands.reserve(groups.size());
   for (size_t i = 0; i < groups.size(); ++i) {
     commands.push_back(LedgerRow(input, groups[i], i == 0 ? input.rounds : 0));
   }

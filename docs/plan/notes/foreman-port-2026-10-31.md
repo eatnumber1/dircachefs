@@ -188,3 +188,30 @@ decision 1 rests on the chains evidence.
 4. **Message delivery.** The inbox, read as the acknowledgement, delivery at
    turn boundaries and `--interrupt`: yes. The hook and held-open stdin wait
    behind probes. The delivery model comes before slice 3.
+
+## 6. Slice 1 as built (F108, 2026-10-31)
+
+`foreman launch --mode=orchestrator|single|read-only` (default `orchestrator`;
+`turns` is the stage-4a lifecycle the formal journals use) runs the opencode
+worker turn to the ledger row. Where it is not the Python:
+
+- **History check in every write run.** `foreman.py` checks the history in
+  orchestrator mode only (`:3749-3755`); the table of section 3 puts it in
+  slice 1, whose modes are `--single` and `--read-only`, so a single run
+  checks too. `--no_history_check` still requires a commit (F203).
+- **A failed history check fails the run** after the review: there is no fix
+  round before slice 4.
+- **Tokens from the stream.** `foreman.py` reads them from
+  `opencode session export`, a second child of the role; the C++ sums the
+  `step_finish` events and leaves a figure unknown when a step started and did
+  not finish.
+- **No quota section** in `summary.md`, no `usage.before/after`: the meters are
+  slice 5.
+- **The worker prompt** has F66 and the coder checklist, not the path
+  preamble and `bash_guard`'s rule text (slice 2 reads those from a data file).
+- **F274 is a pattern on the command text** (`*.cache/bazel*`,
+  `*bazel-testlogs*`): a command that reaches the cache without naming it is
+  `bash_guard`'s on the claude backend.
+- A failed run records no `complete` and no `release` (`foreman.py`'s), and
+  `RunOwner` returns the reason; the notice to the launcher is slice 3.
+

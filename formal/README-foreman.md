@@ -307,8 +307,23 @@ when it exits non-zero, so its journals replay as before. The
 the directory) are not ported: the export would be a second child of the same
 role, and `Reserve` allows each role once.
 
+A run with a mode (`LaunchSpec.mode`, F108 slice 1: `--mode=orchestrator`, the
+default of `foreman launch`, `single` or `read-only`; `turns` is the lifecycle
+above and what the journals of this section were recorded with) also ends with
+its files and records an event after each, none of them a model action
+(`ForemanTrace.tla` rejects a journal that has one, as with `turn_failed`):
+`history_checked` (after the worker's turn, with `history1.out`),
+`report_written` (a read-only run's `report.md`), and after `complete`
+`tokens_written`, `summary_written` and `ledger_added` (the row added through
+`dashboard_lanes.py ledger add`; a row or a dashboard refresh that fails is
+reported and records nothing). A run that fails (the worker's turn failed or
+said no JOB-COMPLETE, a write run whose worker made no commit above the base
+(F203), a history check that failed) records no `complete` and no `release`,
+as `foreman.py` does: the model has no failed end. `RunOwner` returns the
+reason, and `summary.md` has it under `## error`.
+
 Still not recorded: `limit`, `reset`, `resume`, the other messages (`report`,
-`merge`, `clerk`), a failed run's end, and a second
+`merge`, `clerk`), and a second
 refusal (the journal's refused launch is always run 2, one per journal). A
 descendant of a child that the child leaves running after it exits is not
 waited for on a normal end (a stop signals the child's whole group).

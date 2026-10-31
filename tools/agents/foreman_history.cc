@@ -53,7 +53,7 @@ absl::StatusOr<CommandResult> Git(CommandRunner &runner, std::string_view dir,
 std::vector<std::string> InDirectory(std::string_view dir,
                                      const std::vector<std::string> &argv) {
   std::vector<std::string> wrapped = {"sh", "-c",
-                                      "cd -- \"$1\" && shift && exec \"$@\"",
+                                      R"sh(cd -- "$1" && shift && exec "$@")sh",
                                       "sh", std::string(dir)};
   wrapped.insert(wrapped.end(), argv.begin(), argv.end());
   return wrapped;
@@ -168,8 +168,9 @@ absl::StatusOr<HistoryCheck> RunCheck(CommandRunner &runner,
 }
 
 std::string Verdict(const HistoryCheck &check) {
-  if (check.command.empty())
+  if (check.command.empty()) {
     return absl::StrCat(check.name, ": ", check.output);
+  }
   if (check.ok) return absl::StrCat(check.name, " ok");
   return absl::StrCat(check.name, " FAILED (exit ", check.exit_code, ")");
 }
@@ -220,6 +221,7 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
 
 std::string DescribeHistory(const HistoryOutcome &outcome) {
   std::vector<std::string> verdicts;
+  verdicts.reserve(outcome.checks.size());
   for (const HistoryCheck &check : outcome.checks) {
     verdicts.push_back(Verdict(check));
   }
