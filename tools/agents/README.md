@@ -1182,34 +1182,31 @@ claim is let go before its program, so for a run the window of the build's
 client is the few instructions before the program is awaited). The
 model checks that a signal is lost only then
 (`NoSignalLostWhileClientRuns`, `formal/README.md`, "The gate model"), and
-`test_signal_after_wait_returns_is_lost_and_status_is_the_clients` pins it.
-A run can have a client after the first: the pre-merge command runs the
-presubmit run, then the coverage step's `bazel build`, `info`, `coverage`
-and `test`, one after the other under the one claim. While the first has
-exited with status 0 and its record is written, the gate cannot know which
-client is the last, so from the exit of the first until the coverage step
-returns a signal that comes while no client runs cancels the gate as one
-before the first client does: it returns `128 + signal`, and no further
-client starts (the model's `NoSignalDroppedBeforeNextClient`,
-`formal/gate.tla`; `GateCoverageTest` in `premerge_test.py` pins it). Each
-write of the record is whole or not at all (`premerge.write_record`); a
-cancel between the two writes of the presubmit record, or after a coverage
-part was begun, leaves one without its marker, which `merge_lane` refuses, as
-for a killed run. A signal while one of those clients starts waits in
-`pending` and goes to it, as for the first.
-The trace spec of the committed model (`GateTrace.tla`) does not explain a
-signal in this part of a run (`cancel`, `queued` or `forwarded` after the
-presubmit client's `reaped` line, whose coverage clients write no lines of
-their own): `//formal:trace_gate_test` does not run the path. The model has
-the property (`formal/README.md`, "The gate model").
-The paragraph above is the case of every other run: a run that is not
-pre-merge, one whose first client failed or wrote no record, and the signal
-after the coverage step returned.
-These guarantees start at admission, after any preliminary classification
-query.
-Forwarding is to the client (a run's program, once it runs), relying on Bazel to
-manage its own run children, not to a new session that would change
-terminal/job-control behaviour.
+`test_signal_after_wait_returns_is_lost_and_status_is_the_clients` pins it. A
+run can have a client after the first: the pre-merge command runs the presubmit
+run, then the coverage step's `bazel build`, `info`, `coverage` and `run` of the
+check, one after the other under the one claim. While the first has exited with
+status 0 and its record is written, the gate cannot know which client is the
+last, so from the exit of the first until the coverage step returns a signal
+that comes while no client runs cancels the gate as one before the first client
+does: it returns `128 + signal`, and no further client starts (the model's
+`NoSignalDroppedBeforeNextClient`, `formal/gate.tla`; `GateCoverageTest` in
+`premerge_test.py` pins it). Each write of the record is whole or not at all
+(`premerge.write_record`); a cancel between the two writes of the presubmit
+record, or after a coverage part was begun, leaves one without its marker, which
+`merge_lane` refuses, as for a killed run. A signal while one of those clients
+starts waits in `pending` and goes to it, as for the first. The trace spec of
+the committed model (`GateTrace.tla`) does not explain a signal in this part of
+a run (`cancel`, `queued` or `forwarded` after the presubmit client's `reaped`
+line, whose coverage clients write no lines of their own):
+`//formal:trace_gate_test` does not run the path. The model has the property
+(`formal/README.md`, "The gate model"). The paragraph above is the case of every
+other run: a run that is not pre-merge, one whose first client failed or wrote
+no record, and the signal after the coverage step returned. These guarantees
+start at admission, after any preliminary classification query. Forwarding is to
+the client (a run's program, once it runs), relying on Bazel to manage its own
+run children, not to a new session that would change terminal/job-control
+behaviour.
 
 **SIGKILL tradeoff:** killing the gate closes its locks immediately but can
 leave its client and run children executing unclaimed. This is accepted;
