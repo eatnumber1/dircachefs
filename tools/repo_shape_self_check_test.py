@@ -2535,7 +2535,8 @@ class BazelThroughTheGateTest(CliFixture, unittest.TestCase):
         self.assertTrue(
             out.startswith("%s:%d: runs `bazel %s` outside the gate" %
                            (path, number, command)), out)
-        for field in (GATE_RULE, "; fix: ", "python3 -I tools/agents/bazel_gate.py"):
+        for field in (GATE_RULE, "; fix: ",
+                      "python3 -I tools/agents/bazel_gate.py"):
             self.assertIn(field, out)
 
     def clean(self, path, text):
