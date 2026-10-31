@@ -1053,9 +1053,10 @@ a scratch directory: `shell`, `git`, `python` and `tar` (run from the host's
 `/usr`), `identity` (the user's ids, one id in the map, a file made in the lane
 the user's, the host's root-owned bash shown as the overflow ids), `cgroup`
 (read-only), `exit`, `status` (bubblewrap's stream), `kill` (SIGKILL of the
-launcher ends every process below it), `bazel` (`bazel --version` from the
-host's `/usr/bin`, which is bazelisk, with `USE_BAZEL_VERSION` set, must print
-the version of the workspace's `.bazelversion`; `not_present` when the host has
+launcher ends every process below it), `bazel` (in a lane made a workspace,
+with `MODULE.bazel` and the workspace's `.bazelversion`, `bazel --version` from
+the host's `/usr/bin`, which is bazelisk, must print that version, with no
+`USE_BAZEL_VERSION`; `not_present` when the host has
 no bazel), `writes` (the
 workspace's top level is unchanged) and, with `--kvm`, what opening `/dev/kvm`
 gave. One line is appended to PATH with the commit, the digest of the inputs

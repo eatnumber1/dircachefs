@@ -42,18 +42,21 @@ on the host's root, and appends one line to `PATH`.
 | `exit` | exit 7 gives 7, SIGKILL of the payload gives 137 |
 | `status` | the `--json_status_fd` stream has `child-pid` before `exit-code` 0 |
 | `kill` | SIGKILL of the launcher, a daemon in a session of its own below it: every process below the launcher is dead (pidfds); fails when a live descendant could not be given a pidfd |
-| `bazel` | `USE_BAZEL_VERSION=VERSION bazel --version`, from the host's `/usr/bin/bazel` (bazelisk; `~/.cache/bazelisk` is bound read-only), must print exactly `bazel VERSION`, VERSION being the workspace's `.bazelversion` read on the host. A host with no `/usr/bin/bazel` records `not_present` and starts no sandbox; a host with bazel but no readable version fails (the check cannot say what to expect). It needs no download when the host has fetched that version, which it has for its own workspace |
+| `bazel` | in the lane, which the check makes a workspace (an empty `MODULE.bazel`) with `.bazelversion` set to VERSION, the workspace's `.bazelversion` read on the host, and no `USE_BAZEL_VERSION`: `bazel --version`, from the host's `/usr/bin/bazel` (bazelisk; `~/.cache/bazelisk` is bound read-only), must print exactly `bazel VERSION`. A host with no `/usr/bin/bazel` records `not_present` and starts no sandbox; a host with bazel but no readable version fails (the check cannot say what to expect). It needs no download when the host has fetched that version, which it has for its own workspace |
 | `kvm` (`--kvm`) | `exec 3<>/dev/kvm` inside; the answer is `opened`, `EACCES` or `ENOENT`, as the sandbox gave it, recorded, never asserted. A host with no `/dev/kvm` records `not_present` and starts no sandbox |
 | `writes` | the top level of the workspace is listed before and after and is the same |
 
-Why `USE_BAZEL_VERSION` and not a `.bazelversion` written in the lane: the
-launcher clears the environment and the throwaway lane has no version file, and
-bazelisk then runs the latest release (its README: the variable, then
-`.bazeliskrc` and `.bazelversion` in the current directory or a parent, else the
-latest). The first host run wrote the version into the lane's `.bazelversion`
-and got `bazel 9.3.1` for 9.2.0 (log `.review/S3-acc-run1.log`), so the check
-sets the variable, which the README puts first. That the host's bazelisk ignored
-the file in the working directory is observed, not explained.
+Why the lane is made a workspace and no variable names the version: a lane has
+a `.bazelversion` and a `MODULE.bazel`, and the check asks what a lane does. The
+launcher clears the environment, so the version has to come from the file, and
+a bazelisk that did not read it would run the latest release. The first host
+run wrote only `.bazelversion` into the throwaway lane and got `bazel 9.3.1` for
+9.2.0 (log `.review/S3-acc-run1.log`); a first fix passed `USE_BAZEL_VERSION`,
+which made the check pass and hid the cause. The cause (section 6, run 4): the
+host's bazelisk, v1.25.0 (`/usr/bin/bazel` -> `bazelisk`, dated Dec 2024), reads
+`.bazelversion` only in a workspace root, a directory with a `MODULE.bazel` or a
+`WORKSPACE`, not in any working directory with the file, which its README
+suggests it does. A real lane is a workspace, so it prints its own version.
 
 Not in this check: see "Not covered yet" (section 5). Its output says so.
 
@@ -216,9 +219,8 @@ logs in `.review/`):
    - `bazel`: `expected bazel 9.2.0; ... output: bazel 9.3.1`. The first
      version wrote `.bazelversion` in the lane. A direct run inside the
      launcher showed that `bazel --version` printed 9.3.1 with that file in the
-     working directory and 9.2.0 with `USE_BAZEL_VERSION=9.2.0`; why bazelisk
-     ignored the file is not known (its README says the current directory
-     counts). The check sets the variable.
+     working directory and 9.2.0 with `USE_BAZEL_VERSION=9.2.0`. The first fix
+     set the variable; run 4 found the cause and the check no longer does.
    The other checks passed: `shell`, `git` (2.43.0), `python`, `tar` (1.35),
    `cgroup`, `exit`, `status`, `kill` (3 processes watched, none alive after),
    `kvm` `opened`, `writes`.
@@ -234,4 +236,36 @@ lane_acceptance/2 commit=2aaebe00cda82fe2c5cfde7bc4e173ec0472ceeb tree=dirty all
 
 ```
 lane_acceptance/2 commit=c8f351e736dda15bddc42f76675f4dae3b8c6342 tree=clean digest=30a7024e2c5aed7503cecdc3dbb3ef492eaa5f0773f208fa07f2c29c914297ff date=2026-10-31T08:25:54Z result=PASS checks=shell:pass,git:pass,python:pass,tar:pass,identity:pass,cgroup:pass,exit:pass,status:pass,kill:pass,bazel:pass,kvm:opened,writes:pass
+```
+
+4. The cause of the `bazel 9.3.1` (fix round, same day). On the host, through
+   the real check on the unfixed tree, with a `.bazelversion` of 9.2.0 in the
+   scratch lane (`S3f-diag1.log`, `S3f-diag2.log`), `bazel --version` ran in the
+   sandbox in the lane with `HOME`, `PATH` and `PWD` as its only variables.
+   Ruled out: the file's owner and mode (`-rw-rw-r-- russ`, readable), the
+   environment, `HOME`, the working directory (the lane). What decided the
+   version was whether the directory was a workspace root, with bazelisk
+   v1.25.0 (`Bazelisk version: v1.25.0`):
+
+   | Lane directory | `bazel --version` |
+   |---|---|
+   | `.bazelversion` only | 9.3.1 |
+   | `.bazelversion` and `MODULE.bazel` | 9.2.0 |
+   | `.bazelversion` and `WORKSPACE` | 9.2.0 |
+   | `.bazelversion` in the parent of a directory with `MODULE.bazel` | 9.3.1 |
+   | `.bazelversion` only, `USE_BAZEL_VERSION=9.2.0` | 9.2.0 |
+
+   So the installed bazelisk reads the file only at a workspace root. Bazelisk's
+   master finds it with a search from the current directory up (the README and
+   the source of master say so), which the installed v1.25.0 does not do. The
+   check now creates `MODULE.bazel` and `.bazelversion` in the scratch lane and
+   passes no variable; its test (`lane_acceptance_test`, the `bazel` check)
+   failed on the script that had the variable.
+
+   Run on the fixed commit 2662693d (tree clean, no `--kvm`, `--scratch=/tmp`;
+   log `S3f-real.log`): `bazel  PASS  expected bazel 9.2.0; exit 0, output:
+   bazel 9.2.0`, every other check passed too:
+
+```
+lane_acceptance/2 commit=2662693d96ce163abb7a6334b777d0156dd009e5 tree=clean digest=e3764aa77a4ee3f6c62ebe14b028ecacdcf54d498a181e4b9949c28baaea0fd4 date=2026-10-31T09:08:17Z result=PASS checks=shell:pass,git:pass,python:pass,tar:pass,identity:pass,cgroup:pass,exit:pass,status:pass,kill:pass,bazel:pass,writes:pass
 ```
