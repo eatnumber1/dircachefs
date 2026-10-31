@@ -3062,13 +3062,12 @@ BAZEL_GATE_RULE = "docs/rules/process/parallelism-and-budget.md"
 BAZEL_CLIENT_DIRECTORIES = ("tools/", ".github/", "test/", "bench/")
 SHELL_SUFFIXES = (".sh", ".bash", ".yml", ".yaml")
 BAZEL_PROGRAMS = ("bazel", "bazelisk")
-# The commands of `bazel help` (https://bazel.build/reference/command-line-
-# reference#commands): the word after the program that makes a line a call.
+# The commands that the pinned Bazel's `bazel help` lists: the word after the
+# program that makes a line a call.
 BAZEL_COMMANDS = frozenset((
-    "analyze-profile", "aquery", "build", "canonicalize-flags", "clean",
-    "config", "coverage", "cquery", "dump", "fetch", "help", "info",
-    "license", "mobile-install", "mod", "print_action", "query", "run",
-    "shutdown", "sync", "test", "vendor", "version"))
+    "aquery", "build", "canonicalize-flags", "clean", "coverage", "cquery",
+    "dump", "fetch", "help", "info", "license", "mobile-install", "mod",
+    "print_action", "query", "run", "shutdown", "test", "vendor", "version"))
 # Words that come before the program of a command and are not another one.
 SHELL_PREFIX_WORDS = frozenset((
     "if", "then", "do", "else", "elif", "while", "until", "!", "{", "exec",
