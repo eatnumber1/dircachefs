@@ -5,6 +5,7 @@
 #include "tools/agents/foreman_history.h"
 
 #include <fcntl.h>
+#include <sys/types.h>
 
 #include <string>
 #include <vector>
@@ -27,10 +28,13 @@ namespace dcfs::foreman {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 // A commit_subjects.sh that says where it ran from and rejects a subject that
 // does not start with a step number.
@@ -66,7 +70,8 @@ class HistoryTest : public ::testing::Test {
     ASSERT_THAT(syscalls::mkdir(root_ + "/bin", 0755), IsOk());
     Write(root_, "bin/bazel",
           absl::StrCat("#!/bin/sh\necho \"cwd=$(pwd -P) args=$*\" >> ", root_,
-                       "/bazel.log\n[ ! -e ", root_, "/bazel_fail ]\n"),
+                       "/bazel.log\n[ ! -e ", root_, "/bazel_fail ] && [ ! -e ",
+                       root_, "/fail_$1 ]\n"),
           0755);
     runner_ = test_first::ProcessRunner(root_ + "/bin:/usr/bin:/bin");
   }
@@ -126,7 +131,26 @@ class HistoryTest : public ::testing::Test {
     return log.ok() ? *log : "no log";
   }
 
+  // A process of a fake /proc (`proc_`, made on first use): the link to its
+  // directory, the stat line (what follows the pid) and the command line, each
+  // left out when empty.
+  void Process(const std::string &id, const std::string &cwd,
+               const std::string &stat, const std::string &cmdline) {
+    if (proc_.empty()) {
+      proc_ = root_ + "/proc";
+      ASSERT_THAT(syscalls::mkdir(proc_, 0755), IsOk());
+    }
+    std::string dir = proc_ + "/" + id;
+    ASSERT_THAT(syscalls::mkdir(dir, 0755), IsOk());
+    if (!cwd.empty()) {
+      ASSERT_THAT(syscalls::symlink(cwd, dir + "/cwd"), IsOk());
+    }
+    if (!stat.empty()) Write(dir, "stat", id + " " + stat);
+    if (!cmdline.empty()) Write(dir, "cmdline", cmdline);
+  }
+
   test_first::ProcessRunner runner_;
+  std::string proc_;
   std::string root_;
   std::string main_;
   std::string lane_;
@@ -320,6 +344,166 @@ TEST_F(HistoryTest, ACheckThatCannotBeStartedIsAnErrorNotAFinding) {
   EXPECT_THAT(RunHistoryChecks(runner_, options),
               StatusIs(absl::StatusCode::kInternal,
                        HasSubstr("could not run " + options.bazel)));
+}
+
+class GateUsersTest : public HistoryTest {
+ protected:
+  void SetUp() override {
+    HistoryTest::SetUp();
+    ASSERT_THAT(syscalls::mkdir(gate_, 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(gate_ + "/below", 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(gate_ + "2", 0755), IsOk());
+  }
+};
+
+constexpr pid_t kSelf = 4242;
+
+TEST_F(GateUsersTest, AreTheProcessesWhoseDirectoryIsTheGateOrBelowIt) {
+  Process("100", gate_, "(cat) S 1 0", std::string("cat\0x\0", 6));
+  Process("101", gate_ + "/below", "(cat) S 1 0", "cat");
+  Process("102", root_, "(cat) S 1 0", "cat");
+  // A name that merely starts like the gate's is another directory.
+  Process("103", gate_ + "2", "(cat) S 1 0", "cat");
+
+  EXPECT_THAT(GateUsers(gate_, proc_, kSelf),
+              IsOkAndHolds(ElementsAre(100, 101)));
+}
+
+TEST_F(GateUsersTest, AreNotThisProcessItsChildrenOrTheBazelServerOfTheGate) {
+  Process("100", gate_, "(sh) S 1 0", "sh");
+  Process(absl::StrCat(kSelf), gate_, "(owner) S 1 0", "owner");
+  Process("102", gate_, "(sh) S 4242 0", "sh");
+  Process("103", gate_, "(java) S 1 0",
+          std::string("bazel(lane.gate)\0--x\0", 21));
+  // Another checkout's server holds nothing here.
+  Process("104", gate_, "(java) S 1 0", "bazel(other.gate)");
+
+  EXPECT_THAT(GateUsers(gate_, proc_, kSelf),
+              IsOkAndHolds(ElementsAre(100, 104)));
+}
+
+TEST_F(GateUsersTest, SkipWhatCannotBeReadAsAProcess) {
+  Process("100", gate_, "(a) b) S 1 0", "cat");  // a name with a ')'
+  Process("101", "", "(cat) S 1 0", "cat");      // no link: gone, or not ours
+  Process("102", gate_, "", "cat");              // no stat
+  Process("103", gate_, "(cat) S 1 0", "");      // no command line
+  Process("104", gate_, "cat S 1 0", "cat");     // no name
+  Process("105", gate_, "(cat) S", "cat");       // too few fields
+  Process("106", gate_, "(cat) S x 0", "cat");   // a parent that is no number
+  // Not processes: no pid in the name.
+  Process("self", gate_, "(cat) S 1 0", "cat");
+
+  EXPECT_THAT(GateUsers(gate_, proc_, kSelf), IsOkAndHolds(ElementsAre(100)));
+}
+
+TEST_F(GateUsersTest, FailForAGateOrAProcDirectoryThatIsNotThere) {
+  EXPECT_THAT(GateUsers(root_ + "/none", proc_, kSelf),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GateUsers(gate_, root_ + "/none", kSelf),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(GateUsersTest, AreFoundInTheRealProcToo) {
+  // This test process works in the gate: its directory is the gate's.
+  ASSERT_OK_AND_ASSIGN(std::string cwd, syscalls::getcwd());
+  ASSERT_THAT(syscalls::chdir(gate_), IsOk());
+  absl::StatusOr<std::vector<pid_t>> users =
+      GateUsers(gate_, "/proc", syscalls::getpid() + 1);
+  ASSERT_THAT(syscalls::chdir(cwd), IsOk());
+  EXPECT_THAT(users, IsOkAndHolds(Contains(syscalls::getpid())));
+}
+
+class ReleaseGateTest : public HistoryTest {
+ protected:
+  void SetUp() override {
+    HistoryTest::SetUp();
+    Commit("1.1: code", "a.cc");
+    ASSERT_OK_AND_ASSIGN(HistoryOutcome made, Run());
+    ASSERT_THAT(syscalls::stat(gate_), IsOk());
+    // What the checks ran: the release adds to it.
+    before_ = BazelLog();
+  }
+
+  std::string Released() { return BazelLog().substr(before_.size()); }
+
+  std::string before_;
+};
+
+TEST_F(ReleaseGateTest, ShutsBazelDownThenExpungesThenRemovesTheWorktree) {
+  EXPECT_EQ(ReleaseGate(runner_, Options()), "");
+
+  EXPECT_THAT(syscalls::stat(gate_), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(Git(lane_, {"worktree", "list"}), Not(HasSubstr(".gate")));
+  EXPECT_EQ(Released(), absl::StrCat("cwd=", gate_, " args=shutdown\ncwd=",
+                                     gate_, " args=clean --expunge\n"));
+}
+
+TEST_F(ReleaseGateTest, ADirectoryThatIsGoneLeavesARegistrationToPrune) {
+  testonly::RemoveAll(gate_);
+
+  EXPECT_EQ(ReleaseGate(runner_, Options()), "");
+
+  EXPECT_THAT(Git(lane_, {"worktree", "list"}), Not(HasSubstr(".gate")));
+  EXPECT_EQ(Released(), "");
+}
+
+TEST_F(ReleaseGateTest, AFailingShutdownIsWhyAndNothingMoreRuns) {
+  Write(root_, "fail_shutdown", "");
+
+  EXPECT_THAT(ReleaseGate(runner_, Options()),
+              HasSubstr("/bin/bazel shutdown failed (exit 1)"));
+
+  EXPECT_EQ(Released(), absl::StrCat("cwd=", gate_, " args=shutdown\n"));
+  EXPECT_THAT(syscalls::stat(gate_ + "/.git"), IsOk());
+}
+
+TEST_F(ReleaseGateTest, AFailingExpungeIsWhyAndTheCheckoutStaysWhole) {
+  Write(root_, "fail_clean", "");
+
+  EXPECT_THAT(ReleaseGate(runner_, Options()),
+              HasSubstr("/bin/bazel clean --expunge failed (exit 1)"));
+
+  EXPECT_THAT(syscalls::stat(gate_ + "/.git"), IsOk());
+  EXPECT_THAT(Git(lane_, {"worktree", "list"}), HasSubstr(".gate"));
+}
+
+TEST_F(ReleaseGateTest, AProcessInTheGateLeavesItAlone) {
+  Process("100", gate_, "(cat) S 1 0", "cat");
+  HistoryOptions options = Options();
+  options.proc_root = proc_;
+
+  EXPECT_EQ(ReleaseGate(runner_, options), "pid 100 works in it");
+
+  EXPECT_EQ(Released(), "");
+  EXPECT_THAT(syscalls::stat(gate_ + "/.git"), IsOk());
+}
+
+TEST_F(ReleaseGateTest, AProcDirectoryThatCannotBeListedIsWhy) {
+  HistoryOptions options = Options();
+  options.proc_root = root_ + "/none";
+
+  EXPECT_THAT(ReleaseGate(runner_, options), HasSubstr("NOT_FOUND"));
+
+  EXPECT_EQ(Released(), "");
+}
+
+// A runner that finds only sh: the step that needs git is an error status.
+TEST_F(ReleaseGateTest, AStepThatCannotBeStartedIsWhy) {
+  ASSERT_THAT(syscalls::mkdir(root_ + "/shonly", 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink("/bin/sh", root_ + "/shonly/sh"), IsOk());
+  test_first::ProcessRunner sh_only(root_ + "/shonly");
+
+  EXPECT_THAT(ReleaseGate(sh_only, Options()),
+              HasSubstr("git worktree remove --force: "));
+}
+
+TEST_F(ReleaseGateTest, APruneThatFailsIsWhy) {
+  ASSERT_THAT(syscalls::mkdir(root_ + "/notrepo", 0755), IsOk());
+  HistoryOptions options = Options();
+  options.lane = root_ + "/notrepo";
+
+  EXPECT_THAT(ReleaseGate(runner_, options),
+              HasSubstr("git worktree prune failed (exit 128)"));
 }
 
 }  // namespace

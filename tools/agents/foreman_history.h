@@ -8,6 +8,8 @@
 // `<lane>.gate` (a branch that changed the checker was judged by the
 // changed checker, and main's checker rejected the slice).
 
+#include <sys/types.h>
+
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +47,9 @@ struct HistoryOptions {
   // in PATH unless they have a '/'.
   std::string bash = "bash";
   std::string bazel = "bazel";
+  // Where the processes of the machine are listed (proc(5)); a test points it
+  // at a tree of its own.
+  std::string proc_root = "/proc";
   // Only list the commits above the base (--no_history_check: a job that is
   // not a plan step still has to have made a commit).
   bool list_only = false;
@@ -55,6 +60,36 @@ struct HistoryOptions {
 // main or to check it out at `<lane>.gate` (the worker cannot fix those).
 absl::StatusOr<HistoryOutcome> RunHistoryChecks(
     test_first::CommandRunner &runner, const HistoryOptions &options);
+
+// The gate checkout of a lane (RunHistoryChecks makes it, ReleaseGate gives it
+// back).
+std::string GatePath(std::string_view lane);
+
+// The pids, in ascending order, of the processes working in `gate`: those whose
+// directory is the gate or below it (proc(5): /proc/PID/cwd is a symbolic link
+// to the current working directory of the process), found under `proc_root`.
+// Not `self` (the run's owner), not its children (the run is ending, so they
+// are done), and not the checkout's Bazel server, whose command line starts
+// with `bazel(<name of the gate>)` and which ReleaseGate shuts down itself. A
+// process that this user cannot inspect (proc(5) allows the directory link to
+// its owner and root) or that exits meanwhile is not counted: it is not one of
+// the agent's own.
+absl::StatusOr<std::vector<pid_t>> GateUsers(std::string_view gate,
+                                             std::string_view proc_root,
+                                             pid_t self);
+
+// Gives back the gate checkout that the history checks made, whatever their
+// result: `bazel shutdown` so that no server holds its output base, `bazel
+// clean --expunge` to free the base (hundreds of thousands of inodes; three
+// inode emergencies on 2026-10-31), both run in the gate, then `git worktree
+// remove --force` and `git worktree prune` from the lane
+// (https://git-scm.com/docs/git-worktree). Returns why the checkout was not
+// released, "" when it was. A step that fails stops the release and leaves the
+// checkout whole for the next run to use, and a checkout that a process other
+// than the run's own works in (GateUsers) is left alone: two runs on one lane
+// share it. Only `<lane>.gate` is ever touched.
+std::string ReleaseGate(test_first::CommandRunner &runner,
+                        const HistoryOptions &options);
 
 // The verdicts, as summary.md shows them: `commit subjects ok; test first
 // FAILED (exit 1)`.

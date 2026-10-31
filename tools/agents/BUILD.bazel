@@ -1452,8 +1452,10 @@ cc_library(
     hdrs = ["foreman_history.h"],
     deps = [
         "//dcfs:status",
+        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//tools:test_first",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
