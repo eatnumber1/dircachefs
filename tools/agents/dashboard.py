@@ -1164,6 +1164,9 @@ def lane_checkouts(roots):
     return sorted(found)
 
 
+ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+
+
 def lane_commits(env, lane_path):
     """(the lane's HEAD, the environment that lets main's git read its
     objects), without writing anything in the main repository.
@@ -1176,10 +1179,12 @@ def lane_commits(env, lane_path):
     wrote refs there and fails on a read-only main.
     """
     head = git(env, lane_path, "rev-parse", "HEAD").strip()
-    gitdir = git(env, lane_path, "rev-parse", "--absolute-git-dir").strip()
-    objects = {"GIT_ALTERNATE_OBJECT_DIRECTORIES":
-               os.path.join(gitdir, "objects")}
-    return head, dict(os.environ, **objects)
+    objects = git(env, lane_path, "rev-parse", "--path-format=absolute",
+                  "--git-path", "objects").strip()
+    # Appended to any the caller set, as merge_lane's objects_of does.
+    saved = os.environ.get(ALTERNATES)
+    return head, dict(os.environ, **{
+        ALTERNATES: objects if not saved else saved + os.pathsep + objects})
 
 
 def count_ahead(env, lane, lane_path):

@@ -220,8 +220,9 @@ Known bugs (cells, each with a control `Bug = "none"` and a flagged trace):
 Reach witnesses: a merge is granted and writes main; a request is refused with
 main unchanged; a request survives a runner crash and is answered.
 
-Trace events added: `submit`, `runner_take`, `runner_check`, `runner_merge`,
-`runner_keep_ref`, `runner_answer`, `runner_crash`, `runner_restart`. The runner
+Trace events added: `submit`, `runner_take`, `runner_refuse`, `runner_check`,
+`runner_merge`, `runner_keep_ref`, `runner_answer`, `runner_crash`,
+`runner_restart`. The runner
 emits them under `DCFS_LANE_TRACE`; real traces from it close the gap the
 containment README says is open ("no code emits these events").
 

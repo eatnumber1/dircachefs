@@ -176,7 +176,7 @@ invariant) and `lane_containment_runner_liveness_test`.
 | `restart_forgets_taken` | `EveryRequestAnswered` (temporal) | take; crash; restart drops the request |
 
 Witnesses (`Bug = "none"`): `ReachMergeGranted`, `ReachRefusedUnchanged`,
-`ReachAnsweredAfterCrash`, `ReachKeepRefGranted`, `ReachMainGitWriteRefused`.
+`ReachAnsweredAfterCrash`, `ReachGrantedAfterRestart`, `ReachKeepRefGranted`, `ReachMainGitWriteRefused`.
 The trace events `submit`, `runner_take` (`valid`), `runner_refuse`,
 `runner_check` (`res`), `runner_merge`, `runner_keep_ref`, `runner_answer`
 (`v`), `runner_crash` and `runner_restart` are replayed by

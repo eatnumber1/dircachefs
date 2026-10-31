@@ -1523,6 +1523,7 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
         ("refused_unchanged", "ReachRefusedUnchanged"),
         ("answered_after_crash", "ReachAnsweredAfterCrash"),
         ("keep_ref_granted", "ReachKeepRefGranted"),
+        ("granted_after_restart", "ReachGrantedAfterRestart"),
     ]
 ]
 

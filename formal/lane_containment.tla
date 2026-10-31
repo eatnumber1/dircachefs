@@ -505,7 +505,9 @@ RunnerCheck(r) ==
     /\ last' = <<"runner_check", r>>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
-\* The fast-forward of main. The bug merge_without_check skips the check.
+\* The fast-forward of main: one atomic step (a ref update), recorded in
+\* rv.wrote; the answer is a later step (RunnerAnswer), so a crash between
+\* the two is in the model. The bug merge_without_check skips the check.
 RunnerMerge ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "merge"
     /\ \/ rv.chk = "pass"
@@ -676,6 +678,9 @@ ReachMergeGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
 ReachRefusedUnchanged == ~(rv.st = "answered" /\ rv.ans = "refused"
                            /\ ~rv.wrote)
 ReachAnsweredAfterCrash == ~(rv.st = "answered" /\ rv.nc = 1)
+\* A request answered granted after a crash: the restart found main written.
+ReachGrantedAfterRestart == ~(rv.st = "answered" /\ rv.nc = 1
+                              /\ rv.wrote /\ rv.ans = "granted")
 ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
                          /\ rv.kind = "keep_ref")
 

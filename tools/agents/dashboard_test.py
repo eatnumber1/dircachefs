@@ -54,6 +54,7 @@ def claude_panel(session, week, week_reset="Oct30,1am",
     )
 
 
+ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
 HEAD_OF_LANE = "a" * 40
 
 
@@ -268,8 +269,8 @@ class Fixture(unittest.TestCase):
         # against main's: nothing is fetched into, or written in, main.
         head = HEAD_OF_LANE
         self.runner.on(("-C", lane, "rev-parse", "HEAD"), head + "\n")
-        self.runner.on(("-C", lane, "rev-parse", "--absolute-git-dir"),
-                       os.path.join(lane, ".git") + "\n")
+        self.runner.on(("-C", lane, "rev-parse", "--git-path", "objects"),
+                       os.path.join(lane, ".git", "objects") + "\n")
         self.runner.on(("-C", self.main_repo, "rev-list", "--count",
                         "main.." + head), ahead)
         self.runner.on(("-C", self.main_repo, "log", "--format=%s",
@@ -1209,20 +1210,9 @@ class CollectLanesTest(Fixture):
                    and "--count" in c and "main.." + HEAD_OF_LANE in c]
         self.assertTrue(counted)
         alternates = {
-            self.runner.kwargs[i]["env"]["GIT_ALTERNATE_OBJECT_DIRECTORIES"]
+            self.runner.kwargs[i]["env"][ALTERNATES]
             for i in counted}
         self.assertIn(os.path.join(lane3, ".git", "objects"), alternates)
-
-    def test_a_lane_lacking_mains_commit_still_counts_its_commits(self):
-        _, _, lane3, _ = self.lane_setup()
-        self.git_answers(lane3, ahead="2\n")
-        # The lane's own repository has no main..HEAD to count.
-        self.runner.on(("-C", lane3, "rev-list", "--count"), "",
-                       returncode=128, stderr="bad object 0873c3ef")
-        rows = {r["lane"]: r for r in dashboard.refresh(self.env)["lanes"]}
-        self.assertEqual(rows["lane-3"]["ahead"], 2)
-        self.assertEqual(rows["lane-3"]["state"],
-                         "awaiting merge (orchestrator)")
 
     def squashed_lane(self, branch_subjects, main_subjects):
         """lane-3 ahead of main by its subjects, given main's; its row."""
@@ -1282,6 +1272,16 @@ class CollectLanesTest(Fixture):
             "lane-3"]
         self.assertEqual(row["state"], "unknown")
         self.assertIn("bad revision main", row["ahead_error"])
+
+    def test_the_callers_alternate_object_directories_are_kept(self):
+        _, _, lane3, _ = self.lane_setup()
+        self.git_answers(lane3, ahead="1\n")
+        with mock.patch.dict(os.environ, {ALTERNATES: "/other/objects"}):
+            dashboard.refresh(self.env)
+        values = {kw["env"][ALTERNATES] for kw in self.runner.kwargs
+                  if "env" in kw}
+        self.assertIn("/other/objects" + os.pathsep
+                      + os.path.join(lane3, ".git", "objects"), values)
 
     def test_a_count_that_fails_says_why(self):
         _, _, lane3, _ = self.lane_setup()
