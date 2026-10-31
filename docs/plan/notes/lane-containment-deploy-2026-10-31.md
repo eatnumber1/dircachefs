@@ -97,10 +97,9 @@ cannot read `docs/plan` or compare with main, and the task says read-only.
 
 (a) `merge_lane` (fetch of the lane's branch into main, the fast-forward, and
 `dashboard_lanes` state). (b) fetching `keep-*` refs into the main repo to
-preserve a branch before a lane is deleted. (c) the orchestrator makes no commits to main
-(Main and russ, not sandboxed, out of scope: the model has no actor for them
-and says so). The ledger row and lane state go to the dashboard directory, not
-to main.
+preserve a branch before a lane is deleted. (c) the orchestrator (Main) makes
+no commits to main (out of scope, Main 2026-10-31: the model has no actor for
+it). The ledger row and lane state go to the dashboard directory, not to main.
 
 ### 5.2 Alternatives for (a) and (b)
 
