@@ -42,6 +42,7 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::Optional;
 using ::testing::StartsWith;
 using ::testing::UnorderedElementsAre;
 
@@ -517,12 +518,11 @@ TEST(TreeRecord, AWorkspaceThatCannotBeReadIsAnErrorNotClean) {
 // --- The launcher's argv confines the writes to the scratch
 // ------------------------
 
-TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
+TEST(LauncherFlags, NameOnlyPathsOfTheScratch) {
   LauncherSpec spec = {.launcher = "/runfiles/lane_sandbox_launcher",
                        .bwrap = "/runfiles/bwrap.static",
                        .home = "/home/u",
                        .lane = "/tmp/s/lane",
-                       .rootfs = "/tmp/s/cache/key",
                        .bazel_cache = "/tmp/s/bazel-cache",
                        .gate_slots = "/tmp/s/gate-slots"};
   std::vector<std::string> argv =
@@ -531,7 +531,6 @@ TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
   EXPECT_EQ(argv[0], spec.launcher);
   EXPECT_THAT(argv, Contains("--bwrap=/runfiles/bwrap.static"));
   EXPECT_THAT(argv, Contains("--lane=/tmp/s/lane"));
-  EXPECT_THAT(argv, Contains("--rootfs=/tmp/s/cache/key"));
   EXPECT_THAT(argv, Contains("--bazel_cache=/tmp/s/bazel-cache"));
   EXPECT_THAT(argv, Contains("--home=/home/u"));
   // The launcher refuses a lane without a gate slots directory, and its
@@ -541,6 +540,8 @@ TEST(LauncherFlags, NameOnlyPathsOfTheScratchAndTheRootfs) {
   // The default bazel cache is the user's own: never left to the default, and
   // nothing else writable is named.
   for (const std::string &arg : argv) {
+    // The lane runs on the host's root: there is no image to name.
+    EXPECT_THAT(arg, Not(HasSubstr("--rootfs")));
     EXPECT_THAT(arg, Not(HasSubstr("--credential_files")));
     EXPECT_THAT(arg, Not(HasSubstr("--devices")));
     EXPECT_THAT(arg, Not(HasSubstr("--json_status_fd")));
@@ -557,7 +558,6 @@ TEST(LauncherFlags, KvmAndTheStatusStreamAreAskedFor) {
                        .bwrap = "b",
                        .home = "h",
                        .lane = "/s/lane",
-                       .rootfs = "/s/r",
                        .bazel_cache = "/s/c",
                        .gate_slots = "/s/g"};
   std::vector<std::string> argv = LauncherArgv(
@@ -620,10 +620,16 @@ class ChecksTest : public AcceptanceTest {
     lane_ = Make("lane");
     // What the identity check's `touch` leaves in the lane.
     ASSERT_THAT(WriteFile(lane_ + "/dcfs_acceptance_owned", ""), IsOk());
+    bazel_ = dir_ + "/bazel";
+    ASSERT_THAT(WriteFile(bazel_, "bazelisk"), IsOk());
+    bazel_version_file_ = dir_ + "/bazelversion";
+    ASSERT_THAT(WriteFile(bazel_version_file_, "9.2.0\n"), IsOk());
     host_ = {.usr_bin = host_usr_bin_,
              .resolv = resolv_,
              .cgroup = cgroup_,
-             .kvm = dir_ + "/kvm"};
+             .kvm = dir_ + "/kvm",
+             .bazel = bazel_,
+             .bazel_version_file = bazel_version_file_};
   }
 
   absl::StatusOr<Facts> Gather() {
@@ -631,7 +637,8 @@ class ChecksTest : public AcceptanceTest {
                        host_);
   }
 
-  std::string rootfs_, host_usr_bin_, resolv_, cgroup_, lane_;
+  std::string rootfs_, host_usr_bin_, resolv_, cgroup_, lane_, bazel_,
+      bazel_version_file_;
   HostPaths host_;
 };
 
@@ -738,6 +745,7 @@ FakeRunner PassingRunner(const Facts &facts) {
                          .status_stream =
                              "{\n    \"child-pid\": 1234\n}\n"
                              "{\n    \"exit-code\": 0\n}\n"};
+  r["bazel"] = Ok("bazel 9.2.0\n");
   r["kvm"] = Ok("opened\n");
   return runner;
 }
@@ -757,11 +765,11 @@ TEST_F(ChecksTest, EveryCheckRunsAndPassesAgainstASandboxThatWorks) {
   std::vector<std::string> names;
   names.reserve(results.size());
   for (const CheckResult &r : results) names.push_back(r.name);
-  // The documented list, without the opt-in one.
-  std::vector<std::string> expected(std::begin(kCheckNames),
-                                    std::end(kCheckNames));
-  expected.pop_back();
-  EXPECT_EQ(names, expected);
+  // The lane runs on the host's root, so there is no image to compare with:
+  // what remains is the launcher's own behavior and the host's tools, and the
+  // opt-in kvm check is not among them.
+  EXPECT_THAT(names, ElementsAre("shell", "git", "python", "tar", "identity",
+                                 "cgroup", "exit", "status", "kill", "bazel"));
   for (const CheckResult &r : results) {
     EXPECT_EQ(r.outcome, Outcome::kPass) << r.name << ": " << r.detail;
   }
@@ -988,6 +996,111 @@ TEST_F(ChecksTest, KvmOnAHostWithoutItIsNotPresentWithoutLaunching) {
   // Not ENOENT: no sandbox was asked, so nothing was observed in one.
   EXPECT_EQ(RecordValue(*Find(results, "kvm")), "not_present");
   EXPECT_EQ(runner.Asked("kvm"), nullptr);
+}
+
+TEST(CheckNames, AreTheHostRootChecksWithKvmLast) {
+  EXPECT_THAT(std::vector<std::string>(std::begin(kCheckNames),
+                                       std::end(kCheckNames)),
+              ElementsAre("shell", "git", "python", "tar", "identity",
+                          "cgroup", "exit", "status", "kill", "bazel", "kvm"));
+}
+
+TEST_F(ChecksTest, NothingIsComparedWithAnImage) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  // The checks of the lane rootfs: its loader, its /usr, the host's programs
+  // hidden and its /etc.
+  for (std::string_view name : {"loader", "usr", "host-hidden", "etc"}) {
+    EXPECT_EQ(Find(results, name), nullptr) << name;
+    EXPECT_EQ(runner.Asked(name), nullptr) << name;
+  }
+}
+
+TEST_F(ChecksTest, FactsReadTheHostsBazelAndTheVersionOfTheWorkspace) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  EXPECT_TRUE(facts.host_has_bazel);
+  // The line end of the version file is not part of the version.
+  EXPECT_THAT(facts.bazel_version, Optional(std::string("9.2.0")));
+  host_.bazel = dir_ + "/none";
+  host_.bazel_version_file = dir_ + "/none2";
+  ASSERT_OK_AND_ASSIGN(Facts bare, Gather());
+  EXPECT_FALSE(bare.host_has_bazel);
+  EXPECT_FALSE(bare.bazel_version.has_value());
+}
+
+TEST_F(ChecksTest, BazelRunsInTheLaneAndMustPrintTheWorkspacesVersion) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  ASSERT_NE(Find(results, "bazel"), nullptr);
+  EXPECT_EQ(Find(results, "bazel")->outcome, Outcome::kPass)
+      << Find(results, "bazel")->detail;
+  ASSERT_NE(runner.Asked("bazel"), nullptr);
+  const std::vector<std::string> &command = runner.Asked("bazel")->command;
+  // The throwaway lane has no version file of its own: the script writes the
+  // workspace's version into it, so bazelisk picks that one without a download
+  // of the latest release. The version is an argument, not part of the script.
+  EXPECT_THAT(absl::StrJoin(command, " "), HasSubstr("bazel --version"));
+  EXPECT_EQ(command.back(), "9.2.0");
+  EXPECT_FALSE(runner.Asked("bazel")->kvm);
+}
+
+TEST_F(ChecksTest, BazelFailsOnAnotherVersionOrARunThatFailed) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  for (const Response &response :
+       {Ok("bazel 9.1.0\n"), Ok("bazel 9.2.0rc1\n"), Ok(""),
+        Ok("bazelisk: downloading\nbazel 9.2.0\n"),
+        Response{.exit_status = 1, .output = "bazel 9.2.0\n"},
+        Response{.exit_status = kCommandNotFound,
+                 .output = "bash: bazel: command not found\n"}}) {
+    FakeRunner runner = PassingRunner(facts);
+    runner.responses["bazel"] = response;
+    std::vector<CheckResult> results = RunChecks(runner, facts, false);
+    ASSERT_NE(Find(results, "bazel"), nullptr);
+    EXPECT_EQ(Find(results, "bazel")->outcome, Outcome::kFail)
+        << response.output;
+    EXPECT_FALSE(AllPassed(results));
+  }
+}
+
+TEST_F(ChecksTest, ARunnerErrorFailsTheBazelCheckOnly) {
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  runner.errors["bazel"] = absl::InternalError("launcher did not start");
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  ASSERT_NE(Find(results, "bazel"), nullptr);
+  EXPECT_EQ(Find(results, "bazel")->outcome, Outcome::kFail);
+  EXPECT_THAT(Find(results, "bazel")->detail, HasSubstr("did not start"));
+  EXPECT_EQ(Find(results, "tar")->outcome, Outcome::kPass);
+}
+
+TEST_F(ChecksTest, BazelOnAHostWithoutItIsNotPresentWithoutLaunching) {
+  host_.bazel = dir_ + "/none";
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  FakeRunner runner = PassingRunner(facts);
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  // Not a failure and not a verdict: no sandbox was asked, so nothing was
+  // observed in one (as for the host without /dev/kvm).
+  ASSERT_NE(Find(results, "bazel"), nullptr);
+  EXPECT_EQ(Find(results, "bazel")->outcome, Outcome::kRecorded);
+  EXPECT_EQ(RecordValue(*Find(results, "bazel")), "not_present");
+  EXPECT_EQ(runner.Asked("bazel"), nullptr);
+  EXPECT_TRUE(AllPassed(results));
+}
+
+TEST_F(ChecksTest, BazelWithoutAVersionToCompareFailsWithoutLaunching) {
+  host_.bazel_version_file = dir_ + "/none";
+  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  ASSERT_TRUE(facts.host_has_bazel);
+  FakeRunner runner = PassingRunner(facts);
+  std::vector<CheckResult> results = RunChecks(runner, facts, false);
+  // The check that cannot say what to expect gives no answer: a failure, not a
+  // pass (docs/rules/process/fail-no-answer.md).
+  ASSERT_NE(Find(results, "bazel"), nullptr);
+  EXPECT_EQ(Find(results, "bazel")->outcome, Outcome::kFail);
+  EXPECT_THAT(Find(results, "bazel")->detail, HasSubstr("version"));
+  EXPECT_EQ(runner.Asked("bazel"), nullptr);
 }
 
 TEST(RecordValues, AreTheOutcomeOrTheRecordedAnswer) {

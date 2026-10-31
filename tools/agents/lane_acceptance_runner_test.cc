@@ -29,6 +29,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::Ge;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDirectoryMode = 0755;
@@ -87,7 +88,6 @@ class RunnerTest : public ::testing::Test {
                            .bwrap = "/pinned/bwrap",
                            .home = "/home/u",
                            .lane = "/scratch/lane",
-                           .rootfs = "/scratch/cache/key",
                            .bazel_cache = "/scratch/bazel-cache",
                            .gate_slots = "/scratch/gate-slots"});
   }
@@ -141,7 +141,8 @@ TEST_F(RunnerTest, TheLauncherGetsTheFlagsOfLauncherArgv) {
       runner.Run({.name = "x", .command = {"git", "--version"}, .kvm = true}));
   EXPECT_THAT(response.output, HasSubstr("arg=--bwrap=/pinned/bwrap\n"));
   EXPECT_THAT(response.output, HasSubstr("arg=--lane=/scratch/lane\n"));
-  EXPECT_THAT(response.output, HasSubstr("arg=--rootfs=/scratch/cache/key\n"));
+  // The launcher has no image to be given: it runs on the host's root.
+  EXPECT_THAT(response.output, Not(HasSubstr("--rootfs")));
   EXPECT_THAT(response.output,
               HasSubstr("arg=--gate_slots=/scratch/gate-slots\n"));
   EXPECT_THAT(response.output, HasSubstr("arg=--devices=/dev/kvm\n"));

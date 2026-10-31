@@ -398,6 +398,23 @@ TEST(LaneSandboxLauncherTest, ALaneOrACommandMissingIsAUsageErrorExitTwo) {
   EXPECT_THAT(no_command.parent, IsEmpty());
 }
 
+// The lane runs on the host's root filesystem and on nothing else: there is no
+// image to name, so `--rootfs` is a flag the launcher does not have.
+TEST(LaneSandboxLauncherTest, ThereIsNoRootfsFlag) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.push_back(absl::StrCat("--rootfs=", world.root, "/lanes"));
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  // abseil's parser, not a refusal of ours (125): the flag is unknown.
+  EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(1))
+      << launched.run.output;
+  EXPECT_THAT(launched.run.output,
+              HasSubstr("Unknown command line flag 'rootfs'"));
+  EXPECT_THAT(launched.parent, IsEmpty());
+}
+
 TEST(LaneSandboxLauncherTest, ABubblewrapThatIsNotAnExecutableFileIsRefused) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
   std::string plain = absl::StrCat(world.root, "/plain");
