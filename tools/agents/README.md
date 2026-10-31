@@ -1118,8 +1118,8 @@ gate adds `--script_path` to a `run` (one that names its own is left alone),
 so the client builds under the claim and writes a script instead of running
 the program; the gate lets go of the claim, then runs the script, which
 `exec`s the program with the arguments after `--` and the gate's stdin. A
-program that runs Bazel through the gate again (`merge_lane --check`; and
-`tools/test_first_tool` once it does, below) is then a nested gate that
+program that runs Bazel through the gate again (`merge_lane --check` and
+`tools/test_first_tool`, below) is then a nested gate that
 claims while its parent holds nothing; a claim held through the program
 deadlocked two such parents (`formal/README.md`, "The gate model":
 `gate_hold_through_program`; `gate_nested_test`). This is what `bazel help run` advises: "If your script
@@ -1149,11 +1149,38 @@ Bazel (a signal reaches it, as it reaches the other coverage clients:
 `test_a_signal_while_the_checks_run_client_runs_reaches_it`). The same check
 run by a person through the gate is a `bazel run` like any other.
 
-**Not covered until the next step:** since the claim of a run does not cover
-its program, a program's plain `bazel` calls are not charged to the budget:
-`tools/test_first_tool` runs `bazel test` (`tools/test_first.cc`) and
-`.github/ci/test.sh` calls `bazel` as well, neither through the gate. Putting
-the gate in front of them is the next step; nothing in this change does.
+**Every Bazel client goes through the gate.** Since the claim of a run does
+not cover its program, a program's own Bazel calls are charged only if they
+go through the gate again, as a nested gate under a run that holds nothing
+(`formal/README.md`, "The gate model": `gate_nested_gated_test`). The clients
+of the repository that did not are routed: `tools/test_first_tool` runs
+`python3 -I GATE bazel test ...` with the `--bazel_gate` that `bazel run`
+passes (this directory's `bazel_gate.py` and `premerge.py`, as data of the
+tool: the gate of the checkout the tool was built in, which is main's own in
+the F218 gate checkout); `.github/ci/test.sh`, `coverage.sh`, `noisy.sh`,
+`osv.sh` and `profile.sh`, the steps of `.github/workflows/ci.yml` and
+`mutation.yml`, `tools/reproducible_build.sh` and `tools/style_check.py` run
+`python3 -I tools/agents/bazel_gate.py bazel ...`. On a CI runner the gate is
+off unless `DCFS_BAZEL_GATE=1` (`gating_enabled`), and then `main` execs the
+Bazel it finds on `PATH`: no lock directory is made (`_claim` makes
+`/tmp/opencode/dcfs-bazel-slots` only for a gated command that takes units),
+nothing needs `/dev/kvm`, and the only requirement is `python3`, one of
+`prepare.sh`'s `HOST_PACKAGES`. `test.sh` runs its `query`, `cquery` and
+`test` in turn through one gate each, holding no claim between them (the
+model's `gate_wrapper_test`).
+`tools/repo_shape.py` checks it (`bazel_through_the_gate`,
+[the rule](/docs/rules/process/parallelism-and-budget.md)): a script or tool
+of `tools/`, `.github/`, `test/` or `bench/` that runs `bazel` or `bazelisk`
+at the command position of a shell or workflow line, or as the first element
+of a Python or C++ argv, other than through the gate, is reported with its
+file and line, unless `tools/repo_shape_bazel_clients.txt` lists the file
+with a reason. A test file is not read, nor a program held in a variable
+whose name has no `bazel` in it. The list only shrinks. It names the gate
+itself, the Bash hook (which rewrites a parsed command line and runs
+nothing), and the clients not yet routed: `sweeps.py` (`info` and `shutdown`
+in the directory of another workspace's idle server), `foreman.py` and the C++
+foreman's `bazel run //tools:test_first_tool` in the gate checkout, and
+`tools/mutation/mutate.py`.
 
 SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
 client; terminal process-group signals also reach the client directly.
@@ -3133,6 +3160,12 @@ it to the inner `bazel test` with `--bazel_flag=--config=fast`.
   (the last occurrence wins), so a flag value cannot contain a comma.
 - `--workspace=DIR`: the checkout; default `$BUILD_WORKSPACE_DIRECTORY`, which
   `bazel run` sets.
+- `--bazel_gate=FILE`: this directory's `bazel_gate.py`, which runs the tool's
+  `bazel test` (`python3 -I FILE bazel test ...`, "bazel_gate" above); the
+  `bazel run` passes it. A tool with none, or with one that does not exist, has
+  no verdict (exit 2), and so has one whose gate cannot run Bazel (output that
+  starts `bazel_gate: ` with exit 1, which is also Bazel's code for a failed
+  build).
 
 What it does:
 
