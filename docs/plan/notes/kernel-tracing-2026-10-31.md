@@ -44,15 +44,18 @@ waiting for which.
 branch v3.24, series 6.18, patch floating. Today that is
 **6.18.59-r0** (Alpine index, 2026-10-31).
 
-Alpine's aports `main/linux-lts/APKBUILD` (3.24-stable, `pkgver=6.18.59`)
-builds kernel.org's linux-6.18 plus `patch-6.18.59` plus seven patches:
-powerpc boot wrapper, zstd level for x86 vmlinux, `kexec_load_disabled`,
-objtool AWK, a powerpc config gcc check, an AMD reset-reason print on Xen
-domU, and `sophgo-fixes`. None touches tracing, FUSE, the VFS, the block
-layer or a filesystem. So the source of what runs is **v6.18.59 stable**
-(commit 1253a6aa5d10, fetched from
-`git.kernel.org/.../stable/linux.git`), not v6.18. Every citation below is at
-v6.18.59. The config is the apk's `/boot/config-6.18.59-0-virt`.
+Alpine's aports `main/linux-lts/APKBUILD` (3.24-stable, `pkgver=6.18.59`) builds
+kernel.org's linux-6.18 plus `patch-6.18.59` plus seven patches: powerpc boot
+wrapper, zstd level for x86 vmlinux, `kexec_load_disabled`, objtool AWK, a
+powerpc config gcc check, an AMD reset-reason print on Xen domU, and
+`sophgo-fixes`. Their diffs (fetched from the same aports branch) touch only
+`arch/powerpc`, `arch/x86/boot/compressed/Makefile`, `tools/objtool/Makefile`,
+`init/main.c` and `kernel/kexec_core.c`, `arch/x86/kernel/cpu/amd.c` and
+`arch/riscv/boot/dts/sophgo`: nothing in tracing, FUSE, the VFS, the block layer
+or a filesystem. So the source of what runs is **v6.18.59 stable** (commit
+1253a6aa5d10, fetched from `git.kernel.org/.../stable/linux.git`), not v6.18.
+Every citation below is at v6.18.59. The config is the apk's
+`/boot/config-6.18.59-0-virt`.
 
 Stable moved lines the first survey cited at v6.18: `fs/fuse/dev.c`
 (`trace_fuse_request_send` 380 and 390 became 386 and 396,
@@ -117,10 +120,10 @@ From `boot/config-6.18.59-0-virt`:
 |---|---|---|
 | `TRACING`, `EVENT_TRACING`, `TRACEPOINTS`, `FTRACE` | y | tracefs, the ring buffer, event tracing, `trace_marker` |
 | `KPROBES`, `KPROBE_EVENTS`, `UPROBE_EVENTS` | y | a probe on any non-inlined kernel function, no module |
-| `PROBE_EVENTS_BTF_ARGS`, `DEBUG_INFO_BTF` | y | a probe reads a function's arguments by name and `%pd` prints a dentry's name (`Documentation/trace/kprobetrace.rst`: "VFS layer common type(%pd/%pD)") |
+| `PROBE_EVENTS_BTF_ARGS`, `DEBUG_INFO_BTF` | y | a probe reads a function's arguments by name, and a probe argument of type `%pd` fetches a dentry's name (`Documentation/trace/kprobetrace.rst`: "VFS layer common type(%pd/%pD)"; not tried on `lock_rename` yet) |
 | `FTRACE_SYSCALLS` | y | `syscalls:*` events: dcfs's own syscalls, and the test's |
 | `BPF_SYSCALL`, `BPF_EVENTS`, `BPF_JIT` | y | eBPF is possible (not needed for recording) |
-| `MODULES`, `MODVERSIONS`, `MODULE_SIG` (not `_FORCE`) | y | an out-of-tree module needs the vermagic and CRCs of `linux-virt-dev`; unsigned modules load |
+| `MODULES`, `MODVERSIONS`, `MODULE_SIG` (not `_FORCE`) | y | an out-of-tree module needs the vermagic and CRCs of `linux-virt-dev`; `MODULE_SIG_FORCE` is off, so an unsigned module should load (not tried) |
 | `FUNCTION_TRACER` | **no** | no function or function_graph tracer: only tracepoints and kprobes |
 | `TRACER_SNAPSHOT` | **no** | no `snapshot` file: the dump is the live buffer, read after `tracing_on=0` |
 | `BLK_DEV_IO_TRACE` | **no** | no `blktrace`; the `block:*` tracepoints still exist |
@@ -158,7 +161,9 @@ From `boot/config-6.18.59-0-virt`:
   `jbd2_handle_start`. A transaction's `tid` ties a commit to its end.
 - **XFS**: `fs/xfs/xfs_trace.h` (745 call sites at v6.18): `xfs_log_force`
   (`:1631`) and the log-item and AIL classes. XFS's tracepoints live in
-  the `xfs` module, so they exist only once it is loaded.
+  the `xfs` module, so they exist only once it is loaded. The same holds for
+  `fuse:*`, `jbd2:*` and `btrfs:*` (`FUSE_FS`, `JBD2`, `BTRFS_FS` are `=m`
+  in the config): enable them after the module loads.
 - **btrfs**: `include/trace/events/btrfs.h`: `btrfs_transaction_commit`
   (`:183`), `btrfs_sync_file` (`:758`), `btrfs_sync_fs` (`:790`).
 - **Writeback**: `include/trace/events/writeback.h`:
@@ -185,11 +190,12 @@ other CPUs" (`ftrace.rst`, `trace_clock`). `global` is in sync but slower.
 `counter` is "literally an atomic counter ... in sync with all CPUs. This is
 useful when you need to know exactly the order events occurred with respect to
 each other on different CPUs." So the *total order* R3 asks for is
-`trace_clock=counter`: the sequence number is the order, and a read merges the
-per-CPU buffers by it. The cost: no wall time in the stamps (the recorder
+`trace_clock=counter`: the sequence number is the order, and a read is meant
+to merge the per-CPU buffers by it (the read path is not read yet:
+unverified). The cost: no wall time in the stamps (the recorder
 also writes a `trace_marker` line with `CLOCK_MONOTONIC` every so often so a
 person can place the stream in time), and one shared atomic per event
-(contention; measured below).
+(contention; not yet measured).
 
 ## Tool choice
 
@@ -214,17 +220,18 @@ Use eBPF only if a check later needs in-kernel aggregation (none does today).
 
 **LTTng.** For: a fast per-CPU binary format (CTF), a real userspace tracer
 (`lttng-ust`), `babeltrace` readers, session control. Against: Alpine v3.24
-ships `lttng-ust` and its tools but no `lttng-modules` in its index, so
-the kernel side is an out-of-tree module set built against `linux-virt-dev`
-(vermagic and `MODVERSIONS` CRCs must match the apk; they change with every
-patch release the pin floats over) through Bazel: a build and a signing
-or taint question per kernel bump, which the pin deliberately avoided
-("we don't compile the kernel ourselves", russ, 2026-10-18: the quote in
-`third_party/linux/README.md`). Its userspace stream and kernel stream are
-separate sessions with their own clocks, joined after the fact; the single
-totally ordered stream is not what it gives. Its events are the same
-kernel tracepoints we get from tracefs. LTTng's advantages (throughput,
-binary size) matter at rates far beyond a test guest's. Not recommended.
+ships `lttng-ust` and its tools but, in the index scan of 2026-10-31, no
+`lttng-modules` (an `APKINDEX` name search, not exhaustive), so the kernel side
+is an out-of-tree module set built against `linux-virt-dev` (vermagic and
+`MODVERSIONS` CRCs must match the apk; they change with every patch release the
+pin floats over) through Bazel: a build and a signing or taint question per
+kernel bump, which the pin deliberately avoided (russ, 2026-10-18: "I don't want
+to switch to compiling the kernel ourselves", `third_party/linux/README.md`).
+Its userspace stream and kernel stream are separate sessions with their own
+clocks, joined after the fact; the single totally ordered stream is not what it
+gives. Its events are the same kernel tracepoints we get from tracefs. LTTng's
+advantages (throughput, binary size) matter at rates far beyond a test guest's.
+Not recommended.
 
 Decision: ftrace/tracefs, `trace_marker`, kprobes; eBPF and LTTng are
 out unless a later need names a capability they alone have.
@@ -291,8 +298,9 @@ Caveats, so the join is an equality and not a hope (read at v6.18.59,
   `fuse_queue_forget` (`:430`), and their `unique` comes from
   `fuse_get_unique_locked` (`:1327`, `:1358`) with no `trace_fuse_request_send`
   (that is called only from the two `fuse_request_assign_unique*` functions,
-  `:386`, `:396`). dcfs's frames for them (`CheckRequestBegin` names them)
-  have no kernel counterpart: the join treats them as dcfs-only.
+  `:386`, `:396`). dcfs has no protocol-event frame for them either
+  (`dcfs/fuse_ops.cc:124-125`: only the invariant checks' request frames name
+  them), so the join has nothing on either side for them.
 - A `FUSE_INTERRUPT` is sent with the target's `unique` OR'd with
   `FUSE_INT_REQ_BIT` (`:1277`), so it links to its target by
   masking one bit, and it too has no `fuse_request_send` event of its own.
@@ -361,8 +369,9 @@ The extension is a model change first, tested by a trace file written by hand
 
 ## Flight recorder design
 
-**Always on, in every guest.** `test/qemu/guest/init` mounts tracefs; a
-small C++ program (`guest/trace_recorder`, a Bazel `cc_binary`, in the
+**Always on, in every guest.** `test/qemu/guest/init` will mount tracefs (today
+it mounts proc, sysfs, devtmpfs and tmpfs, `guest/init:29-32`); a small C++
+program (`guest/trace_recorder`, a Bazel `cc_binary`, in the
 guest's initramfs) sets, before the test body runs: `trace_clock` to `counter`,
 `buffer_size_kb`, `overwrite=1` (the default), the events below, `tracing_on=1`.
 
