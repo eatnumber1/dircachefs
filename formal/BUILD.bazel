@@ -1156,6 +1156,19 @@ tlc_test(
     srcs = ["gate.tla", "MCgate.tla"],
 )
 
+# The incident of 2026-10-31 (README.md, "The gate model"): a full-budget gate
+# beside a stream of light ones ends. A cell that holds, not a known bug; it is
+# here because a first commit changes tests only.
+tlc_test(
+    name = "gate_full_not_starved_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_full_not_starved.cfg",
+    spec = "known_bugs/gate_full_not_starved.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
 tlc_test(
     name = "premise_gate_load_within_capacity_test",
     resources = "small",

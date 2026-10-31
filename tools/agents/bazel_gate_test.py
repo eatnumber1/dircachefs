@@ -107,6 +107,28 @@ class WeightTest(unittest.TestCase):
         for verb in verbs:
             self.assertEqual(self.gate.weight([verb, "//..."]), 0)
 
+    def test_commands_that_start_no_build_workers_are_free(self):
+        # `bazel help` of 9.2.0 lists 20 commands. These six run no action:
+        # clean deletes output ("Removes bazel-created output ... and bazel
+        # metadata"), dump prints the server's state, canonicalize-flags
+        # parses options, mod prints the module graph, fetch and vendor load
+        # packages and download repositories (as query does, which is free).
+        # A `clean --expunge` waited 39 minutes for two units on 2026-10-31.
+        for verb in ("clean", "dump", "canonicalize-flags", "mod", "fetch",
+                     "vendor"):
+            for args in ([verb], [verb, "--expunge"], [verb, "//..."],
+                         ["--output_base=/x", verb]):
+                with self.subTest(args=args):
+                    self.assertEqual(self.gate.weight(args), 0)
+
+    def test_commands_that_build_cost_a_claim_by_name(self):
+        # They compile (mobile-install, print_action) as build does, and
+        # a command Bazel adds later is unknown: both stay FULL.
+        for verb in ("mobile-install", "print_action", "future-command"):
+            with self.subTest(verb=verb):
+                self.assertEqual(self.gate.weight([verb, "//tools/..."]),
+                                 self.gate.FULL)
+
     def test_unknown_commands_cost_full_weight(self):
         for args in (["future-command", "//tools/..."],
                      ["--future_option", "/x", "test", "//dcfs:y"], []):
@@ -361,6 +383,50 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.assertEqual(waiter.stdout.readline().strip(), "acquired")
         self.finish(waiter)
 
+    def blocked(self, child):
+        """The line that says `child` blocks on something other than
+        admission (the lines of a claimant that waits for a unit)."""
+        while True:
+            line = child.stdout.readline().strip()
+            self.assertTrue(line, "the claimant ended before it blocked")
+            self.assertNotEqual(line, "acquired")
+            if line != "wait admission":
+                return line
+
+    def claimed(self, child):
+        """Reads `child` to its claim: only waits come before it."""
+        while True:
+            line = child.stdout.readline().strip()
+            self.assertTrue(line, "the claimant ended before it acquired")
+            if line == "acquired":
+                return
+            self.assertTrue(line.startswith("wait "), line)
+
+    def test_full_waiter_is_admitted_before_a_later_light(self):
+        # gate-fair: flock has no FIFO, so a claim that let go of admission
+        # while it waited was overtaken for ever by lights that came after it
+        # (formal/README.md, "The gate model", gate_full_not_starved).
+        lights = []
+        for _ in range(self.gate.UNITS - 1):
+            lights.append(self.start(1))
+            self.acquired(lights[-1])
+        full = self.start(self.gate.FULL)
+        self.blocked(full)
+        # The waiter holds admission, so whoever comes later queues behind it.
+        with open(self.directory / "admission", encoding="utf-8") as lock:
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        late = self.start(1)
+        self.assertEqual(late.stdout.readline().strip(), "wait admission")
+        self.finish(lights[0])
+        # One unit is free now, with one more that was free all along: the
+        # waiter, not the later light, takes them.
+        self.claimed(full)
+        self.finish(lights[1])
+        self.claimed(late)
+        for child in (full, late, lights[2]):
+            self.finish(child)
+
     def test_four_light_invocations_share_the_budget(self):
         children = []
         for _ in range(4):
@@ -561,6 +627,22 @@ sys.exit(bazel_gate.main([sys.argv[3], "query", "//..."],
                      ["--output_base=/x", "info", "output_base"],
                      ["--nobatch", "shutdown"],
                      ["--batch", "query", "//..."]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_main(executable, *args), 0)
+                self.assertEqual(
+                    json.loads(args_file.read_text(encoding="utf-8")), args)
+                self.assertFalse(self.directory.exists())
+
+    def test_clean_takes_no_units_and_passes_its_arguments_on_unchanged(self):
+        # A claim creates the slots directory (the query test above): none
+        # is made, and the client sees no resource caps.
+        args_file = self.directory.parent / "args"
+        executable = self.fake_client(
+            "import json, sys\n"
+            "with open(%r, 'w') as out:\n"
+            "    json.dump(sys.argv[1:], out)\n" % str(args_file))
+        for args in (["clean"], ["clean", "--expunge"],
+                     ["--output_base=/x", "clean", "--async"]):
             with self.subTest(args=args):
                 self.assertEqual(self.run_main(executable, *args), 0)
                 self.assertEqual(
