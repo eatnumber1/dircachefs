@@ -575,6 +575,24 @@ TEST_F(OwnerRunTest, ARunThatCheckedNothingLeavesAnotherRunsGateAlone) {
   EXPECT_EQ(ReleaseCalls(), "");
 }
 
+// Git failing to read main is before the check places any checkout: the one
+// that is there is another run's, though nobody works in it.
+TEST_F(OwnerRunTest,
+       ACheckThatFailedBeforeItPlacedAGateLeavesAnotherRunsAlone) {
+  MakeMainRepository();
+  MakeGate();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  launch_.set_main_repo(root_ + "/nonexistent");
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("could not read main")));
+
+  EXPECT_TRUE(GateExists());
+  EXPECT_THAT(Worktrees(), HasSubstr(".gate"));
+  EXPECT_EQ(ReleaseCalls(), "");
+}
+
 TEST_F(OwnerRunTest, ARunWithoutAHistoryCheckLeavesAnotherRunsGateAlone) {
   MakeMainRepository();
   MakeGate();

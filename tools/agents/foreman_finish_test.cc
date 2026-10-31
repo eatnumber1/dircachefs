@@ -323,6 +323,30 @@ TEST(LedgerTest, ACostThatIsATieAtTheFourthPlaceRoundsToTheEvenDigit) {
                                      kModel)));
 }
 
+// Doubles that are not on the tie their decimal spelling names: 0.00035 is a
+// little below 3.5e-4 (Python's round(0.00035, 4) is 0.0003) and 0.00025 a
+// little above 2.5e-4 (round(0.00025, 4) is 0.0003), yet each times 10^4 is
+// exactly 3.5 and 2.5 in a double, so rounding the product to even gives
+// 0.0004 and 0.0002.
+constexpr double kJustBelowATie = 0.00035;
+constexpr double kJustAboveATie = 0.00025;
+
+TEST(LedgerTest, ACostNotOnATieRoundsByItsExactValueAsPythonDoes) {
+  LedgerInput input = Ledger();
+  input.sessions[0].usage.set_cost_usd(kJustBelowATie);
+  EXPECT_THAT(
+      LedgerCommands(input).at(0),
+      testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
+                                     "cost_usd=0.0003; requested=",
+                                     kModel)));
+  input.sessions[0].usage.set_cost_usd(kJustAboveATie);
+  EXPECT_THAT(
+      LedgerCommands(input).at(0),
+      testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
+                                     "cost_usd=0.0003; requested=",
+                                     kModel)));
+}
+
 TEST(LedgerTest, AnUnknownCountIsLeftEmptyNeverWrittenAsZero) {
   LedgerInput input = Ledger();
   input.sessions = {Unknown(kModel)};
