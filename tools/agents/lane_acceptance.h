@@ -49,6 +49,18 @@ absl::StatusOr<std::string> MakeScratch(
     std::string_view parent, uid_t uid,
     std::span<const std::string> forbidden_roots);
 
+// Where everything the check writes goes: all of it below the scratch.
+struct Layout {
+  std::string lane;         // the throwaway lane
+  std::string bazel_cache;  // the launcher's default is the user's own
+  std::string gate_slots;   // the launcher's default is the host gates' own
+};
+
+// Makes the three directories of the layout in `scratch` (which must exist) and
+// returns their paths. A directory that is already there is an error: a second
+// layout in a scratch would share the first one's state.
+absl::StatusOr<Layout> MakeLayout(std::string_view scratch);
+
 // The names in the directory `dir` except "." and "..", sorted. A missing
 // directory is kNotFound.
 absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view dir);

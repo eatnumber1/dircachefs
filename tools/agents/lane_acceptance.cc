@@ -41,6 +41,9 @@ namespace {
 // mkdtemp(3) makes the directory 0700; the check holds it to that.
 constexpr mode_t kScratchMode = 0700;
 constexpr std::string_view kScratchPattern = "dcfs-lane-acceptance.XXXXXX";
+// The layout's directories are the user's own, to be read by the launcher and
+// the sandbox it starts (as lane_acceptance_main.cc made them before).
+constexpr mode_t kLayoutMode = 0755;
 // The record's format: /2 added tree= and allow_dirty=; /1 lines are still
 // read.
 constexpr std::string_view kRecordTag = "lane_acceptance/2";
@@ -528,6 +531,17 @@ absl::StatusOr<std::string> MakeScratch(
         absl::StrCat(scratch, " is not mode 0700 as mkdtemp(3) promises"));
   }
   return scratch;
+}
+
+absl::StatusOr<Layout> MakeLayout(std::string_view scratch) {
+  Layout layout{.lane = absl::StrCat(scratch, "/lane"),
+                .bazel_cache = absl::StrCat(scratch, "/bazel-cache"),
+                .gate_slots = absl::StrCat(scratch, "/gate-slots")};
+  for (const std::string &dir :
+       {layout.lane, layout.bazel_cache, layout.gate_slots}) {
+    RETURN_IF_ERROR(syscalls::mkdir(dir, kLayoutMode));
+  }
+  return layout;
 }
 
 absl::StatusOr<DirectorySnapshot> SnapshotDirectory(std::string_view dir) {

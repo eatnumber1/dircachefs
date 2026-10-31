@@ -34,8 +34,14 @@
 # lane_acceptance_runner_test: 53098, 56395, 58893, 72789, 73066, 81313, 81454
 # and 88592 us, the median (72789 + 73066) / 2 = 72927.5 rounded up. The runs
 # of the first test fall in two groups, near 0.24 s and near 0.28 s.
+# lane_acceptance_runner_test was measured again (8 runs, same machine; .review/
+# cost8.log) after the six SandboxRunTest tests of RunInSandbox were added, each
+# of which starts a fake launcher for every check: 138370, 139389, 144161,
+# 145195, 145917, 151632, 156240 and 195290 us, the median (145195 + 145917) /
+# 2 = 145556 rounded up. lane_acceptance_test kept its budget: its 8 runs had
+# the median 216641 us, under it.
 //tools/agents:lane_acceptance_test cpu_us 273000
-//tools/agents:lane_acceptance_runner_test cpu_us 73000
+//tools/agents:lane_acceptance_runner_test cpu_us 146000
 
 # Harness tests.
 //test/qemu:create_test_ext4 cpu_us 58000

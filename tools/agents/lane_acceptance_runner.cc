@@ -324,4 +324,28 @@ absl::StatusOr<WorkspaceState> GitWorkspace::State() {
   return state;
 }
 
+absl::Status RunInSandbox(const SandboxRun &run,
+                          std::vector<CheckResult> &results) {
+  // The scratch is the check's own, so it goes whatever the run did, unless
+  // the caller asked to look at it.
+  absl::Cleanup remove_scratch = [&run] {
+    if (!run.keep_scratch) RemoveTree(run.scratch);
+  };
+  ASSIGN_OR_RETURN(Layout layout, MakeLayout(run.scratch));
+  HostPaths host = run.host;
+  if (!run.workspace.empty()) {
+    host.bazel_version_file = absl::StrCat(run.workspace, "/.bazelversion");
+  }
+  Facts facts =
+      GatherFacts(layout.lane, syscalls::geteuid(), syscalls::getegid(), host);
+  LauncherRunner runner({.launcher = run.launcher,
+                         .bwrap = run.bwrap,
+                         .home = run.home,
+                         .lane = layout.lane,
+                         .bazel_cache = layout.bazel_cache,
+                         .gate_slots = layout.gate_slots});
+  results = RunChecks(runner, facts, run.kvm);
+  return absl::OkStatus();
+}
+
 }  // namespace dcfs::lane_acceptance

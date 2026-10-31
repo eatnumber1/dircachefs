@@ -9,7 +9,9 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "tools/agents/lane_acceptance.h"
 
@@ -51,6 +53,29 @@ class GitWorkspace : public Workspace {
   std::string directory_;
   std::string commit_;
 };
+
+// What a run of the checks in the sandbox is given.
+struct SandboxRun {
+  std::string launcher;
+  std::string bwrap;
+  std::string home;
+  // The directory (from MakeScratch) that holds all the run writes.
+  std::string scratch;
+  // The workspace `bazel run` was started from (BUILD_WORKSPACE_DIRECTORY);
+  // empty when there is none. Its .bazelversion is the version the bazel check
+  // expects the sandbox's bazel to print.
+  std::string workspace;
+  bool kvm = false;           // also run the opt-in kvm check
+  bool keep_scratch = false;  // leave the scratch for the caller to look at
+  HostPaths host;             // where the facts are read; the real host's
+};
+
+// Makes the layout in `run.scratch`, reads the facts of the host, runs every
+// check through a LauncherRunner over the layout, and removes the scratch
+// unless `run.keep_scratch`. The checks' results go to `results`; the error is
+// a layout that could not be made, with `results` untouched.
+absl::Status RunInSandbox(const SandboxRun &run,
+                          std::vector<CheckResult> &results);
 
 }  // namespace dcfs::lane_acceptance
 

@@ -221,7 +221,10 @@ TEST_F(SandboxRunTest, RunsEveryCheckThroughTheLauncherWithTheScratchsPaths) {
   std::vector<CheckResult> results;
   ASSERT_THAT(RunInSandbox(run_, results), IsOk());
   std::vector<std::string> names;
-  for (const CheckResult &result : results) names.push_back(result.name);
+  names.reserve(results.size());
+  for (const CheckResult &result : results) {
+    names.push_back(result.name);
+  }
   // The opt-in kvm check is not among them.
   EXPECT_THAT(names, ElementsAre("shell", "git", "python", "tar", "identity",
                                  "cgroup", "exit", "status", "kill", "bazel"));
