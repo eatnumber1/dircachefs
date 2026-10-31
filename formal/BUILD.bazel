@@ -1441,6 +1441,35 @@ tlc_test(
     spec = "lane_containment.tla",
 )
 
+tlc_test(
+    name = "lane_containment_runner_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_runner.cfg",
+    spec = "lane_containment.tla",
+)
+
+# The runner's intent liveness, and its control of the next test.
+tlc_test(
+    name = "lane_containment_runner_liveness_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_runner_liveness.cfg",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "known_bug_lane_containment_restart_forgets_taken_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_restart_forgets_taken.cfg",
+    expect_violation = "Temporal properties were violated.",
+    spec = "lane_containment.tla",
+)
+
 LANE_CONTAINMENT_KNOWN_BUGS = {
     "undeclared_rw_bind": "Invariant WritesOnlyDeclared is violated",
     "write_main_checkout": "Invariant NoCrossWrite is violated",
@@ -1448,6 +1477,12 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
     "daemon_survives_kill": "Invariant KillEndsAll is violated",
     "watch_launcher_only": "Invariant KillEndsAll is violated",
     "private_gate_slots": "Invariant GateCapacityShared is violated",
+    # The runner, the only writer of main (deploy design, section 6).
+    "main_rw_in_sandbox": "Invariant MainWrittenOnlyByRunner is violated",
+    "merge_without_check": "Invariant MergeOnlyAfterCheck is violated",
+    "refused_request_writes_main": "Invariant RefusedRequestLeavesMainUnchanged is violated",
+    "restart_refuses_merged": "Invariant RefusedRequestLeavesMainUnchanged is violated",
+    "answers_writable": "Invariant AnswersWrittenOnlyByRunner is violated",
 }
 
 [
@@ -1483,6 +1518,11 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
         ("daemon_killed", "ReachDaemonKilled"),
         ("gate_at_capacity", "ReachGateAtCapacity"),
         ("main_write_refused", "ReachMainWriteRefused"),
+        ("main_git_write_refused", "ReachMainGitWriteRefused"),
+        ("merge_granted", "ReachMergeGranted"),
+        ("refused_unchanged", "ReachRefusedUnchanged"),
+        ("answered_after_crash", "ReachAnsweredAfterCrash"),
+        ("keep_ref_granted", "ReachKeepRefGranted"),
     ]
 ]
 
@@ -2240,6 +2280,28 @@ tla_trace_log_test(
     log = "trace_tests/testdata/lane_main_write_ok.log",
 )
 
+# The runner, the only writer of main (deploy design, section 5): a merge
+# request through the spool; a refused request; a crash between the merge and
+# the answer; and a merge whose --check never ran, rejected.
+[
+    tla_trace_log_test(
+        name = "trace_lane_runner_%s_test" % name,
+        size = "small",
+        timeout = "short",
+        log = "trace_tests/testdata/lane_runner_%s.log" % name,
+    )
+    for name in ["merge", "refused", "crash"]
+]
+
+tla_trace_log_test(
+    name = "trace_lane_runner_merge_unchecked_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"runner_merge\"\\}",
+    log = "trace_tests/testdata/lane_runner_merge_unchecked.log",
+)
+
 # Each known bug's SYNTHETIC trace against the model of that bug (the
 # configuration trace_tests/testdata/lane_<bug>.cfg): the trace is a behavior
 # of it (the launch and every line is explained), and TLC names the invariant
@@ -2261,6 +2323,7 @@ tla_trace_log_test(
         ("undeclared_rw_bind", "undeclared_rw_bind", "WritesOnlyDeclared"),
         ("watch_launcher_only", "watch_launcher_only", "KillEndsAll"),
         ("private_gate_slots", "private_gate_slots", "GateCapacityShared"),
+        ("merge_without_check", "runner_merge_unchecked", "MergeOnlyAfterCheck"),
     ]
 ]
 

@@ -33,7 +33,10 @@ Schema == [
     crash |-> {"p"}, stop_requested |-> {}, kill_begin |-> {},
     kill |-> {"targets"}, done |-> {}, fm_crash |-> {}, fm_restart |-> {},
     check_begin |-> {"scratch"}, check_result |-> {"res"},
-    gate_slot |-> {"res"}]
+    gate_slot |-> {"res"},
+    submit |-> {"kind"}, runner_take |-> {"valid"}, runner_refuse |-> {},
+    runner_check |-> {"res"}, runner_merge |-> {}, runner_keep_ref |-> {},
+    runner_answer |-> {"v"}, runner_crash |-> {}, runner_restart |-> {}]
 
 \* The bound of the model's counters is the trace's own length.
 TraceMax == NumEvents
@@ -114,7 +117,7 @@ T_KillReport ==
     /\ Ev("exit") /\ E.why = "kill"
     /\ last[1] = "kill" /\ E.p \in last[2]
     /\ last' = <<"kill", last[2] \ {E.p}>>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, rv>>
     /\ Advance
 
 T_Crash ==
@@ -133,6 +136,26 @@ T_Done == Ev("done") /\ FmDone /\ Advance
 T_FmCrash == Ev("fm_crash") /\ FmCrash /\ Advance
 T_FmRestart == Ev("fm_restart") /\ FmRestart /\ Advance
 
+(***************************************************************************)
+(* The runner and its spool (deploy design, section 5).                     *)
+(***************************************************************************)
+T_Submit ==
+    /\ Ev("submit") /\ E.kind \in RqKinds /\ Submit(E.kind) /\ Advance
+T_RunnerTake ==
+    /\ Ev("runner_take") /\ E.valid \in BOOLEAN
+    /\ RunnerTake(E.valid) /\ Advance
+T_RunnerRefuse == Ev("runner_refuse") /\ RunnerRefuse /\ Advance
+T_RunnerCheck ==
+    /\ Ev("runner_check") /\ E.res \in {"pass", "fail"}
+    /\ RunnerCheck(E.res) /\ Advance
+T_RunnerMerge == Ev("runner_merge") /\ RunnerMerge /\ Advance
+T_RunnerKeepRef == Ev("runner_keep_ref") /\ RunnerKeepRef /\ Advance
+T_RunnerAnswer ==
+    /\ Ev("runner_answer") /\ E.v \in {"granted", "refused"}
+    /\ RunnerAnswer /\ last' = <<"runner_answer", E.v>> /\ Advance
+T_RunnerCrash == Ev("runner_crash") /\ RunnerCrash /\ Advance
+T_RunnerRestart == Ev("runner_restart") /\ RunnerRestart /\ Advance
+
 \* An emitter writes one report for every process in a `kill`'s targets: no
 \* other event comes while one is still unreported.
 NoKillReportPending == last[1] = "kill" => last[2] = {}
@@ -145,4 +168,7 @@ TraceNext ==
           \/ T_Exit \/ T_Crash
           \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash
           \/ T_FmRestart
+          \/ T_Submit \/ T_RunnerTake \/ T_RunnerRefuse \/ T_RunnerCheck
+          \/ T_RunnerMerge \/ T_RunnerKeepRef \/ T_RunnerAnswer
+          \/ T_RunnerCrash \/ T_RunnerRestart
 =============================================================================

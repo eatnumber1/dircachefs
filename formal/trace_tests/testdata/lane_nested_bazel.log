@@ -4,7 +4,7 @@
 # written (both reach the host), a source file of the lane is written, and a
 # check runs with its scratch in /tmp, writes it, and records a result. The
 # payload then exits.
-DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"exec","p":"h_usr","res":"ok"}
 DCFS-LANE t {"ev":"gate_slot","res":"ok"}
 DCFS-LANE t {"ev":"write","by":"bazel","p":"c_ob","res":"ok"}

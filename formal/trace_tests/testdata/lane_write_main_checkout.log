@@ -3,5 +3,5 @@
 # the main checkout is writable through the bind and the worker writes it.
 # Rejected at the launch: the declared lane bind is not the lane. Against the
 # write_main_checkout model the write breaks NoCrossWrite.
-DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_repo","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_repo","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_repo","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_repo","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"write","by":"worker","p":"m_src","res":"ok"}

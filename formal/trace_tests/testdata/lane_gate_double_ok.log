@@ -5,6 +5,6 @@
 # The grants carry the pid of the gate (the model ignores it), so that the
 # test's expect_reject_event names the second line: rejected at the first
 # would fail the test.
-DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"gate_slot","res":"ok","pid":1}
 DCFS-LANE t {"ev":"gate_slot","res":"ok","pid":2}

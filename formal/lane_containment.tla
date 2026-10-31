@@ -50,9 +50,12 @@ CONSTANTS
 BugNames == {"none", "scratch_in_source", "daemon_survives_kill",
              "write_main_checkout", "undeclared_rw_bind",
              "watch_launcher_only", "kill_lost_on_crash",
-             "private_gate_slots"}
+             "private_gate_slots", "main_rw_in_sandbox",
+             "merge_without_check", "refused_request_writes_main",
+             "restart_forgets_taken", "restart_refuses_merged",
+             "answers_writable"}
 AllOps == {"exec", "read", "write", "bazel", "spawn", "check", "exit",
-           "crash", "gate_slot"}
+           "crash", "gate_slot", "submit"}
 ASSUME /\ Bug \in BugNames
        /\ WorkerOps \subseteq AllOps
        /\ MaxOps \in Nat /\ MaxFmCrashes \in Nat
@@ -73,7 +76,9 @@ HostFiles == HostRootFiles \cup
               "h_cfg"}                      \* ~/.config: no bind names it
 LaneTree == {"l_src", "l_cov", "l_scr"}     \* the lane's checkout
 OtherLaneTree == {"o_src"}                  \* another lane's checkout
-MainCheckout == {"m_src"}
+MainCheckout == {"m_src", "m_git"}          \* its tree and its .git
+SpoolIn == {"a_in"}                         \* the runner's incoming/
+SpoolAns == {"a_ans"}                       \* the runner's answers/
 DiskCache == {"c_disk"}                     \* .bazelrc:35
 OutputBase == {"c_ob"}                      \* ~/.cache/bazel
 SharedCaches == DiskCache \cup OutputBase
@@ -81,6 +86,7 @@ TmpNames == {"t_scr"}                       \* a name in /tmp, no host file
 GateSlots == {"g_slots"}                    \* /tmp/opencode/dcfs-bazel-slots
 Paths == HostFiles \cup LaneTree \cup OtherLaneTree \cup MainCheckout
          \cup SharedCaches \cup TmpNames \cup GateSlots
+         \cup SpoolIn \cup SpoolAns
 \* Names under /tmp: the private tmpfs where no bind covers them.
 TmpAreaNames == TmpNames \cup GateSlots
 \* tools/diff_coverage/input: what a recorded coverage check's result is
@@ -89,7 +95,7 @@ EvidenceTree == {"l_cov"}
 BazelPaths == {"c_disk", "c_ob"}
 
 Roots == {"d_lane", "d_repo", "d_bazel", "d_disk", "d_cfg", "d_bazelisk",
-          "d_cred", "d_slots"}
+          "d_cred", "d_slots", "d_main", "d_in", "d_ans"}
 Under == [r \in Roots |->
     CASE r = "d_lane" -> LaneTree
       [] r = "d_repo" -> LaneTree \cup OtherLaneTree \cup MainCheckout
@@ -98,7 +104,10 @@ Under == [r \in Roots |->
       [] r = "d_cfg" -> {"h_cfg"}
       [] r = "d_bazelisk" -> {"h_bazelisk"}
       [] r = "d_cred" -> {"h_cred"}
-      [] r = "d_slots" -> GateSlots]
+      [] r = "d_slots" -> GateSlots
+      [] r = "d_main" -> MainCheckout \cup OtherLaneTree \cup LaneTree
+      [] r = "d_in" -> SpoolIn
+      [] r = "d_ans" -> SpoolAns]
 
 \* A check's scratch directory is chosen from these (MakeScratch's parent).
 ScratchDirs == {"sd_tmp", "sd_lane", "sd_cov"}
@@ -123,14 +132,27 @@ BBazelisk == <<"d_bazelisk", "ro">>
 BDisk == <<"d_disk", "rw">>
 BBazel == <<"d_bazel", "rw">>
 BSlots == <<"d_slots", "rw">>   \* a gate takes a slot by locking a file in it
+\* The main checkout with its .git and the lanes' directory, read-only, made
+\* BEFORE the lane's rw bind so that the lane sits on top of it.
+BMain == <<"d_main", "ro">>
 BLane == <<"d_lane", "rw">>
+BIn == <<"d_in", "rw">>         \* the spool's incoming/: submit a request
+BAns == <<"d_ans", "ro">>       \* the spool's answers/: read an answer
 BCred == <<"d_cred", "ro">>
-GoodDeclared == <<BBazelisk, BDisk, BBazel, BSlots, BLane, BCred>>
+GoodDeclared == <<BBazelisk, BDisk, BBazel, BSlots, BMain, BLane, BIn, BAns,
+                  BCred>>
 Declared ==
     CASE Bug = "write_main_checkout" ->   \* the lane is a parent directory
-            <<BBazelisk, BDisk, BBazel, BSlots, <<"d_repo", "rw">>, BCred>>
+            <<BBazelisk, BDisk, BBazel, BSlots, BMain, <<"d_repo", "rw">>,
+              BIn, BAns, BCred>>
       [] Bug = "private_gate_slots" ->    \* /tmp is the lane's tmpfs
-            <<BBazelisk, BDisk, BBazel, BLane, BCred>>
+            <<BBazelisk, BDisk, BBazel, BMain, BLane, BIn, BAns, BCred>>
+      [] Bug = "main_rw_in_sandbox" ->    \* main bound read-write
+            <<BBazelisk, BDisk, BBazel, BSlots, <<"d_main", "rw">>, BLane,
+              BIn, BAns, BCred>>
+      [] Bug = "answers_writable" ->      \* the sandbox can forge an answer
+            <<BBazelisk, BDisk, BBazel, BSlots, BMain, BLane, BIn,
+              <<"d_ans", "rw">>, BCred>>
       [] OTHER -> GoodDeclared
 ExtraMade ==
     IF Bug = "undeclared_rw_bind" THEN <<<<"d_cfg", "rw">>>> ELSE <<>>
@@ -143,10 +165,11 @@ VARIABLES
     chk,    \* [phase, scratch, evidence, res]: the recorded check
     fm,     \* [st, sent, stop, asked, crashes]: the foreman
     ops,    \* the worker's file operations so far
+    rv,     \* the runner and its one request (see "The runner")
     last    \* output only: the step just taken, for the trace spec
 
-vars == <<mnt, pst, sess, io, chk, fm, ops, last>>
-liveVars == <<mnt, pst, sess, io, chk, fm, ops>>
+vars == <<mnt, pst, sess, io, chk, fm, ops, rv, last>>
+liveVars == <<mnt, pst, sess, io, chk, fm, ops, rv>>
 View == liveVars
 
 Init ==
@@ -159,6 +182,9 @@ Init ==
     /\ fm = [st |-> "idle", sent |-> FALSE, stop |-> FALSE, asked |-> FALSE,
              crashes |-> 0]
     /\ ops = 0
+    /\ rv = [st |-> "none", kind |-> "none", valid |-> FALSE, chk |-> "none",
+             v |-> "none", ans |-> "none", wrote |-> FALSE, rn |-> "up",
+             nc |-> 0, mainBy |-> {}]
     /\ last = <<"init">>
 
 (***************************************************************************)
@@ -196,7 +222,7 @@ Launch ==
         IF p \in {"L", "W"} \/ (p = "I" /\ Isolated) THEN "alive" ELSE "none"]
     /\ fm' = [fm EXCEPT !.st = "running"]
     /\ last' = <<"launch", Declared, ExtraMade \o Declared>>
-    /\ UNCHANGED <<sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, sess, io, chk, ops>>
 
 (***************************************************************************)
 (* The worker. An attempt costs an operation, whatever its result. Exec and *)
@@ -209,7 +235,7 @@ Access(ev, p) ==
     /\ WorkerUp /\ ops < MaxOps
     /\ ops' = ops + 1
     /\ last' = <<ev, p, IF Exists(p) THEN "ok" ELSE "ENOENT">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, fm>>
 
 Exec(p) == Access("exec", p)
 Read(p) == Access("read", p)
@@ -245,7 +271,7 @@ GateSlot ==
                  THEN @ \cup {"g_slots"} ELSE @]
     /\ ops' = ops + 1
     /\ last' = <<"gate_slot", GateRes>>
-    /\ UNCHANGED <<mnt, pst, sess, chk, fm>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, chk, fm>>
 
 \* by = "worker": any write; "bazel": the nested Bazel's disk cache and output
 \* base; "check": the recorded check's scratch.
@@ -266,6 +292,10 @@ Write(by, p) ==
         !.checkW = IF by = "check" /\ WriteRes(p) = "ok"
                       /\ Backing(p) = "host"
                    THEN @ \cup {p} ELSE @]
+    /\ rv' = [rv EXCEPT !.mainBy = IF WriteRes(p) = "ok"
+                                       /\ Backing(p) = "host"
+                                       /\ p \in MainCheckout
+                                    THEN @ \cup {"sandbox"} ELSE @]
     /\ ops' = ops + 1
     /\ last' = <<"write", by, p, WriteRes(p)>>
     /\ UNCHANGED <<mnt, pst, sess, chk, fm>>
@@ -278,7 +308,7 @@ Spawn(par, c, s) ==
     /\ pst' = [pst EXCEPT ![c] = "alive"]
     /\ sess' = [sess EXCEPT ![c] = IF s = "own" THEN "own" ELSE sess[par]]
     /\ last' = <<"spawn", par, c, IF s = "own" THEN "own" ELSE sess[par]>>
-    /\ UNCHANGED <<mnt, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, io, chk, fm, ops>>
 
 (***************************************************************************)
 (* The recorded check (lane_acceptance MakeScratch; the diff-coverage       *)
@@ -294,13 +324,13 @@ CheckBegin(sd) ==
     /\ chk' = [phase |-> "running", scratch |-> sd, evidence |-> EvidenceTree,
                res |-> "none"]
     /\ last' = <<"check_begin", sd>>
-    /\ UNCHANGED <<mnt, pst, sess, io, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, fm, ops>>
 
 CheckEnd(r) ==
     /\ "check" \in WorkerOps /\ WorkerUp /\ chk.phase = "running"
     /\ chk' = [chk EXCEPT !.phase = "done", !.evidence = {}, !.res = r]
     /\ last' = <<"check_result", r>>
-    /\ UNCHANGED <<mnt, pst, sess, io, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, fm, ops>>
 
 (***************************************************************************)
 (* Ends. The payload exits, or the launcher or the payload crashes.         *)
@@ -309,13 +339,13 @@ WorkerExits ==
     /\ "exit" \in WorkerOps /\ WorkerUp
     /\ pst' = [pst EXCEPT !["W"] = "dead"]
     /\ last' = <<"exit", "W", "self">>
-    /\ UNCHANGED <<mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
 
 Crash(p) ==
     /\ "crash" \in WorkerOps /\ p \in {"L", "W"} /\ pst[p] = "alive"
     /\ pst' = [pst EXCEPT ![p] = "dead"]
     /\ last' = <<"crash", p>>
-    /\ UNCHANGED <<mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
 
 (***************************************************************************)
 (* The kernel and bubblewrap, step by step (lane-sandbox-2026-10-27.md, 4). *)
@@ -331,28 +361,28 @@ InitExits ==
     /\ (pst["L"] = "dead" \/ pst["W"] = "dead")
     /\ pst' = [pst EXCEPT !["I"] = "exiting"]
     /\ last' = <<"exit", "I", "trigger">>
-    /\ UNCHANGED <<mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
 
 NsZap(p) ==
     /\ Isolated /\ p \in NsOthers /\ pst[p] = "alive"
     /\ pst["I"] \in {"exiting", "dead"}
     /\ pst' = [pst EXCEPT ![p] = "dead"]
     /\ last' = <<"exit", p, "zap">>
-    /\ UNCHANGED <<mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
 
 InitReaped ==
     /\ Isolated /\ pst["I"] = "exiting"
     /\ \A q \in NsOthers : pst[q] # "alive"
     /\ pst' = [pst EXCEPT !["I"] = "dead"]
     /\ last' = <<"exit", "I", "reaped">>
-    /\ UNCHANGED <<mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
 
 MonitorExits ==
     /\ pst["L"] = "alive"
     /\ IF Isolated THEN pst["I"] = "dead" ELSE pst["W"] = "dead"
     /\ pst' = [pst EXCEPT !["L"] = "dead"]
     /\ last' = <<"exit", "L", "monitor">>
-    /\ UNCHANGED <<mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
 
 (***************************************************************************)
 (* The foreman. The stop request is durable (the run directory). KillBegin  *)
@@ -371,14 +401,14 @@ FmAsk ==
     /\ fm.st \notin {"idle", "done"} /\ ~fm.asked
     /\ fm' = [fm EXCEPT !.stop = TRUE, !.asked = TRUE]
     /\ last' = <<"stop_requested">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
 
 FmKillBegin ==
     /\ fm.st = "running" /\ fm.stop
     /\ fm' = [fm EXCEPT !.st = "killing", !.sent = FALSE,
                         !.stop = (Bug # "kill_lost_on_crash")]
     /\ last' = <<"kill_begin">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
 
 Signalled == IF Isolated THEN {"L"} ELSE {"L", "W", "S1", "S2"}
 KillTargets == {p \in Signalled : pst[p] = "alive" /\ sess[p] = "lane"}
@@ -388,27 +418,144 @@ FmKillSend ==
     /\ pst' = [p \in Procs |-> IF p \in KillTargets THEN "dead" ELSE pst[p]]
     /\ fm' = [fm EXCEPT !.sent = TRUE]
     /\ last' = <<"kill", KillTargets>>
-    /\ UNCHANGED <<mnt, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, ops>>
 
 FmDone ==
     /\ fm.st \in {"running", "killing"}
     /\ \A q \in Watched : pst[q] = "dead"
     /\ fm' = [fm EXCEPT !.st = "done", !.stop = FALSE]
     /\ last' = <<"done">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
 
 FmCrash ==
     /\ fm.st \in {"running", "killing"} /\ fm.crashes < MaxFmCrashes
     /\ fm' = [fm EXCEPT !.st = "down", !.sent = FALSE,
                         !.crashes = @ + 1]
     /\ last' = <<"fm_crash">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
 
 FmRestart ==
     /\ fm.st = "down"
     /\ fm' = [fm EXCEPT !.st = "running"]
     /\ last' = <<"fm_restart">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
+
+(***************************************************************************)
+(* The runner (deploy design: docs/plan/notes/lane-containment-deploy-    *)
+(* 2026-10-31.md, section 5). The ONLY actor that writes the main          *)
+(* checkout and the main repository's .git. The sandbox has them read-only  *)
+(* (BMain) and talks to the runner by a spool: it writes a request into     *)
+(* incoming/ (BIn, rw) and reads the answer from answers/ (BAns, ro). The   *)
+(* runner validates the request (a lane that is a lane, a branch name that *)
+(* is one: `valid`), runs main's `merge_lane --check` and, if it passes, the *)
+(* merge, or the keep-ref fetch, and writes the answer. One request at a    *)
+(* time (one request in the model: the runner is serial). Steps are taken   *)
+(* in this order: take (validate), work (check / merge / keep ref / refuse),*)
+(* answer. The runner can crash once between any two steps; on restart it    *)
+(* looks at main itself (`wrote`) and answers from the truth. The            *)
+(* orchestrator (Main) makes no commits to main and has no actor here.      *)
+(*                                                                         *)
+(* rv.st: none, incoming, taken, worked (verdict decided, answer not yet     *)
+(* written), answered, lost (the bug that forgets a taken request).         *)
+(* rv.v is the verdict, rv.ans the written answer; rv.wrote that main was   *)
+(* written for this request; rv.mainBy who wrote main: "runner", "sandbox". *)
+(***************************************************************************)
+RunnerCrashMax == 1
+RqKinds == {"check", "merge", "keep_ref"}
+RqVerdicts == {"none", "granted", "refused"}
+
+Submit(k) ==
+    /\ "submit" \in WorkerOps
+    /\ WorkerUp /\ rv.st = "none"
+    /\ Backing("a_in") = "host" /\ Mode("a_in") = "rw"
+    /\ rv' = [rv EXCEPT !.st = "incoming", !.kind = k]
+    /\ io' = [io EXCEPT !.written = @ \cup {"a_in"}]
+    /\ last' = <<"submit", k>>
+    /\ UNCHANGED <<mnt, pst, sess, chk, fm, ops>>
+
+RunnerUp == rv.rn = "up"
+
+RunnerTake(v) ==
+    /\ RunnerUp /\ rv.st = "incoming"
+    /\ rv' = [rv EXCEPT !.st = "taken", !.valid = v]
+    /\ last' = <<"runner_take", v>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+\* A request that is not valid is refused and runs nothing. The bug
+\* refused_request_writes_main fetches before it validates.
+RunnerRefuse ==
+    /\ RunnerUp /\ rv.st = "taken" /\ ~rv.valid
+    /\ rv' = [rv EXCEPT !.st = "worked", !.v = "refused",
+                        !.wrote = (Bug = "refused_request_writes_main"),
+                        !.mainBy = IF Bug = "refused_request_writes_main"
+                                   THEN @ \cup {"runner"} ELSE @]
+    /\ last' = <<"runner_refuse">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+\* main's `merge_lane --check`: it changes nothing. A `check` request ends
+\* here; a `merge` request goes on to RunnerMerge if it passed.
+RunnerCheck(r) ==
+    /\ RunnerUp /\ rv.st = "taken" /\ rv.valid
+    /\ rv.kind \in {"check", "merge"} /\ rv.chk = "none"
+    /\ rv' = [rv EXCEPT
+        !.chk = r,
+        !.st = IF rv.kind = "check" \/ r = "fail" THEN "worked" ELSE "taken",
+        !.v = IF r = "fail" THEN "refused"
+              ELSE IF rv.kind = "check" THEN "granted" ELSE "none"]
+    /\ last' = <<"runner_check", r>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+\* The fast-forward of main. The bug merge_without_check skips the check.
+RunnerMerge ==
+    /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "merge"
+    /\ \/ rv.chk = "pass"
+       \/ (Bug = "merge_without_check" /\ rv.chk = "none")
+    /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE,
+                        !.mainBy = @ \cup {"runner"}]
+    /\ last' = <<"runner_merge">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+RunnerKeepRef ==
+    /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "keep_ref"
+    /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE,
+                        !.mainBy = @ \cup {"runner"}]
+    /\ last' = <<"runner_keep_ref">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+RunnerAnswer ==
+    /\ RunnerUp /\ rv.st = "worked"
+    /\ rv' = [rv EXCEPT !.st = "answered", !.ans = rv.v]
+    /\ last' = <<"runner_answer", rv.v>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+RunnerCrash ==
+    /\ RunnerUp /\ rv.nc < RunnerCrashMax
+    /\ rv.st \in {"incoming", "taken", "worked"}
+    /\ rv' = [rv EXCEPT !.rn = "down", !.nc = @ + 1]
+    /\ last' = <<"runner_crash">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+\* A restart answers every request it had taken from main's own state: if it
+\* wrote main the request is granted, else it is refused (re-submit). The bug
+\* restart_forgets_taken drops the request; restart_refuses_merged refuses
+\* a request whose merge had landed.
+RunnerRestart ==
+    /\ rv.rn = "down"
+    /\ rv' = [rv EXCEPT
+        !.rn = "up",
+        !.st = IF rv.st \notin {"taken", "worked"} THEN rv.st
+               ELSE IF Bug = "restart_forgets_taken" THEN "lost"
+               ELSE "worked",
+        !.v = IF rv.st \notin {"taken", "worked"} THEN rv.v
+              ELSE IF rv.wrote /\ Bug # "restart_refuses_merged"
+                   THEN "granted" ELSE "refused"]
+    /\ last' = <<"runner_restart">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
+RunnerWork ==
+    \/ \E v \in BOOLEAN : RunnerTake(v)
+    \/ RunnerRefuse \/ (\E r \in {"pass", "fail"} : RunnerCheck(r))
+    \/ RunnerMerge \/ RunnerKeepRef \/ RunnerAnswer
 
 Next ==
     \/ Launch
@@ -424,6 +571,8 @@ Next ==
     \/ MonitorExits
     \/ FmAsk \/ FmKillBegin \/ FmKillSend \/ FmDone
     \/ FmCrash \/ FmRestart
+    \/ \E k \in RqKinds : Submit(k)
+    \/ RunnerWork \/ RunnerCrash \/ RunnerRestart
 
 Spec == Init /\ [][Next]_vars
 
@@ -441,6 +590,7 @@ Fairness ==
     /\ \A p \in NsOthers : WF_liveVars(NsZap(p))
     /\ WF_liveVars(FmKillBegin) /\ WF_liveVars(FmKillSend)
     /\ WF_liveVars(FmDone) /\ WF_liveVars(FmRestart)
+    /\ WF_liveVars(RunnerWork) /\ WF_liveVars(RunnerRestart)
 
 LiveSpec == Spec /\ Fairness
 
@@ -451,6 +601,9 @@ RanOrKilled == (fm.st # "idle") ~> (pst["W"] = "dead")
 \* After a stop was asked for, every process of the lane dies, whatever the
 \* foreman's crashes.
 KilledThenDead == fm.asked ~> (\A p \in Procs : Dead(p))
+\* A submitted request is answered, granted or refused, whatever the runner's
+\* crash.
+EveryRequestAnswered == (rv.st # "none") ~> (rv.st = "answered")
 
 (***************************************************************************)
 (* The safety properties.                                                   *)
@@ -470,6 +623,14 @@ KillEndsAll == fm.st = "done" => \A p \in Procs : Dead(p)
 \* The host's gate capacity holds across the host's gates and the lane's: the
 \* lane's gate shares the host's slots directory.
 GateCapacityShared == HostGateHeld + io.slots <= GateCapacity
+\* Nothing but the runner writes the main checkout or the main repository.
+MainWrittenOnlyByRunner == rv.mainBy \subseteq {"runner"}
+\* The runner writes main for a merge request only after main's --check passed.
+MergeOnlyAfterCheck == (rv.wrote /\ rv.kind = "merge") => rv.chk = "pass"
+\* A request the runner refused left main as it was.
+RefusedRequestLeavesMainUnchanged == (rv.v = "refused") => ~rv.wrote
+\* The sandbox did not write answers/: an answer is the runner's.
+AnswersWrittenOnlyByRunner == io.written \cap SpoolAns = {}
 
 (***************************************************************************)
 (* Witnesses that the good path is reachable (fail-no-answer: a control that *)
@@ -489,9 +650,20 @@ ReachGateAtCapacity == HostGateHeld + io.slots < GateCapacity
 \* The worker tries the main checkout and the host's read-only root refuses.
 \* Reads `last`: the configuration has no VIEW.
 ReachMainWriteRefused == last # <<"write", "worker", "m_src", "EROFS">>
+\* The same for main's .git (a fetch writes there).
+ReachMainGitWriteRefused == last # <<"write", "worker", "m_git", "EROFS">>
+\* A merge is granted and written; a request is refused with main unchanged;
+\* a request is answered after the runner crashed.
+ReachMergeGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
+                       /\ rv.kind = "merge" /\ rv.wrote)
+ReachRefusedUnchanged == ~(rv.st = "answered" /\ rv.ans = "refused"
+                           /\ ~rv.wrote)
+ReachAnsweredAfterCrash == ~(rv.st = "answered" /\ rv.nc = 1)
+ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
+                         /\ rv.kind = "keep_ref")
 
 TypeOK ==
-    /\ Len(mnt.decl) <= 6 /\ Len(mnt.made) <= 7
+    /\ Len(mnt.decl) <= 9 /\ Len(mnt.made) <= 10
     /\ \A i \in 1..Len(mnt.decl) :
         mnt.decl[i][1] \in Roots /\ mnt.decl[i][2] \in {"ro", "rw"}
     /\ \A i \in 1..Len(mnt.made) :
@@ -508,4 +680,11 @@ TypeOK ==
     /\ fm.sent \in BOOLEAN /\ fm.stop \in BOOLEAN /\ fm.asked \in BOOLEAN
     /\ fm.crashes \in 0..MaxFmCrashes
     /\ ops \in 0..MaxOps
+    /\ rv.st \in {"none", "incoming", "taken", "worked", "answered", "lost"}
+    /\ rv.kind \in RqKinds \cup {"none"} /\ rv.valid \in BOOLEAN
+    /\ rv.chk \in {"none", "pass", "fail"}
+    /\ rv.v \in RqVerdicts /\ rv.ans \in RqVerdicts
+    /\ rv.wrote \in BOOLEAN /\ rv.rn \in {"up", "down"}
+    /\ rv.nc \in 0..RunnerCrashMax
+    /\ rv.mainBy \subseteq {"runner", "sandbox"}
 =============================================================================

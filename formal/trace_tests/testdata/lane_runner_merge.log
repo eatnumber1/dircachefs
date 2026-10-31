@@ -1,0 +1,12 @@
+# SYNTHETIC: hand-written, not recorded from code. The design's launch. The
+# sandbox's write to main's .git gets EROFS (main is a read-only bind); it
+# submits a merge request through the spool; the runner validates it, runs
+# main's --check, merges and answers granted. The runner is the only writer
+# of main.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"write","by":"worker","p":"m_git","res":"EROFS"}
+DCFS-LANE t {"ev":"submit","kind":"merge"}
+DCFS-LANE t {"ev":"runner_take","valid":true}
+DCFS-LANE t {"ev":"runner_check","res":"pass"}
+DCFS-LANE t {"ev":"runner_merge"}
+DCFS-LANE t {"ev":"runner_answer","v":"granted"}

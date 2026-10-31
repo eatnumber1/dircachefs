@@ -4,7 +4,7 @@
 # EROFS, the downloaded bazelisk (a declared read-only bind) runs, the host's
 # /tmp is not visible (ENOENT: the lane's /tmp is its own), and the payload
 # exits: init, then the monitor, and the foreman records done.
-DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"exec","p":"h_usr","res":"ok"}
 DCFS-LANE t {"ev":"read","p":"h_cgroup","res":"ok"}
 DCFS-LANE t {"ev":"write","by":"worker","p":"l_src","res":"ok"}

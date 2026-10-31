@@ -143,6 +143,47 @@ runs the same constants with `Bug = "none"`.
 | `kill_lost_on_crash` | `..._kill_lost_on_crash_test` | `Temporal properties were violated.` | launch; spawn; stop asked; the foreman consumes it; crashes; restarts and never kills |
 | `private_gate_slots` | `..._private_gate_slots_test` | `Invariant GateCapacityShared is violated` | launch without the slots bind; the lane's gate grants two slots while the host holds one of two (F309) |
 
+### The runner, the only writer of main
+
+Added 2026-10-31 for the deployment of the containment
+([`docs/plan/notes/lane-containment-deploy-2026-10-31.md`](../docs/plan/notes/lane-containment-deploy-2026-10-31.md),
+sections 5 and 6): the sandbox has the main checkout, its `.git` and the other
+lanes read-only (`d_main`, bound before the lane's rw bind), and reaches main
+only through a spool: it writes a request into `incoming/` (`d_in`, rw) and
+reads the answer from `answers/` (`d_ans`, ro). One host-side runner takes the
+request, validates it, runs main's `merge_lane --check` and then the merge, or
+the keep-ref fetch, and writes the answer; it can crash once, and on restart it
+answers every request it had taken from main's own state. The model has one
+request (`rv`: `st`, `kind`, `valid`, `chk`, `v`, `ans`, `wrote`, `rn`,
+`mainBy`) and the actions `Submit`, `RunnerTake`, `RunnerRefuse`,
+`RunnerCheck`, `RunnerMerge`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash`
+and `RunnerRestart`. The orchestrator makes no commits to main and has no
+actor. `submit` is enabled only when `WorkerOps` has `"submit"`, so the
+configurations above do not change.
+
+Invariants: `MainWrittenOnlyByRunner`, `MergeOnlyAfterCheck`,
+`RefusedRequestLeavesMainUnchanged`, `AnswersWrittenOnlyByRunner`; liveness
+`EveryRequestAnswered`. Tests: `lane_containment_runner_test` (every safety
+invariant) and `lane_containment_runner_liveness_test`.
+
+| `Bug` | Violation | Shortest counterexample |
+|---|---|---|
+| `main_rw_in_sandbox` | `MainWrittenOnlyByRunner` | launch with main bound rw; the worker writes main's tree or `.git` |
+| `merge_without_check` | `MergeOnlyAfterCheck` | submit a merge; take; merge without `--check` |
+| `refused_request_writes_main` | `RefusedRequestLeavesMainUnchanged` | submit; the runner fetches before it validates; refuses |
+| `restart_refuses_merged` | `RefusedRequestLeavesMainUnchanged` | merge lands; the runner crashes; the restart answers refused without looking at main |
+| `answers_writable` | `AnswersWrittenOnlyByRunner` | launch with `answers/` rw; the worker writes a verdict |
+| `restart_forgets_taken` | `EveryRequestAnswered` (temporal) | take; crash; restart drops the request |
+
+Witnesses (`Bug = "none"`): `ReachMergeGranted`, `ReachRefusedUnchanged`,
+`ReachAnsweredAfterCrash`, `ReachKeepRefGranted`, `ReachMainGitWriteRefused`.
+The trace events `submit`, `runner_take` (`valid`), `runner_refuse`,
+`runner_check` (`res`), `runner_merge`, `runner_keep_ref`, `runner_answer`
+(`v`), `runner_crash` and `runner_restart` are replayed by
+`trace_lane_runner_*_test`; they are SYNTHETIC until the runner emits them.
+The `launch` event's `declared` and `made` now include `d_main` (ro) before the
+lane and `d_in` (rw), `d_ans` (ro) after it.
+
 `watch_launcher_only` is a claim about the code as read, not a test of it: the
 note's section 9.
 

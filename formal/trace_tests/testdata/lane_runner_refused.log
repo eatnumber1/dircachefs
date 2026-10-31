@@ -1,0 +1,8 @@
+# SYNTHETIC: hand-written, not recorded from code. A request the runner finds
+# invalid is refused and answered; main is not written. A second request
+# cannot be submitted until the first is answered; a keep-ref is not tried.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"submit","kind":"keep_ref"}
+DCFS-LANE t {"ev":"runner_take","valid":false}
+DCFS-LANE t {"ev":"runner_refuse"}
+DCFS-LANE t {"ev":"runner_answer","v":"refused"}
