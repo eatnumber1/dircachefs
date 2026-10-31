@@ -42,6 +42,10 @@ slots are shared and metered. This is the second moratorium-exit condition
 (russ, 2026-10-30).
 Rows: F87 F111 F118 F190 F202 F232 F269 F276 (and F293, allocated but not yet
 in the file).
+Deployment pending: the launcher is merged (bb686df1), but no agent runs
+inside it yet. Workers and foreman sessions run inside lane_sandbox, with
+main writes only through a host-side runner (russ, 2026-10-31: "I'd prefer
+mechanization in this part to keep main clean and healthy"). Owner: foreman-7.
 
 Fired triggers (2026-10-30), candidates to activate: F87
 
