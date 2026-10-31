@@ -122,7 +122,7 @@ jobs:
         working-directory: src
         run: |
           mkdir -p badges
-          bazel run //tools/badges:badge_json -- mutation \
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- mutation \
             --input "$GITHUB_WORKSPACE/report.md" \
             --out "$PWD/badges/mutation.json"
       - name: Upload the mutation badge
