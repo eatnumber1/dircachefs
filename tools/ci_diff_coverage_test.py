@@ -54,10 +54,14 @@ class CiDiffCoverageTest(unittest.TestCase):
         # YAML has no model of the shell command inside its run scalar; do
         # not execute that scalar (it also runs Bazel).
         commands = re.findall(
-            r"^\s*(bazel run //tools/diff_coverage:check -- [^\n]+)$",
+            r"^\s*(python3 -I tools/agents/bazel_gate.py bazel run "
+            r"//tools/diff_coverage:check -- [^\n]+)$",
             text, re.MULTILINE)
+        # Through the gate, like every Bazel client of the workflow
+        # (tools/repo_shape.py, bazel_through_the_gate).
         self.assertEqual(commands, [
-            'bazel run //tools/diff_coverage:check -- --base="$BASE" '
+            'python3 -I tools/agents/bazel_gate.py bazel run '
+            '//tools/diff_coverage:check -- --base="$BASE" '
             '--lcov="$PWD/ci-coverage/coverage.lcov"'])
         # The diff is the tool's own: no step of the workflow makes one for
         # it, and nothing is copied into the source tree.
