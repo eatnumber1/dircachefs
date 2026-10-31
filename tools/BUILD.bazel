@@ -1663,6 +1663,7 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["test_first_main_test.cc"],
+    cov_objects = [":test_first_tool_static"],
     data = [":test_first_tool_static"],
     deps = [
         ":process_runner",
@@ -1671,6 +1672,7 @@ qemu_cc_test(
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

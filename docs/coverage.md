@@ -77,8 +77,6 @@ add its row here.
 | `tools/agents/foreman_main.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_launch_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
 | `tools/agents/foreman_owner.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_owner_run_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
 | `tools/agents/foreman_wrapup.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_owner_run_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
-| `tools/test_first_main.cc` | `(no coverage record)` | no instrumented binary links this `main`: its test, test_first_main_test, runs the command as the child process //tools:test_first_tool_static in a guest, and the pre-merge coverage run of the gate-clients series reported no record of the file; MainTest tests its flags, including --bazel_gate, through that child |
-
 
 ## Known coverage artifacts
 

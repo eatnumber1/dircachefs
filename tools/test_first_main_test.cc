@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -218,12 +219,16 @@ TEST_F(MainTest, BazelTestRunsThroughTheGateAndNeverPlain) {
 TEST_F(MainTest, TheGatePathIsAbsoluteBeforeTheWorkspaceIsEntered) {
   // `bazel run` gives the runfiles path, relative to where the tool starts.
   ASSERT_OK_AND_ASSIGN(std::string started_in, syscalls::getcwd());
+  // Back to where the test started however it ends: an ASSERT_ returns from
+  // the test at once, and the tests after it would run in /tmp.
+  absl::Cleanup restore = [&started_in] {
+    EXPECT_THAT(syscalls::chdir(started_in), IsOk());
+  };
   ASSERT_THAT(syscalls::chdir("/tmp"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       CommandResult result,
       ToolWithoutGate(
           {"--first=A", "--last=B", "--bazel_gate=fake-gate/bazel_gate.py"}));
-  ASSERT_THAT(syscalls::chdir(started_in), IsOk());
   EXPECT_EQ(result.exit_code, 3) << result.output;
   EXPECT_THAT(
       CallLines(),
