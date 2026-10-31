@@ -31,6 +31,13 @@ Each function takes the root of a source tree and returns a list of problems
   tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks
   (docs/plan/followups.tsv, the 2026-10-25 no-new-shell row: a worker grew
   cost_lib.sh by 127 lines, guest/init and scripts/mkinitramfs.sh with it);
+- shell_in_the_tree: the C++-over-shell rule over the whole tree
+  (docs/rules/style/cpp-over-shell.md): a `.sh` file (or a file whose first
+  line is a shell shebang) outside test/qemu/ is listed in
+  tools/repo_shape_shell_files.txt, and a shell shebang literal written into
+  any file (a script generated as a string in a Python or C++ test) is
+  counted per file in tools/repo_shape_shell_shebangs.txt; both lists only
+  shrink (russ, 2026-10-31);
 - xfstests_slow_shards: BUILD's per-backing counts match ceil(slow tests / 2),
   keeping two per-test limits inside the run budget;
 - new_guest_script_thin_glue: a guest script the guest-shell list does not
@@ -416,6 +423,101 @@ def guest_shell_lines(root):
         "test/qemu/guest/guest.h), not in the script; the shell of "
         "test/qemu/ only shrinks",
         lambda path: THIN_GLUE_RULE)
+
+
+SHELL_FILES_LIST = ("tools", "repo_shape_shell_files.txt")
+SHELL_FILES_LIST_PATH = "/".join(SHELL_FILES_LIST)
+SHELL_SHEBANGS_LIST = ("tools", "repo_shape_shell_shebangs.txt")
+SHELL_SHEBANGS_LIST_PATH = "/".join(SHELL_SHEBANGS_LIST)
+CPP_OVER_SHELL_RULE = "docs/rules/style/cpp-over-shell.md"
+# A shell shebang written anywhere in a file: `#!`, optionally spaced, then a
+# shell interpreter by its whole word, directly (`#!/bin/sh`, `#! /bin/sh`,
+# `#!/usr/local/bin/bash`) or through env (`#!/usr/bin/env bash`, with
+# options such as `-S`), or busybox's sh. A python or tcl interpreter is not
+# shell, and neither is a word that only starts with sh (shellcheck).
+SHEBANG_LITERAL_RE = re.compile(
+    r"#![ \t]*(?:/usr/bin/env[ \t]+(?:-[A-Za-z]+[ \t]+)*"
+    r"|(?:/[A-Za-z0-9_.-]+)*/)?"
+    r"(?:busybox[ \t]+sh|zsh|ksh|dash|ash|bash|sh)\b(?![-\w])")
+# Markdown shows shebangs as documentation; it is not a source file.
+SHEBANG_SKIPPED_SUFFIXES = (".md",)
+
+
+def read_text_or_none(root, path):
+    """The file's text, or None for a file that is gone or not text."""
+    try:
+        return read(root, *path.split("/"))
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def shell_in_the_tree(root, tracked=None):
+    """The C++-over-shell rule (docs/rules/style/cpp-over-shell.md) over the
+    whole tree. The guest-shell checks only see test/qemu/; a script that is
+    written as a string into a Python or C++ test, or a new `.sh` elsewhere,
+    got past them (russ, 2026-10-31). So:
+
+    - a shell file outside test/qemu/ (a `.sh` file, or a file whose first
+      line is a shell shebang) is listed in tools/repo_shape_shell_files.txt,
+      a list that only shrinks; test/qemu/ stays with no_new_guest_shell and
+      guest_shell_lines;
+    - a shell shebang literal anywhere else in a file's text (not its own
+      first line when that is its shebang; not Markdown) is counted per file
+      in tools/repo_shape_shell_shebangs.txt, a list that only shrinks.
+
+    A list that is missing is a problem, never a pass: the check did not
+    run."""
+    problems = []
+    for parts in (SHELL_FILES_LIST, SHELL_SHEBANGS_LIST):
+        if not os.path.isfile(os.path.join(root, *parts)):
+            problems.append(problem(
+                "/".join(parts), "is missing, so the shell in the tree was "
+                "not checked", "restore it from git (the lists only shrink)",
+                CPP_OVER_SHELL_RULE))
+    if problems:
+        return problems
+    shell_files = set()
+    literals = {}
+    for path in sorted(tracked_files(root, tracked)):
+        text = read_text_or_none(root, path)
+        if text is None:
+            continue
+        lines = text.splitlines()
+        own_shebang = bool(
+            lines and lines[0].startswith("#!")
+            and SHELL_SHEBANG_RE.search(lines[0]))
+        if (path.endswith(".sh") or own_shebang) and not path.startswith(
+                "test/qemu/"):
+            shell_files.add(path)
+        if path.endswith(SHEBANG_SKIPPED_SUFFIXES):
+            continue
+        count = sum(
+            len(SHEBANG_LITERAL_RE.findall(line))
+            for number, line in enumerate(lines)
+            if not (number == 0 and own_shebang))
+        if count:
+            literals[path] = count
+    listed = set(
+        line.strip()
+        for line in read(root, *SHELL_FILES_LIST).splitlines()
+        if line.strip() and not line.startswith("#"))
+    for path in sorted(shell_files - listed):
+        problems.append(problem(
+            path,
+            "is a new shell file (the list %s does not grow)" %
+            SHELL_FILES_LIST_PATH,
+            "write it in C++ (a cc_binary or cc_test)", CPP_OVER_SHELL_RULE))
+    for path in sorted(listed - shell_files):
+        problems.append(problem(
+            SHELL_FILES_LIST_PATH,
+            "lists %s, which is gone (the list only shrinks)" % path,
+            "take that line off", CPP_OVER_SHELL_RULE))
+    problems += compare_counts(
+        literals, known_counts(root, SHELL_SHEBANGS_LIST),
+        SHELL_SHEBANGS_LIST_PATH, "shell shebang literal(s)",
+        "write it in C++ (a script held in a string is shell all the same)",
+        lambda path: CPP_OVER_SHELL_RULE)
+    return problems
 
 
 # The one form of sourcing guest_scripts_used tracks (guest_scripts), here
@@ -3309,7 +3411,8 @@ def bazel_through_the_gate(root, tracked=None):
 # (step 25.51).
 CHECKS = (
     third_party_readmes, guest_scripts_used, guest_sleeps,
-    no_new_guest_shell, guest_shell_lines, new_guest_script_thin_glue,
+    no_new_guest_shell, guest_shell_lines, shell_in_the_tree,
+    new_guest_script_thin_glue,
     fixed_arrays, absl_prefixed_status_macros,
     nodiscard_on_status, project_prefix, disabled_checks_listed,
     no_test_only_comments, no_testonly_friends, rule_index,

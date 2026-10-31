@@ -1,0 +1,48 @@
+# Shell files outside test/qemu/ (a *.sh file, or a file whose first line is a
+# shell shebang), one path per line: tools/repo_shape.py shell_in_the_tree.
+# A list that only shrinks (docs/rules/style/cpp-over-shell.md; russ,
+# 2026-10-31): a new shell file is refused, write it in C++. test/qemu/ is
+# counted by no_new_guest_shell and guest_shell_lines.
+.github/ci/accelerator.sh
+.github/ci/badges.sh
+.github/ci/collect-logs.sh
+.github/ci/commit_subjects.sh
+.github/ci/coverage.sh
+.github/ci/filter_lcov.sh
+.github/ci/noisy.sh
+.github/ci/osv.sh
+.github/ci/pmu.sh
+.github/ci/prepare.sh
+.github/ci/profile.sh
+.github/ci/shard.sh
+.github/ci/test.sh
+.github/ci/trim-disk-cache.sh
+formal/trace_validate.sh
+third_party/act/act.sh.tpl
+third_party/alpine/busybox_test.sh
+third_party/alpine/busybox_test_self_check.sh
+third_party/alpine/tools_test.sh
+third_party/debian/scripts/lock_debs.sh
+third_party/debian/scripts/ownership_test.sh
+third_party/debian/scripts/version_check.sh
+third_party/e2fsprogs/mke2fs_conf_test.sh
+third_party/tlaplus/tla_java_tool.sh.tpl
+third_party/tlaplus/tlc_test_runner.sh.tpl
+tools/collect_logs_test.sh
+tools/commit_subjects_test.sh
+tools/coverage_gate.sh
+tools/coverage_gate_self_check_test.sh
+tools/githooks/commit-msg
+tools/install_hooks.sh
+tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh
+tools/kernel_bugs/ext4_casefold_tune/reproduce.sh
+tools/pmu_report_test.sh
+tools/reproducible_build.sh
+tools/shard_test.sh
+tools/smoke_readonly.sh
+tools/test_sh_test.sh
+tools/toolchain_hermetic_self_check_test.sh
+tools/toolchain_hermetic_test.sh
+tools/toolchain_self_check_test.sh
+tools/toolchain_test.sh
+tools/trim_disk_cache_test.sh

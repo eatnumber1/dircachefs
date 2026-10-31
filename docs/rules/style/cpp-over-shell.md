@@ -1,7 +1,7 @@
 ---
 id: rule-cpp-over-shell
 kind: local
-mechanized: none
+mechanized: repo_shape:shell_in_the_tree
 audience: [author, style-review]
 strength: rule
 section: 4

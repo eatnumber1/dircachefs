@@ -545,7 +545,6 @@ the guide. A rule a check enforces is in
 
 ## 4. Shell
 
-- [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md)
 - [Google's shell guide applies](/docs/rules/style/google-shell-applies.md)
 - [Host-side scripts are bash](/docs/rules/style/host-scripts-bash.md)
 - [Guest scripts are busybox sh](/docs/rules/style/guest-scripts-busybox-sh.md)

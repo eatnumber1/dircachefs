@@ -2275,7 +2275,8 @@ class RealModelRegistryTest(unittest.TestCase):
 
 # The shrink-only lists of the comment rules.
 NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
-             "repo_shape_first_person.txt")
+             "repo_shape_first_person.txt", "repo_shape_shell_files.txt",
+             "repo_shape_shell_shebangs.txt")
 
 
 class CliFixture:
@@ -2516,6 +2517,12 @@ class BazelThroughTheGateTest(CliFixture, unittest.TestCase):
 
     def put(self, path, text):
         write(self.root, path, with_header(path, text))
+        if path.endswith(".sh") and not path.startswith("test/qemu/"):
+            # A fixture script outside test/qemu/ is existing shell, as far
+            # as shell_in_the_tree is concerned; this class tests another rule.
+            with open(os.path.join(self.root, repo_shape.SHELL_FILES_LIST_PATH),
+                      "a", encoding="utf-8") as f:
+                f.write(path + "\n")
 
     def refused(self, path, text, command, needle):
         """Writes `text` as `path` and expects the one problem, about the
@@ -3009,7 +3016,7 @@ TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
                      "carried_copies", "step_numbers_in_comments",
                      "long_comment_blocks", "first_person_in_docs",
                      "rule_anchor_links", "waiting_loops",
-                     "bazel_through_the_gate"})
+                     "bazel_through_the_gate", "shell_in_the_tree"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -3028,6 +3035,7 @@ MUTATIONS = {
     "guest_sleeps": lambda root: write(
         root, "test/qemu/guest/new.sh", "sleep 1\n"),
     "no_new_guest_shell": lambda root: write(root, "test/qemu/new.sh"),
+    "shell_in_the_tree": lambda root: write(root, "tools/new_tool.sh"),
     "guest_shell_lines": lambda root: write(
         root, "test/qemu/guest/a.sh",
         '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n'
@@ -3104,6 +3112,161 @@ MUTATIONS = {
 }
 
 HASH = hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()
+
+
+class ShellInTheTreeTest(unittest.TestCase):
+    """repo_shape.shell_in_the_tree: docs/rules/style/cpp-over-shell.md over
+    the whole tree, not only test/qemu/: a new `.sh` file, or a shell shebang
+    written into any other source file (a script generated as a string in a
+    Python or C++ test), is refused unless the lists name it; the lists only
+    shrink."""
+
+    RULE = "docs/rules/style/cpp-over-shell.md"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        write(self.root, "tools/repo_shape_shell_files.txt",
+              "# known\ntools/old.sh\n")
+        write(self.root, "tools/repo_shape_shell_shebangs.txt",
+              "# known\ntools/old_test.py 2\n")
+        write(self.root, "tools/old.sh", "#!/bin/bash\necho hi\n")
+        write(self.root, "tools/old_test.py",
+              'A = "#!/bin/sh\\necho a"\nB = "#!/usr/bin/env bash\\n"\n')
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def check(self):
+        return repo_shape.shell_in_the_tree(
+            self.root, tracked=sorted(files(self.root)))
+
+    def test_the_listed_shell_and_literals_pass(self):
+        self.assertEqual([], self.check())
+
+    def test_a_new_sh_file_is_refused_and_the_message_says_write_c_plus_plus(
+            self):
+        write(self.root, "tools/new_tool.sh", "echo hi\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems))
+        self.assertIn("tools/new_tool.sh: is a new shell file", problems[0])
+        self.assertIn("write it in C++", problems[0])
+        self.assertTrue(problems[0].endswith("see " + self.RULE), problems[0])
+
+    def test_a_new_sh_file_anywhere_is_refused(self):
+        for path in ("a.sh", "docs/x.sh", "third_party/y/z.sh",
+                     "dcfs/testonly/q.sh", ".github/ci/w.sh"):
+            with self.subTest(path=path):
+                write(self.root, path, "echo hi\n")
+                self.assertEqual(1, len(self.check()), path)
+                os.remove(os.path.join(self.root, path))
+
+    def test_a_file_with_a_shell_shebang_and_no_extension_is_a_new_shell_file(
+            self):
+        write(self.root, "tools/runme", "#!/usr/bin/env bash\necho hi\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems))
+        self.assertIn("tools/runme: is a new shell file", problems[0])
+
+    def test_a_python_or_tcl_shebang_is_not_shell(self):
+        write(self.root, "tools/p", "#!/usr/bin/env python3\nprint(1)\n")
+        write(self.root, "tools/t", "#!/usr/bin/tclsh\nputs hi\n")
+        write(self.root, "tools/w", "#!/usr/bin/wish\n")
+        self.assertEqual([], self.check())
+
+    def test_the_guest_scripts_stay_with_their_own_checks(self):
+        # test/qemu/ shell is counted by no_new_guest_shell and
+        # guest_shell_lines; this check does not report it twice.
+        write(self.root, "test/qemu/guest/new.sh", "echo hi\n")
+        self.assertEqual([], self.check())
+
+    def test_a_shebang_written_into_a_python_string_is_refused(self):
+        write(self.root, "tools/gen_test.py",
+              'SCRIPT = "#!/bin/sh\\necho hi\\n"\n')
+        problems = self.check()
+        self.assertEqual(1, len(problems))
+        self.assertIn("tools/gen_test.py: has 1 shell shebang literal(s), 0 "
+                      "known", problems[0])
+        self.assertIn("write it in C++", problems[0])
+        self.assertTrue(problems[0].endswith("see " + self.RULE), problems[0])
+
+    def test_a_shebang_written_into_cc_h_bzl_and_build_files_is_refused(self):
+        texts = {
+            "dcfs/x_test.cc": 'const char* k = "#!/bin/bash\\nexit 0\\n";\n',
+            "dcfs/x.h": '#define S "#!/usr/bin/env sh\\n"\n',
+            "tools/x.bzl": 'S = "#!/bin/dash\\n"\n',
+            "tools/BUILD.bazel": 'genrule(cmd = "echo \'#!/bin/ash\' > $@")\n',
+        }
+        for path, text in texts.items():
+            with self.subTest(path=path):
+                write(self.root, path, text)
+                problems = self.check()
+                self.assertEqual(1, len(problems), (path, problems))
+                self.assertIn(path, problems[0])
+                os.remove(os.path.join(self.root, path))
+
+    def test_every_shell_interpreter_spelling_is_a_literal(self):
+        for literal in ("#!/bin/sh", "#!/bin/bash", "#!/usr/bin/env sh",
+                        "#!/usr/bin/env bash", "#! /bin/sh", "#!/bin/dash",
+                        "#!/usr/bin/env -S bash -e", "#!/bin/busybox sh",
+                        "#!/usr/local/bin/bash", "#!/bin/zsh"):
+            with self.subTest(literal=literal):
+                write(self.root, "tools/g_test.py", 'X = "%s\\n"\n' % literal)
+                self.assertEqual(1, len(self.check()), literal)
+                os.remove(os.path.join(self.root, "tools/g_test.py"))
+
+    def test_other_interpreters_and_words_are_not_literals(self):
+        write(self.root, "tools/g_test.py",
+              'X = "#!/usr/bin/env python3"\nY = "#!/usr/bin/tclsh"\n'
+              'Z = "#!/bin/shellcheck"\nW = "#!/bin/bashful"\n')
+        self.assertEqual([], self.check())
+
+    def test_a_literal_beyond_the_listed_count_is_refused(self):
+        write(self.root, "tools/old_test.py",
+              'A = "#!/bin/sh\\n"\nB = "#!/bin/bash\\n"\nC = "#!/bin/sh\\n"\n')
+        problems = self.check()
+        self.assertEqual(1, len(problems))
+        self.assertIn("has 3 shell shebang literal(s), 2 known", problems[0])
+
+    def test_the_lists_only_shrink(self):
+        write(self.root, "tools/old_test.py", 'A = "#!/bin/sh\\n"\n')
+        problems = self.check()
+        self.assertEqual(1, len(problems))
+        self.assertIn("lists 2 for tools/old_test.py, which has 1",
+                      problems[0])
+        os.remove(os.path.join(self.root, "tools/old.sh"))
+        problems = self.check()
+        self.assertEqual(2, len(problems))
+        self.assertTrue(any("lists tools/old.sh, which is gone" in p
+                            for p in problems), problems)
+
+    def test_a_shell_files_own_first_line_is_not_a_literal(self):
+        # old.sh starts with a shebang and is listed; its first line is the
+        # file's shebang, not a literal written into a source file. A second
+        # shebang in the same file (a heredoc that writes a script) is one.
+        self.assertEqual([], self.check())
+        write(self.root, "tools/old.sh",
+              "#!/bin/bash\ncat > x <<'E'\n#!/bin/sh\necho\nE\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems))
+        self.assertIn("tools/old.sh: has 1 shell shebang literal(s)",
+                      problems[0])
+
+    def test_markdown_may_show_a_shebang(self):
+        write(self.root, "docs/x.md", "```\n#!/bin/sh\n```\n")
+        self.assertEqual([], self.check())
+
+    def test_a_missing_list_gives_no_answer_not_a_pass(self):
+        os.remove(os.path.join(self.root, "tools/repo_shape_shell_files.txt"))
+        problems = self.check()
+        self.assertTrue(problems)
+        self.assertIn("repo_shape_shell_files.txt", problems[0])
+
+    def test_a_binary_file_is_skipped_not_a_crash(self):
+        full = os.path.join(self.root, "tools/blob.bin")
+        with open(full, "wb") as f:
+            f.write(b"\xff\xfe#!/bin/sh\n\x00")
+        self.assertEqual([], self.check())
 
 
 class CarriedCopiesTest(unittest.TestCase):

@@ -1,0 +1,48 @@
+# Shell shebang literals (a hash, a bang and a shell interpreter) written into
+# a file other than as its own first line, `path count` per line:
+# tools/repo_shape.py shell_in_the_tree. A script held in a string is shell
+# all the same. A list that only shrinks (docs/rules/style/cpp-over-shell.md;
+# russ, 2026-10-31); Markdown is not scanned.
+dcfs/fsck_test.cc 1
+docs/plan/notes/embeddings-benchmark-2026-10-24/data/use_a_queries.jsonl 5
+formal/trace.bzl 2
+test/qemu/guest/init 4
+test/qemu/guest/mount_dcfs.sh 1
+test/qemu/guest/mount_dcfs_systemd.sh 1
+test/qemu/guest/sibylfs_lib.sh 1
+test/qemu/guest/xfstests.sh 1
+test/qemu/identity_oracle_test.sh 1
+test/qemu/mkinitramfs_test.sh 4
+test/qemu/require_commands_test.sh 1
+test/qemu/run_qemu_cost_test.sh 3
+test/qemu/run_qemu_mkfs_test.sh 4
+test/qemu/run_qemu_ram_disks_test.sh 2
+test/qemu/run_qemu_verdict_cc_test.cc 4
+test/qemu/run_qemu_verdict_test.sh 4
+test/qemu/scripts/mkxfstests_rootfs.py 2
+test/qemu/scripts/run-qemu.sh 1
+third_party/alpine/alpine.bzl 1
+third_party/alpine/busybox_test_self_check.sh 1
+third_party/linux/required_options.txt 1
+third_party/tlaplus/tlc_test_runner_test.py 1
+tools/agents/bazel_gate_test.py 4
+tools/agents/dashboard_lanes_test.py 1
+tools/agents/dashboard_test.py 1
+tools/agents/followups_test.py 1
+tools/agents/foreman_history_test.cc 4
+tools/agents/foreman_launch_test.cc 8
+tools/agents/foreman_owner_backend_test.cc 1
+tools/agents/foreman_owner_run_test.cc 5
+tools/agents/foreman_test.py 6
+tools/agents/lane_acceptance_main_test.cc 3
+tools/agents/lane_acceptance_runner_test.cc 6
+tools/agents/lane_sandbox_guest_test.cc 1
+tools/agents/lane_sandbox_launcher_test.cc 2
+tools/agents/premerge_test.py 2
+tools/agents/test_sh_listing_test.py 1
+tools/agents/testonly/lane_fixture.py 1
+tools/mutation/mutate_test.py 2
+tools/mutation/mutate_tla_test.py 1
+tools/repo_shape.py 4
+tools/repo_shape_self_check_test.py 48
+tools/test_first_main_test.cc 3
