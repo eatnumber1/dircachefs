@@ -1753,11 +1753,13 @@ The timings that other scripts print (`cancel_inventory.sh`, `destroy.sh`,
 
 ### Load starvation
 
-`run-qemu.sh` reads the host's CPU pressure (`some` in `/proc/pressure/cpu`, the
-microseconds in which at least one task of the host was runnable and had no CPU;
-a container's cgroup has a `cpu.pressure` of its own, named by
-`$DCFS_PRESSURE_FILE`) before QEMU starts and after it ends, and prints it
-beside the wall time:
+`run-qemu.sh` asks `$DCFS_PRESSURE_PROBE` (`test/qemu/pressure_probe.cc`) for the
+host's pressure before QEMU starts and after it ends: the CPU pressure (`some`
+in `/proc/pressure/cpu`, the microseconds in which at least one task of the host
+was runnable and had no CPU; a container's cgroup has a `cpu.pressure` of its
+own, named by `$DCFS_PRESSURE_FILE`) and the IO pressure (`some` in
+`/proc/pressure/io`, or the file `$DCFS_IO_PRESSURE_FILE` names). It prints the
+CPU pressure beside the wall time:
 
     run-qemu.sh: time: guest wall 52.7 s, host CPU 35.8 s (user 35.1, system 0.6), host CPU pressure 20.8 s (39% of the wall)
     run-qemu.sh: load-starved: the host had a task waiting for a CPU for 20% or more of this run's wall time (...)
@@ -1768,7 +1770,14 @@ own and in its verdict, pass or fail; it never fails a run by itself, so a
 timeout that has the flag was the host's and one that has not was probably a
 hang. It is there for a guest that was killed by the time limit, which prints
 nothing about itself: a host without pressure information (a kernel without
-`CONFIG_PSI`) has no flag, and the time line says so.
+`CONFIG_PSI`) has no flag, and the time line says so. A `FAIL` verdict carries
+both pressures in its parentheses, e.g. `FAIL (timeout; see /log; host CPU
+pressure 4.0 s (40% of the wall), IO pressure 2.0 s (20% of the wall))`.
+
+A boot 1 of `--power-cut` that the time limit (the watchdog) killed before it
+printed its marker says so: `FAIL (timed out after 120 s (watchdog), boot 1 of
+2; see ...)`, and the driver's line for the scenario gives that as the reason
+instead of "boot 1 never reached the cut".
 
 **This is not the comparison the plan names** (wall time against CPU plus I/O
 by a factor), and the measurements are why. Wall time against the CPU the host

@@ -2753,10 +2753,14 @@ test_suite(
     ],
 )
 
-# F317: reads the "some" total of a PSI file for run-qemu.sh's verdicts.
+# F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.
 cc_binary(
     name = "pressure_probe",
     srcs = ["pressure_probe.cc"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
     features = select({
         ":asan_build": [],
         ":ubsan_build": [],

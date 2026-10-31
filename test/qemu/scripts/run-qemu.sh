@@ -12,9 +12,7 @@
 # --mkfs-btrfs, in front of the other flags. The kernel is Alpine's
 # linux-virt, whose drivers are modules: --modules <cpio.gz> (step 24.2), the
 # archive mkmodules.py builds for the test, is appended to the shared
-# initramfs, and guest/init loads what it lists. --pressure-probe <program>
-# (F317) is //test/qemu:pressure_probe, which words the host's CPU and IO
-# pressure for the verdict.
+# initramfs, and guest/init loads what it lists.
 # Two modes:
 #
 #   run-qemu.sh --unit --qemu <qemu-system-x86_64> --qboot <qboot.rom> \
@@ -67,14 +65,19 @@
 #       whose guest printed no COST line fails, and so does one with a budget
 #       for reads that counted no read (it counted nothing).
 #
-#   Load (step 26.17): the host's CPU pressure (the time some task of the host
-#       waited for a CPU, /proc/pressure/cpu, or $DCFS_PRESSURE_FILE: a container's
-#       cgroup has its own cpu.pressure) between the start of QEMU and its end is
-#       printed beside the wall time, and a run that lost 20% or more of its wall
-#       time to it is marked "load-starved" in that line and its verdict (a
-#       diagnostic, never a failure of its own): a timeout or a slow run there is
-#       the host's, and a guest that was killed by the time limit, which says
-#       nothing about itself, can be told from one that hung.
+#   Load (step 26.17, F317): the host's CPU pressure (the time some task of the
+#       host waited for a CPU, /proc/pressure/cpu, or $DCFS_PRESSURE_FILE: a
+#       container's cgroup has its own cpu.pressure) and IO pressure
+#       (/proc/pressure/io, or $DCFS_IO_PRESSURE_FILE) between the start of
+#       QEMU and its end are asked of $DCFS_PRESSURE_PROBE
+#       (test/qemu/pressure_probe.cc). The CPU pressure is printed beside the
+#       wall time, and a run that lost 20% or more of its wall time to it is
+#       marked "load-starved" in that line and its verdict (a diagnostic, never
+#       a failure of its own): a timeout or a slow run there is the host's.
+#       A FAIL verdict carries both pressures. A boot 1 of --power-cut that
+#       the time limit killed before its marker says "timed out after N s
+#       (watchdog), boot 1 of 2" in its verdict and, in the driver's line for
+#       the scenario, as the reason.
 #
 #   Affinity (step 26.17): DCFS_PIN_NON_SMT=1 pins QEMU to non-SMT cores (one
 #       logical CPU per physical core from sysfs thread_siblings_list) to
@@ -175,8 +178,8 @@ set -eu
 # test/qemu/README.md.
 QEMU_BIN=""
 QBOOT=""
-# F317: //test/qemu:pressure_probe, which reads the PSI files (usage above); a
-# test that runs this script itself may name it in $DCFS_PRESSURE_PROBE.
+# F317: //test/qemu:pressure_probe, which reads the PSI files (usage above),
+# named in $DCFS_PRESSURE_PROBE.
 PRESSURE_PROBE=${DCFS_PRESSURE_PROBE:-}
 
 # R3 (L5): the scratch disks are formatted by the pinned, Bazel-built mkfs
@@ -460,10 +463,6 @@ while :; do
 		;;
 	--qboot)
 		QBOOT=$2
-		shift 2
-		;;
-	--pressure-probe)
-		PRESSURE_PROBE=$2
 		shift 2
 		;;
 	--mke2fs)
@@ -971,7 +970,7 @@ result() {
 load_report() {
 	eval "$("$PRESSURE_PROBE" --end "$WORKDIR/pressure" "$start" "$end" "$LOG")"
 }
-"${PRESSURE_PROBE:?run-qemu.sh: --pressure-probe is required}" --begin "$WORKDIR/pressure"
+"${PRESSURE_PROBE:?run-qemu.sh: DCFS_PRESSURE_PROBE is required}" --begin "$WORKDIR/pressure"
 # Step 26.17: pin QEMU to non-SMT cores (one logical CPU per physical core from
 # /sys/devices/system/cpu/cpu*/topology/thread_siblings_list, e.g. 0,2,4,6) to
 # eliminate SMT sibling contention / noise. Off by default; a person sets
@@ -1120,9 +1119,7 @@ if [ -n "$KILL_ON" ]; then
 	if [ -e "$WORKDIR/timed-out" ]; then
 		# F317: the watchdog killed the boot before the marker; the verdict
 		# says so, with the boot (of the power cut's two) it was.
-		cut_boot=${EXTRA_APPEND##*dcfs_boot=}
-		cut_boot=${cut_boot%% *}
-		WATCHDOG_NOTE="timed out after $TIMEOUT_SECS s (watchdog), boot ${cut_boot:-1} of 2"
+		WATCHDOG_NOTE="timed out after $TIMEOUT_SECS s (watchdog), boot 1 of 2"
 		echo "run-qemu.sh: the guest was killed by the time limit" \
 			"before printing '$KILL_ON'" >&2
 		[ -z "$KEEP_DISKS" ] || echo "$WATCHDOG_NOTE" >"$KEEP_DISKS/watchdog"
