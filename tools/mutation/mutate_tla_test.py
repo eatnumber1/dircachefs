@@ -34,8 +34,8 @@ def read_json(path):
 
 
 # A stand-in for the gate (tools/agents/bazel_gate.py): it logs the Bazel
-# arguments it was given and execs the Bazel it names, as the gate does with
-# the gate off. The real gate is tested in tools/agents.
+# arguments it was given and execs the Bazel it names with no claim (the real
+# gate takes units of the host). The real gate is tested in tools/agents.
 STANDIN_GATE = """import os
 import sys
 with open(%r, "a") as log:
