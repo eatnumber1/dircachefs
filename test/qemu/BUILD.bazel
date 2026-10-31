@@ -1965,9 +1965,9 @@ qemu_test(
 )
 
 # Phase 6.2: just the Readdir benchmark (guest/bench_readdir.sh), for the
-# readdir performance work; compare fastbuild with `-c opt`. It takes 32 to 35 s four
-# tests at a time (2026-10-31, docs/plan/notes/f304-sizing-2026-10-31.md), so
-# it is small, and it still boots the build that ships: moving it down from
+# readdir performance work; compare fastbuild with `-c opt`. It takes 32 to 35
+# s four tests at a time (2026-10-31,
+# docs/plan/notes/f304-sizing-2026-10-31.md), so it is small, and it still boots the build that ships: moving it down from
 # large would otherwise give it the checking build, and its numbers are
 # the shipped binary's (as memory_test's).
 qemu_test(
