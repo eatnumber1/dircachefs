@@ -3473,8 +3473,8 @@ PENDING_CHECKS = (waiting_loops,)
 
 def all_problems(root, pinned=None):
     """Every problem of the tree. `pinned` is the directory of the pinned
-    Google guides, which stub_source_anchor alone reads (as
-    //tools:repo_shape_test calls it)."""
+    Google guides, which stub_source_anchor alone reads; the loop of
+    tools/repo_shape_test.py gives that check the same argument."""
     problems = []
     for check in CHECKS:
         if check is stub_source_anchor:

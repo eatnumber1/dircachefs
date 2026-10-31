@@ -81,8 +81,10 @@ import premerge  # noqa: E402
 
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
 REPO_SHAPE = os.path.join("tools", "repo_shape.py")
-# The files of the pinned Google guides that repo_shape.py reads
-# (tools/pinned_guides.py, GUIDES).
+# The files of the pinned Google guides that repo_shape.py reads. The owner of
+# the names is tools/pinned_guides.py (GUIDES); `python3 -I` leaves tools/ off
+# the path, so this is a copy, and merge_lane_data_test is the guard that it
+# matches.
 GUIDE_FILES = ("cppguide.html", "pyguide.md", "shellguide.md")
 
 # The sizes `bazel test --config=presubmit` selects: premerge.PRESUBMIT_SIZES,
