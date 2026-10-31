@@ -31,6 +31,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
@@ -62,14 +63,27 @@ class HistoryTest : public ::testing::Test {
     Write(main_, ".github/ci/commit_subjects.sh", kSubjectsScript, 0755);
     // Main's gate, which the checks and the release run Bazel through: it
     // logs its arguments and execs the Bazel it names, as the gate does with
-    // the gate off (this one is not the real gate, tools/agents/bazel_gate.py).
+    // the gate off, and, as the gate's main does for a Bazel it cannot exec,
+    // prints `bazel_gate: PROGRAM: ERROR` and exits 1. With a file named
+    // gate_refuses it refuses at once. This one is not the real gate
+    // (tools/agents/bazel_gate.py).
     ASSERT_THAT(syscalls::mkdir(main_ + "/tools", 0755), IsOk());
     ASSERT_THAT(syscalls::mkdir(main_ + "/tools/agents", 0755), IsOk());
     Write(main_, "tools/agents/bazel_gate.py",
-          absl::StrCat("import os\nimport sys\n\nwith open(\"", root_,
-                       "/gate.log\", \"a\") as log:\n    log.write(\" \".join("
-                       "sys.argv[1:]) + \"\\n\")\nos.execvp(sys.argv[1], "
-                       "sys.argv[1:])\n"));
+          absl::StrCat(
+              "import os\nimport sys\n\nroot = \"", root_,
+              R"py("
+with open(root + "/gate.log", "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\n")
+if os.path.exists(root + "/gate_refuses"):
+    print("bazel_gate: refusing to run " + sys.argv[1], file=sys.stderr)
+    sys.exit(1)
+try:
+    os.execvp(sys.argv[1], sys.argv[1:])
+except OSError as error:
+    print("bazel_gate: %s: %s" % (sys.argv[1], error), file=sys.stderr)
+    sys.exit(1)
+)py"));
     Write(main_, "a.txt", "a\n");
     Git(main_, {"add", "."});
     Git(main_, {"commit", "-q", "-m", "1.0: base"});
@@ -412,14 +426,52 @@ TEST_F(HistoryTest, AMainRepositoryThatCannotBeReadIsAnErrorNotAFinding) {
 TEST_F(HistoryTest, ACheckThatCannotBeStartedIsAnErrorNotAFinding) {
   Commit("1.1: code", "a.cc");
   HistoryOptions options = Options();
-  // Not the Bazel: it runs under the gate, which says what a Bazel it cannot
-  // exec does (a traceback and exit 1, a finding), and the shell never sees
-  // that program.
   options.bash = root_ + "/bin/missing";
 
   EXPECT_THAT(RunHistoryChecks(runner_, options),
               StatusIs(absl::StatusCode::kInternal,
                        HasSubstr("could not run " + options.bash)));
+}
+
+// The Bazel runs under the gate, which prints `bazel_gate: ...` and exits 1
+// for a Bazel it cannot exec; exit 1 is also a failed build's, so the shell's
+// 127 does not tell them apart (test_first.cc, GateFailed). The worker cannot
+// fix it: an error and no verdict.
+TEST_F(HistoryTest, ABazelThatCannotBeStartedIsAnErrorNotAFinding) {
+  Commit("1.1: code", "a.cc");
+  HistoryOptions options = Options();
+  options.bazel = root_ + "/bin/missing";
+
+  EXPECT_THAT(
+      RunHistoryChecks(runner_, options),
+      StatusIs(absl::StatusCode::kInternal,
+               AllOf(HasSubstr("the gate could not run test first"),
+                     HasSubstr("bazel_gate: " + options.bazel))));
+}
+
+TEST_F(HistoryTest, AGateThatRefusesIsAnErrorNotAFinding) {
+  Commit("1.1: code", "a.cc");
+  Write(root_, "gate_refuses", "");
+
+  EXPECT_THAT(
+      Run(),
+      StatusIs(absl::StatusCode::kInternal,
+               AllOf(HasSubstr("the gate could not run test first"),
+                     HasSubstr("bazel_gate: refusing to run"))));
+  EXPECT_EQ(BazelLog(), "no log");
+}
+
+// Only a refusal that starts the output is the gate's: a failed build that
+// prints the prefix later is a finding.
+TEST_F(HistoryTest, AFailedBuildThatMentionsTheGateIsStillAFinding) {
+  Commit("1.1: code", "a.cc");
+  Write(root_, "bin/bazel",
+        "#!/bin/sh\necho 'ERROR: bazel_gate: not first'\nexit 1\n", 0755);
+
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
+
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first FAILED (exit 1)");
 }
 
 class GateUsersTest : public HistoryTest {

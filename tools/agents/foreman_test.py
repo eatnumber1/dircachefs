@@ -169,7 +169,9 @@ def commit_checklists(git, repo, reviewer=REVIEWER_CHECKLIST):
 # Stands in for tools/agents/bazel_gate.py in the gate checkout (main's copy,
 # which the history checks and the release of the checkout run Bazel through):
 # it logs the arguments it was given to FAKE_HISTORY_LOG.gate and execs the
-# Bazel it names, as the gate does with the gate off.
+# Bazel it names, as the gate does with the gate off. As the gate's main does
+# for a Bazel it cannot exec, it prints `bazel_gate: PROGRAM: ERROR` and exits
+# 1; with FAKE_GATE_REFUSES set it refuses at once.
 FAKE_GATE_SCRIPT = """import json
 import os
 import sys
@@ -177,7 +179,14 @@ import sys
 with open(os.environ["FAKE_HISTORY_LOG"] + ".gate", "a",
           encoding="utf-8") as f:
     f.write(json.dumps(sys.argv[1:]) + "\\n")
-os.execvp(sys.argv[1], sys.argv[1:])
+if os.environ.get("FAKE_GATE_REFUSES"):
+    print("bazel_gate: refusing to run " + sys.argv[1], file=sys.stderr)
+    sys.exit(1)
+try:
+    os.execvp(sys.argv[1], sys.argv[1:])
+except OSError as error:
+    print("bazel_gate: %s: %s" % (sys.argv[1], error), file=sys.stderr)
+    sys.exit(1)
 """
 
 
@@ -6014,6 +6023,30 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("history check could not run", self._out("summary.md"))
         self.assertFalse(
             os.path.exists(os.path.join(self.out_dir, "review1.out")))
+
+    # The gate prints `bazel_gate: ...` and exits 1, which is also the code of
+    # a failed check: the worker cannot fix it, so it is an error and no
+    # verdict, as test_first_tool's GateFailed treats it.
+    def _assert_the_gate_is_an_error(self, said, **kwargs):
+        env = kwargs.pop("env", None)
+        self.assertEqual(self._orchestrate(env=env, **kwargs), 1)
+        summary = self._out("summary.md")
+        self.assertIn("history check: the gate could not run test first",
+                      summary)
+        self.assertIn(said, summary)
+        self.assertNotIn("test first FAILED", summary)
+        self.assertFalse(
+            os.path.exists(os.path.join(self.out_dir, "review1.out")))
+
+    def test_a_bazel_that_cannot_start_is_an_error_not_a_finding(self):
+        missing = os.path.join(self.root, "no-such-bazel")
+        self._assert_the_gate_is_an_error(
+            f"bazel_gate: {missing}", bazel_bin=missing)
+
+    def test_a_gate_that_refuses_is_an_error_not_a_finding(self):
+        self._assert_the_gate_is_an_error(
+            "bazel_gate: refusing to run",
+            env={"FAKE_GATE_REFUSES": "1"})
 
     def test_main_takes_no_history_check(self):
         argv = ["25.95", self.lane, "br", self.prompt_file, "--model", "haiku"]
