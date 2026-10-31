@@ -80,8 +80,8 @@ Fired triggers (2026-10-30), candidates to activate: none
 disks.**
 The product. It starts when P1, P2 and P3 hold (the moratorium exit, russ,
 2026-10-30). Its first step is dcfs's own rename tests, then F226.
-Rows: F226 F39 F70 F134 F147 F148 F150 F151 F152 F160 F169 F176 F189 F279;
-F297 closes when the three conditions above hold.
+Rows: F317 F226 F39 F70 F134 F147 F148 F150 F151 F152 F160 F169 F176 F189
+F279; F297 closes when the three conditions above hold.
 
 Fired triggers (2026-10-30), candidates to activate: F148 F160 F226 F297
 
