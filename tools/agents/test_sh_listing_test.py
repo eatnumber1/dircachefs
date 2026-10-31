@@ -190,9 +190,11 @@ class TestShListingTest(unittest.TestCase):
         # refuses to exec (bazel_gate.looping_wrapper): the gate exits 1 and
         # the stand-in never runs. That is no answer, not an empty listing.
         shim = os.path.join(self.bin, "bazel")
+        os.unlink(shim)  # a link to the launcher: not for writing through
         with open(shim, "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\nexec python3 -I tools/agents/bazel_gate.py "
                     'bazel "$@"\n')
+        os.chmod(shim, 0o755)
 
         listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
 

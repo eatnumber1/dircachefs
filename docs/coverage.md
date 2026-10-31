@@ -77,6 +77,7 @@ add its row here.
 | `tools/agents/foreman_main.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_launch_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
 | `tools/agents/foreman_owner.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_owner_run_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
 | `tools/agents/foreman_wrapup.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_owner_run_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
+| `tools/agents/testonly/py_fake.cc` | `(no coverage record)` | the launcher of the fake programs written in Python (python_script.py) is run only by Python tests (python_script_test and the tests that install a fake: py_tests with HOST_ONLY_COMPATIBLE, which need the host's Python), and the coverage build skips host-only tests; it is testonly, so no shipped binary links it |
 
 ## Known coverage artifacts
 

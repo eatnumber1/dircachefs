@@ -693,6 +693,16 @@ cc_binary(
     name = "py_fake",
     testonly = True,
     srcs = ["testonly/py_fake.cc"],
+    deps = [
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 # The helper that installs a fake program written in Python, and the launcher

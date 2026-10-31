@@ -11,15 +11,18 @@ long: a fake that began `#!<sys.executable>` was not run, bazel_gate exited 1
 with "[Errno 8] Exec format error", and Python's os.execvp took the ENOEXEC for
 "try the next directory of PATH" and ran the real bazelisk (the first CI run
 on GitHub, 2026-10-31).
+
+So the fake is a link to a launcher, a binary (py_fake.cc), with its code and
+its interpreter in files beside it: NAME -> the launcher, NAME.py, NAME.interp.
+The code sees `NAME.py` as sys.argv[0] and `__file__`.
 """
 
 import os
-import stat
 import sys
 
 # The launcher, //tools/agents:py_fake: the runfiles tree holds it beside the
 # directory this module is in (the BUILD rule of :python_script lists it as
-# data).
+# data), for a test and for a py_binary alike.
 LAUNCHER = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), os.pardir, "py_fake"))
 
@@ -45,9 +48,14 @@ def long_interpreter(directory):
 
 
 def write_python_script(path, code, python=sys.executable):
-    """Writes the executable `path` that runs the Python `code` with
-    `python`, and returns `path`."""
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("#!%s\n%s" % (python, code))
-    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+    """Installs at `path` the fake program that runs the Python `code` with
+    `python` (a link to the launcher, `path`.py and `path`.interp), and returns
+    `path`."""
+    stem = os.fspath(path)
+    os.makedirs(os.path.dirname(stem), exist_ok=True)
+    with open(stem + ".py", "w", encoding="utf-8") as f:
+        f.write(code)
+    with open(stem + ".interp", "w", encoding="utf-8") as f:
+        f.write(python + "\n")
+    os.symlink(LAUNCHER, stem)
     return path

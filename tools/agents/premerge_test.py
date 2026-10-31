@@ -1744,7 +1744,7 @@ if block and (block == verb or (
     # The gate reads the stdout of a `run` (the check's output), so that
     # client says what it does on stderr.
     fd = 2 if verb == "run" else 1
-    os.write(fd, ("ready %%s\\n" %% verb).encode())
+    os.write(fd, ("ready %s\\n" % verb).encode())
     if os.environ.get("FAKE_WAIT_STDIN"):
         # Waits for the gate to close its stdin, which it does after it sent
         # what it had queued for this client, so that a signal that was not
@@ -1755,7 +1755,7 @@ if block and (block == verb or (
     else:
         got = signal.sigwait(mask)
     if got:
-        os.write(fd, ("got %%d\\n" %% got).encode())
+        os.write(fd, ("got %d\\n" % got).encode())
         sys.exit(7)
     sys.exit(8)
 if verb == "info":

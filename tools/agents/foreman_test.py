@@ -1152,7 +1152,8 @@ class ForemanTest(unittest.TestCase):
     # session_id, testdata/claude_session_excerpt.jsonl; agy: init
     # conversation_id, testdata/gemini_worker_excerpt.jsonl).
     FAKE_SESSION_CLI = """import json, os, sys
-me = os.path.abspath(__file__)
+# __file__ is NAME.py of the fake NAME (python_script.py).
+me = os.path.splitext(os.path.abspath(__file__))[0]
 stdin = sys.stdin.read()
 mode = "ok"
 if os.path.exists(me + ".mode"):
@@ -1445,7 +1446,8 @@ else:
     # runs every `RUN: COMMAND` line of the prompt in its own environment,
     # as the tool call of a real coordinator does.
     FAKE_COORDINATOR_CLI = """import json, os, subprocess, sys
-me = os.path.abspath(__file__)
+# __file__ is NAME.py of the fake NAME (python_script.py).
+me = os.path.splitext(os.path.abspath(__file__))[0]
 kind = "%(kind)s"
 stdin = sys.stdin.read()
 text = stdin if kind == "opencode" else json.loads(stdin)["message"]["content"]
