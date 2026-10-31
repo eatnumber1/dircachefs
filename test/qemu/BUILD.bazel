@@ -493,7 +493,9 @@ sh_test(
         "$(location guest/cpu_budgets.txt)",
         "$(location guest/io_budgets.txt)",
     ],
+    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
     data = [
+        ":pressure_probe",
         "guest/cpu_budgets.txt",
         "guest/io_budgets.txt",
         "guest/strace_lib.sh",
@@ -1676,7 +1678,11 @@ sh_test(
     size = "small",
     srcs = ["run_qemu_mkfs_test.sh"],
     args = ["$(location scripts/run-qemu.sh)"],
-    data = ["scripts/run-qemu.sh"],
+    data = [
+        ":pressure_probe",
+        "scripts/run-qemu.sh",
+    ],
+    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -1688,7 +1694,11 @@ sh_test(
     size = "small",
     srcs = ["run_qemu_ram_disks_test.sh"],
     args = ["$(location scripts/run-qemu.sh)"],
-    data = ["scripts/run-qemu.sh"],
+    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
+    data = [
+        ":pressure_probe",
+        "scripts/run-qemu.sh",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -1715,7 +1725,9 @@ sh_test(
         "$(location guest/init)",
         "$(location guest/lib.sh)",
     ],
+    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
     data = [
+        ":pressure_probe",
         "guest/init",
         "guest/lib.sh",
         "scripts/run-qemu.sh",
@@ -2781,8 +2793,14 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["run_qemu_verdict_cc_test.cc"],
-    data = ["scripts/run-qemu.sh"],
-    env = {"RUN_QEMU": "$(rootpath scripts/run-qemu.sh)"},
+    data = [
+        ":pressure_probe",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "RUN_QEMU": "$(rootpath scripts/run-qemu.sh)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:subprocess",

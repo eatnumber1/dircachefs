@@ -277,6 +277,7 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
         "@alpine_fstools//:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "@alpine_fstools//:mkfs_xfs",
+        "//test/qemu:pressure_probe",
     ]
     qemu_args = [
         "--mke2fs",
@@ -319,6 +320,7 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
             "e2e",
             "no-sandbox",
         ] + resource_tags + tags,
+        env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
         size = size,
         timeout = timeout,
         target_compatible_with = target_compatible_with,

@@ -213,6 +213,7 @@ def qemu_cc_test(
         "@alpine_fstools//:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "@alpine_fstools//:mkfs_xfs",
+        "//test/qemu:pressure_probe",
     ]
     qemu_args = [
         "--mke2fs",
@@ -245,7 +246,7 @@ def qemu_cc_test(
         ] + disk_args,
         # run-qemu.sh --unit: -smp 1 and the allowance above.
         tags = ["no-sandbox", "cpu:1", "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
-        env = env,
+        env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
         size = size,
         timeout = timeout,
     )

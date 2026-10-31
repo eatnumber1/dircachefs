@@ -182,7 +182,7 @@ test/qemu/run_qemu_verdict_test.sh 95
 test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 3
 test/qemu/scripts/mkxfstests_rootfs.py 2
-test/qemu/scripts/run-qemu.sh 68
+test/qemu/scripts/run-qemu.sh 63
 test/qemu/scripts/xfstests_costs.py 2
 test/qemu/scripts/xfstests_costs_test.py 10
 test/qemu/scripts/xfstests-notrun.sh 2

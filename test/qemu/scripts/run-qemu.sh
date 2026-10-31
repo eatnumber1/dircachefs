@@ -12,7 +12,10 @@
 # --mkfs-btrfs, in front of the other flags. The kernel is Alpine's
 # linux-virt, whose drivers are modules: --modules <cpio.gz> (step 24.2), the
 # archive mkmodules.py builds for the test, is appended to the shared
-# initramfs, and guest/init loads what it lists. Two modes:
+# initramfs, and guest/init loads what it lists. --pressure-probe <program>
+# (F317) is //test/qemu:pressure_probe, which words the host's CPU and IO
+# pressure for the verdict.
+# Two modes:
 #
 #   run-qemu.sh --unit --qemu <qemu-system-x86_64> --qboot <qboot.rom> \
 #       <bzImage> <initramfs.cpio.gz> [disk-spec...]
@@ -172,6 +175,9 @@ set -eu
 # test/qemu/README.md.
 QEMU_BIN=""
 QBOOT=""
+# F317: //test/qemu:pressure_probe, which reads the PSI files (usage above); a
+# test that runs this script itself may name it in $DCFS_PRESSURE_PROBE.
+PRESSURE_PROBE=${DCFS_PRESSURE_PROBE:-}
 
 # R3 (L5): the scratch disks are formatted by the pinned, Bazel-built mkfs
 # tools (//third_party/{e2fsprogs,xfsprogs,btrfs-progs}) passed in explicitly,
@@ -454,6 +460,10 @@ while :; do
 		;;
 	--qboot)
 		QBOOT=$2
+		shift 2
+		;;
+	--pressure-probe)
+		PRESSURE_PROBE=$2
 		shift 2
 		;;
 	--mke2fs)
@@ -950,63 +960,18 @@ OOM_RE='^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable'
 # and after it ends: the time line below reports the difference (`times` is run
 # in this shell and not in a command substitution, whose subshell has no
 # children yet).
-# Step 26.17: the host's load. "some" of /proc/pressure/cpu is the time (in
-# microseconds, cumulative) at least one task of the host was runnable and had no
-# CPU: what a guest's vCPU thread waits in when the host is oversubscribed. In
-# the guest that is steal time, which is not there when the guest is killed by
-# the time limit; this is. A host without pressure stall information (a kernel
-# without CONFIG_PSI, or booted with psi=0) has no file, and no flag.
-LOAD_STARVED_PCT=20
-PRESSURE_FILE=${DCFS_PRESSURE_FILE:-/proc/pressure/cpu}
-pressure_us() {
-	awk '$1 == "some" { sub("total=", "", $5); print $5 }' \
-		"${1:-$PRESSURE_FILE}" 2>/dev/null || true
+# Step 26.17: the host's load: the time a task of the host waited for a CPU
+# (the guest's steal time, which a guest killed by the time limit has no line
+# for). A host without pressure stall information has no file, and no flag.
+# result TEXT: the verdict line, with the host's pressure (--verdict says how).
+result() {
+	echo "== RESULT: $("$PRESSURE_PROBE" --verdict "$WORKDIR/pressure" "$1") =="
 }
-# F317: the host's IO pressure the same way, beside the CPU's in the verdict of
-# a failed or timed-out boot: a slow disk starves a guest that has the CPU.
-IO_PRESSURE_FILE=${DCFS_IO_PRESSURE_FILE:-/proc/pressure/io}
 # load_report: sets LOAD_NOTE (for the time line) and LOAD_TAG (for the verdict).
 load_report() {
-	LOAD_TAG=""
-	io_after=$(pressure_us "$IO_PRESSURE_FILE")
-	if [ -z "$IO_BEFORE" ] || [ -z "$io_after" ]; then
-		IO_NOTE="IO pressure not available ($IO_PRESSURE_FILE)"
-	else
-		IO_NOTE=$(awk -v b="$IO_BEFORE" -v a="$io_after" -v s="$start" -v e="$end" 'BEGIN {
-			p = (a - b) / 1e6
-			printf "IO pressure %.1f s (%.0f%% of the wall)", p, 100 * p / (e - s) }')
-	fi
-	lr_after=$(pressure_us)
-	if [ -z "$PRESSURE_BEFORE" ] || [ -z "$lr_after" ]; then
-		LOAD_NOTE="host CPU pressure not available ($PRESSURE_FILE)"
-		return 0
-	fi
-	LOAD_NOTE=$(awk -v b="$PRESSURE_BEFORE" -v a="$lr_after" -v s="$start" -v e="$end" 'BEGIN {
-		p = (a - b) / 1e6
-		printf "host CPU pressure %.1f s (%.0f%% of the wall)", p, 100 * p / (e - s) }')
-	if awk -v b="$PRESSURE_BEFORE" -v a="$lr_after" -v s="$start" -v e="$end" -v t="$LOAD_STARVED_PCT" 'BEGIN {
-		exit !(100 * (a - b) / 1e6 / (e - s) >= t) }'; then
-		LOAD_TAG=" [load-starved]"
-		echo "run-qemu.sh: load-starved: the host had a task waiting for a CPU for $LOAD_STARVED_PCT% or more of this run's wall time ($LOAD_NOTE): a timeout or a slow run here is the host's load" | tee -a "$LOG"
-	fi
+	eval "$("$PRESSURE_PROBE" --end "$WORKDIR/pressure" "$start" "$end" "$LOG")"
 }
-# result TEXT: the verdict line, with the flag.
-result() {
-	case "$1" in
-	FAIL*)
-		if [ -n "$LOAD_NOTE" ]; then
-			echo "== RESULT: ${1%)}; $LOAD_NOTE, $IO_NOTE)$LOAD_TAG =="
-			return 0
-		fi
-		;;
-	esac
-	echo "== RESULT: $1$LOAD_TAG =="
-}
-IO_NOTE=""
-LOAD_NOTE=""
-LOAD_TAG=""
-PRESSURE_BEFORE=$(pressure_us)
-IO_BEFORE=$(pressure_us "$IO_PRESSURE_FILE")
+"${PRESSURE_PROBE:?run-qemu.sh: --pressure-probe is required}" --begin "$WORKDIR/pressure"
 # Step 26.17: pin QEMU to non-SMT cores (one logical CPU per physical core from
 # /sys/devices/system/cpu/cpu*/topology/thread_siblings_list, e.g. 0,2,4,6) to
 # eliminate SMT sibling contention / noise. Off by default; a person sets

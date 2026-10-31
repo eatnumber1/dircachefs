@@ -78,6 +78,8 @@ class RunQemuVerdictTest : public testing::Test {
       Write(file, "", false);
     }
     run_qemu_ = fs::absolute(getenv("RUN_QEMU"));
+    setenv("DCFS_PRESSURE_PROBE",
+           fs::absolute(getenv("PRESSURE_PROBE")).c_str(), 1);
     unsetenv("TEST_TIMEOUT");
     unsetenv("TIMEOUT");
     setenv("TEST_TMPDIR", work_.c_str(), 1);
@@ -89,6 +91,7 @@ class RunQemuVerdictTest : public testing::Test {
     setenv("PATH", old_path_.c_str(), 1);
     setenv("TEST_TMPDIR", old_tmpdir_.c_str(), 1);
     unsetenv("TIMEOUT");
+    unsetenv("DCFS_PRESSURE_PROBE");
     unsetenv("DCFS_PRESSURE_FILE");
     unsetenv("DCFS_IO_PRESSURE_FILE");
     fs::remove_all(work_);
