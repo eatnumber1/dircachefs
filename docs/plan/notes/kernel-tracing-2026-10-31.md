@@ -67,6 +67,48 @@ Because the pin floats, the next patch bump can move lines again: a guest
 test must check that each tracepoint it needs exists by name in tracefs
 (`events/<system>/<event>`), never by line.
 
+### The pin floats without a lockfile change (a reproducibility gap)
+
+Main asked whether the apk is pinned by version and hash. It is not.
+`third_party/alpine/alpine.bzl` (module docstring) and
+`third_party/alpine/README.md` ("The pin is the branch") say so: the pin is
+`branch = "v3.24"`; "No package version appears in our tree", "Nothing is
+recorded in MODULE.bazel.lock", and `alpine_package` "takes the branch's
+current version of each named package". What is checked is authenticity (the
+index's and each apk's RSA signature, the index's `C:` checksum, the data
+hash), not identity: any build Alpine signs into the branch is accepted. What
+a run took is in `resolved.json` inside Bazel's output base only.
+
+So the kernel, QEMU and the filesystem tools can change between two runs of
+the same commit with no change in the tree. Consequences, for this effort and
+beyond:
+
+- A trace or a failure cannot be tied to a kernel version after the fact,
+  unless something records it: the tracepoints and lines cited above can move
+  at any patch release (they did between v6.18 and v6.18.59).
+- The old apk may be gone: Alpine's mirror carries the branch's current
+  builds, so an earlier commit can usually not be rebuilt as it ran
+  (not verified against the mirror's retention; check before relying on it).
+- A flaky test and a changed kernel look alike.
+
+This is russ's decision (2026-10-18: "pin to a major+minor, and let the patch
+version float", quoted in `third_party/linux/README.md`), so the note proposes
+and does not change it. Two proposals, the second smaller:
+
+1. **Record, don't pin.** Every guest's dump (the flight recorder's outputs)
+   and every test log begins with the kernel release (`uname -r`) and the
+   `resolved.json` digest of the packages the guest used, so a failure names
+   the kernel it ran on. It changes no verdict and needs no ruling change.
+2. **Lock by version and hash.** A checked-in `third_party/alpine/lock.json`
+   (package, version, the index's `C:` checksum and the data hash), written by
+   a tool and read by `alpine_package`: the fetch fails when the index offers
+   another version unless the lock is updated in a reviewed commit, and the
+   fetched apks are kept in the remote or disk cache by hash so a rebuild does
+   not depend on the mirror. It keeps russ's rule (major.minor, floating
+   patch) by making each float *a commit* that a test run proves: the bump
+   commit runs the large tier. That is a change to the 24.x step and a
+   ruling, not part of this effort.
+
 ### What the config offers
 
 From `boot/config-6.18.59-0-virt`:
