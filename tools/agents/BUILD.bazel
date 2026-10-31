@@ -719,7 +719,10 @@ py_library(
     srcs = ["testonly/lane_fixture.py"],
     imports = ["testonly"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":dashboard_lanes_lib"],
+    deps = [
+        ":dashboard_lanes_lib",
+        "//tools:pinned_guides_lib",
+    ],
 )
 
 # What a fake program written in Python is run through (testonly/py_fake.cc):

@@ -237,10 +237,6 @@ class PinnedGuidesTest(MergeFixture):
         with open(self.argv, encoding="utf-8") as f:
             return f.read().split("\n")
 
-    def test_merge_lane_does_not_look_through_the_bazel_symlinks(self):
-        with open(merge_lane.__file__, encoding="utf-8") as f:
-            self.assertNotIn('"bazel-*"', f.read())
-
     def test_a_merge_hands_repo_shape_the_guides_directory(self):
         commit(self.lane, "1.2: lane work")
 

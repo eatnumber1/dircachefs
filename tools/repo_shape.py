@@ -170,7 +170,6 @@ import argparse
 import ast
 import glob
 import hashlib
-import inspect
 import io
 import os
 import re
@@ -3473,15 +3472,15 @@ PENDING_CHECKS = (waiting_loops,)
 
 
 def all_problems(root, pinned=None):
-    """Every problem of the tree. A check is given what it names among the
-    inputs the caller has beyond the root: a `pinned` parameter gets the
-    directory of the pinned Google guides."""
-    inputs = {"pinned": pinned}
+    """Every problem of the tree. `pinned` is the directory of the pinned
+    Google guides, which stub_source_anchor alone reads (as
+    //tools:repo_shape_test calls it)."""
     problems = []
     for check in CHECKS:
-        names = inspect.signature(check).parameters
-        problems += check(root, **{
-            name: value for name, value in inputs.items() if name in names})
+        if check is stub_source_anchor:
+            problems += check(root, pinned)
+        else:
+            problems += check(root)
     return problems
 
 

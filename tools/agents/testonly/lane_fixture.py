@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 import dashboard_lanes
+import pinned_guides
 
 COMMIT_SUBJECTS = """#!/bin/bash
 ! git log --format=%s "$1" | grep -q '^bad'
@@ -20,7 +21,6 @@ COMMIT_SUBJECTS = """#!/bin/bash
 REPO_SHAPE = """import os, sys
 sys.exit(1 if os.path.exists("SHAPE_BROKEN") else 0)
 """
-GUIDE_FILES = ("cppguide.html", "pyguide.md", "shellguide.md")
 GIT_IDENTITY = {
     "GIT_AUTHOR_NAME": "t",
     "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -80,7 +80,8 @@ class LaneFixture(unittest.TestCase):
         })
         # The directory of the pinned Google guides that `bazel run` gives
         # merge_lane as data; repo_shape.py here is a stand-in that reads none.
+        # The file names are the reader's (pinned_guides.GUIDES).
         self.pinned = os.path.join(self.home, "pinned_guides")
-        for name in GUIDE_FILES:
+        for name, _, _ in pinned_guides.GUIDES.values():
             write(os.path.join(self.pinned, name), "\n")
         self.env.pinned_guides = self.pinned
