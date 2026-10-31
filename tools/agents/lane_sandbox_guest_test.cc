@@ -81,6 +81,7 @@ using testonly::MakeDirectories;
 using testonly::Outcome;
 using testonly::Start;
 using testonly::Started;
+using testonly::StartOptions;
 using testonly::WriteFile;
 
 // The guest's own programs and the files `data` put in it
@@ -240,6 +241,34 @@ TEST_F(LaneSandboxGuestTest, TheMainCheckoutAndAnotherLaneAreNotWritable) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> etc,
                        Probe({"read", "/etc/host_conf"}));
   EXPECT_THAT(etc, ElementsAre("etc"));
+}
+
+// A writable mount of its own below the host's root (like /var or /run on a
+// real host) is read-only in the lane too: the root bind is recursive, and
+// bubblewrap remounts every submount it carries read-only.
+TEST_F(LaneSandboxGuestTest, AWritableSubmountOfTheHostRootIsReadOnly) {
+  ASSERT_THAT(MakeDirectories(Outside("/var")), IsOk());
+  StartOptions options;
+  options.setup = [host = host_]() -> absl::Status {
+    RETURN_IF_ERROR(backing::Mount("tmpfs", absl::StrCat(host, "/var"), "tmpfs",
+                                   0, nullptr));
+    RETURN_IF_ERROR(MakeDirectories(absl::StrCat(host, "/var/lib")));
+    return WriteFile(absl::StrCat(host, "/var/lib/from_host"), "var",
+                     kDataMode);
+  };
+  std::vector<std::string> command = {std::string(kProbe), "read",
+                                      "/var/lib/from_host"};
+  ASSERT_OK_AND_ASSIGN(Started seen, Start(host_, Argv(command), options));
+  ASSERT_OK_AND_ASSIGN(Outcome read, Finish(std::move(seen)));
+  EXPECT_EQ(read.output, "var") << read.output;
+  for (std::string_view path : {"/var/made_inside", "/var/lib/made_inside"}) {
+    SCOPED_TRACE(path);
+    command = {std::string(kProbe), "write", std::string(path)};
+    ASSERT_OK_AND_ASSIGN(Started started, Start(host_, Argv(command), options));
+    ASSERT_OK_AND_ASSIGN(Outcome outcome, Finish(std::move(started)));
+    EXPECT_EQ(outcome.output, absl::StrCat("write ", EROFS, "\n"))
+        << outcome.output;
+  }
 }
 
 // Below HOME the host's files are not read-only but absent: HOME is an empty
