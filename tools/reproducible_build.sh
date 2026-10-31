@@ -20,6 +20,11 @@
 set -euo pipefail
 
 workspace=${BUILD_WORKSPACE_DIRECTORY:?run with: bazel run //tools:reproducible_build}
+# Every Bazel client goes through the gate (tools/agents/README.md,
+# "bazel_gate"), the checkout's own: the copies below are built from it, and
+# their working directories are not where it is. Off unless DCFS_BAZEL_GATE=1,
+# it execs Bazel (.github/ci/test.sh).
+BAZEL=(python3 -I "$workspace/tools/agents/bazel_gate.py" bazel)
 compare="${RUNFILES_DIR:-$0.runfiles}/_main/tools/repro_compare"
 # REPRO_TMP=<dir>: keep the copies and outputs there and reuse the outputs of
 # an earlier run (for debugging a difference without rebuilding).
@@ -32,7 +37,7 @@ fi
 cleanup() {
 	for x in a b; do
 		if [ -d "$tmp/ob_$x" ]; then
-			(cd "$tmp/src_$x" && bazel --output_base="$tmp/ob_$x" shutdown >/dev/null 2>&1) || true
+			(cd "$tmp/src_$x" && "${BAZEL[@]}" --output_base="$tmp/ob_$x" shutdown >/dev/null 2>&1) || true
 		fi
 	done
 	[ -n "${REPRO_TMP:-}" ] || rm -rf "$tmp"
@@ -68,7 +73,8 @@ for x in a b; do
 			mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
 			profile=("--profile=${DCFS_CI_PROFILE%.json.gz}-$x.json.gz")
 		fi
-		bazel --output_base="$tmp/ob_$x" build --disk_cache= "${contents[@]}" "${profile[@]}" "$@" "${targets[@]}"
+		"${BAZEL[@]}" --output_base="$tmp/ob_$x" build --disk_cache= \
+			"${contents[@]}" "${profile[@]}" "$@" "${targets[@]}"
 		mkdir -p "$tmp/out_$x"
 		for o in "${outputs[@]}"; do
 			mkdir -p "$tmp/out_$x/$(dirname "$o")"

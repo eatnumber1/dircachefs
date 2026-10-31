@@ -27,4 +27,3 @@ tools/agents/foreman.py | frozen (docs/rules/process/foreman-py-freeze.md); runs
 tools/agents/foreman_history.cc | the C++ foreman's history check runs `bazel run //tools:test_first_tool`, `shutdown` and `clean --expunge` in the gate checkout as plain bazel, not yet routed
 tools/mutation/mutate.py | its `bazel` helper runs builds and tests of a mutated copy as plain bazel, not yet routed
 tools/style_check.py | `bazel build`, `query` and `info` under `bazel run //tools:style_check` as plain bazel, not yet routed
-tools/reproducible_build.sh | two builds in two output bases under `bazel run`, as plain bazel, not yet routed
