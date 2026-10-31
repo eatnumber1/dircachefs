@@ -32,6 +32,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   proceed (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main
   branch is broken, merges block on it getting fixed."; amended 2026-10-27).
   [process](/docs/rules/process/broken-main-blocks-merges.md)
+- A non-reproducible failure is cleared as green only after changes that make it
+  more debuggable or observable (russ, 2026-10-30).
+  [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - A step is a series of reviewed slices (about 800 changed lines or one
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
   "I agree, however this means we need to allow a coding agent to make multiple

@@ -1081,6 +1081,18 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
   propose pre-push or pre-merge gates for them, do not hedge a "push or not"
   answer on untested large tests: say push, watch CI and dispatch fixes for
   any failure. Revisit when dcfs ships.)
+russ, 2026-10-30: "A non-reproducible failure, after investigation and
+material attempts to reproduce it, can be cleared as green only after
+meaningful changes have been made to make the issue more debuggable or
+observable next time. That way a non-reproducible change can ratchet
+towards a solution every time it occurs."
+
+A failure that will not reproduce is not cleared by a rerun. Before it is
+marked green, the investigation and the attempts to reproduce it are done,
+and the change that makes the next occurrence explain itself is merged: a
+log line, a counter, a dump or an assertion at the place where the failure
+was hidden. The first application is F317, cleared in log 6ac98052 once
+its observability merged.
 - **Review is the bottleneck, and tests are placed accordingly** (russ,
   2026-10-18: "Code review is expensive in tokens, and that's our real
   bottleneck"): (Orchestrator's decision under that rule, step 5.13:) a test

@@ -491,6 +491,8 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## How the orchestrator works with russ
 
+- [Non-reproducible failures
+  ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 - [Borrowed files in full](/docs/rules/process/borrowed-files-in-full.md)
 

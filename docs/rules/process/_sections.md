@@ -182,6 +182,7 @@ Standing preferences russ gave in conversation, collected here from the
 orchestrator's notes (2026-10-18) so that they are in the repository:
 <!-- rules: edit-tool-not-scripts -->
 <!-- rules: red-ci-until-ship -->
+<!-- rules: nonreproducible-failure-ratchet -->
 <!-- rules: review-is-bottleneck -->
 <!-- rules: principle-settles-question -->
 <!-- rules: formal-methods-proposals -->
