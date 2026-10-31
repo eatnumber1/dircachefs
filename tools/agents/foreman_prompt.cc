@@ -10,8 +10,8 @@
 namespace dcfs::foreman {
 namespace {
 
-// F66: a worker wrote its commit message to a file outside its lane, the
-// write was refused and the run ended. The message goes inline, by heredoc.
+// A worker wrote its commit message to a file outside its lane, the write was
+// refused and the run ended. The message goes inline, by heredoc.
 constexpr std::string_view kCommitInstruction =
     "\n\nCommit with the message inline: run `git commit -F - <<'EOF'` with "
     "the message on the lines after it and a line `EOF` at the end; never "

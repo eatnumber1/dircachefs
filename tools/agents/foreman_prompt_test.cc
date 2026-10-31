@@ -16,8 +16,8 @@ using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::StartsWith;
 
-// F66: a worker wrote its commit message to a file outside its lane, the call
-// was refused and the run ended. The message goes inline, by heredoc.
+// A worker wrote its commit message to a file outside its lane, the call was
+// refused and the run ended. The message goes inline, by heredoc.
 TEST(WorkerPromptTest, AWriteWorkerCommitsWithTheMessageInlineByHeredoc) {
   for (RunMode mode : {RUN_MODE_SINGLE, RUN_MODE_ORCHESTRATOR}) {
     std::string prompt = WorkerPrompt("do the step", mode);

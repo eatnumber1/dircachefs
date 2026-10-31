@@ -42,7 +42,7 @@ class Wrapup {
   // Takes the turn of `role` that has ended. After the worker's: judges it
   // and, in a write run, lists the commits and checks the history. Returns
   // false when the run goes no further (the worker failed, or committed
-  // nothing: F203); `error()` says why. An error status is for what the owner
+  // nothing); `error()` says why. An error status is for what the owner
   // cannot go on after (a journal that cannot be written).
   absl::StatusOr<bool> TurnEnded(std::string_view role,
                                  const TurnResult &result);

@@ -4,7 +4,8 @@
 
 // What a run adds to the brief it was given before the worker reads it
 // (foreman.py: CODER_CHECKLIST_INSTRUCTION, NON_INTERACTIVE_INSTRUCTION and
-// COMPLETION_INSTRUCTION, and the commit instruction F66 asks for).
+// COMPLETION_INSTRUCTION, and the commit instruction that keeps the
+// message out of a file).
 
 #include <string>
 #include <string_view>

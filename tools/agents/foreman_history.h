@@ -5,7 +5,7 @@
 // The history checks of a step branch (foreman.py run_history_checks): main's
 // commit_subjects.sh on the commits above the base, and main's test_first_tool
 // on them, both run from a checkout of main's tip beside the lane,
-// `<lane>.gate` (F218: a branch that changed the checker was judged by the
+// `<lane>.gate` (a branch that changed the checker was judged by the
 // changed checker, and main's checker rejected the slice).
 
 #include <string>

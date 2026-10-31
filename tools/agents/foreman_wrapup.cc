@@ -113,7 +113,7 @@ absl::Status Wrapup::CheckHistory() {
     error_ = outcome.status().ToString();
     return absl::OkStatus();
   }
-  // F203: 25.190 said done with nothing committed.
+  // A worker that said JOB-COMPLETE with nothing committed was reported done.
   if (outcome->commits.empty()) {
     error_ = absl::StrCat("the worker made no commit above ", launch_.base());
     return absl::OkStatus();

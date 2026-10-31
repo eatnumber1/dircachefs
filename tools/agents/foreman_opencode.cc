@@ -58,12 +58,13 @@ constexpr std::array<std::string_view, 5> kDeniedTools = {
     "task", "execute", "question", "skill", "todowrite"};
 constexpr std::array<std::string_view, 4> kReadTools = {"read", "grep", "glob",
                                                         "list"};
-// The web tools are allowed to every run (F142: research could not fetch a
+// The web tools are allowed to every run (a research job could not fetch a
 // source; the claude backend allows WebFetch and WebSearch, russ 2026-10-24,
 // tools/agents/README.md). Text fetched from the web is untrusted data.
 constexpr std::array<std::string_view, 2> kWebTools = {"webfetch", "websearch"};
 
-// Shell commands that name the Bazel cache are denied to a write run (F274;
+// Shell commands that name the Bazel cache are denied to a write run (four
+// workers copied a log out of bazel-testlogs;
 // docs/rules/process/no-bash-bazel-cache.md): the patterns are bash_guard's
 // two subjects, `~/.cache/bazel` and a `bazel-testlogs` component, as the
 // substring of a command (opencode's `*` matches any characters,

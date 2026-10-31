@@ -267,8 +267,8 @@ TEST_F(OwnerRunTest, ASingleRunWritesItsTokensSummaryAndLedgerRowThenReleases) {
   EXPECT_EQ(Read(root_ + "/dash.args"), "refresh\n---\n");
 }
 
-// F66: a worker wrote its commit message to a file outside its lane, the write
-// was refused and the run ended.
+// A worker wrote its commit message to a file outside its lane, the write was
+// refused and the run ended (foreman.py's prompt now asks for a heredoc).
 TEST_F(OwnerRunTest, TheWorkerIsToldToCommitWithTheMessageInline) {
   ASSERT_THAT(Run(), IsOk());
 
@@ -278,9 +278,9 @@ TEST_F(OwnerRunTest, TheWorkerIsToldToCommitWithTheMessageInline) {
   EXPECT_THAT(invocations, HasSubstr("print the line JOB-COMPLETE"));
 }
 
-// F203: 25.190 said done with nothing committed. The run is failed, and says
-// so in its summary, its ledger row and its journal (which has no end: the
-// model has no failed end, as foreman.py's).
+// A worker said JOB-COMPLETE with nothing committed, and the run was reported
+// done. The run is failed, and says so in its summary, its ledger row and its
+// journal (which has no end: the model has no failed end, as foreman.py's).
 TEST_F(OwnerRunTest, AWriteRunWhoseWorkerMadeNoCommitIsFailedNotDone) {
   Write(root_ + "/no_commit", "");
 

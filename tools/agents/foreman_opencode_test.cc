@@ -144,7 +144,7 @@ TEST(OpencodeCommandTest, AReadOnlyRunEditsAndRunsNothing) {
   EXPECT_EQ(Permission(config, "external_directory"), "allow");
 }
 
-// F142: a research job could not fetch a source. The web tools are allowed in
+// A research job could not fetch a source. The web tools are allowed in
 // both modes (tools/agents/README.md, "OpenCode backend"; the claude backend
 // allows WebFetch and WebSearch, russ 2026-10-24).
 TEST(OpencodeCommandTest, TheWebToolsAreAllowedToWriteAndReadOnlyRuns) {
@@ -159,7 +159,7 @@ TEST(OpencodeCommandTest, TheWebToolsAreAllowedToWriteAndReadOnlyRuns) {
   }
 }
 
-// F274: a prompt line did not stop four workers from copying a log out of
+// A prompt line did not stop four workers from copying a log out of
 // bazel-testlogs. The patterns match the command text; opencode takes the
 // last matching rule (https://opencode.ai/docs/permissions/), so the
 // catch-all comes first.

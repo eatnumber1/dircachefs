@@ -188,8 +188,8 @@ TEST_F(HistoryTest, AFailingTestFirstCheckIsAFindingWithItsOutput) {
   EXPECT_THAT(HistoryReport(outcome), HasSubstr("(exit 1)\n"));
 }
 
-// F203: nothing above the base is nothing to check; the owner makes it a
-// failed run.
+// Nothing above the base is nothing to check; the owner makes it a failed run
+// (a write run that committed nothing was reported done).
 TEST_F(HistoryTest, ABranchWithNoCommitRunsNoCheck) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
@@ -257,8 +257,8 @@ TEST_F(HistoryTest, ASliceHoldingAMergeIsNotPlanOnly) {
   EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
 }
 
-// F218: a branch that loosened the checker was judged by the loosened checker.
-// The script that runs is main's.
+// A branch that loosened the checker was judged by the loosened checker, and
+// main's checker then rejected the slice. The script that runs is main's.
 TEST_F(HistoryTest, ABranchThatEditsTheCheckerIsJudgedByMainsCopy) {
   Write(lane_, ".github/ci/commit_subjects.sh", "#!/bin/bash\nexit 0\n", 0755);
   Git(lane_, {"add", ".github/ci/commit_subjects.sh"});
