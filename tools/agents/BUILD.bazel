@@ -1451,6 +1451,7 @@ cc_library(
     srcs = ["foreman_history.cc"],
     hdrs = ["foreman_history.h"],
     deps = [
+        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",

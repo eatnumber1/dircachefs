@@ -2,7 +2,6 @@
 #include "tools/agents/foreman_history.h"
 
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <array>
@@ -23,6 +22,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
@@ -188,13 +188,13 @@ absl::StatusOr<HistoryCheck> RunCheck(CommandRunner &runner,
 // The names under `proc_root` that are process ids.
 absl::StatusOr<std::vector<std::string>> ProcessIds(
     std::string_view proc_root) {
-  ASSIGN_OR_RETURN(FileDescriptor dir,
-                   syscalls::open(proc_root, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor dir, backing::Openat(DirFd::Cwd(), proc_root,
+                                                       O_RDONLY | O_DIRECTORY));
   std::vector<std::string> ids;
-  std::array<char, kDirentBytes> buf;
+  std::array<char, kDirentBytes> buf{};
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n,
-                     syscalls::getdents64(dir, buf.data(), buf.size()));
+                     backing::Getdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
     for (ssize_t pos = 0; pos < n;) {
       const auto *entry =
@@ -209,7 +209,7 @@ absl::StatusOr<std::vector<std::string>> ProcessIds(
 
 struct ProcessFacts {
   std::string cwd;
-  pid_t parent;
+  pid_t parent = 0;
   std::string argv0;
 };
 
@@ -233,7 +233,7 @@ std::optional<ProcessFacts> Inspect(std::string_view proc_root,
   if (close == std::string::npos) return std::nullopt;
   std::vector<std::string_view> fields = absl::StrSplit(
       std::string_view(*stat).substr(close + 1), ' ', absl::SkipEmpty());
-  pid_t parent;
+  pid_t parent = 0;
   if (kParentAfterComm >= fields.size() ||
       !absl::SimpleAtoi(fields[kParentAfterComm], &parent)) {
     return std::nullopt;
@@ -325,7 +325,7 @@ absl::StatusOr<std::vector<pid_t>> GateUsers(std::string_view gate,
     std::optional<ProcessFacts> process = Inspect(proc_root, id);
     if (!process.has_value()) continue;
     if (process->cwd != real && !process->cwd.starts_with(below)) continue;
-    pid_t pid;
+    pid_t pid = 0;
     if (!absl::SimpleAtoi(id, &pid) || pid == self || process->parent == self ||
         process->argv0.starts_with(server)) {
       continue;

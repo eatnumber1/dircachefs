@@ -8,6 +8,7 @@
 // of its arguments; the owner does the forking, the files and the journal.
 // docs/plan/notes/foreman-cpp-design-2026-10-27.md, section 6, item 4.
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>

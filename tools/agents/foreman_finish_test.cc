@@ -301,17 +301,21 @@ TEST(LedgerTest, OneRowIsTheCommandForemanPyRan) {
                   "cache_creation_tokens=216")));
 }
 
-// Python's round(cost, 4) rounds a tie to the even digit; 0.03125 and 0.15625
-// are exact in binary, so each is a tie in the scaled cost as well.
+// Python's round(cost, 4) rounds a tie to the even digit; 1/32 and 5/32 are
+// exact in binary, so each is a tie in the scaled cost as well (312.5 and
+// 1562.5), and the digit below each is even, where half-away-from-zero goes up.
+constexpr double kTieAt312 = 0.03125;
+constexpr double kTieAt1562 = 0.15625;
+
 TEST(LedgerTest, ACostThatIsATieAtTheFourthPlaceRoundsToTheEvenDigit) {
   LedgerInput input = Ledger();
-  input.sessions[0].usage.set_cost_usd(0.03125);
+  input.sessions[0].usage.set_cost_usd(kTieAt312);
   EXPECT_THAT(
       LedgerCommands(input).at(0),
       testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
                                      "cost_usd=0.0312; requested=",
                                      kModel)));
-  input.sessions[0].usage.set_cost_usd(0.15625);
+  input.sessions[0].usage.set_cost_usd(kTieAt1562);
   EXPECT_THAT(
       LedgerCommands(input).at(0),
       testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
