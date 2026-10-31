@@ -319,8 +319,11 @@ def observed(fd, operation):
         name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
         print("wait " + name, flush=True)
     return fcntl.flock(fd, operation)
+def observed_wait(watch):
+    print("wait release", flush=True)
+    return bazel_gate.wait_for_release(watch)
 with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
-                        flock=observed):
+                        flock=observed, wait=observed_wait):
     print("acquired", flush=True)
     os.read(0, 1)
 '''
@@ -355,33 +358,40 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.acquired(second)
         third = self.start(2)
         self.assertEqual(third.stdout.readline().strip(), "wait admission")
-        self.assertEqual(third.stdout.readline().strip(), "wait unit-0")
-        # A waiter blocked on a unit holds no admission, so other callers can
-        # still be admitted (README, "Crash safety"). The code before the
-        # supervisor held it across this wait; 8a8c7a41 reproduced that.
+        self.assertEqual(third.stdout.readline().strip(), "wait release")
+        # A waiter blocked on a unit keeps admission (gate-fair), so whoever
+        # comes later queues behind it. The gate before it let go of
+        # admission to wait, and was overtaken for ever by the lights that
+        # came after it (formal/README.md, "The gate model"). The code before
+        # the supervisor held it too, and the units it had taken, which is the
+        # difference: 8a8c7a41 reproduced that.
         with open(self.directory / "admission", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(first)
-        self.assertEqual(third.stdout.readline().strip(), "wait admission")
-        self.assertEqual(third.stdout.readline().strip(), "acquired")
+        # It wakes at each close of a file in the directory, the ones of
+        # units the first held included, and scans again before the unit is
+        # let go: any number of waits come before the claim.
+        self.claimed(third)
         self.finish(second)
         self.finish(third)
 
-    def test_full_budget_waiter_leaves_free_units_for_light_callers(self):
+    def test_full_budget_waiter_holds_later_lights_behind_it(self):
+        # The cost of the order: while the waiter needs the whole budget,
+        # the units that are free stand idle and a light that comes later
+        # waits for the waiter, not for a unit.
         first = self.start(2)
         self.acquired(first)
         waiter = self.start(self.gate.UNITS)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
-        with open(self.directory / "admission", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
         light = self.start(1)
-        self.acquired(light)
-        self.finish(light)
+        self.assertEqual(light.stdout.readline().strip(), "wait admission")
         self.finish(first)
-        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.claimed(waiter)
         self.finish(waiter)
+        self.claimed(light)
+        self.finish(light)
 
     def blocked(self, child):
         """The line that says `child` blocks on something other than
@@ -436,23 +446,45 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         for child in children:
             self.finish(child)
 
-    def test_full_waiter_waits_for_each_occupied_unit_without_admission(self):
-        first = self.start(1)
-        self.acquired(first)
-        second = self.start(1)
-        self.acquired(second)
-        waiter = self.start(self.gate.UNITS)
+    def test_full_waiter_wakes_on_any_release_not_the_first_unit_only(self):
+        # Four lights hold one unit each. The waiter needs two, so it must
+        # wake when the second light ends, not when unit-0's does (the first
+        # one it found occupied): waiting on that unit alone made the lights
+        # behind it wait for the longest holder.
+        lights = []
+        for _ in range(self.gate.UNITS):
+            lights.append(self.start(1))
+            self.acquired(lights[-1])
+        waiter = self.start(2)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
-        self.finish(first)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.finish(lights[2])
+        # One unit is free, and it is not the first: the waiter wakes, finds
+        # it short and waits again.
+        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.finish(lights[1])
+        self.claimed(waiter)
+        for child in (waiter, lights[0], lights[3]):
+            self.finish(child)
+
+    def test_sigkill_of_a_holder_wakes_the_waiter(self):
+        # The kernel closes the files of a killed process, and that is the
+        # event the waiter wakes on.
+        lights = []
+        for _ in range(self.gate.UNITS):
+            lights.append(self.start(1))
+            self.acquired(lights[-1])
+        waiter = self.start(2)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-1")
-        with open(self.directory / "admission", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        self.finish(second)
-        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
-        self.finish(waiter)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.kill(lights[1])
+        lights[1].wait()
+        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.kill(lights[3])
+        lights[3].wait()
+        self.claimed(waiter)
+        for child in (waiter, lights[0], lights[2]):
+            self.finish(child)
 
     def test_one_full_and_two_light_invocations_share(self):
         for units in (2, 1, 1):
@@ -467,7 +499,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         # The waiter can claim two free units but needs all four.
         waiter = self.start(4)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
         self.kill(waiter)
         waiter.wait()
         replacement = self.start(2)
@@ -692,8 +724,11 @@ def observed(fd, operation):
         name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
         print("wait " + name, flush=True)
     return fcntl.flock(fd, operation)
+def observed_wait(watch):
+    print("wait release", flush=True)
+    return bazel_gate.wait_for_release(watch)
 bazel_gate.reserve = lambda directory, units, actor: reserve(
-    directory, units, flock=observed, actor=actor)
+    directory, units, flock=observed, actor=actor, wait=observed_wait)
 sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
                          directory=pathlib.Path(sys.argv[2])))
 '''
@@ -709,12 +744,16 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
                 self.addCleanup(child.stderr.close)
                 self.assertEqual(child.stdout.readline().strip(),
                                  "wait admission")
-                self.assertEqual(child.stdout.readline().strip(), "wait unit-0")
+                self.assertEqual(child.stdout.readline().strip(),
+                                 "wait release")
                 child.send_signal(signum)
                 self.assertEqual(child.wait(), 128 + signum)
                 self.assertEqual(child.stderr.read(), "")
-                with open(self.directory / "unit-3", encoding="utf-8") as lock:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # The cancelled waiter held admission: its files closing is
+                # what lets go of it.
+                for name in ("admission", "unit-3"):
+                    with open(self.directory / name, encoding="utf-8") as lock:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(holder)
 
     def fake_client(self, body):

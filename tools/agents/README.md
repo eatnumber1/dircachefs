@@ -1209,21 +1209,62 @@ seen.
 directory, independent of lane, HOME or TMPDIR. `admission` serializes
 weighted acquisition, preventing partial-acquisition deadlock. A bounded
 nonblocking scan takes free `unit-0` through `unit-3` files; if insufficient,
-the caller releases every partial claim and admission, then **blocks in
-flock** on the first occupied unit. It releases that wakeup lock before
-retaking admission and re-scanning. This is a wake-driven scan: after the
-initial scan, only a completed blocking unit flock carries the event loop.
-Every scan is bounded by four files; there is no timer, sleep or poll/retry
-of work. No waiter holds admission while blocked on a unit.
-Already-admitted clients never need admission to exit.
+the caller releases every partial claim but **keeps admission**, and blocks
+until any unit it found occupied is released (below). It then scans again,
+still under admission. No waiter holds a unit while it waits, and every
+scan is bounded by four files; there is no timer, sleep or poll/retry of
+work. Already-admitted clients never need admission to exit, so the waiter
+cannot deadlock them; a `bazel run`'s program holds no unit (below), so a
+nested gate does not wait for its parent.
 
-This is work-conserving for new small callers, not FIFO fairness. A waiter
-can wait for an earlier occupied unit even if a later one becomes free;
-flock does not promise FIFO wakeups. In particular a full-budget request
-can starve under a continuous stream of smaller overlapping claims. It
-gets all units once it wins admission with all units free. Reserving units
-or admission while it waits would prevent that starvation at the cost of
-the head-of-line blocking this gate must avoid.
+**Order (gate-fair).** The claims are served in the order of admission: a
+claim that does not fit stays at the head of the line, and a claim that comes
+later (a light one included) queues for admission behind it. Until
+2026-10-31 a waiter let go of admission and blocked on the lowest occupied
+unit; flock has no FIFO, so a full-budget claim, which needs two units free
+at once, was overtaken for ever by the one-unit claims that kept arriving
+and leaving. The incident: one full presubmit and two lights held the four
+units, eight gates waited (two presubmits, a TLC run, `//formal/...` and a
+`bazel clean --expunge` that waited 39 minutes), and the host was at a load of
+6.4 on 8 cores. `formal/gate_stream.tla` models the stream: the gate before
+(`BugAdmitWhileWaiting`) starves a full claim beside lights that begin again
+(`known_bug_gate_full_starved_test`), and the gate now ends it
+(`gate_full_not_starved_test`). Neither the model nor the code orders the
+callers that wait for admission among themselves (flock(2) promises no order
+to the callers blocked on one lock); the model assumes strong fairness for
+admission: a gate that can take it again and again takes it.
+
+**The wake.** flock can wait for one lock, and waiting on the lowest
+occupied unit only made the head, and with it every claim behind it, wait for
+the longest holder when a later unit was released first. The wait is for a
+release of any unit: an inotify watch on the slots directory (`inotify(7)`,
+`IN_CLOSE_WRITE`) is readable when a file in it that was open for writing is
+closed. A claim holds its unit files open until it ends and the kernel
+closes them when a process dies, SIGKILL included, so the close of a unit
+file is the release of the unit. The watch is made after the first failed
+scan and the gate scans again at once, because a release before the watch
+exists sends no event; later, the gate reads the watch, then scans, so a
+release after the scan is still unread when it reads. Every gate opens all
+four unit files, so the close of a file by one that held nothing wakes the
+waiter too: it scans, finds the claim still does not fit and waits again, which
+costs four non-blocking flocks (`SpuriousWake` in the model). The watch is made
+only by the gate at the head of the line, which holds admission, and is closed
+when the claim is whole or the gate leaves.
+
+**What the order costs.** While the head waits, nothing behind it is
+admitted, so the units that are free stand idle: at most `FULL - 1` = one, for
+a full-budget head (it waits only if it finds fewer than two free), and none
+for a light head (it waits only if every unit is held, and takes the first one
+released). The idle unit stays idle until the head can run: the moment enough
+of the units it found occupied are released. That is why the wait is for any
+release and not for the lowest unit: with the order and a wait on the lowest
+unit alone, a head that found `unit-0` held by a long presubmit and the others
+by short builds would keep the lights behind it waiting for the presubmit,
+which made the order worse than no order in a scratch simulation (four units,
+mean waits of 233 minutes against 29 for one claim per 6 minutes); with the
+wake on any release the same simulation gave 27, and a full claim's longest
+wait fell from 588 to 111 minutes. The simulation is not kept in the
+repository; the argument stands without it.
 
 The gate remains the client's parent and owns the locks until the client
 exits, except for the program of `bazel run` (below). Python's non-inheritable

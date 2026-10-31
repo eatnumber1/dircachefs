@@ -1,16 +1,18 @@
 \* SPDX-License-Identifier: MIT
------------------------- MODULE gate_full_not_starved ------------------------
+----------------------------- MODULE gate_stream -----------------------------
 (***************************************************************************)
-(* A full-budget invocation is admitted although light ones keep coming    *)
-(* (the incident of 2026-10-31: seven gates waited with the host at a      *)
-(* load of 6.4 on 8 cores). Gate 1 weighs the whole budget; gate 2 is a    *)
-(* stream of light invocations: each time it ends, the next one begins     *)
-(* (Again). flock has no FIFO (flock(2) promises none), so the model       *)
-(* gives a waiter what the kernel can: weak fairness for every step, and   *)
-(* strong fairness for a lock that is granted again and again (admission,  *)
-(* and the unit a gate waits on), so that a stream can not starve a gate   *)
-(* by bad luck at a lock alone.                                            *)
-(* Expected: EveryGateEnds holds for gate 1.                               *)
+(* A stream of light invocations beside a full-budget one (the incident of *)
+(* 2026-10-31: seven gates waited with the host at a load of 6.4 on 8      *)
+(* cores). Gate 1 weighs the whole budget; gate 2 is a stream of light     *)
+(* invocations: each time it ends, the next one begins (Again). A model    *)
+(* with a fixed set of gates cannot say that a stream never ends; this     *)
+(* one does, and EveryGateEnds says that gate 1 is admitted all the same.  *)
+(* flock has no FIFO (flock(2) promises none), so the model gives the      *)
+(* gates what the kernel can: weak fairness for every step, and strong     *)
+(* fairness for a lock that is granted again and again (admission, and the *)
+(* unit a gate waits on), so that bad luck at a lock alone is not what     *)
+(* starves a gate. MC_gate_stream.cfg: the gate as it is, which ends;      *)
+(* known_bugs/gate_full_starved.cfg: BugAdmitWhileWaiting, which does not. *)
 (***************************************************************************)
 EXTENDS MCgate
 

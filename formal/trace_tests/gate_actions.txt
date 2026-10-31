@@ -11,8 +11,11 @@ ReleasePartial T_ReleasePartial
 GoOldWait      -  the gate before its supervisor (BugHoldAcrossWait); the code has no such step
 OldAcquire     -  the same
 Unadmit        T_Unadmit
-WakeLock       T_WakeLock
-WakeUnlock     T_WakeUnlock
+GoWait         T_GoWait
+Wake           T_Wake
+SpuriousWake   T_Wake  (a wake with no unit freed: the watch also reports the close of a file by a gate that held no unit, and the scan after the watch is made is not waited for)
+WakeLock       -  the gate before gate-fair (BugAdmitWhileWaiting), which let go of admission to wait on one unit; the code has no such step
+WakeUnlock     -  the same
 Launch         T_Launch
 Spawn          T_Spawn  (with Bind: the gate cannot see the step between Popen's return and the binding of child)
 Bind           T_Spawn

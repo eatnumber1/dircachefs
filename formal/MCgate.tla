@@ -36,6 +36,9 @@ C122 == <<1, 2, 2>>
 \* The model keeps no timeouts (Timeouts <- Never).
 Never == FALSE
 
+\* The gate before gate-fair (BugAdmitWhileWaiting <- Yes).
+Yes == TRUE
+
 \* How many Bazel clients each gate's supervisor runs under one claim (Steps).
 S2 == <<2>>
 S22 == <<2, 2>>

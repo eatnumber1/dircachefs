@@ -12,6 +12,7 @@ pre-merge record").
 
 import argparse
 import contextlib
+import ctypes
 import fcntl
 import itertools
 import json
@@ -31,18 +32,9 @@ import premerge  # noqa: E402
 
 
 HEAVY = frozenset(("build", "test", "run", "coverage"))
-# The commands that run no action and so start no compile or test worker.
-# `bazel help` of 9.2.0 lists 20 commands. Four were free before: the queries
-# (query, cquery, aquery, info) and the informational ones (shutdown, version,
-# help, license). `bazel help COMMAND` says what the rest do: clean "Removes
-# bazel-created output ... and bazel metadata" (--expunge also stops the
-# server), dump "Dumps the internal state of the bazel server process",
-# canonicalize-flags "canonicalizes a list of bazel options", mod prints the
-# Bzlmod dependency graph (and `mod tidy` formats MODULE.bazel), fetch and
-# vendor download external repositories without building the targets. Their
-# loading is what query does, which is free. The others stay full: build,
-# test, run and coverage are priced below, mobile-install and print_action
-# build as build does, and a command Bazel adds later is unknown.
+# The commands that run no action and start no compile or test worker, read
+# from `bazel help COMMAND` of 9.2.0 (README, "bazel_gate"). mobile-install and
+# print_action build as build does, so they and unknown commands stay full.
 UNMETERED = frozenset((
     "query", "cquery", "aquery", "info", "shutdown", "version",
     "help", "license", "clean", "dump", "canonicalize-flags", "mod", "fetch",
@@ -417,20 +409,66 @@ def client_args(argv, units, script=None):
     return argv
 
 
-@contextlib.contextmanager
-def reserve(directory, units, flock=fcntl.flock, actor=None):
-    """Claims atomically under admission; waits on unit events without it.
+# <sys/inotify.h>: IN_CLOSE_WRITE, "Writable file was closed" (inotify(7)); the
+# gate opens every slots file for appending, so the close of one is that event.
+IN_CLOSE_WRITE = 0x00000008
+# inotify_init1(2): "IN_CLOEXEC: set the close-on-exec flag", the value of
+# O_CLOEXEC; the descriptor is therefore out of every child.
+IN_CLOEXEC = os.O_CLOEXEC
+# inotify(7): a read buffer of sizeof(struct inotify_event) + NAME_MAX + 1 bytes
+# "will be sufficient to read at least one event"; its example reads 4096.
+EVENT_BUFFER = 4096
 
-    Each wake drives one bounded scan, not a timed poll or failed-work retry.
-    Full-budget callers may starve behind a steady stream of smaller claims;
-    flock provides no FIFO guarantee. See README for this fairness tradeoff.
+
+def release_watch(directory):
+    """An inotify descriptor on the slots directory, readable once a file in
+    it that was open for writing is closed.
+
+    A claim holds its unit files open until it ends, and the kernel closes
+    them when a process dies, SIGKILL included, so the close of a unit file is
+    the release of the unit, for any of the units at once. flock can wait for
+    one lock only. inotify has no Python binding in the standard library;
+    ctypes calls inotify_init1(2) and inotify_add_watch(2) of the C library
+    (https://docs.python.org/3/library/ctypes.html#ctypes.CDLL).
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(IN_CLOEXEC)
+    if fd < 0:
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number), "inotify_init1")
+    if libc.inotify_add_watch(fd, os.fsencode(directory), IN_CLOSE_WRITE) < 0:
+        number = ctypes.get_errno()
+        os.close(fd)
+        raise OSError(number, os.strerror(number), str(directory))
+    return fd
+
+
+def wait_for_release(watch):
+    """Blocks until the watch reports a close. Reading removes the events it
+    returns, so that the next wait is for one that comes after."""
+    os.read(watch, EVENT_BUFFER)
+
+
+@contextlib.contextmanager
+def reserve(directory, units, flock=fcntl.flock, actor=None, wait=None):
+    """Claims atomically under admission and holds admission while it waits.
+
+    A claim that does not fit lets go of the units it took, keeps admission
+    and blocks until a unit it found occupied is released (`wait`, a call
+    with the watch, which tests replace to see the block). Each wake drives one
+    bounded scan, not a timed poll or failed-work retry. The claims are served
+    in the order of admission, so a full-budget one is not overtaken by the
+    lighter ones that come after it (flock does not order the callers that
+    wait for admission among themselves: flock(2)). See README, "bazel_gate",
+    for what the head-of-line blocking costs.
     """
     if not 0 <= units <= UNITS:
         raise ValueError("invalid Bazel slot weight: %s" % units)
     actor = actor or new_actor()
     parent = os.environ.get(TRACE_PARENT_ENV)
     trace(actor, "begin", w=units, **({"parent": parent} if parent else {}))
-    with _claim(directory, units, flock, actor) as held:
+    with _claim(directory, units, flock, actor,
+                wait or wait_for_release) as held:
         try:
             yield held
         finally:
@@ -440,7 +478,7 @@ def reserve(directory, units, flock=fcntl.flock, actor=None):
 
 
 @contextlib.contextmanager
-def _claim(directory, units, flock, actor):
+def _claim(directory, units, flock, actor, wait):
     """The claim of reserve, held until its caller leaves the with block."""
     if units == 0:
         yield []
@@ -461,48 +499,50 @@ def _claim(directory, units, flock, actor):
                     lock.fileno(): pathlib.Path(lock.name).name
                     for lock in locks + [admission]})
 
+            def scan():
+                held = []
+                for lock in locks:
+                    try:
+                        flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        held.append(lock.fileno())
+                        if len(held) == units:
+                            break
+                return held
+
             def claim():
                 flock(admission.fileno(), fcntl.LOCK_EX)
-                held = []
-                occupied = []
+                watch = None
                 try:
-                    for lock in locks:
-                        try:
-                            flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        except BlockingIOError:
-                            occupied.append(lock)
-                        else:
-                            held.append(lock.fileno())
-                            if len(held) == units:
-                                break
-                    # Only a failed scan unlocks here, because its files stay
-                    # open across the wait. An exception, such as a signal's
-                    # AdmissionCancelled, skips this: closing the descriptors
-                    # in the ExitStack below is what releases the claims then
-                    # (flock(2) above).
-                    if len(held) != units:
+                    held = scan()
+                    while len(held) != units:
+                        # No partial claim crosses the wait. Only a failed
+                        # scan unlocks here, because its files stay open
+                        # across the wait. An exception, such as a signal's
+                        # AdmissionCancelled, skips it: closing the
+                        # descriptors in the ExitStack below is what releases
+                        # the claims, and admission, then (flock(2) above).
                         for fd in held:
                             flock(fd, fcntl.LOCK_UN)
+                        trace(actor, "wait")
+                        if watch is None:
+                            # A release before the watch exists sends no
+                            # event, so the first wait is the scan that
+                            # follows the making of the watch.
+                            watch = release_watch(directory)
+                        else:
+                            wait(watch)
+                        trace(actor, "wake")
+                        held = scan()
                 finally:
-                    flock(admission.fileno(), fcntl.LOCK_UN)
-                if len(held) == units:
-                    return held, []
-                return [], occupied
+                    if watch is not None:
+                        os.close(watch)
+                flock(admission.fileno(), fcntl.LOCK_UN)
+                return held
 
-            def wait_for_unit(occupied):
-                if not occupied:
-                    return False
-                # No partial claim crosses this wait: otherwise two weighted
-                # callers could deadlock even after releasing admission.
-                flock(occupied[0].fileno(), fcntl.LOCK_EX)
-                flock(occupied[0].fileno(), fcntl.LOCK_UN)
-                return True
-
-            held, occupied = claim()
-            # Only a completed blocking unit wait carries this event loop;
-            # a failed claim never directly schedules another scan.
-            while wait_for_unit(occupied):
-                held, occupied = claim()
+            held = claim()
         yield held
 
 

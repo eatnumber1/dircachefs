@@ -97,12 +97,12 @@ T_ReleasePartial ==
 T_Unadmit ==
     Ev("flock") /\ E.op = "un" /\ E.f = "admission"
     /\ Unadmit(S) /\ Next1
-T_WakeLock ==
-    Ev("flock") /\ E.op = "ex"
-    /\ WakeLock(S) /\ E.f = UnitName(sc[S].tgt) /\ Next1
-T_WakeUnlock ==
-    Ev("flock") /\ E.op = "un"
-    /\ WakeUnlock(S) /\ E.f = UnitName(sc[S].tgt) /\ Next1
+\* The scan did not reach the weight: `wait`, after the units it took are let
+\* go (a gate waits with admission kept), then `wake`, once a unit is released
+\* (or at once, for the scan that follows the making of the watch), before the
+\* scan again. A `wake` with no unit free is SpuriousWake.
+T_GoWait == Ev("wait") /\ GoWait(S) /\ Next1
+T_Wake == Ev("wake") /\ (Wake(S) \/ SpuriousWake(S)) /\ Next1
 T_FlockFail == Ev("flock_failed") /\ FlockFail(S) /\ Next1
 
 T_Launch == Ev("launching") /\ Launch(S) /\ Next1
@@ -200,7 +200,7 @@ T_ServerExit == Ev("server_exited") /\ ServerExit(S) /\ Next1
 
 TraceNext ==
     \/ T_Install \/ T_Begin \/ T_LockAdmission \/ T_TryUnit
-    \/ T_ReleasePartial \/ T_Unadmit \/ T_WakeLock \/ T_WakeUnlock
+    \/ T_ReleasePartial \/ T_Unadmit \/ T_GoWait \/ T_Wake
     \/ T_FlockFail \/ T_Launch \/ T_Spawn \/ T_LaunchFails \/ T_Reaped
     \/ T_Released \/ T_ProgramExits \/ T_Exit \/ T_SigCancel \/ T_SigQueue
     \/ T_SigForwarded
