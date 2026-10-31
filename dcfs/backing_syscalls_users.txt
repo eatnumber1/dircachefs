@@ -92,9 +92,10 @@
 # benchmark driver
 //bench:bench_lib
 
-# the C++ foreman: the run journal's O_APPEND file, the child table, the launcher's and owner's writes of launch.json and the durable outbox's file reads and fsyncs, the pidfd/poll/inotify loop go through the wrappers, and its tests read the run directory
+# the C++ foreman: the run journal's O_APPEND file, the child table, the launcher's and owner's writes of launch.json and the durable outbox's file reads and fsyncs, the pidfd/poll/inotify loop go through the wrappers, the history check's lstat of a leftover <lane>.gate path, and its tests read the run directory
 //tools/agents:foreman_children
 //tools/agents:foreman_claim
+//tools/agents:foreman_history
 //tools/agents:foreman_io
 //tools/agents:foreman_journal
 //tools/agents:foreman_launch
