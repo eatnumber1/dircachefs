@@ -23,13 +23,15 @@ Costs that matter: a test's verdict must not change; the recorder must be cheap
 enough to leave on in every guest; nothing new in shell (C++ over shell);
 nothing the repo has to build from the kernel source (step 3.2 is retired).
 
-**Requirements.** R1: the recorder runs for the whole test and costs no test a
-verdict. R2: a failing or timed-out test leaves the buffer in its outputs
-without the test's cooperation. R3: kernel events and dcfs events are one
-stream with a defined total order. R4: every kernel event a check relies on
-exists in the kernel that runs (6.18.59, below), cited by file and line.
-R5: a missing or empty trace is "no answer", never a pass
-(`fail-no-answer.md`).
+**Requirements.** R1: the recorder runs for the whole test, and (a) its own code
+and its dump never change a test's verdict, (b) a test whose verdict flips
+because tracing shifted its schedule is a nondeterministic test found, and is
+reported, not hidden ("It changes no verdict", below). R2: a failing or
+timed-out test leaves the buffer in its outputs without the test's cooperation.
+R3: kernel events and dcfs events are one stream with a defined total order. R4:
+every kernel event a check relies on exists in the kernel that runs (6.18.59,
+below), cited by file and line. R5: a missing or empty trace is "no answer",
+never a pass (`fail-no-answer.md`).
 
 **Property.** Modelled before the code that enforces it: see "Trace.tla over
 one stream". The new model properties are listed there.
@@ -304,9 +306,9 @@ Caveats, so the join is an equality and not a hope (read at v6.18.59,
 - A `FUSE_INTERRUPT` is sent with the target's `unique` OR'd with
   `FUSE_INT_REQ_BIT` (`:1277`), so it links to its target by
   masking one bit, and it too has no `fuse_request_send` event of its own.
-- Whether a `unique` is ever reused within a connection: not verified; the
-  join keys on (`connection`, `unique`) *and* position in the stream (a send
-  precedes its end), so a reuse after an end is harmless.
+- `unique` is not reused within a connection: `fuse_get_unique_locked`
+  (`dev.c:308-312`) adds `FUSE_REQ_ID_STEP` to a per-queue counter, so
+  (`connection`, `unique`) is a key (the 6.18.59 file, read directly).
 - `connection` is the `dev_t` of the `/dev/fuse` mount, so with one mount per
   test the pair is a key.
 
@@ -319,15 +321,17 @@ can't, per `philosophy.md`).
 
 | # | Model assumption | Checked by | Not visible |
 |---|---|---|---|
-| A1 | The VFS sends dcfs requests of the kinds and in the order the model's environment allows (a `LOOKUP` before an operation on the child; `RELEASE` after `OPEN`; `FORGET` after the last reference) | `fuse_request_send`/`_end` (opcode, `unique`), joined with dcfs's frames | a request the kernel answers from its own dentry/attr cache never reaches FUSE (visible only as the absence of a send; the absence is checkable against the model's cache-timeout rule) |
-| A2 | The kernel serializes operations in one directory (`KernelDirLock`, `formal/Trace.tla`'s `DCFS_TRACE_LOCK`) | kprobe `lock_rename`/`unlock_rename` with `%pd` on both parents; `fuse_request_send` order; `lock:contention_begin` for the inode rwsem | the plain `inode_lock` is inline: a held-but-uncontended lock has no event; what is checkable is the *consequence*: two requests on one directory are never both between `read by dcfs` and `reply` while single-threaded (and with one daemon thread this holds trivially: the check has force only after PARALLEL_DIROPS) |
+| A1 | The VFS sends dcfs requests of the kinds and in the order the model's environment allows (a `LOOKUP` before an operation on the child; `RELEASE` after `OPEN`). `FORGET` has no kernel event, so it is **not checkable** with these events | `fuse_request_send`/`_end` (opcode, `unique`), joined with dcfs's frames | a request the kernel answers from its own dentry/attr cache never reaches FUSE (visible only as the absence of a send; the absence is checkable against the model's cache-timeout rule) |
+| A2 | The kernel serializes operations in one directory (`KernelDirLock`, `formal/Trace.tla`'s `DCFS_TRACE_LOCK`) | `fuse_request_send` order per directory, and the *consequence*: two requests on one directory are never both between "read by dcfs" and "reply". `lock_rename` (kprobe) sees renames only, not lookups or readdirs | `KernelDirLock` (`formal/README.md`) is the parent's `i_rwsem` **plus** FUSE's per-directory mutex (`fs/fuse/fuse_i.h:197`, taken by `fuse_lock_inode`, used in `dir.c`), and neither the inline `inode_lock` nor that mutex has a tracepoint (`lock:contention_begin` shows only a *contended* rwsem). With one daemon thread the consequence holds trivially, so the check has force only once dcfs is multi-threaded; and with `FUSE_PARALLEL_DIROPS` requested the FUSE mutex is not taken at all, so `KernelDirLock` itself stops holding and the model's switch must be turned off for that configuration |
 | A3 | A rename holds both parents and the victim across the request | `lock_rename` entry/return (kprobe, kretprobe) vs the request's frame span | the child's lock |
 | A4 | Writeback: dirty data reaches the backing in an order the durability model allows; `FSYNC` completes only after the data is durable | `writeback_*`, `block_rq_issue`/`complete` with the `rwbs` FUA/flush flags, filesystem sync events (`jbd2_*`, `xfs_log_force`, `btrfs_sync_file`), against dcfs's `FSYNC` frame | the device's volatile cache (QEMU's virtio-blk cache mode decides what the flush means) |
 | A5 | Crash consistency: after a power cut the backing shows, per operation, the old or the new state (the model's old-or-new assumption, `formal/README.md` "The backing filesystem's crash consistency") | ext4: `jbd2_end_commit` tid and `jbd2_commit_logging` give the last *committed* transaction at the cut, and `jbd2_handle_start` ties operations to a transaction; XFS: `xfs_log_force` and the log-item/AIL events; btrfs: `btrfs_transaction_commit`, `btrfs_sync_fs` | what the *device* held when power was cut (the guest cannot see the host's cut; the host can: QEMU's own trace backend, or the test harness's cut marker in the stream); recovery's replay (mount-time, a second boot's trace) |
 | A6 | `FUSE_PARALLEL_DIROPS` off means lookup/readdir are serialized per directory; with it on, only the model's concurrent-request states occur | A2's events and `fuse_request_send` interleaving per directory | the kernel's dentry-state machine (`d_alloc_parallel`) has no event |
-| A7 | Replies and interrupts: a request interrupted is answered `EINTR` or completes, never both | `fuse_request_end.error` against dcfs's reply, and the interrupt's `unique` | the userspace thread's signal timing |
+| A7 | Replies and interrupts: a request interrupted is answered `EINTR` or completes, never both | `fuse_request_end.error` against dcfs's reply; the interrupt itself has no kernel event (its `unique` is the target's with `FUSE_INT_REQ_BIT`, seen only in dcfs's header read) | the interrupt's arrival, the userspace thread's signal timing: **checkable only from the dcfs side** |
 
-A3 and A5 are the two with the most closure to gain: A5 is
+A1's `FORGET` half and A7's interrupt half pass vacuously with these
+events and are listed as not checkable, not as checked. A3 and A5 are the two
+with the most closure to gain: A5 is
 the assumption most obviously about software the tests do not control.
 For every row, the check *adds* a trace-vs-model comparison; none replaces an
 existing check, and each states in its table row what it still cannot see.
@@ -341,15 +345,21 @@ directory's projection), one step per dcfs event. Extension:
    `counter` order. The dcfs events keep their JSON; a kernel event becomes a
    JSON line from the reader (`k`, `unique` and `op` keys, as in
    `{"k":"fuse_send","unique":7,"op":"RENAME"}`), with its counter as `seq`.
-2. The model gets *environment actions* for kernel events: `KFuseSend(u, op)`
-   puts request `u` in the kernel's queue; `KFuseEnd(u, err)` takes it out;
-   `KJournalCommit(tid)` and `KRename(p1, p2)` mirror A2/A5. Each is the
-   model's own environment step today (the model's kernel actions already exist:
-   the model has to be taught the *names* the trace uses, and a mapping from
-   each event to a step; this follows the "Events" table of `formal/README.md`).
+2. The kernel side is new model state, so it is a new model, not an edit of
+   `dcfs.tla`'s traced actions: `formal/kernel.tla` has the variables the
+   dcfs model does not (the kernel's request queue by `unique`, the committed
+   journal transaction id, the held rename parents) and the environment
+   actions `KFuseSend(u, op)`, `KFuseEnd(u, err)`, `KJournalCommit(tid)`,
+   `KRename(p1, p2)`. How it composes with `dcfs.tla` (a product whose kernel
+   actions touch no dcfs variable, or a refinement) is the first step of the
+   model work and is open here.
 3. New trace-level properties: *Matched* (every `fuse_request_send` of a
    request kind has a dcfs frame with the same `unique` and a matching
-   `fuse_request_end`, except FORGET); *OrderedByLock* (A2: frames of one
+   `fuse_request_end`; *Matched* is scoped by an explicit opcode set, the
+   ones the model has frames for, since `INIT`, `DESTROY`, `STATFS`, `ACCESS`,
+   `FLUSH`, `READ`, `WRITE`, `RELEASE`, `RELEASEDIR` and the xattr reads send a
+   `fuse_request_send` with no dcfs frame, and `FORGET`, `BATCH_FORGET` and
+   `INTERRUPT` send none); *OrderedByLock* (A2: frames of one
    directory do not overlap, when the lock is claimed); *CommitBeforeAck*
    (A4/A5: an `FSYNC` reply follows the journal's commit of its transaction).
    Each is checked by TLC against the trace as the others are.
@@ -358,11 +368,20 @@ directory's projection), one step per dcfs event. Extension:
    reply before `jbd2_end_commit` (the property must fail on it), as the
    model's other cells do (`formal/README.md`, "Known bugs: the model's own
    tests").
-5. It is a new `*Trace.tla` (`formal-model-everything.md`: a model that adds or
-   changes actions gets its own trace spec); the registry row
-   (`tools/repo_shape_models.txt`) names it. It extends `Trace`; the
-   projection stays per directory, with kernel events attached to the
-   directory they name by `%pd` or by the request that named it.
+5. It is a new `formal/kernel.tla` with its own `KernelTrace.tla`
+   (`formal-model-everything.md`: a model that adds or changes actions gets its
+   own trace spec); the registry row (`tools/repo_shape_models.txt`) names
+   both. `Trace.tla` EXTENDS `dcfs` and takes no kernel action, so
+   `KernelTrace.tla` cannot simply extend `Trace`: it reuses its trace-reading
+   operators (`Log`, `Events`, `ObsVal`) by the same definitions or by a shared
+   module, a choice for the model step.
+6. The projection is open. `Trace.tla` projects one directory. Kernel events
+   that name a directory (`lock_rename` by `%pd`, a FUSE request by the node
+   of its dcfs frame) attach to it; `sched_switch`, `block_*`, `jbd2_*` and
+   `writeback_*` name no directory and carry no `unique`, so A4 and A5 are
+   per-run properties of the whole stream, A2, A3 and A6 per-directory. Whether
+   the unit is one directory, one request or one run is the question for
+   foreman-8 (below), and the model step settles it.
 
 The extension is a model change first, tested by a trace file written by hand
 (no kernel), then the code (the sink and the reader), then the guest run.
@@ -371,9 +390,13 @@ The extension is a model change first, tested by a trace file written by hand
 
 **Always on, in every guest.** `test/qemu/guest/init` will mount tracefs (today
 it mounts proc, sysfs, devtmpfs and tmpfs, `guest/init:29-32`); a small C++
-program (`guest/trace_recorder`, a Bazel `cc_binary`, in the
-guest's initramfs) sets, before the test body runs: `trace_clock` to `counter`,
-`buffer_size_kb`, `overwrite=1` (the default), the events below, `tracing_on=1`.
+program (`guest/trace_recorder`, a Bazel `cc_binary`, in the guest's initramfs)
+sets, after init's `insmod`s (a module's events exist only once it is loaded;
+`fuse`, `jbd2`, `ext4`, `xfs` and `btrfs` are `=m`, and a test's `modules` list,
+`test/qemu/qemu_test.bzl`, is loaded by init before the test body: read in the
+README, not checked per test) and before the test body runs: `trace_clock` to
+`counter`, `buffer_size_kb`, `overwrite=1` (the default), the events below,
+`tracing_on=1`.
 
 **Events** (the minimum that answers "what was stuck on what"): `fuse:*`,
 `sched:sched_switch`, `sched:sched_wakeup`, `sched:sched_process_exit`,
@@ -410,6 +433,13 @@ It reads *after* the verdict is fixed and writes only to the outputs: the
 verdict is the test's exit status, taken before the dump runs, and a dump
 that fails to write is reported next to the verdict, never in place of it
 (R1; `fail-no-answer.md`: a missing dump is not "no problem found").
+
+**Setup failure.** If the recorder cannot mount tracefs, set `trace_clock`
+or enable an event, the test still runs and its verdict is unchanged; the
+outputs carry a `recorder-setup-failed` file naming the step, and a failing
+test's outputs then say "no trace", which is no answer, never "nothing found"
+(R5). The recorder's own guest test (S1) fails on any setup failure, so the
+failure is caught where it is tested, not in every test.
 
 **It changes no verdict**: (a) the recorder only reads and writes outside
 the test's filesystems; (b) tracing perturbs timing, so a test that was
@@ -491,4 +521,4 @@ the reader turns the stream into `$DCFS_TRACE` (S4) and TLC checks it (S5).
   `trace_marker` write path under load, "tracepoints are static keys", the
   cost of `counter`) are unverified until measured or read.
 - The A1 to A7 table is a list of what *could* be checked; none is built.
-  A1 and A7 must be rewritten around the FORGET and INTERRUPT facts above.
+  A1's FORGET half and A7's interrupt half are marked not checkable.
