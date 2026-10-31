@@ -17,6 +17,7 @@ import itertools
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -38,7 +39,8 @@ UNMETERED = frozenset((
 # One unit is 2 CPUs (the host-test concurrency cap), so the budget is
 # 8/2 = 4 units and a full slot costs 4/2 = 2. Light builds must also be
 # capped to jobs=2 and cpu=2: merely charging them less while allowing four
-# compiler jobs would admit 16 jobs on 8 cores. Append caps after user flags.
+# compiler jobs would admit 16 jobs on 8 cores. Caps are appended after user
+# flags and only lower them (capped_args).
 UNITS = 4
 FULL = 2
 CPUS_PER_UNIT = 2
@@ -310,11 +312,65 @@ def tools_have_guests(executable, startup, targets, run=subprocess.run):
     return done.returncode != 0 or bool(done.stdout.strip())
 
 
+INTEGER = re.compile(r"[0-9]+")
+NUMBER = re.compile(r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+")
+JOBS_FLAGS = {"--jobs": "jobs", "-j": "jobs",
+              "--local_test_jobs": "test_jobs"}
+
+
+def caller_values(args):
+    """The value of the last occurrence of each flag the gate caps in `args`
+    (the arguments before a `--`), as the caller spelled it: a dict keyed
+    "jobs", "test_jobs" and "cpu". `--name=value` and `--name value` (and
+    `-j`) are both read, as Bazel reads them; `--local_resources` gives
+    "cpu" only for a `cpu=` assignment, and the other resources it names
+    are not capped. The value of an option that takes one, such as
+    `--test_arg`, is not a flag (OPTION_VALUES, as weight reads it)."""
+    values = {}
+    i = 0
+    while i < len(args):
+        name, equals, value = args[i].partition("=")
+        if name in OPTION_VALUES and not equals:
+            i += 1
+            value = args[i] if i < len(args) else ""
+        if name in JOBS_FLAGS:
+            values[JOBS_FLAGS[name]] = value
+        elif name == "--local_resources" and value.startswith("cpu="):
+            values["cpu"] = value[len("cpu="):]
+        i += 1
+    return values
+
+
+def lowered(given, cap, pattern):
+    """The value to leave a flag at: the caller's own `given` when it is a
+    positive number below `cap`, else `cap`. A cap only lowers, because
+    Bazel takes the last occurrence of a flag ("When specified multiple
+    times, the last instance wins", https://bazel.build/docs/user-manual,
+    "Commands and Options") and the cap comes last.
+
+    Bazel also reads "auto", HOST_CPUS and HOST_RAM, optionally followed by
+    [-|*]<float> (https://bazel.build/reference/command-line-reference,
+    --jobs, --local_test_jobs and --local_resources). What they come to
+    is not known here, so an expression, like any value that is not a plain
+    number, gets the cap. Zero gets it too: --local_test_jobs=0 leaves the
+    number of test jobs to the local resources, so it limits nothing.
+    """
+    if given is not None and pattern.fullmatch(given):
+        if 0 < float(given) < cap:
+            return given
+    return str(cap)
+
+
 def capped_args(argv, units):
+    """`argv` with the gate's caps appended before a `--`: the lowest of the
+    cap and the value the caller gave, each flag by its last occurrence."""
     cpus = units * CPUS_PER_UNIT
-    caps = ["--jobs=%d" % cpus, "--local_resources=cpu=%d" % cpus,
-            "--local_test_jobs=%d" % TEST_JOBS]
     boundary = argv.index("--") if "--" in argv else len(argv)
+    given = caller_values(argv[startup_end(argv) or 0:boundary])
+    caps = ["--jobs=" + lowered(given.get("jobs"), cpus, INTEGER),
+            "--local_resources=cpu=" + lowered(given.get("cpu"), cpus, NUMBER),
+            "--local_test_jobs=" + lowered(given.get("test_jobs"), TEST_JOBS,
+                                           INTEGER)]
     return argv[:boundary] + caps + argv[boundary:]
 
 

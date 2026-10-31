@@ -74,8 +74,9 @@ CONSTANTS
     \* Not the code: a run keeps its units while its program runs, so a
     \* nested gate (Parents) starts while the client holds the claim.
     BugHoldThroughProgram,
-    \* Not the code: DCFS_BAZEL_GATE is not set (gating_enabled), so the
-    \* client starts with no claim and no cap (`os.execvp`).
+    \* Not the code: the switch DCFS_BAZEL_GATE (gating_enabled) was deleted
+    \* (F214); this records what it was: the client started with no claim
+    \* and no cap (`os.execvp`).
     BugDisabled,
     \* Not the code: a run whose client is its program (BugHoldThroughProgram)
     \* holds Bazel's output-base lock while the program runs, so a nested

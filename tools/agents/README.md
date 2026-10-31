@@ -1155,7 +1155,21 @@ the explicit fast-tools exception, filters do not discount a selection.
 
 Caps are appended after the caller's Bazel arguments (before `run --`):
 light invocations get `--jobs=2 --local_resources=cpu=2`, full invocations
-get four of each, and both get `--local_test_jobs=2`. Charging a light build
+get four of each, and both get `--local_test_jobs=2`. **A cap only lowers**:
+Bazel takes the last occurrence of a flag ("When specified multiple times,
+the last instance wins", [user manual](https://bazel.build/docs/user-manual),
+"Commands and Options"), so the gate reads the caller's last `--jobs` (or
+`-j`), `--local_test_jobs` and `--local_resources=cpu=` (as `--name=value` or
+`--name value`; a flag's value, such as `--test_arg`'s, is not a flag) and
+appends the caller's own value when it is a positive number below the cap,
+else the cap. A value the gate cannot compare gets the cap: Bazel reads
+`auto`, `HOST_CPUS` and `HOST_RAM` with an optional `[-|*]<float>` (the
+[command-line reference](
+https://bazel.build/reference/command-line-reference), `--jobs`,
+`--local_test_jobs`, `--local_resources`), and `0` for `--local_test_jobs`
+leaves the test jobs to the local resources. Other resources of
+`--local_resources` are not capped. A value that comes from a `--config` or
+an rc file is not seen. Charging a light build
 less without reducing its four compiler jobs would admit sixteen jobs on
 eight cores. These are scheduler budgets, not OS CPU isolation; an arbitrary
 `bazel run` program can itself start work outside Bazel's scheduler. The
