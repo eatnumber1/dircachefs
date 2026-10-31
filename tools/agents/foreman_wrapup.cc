@@ -100,14 +100,13 @@ absl::StatusOr<bool> Wrapup::TurnEnded(std::string_view role,
 }
 
 absl::Status Wrapup::CheckHistory() {
-  HistoryOptions options = HistoryOptionsOfRun();
-  // The run's to release only once the check placed the checkout: a check that
-  // failed before that, or found nothing above the base, leaves the one that
-  // is there to the run that made it.
-  bool gate_placed = false;
-  absl::StatusOr<HistoryOutcome> outcome =
-      RunHistoryChecks(runner_, options, &gate_placed);
-  gate_made_ = gate_made_ || gate_placed;
+  HistoryOptions options = {.lane = launch_.lane(),
+                            .base = launch_.base(),
+                            .main_repo = launch_.main_repo(),
+                            .bash = launch_.bash_binary(),
+                            .bazel = launch_.bazel_binary(),
+                            .list_only = launch_.no_history_check()};
+  absl::StatusOr<HistoryOutcome> outcome = RunHistoryChecks(runner_, options);
   if (!outcome.ok()) {
     // Git or a check's program failed: the worker cannot fix it, and the run
     // says so.
@@ -130,29 +129,6 @@ absl::Status Wrapup::CheckHistory() {
     history_error_ = absl::StrCat("history check failed: ", failed);
   }
   return absl::OkStatus();
-}
-
-HistoryOptions Wrapup::HistoryOptionsOfRun() const {
-  return {.lane = launch_.lane(),
-          .base = launch_.base(),
-          .main_repo = launch_.main_repo(),
-          .bash = launch_.bash_binary(),
-          .bazel = launch_.bazel_binary(),
-          .list_only = launch_.no_history_check()};
-}
-
-absl::Status Wrapup::ReleaseGate() {
-  if (!gate_made_) return absl::OkStatus();
-  gate_made_ = false;
-  std::string why = foreman::ReleaseGate(runner_, HistoryOptionsOfRun());
-  if (why.empty()) return absl::OkStatus();
-  std::string note = absl::StrCat("gate checkout not released: ", why);
-  LOG(WARNING) << "foreman: " << note;
-  history_.push_back(note);
-  // A run that stopped or failed has no summary.md to carry the note: the
-  // journal says that it happened and a file of the run says why.
-  RETURN_IF_ERROR(WriteRunFile("gate_release.out", absl::StrCat(note, "\n")));
-  return journal_.Record({.action = "gate_not_released"});
 }
 
 absl::Status Wrapup::WriteRunFile(std::string_view name,
@@ -207,16 +183,15 @@ absl::Status Wrapup::Finish() {
   RETURN_IF_ERROR(WriteRunFile("tokens.json", tokens));
   RETURN_IF_ERROR(journal_.Record({.action = "tokens_written"}));
 
-  SummaryInput summary = {
-      .step = launch_.step(),
-      .lane = launch_.lane(),
-      .branch = launch_.branch(),
-      .base = launch_.base(),
-      .mode = launch_.mode(),
-      .error = error(),
-      .checked_history = checked_history_ || !history_.empty(),
-      .history = history_,
-      .sessions = sessions};
+  SummaryInput summary = {.step = launch_.step(),
+                          .lane = launch_.lane(),
+                          .branch = launch_.branch(),
+                          .base = launch_.base(),
+                          .mode = launch_.mode(),
+                          .error = error(),
+                          .checked_history = checked_history_,
+                          .history = history_,
+                          .sessions = sessions};
   if (launch_.mode() != RUN_MODE_READ_ONLY) {
     ASSIGN_OR_RETURN(
         summary.commits,

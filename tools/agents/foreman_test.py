@@ -169,7 +169,7 @@ def commit_checklists(git, repo, reviewer=REVIEWER_CHECKLIST):
 
 
 # Stands in for tools/agents/bazel_gate.py in the gate checkout (main's copy,
-# which the history checks and the release of the checkout run Bazel through):
+# which the history checks run Bazel through):
 # it logs the arguments it was given to FAKE_HISTORY_LOG.gate and execs the
 # Bazel it names, with no claim (the real gate takes units of the host, which
 # a test of foreman must not). As the gate's main does for a Bazel it cannot
@@ -3990,9 +3990,9 @@ FAKE_HISTORY_SCRIPT = """#!/usr/bin/env python3
 # `bazel run //tools:test_first_tool -- --first=REV --last=HEAD`. It logs the
 # call, and fails the first N calls of a tool named in FAKE_HISTORY_FAILS
 # (`subjects=1,test_first=2`), saying so on stderr, as the real ones do. The
-# calls that release the gate checkout (`bazel shutdown`, `bazel clean
-# --expunge`) go to FAKE_HISTORY_LOG.release, and fail when their name is in
-# FAKE_RELEASE_FAILS.
+# calls that would shut the gate checkout's Bazel down or expunge it (`bazel
+# shutdown`, `bazel clean`) go to FAKE_HISTORY_LOG.server: the gate checkout is
+# persistent, so a run makes none.
 import json
 import os
 import subprocess
@@ -4000,12 +4000,9 @@ import sys
 
 args = sys.argv[1:]
 if args[:1] in (["shutdown"], ["clean"]):
-    with open(os.environ["FAKE_HISTORY_LOG"] + ".release", "a",
+    with open(os.environ["FAKE_HISTORY_LOG"] + ".server", "a",
               encoding="utf-8") as f:
         f.write(json.dumps([args[0], args, os.getcwd()]) + "\\n")
-    if args[0] in os.environ.get("FAKE_RELEASE_FAILS", "").split(","):
-        sys.stderr.write("fake %s: failed\\n" % args[0])
-        sys.exit(4)
     sys.exit(0)
 name = "test_first" if args and args[0] == "run" else "subjects"
 # What the check ran on: the checkout's HEAD and the checker files in it.
@@ -6058,34 +6055,28 @@ class ClaudeBackendTest(unittest.TestCase):
                          os.path.realpath(self.lane))
         self.assertEqual(os.path.realpath(calls[1][2]),
                          os.path.realpath(gate))
-        # The run releases the gate at its end, so the check logged what it
-        # ran on.
+        # The check logged what it ran on.
         self.assertEqual(calls[1][3], base, "the gate is main's tip")
         self.assertIn(
             "## history check\n"
             "- after worker: commit subjects ok; test first ok\n",
             self._out("summary.md"))
 
-    def test_the_bazel_of_the_checks_and_of_the_release_goes_through_the_gate(
-            self):
+    def test_the_bazel_of_the_checks_goes_through_the_gate(self):
         self.assertEqual(self._orchestrate(), 0)
         gated = []
         if os.path.exists(self.history_log + ".gate"):
             with open(self.history_log + ".gate", encoding="utf-8") as f:
                 gated = [json.loads(line) for line in f]
-        # Each call names the Bazel it was asked to run: the test-first tool,
-        # then the release of the checkout.
-        self.assertEqual(
-            [call[:2] for call in gated],
-            [[self.fake_history, "run"], [self.fake_history, "shutdown"],
-             [self.fake_history, "clean"]])
-        self.assertEqual(gated[2][1:], ["clean", "--expunge"])
+        # Each call names the Bazel it was asked to run: the test-first tool.
+        self.assertEqual([call[:2] for call in gated],
+                         [[self.fake_history, "run"]])
 
     def test_a_branch_that_changes_the_checker_is_judged_by_main(self):
         env = {"FAKE_CLAUDE_COMMIT_FILES":
                ".github/ci/commit_subjects.sh,tools/test_first.cc"}
         self.assertEqual(self._orchestrate(env=env), 0)
-        # The test_first call ran in the gate, which the run has released.
+        # The test_first call ran in the gate.
         gate_call = self._history_calls()[1]
         for path in (".github/ci/commit_subjects.sh", "tools/test_first.cc"):
             self.assertNotIn(
@@ -6348,11 +6339,9 @@ class ClaudeBackendTest(unittest.TestCase):
                         "the gate checkout is gone")
         self.assertIn(".gate", self._worktrees())
         # No Bazel was shut down or expunged, and git removed no worktree.
-        self.assertEqual(self._release_calls(), [])
+        self.assertEqual(self._server_calls(), [])
         self.assertFalse(
             [c for c in self._git_calls() if c[2:4] == ["worktree", "remove"]])
-        self.assertNotIn("gate checkout not released",
-                         self._out("summary.md"))
 
     def test_a_run_keeps_its_gate_checkout_after_it_ends(self):
         self.assertEqual(self._orchestrate(git_bin=self._recording_git()), 0)
@@ -6403,12 +6392,12 @@ class ClaudeBackendTest(unittest.TestCase):
                          {os.path.realpath(gate)},
                          "both runs checked in the one gate")
         self.assertEqual(test_first[1][3], tip, "the gate moved to main's tip")
-        self.assertEqual(self._release_calls(), [])
+        self.assertEqual(self._server_calls(), [])
         self.assertFalse(
             [c for c in self._git_calls() if c[2:4] == ["worktree", "remove"]])
 
-    def _release_calls(self):
-        path = self.history_log + ".release"
+    def _server_calls(self):
+        path = self.history_log + ".server"
         if not os.path.exists(path):
             return []
         with open(path, "r", encoding="utf-8") as f:
@@ -6418,266 +6407,6 @@ class ClaudeBackendTest(unittest.TestCase):
         return subprocess.run(
             ["git", "worktree", "list", "--porcelain"], cwd=self.lane,
             check=True, capture_output=True, text=True).stdout
-
-    def _assert_gate_released(self):
-        gate = self.lane + ".gate"
-        self.assertFalse(os.path.lexists(gate), "the gate directory is left")
-        self.assertNotIn(".gate", self._worktrees(),
-                         "the gate is still a registered worktree")
-        # Bazel's server is shut down before its output base is expunged,
-        # both from the gate.
-        calls = self._release_calls()
-        self.assertEqual([c[0] for c in calls], ["shutdown", "clean"])
-        self.assertEqual([c[1] for c in calls],
-                         [["shutdown"], ["clean", "--expunge"]])
-        for call in calls:
-            self.assertEqual(os.path.realpath(call[2]),
-                             os.path.realpath(gate))
-
-    def test_a_run_releases_its_gate_checkout_at_the_end(self):
-        self.assertEqual(self._orchestrate(), 0)
-        self._assert_gate_released()
-        self.assertNotIn("gate checkout not released",
-                         self._out("summary.md"))
-
-    def test_a_run_whose_history_stays_bad_releases_its_gate(self):
-        env = {"FAKE_HISTORY_FAILS": "subjects=9"}
-        self.assertEqual(self._orchestrate(env=env), 1)
-        self._assert_gate_released()
-
-    def test_a_run_whose_review_fails_releases_its_gate(self):
-        env = {"FAKE_CLAUDE_REVIEW_MODE": "error"}
-        self.assertEqual(self._orchestrate(env=env), 1)
-        self._assert_gate_released()
-
-    def test_a_run_whose_fix_round_fails_releases_its_gate(self):
-        env = dict(self._defects(), FAKE_CLAUDE_FIX_MODE="no_complete")
-        self.assertEqual(self._orchestrate(env=env), 1)
-        self._assert_gate_released()
-
-    def test_an_interrupted_run_releases_its_gate_checkout(self):
-        # A SIGTERM or SIGINT makes the stop handler raise SystemExit
-        # (stop_running_children); here a KeyboardInterrupt in the middle of
-        # the history check stands for it.
-        with mock.patch.object(foreman, "describe_history",
-                               side_effect=KeyboardInterrupt), \
-                self.assertRaises(KeyboardInterrupt):
-            self._orchestrate()
-        self._assert_gate_released()
-
-    def test_a_run_without_a_history_check_makes_and_releases_no_gate(self):
-        self.assertEqual(self._orchestrate(history_check=False), 0)
-        self.assertEqual(self._release_calls(), [])
-        self.assertNotIn(".gate", self._worktrees())
-
-    def test_a_run_whose_history_was_skipped_leaves_a_gate_alone(self):
-        # Another run's checkout: this run never made one.
-        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
-        self.assertIsNone(err)
-        ret = self._orchestrate(env={"FAKE_CLAUDE_NO_COMMIT": "1"})
-        self.assertEqual(ret, 1)
-        self.assertEqual(self._release_calls(), [])
-        self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
-
-    def _hold_gate(self, argv0=None, below=None):
-        """Starts a process, not a child of this one, with its cwd in the
-        gate (or in its subdirectory `below`), blocked opening a fifo for
-        reading; returns (gate, pid)."""
-        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
-        self.assertIsNone(err)
-        cwd = os.path.join(gate, below) if below else gate
-        os.makedirs(cwd, exist_ok=True)
-        fifo = os.path.join(self.root, "hold.fifo")
-        os.mkfifo(fifo)
-        # The launcher exits at once, so the holder is not its child. cat
-        # blocks opening a fifo for reading until a writer opens it, and
-        # takes any argv[0] (python looks its installation up by it).
-        launcher = (
-            "import subprocess, sys\n"
-            "p = subprocess.Popen([sys.argv[1], sys.argv[3]], "
-            "executable='/bin/cat', cwd=sys.argv[2], "
-            "start_new_session=True, stdin=subprocess.DEVNULL, "
-            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-            "print(p.pid)\n")
-        out = subprocess.run(
-            [sys.executable, "-c", launcher, argv0 or "cat", cwd, fifo],
-            check=True, capture_output=True, text=True).stdout
-        # Opening the fifo for writing waits for the holder's open for
-        # reading, then closing it ends the holder's read.
-        self.addCleanup(lambda: open(fifo, "w").close())
-        return gate, int(out)
-
-    def test_a_gate_another_process_works_in_is_left_alone(self):
-        gate, pid = self._hold_gate()
-        self.assertEqual(self._orchestrate(), 0)
-        self.assertEqual(self._release_calls(), [])
-        self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
-        self.assertIn(".gate", self._worktrees())
-        self.assertIn(
-            f"- gate checkout not released: pid {pid} works in it\n",
-            self._out("summary.md"))
-
-    def test_a_bazel_server_of_the_gate_does_not_hold_it(self):
-        self._hold_gate(argv0="bazel(lane.gate)")
-        self.assertEqual(self._orchestrate(), 0)
-        self._assert_gate_released()
-
-    def _assert_release_failure_is_a_note(self, step):
-        self.assertEqual(self._orchestrate(
-            env={"FAKE_RELEASE_FAILS": step}), 0)
-        summary = self._out("summary.md")
-        self.assertIn("- gate checkout not released: ", summary)
-        self.assertIn(f"fake {step}: failed", summary)
-        self.assertIn("- after worker: commit subjects ok; test first ok\n",
-                      summary)
-        self.assertNotIn("## error", summary)
-        # What was not released is left whole for the next run to use.
-        self.assertTrue(os.path.exists(os.path.join(
-            self.lane + ".gate", ".git")))
-
-    def test_a_failed_shutdown_is_a_note_and_changes_no_verdict(self):
-        self._assert_release_failure_is_a_note("shutdown")
-        self.assertEqual([c[0] for c in self._release_calls()], ["shutdown"],
-                         "no expunge of a base a live server may hold")
-
-    def test_a_failed_expunge_is_a_note_and_changes_no_verdict(self):
-        self._assert_release_failure_is_a_note("clean")
-
-    def test_a_gate_path_that_is_not_the_lanes_is_refused(self):
-        other = os.path.join(self.root, "other.gate")
-        os.makedirs(other)
-        note = foreman.release_gate_checkout(
-            self.lane, other, self.fake_history, environ={
-                "FAKE_HISTORY_LOG": self.history_log})
-        self.assertIn("gate checkout not released: ", note)
-        self.assertIn("is not", note)
-        self.assertTrue(os.path.isdir(other))
-        self.assertEqual(self._release_calls(), [])
-
-    def test_a_bazel_that_cannot_start_makes_the_release_a_note(self):
-        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
-        self.assertIsNone(err)
-        note = foreman.release_gate_checkout(
-            self.lane, gate, os.path.join(self.root, "no-such-bazel"))
-        self.assertIn("gate checkout not released: ", note)
-        self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
-
-    def test_a_gate_that_is_gone_only_has_its_registration_pruned(self):
-        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
-        self.assertIsNone(err)
-        shutil.rmtree(gate)
-        self.assertIsNone(foreman.release_gate_checkout(
-            self.lane, gate, self.fake_history))
-        self.assertNotIn(".gate", self._worktrees())
-        self.assertEqual(self._release_calls(), [])
-
-    def test_a_child_of_this_process_does_not_hold_the_gate(self):
-        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
-        self.assertIsNone(err)
-        below = os.path.join(gate, "below")
-        os.makedirs(below)
-        child = subprocess.Popen(
-            [sys.executable, "-c", "import sys; sys.stdin.read()"],
-            cwd=below, stdin=subprocess.PIPE)
-        self.addCleanup(child.wait)
-        self.addCleanup(child.stdin.close)
-        self.assertEqual(foreman.gate_users(gate), [])
-
-    def test_a_process_below_the_gate_holds_it_and_one_beside_it_does_not(
-            self):
-        gate, pid = self._hold_gate(below="below")
-        self.assertEqual(foreman.gate_users(gate), [pid])
-        self.assertEqual(foreman.gate_users(self.lane), [],
-                         "the lane is not the gate")
-
-    def test_a_run_whose_gate_could_not_be_prepared_leaves_one_alone(self):
-        # The checkout of another run: this run's prepare failed, so it has
-        # nothing to release.
-        gate, err = foreman.prepare_gate_checkout(self.lane, self.main_repo)
-        self.assertIsNone(err)
-        fetch_fails = self._script(
-            "fetch_fails_git.py",
-            "#!/usr/bin/env python3\n"
-            "import os, sys\n"
-            "if '--no-write-fetch-head' in sys.argv:\n"
-            "    sys.stderr.write('fake git: cannot fetch\\n')\n"
-            "    sys.exit(1)\n"
-            "os.execvp('git', ['git'] + sys.argv[1:])\n")
-        self.assertEqual(self._orchestrate(git_bin=fetch_fails), 1)
-        self.assertIn("could not read main", self._out("summary.md"))
-        self.assertEqual(self._release_calls(), [])
-        self.assertTrue(os.path.exists(os.path.join(gate, ".git")))
-        self.assertIn(".gate", self._worktrees())
-
-    def test_a_run_whose_check_cannot_start_releases_its_gate(self):
-        ret = self._orchestrate(
-            bash_bin=os.path.join(self.root, "no-such-bash"))
-        self.assertEqual(ret, 1)
-        self._assert_gate_released()
-
-    def test_a_failed_worktree_add_leaves_no_gate_directory(self):
-        # git can fail after it made the directory; the run made it, so the
-        # run deletes it.
-        add_fails = self._script(
-            "add_fails_git.py",
-            "#!/usr/bin/env python3\n"
-            "import os, sys\n"
-            "if sys.argv[3:5] == ['worktree', 'add']:\n"
-            "    os.makedirs(sys.argv[-2])\n"
-            "    open(os.path.join(sys.argv[-2], 'partial'), 'w').close()\n"
-            "    sys.stderr.write('fake git: cannot add\\n')\n"
-            "    sys.exit(1)\n"
-            "os.execvp('git', ['git'] + sys.argv[1:])\n")
-        self.assertEqual(self._orchestrate(git_bin=add_fails), 1)
-        self.assertIn("could not check out main", self._out("summary.md"))
-        self.assertFalse(os.path.lexists(self.lane + ".gate"))
-        self.assertNotIn(".gate", self._worktrees())
-        self.assertEqual(self._release_calls(), [],
-                         "no Bazel ran in a directory with no checkout")
-
-    def _fake_proc(self, stat_line):
-        """A /proc with a process in the gate, whose stat is stat_line, and
-        one elsewhere whose stat is malformed too. Only readlink reads the
-        cwd link, so its target need not exist."""
-        proc_root = os.path.join(self.root, "proc")
-        gate = os.path.realpath(self.lane) + ".gate"
-        for pid, cwd, stat_text in (("4242", gate, stat_line),
-                                    ("4243", "/", "garbage")):
-            os.makedirs(os.path.join(proc_root, pid))
-            os.symlink(cwd, os.path.join(proc_root, pid, "cwd"))
-            for name, text in (("stat", stat_text), ("cmdline", "x\0")):
-                with open(os.path.join(proc_root, pid, name), "w") as f:
-                    f.write(text)
-        return proc_root
-
-    def test_a_process_in_the_gate_with_a_malformed_stat_is_a_note(self):
-        proc_root = self._fake_proc("not a stat line")
-        self.assertEqual(
-            self._orchestrate(proc_root=proc_root), 0,
-            "a release that cannot decide does not fail the run")
-        summary = self._out("summary.md")
-        self.assertIn("- gate checkout not released: cannot parse ", summary)
-        self.assertIn("proc/4242/stat", summary)
-        self.assertNotIn("4243", summary,
-                         "a process outside the gate is not parsed")
-        self.assertEqual(self._release_calls(), [])
-        self.assertTrue(os.path.exists(os.path.join(
-            self.lane + ".gate", ".git")))
-
-    def test_a_gate_git_cannot_remove_is_a_note_and_changes_no_verdict(self):
-        failing_git = self._script(
-            "remove_fails_git.py",
-            "#!/usr/bin/env python3\n"
-            "import os, sys\n"
-            "if 'remove' in sys.argv:\n"
-            "    sys.stderr.write('fake git: cannot remove\\n')\n"
-            "    sys.exit(1)\n"
-            "os.execvp('git', ['git'] + sys.argv[1:])\n")
-        self.assertEqual(self._orchestrate(git_bin=failing_git), 0)
-        summary = self._out("summary.md")
-        self.assertIn("- gate checkout not released: ", summary)
-        self.assertIn("cannot remove", summary)
-        self.assertNotIn("## error", summary)
 
 
 FAKE_OPENCODE_SCRIPT = """#!/usr/bin/env python3

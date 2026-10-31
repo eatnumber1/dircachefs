@@ -219,8 +219,13 @@ worker turn to the ledger row. Where it is not the Python:
   `bash_guard`'s on the claude backend.
 - A failed run records no `complete` and no `release` (`foreman.py`'s), and
   `RunOwner` returns the reason; the notice to the launcher is slice 3.
-- **The gate checkout is released when the run ends** (`foreman.py`): the
-  hook is `Wrapup::ReleaseGate`, from `Owner::End` and `Owner::Run`.
+- **The gate checkout is persistent** (`foreman.py`): `PrepareGate` moves
+  `<lane>.gate` to main's tip on each use and nothing gives it back (russ,
+  2026-10-31: lanes exist to keep a warm Bazel cache; the number of gate
+  checkouts is bounded by the number of lanes). A release at the end of every
+  run was built the same day (`Wrapup::ReleaseGate`, `ReleaseGate` and
+  `GateUsers` of `foreman_history`, the journal event `gate_not_released`) and
+  reverted.
 - **The opencode `bash` permission map (F274) is unverified** against a live
   binary: the docs were unreachable in the only probe, so the test checks
   the generated string only.

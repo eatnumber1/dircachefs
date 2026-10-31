@@ -172,10 +172,6 @@ class Owner {
   absl::Status Run() {
     absl::Status status = Lifecycle();
     if (!status.ok() && !ended_) Absorb(status, StopAll());
-    // The paths that never reached End (a stop, a step that failed) give the
-    // gate checkout back here, once every child is gone; End's call already
-    // did on the others.
-    Absorb(status, wrapup_.ReleaseGate());
     if (ended_ && wrapup_.Active()) wrapup_.RefreshDashboard();
     return status;
   }
@@ -206,12 +202,8 @@ class Owner {
 
   // The run is over and every child reaped. A run that failed records no
   // complete and no release, as foreman.py's: the model has no failed end
-  // (formal/README-foreman.md). A run without a mode writes nothing more. The
-  // gate checkout of the history checks is given back first, whatever the
-  // outcome (success, a failed check, a worker that failed).
+  // (formal/README-foreman.md). A run without a mode writes nothing more.
   absl::Status End() {
-    // Before the summary, which names a release that failed.
-    RETURN_IF_ERROR(wrapup_.ReleaseGate());
     std::string error = wrapup_.error();
     if (error.empty()) RETURN_IF_ERROR(journal_.Record({.action = "complete"}));
     if (wrapup_.Active()) RETURN_IF_ERROR(wrapup_.Finish());

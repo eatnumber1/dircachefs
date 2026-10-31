@@ -1515,9 +1515,8 @@ for its `info` and `shutdown` (unmetered, whatever workspace the server
 serves), and `tools/mutation/mutate.py` runs its `--bazel` program through its
 `--gate` (the real workspace's, not the scratch copy's, which a mutant may
 change). `foreman.py` and the C++ foreman run the history check's
-`bazel run //tools:test_first_tool` and the release's `bazel shutdown` and
-`bazel clean --expunge` in the F218 gate checkout through the gate that
-checkout holds
+`bazel run //tools:test_first_tool` in the F218 gate checkout through the gate
+that checkout holds
 (`python3 -I tools/agents/bazel_gate.py`, relative to it: main's copy, like
 the other checkers). On a CI runner the gate is on too: a command that takes
 units makes `/tmp/opencode/dcfs-bazel-slots` on demand (`_claim`; `query`,
@@ -2973,25 +2972,20 @@ history still failing after the last fix round fails the run (exit 1, with
 failing) fails the run at once, since no fix round could help. A branch with
 no commit above `BASE` has nothing to check and is recorded as not run.
 
-The checkout is released at the end of the run, whatever the outcome (it
-has a Bazel output base of its own, hundreds of thousands of inodes, which
-three runs' worth of checkouts once used up 74% of the disk's inodes): from
-`LANE.gate`, `bazel shutdown`, then `bazel clean --expunge`, then
-`git -C LANE worktree remove --force LANE.gate` and `git worktree prune`. A
-checkout that a process outside the run works in (its `/proc/PID/cwd` is the
-gate or below it; the checkout's own `bazel(<name>)` server and foreman's
-children do not count) is left alone, which is how two runs on one lane can
-share it; so is one whose `/proc/PID/stat` cannot be parsed, which cannot be
-told from a user. A run that could not read main, or could not move another
-run's checkout, releases nothing; one whose `git worktree add` failed
-deletes the directory it may have left. A step that fails stops the release
-and is a line `gate checkout not released: ...` on stderr, and in the
-`## history check` section of `summary.md` when the release happens on the
-normal path (a run ended by a stop or a bug has written no summary); it never
-changes the run's exit code. What the release does not cover: a run killed
-with SIGKILL, a process of another user (its `/proc` entry is unreadable),
-and a second run between two of its checks, when nothing of it is in the
-gate yet.
+The checkout is persistent, one per lane (russ, 2026-10-31: lanes exist to
+keep a warm Bazel cache, and the number of gate checkouts is bounded by the
+number of lanes). A run makes `LANE.gate` when it is not there and moves it to
+main's tip with `git checkout --force --detach` on every use. Whatever the
+run's outcome, it never shuts Bazel down, expunges the output base or removes
+the worktree, so the next run on the lane builds on the output base the last
+one left. (A release at the end of every run, with `bazel shutdown`,
+`bazel clean --expunge` and `git worktree remove`, was built on 2026-10-31 to
+free the inodes of the output bases, and reverted the same day.) Two runs on
+one lane share the checkout, and each moves it to main's tip before it checks.
+A gate directory deleted by hand is made again (`git worktree prune` first).
+Reclaiming a gate is the maintainer's: `bazel shutdown` and
+`bazel clean --expunge` in it through the gate, then
+`git worktree remove --force`.
 
 - `summary.md` has a `## history check` section with one line per check
   point (`after worker`, `after fix1`, ...) giving each check's verdict, `ok`

@@ -56,22 +56,12 @@ class Wrapup {
   // each. A ledger row that cannot be added is reported, never fatal.
   absl::Status Finish();
 
-  // Gives back the gate checkout the history checks made (ReleaseGate), once:
-  // later calls do nothing, and so does a call when no check made one. A
-  // release that fails is a line of the history check in summary.md, so it
-  // comes before Finish, a warning in the owner's log, the event
-  // `gate_not_released` in the journal and the file gate_release.out of the run
-  // directory (a run that stops has no summary); it never changes the run's
-  // verdict. An error status is for a journal or a file that cannot be written.
-  absl::Status ReleaseGate();
-
   // `dashboard.py refresh`; a failure is only reported.
   void RefreshDashboard();
 
  private:
   absl::Status WriteRunFile(std::string_view name, std::string_view text);
   absl::Status CheckHistory();
-  HistoryOptions HistoryOptionsOfRun() const;
   absl::StatusOr<std::string> Git(std::vector<std::string> args);
   std::vector<Session> Sessions() const;
 
@@ -83,10 +73,6 @@ class Wrapup {
   std::string error_;
   std::string history_error_;
   bool checked_history_ = false;
-  // The history checks may have made the gate checkout, which this run then
-  // owes back: set before they run, since a check that fails or a stop in the
-  // middle of one leaves the checkout behind.
-  bool gate_made_ = false;
   std::vector<std::string> history_;
 };
 
