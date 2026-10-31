@@ -363,6 +363,21 @@ TEST_F(OwnerRunTest, AnOrchestratedRunChecksItsHistoryBeforeTheReviewer) {
                     HasSubstr("mode=orchestrator; worker=147; review1=")));
 }
 
+// Git or a check's program failing is not the worker's finding: the run says
+// what could not be run.
+TEST_F(OwnerRunTest, AHistoryCheckThatCannotRunFailsTheRunWithItsReason) {
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  launch_.set_main_repo(root_ + "/nonexistent");
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("could not read main")));
+
+  EXPECT_THAT(JournalActions(),
+              ElementsAre("admit", "reserve", "spawn", "exit", "tokens_written",
+                          "summary_written", "ledger_added"));
+}
+
 // The run has no fix round yet, so a history that fails fails the run (the
 // reviewer still reviews).
 TEST_F(OwnerRunTest, AFailedHistoryCheckFailsTheRunAfterTheReview) {

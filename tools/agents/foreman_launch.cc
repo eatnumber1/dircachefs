@@ -73,11 +73,11 @@ absl::Status Refused(std::string_view lane) {
 absl::Status CheckLane(std::string_view lane) {
   absl::StatusOr<struct stat> found = syscalls::stat(lane);
   if (found.ok() && S_ISDIR(found->st_mode)) return absl::OkStatus();
-  if (found.ok() || absl::IsNotFound(found.status())) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("the lane ", lane, " is not a directory"));
-  }
-  return found.status();
+  // A path that does not exist, a file, and one that cannot be looked up are
+  // all a lane argument that is not a directory; the status says which.
+  return absl::InvalidArgumentError(absl::StrCat(
+      "the lane ", lane, " is not a directory",
+      found.ok() ? "" : absl::StrCat(" (", found.status().ToString(), ")")));
 }
 
 // What a mode needs of the options: the dashboard commands for the ledger

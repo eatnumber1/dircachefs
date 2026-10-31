@@ -426,6 +426,23 @@ TEST_F(FNumberTest, ACheckThatCannotBeReadRefusesAndSaysSo) {
                AllOf(HasSubstr("could not check F187"), HasSubstr("boom"))));
 }
 
+TEST_F(FNumberTest, AModeThatWritesASummaryNeedsTheDashboardCommands) {
+  LaunchOptions options = Options({});
+  options.dashboard_lanes_cmd.clear();
+  EXPECT_THAT(Launch(git_, options),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("--dashboard_lanes_cmd")));
+}
+
+TEST_F(FNumberTest, AWriteRunThatChecksItsHistoryNeedsTheMainRepository) {
+  std::vector<std::string> cmd = FakeDashboardLanes("issued");
+  LaunchOptions options = Options(cmd);
+  options.main_repo.clear();
+  EXPECT_THAT(
+      Launch(git_, options),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("--main_repo")));
+}
+
 // The number is the digits right after the first F of the label (foreman.py
 // f_number_problem); FIX-F5 has none, so it is not checked.
 TEST(FNumberOfTest, IsTheDigitsRightAfterTheFirstF) {
@@ -576,6 +593,81 @@ TEST_F(LaunchTest, ASingleRunThroughTheBinaryLeavesItsSummaryAndLedgerRow) {
   EXPECT_THAT(ledger, HasSubstr("ledger\nadd\nstep=F1\nagent=opencode\n"));
   EXPECT_THAT(testonly::ReadFileToString(root_ + "/dash.args"),
               IsOkAndHolds("refresh\n"));
+}
+
+TEST_F(LaunchTest, AModeThatIsNotOneOfTheFourIsRefused) {
+  ASSERT_OK_AND_ASSIGN(
+      test_first::CommandResult run,
+      Foreman({"launch", "--mode=bogus", "--lane=" + lane_, "--branch=topic",
+               "--step=F1", "--runs=" + runs_}));
+  EXPECT_EQ(run.exit_code, kRefused) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("--mode bogus"));
+}
+
+// A read-only run has no branch: the lane stays on the branch it was on, and
+// the worker's text is the report.
+TEST_F(LaunchTest, AReadOnlyRunThroughTheBinaryLeavesTheLaneOnItsBranch) {
+  Write(root_ + "/opencode",
+        "#!/bin/sh\ncat >/dev/null\n"
+        "printf '%s\\n' '{\"type\":\"text\",\"sessionID\":\"ses_L\",\"part\":"
+        "{\"type\":\"text\",\"text\":\"all fine\\n\\nJOB-COMPLETE\"}}'\n");
+  Write(root_ + "/dl", "#!/bin/sh\n[ \"$1\" = f-number ] && echo issued\n:\n");
+  Write(root_ + "/dash", "#!/bin/sh\n:\n");
+  Sh(absl::StrCat("chmod +x ", root_, "/opencode ", root_, "/dl ", root_,
+                  "/dash"));
+  ASSERT_OK_AND_ASSIGN(
+      test_first::CommandResult run,
+      Foreman({"launch", "--mode=read-only", "--lane=" + lane_, "--step=F1",
+               "--runs=" + runs_, "--backend=opencode",
+               "--backend_binary=" + root_ + "/opencode",
+               "--model=opencode-go/claude-haiku-5-5",
+               "--worker_prompt=survey it",
+               "--dashboard_lanes_cmd=" + root_ + "/dl",
+               "--dashboard_cmd=" + root_ + "/dash"}));
+  ASSERT_EQ(run.exit_code, 0) << run.output;
+  run_id_ = std::string(absl::StripAsciiWhitespace(run.output));
+  ASSERT_NO_FATAL_FAILURE(WaitForTheRunToEnd());
+
+  EXPECT_EQ(Git({"rev-parse", "--abbrev-ref", "HEAD"}), "main");
+  EXPECT_THAT(testonly::ReadFileToString(RunDir() + "/report.md"),
+              IsOkAndHolds("all fine\n\n"));
+}
+
+// Without --dashboard_lanes_cmd the command is dashboard_lanes.py of the main
+// repository: $DCFS_MAIN_REPO, else ~/Sources/dircachefs (foreman.py's
+// default_main_repo). The script says the number is not issued, so the launch
+// is refused after it has run.
+TEST_F(LaunchTest, TheDashboardCommandDefaultsToTheMainRepositorysScript) {
+  for (const std::string &main :
+       {root_ + "/by_env", root_ + "/home/Sources/dircachefs"}) {
+    Sh(absl::StrCat("mkdir -p ", main, "/tools/agents"));
+    Write(main + "/tools/agents/dashboard_lanes.py",
+          absl::StrCat("import sys\n"
+                       "open('",
+                       main,
+                       ".args', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                       "print('unissued')\n"));
+  }
+  const std::vector<std::string> launch = {
+      foreman_,         "launch",    "--lane=" + lane_,
+      "--branch=topic", "--step=F1", "--runs=" + runs_};
+  std::vector<std::string> from_env = {"env",
+                                       "DCFS_MAIN_REPO=" + root_ + "/by_env"};
+  from_env.insert(from_env.end(), launch.begin(), launch.end());
+  ASSERT_OK_AND_ASSIGN(test_first::CommandResult by_env, git_.Run(from_env));
+  EXPECT_EQ(by_env.exit_code, kRefused) << by_env.output;
+  EXPECT_THAT(by_env.output, HasSubstr("was not issued"));
+  EXPECT_THAT(testonly::ReadFileToString(root_ + "/by_env.args"),
+              IsOkAndHolds("f-number check F1\n"));
+
+  std::vector<std::string> from_home = {"env", "-u", "DCFS_MAIN_REPO",
+                                        "HOME=" + root_ + "/home"};
+  from_home.insert(from_home.end(), launch.begin(), launch.end());
+  ASSERT_OK_AND_ASSIGN(test_first::CommandResult by_home, git_.Run(from_home));
+  EXPECT_EQ(by_home.exit_code, kRefused) << by_home.output;
+  EXPECT_THAT(
+      testonly::ReadFileToString(root_ + "/home/Sources/dircachefs.args"),
+      IsOkAndHolds("f-number check F1\n"));
 }
 
 TEST_F(LaunchTest, ASecondLaunchOfAHeldLaneIsRefusedAndNothingChanges) {
