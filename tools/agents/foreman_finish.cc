@@ -221,12 +221,15 @@ std::string Column(std::optional<int64_t> count) {
 }
 
 // foreman.py rounds the cost to four places for the notes
-// (round(cost, 4)): the cost times 10^4, rounded, over 10^4.
+// (round(cost, 4)): the cost times 10^4, rounded, over 10^4. A tie goes to the
+// even digit, as Python's round does and std::round (away from zero) does not;
+// nearbyint(3) rounds in the current mode, to nearest even by default
+// (fenv(3)).
 constexpr double kCostScale = 10000;
 
 std::string RoundedCost(std::optional<double> cost) {
   if (!cost.has_value()) return "unknown";
-  return absl::StrCat(std::round(*cost * kCostScale) / kCostScale);
+  return absl::StrCat(std::nearbyint(*cost * kCostScale) / kCostScale);
 }
 
 std::vector<std::string> LedgerRow(const LedgerInput &input,

@@ -306,17 +306,17 @@ TEST(LedgerTest, OneRowIsTheCommandForemanPyRan) {
 TEST(LedgerTest, ACostThatIsATieAtTheFourthPlaceRoundsToTheEvenDigit) {
   LedgerInput input = Ledger();
   input.sessions[0].usage.set_cost_usd(0.03125);
-  EXPECT_THAT(LedgerCommands(input).at(0),
-              testing::Contains(absl::StrCat(
-                  "notes=foreman mode=single; worker=147; "
-                  "cost_usd=0.0312; requested=",
-                  kModel)));
+  EXPECT_THAT(
+      LedgerCommands(input).at(0),
+      testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
+                                     "cost_usd=0.0312; requested=",
+                                     kModel)));
   input.sessions[0].usage.set_cost_usd(0.15625);
-  EXPECT_THAT(LedgerCommands(input).at(0),
-              testing::Contains(absl::StrCat(
-                  "notes=foreman mode=single; worker=147; "
-                  "cost_usd=0.1562; requested=",
-                  kModel)));
+  EXPECT_THAT(
+      LedgerCommands(input).at(0),
+      testing::Contains(absl::StrCat("notes=foreman mode=single; worker=147; "
+                                     "cost_usd=0.1562; requested=",
+                                     kModel)));
 }
 
 TEST(LedgerTest, AnUnknownCountIsLeftEmptyNeverWrittenAsZero) {

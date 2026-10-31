@@ -43,10 +43,21 @@ struct TurnCommand {
   std::string stdin_text;
 };
 
-// Whether `line` is JOB-COMPLETE, padding apart: the line a role ends with
-// (TurnResult.job_complete, and the line report.md leaves out).
+// Whether `line` is JOB-COMPLETE, in whitespace or matched emphasis: the line a
+// role ends with (TurnResult.job_complete, and the line report.md leaves out).
+// The emphasis is the same run of `*`, `_` and backticks on both sides, as
+// foreman.py's is_job_complete_line (JOB_COMPLETE_EMPHASIS) takes it; a model
+// ended a review with "**JOB-COMPLETE**" (CommonMark spec, "Emphasis and
+// strong emphasis" and "Code spans", https://spec.commonmark.org/0.31.2/).
 inline bool IsJobCompleteLine(std::string_view line) {
-  return absl::StripAsciiWhitespace(line) == "JOB-COMPLETE";
+  constexpr std::string_view kEmphasis = "*_`";
+  constexpr std::string_view kMarker = "JOB-COMPLETE";
+  line = absl::StripAsciiWhitespace(line);
+  size_t marker_at = line.find_first_not_of(kEmphasis);
+  if (marker_at == std::string_view::npos) return false;
+  std::string_view emphasis = line.substr(0, marker_at);
+  line.remove_prefix(marker_at);
+  return line.starts_with(kMarker) && line.substr(kMarker.size()) == emphasis;
 }
 
 class Backend {
