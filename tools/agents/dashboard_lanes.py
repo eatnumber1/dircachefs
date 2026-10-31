@@ -151,6 +151,9 @@ class Env:
     launcher: object = None
     environ: dict = dataclasses.field(default_factory=dict)
     projects_dir: str = ""
+    # The directory of the pinned Google guides (merge_lane's --pinned-file,
+    # Bazel data) that merge_lane hands repo_shape.py; "" when none was given.
+    pinned_guides: str = ""
 
     @classmethod
     def from_environ(cls, environ):

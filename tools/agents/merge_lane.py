@@ -52,6 +52,11 @@ merge_lane.py and premerge.py, as this process loaded them, have the content
 of `refs/heads/main:tools/agents/` (check_gate_source; --mark-red, --clear-red
 and --list-red are exempt). Run it from a lane checked out at main's tip.
 
+repo_shape.py reads the pinned Google guides, and the main checkout has no
+bazel-* symlink to find them by: `bazel run` gives merge_lane their directory
+as data (--pinned-file) and merge_lane hands it on as `--pinned-guides=DIR`.
+A path that is not given, or holds no guide, is no answer and refuses.
+
 The main checkout is the orchestrator's (DCFS_MAIN_REPO, default
 ~/Sources/dircachefs); a dirty one is refused. Exit status 1 names the
 refusal on stderr and leaves main where it was.
@@ -59,6 +64,7 @@ refusal on stderr and leaves main where it was.
 
 import argparse
 import contextlib
+import dataclasses
 import json
 import os
 import shutil
@@ -75,6 +81,9 @@ import premerge  # noqa: E402
 
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
 REPO_SHAPE = os.path.join("tools", "repo_shape.py")
+# The files of the pinned Google guides that repo_shape.py reads
+# (tools/pinned_guides.py, GUIDES).
+GUIDE_FILES = ("cppguide.html", "pyguide.md", "shellguide.md")
 
 # The sizes `bazel test --config=presubmit` selects: premerge.PRESUBMIT_SIZES,
 # which premerge_set_test checks against the `test:presubmit
@@ -569,6 +578,34 @@ def parents_of(path):
     return ["/".join(parts[:i + 1]) for i in range(len(parts))]
 
 
+def guides_problem(env):
+    """Why the pinned Google guides cannot be handed to repo_shape.py, or
+    None. The main checkout has no bazel-* symlink to find them by: Bazel
+    gives merge_lane their directory as data (`--pinned-file`), and a path
+    that is not given, or holds no guide, is no answer
+    (docs/rules/process/fail-no-answer.md)."""
+    pinned = env.pinned_guides
+    if not pinned:
+        return ("the pinned Google guides were not given (--pinned-file), "
+                "which is no answer (%s): repo_shape.py reads them%s" % (
+                    FAIL_NO_ANSWER, how_to_run()))
+    missing = [name for name in GUIDE_FILES
+               if not os.access(os.path.join(pinned, name), os.R_OK)
+               or not os.path.isfile(os.path.join(pinned, name))]
+    if missing:
+        return ("the pinned Google guides at %s are missing %s or cannot be "
+                "read, which is no answer (%s): repo_shape.py reads them%s" % (
+                    pinned, ", ".join(missing), FAIL_NO_ANSWER,
+                    how_to_run()))
+    return None
+
+
+def check_pinned_guides(env):
+    reason = guides_problem(env)
+    if reason:
+        raise Refusal(reason)
+
+
 def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     """Every gate that runs before main moves, through `gate` (Gates).
 
@@ -581,6 +618,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     main = env.main_repo
     lane_name = "lane-" + lane
     lane_dir = os.path.join(env.lanes_root, lane_name)
+    gate.run(check_pinned_guides, env)
     if not os.path.isdir(lane_dir):
         gate.run(refuse, "no %s at %s" % (lane_name, lane_dir))
         return None, None, None
@@ -680,8 +718,9 @@ def how_to_run():
             "out at main's tip (the main checkout is not used for Bazel)")
 
 
-def check_repo_shape(directory):
-    check(directory, "repo_shape.py", "python3", "-I", REPO_SHAPE)
+def check_repo_shape(env, directory):
+    check(directory, "repo_shape.py", "python3", "-I", REPO_SHAPE,
+          "--pinned-guides=" + env.pinned_guides)
 
 
 def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
@@ -697,7 +736,7 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
                               graph_files, trace, fetch=True)
     git(main, "merge", "--quiet", "--ff-only", tip)
     try:
-        check_repo_shape(main)
+        check_repo_shape(env, main)
     except Refusal:
         # --keep refuses rather than lose a change, and the tree was clean.
         git(main, "reset", "--quiet", "--keep", old)
@@ -795,8 +834,9 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
     except Refusal as refusal:
         reasons.append(str(refusal))
     # repo_shape reads the branch's tree, not old..tip, so it runs whenever
-    # the branch resolved.
-    if tip is not None:
+    # the branch resolved and it has the guides to read (the reason for a
+    # path that is no answer is in `reasons` already).
+    if tip is not None and guides_problem(env) is None:
         gate = Gates(reasons)
         with tempfile.TemporaryDirectory() as scratch:
             checkout = os.path.join(scratch, "tree")
@@ -807,7 +847,7 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
                 # tree has, so repo_shape's verdict on it could differ from
                 # the merge's; the copy's refusal is already the reason.
                 if gate.run(with_untracked_of, env.main_repo, checkout):
-                    gate.run(check_repo_shape, checkout)
+                    gate.run(check_repo_shape, env, checkout)
     return reasons
 
 
@@ -869,6 +909,10 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
                         help="//tools:test_graph's output (bazel run sets it)")
     parser.add_argument("--test-list",
                         help="//tools:test_list's output (bazel run sets it)")
+    parser.add_argument("--pinned-file",
+                        help="cppguide.html of the pinned Google guides "
+                        "(bazel run sets it); repo_shape.py gets its "
+                        "directory")
     parser.add_argument("--check", action="store_true",
                         help="with --lane and --branch: report every reason "
                         "a merge would be refused and change nothing")
@@ -882,6 +926,9 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
                         help="print the record")
     args = parser.parse_args(argv)
     env = env or dashboard_lanes.Env.from_environ(os.environ)
+    if args.pinned_file:
+        env = dataclasses.replace(env, pinned_guides=os.path.dirname(
+            os.path.abspath(runfile(args.pinned_file, env.environ))))
     path = env.environ.get("DCFS_MERGE_TRACE")
     trace = file_tracer(path) if path else None
     try:

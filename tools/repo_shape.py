@@ -154,15 +154,23 @@ Each function takes the root of a source tree and returns a list of problems
   row for a file that runs no Bazel outside the gate is reported (the list
   only shrinks; docs/rules/process/parallelism-and-budget.md).
 
-`python3 -I tools/repo_shape.py [root]` prints the problems of every check
-in `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
-any (step 25.51). Commit subjects are checked by
-.github/ci/commit_subjects.sh, not here.
+`python3 -I tools/repo_shape.py [--pinned-guides=DIR] [root]` prints the
+problems of every check in `CHECKS` (the list //tools:repo_shape_test runs)
+and exits 1 if there are any. DIR is the directory of the pinned
+Google guides (the google_styleguide archive), which Bazel gives as data:
+//tools:repo_shape_test and merge_lane pass it. stub_source_anchor needs it;
+a DIR that is no directory or holds no readable guide is a problem. Without
+the option it still finds the archive through the bazel-* symlinks of the
+root (pinned_guides.find_pinned), a fallback kept only until the merge_lane
+that passes the option has landed.
+Commit subjects are checked by .github/ci/commit_subjects.sh, not here.
 """
 
+import argparse
 import ast
 import glob
 import hashlib
+import inspect
 import io
 import os
 import re
@@ -1411,13 +1419,20 @@ def stub_audience(root):
     ]
 
 
+PINNED_GUIDES_FIX = (
+    "run it through Bazel, which gives it the pinned guides "
+    "(`bazel test //tools:repo_shape_test`, or merge_lane), or pass "
+    "--pinned-guides=DIR, the directory of the google_styleguide archive")
+
+
 def stub_source_anchor(root, pinned=None):
     """Every stub's source is a section of the pinned copy of its guide.
-    `pinned` is the directory of the archive when the caller has it as
-    declared data (//tools:repo_shape_test: CI run 40250280805, job
-    121340451234, found no pinned guides through the bazel-* symlinks when
-    it failed at 00:43:53, before the build completed at 00:56:45); the
-    command line finds it through the symlinks."""
+    `pinned` is the directory of the archive, which the caller has as
+    declared data (--pinned-guides; //tools:repo_shape_test passes the
+    runfiles path of the archive), and it wins over any other. Without it
+    the bazel-* symlinks of the root are followed (a fallback kept for one
+    merge). A path that is no directory and a guide that cannot be read are
+    no answer, and a problem."""
     found = stubs(root)
     if not found:
         return []
@@ -1428,6 +1443,11 @@ def stub_source_anchor(root, pinned=None):
             "docs/rules/google", "the pinned Google guides are not fetched",
             "run `bazel build //third_party/google_styleguide:guides`",
             GOOGLE_LAW_ANCHOR)]
+    if not os.path.isdir(pinned):
+        return [problem(
+            "docs/rules/google",
+            "the pinned Google guides path %s is not a directory" % pinned,
+            PINNED_GUIDES_FIX, GOOGLE_LAW_ANCHOR)]
     anchors = {}
     problems = []
     for rule in found:
@@ -1436,8 +1456,17 @@ def stub_source_anchor(root, pinned=None):
             try:
                 anchors[guide] = {s.anchor for s in
                                   pinned_guides.sections(pinned, guide)}
-            except (KeyError, OSError):
+            except KeyError:
                 anchors[guide] = set()
+            except OSError as error:
+                anchors[guide] = None
+                problems.append(problem(
+                    "docs/rules/google",
+                    "the pinned guide %s cannot be read: %s" % (
+                        error.filename or pinned, error.strerror),
+                    PINNED_GUIDES_FIX, GOOGLE_LAW_ANCHOR))
+        if anchors[guide] is None:
+            continue
         if anchor not in anchors[guide]:
             problems.append(problem(
                 rule.path,
@@ -3443,16 +3472,29 @@ CHECKS = (
 PENDING_CHECKS = (waiting_loops,)
 
 
-def all_problems(root):
-    return [problem for check in CHECKS for problem in check(root)]
+def all_problems(root, pinned=None):
+    """Every problem of the tree. A check is given what it names among the
+    inputs the caller has beyond the root: a `pinned` parameter gets the
+    directory of the pinned Google guides."""
+    inputs = {"pinned": pinned}
+    problems = []
+    for check in CHECKS:
+        names = inspect.signature(check).parameters
+        problems += check(root, **{
+            name: value for name, value in inputs.items() if name in names})
+    return problems
 
 
 def main(argv):
-    """Print every problem of the tree at argv[1] (default: the one this
-    file is in); exit status 1 if there are any."""
-    root = (argv[1] if len(argv) > 1 else os.path.dirname(
+    """Print every problem of the tree at the argument (default: the one
+    this file is in); exit status 1 if there are any."""
+    parser = argparse.ArgumentParser(prog="repo_shape")
+    parser.add_argument("root", nargs="?", default=os.path.dirname(
         os.path.dirname(os.path.realpath(__file__))))
-    problems = all_problems(root)
+    parser.add_argument("--pinned-guides", metavar="DIR",
+                        help="the directory of the pinned Google guides")
+    args = parser.parse_args(argv[1:])
+    problems = all_problems(args.root, args.pinned_guides)
     for message in problems:
         print(message)
     return 1 if problems else 0

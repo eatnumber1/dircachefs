@@ -3571,8 +3571,9 @@ class GoogleStubsTest(unittest.TestCase):
 
     def test_a_given_path_wins_over_a_wrong_guide_the_walk_finds(self):
         # The bazel-w symlink leads to a guide that holds only Naming.
-        add_stubs(self.root, {"cpp-other": ("cpp#Other", "[author]")})
-        given = self.guides_with("Other")
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
+                              "cpp-other": ("cpp#Other", "[author]")})
+        given = self.guides_with("Naming", "Other")
         self.assertEqual([], repo_shape.stub_source_anchor(self.root, given))
         self.assertNotEqual([], repo_shape.stub_source_anchor(self.root))
 
@@ -3612,9 +3613,10 @@ class GoogleStubsTest(unittest.TestCase):
         self.assertIn("; fix: ", out)
 
     def test_the_command_line_option_wins_over_the_walk(self):
-        add_stubs(self.root, {"cpp-other": ("cpp#Other", "[author]")})
+        add_stubs(self.root, {"cpp-naming": ("cpp#Naming", "[author]"),
+                              "cpp-other": ("cpp#Other", "[author]")})
         self.assertEqual((0, ""), self.run_main(
-            "--pinned-guides=" + self.guides_with("Other")))
+            "--pinned-guides=" + self.guides_with("Naming", "Other")))
         self.assertEqual(1, self.run_main()[0])
 
     def test_the_command_line_without_the_option_still_walks(self):

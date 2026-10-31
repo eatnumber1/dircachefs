@@ -780,17 +780,21 @@ py_library(
 
 # The test graph is data, not a `bazel query` of the tool: Bazel builds it as
 # a declared, cached input (tools/test_graph.h). The
-# args are runfiles paths, which `bazel run` does not start the tool in.
+# args are runfiles paths, which `bazel run` does not start the tool in. So
+# are the pinned Google guides that repo_shape.py reads: the main checkout has
+# no bazel-* symlink to find them by, and merge_lane hands their directory on.
 py_binary(
     name = "merge_lane",
     srcs = ["merge_lane.py"],
     args = [
         "--test-graph=$(rlocationpath //tools:test_graph)",
         "--test-list=$(rlocationpath //tools:test_list)",
+        "--pinned-file=$(rlocationpath @google_styleguide//:cppguide.html)",
     ],
     data = [
         "//tools:test_graph",
         "//tools:test_list",
+        "@google_styleguide//:cppguide.html",
     ],
     main = "merge_lane.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
