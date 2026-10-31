@@ -348,8 +348,8 @@ implies it (as `CrashRefines` is stated though `CrashSafe` implies it,
   (which the failed syscall left as they were), and the reply is the
   syscall's errno.
 - **`RenameCrashAtomic`** (invariant): for every database state a power
-  loss may leave (`s \in dbOpts`) and every backing state (`t \in
-  MetaCrash`), `Observed(RecoverDirty(s), t)` agrees with `t` on `n` and
+  loss may leave (`s \in dbOpts`) and every backing state
+  (`t \in MetaCrash`), `Observed(RecoverDirty(s), t)` agrees with `t` on `n` and
   `m` of every rename in flight or replied since the last durable point.
   `MetaCrash` is the backing regime's own old-or-new; dcfs adds no mix.
 - **`RenameNeverRefused`** (invariant): no rename's reply is EAGAIN.
