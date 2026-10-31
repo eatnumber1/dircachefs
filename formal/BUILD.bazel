@@ -1599,17 +1599,14 @@ tlc_test(
     expect_violation = "Invariant CleanupNeverExecutes is violated",
 )
 
-# The lane-containment model (docs/plan/notes/
-# lane-containment-model-2026-10-30.md, README-lane-containment.md): what a
-# lane can write, share and leave running, on the host's read-only root. The
-# model, then one known bug per incident or gap, each with a control of the
-# same constants and Bug = "none". TLC's "Finished in", measured alone
-# (2026-10-31, 8 cores, --jobs=1, the small class's one worker):
-# lane_containment_test 15 s, 30,713 distinct states;
-# lane_containment_all_ops_test 25 s, 90,521. The others, from the test logs
-# of one parallel run of all 45 lane targets: the liveness test 3 s,
-# kill_lost_on_crash 4 s, every other known bug, control and witness 1 to 2 s.
-# All are in the small band (under 60 s).
+# The lane-containment model (README-lane-containment.md and the note
+# docs/plan/notes/lane-containment-model-2026-10-30.md): what a lane can write,
+# share and leave running, on the host's read-only root; one known bug per
+# incident or gap, each with a control of the same constants and Bug = "none".
+# TLC's "Finished in" alone (2026-10-31, 8 cores, --jobs=1): the model 15 s
+# (30,713 distinct states), all_ops 25 s (90,521); in one parallel run of the 45
+# lane targets: liveness 3 s, kill_lost_on_crash 4 s, the rest 1 to 2 s. All are
+# small (under 60 s).
 tlc_test(
     name = "lane_containment_test",
     resources = "small",

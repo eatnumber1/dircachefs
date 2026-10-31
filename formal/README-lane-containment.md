@@ -3,10 +3,15 @@
 The model is `lane_containment.tla`; the design, the intent with
 russ's words and costs, the requirements and the production path are in
 [`docs/plan/notes/lane-containment-model-2026-10-30.md`](../docs/plan/notes/lane-containment-model-2026-10-30.md).
-Problem P2: a worker can change only its own lane, and the lane's image and
-code are held to dcfs's bar. This model is the first draft of that design
+Problem P2 is now only that foremen do not step on each other (russ/Main,
+2026-10-31): a lane can write only its own checkout (the main checkout and the
+other lanes are not writable), it has a private `/tmp` and its own PID
+namespace, and it shares the host's Bazel-gate slots. It is not network
+containment and not a pinned image. This model is the first draft of that design
 (`docs/rules/process/design-from-intent.md`): it was written, with its known
-bugs, before any code changes.
+bugs, before any code changes. Its first version (2026-10-30) also held the
+lane's image and code to a pinned set (`Hermetic`) and had a network and a
+repository cache; the step S2-m trimmed it to what P2 is now.
 
 Contents:
 
@@ -23,13 +28,23 @@ One lane. A launcher builds a mount list from its configuration (`Declared`)
 and starts bubblewrap: a monitor (`L`), an init (`I`, PID 1 of a new PID
 namespace) and the payload, the worker (`W`). The worker executes and reads
 files, writes files, spawns children and daemons (`S1`, `S2`), runs a nested
-Bazel and a recorded check. The foreman launches, takes a stop request, signals
-the launcher and records the lane done. The launcher, the worker and the foreman
-can die at any step.
+Bazel, takes a slot of the Bazel gate and runs a recorded check. The foreman
+launches, takes a stop request, signals the launcher and records the lane done.
+The launcher, the worker and the foreman can die at any step.
 
 Paths are atoms. A host directory a bind can name is a root with the files under
-it. A path's backing is the last bind that covers it (mount order matters), else
-the image, else the tmpfs areas (HOME, `/tmp`), else nothing (`ENOENT`).
+it. A path's backing is the last bind that covers it (mount order matters),
+else the private `/tmp` (a tmpfs) for the names in `/tmp`, else the host's root,
+which the lane sees read-only. The declared binds are:
+
+| Bind | Mode | Why |
+|---|---|---|
+| the lane's checkout | rw | the one tree a lane writes |
+| `~/.cache/bazel` | rw | the output bases, one per workspace path |
+| `~/.cache/bazel-disk-cache` | rw | the disk cache, at its normal path (`.bazelrc:35`) |
+| `/tmp/opencode/dcfs-bazel-slots` | rw | the host's gate slots (`bazel_gate.py:47`), declared after the private `/tmp` so that it is not hidden (F309) |
+| `~/.cache/bazelisk` | ro | the download Bazel's launcher uses |
+| the credential files | ro | passed in deliberately |
 
 The PID namespace's teardown is not one step: the monitor's death signals init,
 init's exit signals every other task, and init is not finished until none is
@@ -40,7 +55,7 @@ left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
 |---|---|
 | `mnt` | `decl`: the configuration; `made`: the mounts, in order |
 | `pst`, `sess` | per process: `none`, `alive`, `exiting` or `dead`; session `lane` or `own` |
-| `io` | `used` (executed or read from outside the lane's tmpfs), `written` (host files), `tmpc` (files made in the tmpfs), `cacheW` (a nested Bazel's cache writes: path, backing, result), `checkW` (a check's host writes) |
+| `io` | `written` (host files written), `tmpc` (files made in the private `/tmp`), `checkW` (a check's host writes), `slots` (gate slots the lane's gate holds) |
 | `chk` | the recorded check: phase, scratch directory, `evidence`, result |
 | `fm` | the foreman: state, `sent`, the durable `stop` request, `asked`, crashes |
 | `ops`, `last` | the worker's operations so far; the step just taken (output only) |
@@ -48,8 +63,9 @@ left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
 | Action | Stands for |
 |---|---|
 | `Launch` | `foreman launch`, `BuildBwrapArgv`, `Exec` |
-| `Access("exec" or "read", p)` | the payload's `execve`, `open` |
+| `Access("exec" or "read", p)` | the payload's `execve`, `open`; `ENOENT` only for a name in `/tmp` the lane has not made |
 | `Write(by, p)` | a write by the worker, a nested Bazel, or a check |
+| `GateSlot` | a nested Bazel gate taking a slot of the host's capacity (`bazel_gate.py`) |
 | `Spawn(par, c, s)` | `fork`, and `setsid` for a daemon |
 | `CheckBegin(sd)`, `CheckEnd(r)` | `MakeScratch` and the record |
 | `WorkerExits`, `Crash(p)` | the payload's exit; a crash of the launcher or the worker |
@@ -57,12 +73,27 @@ left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
 | `FmAsk`, `FmKillBegin`, `FmKillSend`, `FmDone` | the stop request, the foreman's record, `StopAll`'s signal, its wait |
 | `FmCrash`, `FmRestart` | the run owner dying and the next start |
 
-The note's section 8 has the code each stands for.
+The note's section 8 has the code each stands for. `exec` and `read` change no
+state of the model (nothing is pinned, so there is nothing to record); they stay
+for the result they observe, which is the trace vocabulary (a name in `/tmp`
+that is not the host's gives `ENOENT`).
 
 ## Properties
 
-Invariants: `Hermetic`, `WritesOnlyDeclared`, `NoCrossWrite`,
-`ScratchOutsideEvidence`, `CacheShared`, `KillEndsAll` (and `TypeOK`).
+Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
+`KillEndsAll`, `GateCapacityShared` (and `TypeOK`):
+
+- `WritesOnlyDeclared`: the lane writes only its checkout, the declared rw binds
+  (the Bazel cache, the disk cache, the gate slots) and its private tmpfs.
+- `NoCrossWrite`: nothing in the main checkout or another lane's tree is
+  written.
+- `ScratchOutsideEvidence`: a check's scratch never lands in a tree its evidence
+  depends on (the F207 coverage run).
+- `KillEndsAll`: when the kill completes and the foreman records the lane done,
+  nothing the lane started is alive, a daemon in a session of its own included.
+- `GateCapacityShared`: the host's gate capacity holds across the host's gates
+  and the lane's (F309).
+
 Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`. The
 note's section 4 states each.
 
@@ -75,25 +106,27 @@ worker's file operations have no fairness.
 
 `WorkerOps` is the set of operations the worker, or a crash, may take; a bug and
 its control use the same constants but `Bug`. A run's counts are from the test
-logs of 2026-10-30, with the committed coverage reports (`coverage/`) for the
-two large ones.
+logs of 2026-10-31, with the committed coverage reports (`coverage/`) for the
+two large ones. All are in the small band: TLC's "Finished in" is the BUILD
+comment's.
 
 | Test | Constants | Result | Distinct states |
 |---|---|---|---|
-| `lane_containment_test` | file operations (two) and exit, crash; one foreman crash | no error | 161,657 (766,973 generated; depth 15) |
-| `lane_containment_all_ops_test` | every operation, spawn too, one file operation | no error | 203,361 (1,004,582 generated; depth 18) |
+| `lane_containment_test` | file operations (two), the gate and exit, crash; one foreman crash | no error | 30,713 (199,569 generated; depth 15; 15 s) |
+| `lane_containment_all_ops_test` | every operation, spawn too, one file operation | no error | 90,521 (520,785 generated; depth 18; 25 s) |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
-| `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 211 to 2,381 |
-| `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | a few states |
+| `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 25 to 492 |
+| `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | 3 to 96 |
 
-The two large runs together replace one run of every operation with two file
-operations, which was 2,277,881 distinct states and 7 min 12 s: the product of
-file operations and process states, too large for a test. The `Reach*`
-witnesses say the good path happens (the image's bash is executed, a lane file
-is written, a nested Bazel's cache write reaches the shared cache, a check
-writes its scratch, a stopped lane with a daemon is recorded done), so that a
-control does not pass for want of a reachable good path
-(`docs/rules/process/fail-no-answer.md`).
+The model used to have 161,657 and 203,361 distinct states in the same two
+runs; the records of what the worker used (`Hermetic`) and of the nested Bazel's
+cache writes (`CacheShared`) were most of them, and they are gone. The `Reach*`
+witnesses say the good path happens (a lane file is written, a nested Bazel's
+write reaches the disk cache, a check writes its scratch, a stopped lane with a
+daemon is recorded done, the gate takes the last free slot, a write to the main
+checkout is refused with `EROFS`), so that a control does not pass for want of a
+reachable good path (`docs/rules/process/fail-no-answer.md`). The last one reads
+`last`, so its configuration has no `VIEW`.
 
 ## Known bugs
 
@@ -102,33 +135,54 @@ runs the same constants with `Bug = "none"`.
 
 | `Bug` | Test | Violation | Shortest counterexample |
 |---|---|---|---|
-| `host_binary` | `known_bug_lane_containment_host_binary_test` | `Hermetic` | launch; exec of the bazelisk download (F289-N run 3) |
-| `undeclared_rw_bind` | `..._undeclared_rw_bind_test` | `WritesOnlyDeclared` | launch; write through the undeclared bind |
-| `write_main_checkout` | `..._write_main_checkout_test` | `NoCrossWrite` | launch; write the main checkout through the parent-directory bind |
-| `scratch_in_source` | `..._scratch_in_source_test` | `ScratchOutsideEvidence` | launch; check begins with scratch in `tools/diff_coverage/input`; write there (F207) |
-| `no_disk_cache_bind` | `..._no_disk_cache_bind_test` | `CacheShared` | launch; Bazel's disk cache write lands in the tmpfs (the launcher's `Config` today) |
-| `daemon_survives_kill` | `..._daemon_survives_kill_test` | `KillEndsAll` | launch; spawn a daemon in its own session; stop asked; kill; done with the daemon alive (the 2026-10-07 orphans) |
-| `watch_launcher_only` | `..._watch_launcher_only_test` | `KillEndsAll` | launch; the launcher crashes; done recorded while init and the payload run (`StopAll` waits on the launcher's pidfd only) |
+| `undeclared_rw_bind` | `known_bug_lane_containment_undeclared_rw_bind_test` | `Invariant WritesOnlyDeclared is violated` | launch; write through the undeclared bind |
+| `write_main_checkout` | `..._write_main_checkout_test` | `Invariant NoCrossWrite is violated` | launch; write the main checkout through the parent-directory bind |
+| `scratch_in_source` | `..._scratch_in_source_test` | `Invariant ScratchOutsideEvidence is violated` | launch; check begins with scratch in `tools/diff_coverage/input`; write there (F207) |
+| `daemon_survives_kill` | `..._daemon_survives_kill_test` | `Invariant KillEndsAll is violated` | launch; spawn a daemon in its own session; stop asked; kill; done with the daemon alive (the 2026-10-07 orphans) |
+| `watch_launcher_only` | `..._watch_launcher_only_test` | `Invariant KillEndsAll is violated` | launch; the launcher crashes; done recorded while init and the payload run (`StopAll` waits on the launcher's pidfd only) |
 | `kill_lost_on_crash` | `..._kill_lost_on_crash_test` | `Temporal properties were violated.` | launch; spawn; stop asked; the foreman consumes it; crashes; restarts and never kills |
+| `private_gate_slots` | `..._private_gate_slots_test` | `Invariant GateCapacityShared is violated` | launch without the slots bind; the lane's gate grants two slots while the host holds one of two (F309) |
 
-`no_disk_cache_bind` and `watch_launcher_only` are claims about the code as
-read, not tests of it: the note's section 9.
+`watch_launcher_only` is a claim about the code as read, not a test of it: the
+note's section 9.
+
+The launcher's refusal to start a lane when the slots directory is missing
+(S2-l) has no known bug of its own: a launch that fails is not modelled
+(`Launch`), and what the refusal prevents is the lane that does start without
+the bind, which is `private_gate_slots` (its control is the lane with the bind).
+
+Removed with the trim (the history keeps them, and so does the unmerged branch
+`step-N-b` for the last): `host_binary` (`Hermetic`), `no_disk_cache_bind`
+(`CacheShared`), and the network and repository-cache bugs of step N-b.
 
 ## What it does not cover
 
-Listed in the note's section 10: real traces, `/dev/kvm`, credentials and the
-environment, the host-side parts of `lane_acceptance`, the legacy no-rootfs
-mode, the extractor's concurrency, a second running lane, permissions
-(`EACCES`), a failed launch, and the parent of a spawned process (only the
-spawn event names it).
+Listed in the note's section 10. Plainly:
+
+- **The network.** A lane has the host's network; nothing here says it fetches
+  or does not.
+- **The image.** There is no pinned image and no notion of which host files a
+  lane may execute or read: a lane may use any host executable. A result that
+  depends on what the host has is not a P2 property.
+- **Real traces: not done.** No code emits the `DCFS-LANE` events (see below).
+- Whether the launcher shows the host's HOME read-only or hides it under a
+  tmpfs: either leaves the host's files unchanged, which is what the model
+  checks; the model answers `EROFS`.
+- The order of the `/tmp` tmpfs and the slots bind in the launcher's argv: the
+  model's tmpfs is the backing under every bind. A bind made before the tmpfs
+  and hidden by it shows as a lane without the bind (`private_gate_slots`) and
+  is checked by the argv test of the launcher (S2-l).
+- `/dev/kvm`, the environment, the host-side parts of `lane_acceptance`, the
+  extractor's concurrency, a second running lane (another lane's gates are the
+  host's holder), permissions (`EACCES`), a failed launch, and the parent of a
+  spawned process (only the spawn event names it).
 
 ## Trace validation
 
 **Real-trace emission is not done.** No code emits these events: not
 `lane_acceptance`, not the launcher, not the foreman. The trace spec is tested
 on SYNTHETIC, hand-written traces only, and this model is not covered by real
-traces until the next code step emits them (F289-N and I3 are where the
-emission lands). The rule it falls under is
+traces until the next code step emits them. The rule it falls under is
 [model everything](../docs/rules/process/formal-model-everything.md); until the
 emission and the test that checks it land, a claim that the code follows this
 model is a claim about the model, not about the code.
@@ -160,7 +214,8 @@ model's state as it is. An emitter writes one such line for every process in
 |---|---|---|
 | `launch` | `Launch` | `declared`, `made`: lists of `[root, mode]`; the model's must be the same |
 | `exec`, `read` | `Access` | `p`, `res` (`ok`, `ENOENT`) |
-| `write` | `Write` | `by` (`worker`, `bazel`, `check`), `p`, `res` (`ok`, `EROFS`, `ENOENT`) |
+| `write` | `Write` | `by` (`worker`, `bazel`, `check`), `p`, `res` (`ok`, `EROFS`) |
+| `gate_slot` | `GateSlot` | `res` (`ok`, `busy`) |
 | `spawn` | `Spawn` | `par`, `c`, `sess` (`lane`, `own`) |
 | `exit` | `WorkerExits`, `InitExits`, `NsZap`, `InitReaped`, `MonitorExits`; with `why` `kill`, no action (`T_KillReport`) | `p`, `why` (`self`, `trigger`, `zap`, `reaped`, `monitor`, `kill`) |
 | `crash` | `Crash` | `p` (`L`, `W`) |
@@ -170,8 +225,9 @@ model's state as it is. An emitter writes one such line for every process in
 | `check_begin`, `check_result` | `CheckBegin`, `CheckEnd` | `scratch` (`sd_tmp`, `sd_lane`, `sd_cov`); `res` (`pass`, `fail`) |
 
 `EACCES` is not an outcome of the model (the note's section 7): a `write` with
-it is rejected. The note's section 11 says how each check of
-`lane_acceptance.cc` would emit these events.
+it is rejected, and so is `ENOENT` (every host name exists, and a name in the
+private `/tmp` is created by a write). The note's section 11 says how each check
+of `lane_acceptance.cc` would emit these events.
 
 `formal/trace_tests/testdata/lane_*.log` are SYNTHETIC, hand-written traces;
 they sit in a `testdata/` directory so that the commit that adds them holds only
@@ -179,14 +235,14 @@ test files.
 
 | Test | Shows |
 |---|---|
-| `trace_lane_clean_test` | valid: the image's bash, a host `/etc` read, a lane write, an `EROFS` cgroup write, a host-only program not visible, the exit |
-| `trace_lane_nested_bazel_test` | valid: a nested Bazel with the disk cache bound; a check with its scratch in `/tmp` |
+| `trace_lane_clean_test` | valid: a host program, a cgroup read, a lane write, `EROFS` for a cgroup and a main-checkout write, the bazelisk bind, a `/tmp` name that is not the host's, the exit |
+| `trace_lane_nested_bazel_test` | valid: a nested Bazel with the disk cache bound and its gate taking a slot; a check with its scratch in `/tmp` |
+| `trace_lane_gate_slots_test` | valid: the host holds one of two slots, the lane's gate takes the other, the next request is `busy` |
 | `trace_lane_kill_daemon_test` | valid: a kill that ends a daemon in a session of its own, with the launcher's death reported after the `kill` line |
 | `trace_lane_fm_crash_test` | valid: the foreman crashes after the kill's record, restarts and kills |
-| `trace_lane_host_binary_test` | rejected at the `launch` that mounts a host cache directory no declaration names |
-| `trace_lane_host_binary_exec_test` | rejected at an `exec` of the host's bazelisk download reported `ok` |
+| `trace_lane_gate_double_ok_test` | rejected at the second `gate_slot` reported `ok` while the host holds one of two (the grants carry a `pid` the model ignores; the test names the second's) |
+| `trace_lane_main_write_ok_test` | rejected at a `write` of the main checkout reported `ok`: the host's root is read-only |
 | `trace_lane_scratch_in_source_test` | rejected at the `check_begin` with its scratch in the evidence |
-| `trace_lane_no_disk_cache_bind_test` | rejected at the `launch` whose declaration lacks the disk cache |
 | `trace_lane_daemon_survives_test` | rejected at a `kill` that signals the lane's process group (`L`, `W`), not the monitor alone |
 | `trace_lane_kill_report_missing_test` | rejected at the first line after a `kill` that is not a death report of a process the `kill` signalled (here the init's `exit`), as long as one is unreported |
 | `trace_lane_kill_unsignalled_test` | rejected at the `exit` with `why` `kill` of a process the `kill` did not signal (the launcher's own report before it is accepted) |
@@ -195,7 +251,7 @@ test files.
 | `trace_lane_watch_launcher_only_test` | rejected at the `done` recorded while init is alive |
 | `trace_lane_unknown_event_test` | rejected at an unknown event |
 | `trace_lane_malformed_test` | rejected at a `write` without its path |
-| `trace_lane_<bug>_flagged_test` (seven) | the bug's own trace against the model of that bug (`trace_tests/testdata/lane_<bug>.cfg`, `--lane-cfg`): every line is explained and TLC names the invariant it breaks (`expect_validator_failure`). The rejections above are then for the bug, not for a mistake in the trace |
+| `trace_lane_<bug>_flagged_test` (six: `scratch_in_source`, `daemon_survives_kill`, `write_main_checkout`, `undeclared_rw_bind`, `watch_launcher_only`, `private_gate_slots`) | the bug's own trace against the model of that bug (`trace_tests/testdata/lane_<bug>.cfg`, `--lane-cfg`): every line is explained and TLC names the invariant it breaks (`expect_validator_failure`). The rejections above are then for the bug, not for a mistake in the trace. `private_gate_slots` has no rejection test of its own: the correct model's rejection of its launch could not fail before the model changed, so only the flagged test runs its log |
 
 What a real emitter must keep, beyond the note's table:
 
@@ -209,6 +265,8 @@ What a real emitter must keep, beyond the note's table:
   the lane done, after the waits that decide it.
 - A `write` line is the syscall's result; a write that fails with
   `EACCES` is not in the vocabulary and is rejected, not mapped to `EROFS`.
+- A `gate_slot` line is the gate's answer to a request in the lane, with the
+  host's holders as the gate counted them.
 
 What is not checked: that any code emits these events, the contents of files,
 the ids and permissions (`identity`), and `/dev/kvm`.

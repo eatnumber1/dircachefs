@@ -23,7 +23,9 @@
 
 # The lane launcher and its sandbox (the mount, user and PID namespaces a
 # lane's agent runs in). formal/lane_containment.tla models what a lane can
-# see, use and write and the kill path; LaneContainmentTrace.tla checks
+# write (its checkout and the declared binds only, not the main checkout or
+# another lane), the gate slots it shares with the host and the kill path;
+# LaneContainmentTrace.tla checks
 # SYNTHETIC hand-written traces only (formal/README-lane-containment.md): no
 # code emits the DCFS-LANE events yet, so the row says the files exist and fit.
 lane_sandbox | tools/agents/lane_sandbox* | formal/lane_containment.tla | formal/LaneContainmentTrace.tla
