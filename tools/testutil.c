@@ -2896,7 +2896,14 @@ int main(int argc, char *argv[]) {
     return cmd_tmpfile_link(argv[2], argv[3]);
   if ((argc == 4 || argc == 5) && strcmp(argv[1], "waitmount") == 0)
     return cmd_waitmount(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
-  if (argc >= 4 && strcmp(argv[1], "progress") == 0) return TestutilProgress();
+  if (argc >= 4 && strcmp(argv[1], "progress") == 0) {
+    for (int i = 3; i < argc; ++i) {
+      int rc =
+          TestutilProgress(argv[2], strlen(argv[2]), argv[i], strlen(argv[i]));
+      if (rc != 0) return rc;
+    }
+    return 0;
+  }
   if ((argc == 4 || argc == 5) && strcmp(argv[1], "waitline") == 0)
     return cmd_waitline(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
   if ((argc == 3 || argc == 4) && strcmp(argv[1], "waitpath") == 0)

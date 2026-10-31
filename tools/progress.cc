@@ -4,17 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
-#include <fstream>
-#include <ios>
 #include <iostream>
-#include <iterator>
 #include <ostream>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
 
 namespace dcfs_tools {
 
@@ -27,31 +23,17 @@ std::string ProgressLine(std::string_view tag, std::string_view step,
 
 }  // namespace dcfs_tools
 
-namespace {
-
-// testutil progress <tag> <step>...: where each is in the command line.
-constexpr size_t kTagIndex = 2;
-constexpr size_t kFirstStepIndex = 3;
-constexpr int kUsageStatus = 2;
-
-}  // namespace
-
-extern "C" int TestutilProgress() {
-  std::ifstream file("/proc/self/cmdline", std::ios::binary);
-  std::string cmdline((std::istreambuf_iterator<char>(file)),
-                      std::istreambuf_iterator<char>());
-  if (!cmdline.empty() && cmdline.back() == '\0') cmdline.pop_back();
-  std::vector<std::string_view> args = absl::StrSplit(cmdline, '\0');
-  if (args.size() <= kFirstStepIndex) {
-    std::cerr << "usage: testutil progress <tag> <step>...\n";
-    return kUsageStatus;
-  }
-  for (size_t i = kFirstStepIndex; i < args.size(); ++i) {
-    std::timespec now{};
-    if (std::timespec_get(&now, TIME_UTC) != TIME_UTC) return 1;
-    std::cout << dcfs_tools::ProgressLine(args[kTagIndex], args[i], now)
-              << '\n';
-  }
+extern "C" int TestutilProgress(const void *absl_nonnull tag, size_t tag_size,
+                                const void *absl_nonnull step,
+                                size_t step_size) {
+  std::timespec now{};
+  // TIME_UTC is always supported; the call cannot fail.
+  static_cast<void>(std::timespec_get(&now, TIME_UTC));
+  std::cout << dcfs_tools::ProgressLine(
+                   std::string_view(static_cast<const char *>(tag), tag_size),
+                   std::string_view(static_cast<const char *>(step), step_size),
+                   now)
+            << '\n';
   std::cout.flush();
   return std::cout.good() ? 0 : 1;
 }

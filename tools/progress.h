@@ -2,10 +2,14 @@
 #ifndef TOOLS_PROGRESS_H_
 #define TOOLS_PROGRESS_H_
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 #include <ctime>
 #include <string>
 #include <string_view>
+
+#include "absl/base/nullability.h"
 
 namespace dcfs_tools {
 
@@ -18,16 +22,15 @@ std::string ProgressLine(std::string_view tag, std::string_view step,
 }  // namespace dcfs_tools
 
 extern "C" {
-#endif
-
-// testutil progress <tag> <step>...: prints one ProgressLine per step to
-// stdout, stamped with the realtime clock. It takes no argument: it reads
-// the command line from /proc/self/cmdline, so no `char *` string crosses
-// from testutil.c. Returns the exit status.
-int TestutilProgress(void);
-
-#ifdef __cplusplus
+// testutil progress <tag> <step>...: prints the ProgressLine of one step to
+// stdout, stamped with the realtime clock, and flushes. testutil.c calls it
+// once per step. Returns the exit status: 0, or 1 when stdout failed.
+int TestutilProgress(const void *absl_nonnull tag, size_t tag_size,
+                     const void *absl_nonnull step, size_t step_size);
 }
+#else
+int TestutilProgress(const void *tag, size_t tag_size, const void *step,
+                     size_t step_size);
 #endif
 
 #endif  // TOOLS_PROGRESS_H_
