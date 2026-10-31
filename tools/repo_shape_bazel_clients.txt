@@ -20,9 +20,3 @@
 # The gate and the code that names Bazel without running it.
 tools/agents/bazel_gate.py | the gate itself: it execs the Bazel it admits (its argv starts with `bazel` after admission)
 tools/agents/bash_guard.py | rewrites a parsed command line to classify it for the Bash hook; it runs nothing
-
-# Run outside the gate, each until it is routed (a follow-up of this series).
-tools/agents/sweeps.py | `bazel info output_base` and `bazel shutdown` run in the directory of another workspace's idle server, which may have no gate of this checkout; both are unmetered (bazel_gate.UNMETERED)
-tools/agents/foreman.py | frozen (docs/rules/process/foreman-py-freeze.md); its history check runs `bazel run //tools:test_first_tool`, `shutdown` and `clean --expunge` in the gate checkout as plain bazel; it needs that checkout's own gate path
-tools/agents/foreman_history.cc | the C++ foreman's history check runs `bazel run //tools:test_first_tool`, `shutdown` and `clean --expunge` in the gate checkout as plain bazel; it needs that checkout's own gate path and a fake python3 in its guest tests
-tools/mutation/mutate.py | its `bazel` helper and its three phases (`test`, `clean --expunge`) run the program named by --bazel in a scratch copy as plain bazel; they need the real workspace's gate, not the copy's (which a mutant may change), and fakes named bazel in its tests

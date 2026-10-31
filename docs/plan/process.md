@@ -579,8 +579,10 @@ to enable it (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
   new agents. Shut down agents, background loops and Bazel servers that
   are no longer needed.
 
-  **Every Bazel client goes through the gate** (Main, 2026-10-31, on the
-  findings of the gate model, `formal/README.md`, "The gate model"): a script
+  **Every Bazel client goes through the gate** (the orchestrator's ruling,
+  2026-10-31, in russ's process, on the findings of the gate model,
+  `formal/README.md`, "The gate model"; no words of russ's are on record for
+  it): a script
   or tool that runs Bazel runs it as
   `python3 -I tools/agents/bazel_gate.py bazel ...`, so that its CPUs are
   admitted like any other client's. A `bazel run` lets go of its units before
@@ -592,7 +594,12 @@ to enable it (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
   commands. `repo_shape:bazel_through_the_gate` refuses a script or tool of
   `tools/`, `.github/`, `test/` or `bench/` that runs Bazel any other way, with
   its file and line; `tools/repo_shape_bazel_clients.txt` lists the files that
-  do, each with its reason, a list that only shrinks. A test file is not read.
+  do, each with its reason, a list that only shrinks and that now holds the gate
+  and the Bash hook (which runs nothing) alone. The check reads the command
+  position of a shell or workflow line and the first element of a Python or C++
+  argv; a test file, a program held in a variable whose name has no `bazel` in
+  it and a command built from a string it does not see, so a client of that
+  shape is routed by hand.
 - If a step needs more than about three agent runs to land, pause and tell
   russ: something is probably wrong with the step.
 - **No backward compatibility until the first deployment** (russ,

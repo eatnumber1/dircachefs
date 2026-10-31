@@ -1160,7 +1160,16 @@ tool: the gate of the checkout the tool was built in, which is main's own in
 the F218 gate checkout); `.github/ci/test.sh`, `coverage.sh`, `noisy.sh`,
 `osv.sh` and `profile.sh`, the steps of `.github/workflows/ci.yml` and
 `mutation.yml`, `tools/reproducible_build.sh` and `tools/style_check.py` run
-`python3 -I tools/agents/bazel_gate.py bazel ...`. On a CI runner the gate is
+`python3 -I tools/agents/bazel_gate.py bazel ...`; `sweeps.py` does the same
+for its `info` and `shutdown` (unmetered, whatever workspace the server
+serves), and `tools/mutation/mutate.py` runs its `--bazel` program through its
+`--gate` (the real workspace's, not the scratch copy's, which a mutant may
+change). `foreman.py` and the C++ foreman run the history check's
+`bazel run //tools:test_first_tool` and the release's `bazel shutdown` and
+`bazel clean --expunge` in the F218 gate checkout through the gate that
+checkout holds
+(`python3 -I tools/agents/bazel_gate.py`, relative to it: main's copy, like
+the other checkers). On a CI runner the gate is
 off unless `DCFS_BAZEL_GATE=1` (`gating_enabled`), and then `main` execs the
 Bazel it finds on `PATH`: no lock directory is made (`_claim` makes
 `/tmp/opencode/dcfs-bazel-slots` only for a gated command that takes units),
@@ -1175,12 +1184,10 @@ at the command position of a shell or workflow line, or as the first element
 of a Python or C++ argv, other than through the gate, is reported with its
 file and line, unless `tools/repo_shape_bazel_clients.txt` lists the file
 with a reason. A test file is not read, nor a program held in a variable
-whose name has no `bazel` in it. The list only shrinks. It names the gate
-itself, the Bash hook (which rewrites a parsed command line and runs
-nothing), and the clients not yet routed: `sweeps.py` (`info` and `shutdown`
-in the directory of another workspace's idle server), `foreman.py` and the C++
-foreman's `bazel run //tools:test_first_tool` in the gate checkout, and
-`tools/mutation/mutate.py`.
+whose name has no `bazel` in it, a multi-line list whose first line ends at
+the opening bracket, or a command built from a string. The list only shrinks.
+It names the gate itself and the Bash hook (which rewrites a parsed command
+line and runs nothing): nothing else.
 
 SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
 client; terminal process-group signals also reach the client directly.
