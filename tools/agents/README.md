@@ -1164,7 +1164,7 @@ programs, and the hook is not a security boundary.
 
 **A cap only lowers.** Bazel takes the last occurrence of a flag ("When
 specified multiple times, the last instance wins", [user manual](
-https://bazel.build/docs/user-manual), "Commands and Options"), so the gate
+https://bazel.build/docs/user-manual), "Options"), so the gate
 reads the caller's last `--jobs` (or `-j`), `--local_test_jobs` and
 `--local_resources=cpu=` (as `--name=value` or `--name value`; a flag's
 value, such as `--test_arg`'s, is not a flag) and appends the caller's own

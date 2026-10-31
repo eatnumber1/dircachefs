@@ -1058,8 +1058,7 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
 
 class CapsTest(unittest.TestCase):
     """A cap only lowers: Bazel takes the last occurrence of a flag ("When
-    specified multiple times, the last instance wins", "Commands and
-    Options" of
+    specified multiple times, the last instance wins", "Options" of
     https://bazel.build/docs/user-manual), so a cap the gate appends must
     not raise a value the caller set below it. Each test runs the gate with a
     fake client and reads the flags the client received."""

@@ -345,7 +345,7 @@ def lowered(given, cap, pattern):
     """The value to leave a flag at: the caller's own `given` when it is a
     positive number below `cap`, else `cap`. A cap only lowers, because
     Bazel takes the last occurrence of a flag ("When specified multiple
-    times, the last instance wins", "Commands and Options" of
+    times, the last instance wins", "Options" of
     https://bazel.build/docs/user-manual) and the cap comes last.
 
     Bazel also reads "auto", HOST_CPUS and HOST_RAM, optionally followed by
