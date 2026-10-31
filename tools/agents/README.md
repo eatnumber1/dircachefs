@@ -2543,8 +2543,8 @@ Maintains the review findings ledger (`docs/plan/review-findings.tsv`) and
 provides summary counts across review sessions. `add` writes in the checkout
 it runs in (the step's lane; commit the ledger on the step's branch) and
 refuses the main checkout, so no tool dirties it (`merge_lane` needs a clean
-main); `summary` and `checks-owed` read the main checkout's ledger unless
-`--repo` says otherwise.
+main). `add`, `summary` and `checks-owed` each take `--repo DIR`; without it
+`summary` and `checks-owed` read the main checkout's ledger.
 
 Usage:
 
