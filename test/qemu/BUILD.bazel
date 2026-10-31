@@ -2766,7 +2766,6 @@ cc_binary(
         ":ubsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     visibility = ["//visibility:public"],
 )
 
