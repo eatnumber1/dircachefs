@@ -45,6 +45,7 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::StartsWith;
@@ -92,6 +93,7 @@ case "$1" in
     if [ -e "$ROOT/fail_$1" ]; then echo "fake $1 failed" >&2; exit 4; fi
     exit 0;;
 esac
+echo "$* cwd=$(pwd -P)" >> "$ROOT/checks.log"
 [ ! -e "$ROOT/stop_after_check" ] || : > "$ROOT/run/control/stop"
 [ ! -e "$ROOT/bazel_fail" ]
 )sh";
@@ -114,6 +116,12 @@ constexpr char kGitThatCannotRemove[] = R"sh(#!/bin/sh
 case "$*" in
   *"worktree remove"*) echo "fake git: cannot remove" >&2; exit 1;;
 esac
+exec /usr/bin/git "$@"
+)sh";
+
+// A git that logs its arguments, one call per line, and is git.
+constexpr char kRecordingGit[] = R"sh(#!/bin/sh
+echo "$*" >> @ROOT@/git.log
 exec /usr/bin/git "$@"
 )sh";
 
@@ -326,6 +334,28 @@ class OwnerRunTest : public ::testing::Test {
     EXPECT_THAT(GateCalls(),
                 HasSubstr(absl::StrCat(root_, "/bin/bazel shutdown\n", root_,
                                        "/bin/bazel clean --expunge\n")));
+    EXPECT_THAT(Read(run_dir_ + "/summary.md"),
+                Not(HasSubstr("gate checkout not released")));
+  }
+
+  // The test-first checks that the fake Bazel ran, one per line, each ending in
+  // the directory it ran in.
+  std::string ChecksLog() { return Read(root_ + "/checks.log"); }
+
+  // Makes the lane's git log its calls to git.log.
+  void WatchGit() {
+    WriteExecutable(root_ + "/bin/git",
+                    Replace(kRecordingGit, "@ROOT@", root_));
+  }
+
+  // The gate checkout is still there as a directory and as a worktree of the
+  // lane: Bazel was neither shut down nor expunged, and git removed no
+  // worktree (WatchGit was called).
+  void ExpectGateKept() {
+    EXPECT_TRUE(GateExists());
+    EXPECT_THAT(Worktrees(), HasSubstr(".gate"));
+    EXPECT_EQ(ReleaseCalls(), "");
+    EXPECT_THAT(Read(root_ + "/git.log"), Not(HasSubstr("worktree remove")));
     EXPECT_THAT(Read(run_dir_ + "/summary.md"),
                 Not(HasSubstr("gate checkout not released")));
   }
@@ -759,6 +789,81 @@ TEST_F(OwnerRunTest, AWorktreeGitCannotRemoveIsANoteAndChangesNoVerdict) {
   EXPECT_THAT(summary, HasSubstr("fake git: cannot remove\n"));
   EXPECT_THAT(summary, Not(HasSubstr("## error")));
   EXPECT_TRUE(GateExists());
+}
+
+// The gate checkout is persistent: a lane keeps one Bazel output base warm, so
+// a run never gives the checkout back and never shuts Bazel down or expunges
+// it (docs/plan/notes/foreman-port-2026-10-31.md, section 6).
+TEST_F(OwnerRunTest, AnOrchestratedRunKeepsItsGateCheckoutAtTheEnd) {
+  MakeMainRepository();
+  WatchGit();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+
+  ASSERT_THAT(Run(), IsOk());
+
+  ExpectGateKept();
+}
+
+TEST_F(OwnerRunTest, ARunWhoseHistoryCheckFailedKeepsItsGateCheckout) {
+  MakeMainRepository();
+  WatchGit();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  Write(root_ + "/bazel_fail", "");
+
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("history check failed")));
+
+  ExpectGateKept();
+}
+
+TEST_F(OwnerRunTest, AStoppedRunKeepsItsGateCheckout) {
+  MakeMainRepository();
+  WatchGit();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  // The test-first check asks for a stop, which the owner finds before it
+  // starts the reviewer.
+  Write(root_ + "/stop_after_check", "");
+
+  ASSERT_THAT(Run(), IsOk());
+
+  EXPECT_THAT(JournalActions(),
+              ElementsAre("admit", "reserve", "spawn", "exit",
+                          "history_checked", "stop", "stopped", "release"));
+  ExpectGateKept();
+}
+
+// A second run on the lane takes the first run's checkout as it is, with
+// whatever Bazel left in it (a file stands for the output base), moves it to
+// main's tip and runs the test-first check there.
+TEST_F(OwnerRunTest, ASecondRunOnTheLaneReusesTheGateAndMovesItToMainsTip) {
+  MakeMainRepository();
+  launch_.set_mode(RUN_MODE_ORCHESTRATOR);
+  launch_.set_no_history_check(false);
+  ASSERT_THAT(Run(), IsOk());
+  ASSERT_TRUE(GateExists()) << "the first run's gate checkout is gone";
+  Write(Gate() + "/warm-output-base", "");
+  Write(main_ + "/moved.txt", "main moved\n");
+  Git(main_, {"add", "moved.txt"});
+  Git(main_, {"commit", "-q", "-m", "1.0: main moved"});
+
+  testonly::RemoveAll(run_dir_);
+  ASSERT_THAT(syscalls::mkdir(run_dir_, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(run_dir_ + "/control", 0755), IsOk());
+  ASSERT_THAT(Run(), IsOk());
+
+  EXPECT_TRUE(syscalls::stat(Gate() + "/warm-output-base").ok())
+      << "the second run made a new gate checkout";
+  EXPECT_EQ(Git(Gate(), {"rev-parse", "HEAD"}),
+            Git(main_, {"rev-parse", "main"}));
+  EXPECT_EQ(ReleaseCalls(), "");
+  // Both runs ran the test-first check in the one gate.
+  std::vector<std::string> checks =
+      absl::StrSplit(ChecksLog(), '\n', absl::SkipEmpty());
+  EXPECT_THAT(checks, ElementsAre(EndsWith(" cwd=" + Gate()),
+                                  EndsWith(" cwd=" + Gate())));
 }
 
 }  // namespace

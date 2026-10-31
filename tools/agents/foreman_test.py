@@ -6325,6 +6325,88 @@ class ClaudeBackendTest(unittest.TestCase):
             "--model", "haiku", "--no-history-check"])
         self.assertIn("--no-history-check has no effect with --single", err)
 
+    # The gate checkout is persistent: a lane keeps one Bazel output base warm
+    # (docs/plan/notes/foreman-port-2026-10-31.md, section 6), so a run
+    # never gives it back.
+    def _recording_git(self):
+        """A git that logs its arguments to git.log and is git."""
+        return self._script(
+            "recording_git.py",
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            f"with open({os.path.join(self.root, 'git.log')!r}, 'a') as f:\n"
+            "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "os.execvp('git', ['git'] + sys.argv[1:])\n")
+
+    def _git_calls(self):
+        with open(os.path.join(self.root, "git.log"), encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def _assert_gate_kept(self):
+        gate = self.lane + ".gate"
+        self.assertTrue(os.path.exists(os.path.join(gate, ".git")),
+                        "the gate checkout is gone")
+        self.assertIn(".gate", self._worktrees())
+        # No Bazel was shut down or expunged, and git removed no worktree.
+        self.assertEqual(self._release_calls(), [])
+        self.assertFalse(
+            [c for c in self._git_calls() if c[2:4] == ["worktree", "remove"]])
+        self.assertNotIn("gate checkout not released",
+                         self._out("summary.md"))
+
+    def test_a_run_keeps_its_gate_checkout_after_it_ends(self):
+        self.assertEqual(self._orchestrate(git_bin=self._recording_git()), 0)
+        self._assert_gate_kept()
+
+    def test_a_run_whose_history_stays_bad_keeps_its_gate(self):
+        env = {"FAKE_HISTORY_FAILS": "subjects=9"}
+        self.assertEqual(
+            self._orchestrate(env=env, git_bin=self._recording_git()), 1)
+        self._assert_gate_kept()
+
+    def test_a_second_run_reuses_the_gate_and_checks_in_it(self):
+        self.assertEqual(self._orchestrate(git_bin=self._recording_git()), 0)
+        gate = self.lane + ".gate"
+        base = subprocess.run(
+            ["git", "rev-parse", "main"], cwd=self.main_repo, check=True,
+            capture_output=True, text=True).stdout.strip()
+        self.assertTrue(os.path.exists(os.path.join(gate, ".git")),
+                        "the first run's gate is gone")
+        # Stands for the Bazel output base, which a checkout of another
+        # commit leaves where it is as it leaves any untracked file.
+        warm = os.path.join(gate, "warm-output-base")
+        with open(warm, "w", encoding="utf-8"):
+            pass
+        with open(os.path.join(self.main_repo, "moved.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write("main moved\n")
+        self._git(self.main_repo, ["add", "moved.txt"])
+        self._git(self.main_repo, ["commit", "-qm", "main moved"])
+        tip = subprocess.run(
+            ["git", "rev-parse", "main"], cwd=self.main_repo, check=True,
+            capture_output=True, text=True).stdout.strip()
+
+        _, skipped, err = foreman.run_history_checks(
+            self.lane, base, self.fake_history, self.fake_history,
+            git_bin=self._recording_git(),
+            environ={"DCFS_MAIN_REPO": self.main_repo,
+                     "FAKE_HISTORY_LOG": self.history_log,
+                     "FAKE_HISTORY_STATE": os.path.join(self.root, "state")})
+
+        self.assertIsNone(err)
+        self.assertIsNone(skipped)
+        self.assertTrue(os.path.exists(warm), "the second run made a new gate")
+        test_first = [c for c in self._history_calls()
+                      if c[0] == "test_first"]
+        self.assertEqual(len(test_first), 2)
+        self.assertEqual({os.path.realpath(c[2]) for c in test_first},
+                         {os.path.realpath(gate)},
+                         "both runs checked in the one gate")
+        self.assertEqual(test_first[1][3], tip, "the gate moved to main's tip")
+        self.assertEqual(self._release_calls(), [])
+        self.assertFalse(
+            [c for c in self._git_calls() if c[2:4] == ["worktree", "remove"]])
+
     def _release_calls(self):
         path = self.history_log + ".release"
         if not os.path.exists(path):
