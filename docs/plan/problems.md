@@ -14,13 +14,13 @@ when an active problem finishes or russ swaps one in.
 
 ## Active (proposed)
 
-**P1. Main is verified, and every pass is evidence of what it claims.**
-Intent: main's code is checked by every tier within a bounded lag, a recorded
-pass proves that its tests ran, and a gate never blocks the change that would
-make main verified. Today's three false-evidence cases (the small-only "large
-tier", the cached test-first pass, the empty CI listing since 10-23) and both
-gate deadlocks are this problem. Design:
-docs/plan/notes/test-regime-2026-10-29.md, with revision 1 pending.
+**P1. Presubmit on the exact tree gates every merge; the large tier runs on
+every push in CI and locally when idle; a failure gets an owner on the red
+list and is fixed first.**
+Intent: a merge is checked against the tree it lands on, and main's full tier
+runs continuously. The large tier stops gating merges once foreman-5's D1
+lands. Design: docs/plan/notes/test-regime-2026-10-29.md, with revision 1
+pending. This is the first moratorium-exit condition (russ, 2026-10-30).
 Rows: F101 F114 F133 F139 F141 F144 F163 F167 F181 F186 F214 F218 F219 F220
 F221 F223 F225 F229 F230 F231 F233 F234 F237 F238 F241 F246 F247 F250 F253
 F264 F270 F271 F273 F275 F277 F281 F282 F283 F291 F298 F299 F303 F224 F251.
@@ -30,19 +30,22 @@ F188 F191 F192 F217 F254 F304.
 Fired triggers (2026-10-30), candidates to activate: F144 F181 F214 F218 F224
 F303 F304
 
-**P2. Every agent runs in a lane it can't escape, built from pinned inputs.**
-Intent: a worker can change only its own lane, and the lane's image and code
-are held to dcfs's bar. This is the containment part of the moratorium exit.
+**P2. Foremen don't step on each other.**
+Intent: a foreman writes its own checkout and no other; main and other lanes
+are read-only to it; it has a private /tmp and its own PID namespace; the gate
+slots are shared and metered. This is the second moratorium-exit condition
+(russ, 2026-10-30).
 Rows: F207 F289 F68 F87 F111 F118 F142 F190 F202 F222 F232 F269 F272 F274
 F276 F278 F288 F290 (and F293, allocated but not yet in the file).
 
 Fired triggers (2026-10-30), candidates to activate: F87
 
-**P3. One foreman, in C++, whose behavior is its model's, and which runs
-routine work without Main.**
-Intent: dispatch, review and merge are mechanical and recoverable. Today's
-bottleneck is this problem: messages queued for 10 h, and a notification
-path that deadlocks against the session lock.
+**P3. Each foreman merges its own work; Main sets priorities and brings
+russ the decisions.**
+Intent: a foreman merges its branches with merge_lane, and no other session
+relays the merge. Main does not adjudicate refusals: a refusal belongs to the
+branch's owner, and only rule changes come to russ. This is the third
+moratorium-exit condition (russ, 2026-10-30).
 Rows: F108 F187 F206 F302 F2 F3 F27 F28 F32 F33 F37 F38 F45 F55 F56 F66 F86
 F102 F105 F130 F143 F153 F159 F162 F164 F165 F166 F200 F203 F205 F209 F210
 F227 F235 F239 F240 F243 F244 F245 F248 F260 F261 F262 F268 F120 F121.
@@ -66,16 +69,16 @@ F213 F228.
 
 Fired triggers (2026-10-30), candidates to activate: F300 F301
 
-## Waiting (owned, visible, not started)
-
 **P6. dcfs behaves exactly like its backing, through errors, crashes and full
 disks.**
-The product, held by the moratorium. It starts with the exit's trial: dcfs's
-own rename tests, then F226.
+The product. It starts when P1, P2 and P3 hold (the moratorium exit, russ,
+2026-10-30). Its first step is dcfs's own rename tests, then F226.
 Rows: F226 F39 F9 F70 F134 F137 F147 F148 F149 F150 F151 F152 F160 F169 F176
-F189 F196 F279; the moratorium itself, F297, gates this problem.
+F189 F196 F279; the moratorium row F297 is closed by the three conditions above.
 
 Fired triggers (2026-10-30), candidates to activate: F148 F160 F226 F297
+
+## Waiting (owned, visible, not started)
 
 **P7. The models are the spec, checked against the real code.**
 Intent: each model's actions are covered by traces from the code it models
