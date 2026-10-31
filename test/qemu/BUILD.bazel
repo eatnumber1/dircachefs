@@ -768,7 +768,7 @@ qemu_test_matrix(
         "lag",
         "lagclean",
     ],
-    # 66 to 81 s on each filesystem, four tests at a time
+    # 61 to 86 s on each filesystem, four tests at a time
     # (docs/plan/notes/f304-sizing-2026-10-31.md).
     size = "medium",
     other_size = "medium",
@@ -919,8 +919,9 @@ qemu_test_matrix(
 # power loss ahead, power loss behind, a failed phase 3, lookup, listing, sync,
 # handle taken, writes dropped from here on}, judged by the path oracle and the
 # identity oracle (fault_lib.sh). It runs an explicit list of 22 sequences, 44
-# to 48 s on each filesystem four tests at a time (measured 2026-10-31,
-# docs/plan/notes/f304-sizing-2026-10-31.md; the first two are 23.11's: a create whose phase 3 never completed,
+# to 59 s on each filesystem four tests at a time (measured 2026-10-31,
+# docs/plan/notes/f304-sizing-2026-10-31.md); the first two are 23.11's: a
+# create whose phase 3 never completed,
 # a lookup that records its row, a power loss that loses the create while the
 # cache keeps the row), not a seeded draw: busybox awk's rand() is not stable
 # across pins, so a draw would change with the busybox pin. The list was drawn
@@ -981,7 +982,7 @@ qemu_test_matrix(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "medium",  # about 40 s: more than the fast tier should carry
-    other_size = "medium",  # 35 to 39 s four at a time (f304-sizing-2026-10-31.md)
+    other_size = "medium",  # 34 to 41 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
 )
 
@@ -1414,10 +1415,10 @@ qemu_test(
 # shard_of()): rename (rename/, chmod/), chown (chown/) and rest (every
 # other directory). In one guest the suite took 14-16 minutes on a loaded
 # host (ext4 989 s, btrfs 755 s, xfs 685 s, all three at once); the shards
-# take 3-4 minutes each (docs/plan/log.md, step 6.2). The tier stays
+# take 3-4 minutes each (docs/plan/log.md, step 6.2). The tier was
 # enormous: three shards per filesystem would add about ten minutes to
-# presubmit. F304 (russ, 2026-10-30/31: "moving the ~50 short guest tests into
-# presubmit") took that cost: measured 2026-10-31, four tests at a time, the
+# presubmit. That cost is taken (russ, 2026-10-30/31: "moving the ~50 short
+# guest tests into presubmit"): measured 2026-10-31, four tests at a time, the
 # shards take 122 to 213 s each (docs/plan/notes/f304-sizing-2026-10-31.md),
 # so they are medium, nine of them about 25 minutes of test time.
 # `pjdfstest_test_<fstype>` and `pjdfstest_test` are test_suites over the
@@ -1686,8 +1687,8 @@ qemu_test_matrix(
 # minutes on a busy machine (step 6.4b: 100000 files was 500 s on the CI runner
 # at about 5 ms per create, 20000 keeps every assertion: exact held counts,
 # zero reads after SIGTERM, the bounded shutdown, no reclaim); four tests at a
-# time on 2026-10-31 it took 80 s (docs/plan/notes/f304-sizing-2026-10-31.md),
-# so it is medium.
+# time on 2026-10-31 it took 80 to 113 s
+# (docs/plan/notes/f304-sizing-2026-10-31.md), so it is medium.
 qemu_test(
     name = "destroy_test",
     disks = [("vdb", "ext4", "2G")],
@@ -1737,7 +1738,9 @@ qemu_test_matrix(
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
+    # CI runs it under a sanitizer at up to 3 times the plain time, and 1.5
+    # times that is 348 s: over `moderate` (300 s), so `long`.
+    timeout = "long",
 )
 
 qemu_test(
@@ -1770,7 +1773,7 @@ qemu_test_matrix(
     mem = 704,
     asan_mem = 832,
     size = "medium",
-    other_size = "medium",  # 39 to 47 s four at a time (f304-sizing-2026-10-31.md)
+    other_size = "medium",  # 39 to 65 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
 )
 
@@ -1934,7 +1937,7 @@ qemu_test(
     guest_script = "guest/cancel_inventory.sh",
     modules = ["dm_delay"],
     asan_mem = ASAN_CANCEL_MEM,
-    size = "small",  # 26 s four at a time (f304-sizing-2026-10-31.md)
+    size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
 )
 

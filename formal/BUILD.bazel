@@ -625,8 +625,8 @@ ATIME_LIMITATIONS = {
 # Step 23.8: a record of an open file's attributes by a refresh that does not
 # touch its guard. Its counterexample needs three slots (a sync point, a
 # getattr's refresh and an open in flight together) and a crash: 634,354
-# distinct states, about 7 min at load 15 (2026-10-08); 160 s four tests at a
-# time on 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md), so medium.
+# distinct states, about 7 min at load 15 (2026-10-08); 160 to 222 s four tests
+# at a time on 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md), so medium.
 tlc_test(
     name = "known_bug_atime_fill_no_touch_test",
     resources = "default",
@@ -2576,9 +2576,9 @@ ORACLE_PREMISES = {
 # MC_nolock_small, against the committed reports in coverage/: an action a
 # report shows taken must stay taken (a zero is dead code or a gap; the
 # reports list the zeros with the reason). Coverage slows TLC: MC_small alone is
-# 12 min at load 13 (845 s in F304's survey), so large; MC_nolock_small took
-# 168 s four tests at a time on 2026-10-31, so medium
-# (docs/plan/notes/f304-sizing-2026-10-31.md).
+# 12 min at load 13 (845 s in the survey the note below names), so large;
+# MC_nolock_small took 139 to 168 s four tests at a time on 2026-10-31, so
+# medium (docs/plan/notes/f304-sizing-2026-10-31.md).
 COVERAGE_TIERS = {
     "small": ("large", "eternal"),
     "nolock_small": ("medium", "long"),

@@ -224,8 +224,8 @@ and `qemu_cc_test` requires an explicit `size` and `timeout` (the macros
 
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
-| small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute |
-| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (nine shards of 122 to 176 s), stress_long_test, destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 17 for the tests F304 moved here |
+| small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here (`test-tiers.md` says about a minute: an open decision, see the note) |
+| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (nine shards of 122 to 213 s), stress_long_test, destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
 | large / enormous | `bazel test //...` (everything except `manual`; CI) | idle_long_test and bench_full_test (large), xfstests' generic tests on three filesystems (enormous: six shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)") | the minutes of idle_long_test (642 s) and bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
 
 F304 (2026-10-31) set each test's size from its measured time, four tests at a
@@ -2026,7 +2026,7 @@ the same daemon running (dcfs's own cache answers), and after a restart
 (recovery, then cold lookups). In the small and medium tiers the daemon is
 the checking build, which aborts on a broken invariant, so its survival is a
 check. `stress_short_test_<fstype>` is medium on all three;
-`stress_long_test_<fstype>` is medium (112 to 135 s on 2026-10-31);
+`stress_long_test_<fstype>` is medium (112 to 278 s on 2026-10-31);
 `stress_random_test_<fstype>`
 is `manual` (name it on the command line; CI's sharded `test.sh` skips it
 too) and seeds both tools from the kernel's random pool and prints the seeds.

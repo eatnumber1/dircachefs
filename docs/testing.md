@@ -668,7 +668,7 @@ fails 28 checks on ext4, 30 on xfs and 32 on btrfs (pjdfstest TODOs for
 documented Linux behaviour); dcfs fails the same, with zero dcfs-specific
 failures; the expected-failure lists are empty
 (`test/qemu/guest/pjdfstest.<fs>.expected_failures`). Medium tier since F304
-(122 to 176 s each, four tests at a time), three guests per filesystem, so
+(122 to 213 s each, four tests at a time), three guests per filesystem, so
 in presubmit; the xfs and btrfs runs are skipped in CI on runners without
 KVM.
 
