@@ -64,7 +64,9 @@ after a cache drop with zero sectors read (`check_src`, `check_cold`,
 
 The oracle is hand-written expected values, not the backing's own answer
 to the same call: no case runs the operation on a native filesystem and
-compares. It runs on ext4 only (one target). Failed renames covered: one
+compares. It runs on ext4, xfs and btrfs (`qemu_test_matrix`,
+`test/qemu/qemu_test.bzl:345-368`: `rename_test_ext4`, `_xfs`, `_btrfs`),
+with the same expected values on each. Failed renames covered: one
 (EEXIST). No concurrency.
 
 pjdfstest's `rename/` directory runs through dcfs as the shard `rename`
@@ -75,6 +77,22 @@ flags, EXDEV, EINVAL into a subdirectory, EACCES, EROFS, EFAULT, ENOTEMPTY,
 ctime updates) **(unverified: by the suite's file names, not its text,
 which the brief kept out of reach)**. Its oracle is pjdfstest's expected
 values for a POSIX filesystem, not the backing's.
+
+Two differential suites already reach rename. SibylFS
+(`//test/qemu:sibylfs_test`, `test/qemu/BUILD.bazel:1290-1345`) runs each
+script in a new directory of the dcfs mount and of the backing directly,
+and fails a script its 2015 model accepts on the backing and rejects
+through dcfs (`test/qemu/guest/sibylfs.sh:9-17`); its oracle is the
+model's acceptance, not equality with the backing, and the gated targets
+run the 51 hand-written scripts and a 1/40 sample (the generated
+`rename___*` scripts are among the 21,018 **(unverified how many the
+sample reaches)**). xfstests runs through dcfs per filesystem; its
+renameat2 tests `generic/023-025` are not in the notrun lists
+**(unverified that they run in a gated shard)**, `generic/736` is in
+`xfstests.slow:42`, and `generic/078` (RENAME_WHITEOUT) is notrun on all
+three: "kernel doesn't support renameatN syscall"
+(`test/qemu/guest/xfstests.ext4.notrun:53`), which is dcfs's EINVAL for
+WHITEOUT (section 2) hiding a test.
 
 Crash tests: `fault_power.sh`'s `frozen_rename` (a rename held in phase 2,
 power cut, old names served and the dirty row recovered:
@@ -99,9 +117,12 @@ death tests (`:6164`, `:6198`); interrupted renames (`:8879`, `:8937`,
 (sticky bit); `dcfs/syscalls_test.cc:189`, `:203` (the `renameat2`
 wrapper).
 
-**Headline.** About 14 guest cases, the pjdfstest `rename/` shard, 5 crash
-scenarios and about 20 unit cases. Gaps: no differential oracle; no
-filesystem matrix for the guest cases; one failed-rename errno of dcfs's
+**Headline.** About 14 guest cases, the pjdfstest `rename/` shard, the
+SibylFS and xfstests scripts that rename, 5 crash scenarios and about 20
+unit cases. Gaps: no exact differential oracle of dcfs's own for rename
+(the matrix runs one set of hand-written values on three filesystems;
+SibylFS checks model acceptance, not equality); one
+failed-rename errno of dcfs's
 own (EEXIST) beyond pjdfstest; no concurrent observer; no atomicity
 property in the model; the model has neither two directories nor the
 flags.
@@ -186,7 +207,7 @@ Who answers an errno decides how a test reaches it. Three answerers:
    if dcfs's served attributes and entries are: a stale cache gives the VFS
    a wrong answer to give. So they are dcfs requirements, and a
    differential test catches them; a hand-written expected value does too,
-   but only on the one filesystem it was written for.
+   but only where every filesystem of the matrix gives that one value.
 2. **dcfs itself**: ENOENT from the cached resolve, no backing call
    (`dir_cache_fs.cc:1383`); EINVAL for `RENAME_WHITEOUT` and unknown flags
    (`:1354`), though FUSE passes WHITEOUT through (`fs/fuse/dir.c:1319-1329`)
@@ -412,7 +433,97 @@ Q1.
 
 ## 4. Test design: the tests that fail first
 
-(to fill)
+Every test names the model cell or property it checks in the code
+(Appendix B). The tests that fail on today's code are few, and named:
+the model's `RenameNeverRefused` under `KernelDirLock = FALSE` (today's
+`R1` replies EAGAIN), and in the differential test the WHITEOUT case
+(dcfs EINVAL, the backing success) unless russ rules the divergence
+intended (Q2). Every other test passes today if dcfs is right, so its red
+is shown the other way: the test fails against a one-line mutation of
+dcfs (the `tools/mutation` form,
+`SURVIVOR dcfs/<file>:<line> in <fn>: <op>: <diff>`, run on the test's
+target), and the slice's report quotes that failure. A test no mutation
+of the rename path makes fail is not added.
+
+**The differential oracle.** The SibylFS precedent
+(`guest/sibylfs.sh:9-17`): each case builds the same fixture twice, in a
+new directory of the dcfs mount and in a new directory of the backing
+filesystem that dcfs has never been asked about, runs the same
+`testutil` `renameat2` call (with explicit flags, `rename.sh:30-33`) on
+both, and compares: the errno; for each name of the fixture its type,
+mode, `nlink`, size and which fixture object it is (inode numbers differ
+between the two trees, so the comparison is of the relation "`m` now names
+what `n` named"); each parent's listing; and the order relations of
+ctime and mtime (changed or not, never the values). Then the caches are
+dropped and the dcfs side is checked again with zero sectors read
+(`check_cold`, `rename.sh:90-105`): what dcfs learned at phase 3 or
+re-resolved after a failure is what the backing holds. The matrix is
+`qemu_test_matrix`'s ext4, xfs and btrfs (`qemu_test.bzl:356`); a case
+whose native answer differs between filesystems is still one case, since
+the oracle is each filesystem's own answer.
+
+The tests (Appendix B lists each with its requirements, size and
+mutation):
+
+- **T1 `rename_diff_test`** (`test/qemu/guest/rename_diff.sh`, a
+  `qemu_test_matrix` like `rename_test`, `test/qemu/BUILD.bazel:1115-1125`).
+  One case per row of Appendix A that a guest can reach as root or as a
+  second user (`adduser`, as `sibylfs.sh:31` does): R1's five shapes, R2
+  hard links, R4 and R5's EACCES, EPERM (sticky), EBUSY (a mountpoint),
+  EEXIST (NOREPLACE), EINVAL (ancestor, flag combinations), EISDIR,
+  ENOTDIR (and trailing slashes), ENOTEMPTY, ENOENT, ENAMETOOLONG, ELOOP,
+  EROFS (a read-only bind mount of the backing and of dcfs); R6's three
+  flags; R11 (the replaced file has a second link); R12 (EXCHANGE of a file
+  and a directory, both `..` checked); R14 (names with bytes 0x80-0xff and
+  invalid UTF-8); R15; R16 (NAME_MAX exactly and one over). Size: small on
+  ext4 (target under 60 s), medium on the others, from the measured run
+  (F304). Model cells: `RenameErrorAtomic` (each failed case: the names
+  unchanged and re-resolved, zero reads after), `RenameObservedAtomic`'s
+  shape half (each success: the move or the swap, nothing else).
+- **T2 `rename_observer_test`** (`guest/rename_observer.sh`, matrix).
+  One writer renames `a` over `b` and back a fixed number of times (not
+  for a time); two observers `stat`, `open` and list `b` a fixed number
+  of times each, and drop the dentry cache every k-th round so their
+  lookups reach dcfs. The writer and observers run the same counts on the
+  native twin first; the pass condition is zero ENOENT and zero foreign
+  inode for `b` through dcfs, and the native run's zero too (else the
+  fixture is wrong and the test fails as broken). A second phase moves a
+  directory X between D and E while the observers look up names inside X:
+  the case the kernel does not serialize today (3.1). Counts, not time,
+  so the test is load-agnostic; size small to medium, measured. Model
+  cell: `RenameObservedAtomic`; it is the code-side check the model's
+  no-lock configuration cannot have until dcfs is multi-threaded, and it
+  becomes that test's regression guard then.
+- **T3 crash cases** in `guest/fault_ace.sh` and `guest/fault_power.sh`:
+  EXCHANGE (file with file, file with directory) and the cross-directory
+  rename of a directory with children, each with a power cut at the held
+  phase 2 (as `frozen_rename`, `fault_power.sh:271-337`) and after the
+  syscall before phase 3 **(unverified that a hold point exists there;
+  if not, the slice adds a test-only hold like phase 2's)**. Oracle:
+  after recovery, `/mnt` equals `/src` for every name of the fixture
+  (stat and listing), the existing "served equals backing" check. Medium,
+  matching the existing fault targets. Model cell: `RenameCrashAtomic`.
+- **T4 unit cases** in `dcfs/dir_cache_fs_test.cc` (`qemu_cc_test`): the
+  failure path of every dcfs-own errno (`:1354`, `:1359-1365`, `:1383`,
+  `:1403`, `:1423`) leaves the cache's entries for both names equal to the
+  backing's, with the backing-read counters at zero afterwards; a backing
+  refusal (EACCES as a second uid) does the same through
+  `ReresolveAfterFailure` (`:1518`). Small. Model cell:
+  `RenameErrorAtomic`.
+- **T5 the model slice's targets** (section 3.3): `rename_nolock_test`,
+  `rename_test` (the model's), `rename_liveness_test` and the known-bug
+  targets. Red first: the main configuration fails `RenameNeverRefused`
+  on today's `dcfs.tla`; the slice shows that output, then the retry.
+- **T6 trace**: `trace_rename_test` without the `rename-flags` and
+  `failed` cuts, and `dir_cache_fs_trace_rename_phase3_early_test`, which
+  must fail (the code-side counterpart of `rename_phase3_before_syscall`,
+  3.4).
+
+Coverage evidence: the slice reports the line and branch coverage of
+`dir_cache_fs.cc:1348-1540` and `metadata_cache.cc:1377-1391` from the
+coverage gate before and after (the baseline only rises; [style
+2](/docs/rules/style/never-lower-coverage.md)), and names any rename line
+still uncovered with why.
 
 ## 5. Environment and incident history
 
@@ -430,7 +541,7 @@ Status: **covered** (a test asserts it against an oracle), **partial**
 
 | Id | Source | Today's dcfs behavior | Status |
 |---|---|---|---|
-| R1 | man DESCRIPTION; POSIX DESCRIPTION | phases 1-3, `dir_cache_fs.cc:1413-1476` | partial: `rename.sh:328-488`, ext4, hand-written |
+| R1 | man DESCRIPTION; POSIX DESCRIPTION | phases 1-3, `dir_cache_fs.cc:1413-1476` | partial: `rename.sh:328-488`, hand-written values |
 | R2 | man "does nothing"; POSIX "no other action" | `same_inode`, `:1407` | partial: pjd only **(unverified)** |
 | R3 | man "never find it missing"; POSIX "remain visible" | relies on the kernel's `lock_rename` (`:1369-1377`) and phase 1 marking both names unknown | uncovered: no concurrent observer; the model's `EffectAtSyscall` covers it implicitly within D, under the lock |
 | R4 | POSIX RETURN VALUE; man "leave an instance" | `End` and `ReresolveAfterFailure`, `:1444-1449`, `:1518` | partial: EEXIST only (`rename.sh:368`) and pjd |
@@ -439,7 +550,7 @@ Status: **covered** (a test asserts it against an oracle), **partial**
 | R7 | design.md:183-196; CrashSafe | durable dirty row in phase 1, recovery re-stats | partial: `fault_power.sh:271-337` (phase 2), `fault_ace.sh:139-142`; no cut between syscall and phase 3 for EXCHANGE or across dirs |
 | R8 | design.md:194-196; log.md:2637-2646 | no retry: 24.11 (`90811fa1`) removed it, phase 1 cannot refuse under the lock; the checker aborts if it would (`dir_cache_fs_test.cc:6122-6210`) | uncovered without the lock; the model replies EAGAIN there (`dcfs.tla:1097-1100`) |
 | R9 | man (silent); POSIX (silent); Linux keeps the open file | `HoldForRemoval`, `:1432` | partial: unit only, `dir_cache_fs_test.cc:1925-1949`, `:5634` |
-| R10 | man "directory ... children" (implied) | `LinkDentry` moves the subtree | covered: `rename.sh:400` |
+| R10 | man "directory ... children" (implied) | only the directory's dentry moves; its subtree hangs off its unchanged id (`:1454-1456`) | covered: `rename.sh:400` |
 | R11 | POSIX "file named by new" unlinked | replaced row kept while linked | partial: no case with `nlink > 1` on the replaced file **(unverified)** |
 | R12 | man RENAME_EXCHANGE "may be of different types" | passed through | uncovered |
 | R13 | design.md (negative entries, completeness) | `SetNegative`, `RefreshAfterRename` (`:1483-1516`) | covered: `check_cold` zero reads, `rename.sh:90-105` |
@@ -455,7 +566,7 @@ Errnos (R5). "VFS" means `fs/namei.c` answers from dcfs's served state;
 | EACCES | no write or search permission | VFS (`default_permissions`), backing | served modes | partial: pjd |
 | EBUSY | `.`/`..` final, mountpoint | VFS `:6310`, `:6204` | none needed | partial: pjd; mountpoint uncovered |
 | EDQUOT | quota on backing | backing | passthrough | uncovered |
-| EEXIST | NOREPLACE; non-empty dir (some fs) | VFS `:4132`; backing | passthrough | covered (`rename.sh:368`), ext4 |
+| EEXIST | NOREPLACE; non-empty dir (some fs) | VFS `:4132`; backing | passthrough | covered (`rename.sh:368`) |
 | EINVAL | ancestor; bad flags; WHITEOUT | VFS `:4119`, `:6288`; dcfs `:1354` | WHITEOUT refused | partial; WHITEOUT divergent |
 | EISDIR | file over directory | VFS `:3742`, backing | served types | partial: pjd |
 | ELOOP | path resolution | VFS | served symlinks | partial: pjd |
@@ -474,4 +585,23 @@ Errnos (R5). "VFS" means `fs/namei.c` answers from dcfs's served state;
 
 ## Appendix B. Test table
 
-(to fill)
+Mutations are written in the `tools/mutation` operators; line numbers are
+today's (`dcfs/dir_cache_fs.cc` unless named) and the slice re-reads them.
+"Killed" is the design's expectation; the slice's report shows the run.
+
+| Test | Requirements | Model cell / property | Oracle | Size (target) | Mutation it must kill |
+|---|---|---|---|---|---|
+| T1 errnos | R4, R5, R16 | `RenameErrorAtomic` | backing twin, matrix | small ext4, medium xfs/btrfs | `status-return` at `:1448` (`return renamed` replaced by OK) |
+| T1 re-resolve | R4, R13 | `RenameErrorAtomic` | zero reads after a failure | as above | `delete-statement` of `ReresolveAfterFailure` (`:1446` or `:1447`) |
+| T1 success shapes | R1, R10, R13 | `RenameObservedAtomic` (shape) | backing twin; zero reads | as above | `delete-statement` of `SetNegative` (`:1471`) |
+| T1 flags | R6, R12 | `RenameObservedAtomic` (swap) | backing twin | as above | `relational` / `negate` at the EXCHANGE check `:1403` |
+| T1 hard links | R2, R11 | — (M1 has none; Q1) | backing twin | as above | `negate` of `same_inode` at `:1407` |
+| T1 names | R14, R16 | — | backing twin | as above | `constant` in the name-length check (`docs/design.md:150-166`) **(unverified line)** |
+| T1 attributes | R15 | `CacheNeverWrong` (D's attributes) | backing twin, order relations | as above | `delete-statement` of the `RefreshAfterRename` call (`:1478-1479`) |
+| T2 same dir | R3, R8 | `RenameObservedAtomic` | zero ENOENT, no foreign inode; native twin zero | small-medium, measured | `negate` at `:1468` (`exchange \|\| same_inode`: the old name linked to the replaced object) |
+| T2 moved dir | R3, R10 | `RenameObservedAtomic` | lookups inside X never fail | as above | none found yet: a moved directory's subtree hangs off its unchanged id (`:1454-1456`), so phase 3 has no subtree write to break; kept only if the slice finds a killing mutation (Q5) |
+| T3 exchange crash | R7, R12 | `RenameCrashAtomic` | served = backing after recovery | medium | `enum-swap` of `BeginRename`'s durability (`metadata_cache.cc:1377-1391`, kSync to the async kind) |
+| T3 cross-dir crash | R7, R10 | `RenameCrashAtomic` (M2 for the model) | as above | medium | as above |
+| T4 dcfs's errnos | R4, R5 | `RenameErrorAtomic` | cache = backing; zero reads | small | `enum-swap` at `:1383` (kNegative / kFound) |
+| T5 model | R3, R4, R7, R8 | all of 3.2 | TLC | medium, long | the known-bug cells of 3.3; TLA mutation run |
+| T6 trace | R1, R4, R6 | trace refinement | `Trace.tla` | as today | the `--wrap` rename fault (3.4) |
