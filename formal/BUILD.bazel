@@ -2659,10 +2659,13 @@ ORACLE_PREMISES = {
 # 12 min at load 13 (845 s in the F304 survey,
 # lane-14/.review/survey-sizing/report.md), so large;
 # MC_nolock_small took 139 to 168 s four tests at a time on 2026-10-31, so
-# medium (docs/plan/notes/f304-sizing-2026-10-31.md).
+# medium (docs/plan/notes/f304-sizing-2026-10-31.md). P6-S1 adds
+# MC_rename_nolock, the one configuration where a rename's syscall and phase 3
+# fail and its phase 1 waits; large until a measurement sizes it.
 COVERAGE_TIERS = {
     "small": ("large", "eternal"),
     "nolock_small": ("medium", "long"),
+    "rename_nolock": ("large", "eternal"),
 }
 
 [
@@ -2683,6 +2686,7 @@ COVERAGE_TIERS = {
     for name in [
         "small",
         "nolock_small",
+        "rename_nolock",
     ]
 ]
 

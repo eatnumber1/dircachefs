@@ -3,6 +3,9 @@
 # `distinct:generated`), from //formal:nolock_small_coverage_test's run.
 # That test fails if an action listed here above 0 is no longer taken.
 # Regenerate: copy the test log's "tlc_test: coverage" block here.
+# Regenerated for P6-S1 (2026-10-31): an unlink or rename whose phase 1
+# does not verify now waits and resolves again (UnlinkWait, RenameWait)
+# instead of replying EAGAIN, which changes every count.
 #
 # Taken by no step here, and why:
 #  - AttrChange*, Getattr*, Readdirplus*, SyncClearDirty: their requests
@@ -14,25 +17,29 @@
 #  - FsyncReply: the fsync requests (fsync, fsyncdir) are not in this
 #    configuration (the litmus configurations take them).
 #  - Interrupt, InterruptArrives: Interrupts = FALSE.
+#  - Prune: "prune" is not in NolockGuardRequests.
+#  - RenamePhase3Failed: Phase3CanFail is off here (the rename
+#    configurations take it).
 #  - RenameFailed, RenameFailed2, UnlinkFailed: dead in every
-#    configuration (README.md, "Changing the model").
-Arrive 182388
+#    configuration (README.md, "Changing the model"), but for the first
+#    two the rename ones (coverage/MC_rename_nolock.txt).
+Arrive 138012
 AtimeExpiry 0
 AttrChangeFill 0
 AttrChangePhase3 0
 AttrChangeStat 0
 AttrChangeSyscall 0
 BeginShutdown 1142
-CacheDurable 243694
+CacheDurable 164934
 CrashRecovering 0
 CrashServing 0
 CrashStopping 0
-CreateFailed 7264
-CreateFill 12948
-CreatePhase3 8712
-CreateProbe 8656
-CreateStat 12292
-CreateSyscall 11556
+CreateFailed 5164
+CreateFill 9028
+CreatePhase3 5720
+CreateProbe 5680
+CreateStat 8372
+CreateSyscall 8272
 FRead 0
 FileCreateFailed 0
 FileCreateMark 0
@@ -57,24 +64,27 @@ GetattrStat 0
 Init 4
 Interrupt 0
 InterruptArrives 0
-LookupStep 18768
-PopulateCommit 129814
-PopulateRead 62394
+LookupStep 11552
+PopulateCommit 71510
+PopulateRead 34842
 ProbesDone 246
-ReaddirStep 47792
+Prune 0
+ReaddirStep 20048
 ReaddirplusFill 0
 ReaddirplusStat 0
 Recover 407
 RenameFailed 0
 RenameFailed2 0
-RenameFill 8624
-RenamePhase1 8756
-RenamePhase3 5636
-RenameResolveDst 12976
-RenameStat 8240
-RenameSyscall 3288
-ResolveCommit 74096
-ResolveProbe 45096
+RenameFill 6376
+RenamePhase1 5252
+RenamePhase3 3972
+RenamePhase3Failed 0
+RenameResolveDst 8668
+RenameStat 5992
+RenameSyscall 2440
+RenameWait 1712
+ResolveCommit 60892
+ResolveProbe 34860
 Restart 246
 StartRun 407
 StopCkpt 1036
@@ -83,10 +93,11 @@ StopFlag 513
 StopSync 1142
 SyncClearDirty 0
 UnlinkFailed 0
-UnlinkFill 11448
-UnlinkPhase1 12888
-UnlinkPhase3 7984
-UnlinkStat 11048
-UnlinkSyscall 4964
+UnlinkFill 7808
+UnlinkPhase1 8644
+UnlinkPhase3 5288
+UnlinkStat 7408
+UnlinkSyscall 3540
+UnlinkWait 1344
 WriteReply 0
 WriteSyscall 0

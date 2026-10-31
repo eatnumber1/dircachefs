@@ -842,10 +842,15 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 12.12a) run `MC_small.cfg` and `MC_nolock_small.cfg` with TLC's
 `-coverage` and fail if an action that the committed report in
 `coverage/` shows taken is taken by no step any more (`tlc_test`'s
-`coverage` attribute). The reports list the actions taken by no step and
-why: F's actions, interrupts and crashes where the configuration has
-none, and `RenameFailed`, `RenameFailed2` and `UnlinkFailed`, dead in
-every configuration (the first two but the rename ones, P6-S1).
+`coverage` attribute); `rename_nolock_coverage_test` (P6-S1, 2 min 56 s
+alone) does it for `MC_rename_nolock.cfg`, the one configuration where a
+rename's syscall fails (`RenameFailed`, `RenameFailed2`), its phase 3
+fails (`RenamePhase3Failed`) and its phase 1 waits (`RenameWait`;
+`UnlinkWait` is in `nolock_small`'s report). The reports list the actions
+taken by no step and why: F's actions, interrupts and crashes where the
+configuration has none, and `RenameFailed`, `RenameFailed2` and
+`UnlinkFailed`, dead in every configuration (the first two but the rename
+ones, P6-S1).
 
 `Interrupts` (Phase 22) is off in the first five: with it, `MC_small.cfg`
 grows to 2,154,085 states (6 min), so the interrupts have configurations
@@ -2200,8 +2205,9 @@ model in the same change (AGENTS.md). In practice:
   in every configuration but the rename ones (P6-S1: there a rename's
   syscall fails with `EEXIST` for `RENAME_NOREPLACE`, with `ENOENT` for
   an exchange whose destination is gone, or with `EREFUSED`).
-  `small_coverage_test` and `nolock_small_coverage_test` check it for
-  their configurations against `coverage/`; a new action shows up in
+  `small_coverage_test`, `nolock_small_coverage_test` and
+  `rename_nolock_coverage_test` check it for their configurations against
+  `coverage/`; a new action shows up in
   their log, and goes into the report when it is regenerated.
   Nothing in the model can remove a name between a rename's or an
   unlink's resolve and its syscall any more: under the kernel lock nothing
