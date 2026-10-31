@@ -2761,7 +2761,7 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
-    features = select({
+    features = ["-coverage"] + select({
         ":asan_build": [],
         ":ubsan_build": [],
         "//conditions:default": ["fully_static_link"],
