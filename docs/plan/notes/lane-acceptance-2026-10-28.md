@@ -228,3 +228,10 @@ logs in `.review/`):
 ```
 lane_acceptance/2 commit=2aaebe00cda82fe2c5cfde7bc4e173ec0472ceeb tree=dirty allow_dirty=1 digest=30a7024e2c5aed7503cecdc3dbb3ef492eaa5f0773f208fa07f2c29c914297ff date=2026-10-31T08:20:31Z result=PASS checks=shell:pass,git:pass,python:pass,tar:pass,identity:pass,cgroup:pass,exit:pass,status:pass,kill:pass,bazel:pass,kvm:opened,writes:pass
 ```
+
+3. `S3-acc-run3.log`, on the committed tree (commit c8f351e7), no
+   `--allow_dirty`, exit 0; the same digest, so the binary is the one of run 2:
+
+```
+lane_acceptance/2 commit=c8f351e736dda15bddc42f76675f4dae3b8c6342 tree=clean digest=30a7024e2c5aed7503cecdc3dbb3ef492eaa5f0773f208fa07f2c29c914297ff date=2026-10-31T08:25:54Z result=PASS checks=shell:pass,git:pass,python:pass,tar:pass,identity:pass,cgroup:pass,exit:pass,status:pass,kill:pass,bazel:pass,kvm:opened,writes:pass
+```
