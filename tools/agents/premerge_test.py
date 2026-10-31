@@ -1603,7 +1603,7 @@ exit ${FAKE_STATUS:-0}
 
 
 class GateTest(RepoCase):
-    """bazel_gate.py as a process, with the gate off (the default) or on."""
+    """bazel_gate.py as a process, over a lock directory of the test's own."""
 
     def setUp(self):
         super().setUp()
@@ -1612,7 +1612,7 @@ class GateTest(RepoCase):
         self.fake.chmod(self.fake.stat().st_mode | stat.S_IXUSR)
         self.args_file = self.root / "args"
 
-    def run_gate(self, args, gated=False, status=0, dirty=None, trace=None):
+    def run_gate(self, args, status=0, dirty=None, trace=None):
         environ = {k: v for k, v in os.environ.items()
                    if not k.startswith("DCFS_")}
         environ.update(
@@ -1622,18 +1622,16 @@ class GateTest(RepoCase):
             environ["FAKE_DIRTY"] = str(dirty)
         if trace:
             environ[TRACE_ENV] = str(trace)
-        if gated:
-            environ["DCFS_BAZEL_GATE"] = "1"
-            script = textwrap.dedent("""
-                import sys
-                sys.path.insert(0, %r)
-                import pathlib, bazel_gate
-                sys.exit(bazel_gate.main(sys.argv[1:],
-                                         pathlib.Path(%r)))
-                """) % (str(GATE.parent), str(self.root / "slots"))
-            command = [sys.executable, "-I", "-c", script]
-        else:
-            command = [sys.executable, "-I", str(GATE)]
+        # The gate has no switch to turn it off, so the test gives it a lock
+        # directory of its own: the units of the host are not the test's.
+        script = textwrap.dedent("""
+            import sys
+            sys.path.insert(0, %r)
+            import pathlib, bazel_gate
+            sys.exit(bazel_gate.main(sys.argv[1:],
+                                     pathlib.Path(%r)))
+            """) % (str(GATE.parent), str(self.root / "slots"))
+        command = [sys.executable, "-I", "-c", script]
         return subprocess.run(
             command + [str(self.fake)] + args, cwd=self.repo, check=False,
             capture_output=True, text=True, env=environ)
@@ -1653,20 +1651,10 @@ class GateTest(RepoCase):
             "--build_event_json_file=")]), 1)
         self.assertIn("premerge record", done.stderr)
 
-    def test_the_premerge_command_records_a_pass_with_the_gate_on(self):
-        done = self.run_gate(PREMERGE, gated=True)
-
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.written()["tests"], GOOD_TESTS)
-        self.assertIn("--build_event_json_file=",
-                      " ".join(self.seen_args()))
-
     def test_a_failing_run_exits_with_bazels_status_and_records_nothing(self):
-        for gated in (False, True):
-            with self.subTest(gated=gated):
-                done = self.run_gate(PREMERGE, gated=gated, status=3)
-                self.assertEqual(done.returncode, 3)
-                self.assertIsNone(self.record())
+        done = self.run_gate(PREMERGE, status=3)
+        self.assertEqual(done.returncode, 3)
+        self.assertIsNone(self.record())
 
     def test_a_tree_dirtied_by_the_run_records_nothing(self):
         done = self.run_gate(PREMERGE, dirty=self.repo / "made.txt")
@@ -1692,27 +1680,23 @@ class GateTest(RepoCase):
     def test_the_run_traces_the_record_it_wrote_before_and_after_the_marker(
             self):
         trace = self.root / "evidence.jsonl"
-        for gated in (False, True):
-            with self.subTest(gated=gated):
-                trace.unlink(missing_ok=True)
-                done = self.run_gate(PREMERGE, gated=gated, trace=trace)
+        done = self.run_gate(PREMERGE, trace=trace)
 
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(premerge.TRACE_ENV, TRACE_ENV)
-                events = self.events(trace)
-                # The presubmit record in two writes, then the diff-coverage
-                # part of a change with no C++: one write, nothing ran.
-                self.assertEqual(
-                    [(e["ev"], e["marker"], e.get("coverage"),
-                      e.get("coverage_marker")) for e in events],
-                    [("record", False, None, None),
-                     ("record", True, None, None),
-                     ("record", True, "none", True)])
-                for event in events:
-                    self.assertEqual(
-                        {k: event.get(k) for k in
-                         ("tree", "listed", "executed")},
-                        {"tree": self.tree(), "listed": 3, "executed": 3})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(premerge.TRACE_ENV, TRACE_ENV)
+        events = self.events(trace)
+        # The presubmit record in two writes, then the diff-coverage
+        # part of a change with no C++: one write, nothing ran.
+        self.assertEqual(
+            [(e["ev"], e["marker"], e.get("coverage"),
+              e.get("coverage_marker")) for e in events],
+            [("record", False, None, None),
+             ("record", True, None, None),
+             ("record", True, "none", True)])
+        for event in events:
+            self.assertEqual(
+                {k: event.get(k) for k in ("tree", "listed", "executed")},
+                {"tree": self.tree(), "listed": 3, "executed": 3})
 
     def test_a_run_that_writes_no_record_traces_no_record(self):
         trace = self.root / "evidence.jsonl"
@@ -1727,15 +1711,14 @@ class GateTest(RepoCase):
                      ["test", "--config=fast", "//..."],
                      ["test", "--config=presubmit", "--test_tag_filters=x",
                       "//..."]):
-            for gated in (False, True):
-                with self.subTest(args=args, gated=gated):
-                    done = self.run_gate(args, gated=gated)
-                    self.assertEqual(done.returncode, 0, done.stderr)
-                    self.assertIsNone(self.record())
-                    self.assertFalse(
-                        [a for a in self.seen_args()
-                         if a.startswith("--build_event")])
-                    self.assertNotIn("premerge", done.stderr)
+            with self.subTest(args=args):
+                done = self.run_gate(args)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIsNone(self.record())
+                self.assertFalse(
+                    [a for a in self.seen_args()
+                     if a.startswith("--build_event")])
+                self.assertNotIn("premerge", done.stderr)
 
 
 FAKE_BAZEL_PY = """#!%(python)s
@@ -1878,10 +1861,10 @@ class GateCoverageTest(RepoCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.2: work")
 
-    def invocation(self, gated=False, status=0, environ=None, hook=None):
-        """(argv, environment) of the gate over the fake Bazel; `hook` is
-        (HOOK_AT, signal number) for HOOKED_GATE, which then runs the gate
-        in place of bazel_gate.py's own main, with the gate on if `gated`."""
+    def invocation(self, status=0, environ=None, hook=None):
+        """(argv, environment) of the gate over the fake Bazel, with a lock
+        directory of the test's own; `hook` is (HOOK_AT, signal number) for
+        HOOKED_GATE, which then runs the gate in place of the plain main."""
         env = {k: v for k, v in os.environ.items()
                if not k.startswith("DCFS_")}
         env.update(
@@ -1891,27 +1874,22 @@ class GateCoverageTest(RepoCase):
             FAKE_REPORT=str(self.report),
             FAKE_PATH=json.dumps([p for p in sys.path if p]))
         env.update(environ or {})
-        if gated:
-            env["DCFS_BAZEL_GATE"] = "1"
         if hook:
             env.update(HOOK_AT=hook[0], HOOK_SIGNAL=str(hook[1]))
-        if gated or hook:
-            script = (HOOKED_GATE if hook else textwrap.dedent("""
-                import sys
-                sys.path.insert(0, %(lib)r)
-                import pathlib, bazel_gate
-                sys.exit(bazel_gate.main(sys.argv[1:],
-                                         pathlib.Path(%(slots)r)))
-                """)) % {"lib": str(GATE.parent),
-                         "slots": str(self.root / "slots")}
-            command = [sys.executable, "-I", "-c", script]
-        else:
-            command = [sys.executable, "-I", str(GATE)]
+        script = (HOOKED_GATE if hook else textwrap.dedent("""
+            import sys
+            sys.path.insert(0, %(lib)r)
+            import pathlib, bazel_gate
+            sys.exit(bazel_gate.main(sys.argv[1:],
+                                     pathlib.Path(%(slots)r)))
+            """)) % {"lib": str(GATE.parent),
+                     "slots": str(self.root / "slots")}
+        command = [sys.executable, "-I", "-c", script]
         return command + [str(self.fake), "--output_base=" +
                           str(self.root / "base")] + PREMERGE, env
 
-    def run_gate(self, gated=False, status=0, environ=None, hook=None):
-        argv, env = self.invocation(gated, status, environ, hook)
+    def run_gate(self, status=0, environ=None, hook=None):
+        argv, env = self.invocation(status, environ, hook)
         return subprocess.run(
             argv, cwd=self.repo, check=False, capture_output=True, text=True,
             env=env)
@@ -1931,35 +1909,31 @@ class GateCoverageTest(RepoCase):
         return [[a for a in call if not a.startswith("--output_base")][0]
                 for call in self.calls()]
 
-    def test_a_cpp_change_is_covered_and_recorded_with_the_gate_off_or_on(
-            self):
+    def test_a_cpp_change_is_covered_and_recorded(self):
         self.commit("tools/a.cc")
-        for gated in (False, True):
-            with self.subTest(gated=gated):
-                self.log.unlink(missing_ok=True)
-                done = self.run_gate(gated=gated)
+        done = self.run_gate()
 
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(
-                    self.verbs(),
-                    ["test", "build", "info", "info", "coverage", "run"])
-                for call in self.calls():
-                    # The startup option of the command reaches every call.
-                    self.assertEqual(
-                        call[0], "--output_base=" + str(self.root / "base"))
-                coverage = self.calls()[4]
-                self.assertIn(A_TEST, coverage)
-                self.assertEqual(
-                    "--local_test_jobs=2" in coverage, gated)
-                part = self.part()
-                self.assertEqual(
-                    (part["verdict"], part["marker"], part["tests"],
-                     part["lcov"]), ("ok", True, [A_TEST], LCOV_OF_A))
-                self.assertIsNone(
-                    premerge.coverage_problem(
-                        self.written(), self.tree(), ["tools/a.cc"],
-                        git(self.repo, "rev-parse", "origin/main")))
-                self.assertIn("diff coverage: ok", done.stderr)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            self.verbs(),
+            ["test", "build", "info", "info", "coverage", "run"])
+        for call in self.calls():
+            # The startup option of the command reaches every call.
+            self.assertEqual(
+                call[0], "--output_base=" + str(self.root / "base"))
+        coverage = self.calls()[4]
+        self.assertIn(A_TEST, coverage)
+        # The coverage client runs under the claim's caps.
+        self.assertIn("--local_test_jobs=2", coverage)
+        part = self.part()
+        self.assertEqual(
+            (part["verdict"], part["marker"], part["tests"], part["lcov"]),
+            ("ok", True, [A_TEST], LCOV_OF_A))
+        self.assertIsNone(
+            premerge.coverage_problem(
+                self.written(), self.tree(), ["tools/a.cc"],
+                git(self.repo, "rev-parse", "origin/main")))
+        self.assertIn("diff coverage: ok", done.stderr)
 
     def test_the_gate_leaves_the_source_tree_byte_identical(self):
         self.commit("tools/a.cc")
@@ -2052,12 +2026,11 @@ class GateCoverageTest(RepoCase):
         # Right after the presubmit client exited (Run.finish).
         self.commit("tools/a.cc")
         for signum in SIGNALS:
-            for gated in (False, True):
-                with self.subTest(signum=signum, gated=gated):
-                    self.log.unlink(missing_ok=True)
-                    done = self.run_gate(gated, hook=("finish", signum))
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                done = self.run_gate(hook=("finish", signum))
 
-                    self.assert_cancelled_before(done, signum, ["test"])
+                self.assert_cancelled_before(done, signum, ["test"])
 
     def test_a_signal_in_the_coverage_steps_setup_cancels_the_next_client(
             self):
@@ -2077,7 +2050,7 @@ class GateCoverageTest(RepoCase):
         for signum in SIGNALS:
             with self.subTest(signum=signum):
                 self.log.unlink(missing_ok=True)
-                done = self.run_gate(True, hook=("graph", signum))
+                done = self.run_gate(hook=("graph", signum))
 
                 self.assert_cancelled_before(
                     done, signum, ["test", "build", "info"])
@@ -2088,7 +2061,7 @@ class GateCoverageTest(RepoCase):
         self.commit("tools/a.cc")
 
         done = self.run_gate(
-            True, environ={"FAKE_BLOCK": "build", "FAKE_WAIT_STDIN": "1"},
+            environ={"FAKE_BLOCK": "build", "FAKE_WAIT_STDIN": "1"},
             hook=("popen", signal.SIGTERM))
 
         # The client took the signal (status 7, its line); one the signal did
@@ -2146,7 +2119,7 @@ class GateCoverageTest(RepoCase):
         # `bazel run` the gate is given. The check starts no Bazel.
         self.commit("tools/a.cc")
 
-        done = self.run_gate(True)
+        done = self.run_gate()
 
         self.assertEqual(done.returncode, 0, done.stderr)
         calls = self.calls()
@@ -2193,8 +2166,7 @@ class GateCoverageTest(RepoCase):
         for signum in SIGNALS:
             with self.subTest(signum=signum):
                 self.log.unlink(missing_ok=True)
-                done = self.run_gate(
-                    True, status=3, hook=("finish", signum))
+                done = self.run_gate(status=3, hook=("finish", signum))
 
                 self.assertEqual(done.returncode, 3, done.stderr)
                 self.assertEqual(self.verbs(), ["test"])

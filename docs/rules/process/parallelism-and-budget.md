@@ -56,11 +56,11 @@ admitted like any other client's. A `bazel run` lets go of its units before
 its program does (F237d), so a program that runs Bazel plain is a client
 nothing covers: `test_first_tool`'s `bazel test` and CI's `test.sh` were (the
 model's cells `limitation_gate_test_first_nested_ungated_test` and
-`known_bug_gate_unmetered_heavy_test`). The gate is off unless
-`DCFS_BAZEL_GATE=1`, and then it execs Bazel, so a CI runner runs the same
-commands. `repo_shape:bazel_through_the_gate` refuses a script or tool of
-`tools/`, `.github/`, `test/` or `bench/` that runs Bazel any other way, with
-its file and line; `tools/repo_shape_bazel_clients.txt` lists the files that
+`known_bug_gate_unmetered_heavy_test`). The gate is always on: it has no
+switch (F214), so a CI runner runs the same commands under it.
+`repo_shape:bazel_through_the_gate` refuses a script or tool of `tools/`,
+`.github/`, `test/` or `bench/` that runs Bazel any other way, with its file
+and line; `tools/repo_shape_bazel_clients.txt` lists the files that
 do, each with its reason, a list that only shrinks and that now holds the gate
 and the Bash hook (which runs nothing) alone. The check reads the command
 position of a shell or workflow line and the first element of a Python or C++

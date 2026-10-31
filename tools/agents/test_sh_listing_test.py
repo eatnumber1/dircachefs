@@ -137,9 +137,7 @@ class TestShListingTest(unittest.TestCase):
         environ = dict(os.environ, STUB_TABLE=table, STUB_CALLS=self.calls,
                        PATH=self.bin + os.pathsep + os.environ["PATH"])
         environ.pop("DCFS_CI_KVM", None)
-        # The gate is off unless DCFS_BAZEL_GATE=1 (bazel_gate.gating_enabled):
-        # a test of this file turns it on, never the host it runs on.
-        environ.pop("DCFS_BAZEL_GATE", None)
+        # The host's trace is not the test's.
         environ.pop("DCFS_BAZEL_GATE_TRACE", None)
         environ.update(environment or {})
         done = subprocess.run(
@@ -152,15 +150,15 @@ class TestShListingTest(unittest.TestCase):
         return Listing(done.returncode, done.stdout, done.stderr, calls)
 
     def test_every_call_of_bazel_goes_through_the_gate(self):
-        # A gate that is on writes a `begin` line to its trace for each client
-        # it starts (bazel_gate.trace). query and cquery take no units
-        # (bazel_gate.UNMETERED), so the run needs no admission of the host.
+        # The gate writes a `begin` line to its trace for each client it
+        # starts (bazel_gate.trace). query and cquery take no units
+        # (bazel_gate.UNMETERED), so the run claims nothing in the host's
+        # lock directory.
         trace = os.path.join(self.directory.name, "trace")
 
         listing = self.run_test_sh(
             "--sizes=large,enormous", "--shard=0/1", "--list",
-            environment={"DCFS_BAZEL_GATE": "1",
-                         "DCFS_BAZEL_GATE_TRACE": trace})
+            environment={"DCFS_BAZEL_GATE_TRACE": trace})
 
         self.assertEqual(listing.status, 0, listing.err)
         begun = []

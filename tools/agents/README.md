@@ -602,7 +602,7 @@ graph.
 
 **What writes the record.** `bazel_gate.py` recognises exactly that command
 (`premerge.is_premerge_command`). It then supervises Bazel instead of
-`exec`ing it, with the gate on or off, and adds `--build_event_json_file`
+`exec`ing it, and adds `--build_event_json_file`
 (a temporary file outside the checkout). When Bazel exits 0, the lane's git
 tree is clean at the start and at the end (`git status --porcelain` empty,
 untracked files included, ignored ones not; a git failure is a failure) and
@@ -885,8 +885,8 @@ not seen, but the counts in the record are: a record whose counts are far below
 Tests: `premerge_test.py` (the classifier table, the build event counts, the
 record against real git repositories, `problem` and `coverage_problem` shape by
 shape, the coverage step against a fake Bazel with the real check and filter,
-`bazel_gate.py` as a process with a fake `bazel`, gate on and off, and its
-trace), `merge_lane_test.py` (`PremergeTest`: one refusal per shape, with its
+`bazel_gate.py` as a process with a fake `bazel` and a lock directory of the
+test's own, and its trace), `merge_lane_test.py` (`PremergeTest`: one refusal per shape, with its
 message and its trace event) and `premerge_set_test.py` (the set, and the
 affected tests over the real graph).
 
@@ -1019,9 +1019,15 @@ for that command (a reading that does not parse is skipped, never recorded as
 
 ## bazel_gate
 
-Currently disabled by default; set `DCFS_BAZEL_GATE=1` to enable admission
-([rule](/docs/rules/process/parallelism-and-budget.md)); the behavior below
-applies when enabled.
+The gate is always on: no environment variable, argument or other switch turns
+it off (F214; `DCFS_BAZEL_GATE`, which did, is deleted, and
+`NoSwitchTest` in `bazel_gate_test.py` runs a heavy command under many names of
+a switch to show that each takes its units; the model's cell
+`known_bugs/gate_disabled` is the record of what the switch was). A test that
+runs the gate gives it a lock directory of its own, the `directory` argument of
+`main` (a process: `python3 -I -c` over `bazel_gate.main(argv, directory)`), so
+that it neither waits for the units of the host nor holds them
+([rule](/docs/rules/process/parallelism-and-budget.md)).
 
 Weighted admission for heavy Bazel clients, shared by every lane (F180,
 step 25.179). Invoke it directly, not through `bazel run`:
@@ -1035,7 +1041,7 @@ python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
 The wrapper forwards startup options,
 program arguments after `run --`, exit status and signals. It writes the
 pre-merge record when the command is `test --config=presubmit //...`, the one
-command it supervises with the gate off: see merge_lane, "The pre-merge
+command it supervises to record its result: see merge_lane, "The pre-merge
 record". It refuses (exit 1, naming the file) to run a `bazel` that is a
 wrapper of itself: the file that exec would find (`shutil.which` over `PATH`)
 is a script, with a `#!` line, whose text names `bazel_gate`. A shim named
@@ -1169,12 +1175,11 @@ change). `foreman.py` and the C++ foreman run the history check's
 `bazel clean --expunge` in the F218 gate checkout through the gate that
 checkout holds
 (`python3 -I tools/agents/bazel_gate.py`, relative to it: main's copy, like
-the other checkers). On a CI runner the gate is
-off unless `DCFS_BAZEL_GATE=1` (`gating_enabled`), and then `main` execs the
-Bazel it finds on `PATH`: no lock directory is made (`_claim` makes
-`/tmp/opencode/dcfs-bazel-slots` only for a gated command that takes units),
-nothing needs `/dev/kvm`, and the only requirement is `python3`, one of
-`prepare.sh`'s `HOST_PACKAGES`. `test.sh` runs its `query`, `cquery` and
+the other checkers). On a CI runner the gate is on too: a command that takes
+units makes `/tmp/opencode/dcfs-bazel-slots` on demand (`_claim`; `query`,
+`cquery` and `shutdown` take none and make nothing), nothing needs `/dev/kvm`,
+and the only requirement is `python3`, one of `prepare.sh`'s
+`HOST_PACKAGES`. `test.sh` runs its `query`, `cquery` and
 `test` in turn through one gate each, holding no claim between them (the
 model's `gate_wrapper_test`).
 `tools/repo_shape.py` checks it (`bazel_through_the_gate`,

@@ -169,9 +169,10 @@ def commit_checklists(git, repo, reviewer=REVIEWER_CHECKLIST):
 # Stands in for tools/agents/bazel_gate.py in the gate checkout (main's copy,
 # which the history checks and the release of the checkout run Bazel through):
 # it logs the arguments it was given to FAKE_HISTORY_LOG.gate and execs the
-# Bazel it names, as the gate does with the gate off. As the gate's main does
-# for a Bazel it cannot exec, it prints `bazel_gate: PROGRAM: ERROR` and exits
-# 1; with FAKE_GATE_REFUSES set it refuses at once.
+# Bazel it names, with no claim (the real gate takes units of the host, which
+# a test of foreman must not). As the gate's main does for a Bazel it cannot
+# run, it prints `bazel_gate: PROGRAM: ERROR` and exits 1; with
+# FAKE_GATE_REFUSES set it refuses at once.
 FAKE_GATE_SCRIPT = """import json
 import os
 import sys

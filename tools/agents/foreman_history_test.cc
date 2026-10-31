@@ -62,9 +62,10 @@ class HistoryTest : public ::testing::Test {
     ASSERT_THAT(syscalls::mkdir(main_ + "/.github/ci", 0755), IsOk());
     Write(main_, ".github/ci/commit_subjects.sh", kSubjectsScript, 0755);
     // Main's gate, which the checks and the release run Bazel through: it
-    // logs its arguments and execs the Bazel it names, as the gate does with
-    // the gate off, and, as the gate's main does for a Bazel it cannot exec,
-    // prints `bazel_gate: PROGRAM: ERROR` and exits 1. With a file named
+    // logs its arguments and execs the Bazel it names with no claim (the real
+    // gate takes units of the host, which this test must not), and, as the
+    // gate's main does for a Bazel it cannot run, prints
+    // `bazel_gate: PROGRAM: ERROR` and exits 1. With a file named
     // gate_refuses it refuses at once. This one is not the real gate
     // (tools/agents/bazel_gate.py).
     ASSERT_THAT(syscalls::mkdir(main_ + "/tools", 0755), IsOk());

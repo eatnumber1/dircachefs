@@ -9,7 +9,7 @@
 # dcfs/coverage_baseline.txt (not below it, and not 0.1 or more above it).
 set -euo pipefail
 # Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"); off unless DCFS_BAZEL_GATE=1, it execs Bazel (test.sh).
+# "bazel_gate"; test.sh says why it runs on a CI runner).
 BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 targets=(//...)
 if [ "${DCFS_CI_KVM:-0}" != 1 ]; then

@@ -98,8 +98,9 @@ esac
 
 // Main's Bazel gate (tools/agents/bazel_gate.py), which the history checks and
 // the release of the gate checkout run Bazel through: it logs its arguments to
-// $ROOT/gate.log and execs the Bazel it names, as the gate does with the gate
-// off. Not the real gate, which has its own tests.
+// $ROOT/gate.log and execs the Bazel it names with no claim (the real gate
+// takes units of the host, which this test must not). Not the real gate, which
+// has its own tests.
 constexpr char kFakeGate[] = R"py(import os
 import sys
 

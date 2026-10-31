@@ -47,10 +47,10 @@
 # Every Bazel client goes through the gate, tools/agents/bazel_gate.py
 # (tools/agents/README.md, "bazel_gate"): the listing's `bazel query` and
 # `bazel cquery` and the `bazel test`, one after the other, with no claim held
-# between them. The gate is off unless DCFS_BAZEL_GATE=1 (a runner that does not
-# set it execs Bazel as before; its lock directory is made on demand, and it
-# needs no KVM), so CI runs the same commands. The path is relative to the
-# repository root, where this script runs (./.github/ci/shard.sh below too).
+# between them. The gate is always on, on a runner too (no variable turns it
+# off); its lock directory is made on demand, and it needs no KVM, so CI runs
+# the same commands. The path is relative to the repository root, where this
+# script runs (./.github/ci/shard.sh below too).
 #
 # Profile (step 26.16): with DCFS_CI_PROFILE set (the workflow does, one file
 # per job and shard), `bazel test` writes its JSON trace profile there

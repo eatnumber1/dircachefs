@@ -300,9 +300,6 @@ def rules(refusals):
 
 class RefusedTest(unittest.TestCase):
 
-    def setUp(self):
-        self.enterContext(mock.patch.dict(os.environ, DCFS_BAZEL_GATE="1"))
-
     def test_each_known_bad_command_is_refused_for_its_rule(self):
         for command, rule in REFUSED:
             with self.subTest(command=command):
@@ -328,27 +325,15 @@ class RefusedTest(unittest.TestCase):
         self.assertEqual(got, sorted([MAIN_CHECKOUT, RUN_FAST, ADMISSION]))
 
 
-class SwitchTest(unittest.TestCase):
+class AdmissionTest(unittest.TestCase):
 
-    def test_disabled_allows_bare_and_wrapped_bazel(self):
-        for value in (None, "0"):
-            with mock.patch.dict(os.environ, {}, clear=True):
-                if value is not None:
-                    os.environ["DCFS_BAZEL_GATE"] = value
-                for prefix in ("bazel ", GATE + "bazel "):
-                    self.assertEqual(decide(prefix + "test //tools/..."), [])
-                self.assertEqual(rules(decide("bazel run --config=fast //x")),
-                                 [RUN_FAST])
-                self.assertEqual(rules(decide("bazel test //x", cwd=MAIN)),
-                                 [MAIN_CHECKOUT])
-                self.assertEqual(rules(decide("bazel test //x | tail && ls")),
-                                 [PIPE_BAZEL])
-
-    def test_enabled_requires_gate(self):
-        with mock.patch.dict(os.environ, DCFS_BAZEL_GATE="1"):
-            self.assertEqual(
-                rules(decide("bazel test //tools/...")), [ADMISSION])
-            self.assertEqual(decide(GATE + "bazel test //tools/..."), [])
+    def test_bare_heavy_bazel_requires_the_gate_whatever_the_environment(self):
+        for environ in ({}, {"DCFS_BAZEL_GATE": "0"},
+                        {"DCFS_BAZEL_GATE": "1"}):
+            with mock.patch.dict(os.environ, environ, clear=True):
+                self.assertEqual(
+                    rules(decide("bazel test //tools/...")), [ADMISSION])
+                self.assertEqual(decide(GATE + "bazel test //tools/..."), [])
 
 
 class AllowedTest(unittest.TestCase):

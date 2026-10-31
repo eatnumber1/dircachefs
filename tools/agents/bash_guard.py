@@ -608,8 +608,7 @@ def decide(hook, project_dir, home, tree_is_dirty):
         elif is_bazel(simple):
             wrapped = gated_bazel(simple)
             logical = wrapped or simple
-            if (bazel_gate.gating_enabled(os.environ) and wrapped is None
-                    and bazel_command(simple)[0]
+            if (wrapped is None and bazel_command(simple)[0]
                     not in bazel_gate.UNMETERED):
                 refusals.append(refuse(
                     "rule-parallelism-and-budget",

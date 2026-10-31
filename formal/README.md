@@ -3203,8 +3203,8 @@ downstream reads as a red: a timeout from load, not a failure of the test).
 With every invocation metered and the host's slots seen by all, the claims
 cover the work and no timeout can occur; each way past a claim (an unmetered
 command that is heavy, a client that never reached the gate, a sandbox that
-does not see the slots, `DCFS_BAZEL_GATE` unset, a killed gate) is a known bug
-or a limit below, with the counterexample.
+does not see the slots, the switch the code had until F214, a killed gate) is
+a known bug or a limit below, with the counterexample.
 
 ```sh
 bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_test \
@@ -3373,7 +3373,7 @@ from TLC, 2026-10-30):
 | 1d as it is, the unmetered heavy client | **violated**: `NoOverloadTimeout` (502): a gate of weight 0 and cost 2 beside a gate of weight 2 on 3 units; `LoadWithinCapacity` alone is violated too (394) | not checked | not checked |
 | 1e, the sandbox sees the slots (bound), 3 units | holds (2,076) | holds | no deadlock |
 | 1e, the sandbox sees slots of its own | **violated**: `NoOverloadTimeout` (785): each gate of weight 2 claims two units of its own budget of 3, so 4 units of work on 3 | not checked | not checked |
-| `DCFS_BAZEL_GATE` unset | **violated**: `NoOverloadTimeout` (286): every client runs with no claim, two of weight 2 on 3 units | not checked | not checked |
+| the code's old switch (`DCFS_BAZEL_GATE` unset; deleted in F214) | **violated**: `NoOverloadTimeout` (286): every client runs with no claim, two of weight 2 on 3 units | not checked | not checked |
 | a killed gate (SIGKILL), 3 units | **violated**: `NoOverloadTimeout` (2,575): the client of the dead gate runs on while the next gate is admitted | not checked | not checked |
 | output-base lock held by a run's client, weights 1 and 1 on 4 units | holds up to the deadlock | not checked: the search stops at the deadlock | **deadlock** (131 states) |
 
@@ -3397,9 +3397,11 @@ times out (a false red). With the nested call through the gate, the nested
 gate would wait for a unit. **1e**: the host's gate admits one gate of weight
 2; the lane's gate, in a `/tmp` of its own, finds all of its own units free and
 admits another: two budgets, and the work exceeds the host's. **Disabled**: the
-switch off, `os.execvp` starts each client with no claim and no cap, so any
-number run together: this is the model's case for deleting
-`DCFS_BAZEL_GATE` (F214, "no escape hatch"). **SIGKILL**: the gate dies, the
+switch off (`DCFS_BAZEL_GATE` unset), `os.execvp` started each client with no
+claim and no cap, so any number ran together: this was the model's case for
+deleting the switch, which F214 ("no escape hatch") did. The code has no
+switch now (`NoSwitchTest` in `bazel_gate_test.py`); the cell stays as the
+record of what it was. **SIGKILL**: the gate dies, the
 kernel lets go of its claim, the client runs on, the next gate is admitted
 (the `bazel_gate` README's SIGKILL tradeoff; it shows as load).
 
@@ -3423,7 +3425,7 @@ violation (small tier, seconds each).
 | `gate_hold_through_program` | the gate before F237d: a run kept its units while its program ran (`BugHoldThroughProgram`) | deadlock | on two units a run of weight 2 holds both, and its nested gate (weight 1) waits for a unit that only the run's end would free, which waits for the nested gate (on four units two runs of weight 2 do it to each other: `real_deadlock_main`) |
 | `gate_unmetered_heavy` | not the code: a heavy invocation the gate does not price (weight 0, cost 2: a nested `bazel test`, `test.sh`'s) | `NoOverloadTimeout` | with a gate of weight 2 on 3 units the host runs 4 units of work and the client times out |
 | `gate_sandbox_bypass` | not the code: a gate in a sandbox with a `/tmp` of its own (`Domains`) | `NoOverloadTimeout` | two budgets: both gates of weight 2 are admitted on 3 units; the fix, the host's directory bound into the lane, is `gate_sandbox_bound_test` |
-| `gate_disabled` | the code's switch (`DCFS_BAZEL_GATE` unset, `BugDisabled`): the client starts with no claim | `NoOverloadTimeout` | two invocations of weight 2 run together on 3 units; the model's case for deleting the switch (F214) |
+| `gate_disabled` | not the code since F214, which deleted the switch (`DCFS_BAZEL_GATE` unset, `BugDisabled`): the client started with no claim | `NoOverloadTimeout` | two invocations of weight 2 run together on 3 units; the model's case for deleting the switch (F214) |
 | `gate_run_holds_output_base` | F200's lock (`BugRunHoldsOutputBase` with `BugHoldThroughProgram`): the run's client, which is its program, holds Bazel's output-base lock | deadlock | weights 1 and 1 on four units: the nested client never finishes and its parent waits for it, with units to spare |
 
 The premises, each a property alone on a bug that breaks it (small tests):
@@ -3483,8 +3485,8 @@ What is left out:
 - Fairness among waiters (above).
 - A run without nested gates: it is a build here, since its program holds
   no unit and starts no gate, so the two phases change nothing for the others.
-- `os.execvp` when the gate is switched off: no claim (`BugDisabled`, a
-  model of the switch, not of the code's other paths).
+- `os.execvp` when the gate was switched off: no claim (`BugDisabled`, a
+  model of the switch F214 deleted; the code has no such path now).
 - Output-base lock waits, except `BugRunHoldsOutputBase`: Bazel's lock is per
   output base, held by every running command of a workspace (a second command
   of the same lane waits for the first, outside the gate), which the model
@@ -3499,8 +3501,6 @@ What is left out:
 - The weights of a nested invocation inside a script the gate does not see
   (it prices an argv, not what a program runs).
 - The third and later clients of a supervisor (`Steps` 2 stands for them).
-- The `bazel_gate` supervisor of F277's run when the gate is off (`recorded`
-  and `units == 0`): no claim, a client with no cap (`BugDisabled`).
 
 ### Trace validation of the gate
 
@@ -3631,7 +3631,7 @@ by a name (`g1.1`, ...), in the order the gates first appear; nothing else was
 changed. To record one:
 
 ```sh
-DCFS_BAZEL_GATE=1 DCFS_BAZEL_GATE_TRACE=/tmp/x.jsonl \
+DCFS_BAZEL_GATE_TRACE=/tmp/x.jsonl \
     python3 -I tools/agents/bazel_gate.py bazel info workspace
 ```
 

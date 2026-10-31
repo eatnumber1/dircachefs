@@ -4,8 +4,9 @@
 
 Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.
 Heavy and unrecognized commands reserve units; known cheap commands do not.
-The pre-merge command (premerge.COMMAND) is also supervised, with the gate off
-or on, so that its result can be recorded (tools/agents/README.md, "The
+The gate is always on: no environment variable or argument turns it off (russ,
+F214, "no escape hatch"). The pre-merge command (premerge.COMMAND) is also
+supervised, so that its result can be recorded (tools/agents/README.md, "The
 pre-merge record").
 """
 
@@ -213,14 +214,6 @@ def child_env(actor):
     if not os.environ.get(TRACE_ENV):
         return None
     return dict(os.environ, **{TRACE_PARENT_ENV: actor})
-
-
-def gating_enabled(environ):
-    """Off by default until the inherited-lock deadlock is fixed.
-
-    See tools/agents/README.md, bazel_gate.
-    """
-    return environ.get("DCFS_BAZEL_GATE") == "1"
 
 
 def startup_end(argv):
@@ -466,19 +459,12 @@ def main(argv, directory=LOCK_DIRECTORY):
     class AdmissionCancelled(Exception):
         """Unwinds a blocking admission wait before any client exists."""
 
-    gated = gating_enabled(os.environ)
-    # A run to record cannot be exec'd: nothing would be left to write the
-    # record once Bazel has exited.
+    # The gate stays to write the record once Bazel has exited.
     recorded = premerge.is_premerge_command(bazel_args)
     bep_directory = tempfile.mkdtemp(prefix="dcfs-bep-") if recorded else None
     try:
-        if not gated and not recorded:
-            os.execvp(executable, [executable] + client_args(bazel_args, 0))
-            return 0
         boundary = startup_end(bazel_args)
-        if not gated:
-            units = 0
-        elif boundary is None:
+        if boundary is None:
             units = FULL
         else:
             startup = bazel_args[:boundary]

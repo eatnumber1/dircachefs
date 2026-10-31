@@ -22,8 +22,7 @@ set -euo pipefail
 workspace=${BUILD_WORKSPACE_DIRECTORY:?run with: bazel run //tools:reproducible_build}
 # Every Bazel client goes through the gate (tools/agents/README.md,
 # "bazel_gate"), the checkout's own: the copies below are built from it, and
-# their working directories are not where it is. Off unless DCFS_BAZEL_GATE=1,
-# it execs Bazel (.github/ci/test.sh).
+# their working directories are not where it is (.github/ci/test.sh).
 BAZEL=(python3 -I "$workspace/tools/agents/bazel_gate.py" bazel)
 compare="${RUNFILES_DIR:-$0.runfiles}/_main/tools/repro_compare"
 # REPRO_TMP=<dir>: keep the copies and outputs there and reuse the outputs of

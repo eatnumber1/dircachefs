@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 # Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"); off unless DCFS_BAZEL_GATE=1, it execs Bazel (test.sh).
+# "bazel_gate"; test.sh says why it runs on a CI runner).
 BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 shopt -s nullglob
 profiles=(ci-profile/*.json.gz ci-profile/*.json)

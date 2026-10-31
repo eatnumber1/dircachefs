@@ -541,8 +541,8 @@ ASan (and later UBSan) suites are slow, so they are not part of a step's
 
 ## Parallelism and budget
 
-Bazel admission is currently disabled by default; set `DCFS_BAZEL_GATE=1`
-to enable it (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
+Bazel admission is always on: the gate has no switch (F214; see
+[the rule](/docs/rules/process/parallelism-and-budget.md)).
 
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
@@ -590,11 +590,11 @@ to enable it (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
   its program does (F237d), so a program that runs Bazel plain is a client
   nothing covers: `test_first_tool`'s `bazel test` and CI's `test.sh` were (the
   model's cells `limitation_gate_test_first_nested_ungated_test` and
-  `known_bug_gate_unmetered_heavy_test`). The gate is off unless
-  `DCFS_BAZEL_GATE=1`, and then it execs Bazel, so a CI runner runs the same
-  commands. `repo_shape:bazel_through_the_gate` refuses a script or tool of
-  `tools/`, `.github/`, `test/` or `bench/` that runs Bazel any other way, with
-  its file and line; `tools/repo_shape_bazel_clients.txt` lists the files that
+  `known_bug_gate_unmetered_heavy_test`). The gate is always on: it has no
+  switch (F214), so a CI runner runs the same commands under it.
+  `repo_shape:bazel_through_the_gate` refuses a script or tool of `tools/`,
+  `.github/`, `test/` or `bench/` that runs Bazel any other way, with its file
+  and line; `tools/repo_shape_bazel_clients.txt` lists the files that
   do, each with its reason, a list that only shrinks and that now holds the gate
   and the Bash hook (which runs nothing) alone. The check reads the command
   position of a shell or workflow line and the first element of a Python or C++
