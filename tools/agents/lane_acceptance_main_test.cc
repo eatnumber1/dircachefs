@@ -217,7 +217,8 @@ class LaneAcceptanceMainTest : public ::testing::Test {
 
   // The flags of a run that checks: the record and scratch below `work_`, and
   // a commit, so that git is not asked for HEAD.
-  std::vector<std::string> CheckFlags(std::vector<std::string> more = {}) const {
+  std::vector<std::string> CheckFlags(
+      std::vector<std::string> more = {}) const {
     std::vector<std::string> flags = {absl::StrCat("--record=", record_),
                                       absl::StrCat("--scratch=", work_),
                                       absl::StrCat("--commit=", kCommit)};
@@ -253,23 +254,23 @@ TEST_F(LaneAcceptanceMainTest, ARunWhoseChecksFailExitsOneAndRecordsIt) {
   ASSERT_OK_AND_ASSIGN(Ran ran, Run(CheckFlags()));
   EXPECT_EQ(ran.exit_status, kFailedExit) << ran.output;
   EXPECT_THAT(ran.output,
-              HasSubstr(absl::StrCat("lane_acceptance: commit ", kCommit,
-                                     ", tree clean, inputs ", digest_,
-                                     ", scratch ", work_,
-                                     "/dcfs-lane-acceptance.")));
+              HasSubstr(absl::StrCat(
+                  "lane_acceptance: commit ", kCommit, ", tree clean, inputs ",
+                  digest_, ", scratch ", work_, "/dcfs-lane-acceptance.")));
   ASSERT_OK_AND_ASSIGN(std::string record, testonly::ReadFileToString(record_));
-  EXPECT_THAT(record,
-              AllOf(StartsWith(absl::StrCat("lane_acceptance/2 commit=",
-                                            kCommit, " tree=clean digest=",
-                                            digest_, " date=")),
-                    HasSubstr(" result=FAIL ")));
+  EXPECT_THAT(
+      record,
+      AllOf(StartsWith(absl::StrCat("lane_acceptance/2 commit=", kCommit,
+                                    " tree=clean digest=", digest_, " date=")),
+            HasSubstr(" result=FAIL ")));
   // The sandbox run was given the launcher's script and the bubblewrap and the
   // home of the environment, and its scratch is gone (no --keep).
   ASSERT_OK_AND_ASSIGN(std::string log, testonly::ReadFileToString(log_));
   EXPECT_THAT(log, AllOf(HasSubstr(absl::StrCat("--bwrap=", bwrap_, "\n")),
                          HasSubstr(absl::StrCat("--home=", home_, "\n"))));
-  EXPECT_THAT(testonly::ListDirectory(work_),
-              ::absl_testing::IsOkAndHolds(ElementsAre("launcher.log", "record")));
+  EXPECT_THAT(
+      testonly::ListDirectory(work_),
+      ::absl_testing::IsOkAndHolds(ElementsAre("launcher.log", "record")));
 }
 
 // The guest has no /dev/kvm, so --kvm is not asked here (the checks ask for the
@@ -279,10 +280,10 @@ TEST_F(LaneAcceptanceMainTest, KeepLeavesTheScratchOfTheRun) {
   EXPECT_EQ(ran.exit_status, kFailedExit) << ran.output;
   EXPECT_THAT(ran.output, HasSubstr(absl::StrCat("scratch kept: ", work_,
                                                  "/dcfs-lane-acceptance.")));
-  EXPECT_THAT(testonly::ListDirectory(work_),
-              ::absl_testing::IsOkAndHolds(ElementsAre(
-                  StartsWith("dcfs-lane-acceptance."), "launcher.log",
-                  "record")));
+  EXPECT_THAT(
+      testonly::ListDirectory(work_),
+      ::absl_testing::IsOkAndHolds(ElementsAre(
+          StartsWith("dcfs-lane-acceptance."), "launcher.log", "record")));
 }
 
 }  // namespace

@@ -42,6 +42,12 @@
 # the median 216641 us, under it.
 //tools/agents:lane_acceptance_test cpu_us 273000
 //tools/agents:lane_acceptance_runner_test cpu_us 146000
+# lane_acceptance_main_test runs the lane_acceptance binary three times as an
+# ordinary user over fake launcher, bwrap and git (8 runs on russ's 8-CPU
+# machine, --runs_per_test=8 --local_test_jobs=1; .review/cost8.log): 8089554,
+# 8090479, 8177414, 8243555, 8282021, 8419408, 8443983 and 8472884 us, the
+# median (8243555 + 8282021) / 2 = 8262788 rounded up.
+//tools/agents:lane_acceptance_main_test cpu_us 8263000
 
 # Harness tests.
 //test/qemu:create_test_ext4 cpu_us 58000

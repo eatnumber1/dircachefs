@@ -210,3 +210,15 @@
 //tools/agents:lane_acceptance_runner_test dcfs_writes 0   # observed 0..0
 //tools/agents:lane_acceptance_runner_test dcfs_read_bytes 0   # observed 0..0
 //tools/agents:lane_acceptance_runner_test dcfs_write_bytes 0   # observed 0..0
+
+# //tools/agents:lane_acceptance_main_test (8 runs): the guest's files are on tmpfs and
+# the test has no disk, so every count was 0.
+//tools/agents:lane_acceptance_main_test reads 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test writes 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test sectors_read 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test sectors_written 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test flushes 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test dcfs_reads 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test dcfs_writes 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test dcfs_read_bytes 0   # observed 0..0
+//tools/agents:lane_acceptance_main_test dcfs_write_bytes 0   # observed 0..0
