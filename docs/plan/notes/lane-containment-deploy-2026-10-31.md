@@ -1,4 +1,4 @@
-# Deploying lane containment (P2): workers and foremen in the launcher, one writer of main
+# Deploying lane containment (P2): the launcher, one writer of main
 
 Author: foreman-9, 2026-10-31. Status: DESIGN, no code yet. Order of work: this
 note to Main, then the model (section 6), then red tests, then code. It extends
@@ -26,8 +26,8 @@ running outside when the launcher refuses (`Exec` already never falls back).
 R2. A foreman's own session turns run inside it too.
 R3. Inside, the main checkout, its `.git` and every other lane are read-only
 (`EROFS`), not hidden: today `lane_sandbox.cc` hides HOME under a tmpfs, so they
-are invisible. A foreman reads main (`git log main`, the plan, `merge_lane
---check`'s inputs); invisible fails R3 and breaks reads.
+are invisible. A foreman reads main (`git log main`, the plan, the inputs of
+`merge_lane --check`); invisible fails R3 and breaks reads.
 R4. Exactly one actor writes main, outside every sandbox, and it does only
 requests of a closed set, each validated, each answered.
 R5. A request is answered whether it is granted or refused, even when the
@@ -57,10 +57,10 @@ grant.
 3. Inside, the agent runs git, bazel (through `bazel_gate`) and `foreman.py`
    for its own workers. Nested `foreman.py` wraps again: bubblewrap inside the
    sandbox needs a user namespace inside a user namespace. Whether the kernel
-   here allows it is the first thing to test (section 8, risk 1). If it does not,
-   a worker dispatched from inside a sandbox runs in the sandbox it is
-   already in, and the wrap is skipped only when `DCFS_IN_LANE_SANDBOX` (set by
-   the launcher) says so; absent that, it is wrapped.
+   here allows it is the first thing to test (section 8, risk 1). If it does
+   not, a worker dispatched from inside a sandbox runs in the sandbox it is
+   already in, and the wrap is skipped only when `DCFS_IN_LANE_SANDBOX` (set
+   by the launcher) says so; absent that, it is wrapped.
 4. A merge or a keep-ref: the agent writes a request to the spool (section 5);
    the runner, on the host, validates, runs, writes the answer; the agent
    reads it.
@@ -70,8 +70,8 @@ grant.
 
 ## 4. The two profiles
 
-The launcher gets new flags. Both profiles share the worker's base
-(lane rw, `~/.cache/bazel` rw, disk cache rw, gate slots rw, bazelisk ro, private
+The launcher gets new flags. Both profiles share the worker's base (lane rw,
+`~/.cache/bazel` rw, disk cache rw, gate slots rw, bazelisk ro, private
 `/tmp`, own PID ns, shared network).
 
 | Bind | Worker | Foreman turn | Why |
@@ -97,7 +97,7 @@ cannot read `docs/plan` or compare with main, and the task says read-only.
 
 (a) `merge_lane` (fetch of the lane's branch into main, the fast-forward, and
 `dashboard_lanes` state). (b) fetching `keep-*` refs into the main repo to
-preserve a branch before a lane is deleted. (c) the orchestrator's own commits
+preserve a branch before a lane is deleted. (c) the orchestrator makes no commits to main
 (Main and russ, not sandboxed, out of scope: the model has no actor for them
 and says so). The ledger row and lane state go to the dashboard directory, not
 to main.
@@ -115,12 +115,11 @@ to main.
 
 ### 5.3 The spool
 
-`~/.cache/dcfs/merge-spool/` (name settled in the code step), with `incoming/`,
-`work/` and `answers/`. The foreman's sandbox binds `incoming/` rw (to submit) and `answers/` ro
-(to read).
-Bubblewrap binds each directory separately. Only the runner writes `answers/`,
-so an agent cannot forge an answer and a request cannot be overwritten by
-another.
+`~/.cache/dcfs/merge-spool/` (name settled in the code step), with
+`incoming/`, `work/` and `answers/`. The foreman's sandbox binds `incoming/`
+rw (to submit) and `answers/` ro (to read). Bubblewrap binds each directory
+separately. Only the runner writes `answers/`, so an agent cannot forge an
+answer and a request cannot be overwritten by another.
 
 Submit: write `incoming/.tmp-ID`, fsync, rename to `incoming/ID.json`, fsync the
 directory (the C++ foreman's inbox pattern: temp file, fsync, rename; to be
@@ -130,8 +129,11 @@ confirmed with foreman-5, section 9). ID is unique per request
 Request kinds, a closed set:
 
 - `merge_check` `{lane, branch}`: runs `merge_lane --check`.
-- `merge` `{lane, branch}`: runs `merge_lane --check` and, if it passes, the merge.
-- `keep_ref` `{lane, branch, name}`: `git -C main fetch <lane> refs/heads/<branch>:refs/heads/keep-<name>`, no force.
+- `merge` `{lane, branch}`: runs `merge_lane --check` and, if it passes, the
+  merge.
+- `keep_ref` `{lane, branch, name}`:
+  `git -C main fetch <lane> refs/heads/<branch>:refs/heads/keep-<name>`, no
+  force.
 
 Validation (all refusals are answered with the reason, and run nothing):
 lane is `lanes/lane-N`, resolved with `realpath`, below `main/lanes`, a git
@@ -146,8 +148,9 @@ bounded retries of `stat` (an agent may poll; the runner must not leave
 loops behind).
 
 Runner state is the spool: on restart it first answers every `work/` entry
-(a request it had taken and did not finish) as `refused: runner restarted, main
-state unknown; re-run --check`, after checking main (`git status`,
+(a request it had taken and did not finish) from main's own state: granted
+if its write landed, else refused with "runner restarted, re-submit" (it
+looks at main with `git status`,
 `rev-parse refs/heads/main`) and recording it in the answer, then goes on.
 It never guesses that a merge happened or did not (R9).
 
@@ -178,27 +181,15 @@ In `formal/lane_containment.tla` and `LaneContainmentTrace.tla`
 (`docs/rules/process/formal-model-everything.md`: the model adds actions, so
 the trace spec's actions grow too):
 
-State: `mainw` (set of writes to main: who, what), `mainref` (a counter standing
-for main's refs), `spool` per request: `none`, `incoming`, `taken`, `answered`
-with `verdict`, and `runner` state: `up`, `down`.
-
-Actions: `Submit(kind, ok)` by the foreman (not the worker: workers have no spool
-bind); `RunnerTake` (validates; if the request is malformed or the lane is not
-a lane, `RunnerRefuse`, writes the answer, writes nothing in main);
-`RunnerCheck` (the `--check`; passes or fails); `RunnerMerge` (only after a passed
-check, and only then writes main); `RunnerKeepRef`; `RunnerAnswer`;
-`RunnerCrash`, `RunnerRestart` (answers every `taken` request as refused).
-
-Properties:
-
-- `MainWrittenOnlyByRunner` (safety): every entry of `mainw` has `by = "runner"`.
-- `MergeOnlyAfterCheck` (safety): every runner merge write is preceded by a
-  passed check of that request.
-- `RefusedRequestLeavesMainUnchanged` (safety): a request answered `refused` has
-  no write in `mainw`.
-- `EveryRequestAnswered` (liveness, under fairness of `RunnerTake` and
-  `RunnerAnswer` and `RunnerRestart`): every submitted request is eventually
-  answered.
+Built (slice 1; `formal/README-lane-containment.md`, "The runner, the only
+writer of main", has the state, the actions and the results): one request in
+the record `rv`; actions `Submit`, `RunnerTake`, `RunnerRefuse`,
+`RunnerCheck`, `RunnerMerge`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash`,
+`RunnerRestart`. A restart answers a request it had taken from main's own state
+(granted if its write landed, else refused). Safety: `MainWrittenOnlyByRunner`,
+`MergeOnlyAfterCheck`, `RefusedRequestLeavesMainUnchanged`,
+`AnswersWrittenOnlyByRunner`. Liveness `EveryRequestAnswered`, under fairness of
+the runner's steps and its restart.
 
 Simplification (stated, Main's review): `RunnerCrash` needs a request in
 flight. A crash with none, or after the answer is renamed into `answers/`, is
@@ -210,24 +201,22 @@ answered request), and the runner's checkout is reset to main's tip at the
 start of every request (a crash while updating it).
 
 Environment from incident history: the worker writing main (the 2026-10-05
-fakeroot tree, F293's incidents); the requester dying between submit and read; the
-runner crashing mid-merge; a forged answer (the sandbox cannot write `answers/`);
-two requests at once; a request naming a path in main or another lane.
+fakeroot tree, F293's incidents); the requester dying between submit and read;
+the runner crashing mid-merge; a forged answer (the sandbox cannot write
+`answers/`); two requests at once; a request naming a path in main or another
+lane.
 
 Known bugs (cells, each with a control `Bug = "none"` and a flagged trace):
 
-- `main_rw_in_sandbox`: the launcher binds main (or its parent directory) rw;
-  `NoCrossWrite` is violated (the existing `write_main_checkout` covers a parent
-  bind of the lane; the new one is a deliberate main rw bind for the foreman
-  profile, `MainWrittenOnlyByRunner`).
-- `merge_without_check`: the runner merges without `--check`;
-  `MergeOnlyAfterCheck` is violated.
+- `main_rw_in_sandbox`: main bound rw; `MainWrittenOnlyByRunner`.
+- `merge_without_check`: `MergeOnlyAfterCheck`.
 - `refused_request_writes_main`: a validation failure still fetches into main;
-  `RefusedRequestLeavesMainUnchanged` is violated.
-- `restart_forgets_taken`: the runner restarts and drops a `taken` request;
-  `EveryRequestAnswered` is violated (a temporal cell, like `kill_lost_on_crash`).
-- `answers_writable`: the sandbox has `answers/` rw and writes a granted
-  verdict itself; `MainWrittenOnlyByRunner` plus a `verdict forged` invariant is violated.
+  `RefusedRequestLeavesMainUnchanged`.
+- `restart_refuses_merged`: the restart refuses a request whose merge landed;
+  `RefusedRequestLeavesMainUnchanged`.
+- `restart_forgets_taken`: the restart drops a taken request;
+  `EveryRequestAnswered` (temporal).
+- `answers_writable`: `answers/` bound rw; `AnswersWrittenOnlyByRunner`.
 
 Reach witnesses: a merge is granted and writes main; a request is refused with
 main unchanged; a request survives a runner crash and is answered.
@@ -261,13 +250,13 @@ miss R3.
    `EROFS` on a write to main and on `git fetch` into main's repo, in a guest.
 3. The spool and the runner (path steps 4-5): submit, validate, take, answer,
    restart; Python or C++ per Main's answer (section 9); a merge request goes
-   through the runner in a guest test over a fake `merge_lane`; one over the real
-   `--check` on a scratch repository.
+   through the runner in a guest test over a fake `merge_lane`; one over the
+   real `--check` on a scratch repository.
 4. Wrap `start_child` and `foreman_session.send` (path steps 1-2), the
    `DCFS_IN_LANE_SANDBOX` rule, the per-backend dirs below; `foreman_test` red
    first: every `start_child` caller's argv starts with the launcher.
-5. `merge_lane` and keep-ref clients for the foreman (a small C++ `spool_request`,
-   path step 4), and the doc and rule text.
+5. `merge_lane` and keep-ref clients for the foreman (a small C++
+   `spool_request`, path step 4), and the doc and rule text.
 6. Real traces from the runner, and the registry row
    (`tools/repo_shape_models.txt`).
 
@@ -320,17 +309,18 @@ default flips in its own commit.
 
 Decided (Main, 2026-10-31): (1) the runner owns one checkout at main's tip and
 runs `bazel run //tools/agents:merge_lane` from it (section 5.4). (2) The
-runner and the spool client are C++ (russ, 2026-10-30: "I want to move away from
-Python still so whatever is left of our process will apply to that code too"),
-to dcfs's bar; the spool format is the contract. (3) Main (the orchestrator, in
-russ's session) is out of scope and makes no commits to main: every merge goes
-through a foreman and, after this, the runner. (4) `dashboard.py:1180`'s fetch
-of lane HEADs into main's refs is deleted, not allowed as a second writer: the
-dashboard reads each lane's HEAD from the lane's own repo (`git -C LANE
-rev-parse HEAD`, and the count with `git -C LANE rev-list --count main..HEAD`
-against the lane's own `main`), red test first, in slice 2a below. Nothing but
-the runner writes the main repo.
+runner and the spool client are C++ (russ, 2026-10-30: "I want to move away
+from Python still so whatever is left of our process will apply to that code
+too"), to dcfs's bar; the spool format is the contract. (3) Main (the
+orchestrator, in russ's session) is out of scope and makes no commits to main:
+every merge goes through a foreman and, after this, the runner. (4)
+`dashboard.py:1180`'s fetch of lane HEADs into main's refs is deleted, not
+allowed as a second writer: the dashboard reads each lane's HEAD from the
+lane's own repo and main's git reads the lane's objects through
+GIT_ALTERNATE_OBJECT_DIRECTORIES, red test first, in slice 2a below. Nothing
+but the runner writes the main repo.
 
-For foreman-5: the C++ foreman launches with the same wrap in its launching slice:
-the argv contract is `lane_sandbox_launcher --lane=L [--ro_dirs=..]
-[--rw_dirs=..] -- CMD`; its inbox pattern and the spool's should be one helper.
+For foreman-5: the C++ foreman launches with the same wrap in its launching
+slice: the argv contract is
+`lane_sandbox_launcher --lane=L [--ro_dirs=..] [--rw_dirs=..] -- CMD`; its
+inbox pattern and the spool's should be one helper.
