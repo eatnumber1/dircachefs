@@ -57,6 +57,9 @@ host's bazelisk, v1.25.0 (`/usr/bin/bazel` -> `bazelisk`, dated Dec 2024), reads
 `.bazelversion` only in a workspace root, a directory with a `MODULE.bazel` or a
 `WORKSPACE`, not in any working directory with the file, which its README
 suggests it does. A real lane is a workspace, so it prints its own version.
+The check is sound only while the pin differs from the release a bazelisk that
+ignores the file would run (the latest, 9.3.1 on this host): if the pin ever
+equals it, the check passes for a lane that ignores `.bazelversion`.
 
 Not in this check: see "Not covered yet" (section 5). Its output says so.
 

@@ -773,8 +773,8 @@ TEST_F(LaneSandboxOrdinaryUserGuestTest, TheLauncherStartsAsAnOrdinaryUser) {
   ASSERT_OK_AND_ASSIGN(Outcome outcome, Finish(std::move(started)));
   ASSERT_EQ(outcome.exit_status, 0) << outcome.output;
   ExpectOrdinaryCredentials(outcome.output);
-  // bubblewrap sets the bit itself (bubblewrap.c:2888, prctl
-  // (PR_SET_NO_NEW_PRIVS)), so the launcher does not.
+  // bubblewrap sets the bit itself (prctl(PR_SET_NO_NEW_PRIVS) in the pinned
+  // Alpine bubblewrap-static, third_party/alpine), so the launcher does not.
   EXPECT_EQ(StatusField(outcome.output, "NoNewPrivs"), "0");
 }
 
