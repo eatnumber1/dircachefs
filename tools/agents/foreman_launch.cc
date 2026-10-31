@@ -16,6 +16,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -70,7 +71,8 @@ absl::Status Refused(std::string_view lane) {
                                    recorded.ToString())));
 }
 
-// F243: a lane that is not a directory crashed a launch twice on 2026-10-27.
+// A lane that is not a directory crashed a launch twice on 2026-10-27 (the
+// claim wrote its lock file beside a path that was not there).
 absl::Status CheckLane(std::string_view lane) {
   absl::StatusOr<struct stat> found = syscalls::stat(lane);
   if (found.ok() && S_ISDIR(found->st_mode)) return absl::OkStatus();
@@ -99,7 +101,7 @@ absl::Status CheckMode(const LaunchOptions &options) {
   return absl::OkStatus();
 }
 
-// F260 (foreman.py f_number_problem): the F number of the step label must be
+// foreman.py f_number_problem: the F number of the step label must be
 // one that `dashboard_lanes.py f-number allocate` issued, or that main has a
 // followups row or merged work for. The answer is `issued` or `unissued`.
 absl::Status CheckFNumber(test_first::CommandRunner &runner,
@@ -162,6 +164,32 @@ std::string FNumberOf(std::string_view step) {
   while (digits < after.size() && absl::ascii_isdigit(after[digits])) ++digits;
   if (digits == 0) return "";
   return absl::StrCat("F", after.substr(0, digits));
+}
+
+absl::StatusOr<RunMode> ParseRunMode(std::string_view name) {
+  if (name == "orchestrator") return RUN_MODE_ORCHESTRATOR;
+  if (name == "single") return RUN_MODE_SINGLE;
+  if (name == "read-only") return RUN_MODE_READ_ONLY;
+  if (name == "turns") return RUN_MODE_TURNS;
+  return InvalidArgumentErrorBuilder()
+         << "--mode " << name
+         << " is not orchestrator, single, read-only or turns";
+}
+
+std::string MainRepoOf(std::string_view flag, std::string_view from_env,
+                       std::string_view home) {
+  if (!flag.empty()) return std::string(flag);
+  if (!from_env.empty()) return std::string(from_env);
+  return absl::StrCat(home, "/Sources/dircachefs");
+}
+
+std::vector<std::string> DashboardCommand(std::string_view flag,
+                                          std::string_view main_repo,
+                                          std::string_view script) {
+  if (flag.empty()) {
+    return {"python3", "-I", absl::StrCat(main_repo, "/tools/agents/", script)};
+  }
+  return absl::StrSplit(flag, ' ', absl::SkipEmpty());
 }
 
 absl::StatusOr<LaunchResult> Launch(test_first::CommandRunner &runner,

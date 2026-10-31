@@ -1663,7 +1663,6 @@ cc_binary(
         ":foreman_launch",
         ":foreman_preflight",
         ":foreman_wait",
-        "//dcfs:status",
         "//tools:process_runner",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",

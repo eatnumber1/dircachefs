@@ -342,7 +342,7 @@ absl::StatusOr<std::string> UnreadableStartTime(pid_t) {
   return absl::InternalError("no /proc/PID/stat");
 }
 
-// F243: a lane argument that was not a directory crashed a launch twice on
+// A lane argument that was not a directory crashed a launch twice on
 // 2026-10-27. It is refused first, with a message, before the claim writes a
 // lock file anywhere.
 TEST_F(LaunchTest, ALaneThatIsNotADirectoryIsRefusedFirstWithAMessage) {
@@ -375,7 +375,7 @@ TEST_F(LaunchTest, TheBinaryRefusesALaneThatIsNotADirectoryWithExitThree) {
   EXPECT_THAT(run.output, HasSubstr("is not a directory"));
 }
 
-// F260: a step label whose F number nobody issued is refused (foreman.py
+// A step label whose F number nobody issued is refused (foreman.py
 // f_number_problem). The answer is dashboard_lanes.py's: `f-number check F187`
 // prints `issued` or `unissued`.
 class FNumberTest : public LaunchTest {
@@ -452,6 +452,32 @@ TEST(FNumberOfTest, IsTheDigitsRightAfterTheFirstF) {
   EXPECT_EQ(FNumberOf("FIX-F5"), "");
   EXPECT_EQ(FNumberOf("25.33"), "");
   EXPECT_EQ(FNumberOf(""), "");
+}
+
+TEST(ParseRunModeTest, NamesTheFourModesAndRefusesTheRest) {
+  EXPECT_THAT(ParseRunMode("orchestrator"),
+              IsOkAndHolds(RUN_MODE_ORCHESTRATOR));
+  EXPECT_THAT(ParseRunMode("single"), IsOkAndHolds(RUN_MODE_SINGLE));
+  EXPECT_THAT(ParseRunMode("read-only"), IsOkAndHolds(RUN_MODE_READ_ONLY));
+  EXPECT_THAT(ParseRunMode("turns"), IsOkAndHolds(RUN_MODE_TURNS));
+  EXPECT_THAT(ParseRunMode("fast"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("--mode fast is not orchestrator")));
+}
+
+// foreman.py default_main_repo: the flag, else $DCFS_MAIN_REPO, else the
+// checkout under the home directory.
+TEST(MainRepoOfTest, IsTheFlagThenTheEnvironmentThenTheHome) {
+  EXPECT_EQ(MainRepoOf("/flag", "/env", "/home/u"), "/flag");
+  EXPECT_EQ(MainRepoOf("", "/env", "/home/u"), "/env");
+  EXPECT_EQ(MainRepoOf("", "", "/home/u"), "/home/u/Sources/dircachefs");
+}
+
+TEST(DashboardCommandTest, IsTheFlagSplitAtSpacesOrThePythonScriptOfMain) {
+  EXPECT_THAT(DashboardCommand("python3 /x/lanes.py  --db", "/main", "a.py"),
+              ElementsAre("python3", "/x/lanes.py", "--db"));
+  EXPECT_THAT(DashboardCommand("", "/main", "dashboard.py"),
+              ElementsAre("python3", "-I", "/main/tools/agents/dashboard.py"));
 }
 
 // A launch that fails once the owner is forked has told its caller there is no

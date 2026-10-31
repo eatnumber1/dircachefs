@@ -16,9 +16,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/status.h"
 #include "tools/agents/foreman.pb.h"
 #include "tools/agents/foreman_launch.h"
 #include "tools/agents/foreman_preflight.h"
@@ -104,41 +102,6 @@ std::string Env(char **envp, std::string_view name) {
   return "";
 }
 
-// The mode named on the command line, or kInvalidArgument.
-absl::StatusOr<dcfs::foreman::RunMode> ParseMode(std::string_view name) {
-  if (name == "orchestrator") return dcfs::foreman::RUN_MODE_ORCHESTRATOR;
-  if (name == "single") return dcfs::foreman::RUN_MODE_SINGLE;
-  if (name == "read-only") return dcfs::foreman::RUN_MODE_READ_ONLY;
-  if (name == "turns") return dcfs::foreman::RUN_MODE_TURNS;
-  return dcfs::InvalidArgumentErrorBuilder()
-         << "--mode " << name
-         << " is not orchestrator, single, read-only or turns";
-}
-
-// The main repository: the flag, else $DCFS_MAIN_REPO, else
-// ~/Sources/dircachefs (foreman.py default_main_repo, the convention of
-// dashboard_lanes.py too).
-std::string MainRepo(char **envp) {
-  if (!absl::GetFlag(FLAGS_main_repo).empty()) {
-    return absl::GetFlag(FLAGS_main_repo);
-  }
-  std::string from_env = Env(envp, "DCFS_MAIN_REPO");
-  if (!from_env.empty()) return from_env;
-  return absl::StrCat(Env(envp, "HOME"), "/Sources/dircachefs");
-}
-
-// A command given as one flag: split at spaces, or `python3 -I` on the script
-// of the main repository when the flag is empty (foreman.py runs the sibling
-// script with sys.executable -I).
-std::vector<std::string> Command(const std::string &flag,
-                                 std::string_view main_repo,
-                                 std::string_view script) {
-  if (flag.empty()) {
-    return {"python3", "-I", absl::StrCat(main_repo, "/tools/agents/", script)};
-  }
-  return absl::StrSplit(flag, ' ', absl::SkipEmpty());
-}
-
 int Report(const absl::Status &status) {
   absl::FPrintF(stderr, "foreman: %s\n", status.ToString());
   return absl::IsUnavailable(status) || absl::IsFailedPrecondition(status) ||
@@ -215,18 +178,20 @@ int main(int argc, char **argv, char **envp) {
     return kUsageExit;
   }
   absl::StatusOr<dcfs::foreman::RunMode> mode =
-      ParseMode(absl::GetFlag(FLAGS_mode));
+      dcfs::foreman::ParseRunMode(absl::GetFlag(FLAGS_mode));
   if (!mode.ok()) return Report(mode.status());
   options.mode = *mode;
   options.parent = absl::GetFlag(FLAGS_parent);
-  options.main_repo = MainRepo(envp);
+  options.main_repo =
+      dcfs::foreman::MainRepoOf(absl::GetFlag(FLAGS_main_repo),
+                                Env(envp, "DCFS_MAIN_REPO"), Env(envp, "HOME"));
   // A turns-only run writes no ledger row: it runs no dashboard command.
   if (options.mode != dcfs::foreman::RUN_MODE_TURNS) {
-    options.dashboard_lanes_cmd =
-        Command(absl::GetFlag(FLAGS_dashboard_lanes_cmd), options.main_repo,
-                "dashboard_lanes.py");
-    options.dashboard_cmd = Command(absl::GetFlag(FLAGS_dashboard_cmd),
-                                    options.main_repo, "dashboard.py");
+    options.dashboard_lanes_cmd = dcfs::foreman::DashboardCommand(
+        absl::GetFlag(FLAGS_dashboard_lanes_cmd), options.main_repo,
+        "dashboard_lanes.py");
+    options.dashboard_cmd = dcfs::foreman::DashboardCommand(
+        absl::GetFlag(FLAGS_dashboard_cmd), options.main_repo, "dashboard.py");
   }
   options.no_history_check = absl::GetFlag(FLAGS_no_history_check);
   options.bash_binary = absl::GetFlag(FLAGS_bash_binary);

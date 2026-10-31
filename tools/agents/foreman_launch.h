@@ -70,8 +70,24 @@ struct LaunchResult {
 // none (foreman.py f_number_problem).
 std::string FNumberOf(std::string_view step);
 
-// kInvalidArgument when the lane is not a directory (F243), the F number of
-// the step was not issued (F260) or the options lack what the mode needs; all
+// The mode named by `--mode`, or kInvalidArgument.
+absl::StatusOr<RunMode> ParseRunMode(std::string_view name);
+
+// The main repository: `flag`, else `from_env` ($DCFS_MAIN_REPO), else
+// `home`/Sources/dircachefs (foreman.py default_main_repo, the convention of
+// dashboard_lanes.py too).
+std::string MainRepoOf(std::string_view flag, std::string_view from_env,
+                       std::string_view home);
+
+// A dashboard command given as one flag: split at spaces, or `python3 -I` on
+// `script` of the main repository when the flag is empty (foreman.py runs the
+// sibling script with sys.executable -I).
+std::vector<std::string> DashboardCommand(std::string_view flag,
+                                          std::string_view main_repo,
+                                          std::string_view script);
+
+// kInvalidArgument when the lane is not a directory, the F number of
+// the step was not issued or the options lack what the mode needs; all
 // three come before the claim. kUnavailable when another run holds the lane
 // (the refusal is recorded in the holder's journal as run 2),
 // kFailedPrecondition or kInvalidArgument when preflight refuses; nothing is
