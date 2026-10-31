@@ -38,8 +38,6 @@ lane_rootfs_extract | third_party/debian/lane_rootfs_extract* | formal/lane_root
 # MergeTrace validates recorded runs of merge_lane.py (formal/README.md, "Trace
 # validation of the merge gate").
 merge_gate | tools/agents/merge_lane.py | formal/mergegate.tla | formal/MergeTrace.tla
-# The bound on unverified code merges (formal/README-mergebound.md).
-merge_bound | tools/agents/merge_lane.py | formal/mergebound.tla | formal/MergeBoundTrace.tla
 # The owned-group policy extension of the gate: group-land/refuse and clear-red
 # actions MergeTrace does not take.
 merge_gate_owned | tools/agents/merge_lane.py | formal/mergegate_owned.tla | -

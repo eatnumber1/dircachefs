@@ -3588,9 +3588,10 @@ gate rule to choose (F305 and F306, slices 1 and 2 of
 `docs/plan/notes/test-regime-2026-10-29.md`; russ, 2026-10-30: "for stateful
 or concurrent mechanisms the model is the first draft of the design, and the
 prose note explains it afterwards"). It was built from that note,
-`mergegate.tla`, `mergegate_owned.tla`, `mergebound.tla`, `merge_lane.py`, the
-rules `broken-main-blocks-merges` and `bound-unverified-merges`, and the
-followups F167, F186, F299 and F298. No code is traced against it yet; the
+`mergegate.tla`, `mergegate_owned.tla`, `merge_lane.py` (and its bound on
+unverified merges, deleted 2026-10-30, russ's ruling; the tree of commit
+b61dce2b has it), the rule `broken-main-blocks-merges`, and the followups F167,
+F186, F299 and F298. No code is traced against it yet; the
 trace spec is a later slice.
 
 **The world.** A large test has fingerprint *versions* 0, 1, 2, ...; only a

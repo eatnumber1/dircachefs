@@ -3115,35 +3115,6 @@ tlc_test(
     srcs = ["foreman.tla"],
 )
 
-# The bound on unverified merges (mergebound.tla; README-mergebound.md): the
-# passing check, the one with the operator's manual run when CI skips the
-# large tier, and the two known bugs (no refusal; the tier skipped for good).
-[
-    tlc_test(
-        name = name,
-        resources = "small",
-        size = "small",
-        timeout = "short",
-        config = config,
-        expect_violation = violation,
-        spec = "mergebound.tla",
-    )
-    for name, config, violation in [
-        ("mergebound_test", "MC_mergebound.cfg", ""),
-        ("mergebound_manual_test", "MC_mergebound_manual.cfg", ""),
-        (
-            "known_bug_mergebound_nobound_test",
-            "known_bugs/mergebound_nobound.cfg",
-            "Invariant Bounded is violated",
-        ),
-        (
-            "known_bug_mergebound_skip_test",
-            "known_bugs/mergebound_skip.cfg",
-            "Temporal properties were violated",
-        ),
-    ]
-]
-
 # The combined merge-gate model (mergegate_combined.tla; README.md, "The
 # combined merge gate model"): one call per scenario, each cell a gate or a
 # false result and the TLC message it must end in (combined.bzl). Liveness
@@ -3507,53 +3478,6 @@ combined_tests(
     ],
 )
 
-# Trace validation of tools/agents/merge_lane.py against the bound
-# (MergeBoundTrace.tla; README-mergebound.md, "Trace validation"): a scenario
-# of merge_lane_test runs with DCFS_MERGEBOUND_TRACE set, and the lines it writes
-# become the module MCmergeboundReal. The synthetic traces show the faults
-# the model rejects.
-genrule(
-    name = "merge_lane_trace",
-    testonly = True,
-    outs = ["MCmergeboundReal.tla"],
-    cmd = r"""
-t=$$(mktemp) && DCFS_MERGEBOUND_TRACE=$$t $(location //tools/agents:merge_lane_test) TraceScenarioTest && {
-  echo '---- MODULE MCmergeboundReal ----'
-  echo 'EXTENDS MergeBoundTrace'
-  echo 'Real == <<'
-  sed -E 's/"([a-z_]+)": /\1 |-> /g; s/^[{]/[/; s/[}]$$/]/' $$t | paste -sd, -
-  echo '>>'
-  echo '===='
-} >$@
-""",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    tools = ["//tools/agents:merge_lane_test"],
-)
-
-[
-    tlc_test(
-        name = "trace_mergebound%s_test" % suffix,
-        resources = "small",
-        size = "small",
-        timeout = "short",
-        config = "trace_tests/mergebound%s.cfg" % suffix,
-        expect_deadlock = reject,
-        spec = spec,
-        srcs = [
-            "MergeBoundTrace.tla",
-            "mergebound.tla",
-        ],
-    )
-    for suffix, reject, spec in [
-        ("", False, "MCmergeboundTrace.tla"),
-        ("_over_bound", True, "MCmergeboundTrace.tla"),
-        ("_wrong_count", True, "MCmergeboundTrace.tla"),
-        ("_needless_refuse", True, "MCmergeboundTrace.tla"),
-        ("_pass_ahead", True, "MCmergeboundTrace.tla"),
-        ("_real", False, ":merge_lane_trace"),
-    ]
-]
-
 # Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not
@@ -3570,9 +3494,8 @@ test_suite(
 )
 
 # The modules and configurations of every run, as runfiles. Testonly: the
-# journals of the C++ foreman's tests are among them, and the glob takes in the
-# generated MCmergeboundReal.tla, the output of the testonly genrule
-# merge_lane_trace, which Bazel refuses a non-test target to depend on.
+# journals of the C++ foreman's tests are among them, which are the outputs of
+# testonly genrules, and Bazel refuses a non-test target to depend on those.
 filegroup(
     name = "model_files",
     testonly = True,

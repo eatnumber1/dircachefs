@@ -6,13 +6,15 @@
 (* docs/plan/notes/test-regime-2026-10-29.md ("The bound", "Revision 1");  *)
 (* formal/README.md, "The combined merge gate model", has the rules, the   *)
 (* scenarios and what is left out. What grounds which part:                *)
-(*   tools/agents/merge_lane.py: resolve_pass credits a pass only at a     *)
-(*     commit on main (count's passPos, CIFinish); MAX_UNVERIFIED is N;    *)
-(*     check_red_main exempts only the recorded fix (the strict red rule,  *)
-(*     RedOK); --mark-red and clear_red are MarkRed and ClearRed.          *)
+(*   tools/agents/merge_lane.py: check_red_main exempts only the recorded  *)
+(*     fix (the strict red rule, RedOK); --mark-red and clear_red are      *)
+(*     MarkRed and ClearRed. Its bound on unverified merges (deleted       *)
+(*     2026-10-30, russ's ruling; commit b61dce2b has it) is what N,       *)
+(*     count and the pass rules (passPos, CIFinish) stand for: a pass was  *)
+(*     credited only at a commit on main, and N was 16.                    *)
 (*   docs/rules/process/broken-main-blocks-merges.md: the strict red rule. *)
-(*   docs/rules/process/bound-unverified-merges.md: N = 16, a bisection of *)
-(*     at most 4 runs (BisectBound, ASSUME CeilLog2(16) = 4).              *)
+(*   The bisection of at most 4 runs for N = 16 (BisectBound, ASSUME       *)
+(*     CeilLog2(16) = 4) was the figure of the deleted bound's rule.       *)
 (*   F167 (no new reds, turn a red green, freeze the rest): RedOK under    *)
 (*     proposed and freeze. Its origin, steps 25.170 and 25.178 (each      *)
 (*     could affect the other's red tests): scenario CombinedF167Origin.   *)
@@ -129,8 +131,8 @@ ASSUME Good \subseteq L1Set
 CeilLog2(n) == CHOOSE k \in 0..n : 2^k >= n /\ (k = 0 \/ 2^(k - 1) < n)
 BisectBound == CeilLog2(N)
 
-\* The bound of merge_lane (16) is 4 runs, the figure of the rule
-\* bound-unverified-merges.md.
+\* The bound of merge_lane (16, deleted 2026-10-30, russ's ruling) was 4 runs,
+\* the figure of its rule.
 ASSUME CeilLog2(16) = 4
 
 MaxV == Cardinality(Merges)
