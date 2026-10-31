@@ -102,7 +102,8 @@ GLOBAL_DIRS = (".github/", "third_party/llvm/", "toolchains/")
 DOCS_DIR = "docs/"
 
 
-# F218: the gate that passes a branch is main's code, never the branch's
+# The gate that passes a branch is main's code, never the branch's own: a
+# branch could otherwise delete or loosen the check it must pass
 # (docs/rules/process/merge-through-merge-lane.md). The directory of main's
 # tree that has the gate's sources.
 GATE_SOURCE_DIR = "tools/agents"

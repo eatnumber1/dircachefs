@@ -1700,12 +1700,13 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
 
-# The rule a refusal of the gate-source check names (F218).
+# The rule a refusal of the gate-source check names, with the followup that
+# the refusal also quotes.
 MERGE_RULE = "docs/rules/process/merge-through-merge-lane.md"
 
 
 class GateSourceTest(lane_fixture.LaneFixture):
-    """F218: `--check` and a merge run main's merge_lane.py and premerge.py,
+    """`--check` and a merge run main's merge_lane.py and premerge.py,
     never a branch's, so a branch cannot delete or loosen its own gate. The
     running files are the ones the modules were loaded from (`__file__`); main
     has them in tools/agents/ at refs/heads/main."""
@@ -1818,6 +1819,20 @@ class GateSourceTest(lane_fixture.LaneFixture):
 
         self.assertRefusedNamingTheRule(status, out, err, "premerge.py")
         self.assertIn("cannot tell", err)
+        self.assertEqual(self.head(), before)
+
+    def test_a_running_source_that_cannot_be_read_is_no_answer(self):
+        before = self.head()
+        patch = mock.patch.object(
+            merge_lane, "__file__", os.path.join(self.home, "gone.py"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        status, out, err = self.merge()
+
+        self.assertRefusedNamingTheRule(status, out, err, "merge_lane.py")
+        self.assertIn("cannot tell", err)
+        self.assertIn("gone.py", err)
         self.assertEqual(self.head(), before)
 
     def test_a_missing_main_ref_is_no_answer(self):
