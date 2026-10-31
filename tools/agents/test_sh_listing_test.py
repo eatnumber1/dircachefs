@@ -16,7 +16,10 @@ that answers `query` and `cquery` from a table, the way Bazel does:
                   it does not know), and exits 1. A query of explicit labels
                   analyses only those.
 
-The path of test.sh and of shard.sh come as test=<path> shard=<path>.
+The path of test.sh and of shard.sh come as test=<path> shard=<path>, and those
+of the gate (tools/agents/bazel_gate.py) and the module it imports as
+gate=<path> premerge=<path>. test.sh runs the gate, as in CI, and the gate
+runs the stand-in: it is the `bazel` first on PATH, which the gate execs.
 """
 
 import json
@@ -29,6 +32,8 @@ import unittest
 
 TEST_SH = ""  # set from the command line: test=<//:.github/ci/test.sh>
 SHARD_SH = ""  # set from the command line: shard=<//:.github/ci/shard.sh>
+GATE_PY = ""  # set from the command line: gate=<tools/agents/bazel_gate.py>
+PREMERGE_PY = ""  # set from the command line: premerge=<.../premerge.py>
 
 FIXTURE = "//third_party/tlaplus:tlc_classes_test_unknown_fixture"
 SIZES = {
@@ -106,6 +111,13 @@ class TestShListingTest(unittest.TestCase):
         # test.sh runs ./.github/ci/shard.sh from its working directory.
         os.symlink(os.path.abspath(SHARD_SH),
                    os.path.join(self.work, ".github", "ci", "shard.sh"))
+        # test.sh runs tools/agents/bazel_gate.py from its working directory
+        # too; the gate imports premerge from the directory it is run from.
+        agents = os.path.join(self.work, "tools", "agents")
+        os.makedirs(agents)
+        for path in (GATE_PY, PREMERGE_PY):
+            os.symlink(os.path.abspath(path),
+                       os.path.join(agents, os.path.basename(path)))
         self.bin = os.path.join(root, "bin")
         os.makedirs(self.bin)
         stub = os.path.join(self.bin, "bazel")
@@ -125,6 +137,10 @@ class TestShListingTest(unittest.TestCase):
         environ = dict(os.environ, STUB_TABLE=table, STUB_CALLS=self.calls,
                        PATH=self.bin + os.pathsep + os.environ["PATH"])
         environ.pop("DCFS_CI_KVM", None)
+        # The gate is off unless DCFS_BAZEL_GATE=1 (bazel_gate.gating_enabled):
+        # a test of this file turns it on, never the host it runs on.
+        environ.pop("DCFS_BAZEL_GATE", None)
+        environ.pop("DCFS_BAZEL_GATE_TRACE", None)
         environ.update(environment or {})
         done = subprocess.run(
             ["bash", os.path.abspath(TEST_SH), *args], cwd=self.work,
@@ -134,6 +150,43 @@ class TestShListingTest(unittest.TestCase):
             with open(self.calls, encoding="utf-8") as f:
                 calls = [json.loads(line) for line in f]
         return Listing(done.returncode, done.stdout, done.stderr, calls)
+
+    def test_every_call_of_bazel_goes_through_the_gate(self):
+        # A gate that is on writes a `begin` line to its trace for each client
+        # it starts (bazel_gate.trace). query and cquery take no units
+        # (bazel_gate.UNMETERED), so the run needs no admission of the host.
+        trace = os.path.join(self.directory.name, "trace")
+
+        listing = self.run_test_sh(
+            "--sizes=large,enormous", "--shard=0/1", "--list",
+            environment={"DCFS_BAZEL_GATE": "1",
+                         "DCFS_BAZEL_GATE_TRACE": trace})
+
+        self.assertEqual(listing.status, 0, listing.err)
+        begun = []
+        if os.path.exists(trace):
+            with open(trace, encoding="utf-8") as f:
+                begun = [json.loads(line) for line in f
+                         if json.loads(line)["ev"] == "begin"]
+        self.assertTrue(listing.calls)
+        self.assertEqual(len(begun), len(listing.calls), listing.calls)
+        self.assertEqual({line["w"] for line in begun}, {0})
+
+    def test_a_gate_that_cannot_run_bazel_gives_no_listing(self):
+        # A `bazel` on PATH that is a script naming the gate is one the gate
+        # refuses to exec (bazel_gate.looping_wrapper): the gate exits 1 and
+        # the stand-in never runs. That is no answer, not an empty listing.
+        shim = os.path.join(self.bin, "bazel")
+        with open(shim, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexec python3 -I tools/agents/bazel_gate.py "
+                    'bazel "$@"\n')
+
+        listing = self.run_test_sh("--sizes=large", "--shard=0/1", "--list")
+
+        self.assertNotEqual(listing.status, 0, listing.out)
+        self.assertEqual(listing.labels, [])
+        self.assertIn("bazel_gate: refusing to run", listing.err)
+        self.assertEqual(listing.calls, [])
 
     def test_a_fixture_that_fails_analysis_is_not_in_the_listing(self):
         # Today the cquery of `tests(//...)` reaches the fixture, fails, and
@@ -315,4 +368,8 @@ if __name__ == "__main__":
             TEST_SH = value
         elif name == "shard":
             SHARD_SH = value
+        elif name == "gate":
+            GATE_PY = value
+        elif name == "premerge":
+            PREMERGE_PY = value
     unittest.main(argv=sys.argv[:1])
