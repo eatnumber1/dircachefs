@@ -242,6 +242,11 @@ absl::StatusOr<Started> Start(const std::string &host,
     }
     // The guest's busybox, found through the root this process still has.
     std::vector<std::string> argv = {"chroot", "."};
+    if (options.run_as.has_value()) {
+      argv.insert(argv.end(), {options.run_as->program, "runas",
+                               absl::StrCat(options.run_as->uid),
+                               absl::StrCat(options.run_as->gid)});
+    }
     argv.insert(argv.end(), launcher_argv.begin(), launcher_argv.end());
     absl::Status failed = syscalls::execv(kGuestBusybox, argv);
     absl::FPrintF(stderr, "execv: %s\n", failed.ToString());

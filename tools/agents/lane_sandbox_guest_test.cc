@@ -50,6 +50,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
@@ -699,6 +700,133 @@ TEST_F(LaneSandboxGuestTest, WithoutRunfilesTheLauncherRefusesAndRunsNothing) {
   EXPECT_EQ(outcome.exit_status, 125) << outcome.output;
   EXPECT_THAT(outcome.output, HasSubstr("refused"));
   EXPECT_THAT(syscalls::stat(Outside("/ran_on_the_host")), Not(IsOk()));
+}
+
+// --- An ordinary user -----------------------------------------------------
+
+// The user the lane runs as on a real host (not root); ids that no file of the
+// guest has.
+constexpr uid_t kUser = 4711;
+constexpr gid_t kGroup = 4712;
+constexpr mode_t kSearchableMode = 0755;
+
+// The value of `key` (`Uid`, `CapEff`) in a /proc/PID/status, tabs and all
+// (proc_pid_status(5)), or "" if there is none.
+std::string StatusField(std::string_view status, std::string_view key) {
+  for (std::string_view line : absl::StrSplit(status, '\n')) {
+    if (absl::ConsumePrefix(&line, absl::StrCat(key, ":"))) {
+      return std::string(absl::StripAsciiWhitespace(line));
+    }
+  }
+  return "";
+}
+
+constexpr std::string_view kNoCapabilities = "0000000000000000";
+
+// What an ordinary user has: its ids four times, no supplementary group, and
+// no capability in any set but the bounding set, which only limits what
+// execve can grant.
+void ExpectOrdinaryCredentials(std::string_view status) {
+  const std::string uid =
+      absl::StrCat(kUser, "\t", kUser, "\t", kUser, "\t", kUser);
+  const std::string gid =
+      absl::StrCat(kGroup, "\t", kGroup, "\t", kGroup, "\t", kGroup);
+  EXPECT_EQ(StatusField(status, "Uid"), uid) << status;
+  EXPECT_EQ(StatusField(status, "Gid"), gid) << status;
+  EXPECT_EQ(StatusField(status, "Groups"), "") << status;
+  for (std::string_view set : {"CapInh", "CapPrm", "CapEff", "CapAmb"}) {
+    EXPECT_EQ(StatusField(status, set), kNoCapabilities) << set << status;
+  }
+}
+
+class LaneSandboxOrdinaryUserGuestTest : public LaneSandboxGuestTest {
+ protected:
+  // The host root is searchable by the user, and the lane is the user's: the
+  // one directory of the host the lane writes (the programs are 0755 already).
+  void SetUp() override {
+    LaneSandboxGuestTest::SetUp();
+    if (HasFatalFailure()) return;
+    ASSERT_THAT(syscalls::chmod(host_, kSearchableMode), IsOk());
+    ASSERT_THAT(
+        syscalls::fchownat(DirFd::Cwd(), Outside(kLane), kUser, kGroup, 0),
+        IsOk());
+  }
+
+  // The run as the ordinary user, the probe being the program that drops to it.
+  static StartOptions Options() {
+    StartOptions options;
+    options.run_as = testonly::RunAs{
+        .uid = kUser, .gid = kGroup, .program = std::string(kProbe)};
+    return options;
+  }
+};
+
+// The launcher starts as an ordinary user: the state the probe's `runas`
+// leaves at its exec (setgroups, setresgid, setresuid, in that order,
+// testonly/lane_sandbox_probe.cc), which the launcher passes to bubblewrap
+// unchanged (it makes no id or capability call, lane_sandbox.cc).
+TEST_F(LaneSandboxOrdinaryUserGuestTest, TheLauncherStartsAsAnOrdinaryUser) {
+  ASSERT_OK_AND_ASSIGN(
+      Started started,
+      Start(host_, {std::string(kProbe), "read", "/proc/self/status"},
+            Options()));
+  ASSERT_OK_AND_ASSIGN(Outcome outcome, Finish(std::move(started)));
+  ASSERT_EQ(outcome.exit_status, 0) << outcome.output;
+  ExpectOrdinaryCredentials(outcome.output);
+  // bubblewrap sets the bit itself (bubblewrap.c:2888, prctl
+  // (PR_SET_NO_NEW_PRIVS)), so the launcher does not.
+  EXPECT_EQ(StatusField(outcome.output, "NoNewPrivs"), "0");
+}
+
+// The namespace is made by an ordinary user: seen from the guest's root, in
+// the initial user namespace, the processes of the sandbox are the user's and
+// hold no capability, and the user's id inside maps to the user's id outside
+// (field two of uid_map is relative to the reader when it is in another
+// namespace, user_namespaces(7)).
+TEST_F(LaneSandboxOrdinaryUserGuestTest, TheNamespaceIsMadeByTheOrdinaryUser) {
+  ASSERT_OK_AND_ASSIGN(
+      Started started,
+      Start(host_, Argv({std::string(kProbe), "daemon"}), Options()));
+  const pid_t launcher = started.pid;
+  absl::Cleanup stop = [&] {
+    syscalls::kill(launcher, SIGKILL).IgnoreError();
+    syscalls::waitpid(launcher, nullptr, 0).status().IgnoreError();
+  };
+  ASSERT_OK_AND_ASSIGN(pid_t daemon, testonly::WaitForDaemon(started));
+
+  // bubblewrap itself, which is the launcher's pid, outside every sandbox
+  // namespace: an ordinary user's process, with no capability.
+  ASSERT_OK_AND_ASSIGN(
+      std::string bwrap,
+      testonly::ReadFileToString(absl::StrCat("/proc/", launcher, "/status")));
+  ExpectOrdinaryCredentials(bwrap);
+  EXPECT_EQ(StatusField(bwrap, "NoNewPrivs"), "1") << bwrap;
+  ASSERT_OK_AND_ASSIGN(
+      std::string bwrap_map,
+      testonly::ReadFileToString(absl::StrCat("/proc/", launcher, "/uid_map")));
+  // The initial namespace's dummy map (user_namespaces(7)): it has not made
+  // itself the root of a namespace.
+  EXPECT_EQ(absl::StrJoin(absl::StrSplit(bwrap_map, absl::ByAnyChar(" \n"),
+                                         absl::SkipEmpty()),
+                          " "),
+            "0 0 4294967295");
+
+  // The daemon, in the sandbox's innermost user namespace.
+  ASSERT_OK_AND_ASSIGN(
+      std::string status,
+      testonly::ReadFileToString(absl::StrCat("/proc/", daemon, "/status")));
+  ExpectOrdinaryCredentials(status);
+  for (const auto &[file, id] : std::vector<std::pair<std::string, int>>{
+           {"uid_map", kUser}, {"gid_map", kGroup}}) {
+    ASSERT_OK_AND_ASSIGN(
+        std::string map,
+        testonly::ReadFileToString(absl::StrCat("/proc/", daemon, "/", file)));
+    EXPECT_EQ(absl::StrJoin(absl::StrSplit(map, absl::ByAnyChar(" \n"),
+                                           absl::SkipEmpty()),
+                            " "),
+              absl::StrCat(id, " ", id, " 1"))
+        << file;
+  }
 }
 
 // --- Killing the launcher ends everything inside --------------------------
