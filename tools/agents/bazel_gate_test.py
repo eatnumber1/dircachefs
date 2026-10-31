@@ -1058,8 +1058,9 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
 
 class CapsTest(unittest.TestCase):
     """A cap only lowers: Bazel takes the last occurrence of a flag ("When
-    specified multiple times, the last instance wins", https://bazel.build/
-    docs/user-manual, "Commands and Options"), so a cap the gate appends must
+    specified multiple times, the last instance wins", "Commands and
+    Options" of
+    https://bazel.build/docs/user-manual), so a cap the gate appends must
     not raise a value the caller set below it. Each test runs the gate with a
     fake client and reads the flags the client received."""
 
@@ -1098,14 +1099,20 @@ class CapsTest(unittest.TestCase):
     def effective(args):
         """What Bazel makes of the capped flags in `args`: the value of the
         last occurrence of each, in `--name=value` or `--name value` form
-        (`-j` for --jobs), before a `--`. Written apart from the gate."""
+        (`-j` for --jobs), before a `--`. The next argument of an option that
+        takes one, such as `--test_arg --jobs=1`, is its value and no flag.
+        Written apart from the gate."""
         found = {}
         end = args.index("--") if "--" in args else len(args)
         i = 0
         while i < end:
             name, equals, value = args[i].partition("=")
-            if not equals and name in ("--jobs", "-j", "--local_test_jobs",
-                                       "--local_resources"):
+            if not equals and name in (
+                    "--jobs", "-j", "--local_test_jobs", "--local_resources",
+                    "--config", "--test_arg", "--test_filter",
+                    "--test_tag_filters", "--test_size_filters",
+                    "--test_timeout", "--define", "--copt", "--linkopt",
+                    "--platforms", "--test_env", "--action_env"):
                 i += 1
                 value = args[i]
             if name in ("--jobs", "-j"):
@@ -1172,9 +1179,10 @@ class CapsTest(unittest.TestCase):
 
     def test_an_expression_cannot_be_compared_so_the_cap_applies(self):
         # Bazel accepts "auto", HOST_CPUS and HOST_RAM, optionally followed
-        # by [-|*]<float> (https://bazel.build/reference/command-line-
-        # reference, --jobs, --local_test_jobs, --local_resources). The
-        # gate cannot know what they come to, so the cap applies.
+        # by [-|*]<float>, for --jobs, --local_test_jobs and
+        # --local_resources, per
+        # https://bazel.build/reference/command-line-reference
+        # The gate cannot know what they come to, so the cap applies.
         for extra in (["--jobs=auto"], ["--jobs=HOST_CPUS*0.5"],
                       ["--jobs=HOST_CPUS-7"],
                       ["--local_resources=cpu=HOST_CPUS"],
@@ -1241,7 +1249,8 @@ class CapsTest(unittest.TestCase):
         flags = self.received_flags(
             ["--nobatch", "--output_base=" + str(self.root / "base"),
              "test", "--jobs=1", "//..."])
-        self.assertEqual(flags[:3], ["--nobatch", flags[1], "test"])
+        self.assertEqual(flags[:3], [
+            "--nobatch", "--output_base=" + str(self.root / "base"), "test"])
         self.assertEqual(self.effective(flags), {
             **self.FULL_CAPS, "jobs": "1"})
 
@@ -1251,7 +1260,7 @@ class CapsTest(unittest.TestCase):
         capped = self.gate.capped_args(args, 2)
         self.assertEqual(capped[capped.index("--"):], args[args.index("--"):])
         self.assertEqual(self.effective(capped), self.FULL_CAPS)
-        # A flag before the boundary still counts, and `-- ` is not one.
+        # A flag before the boundary still counts; one after it does not.
         capped = self.gate.capped_args(
             ["run", "--jobs=1", "//tools:x", "--", "--jobs=9"], 2)
         self.assertEqual(self.effective(capped)["jobs"], "1")

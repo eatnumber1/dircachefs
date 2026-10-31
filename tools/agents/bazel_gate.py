@@ -345,15 +345,18 @@ def lowered(given, cap, pattern):
     """The value to leave a flag at: the caller's own `given` when it is a
     positive number below `cap`, else `cap`. A cap only lowers, because
     Bazel takes the last occurrence of a flag ("When specified multiple
-    times, the last instance wins", https://bazel.build/docs/user-manual,
-    "Commands and Options") and the cap comes last.
+    times, the last instance wins", "Commands and Options" of
+    https://bazel.build/docs/user-manual) and the cap comes last.
 
     Bazel also reads "auto", HOST_CPUS and HOST_RAM, optionally followed by
-    [-|*]<float> (https://bazel.build/reference/command-line-reference,
-    --jobs, --local_test_jobs and --local_resources). What they come to
-    is not known here, so an expression, like any value that is not a plain
-    number, gets the cap. Zero gets it too: --local_test_jobs=0 leaves the
-    number of test jobs to the local resources, so it limits nothing.
+    [-|*]<float>, for --jobs, --local_test_jobs and --local_resources, per
+    https://bazel.build/reference/command-line-reference
+    What they come to is not known here, so an expression, like any value
+    that is not a plain number, gets the cap. Zero gets it too:
+    --local_test_jobs=0 leaves the number of test jobs to the local
+    resources, so it limits nothing (the same entry); --jobs takes 1 to
+    5000 there, so 0 is no value to keep; for --local_resources=cpu=0 the
+    docs say nothing, and the cap is a conservative choice.
     """
     if given is not None and pattern.fullmatch(given):
         if 0 < float(given) < cap:
