@@ -1118,19 +1118,42 @@ gate adds `--script_path` to a `run` (one that names its own is left alone),
 so the client builds under the claim and writes a script instead of running
 the program; the gate lets go of the claim, then runs the script, which
 `exec`s the program with the arguments after `--` and the gate's stdin. A
-program that runs Bazel through the gate again (`tools/test_first_tool`,
-`merge_lane --check`) is then a nested gate that claims while its parent
-holds nothing; a claim held through the program deadlocked two such parents
-(`formal/README.md`, "The gate model": `gate_hold_through_program`;
-`gate_nested_test`). This is what `bazel help run` advises: "If your script
+program that runs Bazel through the gate again (`merge_lane --check`; and
+`tools/test_first_tool` once it does, below) is then a nested gate that
+claims while its parent holds nothing; a claim held through the program
+deadlocked two such parents (`formal/README.md`, "The gate model":
+`gate_hold_through_program`; `gate_nested_test`). This is what `bazel help run` advises: "If your script
 needs stdin or execution not constrained by the bazel lock, use 'bazel run
 --script_path' to write a script and then execute it." The program's work
 is therefore not charged against the budget, which was already so for what
 it starts outside Bazel's scheduler (above). A failed build runs no program
 and returns the client's status. A signal in the program's phase is
-forwarded to the program as it is to the client; one that arrives between
-the end of the build and the program's start is queued and sent to the
-program.
+forwarded to the program as it is to the client. The program is the build's
+next client, so F311's rule holds for it (below): `child` is reset and
+`launching` set before the claim is let go, so a signal that comes from
+there until the program is bound waits in `pending` and is sent to it, as for
+a client that starts; one that comes in the few instructions between the
+build's `child.wait()` returning and that reset is lost, as after any client
+(below), and the program runs; one after the program's `wait` returned is
+swallowed and the gate returns the program's status
+(`test_signal_while_the_program_starts_is_queued_for_it`,
+`test_signal_before_the_claim_of_a_run_is_let_go_is_queued_for_it`,
+`test_signal_after_a_wait_of_a_run_is_lost_and_status_is_the_programs`).
+
+The pre-merge command is a `test`, so it has no script and no program. The
+`bazel run //tools/diff_coverage:check` of its coverage step is not run this
+way either: `spawn` starts it as a client under the pre-merge claim, with no
+`--script_path`, because the step reads its output and the check starts no
+Bazel (a signal reaches it, as it reaches the other coverage clients:
+`test_the_checks_run_is_a_client_of_the_claim_not_a_script`,
+`test_a_signal_while_the_checks_run_client_runs_reaches_it`). The same check
+run by a person through the gate is a `bazel run` like any other.
+
+**Not covered until the next step:** since the claim of a run does not cover
+its program, a program's plain `bazel` calls are not charged to the budget:
+`tools/test_first_tool` runs `bazel test` (`tools/test_first.cc`) and
+`.github/ci/test.sh` calls `bazel` as well, neither through the gate. Putting
+the gate in front of them is the next step; nothing in this change does.
 
 SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
 client; terminal process-group signals also reach the client directly.
@@ -1148,13 +1171,15 @@ spawning begins, signals are queued until spawn ends and then forwarded.
 Handlers are restored after execution; an unknown native handler (`None` in
 Python) restores to `SIG_DFL`, as Python cannot reinstall that unknown
 handler. A signal that arrives after the last client's `child.wait()`
-returns and before the handlers are restored is forwarded to a client that
-has already exited, and
+returns (a run's program: its `wait`) and before the handlers are restored is
+forwarded to a client that has already exited, and
 [`Popen.send_signal`](
 https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)
 does nothing for a process that has completed: the signal is swallowed, and
 the gate returns the client's own status, not `128 + signal`. The window
-covers the release of the claim, which happens in the middle of it. The
+covers the release of the claim, which happens in the middle of it (a run's
+claim is let go before its program, so for a run the window of the build's
+client is the few instructions before the program is awaited). The
 model checks that a signal is lost only then
 (`NoSignalLostWhileClientRuns`, `formal/README.md`, "The gate model"), and
 `test_signal_after_wait_returns_is_lost_and_status_is_the_clients` pins it.

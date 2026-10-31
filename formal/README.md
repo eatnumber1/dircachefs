@@ -3457,12 +3457,19 @@ What the model shows is a limit, kept as a test that expects the violation
   Fix: a gate in front of it (an executable named `bazel` the gate's wrapper
   puts first on the PATH of the program, or `test_first.cc` running the
   gate), which is a decision for the plan, not the model.
-- `limitation_gate_sequential_signal_test`: on the step-F277 branch the
-  supervisor starts the coverage clients under the claim after the first has
-  exited, and `child` still names the exited first client, so a signal that
-  reaches the gate between two clients (while `run.finish` and the test graph
-  run) is `swallowed` and the next client starts as if it had not come.
-  `NoSignalDroppedBeforeNextClient` is violated. Not in main.
+- `limitation_gate_sequential_signal_test`: the model of the supervisor of
+  step-F277's pre-merge command, which starts the coverage clients under the
+  claim after the first has exited. `child` still names the exited first
+  client, so a signal that reaches the gate between two clients (while
+  `run.finish` and the test graph run) is `swallowed` and the next client
+  starts as if it had not come: `NoSignalDroppedBeforeNextClient` is
+  violated. The code no longer does that (F311: `forward` raises
+  `AdmissionCancelled` there, `more`; `GateCoverageTest` in
+  `premerge_test.py`); the model has no cancel at `reaped` yet, so this cell
+  is of the code before F311 (the F309 follow-up, which also gives the trace
+  spec those cancels). The same holds for a run's program as the next
+  client: a signal in the few instructions after the build's wait returned
+  is lost, which `bazel_gate_test` pins (`T_SigSwallowed`).
 
 What is left out:
 
