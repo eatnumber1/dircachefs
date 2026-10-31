@@ -87,9 +87,19 @@ POLICY_ENV = "DCFS_COVERAGE_POLICY"
 POLICIES = ("run", "defer")
 DEFAULT_POLICY = "run"
 # The commit the lane's change is measured from: the merge base of HEAD and
-# this ref (the lane's clone of main), or of the ref in BASE_ENV.
+# main's tip as `origin` has it now, which cover_into fetches into this ref
+# (a lane's clone of main; a ref left from the last fetch is as old as that
+# fetch, and a base from it is older than the one the merge needs:
+# merge_lane's coverage_stale_base); or the merge base of HEAD and the ref in
+# BASE_ENV, a test's override, which is read as it is and fetches nothing.
 BASE_ENV = "DCFS_PREMERGE_BASE"
-BASE_REF = "origin/main"
+BASE_REMOTE = "origin"
+BASE_REF = BASE_REMOTE + "/main"
+# git-fetch(1): "an optional plus +, followed by the source <src>, followed by
+# a colon :, followed by the destination ref <dst>"; the plus updates the ref
+# whether or not it is a fast-forward, so the ref is main's tip and nothing
+# older, however it came to be.
+BASE_REFSPEC = "+refs/heads/main:refs/remotes/" + BASE_REF
 # The awk of .github/ci/coverage.sh, in a script of its own so that both apply
 # the same filter.
 FILTER_SCRIPT = ".github/ci/filter_lcov.sh"
@@ -231,13 +241,15 @@ def write_record(directory, record):
 # stale_tree: the evidence is for another tree (PassesFP). unparseable: the
 # file is not a record this reads.
 # The shapes of the diff-coverage part (coverage_problem): coverage_missing
-# (no part, no marker or unreadable), coverage_stale (another tree, a base
-# that does not hold the merge, files it never saw), no_lcov_record (a changed
-# non-test .cc the report has no record of), uncovered (the tool exited 1),
-# coverage_error (it, or the run before it, failed) and coverage_deferred.
+# (no part, no marker or unreadable), coverage_stale (another tree, files it
+# never saw), coverage_stale_base (a range that does not start at the merge
+# base of main and the tip), no_lcov_record (a changed non-test .cc the report
+# has no record of), uncovered (the tool exited 1), coverage_error (it, or the
+# run before it, failed) and coverage_deferred.
 SHAPES = ("empty", "count_mismatch", "no_marker", "stale_tree", "unparseable",
-          "coverage_missing", "coverage_stale", "no_lcov_record", "uncovered",
-          "coverage_error", "coverage_deferred")
+          "coverage_missing", "coverage_stale", "coverage_stale_base",
+          "no_lcov_record", "uncovered", "coverage_error",
+          "coverage_deferred")
 
 
 class Problem(str):
@@ -358,21 +370,23 @@ def part_defect(part):
     return None
 
 
-def coverage_problem(record, tree, changed, base_holds):
+def coverage_problem(record, tree, changed, expected_base):
     """Why the diff-coverage part of `record` does not clear a merge of `tree`
     whose changed C++ is `changed` (the files of the merge that is_code), as a
     Problem, or None when it does. A merge with no changed C++ needs no part:
     a record of the F277/F277b code is enough for it.
 
-    `base_holds(base)`: whether the part's base commit is main's tip or before
-    it, so that the range base..tip holds everything the merge changes.
+    `expected_base`: the commit the merge's change starts from, the merge
+    base of main's tip and the tip being merged (with a fast-forward, main's
+    tip). The part's range is base..tip, and only that range is the change
+    that lands.
 
     The parts of the answer, as problem() has them: the part is there and
-    finished (coverage_missing), it is for this tree, this range and these
-    files (coverage_stale), every changed non-test .cc has a record in the
-    report (no_lcov_record), and the tool said ok (uncovered, coverage_error,
-    coverage_deferred). All of it is no answer, never a pass
-    (docs/rules/process/fail-no-answer.md).
+    finished (coverage_missing), it is for this tree and these files
+    (coverage_stale) and this range (coverage_stale_base), every changed
+    non-test .cc has a record in the report (no_lcov_record), and the tool
+    said ok (uncovered, coverage_error, coverage_deferred). All of it is no
+    answer, never a pass (docs/rules/process/fail-no-answer.md).
     """
     if not changed:
         return None
@@ -398,11 +412,15 @@ def coverage_problem(record, tree, changed, base_holds):
         # No range was measured: there is nothing to hold or to have seen.
         return Problem("coverage_error", "the diff-coverage step failed "
                        "(%s)" % part.get("reason"))
-    if not base_holds(part["base"]):
+    if part["base"] != expected_base:
+        # A base before it is a wider range (main's commits since count as
+        # the lane's), one after it or another commit a narrower or other one;
+        # neither is the change that lands, whatever the tree says.
         return Problem(
-            "coverage_stale", "its diff-coverage part is of the range from "
-            "%s, which is not main's tip or before it: it does not hold "
-            "what the merge changes" % part["base"][:12])
+            "coverage_stale_base", "its diff-coverage part is of the range "
+            "from %s, and the change that lands starts at %s, the merge "
+            "base of main and the tip: it measured another range" % (
+                part["base"][:12], expected_base[:12]))
     unseen = sorted(set(changed) - set(part["changed_cc"]))
     if unseen:
         return Problem(
@@ -535,6 +553,20 @@ NO_RECORD_LINE = re.compile(
 FINDING_LINE = re.compile(
     r"^\S+?(?::\d+)?: (?:line has no hit|branch \S+ was never taken|"
     r"no coverage record)")
+
+
+def fetch_main(cwd):
+    """Takes main's tip from `origin` into BASE_REF. A fetch that fails is no
+    answer (CoverageError), never the ref as the last fetch left it: that is
+    the stale base this exists to end (docs/rules/process/fail-no-answer.md).
+    `--no-tags`: git-fetch(1), "disables this automatic tag following"; a
+    tag is not what the lane asked for."""
+    try:
+        git(cwd, "fetch", "--quiet", "--no-tags", BASE_REMOTE, BASE_REFSPEC)
+    except GitFailure as error:
+        raise CoverageError("cannot take main's tip from %s to measure the "
+                            "change from (%s); name a base in %s only in a "
+                            "test" % (BASE_REMOTE, error, BASE_ENV))
 
 
 def merge_base(cwd, ref):
@@ -748,7 +780,10 @@ class Run:
         the lines of the tool that name a changed line."""
         root, head = self.before[0], self.before[1]
         environ = self.environ
-        base = merge_base(root, environ.get(BASE_ENV) or BASE_REF)
+        named = environ.get(BASE_ENV)
+        if not named:
+            fetch_main(root)
+        base = merge_base(root, named or BASE_REF)
         part["base"] = base
         changed = changed_code(root, base)
         part["changed_cc"] = changed

@@ -32,6 +32,9 @@ GIT_IDENTITY = {
     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
 }
 NOW = "2026-10-30T12:00:00Z"
+# The base a call of coverage_problem is given where the part has none (an
+# error before a range was measured): the check does not get as far as it.
+UNREACHED_BASE = "0" * 40
 PREMERGE = ["test", "--config=presubmit", "//..."]
 FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 # The file the evidence events are appended to (premerge.TRACE_ENV).
@@ -1149,7 +1152,7 @@ class CoverageRunTest(CoverageCase):
         self.assertEqual(self.bazel.calls, [])
         # merge_lane names the reason, not an unreadable part.
         problem = premerge.coverage_problem(
-            self.written(), self.tree(), ["tools/a.cc"], lambda base: True)
+            self.written(), self.tree(), ["tools/a.cc"], UNREACHED_BASE)
         self.assertEqual(problem.reason, "coverage_error")
         self.assertIn("origin", str(problem))
 
@@ -1231,9 +1234,9 @@ class CoverageRunTest(CoverageCase):
         self.assertIs(part["marker"], False)
         self.assertEqual(part["verdict"], "error")
         self.assertIsNone(premerge.coverage_problem(
-            self.written(), self.tree(), [], lambda base: True))
+            self.written(), self.tree(), [], UNREACHED_BASE))
         problem = premerge.coverage_problem(
-            self.written(), self.tree(), ["tools/a.cc"], lambda base: True)
+            self.written(), self.tree(), ["tools/a.cc"], UNREACHED_BASE)
         self.assertEqual(problem.reason, "coverage_missing")
 
     def test_the_part_is_traced_at_each_write(self):
@@ -1320,13 +1323,13 @@ class CoverageProblemTest(unittest.TestCase):
     def record(self, **changes):
         return {"tree": "T", "coverage": self.part(**changes)}
 
-    def reason(self, record, changed=("tools/a.cc",), base_ok=True):
+    def reason(self, record, changed=("tools/a.cc",), expected="B"):
         record = dict(record)
         if "coverage" in record and isinstance(record["coverage"], dict) \
                 and record["coverage"].get("changed_cc") == ["a.cc"]:
             record["coverage"]["changed_cc"] = ["tools/a.cc"]
         why = premerge.coverage_problem(
-            record, "T", list(changed), lambda base: base_ok)
+            record, "T", list(changed), expected)
         return getattr(why, "reason", None) if why else None
 
     def test_a_good_part_has_no_problem(self):
@@ -1334,13 +1337,13 @@ class CoverageProblemTest(unittest.TestCase):
 
     def test_a_merge_without_cpp_needs_no_part(self):
         self.assertIsNone(premerge.coverage_problem(
-            {"tree": "T"}, "T", [], lambda base: False))
+            {"tree": "T"}, "T", [], "OTHER"))
         self.assertIsNone(premerge.coverage_problem(
-            {"tree": "T", "coverage": "junk"}, "T", [], lambda base: False))
+            {"tree": "T", "coverage": "junk"}, "T", [], "OTHER"))
 
     def test_the_new_shapes_are_shapes(self):
         for shape in ("uncovered", "no_lcov_record", "coverage_stale",
-                      "coverage_missing", "coverage_deferred",
+                      "coverage_stale_base", "coverage_missing", "coverage_deferred",
                       "coverage_error"):
             self.assertIn(shape, premerge.SHAPES)
 
@@ -1393,16 +1396,36 @@ class CoverageProblemTest(unittest.TestCase):
             with self.subTest(shape=shape, record=record):
                 self.assertEqual(self.reason(record), shape)
 
-    def test_a_part_of_another_tree_range_or_files_is_stale(self):
+    def test_a_part_of_another_tree_or_files_is_stale(self):
         self.assertEqual(self.reason(self.record(tree="OTHER")),
-                         "coverage_stale")
-        self.assertEqual(self.reason(self.record(), base_ok=False),
                          "coverage_stale")
         # The merge changes a C++ file the part never saw.
         self.assertEqual(
             self.reason(self.record(),
                         changed=("tools/a.cc", "tools/b.cc")),
             "coverage_stale")
+
+    def test_a_part_of_another_range_is_stale_base(self):
+        # Equality with the merge base: before it (a wider range), after it
+        # or another commit are all another change than the one that lands.
+        for base in ("A", "C", "b", "B ", "", "not a commit"):
+            with self.subTest(base=base):
+                self.assertEqual(
+                    self.reason(self.record(base=base)),
+                    "coverage_stale_base")
+        self.assertIsNone(self.reason(self.record(base="B")))
+        # The expected base is the argument, not "B" by habit.
+        self.assertEqual(self.reason(self.record(), expected="C"),
+                         "coverage_stale_base")
+
+    def test_a_stale_base_message_names_both_bases_and_the_rule(self):
+        why = premerge.coverage_problem(
+            self.record(base="a" * 40), "T", ["a.cc"], "b" * 40)
+        self.assertEqual(why.reason, "coverage_stale_base")
+        self.assertIn("a" * 12, why)
+        self.assertIn("b" * 12, why)
+        self.assertIn(FAIL_NO_ANSWER, why)
+        self.assertIn("`coverage_stale_base`", why)
 
     def test_the_part_is_stale_before_it_is_anything_else(self):
         self.assertEqual(
@@ -1413,7 +1436,7 @@ class CoverageProblemTest(unittest.TestCase):
         why = premerge.coverage_problem(
             self.record(verdict="uncovered", tool_exit=1,
                         tool_last_line="diff_coverage: FAIL: 3 uncovered"),
-            "T", ["a.cc"], lambda base: True)
+            "T", ["a.cc"], "B")
         self.assertIn(FAIL_NO_ANSWER, why)
         self.assertIn("`uncovered`", why)
         self.assertIn("diff_coverage: FAIL: 3 uncovered", why)
@@ -1421,7 +1444,7 @@ class CoverageProblemTest(unittest.TestCase):
     def test_the_deferred_message_says_it_is_not_available_yet(self):
         why = premerge.coverage_problem(
             self.record(verdict="deferred", tool_exit=None, reason="r"),
-            "T", ["a.cc"], lambda base: True)
+            "T", ["a.cc"], "B")
         self.assertIn("deferred coverage is not available yet", why)
 
     def test_the_cpp_files_checked_are_the_checks(self):
@@ -1808,7 +1831,7 @@ class GateCoverageTest(RepoCase):
                 self.assertIsNone(
                     premerge.coverage_problem(
                         self.written(), self.tree(), ["tools/a.cc"],
-                        lambda base: True))
+                        git(self.repo, "rev-parse", "origin/main")))
                 self.assertIn("diff coverage: ok", done.stderr)
 
     def test_a_change_without_cpp_runs_nothing_for_coverage(self):

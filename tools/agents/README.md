@@ -675,7 +675,8 @@ nothing, a run that did not finish, a record of another tree.
 | `stale_tree` | `fp` | `tree` is not the tree of the tip, or there is no record for the tip's tree | main moved since the run |
 | `unparseable` | | not JSON, not an object, a count that is no count, a result that is not `pass`, a file that cannot be read, sizes that do not add up to `executed` | a record that cannot be read is not read as a pass |
 | `coverage_missing` | `coverage` | a merge that changes C++ and a record with no `coverage` part, one with no marker, of another version or unreadable | the run ended before the part, or an older gate wrote the record |
-| `coverage_stale` | `coverage` | the part is of another tree, of a `base` that is not main's tip or before it, or never saw a C++ file the merge changes | the part measured another change |
+| `coverage_stale` | `coverage` | the part is of another tree, or never saw a C++ file the merge changes | the part measured another change |
+| `coverage_stale_base` | `coverage` | the part's `base` is not the merge base of main's tip and the tip being merged (a stale `origin/main` gives an older one) | the part measured another range than the one that lands: the message names the base it has and the base it should have |
 | `no_lcov_record` | `coverage` | `no_record` is not empty: a changed non-test `.cc` has no record in the report | no test that ran links it, so none of its lines ran |
 | `uncovered` | `coverage` | the tool exited 1 | changed lines or branches have no hit |
 | `coverage_error` | `coverage` | the tool exited 2, or `bazel coverage`, the test graph or the tree failed | no verdict |
@@ -714,7 +715,7 @@ spec of the next model slice does):
 |---|---|---|---|
 | `record` | `bazel_gate.py`, once per write of the record | `tree`, `listed`, `executed` (null when the summary was unreadable), `marker`, `coverage` (the verdict of the part that write carried, else null) and `coverage_marker` | the lane's run: `Fresh`, or `RunBad(m, "empty")` and `RunBad(m, "nomarker")`; the model has no coverage part, so these two fields are outside it |
 | `check_accept` | `merge_lane` (a merge, not `--check`) | `tree` | `EvValid(m)` where `Land(m)` follows |
-| `check_refuse` | `merge_lane` (a merge) | `tree`, `reason`: `empty`, `count_mismatch`, `no_marker`, `stale_tree`, `unparseable`, `coverage_missing`, `coverage_stale`, `no_lcov_record`, `uncovered`, `coverage_error` or `coverage_deferred` | `~EvValid(m)`, then the lane's `Redo(m)` |
+| `check_refuse` | `merge_lane` (a merge) | `tree`, `reason`: `empty`, `count_mismatch`, `no_marker`, `stale_tree`, `unparseable`, `coverage_missing`, `coverage_stale`, `coverage_stale_base`, `no_lcov_record`, `uncovered`, `coverage_error` or `coverage_deferred` | `~EvValid(m)`, then the lane's `Redo(m)` |
 
 A merge of docs only checks nothing and traces nothing.
 
@@ -756,10 +757,16 @@ reaching what it starts. The tree must be clean again at the end.
    and the `git diff --diff-algorithm=myers -U0` of merge base and HEAD
    (`premerge_test` compares both commands with `ci.yml`). The inputs are
    written to the gitignored `tools/diff_coverage/input/` and removed.
-3. **The base** is `git merge-base HEAD origin/main` (the lane's clone of
-   main), or the ref in `DCFS_PREMERGE_BASE`. A lane whose `origin/main` is
-   behind main measures a larger range, which is more than the merge needs,
-   never less.
+3. **The base** is `git merge-base HEAD origin/main`, taken after a fetch of
+   main into that ref (`premerge.fetch_main`, refspec `BASE_REFSPEC`, forced):
+   main's tip as `origin` (the main checkout) has it now, not the ref as the
+   lane's last fetch left it. A fetch that fails is a part with verdict `error`
+   and no `base` (`coverage_error`), never a fall back to the stale ref. The
+   ref in `DCFS_PREMERGE_BASE` is a test's override: it is read as it is, no
+   fetch is made, and `merge_lane` refuses its base unless it is the merge base
+   of main and the tip. A lane whose `origin/main` was behind main used to
+   measure a larger range than the change that lands (main's commits since
+   counted as the lane's).
 
 **The part**, in the record (`coverage`):
 
@@ -785,10 +792,13 @@ when the verdict is not `none` or `ok`, and prints the tool's findings.
 
 **What `merge_lane` asks** (`premerge.coverage_problem`), for a merge whose own
 changed files (`old..tip`) include C++: the part is there, finished and of this
-`version`; its `tree` is the tip's tree; its `base` is main's tip or before it
-(`git merge-base --is-ancestor`), so the range holds what the merge changes;
-every changed C++ file of the merge is in `changed_cc`; `no_record` is empty;
-and the verdict is `ok`. The shapes are in the table above, in that order.
+`version`; its `tree` is the tip's tree; its `base` is the merge base of main's
+tip and the tip (`git merge-base`; for a fast-forward, main's tip), so the
+range is exactly the change that lands (`coverage_stale_base` otherwise; the
+tree key cannot tell it: main can take a commit that changes no file, and the
+lane's rebase on it keeps the tree the part is of); every changed C++ file
+of the merge is in `changed_cc`; `no_record` is empty; and the verdict is `ok`.
+The shapes are in the table above.
 **A record of the F277/F277b code has no part**, so it lands a merge with no
 changed C++ and only that: for one that changes C++ it is `coverage_missing`,
 and running the pre-merge command again on the same tree writes the whole
