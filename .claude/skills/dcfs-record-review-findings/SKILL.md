@@ -36,6 +36,7 @@ main makes `merge_lane` refuse).
    python3 -I tools/agents/review_findings.py add \
        --step S --round R --reviewer X --date D < block
    git add docs/plan/review-findings.tsv
+   git commit -m "plan: review findings for S"
    ```
    The tool writes in the checkout it runs in and refuses the main checkout.
    It refuses a bad severity, category or mechanizable value and a tab in a
